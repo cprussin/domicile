@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it } from "bun:test";
 import {
   mkdir,
   mkdtemp,
@@ -25,6 +25,12 @@ const VANILLA = join(ROOT, "examples/shells/vanilla/shell.js");
 
 /** Runs the builder in the sandbox, as a Domicile install does. */
 const SANDBOX = sandboxedEnv(ROOT, [MAIN]);
+
+// Compiling the builder for the sandbox takes far longer than any build here,
+// so no test's own limit counts it.
+beforeAll(async () => {
+  await SANDBOX;
+}, 300_000);
 
 /** Builds `entry` into a new cache, in the sandbox or as plain Bun runs it. */
 const build = async (entry: string, sandboxed: boolean) => {

@@ -156,6 +156,8 @@ Manganese-only commands:
 - An unknown command logs to the console and does nothing.
 - While the launcher is open, only the `launcher` command and mode changes
   run.
+- While locked, only `volume`, `brightness`, `keymap`, `night-light`,
+  `dictation stop` and mode changes run.
 - `volume`, `mic` and `brightness` use the sound server and backlight the
   bar's items read ([HOST-READOUTS.md](../../shell/docs/HOST-READOUTS.md)).
   They do nothing without a sound server or a backlight.
