@@ -540,6 +540,27 @@ fn a_failure_says_which() {
 }
 
 #[test]
+fn what_was_added_to_a_turn_that_failed_is_there_for_the_next() {
+    let openai = OpenAi::started();
+    let (talk, _) = talk(&openai, &Tools::default());
+    talk.ask(request("Move my review"));
+    until("it thinks", || (openai.asked().len() == 1).then_some(()));
+    talk.ask(request("And tell Dana"));
+    openai.answers(500, "{}");
+    until("it fails", || talk.state().failure);
+    openai.thinks(&[says("Both are done.")]);
+    talk.ask(request("Try again"));
+    idle(&talk);
+    let asked: Vec<Value> = openai.asked()[1].json()["input"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["content"][0]["text"].clone())
+        .collect();
+    assert_eq!(asked, ["Move my review", "And tell Dana", "Try again"]);
+}
+
+#[test]
 fn clearing_forgets_what_was_said() {
     let openai = OpenAi::started();
     let (talk, _) = talk(&openai, &Tools::default());

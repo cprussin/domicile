@@ -114,6 +114,13 @@ pub fn run<W: Works>(
     // The API refuses a call without its answer, which a turn cut short
     // leaves.
     conversation.settle();
+    if done.is_err() {
+        // What they asked meanwhile goes with their next word, as `request`
+        // does.
+        for more in person.interjects() {
+            conversation.asks(&more);
+        }
+    }
     done
 }
 
