@@ -23,12 +23,10 @@ const tour = (current: number, tip = false) => {
   return { tipDone: () => tipDone, went };
 };
 
-test("Next names the chapter it goes to", async () => {
+test("Next goes to the next chapter", async () => {
   const { went } = tour(0);
 
-  await userEvent.click(
-    screen.getByRole("button", { name: "Next: Lighter →" }),
-  );
+  await userEvent.click(screen.getByRole("button", { name: "Next →" }));
 
   expect(went).toEqual([1]);
 });

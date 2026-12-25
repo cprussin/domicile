@@ -71,7 +71,7 @@ export const Tour = ({ chapters, current, onGo, tip, onTipDone }: Props) => {
           }}
           type="button"
         >
-          {last ? "Start over ↺" : `Next: ${chapters[next] ?? ""} →`}
+          {last ? "Start over ↺" : "Next →"}
         </button>
         <span className={hintStyles}>
           or <kbd className={keyStyles}>←</kbd>{" "}
