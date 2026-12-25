@@ -83,6 +83,11 @@ class DrmInputMethod {
   // A context's field changed, or it took or lost focus.
   void Changed(Context* context);
   void Gone(Context* context);
+  // Makes the input method drop what `context`'s field was composing. It has
+  // no such request, so the field goes and comes back, as in Chromium's
+  // `ZwpTextInputV3Impl::Reset`.
+  void DropComposition(Context* context);
+  void SendFocusedField();
   // Whether `event`, from `context`, goes to the input method first. Holds it
   // if so.
   bool TakesKey(Context* context, const KeyEvent& event);
