@@ -83,7 +83,10 @@ export const createSignIns = (
   webContentsOf: (window: number) => EventEmitter | undefined,
   app: EventEmitter,
 ) => {
-  /** Asks `app` and then the page; `fallback` answers when no listener took it. */
+  /**
+   * Asks `app` and then the page; `fallback` answers when no listener took it,
+   * or one threw first: the page would wait for good.
+   */
   const ask = (
     window: number | undefined,
     name: string,
@@ -94,10 +97,13 @@ export const createSignIns = (
     const event = eventObject();
     const webContents =
       window === undefined ? undefined : webContentsOf(window);
-    app.emit(name, event, webContents ?? null, ...args);
-    webContents?.emit(name, event, ...args);
-    if (!event.defaultPrevented && !answered()) {
-      fallback();
+    try {
+      app.emit(name, event, webContents ?? null, ...args);
+      webContents?.emit(name, event, ...args);
+    } finally {
+      if (!event.defaultPrevented && !answered()) {
+        fallback();
+      }
     }
   };
 

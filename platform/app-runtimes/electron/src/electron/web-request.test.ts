@@ -296,5 +296,15 @@ describe(matchesUrlPattern, () => {
     expect(matchesUrlPattern("https://a.test/*", "https://a.test:8080/")).toBe(
       true,
     );
+    expect(matchesUrlPattern("https://a.test:443/*", "https://a.test/")).toBe(
+      true,
+    );
+    expect(matchesUrlPattern("*://a.test:443/*", "http://a.test/")).toBe(false);
+    expect(matchesUrlPattern("http://[::1]:3000/*", "http://[::1]:3000/")).toBe(
+      true,
+    );
+    expect(matchesUrlPattern("http://[::1]/*", "http://[::1]:3000/")).toBe(
+      true,
+    );
   });
 });

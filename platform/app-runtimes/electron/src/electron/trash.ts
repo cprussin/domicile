@@ -81,7 +81,8 @@ const topTrash = async (top: string, uid: number) => {
 
 /**
  * Writes `info` as the trash info of a name no item in `trash` has, `base`
- * or `base.2` and on, creating it so no other trasher takes the same name.
+ * or `base.2` and on, creating it so no other trasher takes the same name. An
+ * item whose own trash info is lost keeps its name too.
  */
 const claimName = async (
   trash: string,
@@ -101,7 +102,16 @@ const claimName = async (
     } finally {
       await file.close();
     }
-    return name;
+    const taken = await lstat(join(trash, "files", name)).then(
+      () => true,
+      unlessCode("ENOENT", false),
+    );
+    if (taken) {
+      await rm(join(trash, "info", `${name}.trashinfo`));
+      return claimName(trash, base, info, count + 1);
+    } else {
+      return name;
+    }
   }
 };
 

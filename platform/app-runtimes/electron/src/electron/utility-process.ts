@@ -190,7 +190,8 @@ export class UtilityProcess extends EventEmitter {
     } else if (this.#waiting === undefined) {
       this.#deliver(message);
     } else {
-      this.#waiting.push(message);
+      // As it is now: the app may change what it posted before it goes.
+      this.#waiting.push(structuredClone(message));
     }
   }
 
