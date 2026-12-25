@@ -14,6 +14,9 @@ const PICTURE = Thumbnail.Picture("data:image/png;base64,small");
 
 const making = (contents: Parameters<typeof fakeContents>[0]) => {
   const kept = new Map<string, string>();
+  /** What each file's thumbnail was drawn of, by when that changed. */
+  const drawnOf = new Map<string, number>();
+  const disk = { changed: 1 };
   const draw = mock(
     (_file: Blob): Promise<string | undefined> => Promise.resolve("small"),
   );
@@ -21,14 +24,16 @@ const making = (contents: Parameters<typeof fakeContents>[0]) => {
     draw,
     files: fakeContents(contents),
     service: {
-      keepThumbnail: (path, picture) => {
+      keepThumbnail: (path, picture, changed) => {
         kept.set(path, picture);
+        drawnOf.set(path, changed);
         return Promise.resolve();
       },
-      thumbnail: (path) => Promise.resolve(kept.get(path)),
+      thumbnail: (path) =>
+        Promise.resolve({ ...disk, picture: kept.get(path) }),
     },
   });
-  return { draw, kept, thumbnails };
+  return { disk, draw, drawnOf, kept, thumbnails };
 };
 
 describe(thumbnailsFrom, () => {
@@ -48,13 +53,24 @@ describe(thumbnailsFrom, () => {
     expect(draw).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps one with the date of the file it was drawn of", async () => {
+    const { disk, draw, drawnOf, thumbnails } = making({ "/a.png": "large" });
+    draw.mockImplementation(() => {
+      disk.changed = 2;
+      return Promise.resolve("small");
+    });
+    await thumbnails.of(entry("a.png"));
+    expect(drawnOf.get("/a.png")).toBe(1);
+  });
+
   it("gives a video to take a frame of, then shows the frame", async () => {
-    const { kept, thumbnails } = making({ "/a.webm": "moving" });
+    const { drawnOf, kept, thumbnails } = making({ "/a.webm": "moving" });
     const video = await thumbnails.of(entry("a.webm"));
-    expect(video?.kind).toBe(ThumbnailKind.Video);
-    expect(await thumbnails.keep(entry("a.webm"), "small")).toEqual(PICTURE);
+    expect(video).toMatchObject({ changed: 1, kind: ThumbnailKind.Video });
+    expect(await thumbnails.keep(entry("a.webm"), "small", 1)).toEqual(PICTURE);
     expect(await thumbnails.of(entry("a.webm"))).toEqual(PICTURE);
     expect(kept.get("/a.webm")).toBe("small");
+    expect(drawnOf.get("/a.webm")).toBe(1);
   });
 
   it("takes one kept before, unread", async () => {

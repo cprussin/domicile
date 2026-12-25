@@ -85,6 +85,7 @@ export type FilesRequest =
       type: "thumbnail";
     }
   | {
+      changed: number;
       path: string;
       picture: string;
       type: "keep_thumbnail";

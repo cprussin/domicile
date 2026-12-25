@@ -207,17 +207,22 @@ impl<Output: Write> Service<'_, Output> {
                     total: drive.f_blocks * drive.f_frsize,
                 })
             }
-            FilesRequest::Thumbnail { path } => Ok(FilesReply::Thumbnail {
-                picture: self
-                    .thumbnails()
-                    .of(&path)?
-                    .map(|picture| STANDARD.encode(picture)),
-            }),
-            FilesRequest::KeepThumbnail { path, picture } => {
+            FilesRequest::Thumbnail { path } => {
+                let found = self.thumbnails().of(&path)?;
+                Ok(FilesReply::Thumbnail {
+                    changed: found.changed,
+                    picture: found.picture.map(|picture| STANDARD.encode(picture)),
+                })
+            }
+            FilesRequest::KeepThumbnail {
+                path,
+                picture,
+                changed,
+            } => {
                 let picture = STANDARD
                     .decode(picture)
                     .map_err(|why| FilesError::BadPicture(why.to_string()))?;
-                self.thumbnails().keep(&path, &picture)?;
+                self.thumbnails().keep(&path, &picture, changed)?;
                 Ok(FilesReply::ThumbnailKept)
             }
             FilesRequest::PutBack { paths } => {
@@ -400,14 +405,19 @@ mod tests {
         let ask = |request| replies_on(&desk, &[request]).pop().expect("one reply");
         let find = || ask(json!({"id": 1, "type": "thumbnail", "path": path}));
 
+        let found = find();
+        let changed = &found["changed"];
         assert_eq!(
-            find(),
-            json!({"id": 1, "type": "thumbnail", "picture": null})
+            found,
+            json!({"id": 1, "type": "thumbnail", "changed": changed, "picture": null})
         );
         // One gray pixel.
         let picture = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==";
         assert_eq!(
-            ask(json!({"id": 2, "type": "keep_thumbnail", "path": path, "picture": picture})),
+            ask(json!({
+                "id": 2, "type": "keep_thumbnail", "path": path, "picture": picture,
+                "changed": changed,
+            })),
             json!({"id": 2, "type": "thumbnail_kept"})
         );
         assert!(find()["picture"]

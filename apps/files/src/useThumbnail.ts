@@ -5,8 +5,11 @@ import type { Entry } from "./entry";
 import type { Thumbnail, Thumbnails } from "./thumbnails";
 
 type Shown = {
-  /** Shows `picture`, a small PNG in base64, from now on. */
-  keep: (picture: string) => void;
+  /**
+   * Shows `picture`, a small PNG in base64, from now on. It was drawn of the
+   * file as it was when it had `changed`.
+   */
+  keep: (picture: string, changed: number) => void;
   ref: RefObject<HTMLSpanElement | null>;
   shown: Thumbnail | undefined;
 };
@@ -47,11 +50,13 @@ export const useThumbnail = (thumbnails: Thumbnails, entry: Entry): Shown => {
       observer.disconnect();
     };
   }, [entry, thumbnails]);
-  const keep = (picture: string) => {
-    thumbnails.keep(entry, picture).then(setShown, (error: unknown) => {
-      // biome-ignore lint/suspicious/noConsole: it shows as its icon; say why
-      console.error(`cannot keep a thumbnail of ${entry.path}`, error);
-    });
+  const keep = (picture: string, changed: number) => {
+    thumbnails
+      .keep(entry, picture, changed)
+      .then(setShown, (error: unknown) => {
+        // biome-ignore lint/suspicious/noConsole: it shows as its icon; say why
+        console.error(`cannot keep a thumbnail of ${entry.path}`, error);
+      });
   };
   return { keep, ref, shown };
 };

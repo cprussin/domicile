@@ -135,6 +135,7 @@ export const filesReplySchema = z.union([
     type: z.literal("space"),
   }),
   z.object({
+    changed: z.number().int(),
     picture: z
       .string()
       .nullish()

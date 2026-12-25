@@ -130,15 +130,21 @@ describe(spawnedFilesService, () => {
   it("finds and keeps thumbnails", async () => {
     const { asked, hosts } = await asking((service) => ({
       found: service.thumbnail("/a"),
-      kept: service.keepThumbnail("/a", "iVBO"),
+      kept: service.keepThumbnail("/a", "iVBO", 7),
     }));
     expect(hosts[0]?.sent).toEqual([
       { id: 1, path: "/a", type: "thumbnail" },
-      { id: 2, path: "/a", picture: "iVBO", type: "keep_thumbnail" },
+      {
+        changed: 7,
+        id: 2,
+        path: "/a",
+        picture: "iVBO",
+        type: "keep_thumbnail",
+      },
     ]);
-    hosts[0]?.answer({ id: 1, picture: null, type: "thumbnail" });
+    hosts[0]?.answer({ changed: 7, id: 1, picture: null, type: "thumbnail" });
     hosts[0]?.answer({ id: 2, type: "thumbnail_kept" });
-    expect(await asked.found).toBeUndefined();
+    expect(await asked.found).toEqual({ changed: 7, picture: undefined });
     await asked.kept;
   });
 

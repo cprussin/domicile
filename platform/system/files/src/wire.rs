@@ -58,8 +58,13 @@ pub enum FilesRequest {
     /// The kept thumbnail of the file at `path`.
     Thumbnail { path: PathBuf },
     /// Keeps `picture`, a PNG of at most 256 pixels a side in base64, as the
-    /// thumbnail of the file at `path`, for every app of the desk.
-    KeepThumbnail { path: PathBuf, picture: String },
+    /// thumbnail of the file at `path`, for every app of the desk. `changed` is
+    /// what [`FilesReply::Thumbnail`] said before the picture was drawn.
+    KeepThumbnail {
+        path: PathBuf,
+        picture: String,
+        changed: i64,
+    },
     /// Moves each trashed item, by its [`TrashedItem::path`], back to where
     /// it was.
     PutBack { paths: Vec<PathBuf> },
@@ -132,6 +137,8 @@ pub enum FilesReply {
         total: u64,
     },
     Thumbnail {
+        /// When the file changed, in seconds since 1970.
+        changed: i64,
         /// A PNG in base64, if one is kept that is newer than the file.
         picture: Option<String>,
     },

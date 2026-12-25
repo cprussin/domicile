@@ -46,15 +46,25 @@ export const Thumbnail = {
   /** The start of a text. */
   Page: (text: string) => ({ kind: ThumbnailKind.Page as const, text }),
   Picture: (url: string) => ({ kind: ThumbnailKind.Picture as const, url }),
-  /** The start of a video, to take a frame of for `Thumbnails.keep`. */
-  Video: (file: Blob) => ({ file, kind: ThumbnailKind.Video as const }),
+  /**
+   * The start of a video that `changed` then, to take a frame of for
+   * `Thumbnails.keep`.
+   */
+  Video: (file: Blob, changed: number) => ({
+    changed,
+    file,
+    kind: ThumbnailKind.Video as const,
+  }),
 };
 
 export type Thumbnail = ReturnType<(typeof Thumbnail)[keyof typeof Thumbnail]>;
 
 export type Thumbnails = {
-  /** Makes `picture`, a small PNG in base64, what `entry` shows as. */
-  keep: (entry: Entry, picture: string) => Promise<Thumbnail>;
+  /**
+   * Makes `picture`, a small PNG in base64, what `entry` shows as. It was drawn
+   * of the file as it was when it had `changed`.
+   */
+  keep: (entry: Entry, picture: string, changed: number) => Promise<Thumbnail>;
   /** What `entry` shows as, or `undefined` for its icon. */
   of: (entry: Entry) => Promise<Thumbnail | undefined>;
 };
@@ -74,10 +84,10 @@ export const thumbnailsFrom = (sources: Sources): Thumbnails => {
   const queued = queueOf(AT_ONCE);
   const keyOf = ({ changed, path }: Entry) => `${changed}:${path}`;
   return {
-    keep: async (entry, picture) => {
+    keep: async (entry, picture, changed) => {
       const made = pictured(picture);
       held.set(keyOf(entry), Promise.resolve(made));
-      await sources.service.keepThumbnail(entry.path, picture);
+      await sources.service.keepThumbnail(entry.path, picture, changed);
       return made;
     },
     of: (entry) => {
@@ -106,32 +116,34 @@ const thumbnailOf = (
   entry: Entry,
 ): Promise<Thumbnail | undefined> => {
   const kept = async (
-    made: () => Promise<Thumbnail | undefined>,
+    made: (changed: number) => Promise<Thumbnail | undefined>,
   ): Promise<Thumbnail | undefined> => {
-    const found = await service.thumbnail(entry.path);
-    return found === undefined ? made() : pictured(found);
+    const { changed, picture } = await service.thumbnail(entry.path);
+    return picture === undefined ? made(changed) : pictured(picture);
   };
-  const drawn = async () => {
+  const drawn = async (changed: number) => {
     const file = await readWhole(files, entry.path);
     const picture = file === undefined ? undefined : await draw(file);
     if (picture === undefined) {
       return undefined;
     } else {
-      await service.keepThumbnail(entry.path, picture);
+      await service.keepThumbnail(entry.path, picture, changed);
       return pictured(picture);
     }
   };
-  const filmed = async () => {
+  const filmed = async (changed: number) => {
     const file = await readWhole(files, entry.path, { most: VIDEO_START });
-    return file === undefined ? undefined : Thumbnail.Video(file);
+    return file === undefined ? undefined : Thumbnail.Video(file, changed);
   };
   if (entry.kind === EntryKind.File) {
     switch (fileKindOf(entry.name)) {
       case FileKind.Image: {
         return entry.name.toLowerCase().endsWith(".svg")
           ? drawing(files, entry)
-          : kept(() =>
-              entry.size > MOST_PICTURE ? Promise.resolve(undefined) : drawn(),
+          : kept((changed) =>
+              entry.size > MOST_PICTURE
+                ? Promise.resolve(undefined)
+                : drawn(changed),
             );
       }
       case FileKind.Video: {

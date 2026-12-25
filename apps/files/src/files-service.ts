@@ -92,6 +92,13 @@ export type Openers = {
   known: boolean;
 };
 
+export type KeptThumbnail = {
+  /** When the file changed, in seconds since 1970. */
+  changed: number;
+  /** A PNG in base64, unless none is kept or the file changed since. */
+  picture: string | undefined;
+};
+
 /** Hears how many bytes of how many are done. */
 export type OnProgress = (done: number, total: number) => void;
 
@@ -110,8 +117,15 @@ export type FilesService = {
    * with the zip's name.
    */
   extract: (path: string, onProgress: OnProgress) => Transferring;
-  /** Keeps a small PNG, in base64, as the thumbnail of a file. */
-  keepThumbnail: (path: string, picture: string) => Promise<void>;
+  /**
+   * Keeps a small PNG, in base64, as the thumbnail of a file. `changed` is
+   * what `thumbnail` gave before it was drawn.
+   */
+  keepThumbnail: (
+    path: string,
+    picture: string,
+    changed: number,
+  ) => Promise<void>;
   list: (folder: string) => Promise<Listing>;
   listTrash: () => Promise<Trash>;
   openers: (path: string) => Promise<Openers>;
@@ -127,8 +141,7 @@ export type FilesService = {
   ) => Searching;
   /** The room on the drive that `path` is on. */
   space: (path: string) => Promise<Space>;
-  /** A file's kept thumbnail, a PNG in base64. */
-  thumbnail: (path: string) => Promise<string | undefined>;
+  thumbnail: (path: string) => Promise<KeptThumbnail>;
   /** Moves or copies, telling how many bytes of how many it has copied. */
   transfer: (transfer: Transfer, onProgress: OnProgress) => Transferring;
   /** Puts each item in the trash. `at` is the local time. */
@@ -193,8 +206,11 @@ export const spawnedFilesService = (spawn: Spawn): FilesService => {
       (await ask({ paths, type: "delete" }, "deleted")).failed,
     extract: (path, onProgress) =>
       transferring({ path, type: "extract" }, onProgress),
-    keepThumbnail: async (path, picture) => {
-      await ask({ path, picture, type: "keep_thumbnail" }, "thumbnail_kept");
+    keepThumbnail: async (path, picture, changed) => {
+      await ask(
+        { changed, path, picture, type: "keep_thumbnail" },
+        "thumbnail_kept",
+      );
     },
     list: (folder) => ask({ folder, type: "list" }, "listing"),
     listTrash: () => ask({ type: "list_trash" }, "trash"),
@@ -224,8 +240,13 @@ export const spawnedFilesService = (spawn: Spawn): FilesService => {
       const { free, total } = await ask({ path, type: "space" }, "space");
       return { free, total };
     },
-    thumbnail: async (path) =>
-      (await ask({ path, type: "thumbnail" }, "thumbnail")).picture,
+    thumbnail: async (path) => {
+      const { changed, picture } = await ask(
+        { path, type: "thumbnail" },
+        "thumbnail",
+      );
+      return { changed, picture };
+    },
     transfer: transferring,
     trash: (paths, at) => ask({ at, paths, type: "trash" }, "moved"),
   };

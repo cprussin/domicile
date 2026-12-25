@@ -48,7 +48,7 @@ const Drawn = ({
   shown,
   size,
 }: Omit<Props, "thumbnails"> & {
-  onFrame: (picture: string) => void;
+  onFrame: (picture: string, changed: number) => void;
   shown: Thumbnail | undefined;
 }) => {
   switch (shown?.kind) {
@@ -75,7 +75,12 @@ const Drawn = ({
       return (
         <>
           <EntryIcon entry={entry} size={ICON_SIZES[size]} />
-          <VideoFrame file={shown.file} onFrame={onFrame} />
+          <VideoFrame
+            file={shown.file}
+            onFrame={(picture) => {
+              onFrame(picture, shown.changed);
+            }}
+          />
         </>
       );
     }

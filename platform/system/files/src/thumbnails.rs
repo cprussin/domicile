@@ -37,21 +37,21 @@ impl<'a> Thumbnails<'a> {
         Self { root }
     }
 
-    /// The PNG kept for the file at `path`, if the file has not changed since.
-    pub fn of(self, path: &Path) -> Result<Option<Vec<u8>>, FilesError> {
-        if path.starts_with(self.root) {
-            return Ok(None);
-        }
-        let changed = changed(path)?;
+    /// What is kept for the file at `path`.
+    pub fn of(self, path: &Path) -> Result<Found, FilesError> {
+        let changed = metadata(path)?.mtime();
         let name = name_of(&uri_of(path));
-        Ok(FOLDERS
+        let picture = FOLDERS
             .iter()
+            .filter(|_| !path.starts_with(self.root))
             .filter_map(|folder| read(self.root.join(folder).join(&name)).ok())
-            .find(|picture| says_changed(picture, &changed)))
+            .find(|picture| says_changed(picture, &changed.to_string()));
+        Ok(Found { changed, picture })
     }
 
-    /// Keeps `picture`, a PNG, as the thumbnail of the file at `path`.
-    pub fn keep(self, path: &Path, picture: &[u8]) -> Result<(), FilesError> {
+    /// Keeps `picture`, a PNG, as the thumbnail of the file at `path`,
+    /// drawn of it as it was when it said `changed`: it can have changed since.
+    pub fn keep(self, path: &Path, picture: &[u8], changed: i64) -> Result<(), FilesError> {
         let small = small_png(picture)?;
         if path.starts_with(self.root) {
             return Ok(());
@@ -69,7 +69,7 @@ impl<'a> Thumbnails<'a> {
             HALF_WRITTEN.fetch_add(1, Ordering::Relaxed)
         ));
         let kept = small
-            .written(&half, &uri, &changed(path)?)
+            .written(&half, &uri, &changed.to_string())
             .and_then(|()| Ok(rename(&half, folder.join(name))?));
         if kept.is_err() {
             // Gone already when it could not be made.
@@ -77,6 +77,15 @@ impl<'a> Thumbnails<'a> {
         }
         kept
     }
+}
+
+/// What is kept for a file.
+#[derive(Debug, PartialEq)]
+pub struct Found {
+    /// When the file changed, in seconds since 1970.
+    pub changed: i64,
+    /// Its PNG, if the file has not changed since.
+    pub picture: Option<Vec<u8>>,
 }
 
 /// Counts the thumbnails written, so no two are written in one place.
@@ -91,11 +100,6 @@ fn uri_of(path: &Path) -> String {
 
 fn name_of(uri: &str) -> String {
     format!("{}.png", md5_hex(uri.as_bytes()))
-}
-
-/// When the file at `path` changed, as a thumbnail says it.
-fn changed(path: &Path) -> std::io::Result<String> {
-    Ok(metadata(path)?.mtime().to_string())
 }
 
 /// Whether `picture` says its file changed at `changed`.
@@ -211,10 +215,15 @@ mod tests {
         let (root, photo) = (desk.path().join("kept"), desk.path().join("a photo.jpg"));
         let thumbnails = Thumbnails::kept_in(&root);
         change(&photo, 1000);
-        assert_eq!(thumbnails.of(&photo).expect("an answer"), None);
+        let none = Found {
+            changed: 1000,
+            picture: None,
+        };
+        assert_eq!(thumbnails.of(&photo).expect("an answer"), none);
 
-        thumbnails.keep(&photo, &png(2)).expect("kept");
-        let kept = thumbnails.of(&photo).expect("an answer").expect("one");
+        thumbnails.keep(&photo, &png(2), 1000).expect("kept");
+        let found = thumbnails.of(&photo).expect("an answer");
+        let kept = found.picture.expect("one");
         let info = png::Decoder::new(Cursor::new(kept))
             .read_info()
             .expect("a PNG")
@@ -223,7 +232,10 @@ mod tests {
         assert_eq!((info.width, info.height), (2, 2));
 
         change(&photo, 1001);
-        assert_eq!(thumbnails.of(&photo).expect("an answer"), None);
+        assert_eq!(thumbnails.of(&photo).expect("an answer").picture, None);
+        // One drawn of the file as it was before.
+        thumbnails.keep(&photo, &png(2), 1000).expect("kept");
+        assert_eq!(thumbnails.of(&photo).expect("an answer").picture, None);
     }
 
     #[test]
@@ -232,7 +244,7 @@ mod tests {
         let (root, photo) = (desk.path().join("kept"), desk.path().join("a photo.jpg"));
         change(&photo, 1000);
         Thumbnails::kept_in(&root)
-            .keep(&photo, &png(2))
+            .keep(&photo, &png(2), 1000)
             .expect("kept");
 
         let uri = format!("file://{}/a%20photo.jpg", desk.path().display());
@@ -265,7 +277,7 @@ mod tests {
         let (root, photo) = (desk.path().join("kept"), desk.path().join("a photo.jpg"));
         for picture in [b"GIF89a".to_vec(), png(257)] {
             assert!(matches!(
-                Thumbnails::kept_in(&root).keep(&photo, &picture),
+                Thumbnails::kept_in(&root).keep(&photo, &picture, 1000),
                 Err(FilesError::BadPicture(_))
             ));
         }
@@ -288,8 +300,10 @@ mod tests {
         let thumbnail = root.path().join("large.png");
         write(&thumbnail, png(2)).expect("a file");
         let thumbnails = Thumbnails::kept_in(root.path());
-        thumbnails.keep(&thumbnail, &png(2)).expect("an answer");
-        assert_eq!(thumbnails.of(&thumbnail).expect("an answer"), None);
+        thumbnails
+            .keep(&thumbnail, &png(2), 1000)
+            .expect("an answer");
+        assert_eq!(thumbnails.of(&thumbnail).expect("an answer").picture, None);
         assert_eq!(read_dir(root.path()).expect("it").count(), 1);
     }
 }

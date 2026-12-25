@@ -280,6 +280,11 @@
         {
           "type": "object",
           "properties": {
+            "changed": {
+              "description": "When the file changed, in seconds since 1970.",
+              "type": "integer",
+              "format": "int64"
+            },
             "picture": {
               "description": "A PNG in base64, if one is kept that is newer than the file.",
               "type": [
@@ -294,6 +299,7 @@
           },
           "required": [
             "type",
+            "changed",
             "picture"
           ]
         },
@@ -711,9 +717,13 @@
           ]
         },
         {
-          "description": "Keeps `picture`, a PNG of at most 256 pixels a side in base64, as the\nthumbnail of the file at `path`, for every app of the desk.",
+          "description": "Keeps `picture`, a PNG of at most 256 pixels a side in base64, as the\nthumbnail of the file at `path`, for every app of the desk. `changed` is\nwhat [`FilesReply::Thumbnail`] said before the picture was drawn.",
           "type": "object",
           "properties": {
+            "changed": {
+              "type": "integer",
+              "format": "int64"
+            },
             "path": {
               "type": "string"
             },
@@ -728,7 +738,8 @@
           "required": [
             "type",
             "path",
-            "picture"
+            "picture",
+            "changed"
           ]
         },
         {

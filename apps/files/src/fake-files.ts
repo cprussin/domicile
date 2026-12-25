@@ -80,7 +80,7 @@ export const fakeService = (
     return { cancel: () => undefined, done: Promise.resolve(true) };
   },
   space: () => Promise.resolve({ free: 12e9, total: 32e9 }),
-  thumbnail: () => Promise.resolve(undefined),
+  thumbnail: () => Promise.resolve({ changed: 0, picture: undefined }),
   transfer: () => ({ cancel: () => undefined, done: refuse() }),
   trash: refuse,
 });
