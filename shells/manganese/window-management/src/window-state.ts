@@ -1996,6 +1996,7 @@ const reduceAction = (
     case WindowActionKind.LauncherToggled: {
       return {
         ...state,
+        clipboardOpen: false,
         launcherLine: state.launcherOpen ? state.launcherLine : action.line,
         launcherOpen: !state.launcherOpen,
         overviewOpen: false,

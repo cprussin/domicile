@@ -3664,6 +3664,16 @@ describe("the clipboard panel", () => {
 
     expect(dismissed.clipboardOpen).toBe(false);
   });
+
+  it("gives way to the launcher", () => {
+    const state = reduce(
+      NO_WINDOWS,
+      WindowAction.ClipboardToggled(),
+      WindowAction.LauncherToggled(),
+    );
+
+    expect([state.clipboardOpen, state.launcherOpen]).toEqual([false, true]);
+  });
 });
 
 describe("the windows focused lately", () => {

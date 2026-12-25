@@ -1632,6 +1632,19 @@ describe("Shell", () => {
       expect(dialogBox()).toStrictEqual({ left: "1920px", width: "1280px" });
     });
 
+    it("gives the keyboard to the launcher as it opens", async () => {
+      await renderShell();
+      press("v", true);
+
+      press("space");
+
+      const launcher = await screen.findByRole("dialog", { name: "Open" });
+      await waitFor(() => {
+        expect(screen.getAllByRole("dialog")).toStrictEqual([launcher]);
+      });
+      expect(launcher.contains(document.activeElement)).toBe(true);
+    });
+
     it("puts the row that was picked back on the clipboard", async () => {
       // By id, never by text: the page may only choose among entries already
       // on the seat's clipboard.
