@@ -10,14 +10,15 @@ import { FakeDomicile } from "@domicile-desktop/sdk-react/fake-domicile";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import { AddressForm } from "./AddressForm";
-import { useDeskState } from "./desk";
+import { DeskProvider, useDeskState } from "./desk";
 import { WindowKind } from "./open-window";
 import { PagePane } from "./PagePane";
 
 const reported: unknown[] = [];
 
-const Shell = () =>
-  useDeskState().windows.map((window) =>
+const Shell = () => {
+  const desk = useDeskState();
+  const windows = desk.windows.map((window) =>
     window.kind === WindowKind.Page ? (
       <div data-window={window.id} key={window.id}>
         <PagePane
@@ -34,6 +35,8 @@ const Shell = () =>
       </div>
     ) : undefined,
   );
+  return <DeskProvider value={desk}>{windows}</DeskProvider>;
+};
 
 const page = (fields: Parameters<FakeDesktop["openBrowser"]>[1] = {}) => {
   const fake = new FakeDesktop();
@@ -96,6 +99,27 @@ describe("PagePane", () => {
     fireEvent.change(address, { target: { value: "nixos.org" } });
     fireEvent.submit(address);
     expect(view.getAttribute("src") ?? view.src).toBe("https://nixos.org");
+  });
+
+  it("gives the page the keyboard back once its question is answered", () => {
+    const { view } = page();
+    // happy-dom focuses only what has a tabindex.
+    view.tabIndex = -1;
+    act(() => {
+      view.dispatchEvent(
+        Object.assign(new Event(WEBVIEW_DIALOG_EVENT, { cancelable: true }), {
+          accept: () => undefined,
+          defaultValue: "",
+          dialogType: "alert",
+          dismiss: () => undefined,
+          message: "Hello",
+          origin: "https://example.com",
+        }),
+      );
+    });
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(view).toHaveFocus();
   });
 
   it("puts the caret in the address on Ctrl+L", () => {
