@@ -181,6 +181,8 @@ const promptQuestion = (prompt: PromptRequest): Question => {
     details,
     dismiss: prompt.dismiss,
     fields: promptFields(prompt),
+    // A PIN is typed, so nothing is allowed by a stray Enter.
+    grants: prompt.kind !== "bluetooth-pin",
     message,
     others: [{ label: no, run: prompt.dismiss }],
     title,
@@ -252,6 +254,7 @@ const permissionQuestion = (request: PermissionRequest): Question => ({
   ),
   dismiss: request.dismiss,
   fields: [],
+  grants: true,
   message: "",
   others: [
     { label: "Not now", run: request.dismiss },
@@ -278,6 +281,7 @@ const deviceQuestion = (request: DeviceRequest): Question => {
               })),
             ),
           ],
+    grants: true,
     message: deviceMessage(request.devices),
     others: [{ label: "Cancel", run: request.cancel }],
     title: request.title,
@@ -316,6 +320,7 @@ const appQuestion = (request: ExternalAppRequest): Question => ({
         }),
       ]
     : [],
+  grants: true,
   message: "",
   others: [{ label: "Cancel", run: request.dismiss }],
   title: `${siteNamed(request.origin)} wants to open an app`,

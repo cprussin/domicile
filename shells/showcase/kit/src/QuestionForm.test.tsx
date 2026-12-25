@@ -5,10 +5,11 @@ import { QuestionForm } from "./QuestionForm";
 import type { Question, Values } from "./question";
 import { Field } from "./question";
 
-const asked = (fields: Partial<Question> = {}) => {
+const asked = (fields: Partial<Question> = {}, active = true) => {
   const calls: unknown[] = [];
   render(
     <QuestionForm
+      active={active}
       question={{
         details: ["/home/ada/map.svg"],
         dismiss: () => {
@@ -90,5 +91,20 @@ describe("QuestionForm", () => {
   it("starts in its first field, or on yes", () => {
     asked();
     expect(screen.getByRole("button", { name: "Allow" })).toHaveFocus();
+  });
+
+  it("starts on no button or field where yes grants something", () => {
+    asked({
+      fields: [
+        Field.Toggle({ initial: "", label: "Always", name: "remember" }),
+      ],
+      grants: true,
+    });
+    expect(screen.getByRole("dialog")).toHaveFocus();
+  });
+
+  it("leaves the keyboard alone in a window the user is not in", () => {
+    asked({}, false);
+    expect(document.body).toHaveFocus();
   });
 });
