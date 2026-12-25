@@ -65,6 +65,7 @@ use smithay::wayland::{
 };
 use tracing::{debug, error, info, warn};
 
+mod accepting;
 mod activation;
 mod agent_seats;
 mod anchors;
@@ -192,6 +193,7 @@ mod windows;
 mod xdg_foreign;
 mod xdg_shell;
 
+use crate::accepting::{Accepting, Maker};
 use crate::dev_switches::dev_switch;
 use crate::engine_session::EngineSession;
 use crate::frame_callbacks::FrameCallbacks;
@@ -1544,9 +1546,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // Accept on the sockets bound above.
     let handle = event_loop.handle();
-    handle.insert_source(source, move |stream, _, data: &mut CalloopData| {
-        accept_app_client(data.display.handle(), stream, None);
-    })?;
+    handle.insert_source(
+        Accepting::new(source, Maker::Compositor),
+        move |stream, _, data: &mut CalloopData| {
+            accept_app_client(data.display.handle(), stream, None);
+        },
+    )?;
     handle.insert_source(chrome_source, move |stream, _, data: &mut CalloopData| {
         data.display
             .handle()

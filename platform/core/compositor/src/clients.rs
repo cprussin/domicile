@@ -18,6 +18,7 @@ use tracing::debug;
 
 use domicile_protocol::{Owner, Sandbox};
 
+use crate::accepting::{Accepting, Maker};
 use crate::peer_process::peer_owner;
 use crate::{grepped, CalloopData, DomicileCompositor};
 
@@ -92,9 +93,11 @@ pub fn accept_app_client(mut display: DisplayHandle, stream: UnixStream, sandbox
     };
     // Pairs with `spawning client` to time a launch.
     debug!(pid = owner.pid, "{}", grepped::ARRIVED);
-    display
-        .insert_client(stream, Arc::new(ClientState::app(owner)))
-        .expect("failed to insert client");
+    if let Err(err) = display.insert_client(stream, Arc::new(ClientState::app(owner))) {
+        // The kernel limits what one user may watch. The stream is dropped, so
+        // the client sees its connection close.
+        tracing::error!(%err, "a client's connection would not be watched; refusing it");
+    }
 }
 
 /// The process that connected `surface`'s client.
@@ -129,11 +132,12 @@ impl SecurityContextHandler for DomicileCompositor {
             instance_id: context.instance_id,
         };
         debug!(?sandbox, "a sandbox opened a listener");
-        let listening =
-            self.loop_handle
-                .insert_source(source, move |stream, _, data: &mut CalloopData| {
-                    accept_app_client(data.display.handle(), stream, Some(sandbox.clone()));
-                });
+        let listening = self.loop_handle.insert_source(
+            Accepting::new(source, Maker::Sandbox),
+            move |stream, _, data: &mut CalloopData| {
+                accept_app_client(data.display.handle(), stream, Some(sandbox.clone()));
+            },
+        );
         if let Err(err) = listening {
             // Dropping the source closes the listener, so the sandbox's
             // clients fail to connect rather than connect unmarked.
