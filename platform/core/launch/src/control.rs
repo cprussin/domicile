@@ -1154,7 +1154,8 @@ fn told_of_a_browser_window(
 /// Shoots the desk into `file` with `shoot_desk`. With `hide_private`, asks
 /// where private windows are before and after, and blacks out both, so one
 /// that moves meanwhile stays hidden. Refused when nobody can say where they
-/// are.
+/// are. The shot is made in a directory of its own beside `file`, and moves
+/// there once they are hidden.
 fn shot_of_the_desk(
     desktop: &Desktop,
     file: &Path,
@@ -1168,13 +1169,19 @@ fn shot_of_the_desk(
     let unknown = |why: String| {
         format!("no screenshot: where private windows are drawn is unknown, so they can't be hidden: {why}")
     };
+    let unwritten =
+        |why: std::io::Error| format!("cannot write the shot {}: {why}", file.display());
     let before = (desktop.private_areas)().map_err(unknown)?;
-    let shot = (desktop.shoot_desk)(file, fit, area)?;
+    let beside =
+        tempfile::tempdir_in(file.parent().unwrap_or(Path::new("/"))).map_err(unwritten)?;
+    let unhidden = beside.path().join("desk.png");
+    let shot = (desktop.shoot_desk)(&unhidden, fit, area)?;
     let after = (desktop.private_areas)().map_err(unknown)?;
     let areas = [before, after].concat();
     if !areas.is_empty() {
-        private_shots::hide_private(file, &shot, &areas)?;
+        private_shots::hide_private(&unhidden, &shot, &areas)?;
     }
+    std::fs::rename(&unhidden, file).map_err(unwritten)?;
     Ok(shot)
 }
 

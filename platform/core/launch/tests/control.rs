@@ -2115,6 +2115,45 @@ fn a_desk_shot_hiding_private_windows_is_refused_when_nobody_can_say_where_they_
 }
 
 #[test]
+fn a_refused_desk_shot_hiding_private_windows_leaves_what_was_there() {
+    let scratch = tempfile::tempdir().expect("a scratch directory");
+    let file = scratch.path().join("desk.png");
+    std::fs::write(&file, "the last shot").expect("it is written");
+    let asked = Cell::new(0);
+    let answered = reply_to(
+        &format!(
+            "{{\"type\":\"shoot_desk\",\"file\":{:?},\"fit\":200,\"hide_private\":true}}",
+            file.display().to_string()
+        ),
+        &Desktop {
+            private_areas: &|| {
+                asked.set(asked.get() + 1);
+                match asked.get() {
+                    1 => Ok(Vec::new()),
+                    _ => Err("the engine is gone".to_string()),
+                }
+            },
+            shoot_desk: &|written, _, _| {
+                white_png(written, 200, 100);
+                Ok(DeskShot {
+                    place: DeskRect {
+                        position: (0, 0),
+                        size: (400, 200),
+                    },
+                    width: 200,
+                    height: 100,
+                })
+            },
+            ..nothing_dialed()
+        },
+    );
+    assert!(matches!(answered, Response::Refused { .. }), "{answered:?}");
+    assert_eq!(std::fs::read(&file).expect("it is there"), b"the last shot");
+    let left = std::fs::read_dir(scratch.path()).expect("it lists").count();
+    assert_eq!(left, 1);
+}
+
+#[test]
 fn a_desk_shot_says_what_it_shows() {
     let shot = DeskShot {
         place: DeskRect {
