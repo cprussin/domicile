@@ -500,6 +500,11 @@ const copiesOf = (typed: string, printer: Printer): number | undefined => {
     : undefined;
 };
 
-/** A file name for a PDF of `title`: no slashes, and `Document` when blank. */
-const pdfName = (title: string): string =>
-  `${title.trim() === "" ? "Document" : title.replaceAll("/", "-")}.pdf`;
+/**
+ * A file name for a PDF of `title`, which may end in `.pdf` already: no
+ * slashes, and `Document` when blank.
+ */
+const pdfName = (title: string): string => {
+  const name = title.replace(/\.pdf$/i, "");
+  return `${name.trim() === "" ? "Document" : name.replaceAll("/", "-")}.pdf`;
+};

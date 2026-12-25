@@ -221,6 +221,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Starting a new share no longer hangs every dialog.
 - Closing a browser window while you pick what to share or screenshot no longer picks a different window.
 - Sharing part of a window shares the part you picked.
+- Picking one window to share with an app that takes several no longer shares the whole desk too.
 - A screenshot taken while a monitor changes size no longer crashes the desktop.
 - Sharing a background tab keeps a steady 60 frames a second without loading the computer.
 - Sharing a monitor sends no more frames a second than the monitor refreshes.
@@ -254,6 +255,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Many notifications waiting, or coming at once, no longer freeze the desktop.
 - Notifications that come while the desktop starts show once it's up, instead of only waiting under the bell.
 - A full disk no longer empties your config, or makes the desktop forget the agents and apps you allowed.
+- Save to PDF no longer names a file `Bill.pdf.pdf`.
+- Picking another printer in the Print dialog keeps the pages and copies you typed, instead of printing everything.
 - Choosing a file in a short window, or on a small monitor beside a tall one, no longer hides Open and Cancel.
 - The Wi-Fi panel keeps the password you're typing when the network changes, and joins WPA3-only networks.
 - Clearing the last downloads closes the downloads panel smoothly instead of blinking it away.
