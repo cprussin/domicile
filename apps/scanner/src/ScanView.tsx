@@ -28,7 +28,7 @@ import { PresetList } from "./PresetList";
 import type { PageFiles } from "./page-files";
 import { plural } from "./plural";
 import type { Preset } from "./presets";
-import { DOCUMENT_PRESET, PRESETS, presetNamed } from "./presets";
+import { DOCUMENT_PRESET, PRESETS } from "./presets";
 import { ScannedStrip } from "./ScannedStrip";
 import type { KeepUnsaved } from "./save-options";
 import { saveRows } from "./save-options";
@@ -260,11 +260,7 @@ export const ScanView = ({
                 session.choose(session.preset);
               }}
               onSave={(name) => {
-                const preset = presetNamed(name, settings, crypto.randomUUID());
-                onOwnPresets([...ownPresets, preset]);
-                session.choose(preset);
-                // The preset lacks the password, which these pages still get.
-                session.change({ save: settings.save });
+                onOwnPresets([...ownPresets, session.makePreset(name)]);
               }}
             />
           )}
