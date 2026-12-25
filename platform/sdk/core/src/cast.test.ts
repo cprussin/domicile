@@ -402,16 +402,20 @@ describe("casting", () => {
       });
     });
 
-    it("answers its capture's repeated request while it runs", async () => {
+    it("leaves an unnamed application's request to it once its backend asked", async () => {
       const { cast, fake } = desk();
       fake.set({ displays: [display("left"), display("virtual-1")] });
-      void cast.start(new FakeBackend(), TV, CastMode.Extend);
+      const backend = new FakeBackend();
+      const started = cast.start(backend, TV, CastMode.Extend);
       await settle();
       const host = desktop(fake.host);
       const request = screenCast("", ["left", "virtual-1"]);
       const first = claimCastRequest(host, request);
+      backend.take();
+      taken(await started);
 
-      expect(claimCastRequest(host, request)).toEqual(first);
+      expect(first?.kind).toBe(CastClaimKind.Answered);
+      expect(claimCastRequest(host, request)).toBeUndefined();
     });
 
     it("answers one repeated request, and no third", async () => {
@@ -447,7 +451,7 @@ describe("casting", () => {
     it("answers nothing more once it ends", async () => {
       const { cast, fake } = desk();
       fake.set({ displays: [display("left"), display("virtual-1")] });
-      const backend = new FakeBackend();
+      const backend = anyApplication();
       const started = cast.start(backend, TV, CastMode.Extend);
       await settle();
       const host = desktop(fake.host);
@@ -468,10 +472,10 @@ describe("casting", () => {
       });
       const host = desktop(fake.host);
       const sources = ["left", "virtual-1", "virtual-2"];
-      void cast.start(new FakeBackend(), TV, CastMode.Extend);
+      void cast.start(anyApplication(), TV, CastMode.Extend);
       await settle();
       claimCastRequest(host, screenCast("", sources));
-      void cast.start(new FakeBackend(), TV, CastMode.Extend);
+      void cast.start(anyApplication(), TV, CastMode.Extend);
       await settle();
 
       expect(claimCastRequest(host, screenCast("", sources))).toEqual({
@@ -493,10 +497,10 @@ describe("casting", () => {
       });
       const host = desktop(fake.host);
       const sources = ["left", "virtual-1", "virtual-2"];
-      void cast.start(new FakeBackend(), TV, CastMode.Extend);
+      void cast.start(anyApplication(), TV, CastMode.Extend);
       await settle();
       claimCastRequest(host, screenCast("", sources));
-      void cast.start(new FakeBackend(), TV, CastMode.Extend);
+      void cast.start(anyApplication(), TV, CastMode.Extend);
       await settle();
       claimCastRequest(host, screenCast("", sources));
 

@@ -130,9 +130,10 @@ type Waiting = {
   ) => CastClaim;
   /**
    * Whether the cast answers one repeated request, from the application whose
-   * request it claimed first. Chromium's mirroring asks the portal a second
-   * time within a second of the first, and ends the cast when that request is
-   * refused.
+   * request it claimed first. Chromium's mirroring, which cannot name its
+   * application, asks the portal a second time within a second of the first,
+   * and ends the cast when that request is refused. A backend that names its
+   * application asks once.
    */
   again: boolean;
   /** The application whose request the cast claimed first, once it has. */
@@ -166,9 +167,9 @@ export const casting = (
 /**
  * What the shell does with `request` on `domicile`: `undefined` when no cast
  * asked for it, so it is an application's. A cast that has not had a request
- * claims it first. Otherwise an extending cast answers one repeated request
- * from the application it answered first, if it is the only cast waiting on
- * that application.
+ * claims it first. Otherwise an extending cast whose backend cannot name its
+ * application answers one repeated request from the application it answered
+ * first, if it is the only cast waiting on that application.
  */
 export const claimCastRequest = (
   domicile: object,
@@ -370,7 +371,7 @@ const deskOf = (
                 mode,
                 silent,
                 {
-                  again: true,
+                  again: backend.appId === undefined,
                   appId: backend.appId,
                   claim: (request) =>
                     answerWith(request.body.sources, monitor.output, silent),
