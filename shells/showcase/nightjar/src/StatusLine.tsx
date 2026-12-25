@@ -1,4 +1,5 @@
 import type { Box } from "@domicile-desktop/sdk/desktop/windows";
+import { BarMenuButtons } from "@domicile-desktop/showcase-kit/bar-menus";
 import { useClock } from "@domicile-desktop/showcase-kit/clock";
 import type { Readouts } from "@domicile-desktop/showcase-kit/readouts";
 
@@ -81,6 +82,7 @@ export const StatusLine = ({
       {facts.map((fact) => (
         <span key={fact}>{fact}</span>
       ))}
+      <BarMenuButtons above by={box.height} />
       <time className="name" dateTime={now.toISOString()}>
         {now
           .toLocaleString("en-US", {

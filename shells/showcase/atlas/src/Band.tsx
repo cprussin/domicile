@@ -1,4 +1,5 @@
 import type { Box } from "@domicile-desktop/sdk/desktop/windows";
+import { BarMenuButtons } from "@domicile-desktop/showcase-kit/bar-menus";
 import { useClock } from "@domicile-desktop/showcase-kit/clock";
 import type { Readouts } from "@domicile-desktop/showcase-kit/readouts";
 
@@ -74,6 +75,7 @@ export const Band = ({
         <button onClick={onWhole} type="button">
           {whole ? "Go back" : "Whole map"}
         </button>
+        <BarMenuButtons by={BAND} />
         {messages === 0 ? undefined : (
           <button onClick={onMessages} type="button">
             {messages === 1 ? "1 message" : `${messages} messages`}

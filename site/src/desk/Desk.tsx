@@ -1,14 +1,19 @@
 "use client";
 
-import { Ok } from "@cprussin/option-result";
+import { Ok, Some } from "@cprussin/option-result";
+import type { Shell } from "@domicile-desktop/sdk/shell";
 import type { DbusSignal, Listened } from "@domicile-desktop/sdk/system";
+import { WEBVIEW_FOCUS_REQUEST_EVENT } from "@domicile-desktop/sdk/webview-element";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { css } from "../../styled-system/css";
-import { watchChapters } from "./chapter-watch";
+import { chapterWindow, watchChapters } from "./chapter-watch";
+import { DesktopMenu, desktopMenu } from "./DesktopMenu";
+import type { Desktop } from "./desktops";
 import { fakeScreen } from "./fake-screen";
 import { heading, LANDS_WITHIN } from "./heading";
-import { siteApps, siteLaunch } from "./site-apps";
+import { loadShowcase } from "./showcase";
+import { siteApps, siteLaunch, siteTerminal } from "./site-apps";
 import { siteBar } from "./site-bar";
 import { standInForWindows, TERMINAL } from "./stand-ins";
 import { Tour } from "./Tour";
@@ -17,6 +22,8 @@ import { useTourKeys } from "./tour-keys";
 type Props = {
   /** Each chapter's page, in order: one workspace each. */
   chapters: readonly { slug: string; title: string }[];
+  /** Which desktop runs the desk. */
+  desktop: Desktop;
   /** Back to the plain page, for good. */
   onLeave: () => void;
   /** Back to the plain page, this once: the desk didn't boot. */
@@ -35,7 +42,13 @@ type Driver = { goTo: (index: number) => void };
  * Manganese, for real, on a pretend computer: each chapter's page in a
  * browser window on a workspace of its own.
  */
-export const Desk = ({ chapters, onLeave, onFail, onReady }: Props) => {
+export const Desk = ({
+  chapters,
+  desktop,
+  onLeave,
+  onFail,
+  onReady,
+}: Props) => {
   const root = useRef<HTMLDivElement>(null);
   const driver = useRef<Driver>(undefined);
   const [ready, setReady] = useState(false);
@@ -99,7 +112,7 @@ export const Desk = ({ chapters, onLeave, onFail, onReady }: Props) => {
     if (mountedIn === null) {
       throw new Error("desk: nothing to mount manganese in");
     } else {
-      return boot(mountedIn, chapters, {
+      return boot(mountedIn, chapters, desktop, {
         onBooted: booted,
         onChapter: chapterShown,
         onFail,
@@ -107,7 +120,7 @@ export const Desk = ({ chapters, onLeave, onFail, onReady }: Props) => {
         onReady: up,
       });
     }
-  }, [chapters, onLeave, onFail, up, booted, chapterShown]);
+  }, [chapters, desktop, onLeave, onFail, up, booted, chapterShown]);
   useTourKeys(ready, (step) => {
     go(current + step);
   });
@@ -120,7 +133,8 @@ export const Desk = ({ chapters, onLeave, onFail, onReady }: Props) => {
           current={current}
           onGo={go}
           onTipDone={tipDone}
-          tip={tip}
+          // Only Manganese numbers its workspaces in the bar.
+          tip={tip && desktop === "manganese"}
         />
       ) : undefined}
     </>
@@ -128,12 +142,13 @@ export const Desk = ({ chapters, onLeave, onFail, onReady }: Props) => {
 };
 
 /**
- * Runs manganese in `mountedIn`, then opens the chapters; returns how to stop
- * driving it. Manganese itself stays until the page reloads.
+ * Runs `desktop` in `mountedIn`, then opens the chapters; returns how to stop
+ * driving it. The desktop itself stays until the page reloads.
  */
 const boot = (
   mountedIn: HTMLElement,
   chapters: Props["chapters"],
+  desktop: Desktop,
   {
     onBooted,
     onChapter,
@@ -159,66 +174,61 @@ const boot = (
     chapters.map(({ slug }) => slug),
     onChapter,
   );
-  Promise.all([
-    import("@domicile-desktop/manganese"),
-    import("@domicile-desktop/sdk/fake-desktop"),
-  ])
-    .then(
-      async ([
-        { DEFAULT_BAR, runManganese },
-        { FakeDesktop, fakeListening },
-      ]) => {
-        // Strict mode's first run stops before the imports land.
-        if (!stopped) {
-          const fake = new FakeDesktop();
-          pageOf = (window) =>
-            fake.domicile.browser.windows?.find(({ id }) => id === window)?.url;
-          fake.set({ displays: { list: [fakeScreen()] } });
-          const goTo = (index: number) => {
+  import("@domicile-desktop/sdk/fake-desktop")
+    .then(async ({ FakeDesktop, fakeListening }) => {
+      // Strict mode's first run stops before the imports land.
+      if (!stopped) {
+        const fake = new FakeDesktop();
+        pageOf = (window) =>
+          fake.domicile.browser.windows?.find(({ id }) => id === window)?.url;
+        fake.set({ displays: { list: [fakeScreen()] } });
+        const goTo = (index: number) => {
+          const slug = chapters[index]?.slug;
+          if (desktop === "manganese") {
             fake.press(`Meta+${(index + 1).toString()}`);
-          };
-          fake.answer("apps.installed", () => Ok(siteApps(chapters)));
-          // The launcher waits on the icon theme, which a pretend computer has
-          // none of: no signal ever comes, and nothing is set. Anything else
-          // asked of D-Bus stays unanswered, as it was.
-          fake.answer(
-            "dbus.match",
-            fakeListening<Listened<DbusSignal>>().answer,
-          );
-          fake.answer("dbus.call", ({ member }) =>
-            member === "ReadAll"
-              ? Ok({ body: [{}], signature: "a{sa{sv}}" })
-              : new Promise<never>(() => undefined),
-          );
-          fake.answer("processes.launch", (argv) => {
-            const known = siteLaunch(argv, chapters, {
-              goTo,
-              open: (url) => {
-                window.open(url, "_blank", "noopener");
-              },
-              terminal: () => {
-                goTo(0);
-              },
-            });
-            if (!known) {
-              // biome-ignore lint/suspicious/noConsole: a pretend computer runs nothing else
-              console.error("desk: nothing here runs", argv);
-            }
+          } else if (slug !== undefined) {
+            // Each desktop goes to a window its own way: its page asks.
+            chapterWindow(mountedIn, slug)?.dispatchEvent(
+              new Event(WEBVIEW_FOCUS_REQUEST_EVENT),
+            );
+          }
+        };
+        fake.answer("apps.installed", () => Ok(siteApps(chapters)));
+        // A shell's own way to a terminal is the launcher's.
+        fake.answer("apps.terminal", () => Ok(Some([...siteTerminal])));
+        // The launcher waits on the icon theme, which a pretend computer has
+        // none of: no signal ever comes, and nothing is set. Anything else
+        // asked of D-Bus stays unanswered, as it was.
+        fake.answer("dbus.match", fakeListening<Listened<DbusSignal>>().answer);
+        fake.answer("dbus.call", ({ member }) =>
+          member === "ReadAll"
+            ? Ok({ body: [{}], signature: "a{sa{sv}}" })
+            : new Promise<never>(() => undefined),
+        );
+        fake.answer("processes.launch", (argv) => {
+          const known = siteLaunch(argv, chapters, {
+            goTo,
+            open: (url) => {
+              window.open(url, "_blank", "noopener");
+            },
+            terminal: () => {
+              goTo(0);
+            },
           });
-          runManganese({
-            bar: siteBar(
-              DEFAULT_BAR,
-              <SiteLinks key="site" onLeave={onLeave} />,
-            ),
-            // Sites and `!` tags open nothing in a web page: it offers what does.
-            launcherHint:
-              "Open a chapter, the terminal, Install, Docs or GitHub",
-          })(mountedIn, fake.domicile);
+          if (!known) {
+            // biome-ignore lint/suspicious/noConsole: a pretend computer runs nothing else
+            console.error("desk: nothing here runs", argv);
+          }
+        });
+        const mount = await shellFor(desktop, onLeave);
+        // Strict mode's first run stops before the desktop loads.
+        if (!stopped) {
+          mount(mountedIn, fake.domicile);
           resize = () => {
             fake.set({ displays: { list: [fakeScreen()] } });
           };
           window.addEventListener("resize", resize);
-          await openChapters(fake, chapters);
+          await openChapters(fake, chapters, desktop);
           await Promise.race([
             framesLoaded().then(() => settled(mountedIn)),
             // A page that never loads, or a motion that never ends, mustn't
@@ -230,11 +240,11 @@ const boot = (
             onReady();
           }
         }
-      },
-    )
+      }
+    })
     .catch((error: unknown) => {
       // biome-ignore lint/suspicious/noConsole: the plain page stands in, so say why
-      console.error("desk: manganese didn't boot", error);
+      console.error("desk: the desktop didn't boot", error);
       onFail();
     });
   return () => {
@@ -261,6 +271,7 @@ type Fake = InstanceType<
 const openChapters = async (
   fake: Fake,
   chapters: Props["chapters"],
+  desktop: Desktop,
 ): Promise<void> => {
   const later = () => new Promise((resolve) => setTimeout(resolve, 50));
   for (const [index, { slug, title }] of chapters.entries()) {
@@ -272,7 +283,7 @@ const openChapters = async (
     }
     fake.openBrowser(`${window.location.origin}/desk/${slug}`, { title });
     await later();
-    if (index === 0) {
+    if (index === 0 && desktop === "manganese") {
       // Side by side, so the desk opens on two windows.
       fake.press("Meta+e");
       await later();
@@ -298,9 +309,33 @@ const settled = async (element: HTMLElement): Promise<void> => {
   );
 };
 
+/**
+ * `desktop`, ready to mount, with the site's links and the choice of desktop
+ * in its bar.
+ */
+const shellFor = async (
+  desktop: Desktop,
+  onLeave: () => void,
+): Promise<Shell> => {
+  if (desktop === "manganese") {
+    const { DEFAULT_BAR, runManganese } = await import(
+      "@domicile-desktop/manganese"
+    );
+    return runManganese({
+      bar: siteBar(DEFAULT_BAR, <SiteLinks key="site" onLeave={onLeave} />),
+      // Sites and `!` tags open nothing in a web page: it offers what does.
+      launcherHint: "Open a chapter, the terminal, Install, Docs or GitHub",
+    });
+  } else {
+    const { shellWith } = await loadShowcase(desktop);
+    return shellWith({ barMenus: [desktopMenu(desktop, onLeave)] });
+  }
+};
+
 /** The site's own links, in the bar. */
 const SiteLinks = ({ onLeave }: { onLeave: () => void }) => (
   <span className={linksStyles}>
+    <DesktopMenu current="manganese" />
     <a href="/docs">Docs</a>
     <a href="https://github.com/cprussin/domicile">GitHub</a>
     <button onClick={onLeave} type="button">

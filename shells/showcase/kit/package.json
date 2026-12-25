@@ -36,6 +36,7 @@
   "exports": {
     "./AddressForm": "./src/AddressForm.tsx",
     "./AppView": "./src/AppView.tsx",
+    "./bar-menus": "./src/bar-menus.tsx",
     "./clock": "./src/clock.ts",
     "./desk": "./src/desk.tsx",
     "./dialog-theme": "./src/dialog-theme.ts",

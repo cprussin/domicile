@@ -496,6 +496,17 @@ body {
   color: var(--text);
 }
 
+/* A menu the page adds to the status line, which rises from it */
+
+.status [data-menu] {
+  color: var(--text);
+}
+
+.desk .status [data-menu] button:is(:hover, :focus-visible) {
+  background: var(--text);
+  color: var(--background);
+}
+
 .status [data-urgent="true"] {
   animation: ring 480ms step-end infinite;
 }

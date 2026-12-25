@@ -5,7 +5,7 @@ import { privateMark } from "./private-mark";
 
 /** A menu at its click, closed by a press outside it or Escape. */
 export const ShownMenuList = ({ menu }: { menu: ShownMenu }) => {
-  const { at, close, groups } = menu;
+  const { above = false, at, close, groups } = menu;
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     list.current?.querySelector<HTMLElement>("button:enabled")?.focus();
@@ -28,7 +28,11 @@ export const ShownMenuList = ({ menu }: { menu: ShownMenu }) => {
       }}
       ref={list}
       role="menu"
-      style={{ left: at.x, position: "absolute", top: at.y }}
+      style={{
+        left: at.x,
+        position: "absolute",
+        ...(above ? { bottom: at.y } : { top: at.y }),
+      }}
       tabIndex={-1}
     >
       {groups.map((group) => (
