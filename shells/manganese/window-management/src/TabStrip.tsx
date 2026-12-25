@@ -11,6 +11,7 @@ import type { Restack } from "./restacking";
 import { StripButtons } from "./StripButtons";
 import { StripEnd } from "./StripEnd";
 import { SlidingScreen } from "./sliding-screen";
+import { tabButtonStyles } from "./tab-button-styles";
 import { TabRailContext } from "./tab-rail-context";
 import type { Aim, DropTargets } from "./tiled/aim";
 import { TitleControlsContext } from "./title-controls";
@@ -283,7 +284,7 @@ const AfterTabs = ({
   return (
     // A press here must not drag the group.
     <span
-      className={afterTabsStyles}
+      className={cx(afterTabsStyles, tabButtonStyles)}
       data-after-tabs
       data-divided={divided || undefined}
       onPointerDown={(event) => {

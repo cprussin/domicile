@@ -19,6 +19,7 @@ import { CROSSING, raised } from "./placement";
 import type { Rect } from "./rect";
 import type { Restack } from "./restacking";
 import { SlidingScreen } from "./sliding-screen";
+import { tabButtonStyles } from "./tab-button-styles";
 import { TabContext } from "./tab-context";
 import { TitleControlsContext } from "./title-controls";
 import type { TitleFocus } from "./title-focus";
@@ -390,7 +391,7 @@ export const TitleBar = ({
         retarget the click to the bar.
       */}
           <span
-            className={controlStyles}
+            className={cx(controlStyles, tabButtonStyles)}
             onPointerDown={(event) => {
               event.stopPropagation();
             }}
