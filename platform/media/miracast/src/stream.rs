@@ -63,8 +63,10 @@ impl Encoder {
 /// as the shell would.
 pub fn pipeline(target: &Target, encoder: Encoder) -> Vec<String> {
     let mode = target.negotiated.mode;
+    // A still picture is repeated every frame: `videorate` holds each frame
+    // until the next, and `mpegtsmux` holds the sound with it.
     let video = format!(
-        "pipewiresrc fd={PIPEWIRE_FD} path={node} do-timestamp=true keepalive-time=1000 \
+        "pipewiresrc fd={PIPEWIRE_FD} path={node} do-timestamp=true keepalive-time={keepalive} \
          ! videoconvert ! videoscale ! videorate \
          ! video/x-raw,format=NV12,width={width},height={height},framerate={fps}/1,pixel-aspect-ratio=1/1 \
          ! {encoder} \
@@ -72,6 +74,7 @@ pub fn pipeline(target: &Target, encoder: Encoder) -> Vec<String> {
          ! video/x-h264,stream-format=byte-stream,alignment=au,profile=constrained-baseline \
          ! queue ! mux.",
         node = target.node,
+        keepalive = 1000 / mode.fps,
         width = mode.width,
         height = mode.height,
         fps = mode.fps,
@@ -152,6 +155,15 @@ mod tests {
         );
         assert!(arguments.contains("udpsink host=192.168.49.10 port=1028"));
         assert!(arguments.contains("avenc_aac"));
+    }
+
+    #[test]
+    fn repeats_a_still_picture_every_frame() {
+        let mut target = target(true);
+        assert!(pipeline(&target, Encoder::X264).contains(&"keepalive-time=33".to_string()));
+
+        target.negotiated.mode.fps = 60;
+        assert!(pipeline(&target, Encoder::X264).contains(&"keepalive-time=16".to_string()));
     }
 
     #[test]
