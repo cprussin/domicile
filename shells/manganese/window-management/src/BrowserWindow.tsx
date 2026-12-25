@@ -463,7 +463,9 @@ export const BrowserWindow = ({
   const pagePicker = usePickerRequest(view);
   const [pagePickerBox, setPagePickerBox] = useState<HTMLElement | null>(null);
   // Why the page shows nothing: a failed load or a crash, which the shell
-  // draws over the blank page; and its first answer, to focus.
+  // draws over the blank page; and its first answer, to focus. Not
+  // always a fault: Claude Desktop ends its window's page to save memory while
+  // its chat view covers it.
   const problem = usePageProblem(view);
   const [problemBox, setProblemBox] = useState<HTMLElement | null>(null);
   // Whether the user is picking elements of the page, and the note they write
@@ -483,7 +485,8 @@ export const BrowserWindow = ({
     }
   }
   // What the page waits on, which takes the keyboard while it is open. So does
-  // the pick mode's note.
+  // the pick mode's note. The page's problem takes it only from the page: an
+  // app's view the user works in may cover the problem.
   const waiting =
     pickerBox ??
     appBoxButton ??
@@ -493,7 +496,7 @@ export const BrowserWindow = ({
     identityBox ??
     appAskBox ??
     pagePickerBox ??
-    problemBox ??
+    (pageFocus === view ? problemBox : null) ??
     pickNote;
 
   // Focuses an element in this window without reporting it as a user reach.
@@ -1178,12 +1181,7 @@ export const BrowserWindow = ({
             // See `window`.
             window={window}
           />
-          <PageViews
-            domicile={domicile}
-            onReach={onReach}
-            unclickable={unclickable}
-            window={window}
-          />
+          {/* Under the app's views, as the page it stands in for is. */}
           {problem !== undefined && (
             <PageProblem
               canGoBack={canGoBack}
@@ -1202,6 +1200,12 @@ export const BrowserWindow = ({
               ref={setProblemBox}
             />
           )}
+          <PageViews
+            domicile={domicile}
+            onReach={onReach}
+            unclickable={unclickable}
+            window={window}
+          />
           {pagePicker !== undefined && (
             <PickerAsk
               // A new picker per request, so each starts at the page's value.
