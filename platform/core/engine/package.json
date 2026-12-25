@@ -400,6 +400,7 @@
         "scripts/guard-profile-routing.js": 2,
         "scripts/guard-reopen-closed.js": 2,
         "scripts/guard-shell-local-network.js": 1,
+        "scripts/guard-shell-opens-no-window.js": 2,
         "scripts/guard-shell-package.js": 1,
         "scripts/guard-shell-pdf.js": 1,
         "scripts/guard-shell-script-src.js": 1,

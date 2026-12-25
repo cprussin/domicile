@@ -251,6 +251,7 @@ TOGETHER=(
   guard-desk-state
   guard-shell-package
   guard-shell-script-src
+  guard-shell-opens-no-window
   guard-shell-stays
   guard-app-only-in-shell
   guard-domicile-fetch
@@ -325,6 +326,7 @@ ONCE=(
   guard-shell-pdf
   guard-shell-package
   guard-shell-script-src
+  guard-shell-opens-no-window
   guard-shell-stays
   guard-shell-workers
   guard-shader-effects-off-without-gpu
