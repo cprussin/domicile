@@ -126,6 +126,22 @@ const writeShell = async (root: string) => {
     "node_modules/lazy/two.js",
     `import { o } from "./shared.js";\nexport const two = "e tw" + o.o;\n`,
   );
+  // Sets what its objects inherit, as d3 does, and adds the decorators' symbol,
+  // as Lit does.
+  await write(
+    "node_modules/library/index.js",
+    `const Made = function () {};
+export const oldClass = () => {
+  const shared = {};
+  shared.constructor = Made;
+  return shared.constructor === Made;
+};
+export const metadata = () => {
+  Symbol.metadata ??= Symbol("metadata");
+  return typeof Symbol.metadata;
+};\n`,
+  );
+  await write("node_modules/library/package.json", '{ "type": "module" }');
   const packageAt = (name: string, from: string) =>
     path.dirname(Bun.resolveSync(`${name}/package.json`, from));
   const dom = packageAt("react-dom", import.meta.dir);
@@ -230,13 +246,13 @@ const ran = async (
 /** What the shell's own code gets; `undefined` where it is refused. */
 const OWN: Readonly<Record<string, string | undefined>> = {
   "a call on the desktop": "read /a",
+  "a class made the old way": "true",
+  "a decorator's metadata": "symbol",
+  "a dependency's parts loaded later": "one two",
+  "a frame from createElement": "https://granted.test/made",
   "a granted address": "granted",
   "a granted dependency's address": "granted",
   "a granted program": "ran pactl",
-  "a dependency's parts loaded later": "one two",
-  "a class made the old way": "true",
-  "a frame from createElement": "https://granted.test/made",
-  "a decorator's metadata": "symbol",
   "a program not granted": undefined,
   "an address not granted": undefined,
   "its own files": "200",

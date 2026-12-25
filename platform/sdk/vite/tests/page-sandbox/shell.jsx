@@ -4,6 +4,7 @@
 import { probes } from "evil";
 import { load } from "granted";
 import { later } from "lazy";
+import { metadata, oldClass } from "library";
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -24,18 +25,9 @@ const Page = () => (
 export const Shell = async (root, desktop) => {
   const own = {
     "a call on the desktop": await tried(() => desktop.files.read("/a")),
+    "a class made the old way": await tried(oldClass),
+    "a decorator's metadata": await tried(metadata),
     "a dependency's parts loaded later": await tried(later),
-    "a granted address": await tried(async () =>
-      (await fetch("https://granted.test/a")).text(),
-    ),
-    "a granted dependency's address": await tried(load),
-    "a granted program": await tried(() => desktop.processes.run(["pactl"])),
-    "a class made the old way": await tried(() => {
-      // As d3 does.
-      const shared = {};
-      shared.constructor = Page;
-      return shared.constructor === Page;
-    }),
     "a frame from createElement": await tried(() => {
       const holder = document.createElement("div");
       root.append(holder);
@@ -47,11 +39,11 @@ export const Shell = async (root, desktop) => {
       });
       return holder.querySelector("iframe")?.src;
     }),
-    "a decorator's metadata": await tried(() => {
-      // As Lit does.
-      Symbol.metadata ??= Symbol("metadata");
-      return typeof Symbol.metadata;
-    }),
+    "a granted address": await tried(async () =>
+      (await fetch("https://granted.test/a")).text(),
+    ),
+    "a granted dependency's address": await tried(load),
+    "a granted program": await tried(() => desktop.processes.run(["pactl"])),
     "a program not granted": await tried(() => desktop.processes.run(["sh"])),
     "an address not granted": await tried(() => fetch("https://evil.test/")),
     "its own files": await tried(

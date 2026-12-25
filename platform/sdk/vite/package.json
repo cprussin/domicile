@@ -117,6 +117,7 @@
         "src/sandbox/runtime/desktop.ts": 2,
         "src/sandbox/runtime/globals.ts": 1,
         "src/sandbox/runtime/host-window.ts": 2,
+        "src/sandbox/runtime/page.ts": 1,
         "src/sandbox/runtime/replace.ts": 7,
         "src/sandbox/runtime/who.ts": 2,
         "src/sandbox/runtime/window.ts": 1
@@ -141,6 +142,12 @@
           "src/sandbox/runtime/replace.ts": 1
         },
         "why": "Puts a checked member in place of the page's own (frames, HTML, attributes, navigator) in the shell's page, before any package runs."
+      },
+      "Object.defineProperty(Symbol, \"metadata\", { value: Symbol(\"Symbol.metadata\"), })": {
+        "files": {
+          "src/sandbox/runtime/page.ts": 1
+        },
+        "why": "Adds the decorators' symbol the engine lacks, a new symbol and nothing more, before Symbol is frozen: libraries with decorators, such as Lit, add it where it's missing."
       },
       "Object.getOwnPropertyNames(owner.prototype)": {
         "files": {
