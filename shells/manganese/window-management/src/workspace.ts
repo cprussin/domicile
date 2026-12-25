@@ -756,6 +756,31 @@ export const pageFullscreened = (
   }
 };
 
+/** Whether `float` shows over the window or group filling the screen. */
+export const showsOverFullscreen = (
+  { fullscreen }: Workspace,
+  float: Float,
+): boolean =>
+  fullscreen !== undefined &&
+  float.overFullscreen === true &&
+  !floatHolds(float, fullscreen.id);
+
+/**
+ * `workspace` with nothing filling the screen over window `id`: as in sway,
+ * going to a window behind a fullscreen one ends the fullscreen. The same
+ * object when nothing hides it.
+ */
+export const uncovered = (workspace: Workspace, id: string): Workspace => {
+  const full = fullscreenOn(workspace);
+  const float = floatOn(workspace, id);
+  return full === undefined ||
+    (full.tiling.root !== undefined &&
+      windowsIn(full.tiling.root).includes(id)) ||
+    (float !== undefined && showsOverFullscreen(workspace, float))
+    ? workspace
+    : { ...workspace, fullscreen: undefined };
+};
+
 /**
  * The fullscreen window or group as a tiling of its own, and whether it fills
  * every screen. `undefined` when none is fullscreen. Commands target inside it

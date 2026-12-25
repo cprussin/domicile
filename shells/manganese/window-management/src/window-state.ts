@@ -95,6 +95,7 @@ import {
   tabSplitOut,
   tabSubgrouped,
   tiledStretched,
+  uncovered,
   windowFloatToggled,
   windowGrown,
   windowMoved,
@@ -2079,7 +2080,9 @@ const reduceAction = (
     case WindowActionKind.OverviewWindowPicked: {
       // Counted as a press, so the pointer moves to the window.
       return {
-        ...reachWindow(state, action.id, picked),
+        ...reachWindow(state, action.id, (workspace, to) =>
+          picked(uncovered(workspace, to), to),
+        ),
         overviewOpen: false,
         pressed: state.pressed + 1,
       };
@@ -3095,9 +3098,13 @@ const reaches = (root: LayoutNode, { id, up }: NodeRef): boolean => {
 // - A change is counted as a key press, so the pointer follows: it is
 //   elsewhere, and focus follows the pointer.
 const grantFocus = (state: WindowState, id: string): WindowState => {
-  const reached =
-    id === state.focusedId ? state : reachWindow(broughtOut(state, id), id);
-  return reached === state ? state : { ...reached, pressed: state.pressed + 1 };
+  const granted =
+    id === state.focusedId
+      ? state
+      : reachWindow(broughtOut(state, id), id, (workspace, to) =>
+          reached(uncovered(workspace, to), to),
+        );
+  return granted === state ? state : { ...granted, pressed: state.pressed + 1 };
 };
 
 // Window `id` on the current workspace if it was on none: out of the

@@ -208,6 +208,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Closing the last tiled window puts the keyboard in the floating window in front, instead of in none.
 - Pressing a notification, or opening an app that is already running, shows its window when it is hidden in the scratchpad, instead of doing nothing.
 - A dialog or a small window an app opens while it's fullscreen shows over it, and so does the scratchpad, instead of opening out of sight behind it with your keyboard.
+- Going to a window from the launcher, the overview or a notification shows it when a fullscreen window covers it, instead of typing into it unseen.
 
 #### Sharing and recording
 

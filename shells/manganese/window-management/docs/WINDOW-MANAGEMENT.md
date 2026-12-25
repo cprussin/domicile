@@ -183,6 +183,8 @@ For how warping, browser-window focus and modifier drags work, see
 - A float opened while a window fills the screen, such as its dialog or a
   scratchpad window, shows over it until another window fills the screen
   (`Float.overFullscreen`). Every other float stays under it.
+- Going to a window behind it, from the launcher, the overview or the window's
+  own request, ends the fullscreen (`uncovered`), as in sway.
 - A browser window fills its screen while its page is fullscreen, such as
   after a video's fullscreen button (`pageFullscreened`), and hides its title
   bar or tab and its address bar, even if Meta+F made it fullscreen. Leaving

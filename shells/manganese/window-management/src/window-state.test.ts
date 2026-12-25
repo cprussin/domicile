@@ -2413,6 +2413,53 @@ describe("the pointer", () => {
     expect(activeIdOf(state)).toBe(APP("editor"));
   });
 
+  describe("with a window filling the screen", () => {
+    const filled = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.FullscreenToggled(false),
+    );
+
+    it.each([
+      ["the launcher", WindowAction.LauncherWindowPicked(APP("kitty"))],
+      ["the overview", WindowAction.OverviewWindowPicked(APP("kitty"))],
+      ["its own request", WindowAction.FocusRequested(APP("kitty"))],
+    ])("uncovers a window reached from %s", (_, reach) => {
+      const state = reduceWindows(filled, reach);
+
+      expect(activeIdOf(state)).toBe(APP("kitty"));
+      expect(workspaceHere(state).fullscreen).toBeUndefined();
+    });
+
+    it("keeps it filled going to its own dialog", () => {
+      const state = reduce(
+        filled,
+        WindowAction.AppAppearedFloating(
+          "dialog",
+          "Open",
+          [600, 400],
+          false,
+          "editor",
+        ),
+        WindowAction.WindowSelected(APP("editor")),
+        WindowAction.LauncherWindowPicked(APP("dialog")),
+      );
+
+      expect(activeIdOf(state)).toBe(APP("dialog"));
+      expect(workspaceHere(state).fullscreen).toBeDefined();
+    });
+
+    it("keeps a group filled going to a window in it", () => {
+      const state = reduce(
+        desktop("kitty", "editor"),
+        WindowAction.ParentFocused(),
+        WindowAction.FullscreenToggled(false),
+        WindowAction.LauncherWindowPicked(APP("kitty")),
+      );
+
+      expect(workspaceHere(state).fullscreen).toBeDefined();
+    });
+  });
+
   it("goes to a fullscreen window a tab opened since would hide", () => {
     // A fullscreen window is visible regardless of the tree.
     const state = reduce(

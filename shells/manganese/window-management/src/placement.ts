@@ -22,7 +22,7 @@ import type { Tiling } from "./tree/tiling";
 import { focusedWindowIn } from "./tree/tiling";
 import type { WindowMotion } from "./window-motion";
 import type { Workspace } from "./workspace";
-import { fullscreenOn } from "./workspace";
+import { fullscreenOn, showsOverFullscreen } from "./workspace";
 
 /** Where one window is drawn, and how it stacks against the others. */
 export type Placement = {
@@ -272,12 +272,8 @@ export const placementsOf = (
  * The depth `float` stacks up from: over the fullscreen window it opened over,
  * as an app's dialog does, or else {@link FLOATING}.
  */
-const floorOf = ({ fullscreen }: Workspace, float: Float): number =>
-  fullscreen !== undefined &&
-  float.overFullscreen === true &&
-  !floatHolds(float, fullscreen.id)
-    ? FULLSCREEN + FLOATING
-    : FLOATING;
+const floorOf = (workspace: Workspace, float: Float): number =>
+  showsOverFullscreen(workspace, float) ? FULLSCREEN + FLOATING : FLOATING;
 
 /**
  * The focus box of the focused float, at its depth, or else of the tiling. A
