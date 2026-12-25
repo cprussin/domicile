@@ -336,6 +336,26 @@ describe(useScanSession, () => {
     expect(result.current.settings.dpi).toBe(600);
   });
 
+  it("keeps the password when the settings become a preset", () => {
+    const { result } = renderSession();
+    const { save } = result.current.settings;
+    act(() => {
+      result.current.change({
+        colors: "gray",
+        save: { ...save, password: "hush" },
+      });
+    });
+    act(() => {
+      expect(result.current.makePreset("Bills")).toMatchObject({
+        name: "Bills",
+        settings: { colors: "gray", save: { password: "" } },
+      });
+    });
+    expect(result.current.preset.name).toBe("Bills");
+    expect(result.current.changed).toBe(false);
+    expect(result.current.settings.save.password).toBe("hush");
+  });
+
   it("puts the scanner's own options back for a preset without them", async () => {
     const { result, service } = renderSession();
     const picture = async () =>

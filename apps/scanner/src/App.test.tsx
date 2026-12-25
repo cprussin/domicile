@@ -390,34 +390,6 @@ describe(App, () => {
       ).toBeInTheDocument();
     });
 
-    it("keeps the password when the settings become a preset", async () => {
-      const { service, store, user } = renderApp();
-      await press(user, "Scan");
-      await press(user, /^File options/);
-      await user.click(screen.getByLabelText("Password"));
-      await user.keyboard("hush{Enter}");
-      await press(user, "Scan settings");
-      await user.click(screen.getByRole("radio", { name: "Gray" }));
-      await press(user, "Save as preset");
-      await user.type(
-        screen.getByRole("textbox", { name: "Preset name" }),
-        "Bills{Enter}",
-      );
-      expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
-      expect(store.presets.read()).toMatchObject([
-        { settings: { save: { password: "" } } },
-      ]);
-      await press(user, "Arrange and save");
-      await press(user, "Save PDF");
-      await waitFor(() => {
-        expect(service.save).toHaveBeenCalledWith(
-          expect.anything(),
-          expect.objectContaining({ password: "hush" }),
-          "replace",
-        );
-      });
-    });
-
     it("puts a preset back as it was", async () => {
       const { user } = renderApp();
       await user.click(await screen.findByRole("radio", { name: "Gray" }));
