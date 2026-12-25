@@ -905,6 +905,8 @@ impl DomicileCompositor {
                 // desktop one page starting releases keys held through another.
                 // `held` is cleared on the same terms.
                 self.release_pressed_keys();
+                self.release_captured_input();
+                self.hub.portals.let_go_of_held_shortcuts();
                 self.tell_the_browser_if_composing();
                 // The new page has reported no boxes, so it has hidden
                 // nothing. One that never reports them would otherwise leave

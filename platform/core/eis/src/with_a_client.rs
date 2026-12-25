@@ -563,17 +563,18 @@ fn a_capture_takes_the_input_that_crosses_a_barrier_until_released() {
 #[test]
 fn what_was_held_when_a_capture_started_is_released_on_the_seat() {
     let mut served = Served::new();
-    let (got, _capture) = capturing(&mut served, [0, 0, 1279, 0], |_| {});
+    let (got, capture) = capturing(&mut served, [0, 0, 1279, 0], |_| {});
     let key = |keycode, pressed| SeatInput::Key { keycode, pressed };
     let button = |button, pressed| SeatInput::PointerButton { button, pressed };
     assert!(!served.diverted(key(42, true)));
     assert!(!served.diverted(button(0x110, true)));
-    assert!(served.diverted(SeatInput::PointerMotion {
+    let crossing = SeatInput::PointerMotion {
         app_id: "2".into(),
         x: 100.0,
         y: 0.0,
         moved: true,
-    }));
+    };
+    assert!(served.diverted(crossing.clone()));
     assert!(served.diverted(key(30, true)));
     assert!(served.diverted(button(0x111, true)));
 
@@ -584,5 +585,24 @@ fn what_was_held_when_a_capture_started_is_released_on_the_seat() {
 
     assert_eq!(served.heard(&got), Got::Emulating(1));
     assert_eq!(served.heard(&got), Got::Key(30, true));
+    assert_eq!(served.heard(&got), Got::Button(0x111, true));
     assert_eq!(served.heard(&got), Got::Key(30, false));
+    assert_eq!(served.heard(&got), Got::Button(0x111, false));
+
+    // One whose release never comes is let go of for the client, once.
+    assert!(served.diverted(button(0x111, true)));
+    served.captures.let_go();
+    assert!(!served.diverted(button(0x111, false)));
+    assert_eq!(served.heard(&got), Got::Button(0x111, true));
+    assert_eq!(served.heard(&got), Got::Button(0x111, false));
+
+    // Nothing is sent to a client whose capture is over.
+    assert!(served.diverted(key(30, true)));
+    capture.release();
+    assert!(!served.diverted(key(30, false)));
+    served.captures.let_go();
+    assert!(served.diverted(crossing));
+    assert!(served.diverted(key(31, true)));
+    assert_eq!(served.heard(&got), Got::Key(30, true));
+    assert_eq!(served.heard(&got), Got::Key(31, true));
 }

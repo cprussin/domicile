@@ -386,6 +386,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A sandboxed app, such as a Flatpak browser installing a web app, can add a launcher to your apps. It failed after you agreed.
 - Settings stays quick when your config's `shell` is a built `shell.js`, as in the NixOS example. Each change took up to half a second and ever more memory.
 - An app's print, account or shortcuts dialog no longer appears or stays up after the app gave up on it.
+- Push-to-talk held as the shell reloads ends, instead of leaving your microphone open.
+- Locking the desktop, or reloading the shell, while another computer has your keyboard and mouse no longer leaves Meta or Shift held down on it.
 - An app can change your wallpaper after the last picture's copy was deleted.
 - A startup command you type in Settings keeps its backslashes inside double quotes, such as `sh -c "printf 'done\n'"`.
 - Settings saves a color as you close its picker, and changing a setting no longer reorders your config file.

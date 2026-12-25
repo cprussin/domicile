@@ -294,6 +294,18 @@ impl Captures {
             Err(_) => false,
         }
     }
+
+    /// Let go of every key and button the clients were sent a press of. For
+    /// when the releases will not come: the desk locks, or the page that saw
+    /// the presses is gone. Never called while an EIS client's input is being
+    /// injected.
+    pub fn let_go(&self) {
+        for this in self.0.borrow_mut().values_mut() {
+            if let (Some(capture), Some(connection)) = (&mut this.capture, &this.connection) {
+                capture.let_go(&this.devices.held, connection);
+            }
+        }
+    }
 }
 
 impl Eis {

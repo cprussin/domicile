@@ -37,6 +37,24 @@ enum Held {
     Button(u32),
 }
 
+impl Held {
+    /// Tell the client this went down or came up.
+    fn send(self, pressed: bool, devices: &[(Kind, Device)], connection: &Connection) {
+        match self {
+            Held::Key(keycode) => send(devices, Kind::Keyboard, connection, |device| {
+                if let Some(keyboard) = device.interface::<eis::Keyboard>() {
+                    keyboard.key(keycode, key_state(pressed));
+                }
+            }),
+            Held::Button(button) => send(devices, Kind::Pointer, connection, |device| {
+                if let Some(buttons) = device.interface::<eis::Button>() {
+                    buttons.button(button, button_state(pressed));
+                }
+            }),
+        }
+    }
+}
+
 /// One capture's state on the loop.
 pub struct Capture {
     pub heard: Box<dyn Fn(Captured) + Send>,
@@ -104,15 +122,7 @@ impl Capture {
                 true
             }
             (true, Some(_), Seen::PointerButton { button, pressed }) => {
-                let taken = self.takes(Held::Button(button), pressed);
-                if taken {
-                    send(devices, Kind::Pointer, connection, |device| {
-                        if let Some(buttons) = device.interface::<eis::Button>() {
-                            buttons.button(button, button_state(pressed));
-                        }
-                    });
-                }
-                taken
+                self.takes(Held::Button(button), pressed, devices, connection)
             }
             (
                 true,
@@ -141,35 +151,46 @@ impl Capture {
                 true
             }
             (true, Some(_), Seen::Key { keycode, pressed }) => {
-                let taken = self.takes(Held::Key(keycode), pressed);
-                if taken {
-                    send(devices, Kind::Keyboard, connection, |device| {
-                        if let Some(keyboard) = device.interface::<eis::Keyboard>() {
-                            keyboard.key(keycode, key_state(pressed));
-                        }
-                    });
-                }
-                taken
+                self.takes(Held::Key(keycode), pressed, devices, connection)
             }
             (true, Some(_), Seen::Other) => true,
         };
         taken
     }
 
-    /// Whether a press or release of `what` is the client's: every press, and
-    /// the release of one it was sent.
-    fn takes(&mut self, what: Held, pressed: bool) -> bool {
-        if pressed {
+    /// Send the client the release of everything it holds, whose own releases
+    /// will not come.
+    pub fn let_go(&mut self, devices: &[(Kind, Device)], connection: &Connection) {
+        for what in self.held.drain() {
+            what.send(false, devices, connection);
+        }
+    }
+
+    /// Whether a press or release of `what` is the client's, which is then
+    /// sent it: every press, and the release of one it was sent.
+    fn takes(
+        &mut self,
+        what: Held,
+        pressed: bool,
+        devices: &[(Kind, Device)],
+        connection: &Connection,
+    ) -> bool {
+        let taken = if pressed {
             self.held.insert(what);
             true
         } else {
             self.held.remove(&what)
+        };
+        if taken {
+            what.send(pressed, devices, connection);
         }
+        taken
     }
 
     /// Give the input back to the seat.
     pub fn deactivate(&mut self, devices: &[(Kind, Device)]) {
         if self.active.take().is_some() {
+            self.held.clear();
             for (_, device) in devices {
                 device.stop_emulating();
             }
