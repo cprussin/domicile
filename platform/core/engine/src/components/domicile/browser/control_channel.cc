@@ -1605,6 +1605,10 @@ void ControlChannel::AskForApp(base::DictValue line) {
 // The page asks with `permissions` instead.
 template <>
 void ControlChannel::Handle(wire::HostLineShellPermissions line) {
+  if (ShellRefusal(shell_, line.allowed, wire::Permission::kPlainKeys)
+          .has_value()) {
+    ShortcutRegistry::Get().UngrabTyping(channel_);
+  }
   shell_permissions_sink_.Run(std::move(line.allowed));
 }
 

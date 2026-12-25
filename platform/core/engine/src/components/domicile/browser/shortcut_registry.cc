@@ -128,6 +128,14 @@ void ShortcutRegistry::Ungrab(ChannelId channel, const Chord& chord) {
   });
 }
 
+void ShortcutRegistry::UngrabTyping(ChannelId channel) {
+  base::AutoLock held(lock_);
+  std::erase_if(grabbed_, [channel](const Claim& claim) {
+    return TypesText(claim.chord) &&
+           (claim.channel == channel || claim.channel == kLeftOver);
+  });
+}
+
 bool ShortcutRegistry::Press(const Chord& chord,
                              const Page& page,
                              bool inhibited) {

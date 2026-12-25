@@ -130,6 +130,10 @@ class ShortcutRegistry {
   // stays. Idempotent.
   void Ungrab(ChannelId channel, const Chord& chord);
 
+  // Drops `channel`'s claims on chords that type text, and those a closed page
+  // left over: its shell may no longer hear the user's typing.
+  void UngrabTyping(ChannelId channel);
+
   // Handles a key press in a `<webview>` of `page`, or in a window of its
   // desk. If `chord` is claimed, notifies that page's channels and returns
   // true; the caller must then swallow the key. In a window that holds a

@@ -340,6 +340,27 @@ TEST(ShortcutRegistryTest, KnowsWhichChordsTypeText) {
   EXPECT_FALSE(TypesText(Chord{.keycode = kTab}));
 }
 
+// The user switched the shell's plain keys off.
+TEST(ShortcutRegistryTest, LettingGoOfTypingLeavesTheOtherChords) {
+  ShortcutRegistry registry;
+  RecordingChannel closed(registry);
+  RecordingChannel channel(registry);
+  const Chord typed{.keycode = kA};
+  const Chord shifted{.keycode = kA, .shift = true};
+  const Chord bound{.keycode = kA, .meta = true};
+  registry.Grab(closed.id(), typed);
+  registry.RemoveChannel(closed.id());
+  registry.Grab(channel.id(), typed);
+  registry.Grab(channel.id(), shifted);
+  registry.Grab(channel.id(), bound);
+
+  registry.UngrabTyping(channel.id());
+
+  EXPECT_FALSE(registry.Press(typed, kLeft));
+  EXPECT_FALSE(registry.Press(shifted, kLeft));
+  EXPECT_TRUE(registry.Press(bound, kLeft));
+}
+
 // The shell re-renders on each report, so a repeated set is not resent.
 TEST(ShortcutRegistryTest, ModifiersAreReportedWhenTheyChangeAndNotOtherwise) {
   ShortcutRegistry registry;
