@@ -125,7 +125,9 @@ export const HistoryRow = memo(
                 ),
               )}
             </span>
-            <span className={urlStyles}>{entry.url}</span>
+            {entry.title !== "" && (
+              <span className={urlStyles}>{entry.url}</span>
+            )}
             {selected && <span className={selectedStyles}>, selected</span>}
           </a>
           <span className={actionsStyles} data-row-actions="">
@@ -306,9 +308,9 @@ const markStyles = css({
 const urlStyles = css({
   [ON_TINT]: { color: MUTED_ON_TINT },
   color: "muted",
-  flexShrink: 0,
+  flex: "1 9999 0",
   fontSize: "xs",
-  maxInlineSize: "40%",
+  minInlineSize: "40%",
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",

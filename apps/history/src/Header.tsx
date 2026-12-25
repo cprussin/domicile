@@ -10,24 +10,14 @@ type Props = {
   day: number | undefined;
   /** The heading, which takes focus from a button that goes once pressed. */
   heading: Ref<HTMLHeadingElement>;
-  onClearData: () => void;
-  onImport: () => void;
   onDay: (day: number | undefined) => void;
   onSite: (site: string | undefined) => void;
   /** The one site listed, unless every site is. */
   site: string | undefined;
 };
 
-/** What the list shows, the ways back to all of it, and "Clear browsing data". */
-export const Header = ({
-  day,
-  heading,
-  onClearData,
-  onDay,
-  onImport,
-  onSite,
-  site,
-}: Props) => (
+/** What the list shows, and the ways back to all of it. */
+export const Header = ({ day, heading, onDay, onSite, site }: Props) => (
   <header className={headerStyles}>
     <div className={titlesStyles}>
       <h1 className={titleStyles} ref={heading} tabIndex={-1}>
@@ -59,12 +49,6 @@ export const Header = ({
         Show every site
       </Button>
     )}
-    <Button onClick={onImport} size="sm" variant="ghost">
-      Import
-    </Button>
-    <Button onClick={onClearData} size="sm" variant="outline">
-      Clear browsing data
-    </Button>
   </header>
 );
 

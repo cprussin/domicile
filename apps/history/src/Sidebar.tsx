@@ -4,20 +4,30 @@ import { CalendarDotsIcon } from "@phosphor-icons/react/dist/ssr/CalendarDots";
 
 import { css } from "../styled-system/css";
 import { flex } from "../styled-system/patterns";
+import type { ActionsProps } from "./Actions";
+import { Actions, ActionsMenu } from "./Actions";
 import type { FiltersProps } from "./Filters";
 import { Filters } from "./Filters";
 import { SearchField } from "./SearchField";
 
-type Props = FiltersProps & {
-  onSearch: (text: string) => void;
-  search: string;
-};
+type Props = FiltersProps &
+  ActionsProps & {
+    onSearch: (text: string) => void;
+    search: string;
+  };
 
 /**
- * The search over the calendar and the sites. In a narrow window it is a row
- * over the list, and a button beside the search opens the other two.
+ * The search over the calendar and the sites, which scroll, and what to do
+ * with the whole history at the foot. In a narrow window it is a row over the
+ * list, with buttons beside the search for the rest.
  */
-export const Sidebar = ({ onSearch, search, ...filters }: Props) => (
+export const Sidebar = ({
+  onClearData,
+  onImport,
+  onSearch,
+  search,
+  ...filters
+}: Props) => (
   <aside aria-label="Find in history" className={sidebarStyles}>
     <div className={searchRowStyles}>
       <div className={searchStyles}>
@@ -37,10 +47,14 @@ export const Sidebar = ({ onSearch, search, ...filters }: Props) => (
             <Filters {...filters} />
           </div>
         </Popover>
+        <ActionsMenu onClearData={onClearData} onImport={onImport} />
       </div>
     </div>
     <div className={filtersStyles}>
       <Filters {...filters} />
+    </div>
+    <div className={actionsStyles}>
+      <Actions onClearData={onClearData} onImport={onImport} />
     </div>
   </aside>
 );
@@ -54,7 +68,6 @@ const sidebarStyles = flex({
   direction: "column",
   gap: 5,
   minBlockSize: 0,
-  overflowY: "auto",
   padding: 3,
 });
 
@@ -63,10 +76,24 @@ const searchRowStyles = flex({ align: "center", gap: 2 });
 const searchStyles = css({ flexGrow: 1, minInlineSize: 0 });
 
 const openerStyles = css({
-  [NARROW]: { display: "block" },
+  [NARROW]: { display: "flex" },
   display: "none",
 });
 
-const filtersStyles = css({ [NARROW]: { display: "none" } });
+// Reaches the sidebar's edge, so its scrollbar is there and not on the days.
+const filtersStyles = css({
+  [NARROW]: { display: "none" },
+  flexGrow: 1,
+  marginInlineEnd: -3,
+  minBlockSize: 0,
+  overflowY: "auto",
+  paddingInlineEnd: 3,
+});
+
+const actionsStyles = css({
+  [NARROW]: { display: "none" },
+  borderBlockStart: "1px solid {colors.divider}",
+  paddingBlockStart: 2,
+});
 
 const popoverStyles = css({ inlineSize: 56 });

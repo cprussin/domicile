@@ -195,15 +195,9 @@ const choicesStyles = flex({
 });
 
 const choiceStyles = hstack({
-  _hover: {
-    backgroundColor: "color-mix(in oklab, {colors.foreground} 4%, transparent)",
-  },
   alignItems: "flex-start",
-  borderRadius: "lg",
   gap: 3,
   paddingBlock: 2,
-  paddingInline: 2.5,
-  transition: "background-color {durations.fast} {easings.out}",
 });
 
 const choiceIconStyles = css({
