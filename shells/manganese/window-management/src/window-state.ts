@@ -3793,17 +3793,15 @@ const hideInScratchpad = (state: WindowState): WindowState => {
 };
 
 /**
- * `scratchpad show`: hides the focused scratchpad float to the back of the
+ * `scratchpad show`: hides the scratchpad window on screen at the back of the
  * scratchpad, or else shows the front one as a float, so presses rotate through
  * the windows as in sway.
  */
 const showScratchpad = (state: WindowState): WindowState => {
-  const workspace = workspaceHere(state);
-  const id = focusedOn(workspace);
-  const up = id === undefined ? undefined : floatOn(workspace, id);
+  const up = scratchpadShownHere(state);
   const [hidden] = state.scratchpad;
-  if (up?.scratchpad === true && id !== undefined) {
-    return restowed(state, id);
+  if (up !== undefined) {
+    return restowed(state, up);
   } else if (hidden === undefined) {
     return state;
   } else {

@@ -1913,6 +1913,20 @@ describe("the scratchpad", () => {
     expect(workspaceHere(state).floats).toEqual([]);
   });
 
+  // Its window stays out, in front, when another opens under it.
+  it("hides the one it is showing once the focus has moved on", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.WindowSentToScratchpad(),
+      WindowAction.ScratchpadShown(),
+      WindowAction.AppAppeared("files", "files"),
+      WindowAction.ScratchpadShown(),
+    );
+
+    expect(state.scratchpad).toEqual([APP("editor")]);
+    expect(activeIdOf(state)).toBe(APP("files"));
+  });
+
   it("rotates through its windows, oldest first, as sway does", () => {
     const hidden = reduce(
       desktop("kitty", "editor"),
