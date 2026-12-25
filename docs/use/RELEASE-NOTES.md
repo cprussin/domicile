@@ -388,6 +388,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - An app's print, account or shortcuts dialog no longer appears or stays up after the app gave up on it.
 - Push-to-talk held as the shell reloads ends, instead of leaving your microphone open.
 - Locking the desktop, or reloading the shell, while another computer has your keyboard and mouse no longer leaves Meta or Shift held down on it.
+- A remote desktop app you allowed before asks again when it wants more, such as the clipboard, instead of being refused without a word.
 - An app can change your wallpaper after the last picture's copy was deleted.
 - A startup command you type in Settings keeps its backslashes inside double quotes, such as `sh -c "printf 'done\n'"`.
 - Settings saves a color as you close its picker, and changing a setting no longer reorders your config file.

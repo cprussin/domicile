@@ -505,6 +505,9 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   instance): the user already chose once. `GetAppState` comes from each
   window's `app_id`; an application with no window is absent, which the
   frontend reads as background.
+- **A RemoteDesktop token restores what the user was asked.** One that asks
+  for another device or the clipboard since then gets the dialog again. What
+  the user turned off stays off without asking.
 - **Restore tokens name windows by app id and title.** Host ids do not
   survive a restart. A window whose title changed matches by app id alone.
   A monitor is named by its `wl_output` name, and a region by its rectangle
