@@ -39,6 +39,15 @@ describe("openingBox", () => {
       y: 600 - 24 - 119,
     });
   });
+
+  it("is never taller than its screen, as a phone's video would be", () => {
+    expect(openingBox(WORKSPACE, { height: 2400, width: 1080 })).toEqual({
+      height: 991,
+      width: 446,
+      x: 1920 - 24 - 446,
+      y: 40 + 1040 - 24 - 991,
+    });
+  });
 });
 
 describe("reshapedBox", () => {

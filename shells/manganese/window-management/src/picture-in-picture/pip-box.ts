@@ -27,11 +27,13 @@ const clamp = (value: number, low: number, high: number): number =>
 
 /** A new video's box: small, in the bottom-right corner of `workspace`. */
 export const openingBox = (workspace: Rect, shape: Shape): Rect => {
+  const ratio = ratioOf(shape);
   const width = Math.min(
     clamp(workspace.width * OPENS_AT, NARROWEST, OPENS_WIDEST),
     workspace.width - 2 * MARGIN,
+    Math.round((workspace.height - 2 * MARGIN) * ratio),
   );
-  const height = Math.round(width / ratioOf(shape));
+  const height = Math.round(width / ratio);
   return {
     height,
     width,

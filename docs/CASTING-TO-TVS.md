@@ -124,10 +124,10 @@ bar item ──casting(host).start(target, Extend | Pick)──▶ backend (engi
   would end.
 - Mirroring asks the portal twice per cast: the second request comes about
   half a second after the first is answered, and a refusal ends the cast. An
-  extending cast that asks the portal answers one more request with its
-  monitor, from the app whose request it answered first; another app's
-  request goes to its picker. A picking cast claims its first request only,
-  since the pick is a person's.
+  extending cast through a backend with no `appId` answers one more request
+  with its monitor, from the app whose request it answered first; another
+  app's request goes to its picker. A picking cast claims its first request
+  only, since the pick is a person's, and so does Miracast, which asks once.
 - Each cast's desktop has a new screen id. webrtc keeps the portal's restore
   token per id, so a reused id would restore the last pick and never ask the
   shell.

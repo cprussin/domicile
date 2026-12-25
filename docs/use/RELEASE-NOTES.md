@@ -218,6 +218,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 #### Sharing and recording
 
 - Sound and video start at once while casting to a TV, instead of waiting up to minutes.
+- A tall picture-in-picture video, such as one a phone recorded, opens inside its screen instead of over the bar.
+- Screenshots and recordings taken after you change time zone are named for the new one, without logging out first.
 - Casting to a TV from Intel Haswell graphics, such as a Surface Pro 3, shows video instead of a blank screen.
 - Sharing an app's window or a monitor in a browser call no longer adds a "Screen cast sound" microphone, which the call could switch to and mute you.
 - Starting a new share no longer hangs every dialog.
@@ -229,7 +231,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Sharing a screen on a computer without graphics acceleration no longer slows down the desktop.
 - Paused recordings keep everything after you resume, and the file plays to the end.
 - A recording of a window you close ends with a finished file.
-- A screenshot that can't be saved, such as on a full disk, says so.
+- A screenshot or a recording that can't be saved, such as on a full disk, says so, also when you start it from the launcher.
 - Casting to a Miracast TV starts on Debian, Ubuntu, Fedora, openSUSE and Arch, whose packages left out the file that starts it.
 - Casting to a TV with the engine flag `--enable-native-gpu-memory-buffers` no longer restarts every 16 seconds.
 - On NixOS, the browser decodes video on your graphics card, and can encode casts there where the card's driver supports it.
