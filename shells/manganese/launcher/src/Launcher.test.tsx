@@ -1337,6 +1337,28 @@ describe("Launcher", () => {
     ]);
   });
 
+  it("counts the apps and bookmarks it lists", async () => {
+    using panel = launcher(
+      ["editor.txt"],
+      false,
+      [EDITOR],
+      [{ ...MAIL, name: "Mail for the editor" }],
+    );
+
+    await panel.user.type(panel.box(), "editor");
+
+    expect(await screen.findByText("3 matched")).toBeVisible();
+  });
+
+  it("shows no count over rows that only search the web", async () => {
+    using panel = launcher();
+
+    await panel.user.type(panel.box(), "!g notes");
+
+    expect(await panel.rows()).toStrictEqual(["Search for notes on Google"]);
+    expect(screen.queryByText(/matched$/)).toBeNull();
+  });
+
   it("counts how much of the home is still answering", async () => {
     // The match count shows in the box.
     using panel = launcher();

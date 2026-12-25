@@ -302,6 +302,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - One `domicile send-shell` command that breaks no longer stops every later one, such as sending `idle-inhibitor` twice quickly.
 - The launcher finds an app you just installed the first time you open it.
 - Ctrl+N and Ctrl+P move through the launcher and other lists with Caps Lock on.
+- The launcher's "matched" count includes the apps and bookmarks it lists. It said "0 matched" above a list of apps.
 - The launcher no longer lists a bookmark for text hidden in its link, such as the account in `?authuser=me@home.example`. Typing `@home.example` finds only what shows it, such as a folder with that name.
 - An app's tray "Show" item always raises its window, and a headset's play button plays and pauses.
 - An app that describes its tray icon wrongly no longer stops the whole tray.
