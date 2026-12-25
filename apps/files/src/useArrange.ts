@@ -1,6 +1,6 @@
 import type { Folders } from "@domicile-desktop/sdk-component-library/folders";
 import type { ToastManager } from "@domicile-desktop/sdk-component-library/Toaster";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { Arranged, Arranging, Rename, Undo } from "./arrange";
 import { arranger, joined, localTime } from "./arrange";
@@ -74,6 +74,12 @@ export const useArrange = ({
   toasts,
 }: Options): { arrange: Arrange; question: Question | undefined } => {
   const [question, setQuestion] = useState<Question | undefined>(undefined);
+  // What can be undone is kept with these calls, so they stay when a drive is
+  // plugged in.
+  const latest = useRef({ onArranged, roots });
+  useEffect(() => {
+    latest.current = { onArranged, roots };
+  }, [onArranged, roots]);
   const arrange = useMemo(
     () =>
       arrangeWith({
@@ -88,20 +94,23 @@ export const useArrange = ({
           }),
         clock,
         folders,
-        onArranged,
-        roots,
+        onArranged: (paths) => {
+          latest.current.onArranged(paths);
+        },
+        roots: () => latest.current.roots,
         service,
         toasts,
       }),
-    [clock, folders, roots, onArranged, service, toasts],
+    [clock, folders, service, toasts],
   );
   return { arrange, question };
 };
 
-type With = Options & {
+type With = Omit<Options, "roots"> & {
   ask: <Answer>(
     make: (answer: (answer: Answer) => void) => Question,
   ) => Promise<Answer>;
+  roots: () => readonly Crumb[];
 };
 
 const arrangeWith = ({
@@ -293,7 +302,7 @@ const arrangeWith = ({
         : await ask<ClashAnswer>((answered) =>
             Question.Clash(
               taken.map(nameOf),
-              folderNameOf(into, roots),
+              folderNameOf(into, roots()),
               answered,
             ),
           );
@@ -463,7 +472,7 @@ const arrangeWith = ({
           subjectOf(contents.map(({ name }) => name)),
           () => arranging.save(contents, into),
           ({ paths }) =>
-            `${subjectAt(paths)} saved to ${folderNameOf(into, roots)}`,
+            `${subjectAt(paths)} saved to ${folderNameOf(into, roots())}`,
         ),
       );
     },
@@ -478,7 +487,7 @@ const arrangeWith = ({
             subjectAt(going),
             () => transferAsking(type, going, into),
             (done) =>
-              `${subjectAt(done.paths)} ${type === "move" ? "moved" : "copied"} to ${folderNameOf(into, roots)}`,
+              `${subjectAt(done.paths)} ${type === "move" ? "moved" : "copied"} to ${folderNameOf(into, roots())}`,
           ),
         );
       }

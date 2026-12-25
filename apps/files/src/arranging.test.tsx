@@ -1,7 +1,7 @@
 import { describe, expect, it, setDefaultTimeout } from "bun:test";
 import { RefusedError } from "@domicile-desktop/app-host-client/framed-client";
 import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 
 import {
   drag,
@@ -9,6 +9,7 @@ import {
   dropFiles,
   dropFromAnotherApp,
 } from "./drag.fixture";
+import type { Drive } from "./drives";
 import { listed, option, options, picked, renderApp } from "./fake-app";
 import { item } from "./fake-files";
 
@@ -109,6 +110,39 @@ describe("the trash", () => {
       within(dialog).getByRole("button", { name: "Delete forever" }),
     );
     await listed();
+  });
+});
+
+describe("undoing", () => {
+  it("still can once a drive is plugged in", async () => {
+    let plug: (drives: readonly Drive[]) => void = () => undefined;
+    const { user } = renderApp(TREE, {
+      drives: {
+        eject: () => Promise.reject(new Error("no drive")),
+        mount: () => Promise.reject(new Error("no drive")),
+        unlock: () => Promise.reject(new Error("no drive")),
+        watch: (onDrives) => {
+          plug = onDrives;
+          return () => undefined;
+        },
+      },
+    });
+    await inMenu(user, "alps.jpg", "Move to trash Delete");
+    await listed("Pictures", "notes.txt");
+    act(() => {
+      plug([
+        {
+          hardware: "stick",
+          id: "sda1",
+          locked: false,
+          name: "Backup",
+          path: "/media/Backup",
+        },
+      ]);
+    });
+    await screen.findByRole("button", { name: "Backup" });
+    await user.keyboard("{Control>}z{/Control}");
+    await listed("Pictures", "alps.jpg", "notes.txt");
   });
 });
 
