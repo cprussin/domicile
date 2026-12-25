@@ -49,7 +49,10 @@ fn starts_until_without(engine: impl Fn(&Path) -> String, compositor: &str) -> S
     // The user agreed to it before.
     std::fs::write(
         at("state/domicile/shell-answers.json"),
-        format!(r#"{{"shells":{{"{}":{{}}}}}}"#, at("shell").display()),
+        format!(
+            r#"{{"shells":{{"{}":{{}}}}}}"#,
+            at("shell/shell.js").display()
+        ),
     )
     .expect("the user's answers");
     let starts = at("starts");

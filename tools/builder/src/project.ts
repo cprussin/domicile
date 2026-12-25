@@ -56,6 +56,19 @@ export const projectOf = (entry: string, exists: Exists): string => {
   return nearestProject(own, exists) ?? own;
 };
 
+/**
+ * What names the shell `entry` starts, when the user agrees to it: the
+ * `directory` of its package, whose `manifest` says it is a shell's, or else
+ * the entry. A directory of any other files holds more shells than the one
+ * agreed to. `domicile` names a built module the same way.
+ */
+export const specOf = (
+  entry: string,
+  directory: string,
+  manifest: Manifest | undefined,
+): string =>
+  manifest?.domicile === undefined ? path.resolve(entry) : directory;
+
 /** The names vite looks for a config under, in its order. */
 const VITE_CONFIGS = [
   "vite.config.js",

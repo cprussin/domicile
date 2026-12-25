@@ -55,7 +55,7 @@ fn a_bundle_is_served_as_it_is() {
         ),
         Ok(ShellSource::Module(Shell {
             files: ShellFiles::Directory,
-            package: ShellPackage::unlisted("/home/me/desk/dist"),
+            package: ShellPackage::unlisted("/home/me/desk/dist/shell.js"),
             origins: Vec::new(),
             root: "/home/me/desk/dist".into(),
             module: "shell.js".into(),
@@ -125,7 +125,7 @@ fn a_word_that_is_a_file_where_it_was_typed_is_the_file() {
         ),
         Ok(ShellSource::Module(Shell {
             files: ShellFiles::Directory,
-            package: ShellPackage::unlisted("/home/me/desk"),
+            package: ShellPackage::unlisted("/home/me/desk/shell.js"),
             origins: Vec::new(),
             root: "/home/me/desk".into(),
             module: "shell.js".into(),
@@ -150,7 +150,7 @@ fn a_packaged_desktop_s_module_is_its_own() {
         ),
         Ok(ShellSource::Module(Shell {
             files: ShellFiles::Directory,
-            package: ShellPackage::unlisted("/nix/store/x-page"),
+            package: ShellPackage::unlisted("/nix/store/x-page/shell.js"),
             origins: Vec::new(),
             root: "/nix/store/x-page".into(),
             module: "shell.js".into(),
@@ -375,6 +375,29 @@ fn a_shell_naming_what_is_not_an_origin_is_refused() {
     );
 }
 
+/// Agreeing to one is not agreeing to the next, such as another download.
+#[test]
+fn modules_of_no_shell_s_package_are_each_their_own() {
+    let spec = |argument: &str, manifest: &str| {
+        let files = [
+            ("/home/me/desk/one.js", "export const Shell = 1;"),
+            ("/home/me/desk/two.js", "export const Shell = 2;"),
+            ("/home/me/desk/package.json", manifest),
+        ];
+        let Ok(ShellSource::Module(shell)) = source(argument, &files) else {
+            panic!("{argument} is a module");
+        };
+        shell.package.spec
+    };
+    let stray = r#"{"dependencies":{"zod":"4"}}"#;
+    assert_eq!(spec("./one.js", stray), "/home/me/desk/one.js");
+    assert_eq!(spec("./two.js", stray), "/home/me/desk/two.js");
+    assert_eq!(
+        spec("./two.js", r#"{"domicile":{"shell":"one.js"}}"#),
+        "/home/me/desk"
+    );
+}
+
 #[test]
 fn a_module_has_the_permissions_the_nearest_package_json_lists() {
     let package = |files: &[(&str, &str)]| {
@@ -418,9 +441,12 @@ fn a_module_has_the_permissions_the_nearest_package_json_lists() {
             ..of_the_desk(Some(vec![Permission::Screen]))
         }
     );
-    assert_eq!(package(&[module, listing("{}")]), of_the_desk(None));
     assert_eq!(
-        package(&[module, listing(r#"{"name":"harbor"}"#)]),
+        package(&[module, listing(r#"{"domicile":{}}"#)]),
+        of_the_desk(None)
+    );
+    assert_eq!(
+        package(&[module, listing(r#"{"domicile":{},"name":"harbor"}"#)]),
         ShellPackage {
             name: Some("harbor".to_string()),
             ..of_the_desk(None)
@@ -428,16 +454,19 @@ fn a_module_has_the_permissions_the_nearest_package_json_lists() {
     );
     // The engine is started with the name, and an argument can't hold a NUL.
     assert_eq!(
-        package(&[module, listing(r#"{"name":"har\u0000bor\n"}"#)]),
+        package(&[
+            module,
+            listing(r#"{"domicile":{},"name":"har\u0000bor\n"}"#)
+        ]),
         ShellPackage {
             name: Some("harbor".to_string()),
             ..of_the_desk(None)
         }
     );
-    // With no package.json, the shell is its own folder.
+    // With no package.json, the shell is its own file.
     assert_eq!(
         package(&[module]),
-        ShellPackage::unlisted("/home/me/desk/dist")
+        ShellPackage::unlisted("/home/me/desk/dist/shell.js")
     );
 }
 

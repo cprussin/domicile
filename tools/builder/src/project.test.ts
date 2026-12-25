@@ -5,6 +5,7 @@ import {
   missingPackages,
   projectOf,
   settingsOf,
+  specOf,
   uninstalledPackages,
   viteConfigOf,
 } from "./project";
@@ -21,6 +22,21 @@ describe("projectOf", () => {
     expect(projectOf("/home/me/desk/domicile.tsx", () => false)).toBe(
       "/home/me/desk",
     );
+  });
+});
+
+describe("specOf", () => {
+  const entry = "/home/me/desk/one.tsx";
+
+  it("is the directory of a shell's package", () => {
+    expect(
+      specOf(entry, "/home/me/desk", { domicile: { shell: "one.tsx" } }),
+    ).toBe("/home/me/desk");
+  });
+
+  it("is the entry's own in any other, so agreeing to one is to it alone", () => {
+    expect(specOf(entry, "/home/me/desk", { dependencies: {} })).toBe(entry);
+    expect(specOf(entry, "/home/me/desk", undefined)).toBe(entry);
   });
 });
 

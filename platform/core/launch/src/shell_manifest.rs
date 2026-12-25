@@ -39,7 +39,8 @@ fn listed<'de, D: Deserializer<'de>>(list: D) -> Result<Option<Vec<Permission>>,
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Allowed {
     pub origins: Vec<ShellOrigin>,
-    /// Named by the directory the `package.json` is in.
+    /// Named by the directory the `package.json` is in, or by the shell's own
+    /// file ([`allowed_for`]).
     pub package: ShellPackage,
 }
 
@@ -146,8 +147,10 @@ pub fn allowed_in(
 }
 
 /// What the shell at `file` is allowed: what the nearest `package.json` above
-/// it says, as the builder reads it for an entry. With none, `file`'s own
-/// directory names the package.
+/// it says, as the builder reads it for an entry. One that says it is a
+/// shell's names the package by its directory. Any other's directory, such as
+/// one of downloads, can hold more shells than the one the user agrees to, so
+/// `file` names its own.
 pub fn allowed_for(
     file: &Path,
     read: &dyn Fn(&Path) -> io::Result<String>,
@@ -157,7 +160,19 @@ pub fn allowed_for(
             .expect("a file is in a directory")
             .to_path_buf()
     });
-    allowed_in(&directory, read)
+    let allowed = allowed_in(&directory, read)?;
+    let is_a_shells =
+        declared(&directory, read)?.is_some_and(|manifest| manifest.domicile.is_some());
+    Ok(match is_a_shells {
+        true => allowed,
+        false => Allowed {
+            package: ShellPackage {
+                spec: without_parents(file).display().to_string(),
+                ..allowed.package
+            },
+            ..allowed
+        },
+    })
 }
 
 /// Whether the nearest `package.json` above `file` names it as its shell.

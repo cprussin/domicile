@@ -57,6 +57,7 @@ import {
   parseManifest,
   projectOf,
   settingsOf,
+  specOf,
   uninstalledPackages,
   viteConfigOf,
 } from "./project";
@@ -119,9 +120,13 @@ const allowedIn = (project: string) => {
  * `spec` is the package the user ran, if it is one.
  */
 const allowedFor = (
-  { graph, project }: Pick<ReturnType<typeof prepared>, "graph" | "project">,
+  {
+    entry,
+    graph,
+    project,
+  }: { entry: string } & Pick<ReturnType<typeof prepared>, "graph" | "project">,
   domicile: string,
-  spec: string = project,
+  spec: string = specOf(entry, project, manifestOf(project)),
 ) => {
   const own = allowedIn(project);
   const manganese = graph.packages.has("@domicile-desktop/manganese")
@@ -301,7 +306,7 @@ const build = async (
     Step.Built({
       cached: cached !== undefined,
       module: MODULE,
-      ...allowedFor(read, domicile, spec),
+      ...allowedFor({ ...read, entry }, domicile, spec),
       root: cached ?? (await buildInto(cache, key, entry, read, domicile)),
     }),
   );
@@ -383,7 +388,7 @@ const serveEntry = async (
     Step.Serving({
       module: DEV_MODULE,
       socket,
-      ...allowedFor({ graph, project }, domicile),
+      ...allowedFor({ entry, graph, project }, domicile),
     }),
   );
   await stopped;

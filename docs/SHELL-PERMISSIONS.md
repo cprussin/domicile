@@ -106,6 +106,8 @@ Say why your shell wants each one:
   own. They are asked again the next time.
 - They are asked again when the shell comes from somewhere else, such as another
   path.
+- They agree to a whole package. A module or entry whose `package.json` has no
+  `domicile` is agreed to by its own path, not its folder's.
 
 ### Whose shell is asked about
 

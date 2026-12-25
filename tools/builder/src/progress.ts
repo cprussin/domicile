@@ -20,7 +20,7 @@ export type ShellPackage = {
   permissions: readonly string[] | undefined;
   /** Why it wants what it lists, in its own words. */
   reasons: Readonly<Record<string, string>>;
-  /** A package's spec, or the project's directory. */
+  /** A package's spec, or what `specOf` says of an entry. */
   spec: string;
 };
 
