@@ -2,9 +2,11 @@
 //! folders they picked for it.
 //!
 //! Saved to one file under `$XDG_STATE_HOME/domicile/`. Shells are named by
-//! the spec they are run by, so an update keeps its answers. Permissions are
-//! kept by name: a name this version doesn't know is kept for the one that
-//! does, and grants nothing here.
+//! the spec they are run by, without a version npm has only one of, so an
+//! update keeps its answers. That a package's name stays the same doesn't say
+//! its publisher did: [`ShellAnswers::is_agreed`] looks. Permissions are kept
+//! by name: a name this version doesn't know is kept for the one that does, and
+//! grants nothing here.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
@@ -12,6 +14,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
+use domicile_protocol::{ShellPackage, ShellPublisher, Wanted};
 use serde::{Deserialize, Serialize};
 
 /// An answer the user gave. A permission without one was never asked for.
@@ -41,6 +44,17 @@ pub struct ShellAnswers {
 struct Saved {
     shells: BTreeMap<String, Answers>,
     folders: BTreeMap<String, BTreeSet<String>>,
+    /// What the user saw when they agreed to run each of `shells`.
+    agreed: BTreeMap<String, Agreed>,
+}
+
+/// A shell as it was when the user agreed to run it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Agreed {
+    spec: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    publisher: Option<ShellPublisher>,
 }
 
 /// Where the answers are kept, in Domicile's state directory
@@ -59,13 +73,42 @@ impl ShellAnswers {
         })
     }
 
-    /// The answer about `permission` for `shell`, or `None` when the user was
-    /// never asked.
-    pub fn answer(&self, shell: &str, permission: &str) -> Option<Answer> {
-        self.saved.shells.get(shell)?.get(permission).copied()
+    /// The answer about `wanted` for `shell`, or `None` when the user was never
+    /// asked. One about every site is also about each.
+    pub fn answer(&self, shell: &str, wanted: &Wanted) -> Option<Answer> {
+        let answers = self.saved.shells.get(kept_as(shell))?;
+        let about = |wanted: &Wanted| answers.get(&wanted.to_string()).copied();
+        about(wanted).or_else(|| about(&wanted.permission.into()))
     }
 
-    /// Every shell the user agreed to run, with its answers, by name.
+    /// Whether the user agreed to run `shell`: this very version, or another by
+    /// the same publisher. A version whose publisher changed or wasn't checked
+    /// is new to them, and none of their answers are about it. So is one that
+    /// has a publisher where the last had none anyone could tell: from then on,
+    /// one without is new.
+    pub fn is_agreed(&self, shell: &ShellPackage) -> bool {
+        let key = kept_as(&shell.spec);
+        self.saved.shells.contains_key(key)
+            && match self.saved.agreed.get(key) {
+                None => shell.spec == key,
+                Some(agreed) => {
+                    let is_same_spec = agreed.spec == shell.spec;
+                    // A name or a tag stays while what it names moves.
+                    let is_same_version = is_same_spec && shell.spec != key;
+                    is_same_version
+                        || agreed.publisher == shell.publisher
+                            && (is_same_spec || shell.publisher.is_some())
+                }
+            }
+    }
+
+    /// Whether the answers kept as `shell`'s are about another publisher's shell
+    /// of its name.
+    pub fn is_anothers(&self, shell: &ShellPackage) -> bool {
+        self.saved.shells.contains_key(kept_as(&shell.spec)) && !self.is_agreed(shell)
+    }
+
+    /// Every shell the user agreed to run, with its answers, by [`kept_as`].
     pub fn shells(&self) -> &BTreeMap<String, Answers> {
         &self.saved.shells
     }
@@ -74,7 +117,7 @@ impl ShellAnswers {
     pub fn folders(&self, shell: &str) -> impl Iterator<Item = &str> {
         self.saved
             .folders
-            .get(shell)
+            .get(kept_as(shell))
             .into_iter()
             .flatten()
             .map(String::as_str)
@@ -85,18 +128,43 @@ impl ShellAnswers {
         self.saved.folders.keys()
     }
 
-    /// Record that the user agreed to run `shell`, and gave it `answers`.
-    /// Earlier answers about other permissions stay.
+    /// Record that the user agreed to run the shell at `spec`, from `publisher`,
+    /// and gave it `answers`. What they gave another publisher's shell of its
+    /// name goes.
+    pub fn agree(
+        &mut self,
+        spec: &str,
+        publisher: Option<ShellPublisher>,
+        answers: Answers,
+    ) -> io::Result<()> {
+        let key = kept_as(spec);
+        self.change(|saved| {
+            if saved.shells.insert(key.to_string(), answers).is_some() {
+                saved.folders.remove(key);
+            }
+            let spec = spec.to_string();
+            let agreed = Agreed { spec, publisher };
+            saved.agreed.insert(key.to_string(), agreed);
+        })
+    }
+
+    /// Record the user's `answers` about `shell`, which they agreed to run.
+    /// Earlier answers about other permissions stay, but a yes about every site
+    /// takes in the ones about each, so turning it off turns them off.
     ///
     /// The answers hold at once, even when saving them fails: a permission
     /// turned off is off, and the error says it may be back after a restart.
     pub fn record(&mut self, shell: &str, answers: Answers) -> io::Result<()> {
         self.change(|saved| {
-            saved
-                .shells
-                .entry(shell.to_string())
-                .or_default()
-                .extend(answers);
+            let kept = saved.shells.entry(kept_as(shell).to_string()).or_default();
+            kept.retain(|name, answer| {
+                *answer == Answer::Refused
+                    || name.parse::<Wanted>().ok().is_none_or(|wanted| {
+                        let every = Wanted::from(wanted.permission).to_string();
+                        wanted.site.is_none() || answers.get(&every) != Some(&Answer::Allowed)
+                    })
+            });
+            kept.extend(answers);
         })
     }
 
@@ -106,7 +174,7 @@ impl ShellAnswers {
         self.change(|saved| {
             saved
                 .folders
-                .entry(shell.to_string())
+                .entry(kept_as(shell).to_string())
                 .or_default()
                 .insert(folder);
         })
@@ -115,10 +183,11 @@ impl ShellAnswers {
     /// Take `folder` back from `shell`, at once.
     pub fn take_folder(&mut self, shell: &str, folder: &str) -> io::Result<()> {
         self.change(|saved| {
-            if let Some(folders) = saved.folders.get_mut(shell) {
+            let key = kept_as(shell);
+            if let Some(folders) = saved.folders.get_mut(key) {
                 folders.remove(folder);
                 if folders.is_empty() {
-                    saved.folders.remove(shell);
+                    saved.folders.remove(key);
                 }
             }
         })
@@ -156,6 +225,40 @@ impl ShellAnswers {
         writing.sync_all()?;
         fs::rename(&temporary, file)
     }
+}
+
+/// What the answers about the shell at `spec` are kept as: a package from npm
+/// by its name, whichever version `spec` names. A tag, a path and a repository
+/// stay as they are: each can hold a shell of its own.
+pub fn kept_as(spec: &str) -> &str {
+    match spec.rsplit_once('@') {
+        Some((name, version)) if is_npm_name(name) && is_exact(version) => name,
+        _ => spec,
+    }
+}
+
+/// Whether `text` is a name of npm's, such as `@scope/name`.
+fn is_npm_name(text: &str) -> bool {
+    let (scope, name) = match text.strip_prefix('@').and_then(|text| text.split_once('/')) {
+        Some((scope, name)) => (Some(scope), name),
+        None => (None, text),
+    };
+    scope.into_iter().chain([name]).all(|part| {
+        part.starts_with(|first: char| first.is_ascii_alphanumeric())
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-._~".contains(&byte))
+    })
+}
+
+/// Whether `text` is one whole version, such as `2.4.0-beta.1`, not a range of
+/// them or a tag.
+fn is_exact(text: &str) -> bool {
+    let core = text.split(['-', '+']).next().unwrap_or(text);
+    core.split('.').count() == 3
+        && core
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 /// Waits until no other desktop changes `file`. None does until the answer is
@@ -201,6 +304,34 @@ mod tests {
         (directory, file)
     }
 
+    fn wanted(name: &str) -> Wanted {
+        name.parse().expect("a permission")
+    }
+
+    #[test]
+    fn only_a_version_of_a_package_from_npm_is_kept_as_its_name() {
+        for (spec, name) in [
+            ("harbor-shell@2.4.0", "harbor-shell"),
+            ("@pine/harbor@2.4.0-beta.1", "@pine/harbor"),
+        ] {
+            assert_eq!(kept_as(spec), name);
+        }
+        for spec in [
+            "harbor-shell",
+            "@pine/harbor",
+            "harbor-shell@next",
+            "harbor-shell@2",
+            "harbor-shell@2.4.x",
+            "/home/oak/harbor@2.4.0",
+            "./harbor@2.4.0",
+            "github:pine/harbor@2.4.0",
+            "@pine/harbor/deep@2.4.0",
+            "@2.4.0",
+        ] {
+            assert_eq!(kept_as(spec), spec);
+        }
+    }
+
     #[test]
     fn answers_outlive_the_desktop() {
         let (_directory, file) = desk();
@@ -213,9 +344,15 @@ mod tests {
             .expect("saved");
 
         let again = ShellAnswers::load(file).expect("read");
-        assert_eq!(again.answer(HARBOR, "screen"), Some(Answer::Allowed));
-        assert_eq!(again.answer(HARBOR, "programs"), Some(Answer::Refused));
-        assert_eq!(again.answer(HARBOR, "files"), None, "never asked");
+        assert_eq!(
+            again.answer(HARBOR, &wanted("screen")),
+            Some(Answer::Allowed)
+        );
+        assert_eq!(
+            again.answer(HARBOR, &wanted("programs")),
+            Some(Answer::Refused)
+        );
+        assert_eq!(again.answer(HARBOR, &wanted("files")), None, "never asked");
     }
 
     #[test]
@@ -225,7 +362,7 @@ mod tests {
         kept.record(HARBOR, answers(&[("screen", Answer::Allowed)]))
             .expect("saved");
 
-        assert_eq!(kept.answer("github:harbor/shell2", "screen"), None);
+        assert_eq!(kept.answer("github:harbor/shell2", &wanted("screen")), None);
     }
 
     #[test]
@@ -240,8 +377,11 @@ mod tests {
         kept.record(HARBOR, answers(&[("screen", Answer::Refused)]))
             .expect("saved");
 
-        assert_eq!(kept.answer(HARBOR, "screen"), Some(Answer::Refused));
-        assert_eq!(kept.answer(HARBOR, "files"), Some(Answer::Allowed));
+        assert_eq!(
+            kept.answer(HARBOR, &wanted("screen")),
+            Some(Answer::Refused)
+        );
+        assert_eq!(kept.answer(HARBOR, &wanted("files")), Some(Answer::Allowed));
     }
 
     #[test]
@@ -290,9 +430,12 @@ mod tests {
             .expect("saved");
 
         let again = ShellAnswers::load(file).expect("read");
-        assert_eq!(again.answer(HARBOR, "screen"), Some(Answer::Refused));
         assert_eq!(
-            again.answer("github:tide/pool", "files"),
+            again.answer(HARBOR, &wanted("screen")),
+            Some(Answer::Refused)
+        );
+        assert_eq!(
+            again.answer("github:tide/pool", &wanted("files")),
             Some(Answer::Allowed)
         );
     }
@@ -326,7 +469,10 @@ mod tests {
         assert!(kept
             .record(HARBOR, answers(&[("screen", Answer::Refused)]))
             .is_err());
-        assert_eq!(kept.answer(HARBOR, "screen"), Some(Answer::Refused));
+        assert_eq!(
+            kept.answer(HARBOR, &wanted("screen")),
+            Some(Answer::Refused)
+        );
     }
 
     #[test]

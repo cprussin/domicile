@@ -3012,7 +3012,7 @@ fn desktop(
                 Admission::Runs(page) => (page, None),
                 Admission::Asks(page) => {
                     launcher_log::info(&format!(
-                        "asking whether to run {}, which is new here",
+                        "asking the user about {} before it runs",
                         page.package.spec
                     ));
                     (
@@ -4699,10 +4699,10 @@ fn once_agreed(compositor: &Path, page: Shell, in_use: &Shell) -> Result<Shell, 
                 }),
                 Settled::Unanswered => Err(NotTried::Failed {
                     why: format!(
-                    "Domicile could not ask you about {}, which is new here, so it did not run. \
+                        "Domicile could not ask you about {}, so it did not run. \
                      `domicile logs` says why.",
-                    page.package.spec
-                ),
+                        page.package.spec
+                    ),
                 }),
             }
         }

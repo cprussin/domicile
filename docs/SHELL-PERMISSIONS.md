@@ -139,7 +139,12 @@ Say why your shell wants each one:
 - A user who says no keeps the desktop they have. At login, they get Domicile's
   own. They are asked again the next time.
 - They are asked again when the shell comes from somewhere else, such as another
-  path.
+  path, or when the version of a package they try comes from another publisher
+  or one nobody can tell.
+- An update keeps their answers. Before it runs, they are asked about each thing
+  it lists that they never answered, such as one more website. What they turned
+  off stays off. One that adds more than five things is asked about as a new
+  shell is.
 - They agree to a whole package. A module or entry whose `package.json` has no
   `domicile` is agreed to by its own path, not its folder's.
 
@@ -159,7 +164,7 @@ and a path given to `domicile`, `domicile load-shell` or `domicile dev`.
 ## Ask for more later
 
 A user who left a switch off has said no, which only [Settings](#what-the-user-changes-later) changes. Ask about
-a permission they have not been asked about, such as one a new version lists:
+a permission they never answered for:
 
 ```ts
 const record = async (domicile: Domicile) => {

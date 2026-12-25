@@ -7,11 +7,13 @@
 //!   package their config names is someone else's.
 //! - Nor is the one in use, loaded again: a rebuild is the shell they run.
 //! - Any other runs only once they agree, and may do only what its package
-//!   lists. See `docs/SHELL-PERMISSIONS.md`.
+//!   lists. An update they agreed to an earlier version of is asked about only
+//!   for what it newly lists. See `docs/SHELL-PERMISSIONS.md`.
 
 use std::ffi::OsString;
 
 use domicile_host::shell_answers::ShellAnswers;
+use domicile_host::shell_questions::unasked;
 
 use crate::shell_path::Shell;
 
@@ -37,7 +39,7 @@ pub fn admission(mut shell: Shell, in_use: Option<&Shell>, answers: &ShellAnswer
         return Admission::Runs(shell);
     }
     shell.package.permissions.get_or_insert_default();
-    if answers.shells().contains_key(&shell.package.spec) {
+    if answers.is_agreed(&shell.package) && unasked(&shell.package, answers).is_empty() {
         Admission::Runs(shell)
     } else {
         Admission::Asks(shell)
@@ -69,6 +71,7 @@ pub fn the_users_own(mut shell: Shell) -> Shell {
 mod tests {
     use std::path::PathBuf;
 
+    use domicile_host::shell_answers::Answer;
     use domicile_protocol::{Permission, ShellPackage};
 
     use super::*;
@@ -90,7 +93,8 @@ mod tests {
     fn agreed_to(spec: &str) -> ShellAnswers {
         let mut answers = ShellAnswers::default();
         // Nowhere to save them, which it says.
-        let _ = answers.record(spec, Default::default());
+        let no = [("screen".to_string(), Answer::Refused)];
+        let _ = answers.agree(spec, None, no.into());
         answers
     }
 
@@ -163,6 +167,16 @@ mod tests {
         assert_eq!(
             admission(own.clone(), None, &ShellAnswers::default()),
             Admission::Runs(own)
+        );
+    }
+
+    #[test]
+    fn a_shell_the_user_agreed_to_is_asked_about_again_for_what_it_newly_lists() {
+        let answers = agreed_to("github:harbor/shell");
+        let more = harbor(Some(vec![Permission::Sound, Permission::Files]));
+        assert_eq!(
+            admission(more.clone(), None, &answers),
+            Admission::Asks(more)
         );
     }
 

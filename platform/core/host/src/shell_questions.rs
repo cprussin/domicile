@@ -30,7 +30,7 @@ use domicile_protocol::{
     ShellPermissionChange, ShellQuestion, Wanted,
 };
 
-use crate::shell_answers::{Answer, Answers, ShellAnswers};
+use crate::shell_answers::{kept_as, Answer, Answers, ShellAnswers};
 
 /// The page that asks, so its questions go when it does.
 pub type Asker = usize;
@@ -72,6 +72,10 @@ pub struct FolderQuestion {
 
 /// Shows a question on Domicile's own screen, or takes the screen down.
 type Show = Arc<dyn Fn(Option<Question>) + Send + Sync>;
+
+/// How many new permissions an update asks about one by one, so it can't keep the
+/// user from their desktop with questions.
+const MOST_ONE_BY_ONE: usize = 5;
 
 /// Every shell's permissions, and the questions waiting for the user. Clones
 /// share them.
@@ -227,7 +231,7 @@ impl ShellPermissions {
             && path.canonicalize().is_ok_and(|path| {
                 let state = self.0.lock().unwrap();
                 let mut folders = state.answers.folders(&shell.spec);
-                folders.any(|folder| path.starts_with(folder))
+                !state.answers.is_anothers(shell) && folders.any(|folder| path.starts_with(folder))
             })
     }
 
@@ -271,10 +275,12 @@ impl ShellPermissions {
             }
         }
         let state = self.0.lock().unwrap();
+        let running: Vec<&str> = running.iter().map(|shell| kept_as(&shell.spec)).collect();
         let agreed = state.answers.shells();
         let given = state.answers.shells_with_folders();
         for spec in agreed.keys().chain(given) {
-            if !shells.iter().any(|known| known.spec == *spec) {
+            let is_running = running.contains(&spec.as_str());
+            if !is_running && !shells.iter().any(|known| known.spec == *spec) {
                 shells.push(KnownShell {
                     spec: spec.clone(),
                     name: None,
@@ -313,7 +319,7 @@ impl ShellPermissions {
                 allowed,
             } => {
                 // An answer is also what lets a shell run unasked.
-                if !state.answers.shells().contains_key(shell) {
+                if !state.answers.shells().contains_key(kept_as(shell)) {
                     return Err(format!("{shell} is no shell you agreed to run"));
                 }
                 let wanted = Wanted {
@@ -348,14 +354,29 @@ impl ShellPermissions {
     }
 
     /// Ask the user to let `shell` run, and for what it lists beyond the
-    /// everyday, giving its reasons. `settle` hears the answer, at once when
-    /// they agreed before or are never asked. `starting` is whether no other
-    /// shell is in use.
+    /// everyday, giving its reasons. Of one they agreed to before, such as an
+    /// earlier version, they are asked only about what they never answered, and
+    /// it runs whatever they say. `settle` hears the answer, at once when there
+    /// is nothing to ask. One that newly lists over [`MOST_ONE_BY_ONE`] is asked
+    /// about as a new shell is. `starting` is whether no other shell is in use.
     pub fn ask_to_run(&self, asker: Asker, shell: &ShellPackage, starting: bool, settle: Settle) {
         let mut state = self.0.lock().unwrap();
-        if shell.bundled || state.answers.shells().contains_key(&shell.spec) {
-            drop(state);
-            settle(Settled::Agreed);
+        let mut new = unasked(shell, &state.answers);
+        if shell.bundled || state.answers.is_agreed(shell) && new.len() <= MOST_ONE_BY_ONE {
+            // The last is asked last, so its answer is the one to wait for.
+            let last = new.pop();
+            for asked in new {
+                state.question(asker, about(shell, vec![asked]), Box::new(|_| ()));
+            }
+            // Whatever they say, they agreed to run it.
+            let settle: Settle = Box::new(|_| settle(Settled::Agreed));
+            match last {
+                Some(asked) => state.question(asker, about(shell, vec![asked]), settle),
+                None => {
+                    drop(state);
+                    settle(Settled::Agreed);
+                }
+            }
         } else {
             let (everyday, asked): (Vec<_>, Vec<_>) =
                 asked_about(shell).partition(|(wanted, _)| wanted.permission.is_everyday());
@@ -401,9 +422,13 @@ impl ShellPermissions {
         settle: Settle,
     ) {
         let mut state = self.0.lock().unwrap();
-        let answer = match needs_no_answer(shell, wanted.permission) {
-            true => Some(Answer::Allowed),
-            false => state.answer(shell, wanted),
+        let answer = if needs_no_answer(shell, wanted.permission) {
+            Some(Answer::Allowed)
+        } else if state.answers.is_anothers(shell) {
+            // Their answer would be about the other one.
+            Some(Answer::Refused)
+        } else {
+            state.answer(shell, wanted)
         };
         match answer {
             Some(answer) => {
@@ -422,7 +447,8 @@ impl ShellPermissions {
     }
 
     /// Ask the user to pick a folder that `shell` may read, starting in `home`.
-    /// `give` hears which. Fails once they have said no too often.
+    /// `give` hears which. Fails once they have said no too often, or chose
+    /// another publisher's shell of its name.
     pub fn ask_for_folder(
         &self,
         asker: Asker,
@@ -438,6 +464,11 @@ impl ShellPermissions {
             return Err(format!(
                 "the user picked no folder for {spec} {NOES} times in a row, so it may ask again \
                  once the desktop restarts"
+            ));
+        }
+        if state.answers.is_anothers(shell) {
+            return Err(format!(
+                "the user has since agreed to run {spec} from another publisher"
             ));
         }
         let same = state
@@ -537,11 +568,14 @@ impl ShellPermissions {
         };
         let (settled, given) = settled(&question, &answer);
         let unsaved = given.and_then(|answers| {
-            state
-                .answers
-                .record(&question.shell, answers)
-                .err()
-                .map(|why| why.to_string())
+            let ShellQuestion {
+                shell, publisher, ..
+            } = &question;
+            let saved = match question.first_use {
+                true => state.answers.agree(shell, publisher.clone(), answers),
+                false => state.answers.record(shell, answers),
+            };
+            saved.err().map(|why| why.to_string())
         });
         state.show_the_first();
         Ok(Answered {
@@ -586,7 +620,10 @@ impl ShellPermissions {
 
 impl State {
     fn answer(&self, shell: &ShellPackage, wanted: &Wanted) -> Option<Answer> {
-        self.answers.answer(&shell.spec, &wanted.to_string())
+        match self.answers.is_anothers(shell) {
+            true => None,
+            false => self.answers.answer(&shell.spec, wanted),
+        }
     }
 
     /// Put `question` in line, or wait for the same one with who asked first.
@@ -654,6 +691,18 @@ impl State {
 /// Domicile is trusted as Domicile is.
 fn needs_no_answer(shell: &ShellPackage, permission: Permission) -> bool {
     shell.bundled || shell.permissions.is_none() || permission.is_everyday()
+}
+
+/// What `shell` lists that the user has to answer for, and never did.
+pub fn unasked(shell: &ShellPackage, answers: &ShellAnswers) -> Vec<AskedPermission> {
+    asked_about(shell)
+        .filter(|(wanted, _)| !needs_no_answer(shell, wanted.permission))
+        .filter(|(wanted, _)| answers.answer(&shell.spec, wanted).is_none())
+        .map(|(wanted, reason)| AskedPermission {
+            permission: wanted.to_string(),
+            reason: reason.cloned(),
+        })
+        .collect()
 }
 
 /// Everything `shell` lists, and why it wants it.
@@ -943,6 +992,280 @@ mod tests {
         ShellAnswer::Agreed {
             allowed: vec![permission.into()],
         }
+    }
+
+    /// What `ask_to_run` settles as, once the user answers.
+    fn run(desk: &Desk, shell: &ShellPackage) -> Receiver<Settled> {
+        let (settle, settled) = channel();
+        let settle = Box::new(move |answer| {
+            // A test may not care.
+            let _ = settle.send(answer);
+        });
+        desk.permissions.ask_to_run(1, shell, false, settle);
+        settled
+    }
+
+    /// `harbor-shell` at `version`, which lists `permissions`.
+    fn release(version: &str, permissions: Vec<Permission>) -> ShellPackage {
+        ShellPackage {
+            spec: format!("harbor-shell@{version}"),
+            permissions: Some(permissions),
+            ..harbor()
+        }
+    }
+
+    /// Answer what is on the screen, and give what it asked.
+    fn answer(desk: &Desk, answer: ShellAnswer) -> ShellQuestion {
+        let asked = desk.permissions.asking().expect("a question");
+        let answered = desk.permissions.answered(asked.id, answer);
+        for (_, settle) in answered.expect("it is asked").waiting {
+            settle(Settled::Declined);
+        }
+        asked
+    }
+
+    fn allowing(permission: Permission) -> ShellAnswer {
+        ShellAnswer::Agreed {
+            allowed: vec![permission.to_string()],
+        }
+    }
+
+    #[test]
+    fn an_update_asks_only_about_what_the_user_never_answered() {
+        let desk = desk();
+        let first = release("2.4.0", vec![Permission::Screen, Permission::Files]);
+        run(&desk, &first);
+        assert!(answer(&desk, allowing(Permission::Screen)).first_use);
+
+        let same = release("2.5.0", vec![Permission::Files, Permission::Screen]);
+        assert_eq!(run(&desk, &same).try_recv(), Ok(Settled::Agreed));
+        assert!(desk.permissions.allows(&same, Permission::Screen));
+        assert!(
+            !desk.permissions.allows(&same, Permission::Files),
+            "off stays off"
+        );
+
+        let mut listed = vec![Permission::Screen, Permission::Files];
+        listed.extend([Permission::Sound, Permission::Dbus, Permission::Programs]);
+        let more = release("3.0.0", listed);
+        let settled = run(&desk, &more);
+        let asked = answer(&desk, allowing(Permission::Dbus));
+        assert!(!asked.first_use);
+        assert_eq!(names(&asked).collect::<Vec<_>>(), ["dbus"]);
+        assert!(settled.try_recv().is_err(), "one is left to ask");
+        let asked = answer(&desk, ShellAnswer::Declined);
+        assert_eq!(names(&asked).collect::<Vec<_>>(), ["programs"]);
+        assert_eq!(settled.try_recv(), Ok(Settled::Agreed));
+        assert!(desk.permissions.allows(&more, Permission::Dbus));
+        assert!(!desk.permissions.allows(&more, Permission::Programs));
+        assert_eq!(run(&desk, &more).try_recv(), Ok(Settled::Agreed));
+    }
+
+    #[test]
+    fn an_update_that_reaches_more_sites_asks_and_one_that_reaches_fewer_does_not() {
+        let desk = desk();
+        let on = |sites: &[&str]| ShellPackage {
+            sites: sites
+                .iter()
+                .map(|site| ListedSite {
+                    site: Site::try_from(site.to_string()).expect("a site"),
+                    reason: None,
+                })
+                .collect(),
+            ..release("1.0.0", vec![])
+        };
+        run(&desk, &on(&["https://a.example"]));
+        let reads = |site: &str| ShellAnswer::Agreed {
+            allowed: vec![format!("signed-in-pages{site}")],
+        };
+        answer(&desk, reads(" https://a.example"));
+        run(&desk, &on(&["https://a.example", "https://b.example"]));
+        let asked = answer(&desk, ShellAnswer::Declined);
+        assert_eq!(
+            names(&asked).collect::<Vec<_>>(),
+            ["signed-in-pages https://b.example"]
+        );
+        run(&desk, &release("2.0.0", vec![Permission::SignedInPages]));
+        let asked = answer(&desk, reads(""));
+        assert_eq!(names(&asked).collect::<Vec<_>>(), ["signed-in-pages"]);
+        let fewer = on(&["https://c.example"]);
+        assert_eq!(run(&desk, &fewer).try_recv(), Ok(Settled::Agreed));
+        assert_eq!(desk.permissions.allowed_on_sites(&fewer), fewer.sites);
+    }
+
+    #[test]
+    fn a_version_from_another_publisher_is_new_and_gets_nothing_the_old_one_had() {
+        let publishers = [
+            None,
+            Some(ShellPublisher { repository: None }),
+            Some(ShellPublisher {
+                repository: Some("github.com/else/where".into()),
+            }),
+        ];
+        for publisher in publishers {
+            let desk = desk();
+            let first = release("2.4.0", vec![Permission::Screen]);
+            run(&desk, &first);
+            answer(&desk, allowing(Permission::Screen));
+            let other = ShellPackage {
+                publisher,
+                ..release("2.5.0", vec![Permission::Screen, Permission::Files])
+            };
+            let _settled = run(&desk, &other);
+            let asked = answer(&desk, allowing(Permission::Files));
+            assert!(asked.first_use);
+            assert!(!desk.permissions.allows(&other, Permission::Screen));
+        }
+    }
+
+    #[test]
+    fn a_tag_that_moves_to_another_publisher_is_new_and_gets_nothing_the_old_one_had() {
+        for spec in ["harbor-shell", "harbor-shell@latest"] {
+            let desk = desk();
+            let by = |publisher| ShellPackage {
+                spec: spec.into(),
+                publisher,
+                ..release("1.0.0", vec![Permission::Screen])
+            };
+            run(&desk, &by(Some(harborline())));
+            answer(&desk, allowing(Permission::Screen));
+            let same = run(&desk, &by(Some(harborline())));
+            assert_eq!(same.try_recv(), Ok(Settled::Agreed));
+            for publisher in [None, Some(ShellPublisher { repository: None })] {
+                let other = by(publisher);
+                let _settled = run(&desk, &other);
+                assert!(desk.permissions.asking().expect("a question").first_use);
+                assert!(!desk.permissions.allows(&other, Permission::Screen));
+                desk.permissions.withdraw(1);
+            }
+        }
+    }
+
+    #[test]
+    fn a_version_nobody_can_tell_the_publisher_of_does_not_follow_one_they_can() {
+        let desk = desk();
+        let by = |version: &str, publisher| ShellPackage {
+            publisher: Some(publisher),
+            ..release(version, vec![Permission::Screen])
+        };
+        let unknown = ShellPublisher { repository: None };
+        run(&desk, &by("1.0.0", unknown.clone()));
+        answer(&desk, allowing(Permission::Screen));
+        let next = run(&desk, &by("1.1.0", unknown.clone()));
+        assert_eq!(next.try_recv(), Ok(Settled::Agreed));
+        run(&desk, &by("2.0.0", harborline()));
+        assert!(answer(&desk, allowing(Permission::Screen)).first_use);
+        run(&desk, &by("3.0.0", unknown));
+        assert!(desk.permissions.asking().expect("a question").first_use);
+    }
+
+    #[test]
+    fn a_running_shell_gets_nothing_the_user_gives_another_publishers_of_its_name() {
+        let desk = desk();
+        let running = release("2.4.0", vec![Permission::Screen, Permission::Files]);
+        run(&desk, &running);
+        answer(&desk, allowing(Permission::Files));
+        let other = ShellPackage {
+            publisher: Some(ShellPublisher { repository: None }),
+            ..release("2.5.0", vec![Permission::Screen, Permission::Dbus])
+        };
+        run(&desk, &other);
+        answer(&desk, allowing(Permission::Screen));
+        assert!(desk.permissions.allows(&other, Permission::Screen));
+        assert_eq!(desk.permissions.allowed(&running), Some(vec![]));
+
+        let folder = std::env::temp_dir().canonicalize().expect("a folder");
+        let given = folder.display().to_string();
+        let mut state = desk.permissions.0.lock().unwrap();
+        // Nowhere to save it, which it says.
+        let _ = state.answers.give_folder(&other.spec, given);
+        drop(state);
+        assert!(desk.permissions.gave(&other, &folder));
+        assert!(!desk.permissions.gave(&running, &folder));
+
+        let (settle, settled) = channel();
+        let settle = Box::new(move |answer| settle.send(answer).expect("a listener"));
+        let dbus = Permission::Dbus.into();
+        desk.permissions.ask(2, &running, &dbus, None, settle);
+        assert_eq!(settled.try_recv(), Ok(Settled::Declined));
+        let asked = desk
+            .permissions
+            .ask_for_folder(2, &running, None, &folder, Box::new(|_| ()));
+        assert!(asked.is_err());
+        assert_eq!(desk.permissions.asking(), None);
+    }
+
+    #[test]
+    fn every_site_turned_off_is_off_for_one_an_earlier_version_had() {
+        let desk = desk();
+        let one = ShellPackage {
+            sites: vec![ListedSite {
+                site: Site::try_from("https://a.example".to_string()).expect("a site"),
+                reason: None,
+            }],
+            ..release("1.0.0", vec![])
+        };
+        let allowed = |name: &str| ShellAnswer::Agreed {
+            allowed: vec![name.into()],
+        };
+        run(&desk, &one);
+        answer(&desk, allowed("signed-in-pages https://a.example"));
+        let every = release("2.0.0", vec![Permission::SignedInPages]);
+        run(&desk, &every);
+        answer(&desk, allowed("signed-in-pages"));
+        // Nowhere to save it, which it says.
+        let _ = desk
+            .permissions
+            .set(&change(&every.spec, Permission::SignedInPages, false), &[]);
+        assert_eq!(desk.permissions.allowed_on_sites(&one), []);
+    }
+
+    #[test]
+    fn an_update_that_lists_many_sites_is_asked_about_once() {
+        let desk = desk();
+        let on = |version: &str, sites: usize| ShellPackage {
+            sites: (0..sites)
+                .map(|site| ListedSite {
+                    site: Site::try_from(format!("https://{site}.example")).expect("a site"),
+                    reason: None,
+                })
+                .collect(),
+            ..release(version, vec![])
+        };
+        run(&desk, &on("1.0.0", 0));
+        answer(&desk, ShellAnswer::Agreed { allowed: vec![] });
+        run(&desk, &on("1.1.0", MOST_ONE_BY_ONE));
+        for _ in 0..MOST_ONE_BY_ONE {
+            let asked = answer(&desk, ShellAnswer::Declined);
+            assert_eq!((asked.first_use, names(&asked).count()), (false, 1));
+        }
+        let many = on("2.0.0", 500);
+        let settled = run(&desk, &many);
+        let asked = answer(&desk, ShellAnswer::Declined);
+        assert_eq!((asked.first_use, names(&asked).count()), (true, 500));
+        assert_eq!(settled.try_recv(), Ok(Settled::Declined));
+        assert_eq!(desk.permissions.asking(), None);
+    }
+
+    #[test]
+    fn settings_lists_an_updated_shell_once() {
+        let desk = desk();
+        run(&desk, &release("2.4.0", vec![Permission::Screen]));
+        answer(&desk, allowing(Permission::Screen));
+        let now = release("2.5.0", vec![Permission::Screen]);
+        let known = desk.permissions.known(std::slice::from_ref(&now));
+        let shells: Vec<_> = known.iter().map(|shell| shell.spec.as_str()).collect();
+        assert_eq!(shells, [now.spec.as_str()]);
+        let change = change(&now.spec, Permission::Screen, false);
+        let unsaved = desk
+            .permissions
+            .set(&change, &[])
+            .expect_err("nowhere to save it");
+        assert!(
+            unsaved.starts_with("it holds until you restart"),
+            "{unsaved}"
+        );
+        assert!(!desk.permissions.allows(&now, Permission::Screen));
     }
 
     #[test]
