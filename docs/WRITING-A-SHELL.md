@@ -1029,9 +1029,9 @@ bindKeys(
   for a command the shell does not run. A pressed binding's `Err` goes to `reportRefusal`, which logs by
   default.
 - `domicile send-shell <word>…` from a terminal reaches `onCommand` too, on
-  every page bound. `send-shell` fails with the `Err`, or when no page answers
-  within a second. A page that cannot listen calls `report`, which logs by
-  default.
+  every page bound. `send-shell` fails with the `Err`, with what `onCommand`
+  threw, or when no page answers within a second. A page that cannot listen
+  calls `report`, which logs by default.
 - `onCommand(args, window)` gets a `window` for a command to run on that
   window rather than the user's focus: the one its `--window <id>` names, or
   an agent's own focus for every agent's `send_shell`. `window` is an app id

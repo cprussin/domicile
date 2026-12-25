@@ -382,8 +382,17 @@ const hearCommands = (
     complete,
     window,
     words,
-  }: ShellCommand): Result<CommandRan, string> =>
-    complete ? completed(words, onComplete) : onCommand(words, window, agent);
+  }: ShellCommand): Result<CommandRan, string> => {
+    // The shell's own bug: it fails this command, not every one after it.
+    try {
+      return complete
+        ? completed(words, onComplete)
+        : onCommand(words, window, agent);
+    } catch (error) {
+      log.error(`\`${words.join(" ")}\` failed`, error);
+      return Err(error instanceof Error ? error.message : String(error));
+    }
+  };
   const runAndAnswer = (command: ShellCommand) => {
     shell
       .answer(command.sent, run(command))
