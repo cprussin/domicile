@@ -82,6 +82,7 @@ const bound = (
   launcherOpen = false,
   overviewOpen = false,
   notOpen: readonly string[] = [],
+  locked = false,
 ) => {
   const { answers, domicile, presses, sends } = client();
   const acted: Action[] = [];
@@ -98,6 +99,7 @@ const bound = (
         domicile,
         keybindings: KEYS,
         launcherOpen,
+        locked,
         mode,
         onAction: (action) => {
           acted.push(action);
@@ -151,6 +153,7 @@ describe("useKeybindings", () => {
         domicile: fake.domicile,
         keybindings: KEYS,
         launcherOpen: false,
+        locked: false,
         mode: "default",
         onAction: () => {
           setFocused("right");
@@ -206,6 +209,33 @@ describe("useKeybindings", () => {
       WindowAction.LayerRaised(),
       WindowAction.LayerLowered(),
     ]);
+  });
+
+  it("answers only the hardware keys while locked, whatever is open behind", () => {
+    for (const { acted, presses } of [
+      bound(false, false, [], true),
+      bound(true, false, [], true),
+      bound(false, true, [], true),
+    ]) {
+      presses("Meta+l");
+      presses("Meta+Return");
+      presses("Meta+space");
+      presses("Meta+o");
+      presses("Print");
+      presses("XF86AudioRaiseVolume");
+
+      expect(acted).toStrictEqual([
+        WindowAction.MediaKeyPressed(MediaKey.VolumeUp),
+      ]);
+    }
+  });
+
+  it("holds back a command on a named window while locked", async () => {
+    const { acted, sends } = bound(false, false, [], true);
+
+    await sends("kill", { window: "app-3" });
+
+    expect(acted).toStrictEqual([]);
   });
 
   it("lets a dictation end, but not start, behind the launcher and the overview", () => {
