@@ -1,3 +1,4 @@
+import { shortcutKey } from "@domicile-desktop/sdk/shortcut-key";
 import { Input } from "@domicile-desktop/sdk-component-library/Input";
 import { Kbd } from "@domicile-desktop/sdk-component-library/Kbd";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
@@ -59,7 +60,7 @@ export const SearchField = ({ onSearch, search }: Props) => {
 
 /** `/` outside a text field, or Ctrl+F anywhere. */
 const isSearchKey = (event: KeyboardEvent): boolean =>
-  (event.key === "f" && (event.ctrlKey || event.metaKey)) ||
+  (shortcutKey(event) === "f" && (event.ctrlKey || event.metaKey)) ||
   (event.key === "/" &&
     !(event.target instanceof HTMLInputElement) &&
     !(event.target instanceof HTMLTextAreaElement));

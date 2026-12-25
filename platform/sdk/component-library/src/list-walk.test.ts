@@ -2,7 +2,11 @@ import { describe, expect, it } from "bun:test";
 
 import { pageOf, stepOf } from "./list-walk";
 
-const key = (name: string, ctrlKey = false) => ({ ctrlKey, key: name });
+const key = (name: string, ctrlKey = false, code = "") => ({
+  code,
+  ctrlKey,
+  key: name,
+});
 
 describe("stepOf", () => {
   it.each([
@@ -10,6 +14,8 @@ describe("stepOf", () => {
     [key("ArrowUp"), -1],
     [key("n", true), 1],
     [key("p", true), -1],
+    // `т`, on the N key of a Russian keyboard.
+    [key("т", true, "KeyN"), 1],
     [key("PageDown"), 10],
     [key("PageUp"), -10],
     [key("d", true), 5],

@@ -10,12 +10,14 @@ const press = (
   key: string,
   held: Partial<{
     altKey: boolean;
+    code: string;
     ctrlKey: boolean;
     metaKey: boolean;
     shiftKey: boolean;
   }> = {},
 ) => ({
   altKey: false,
+  code: "",
   ctrlKey: false,
   key,
   metaKey: false,
@@ -76,6 +78,20 @@ describe("browserCommandFor", () => {
     expect(browserCommandFor(press("0", { ctrlKey: true }))).toBe(
       BrowserCommand.ZoomReset,
     );
+  });
+
+  // A Russian layout types `д` on the L key, and a French one `à` on the 0
+  // key without Shift. Chrome answers both by the key's place.
+  it("answers a key that types no Latin letter or digit by its place", () => {
+    expect(browserCommandFor(press("д", { code: "KeyL", ctrlKey: true }))).toBe(
+      BrowserCommand.FocusAddress,
+    );
+    expect(browserCommandFor(press("В", { altKey: true, code: "KeyD" }))).toBe(
+      BrowserCommand.FocusAddress,
+    );
+    expect(
+      browserCommandFor(press("à", { code: "Digit0", ctrlKey: true })),
+    ).toBe(BrowserCommand.ZoomReset);
   });
 
   // An extra modifier is a different chord, possibly a desktop binding.

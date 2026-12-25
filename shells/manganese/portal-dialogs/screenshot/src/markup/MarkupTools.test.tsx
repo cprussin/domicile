@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MarkupTools } from "./MarkupTools";
 import { Mark, Tool } from "./marks";
@@ -62,5 +62,12 @@ describe(MarkupTools, () => {
     expect(screen.getByRole("status")).toHaveTextContent(/^0 /);
     await userEvent.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
     expect(screen.getByRole("status")).toHaveTextContent(/^1 /);
+  });
+
+  it("undoes on the Z key of a layout that types no Latin letters", async () => {
+    render(<Tools />);
+    await userEvent.click(screen.getByRole("button", { name: "Draw" }));
+    fireEvent.keyDown(document, { code: "KeyZ", ctrlKey: true, key: "я" });
+    expect(screen.getByRole("status")).toHaveTextContent(/^0 /);
   });
 });
