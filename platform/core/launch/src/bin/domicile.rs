@@ -598,6 +598,20 @@ fn recorded_with(
     }
 }
 
+/// The build `binary` is of, such as `domicile stable 229ac5589416`: the first
+/// line of the version file beside it, or `None` for one cargo built.
+fn build(binary: &Path) -> Option<String> {
+    let said = std::fs::read_to_string(version_file(binary)).ok()?;
+    said.lines().next().map(str::to_string)
+}
+
+/// Tells the MCP server which build it serves from, for `initialize`.
+fn name_the_build(binary: &Path) {
+    if let Some(build) = build(binary) {
+        mcp::versioned(build.trim_start_matches("domicile ").to_string());
+    }
+}
+
 /// Prints the version file beside the binary, then the engine's provenance.
 fn versioned() -> Result<ExitCode, String> {
     let binary = myself()?;
@@ -1526,6 +1540,7 @@ fn native_window(id: Option<&str>, agent: Option<u32>) -> Result<(u32, String), 
 /// binary.
 fn agents_served() -> Result<ExitCode, String> {
     let binary = myself()?;
+    name_the_build(&binary);
     let following = Following {
         socket: Arc::new(Mutex::new(advertised_in_env().map(PathBuf::from))),
         runtime_dir: std::env::var("XDG_RUNTIME_DIR").ok(),
@@ -1698,6 +1713,7 @@ fn agents_served_at(listener: std::net::TcpListener, base: String) -> Result<Exi
     // An agent's connection through the relay is about ten files.
     open_files::raise().map_err(|why| format!("mcp: could not open more files: {why}"))?;
     let binary = myself()?;
+    name_the_build(&binary);
     let web = mcp::Web {
         listener,
         base,
@@ -2364,8 +2380,8 @@ fn desktop(
         software_compositing::vmwgfx_has_3d,
     )
     .map_err(|why| why.to_string())?;
-    let version = std::fs::read_to_string(version_file(&binary)).ok();
-    let version = version.as_deref().and_then(|said| said.lines().next());
+    let version = build(&binary);
+    let version = version.as_deref();
 
     // On a terminal, print the choices before starting anything, so later
     // failures can be read against them. A login session's journal stays

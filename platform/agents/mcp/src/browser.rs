@@ -560,6 +560,22 @@ fn loaded<D: FnMut(&[String]) -> io::Result<Ran>>(
     }
 }
 
+/// Whether the page is the engine's own for an address that did not load, or
+/// why that can't be read. The window's address is still the one asked for.
+fn shows_an_error<D: FnMut(&[String]) -> io::Result<Ran>>(
+    page: &mut Page<'_, D>,
+) -> io::Result<Result<bool, String>> {
+    let answer = sent!(
+        page,
+        "Runtime.evaluate",
+        json!({"expression": "location.protocol", "returnByValue": true})
+    );
+    Ok(answer["result"]["value"]
+        .as_str()
+        .map(|protocol| protocol == "chrome-error:")
+        .ok_or_else(|| format!("the page answered {answer}, not its address")))
+}
+
 /// Once the shell gives the page a size, or [`SIZED_WITHIN`] passes: whether
 /// it has one, or why that can't be read. Until then its elements are not where
 /// they will be, so a click sent there misses.
@@ -1079,7 +1095,11 @@ pub(super) fn opened(
         hold: None,
     };
     let note = match loaded(&mut page)? {
-        Ok(None) => "It loaded.".to_string(),
+        Ok(None) => match shows_an_error(&mut page)? {
+            Ok(false) => "It loaded.".to_string(),
+            Ok(true) => "It did not load: the window shows an error page.".to_string(),
+            Err(why) => format!("Whether it loaded could not be read: {why}"),
+        },
         Ok(Some(note)) => note,
         Err(why) => format!("Whether it loaded could not be read: {why}"),
     };

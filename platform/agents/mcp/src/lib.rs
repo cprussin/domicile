@@ -23,6 +23,7 @@ pub mod web;
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::OnceLock;
 use std::thread;
 use std::time::Duration;
 
@@ -44,6 +45,16 @@ const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const PARSE_ERROR: i64 = -32700;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
+
+/// The build `initialize` names, as [`versioned`] set it.
+static VERSION: OnceLock<String> = OnceLock::new();
+
+/// Names `version` as the server's from now on, rather than this crate's. The
+/// first call wins; a binary calls it once, before serving.
+pub fn versioned(version: String) {
+    // A second call changes nothing: the binary named its build already.
+    let _ = VERSION.set(version);
+}
 
 /// What a run of `domicile` printed, and whether it succeeded.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -369,7 +380,7 @@ fn initialized(params: &Value) -> Value {
     json!({
         "protocolVersion": version,
         "capabilities": {"tools": {}},
-        "serverInfo": {"name": "domicile", "version": env!("CARGO_PKG_VERSION")},
+        "serverInfo": {"name": "domicile", "version": VERSION.get().map_or(env!("CARGO_PKG_VERSION"), String::as_str)},
         "instructions": INSTRUCTIONS,
     })
 }
