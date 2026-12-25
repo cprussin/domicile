@@ -146,7 +146,9 @@ pub struct Arguments {
 
     /// Whether the client draws its own cursor: a 4 by 4 surface in
     /// [`crate::window::POPUP_COLOR`] with its hotspot at 1, 2, set when the
-    /// pointer enters, and redrawn 6 by 6 at each press.
+    /// pointer enters, and redrawn at each press with 6 by 6 pixels, which a
+    /// viewport shows at the same size, as SDL and Wine do for a display at
+    /// 150%.
     pub cursor_surface: bool,
     /// What a press on the window asks the desktop to start, as a client that
     /// draws its own title bar and edges does: a move, or a resize by an edge.

@@ -1761,7 +1761,10 @@ fn open_a_sliding_menu(client: &mut Client, handle: &QueueHandle<Client>) {
     open_a_popup(client, handle, &parent, true);
 }
 
-/// Draw `--cursor-surface`'s cursor at `size`, setting it as the pointer's
+/// `--cursor-surface`'s size, in logical pixels.
+const CURSOR: (i32, i32) = (4, 4);
+
+/// Draw `--cursor-surface`'s cursor with `size` pixels, setting it as the pointer's
 /// cursor on `entered`, the pointer and its enter serial.
 fn draw_the_cursor(
     client: &mut Client,
@@ -1775,9 +1778,17 @@ fn draw_the_cursor(
     ) else {
         unreachable!("open() refuses a compositor without these");
     };
-    let (surface, files) = client
-        .cursor_drawn
-        .get_or_insert_with(|| (compositor.create_surface(handle, CursorRole), Vec::new()));
+    let (surface, files) = client.cursor_drawn.get_or_insert_with(|| {
+        let surface = compositor.create_surface(handle, CursorRole);
+        client
+            .globals
+            .viewporter
+            .as_ref()
+            .expect("the compositor has wp_viewporter")
+            .get_viewport(&surface, handle, ())
+            .set_destination(CURSOR.0, CURSOR.1);
+        (surface, Vec::new())
+    });
     if let Some((pointer, serial)) = entered {
         pointer.set_cursor(serial, Some(surface), 1, 2);
         crate::say!(
@@ -3686,7 +3697,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for Client {
                 client.pointer_over = Some(surface);
                 drag_out_as_another(client, connection, handle, serial);
                 if client.cursor_surface {
-                    draw_the_cursor(client, handle, Some((pointer, serial)), (4, 4));
+                    draw_the_cursor(client, handle, Some((pointer, serial)), CURSOR);
                 } else {
                     // The cursor shape request is how the compositor learns
                     // which cursor to pass to the chrome.
