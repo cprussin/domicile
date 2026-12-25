@@ -46,7 +46,10 @@ export type LaidOut = {
     readonly Display[],
     WeakMap<Workspace, Map<string, StageScreen>>
   >;
-  /** The last screen laid out on each display, which the next shares with. */
+  /**
+   * The last screen laid out on each display of the desk, which the next
+   * shares with.
+   */
   last: Map<string, StageScreen>;
 };
 
@@ -81,6 +84,12 @@ export const stageScreensOf = (
       return [{ display, workspace }];
     }
   });
+  // A display gone may never return: a dock names each anew at every plug.
+  for (const name of laidOut.last.keys()) {
+    if (!desk.some((display) => display.name === name)) {
+      laidOut.last.delete(name);
+    }
+  }
   return showing.map(({ display, workspace }, at) =>
     stageScreenOn(
       display,
