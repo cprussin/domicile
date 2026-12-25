@@ -61,9 +61,22 @@ has "Fedora's pipewire plugin" "$fedora" '- pipewire-gstreamer'
 has "Fedora's good plugins" "$fedora" '- gstreamer1-plugins-good'
 has "openSUSE's pipewire plugin" "$opensuse" '- gstreamer-plugin-pipewire'
 has "openSUSE's good plugins" "$opensuse" '- gstreamer-plugins-good'
-opensuse_depends="$(sed -n '/^  rpm:/,/^    recommends:/p' <<<"$opensuse")"
-lacks "no Fedora names in openSUSE's dependencies" "$opensuse_depends" 'gstreamer1-'
+opensuse_rpm="$(sed -n '/^  rpm:/,/^  archlinux:/p' <<<"$opensuse")"
+for theirs in gstreamer1 pipewire-gstreamer tesseract poppler-utils; do
+  lacks "no Fedora name $theirs on openSUSE" "$opensuse_rpm" "- $theirs"$'\n'
+done
+lacks "no other of Fedora's plugins on openSUSE" "$opensuse_rpm" 'gstreamer1-'
 lacks "every placeholder on openSUSE" "$opensuse" '"@rpm-gstreamer@"'
+
+echo "each RPM distribution gets what casting and scanning run by its own names"
+for theirs in gstreamer1 gstreamer1-plugins-bad-free gstreamer1-plugin-libav \
+  sane-airscan tesseract poppler-utils; do
+  has "Fedora's $theirs" "$fedora" "- $theirs"$'\n'
+done
+for theirs in gstreamer-utils gstreamer-plugins-bad gstreamer-plugins-libav \
+  libsane-airscan1 tesseract-ocr poppler-tools; do
+  has "openSUSE's $theirs" "$opensuse" "- $theirs"$'\n'
+done
 
 echo "every format recommends wl-clipboard, which Electron apps' clipboard runs"
 has "Debian" "$debian" '- wl-clipboard'

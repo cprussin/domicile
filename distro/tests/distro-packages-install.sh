@@ -9,13 +9,16 @@
 # made from it, which each package manager installs from, checking the
 # signatures. `DOMICILE_DISTROS` picks
 # distributions, space separated: debian debian-12 ubuntu ubuntu-22.04 fedora
-# opensuse arch (the default is all). Recommended packages are not installed, so the install
-# proves the hard dependencies are enough. No GPU is needed: nothing draws.
+# opensuse arch (the default is all). Recommended packages are only looked up,
+# not installed, so the install proves the hard dependencies are enough. No GPU
+# is needed: nothing draws.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 INSTALLED="$ROOT/distro/lib/distro-installed.sh"
 [ -f "$INSTALLED" ] || { echo "no $INSTALLED" >&2; exit 1; }
+RECOMMENDED="$ROOT/distro/tests/lib/recommended-exist.sh"
+[ -f "$RECOMMENDED" ] || { echo "no $RECOMMENDED" >&2; exit 1; }
 
 PACKAGES="${DOMICILE_DISTRO_PACKAGES:-}"
 REPO="${DOMICILE_DISTRO_REPO:-}"
@@ -143,7 +146,8 @@ for distro in ${DOMICILE_DISTROS:-debian debian-12 ubuntu ubuntu-22.04 fedora op
       -v "$PACKAGES:/packages:ro" \
       -v "$REPO:/repo:ro" \
       -v "$INSTALLED:/distro-installed.sh:ro" \
-      "$image" sh -c "$install && sh /distro-installed.sh" \
+      -v "$RECOMMENDED:/recommended-exist.sh:ro" \
+      "$image" sh -c "$install && sh /distro-installed.sh && sh /recommended-exist.sh" \
       sh "$package" 2>&1 | sed "s/^PASS: /PASS: $distro: /"; then
     echo "$distro: ok"
   # `timeout`'s status, or that of the kill it falls back to.
