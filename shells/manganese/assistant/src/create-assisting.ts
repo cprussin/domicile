@@ -162,6 +162,15 @@ type Call = {
   placed: boolean;
 };
 
+/** What was asked last. */
+type Sent = {
+  readonly text: string;
+  /** How many asks the service had before it. */
+  readonly after: number;
+  /** Whether the service answered that it has it. */
+  taken: boolean;
+};
+
 /** What the shell knows the assistant by. */
 type Pass = {
   readonly value: string;
@@ -191,8 +200,7 @@ export const createAssisting = ({
     recording: SpeechRecording | undefined;
     /** How many asks a failure from before hands-free began came after. */
     failedAfter: number | undefined;
-    /** How many asks the service had when the last was sent. */
-    sentAfter: number;
+    sent: Sent | undefined;
     /** The answer it read aloud last. */
     aloud: string;
     /** The one the user began to speak over, if any. */
@@ -209,7 +217,7 @@ export const createAssisting = ({
     pass: undefined,
     press: undefined,
     recording: undefined,
-    sentAfter: 0,
+    sent: undefined,
     settings: {
       liveVoice: false,
       model: undefined,
@@ -281,7 +289,7 @@ export const createAssisting = ({
     at.unwatch ??= service.watch((told) => {
       enter({
         sending:
-          told !== undefined && asksOf(told) > at.sentAfter
+          told !== undefined && at.sent !== undefined && has(told, at.sent)
             ? undefined
             : at.state.sending,
         service: told === undefined ? Service.Missing() : Service.Running(told),
@@ -411,8 +419,12 @@ export const createAssisting = ({
       hush();
       at.speaks = spoken && at.settings.speaks;
       const { service: serving } = at.state;
-      at.sentAfter =
-        serving.kind === ServiceKind.Running ? asksOf(serving.state) : 0;
+      const sent: Sent = {
+        after: serving.kind === ServiceKind.Running ? asksOf(serving.state) : 0,
+        taken: false,
+        text: asked,
+      };
+      at.sent = sent;
       enter({
         draft: "",
         notice: undefined,
@@ -431,8 +443,13 @@ export const createAssisting = ({
           sending: undefined,
         });
       };
-      service.ask({ ...allowed(), text: asked }).then((sent) => {
-        sent.match({ Err: refused, Ok: () => undefined });
+      service.ask({ ...allowed(), text: asked }).then((told) => {
+        told.match({
+          Err: refused,
+          Ok: () => {
+            sent.taken = true;
+          },
+        });
       }, refused);
     }
   };
@@ -786,3 +803,13 @@ const talkOf = (call: AssistantCall): Talk => {
 
 const asksOf = ({ entries }: AssistantState): number =>
   entries.filter(({ kind }) => kind === AssistantEntryKind.You).length;
+
+/**
+ * Whether `told` has what was `sent`: one ask more than before it. A service
+ * that started again since has forgotten those, so its last ask says so.
+ */
+const has = (told: AssistantState, { after, taken, text }: Sent): boolean =>
+  asksOf(told) > after ||
+  (taken &&
+    told.entries.findLast(({ kind }) => kind === AssistantEntryKind.You)
+      ?.text === text);

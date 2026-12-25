@@ -207,6 +207,27 @@ describe(createAssisting, () => {
     expect(did).toEqual(["watch", "unwatch"]);
   });
 
+  it("shows the answer of a service that started again since", async () => {
+    const { assisting, tell } = played();
+    assisting.type(MAIL);
+    tell(ANSWERED);
+    assisting.draft("And the other.");
+    assisting.send();
+    await settled();
+    const again: AssistantState = {
+      ...IDLE,
+      entries: [
+        AssistantEntry.You("And the other."),
+        AssistantEntry.Said("Moved too."),
+      ],
+    };
+    tell(again);
+    expect(assisting.state()).toMatchObject({
+      sending: undefined,
+      service: Service.Running(again),
+    });
+  });
+
   it("opens to type on a tap, and a second tap puts it away, words kept", () => {
     const { assisting, did, tell } = played();
     assisting.press(MAIL);
