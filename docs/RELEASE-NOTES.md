@@ -92,6 +92,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - Load an unpacked extension with `domicile load-extension <directory>`. [`domicile load-extension`](CLI.md#domicile-load-extension-directory)
 - `domicile.downloads` drops a finished download once its file is moved, renamed or deleted. [Browser windows](SHELL-BROWSER-WINDOWS.md#downloads)
 - Scriptlets that need a trusted list, such as `trusted-set-cookie`, run only for uBlock Origin's own lists. [Ad and tracker blocking](architecture/AD-BLOCKING.md#scriptlets)
+- The component library's small controls (`size="sm"`) are 28px tall with 13px text, up from 24px and 12px. [Component library](/platform/sdk/component-library/README.md)
 
 #### Shell building blocks
 

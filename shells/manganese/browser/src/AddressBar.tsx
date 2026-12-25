@@ -451,7 +451,7 @@ const barStyles = hstack({
   borderBlockEnd: "1px solid {colors.border}",
   flex: "none",
   gap: 2,
-  paddingBlock: 1.5,
+  paddingBlock: 1,
   paddingInline: 2,
   // Anchors the loading bar.
   position: "relative",
@@ -461,7 +461,7 @@ const barStyles = hstack({
 // as well as color.
 const privateStyles = hstack({
   backgroundColor: "private",
-  blockSize: 6,
+  blockSize: 7,
   borderRadius: "full",
   color: "background",
   flex: "none",
@@ -481,7 +481,7 @@ const historyStyles = hstack({
 // size smaller so they sit inside its edge.
 const zoomStyles = hstack({
   backgroundColor: "card",
-  blockSize: 6,
+  blockSize: 7,
   borderRadius: "lg",
   flex: "none",
   gap: 1,

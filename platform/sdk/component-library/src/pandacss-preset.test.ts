@@ -280,6 +280,18 @@ describe("the domicile preset", () => {
     expect(at(at(control, "base"), "outlineStyle")).toBe("solid");
   });
 
+  it("draws a small control 28px tall in the desktop's 13px text", () => {
+    const { extend } = domicilePreset.theme ?? {};
+    const small = at(
+      at(at(at(at(extend, "recipes"), "control"), "variants"), "size"),
+      "sm",
+    );
+    // Spacing steps are 4px.
+    expect(at(small, "blockSize")).toBe(7);
+    expect(at(small, "minBlockSize")).toBe(7);
+    expect(at(small, "fontSize")).toBe("ui");
+  });
+
   describe("under high contrast", () => {
     it("draws text further from the light ground", () => {
       expect(textContrast("_light", true)).toBeGreaterThan(
