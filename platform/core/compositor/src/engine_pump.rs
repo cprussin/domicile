@@ -45,9 +45,28 @@ pub struct EngineLink {
     ///
     /// `None` only when neither gave a pid. See [`crate::which_engine`].
     pub process: Option<i32>,
-    /// The engine said its browser went away, so the next hello is a new one.
+    /// The engine said its browser went away, or the last one could not be
+    /// joined, so the next hello is one to join.
     /// See [`crate::which_engine`].
     pub disconnected: bool,
+}
+
+impl EngineLink {
+    /// A page that `served_by` serves said hello. Whether its engine is a new
+    /// one to join; see [`another_engine`].
+    fn said_hello(&mut self, served_by: Option<i32>) -> bool {
+        let replaced = another_engine(self.process, served_by, self.disconnected);
+        self.disconnected = false;
+        // Record the serving process for later hellos. Keep the old one if the
+        // kernel gave no credential.
+        self.process = served_by.or(self.process);
+        replaced
+    }
+
+    /// The new engine could not be joined, so the next hello tries again.
+    fn dial_failed(&mut self) {
+        self.disconnected = true;
+    }
 }
 
 impl DomicileCompositor {
@@ -569,15 +588,7 @@ impl DomicileCompositor {
     /// If the dial fails, it is logged and the session is kept. Held buffers
     /// are returned either way, and the next page hello retries.
     pub fn rejoin_the_engine(&mut self, served_by: Option<i32>) {
-        let replaced = another_engine(
-            self.engine_link.process,
-            served_by,
-            self.engine_link.disconnected,
-        );
-        self.engine_link.disconnected = false;
-        // Record the serving process for later hellos. Keep the old one if the
-        // kernel gave no credential.
-        self.engine_link.process = served_by.or(self.engine_link.process);
+        let replaced = self.engine_link.said_hello(served_by);
         if !replaced || self.engine.is_none() {
             return;
         }
@@ -643,12 +654,15 @@ impl DomicileCompositor {
                     "rejoined the engine and restated this desktop to it"
                 );
             }
-            Err(err) => error!(
-                %err,
-                "there is a new engine at the broker socket and this compositor could not \
-                 join it; every window on this desktop will be blank until one it can join \
-                 arrives"
-            ),
+            Err(err) => {
+                self.engine_link.dial_failed();
+                error!(
+                    %err,
+                    "there is a new engine at the broker socket and this compositor could not \
+                     join it; every window on this desktop will be blank until a page says \
+                     hello again"
+                );
+            }
         }
         for app_id in &rejoined.blank {
             error!(
@@ -712,4 +726,24 @@ pub fn poll_the_engine(
             Ok(PostAction::Continue)
         },
     )?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_next_page_of_an_engine_that_could_not_be_joined_joins_it() {
+        let mut link = EngineLink {
+            process: Some(4321),
+            ..EngineLink::default()
+        };
+        assert!(link.said_hello(Some(4322)));
+
+        link.dial_failed();
+
+        assert!(link.said_hello(Some(4322)));
+        // Joined this time.
+        assert!(!link.said_hello(Some(4322)));
+    }
 }
