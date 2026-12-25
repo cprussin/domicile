@@ -127,9 +127,8 @@ export const KeyboardPage = ({
       {!disabled && (
         <RowGroup title="New keymap">
           <p className={hintStyles}>
-            Switch between keymaps from the bar, or with the{" "}
-            <code className={codeStyles}>keymap</code> command. The desktop
-            starts on the first.
+            Switch between keymaps from the bar. The desktop starts on the
+            first.
           </p>
           <AddRow
             button="Add keymap"
@@ -233,15 +232,7 @@ const KeymapCard = ({ editor, index, keymap }: KeymapCardProps) => {
           </Button>
         )}
       </div>
-      <SettingRow
-        hint={
-          <>
-            What the <code className={codeStyles}>keymap</code> command calls
-            it.
-          </>
-        }
-        title="Name"
-      >
+      <SettingRow hint="What the bar calls it." title="Name">
         <TextSetting
           disabled={disabled}
           label={`${keymap.name} name`}
@@ -390,7 +381,7 @@ const refusedName = (
   if (name === "") {
     return "A keymap needs a name";
   } else if (name === "next") {
-    return "next is the `keymap` command's, so a keymap cannot be named it";
+    return "“next” already means the next keymap, so pick another name";
   } else if (others.includes(name)) {
     return `A keymap is already named ${name}`;
   } else {
@@ -422,8 +413,6 @@ const movedUp = <T,>(items: readonly T[], index: number): T[] => {
 };
 
 const hintStyles = css({ color: "muted", fontSize: "xs", margin: 0 });
-
-const codeStyles = css({ fontFamily: "mono" });
 
 const headerStyles = flex({ align: "center", gap: 2.5 });
 
