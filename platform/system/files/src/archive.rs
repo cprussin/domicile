@@ -238,19 +238,20 @@ pub fn extract(
                 going(written, total)
             })
         })
-        .and_then(|failed| Ok((failed, settle(&folder, into)?)));
+        .and_then(|(failed, one)| Ok((failed, settle(&folder, into, one)?)));
     remove(&partial)?;
     let (failed, to) = unpacked?;
     Ok(done(path, Some(to), failed))
 }
 
-/// Moves what was unpacked in `folder` to `into`: its one item, or itself.
-fn settle(folder: &Path, into: &Path) -> Result<PathBuf, FilesError> {
-    let mut entries = fs::read_dir(folder)?;
-    let only = match (entries.next().transpose()?, entries.next()) {
-        (Some(only), None) => Some(only.path()),
-        _ => None,
-    };
+/// Moves what was unpacked in `folder` to `into`: its item when it holds `one`
+/// ([`unpack`]), or itself.
+fn settle(folder: &Path, into: &Path, one: bool) -> Result<PathBuf, FilesError> {
+    let only = match one {
+        true => fs::read_dir(folder)?.next().transpose()?,
+        false => None,
+    }
+    .map(|only| only.path());
     let item = only.as_deref().unwrap_or(folder);
     keep_both(
         item,
@@ -267,13 +268,15 @@ fn unpacked_size<R: Read + Seek>(zip: &ZipArchive<R>) -> Result<u64, FilesError>
 }
 
 /// Unpacks everything in `zip` into the empty `folder`, and gives what it left
-/// out, by where it would be in `into`.
+/// out, by where it would be in `into`, and whether the zip is of one item.
+/// Its links stay in that item, which can go anywhere. Those of a zip of more
+/// stay in `folder`, even if only one could be unpacked.
 fn unpack<R: Read + Seek>(
     zip: &mut ZipArchive<R>,
     folder: &Path,
     into: &Path,
     going: &mut Going<'_>,
-) -> Result<Vec<(PathBuf, FilesError)>, FilesError> {
+) -> Result<(Vec<(PathBuf, FilesError)>, bool), FilesError> {
     let mut failed = Vec::new();
     let mut links = Vec::new();
     let mut tops = HashSet::new();
@@ -307,15 +310,14 @@ fn unpack<R: Read + Seek>(
             Ok(()) => {}
         }
     }
+    let one = tops.len() == 1;
     // Last, so nothing is written through one.
     for (name, target, shown) in links {
-        // The one item of a zip goes out of `folder`.
-        let top = usize::from(tops.len() == 1);
-        if let Err(why) = link(folder, &name, &target, top) {
+        if let Err(why) = link(folder, &name, &target, usize::from(one)) {
             failed.push((shown, why));
         }
     }
-    Ok(failed)
+    Ok((failed, one))
 }
 
 /// Where `item` goes in the folder it is unpacked to, if in it.
@@ -628,6 +630,21 @@ mod tests {
             read_link(desk.at("a/good")).expect("a link"),
             Path::new("x")
         );
+    }
+
+    #[test]
+    fn a_zip_whose_other_item_is_left_out_keeps_its_own_folder() {
+        let desk = Folder::new();
+        desk.zip("two.zip", |zip| {
+            put(zip, "a/note", "hi");
+            put_link(zip, "a/up", "../beside");
+            put_link(zip, "b", "/etc");
+        });
+        let done = desk.extract("two.zip").expect("it unpacks");
+        // Moved out of it, `a/up` would lead beside the zip.
+        assert_eq!(went(&done), [desk.at("two")]);
+        assert_eq!(left_out(&done), [desk.at("b")]);
+        assert_eq!(desk.names("two/a"), ["note", "up"]);
     }
 
     #[test]
