@@ -1,0 +1,110 @@
+{
+  "dependencies": {
+    "@cprussin/option-result": "catalog:",
+    "@domicile-desktop/manganese-address": "workspace:*",
+    "@domicile-desktop/manganese-browser": "workspace:*",
+    "@domicile-desktop/manganese-lock": "workspace:*",
+    "@domicile-desktop/manganese-page-requests": "workspace:*",
+    "@domicile-desktop/manganese-portal-dialog": "workspace:*",
+    "@domicile-desktop/manganese-portal-dialogs": "workspace:*",
+    "@domicile-desktop/sdk": "workspace:*",
+    "@domicile-desktop/sdk-component-library": "workspace:*",
+    "@domicile-desktop/sdk-react": "workspace:*",
+    "@domicile-desktop/system-apps": "workspace:*",
+    "@domicile-desktop/system-audio": "workspace:*",
+    "@domicile-desktop/system-battery": "workspace:*",
+    "@domicile-desktop/system-network": "workspace:*",
+    "@pandacss/dev": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "zod": "catalog:"
+  },
+  "description": "What the showcase shells share, with no look of its own: the desk's windows, a page's questions, notifications and readouts.",
+  "devDependencies": {
+    "@cprussin/tsconfig": "catalog:",
+    "@domicile-desktop/test-support": "workspace:*",
+    "@pandacss/preset-panda": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@types/bun": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "typescript": "catalog:"
+  },
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "exports": {
+    "./AddressForm": "./src/AddressForm.tsx",
+    "./AppView": "./src/AppView.tsx",
+    "./clock": "./src/clock.ts",
+    "./desk": "./src/desk.tsx",
+    "./dialog-theme": "./src/dialog-theme.ts",
+    "./drag": "./src/drag.ts",
+    "./fake-screen": "./src/fake-screen.ts",
+    "./finder": "./src/finder.ts",
+    "./floating": "./src/floating.ts",
+    "./Handles": "./src/Handles.tsx",
+    "./installed-apps": "./src/installed-apps.ts",
+    "./kept": "./src/kept.ts",
+    "./LockForm": "./src/LockForm.tsx",
+    "./LockSheets": "./src/LockSheets.tsx",
+    "./launch": "./src/launch.ts",
+    "./NoticeBody": "./src/NoticeBody.tsx",
+    "./notices": "./src/notices.ts",
+    "./open-window": "./src/open-window.ts",
+    "./PagePane": "./src/PagePane.tsx",
+    "./page-commands": "./src/page-commands.ts",
+    "./page-state": "./src/page-state.ts",
+    "./QuestionForm": "./src/QuestionForm.tsx",
+    "./question": "./src/question.ts",
+    "./readouts": "./src/readouts.ts",
+    "./ShellDialogs": "./src/ShellDialogs.tsx",
+    "./ShownMenuList": "./src/ShownMenuList.tsx",
+    "./screens": "./src/screens.ts",
+    "./shell-commands": "./src/shell-commands.ts",
+    "./sound": "./src/sound.ts",
+    "./start-page": "./src/start-page.ts",
+    "./useEscape": "./src/useEscape.ts",
+    "./useKept": "./src/useKept.ts",
+    "./window-requests": "./src/window-requests.ts"
+  },
+  "license": "MIT",
+  "name": "@domicile-desktop/showcase-kit",
+  "policy": {
+    "clusterReason": "What the showcase desktops do alike, in one place each of them reads: the parts a shell author would write again for a desktop with a look of its own.",
+    "endpoints": {
+      "https://duckduckgo.com": {
+        "files": {
+          "src/start-page.ts": 1
+        },
+        "kind": "opened",
+        "why": "The page a new web window opens, unless the desk's config names another."
+      }
+    },
+    "layer": "app",
+    "network": {
+      "files": {
+        "src/launch.ts": 1,
+        "src/page-commands.ts": 1,
+        "src/page-state.ts": 1
+      },
+      "why": "Opens an address the user typed (launch.ts, and page-state.ts in the window it was typed in) or a link they picked in a page's menu (page-commands.ts) as a web page, under the engine's own network rules."
+    },
+    "programs": {
+      "{}": {
+        "files": {
+          "src/launch.ts": 1
+        },
+        "why": "Starts what the user picked: an installed application, the terminal the desk's config names, or whichever application opens folders."
+      }
+    }
+  },
+  "private": true,
+  "scripts": {
+    "prepare": "panda codegen --log-level silent",
+    "test:types": "tsc --noEmit",
+    "test:unit": "bun test"
+  },
+  "type": "module",
+  "version": "0.0.0"
+}

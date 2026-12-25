@@ -1,0 +1,78 @@
+import { describe, expect, it } from "bun:test";
+import { fireEvent, render, screen } from "@testing-library/react";
+
+import { QuestionForm } from "./QuestionForm";
+import type { Question } from "./question";
+import { Field } from "./question";
+
+const asked = (fields: Partial<Question> = {}) => {
+  const calls: unknown[] = [];
+  render(
+    <QuestionForm
+      question={{
+        details: ["/home/ada/map.svg"],
+        dismiss: () => {
+          calls.push("dismiss");
+        },
+        fields: [],
+        message: "It can change it.",
+        others: [
+          {
+            label: "Not now",
+            run: () => {
+              calls.push("not now");
+            },
+          },
+        ],
+        title: "Edit map.svg?",
+        yes: {
+          label: "Allow",
+          run: (values) => {
+            calls.push(values);
+          },
+        },
+        ...fields,
+      }}
+    />,
+  );
+  return calls;
+};
+
+describe("QuestionForm", () => {
+  it("says what is asked, and answers with every field", () => {
+    const calls = asked({
+      fields: [
+        Field.Text({ initial: "ada", label: "Username", name: "user" }),
+        Field.Secret({ initial: "", label: "Password", name: "word" }),
+        Field.Toggle({ initial: "", label: "Remember", name: "remember" }),
+        Field.Choice({ initial: "b", label: "Door", name: "door" }, [
+          { label: "Left", value: "a" },
+          { label: "Right", value: "b" },
+        ]),
+      ],
+    });
+    expect(screen.getByRole("dialog", { name: "Edit map.svg?" })).toBeVisible();
+    expect(screen.getByText("/home/ada/map.svg")).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "hush" },
+    });
+    fireEvent.click(screen.getByLabelText("Remember"));
+    fireEvent.click(screen.getByLabelText("Left"));
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+    expect(calls).toEqual([
+      { door: "a", remember: "yes", user: "ada", word: "hush" },
+    ]);
+  });
+
+  it("takes its other answers, and Escape", () => {
+    const calls = asked();
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(calls).toEqual(["not now", "dismiss"]);
+  });
+
+  it("starts in its first field, or on yes", () => {
+    asked();
+    expect(screen.getByRole("button", { name: "Allow" })).toHaveFocus();
+  });
+});

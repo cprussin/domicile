@@ -103,6 +103,7 @@
     "shells/manganese/bar-modules/*",
     "shells/manganese/inboxes/*",
     "shells/manganese/portal-dialogs/*",
+    "shells/showcase/*",
     "shells/simple",
     "shells/splash",
     "site",

@@ -1,0 +1,51 @@
+{
+  "dependencies": {
+    "@cprussin/option-result": "catalog:",
+    "@domicile-desktop/manganese-lock": "workspace:*",
+    "@domicile-desktop/manganese-portal-dialogs": "workspace:*",
+    "@domicile-desktop/sdk": "workspace:*",
+    "@domicile-desktop/sdk-react": "workspace:*",
+    "@domicile-desktop/showcase-kit": "workspace:*",
+    "@domicile-desktop/system-apps": "workspace:*",
+    "@fontsource/instrument-serif": "^5",
+    "@fontsource/national-park": "^5",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "zod": "catalog:"
+  },
+  "description": "A Domicile desktop on one big map: windows stay where you put them, and you travel.",
+  "devDependencies": {
+    "@cprussin/tsconfig": "catalog:",
+    "@domicile-desktop/dev-shell": "workspace:*",
+    "@domicile-desktop/sdk-vite": "workspace:*",
+    "@domicile-desktop/test-support": "workspace:*",
+    "@testing-library/react": "catalog:",
+    "@types/bun": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  },
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "exports": {
+    ".": "./src/index.tsx"
+  },
+  "license": "MIT",
+  "name": "@domicile-desktop/shell-atlas",
+  "policy": {
+    "layer": "app"
+  },
+  "private": true,
+  "productName": "domicile-shell-atlas",
+  "scripts": {
+    "build:vite": "vite build",
+    "start:dev": "dev-shell showcase/atlas",
+    "test:types": "tsc --noEmit",
+    "test:unit": "bun test"
+  },
+  "type": "module",
+  "version": "0.0.0"
+}

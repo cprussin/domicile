@@ -25,7 +25,7 @@ and `Cargo.toml`'s `members` list them:
 | `platform/sdk/` | What shells and apps are written against: `core` (`@domicile-desktop/sdk`), `react`, `vite`, `component-library` |
 | `platform/app-runtimes/` | What runs an app module or an Electron app |
 | `platform/portals/`, `platform/system/`, `platform/media/`, `platform/agents/` | The portal crates, system services, recording and casting, agents |
-| `shells/` | The shells: `manganese/` (`shell` and the packages it composes), `simple`, `splash` |
+| `shells/` | The shells: `manganese/` (`shell` and the packages it composes), `simple`, `showcase/` (three desktops and their kit), `splash` |
 | `apps/` | Domicile's own apps |
 | `examples/` | Examples for shell, app and extension authors |
 | `tools/`, `site/`, `distro/` | Dev tools (the checks and harnesses in `tools/testing/`, the security gate in `tools/security-gate/`), the website, the distribution packages |

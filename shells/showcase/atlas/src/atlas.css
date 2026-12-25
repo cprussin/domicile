@@ -1,0 +1,857 @@
+:root {
+  font:
+    500 15px / 1.35 "National Park",
+    sans-serif;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+}
+
+.desk {
+  --paper: #e9e4cf;
+  --meadow: #d8dfbb;
+  --woods: #c6d2a4;
+  --water: #a9cdd6;
+  --shore: #4c8595;
+  --contour: #b98a5a;
+  --line: #1d1b16;
+  --name: #59663f;
+  --sign: #5a3a22;
+  --carved: #f6eed6;
+  --trail: #c2412d;
+  --card: #fbf8ec;
+  --ink: #1d1b16;
+  --quiet: #6b6451;
+  --note: #f7e08a;
+  --shade: #3b2d17;
+
+  background: var(--paper);
+  color: var(--ink);
+  height: 100vh;
+  overflow: hidden;
+  position: relative;
+  user-select: none;
+  width: 100vw;
+}
+
+/* The night sheet: what a map looks like by a red-shielded lamp */
+.desk[data-night="true"] {
+  --paper: #1b2130;
+  --meadow: #1d2a33;
+  --woods: #1f3335;
+  --water: #0f1623;
+  --shore: #46708c;
+  --contour: #56617d;
+  --line: #a9b4cf;
+  --name: #8fa58e;
+  --sign: #46301f;
+  --trail: #ff7a5c;
+  --card: #262d3f;
+  --ink: #ece7d8;
+  --quiet: #a5a9b8;
+  --note: #d9bd5c;
+  --shade: #000;
+}
+
+.desk :is(button, input, textarea, h1, h2, p, ul, dl, dd) {
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  margin: 0;
+  padding: 0;
+}
+
+.desk :is(input, textarea) {
+  outline: 0;
+  user-select: text;
+}
+
+.desk ::placeholder {
+  color: inherit;
+  opacity: 0.55;
+}
+
+/* The map */
+
+.map {
+  position: absolute;
+  transform-origin: 0 0;
+}
+
+.map[data-flying="true"] {
+  transition: transform 400ms cubic-bezier(0.3, 0, 0.15, 1);
+}
+
+.sheet[data-cut] {
+  animation: nearer 260ms cubic-bezier(0.2, 0, 0.1, 1);
+}
+
+.sheet[data-cut="further"] {
+  animation-name: further;
+}
+
+@keyframes nearer {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+@keyframes further {
+  from {
+    opacity: 0;
+    transform: scale(1.25);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map[data-flying="true"] {
+    transition: none;
+  }
+
+  .sheet[data-cut] {
+    animation: none;
+  }
+}
+
+.land {
+  background: var(--water);
+  position: absolute;
+}
+
+.map > .rough,
+.squares {
+  height: 6000px;
+  left: 0;
+  position: absolute;
+  top: 0;
+  width: 12800px;
+}
+
+.squares {
+  box-shadow: 0 0 0 4000px color-mix(in srgb, var(--paper), var(--line) 18%);
+}
+
+.land path {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.land .dry {
+  fill: var(--paper);
+}
+
+.land .meadow {
+  fill: var(--meadow);
+}
+
+.land .woods {
+  fill: var(--woods);
+}
+
+.land :is(.dry, .meadow, .woods) {
+  fill-rule: evenodd;
+}
+
+.land :is(.contours, .heavy) {
+  stroke: var(--contour);
+  stroke-opacity: 0.6;
+  stroke-width: 0.9;
+}
+
+.land .heavy {
+  stroke-opacity: 0.85;
+  stroke-width: 1.9;
+}
+
+.land :is(.depths, .shore) {
+  stroke: var(--shore);
+  stroke-width: 1.7;
+}
+
+.land .depths {
+  stroke-opacity: 0.4;
+  stroke-width: 0.9;
+}
+
+/* The squares in view are over it. */
+[data-far="false"][data-flying="false"] > .rough {
+  display: none;
+}
+
+/* Seen from far away, so its lines are wider. */
+.rough :is(.contours, .heavy, .depths, .shore) {
+  stroke-width: 5;
+}
+
+.rough .shore {
+  stroke-width: 11;
+}
+
+.rough .depths {
+  stroke: none;
+}
+
+.squares path {
+  fill: none;
+  stroke: var(--line);
+  stroke-opacity: 0.17;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.squares text {
+  fill: var(--quiet);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+[data-far="true"] .squares text {
+  font-size: 110px;
+  transform: translate(20px, 80px);
+}
+
+.trails {
+  height: 1px;
+  overflow: visible;
+  position: absolute;
+  width: 1px;
+}
+
+.trails path {
+  fill: none;
+  stroke: var(--trail);
+  stroke-dasharray: 0.1 9;
+  stroke-linecap: round;
+  stroke-width: 4;
+}
+
+[data-far="true"] .trails path {
+  stroke-dasharray: 0.1 50;
+  stroke-width: 24;
+}
+
+/* What is written on it */
+
+.desk .place {
+  color: var(--name);
+  cursor: grab;
+  field-sizing: content;
+  font:
+    400 40px / 1.2 "Instrument Serif",
+    serif;
+  letter-spacing: 0.2em;
+  min-width: 60px;
+  position: absolute;
+  transform: rotate(-6deg) scale(var(--sign-size, 1));
+  transform-origin: 0 50%;
+}
+
+.desk .place:focus {
+  cursor: text;
+}
+
+.desk .note {
+  background: var(--note);
+  box-shadow: 0 7px 12px -5px color-mix(in srgb, var(--shade), #0000 45%);
+  box-sizing: border-box;
+  color: #1d1b16;
+  cursor: grab;
+  field-sizing: content;
+  font-size: 17px;
+  max-width: 260px;
+  min-height: 84px;
+  min-width: 180px;
+  overflow: hidden;
+  padding: 14px 16px;
+  position: absolute;
+  resize: none;
+  transform: rotate(-2deg);
+  z-index: 100;
+}
+
+.desk .note:focus {
+  cursor: text;
+  transform: none;
+}
+
+/* Windows, each under its sign */
+
+.window {
+  background: var(--card);
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 1.5px var(--shade),
+    0 12px 26px -8px color-mix(in srgb, var(--shade), #0000 45%);
+  position: absolute;
+}
+
+.window[data-active="true"] {
+  box-shadow:
+    0 0 0 4px var(--sign),
+    0 18px 36px -8px color-mix(in srgb, var(--shade), #0000 30%);
+}
+
+.window[data-fullscreen="true"] {
+  border-radius: 0;
+  box-shadow: 0 0 0 4000px #000;
+}
+
+.app,
+[data-page] {
+  inset: 0;
+  position: absolute;
+}
+
+.window:not([data-fullscreen="true"])
+  :is([data-surface]:not([data-popup]), [data-page]) {
+  border-radius: 4px;
+  overflow: clip;
+}
+
+.sign {
+  align-items: baseline;
+  background: var(--sign);
+  border-radius: 5px;
+  bottom: calc(100% + 8px);
+  box-shadow:
+    inset 0 0 0 2px var(--sign),
+    inset 0 0 0 3.5px color-mix(in srgb, var(--carved), #0000 62%),
+    0 3px 6px -2px color-mix(in srgb, var(--shade), #0000 50%);
+  box-sizing: border-box;
+  color: var(--carved);
+  cursor: grab;
+  display: flex;
+  gap: 12px;
+  left: 0;
+  max-width: calc(100% / var(--sign-size, 1));
+  padding: 5px 13px 6px;
+  position: absolute;
+  transform: scale(var(--sign-size, 1));
+  transform-origin: 0 100%;
+  white-space: nowrap;
+}
+
+.window[data-active="true"] .sign {
+  background: #14130f;
+  box-shadow:
+    inset 0 0 0 2px #14130f,
+    inset 0 0 0 3.5px #fff5,
+    0 3px 6px -2px color-mix(in srgb, var(--shade), #0000 50%);
+}
+
+.sign b {
+  font-size: 16px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sign small,
+[data-address] input {
+  font-size: 14px;
+  opacity: 0.82;
+}
+
+.sign [data-address] input {
+  cursor: text;
+  field-sizing: content;
+  max-width: 280px;
+  text-overflow: ellipsis;
+}
+
+.sign [data-address] input:focus {
+  min-width: 220px;
+  opacity: 1;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* A sign's buttons are for the window in use, or the one pointed at. */
+.sign button {
+  cursor: pointer;
+  display: none;
+  font-size: 14px;
+  opacity: 0.82;
+}
+
+:is(.window[data-active="true"], .window:hover) .sign button {
+  display: block;
+}
+
+.sign button:hover {
+  opacity: 1;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.map[data-far="true"] .window .sign > :not(b) {
+  display: none;
+}
+
+.sign[data-ringing="true"] {
+  animation: ring 260ms ease-in-out 3;
+}
+
+@keyframes ring {
+  25% {
+    transform: scale(var(--sign-size, 1)) rotate(-2.5deg);
+  }
+
+  75% {
+    transform: scale(var(--sign-size, 1)) rotate(2.5deg);
+  }
+}
+
+.desk .veil {
+  border-radius: 4px;
+  cursor: pointer;
+  inset: 0;
+  position: absolute;
+}
+
+.desk .veil:hover {
+  box-shadow: 0 0 0 24px var(--trail);
+}
+
+/* Over the map */
+
+.band {
+  align-items: center;
+  background: #14130f;
+  box-sizing: border-box;
+  color: #fff;
+  display: flex;
+  gap: 26px;
+  padding: 0 24px;
+  position: absolute;
+  z-index: 1000;
+}
+
+.band h1 {
+  font-size: 27px;
+  font-weight: 800;
+  letter-spacing: -0.2px;
+}
+
+.band p {
+  color: #cfc9b8;
+  font-size: 14px;
+  line-height: 1.25;
+  margin-left: -8px;
+}
+
+.band nav {
+  display: flex;
+  gap: 22px;
+  margin: 0 auto 0 10px;
+}
+
+.band button {
+  border-bottom: 2px solid #fff4;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.band button:is(:hover, :focus-visible) {
+  border-color: #fff;
+  outline: 0;
+}
+
+.band time {
+  font-size: 21px;
+  font-weight: 700;
+}
+
+.scale {
+  color: var(--ink);
+  font-size: 13px;
+  pointer-events: none;
+  position: absolute;
+  z-index: 900;
+}
+
+.scale svg {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.scale path {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+.scale .thick {
+  stroke-width: 6;
+}
+
+.locator {
+  background: var(--paper);
+  box-shadow:
+    0 0 0 1.5px var(--shade),
+    0 8px 18px -6px color-mix(in srgb, var(--shade), #0000 45%);
+  cursor: crosshair;
+  overflow: hidden;
+  position: absolute;
+  z-index: 900;
+}
+
+.locator .land {
+  height: 100%;
+  width: 100%;
+}
+
+.locator .land :is(.contours, .heavy) {
+  stroke-width: 14;
+}
+
+.locator .shore {
+  stroke-width: 34;
+}
+
+.locator :is(i, b) {
+  position: absolute;
+}
+
+.locator i {
+  background: var(--sign);
+  outline: 1px solid var(--card);
+}
+
+.locator i[data-active="true"] {
+  background: #14130f;
+}
+
+.locator b {
+  outline: 2px solid var(--trail);
+}
+
+.under {
+  inset: 0;
+  position: absolute;
+  z-index: 1050;
+}
+
+.board {
+  pointer-events: none;
+  position: absolute;
+  z-index: 1100;
+}
+
+.board > * {
+  pointer-events: auto;
+}
+
+.go,
+.notice,
+.trailhead,
+.gate,
+[data-menu],
+[data-find],
+[data-question] {
+  background: var(--card);
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 1.5px var(--shade),
+    0 18px 40px -12px color-mix(in srgb, var(--shade), #0000 30%);
+  box-sizing: border-box;
+  color: var(--ink);
+}
+
+.go {
+  margin: 48px auto 0;
+  overflow: hidden;
+  width: min(620px, 100% - 48px);
+}
+
+.desk .go input {
+  box-sizing: border-box;
+  font-size: 21px;
+  padding: 18px 22px;
+  width: 100%;
+}
+
+.found {
+  border-top: 1.5px solid color-mix(in srgb, var(--ink), #0000 80%);
+  max-height: 380px;
+  overflow: auto;
+  padding: 6px;
+  scrollbar-width: none;
+}
+
+.found:empty {
+  display: none;
+}
+
+.desk .found button {
+  align-items: baseline;
+  border-radius: 4px;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  padding: 7px 16px;
+  text-align: left;
+  width: 100%;
+}
+
+.found span {
+  font-size: 17px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.found small {
+  color: var(--quiet);
+  flex: none;
+  font-size: 14px;
+}
+
+.desk .found button:is(:hover, [aria-selected="true"]) {
+  background: var(--sign);
+  color: var(--carved);
+}
+
+.found button:is(:hover, [aria-selected="true"]) small {
+  color: inherit;
+}
+
+/* Notices, menus and questions */
+
+.notices {
+  display: grid;
+  gap: 14px;
+  max-height: calc(100% - 40px);
+  overflow: auto;
+  padding: 20px;
+  position: absolute;
+  right: 0;
+  scrollbar-width: none;
+  top: 0;
+  width: 360px;
+}
+
+.notice,
+.gate,
+.trailhead,
+[data-question] {
+  overflow: hidden;
+  padding: 14px 18px 16px;
+}
+
+.notice > small {
+  background: var(--sign);
+  color: var(--carved);
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  margin: -14px -18px 12px;
+  padding: 6px 18px 7px;
+}
+
+.desk :is(.notice, .gate, .trailhead, [data-question], [data-problem]) h2 {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.notice form,
+[data-question] label:not([data-toggle]) {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+}
+
+.desk
+  :is(
+    .notice,
+    [data-question] label:not([data-toggle]),
+    [data-find],
+    [data-lock]
+  )
+  input {
+  background: color-mix(in srgb, var(--ink), #0000 92%);
+  border-radius: 4px;
+  padding: 7px 10px;
+}
+
+.desk :is(.notice, [data-question]) footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+.desk
+  :is(
+    .notice footer button,
+    [data-answer],
+    [data-problem] button,
+    [data-find] button
+  ) {
+  background: var(--sign);
+  border-radius: 4px;
+  color: var(--carved);
+  cursor: pointer;
+  font-weight: 700;
+  padding: 6px 14px 7px;
+}
+
+.desk :is(.notice footer [data-quiet], [data-answer="other"]) {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink), #0000 60%);
+  color: inherit;
+}
+
+[data-menu] {
+  min-width: 210px;
+  padding: 6px;
+  z-index: 1200;
+}
+
+[data-menu-group] + [data-menu-group] {
+  border-top: 1.5px solid color-mix(in srgb, var(--ink), #0000 82%);
+  margin-top: 6px;
+  padding-top: 6px;
+}
+
+.desk [data-menu] button {
+  border-radius: 4px;
+  display: block;
+  outline: 0;
+  padding: 5px 12px 6px;
+  text-align: left;
+  white-space: nowrap;
+  width: 100%;
+}
+
+.desk [data-menu] button:focus:enabled {
+  background: var(--sign);
+  color: var(--carved);
+}
+
+[data-menu] button:disabled {
+  opacity: 0.45;
+}
+
+[data-find] {
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  width: 300px;
+}
+
+[data-find] input {
+  flex: 1;
+  min-width: 0;
+}
+
+[data-problem] {
+  align-content: center;
+  background: var(--card);
+  display: grid;
+  gap: 14px;
+  inset: 0;
+  justify-items: center;
+  position: absolute;
+  text-align: center;
+}
+
+[data-question] {
+  left: 50%;
+  max-width: calc(100% - 32px);
+  position: absolute;
+  top: 24px;
+  transform: translateX(-50%);
+  width: 420px;
+}
+
+[data-question] ul {
+  color: var(--quiet);
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+[data-question] fieldset {
+  border: 0;
+  display: grid;
+  gap: 4px;
+  margin: 10px 0 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: 0;
+}
+
+/* The welcome board, and the gate */
+
+.trailhead {
+  pointer-events: none;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 480px;
+}
+
+.desk .trailhead h2 {
+  background: var(--sign);
+  color: var(--carved);
+  font-size: 24px;
+  font-weight: 800;
+  margin: -14px -18px 14px;
+  padding: 10px 18px 12px;
+}
+
+.trailhead dl {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.trailhead dl > div {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+}
+
+.trailhead dt {
+  font-weight: 700;
+}
+
+[data-locked] {
+  background: #14130f;
+  display: grid;
+  place-content: center;
+  z-index: 2147480000;
+}
+
+.gate {
+  padding: 22px 26px 16px;
+  width: 360px;
+}
+
+.desk .gate h2 {
+  font-size: 24px;
+  font-weight: 800;
+  margin-bottom: 14px;
+}
+
+[data-lock] {
+  display: grid;
+  gap: 8px;
+}
+
+[data-lock] label {
+  display: grid;
+  gap: 5px;
+}
+
+[data-lock] [role="status"] {
+  color: var(--quiet);
+  min-height: 20px;
+}

@@ -1942,6 +1942,132 @@
         "typescript": "catalog:",
       },
     },
+    "shells/showcase/atlas": {
+      "name": "@domicile-desktop/shell-atlas",
+      "version": "0.0.0",
+      "dependencies": {
+        "@cprussin/option-result": "catalog:",
+        "@domicile-desktop/manganese-lock": "workspace:*",
+        "@domicile-desktop/manganese-portal-dialogs": "workspace:*",
+        "@domicile-desktop/sdk": "workspace:*",
+        "@domicile-desktop/sdk-react": "workspace:*",
+        "@domicile-desktop/showcase-kit": "workspace:*",
+        "@domicile-desktop/system-apps": "workspace:*",
+        "@fontsource/instrument-serif": "^5",
+        "@fontsource/national-park": "^5",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@cprussin/tsconfig": "catalog:",
+        "@domicile-desktop/dev-shell": "workspace:*",
+        "@domicile-desktop/sdk-vite": "workspace:*",
+        "@domicile-desktop/test-support": "workspace:*",
+        "@testing-library/react": "catalog:",
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "@vitejs/plugin-react": "catalog:",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+      },
+    },
+    "shells/showcase/kit": {
+      "name": "@domicile-desktop/showcase-kit",
+      "version": "0.0.0",
+      "dependencies": {
+        "@cprussin/option-result": "catalog:",
+        "@domicile-desktop/manganese-address": "workspace:*",
+        "@domicile-desktop/manganese-browser": "workspace:*",
+        "@domicile-desktop/manganese-lock": "workspace:*",
+        "@domicile-desktop/manganese-page-requests": "workspace:*",
+        "@domicile-desktop/manganese-portal-dialog": "workspace:*",
+        "@domicile-desktop/manganese-portal-dialogs": "workspace:*",
+        "@domicile-desktop/sdk": "workspace:*",
+        "@domicile-desktop/sdk-component-library": "workspace:*",
+        "@domicile-desktop/sdk-react": "workspace:*",
+        "@domicile-desktop/system-apps": "workspace:*",
+        "@domicile-desktop/system-audio": "workspace:*",
+        "@domicile-desktop/system-battery": "workspace:*",
+        "@domicile-desktop/system-network": "workspace:*",
+        "@pandacss/dev": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@cprussin/tsconfig": "catalog:",
+        "@domicile-desktop/test-support": "workspace:*",
+        "@pandacss/preset-panda": "catalog:",
+        "@testing-library/react": "catalog:",
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
+    "shells/showcase/nightjar": {
+      "name": "@domicile-desktop/shell-nightjar",
+      "version": "0.0.0",
+      "dependencies": {
+        "@cprussin/option-result": "catalog:",
+        "@domicile-desktop/manganese-lock": "workspace:*",
+        "@domicile-desktop/manganese-portal-dialogs": "workspace:*",
+        "@domicile-desktop/sdk": "workspace:*",
+        "@domicile-desktop/sdk-react": "workspace:*",
+        "@domicile-desktop/showcase-kit": "workspace:*",
+        "@domicile-desktop/system-apps": "workspace:*",
+        "@fontsource/commit-mono": "^5",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@cprussin/tsconfig": "catalog:",
+        "@domicile-desktop/dev-shell": "workspace:*",
+        "@domicile-desktop/sdk-vite": "workspace:*",
+        "@domicile-desktop/test-support": "workspace:*",
+        "@testing-library/react": "catalog:",
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "@vitejs/plugin-react": "catalog:",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+      },
+    },
+    "shells/showcase/stipple": {
+      "name": "@domicile-desktop/shell-stipple",
+      "version": "0.0.0",
+      "dependencies": {
+        "@cprussin/option-result": "catalog:",
+        "@domicile-desktop/manganese-lock": "workspace:*",
+        "@domicile-desktop/manganese-portal-dialogs": "workspace:*",
+        "@domicile-desktop/sdk": "workspace:*",
+        "@domicile-desktop/sdk-react": "workspace:*",
+        "@domicile-desktop/showcase-kit": "workspace:*",
+        "@domicile-desktop/system-apps": "workspace:*",
+        "@fontsource/departure-mono": "^5",
+        "@fontsource/jersey-10": "^5",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@cprussin/tsconfig": "catalog:",
+        "@domicile-desktop/dev-shell": "workspace:*",
+        "@domicile-desktop/sdk-vite": "workspace:*",
+        "@domicile-desktop/test-support": "workspace:*",
+        "@testing-library/react": "catalog:",
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "@vitejs/plugin-react": "catalog:",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+      },
+    },
     "shells/simple": {
       "name": "@domicile-desktop/shell-simple",
       "version": "0.0.5",
@@ -2734,9 +2860,17 @@
 
     "@domicile-desktop/sdk-vite": ["@domicile-desktop/sdk-vite@workspace:platform/sdk/vite"],
 
+    "@domicile-desktop/shell-atlas": ["@domicile-desktop/shell-atlas@workspace:shells/showcase/atlas"],
+
+    "@domicile-desktop/shell-nightjar": ["@domicile-desktop/shell-nightjar@workspace:shells/showcase/nightjar"],
+
     "@domicile-desktop/shell-simple": ["@domicile-desktop/shell-simple@workspace:shells/simple"],
 
     "@domicile-desktop/shell-splash": ["@domicile-desktop/shell-splash@workspace:shells/splash"],
+
+    "@domicile-desktop/shell-stipple": ["@domicile-desktop/shell-stipple@workspace:shells/showcase/stipple"],
+
+    "@domicile-desktop/showcase-kit": ["@domicile-desktop/showcase-kit@workspace:shells/showcase/kit"],
 
     "@domicile-desktop/site": ["@domicile-desktop/site@workspace:site"],
 
@@ -2871,6 +3005,16 @@
     "@floating-ui/react-dom": ["@floating-ui/react-dom@2.1.9", "", { "dependencies": { "@floating-ui/dom": "^1.8.0" }, "peerDependencies": { "react": ">=16.8.0", "react-dom": ">=16.8.0" } }, "sha512-JDjEFGCpImxDCA7JJKviA0M9+RtmJdj0m/NVU5IMgBK+AmZouAQQ7/+2GLH0GXXY0YMw9oXPB8hKdbPYg5QLYg=="],
 
     "@floating-ui/utils": ["@floating-ui/utils@0.2.12", "", {}, "sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww=="],
+
+    "@fontsource/commit-mono": ["@fontsource/commit-mono@5.3.1", "", {}, "sha512-NKZnGWGsKk3mm53dTQLOCbIPMc2jzSWSvViMzW1YzzAFTBRWUNcS0WaFKU3oq6vq0WnSO86U4SSxNof2ZW7zCQ=="],
+
+    "@fontsource/departure-mono": ["@fontsource/departure-mono@5.2.2", "", {}, "sha512-P0rjcBES8Z8PoARaNOaIEc68ReTV+7Ed7qOOhrA0zlKLuVlRONzLKxV0Q1zjS+TjJXSON+OQtOBoEmKYbS/e7g=="],
+
+    "@fontsource/instrument-serif": ["@fontsource/instrument-serif@5.3.1", "", {}, "sha512-Z1xRLMeqGfl774ebhwMG7LeOjheQVb/y8vonL7stYirkT/tKA506JJr2Pa0gwHBaiYMMf6CN+cw9bpPhBKdhHQ=="],
+
+    "@fontsource/jersey-10": ["@fontsource/jersey-10@5.3.1", "", {}, "sha512-tJhUYIMt3QXXpifrnu30Vd3INe4Pp6ReY8oNITJeNDXlyyN+BXGclkRDnvBHpfaMonF1LDol3uWXaNuYxii2Uw=="],
+
+    "@fontsource/national-park": ["@fontsource/national-park@5.3.1", "", {}, "sha512-S6JO3YMGNMyTAAitNUmFkQ87TzhuXarYhTKT+mre2Oli9ipWSbR+isq2cIbSKkX/P3pdKBELNX9tVsnDOwdFaw=="],
 
     "@happy-dom/global-registrator": ["@happy-dom/global-registrator@21.0.4", "", { "dependencies": { "@types/node": ">=20.0.0", "happy-dom": "^21.0.4" } }, "sha512-Bbr0hW9hhDhBf3Jp0EyDlkCbFgbr0z2jd3BMKYOYW+fOkPM4Nx195GMXyCtRCGEgoNn6i09FabXrSkNFm2ONzg=="],
 
