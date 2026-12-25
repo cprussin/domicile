@@ -17,7 +17,10 @@ export type Place = z.infer<typeof PLACE>;
 const SHEET = z.object({
   notes: z.array(NOTE).readonly(),
   places: z.array(PLACE).readonly(),
-  /** Each window's id and where it is, the last ones opened last. */
+  /**
+   * Where each window is, by its `OpenWindow.toplevelId`, the last ones opened
+   * last.
+   */
   windows: z.array(z.tuple([z.string(), BOX])).readonly(),
 });
 
