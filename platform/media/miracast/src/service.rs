@@ -6,6 +6,8 @@
 //!   again.
 //! - `Cast(id) -> s`: starts a cast, returning its id at once. `Started(cast)`
 //!   follows once the TV plays, or `Ended(cast, reason)` if it never does.
+//! - `Casts() -> a(sss)`: each cast that has not ended, by its id and its TV's
+//!   id and name, for a shell that reloaded.
 //! - `Stop(cast)`: ends it; `Ended(cast, "")` follows.
 //! - `Ended(cast, reason)`: a cast ended, `reason` empty unless it failed.
 
@@ -29,7 +31,14 @@ pub const INTERFACE: &str = "com.domicile_desktop.Miracast1";
 pub struct State {
     peers: Vec<Peer>,
     displays: Vec<Display>,
-    casts: HashMap<String, Arc<AtomicBool>>,
+    casts: HashMap<String, Running>,
+}
+
+/// A cast, from `Cast` to `Ended`.
+struct Running {
+    stop: Arc<AtomicBool>,
+    /// Its TV's id and name, as `Sinks` gave them.
+    sink: (String, String),
 }
 
 /// The served object.
@@ -56,6 +65,16 @@ impl State {
             )
         });
         peers.chain(displays).collect()
+    }
+
+    fn casts(&self) -> Vec<(String, String, String)> {
+        self.casts
+            .iter()
+            .map(|(cast, running)| {
+                let (id, name) = running.sink.clone();
+                (cast.clone(), id, name)
+            })
+            .collect()
     }
 
     fn tv(&self, id: &str) -> Option<Tv> {
@@ -106,6 +125,13 @@ impl Miracast {
             .unwrap_or_default()
     }
 
+    fn casts(&self) -> Vec<(String, String, String)> {
+        self.state
+            .lock()
+            .map(|state| state.casts())
+            .unwrap_or_default()
+    }
+
     fn cast(
         &self,
         #[zbus(connection)] connection: &zbus::Connection,
@@ -114,15 +140,17 @@ impl Miracast {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let cast = format!("cast-{}", NEXT.fetch_add(1, Ordering::Relaxed));
         let stop = Arc::new(AtomicBool::new(false));
+        let gone = || zbus::fdo::Error::InvalidArgs("the TV is gone".into());
         let tv = {
             let mut state = self
                 .state
                 .lock()
                 .map_err(|_| zbus::fdo::Error::Failed("the service broke".into()))?;
-            let tv = state
-                .tv(&id)
-                .ok_or_else(|| zbus::fdo::Error::InvalidArgs("the TV is gone".into()))?;
-            state.casts.insert(cast.clone(), stop.clone());
+            let tv = state.tv(&id).ok_or_else(gone)?;
+            let sink = state.sinks().into_iter().find(|(sink, _)| *sink == id);
+            let sink = sink.ok_or_else(gone)?;
+            let stop = stop.clone();
+            state.casts.insert(cast.clone(), Running { stop, sink });
             tv
         };
         let connection = connection.clone();
@@ -166,7 +194,7 @@ impl Miracast {
             .state
             .lock()
             .ok()
-            .and_then(|state| state.casts.get(&cast).cloned())
+            .and_then(|state| state.casts.get(&cast).map(|cast| cast.stop.clone()))
         {
             stop.store(true, Ordering::Relaxed);
         }
@@ -176,6 +204,35 @@ impl Miracast {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_which_casts_run_and_to_which_tvs() {
+        let mut state = State {
+            peers: vec![Peer {
+                path: "/p/1".into(),
+                name: "Fire TV".into(),
+            }],
+            ..State::default()
+        };
+        state.casts.insert(
+            "cast-0".into(),
+            Running {
+                stop: Arc::default(),
+                sink: ("p2p:/p/1".into(), "Fire TV".into()),
+            },
+        );
+        // A TV that is out of the list still plays its cast.
+        state.peers.clear();
+
+        assert_eq!(
+            state.casts(),
+            vec![(
+                "cast-0".to_string(),
+                "p2p:/p/1".to_string(),
+                "Fire TV".to_string()
+            )]
+        );
+    }
 
     #[test]
     fn names_tvs_by_how_they_are_reached() {

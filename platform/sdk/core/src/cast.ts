@@ -7,6 +7,7 @@
 
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
+import { z } from "zod";
 
 import type { Displays } from "./desktop/displays";
 import type { GoogleCast } from "./desktop/google-cast";
@@ -36,6 +37,15 @@ export type Sending = {
   ended: Promise<void>;
 };
 
+/** A cast that a page before this one started, such as before a reload. */
+export type ResumedCast = {
+  target: CastTarget;
+  mode: CastMode;
+  /** Whether it carries no sound; see {@link CastOptions.silent}. */
+  silent: boolean;
+  sending: Sending;
+};
+
 /** Something that sends to TVs: the engine's Google Cast, or Miracast. */
 export type CastBackend = {
   /**
@@ -63,6 +73,11 @@ export type CastBackend = {
     options: Required<CastOptions>,
     output?: string,
   ) => Promise<Result<Sending, string>>;
+  /**
+   * Calls `listener` with each cast that a page before this one started and
+   * that still runs, as it is found. Absent when none outlives its page.
+   */
+  resume?: (listener: (resumed: ResumedCast) => void) => void;
 };
 
 export enum CastMode {
@@ -113,6 +128,11 @@ export type Casting = {
     mode: CastMode,
     options?: CastOptions,
   ) => Promise<Result<Cast, string>>;
+  /**
+   * Lists the casts `backend` still runs for a page before this one, so they
+   * can be stopped after a reload. Again for the same backend does nothing.
+   */
+  resume: (backend: CastBackend) => void;
   /** Calls `listener` with every running cast now, and on each change. */
   watch: (listener: (casts: readonly Cast[]) => void) => () => void;
 };
@@ -217,16 +237,62 @@ const GOOGLE_CAST_MODE = { height: 1080, refreshMhz: 60_000, width: 1920 };
 export const engineCast = (
   cast: GoogleCast,
   mode: CastTarget["mode"] = GOOGLE_CAST_MODE,
+): CastBackend => {
+  const modes = engines.get(cast) ?? new WeakMap();
+  engines.set(cast, modes);
+  const known = modes.get(mode);
+  if (known === undefined) {
+    const made = engineBackend(cast, mode);
+    modes.set(mode, made);
+    return made;
+  } else {
+    return known;
+  }
+};
+
+/** One backend per desktop and mode, so every bar has the same casts. */
+const engines = new WeakMap<
+  GoogleCast,
+  WeakMap<CastTarget["mode"], CastBackend>
+>();
+
+const engineBackend = (
+  cast: GoogleCast,
+  mode: CastTarget["mode"],
 ): CastBackend => ({
   // The browser's own capture asks the portal, under an app id it does not
   // choose.
   appId: undefined,
   // The engine captures a named display on the GPU, through viz.
   capturesOutput: true,
+  resume: (listener) => {
+    const waiting = new Map(Object.entries(keptRoutes()));
+    const check = () => {
+      for (const { id, name, route } of cast.receivers) {
+        const kept = waiting.get(id);
+        if (kept !== undefined && kept.route === route) {
+          waiting.delete(id);
+          listener({
+            mode: kept.extends ? CastMode.Extend : CastMode.Pick,
+            sending: sendingTo(cast, route),
+            silent: kept.silent,
+            target: { id, mode, name, unreachable: undefined },
+          });
+        }
+      }
+    };
+    cast.on("change", check);
+    check();
+  },
   send: async (targetId, options, output) =>
-    (await cast.cast(targetId, { ...options, output })).map((route) =>
-      sendingTo(cast, route),
-    ),
+    (await cast.cast(targetId, { ...options, output })).map((route) => {
+      keepRoute(targetId, {
+        extends: output !== undefined,
+        route,
+        silent: options.silent,
+      });
+      return sendingTo(cast, route);
+    }),
   watchTargets: (listener) => {
     const send = () => {
       listener(
@@ -243,6 +309,34 @@ export const engineCast = (
     return unsubscribe;
   },
 });
+
+/**
+ * The route of the last cast to each TV, by the TV's id, stored so the next
+ * page knows the shell's casts from a website's, which the list names too.
+ * Versioned per the persisted-state rule.
+ */
+const KEPT_ROUTES_KEY = "google-cast-routes:v1";
+
+const KEPT_ROUTES = z.record(
+  z.string(),
+  z.object({ extends: z.boolean(), route: z.string(), silent: z.boolean() }),
+);
+
+type KeptRoutes = z.infer<typeof KEPT_ROUTES>;
+
+const keptRoutes = (): KeptRoutes => {
+  const stored = globalThis.localStorage?.getItem(KEPT_ROUTES_KEY);
+  return stored === null || stored === undefined
+    ? {}
+    : KEPT_ROUTES.parse(JSON.parse(stored));
+};
+
+const keepRoute = (targetId: string, kept: KeptRoutes[string]): void => {
+  globalThis.localStorage?.setItem(
+    KEPT_ROUTES_KEY,
+    JSON.stringify({ ...keptRoutes(), [targetId]: kept }),
+  );
+};
 
 /**
  * Route `route` from {@link engineCast}. The list can name it before or after
@@ -283,6 +377,15 @@ const deskOf = (
       listener(casts);
     }
   };
+  /** Lists `cast` until `ended`, then calls `done`. */
+  const list = (cast: Cast, ended: Promise<void>, done: () => void) => {
+    set([...casts, cast]);
+    void ended.then(() => {
+      done();
+      set(casts.filter((running) => running !== cast));
+    });
+  };
+  const resumed = new WeakSet<CastBackend>();
   const forget = (waiting: Waiting) => {
     const index = awaited.indexOf(waiting);
     if (index !== -1) {
@@ -321,11 +424,9 @@ const deskOf = (
           stop: sending.stop,
           target,
         };
-        set([...casts, cast]);
-        void sending.ended.then(() => {
+        list(cast, sending.ended, () => {
           forget(waiting);
           done();
-          set(casts.filter((running) => running !== cast));
         });
         return Ok(cast);
       },
@@ -334,6 +435,18 @@ const deskOf = (
 
   return {
     awaited,
+    resume: (backend) => {
+      if (!resumed.has(backend)) {
+        resumed.add(backend);
+        backend.resume?.(({ mode, sending, silent, target }) => {
+          list(
+            { backend, mode, silent, stop: sending.stop, target },
+            sending.ended,
+            () => undefined,
+          );
+        });
+      }
+    },
     start: async (backend, target, mode, { silent = false } = {}) => {
       switch (mode) {
         case CastMode.Pick: {

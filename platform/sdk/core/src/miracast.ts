@@ -4,7 +4,8 @@
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 import { z } from "zod";
-import type { CastBackend, CastTarget, Sending } from "./cast";
+import type { CastBackend, CastTarget, ResumedCast, Sending } from "./cast";
+import { CastMode } from "./cast";
 import type { Dbus } from "./desktop/dbus";
 import type { Session } from "./desktop/session";
 import { watchAcrossLocks } from "./desktop/session";
@@ -26,6 +27,7 @@ const INTERFACE = "com.domicile_desktop.Miracast1";
 const MIRACAST_MODE = { height: 1080, refreshMhz: 30_000, width: 1920 };
 
 const SINKS = z.tuple([z.array(z.tuple([z.string(), z.string()]))]);
+const CASTS = z.tuple([z.array(z.tuple([z.string(), z.string(), z.string()]))]);
 const CAST = z.tuple([z.string()]);
 const ENDED = z.tuple([z.string(), z.string()]);
 /** The name, and its owner before and after. */
@@ -80,6 +82,33 @@ const backend = (domicile: MiracastDesktop): CastBackend => {
     appId: "",
     // The service takes its picture from the portal.
     capturesOutput: false,
+    resume: (listener) => {
+      const stop = watchAcrossLocks<readonly ResumedCast[]>(
+        domicile,
+        (onCasts) => {
+          resumed(domicile).then(
+            (found) => {
+              found.match({
+                // Refused while locked: asked again on unlock.
+                Err: () => undefined,
+                Ok: onCasts,
+              });
+            },
+            (error: unknown) => {
+              log.error("Failed to resume the Miracast casts", error);
+            },
+          );
+          return () => undefined;
+        },
+      )((casts) => {
+        // The first answer has every earlier page's cast; a later one would
+        // have this page's.
+        stop();
+        for (const cast of casts) {
+          listener(cast);
+        }
+      });
+    },
     // The service sends the speakers' monitor with every picture.
     send: async (targetId, { silent }) =>
       silent
@@ -144,6 +173,13 @@ const listen = (domicile: MiracastDesktop, member: string) =>
     path: PATH,
   });
 
+const target = (id: string, name: string): CastTarget => ({
+  id,
+  mode: MIRACAST_MODE,
+  name,
+  unreachable: undefined,
+});
+
 /** The TVs the service lists now; none when it cannot be reached. */
 const sinks = async (domicile: MiracastDesktop): Promise<CastTarget[]> =>
   (await call(domicile, "Sinks")).match({
@@ -151,12 +187,7 @@ const sinks = async (domicile: MiracastDesktop): Promise<CastTarget[]> =>
     Ok: ({ body }) => {
       const parsed = SINKS.safeParse(body);
       return parsed.success
-        ? parsed.data[0].map(([id, name]) => ({
-            id,
-            mode: MIRACAST_MODE,
-            name,
-            unreachable: undefined,
-          }))
+        ? parsed.data[0].map(([id, name]) => target(id, name))
         : [];
     },
   });
@@ -319,12 +350,80 @@ const send = async (
       }),
   );
 
+/** The casts the service runs now, or why it did not say. */
+const running = async (
+  domicile: MiracastDesktop,
+): Promise<Result<z.infer<typeof CASTS>[0], string>> =>
+  (await call(domicile, "Casts"))
+    .mapErr(reason)
+    .map(({ body }) => CASTS.parse(body)[0]);
+
+/** The casts the service runs, for a page that started none of them. */
+const resumed = async (
+  domicile: MiracastDesktop,
+): Promise<Result<readonly ResumedCast[], string>> =>
+  (await running(domicile)).andThenAsync(async (casts) => {
+    const each = await Promise.all(
+      casts.map(async ([id, targetId, name]) =>
+        (await castSignals(domicile)).andThenAsync(async (signals) => {
+          signals.started.stop();
+          const { ended, stop } = ending(domicile, signals, id);
+          // Asked again: its `Ended` may have come before it was listened for.
+          return (await running(domicile)).map((now): ResumedCast[] => {
+            if (now.some(([still]) => still === id)) {
+              return [
+                {
+                  // An extending cast ends with its page's monitor.
+                  mode: CastMode.Pick,
+                  sending: { ended: ended.then(() => undefined), stop },
+                  silent: false,
+                  target: target(targetId, name),
+                },
+              ];
+            } else {
+              signals.ended.stop();
+              signals.names.stop();
+              return [];
+            }
+          });
+        }),
+      ),
+    );
+    return each.reduce<Result<readonly ResumedCast[], string>>(
+      (all, some) =>
+        all.andThen((all) => some.map((some) => [...all, ...some])),
+      Ok([]),
+    );
+  });
+
 /** Cast `id`, once the TV plays it. */
 const playing = async (
   domicile: MiracastDesktop,
   signals: CastSignals,
   id: string,
 ): Promise<Result<Sending, string>> => {
+  const { ended, stop } = ending(domicile, signals, id);
+  const outcome = await Promise.race([
+    first(signals.started, (heard) => isStartOf(heard, id)).then(() =>
+      Ok<"started", string>("started"),
+    ),
+    ended.then((reason) =>
+      Err<"started", string>(reason || "The TV stopped the cast"),
+    ),
+  ]);
+  signals.started.stop();
+  return outcome.map(() => ({
+    ended: ended.then(() => undefined),
+    stop,
+  }));
+};
+
+/** What stops cast `id`, and why it ended, once it has. */
+const ending = (
+  domicile: MiracastDesktop,
+  signals: Pick<CastSignals, "ended" | "names">,
+  id: string,
+): { ended: Promise<string>; stop: () => void } => {
   const stop = () => {
     call(domicile, "Stop", { body: [id], signature: "s" }).catch(
       (error: unknown) => {
@@ -342,19 +441,7 @@ const playing = async (
     signals.ended.stop();
     signals.names.stop();
   });
-  const outcome = await Promise.race([
-    first(signals.started, (heard) => isStartOf(heard, id)).then(() =>
-      Ok<"started", string>("started"),
-    ),
-    ended.then((reason) =>
-      Err<"started", string>(reason || "The TV stopped the cast"),
-    ),
-  ]);
-  signals.started.stop();
-  return outcome.map(() => ({
-    ended: ended.then(() => undefined),
-    stop,
-  }));
+  return { ended, stop };
 };
 
 /** Whether `heard` is `Started` for the cast `id`. */
