@@ -128,6 +128,7 @@ describe("usePageQuestion", () => {
     });
     expect(question()).toMatchObject({
       details: ["Camera", "Microphone"],
+      grants: true,
       title: "meet.example wants to use:",
     });
     expect(question().others.map(({ label }) => label)).toEqual([

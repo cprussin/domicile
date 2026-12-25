@@ -55,6 +55,8 @@ export type Question = {
   /** Lines to show under it, such as a file's path or a list of permissions. */
   details: readonly string[];
   fields: readonly Field[];
+  /** Whether yes lets the site, an extension or a device do something. */
+  grants?: boolean;
   /** The button Enter presses, given each field's value by name. */
   yes: { label: string; run: (values: Values) => void };
   /** The rest, the one that dismisses it first. */
