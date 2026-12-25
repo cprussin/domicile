@@ -9,6 +9,7 @@ import { Handles } from "@domicile-desktop/showcase-kit/Handles";
 import type { OpenWindow } from "@domicile-desktop/showcase-kit/open-window";
 import { WindowKind } from "@domicile-desktop/showcase-kit/open-window";
 import { PagePane } from "@domicile-desktop/showcase-kit/PagePane";
+import { privateMark } from "@domicile-desktop/showcase-kit/private-mark";
 import type { ReactNode } from "react";
 
 type Props = {
@@ -165,7 +166,7 @@ const Sign = ({
       }
     }}
   >
-    <b>{window.title}</b>
+    <b {...privateMark(window.isPrivate)}>{window.title}</b>
     {window.kind === WindowKind.App && window.app.name !== window.title ? (
       <small>{window.app.name}</small>
     ) : undefined}

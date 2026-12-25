@@ -55,6 +55,7 @@
     "./PagePane": "./src/PagePane.tsx",
     "./page-commands": "./src/page-commands.ts",
     "./page-state": "./src/page-state.ts",
+    "./private-mark": "./src/private-mark.ts",
     "./QuestionForm": "./src/QuestionForm.tsx",
     "./question": "./src/question.ts",
     "./readouts": "./src/readouts.ts",

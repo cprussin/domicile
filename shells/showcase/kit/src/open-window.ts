@@ -26,6 +26,8 @@ type Common = {
   /** The {@link OpenWindow.id} of the window it came from. */
   opener: string | undefined;
   urgent: boolean;
+  /** Its page is private, and so are its title and address. */
+  isPrivate: boolean;
   /** A dialog, or a window of a fixed size. */
   dialog: boolean;
   /** An agent works in it, so it opens without taking the keyboard. */
@@ -73,6 +75,7 @@ export const openWindows = (
           app: named(client.desktopId),
           dialog: client.dialog,
           id: appWindowId(client.appId),
+          isPrivate: false,
           opener:
             client.transientFor === undefined
               ? undefined
@@ -93,6 +96,7 @@ export const openWindows = (
         app: page.isApp ? named(page.appId) : WEB,
         dialog: false,
         id: pageWindowId(page.id),
+        isPrivate: page.isPrivate,
         opener:
           page.opener === undefined ? undefined : pageWindowId(page.opener),
         ref: page.id,

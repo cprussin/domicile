@@ -117,6 +117,7 @@ export const menusOf = ({
         ],
         windows.map((window) => ({
           checked: window.id === active?.id,
+          isPrivate: window.isPrivate,
           label: window.title,
           run: () => {
             activate(window.id);
