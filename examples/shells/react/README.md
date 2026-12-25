@@ -17,3 +17,7 @@ so it needs no project. `tools/builder`'s tests build it.
 
 [`vanilla-shell`](/examples/shells/vanilla) is the same shell in plain
 JavaScript.
+
+It draws no lock screen, so it cannot be unlocked once the desktop locks, as it
+does before the machine sleeps. Add one before you use it as your desktop:
+[Locking](/docs/SHELL-IDLE-AND-LOCK.md#locking).
