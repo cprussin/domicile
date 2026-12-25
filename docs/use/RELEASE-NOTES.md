@@ -206,6 +206,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A window an agent's page opens works for the agent straight away, even on a workspace nobody is on. It used to have no size until you went there, so the agent couldn't click in it.
 - What you type right after a shortcut that switches windows goes to the new window.
 - Closing the last tiled window puts the keyboard in the floating window in front, instead of in none.
+- Moving the last tiled window to the next monitor puts the keyboard in the floating window left behind.
+- Meta+Minus puts the scratchpad away after another window opens under it, and brings it over from another workspace, instead of doing nothing.
 - Pressing a notification, or opening an app that is already running, shows its window when it is hidden in the scratchpad, instead of doing nothing.
 - A dialog or a small window an app opens while it's fullscreen shows over it, and so does the scratchpad, instead of opening out of sight behind it with your keyboard.
 - Going to a window from the launcher, the overview or a notification shows it when a fullscreen window covers it, instead of typing into it unseen.

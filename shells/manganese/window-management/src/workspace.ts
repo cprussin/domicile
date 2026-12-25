@@ -627,7 +627,10 @@ export const pushedOffBy = (
       : undefined;
   return leaving === undefined
     ? undefined
-    : { node: leaving.node, rest: { ...workspace, tiling: leaving.rest } };
+    : {
+        node: leaving.node,
+        rest: focusKept({ ...workspace, tiling: leaving.rest }),
+      };
 };
 
 /**

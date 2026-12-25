@@ -2174,6 +2174,20 @@ describe("moves across screens", () => {
       ]),
     );
   });
+
+  it("leaves the keyboard in the front float when it was the last tiled", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.ScreensDescribed(sideBySide("left", "right")),
+      WindowAction.FloatToggled(),
+      WindowAction.ModeSwapped(),
+      WindowAction.WindowStepped(Direction.Right),
+      WindowAction.FocusStepped(Direction.Left),
+    );
+
+    expect(state.focused).toBe("left");
+    expect(activeIdOf(state)).toBe(APP("editor"));
+  });
 });
 
 describe("the keyed commands", () => {
