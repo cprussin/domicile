@@ -4,11 +4,19 @@
 
 import type { Option } from "@cprussin/option-result";
 import { Err, None, Ok, Result, Some } from "@cprussin/option-result";
-import type { Reading } from "@domicile-desktop/sdk/desktop/dbus-properties";
-import { variant } from "@domicile-desktop/sdk/desktop/dbus-properties";
+import type {
+  Reading,
+  ServiceHeard,
+} from "@domicile-desktop/sdk/desktop/dbus-properties";
+import {
+  matchService,
+  ServiceHeardKind,
+  variant,
+} from "@domicile-desktop/sdk/desktop/dbus-properties";
 import type {
   DbusCall,
   DbusSignal,
+  Listening,
   SystemError,
 } from "@domicile-desktop/sdk/system";
 import { Bus, SystemErrorKind } from "@domicile-desktop/sdk/system";
@@ -32,6 +40,11 @@ const DEVICE = `${SERVICE}.Device`;
 const WIRELESS = `${SERVICE}.Device.Wireless`;
 const SETTINGS = `${ROOT}/Settings`;
 const PROFILE = `${SERVICE}.Settings.Connection`;
+const ACTIVE = `${SERVICE}.Connection.Active`;
+/** `NM_ACTIVE_CONNECTION_STATE_ACTIVATED`. */
+const ACTIVATED = 2;
+/** `NM_ACTIVE_CONNECTION_STATE_DEACTIVATED`. */
+const DEACTIVATED = 4;
 /** The object path NetworkManager uses for "none". */
 const NO_OBJECT = "/";
 /** `NM_DEVICE_TYPE_WIFI`. */
@@ -87,29 +100,110 @@ export const scanNetworkManagerWifi = async (
 
 /**
  * Join `network`: through its saved profile if it has one, or with a new
- * profile, which needs `passphrase` when the network is secured.
+ * profile, which needs `passphrase` when the network is secured. Settles once
+ * the network is joined or refused: NetworkManager answers the request before
+ * it has tried the passphrase.
+ *
+ * A new profile that never joined is deleted. NetworkManager saves it first,
+ * and would use its passphrase, right or wrong, for each later join.
  */
 export const connectNetworkManagerWifi = async (
   domicile: NetworkDesktop,
   wifi: WifiDevice,
   network: WifiNetwork,
   passphrase: string | undefined,
-): Promise<Result<"done", SystemError>> =>
-  done(
-    await domicile.dbus.call(
-      network.profile === undefined
-        ? request(ROOT, SERVICE, "AddAndActivateConnection", "a{sa{sv}}oo", [
-            newProfile(network, passphrase),
-            wifi.device,
-            network.path,
-          ])
-        : request(ROOT, SERVICE, "ActivateConnection", "ooo", [
-            network.profile,
-            wifi.device,
-            network.path,
-          ]),
-    ),
-  );
+): Promise<Result<"done", SystemError>> => {
+  if (network.profile === undefined) {
+    const added = await domicile.dbus.call(
+      request(ROOT, SERVICE, "AddAndActivateConnection", "a{sa{sv}}oo", [
+        newProfile(network, passphrase),
+        wifi.device,
+        network.path,
+      ]),
+    );
+    return added.andThenAsync(async ({ body }) => {
+      const [profile, active] = addedSchema.parse(body);
+      return (await joins(domicile, active)).andThenAsync(async (joined) =>
+        joined
+          ? Ok("done")
+          : (await call(domicile, profile, PROFILE, "Delete")).andThen(() =>
+              Err(refused(network)),
+            ),
+      );
+    });
+  } else {
+    const activated = await domicile.dbus.call(
+      request(ROOT, SERVICE, "ActivateConnection", "ooo", [
+        network.profile,
+        wifi.device,
+        network.path,
+      ]),
+    );
+    return activated.andThenAsync(async ({ body }) =>
+      (await joins(domicile, activatedSchema.parse(body)[0])).andThen(
+        (joined) => (joined ? Ok("done") : Err(refused(network))),
+      ),
+    );
+  }
+};
+
+const refused = ({ ssid: name }: WifiNetwork): SystemError => ({
+  kind: SystemErrorKind.Other,
+  message: `NetworkManager couldn't join ${name}`,
+});
+
+/** Whether the connection at `active` comes up, once NetworkManager knows. */
+const joins = async (
+  domicile: NetworkDesktop,
+  active: string,
+): Promise<Result<boolean, SystemError>> => {
+  // Listens before it reads, so no change is missed.
+  const changes = await matchService(domicile.dbus, {
+    bus: Bus.System,
+    interface: "org.freedesktop.DBus.Properties",
+    member: "PropertiesChanged",
+    path: active,
+    sender: SERVICE,
+  });
+  return changes.andThenAsync(async (listening) => {
+    const joined = await outcomeOf(
+      domicile,
+      active,
+      listening,
+      listening.items.getReader(),
+    );
+    listening.stop();
+    return joined;
+  });
+};
+
+const outcomeOf = async (
+  domicile: NetworkDesktop,
+  active: string,
+  listening: Listening<ServiceHeard>,
+  heard: ReadableStreamDefaultReader<ServiceHeard>,
+): Promise<Result<boolean, SystemError>> =>
+  unlessGone(
+    await properties(domicile, active, ACTIVE, activeSchema),
+  ).andThenAsync(async (read) => {
+    // NetworkManager drops a connection that failed.
+    const state = read.match({
+      None: () => DEACTIVATED,
+      Some: ({ State }) => State,
+    });
+    if (state === ACTIVATED || state === DEACTIVATED) {
+      return Ok(state === ACTIVATED);
+    } else {
+      const next = await heard.read();
+      if (next.done) {
+        return (await listening.ended).map(() => false);
+      } else if (next.value.kind === ServiceHeardKind.Gone) {
+        return Err(next.value.error);
+      } else {
+        return outcomeOf(domicile, active, listening, heard);
+      }
+    }
+  });
 
 /** Leave the current network, until asked to join one. */
 export const disconnectNetworkManagerWifi = async (
@@ -559,6 +653,14 @@ const rootSchema = z.object({ WirelessEnabled: variant(z.boolean()) });
 
 /** An `ao` reply: devices, or profiles. */
 const pathsSchema = z.tuple([z.array(z.string())]);
+
+/** `ActivateConnection`'s reply: the connection it starts. */
+const activatedSchema = z.tuple([z.string()]);
+
+/** `AddAndActivateConnection`'s: the new profile, and that connection. */
+const addedSchema = z.tuple([z.string(), z.string()]);
+
+const activeSchema = z.object({ State: variant(z.number()) });
 
 const deviceSchema = z.object({
   AvailableConnections: variant(z.array(z.string())),

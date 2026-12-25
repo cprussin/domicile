@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { Option } from "@cprussin/option-result";
+import type { Option, Result } from "@cprussin/option-result";
 import { Err, None, Ok, Some } from "@cprussin/option-result";
 import type { DbusBody, SystemError } from "@domicile-desktop/sdk/system";
 import { Bus, SystemErrorKind } from "@domicile-desktop/sdk/system";
@@ -707,10 +707,49 @@ describe("NetworkManager Wi-Fi requests", () => {
   });
 
   describe("connecting", () => {
+    const JOINING = `${ROOT}/ActiveConnection/5`;
+    const NEW_PROFILE = `${SETTINGS}/9`;
+    const STATE = `${JOINING} GetAll ${NM}.Connection.Active`;
+    const ACTIVATING = 1;
+    const ACTIVATED = 2;
+    const DEACTIVATED = 4;
+
+    const stateOf = (state: number): DbusBody =>
+      all({ State: { signature: "u", value: state } });
+
+    /** NetworkManager's replies to a join whose connection is in `state`. */
+    const joining = (state: number): Replies =>
+      new Map([
+        [
+          `${ROOT} ActivateConnection ${PROFILE}`,
+          Ok({ body: [JOINING], signature: "o" }),
+        ],
+        [
+          `${ROOT} AddAndActivateConnection`,
+          Ok({ body: [NEW_PROFILE, JOINING], signature: "oo" }),
+        ],
+        [STATE, Ok(stateOf(state))],
+        [`${NEW_PROFILE} Delete`, Ok(DONE)],
+      ]);
+
+    const moved = (state: number) =>
+      propertiesChanged(JOINING, `${NM}.Connection.Active`, {
+        State: { signature: "u", value: state },
+      });
+
+    const newHome: WifiNetwork = {
+      ...home,
+      connected: false,
+      profile: undefined,
+    };
+
+    const deleted = (bus: ReturnType<typeof fakeBus>) =>
+      bus.calls
+        .filter(({ member }) => member === "Delete")
+        .map(({ path }) => path);
+
     it("activates a network's saved profile", async () => {
-      const bus = fakeBus(() =>
-        Ok({ body: [`${ROOT}/ActiveConnection/5`], signature: "o" }),
-      );
+      const bus = fakeBus(byKey(joining(ACTIVATED)));
 
       expect(
         await connectNetworkManagerWifi(
@@ -720,40 +759,42 @@ describe("NetworkManager Wi-Fi requests", () => {
           undefined,
         ),
       ).toStrictEqual(Ok("done"));
-      expect(bus.calls).toStrictEqual([
+      expect(bus.calls[0]).toStrictEqual(
         request(ROOT, NM, "ActivateConnection", "ooo", [
           PROFILE,
           WIRELESS,
           HOME,
         ]),
-      ]);
+      );
     });
 
     it("adds a profile for an open network", async () => {
-      const bus = fakeBus(() => Ok(DONE));
+      const bus = fakeBus(byKey(joining(ACTIVATED)));
 
       await connectNetworkManagerWifi(bus.domicile, CONNECTED, cafe, undefined);
 
-      expect(bus.calls).toStrictEqual([
+      expect(bus.calls[0]).toStrictEqual(
         request(ROOT, NM, "AddAndActivateConnection", "a{sa{sv}}oo", [
           {},
           WIRELESS,
           CAFE,
         ]),
-      ]);
+      );
     });
 
     it("adds a profile with the passphrase for a secured network", async () => {
-      const bus = fakeBus(() => Ok(DONE));
+      const bus = fakeBus(byKey(joining(ACTIVATED)));
 
-      await connectNetworkManagerWifi(
-        bus.domicile,
-        CONNECTED,
-        { ...home, profile: undefined },
-        "hunter22",
-      );
+      expect(
+        await connectNetworkManagerWifi(
+          bus.domicile,
+          CONNECTED,
+          newHome,
+          "hunter22",
+        ),
+      ).toStrictEqual(Ok("done"));
 
-      expect(bus.calls).toStrictEqual([
+      expect(bus.calls[0]).toStrictEqual(
         request(ROOT, NM, "AddAndActivateConnection", "a{sa{sv}}oo", [
           {
             "802-11-wireless-security": {
@@ -763,7 +804,106 @@ describe("NetworkManager Wi-Fi requests", () => {
           WIRELESS,
           HOME,
         ]),
-      ]);
+      );
+      expect(deleted(bus)).toStrictEqual([]);
+    });
+
+    it("waits for the network to take the passphrase", async () => {
+      const replies = joining(ACTIVATING);
+      const bus = fakeBus(byKey(replies));
+      const settled: string[] = [];
+      const joined = connectNetworkManagerWifi(
+        bus.domicile,
+        CONNECTED,
+        newHome,
+        "hunter22",
+      ).finally(() => {
+        settled.push("joined");
+      });
+
+      await bus.send(moved(ACTIVATING));
+      await Bun.sleep(5);
+      expect(settled).toStrictEqual([]);
+
+      replies.set(STATE, Ok(stateOf(ACTIVATED)));
+      await bus.send(moved(ACTIVATED));
+
+      expect(await joined).toStrictEqual(Ok("done"));
+      expect(deleted(bus)).toStrictEqual([]);
+      expect(bus.stopped).toBe(1);
+    });
+
+    it.each<[string, Result<DbusBody, SystemError>]>([
+      ["says so", Ok(stateOf(DEACTIVATED))],
+      [
+        "drops the connection",
+        Err({
+          kind: SystemErrorKind.Dbus,
+          message:
+            "org.freedesktop.DBus.Error.UnknownMethod: Object does not exist at path",
+        }),
+      ],
+    ])(
+      "deletes a new profile the network refused, when NetworkManager %s",
+      async (_, state) => {
+        const replies = joining(ACTIVATING);
+        const bus = fakeBus(byKey(replies));
+        const joined = connectNetworkManagerWifi(
+          bus.domicile,
+          CONNECTED,
+          newHome,
+          "hunter2",
+        );
+
+        replies.set(STATE, state);
+        await bus.send(moved(DEACTIVATED));
+
+        expect(await joined).toStrictEqual(
+          Err({
+            kind: SystemErrorKind.Other,
+            message: "NetworkManager couldn't join Home",
+          }),
+        );
+        expect(deleted(bus)).toStrictEqual([NEW_PROFILE]);
+        expect(bus.stopped).toBe(1);
+      },
+    );
+
+    it("keeps a saved profile the network refused", async () => {
+      const bus = fakeBus(byKey(joining(DEACTIVATED)));
+
+      expect(
+        await connectNetworkManagerWifi(
+          bus.domicile,
+          CONNECTED,
+          home,
+          undefined,
+        ),
+      ).toStrictEqual(
+        Err({
+          kind: SystemErrorKind.Other,
+          message: "NetworkManager couldn't join Home",
+        }),
+      );
+      expect(deleted(bus)).toStrictEqual([]);
+    });
+
+    it("reports NetworkManager stopping during a join, and deletes nothing", async () => {
+      const bus = fakeBus(byKey(joining(ACTIVATING)));
+      const joined = connectNetworkManagerWifi(
+        bus.domicile,
+        CONNECTED,
+        newHome,
+        "hunter22",
+      );
+      await bus.send(moved(ACTIVATING));
+
+      bus.owners.change(NM, "");
+
+      expect((await joined).mapErr(({ kind }) => kind)).toStrictEqual(
+        Err(SystemErrorKind.Dbus),
+      );
+      expect(deleted(bus)).toStrictEqual([]);
     });
 
     it("reports NetworkManager's refusal", async () => {
