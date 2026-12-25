@@ -95,18 +95,18 @@ export const useAssistant = (
     }
   }, [assisting, locked]);
 
-  // What the user lets it reach, whenever they set it.
-  useEffect(
-    () =>
-      domicile.portals.on("change", () => {
-        for (const session of domicile.portals.capturing ?? []) {
-          if (session.kind === CapturingKind.Agent && session.agent === NAME) {
-            assisting.narrow(session.reach.kind === "windows");
-          }
+  // What the user lets it reach, now and whenever they set it.
+  useEffect(() => {
+    const look = () => {
+      for (const session of domicile.portals.capturing ?? []) {
+        if (session.kind === CapturingKind.Agent && session.agent === NAME) {
+          assisting.onTheDesk(session.reach.kind === "windows");
         }
-      }),
-    [assisting, domicile],
-  );
+      }
+    };
+    look();
+    return domicile.portals.on("change", look);
+  }, [assisting, domicile]);
 
   useEffect(() => assisting.end, [assisting]);
 

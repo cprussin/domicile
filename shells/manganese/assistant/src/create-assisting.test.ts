@@ -207,6 +207,20 @@ describe(createAssisting, () => {
     expect(did).toEqual(["watch", "unwatch"]);
   });
 
+  it("shows a turn that goes on over a reload of the shell", () => {
+    const { assisting, did, tell } = played();
+    // It is on the desk, in a page that has yet to open it.
+    assisting.onTheDesk(false);
+    expect(did).toEqual(["watch"]);
+    const working: AssistantState = {
+      ...IDLE,
+      entries: [AssistantEntry.You("Move it.")],
+      phase: AssistantPhase.Working,
+    };
+    tell(working);
+    expect(assisting.state().service).toEqual(Service.Running(working));
+  });
+
   it("shows the answer of a service that started again since", async () => {
     const { assisting, tell } = played();
     assisting.type(MAIL);
@@ -514,9 +528,9 @@ describe(createAssisting, () => {
       assisting.send();
       return asked.at(-1)?.pass;
     };
-    assisting.narrow(true);
+    assisting.onTheDesk(true);
     expect(send()).toBeUndefined();
-    assisting.narrow(false);
+    assisting.onTheDesk(false);
     expect(send()).toBeDefined();
   });
 
@@ -708,7 +722,7 @@ describe(createAssisting, () => {
     assisting.stop();
     expect(calls.at(-1)?.pass).toBe("pass-3");
     expect(assisting.vouches(ask)).toBe(false);
-    assisting.narrow(true);
+    assisting.onTheDesk(true);
     expect(calls.at(-1)?.pass).toBeUndefined();
   });
 

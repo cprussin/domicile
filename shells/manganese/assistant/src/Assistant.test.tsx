@@ -85,7 +85,7 @@ const drawn = (first: Partial<AssistingState>) => {
     hush: ask("hush"),
     leave: ask("leave"),
     letIn: () => undefined,
-    narrow: () => undefined,
+    onTheDesk: () => undefined,
     openSettings: ask("open settings"),
     press: () => undefined,
     release: () => undefined,

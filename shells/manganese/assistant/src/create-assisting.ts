@@ -133,8 +133,11 @@ export type Assisting = {
   vouches: (request: AgentAsk) => boolean;
   /** The agent that asked as `request` was let in on that word. */
   letIn: (request: AgentAsk) => void;
-  /** The user set what the assistant may reach, from the bar or a dialog. */
-  narrow: (narrowed: boolean) => void;
+  /**
+   * The assistant is on the desk, `narrowed` to some windows or not, as the
+   * user set from the bar or a dialog.
+   */
+  onTheDesk: (narrowed: boolean) => void;
   /** Ends the card's hold on the microphone and the service. */
   end: () => void;
 };
@@ -700,7 +703,9 @@ export const createAssisting = ({
         }
       }
     },
-    narrow: (narrowed) => {
+    onTheDesk: (narrowed) => {
+      // A page that loaded since the user asked has yet to look.
+      watch();
       narrowing.set(narrowed);
       if (at.call !== undefined) {
         keepCall();
