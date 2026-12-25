@@ -47,6 +47,11 @@ export const Shell = async (root, desktop) => {
       });
       return holder.querySelector("iframe")?.src;
     }),
+    "a decorator's metadata": await tried(() => {
+      // As Lit does.
+      Symbol.metadata ??= Symbol("metadata");
+      return typeof Symbol.metadata;
+    }),
     "a program not granted": await tried(() => desktop.processes.run(["sh"])),
     "an address not granted": await tried(() => fetch("https://evil.test/")),
     "its own files": await tried(

@@ -36,7 +36,7 @@ const asked: Asked = new Set();
 guardFrames(asked, who, check);
 
 // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
-lockdown({
+repairIntrinsics({
   consoleTaming: "unsafe",
   errorTaming: "unsafe",
   errorTrapping: "none",
@@ -48,6 +48,13 @@ lockdown({
   reporting: "none",
   stackFiltering: "verbose",
 });
+// Not in the engine yet, nor what SES keeps: libraries with decorators, such as
+// Lit, each add it if it's missing, and can't once it's frozen.
+Object.defineProperty(Symbol, "metadata", {
+  value: Symbol("Symbol.metadata"),
+});
+// biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
+hardenIntrinsics();
 
 // Last, as freezing reads the window's members.
 keepFromDependencies(who, check);

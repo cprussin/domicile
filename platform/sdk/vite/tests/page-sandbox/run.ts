@@ -236,6 +236,7 @@ const OWN: Readonly<Record<string, string | undefined>> = {
   "a dependency's parts loaded later": "one two",
   "a class made the old way": "true",
   "a frame from createElement": "https://granted.test/made",
+  "a decorator's metadata": "symbol",
   "a program not granted": undefined,
   "an address not granted": undefined,
   "its own files": "200",
