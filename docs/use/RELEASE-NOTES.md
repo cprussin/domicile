@@ -217,6 +217,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 - Meta+drag and Meta+right-drag move and resize windows reliably, including floating windows that hang onto another monitor.
 - Shift and other keys no longer stay held in an app after an input method opens.
+- With an input method running, the first Enter you press in an app you just opened from the launcher works.
 - Google Chrome and similar apps no longer freeze. [#2458](https://github.com/cprussin/domicile/issues/2458)
 - Windows no longer tear or show their popups a frame early.
 - After a graphics crash, app windows and every screen come back instead of staying blank.
