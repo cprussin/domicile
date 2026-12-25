@@ -3930,6 +3930,25 @@ describe("a client's limits on its size", () => {
 
     expect(floatOf(state)).toMatchObject({ width: 680, x: right - 680 });
   });
+
+  it("keep that edge there when the pointer is between whole pixels", () => {
+    // As at 125% scale. The right edge comes back a rounding error away.
+    const box = { height: 700, width: 900, x: 102.4, y: 88 };
+    const width = box.width - 250.4;
+    const x = box.x + 250.4;
+    expect(x + width).not.toBe(box.x + box.width);
+
+    const state = reduce(
+      desktop("vault"),
+      WindowAction.AppMinSize("vault", [700, undefined]),
+      WindowAction.FloatToggled(),
+      WindowAction.WindowResized(APP("vault"), box),
+      WindowAction.WindowResized(APP("vault"), { ...box, width, x }),
+    );
+
+    expect(floatOf(state).width).toBe(700);
+    expect(floatOf(state).x).toBeCloseTo(302.4);
+  });
 });
 
 describe("a client's popups", () => {

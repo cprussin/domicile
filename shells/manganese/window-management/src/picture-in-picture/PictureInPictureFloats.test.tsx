@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, jest } from "bun:test";
 import { PICTURE_IN_PICTURE_SHOWN_EVENT } from "@domicile-desktop/sdk/desktop/picture-in-picture";
 import type { DomicilePictureInPictureVideo } from "@domicile-desktop/sdk/domicile-host";
 import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
@@ -311,6 +311,21 @@ describe("PictureInPictureFloats", () => {
     expect(screen.getByText("1:42 / 4:30")).toBeDefined();
   });
 
+  it("shows how far the video is as soon as the pointer is on it", () => {
+    jest.useFakeTimers();
+    try {
+      const { container } = floating();
+      act(() => {
+        jest.advanceTimersByTime(60_000);
+      });
+      fireEvent.pointerEnter(floatOf(container));
+
+      expect(screen.getByText("2:42 / 4:30")).toBeDefined();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("moves the video to where its progress bar is moved", async () => {
     const { fake } = floating({ ...VIDEO, playing: false });
     act(() => {
@@ -319,6 +334,12 @@ describe("PictureInPictureFloats", () => {
     await userEvent.keyboard("{ArrowRight}");
 
     expect(fake.calls).toContainEqual(["pictureInPicture.seek", "1", 103]);
+  });
+
+  it("follows a finger without the browser scrolling instead", () => {
+    const { container } = floating();
+
+    expect(floatOf(container)).toHaveStyle({ touchAction: "none" });
   });
 
   it("does not move when its progress bar is pressed", () => {

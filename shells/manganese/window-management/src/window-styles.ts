@@ -108,6 +108,12 @@ export const bottomCornerStyles = css({
 export const clickThroughStyles = css({ pointerEvents: "none" });
 
 /**
+ * For what a press drags. Without it, the browser takes a finger's drag as a
+ * scroll and cancels the press after a few pixels, even with nothing to scroll.
+ */
+export const dragHandleStyles = css({ touchAction: "none" });
+
+/**
  * Inline style setting part of a window's `transform-origin` to the center of
  * its whole `frame`.
  *
