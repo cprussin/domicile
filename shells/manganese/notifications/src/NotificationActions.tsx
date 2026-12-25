@@ -117,6 +117,8 @@ export const NotificationActions = ({
               }}
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
+                  // Or it would close the drawer or toast the field is in.
+                  event.stopPropagation();
                   show(false, replyRef);
                 }
               }}
