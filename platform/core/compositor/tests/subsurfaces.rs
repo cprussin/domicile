@@ -279,4 +279,9 @@ fn a_hidden_subsurface_goes_at_the_next_commit_of_any_surface() {
     assert!(client.wait_for_trace("hid()", 1), "{}", client.trace());
 
     compositor.wait_for_log("a subsurface went");
+    assert!(
+        client.wait_for_trace(&format!("{bubble}.leave("), 1),
+        "a hidden subsurface never left its screen:\n{}",
+        client.trace()
+    );
 }

@@ -1915,7 +1915,7 @@ fn open_a_popup(
     positioner.destroy();
     // Only traced, under the popup's surface, as the window's is.
     if let Some(manager) = &client.globals.fractional_scale {
-        manager.get_fractional_scale(&surface, handle, PopupScale(surface.id()));
+        manager.get_fractional_scale(&surface, handle, OwnScale(surface.id()));
     }
     // Grab before the first commit, as xdg-shell requires. The serial
     // should be the press that opened the menu; there is none, and a
@@ -2137,6 +2137,10 @@ fn open_bubble(client: &mut Client, handle: &QueueHandle<Client>) {
         subsurface.set_sync();
     } else {
         subsurface.set_desync();
+    }
+    // Only traced, under the bubble's surface, as a popup's is.
+    if let Some(manager) = &client.globals.fractional_scale {
+        manager.get_fractional_scale(&surface, handle, OwnScale(surface.id()));
     }
     // Traced with its surface, which input events name.
     crate::say!(subsurface.id(), "opened({})", surface.id());
@@ -3345,9 +3349,6 @@ delegate_noop!(Client: ignore wl_shm::WlShm);
 delegate_noop!(Client: ignore wl_shm_pool::WlShmPool);
 delegate_noop!(Client: ignore xdg_positioner::XdgPositioner);
 
-// Popup surface and buffer events are ignored: it is drawn once, and the
-// window reports outputs.
-/// Traces the displays a popup enters and leaves, under its own surface.
 impl Dispatch<wl_surface::WlSurface, PopupRole> for Client {
     fn event(
         _: &mut Client,
@@ -3357,31 +3358,37 @@ impl Dispatch<wl_surface::WlSurface, PopupRole> for Client {
         _: &Connection,
         _: &QueueHandle<Client>,
     ) {
-        match event {
-            wl_surface::Event::Enter { output } => {
-                crate::say!(surface.id(), "enter({})", output.id());
-            }
-            wl_surface::Event::Leave { output } => {
-                crate::say!(surface.id(), "leave({})", output.id());
-            }
-            _ => {}
-        }
+        say_the_displays(surface, event);
     }
 }
 
-/// User data for a popup's `wp_fractional_scale_v1`: the popup's surface,
-/// which its preferred scale is traced under.
-struct PopupScale(ObjectId);
+/// Traces the displays a popup or bubble enters and leaves, under its own
+/// surface.
+fn say_the_displays(surface: &wl_surface::WlSurface, event: wl_surface::Event) {
+    match event {
+        wl_surface::Event::Enter { output } => {
+            crate::say!(surface.id(), "enter({})", output.id());
+        }
+        wl_surface::Event::Leave { output } => {
+            crate::say!(surface.id(), "leave({})", output.id());
+        }
+        _ => {}
+    }
+}
 
-/// Traces a popup's preferred scale as
+/// User data for a popup's or bubble's `wp_fractional_scale_v1`: its surface,
+/// which its preferred scale is traced under.
+struct OwnScale(ObjectId);
+
+/// Traces a popup's or bubble's preferred scale as
 /// `wl_surface@N.preferred_scale(120)`, so a check can tell it from the
 /// window's.
-impl Dispatch<wp_fractional_scale_v1::WpFractionalScaleV1, PopupScale> for Client {
+impl Dispatch<wp_fractional_scale_v1::WpFractionalScaleV1, OwnScale> for Client {
     fn event(
         _: &mut Client,
         _: &wp_fractional_scale_v1::WpFractionalScaleV1,
         event: wp_fractional_scale_v1::Event,
-        PopupScale(surface): &PopupScale,
+        OwnScale(surface): &OwnScale,
         _: &Connection,
         _: &QueueHandle<Client>,
     ) {
@@ -3430,16 +3437,16 @@ impl Dispatch<wl_buffer::WlBuffer, CursorRole> for Client {
     }
 }
 
-// Bubble surface and buffer events are ignored, as a popup's are.
 impl Dispatch<wl_surface::WlSurface, BubbleRole> for Client {
     fn event(
         _: &mut Client,
-        _: &wl_surface::WlSurface,
-        _: wl_surface::Event,
+        surface: &wl_surface::WlSurface,
+        event: wl_surface::Event,
         _: &BubbleRole,
         _: &Connection,
         _: &QueueHandle<Client>,
     ) {
+        say_the_displays(surface, event);
     }
 }
 
