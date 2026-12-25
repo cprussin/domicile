@@ -283,6 +283,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - After you copy something too big for the clipboard history, the copy before it can be picked again, and removing it no longer empties the clipboard.
 - What you copied on the far side of a remote desktop app still pastes in native apps after you disconnect.
 - Keyboard and mouse sharing apps, such as Input Leap, can cross the right and bottom edges of your screen, and a key or button held as you cross no longer sticks.
+- Dragging something to a screen edge shared with another computer no longer drops it on the window there.
 
 #### Agents on the web
 

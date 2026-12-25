@@ -339,6 +339,63 @@ fn capturing_past_the_left_edge(
     got
 }
 
+/// The far computer has the pointer from the edge on, so the drag ends there
+/// and the window at the edge gets nothing.
+#[test]
+fn a_drag_to_a_capturing_edge_drops_nothing() {
+    const BTN_LEFT: u32 = 0x110;
+    let bus = Bus::started();
+    let compositor = Compositor::started_on_a_bus(ONE_DISPLAY, &bus.address);
+    let mut chrome = compositor.chrome();
+    let mut from = compositor.client_with("from", &["--drag-out", "a word"]);
+    let from_app = focus(&mut chrome, "from");
+    let mut at_the_edge = compositor.client_with("at the edge", &["--take-drag", TEXT]);
+    let edge_app = focus(&mut chrome, "at the edge");
+    let _got = capturing_past_the_left_edge(&bus.client_once(BACKEND), &mut chrome);
+    let moved_to = |app_id: &str, x| ChromeMessage::PointerMotion {
+        app_id: app_id.to_string(),
+        x,
+        y: 10.0,
+        moved: true,
+    };
+    let bounds = |app_id: &str, x| ChromeMessage::SetAppBounds {
+        app_id: app_id.to_string(),
+        position: [x, 0.0],
+        size: [100.0, 100.0],
+    };
+    for said in [
+        bounds(&edge_app, 0.0),
+        bounds(&from_app, 200.0),
+        moved_to(&from_app, 10.0),
+        ChromeMessage::PointerButton {
+            app_id: from_app.clone(),
+            button: BTN_LEFT,
+            pressed: true,
+        },
+    ] {
+        chrome.say(&said).expect("the chrome socket takes input");
+    }
+    assert!(from.wait_for_trace("drag out handled", 1), "it drags");
+    chrome
+        .say(&moved_to(&edge_app, 10.0))
+        .expect("the chrome socket takes input");
+    assert!(
+        at_the_edge.wait_for_trace("drag action: ", 1),
+        "the window takes the drag"
+    );
+
+    chrome
+        .say(&moved_to(&edge_app, 0.0))
+        .expect("the chrome socket takes input");
+
+    assert!(
+        at_the_edge.wait_for_trace("drag left", 1),
+        "the drag never left; it traced:\n{}",
+        at_the_edge.trace()
+    );
+    assert!(!at_the_edge.trace().contains("drag dropped"));
+}
+
 #[test]
 fn a_letter_typed_past_a_capture_s_edge_goes_to_its_client() {
     let bus = Bus::started();
