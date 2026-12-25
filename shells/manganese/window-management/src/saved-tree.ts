@@ -112,6 +112,7 @@ const floatSchema = z
     bare: z.boolean(),
     depth: depthSchema,
     height: z.number().positive(),
+    overFullscreen: z.literal(true).exactOptional(),
     root: nodeSchema,
     scratchpad: z.boolean(),
     width: z.number().positive(),

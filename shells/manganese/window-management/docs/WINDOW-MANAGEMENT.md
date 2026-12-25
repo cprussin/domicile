@@ -136,8 +136,8 @@ Workspaces belong to the desktop, and screens show them, as in sway:
   names. See
   [AGENT-SEATS.md](../../../../docs/architecture/AGENT-SEATS.md).
 - **`xdg-activation` requests are granted.** The compositor forwards them as
-  `focus_requested`. Manganese switches to that window's workspace, shows its
-  tab, focuses it and warps the pointer to it. A browser window whose page or
+  `focus_requested`. Manganese switches to that window's workspace, or brings it
+  out of the scratchpad, shows its tab, focuses it and warps the pointer to it. A browser window whose page or
   extension asks to come forward (`domicile-focus-request`) is treated the
   same, as is one whose page asks to stay as it closes (a `beforeunload`
   dialog). The compositor drops requests made before the keyboard last moved, so a
@@ -180,6 +180,13 @@ For how warping, browser-window focus and modifier drags work, see
 - A fullscreen group follows its windows: it takes in windows opened inside it
   and survives splits, moves and closes inside it (`fullscreenKept`). It ends
   with its last window.
+- A float opened while a window fills the screen, such as its dialog or a
+  scratchpad window, shows over it until another window fills the screen
+  (`Float.overFullscreen`). Every other float stays under it.
+- Going to a window behind it, from the launcher, the overview or the window's
+  own request, ends the fullscreen (`uncovered`), as in sway.
+- `focus mode_toggle` goes between it and the floats over it, never to a window
+  behind it.
 - A browser window fills its screen while its page is fullscreen, such as
   after a video's fullscreen button (`pageFullscreened`), and hides its title
   bar or tab and its address bar, even if Meta+F made it fullscreen. Leaving
