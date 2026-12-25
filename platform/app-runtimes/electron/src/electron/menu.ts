@@ -279,6 +279,40 @@ const NO_KEYS: ClickEvent = {
   triggeredByAccelerator: false,
 };
 
+/** The key that types each character with Shift on a US keyboard. */
+const SHIFTED = new Map([
+  ["!", "1"],
+  ["@", "2"],
+  ["#", "3"],
+  ["$", "4"],
+  ["%", "5"],
+  ["^", "6"],
+  ["&", "7"],
+  ["*", "8"],
+  ["(", "9"],
+  [")", "0"],
+  ["_", "-"],
+  [":", ";"],
+  ['"', "'"],
+  ["<", ","],
+  [">", "."],
+  ["?", "/"],
+  ["{", "["],
+  ["}", "]"],
+  ["|", "\\"],
+  ["~", "`"],
+]);
+
+/** `accelerator` with Shift and the key for a character Shift types, as Electron reads it. */
+const withShiftNamed = (accelerator: string) =>
+  accelerator
+    .split("+")
+    .map((part) => {
+      const key = SHIFTED.get(part);
+      return key === undefined ? part : `Shift+${key}`;
+    })
+    .join("+");
+
 /**
  * Orders `items` by their `before` and `after`, as Electron does for the ids
  * they name; the rest keep their order. Group positions keep template order.
@@ -592,7 +626,7 @@ export const createMenu = <Window>(dependencies: MenuDependencies<Window>) => {
       type: item.type,
       visible: Boolean(item.visible),
       ...(typeof item.accelerator === "string"
-        ? { accelerator: item.accelerator }
+        ? { accelerator: withShiftNamed(item.accelerator) }
         : {}),
       ...(item.icon === undefined || item.icon.isEmpty()
         ? {}
@@ -646,7 +680,8 @@ export const createMenu = <Window>(dependencies: MenuDependencies<Window>) => {
       return;
     }
     const { item } = found;
-    if (item.enabled && item.visible) {
+    // A hidden one's accelerator runs it, as Electron's does on Linux.
+    if (item.enabled) {
       item.click(event, window);
     }
   };

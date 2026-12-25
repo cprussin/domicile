@@ -279,6 +279,20 @@ describe(pressesAccelerator, () => {
     ).toBe(true);
   });
 
+  it("matches Plus where the layout types + with Shift", () => {
+    const zoomIn = acceleratorOf("CmdOrCtrl+Plus");
+    const usPlus = keys({
+      code: "Equal",
+      ctrlKey: true,
+      key: "+",
+      shiftKey: true,
+    });
+
+    expect(zoomIn !== undefined && pressesAccelerator(zoomIn, usPlus)).toBe(
+      true,
+    );
+  });
+
   it("needs exactly its modifiers", () => {
     expect(
       newWindow !== undefined &&
