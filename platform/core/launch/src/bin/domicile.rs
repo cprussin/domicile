@@ -194,6 +194,27 @@ const FETCH_WITHIN: &str = "30";
 /// panic backtrace.
 const WORTH_REPEATING: usize = 20;
 
+/// Prints a command's answer to stdout. A reader that has seen enough, such as
+/// `head`, ends the command quietly. The standard macros panic instead.
+fn print_or_end(said: std::fmt::Arguments) {
+    match std::io::stdout().write_fmt(said) {
+        Ok(()) => {}
+        Err(why) if why.kind() == std::io::ErrorKind::BrokenPipe => std::process::exit(0),
+        Err(why) => panic!("cannot print to stdout: {why}"),
+    }
+}
+
+/// [`print_or_end`], for every command here. What the running desktop prints
+/// is `std::println!`: exiting there would leave its parts behind.
+macro_rules! print {
+    ($($said:tt)*) => { print_or_end(format_args!($($said)*)) };
+}
+
+/// [`print!`], with a newline.
+macro_rules! println {
+    ($($said:tt)*) => { print_or_end(format_args!("{}\n", format_args!($($said)*))) };
+}
+
 fn main() -> ExitCode {
     // The MCP server's own lines follow the desktop's log levels.
     domicile_mcp::say_through(domicile_log::desk::say);
@@ -2354,13 +2375,13 @@ fn desktop(
         let paint = out();
         let home = env("HOME").map(PathBuf::from);
         let at_home = |said: &str| at_home(said, home.as_deref());
-        println!("{}", heading(paint, version));
+        std::println!("{}", heading(paint, version));
         // What was asked for, so a wrong shell is visible.
-        println!("{}", row(paint, "shell", &at_home(&wanted.shown())));
+        std::println!("{}", row(paint, "shell", &at_home(&wanted.shown())));
         // A wrong config is a common cause of a wrong monitor layout.
-        println!("{}", row(paint, "config", &at_home(&config.to_string())));
+        std::println!("{}", row(paint, "config", &at_home(&config.to_string())));
         // The profile decides which sign-ins the desktop has.
-        println!(
+        std::println!(
             "{}",
             row(
                 paint,
@@ -2368,13 +2389,13 @@ fn desktop(
                 &at_home(&profile.path.display().to_string())
             )
         );
-        println!("{}", row(paint, "platform", &platform.to_string()));
+        std::println!("{}", row(paint, "platform", &platform.to_string()));
         if on_the_cpu {
-            println!("{}", row(paint, "engine", "composites on the CPU"));
+            std::println!("{}", row(paint, "engine", "composites on the CPU"));
         }
         // What `DOMICILE_SOCK` is in a terminal outside the desktop.
-        println!("{}", row(paint, "socket", &control.display().to_string()));
-        println!();
+        std::println!("{}", row(paint, "socket", &control.display().to_string()));
+        std::println!();
     }
     // Said at any levels, on the terminal or in the journal, since it lets any
     // agent that connects use the whole computer without asking.
@@ -2762,10 +2783,10 @@ fn up(desktop: &Desktop, heard: &Arc<Mutex<Heard>>) -> Result<(), Down> {
     // Scripts wait for this line, so it prints as it is off a terminal.
     match std::io::stdout().is_terminal() {
         true => {
-            println!();
-            println!("{}", startup::running(out()));
+            std::println!();
+            std::println!("{}", startup::running(out()));
         }
-        false => println!("{}", desktop.up),
+        false => std::println!("{}", desktop.up),
     }
     open_setup(desktop);
 
@@ -2964,7 +2985,7 @@ fn ended(exit: &Exit, over: &mut Option<Result<(), String>>) -> PartAttempt {
     *over = Some(match exit.how == CLEANLY {
         // The up line's counterpart: a clean end says why on stdout.
         true => {
-            println!("domicile is down: {exit}");
+            std::println!("domicile is down: {exit}");
             Ok(())
         }
         false => Err(exit.to_string()),
@@ -3086,7 +3107,7 @@ fn start_a_compositor(
             "WAYLAND_DISPLAY={}",
             published(desktop.places)?.wayland_display
         );
-        println!("{}", done(out(), "Compositor up", Some(&display)));
+        std::println!("{}", done(out(), "Compositor up", Some(&display)));
     }
     Ok(())
 }
@@ -3205,7 +3226,7 @@ fn start_an_engine(desktop: &Desktop, running: &mut Running) -> Result<(), Down>
         desktop,
     )?;
     if std::io::stdout().is_terminal() {
-        println!("{}", done(out(), "Engine up", None));
+        std::println!("{}", done(out(), "Engine up", None));
     }
     Ok(())
 }
@@ -3733,7 +3754,7 @@ fn first_build(
     match building.recv_timeout(SPLASH_AFTER) {
         Ok(page) => page.map(|page| {
             if std::io::stdout().is_terminal() {
-                println!("{}", built_in(out(), started.elapsed()));
+                std::println!("{}", built_in(out(), started.elapsed()));
             }
             (page, None)
         }),

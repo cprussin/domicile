@@ -243,6 +243,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 - An agent already using your desktop can't do anything on it while it's locked. It could still list your windows, change the theme and open pages. [Agents](AGENTS.md)
 - `domicile agent` on a locked desktop says it's locked, instead of that the desktop isn't answering.
+- A `domicile` command piped into one that stops reading, such as `domicile logs | head -1`, ends quietly instead of with a crash message.
 - `domicile inhibit-idle` stops its command when it's stopped, instead of leaving the command running.
 - Intel Haswell graphics, such as a Surface Pro 3, show the desk instead of a black screen.
 - Notifications clear when you switch to the window they came from, Claude Desktop's included.
