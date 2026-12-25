@@ -7,7 +7,7 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::convert::Infallible;
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -79,6 +79,22 @@ impl From<zbus::fdo::Error> for P2pError {
 pub struct Peer {
     pub path: String,
     pub name: String,
+}
+
+/// This computer's address on a link, and the length of its network's prefix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Address {
+    pub ip: Ipv4Addr,
+    pub prefix: u32,
+}
+
+impl Address {
+    /// Whether `peer` is on the link's network.
+    pub fn reaches(self, peer: IpAddr) -> bool {
+        let host_bits = 32u32.saturating_sub(self.prefix);
+        let network = |ip: Ipv4Addr| u32::from(ip).checked_shr(host_bits);
+        matches!(peer, IpAddr::V4(peer) if network(peer) == network(self.ip))
+    }
 }
 
 /// The computer's Wi-Fi Direct device.
@@ -165,7 +181,7 @@ impl P2p {
     /// Connects to the display at `peer`, as a source: the link, and this
     /// computer's address on it, where the TV will reach it. The link goes
     /// when the [`Link`] drops, or this process ends.
-    pub fn connect(&self, peer: &str) -> Result<(Link, Ipv4Addr), P2pError> {
+    pub fn connect(&self, peer: &str) -> Result<(Link, Address), P2pError> {
         let hardware: String = zbus::block_on(
             zbus::block_on(Proxy::new(&self.connection, NM, peer, PEER))?.get_property("HwAddress"),
         )?;
@@ -294,7 +310,7 @@ impl Link {
     }
 
     /// This computer's IPv4 address on the link.
-    fn address(&self) -> Result<Ipv4Addr, P2pError> {
+    fn address(&self) -> Result<Address, P2pError> {
         let config: OwnedObjectPath = zbus::block_on(self.active()?.get_property("Ip4Config"))?;
         let ip4 = zbus::block_on(Proxy::new(
             &self.connection,
@@ -305,9 +321,14 @@ impl Link {
         let data: Vec<HashMap<String, OwnedVariant>> =
             zbus::block_on(ip4.get_property("AddressData"))?;
         data.iter()
-            .filter_map(|entry| entry.get("address"))
-            .filter_map(|address| String::try_from(address.clone()).ok())
-            .find_map(|address| address.parse().ok())
+            .find_map(|entry| {
+                let ip = String::try_from(entry.get("address")?.clone()).ok()?;
+                let prefix = u32::try_from(entry.get("prefix")?.clone()).ok()?;
+                Some(Address {
+                    ip: ip.parse().ok()?,
+                    prefix,
+                })
+            })
             .ok_or(P2pError::NoAddress)
     }
 }

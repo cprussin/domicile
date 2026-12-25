@@ -157,6 +157,9 @@ bar item ──casting(host).start(target, Extend | Pick)──▶ backend (engi
   `_display._tcp` for MICE, which is told `SOURCE_READY` over TCP 7250.
 - **Order of a cast:** the portal's picture first, so a cancel in the share
   picker touches no Wi-Fi; then the link; then the TV opens RTSP to TCP 7236.
+- **The TV's connection:** the cast takes the RTSP connection that comes over
+  the Wi-Fi Direct link or, for a LAN TV, from an address the TV announces on
+  its network. It closes any other and keeps waiting.
 - **Session:** the WFD source side of RTSP (M1 to M8, M16 keepalives), then
   RTP carrying MPEG-TS. 1080p30, 720p30, 720p60 or 640x480p60, whichever the
   TV plays first.
