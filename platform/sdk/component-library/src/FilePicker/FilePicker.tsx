@@ -47,7 +47,7 @@ import { resultId } from "../ResultList/ResultList";
 import { Select } from "../Select/Select";
 import { Clash, clashOf } from "./clash";
 import { FileKind, fileKindOf, kindLabel } from "./file-kind";
-import type { FileFilter, FileRequest } from "./file-request";
+import type { FileRequest } from "./file-request";
 import { ChooserMode } from "./file-request";
 import { onScreen } from "./on-screen";
 import { pathIn } from "./path-in";
@@ -151,16 +151,14 @@ export const FilePicker = ({ ref, request }: Props) => {
   // Whether dotfiles show without a dot typed.
   const [hidden, setHidden] = useState(false);
   const [newFolder, setNewFolder] = useState<NewFolder | undefined>(undefined);
-  const [filter, setFilter] = useState<FileFilter | undefined>(
-    request.filters?.[request.currentFilter ?? 0],
-  );
-  const filterIndex =
-    filter === undefined ? undefined : request.filters?.indexOf(filter);
+  // An index, as each change to the desktop's requests makes new filters.
+  const [filterIndex, setFilterIndex] = useState(request.currentFilter ?? 0);
+  const filter = request.filters?.[filterIndex];
   // Whether the last click entered a folder. The rest of a double click then
   // lands on what is listed in its place.
   const entered = useRef(false);
   const choose = (paths: readonly string[]) => {
-    request.choose(paths, filterIndex);
+    request.choose(paths, filter === undefined ? undefined : filterIndex);
   };
 
   const saving = request.mode === ChooserMode.Save;
@@ -676,14 +674,14 @@ export const FilePicker = ({ ref, request }: Props) => {
                   aria-label="File type"
                   onValueChange={(picked) => {
                     if (picked !== null) {
-                      setFilter(picked);
+                      setFilterIndex(picked);
                     }
                   }}
-                  options={request.filters.map((group) => ({
+                  options={request.filters.map((group, at) => ({
                     label: group.name,
-                    value: group,
+                    value: at,
                   }))}
-                  value={filter}
+                  value={filterIndex}
                 />
               )}
               <Button onClick={request.cancel} variant="ghost">

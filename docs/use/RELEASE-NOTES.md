@@ -293,6 +293,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Printing some of an app's pages prints those pages, instead of the wrong ones or none, and a document with a very long title prints.
 - What an app asks for while the desktop is locked waits for you to unlock, so its name, icon and choices are all there.
 - Offline, the screenshot and screen sharing pickers show a plain icon for a site whose icon can't load, instead of a broken image.
+- A file dialog still opens your file when another app asks for something, or a screen share starts or ends, while it is up.
 - File dialogs keep an app's "All files (*.*)" filter, start its options at their first choice, and save files whose names aren't UTF-8 under their own names.
 - An area you select for a screenshot stays on the desktop, also when a monitor joins meanwhile, so Save always saves it.
 - Sandboxed apps' notifications show formatted text instead of an empty body, and can carry their own icons.
