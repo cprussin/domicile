@@ -1354,6 +1354,45 @@ describe("Launcher", () => {
       expect(panel.box()).toHaveFocus();
     });
 
+    it("gives the keyboard back to the box when a song's player takes it", async () => {
+      using panel = launcher(["Music/song.flac"]);
+
+      await panel.user.type(panel.box(), "song");
+      const player = await within(previewPane()).findByLabelText(
+        "Play song.flac",
+      );
+      act(() => {
+        player.focus();
+      });
+
+      expect(panel.box()).toHaveFocus();
+    });
+
+    it("gives the keyboard back to the box when a PDF takes it", async () => {
+      using panel = launcher(["report.pdf"]);
+
+      await panel.user.type(panel.box(), "report");
+      const pdf = await within(previewPane()).findByTitle("report.pdf");
+      // The engine fires no `focusin` for a frame, only the window's `blur`.
+      act(() => {
+        pdf.addEventListener("focusin", (event) => {
+          event.stopPropagation();
+        });
+        pdf.tabIndex = -1;
+        pdf.focus();
+      });
+      expect(pdf).toHaveFocus();
+      act(() => {
+        globalThis.dispatchEvent(new Event("blur"));
+      });
+      // Focus moved during the `blur` leaves the keys going to the frame.
+      expect(pdf).toHaveFocus();
+
+      await waitFor(() => {
+        expect(panel.box()).toHaveFocus();
+      });
+    });
+
     it("lets a page have the keyboard while it closes", () => {
       using panel = launcher();
       const box = panel.box();
