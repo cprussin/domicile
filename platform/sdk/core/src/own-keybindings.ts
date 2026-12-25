@@ -7,6 +7,7 @@
 
 import { isGesture, spelledGesture } from "./gesture-binding";
 import type { KeyAction } from "./key-action";
+import { isKeyAction } from "./keybinding-mistakes";
 
 /**
  * One mode's bindings, from chord (`Meta+Shift+l`), touchpad gesture
@@ -59,7 +60,8 @@ const MODIFIERS: ReadonlyMap<string, Modifier> = new Map([
  * Files `own` by mode and spelled chord.
  *
  * Throws on a malformed chord, two spellings of one chord in a mode, or a
- * `modes.default`, so a bad binding fails loudly.
+ * `modes.default`, so a bad binding fails loudly. Leaves out a chord bound to
+ * no action, which `keybindingMistakes` names.
  */
 export const ownKeybindings = (own: ShellKeybindings): KeybindingsByMode => {
   const modes = own.modes ?? {};
@@ -114,7 +116,7 @@ const filed = (bindings: ModeKeybindings): ReadonlyMap<string, KeyAction> =>
         `domicile: ${gesture ? "gesture" : "chord"} ${JSON.stringify(written)} is ${chord}, which this mode already binds`,
       );
     }
-    return by.set(chord, action);
+    return isKeyAction(action) ? by.set(chord, action) : by;
   }, new Map<string, KeyAction>());
 
 /**
