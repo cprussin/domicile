@@ -321,6 +321,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - The cast panel lists your TVs again after the Miracast service restarts.
 - The desktop uses less CPU when no sound server is running.
 - A volume slider you moved shows the right volume after the volume keys put it back where it was, or another output plays at that volume.
+- Wi-Fi shows as connected once it is, instead of while it's still connecting, on computers that use iwd.
 - A shell that stops reading a program's output still hears when the program ends.
 - In light mode, warnings in the bar, such as Bluetooth being unavailable, are easy to see.
 - A native app that waits for its next frame without drawing one no longer keeps a processor core busy.

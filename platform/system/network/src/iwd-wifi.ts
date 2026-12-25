@@ -12,6 +12,7 @@ import type {
 import { Bus, SystemErrorKind } from "@domicile-desktop/sdk/system";
 import { z } from "zod";
 import { followBus } from "./follow";
+import { isOnline, stationStateSchema } from "./iwd-station";
 import type { NetworkDesktop } from "./network-state";
 import { strengthOfDbm } from "./signal-strength";
 import type {
@@ -243,7 +244,9 @@ const stationOf = async (
   ).andThenAsync(async ({ body }) => {
     const networks = orderedNetworksSchema
       .parse(body)[0]
-      .flatMap(([network, signal]) => networkOf(objects, network, signal));
+      .flatMap(([network, signal]) =>
+        networkOf(objects, network, signal, isOnline(station.State)),
+      );
     const connected = networks.find(({ connected: on }) => on);
     const connection =
       connected === undefined
@@ -274,13 +277,14 @@ const networkOf = (
   objects: Found,
   path: string,
   signal: number,
+  online: boolean,
 ): WifiNetwork[] => {
   const network = objects[path]?.[NETWORK];
   return network === undefined
     ? []
     : [
         {
-          connected: network.Connected,
+          connected: online && network.Connected,
           id: path,
           path,
           profile: network.KnownNetwork,
@@ -348,7 +352,10 @@ const diagnosticsOf = async (
         return { bitrate: found.RxBitrate / 10, frequency: found.Frequency };
       });
 
-const stationSchema = z.object({ Scanning: variant(z.boolean()) });
+const stationSchema = z.object({
+  Scanning: variant(z.boolean()),
+  State: variant(stationStateSchema),
+});
 
 type Station = z.infer<typeof stationSchema>;
 
