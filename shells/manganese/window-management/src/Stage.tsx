@@ -15,7 +15,7 @@ import {
 import { AgentSeats } from "./AgentSeats";
 import { AppWindow } from "./AppWindow";
 import { BrowserWindow } from "./BrowserWindow";
-import type { Direction } from "./direction";
+import type { Direction, Stretch } from "./direction";
 import { FocusGlow } from "./FocusGlow";
 import { FloatBorder } from "./floating/FloatBorder";
 import { FloatGrab } from "./floating/FloatGrab";
@@ -176,11 +176,13 @@ type Props = {
   onResize: (id: string, box: Rect, on: Geometry) => void;
   /** The user clicked a window or its chrome. */
   onSelect: (id: string) => void;
-  /**
-   * A tiled window's `edge` dragged `by` pixels, rightwards or downwards, in
-   * the tiling of the screen `on`.
-   */
-  onStretch: (id: string, edge: Direction, by: number, on: Geometry) => void;
+  /** One move of a tiled `edge`'s drag, in the tiling of the screen `on`. */
+  onStretch: (
+    id: string,
+    edge: Direction,
+    stretch: Stretch,
+    on: Geometry,
+  ) => void;
   /**
    * How the overview shows each window, while it is open or closing.
    * `undefined` outside it.
@@ -795,8 +797,8 @@ export const Stage = memo(
                         setStretching(true);
                         onSelect(id);
                       }}
-                      onStretch={(stretched, by) => {
-                        onStretch(id, stretched, by, on.geometry);
+                      onStretch={(stretched, stretch) => {
+                        onStretch(id, stretched, stretch, on.geometry);
                       }}
                       rect={rect}
                     />
@@ -886,8 +888,8 @@ export const Stage = memo(
                             }}
                             onHover={onHoverThis}
                             onPull={pull}
-                            onStretch={(edge, by) => {
-                              onStretch(window.id, edge, by, on.geometry);
+                            onStretch={(edge, stretch) => {
+                              onStretch(window.id, edge, stretch, on.geometry);
                             }}
                             resizes={resizes}
                             targets={targets}

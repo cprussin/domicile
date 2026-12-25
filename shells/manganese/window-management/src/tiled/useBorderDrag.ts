@@ -1,7 +1,7 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { useRef } from "react";
 
-import type { Direction } from "../direction";
+import type { Direction, Stretch } from "../direction";
 import { Axis, axisOf } from "../direction";
 import { followPress } from "../follow-press";
 
@@ -10,7 +10,9 @@ type Drag = {
   edge: Direction;
   /** The pointer at the last move; the next delta is measured from it. */
   last: { x: number; y: number };
-  onStretch: (edge: Direction, by: number) => void;
+  onStretch: (edge: Direction, stretch: Stretch) => void;
+  /** Where the press was. */
+  start: { x: number; y: number };
 };
 
 type Options = {
@@ -18,8 +20,8 @@ type Options = {
   edge: Direction;
   onDrop: () => void;
   onGrab: () => void;
-  /** The edge dragged `by` pixels, rightwards or downwards. */
-  onStretch: (edge: Direction, by: number) => void;
+  /** One move of the edge's drag. */
+  onStretch: (edge: Direction, stretch: Stretch) => void;
 };
 
 /**
@@ -47,6 +49,7 @@ export const useBorderDrag = ({
         edge,
         last: { x: event.clientX, y: event.clientY },
         onStretch,
+        start: { x: event.clientX, y: event.clientY },
       };
       running.current = followPress({
         element: event.currentTarget,
@@ -66,10 +69,13 @@ export const useBorderDrag = ({
 
 /** Moves the edge to follow the pointer at `x`, `y`. */
 const followed = (drag: Drag, x: number, y: number): Drag => {
-  const by =
-    axisOf(drag.edge) === Axis.Horizontal ? x - drag.last.x : y - drag.last.y;
-  if (by !== 0) {
-    drag.onStretch(drag.edge, by);
+  const { edge, last, start } = drag;
+  const stretch =
+    axisOf(edge) === Axis.Horizontal
+      ? { by: x - last.x, from: last.x - start.x }
+      : { by: y - last.y, from: last.y - start.y };
+  if (stretch.by !== 0) {
+    drag.onStretch(edge, stretch);
   }
   return { ...drag, last: { x, y } };
 };

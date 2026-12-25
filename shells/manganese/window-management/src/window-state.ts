@@ -12,8 +12,8 @@ import type { BrowserWindow as ListedBrowserWindow } from "@domicile-desktop/sdk
 import type { InhibitorAction } from "@domicile-desktop/sdk/inhibitor-action";
 import type { KeymapChoice } from "@domicile-desktop/sdk/keymap-choice";
 import { AddressBarChange } from "./address-bar-change";
-import type { Direction } from "./direction";
-import { Axis } from "./direction";
+import type { Direction, Stretch } from "./direction";
+import { Axis, axisOf } from "./direction";
 import type { Float } from "./floating/float";
 import { floatHolds, limitedTo, movedTo } from "./floating/float";
 import type { MediaKey } from "./keyboard/media-key";
@@ -180,6 +180,11 @@ export type WindowState = {
    */
   draggingId: string | undefined;
   /**
+   * How many pixels past its limit the pointer has dragged a tiled edge, by
+   * the edge's axis. The edge waits there until the pointer is back.
+   */
+  edgeRest: Readonly<Record<Axis, number>>;
+  /**
    * The app with compositor keyboard focus, or `undefined` when the chrome
    * has it.
    *
@@ -310,6 +315,7 @@ export const NO_WINDOWS: WindowState = {
   clipboardOpen: false,
   closed: [],
   draggingId: undefined,
+  edgeRest: { [Axis.Horizontal]: 0, [Axis.Vertical]: 0 },
   focused: UNDESCRIBED_SCREEN,
   focusedId: undefined,
   homes: { "1": UNDESCRIBED_SCREEN },
@@ -1529,18 +1535,22 @@ export const WindowAction = {
   }),
 
   /**
-   * The user dragged a tiled window's `edge` `by` pixels (positive is right
-   * or down).
+   * The user dragged a tiled window's `edge`: one move of the drag.
    *
    * `area` is the workspace's layout box, needed to convert pixels to the
    * tree's shares. Only the showing monitor knows it.
    */
-  WindowStretched: (id: string, edge: Direction, by: number, area: Rect) => ({
+  WindowStretched: (
+    id: string,
+    edge: Direction,
+    stretch: Stretch,
+    area: Rect,
+  ) => ({
     area,
-    by,
     edge,
     id,
     kind: WindowActionKind.WindowStretched as const,
+    stretch,
   }),
 
   /** `workspace <name>`. */
@@ -2282,18 +2292,29 @@ const reduceAction = (
     case WindowActionKind.WindowStretched: {
       const workspace = workspaceHolding(state, action.id);
       // The drag outlives a `floating toggle`, which floats the window under it.
-      return workspace === undefined ||
+      if (
+        workspace === undefined ||
         floatOn(workspace, action.id) !== undefined
-        ? state
-        : onWorkspace(state, workspace.name, (found) =>
-            tiledStretched(
-              found,
-              action.id,
-              action.edge,
-              action.by,
-              action.area,
-            ),
-          );
+      ) {
+        return state;
+      } else {
+        const { by, from } = action.stretch;
+        const axis = axisOf(action.edge);
+        // With the pointer where it pressed, none of the drag is left over,
+        // whatever the last one ended with.
+        const held = from === 0 ? 0 : state.edgeRest[axis];
+        const { rest, workspace: moved } = tiledStretched(
+          workspace,
+          action.id,
+          action.edge,
+          held + by,
+          action.area,
+        );
+        return {
+          ...onWorkspace(state, workspace.name, () => moved),
+          edgeRest: { ...state.edgeRest, [axis]: rest },
+        };
+      }
     }
     case WindowActionKind.ScreenHovered: {
       return state.draggingId === undefined

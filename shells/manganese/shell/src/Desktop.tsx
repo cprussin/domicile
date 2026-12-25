@@ -70,7 +70,10 @@ import {
   workspacesAgentsAreOn,
 } from "@domicile-desktop/manganese-window-management/agent-workspaces";
 import { desktopClientIcons } from "@domicile-desktop/manganese-window-management/client-icons";
-import type { Direction } from "@domicile-desktop/manganese-window-management/direction";
+import type {
+  Direction,
+  Stretch,
+} from "@domicile-desktop/manganese-window-management/direction";
 import type { FloatingRules } from "@domicile-desktop/manganese-window-management/floating/floating-rules";
 import { answerQuery } from "@domicile-desktop/manganese-window-management/keyboard/query";
 import { useKeybindings } from "@domicile-desktop/manganese-window-management/keyboard/useKeybindings";
@@ -1730,8 +1733,8 @@ const stageActionsOf = (
   },
   // The tiling is laid out in the screen's workspace box, so a dragged pixel
   // is a share of that.
-  onStretch: (id: string, edge: Direction, by: number, on: Geometry) => {
-    act(WindowAction.WindowStretched(id, edge, by, on.workspace));
+  onStretch: (id: string, edge: Direction, stretch: Stretch, on: Geometry) => {
+    act(WindowAction.WindowStretched(id, edge, stretch, on.workspace));
   },
   onTabDrop: (target: NodeRef, edge: Direction, url: string) => {
     act(WindowAction.TabDropped(target, edge, url));

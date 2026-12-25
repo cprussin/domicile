@@ -32,13 +32,13 @@ const NESTED = {
 describe("stretched", () => {
   it("moves the edge dragged by the pixels it was dragged", () => {
     expect(
-      stretched(ROW, "a", Direction.Right, 100, AREA, 0).root,
+      stretched(ROW, "a", Direction.Right, 100, AREA, 0).tiling.root,
     ).toMatchObject({ fractions: [0.6, 0.4] });
   });
 
   it("moves the edge before a window the same way", () => {
     expect(
-      stretched(ROW, "b", Direction.Left, -100, AREA, 0).root,
+      stretched(ROW, "b", Direction.Left, -100, AREA, 0).tiling.root,
     ).toMatchObject({ fractions: [0.4, 0.6] });
   });
 
@@ -46,19 +46,20 @@ describe("stretched", () => {
     const wide = { ...AREA, width: 1020 };
 
     expect(
-      stretched(ROW, "a", Direction.Right, 100, wide, 20).root,
+      stretched(ROW, "a", Direction.Right, 100, wide, 20).tiling.root,
     ).toMatchObject({ fractions: [0.6, 0.4] });
   });
 
   it("climbs to the container that runs the way the edge moves", () => {
     expect(
-      stretched(NESTED, "b", Direction.Left, -100, AREA, 0).root,
+      stretched(NESTED, "b", Direction.Left, -100, AREA, 0).tiling.root,
     ).toMatchObject({ fractions: [0.4, 0.6] });
   });
 
   it("measures a share of the container it moves an edge in", () => {
     // The `c`/`d` row is 500px wide, so 50px is a tenth of it.
-    const inner = stretched(NESTED, "c", Direction.Right, 50, AREA, 0).root;
+    const inner = stretched(NESTED, "c", Direction.Right, 50, AREA, 0).tiling
+      .root;
 
     expect(inner).toMatchObject({
       children: [{}, { children: [{}, { fractions: [0.6, 0.4] }] }],
@@ -82,7 +83,7 @@ describe("stretched", () => {
       };
 
       expect(
-        stretched(pair, id, edge, -length / 10, AREA, 0).root,
+        stretched(pair, id, edge, -length / 10, AREA, 0).tiling.root,
       ).toMatchObject({ fractions: [0.4, 0.6] });
     },
   );
@@ -90,14 +91,26 @@ describe("stretched", () => {
   it("leaves a window with no movable edge alone", () => {
     const alone = { depth: 1, root: LayoutNode.Window("a") };
 
-    expect(stretched(alone, "a", Direction.Left, -100, AREA, 0)).toBe(alone);
+    expect(stretched(alone, "a", Direction.Left, -100, AREA, 0)).toStrictEqual({
+      rest: 0,
+      tiling: alone,
+    });
   });
 
   it("stops at the smallest share rather than squeezing a window out", () => {
     expect(
-      stretched(ROW, "a", Direction.Right, 900, AREA, 0).root,
+      stretched(ROW, "a", Direction.Right, 900, AREA, 0).tiling.root,
     ).toMatchObject({
       fractions: [expect.closeTo(0.95), expect.closeTo(0.05)],
     });
+  });
+
+  it("says how far an edge at its limit did not go", () => {
+    const wide = { ...AREA, width: 1000 };
+
+    expect(stretched(ROW, "a", Direction.Right, 900, wide, 0).rest).toBeCloseTo(
+      450,
+    );
+    expect(stretched(ROW, "a", Direction.Right, 100, wide, 0).rest).toBe(0);
   });
 });

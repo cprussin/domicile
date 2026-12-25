@@ -15,6 +15,13 @@ export enum Direction {
   Right,
 }
 
+/** One move of an edge's drag, in pixels: positive is right or down. */
+export type Stretch = {
+  by: number;
+  /** How far the pointer was from the press before this move. */
+  from: number;
+};
+
 /** The axis a direction runs along. */
 export const axisOf = (direction: Direction): Axis => {
   switch (direction) {

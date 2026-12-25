@@ -23,7 +23,8 @@ import type { Tiling } from "./tiling";
  * An `edge` on the workspace's edge can't move, so the opposite edge moves
  * instead, the same way. `area` and `gap` are the tiling's layout box, used to
  * convert pixels to a share. Returns `tiling` unchanged when neither edge can
- * move. Throws if `id` is not tiled here.
+ * move, and as `rest` the pixels an edge at its limit did not go. Throws if
+ * `id` is not tiled here.
  */
 export const stretched = (
   tiling: Tiling,
@@ -32,7 +33,7 @@ export const stretched = (
   by: number,
   area: Rect,
   gap: number,
-): Tiling => {
+): { rest: number; tiling: Tiling } => {
   const { root } = tiling;
   const path = root === undefined ? undefined : pathTo(root, id);
   if (root === undefined || path === undefined) {
@@ -41,19 +42,19 @@ export const stretched = (
     const ancestors = ancestorsOf(root, path);
     const boundary =
       boundaryOf(ancestors, edge) ?? boundaryOf(ancestors, oppositeOf(edge));
-    return boundary === undefined
-      ? tiling
-      : {
-          ...tiling,
-          root: withEdgeMoved(
-            root,
-            boundary.along,
-            boundary.edge,
-            by,
-            area,
-            gap,
-          ),
-        };
+    if (boundary === undefined) {
+      return { rest: 0, tiling };
+    } else {
+      const moved = withEdgeMoved(
+        root,
+        boundary.along,
+        boundary.edge,
+        by,
+        area,
+        gap,
+      );
+      return { rest: moved.rest, tiling: { ...tiling, root: moved.root } };
+    }
   }
 };
 
@@ -77,7 +78,10 @@ const movable = ({ container, index }: Ancestor, edge: Direction): boolean =>
   axisOf(container.layout) === axisOfDirection(edge) &&
   container.children[index + (isForward(edge) ? 1 : -1)] !== undefined;
 
-/** The tree with the boundary on the `edge` side of `along`'s child moved. */
+/**
+ * The tree with the boundary on the `edge` side of `along`'s child moved, and
+ * the pixels it did not go.
+ */
 const withEdgeMoved = (
   root: LayoutNode,
   { container, index, path }: Ancestor,
@@ -85,46 +89,56 @@ const withEdgeMoved = (
   by: number,
   area: Rect,
   gap: number,
-): LayoutNode => {
+): { rest: number; root: LayoutNode } => {
   const box = areaOf(root, path, area, gap);
   const length =
     axisOfDirection(edge) === Axis.Horizontal ? box.width : box.height;
   const extent = length - gap * (container.children.length - 1);
   const before = isForward(edge) ? index : index - 1;
-  return replacedAt(root, path, () =>
-    withBoundaryMoved(container, before, by / extent),
-  );
+  const share = reachable(container, before, by / extent);
+  return {
+    rest: by - share * extent,
+    root: replacedAt(root, path, () =>
+      withBoundaryMoved(container, before, share),
+    ),
+  };
 };
 
 /**
- * The container with the boundary after child `before` moved forward by
- * `share`, clamped so neither side goes below `SMALLEST`.
+ * As much of `share` as the boundary after child `before` can move forward
+ * with neither side below `SMALLEST`.
  */
+const reachable = (
+  container: Container,
+  before: number,
+  share: number,
+): number =>
+  Math.min(
+    Math.max(share, SMALLEST - shareOf(container, before)),
+    shareOf(container, before + 1) - SMALLEST,
+  );
+
+/** The container with the boundary after child `before` moved by `share`. */
 const withBoundaryMoved = (
   container: Container,
   before: number,
   share: number,
-): Container => {
-  const first = shareOf(container, before);
-  const second = shareOf(container, before + 1);
-  const moved = Math.min(Math.max(share, SMALLEST - first), second - SMALLEST);
-  return {
-    ...container,
-    fractions: container.fractions.map((fraction, at) => {
-      switch (at) {
-        case before: {
-          return fraction + moved;
-        }
-        case before + 1: {
-          return fraction - moved;
-        }
-        default: {
-          return fraction;
-        }
+): Container => ({
+  ...container,
+  fractions: container.fractions.map((fraction, at) => {
+    switch (at) {
+      case before: {
+        return fraction + share;
       }
-    }),
-  };
-};
+      case before + 1: {
+        return fraction - share;
+      }
+      default: {
+        return fraction;
+      }
+    }
+  }),
+});
 
 const shareOf = (container: Container, at: number): number => {
   const fraction = container.fractions[at];

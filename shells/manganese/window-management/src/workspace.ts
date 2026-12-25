@@ -948,7 +948,7 @@ export const nodeArrived = (
 
 /**
  * A tiled window's `edge` dragged `by` pixels, on a workspace laid out in
- * `area` — see `tree/stretch.ts`.
+ * `area`, and the pixels it did not go. See `tree/stretch.ts`.
  */
 export const tiledStretched = (
   workspace: Workspace,
@@ -956,17 +956,17 @@ export const tiledStretched = (
   edge: Direction,
   by: number,
   area: Rect,
-): Workspace => ({
-  ...workspace,
-  tiling: stretched(
+): { rest: number; workspace: Workspace } => {
+  const { rest, tiling } = stretched(
     workspace.tiling,
     id,
     edge,
     by,
     tiledAreaOf(area),
     INNER_GAP,
-  ),
-});
+  );
+  return { rest, workspace: { ...workspace, tiling } };
+};
 
 // Focuses a floating window. Clears any `focus parent` selection in the tiling
 // and other floats. Moves the group's own focus to the window, unless it is
