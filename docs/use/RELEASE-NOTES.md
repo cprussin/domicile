@@ -52,6 +52,7 @@ Browse your folders with a preview beside them, search what is in your files, an
 ### Privacy
 - Your password goes straight to Domicile, not through the shell that draws the lock screen. Press Ctrl+Alt+Delete before you type it, every time, to be sure the lock screen is real. [Locking and sleep](LOCK-AND-IDLE.md#check-that-a-lock-screen-is-real)
 - An extension that searches the web can no longer take over the window of an app such as Settings or History.
+- Ads and trackers that load over a WebSocket are blocked too.
 - Websites no longer find Domicile's own interfaces, which told them you use it.
 - The downloads panel marks what you download in a private window, so an agent's screenshots leave out its name.
 - An agent you share only some windows with can't take a page to another site, or open a window from it. [Agents](../AGENTS.md)

@@ -71,7 +71,8 @@ each X `kept` or `dropped`, and then what it reads of the device:
 
   GUARD device as=ID cores=N canvas=H canvas_again=H image=H audio=S
 
-the processor count, a hash of a canvas's toDataURL, again, of its
+once a WebSocket it opens to 127.0.0.1/ads/socket, which the list names, has
+closed: the processor count, a hash of a canvas's toDataURL, again, of its
 getImageData, and the sum of an OfflineAudioContext's rendering. Then it goes
 to its own `#read`, so a shell sees from the address that it has logged both.
 
@@ -230,6 +231,18 @@ LANDING = """<!doctype html>
   <body>
     <script>
       const query = new URLSearchParams(location.search);
+      // A WebSocket to the page guard-ad-blocking.sh's list names, on the
+      // other site. The server refuses it, so it fails either way; whether it
+      // got there is the server's to say. Not in guard-site-privacy.sh's
+      // windows, whose blocked requests are counted.
+      const socket = ["default", "strict", "off"].includes(query.get("as"))
+        ? new Promise((resolve) => {
+            const opened = new WebSocket(
+              `ws://127.0.0.1:${location.port}/ads/socket?as=${query.get("as")}`,
+            );
+            opened.onclose = resolve;
+          })
+        : Promise.resolve();
       const how = (name) => (query.has(name) ? "kept" : "dropped");
       const as = query.get("as");
       console.log(
@@ -266,7 +279,7 @@ LANDING = """<!doctype html>
       oscillator.frequency.value = 10000;
       oscillator.connect(audio.destination);
       oscillator.start(0);
-      audio.startRendering().then((rendered) => {
+      Promise.all([audio.startRendering(), socket]).then(([rendered]) => {
         let sum = 0;
         for (const sample of rendered.getChannelData(0)) sum += Math.abs(sample);
         console.log(
@@ -310,7 +323,7 @@ class TwoSites(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         as_ = parse_qs(url.query).get("as", [""])[0]
         pages = {"/page": PAGE, "/landing": LANDING}
-        others = ("/echo", "/pixel.gif", "/bounce")
+        others = ("/ads/socket", "/echo", "/pixel.gif", "/bounce")
         if (
             url.path not in pages and url.path not in SCRIPTS and url.path not in others
         ) or not ID.match(as_):
@@ -319,6 +332,10 @@ class TwoSites(BaseHTTPRequestHandler):
             )
             return
 
+        if url.path == "/ads/socket":
+            print("GUARD served as=%s what=socket" % as_, flush=True)
+            self.send_error(404, "this server opens no WebSocket")
+            return
         if url.path == "/bounce":
             # To a script the list names, which only a check of the redirect
             # blocks.
