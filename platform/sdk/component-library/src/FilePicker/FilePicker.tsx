@@ -139,9 +139,10 @@ export const FilePicker = ({ ref, request }: Props) => {
     request.currentFolder ?? request.home,
   );
   const [query, setQuery] = useState("");
-  // The highlighted row, or `undefined` for the default: the first row below
-  // `..`, or none when saving, so Enter saves.
-  const [stepped, setStepped] = useState<number | undefined>(undefined);
+  // The highlighted row's path, or `undefined` for the default: the first row
+  // below `..`, or none when saving, so Enter saves. A path, as rows move when
+  // the folder changes.
+  const [stepped, setStepped] = useState<string | undefined>(undefined);
   // Marked file paths for multi-select, in marking order.
   const [marks, setMarks] = useState<readonly string[]>([]);
   const [name, setName] = useState(request.suggestedName);
@@ -155,6 +156,9 @@ export const FilePicker = ({ ref, request }: Props) => {
   );
   const filterIndex =
     filter === undefined ? undefined : request.filters?.indexOf(filter);
+  // Whether the last click entered a folder. The rest of a double click then
+  // lands on what is listed in its place.
+  const entered = useRef(false);
   const choose = (paths: readonly string[]) => {
     request.choose(paths, filterIndex);
   };
@@ -173,10 +177,7 @@ export const FilePicker = ({ ref, request }: Props) => {
     [accept, directory, entries, query, hidden, mode],
   );
   const page = useScrolledPage(results, list, rows.length);
-  const highlighted =
-    saving && stepped === undefined
-      ? undefined
-      : highlightIn(rows.length, stepped ?? firstOf(rows));
+  const highlighted = highlightOf(rows, saving, stepped);
   const current = highlighted === undefined ? undefined : rows[highlighted];
   const multiple = request.mode === ChooserMode.OpenMultiple;
   const answer = answerOf({
@@ -189,6 +190,10 @@ export const FilePicker = ({ ref, request }: Props) => {
     name,
   });
   const asking = replacing && clash === Clash.File;
+
+  const stepTo = (at: number) => {
+    setStepped(rows[at]?.path);
+  };
 
   const go = (to: string) => {
     setDirectory(to);
@@ -276,18 +281,30 @@ export const FilePicker = ({ ref, request }: Props) => {
 
   // A single click: enters a directory, or selects a file and marks or names
   // it as the mode requires.
-  const pick = (row: Row, at: number) => {
+  const pick = (row: Row) => {
     if (row.kind === RowKind.File) {
       if (multiple) {
-        setStepped(at);
+        setStepped(row.path);
         setMarks(toggled(marks, row.path));
       } else if (saving) {
         openFile(row);
       } else {
-        setStepped(at);
+        setStepped(row.path);
       }
     } else {
       go(row.path);
+    }
+  };
+
+  // Its two clicks marked and unmarked the file, or the reverse, so with other
+  // files marked it may not be among them.
+  const doubleClick = (row: Row) => {
+    if (row.kind === RowKind.File) {
+      if (multiple) {
+        choose(marks.includes(row.path) ? marks : [...marks, row.path]);
+      } else {
+        openFile(row);
+      }
     }
   };
 
@@ -459,7 +476,7 @@ export const FilePicker = ({ ref, request }: Props) => {
                   highlighted !== undefined
                 ) {
                   setMarks(toggled(marks, current.path));
-                  setStepped(steppedTo(highlighted, 1, rows.length));
+                  stepTo(steppedTo(highlighted, 1, rows.length));
                 }
               } else if (
                 event.key === "Backspace" &&
@@ -473,7 +490,7 @@ export const FilePicker = ({ ref, request }: Props) => {
                 confirm();
               }
             }}
-            onStep={setStepped}
+            onStep={stepTo}
             placeholder={saving ? "Name the file" : "Filter, or type a path"}
             prefixIcon={
               saving ? (
@@ -561,12 +578,15 @@ export const FilePicker = ({ ref, request }: Props) => {
                     data-tone={toneOf(row)}
                     id={resultId(listId, at)}
                     key={`${toneOf(row)}:${row.path}`}
-                    onClick={() => {
-                      pick(row, at);
+                    onClick={({ detail }) => {
+                      if (detail < 2 || !entered.current) {
+                        entered.current = row.kind !== RowKind.File;
+                        pick(row);
+                      }
                     }}
                     onDoubleClick={() => {
-                      if (row.kind === RowKind.File) {
-                        openFile(row);
+                      if (!entered.current) {
+                        doubleClick(row);
                       }
                     }}
                     // Keeps focus in the box.
@@ -1377,6 +1397,23 @@ const placeOf = (at: number): string =>
 /** The default highlight: the first row below `..`. */
 const firstOf = (rows: readonly Row[]): number =>
   rows[0]?.kind === RowKind.Parent && rows.length > 1 ? 1 : 0;
+
+/**
+ * The row to highlight: `stepped`, the path of the one stepped to, or none if
+ * it is gone, so another file isn't opened in its place.
+ */
+const highlightOf = (
+  rows: readonly Row[],
+  saving: boolean,
+  stepped: string | undefined,
+): number | undefined => {
+  if (stepped === undefined) {
+    return saving ? undefined : highlightIn(rows.length, firstOf(rows));
+  } else {
+    const at = rows.findIndex(({ path }) => path === stepped);
+    return at === -1 ? undefined : at;
+  }
+};
 
 /**
  * The paths the picker would return now, or `undefined` if nothing valid is
