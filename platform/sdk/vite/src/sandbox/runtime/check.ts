@@ -72,23 +72,35 @@ const patternOf = (text: string, any: string): string =>
     .map((piece) => piece.replace(/[\\^$.*+?()[\]{}|/]/gu, "\\$&"))
     .join(any);
 
-/** Refuses or allows a use, and says so once when it refuses. */
-export type Check = (unit: Unit, use: Use) => void;
+/** Whether a unit may make a use. */
+export type Ask = (unit: Unit, use: Use) => boolean;
 
-/**
- * A check that throws where the use is made, after telling `report`, once for
- * each unit and use.
- */
-export const refusing = (report: (line: string) => void): Check => {
+/** {@link allows}, telling `report` of each refused use of a unit's once. */
+export const asking = (report: (line: string) => void): Ask => {
   const told = new Set<string>();
   return (unit, use) => {
-    if (!allows(unit, use)) {
-      const line = `domicile-sandbox: refused: ${unit.name} uses ${use.kind} ${use.name}`;
+    const isAllowed = allows(unit, use);
+    if (!isAllowed) {
+      const line = refusal(unit, use);
       if (!told.has(line)) {
         told.add(line);
         report(line);
       }
-      throw new Error(line);
     }
+    return isAllowed;
   };
 };
+
+/** Throws where a unit makes a use it may not. */
+export type Check = (unit: Unit, use: Use) => void;
+
+export const refusing =
+  (ask: Ask): Check =>
+  (unit, use) => {
+    if (!ask(unit, use)) {
+      throw new Error(refusal(unit, use));
+    }
+  };
+
+const refusal = (unit: Unit, use: Use): string =>
+  `domicile-sandbox: refused: ${unit.name} uses ${use.kind} ${use.name}`;

@@ -493,7 +493,13 @@ What each package gets:
 - Opening an app, a file or one of the config's commands needs the desktop
   alone: none names a program to start.
 - Code no package owns, or a stack too deep to tell, may use nothing.
-- A refused use throws, and logs `domicile-sandbox: refused: …` once.
+- A refused use logs `domicile-sandbox: refused: …`, once for each package and
+  use:
+  - Calling, constructing or writing what a package may not use throws.
+  - Reading a member of the window or the navigator that a package may not use,
+    such as `localStorage` or `navigator.clipboard`, gives `undefined`, as in a
+    browser without it. So a package that looks for one first, as xterm.js does,
+    goes on without it.
 
 Not covered here:
 

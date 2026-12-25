@@ -6,7 +6,7 @@ import "ses";
 
 import type { Attribution, Unit } from "../attribution";
 import { fileOf } from "../attribution";
-import { refusing } from "./check";
+import { asking, refusing } from "./check";
 import { checkedDesktop } from "./desktop";
 import { keepExports } from "./exports";
 import type { Asked } from "./frames";
@@ -29,9 +29,10 @@ const who = (): Unit =>
   runningUnit(sitesOnStack(), __DOMICILE_ATTRIBUTION__, base);
 
 const { error } = console;
-const check = refusing((line) => {
+const ask = asking((line) => {
   error(line);
 });
+const check = refusing(ask);
 
 const powers = takePowers();
 const asked: Asked = new Set();
@@ -59,7 +60,7 @@ Object.defineProperty(Symbol, "metadata", {
 hardenIntrinsics();
 
 // Last, as freezing reads the window's members.
-keepFromDependencies(who, check);
+keepFromDependencies(who, ask);
 givePowers(giveOnWindow, powers, new URL("/", base).href, who, check);
 freezePage();
 

@@ -9,7 +9,8 @@ import {
   REMOVED_POWERS,
   TREE_POWERS,
 } from "../powers";
-import type { Check } from "./check";
+import type { Ask } from "./check";
+import { refusing } from "./check";
 import {
   defineOnWindow,
   hideFrameWindows,
@@ -48,18 +49,26 @@ export const giveOnWindow = (name: string, get: () => unknown) => {
   defineOnWindow(name, { configurable: true, enumerable: true, get });
 };
 
-/** Keeps what the shell stored, and what asks the user, from dependencies. */
-export const keepFromDependencies = (who: () => Unit, check: Check) => {
+/**
+ * Keeps what the shell stored, and what asks the user, from dependencies. Each
+ * reads as `undefined`, as where the engine has none, so a package that looks
+ * for one before it uses it goes on without.
+ */
+export const keepFromDependencies = (who: () => Unit, ask: Ask) => {
+  const check = refusing(ask);
   const members = new Map(windowMembers());
   for (const name of TREE_POWERS) {
     const found = members.get(name);
     if (found !== undefined) {
       giveOnWindow(name, () => {
-        check(who(), { kind: "desktop", name });
-        // The window is what the engine reads one of without a `this`.
-        return found.get === undefined
-          ? found.value
-          : Reflect.apply(found.get, undefined, []);
+        if (!ask(who(), { kind: "desktop", name })) {
+          return undefined;
+        } else if (found.get === undefined) {
+          return found.value;
+        } else {
+          // The window is what the engine reads one of without a `this`.
+          return Reflect.apply(found.get, undefined, []);
+        }
       });
     }
   }
@@ -67,16 +76,14 @@ export const keepFromDependencies = (who: () => Unit, check: Check) => {
     Object.getOwnPropertyDescriptors(Navigator.prototype),
   )) {
     if (!OPEN_NAVIGATOR.has(name) && found.value !== Navigator) {
-      const need = () => {
-        check(who(), { kind: "desktop", name: `navigator.${name}` });
-      };
+      const use = { kind: "desktop", name: `navigator.${name}` } as const;
       if (found.get === undefined) {
         replaceMethod(Navigator, name, (args) => {
-          need();
+          check(who(), use);
           return args;
         });
       } else {
-        replaceGetter(Navigator, name, need);
+        replaceGetter(Navigator, name, () => ask(who(), use));
       }
     }
   }

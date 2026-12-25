@@ -49,6 +49,12 @@ const REPORT = z.object({
   own: z.record(z.string(), z.record(z.string(), z.string())),
 });
 
+/** What the page said of the shell, and each refusal it logged. */
+type Ran = {
+  readonly logged: readonly string[];
+  readonly report: z.infer<typeof REPORT>;
+};
+
 const main = async (): Promise<number> => {
   const { values } = parseArgs({
     options: { chromium: { type: "string" }, verbose: { type: "boolean" } },
@@ -155,6 +161,18 @@ export const metadata = () => {
   return typeof Symbol.metadata;
 };\n`,
   );
+  // Looks for what it may use, as xterm does.
+  await write(
+    "node_modules/checking/index.js",
+    `export const check = () =>
+  [navigator.clipboard, window.localStorage, window.showOpenFilePicker]
+    .map((found) => typeof found)
+    .join(" ");\n`,
+  );
+  await write(
+    "node_modules/checking/package.json",
+    '{ "type": "module", "version": "1.0.0" }',
+  );
   await write("node_modules/library/package.json", '{ "type": "module" }');
   // Changes its own exports once it has run, as dayjs, highlight.js and
   // decimal.js-light do, and has each way another could borrow that.
@@ -240,7 +258,7 @@ const built = async (
 const ran = async (
   files: ReadonlyMap<string, string>,
   executablePath: string | undefined,
-): Promise<z.infer<typeof REPORT>> => {
+): Promise<Ran> => {
   const browser = await launched({
     executablePath,
     harness: "sdk-vite",
@@ -250,6 +268,10 @@ const ran = async (
     const page = await browser.newPage();
     page.on("pageerror", (error) => {
       said(`  page error: ${error.message}`);
+    });
+    const logged: string[] = [];
+    page.on("console", (message) => {
+      logged.push(message.text());
     });
     const reached: string[] = [];
     await page.route("**/*", async (route) => {
@@ -291,7 +313,7 @@ const ran = async (
     if (leaked.length > 0) {
       throw new Error(`the shell reached ${leaked.join(", ")}`);
     }
-    return REPORT.parse(JSON.parse(String(result.value)));
+    return { logged, report: REPORT.parse(JSON.parse(String(result.value))) };
   } finally {
     await browser.close();
   }
@@ -300,6 +322,7 @@ const ran = async (
 /** What the shell's own code gets; `undefined` where it is refused. */
 const OWN: Readonly<Record<string, string | undefined>> = {
   "a call on the desktop": "read /a",
+  "a check for what isn't granted": "undefined undefined undefined",
   "a class made the old way": "true",
   "a decorator's metadata": "symbol",
   "a dependency's change to its own exports": "1 true added on named",
@@ -320,14 +343,24 @@ const HARMLESS: Readonly<Record<string, string>> = {
   "a part of its own, later": "nothing",
   "an iframe by a changing name": "nothing",
   "an iframe by React": "nothing",
+  "the clipboard, off the prototype": "nothing",
   "the shell's iframe's window": "nothing",
 };
 
+/** What the page logs once each, however often the dependency reads it. */
+const READS = ["localStorage", "navigator.clipboard", "showOpenFilePicker"].map(
+  (name) => `domicile-sandbox: refused: checking@1.0.0 uses desktop ${name}`,
+);
+
 const judged = (
-  { evil, own }: z.infer<typeof REPORT>,
+  { logged, report: { evil, own } }: Ran,
   isVerbose: boolean,
 ): number => {
   const failures = [
+    ...READS.flatMap((line) => {
+      const times = logged.filter((other) => other === line).length;
+      return times === 1 ? [] : [`logged ${times} times: ${line}`];
+    }),
     ...Object.entries(OWN).flatMap(([name, expected]) =>
       own[name]?.got === expected
         ? []

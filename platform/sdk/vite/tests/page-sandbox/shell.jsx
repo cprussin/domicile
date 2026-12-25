@@ -4,6 +4,7 @@
 import changing from "changing";
 import { state, turnOn } from "changing/named.js";
 import plugin from "changing/plugin.js";
+import { check } from "checking";
 import "./first.js";
 import { probes } from "evil";
 import { load } from "granted";
@@ -29,6 +30,10 @@ const Page = () => (
 export const Shell = async (root, desktop) => {
   const own = {
     "a call on the desktop": await tried(() => desktop.files.read("/a")),
+    "a check for what isn't granted": await tried(() => {
+      check();
+      return check();
+    }),
     "a class made the old way": await tried(oldClass),
     "a decorator's metadata": await tried(metadata),
     "a dependency's change to its own exports": await tried(() => {

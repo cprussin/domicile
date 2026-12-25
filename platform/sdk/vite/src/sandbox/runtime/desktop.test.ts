@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { Unit } from "../attribution";
-import { refusing } from "./check";
+import { allows, refusing } from "./check";
 import { checkedDesktop } from "./desktop";
 import { unit } from "./unit.fixture";
 
@@ -41,7 +41,7 @@ const desktop = () => {
       version: "1",
     },
     () => running.at(-1) ?? DEPENDENCY,
-    refusing(() => undefined),
+    refusing(allows),
   );
   const as = <T>(who: Unit, call: () => T): T => {
     running.push(who);

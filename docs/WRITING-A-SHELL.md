@@ -251,8 +251,8 @@ throw, because they are bugs in the page.
 
 A shell built by `domicile` or `shellBuild` runs its npm dependencies without
 the desktop, the network or what the shell stored, so a bad update of one
-can't use them. Your own code gets everything. A refused use throws, and the
-console says which package wanted what:
+can't use them. Your own code gets everything. The console says once which
+package wanted what:
 
 ```
 domicile-sandbox: refused: some-weather@2.1.0 uses network fetch
@@ -271,6 +271,10 @@ Grant a dependency the network by name, in your `package.json`:
 }
 ```
 
+- A refused call throws. A member of the window or the navigator that a
+  dependency may not use, such as `localStorage` or `navigator.clipboard`, reads
+  as `undefined`, so one that looks for it first goes on without it. If a
+  feature is missing, look in the console.
 - A dependency has the network through `fetch`, `WebSocket` and
   `EventSource`. `XMLHttpRequest`, WebRTC and `window.open` are refused.
 - To let one use the desktop, call the desktop yourself and pass it what it

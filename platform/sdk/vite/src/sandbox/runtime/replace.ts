@@ -66,11 +66,11 @@ export const replaceSetter = (
   });
 };
 
-/** Has reading the accessor `name` run `need` first. */
+/** Has the accessor `name` read as `undefined` where `isAllowed` says no. */
 export const replaceGetter = (
   owner: PageClass,
   name: string,
-  need: () => void,
+  isAllowed: () => boolean,
 ) => {
   const get = memberOf(owner, name)?.get;
   if (get === undefined) {
@@ -78,8 +78,7 @@ export const replaceGetter = (
   }
   replaceMember(owner, name, {
     get(this: unknown) {
-      need();
-      return Reflect.apply(get, this, []);
+      return isAllowed() ? Reflect.apply(get, this, []) : undefined;
     },
   });
 };

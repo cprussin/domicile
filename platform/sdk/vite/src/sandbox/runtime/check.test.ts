@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { Use } from "./check";
-import { allows, refusing } from "./check";
+import { allows, asking, refusing } from "./check";
 import { unit } from "./unit.fixture";
 
 const NETWORK: Use = { kind: "network", name: "fetch" };
@@ -79,20 +79,33 @@ describe(allows, () => {
   });
 });
 
-describe(refusing, () => {
-  it("throws on each refused use, and reports it once", () => {
+describe(asking, () => {
+  it("says whether each use is allowed, and reports each refused once", () => {
     const lines: string[] = [];
-    const check = refusing((line) => {
+    const ask = asking((line) => {
       lines.push(line);
     });
-    const line = "domicile-sandbox: refused: a uses network fetch";
-    expect(() => {
-      check(unit("a"), NETWORK);
-    }).toThrow(line);
-    expect(() => {
-      check(unit("a"), NETWORK);
-    }).toThrow(line);
+    const socket = { kind: "network", name: "WebSocket" } as const;
+    const answers = [NETWORK, NETWORK, socket].map((use) =>
+      ask(unit("a"), use),
+    );
+    expect(answers).toEqual([false, false, false]);
+    expect(ask(unit("a", { network: true }), NETWORK)).toBe(true);
+    expect(lines).toEqual([
+      "domicile-sandbox: refused: a uses network fetch",
+      "domicile-sandbox: refused: a uses network WebSocket",
+    ]);
+  });
+});
+
+describe(refusing, () => {
+  it("throws on each refused use", () => {
+    const check = refusing(allows);
+    for (const _time of [1, 2]) {
+      expect(() => {
+        check(unit("a"), NETWORK);
+      }).toThrow("domicile-sandbox: refused: a uses network fetch");
+    }
     check(unit("a", { network: true }), NETWORK);
-    expect(lines).toEqual([line]);
   });
 });
