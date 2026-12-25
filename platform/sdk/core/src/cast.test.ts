@@ -2,7 +2,13 @@ import { describe, expect, it } from "bun:test";
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 
-import type { Cast, CastBackend, CastTarget, Sending } from "./cast";
+import type {
+  Cast,
+  CastBackend,
+  CastTarget,
+  ResumedCast,
+  Sending,
+} from "./cast";
 import {
   CastClaimKind,
   CastMode,
@@ -72,6 +78,27 @@ class FakeBackend implements CastBackend {
     return new Promise((resolve) => {
       this.#replies.push(resolve);
     });
+  }
+
+  /** The TV a page before this one casts to. */
+  earlier: CastTarget | undefined;
+
+  resume(listener: (resumed: ResumedCast) => void): void {
+    if (this.earlier !== undefined) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      listener({
+        mode: CastMode.Pick,
+        sending: {
+          ended: promise,
+          stop: () => {
+            this.stopped.push("stop");
+            resolve();
+          },
+        },
+        silent: false,
+        target: this.earlier,
+      });
+    }
   }
 
   /** The TV takes the oldest send. */
@@ -195,6 +222,26 @@ describe("casting", () => {
     const { cast, fake } = desk();
 
     expect(casting(desktop(fake.host))).toBe(cast);
+  });
+
+  it("takes up the casts a page before this one started, once", async () => {
+    const { cast } = desk();
+    const backend = new FakeBackend();
+    backend.earlier = TV;
+    cast.resume(backend);
+    cast.resume(backend);
+    const heard: (readonly Cast[])[] = [];
+    cast.watch((casts) => {
+      heard.push(casts);
+    });
+
+    expect(heard[0]).toMatchObject([
+      { backend, mode: CastMode.Pick, silent: false, target: TV },
+    ]);
+    heard[0]?.[0]?.stop();
+    await settle();
+    expect(backend.stopped).toEqual(["stop"]);
+    expect(heard.at(-1)).toEqual([]);
   });
 
   describe("to pick what to show", () => {
@@ -710,6 +757,54 @@ describe("engineCast", () => {
     sinks(sink());
     await settle();
     expect(ended).toBe(true);
+  });
+
+  it("resumes the cast a page before this one started, and stops it", async () => {
+    const before = engine();
+    const sending = before.backend.send("tv-1", { silent: true }, "virtual-1");
+    before.replies[0]?.(Ok("route-1"));
+    await sending;
+    const { backend, sinks, stopped } = engine();
+    const resumed: ResumedCast[] = [];
+    backend.resume?.((cast) => {
+      resumed.push(cast);
+    });
+    sinks(sink());
+    expect(resumed).toEqual([]);
+
+    sinks(sink("route-1"));
+    sinks(sink("route-1"));
+    expect(resumed).toMatchObject([
+      { mode: CastMode.Extend, silent: true, target: TV },
+    ]);
+    resumed[0]?.sending.stop();
+    sinks(sink());
+    await resumed[0]?.sending.ended;
+    expect(stopped).toEqual(["route-1"]);
+  });
+
+  it("resumes no cast a website started", async () => {
+    const before = engine();
+    const sending = before.backend.send("tv-1", LOUD);
+    before.replies[0]?.(Ok("route-1"));
+    await sending;
+    const { backend, sinks } = engine();
+    const resumed: ResumedCast[] = [];
+    backend.resume?.((cast) => {
+      resumed.push(cast);
+    });
+
+    sinks(sink("route-of-a-site"));
+
+    expect(resumed).toEqual([]);
+  });
+
+  it("is one backend per desktop and mode, so every bar has the same casts", () => {
+    const { googleCast } = desktop(new FakeDomicileHost().host);
+    const mode = { height: 720, refreshMhz: 30_000, width: 1280 };
+
+    expect(engineCast(googleCast)).toBe(engineCast(googleCast));
+    expect(engineCast(googleCast, mode)).not.toBe(engineCast(googleCast));
   });
 
   it("does not end before the list first names the route", async () => {

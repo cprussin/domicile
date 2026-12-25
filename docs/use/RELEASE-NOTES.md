@@ -319,6 +319,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Removing a site in Settings, under Site permissions, also removes what you allowed it while the page was open.
 - The code editor in Settings keeps what you type while it saves and while you visit other pages, and still warns that the file changed elsewhere after you switch tabs.
 - The cast panel lists your TVs again after the Miracast service restarts.
+- The cast panel still shows a running cast, with its Stop button, after the desktop reloads.
+- The cast panel still says why a cast failed after the share picker closes it, and starts one cast at a time.
 - The desktop uses less CPU when no sound server is running.
 - A shell that stops reading a program's output still hears when the program ends.
 - In light mode, warnings in the bar, such as Bluetooth being unavailable, are easy to see.
