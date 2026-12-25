@@ -210,6 +210,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Shift, Ctrl and other modifiers you hold while switching to an app count there, and so does Caps Lock.
 - A window an agent's page opens works for the agent straight away, even on a workspace nobody is on. It used to have no size until you went there, so the agent couldn't click in it.
 - What you type right after a shortcut that switches windows goes to the new window.
+- What you type on an empty workspace no longer goes to the app window you left.
 - Closing the last tiled window puts the keyboard in the floating window in front, instead of in none.
 - Pressing a notification, or opening an app that is already running, shows its window when it is hidden in the scratchpad, instead of doing nothing.
 - A dialog or a small window an app opens while it's fullscreen shows over it, and so does the scratchpad, instead of opening out of sight behind it with your keyboard.

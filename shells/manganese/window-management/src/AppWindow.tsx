@@ -214,8 +214,9 @@ export const AppWindow = ({
 
   // Keeps the compositor's keyboard focus in line with the shell's.
   //
-  // - Never sends an "unfocus" for an unfocused window; the keyboard always
-  //   belongs to someone.
+  // - Never sends an "unfocus" for an unfocused window: the next active window
+  //   takes the keyboard, or the page does when there is none (see
+  //   `useUnfocusedDesk`).
   // - Re-requests whenever `hasKeyboard` goes false, since clicking chrome
   //   (top bar, wallpaper) moves the keyboard to the page without changing the
   //   shell's focused window.

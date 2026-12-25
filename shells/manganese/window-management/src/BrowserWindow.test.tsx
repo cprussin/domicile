@@ -4289,6 +4289,200 @@ describe("an Electron app's message box", () => {
   });
 });
 
+describe("a menu an agent opens", () => {
+  const menuIn = (
+    domicile: Domicile,
+    {
+      focused,
+      heldByAnAgent,
+      unseen = false,
+    }: { focused: boolean; heldByAnAgent: boolean; unseen?: boolean },
+    reached: string[] = [],
+  ) => (
+    <BrowserWindow
+      behindPanel={false}
+      clickThrough={false}
+      covered={false}
+      depth={0}
+      domicile={domicile}
+      dragging={false}
+      focused={focused}
+      frame={FRAME}
+      fullscreen={false}
+      heldByAnAgent={heldByAnAgent}
+      motion="resting"
+      onDescription={noDescription}
+      onFocusRequest={() => undefined}
+      onIcon={noIcon}
+      onMotionEnded={nothingEnded}
+      onPageFullscreen={noFullscreen}
+      onReach={() => {
+        reached.push("reached");
+      }}
+      onSearchPages={() => undefined}
+      rect={ON_SCREEN}
+      resizing={false}
+      unseen={unseen}
+      url="https://example.com"
+      window="1"
+    />
+  );
+
+  it.each([
+    { focused: false, heldByAnAgent: true },
+    // By ref, in a window the user's keyboard waits in.
+    { focused: true, heldByAnAgent: true },
+    // An agent shared only this window has no seat to hold it.
+    { focused: false, heldByAnAgent: false },
+  ])(
+    "leaves the user's keyboard and focus where they are, and works, with %p",
+    async (user) => {
+      const reached: string[] = [];
+      const { container } = render(
+        <>
+          <input aria-label="Elsewhere" />
+          {menuIn(silentDomicile, user, reached)}
+        </>,
+      );
+      const typing = screen.getByRole("textbox", { name: "Elsewhere" });
+      typing.focus();
+      reached.length = 0;
+
+      const ran = asksForAMenu(view(container), { linkUrl: "https://a.test/" });
+
+      const menu = screen.getByRole("menu", { name: "Page" });
+      expect(
+        within(menu).queryByRole("menuitem", {
+          name: "Open link in new window",
+        }),
+      ).not.toBeInTheDocument();
+      await userEvent.click(
+        within(menu).getByRole("menuitem", { name: "Copy link address" }),
+      );
+      expect(ran).toEqual(["copy-link-address"]);
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+      expect(typing).toHaveFocus();
+      expect(reached).toEqual([]);
+    },
+  );
+
+  it("runs an extension's items, those in submenus too", async () => {
+    const { container } = render(
+      menuIn(silentDomicile, { focused: false, heldByAnAgent: true }),
+    );
+    const entry = { checked: false, enabled: true, visible: true };
+    const ran = asksForAMenu(view(container), {
+      extensionItems: JSON.stringify([
+        {
+          ...entry,
+          id: 1,
+          label: "Vault",
+          submenu: [{ ...entry, id: 2, label: "Save", type: "normal" }],
+          type: "submenu",
+        },
+      ]),
+    });
+
+    await userEvent.click(
+      within(screen.getByRole("group", { name: "Vault" })).getByRole(
+        "menuitem",
+        { name: "Save" },
+      ),
+    );
+
+    expect(ran).toEqual(["extension item 2"]);
+  });
+
+  it("closes with nothing chosen", async () => {
+    const { container } = render(
+      menuIn(silentDomicile, { focused: false, heldByAnAgent: true }),
+    );
+    const ran = asksForAMenu(view(container), {});
+
+    await userEvent.click(screen.getByRole("menuitem", { name: "Close menu" }));
+
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(ran).toEqual([]);
+  });
+
+  it("becomes the user's once they take the window, and stays so", async () => {
+    // Their own right click there can open the menu before the seat lets go.
+    const { container, rerender } = render(
+      menuIn(silentDomicile, { focused: true, heldByAnAgent: true }),
+    );
+    asksForAMenu(view(container), {});
+
+    rerender(menuIn(silentDomicile, { focused: true, heldByAnAgent: false }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("menu", { name: "Page" })).toHaveFocus();
+    });
+    rerender(menuIn(silentDomicile, { focused: true, heldByAnAgent: true }));
+    expect(screen.getByRole("menu", { name: "Page" })).toHaveFocus();
+  });
+
+  it("shows only once its window does", () => {
+    // Its items lie under what the user sees, where the agent's click on one
+    // would land.
+    const agents = { focused: false, heldByAnAgent: true };
+    const { container, rerender } = render(
+      menuIn(silentDomicile, { ...agents, unseen: true }),
+    );
+    asksForAMenu(view(container), {});
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    rerender(menuIn(silentDomicile, agents));
+
+    expect(screen.getByRole("menu", { name: "Page" })).toBeInTheDocument();
+  });
+
+  it("closes once the user takes the window it was left open in", () => {
+    const { container, rerender } = render(
+      menuIn(silentDomicile, { focused: false, heldByAnAgent: true }),
+    );
+    asksForAMenu(view(container), {});
+
+    // Their pointer over the window takes nothing.
+    rerender(menuIn(silentDomicile, { focused: true, heldByAnAgent: true }));
+    expect(screen.getByRole("menu", { name: "Page" })).toBeInTheDocument();
+    rerender(menuIn(silentDomicile, { focused: true, heldByAnAgent: false }));
+
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("leaves the user's keyboard for an Electron app's popup menu too", async () => {
+    const host = new FakeDesktop();
+    host.openBrowser("https://claude.test/");
+    host.changeBrowser("1", {
+      popupMenu: JSON.stringify({
+        menu: [
+          {
+            checked: false,
+            enabled: true,
+            id: 7,
+            label: "New Chat",
+            type: "normal",
+            visible: true,
+          },
+        ],
+        x: 12,
+        y: 30,
+      }),
+    });
+    const reached: string[] = [];
+    render(
+      menuIn(host.domicile, { focused: false, heldByAnAgent: true }, reached),
+    );
+
+    await userEvent.click(screen.getByRole("menuitem", { name: "New Chat" }));
+
+    expect(
+      host.calls.filter(([name]) => name === "browser.answerPopupMenu"),
+    ).toEqual([["browser.answerPopupMenu", "1", 7]]);
+    expect(reached).toEqual([]);
+  });
+});
+
 describe("an Electron app's popup menu", () => {
   /** An entry as the engine lists it, with Electron's defaults. */
   const entry = (fields: object) => ({
