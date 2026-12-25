@@ -10,6 +10,13 @@
   "name": "@domicile-desktop/assistant",
   "policy": {
     "endpoints": {
+      "http://{}": {
+        "files": {
+          "src/http.rs": 1
+        },
+        "kind": "not-fetched",
+        "why": "A test's own server on this computer, at a port the system picks: it stops half way through an answer. The program never asks for it."
+      },
       "http://127.0.0.1:{}/auth/callback": {
         "files": {
           "src/signin.rs": 1
@@ -48,6 +55,13 @@
       "https://openrouter.ai/api/v1/responses": {
         "kind": "fetched",
         "why": "OpenRouter's Responses API: the same, with the user's OpenRouter key."
+      },
+      "ws://{}": {
+        "files": {
+          "src/live.rs": 1
+        },
+        "kind": "",
+        "why": ""
       },
       "wss://api.openai.com/v1/live/sessions": {
         "kind": "fetched",

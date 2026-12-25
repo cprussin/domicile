@@ -56,19 +56,25 @@ pub struct Http(ureq::Agent);
 
 impl Default for Http {
     fn default() -> Http {
+        Http::waiting(LONGEST_SILENCE)
+    }
+}
+
+impl Http {
+    /// One that gives up on an answer that says nothing for `silence`.
+    fn waiting(silence: Duration) -> Http {
         Http(
             ureq::Agent::config_builder()
                 .http_status_as_error(false)
                 .timeout_connect(Some(Duration::from_secs(15)))
-                .timeout_recv_response(Some(LONGEST_SILENCE))
+                .timeout_recv_response(Some(silence))
+                .timeout_per_read(Some(silence))
                 .max_redirects(0)
                 .build()
                 .into(),
         )
     }
-}
 
-impl Http {
     /// Posts `fields` as a form, answering the status and the JSON body.
     pub fn form(&self, url: &str, fields: &[(&str, &str)]) -> Result<(u16, Value), Failure> {
         let mut answer = self
@@ -176,4 +182,49 @@ pub fn events(stream: impl BufRead) -> impl Iterator<Item = Result<Value, Failur
 /// A failure to reach whoever runs the model.
 pub fn unreachable(why: impl std::fmt::Display) -> Failure {
     Failure::Unreachable(why.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::net::TcpListener;
+    use std::sync::mpsc;
+    use std::thread;
+
+    use super::*;
+
+    /// A computer that slept has a connection nobody ends.
+    #[test]
+    fn an_answer_that_goes_quiet_for_too_long_is_given_up_on() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+        let url = format!("http://{}", listener.local_addr().expect("an address"));
+        thread::spawn(move || {
+            let (mut client, _) = listener.accept().expect("a client");
+            let mut line = String::new();
+            let mut asked = BufReader::new(client.try_clone().expect("a client"));
+            while asked.read_line(&mut line).expect("a header") > 2 {
+                line.clear();
+            }
+            client
+                .write_all(b"HTTP/1.1 200 OK\r\n\r\ndata: {}\n\n")
+                .expect("it listens");
+            // Says no more, and does not hang up.
+            thread::park();
+        });
+        let (done, heard) = mpsc::channel();
+        thread::spawn(move || {
+            let http = Http::waiting(Duration::from_millis(200));
+            let Ok(Answer::Events(stream)) = http.stream(&url, &[], "{}") else {
+                panic!("it answers");
+            };
+            done.send(events(stream).take(2).collect::<Vec<_>>())
+        });
+        let heard = heard
+            .recv_timeout(Duration::from_secs(10))
+            .expect("it gives up");
+        assert!(
+            matches!(heard.as_slice(), [Ok(_), Err(Failure::Unreachable(_))]),
+            "{heard:?}"
+        );
+    }
 }
