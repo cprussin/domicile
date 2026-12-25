@@ -45,6 +45,14 @@
     then map withoutNulls value
     else value;
 
+  # `settings` as the file has them. `browser.scriptlet_resources` is the one
+  # key whose `null` means something: no scriptlets, rather than the default.
+  settingsAsWritten =
+    lib.recursiveUpdate (withoutNulls cfg.settings)
+    (lib.optionalAttrs ((cfg.settings.browser or {}).scriptlet_resources or "" == null) {
+      browser.scriptlet_resources = null;
+    });
+
   # One of the `lockdown` switches, which applications read through the
   # Lockdown portal.
   lockdownSwitch = description:
@@ -140,9 +148,14 @@
         type = lib.types.nullOr (lib.types.ints.between 1 10000);
         default = null;
       };
-      position =
-        (pair lib.types.int "The top-left corner, in the desktop's logical units.")
-        // {default = [0 0];};
+      position = lib.mkOption {
+        description = ''
+          The top-left corner, in the desktop's logical units. `null` puts the
+          monitor right of the positioned ones, in this list's order.
+        '';
+        type = lib.types.nullOr (pairOf lib.types.int);
+        default = null;
+      };
       scale = lib.mkOption {
         description = ''
           Device pixels per logical pixel. May be fractional: 1.5 on a 2880x1920
@@ -656,7 +669,7 @@ in {
           shell_options = lib.mkOption {
             description = ''
               Values for the options the shell declares, by key. The shell
-              reads them live; the Settings app's Shell page lists them.
+              reads them live, and the Settings app shows them.
               Applied on reload.
             '';
             type = lib.types.attrsOf json.type;
@@ -826,33 +839,37 @@ in {
           input.keyboard = {
             xkb_rules = lib.mkOption {
               description = "Passed to xkb as is. Empty uses the libxkbcommon default.";
-              type = lib.types.str;
-              default = "";
+              type = lib.types.nullOr lib.types.str;
+              default = null;
             };
             xkb_model = lib.mkOption {
               description = "Passed to xkb as is. Empty uses the libxkbcommon default.";
-              type = lib.types.str;
-              default = "";
+              type = lib.types.nullOr lib.types.str;
+              default = null;
             };
             xkb_layout = lib.mkOption {
               description = ''
                 The layout, in sway's format, including comma-separated multiple
-                layouts (`"us,de"`).
+                layouts (`"us,de"`). With none of the `xkb_*` fields but
+                `xkb_options` set, and no `keymaps`, the desktop types on the
+                layout the computer was set up with.
               '';
-              type = lib.types.str;
-              default = "us";
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              example = "us";
             };
             xkb_variant = lib.mkOption {
               description = "The variant, e.g. `dvp`. Empty uses the layout's default.";
-              type = lib.types.str;
-              default = "";
+              type = lib.types.nullOr lib.types.str;
+              default = null;
             };
             xkb_options = lib.mkOption {
               description = ''
                 xkb options, as a list instead of sway's comma-separated string.
+                `null` keeps the computer's own where its layout is used.
               '';
-              type = lib.types.listOf lib.types.str;
-              default = [];
+              type = lib.types.nullOr (lib.types.listOf lib.types.str);
+              default = null;
               example = ["caps:escape"];
             };
             keymaps = lib.mkOption {
@@ -862,8 +879,8 @@ in {
                 these or the `xkb_*` fields above, not both. A switch lasts
                 until the desktop restarts.
               '';
-              type = lib.types.listOf keymap;
-              default = [];
+              type = lib.types.nullOr (lib.types.listOf keymap);
+              default = null;
               example = [
                 {
                   name = "dvp";
@@ -1124,9 +1141,8 @@ in {
 
     assertions = removed.assertions cfg.settings;
 
-    # `domicile` reads this path when no `--config` is given. Nulls are
-    # dropped; see `withoutNulls`.
+    # `domicile` reads this path when no `--config` is given.
     xdg.configFile."domicile/domicile.json".source =
-      checkedConfig (withoutNulls cfg.settings);
+      checkedConfig settingsAsWritten;
   };
 }
