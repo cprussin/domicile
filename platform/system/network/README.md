@@ -91,7 +91,8 @@ const stop = watchInterfaces(domicile, (interfaces) => interfaces.map(show));
 
 - `readInterfaces` lists `/sys/class/net`'s interfaces with a `device`:
   wired or wireless, hardware address, whether the link is up, and a wired
-  link's speed. Loopback, bridges and VPNs are left out. Works while locked.
+  link's speed. Loopback, bridges, VPNs and cellular modems are left out. Works
+  while locked.
 - `readAddresses` runs `ip -j address show` and `ip -j route show default`:
   each interface's lasting global IPv4 and IPv6 addresses (temporary IPv6
   addresses left out) and default gateway. `ip` must be on the compositor's

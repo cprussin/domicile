@@ -287,6 +287,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Save to PDF no longer names a file `Bill.pdf.pdf`.
 - Picking another printer in the Print dialog keeps the pages and copies you typed, instead of printing everything.
 - Choosing a file in a short window, or on a small monitor beside a tall one, no longer hides Open and Cancel.
+- A laptop's cellular modem no longer shows as a wired connection in quick settings.
 - The Wi-Fi panel keeps the password you're typing when the network changes, and joins WPA3-only networks.
 - A computer without Bluetooth no longer shows a Bluetooth warning in the bar.
 - Flipping the Wi-Fi or Bluetooth switch twice quickly no longer leaves an error on screen from the first flip.
