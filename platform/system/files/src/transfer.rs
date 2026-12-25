@@ -236,7 +236,7 @@ pub fn keep_both(item: &Path, into: &Path, name: &str) -> Result<PathBuf, FilesE
 
 #[cfg(test)]
 mod tests {
-    use std::fs::{read_dir, read_to_string};
+    use std::fs::{create_dir, read_dir, read_to_string, write};
     use std::ops::Deref;
     use std::os::unix::net::UnixListener;
 
@@ -422,6 +422,29 @@ mod tests {
         assert_eq!(troubles(&done), vec![Trouble::Canceled]);
         assert_eq!(desk.names("b"), ["x", "y"]);
         assert_eq!(told, vec![(0, 6), (3, 6), (6, 6)]);
+    }
+
+    #[test]
+    fn a_copy_of_empty_files_can_be_canceled() {
+        let desk = desk();
+        create_dir(desk.at("empty")).expect("a folder");
+        for index in 0..5 {
+            write(desk.at(&format!("empty/{index}")), "").expect("a file");
+        }
+        let mut asked = 0;
+        let done = transfer(
+            Manner::Copy,
+            &[desk.at("empty")],
+            &desk.at("b"),
+            &Clash::Refuse,
+            &desk.trashes,
+            &mut |_, _| {
+                asked += 1;
+                asked < 3
+            },
+        );
+        assert_eq!(troubles(&done), vec![Trouble::Canceled]);
+        assert_eq!(desk.names("b"), ["x"]);
     }
 
     #[test]

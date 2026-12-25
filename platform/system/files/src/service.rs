@@ -292,14 +292,17 @@ impl<Output: Write> Service<'_, Output> {
             &mut dyn FnMut(u64, u64) -> bool,
         ) -> std::result::Result<Transferred, FilesError>,
     ) -> std::result::Result<FilesReply, FilesError> {
-        let mut told: Option<Instant> = None;
+        let mut told: Option<(Instant, u64)> = None;
         let Transferred {
             moved,
             replaced,
             failed,
         } = transfer(&mut |done, total| {
-            if done == total || told.is_none_or(|at| at.elapsed() >= TOLD_EVERY) {
-                told = Some(Instant::now());
+            let tells = told.is_none_or(|(at, before)| {
+                at.elapsed() >= TOLD_EVERY || (done == total && before != done)
+            });
+            if tells {
+                told = Some((Instant::now(), done));
                 self.tell(&FilesEvent::Progress {
                     transfer: self.id,
                     done,
@@ -562,6 +565,25 @@ mod tests {
                 }),
             ]
         );
+    }
+
+    #[test]
+    fn a_copy_of_many_empty_files_tells_no_more_than_the_app_can_show() {
+        let folder = tempdir().expect("a folder");
+        let at = |name: &str| folder.path().join(name);
+        std::fs::create_dir_all(at("a")).expect("a folder");
+        std::fs::create_dir_all(at("b")).expect("a folder");
+        for index in 0..200 {
+            std::fs::write(at("a").join(index.to_string()), "").expect("a file");
+        }
+        let said = said(&[json!({
+            "id": 7,
+            "type": "copy",
+            "paths": [at("a")],
+            "into": at("b"),
+            "clash": {"type": "refuse"},
+        })]);
+        assert!(said.len() < 100, "{}", said.len());
     }
 
     #[test]

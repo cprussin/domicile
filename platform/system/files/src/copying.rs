@@ -134,16 +134,19 @@ pub fn copy_bytes(
     to: &mut impl Write,
     going: &mut Going<'_>,
 ) -> Result<(), FilesError> {
+    let mut empty = true;
     loop {
         // The kernel does the copying, and shares the bytes where the drive
         // can.
         let copied = io::copy(&mut (&mut *from).take(AT_ONCE), to)?;
+        // An empty file asks once too, as a folder can hold nothing else.
+        if (copied > 0 || empty) && !going(copied) {
+            return Err(FilesError::Canceled);
+        }
         if copied == 0 {
             return Ok(());
         }
-        if !going(copied) {
-            return Err(FilesError::Canceled);
-        }
+        empty = false;
     }
 }
 
