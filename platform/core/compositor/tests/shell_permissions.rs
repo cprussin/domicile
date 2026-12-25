@@ -305,9 +305,9 @@ fn a_question_goes_when_the_page_that_asked_does() {
     });
 }
 
-fn may_run(message: &HostMessage) -> Option<Settled> {
+fn settled(message: &HostMessage) -> Option<Settled> {
     match message {
-        HostMessage::ShellMayRun { answer } => Some(*answer),
+        HostMessage::ShellSettled { answer } => Some(*answer),
         _ => None,
     }
 }
@@ -346,7 +346,7 @@ fn a_new_shell_runs_once_the_user_agrees_with_what_they_left_on() {
             allowed: vec!["files".into()],
         },
     });
-    assert_eq!(launcher.hears(may_run), Settled::Agreed);
+    assert_eq!(launcher.hears(settled), Settled::Agreed);
     let (_, reply) = Page::running_a(&compositor, harbor()).asked(SystemRequest::Permissions);
     assert_eq!(
         reply,
@@ -359,7 +359,25 @@ fn a_new_shell_runs_once_the_user_agrees_with_what_they_left_on() {
     // The next time, nobody is asked.
     let mut launcher = Page::connected(&compositor);
     launcher.say(&to_run(harbor()));
-    assert_eq!(launcher.hears(may_run), Settled::Agreed);
+    assert_eq!(launcher.hears(settled), Settled::Agreed);
+}
+
+#[test]
+fn the_launcher_hears_whether_to_leave_a_shell_that_was_taken_down() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut desk = Page::running(&compositor, None);
+    let mut launcher = Page::connected(&compositor);
+    launcher.say(&ChromeMessage::AskToLeaveShell {
+        shell: harbor(),
+        why: "It copied.".into(),
+    });
+    let question = desk.hears(question);
+    assert_eq!(question.taken_down.as_deref(), Some("It copied."));
+    desk.say(&ChromeMessage::AnswerAboutShell {
+        id: question.id,
+        answer: ShellAnswer::Agreed { allowed: vec![] },
+    });
+    assert_eq!(launcher.hears(settled), Settled::Agreed);
 }
 
 #[test]

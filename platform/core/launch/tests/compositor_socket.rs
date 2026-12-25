@@ -1,6 +1,7 @@
 //! Tests for asking the compositor for a screenshot, to send the shell a
 //! command, or for its theme, over its chrome socket.
 
+use std::cell::Cell;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
@@ -9,16 +10,16 @@ use std::time::Duration;
 use domicile_host::system::DisplayPower;
 use domicile_launch::cli::MonitorMode;
 use domicile_launch::compositor_socket::{
-    act_on_window, agent, agents, complete_shell, displays, forget_agent, global_shortcuts, inputs,
-    launch, lock, monitors, power_displays, screen_record, screenshot, send_shell, set_log_levels,
-    set_shell_permission, shell_bindings, shell_commands, shells, status, stop_agent, theme,
-    virtual_monitor, windows, AgentTold, CompositorError,
+    act_on_window, agent, agents, ask_to_leave_shell, complete_shell, displays, forget_agent,
+    global_shortcuts, inputs, launch, lock, monitors, power_displays, screen_record, screenshot,
+    send_shell, set_log_levels, set_shell_permission, shell_bindings, shell_commands, shells,
+    status, stop_agent, theme, virtual_monitor, windows, AgentTold, CompositorError,
 };
 use domicile_launch::control::Shot;
 use domicile_protocol::{
     AgentReach, ConnectedAgent, DisplayHdr, KnownAgents, KnownShell, LogLevel, LogLevels,
-    MonitorInfo, Permission, PermissionSwitch, RememberedAgent, Scale, ShellPermissionChange,
-    Theme, WindowAct,
+    MonitorInfo, Permission, PermissionSwitch, RememberedAgent, Scale, Settled, ShellPackage,
+    ShellPermissionChange, Theme, WindowAct,
 };
 
 /// Reply timeout: long enough for a loaded machine, short enough for a fast
@@ -722,6 +723,45 @@ fn a_held_monitor_hears_its_compositor_go() {
 
     // Returns: the compositor hung up, taking the monitor with it.
     held.until_it_ends();
+}
+
+#[test]
+fn the_question_whether_to_leave_a_shell_waits_for_the_answer() {
+    let (_scratch, path) = scratch();
+    let heard = a_compositor(
+        &path,
+        BRIEFLY * 2,
+        Some("{\"type\":\"shell_settled\",\"answer\":\"declined\"}\n"),
+    );
+    assert_eq!(
+        ask_to_leave_shell(&path, &magpie(), "It copied.", BRIEFLY / 4, &|| true),
+        Ok(Some(Settled::Declined))
+    );
+    assert!(heard
+        .join()
+        .expect("the compositor was listening")
+        .contains("\"why\":\"It copied.\""));
+}
+
+#[test]
+fn the_question_whether_to_leave_a_shell_goes_once_another_runs() {
+    let (_scratch, path) = scratch();
+    let heard = a_compositor_lending(&path, "");
+    let looks = Cell::new(0);
+    let runs = || {
+        looks.set(looks.get() + 1);
+        looks.get() < 3
+    };
+    assert_eq!(
+        ask_to_leave_shell(&path, &magpie(), "It copied.", BRIEFLY / 4, &runs),
+        Ok(None)
+    );
+    // Returns: the launcher hung up, which takes the question back.
+    heard.join().expect("the compositor was listening");
+}
+
+fn magpie() -> ShellPackage {
+    ShellPackage::unlisted("magpie-shell")
 }
 
 /// A fake compositor at `path` that reads the request, replies `with`, then

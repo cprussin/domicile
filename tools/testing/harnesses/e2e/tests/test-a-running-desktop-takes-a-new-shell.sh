@@ -167,7 +167,7 @@ while True:
         continue
     if asked["type"] == "ask_to_run_shell":
         connection.sendall((json.dumps(
-            {"type": "shell_may_run", "answer": open("$WORK/user-says").read().strip()}) + "\n").encode())
+            {"type": "shell_settled", "answer": open("$WORK/user-says").read().strip()}) + "\n").encode())
         connection.close()
         continue
     if asked["type"] == "which_status":

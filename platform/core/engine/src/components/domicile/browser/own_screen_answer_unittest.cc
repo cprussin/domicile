@@ -68,6 +68,13 @@ TEST(OwnScreenAnswerTest, ThePageReadsWhoPublishedTheShell) {
             base::DictValue());
 }
 
+TEST(OwnScreenAnswerTest, ThePageReadsWhyTheShellWasTakenDown) {
+  wire::ShellQuestion question = Harbor();
+  EXPECT_FALSE(QuestionForPage(question).contains("takenDown"));
+  question.taken_down = "It copied.";
+  EXPECT_EQ(*QuestionForPage(question).FindString("takenDown"), "It copied.");
+}
+
 TEST(OwnScreenAnswerTest, AgreeingAllowsWhatIsSwitchedOn) {
   EXPECT_EQ(Answered(R"([7, "agreed", ["screen"]])"),
             wire::ShellAnswer(wire::ShellAnswerAgreed{.allowed = {"screen"}}));

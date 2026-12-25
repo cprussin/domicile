@@ -344,19 +344,64 @@ pub fn ask_to_run_shell(
     shell: &ShellPackage,
     starting: bool,
 ) -> Result<Settled, CompositorError> {
-    let said = exchanged(
+    settled(
         socket,
-        &[ChromeMessage::AskToRunShell {
+        ChromeMessage::AskToRunShell {
             shell: shell.clone(),
             starting,
-        }],
-        None,
-    )?;
-    match serde_json::from_str::<HostMessage>(&said) {
-        Ok(HostMessage::ShellMayRun { answer }) => Ok(answer),
+        },
+    )
+}
+
+/// Asks the user, through the compositor at `socket`, whether to stop using
+/// `shell`, which was taken down for `why`. Waits until they answer, however
+/// long that takes, or takes the question back once the shell no longer `runs`,
+/// which it looks at `every` so often.
+pub fn ask_to_leave_shell(
+    socket: &Path,
+    shell: &ShellPackage,
+    why: &str,
+    every: Duration,
+    runs: &dyn Fn() -> bool,
+) -> Result<Option<Settled>, CompositorError> {
+    let stream = connected(socket, Some(every))?;
+    let question = ChromeMessage::AskToLeaveShell {
+        shell: shell.clone(),
+        why: why.to_string(),
+    };
+    sent(socket, &stream, &[question])?;
+    let mut reader = BufReader::new(&stream);
+    // Outlives a read that times out, which may leave half a line in it.
+    let mut said = Vec::new();
+    while runs() {
+        match reader.read_until(b'\n', &mut said) {
+            Ok(_) => return answer_in(socket, String::from_utf8_lossy(&said).trim()).map(Some),
+            Err(why)
+                if matches!(
+                    why.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
+            Err(why) => return Err(unreachable(socket, &why)),
+        }
+    }
+    Ok(None)
+}
+
+/// What the user answers to `question` about a shell.
+fn settled(socket: &Path, question: ChromeMessage) -> Result<Settled, CompositorError> {
+    answer_in(socket, &exchanged(socket, &[question], None)?)
+}
+
+/// The user's answer in `said`, a line from the compositor, which is empty when
+/// it hung up.
+fn answer_in(socket: &Path, said: &str) -> Result<Settled, CompositorError> {
+    let path = socket.display().to_string();
+    match serde_json::from_str::<HostMessage>(said) {
+        Ok(HostMessage::ShellSettled { answer }) => Ok(answer),
+        _ if said.is_empty() => Err(CompositorError::NoAnswer { path }),
         _ => Err(CompositorError::Unreadable {
-            path: socket.display().to_string(),
-            said,
+            path,
+            said: said.to_string(),
         }),
     }
 }

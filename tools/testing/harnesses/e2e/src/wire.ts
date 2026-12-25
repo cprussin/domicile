@@ -1983,6 +1983,11 @@ export const chromeMessageSchema = z.union([
     type: z.literal("ask_to_run_shell"),
   }),
   z.object({
+    shell: shellPackageSchema,
+    type: z.literal("ask_to_leave_shell"),
+    why: z.string(),
+  }),
+  z.object({
     change: displayChangeSchema,
     display: z.string(),
     type: z.literal("configure_display"),
@@ -2608,6 +2613,10 @@ export const shellQuestionSchema = z.object({
     .transform((value) => value ?? undefined),
   shell: z.string(),
   starting: z.boolean().optional(),
+  taken_down: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
 });
 
 /** A session change an [`Inhibition`] holds off. */
@@ -3698,7 +3707,7 @@ export const hostMessageSchema = z.union([
   }),
   z.object({
     answer: settledSchema,
-    type: z.literal("shell_may_run"),
+    type: z.literal("shell_settled"),
   }),
   z.object({
     keymap: z.string(),

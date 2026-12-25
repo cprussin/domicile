@@ -22,6 +22,7 @@ Browse your folders with a preview beside them, search what is in your files, an
 - Change those answers in Settings › Privacy › What shells can do. [What shells can do](CONFIGURE.md#what-shells-can-do)
 - Tell the assistant what you want your desktop to look like, and it makes one for you to try with your windows still open.
 - Browse other people's desktops in Settings and try one. Keep it, or go back.
+- If one you use turns out to do harm, Domicile tells you why and offers to switch you to Manganese.
 - An installed desktop stays at its version until you update it, and shows what an update changes first. [Shells from npm](CONFIGURE.md#shells-from-npm)
 - Domicile says who published a desktop from npm, and warns you when an update comes from someone else. [Shells from npm](CONFIGURE.md#shells-from-npm)
 ### An assistant that uses your apps

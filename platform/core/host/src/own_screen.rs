@@ -322,6 +322,7 @@ mod tests {
             starting: false,
             permissions: vec![],
             everyday: vec![],
+            taken_down: None,
         }
     }
 

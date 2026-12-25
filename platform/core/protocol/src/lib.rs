@@ -675,7 +675,7 @@ pub enum ChromeMessage {
     },
 
     /// Ask the user to let `shell` run, unless they did before. Answered with
-    /// [`HostMessage::ShellMayRun`] on this connection only, once they answer,
+    /// [`HostMessage::ShellSettled`] on this connection only, once they answer,
     /// however long that takes. Closing the connection takes the question
     /// back. Sent by the launcher, before any of the shell's code runs. See
     /// `docs/architecture/OWN-SCREEN.md`.
@@ -685,6 +685,14 @@ pub enum ChromeMessage {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         starting: bool,
     },
+
+    /// Ask the user whether to stop using `shell`, which is running and was
+    /// taken out of the gallery, saying `why`. Answered with
+    /// [`HostMessage::ShellSettled`] on this connection only, once they answer:
+    /// [`Settled::Agreed`] stops using it. Closing the connection takes the
+    /// question back. Sent by the launcher. See
+    /// `docs/architecture/OWN-SCREEN.md`.
+    AskToLeaveShell { shell: ShellPackage, why: String },
 
     /// Change how the monitor `display` is set up until the desktop restarts,
     /// over what its config's profile says, like `swaymsg output`. `display`
@@ -978,12 +986,12 @@ pub enum ShellAnswer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Settled {
-    /// The shell may run, or use what it asked for: the user agreed, now or
-    /// before.
+    /// The user agreed, now or before: the shell may run, may use what it asked
+    /// for, or is left for Domicile's own.
     Agreed,
     /// The user said no.
     Declined,
-    /// The screen went away with no answer, so the shell may not.
+    /// The screen went away with no answer, which changes nothing.
     Unanswered,
 }
 
@@ -1012,6 +1020,10 @@ pub struct ShellQuestion {
     /// before its first use.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub everyday: Vec<String>,
+    /// Why the shell was taken out of the gallery. Then this asks whether to
+    /// stop using it, and for no permission.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken_down: Option<String>,
 }
 
 /// A permission a [`ShellQuestion`] asks for.
@@ -1392,9 +1404,9 @@ pub enum HostMessage {
         refused: Option<String>,
     },
 
-    /// Answers [`ChromeMessage::AskToRunShell`] on the asking connection
-    /// only.
-    ShellMayRun { answer: Settled },
+    /// Answers [`ChromeMessage::AskToRunShell`] and
+    /// [`ChromeMessage::AskToLeaveShell`] on the asking connection only.
+    ShellSettled { answer: Settled },
 
     /// The compositor's compiled keymap, in `XKB_KEYMAP_FORMAT_TEXT_V1`.
     ///

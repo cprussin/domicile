@@ -13,6 +13,9 @@
 //! A package can list some for one site alone, and the user is asked about each
 //! site ([`Wanted`]).
 //!
+//! A running shell that was taken out of the gallery is asked about too: whether
+//! to stop using it. That answer is the asker's to act on, and is not kept.
+//!
 //! A running shell can also ask for a folder. The user picks which, so it needs
 //! no permission, and it may read what is in there from then on.
 
@@ -377,6 +380,16 @@ impl ShellPermissions {
         }
     }
 
+    /// Ask the user whether to stop using `shell`, which was taken down for
+    /// `why`. `settle` hears the answer.
+    pub fn ask_to_leave(&self, asker: Asker, shell: &ShellPackage, why: String, settle: Settle) {
+        let question = ShellQuestion {
+            taken_down: Some(why),
+            ..about(shell, vec![])
+        };
+        self.0.lock().unwrap().question(asker, question, settle);
+    }
+
     /// Ask the user to let `shell`, which lists `wanted`, use it. `settle`
     /// hears the answer, at once when it was given before.
     pub fn ask(
@@ -584,6 +597,7 @@ impl State {
                 settle,
             } if asked.shell == question.shell
                 && asked.first_use == question.first_use
+                && asked.taken_down == question.taken_down
                 && names(asked).eq(names(&question)) =>
             {
                 Some(settle)
@@ -701,6 +715,7 @@ fn asks(shell: String, name: String, permissions: Vec<AskedPermission>) -> Shell
         starting: false,
         permissions,
         everyday: vec![],
+        taken_down: None,
     }
 }
 
@@ -719,6 +734,9 @@ fn settled(question: &ShellQuestion, answer: &ShellAnswer) -> (Settled, Option<A
         ShellAnswer::Unanswered => (Settled::Unanswered, None),
         // The shell never ran, so nothing is known of it.
         ShellAnswer::Declined if question.first_use => (Settled::Declined, None),
+        // An answer kept would say the user agreed to run it.
+        ShellAnswer::Declined if question.taken_down.is_some() => (Settled::Declined, None),
+        ShellAnswer::Agreed { .. } if question.taken_down.is_some() => (Settled::Agreed, None),
         ShellAnswer::Declined => (Settled::Declined, Some(answers(question, &[]))),
         ShellAnswer::Agreed { allowed } => {
             let answers = answers(question, allowed);
@@ -803,6 +821,17 @@ mod tests {
                     // A test may not care.
                     let _ = settle.send(answer);
                 }),
+            );
+            settled
+        }
+
+        fn ask_to_leave(&self, shell: &ShellPackage, why: &str) -> Receiver<Settled> {
+            let (settle, settled) = channel();
+            self.permissions.ask_to_leave(
+                1,
+                shell,
+                why.into(),
+                Box::new(move |answer| settle.send(answer).expect("the test listens")),
             );
             settled
         }
@@ -939,6 +968,7 @@ mod tests {
                     reason: Some("For the Record button".into()),
                 }],
                 everyday: vec![],
+                taken_down: None,
             }
         );
         assert!(settled.try_recv().is_err(), "nobody answered yet");
@@ -978,6 +1008,37 @@ mod tests {
 
         desk.ask(1, &harbor(), Permission::Screen);
         assert_ne!(desk.on_the_screen().expect("a question").id, id);
+    }
+
+    #[test]
+    fn the_user_says_whether_to_leave_a_shell_that_was_taken_down() {
+        let desk = desk();
+        for (answer, settled) in [
+            (ShellAnswer::Declined, Settled::Declined),
+            (ShellAnswer::Agreed { allowed: vec![] }, Settled::Agreed),
+        ] {
+            let heard = desk.ask_to_leave(&harbor(), "It copied.");
+            let question = desk.on_the_screen().expect("a question");
+            assert_eq!(
+                question,
+                ShellQuestion {
+                    id: question.id,
+                    name: "Harbor".into(),
+                    shell: "github:harbor/shell".into(),
+                    publisher: None,
+                    first_use: false,
+                    starting: false,
+                    permissions: vec![],
+                    everyday: vec![],
+                    taken_down: Some("It copied.".into()),
+                }
+            );
+            desk.answer(question.id, answer);
+            assert_eq!(heard.try_recv(), Ok(settled));
+            assert_eq!(desk.on_the_screen(), None);
+        }
+        // Neither answer lets it run unasked, or says what it may do.
+        assert_eq!(desk.permissions.known(&[]), []);
     }
 
     #[test]
@@ -1087,6 +1148,7 @@ mod tests {
                     },
                 ],
                 everyday: vec!["sound".into()],
+                taken_down: None,
             }
         );
         assert!(settled.try_recv().is_err(), "nobody answered yet");

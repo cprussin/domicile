@@ -63,4 +63,6 @@ export const questionSchema = z.strictObject({
   shell: z.string().transform(plainText),
   /** Whether the desktop is starting, so the user has none to keep. */
   starting: z.boolean(),
+  /** Why the running shell was taken out of the gallery, if this says so. */
+  takenDown: z.string().transform(plainText).optional(),
 });

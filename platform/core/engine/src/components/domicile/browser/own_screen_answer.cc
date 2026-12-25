@@ -228,6 +228,9 @@ base::DictValue QuestionForPage(const wire::ShellQuestion& question) {
   page.Set("starting", question.starting.value_or(false));
   page.Set("permissions", std::move(permissions));
   page.Set("everyday", std::move(everyday));
+  if (question.taken_down) {
+    page.Set("takenDown", *question.taken_down);
+  }
   return page;
 }
 

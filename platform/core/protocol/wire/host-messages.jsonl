@@ -56,7 +56,7 @@
 {"type":"ask_for_app","request":null}
 {"type":"shell_permissions","allowed":["sound","clipboard-history"]}
 {"type":"shell_permissions","allowed":null}
-{"type":"shell_may_run","answer":"agreed"}
+{"type":"shell_settled","answer":"agreed"}
 {"type":"known_shells","shells":[{"spec":"github:harbor/shell","name":"Harbor","running":true,"bundled":false,"permissions":[{"permission":"screen","allowed":true},{"permission":"programs","allowed":false}]},{"spec":"tidepool-shell","running":false,"bundled":false,"permissions":[]}]}
 {"type":"shell_permission_set"}
 {"type":"shell_permission_set","refused":"the disk is full"}

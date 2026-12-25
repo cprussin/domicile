@@ -62,5 +62,6 @@ permission to the listing in a pull request, with the version that needs it in
 ## Take a shell down
 
 Set `takenDown` to why, in a sentence. The shell leaves the gallery, and those
-running it are told. Leave the rest of the listing in place. This needs no
-signature.
+running it are
+[asked whether to stop](/docs/architecture/OWN-SCREEN.md#when-a-shell-is-taken-down).
+Leave the rest of the listing in place. This needs no signature.

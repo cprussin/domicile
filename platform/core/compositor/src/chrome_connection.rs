@@ -13,6 +13,7 @@ use std::time::Instant;
 use domicile_host::ipc::{apply_chrome_message, parse_chrome, to_line};
 use domicile_host::permissions::{Grant, Refusal, Shell};
 use domicile_host::screen_keyboard::Typed;
+use domicile_host::shell_questions::Settle;
 use domicile_host::system::{
     locked_out, reach, refused_to_an_app, AgentTold, Agents, AskingAgent, Handled, LetIn, System,
 };
@@ -78,6 +79,15 @@ fn write_responses(
     responses: Vec<HostMessage>,
 ) -> bool {
     write_what_is_told(hub, writer, responses, Some)
+}
+
+/// Writes what the user answers about a shell to the launcher at `writer`.
+fn telling_the_launcher(hub: &Arc<ChromeHub>, writer: &Arc<Mutex<UnixStream>>) -> Settle {
+    let (hub, writer) = (hub.clone(), writer.clone());
+    Box::new(move |answer| {
+        // A failed write means the launcher is gone.
+        write_responses(&hub, &writer, vec![HostMessage::ShellSettled { answer }]);
+    })
 }
 
 /// Write `responses` as [`write_responses`] does, each as `told` leaves it.
@@ -832,19 +842,24 @@ fn read_chrome_messages(
                 shell: package,
                 starting,
             }) => {
-                let answer = {
-                    let writer = writer.clone();
-                    let hub = hub.clone();
-                    move |answer| {
-                        // A failed write means the launcher is gone.
-                        write_responses(&hub, &writer, vec![HostMessage::ShellMayRun { answer }]);
-                    }
-                };
                 hub.shell_permissions.ask_to_run(
                     chrome_key(writer),
                     &package,
                     starting,
-                    Box::new(answer),
+                    telling_the_launcher(hub, writer),
+                );
+                Vec::new()
+            }
+            // As above.
+            Ok(ChromeMessage::AskToLeaveShell {
+                shell: package,
+                why,
+            }) => {
+                hub.shell_permissions.ask_to_leave(
+                    chrome_key(writer),
+                    &package,
+                    why,
+                    telling_the_launcher(hub, writer),
                 );
                 Vec::new()
             }

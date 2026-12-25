@@ -42,7 +42,7 @@ compositor ── ask_about_shell ──► browser ── askAboutShell(questio
 | The page | |
 |---|---|
 | `chrome.send("ready")` | it can take a question |
-| `askAboutShell(question)` | what the browser calls, with `id`, `name`, `shell`, `publisher`, `firstUse`, `starting`, `permissions` and `everyday`, what the shell may do by running at all. One for one website has it after the name: `signed-in-pages https://mail.google.com` |
+| `askAboutShell(question)` | what the browser calls, with `id`, `name`, `shell`, `publisher`, `firstUse`, `starting`, `permissions`, `everyday`, what the shell may do by running at all, and `takenDown`, why [it left the gallery](#when-a-shell-is-taken-down). One for one website has it after the name: `signed-in-pages https://mail.google.com` |
 | `askForApp(request)` | the same for an application, with its name (`asker`), its `PortalRequest`, the names of the applications whose windows that offers (`apps`), and what it may share (`offers`). With `for_a_shell`, a shell asks for a folder |
 | `askForSite(request)` | the same for a website, with `id`, `origin`, and `permissions`, what its file dialog needs (`files`), the devices it may use (`device`), a link for an app (`link`), a name and password (`signIn`), an account (`identity`), or another question of the browser's (`prompt`) |
 | `chrome.send("folders", [n, ask])` | the file dialog asks for something in the user's folders |
@@ -177,6 +177,21 @@ told to run: a package's name and version, or a path.
   [published it](/tools/builder/README.md#who-published-a-shell), or that nobody
   can tell. It drops invisible characters from the shell's words.
 
+## When a shell is taken down
+
+While the desktop runs a shell from npm, `domicile` checks every hour whether it
+was [taken out of the gallery](/shells/gallery/README.md#take-a-shell-down)
+(`takedown.rs`). If so, it asks here (`ask_to_leave_shell`): the shell could
+cover a window of Settings.
+
+- The screen says why, and nothing switches unasked.
+- **Switch to Manganese** makes Domicile's own shell the desktop, with every
+  window still open.
+- **Keep using it** is kept until the desktop restarts, then it asks again. With
+  no answer it asks again in an hour.
+- Neither answer changes what the shell may do.
+- The question goes once the desktop is on another shell.
+
 ## Limits
 
 - On a nested desk the host session's own windows can cover it, and a shell's
@@ -188,6 +203,7 @@ told to run: a package's name and version, or a path.
 - [x] remember the user's answers (`shell_answers.rs`)
 - [x] the page
 - [x] ask before a shell runs for the first time
+- [x] ask whether to leave a shell that was taken down
 - [x] let a running shell ask for more
 - [x] take applications' requests that no shell may answer
 - [x] the page's yes-or-no dialogs for them

@@ -359,6 +359,9 @@ struct ShellQuestion {
   std::string shell;
   // Whether the desktop is starting, so no other shell is in use to keep.
   std::optional<bool> starting;
+  // Why the shell was taken out of the gallery. Then this asks whether to
+  // stop using it, and for no permission.
+  std::optional<std::string> taken_down;
 
   friend bool operator==(const ShellQuestion&, const ShellQuestion&) = default;
 };

@@ -127,7 +127,7 @@ while True:
     line = connection.makefile("rb").readline()
     if line and json.loads(line)["type"] == "ask_to_run_shell":
         connection.sendall((json.dumps(
-            {"type": "shell_may_run", "answer": "declined"}) + "\n").encode())
+            {"type": "shell_settled", "answer": "declined"}) + "\n").encode())
     connection.close()
 COMPOSITOR
 chmod +x "$WORK/engine/chrome" "$WORK/domicile-compositor"

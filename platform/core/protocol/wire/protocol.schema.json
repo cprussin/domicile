@@ -2770,7 +2770,7 @@
           ]
         },
         {
-          "description": "Ask the user to let `shell` run, unless they did before. Answered with\n[`HostMessage::ShellMayRun`] on this connection only, once they answer,\nhowever long that takes. Closing the connection takes the question\nback. Sent by the launcher, before any of the shell's code runs. See\n`docs/architecture/OWN-SCREEN.md`.",
+          "description": "Ask the user to let `shell` run, unless they did before. Answered with\n[`HostMessage::ShellSettled`] on this connection only, once they answer,\nhowever long that takes. Closing the connection takes the question\nback. Sent by the launcher, before any of the shell's code runs. See\n`docs/architecture/OWN-SCREEN.md`.",
           "type": "object",
           "properties": {
             "shell": {
@@ -2788,6 +2788,27 @@
           "required": [
             "type",
             "shell"
+          ]
+        },
+        {
+          "description": "Ask the user whether to stop using `shell`, which is running and was\ntaken out of the gallery, saying `why`. Answered with\n[`HostMessage::ShellSettled`] on this connection only, once they answer:\n[`Settled::Agreed`] stops using it. Closing the connection takes the\nquestion back. Sent by the launcher. See\n`docs/architecture/OWN-SCREEN.md`.",
+          "type": "object",
+          "properties": {
+            "shell": {
+              "$ref": "#/$defs/ShellPackage"
+            },
+            "type": {
+              "type": "string",
+              "const": "ask_to_leave_shell"
+            },
+            "why": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "shell",
+            "why"
           ]
         },
         {
@@ -5504,7 +5525,7 @@
           ]
         },
         {
-          "description": "Answers [`ChromeMessage::AskToRunShell`] on the asking connection\nonly.",
+          "description": "Answers [`ChromeMessage::AskToRunShell`] and\n[`ChromeMessage::AskToLeaveShell`] on the asking connection only.",
           "type": "object",
           "properties": {
             "answer": {
@@ -5512,7 +5533,7 @@
             },
             "type": {
               "type": "string",
-              "const": "shell_may_run"
+              "const": "shell_settled"
             }
           },
           "required": [
@@ -9060,7 +9081,7 @@
       "description": "What came of a [`ShellQuestion`], for whoever asked it.",
       "oneOf": [
         {
-          "description": "The shell may run, or use what it asked for: the user agreed, now or\nbefore.",
+          "description": "The user agreed, now or before: the shell may run, may use what it asked\nfor, or is left for Domicile's own.",
           "type": "string",
           "const": "agreed"
         },
@@ -9070,7 +9091,7 @@
           "const": "declined"
         },
         {
-          "description": "The screen went away with no answer, so the shell may not.",
+          "description": "The screen went away with no answer, which changes nothing.",
           "type": "string",
           "const": "unanswered"
         }
@@ -9356,6 +9377,13 @@
         "starting": {
           "description": "Whether the desktop is starting, so no other shell is in use to keep.",
           "type": "boolean"
+        },
+        "taken_down": {
+          "description": "Why the shell was taken out of the gallery. Then this asks whether to\nstop using it, and for no permission.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

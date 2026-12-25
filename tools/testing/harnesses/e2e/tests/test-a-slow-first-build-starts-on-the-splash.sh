@@ -116,7 +116,7 @@ while True:
         while not os.path.exists("$WORK/user-says"):
             time.sleep(0.05)
         answer = open("$WORK/user-says").read().strip()
-        connection.sendall((json.dumps({"type": "shell_may_run", "answer": answer}) + "\n").encode())
+        connection.sendall((json.dumps({"type": "shell_settled", "answer": answer}) + "\n").encode())
     connection.close()
 COMPOSITOR
 chmod +x "$WORK/domicile-compositor"

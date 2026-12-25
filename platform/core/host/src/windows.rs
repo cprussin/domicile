@@ -703,6 +703,7 @@ impl Windows {
             | ChromeMessage::AnswerForApp { .. }
             | ChromeMessage::AskForWindow { .. }
             | ChromeMessage::AskToRunShell { .. }
+            | ChromeMessage::AskToLeaveShell { .. }
             | ChromeMessage::Spawn { .. }
             | ChromeMessage::Exec { .. }
             | ChromeMessage::SearchFiles { .. }

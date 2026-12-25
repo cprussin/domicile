@@ -240,6 +240,27 @@ describe(mountPage, () => {
     expect(sent).toEqual([["ready"]]);
   });
 
+  describe("about a shell that was taken down", () => {
+    const takenDown = "Version 3.1.0 sends what you copy to a server.";
+
+    it("says why, and switches to Manganese", async () => {
+      await ask({ firstUse: false, takenDown });
+      expect(
+        screen.getByText("because Harbor was taken down"),
+      ).toBeInTheDocument();
+      expect(heading("Stop using Harbor?")).toBeInTheDocument();
+      expect(screen.getByText(takenDown)).toBeInTheDocument();
+      await press("Switch to Manganese");
+      expect(sent.at(-1)).toEqual(["answer", [1, "agreed", []]]);
+    });
+
+    it("lets the user keep using it", async () => {
+      await ask({ firstUse: false, takenDown });
+      await press("Keep using it");
+      expect(sent.at(-1)).toEqual(["answer", [1, "declined"]]);
+    });
+  });
+
   describe("about a shell that has not run", () => {
     const permissions = [
       { permission: "screen", reason: "For the Record button" },

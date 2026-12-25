@@ -64,11 +64,11 @@ use domicile_launch::components::{
     perfetto as perfetto_path, project_of, version_file, Components,
 };
 use domicile_launch::compositor_socket::{
-    act_on_window, agents, ask_for_window, ask_to_run_shell, complete_shell, config_overrides,
-    configure_display, displays, emulate, forget_agent, global_shortcuts, idle_time, inputs,
-    launch, lock, monitors, open_link, power_displays, screen_record, screenshot, send_shell,
-    set_log_levels, set_shell_permission, shell_bindings, shell_commands, shells, shoot_desk,
-    status, stop_agent, theme, windows, CompositorError,
+    act_on_window, agents, ask_for_window, ask_to_leave_shell, ask_to_run_shell, complete_shell,
+    config_overrides, configure_display, displays, emulate, forget_agent, global_shortcuts,
+    idle_time, inputs, launch, lock, monitors, open_link, power_displays, screen_record,
+    screenshot, send_shell, set_log_levels, set_shell_permission, shell_bindings, shell_commands,
+    shells, shoot_desk, status, stop_agent, theme, windows, CompositorError,
 };
 use domicile_launch::config_check::check;
 use domicile_launch::config_notice::{ConfigNotice, DID_NOT_BUILD};
@@ -3113,7 +3113,7 @@ fn desktop(
         );
     }
 
-    telling_of_takedowns(Arc::clone(&switching), places.control.clone());
+    asking_about_takedowns(Arc::clone(&switching));
 
     // Watch the config's directory. On an edit to a module config, re-evaluate
     // it into the JSON the compositor watches, and if the config is also the
@@ -4471,6 +4471,27 @@ impl Switching {
         Ok(())
     }
 
+    /// Whether the desktop is on `shell`, also after a rebuild or an update.
+    fn runs(&self, shell: &ShellPackage) -> bool {
+        self.serving.shell().package.spec == shell.spec
+    }
+
+    /// Makes Domicile's own shell the desktop in place of `unwanted`, unless the
+    /// user switched away from that already.
+    fn leave(self: &Arc<Self>, unwanted: &ShellPackage) -> Result<(), String> {
+        if self.runs(unwanted) {
+            let ours = shell_named(DEFAULT_SHELL)?;
+            self.trials
+                .try_shell(&ours, DEFAULT_SHELL, &|| self.serving.shell(), &|page| {
+                    self.load_once(page).map_err(|why| why.to_string())
+                })?;
+            // Not kept, it is a trial like any other, with a card that says so.
+            self.keep().inspect_err(|_| self.show_the_card())
+        } else {
+            Ok(())
+        }
+    }
+
     /// Serves a new build of the config's shell, unless the user loaded, tries
     /// or kept another. It can land while the engine restarts after a crash.
     fn reconfigured(&self, page: &Shell) -> Result<Replaced, String> {
@@ -4871,36 +4892,37 @@ fn replacing_the_splash(
     });
 }
 
-/// Opens Settings on why the desktop's shell was taken out of the gallery, if
-/// it was, on a thread that looks for as long as the desktop runs.
-fn telling_of_takedowns(switching: Arc<Switching>, desktop: PathBuf) {
+/// Asks whether to stop using the desktop's shell if it was taken out of the
+/// gallery, on a thread that looks for as long as the desktop runs.
+fn asking_about_takedowns(switching: Arc<Switching>) {
     std::thread::spawn(move || {
         let mut takedowns = Takedowns::default();
         // Once the desktop is up and has a network.
         std::thread::sleep(Duration::from_secs(60));
         loop {
+            let running = switching.serving.shell().package;
             let checked = takedowns.check(
-                &switching.serving.shell().package.spec,
+                &running.spec,
                 &|| curl(takedown::INDEX).map(|fetched| fetched.body),
-                &|address| {
-                    let open = Request::Launch {
-                        command: ["domicile", "open", address].map(str::to_string).to_vec(),
-                        agent: None,
-                    };
-                    match ask(&desktop, &open, Some(ANSWER_WITHIN * 3))
-                        .map_err(|why| why.to_string())?
-                    {
-                        Response::Opened => Ok(()),
-                        Response::Refused { why } => Err(why),
-                        other => Err(format!(
-                            "the desktop answered {other:?} to opening {address}"
-                        )),
-                    }
+                &|why| {
+                    ask_to_leave_shell(
+                        &switching.compositor,
+                        &running,
+                        why,
+                        Duration::from_secs(1),
+                        &|| switching.runs(&running),
+                    )
+                    .map_err(|why| why.to_string())
+                },
+                &|| {
+                    switching.leave(&running).inspect_err(|why| {
+                        say_on_the_desk("Manganese did not become your desktop", why);
+                    })
                 },
             );
             if let Err(why) = checked {
                 launcher_log::warn(&format!(
-                    "cannot tell whether your shell was taken down: {why}"
+                    "a shell taken out of the gallery may still be your desktop: {why}"
                 ));
             }
             std::thread::sleep(takedown::EVERY);

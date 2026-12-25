@@ -27,11 +27,12 @@ not in the Extensions page or any extension list.
   - `domicile-settings shells/<shell>` opens one, and so does the website's
     `domicile-shell:<shell>` link. Any site can write that link, so it opens no
     other page and tries nothing by itself.
-  - A shell that was taken down says why and offers Manganese. The desktop
-    opens that page itself while such a shell is running
-    (`domicile_launch::takedown`). Above them are the
-  desktops [the assistant made](ASSISTANT.md#making-a-desktop), each with **Try
-  it** and **Show files**.
+  - A shell that was taken down says why and offers Manganese. While one is
+    running, the desktop also asks on
+    [its own screen](architecture/OWN-SCREEN.md#when-a-shell-is-taken-down).
+  - Above them are the desktops
+    [the assistant made](ASSISTANT.md#making-a-desktop), each with **Try it**
+    and **Show files**.
 - **Config pages:** Appearance, Displays, Keyboard, Touchpad & mouse,
   Power & lock, Apps, Privacy and Desktop options change the config
   ([SHELL-CONFIG.md](SHELL-CONFIG.md)). A change is written to the file as soon
