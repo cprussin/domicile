@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 #[derive(Debug, Default)]
 pub struct FileIndex {
     offered: BTreeSet<String>,
-    /// Seeded paths the walk has not yet found. [`FileIndex::built`] removes
+    /// Seeded paths the walk has not yet found. [`FileIndex::swept`] removes
     /// them. Files created during the walk are never in here, so they stay.
     unconfirmed: BTreeSet<String>,
     indexing: bool,
@@ -57,15 +57,26 @@ impl FileIndex {
         }
     }
 
-    /// Ends the walk and drops seeded paths it did not find.
+    /// Ends the walk and drops the seeded paths it `covered` but did not find.
     ///
     /// Always marks a change, since `indexing` flips even if no path did.
-    pub fn built(&mut self) {
-        for path in std::mem::take(&mut self.unconfirmed) {
-            self.offered.remove(&path);
-        }
+    pub fn built(&mut self, covered: impl Fn(&str) -> bool) {
+        self.swept(covered);
         self.indexing = false;
         self.news = true;
+    }
+
+    /// Drops the seeded paths that a finished walk of part of the home
+    /// `covered` but did not find.
+    pub fn swept(&mut self, covered: impl Fn(&str) -> bool) {
+        let (gone, unconfirmed): (BTreeSet<String>, BTreeSet<String>) =
+            std::mem::take(&mut self.unconfirmed)
+                .into_iter()
+                .partition(|path| covered(path));
+        self.unconfirmed = unconfirmed;
+        for path in gone {
+            self.news |= self.offered.remove(&path);
+        }
     }
 
     /// Adds a path that appeared on disk.

@@ -9,7 +9,8 @@
 //! read an immutable [`Offered`] snapshot, so they never wait for a walk.
 //!
 //! Walking a home directory blocks on disk for seconds, so it runs on its own
-//! thread instead of the Wayland event loop.
+//! thread instead of the Wayland event loop. A network drive in the home may
+//! block for good, so [`crate::drive_walks`] walks each on another.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -20,15 +21,18 @@ use domicile_config::Omit;
 use domicile_host::file_changes::{changes, Change};
 use domicile_host::file_index::FileIndex;
 use domicile_host::file_search::FileSearch;
+use domicile_host::home_drives::{drive_of, WithoutDrives};
 use domicile_host::home_walk::{walk, walk_within, Directory, RealDirectory};
 use domicile_host::home_watch::HomeWatcher;
 use domicile_host::index_file::{read, write, IndexFileError};
 use domicile_host::index_location::index_file;
 use tracing::{debug, error, warn};
 
+use crate::drive_walks::{DriveNews, DriveWalks, Mounts};
+
 /// How many walked paths are added to the index at a time. Small enough for an
 /// early launcher to fill in gradually, large enough to keep loop overhead low.
-const BATCH: usize = 2_000;
+pub const BATCH: usize = 2_000;
 
 /// How often to announce the index while a walk runs.
 ///
@@ -72,8 +76,18 @@ pub struct Offered {
 pub enum Heard {
     /// An event from the home directory watch.
     Filesystem(notify::Result<notify::Event>),
+    /// What the walk of a drive in the home found.
+    Drive(DriveNews),
     /// A config reload changed `files.omit`, which requires a new walk.
     Omitting(Omit),
+}
+
+/// The home an index is of, and where the index is kept.
+pub struct Kept {
+    /// The cache file, or `None` to walk the home from nothing every start.
+    pub at: Option<PathBuf>,
+    pub home: PathBuf,
+    pub mounts: Mounts,
 }
 
 /// Builds the index, caches it, and keeps it current. Runs on its own thread.
@@ -85,8 +99,11 @@ pub enum Heard {
 /// logged and skipped. Only an unreadable home returns, leaving the launcher
 /// with no list instead of a misleading empty one.
 pub fn keep_the_index(
-    home: PathBuf,
-    kept_at: Option<PathBuf>,
+    Kept {
+        at: kept_at,
+        home,
+        mounts,
+    }: Kept,
     mut omit: Omit,
     (told, heard): (Sender<Heard>, Receiver<Heard>),
     tell: impl Fn(Offered),
@@ -95,6 +112,7 @@ pub fn keep_the_index(
         debug!("nowhere to keep a file index, so every start walks the home");
     }
     let mut index = FileIndex::building(remembered(kept_at.as_deref()));
+    let mut drives = DriveWalks::new(home.clone(), mounts, told.clone());
 
     loop {
         // Announce the cached list before the walk, so a launcher opened early
@@ -119,13 +137,15 @@ pub fn keep_the_index(
         // Each walk gets a new watcher, so directories a new rule omits stop
         // being watched.
         let watched = watch_the_home(&home, told.clone());
+        drives.start(&omit);
+        let on_drives = drives.drives();
         let walked = match &watched {
             Some(watcher) => {
-                let walked = walk_the_home(&home, &omit, watcher, &mut index, &tell);
+                let walked = walk_the_home(&home, &omit, watcher, on_drives, &mut index, &tell);
                 report_unwatched(watcher);
                 walked
             }
-            None => walk_the_home(&home, &omit, &RealDirectory, &mut index, &tell),
+            None => walk_the_home(&home, &omit, &RealDirectory, on_drives, &mut index, &tell),
         };
         if !walked {
             return;
@@ -137,15 +157,13 @@ pub fn keep_the_index(
             return;
         };
 
-        match hold_it_current(
-            &heard,
-            &home,
-            &omit,
-            &watcher,
-            kept_at.as_deref(),
-            &mut index,
-            &tell,
-        ) {
+        let mut reading = Reading {
+            drives: &mut drives,
+            home: &home,
+            omit: &omit,
+            watcher: &watcher,
+        };
+        match hold_it_current(&heard, &mut reading, kept_at.as_deref(), &mut index, &tell) {
             Held::Lost => {
                 debug!("the kernel dropped filesystem events, so the home is being walked again");
             }
@@ -164,7 +182,7 @@ pub fn keep_the_index(
 ///
 /// Without a watcher the index is still walked but not kept current. The error
 /// is logged, not retried, since retrying would not fix the cause.
-fn watch_the_home(home: &Path, told: Sender<Heard>) -> Option<HomeWatcher> {
+pub fn watch_the_home(home: &Path, told: Sender<Heard>) -> Option<HomeWatcher> {
     match HomeWatcher::new(move |event| {
         // Fails only when the index thread has exited at shutdown.
         let _ = told.send(Heard::Filesystem(event));
@@ -182,7 +200,7 @@ fn watch_the_home(home: &Path, told: Sender<Heard>) -> Option<HomeWatcher> {
 }
 
 /// Logs one line for directories that were read but could not be watched.
-fn report_unwatched(watcher: &HomeWatcher) {
+pub fn report_unwatched(watcher: &HomeWatcher) {
     if let Some(unwatched) = watcher.unwatched() {
         error!(
             err = %unwatched.first, directories = unwatched.count,
@@ -193,7 +211,8 @@ fn report_unwatched(watcher: &HomeWatcher) {
     }
 }
 
-/// Fills the index from a walk of the home and announces progress.
+/// Fills the index from a walk of the home without its `drives`, and announces
+/// progress.
 ///
 /// Returns `false` if the home cannot be read. Errors below the home are
 /// handled by [`domicile_host::home_walk`].
@@ -201,11 +220,17 @@ fn walk_the_home(
     home: &Path,
     omit: &Omit,
     directory: &impl Directory,
+    drives: &[String],
     index: &mut FileIndex,
     tell: &impl Fn(Offered),
 ) -> bool {
     let omitted = |path: &str| omit.omits(path);
-    let mut walking = match walk(home, directory, &omitted) {
+    let without_drives = WithoutDrives {
+        directory,
+        drives,
+        home,
+    };
+    let mut walking = match walk(home, &without_drives, &omitted) {
         Ok(walking) => walking,
         Err(err) => {
             error!(
@@ -232,7 +257,7 @@ fn walk_the_home(
         }
     }
 
-    index.built();
+    index.built(|path| drive_of(path, drives).is_none());
     announce(index, tell);
     debug!(
         files = index.files().len(),
@@ -299,17 +324,24 @@ enum Held {
     Ended,
 }
 
-/// Applies watch events until the home must be walked again.
+/// How the home is read while its index is held current.
+struct Reading<'a> {
+    drives: &'a mut DriveWalks,
+    home: &'a Path,
+    omit: &'a Omit,
+    watcher: &'a HomeWatcher,
+}
+
+/// Applies watch events, and what the drives' walks find, until the home must
+/// be walked again.
 fn hold_it_current(
     heard: &Receiver<Heard>,
-    home: &Path,
-    omit: &Omit,
-    watcher: &HomeWatcher,
+    reading: &mut Reading,
     kept_at: Option<&Path>,
     index: &mut FileIndex,
     tell: &impl Fn(Offered),
 ) -> Held {
-    let omitted = |path: &str| omit.omits(path);
+    let omitted = |path: &str| reading.omit.omits(path);
     let mut written = Instant::now();
     while let Ok(first) = heard.recv() {
         // Gather a burst (a `git checkout` is thousands of events) so the
@@ -320,6 +352,9 @@ fn hold_it_current(
             heard.recv_timeout(SETTLE.min(left)).ok()
         }));
 
+        // A drive mounted since must not be read here either.
+        reading.drives.follow_new();
+        let mut walked_a_drive = false;
         let mut rescan = false;
         let mut omitting = None;
         for heard in gathered {
@@ -329,12 +364,20 @@ fn hold_it_current(
                 Heard::Omitting(new) => omitting = Some(new),
                 Heard::Filesystem(Ok(event)) => {
                     rescan |= event.need_rescan();
-                    for change in changes(&event, home, &omitted) {
+                    for change in changes(&event, reading.home, &omitted) {
                         match change {
-                            Change::Appeared(path) => {
-                                appeared(index, home, watcher, &omitted, path)
-                            }
+                            Change::Appeared(path) => appeared(index, reading, path),
                             Change::Vanished(path) => index.vanished(&path),
+                        }
+                    }
+                }
+                Heard::Drive(news) => {
+                    if reading.drives.is_current(&news) {
+                        index.found(news.found);
+                        if news.walked {
+                            let all = reading.drives.drives();
+                            index.swept(|path| drive_of(path, all) == Some(&news.drive));
+                            walked_a_drive = true;
                         }
                     }
                 }
@@ -346,11 +389,11 @@ fn hold_it_current(
             }
         }
 
-        report_unwatched(watcher);
+        report_unwatched(reading.watcher);
         announce(index, tell);
         // Refresh the cache so a long session does not leave it stale. See
         // `KEPT_FRESH`.
-        if written.elapsed() >= KEPT_FRESH {
+        if walked_a_drive || written.elapsed() >= KEPT_FRESH {
             write_it_down(kept_at, index);
             written = Instant::now();
         }
@@ -369,22 +412,51 @@ fn hold_it_current(
 /// inotify watches directories, not trees, so files created in a new directory
 /// before it is watched send no events (`mkdir -p a/b && touch a/b/c`, or a
 /// `mv` of a populated tree). A new directory is therefore walked through the
-/// watcher, which also watches it. Symlinks are not followed, matching the
-/// boot walk.
-fn appeared(
-    index: &mut FileIndex,
-    home: &Path,
-    watcher: &HomeWatcher,
-    omitted: &impl Fn(&str) -> bool,
-    path: String,
-) {
-    let directory = fs::symlink_metadata(home.join(&path)).is_ok_and(|found| found.is_dir());
-    if directory {
-        if let Ok(inside) = walk_within(home, &path, watcher, omitted) {
-            index.found(inside);
+/// watcher, which also watches it. One on a drive is walked by the drive's
+/// thread. Symlinks are not followed, matching the boot walk.
+fn appeared(index: &mut FileIndex, reading: &mut Reading, path: String) {
+    let Reading {
+        drives,
+        home,
+        omit,
+        watcher,
+    } = reading;
+    match drive_of(&path, drives.drives()).cloned() {
+        // The drive may have stopped answering since.
+        Some(drive) => drives.look_inside(&drive, path.clone()),
+        // A drive's own directory, which its walk reads.
+        None if drives.drives().contains(&path) => {}
+        None => {
+            let without_drives = WithoutDrives {
+                directory: *watcher,
+                drives: drives.drives(),
+                home,
+            };
+            index.found(looked_inside(
+                home,
+                &path,
+                &without_drives,
+                &|path: &str| omit.omits(path),
+            ));
         }
     }
     index.appeared(path);
+}
+
+/// Everything inside `path`: nothing, unless it is a directory.
+pub fn looked_inside(
+    home: &Path,
+    path: &str,
+    directory: &impl Directory,
+    omitted: &impl Fn(&str) -> bool,
+) -> Vec<String> {
+    let is_directory = fs::symlink_metadata(home.join(path)).is_ok_and(|found| found.is_dir());
+    if is_directory {
+        // Gone or unreadable since: it is offered without what it holds.
+        walk_within(home, path, directory, omitted).map_or_else(|_| Vec::new(), Iterator::collect)
+    } else {
+        Vec::new()
+    }
 }
 
 /// Sends a new [`Offered`] if the index changed since the last one.
@@ -411,13 +483,16 @@ mod tests {
     use std::os::unix::fs::symlink;
     use std::path::Path;
     use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+    use std::sync::Arc;
     use std::thread;
     use std::time::Duration;
 
     use domicile_config::Omit;
+    use domicile_host::home_walk::Directory;
     use notify::event::{CreateKind, EventKind};
 
-    use super::{keep_the_index, Heard, SETTLE};
+    use super::{keep_the_index, Heard, Kept, SETTLE};
+    use crate::drive_walks::Mounts;
 
     /// Timeout for an expected announcement.
     ///
@@ -568,6 +643,63 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_drive_that_never_answers_holds_back_only_its_own_files() {
+        let home = tempfile::tempdir().expect("a home to lay out");
+        fs::create_dir(home.path().join("NAS")).expect("the directory");
+        fs::write(home.path().join("NAS/film.mkv"), "").expect("the file");
+        fs::create_dir(home.path().join("Notes")).expect("the directory");
+        let (answer, answers) = channel::<()>();
+        let answers = std::sync::Mutex::new(answers);
+        let mounts = Mounts {
+            drives: Box::new(|_, _| vec!["NAS".to_string()]),
+            read: Arc::new(move |watcher, path| {
+                answers
+                    .lock()
+                    .expect("one drive")
+                    .recv()
+                    .expect("an answer");
+                watcher.read(path)
+            }),
+        };
+        let (announcements, go_on) = keeping_with(home.path(), mounts, channel::<Heard>());
+
+        assert_eq!(walked(&announcements, &go_on), ["NAS", "Notes"]);
+        fs::write(home.path().join("Notes/today.org"), "").expect("the file");
+        go_on.send(()).expect("the index goes on");
+        until(&announcements, &go_on, "Notes/today.org");
+
+        // Its files are offered once it answers.
+        answer.send(()).expect("the drive reads");
+        go_on.send(()).expect("the index goes on");
+        until(&announcements, &go_on, "NAS/film.mkv");
+    }
+
+    #[test]
+    fn a_drive_is_watched_and_what_a_new_directory_on_it_holds_is_offered() {
+        let home = tempfile::tempdir().expect("a home to lay out");
+        fs::create_dir(home.path().join("NAS")).expect("the directory");
+        fs::write(home.path().join("NAS/film.mkv"), "").expect("the file");
+        let elsewhere = tempfile::tempdir_in(home.path()).expect("a directory to move");
+        fs::create_dir_all(elsewhere.path().join("Photos/2026")).expect("the directory");
+        fs::write(elsewhere.path().join("Photos/2026/sea.jpg"), "").expect("the file");
+        let mounts = Mounts {
+            drives: Box::new(|_, _| vec!["NAS".to_string()]),
+            ..Mounts::real()
+        };
+        let (announcements, go_on) = keeping_with(home.path(), mounts, channel::<Heard>());
+
+        until(&announcements, &go_on, "NAS/film.mkv");
+        fs::rename(
+            elsewhere.path().join("Photos"),
+            home.path().join("NAS/Photos"),
+        )
+        .expect("the directory moves");
+        go_on.send(()).expect("the index goes on");
+
+        until(&announcements, &go_on, "NAS/Photos/2026/sea.jpg");
+    }
+
     /// Announcements (files, indexing) and the sender that resumes the index.
     type Keeping = (Receiver<(Vec<String>, bool)>, Sender<()>);
 
@@ -578,12 +710,25 @@ mod tests {
     }
 
     /// [`keeping`], hearing on a channel the test can also send to.
-    fn keeping_on(home: &Path, (told, heard): (Sender<Heard>, Receiver<Heard>)) -> Keeping {
+    fn keeping_on(home: &Path, channel: (Sender<Heard>, Receiver<Heard>)) -> Keeping {
+        keeping_with(home, Mounts::real(), channel)
+    }
+
+    /// [`keeping_on`], with drives of the test's in the home.
+    fn keeping_with(
+        home: &Path,
+        mounts: Mounts,
+        (told, heard): (Sender<Heard>, Receiver<Heard>),
+    ) -> Keeping {
         let (announced, announcements) = channel();
         let (go_on, resumed) = channel();
-        let home = home.to_path_buf();
+        let kept = Kept {
+            at: None,
+            home: home.to_path_buf(),
+            mounts,
+        };
         thread::spawn(move || {
-            keep_the_index(home, None, Omit::default(), (told, heard), move |offered| {
+            keep_the_index(kept, Omit::default(), (told, heard), move |offered| {
                 // Both fail only after the test has ended.
                 let _ =
                     announced.send((offered.search.find("", EVERY_ROW).files, offered.indexing));

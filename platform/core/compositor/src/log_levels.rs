@@ -157,6 +157,7 @@ const MODULES: [(Subsystem, &[&str]); 13] = [
             "kept_config",
             "theme_turnover",
             "watchers",
+            "drive_walks",
             "file_indexing",
             "log_levels",
         ],

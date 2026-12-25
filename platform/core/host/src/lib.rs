@@ -34,6 +34,7 @@ pub mod file_index;
 pub mod file_search;
 pub mod fresh_file;
 pub mod global_shortcuts;
+pub mod home_drives;
 pub mod home_walk;
 pub mod home_watch;
 pub mod idle_holds;
