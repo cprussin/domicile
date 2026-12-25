@@ -516,19 +516,23 @@ impl ChromeHub {
 
     /// The shells that run and those the user agreed to before.
     pub fn known_shells(&self) -> Vec<KnownShell> {
-        let running: Vec<ShellPackage> = self
-            .chromes
+        self.shell_permissions.known(&self.running_shells())
+    }
+
+    /// The shells whose pages are connected.
+    fn running_shells(&self) -> Vec<ShellPackage> {
+        self.chromes
             .lock()
             .unwrap()
             .iter()
             .filter_map(|chrome| chrome.shell.package().cloned())
-            .collect();
-        self.shell_permissions.known(&running)
+            .collect()
     }
 
-    /// Make a change from Settings, which holds at once.
+    /// Make a change from Settings. It holds at once, or once the user agrees
+    /// on Domicile's own screen.
     pub fn set_shell_permission(&self, change: &ShellPermissionChange) -> Result<(), String> {
-        let set = self.shell_permissions.set(change);
+        let set = self.shell_permissions.set(change, &self.running_shells());
         // One that was not saved holds too.
         self.tell_the_shell_what_it_may_use(change.shell());
         set

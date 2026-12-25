@@ -575,6 +575,14 @@ fn a_shell_drops_what_it_heard_of_a_part_the_user_takes_back() {
     };
     for permission in shell.permissions.clone().expect("a list") {
         switch(permission, true);
+        // The shell may have had it pressed, so the user is asked.
+        let id = page.hears(question).id;
+        page.say(&ChromeMessage::AnswerAboutShell {
+            id,
+            answer: ShellAnswer::Agreed {
+                allowed: vec![permission.to_string()],
+            },
+        });
         page.hears(|message| match message {
             HostMessage::ShellPermissions { allowed } => {
                 allowed.as_ref()?.contains(&permission).then_some(())

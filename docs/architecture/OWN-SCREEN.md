@@ -82,6 +82,9 @@ in line.
 - It drops a question once every page that asked it is gone.
 - It asks a running shell's question once. A no is kept as a yes is, and only
   Settings changes either.
+- While a shell that isn't Domicile's runs, a permission switched on in Settings
+  is asked about here too. The shell draws Settings' window, so it could have the
+  user press a switch they don't see.
 - It tells the browser of a yes (`shell_permissions`) before the page, so what
   the page does next is not refused. The browser keeps it for that page alone
   (`WhatTheUserAllows` in `domicile_shell_package.h`).

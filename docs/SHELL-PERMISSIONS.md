@@ -192,6 +192,8 @@ Settings › Privacy › **What shells can do** has the same switches, for the
 running shell and each other one the user agreed to run, and the folders they
 picked for each.
 
+- Your shell draws Settings' window, so while it runs, switching something on
+  asks the user again on Domicile's own screen. Switching off doesn't.
 - A change holds at once, with your shell running. Nothing tells it, so call
   `permissions.allows()` each time rather than keeping the answer.
 - A call for something switched off fails with `PermissionDenied`.

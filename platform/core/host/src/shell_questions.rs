@@ -32,6 +32,9 @@ use crate::shell_answers::{Answer, Answers, ShellAnswers};
 /// The page that asks, so its questions go when it does.
 pub type Asker = usize;
 
+/// Settings, which asks for no page: what it asks stays until it is answered.
+const SETTINGS: Asker = usize::MAX;
+
 /// Told what the user answered.
 pub type Settle = Box<dyn FnOnce(Settled) + Send>;
 
@@ -270,9 +273,17 @@ impl ShellPermissions {
         shells
     }
 
-    /// Make the user's `change` from Settings. One that can't be saved holds
-    /// until the desktop restarts.
-    pub fn set(&self, change: &ShellPermissionChange) -> Result<(), String> {
+    /// Make the user's `change` from Settings, with the `running` shells on the
+    /// desk. One that can't be saved holds until the desktop restarts.
+    ///
+    /// A shell draws Settings' window, so one that is not Domicile's could have
+    /// the user press a switch they don't see. While one runs, switching a
+    /// permission on asks on Domicile's own screen first.
+    pub fn set(
+        &self,
+        change: &ShellPermissionChange,
+        running: &[ShellPackage],
+    ) -> Result<(), String> {
         let mut state = self.0.lock().unwrap();
         let saved = match change {
             ShellPermissionChange::Switch {
@@ -283,6 +294,19 @@ impl ShellPermissions {
                 // An answer is also what lets a shell run unasked.
                 if !state.answers.shells().contains_key(shell) {
                     return Err(format!("{shell} is no shell you agreed to run"));
+                }
+                if *allowed && running.iter().any(|shell| !shell.bundled) {
+                    let name = running
+                        .iter()
+                        .find(|known| known.spec == *shell)
+                        .map_or_else(|| shell.clone(), name_of);
+                    let asked = AskedPermission {
+                        permission: permission.to_string(),
+                        reason: None,
+                    };
+                    let question = asks(shell.clone(), name, vec![asked]);
+                    state.question(SETTINGS, question, Box::new(|_| {}));
+                    return Ok(());
                 }
                 let answer = match allowed {
                     true => Answer::Allowed,
@@ -630,10 +654,15 @@ fn picked(answer: &PortalAnswer) -> Option<String> {
 
 /// A question about a running `shell`, before it has an id.
 fn about(shell: &ShellPackage, permissions: Vec<AskedPermission>) -> ShellQuestion {
+    asks(shell.spec.clone(), name_of(shell), permissions)
+}
+
+/// A question about the shell at `shell`, called `name`, before it has an id.
+fn asks(shell: String, name: String, permissions: Vec<AskedPermission>) -> ShellQuestion {
     ShellQuestion {
         id: 0,
-        name: name_of(shell),
-        shell: shell.spec.clone(),
+        name,
+        shell,
         first_use: false,
         starting: false,
         permissions,
@@ -1223,10 +1252,13 @@ mod tests {
         assert_eq!(known[0].folders, std::slice::from_ref(&given));
 
         desk.permissions
-            .set(&ShellPermissionChange::TakeFolder {
-                shell: harbor().spec,
-                folder: given,
-            })
+            .set(
+                &ShellPermissionChange::TakeFolder {
+                    shell: harbor().spec,
+                    folder: given,
+                },
+                &[harbor()],
+            )
             .expect_err("nowhere to save it");
         assert!(!desk.permissions.gave(&harbor(), &lake));
         assert!(desk.permissions.known(&[]).is_empty());
@@ -1285,9 +1317,10 @@ mod tests {
         desk.answer(id, agreed("screen"));
 
         // Nowhere to save it, which it says; it holds all the same.
-        let set = desk
-            .permissions
-            .set(&change(&shell.spec, Permission::Screen, false));
+        let set = desk.permissions.set(
+            &change(&shell.spec, Permission::Screen, false),
+            std::slice::from_ref(&shell),
+        );
         assert!(set.is_err_and(|why| why.starts_with("it holds until you restart")));
         assert!(!desk.permissions.allows(&shell, Permission::Screen));
         assert!(desk.permissions.known(&[shell])[0]
@@ -1298,10 +1331,56 @@ mod tests {
     #[test]
     fn settings_cannot_answer_for_a_shell_the_user_never_agreed_to() {
         let desk = desk();
-        let set = desk
-            .permissions
-            .set(&change("github:harbor/shell", Permission::Screen, true));
+        let set = desk.permissions.set(
+            &change("github:harbor/shell", Permission::Screen, true),
+            &[],
+        );
         assert!(set.is_err());
         assert_eq!(desk.permissions.known(&[]), []);
+    }
+
+    fn manganese() -> ShellPackage {
+        ShellPackage {
+            spec: "manganese".into(),
+            bundled: true,
+            ..harbor()
+        }
+    }
+
+    /// The desk of a user who agreed to run Harbor with nothing switched on.
+    fn desk_with_harbor() -> Desk {
+        let desk = desk();
+        let _ = desk.ask_to_run(&harbor());
+        let id = desk.on_the_screen().expect("asked").id;
+        desk.answer(id, ShellAnswer::Agreed { allowed: vec![] });
+        assert!(desk.on_the_screen().is_none());
+        desk
+    }
+
+    /// The shell draws Settings' window, so the press may not be meant.
+    #[test]
+    fn settings_asks_before_it_switches_on_what_a_shell_on_the_desk_may_have_pressed() {
+        let desk = desk_with_harbor();
+        let on = change(&harbor().spec, Permission::Files, true);
+        assert_eq!(desk.permissions.set(&on, &[harbor()]), Ok(()));
+        assert!(!desk.permissions.allows(&harbor(), Permission::Files));
+
+        // Whichever page goes, the question stays.
+        desk.permissions.withdraw(1);
+        let question = desk.on_the_screen().expect("a question");
+        assert_eq!(question.name, "Harbor");
+        assert_eq!(names(&question).collect::<Vec<_>>(), ["files"]);
+        desk.answer(question.id, agreed("files"));
+        assert!(desk.permissions.allows(&harbor(), Permission::Files));
+    }
+
+    #[test]
+    fn settings_switches_on_at_once_under_domiciles_own_shell() {
+        let desk = desk_with_harbor();
+        let on = change(&harbor().spec, Permission::Files, true);
+        // Nowhere to save it.
+        assert!(desk.permissions.set(&on, &[manganese()]).is_err());
+        assert!(desk.permissions.allows(&harbor(), Permission::Files));
+        assert!(desk.unchanged());
     }
 }
