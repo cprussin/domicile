@@ -294,6 +294,22 @@ fn a_browser_window_lists_the_views_it_holds() {
 }
 
 #[test]
+fn an_electron_apps_window_is_found_by_its_desktop_id() {
+    let mut host = Host::new();
+    host.windows.browser_windows(vec![BrowserWindow {
+        id: "5".into(),
+        title: "Claude".into(),
+        app_id: "claude-desktop".into(),
+        url: "app://claude/".into(),
+        private: false,
+        views: Vec::new(),
+    }]);
+
+    assert!(host.windows.has_a_browser_window("claude-desktop"));
+    assert!(!host.windows.has_a_browser_window("slack"));
+}
+
+#[test]
 fn a_browser_window_is_found_by_the_id_list_windows_gives_it() {
     // An agent names a window by the id list_windows gave it; the browser
     // knows the window by its own.
@@ -1364,6 +1380,24 @@ fn each_synced_submit_of_a_surface_gets_the_next_frame() {
     // Each surface counts its own.
     assert_eq!(host.windows.sync_frame(&popup), Some(1));
     assert_eq!(host.windows.sync_frame("app-nowhere"), None);
+}
+
+#[test]
+fn a_replaced_engine_starts_each_surface_at_frame_0() {
+    let mut host = Host::new();
+    let window = drawn(&mut host);
+    let (popup, _) = host
+        .windows
+        .popup_placed(&window, (12.0, 30.0), (180.0, 240.0), false)
+        .unwrap();
+    let before = host.windows.open_apps();
+    host.windows.sync_frame(&window);
+    host.windows.sync_frame(&popup);
+
+    host.windows.engine_replaced();
+
+    assert_eq!(host.windows.open_apps(), before);
+    assert_eq!(host.windows.sync_frame(&window), Some(1));
 }
 
 #[test]

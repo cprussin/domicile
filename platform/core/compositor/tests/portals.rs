@@ -18,7 +18,8 @@ use std::time::Duration;
 
 use domicile_eis::recorded::{a_client, a_receiver, Got, Saw};
 use domicile_protocol::{
-    ChromeMessage, Devices, HostMessage, PortalAnswer, PortalKind, RemoteDesktopDialog,
+    ChosenTrigger, ChromeMessage, Devices, HostMessage, PortalAnswer, PortalKind,
+    RemoteDesktopDialog,
 };
 use reis::ei;
 use reis::event::EiEvent;
@@ -43,6 +44,7 @@ const ACCESS: &str = "org.freedesktop.impl.portal.Access";
 const LOGOUT: u32 = 1;
 const REMOTE_DESKTOP: &str = "org.freedesktop.impl.portal.RemoteDesktop";
 const INPUT_CAPTURE: &str = "org.freedesktop.impl.portal.InputCapture";
+const GLOBAL_SHORTCUTS: &str = "org.freedesktop.impl.portal.GlobalShortcuts";
 const CLIPBOARD: &str = "org.freedesktop.impl.portal.Clipboard";
 const SESSION: &str = "/org/freedesktop/portal/desktop/session/1_9/remote";
 const TEXT: &str = "text/plain;charset=utf-8";
@@ -72,11 +74,15 @@ fn path(path: &str) -> ObjectPath<'_> {
     ObjectPath::try_from(path).expect("a path")
 }
 
-fn signals(connection: &Connection, member: &'static str) -> MessageStream {
+fn signals(
+    connection: &Connection,
+    interface: &'static str,
+    member: &'static str,
+) -> MessageStream {
     zbus::block_on(MessageStream::for_match_rule(
         MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
-            .interface(CLIPBOARD)
+            .interface(interface)
             .member(member)
             .build()
             .expect("a match rule"),
@@ -210,7 +216,7 @@ fn type_over_eis(socket: OwnedFd, key: u32) {
 
 /// Writes `copy` into every paste of the session's offer, as its application.
 fn write_each_paste(bus: &Bus, connection: &Connection, copy: &'static [u8]) {
-    let mut transfers = signals(connection, "SelectionTransfer");
+    let mut transfers = signals(connection, CLIPBOARD, "SelectionTransfer");
     let address = bus.address.clone();
     std::thread::spawn(move || {
         // Until the bus goes, at the end of the test.
@@ -339,6 +345,101 @@ fn capturing_past_the_left_edge(
     got
 }
 
+/// The far computer has the pointer from the edge on, so the drag ends there
+/// and the window at the edge gets nothing.
+#[test]
+fn a_drag_to_a_capturing_edge_drops_nothing() {
+    const BTN_LEFT: u32 = 0x110;
+    let bus = Bus::started();
+    let compositor = Compositor::started_on_a_bus(ONE_DISPLAY, &bus.address);
+    let mut chrome = compositor.chrome();
+    let mut from = compositor.client_with("from", &["--drag-out", "a word"]);
+    let from_app = focus(&mut chrome, "from");
+    let mut at_the_edge = compositor.client_with("at the edge", &["--take-drag", TEXT]);
+    let edge_app = focus(&mut chrome, "at the edge");
+    let _got = capturing_past_the_left_edge(&bus.client_once(BACKEND), &mut chrome);
+    let moved_to = |app_id: &str, x| ChromeMessage::PointerMotion {
+        app_id: app_id.to_string(),
+        x,
+        y: 10.0,
+        moved: true,
+    };
+    let bounds = |app_id: &str, x| ChromeMessage::SetAppBounds {
+        app_id: app_id.to_string(),
+        position: [x, 0.0],
+        size: [100.0, 100.0],
+    };
+    for said in [
+        bounds(&edge_app, 0.0),
+        bounds(&from_app, 200.0),
+        moved_to(&from_app, 10.0),
+        ChromeMessage::PointerButton {
+            app_id: from_app.clone(),
+            button: BTN_LEFT,
+            pressed: true,
+        },
+    ] {
+        chrome.say(&said).expect("the chrome socket takes input");
+    }
+    assert!(from.wait_for_trace("drag out handled", 1), "it drags");
+    chrome
+        .say(&moved_to(&edge_app, 10.0))
+        .expect("the chrome socket takes input");
+    assert!(
+        at_the_edge.wait_for_trace("drag action: ", 1),
+        "the window takes the drag"
+    );
+
+    chrome
+        .say(&moved_to(&edge_app, 0.0))
+        .expect("the chrome socket takes input");
+
+    assert!(
+        at_the_edge.wait_for_trace("drag left", 1),
+        "the drag never left; it traced:\n{}",
+        at_the_edge.trace()
+    );
+    assert!(!at_the_edge.trace().contains("drag dropped"));
+}
+
+#[test]
+fn a_letter_typed_past_a_capture_s_edge_goes_to_its_client() {
+    let bus = Bus::started();
+    let compositor = Compositor::started_on_a_bus(ONE_DISPLAY, &bus.address);
+    let mut chrome = compositor.chrome();
+    let _window = compositor.client("beside the edge");
+    let app_id = focus(&mut chrome, "beside the edge");
+    let got = capturing_past_the_left_edge(&bus.client_once(BACKEND), &mut chrome);
+    let key = |pressed, modifiers| ChromeMessage::Key {
+        app_id: app_id.clone(),
+        keycode: 30,
+        pressed,
+        modifiers,
+    };
+
+    for said in [
+        ChromeMessage::SetAppBounds {
+            app_id: app_id.clone(),
+            position: [0.0, 0.0],
+            size: [100.0, 100.0],
+        },
+        ChromeMessage::PointerMotion {
+            app_id: app_id.clone(),
+            x: 0.0,
+            y: 10.0,
+            moved: true,
+        },
+        key(true, Some(domicile_protocol::KeyModifiers::default())),
+        key(false, None),
+    ] {
+        chrome.say(&said).expect("the chrome socket takes input");
+    }
+
+    for expected in [Got::Emulating(1), Got::Key(30, true), Got::Key(30, false)] {
+        assert_eq!(got.recv_timeout(Duration::from_secs(10)), Ok(expected));
+    }
+}
+
 #[test]
 fn a_key_and_button_held_as_a_capture_starts_are_let_go_of_for_the_client() {
     const BTN_LEFT: u32 = 0x110;
@@ -396,6 +497,56 @@ fn a_key_and_button_held_as_a_capture_starts_are_let_go_of_for_the_client() {
             held_in.trace()
         );
     }
+}
+
+/// The compositor drops the releases themselves: the lock refuses them, and a
+/// new page never sends them.
+#[test]
+fn a_capture_client_s_keys_come_up_as_the_desk_locks_or_the_page_starts_again() {
+    const LEFT_META: u32 = 125;
+    let bus = Bus::started();
+    let compositor = Compositor::started_on_a_bus(ONE_DISPLAY, &bus.address);
+    let mut chrome = compositor.chrome();
+    let _held_in = compositor.client("held in");
+    let app_id = focus(&mut chrome, "held in");
+    let got = capturing_past_the_left_edge(&bus.client_once(BACKEND), &mut chrome);
+    let heard = || got.recv_timeout(Duration::from_secs(10));
+    let meta_down = ChromeMessage::Key {
+        app_id: app_id.clone(),
+        keycode: LEFT_META,
+        pressed: true,
+        modifiers: None,
+    };
+    for said in [
+        ChromeMessage::SetAppBounds {
+            app_id: app_id.clone(),
+            position: [0.0, 0.0],
+            size: [100.0, 100.0],
+        },
+        ChromeMessage::PointerMotion {
+            app_id: app_id.clone(),
+            x: 0.0,
+            y: 10.0,
+            moved: true,
+        },
+        meta_down.clone(),
+    ] {
+        chrome.say(&said).expect("the chrome socket takes input");
+    }
+    assert_eq!(heard(), Ok(Got::Emulating(1)));
+    assert_eq!(heard(), Ok(Got::Key(LEFT_META, true)));
+
+    let mut started_again = compositor.chrome();
+    assert_eq!(heard(), Ok(Got::Key(LEFT_META, false)));
+
+    started_again
+        .say(&meta_down)
+        .expect("the chrome socket takes input");
+    assert_eq!(heard(), Ok(Got::Key(LEFT_META, true)));
+    started_again
+        .say(&ChromeMessage::Lock)
+        .expect("the chrome socket takes a lock");
+    assert_eq!(heard(), Ok(Got::Key(LEFT_META, false)));
 }
 
 #[test]
@@ -466,6 +617,57 @@ fn a_remote_desktop_client_reaches_a_display_added_while_it_is_connected() {
     assert_eq!(displays_reached(), Some(2));
 }
 
+/// Its application can't write a paste any more, so the compositor does.
+#[test]
+fn a_remote_desktop_sessions_copy_pastes_after_the_session_ends() {
+    let bus = Bus::started();
+    let compositor = Compositor::started_on_a_bus(ONE_DISPLAY, &bus.address);
+    let mut chrome = compositor.chrome();
+    let connection = bus.client_once(BACKEND);
+    granted(&connection, &mut chrome, KEYBOARD_ONLY);
+    write_each_paste(&bus, &connection, b"from afar");
+    offer_text(&connection);
+    chrome
+        .wait_for(|message| {
+            matches!(message, HostMessage::Clipboard { entries }
+                if entries.first().is_some_and(|entry| entry.preview == "from afar"))
+        })
+        .expect("the application's copy reaches the shell's history");
+
+    close(&connection);
+
+    let mut pasting = compositor.client_with("pasting", &["--paste"]);
+    focus(&mut chrome, "pasting");
+    assert!(
+        pasting.wait_for_trace("clipboard: from afar", 1),
+        "it pasted:\n{}",
+        pasting.trace()
+    );
+}
+
+/// Offer text as the session's copy.
+fn offer_text(connection: &Connection) {
+    let offer = HashMap::from([("mime_types", Variant::from(vec![TEXT]))]);
+    call(
+        connection,
+        CLIPBOARD,
+        "SetSelection",
+        &(path(SESSION), offer),
+    );
+}
+
+/// End the session from the application's side.
+fn close(connection: &Connection) {
+    zbus::block_on(connection.call_method(
+        Some(BACKEND),
+        SESSION,
+        Some("org.freedesktop.impl.portal.Session"),
+        "Close",
+        &(),
+    ))
+    .expect("the session closes");
+}
+
 #[test]
 fn a_remote_desktop_session_shares_the_clipboard_both_ways() {
     let bus = Bus::started();
@@ -477,13 +679,7 @@ fn a_remote_desktop_session_shares_the_clipboard_both_ways() {
     // The application's copy, read into the history, which the browser pastes
     // with, and pasted by `wl-paste`.
     write_each_paste(&bus, &connection, b"from afar");
-    let offer = HashMap::from([("mime_types", Variant::from(vec![TEXT]))]);
-    call(
-        &connection,
-        CLIPBOARD,
-        "SetSelection",
-        &(path(SESSION), offer),
-    );
+    offer_text(&connection);
     chrome
         .wait_for(|message| {
             matches!(message, HostMessage::Clipboard { entries }
@@ -501,7 +697,7 @@ fn a_remote_desktop_session_shares_the_clipboard_both_ways() {
     assert_eq!(String::from_utf8_lossy(&pasted.stdout), "from afar");
 
     // `wl-copy`'s copy, read by the application.
-    let mut changes = signals(&connection, "SelectionOwnerChanged");
+    let mut changes = signals(&connection, CLIPBOARD, "SelectionOwnerChanged");
     let mut copying = compositor
         .command("wl-copy")
         .args(["--foreground", "--", "copied here"])
@@ -530,6 +726,92 @@ fn a_remote_desktop_session_shares_the_clipboard_both_ways() {
     copying.wait().expect("wl-copy is reaped");
 
     assert_eq!(read, "copied here");
+}
+
+/// Its release would come from the page that saw the press.
+#[test]
+fn a_global_shortcut_held_as_the_page_starts_again_ends() {
+    let bus = Bus::started();
+    let compositor = Compositor::started_on_a_bus(ONE_DISPLAY, &bus.address);
+    let mut chrome = compositor.chrome();
+    let connection = bus.client_once(BACKEND);
+    let mut pressed = signals(&connection, GLOBAL_SHORTCUTS, "Activated");
+    let mut let_go = signals(&connection, GLOBAL_SHORTCUTS, "Deactivated");
+    call(
+        &connection,
+        GLOBAL_SHORTCUTS,
+        "CreateSession",
+        &(
+            path("/r/1"),
+            path(SESSION),
+            "org.example.Talk",
+            Options::new(),
+        ),
+    );
+    let binding = {
+        let connection = connection.clone();
+        std::thread::spawn(move || {
+            call(
+                &connection,
+                GLOBAL_SHORTCUTS,
+                "BindShortcuts",
+                &(
+                    path("/r/2"),
+                    path(SESSION),
+                    vec![("talk", Options::new())],
+                    "",
+                    Options::new(),
+                ),
+            );
+        })
+    };
+    let asked = chrome
+        .wait_for(|message| {
+            matches!(message, HostMessage::PortalRequests { items, .. } if !items.is_empty())
+        })
+        .expect("the review reaches the chrome");
+    let HostMessage::PortalRequests { items, .. } = asked else {
+        unreachable!("the wait matched on this variant")
+    };
+    chrome
+        .say(&ChromeMessage::AnswerPortalRequest {
+            id: items[0].id,
+            answer: PortalAnswer::GlobalShortcuts {
+                triggers: vec![ChosenTrigger {
+                    id: "talk".into(),
+                    trigger: Some("Meta+t".into()),
+                }],
+            },
+        })
+        .expect("the chrome socket takes an answer");
+    binding.join().expect("BindShortcuts returned");
+    let bound = chrome
+        .wait_for(|message| {
+            matches!(message, HostMessage::PortalRequests { shortcuts, .. } if !shortcuts.is_empty())
+        })
+        .expect("the shortcut reaches the chrome");
+    let HostMessage::PortalRequests { shortcuts, .. } = bound else {
+        unreachable!("the wait matched on this variant")
+    };
+    chrome
+        .say(&ChromeMessage::AnswerPortalRequest {
+            id: shortcuts[0].id,
+            answer: PortalAnswer::Pressed,
+        })
+        .expect("the chrome socket takes a press");
+    zbus::block_on(pressed.next())
+        .expect("the bus is up")
+        .expect("the application hears the press");
+
+    let _started_again = compositor.chrome();
+
+    let (heard, hearing) = std::sync::mpsc::channel();
+    std::thread::spawn(move || heard.send(zbus::block_on(let_go.next())));
+    hearing
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the application hears the release")
+        .expect("the bus is up")
+        .expect("a signal");
 }
 
 #[test]

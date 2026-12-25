@@ -17,6 +17,8 @@ the detail, when there is one. Remove a gap when it's fixed.
   window (`DomicileHost.confinePointer`); a host compositor or the headless
   desk moves its own. Unaccelerated relative motion there is the accelerated
   motion, since only libinput on a console reports both.
+- **On a console, a keyboard's Num Lock light stays dark** while Num Lock is
+  on. It starts off.
 - **A chrome repaint damages the whole output.**
 - **Windows under a fullscreen window keep drawing,** so manganese can animate
   the fullscreen window back to its box.

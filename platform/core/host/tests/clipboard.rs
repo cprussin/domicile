@@ -91,16 +91,40 @@ fn the_oldest_row_falls_off_a_full_history() {
     assert_eq!(showing[REMEMBERED - 1], "copy 1");
 }
 
-/// A copy too big to keep is not recorded and does not evict anything.
+/// A copy too big to keep is not a row and does not evict anything.
 ///
 /// The selection still works; only reaching back for it later is lost.
 #[test]
-fn a_copy_too_big_to_keep_is_refused_and_disturbs_nothing() {
+fn a_copy_too_big_to_keep_is_refused_and_evicts_nothing() {
     let mut history = History::default();
     history.record(Contents::text("small"));
 
-    assert!(!history.record(Contents::text("x".repeat(LONGEST_COPY + 1))));
+    history.record(Contents::text("x".repeat(LONGEST_COPY + 1)));
+
     assert_eq!(previews(&history), vec!["small"]);
+}
+
+/// The shell opens the address on the clipboard from its preview, and one to
+/// sign in with is often longer than text needs to be recognized.
+#[test]
+fn an_address_is_previewed_whole() {
+    let address = format!(
+        "https://example.com/authorize?state={}",
+        "y".repeat(PREVIEW_CHARACTERS)
+    );
+    let mut history = History::default();
+
+    let words = format!("{address} is where to sign in");
+    history.record(Contents::text(words.as_str()));
+    history.record(Contents::text(address.as_str()));
+
+    assert_eq!(
+        previews(&history),
+        vec![
+            address,
+            words.chars().take(PREVIEW_CHARACTERS).collect::<String>()
+        ]
+    );
 }
 
 /// A long preview is truncated; the copied text is not.
@@ -450,6 +474,20 @@ fn removing_the_current_copy_leaves_nothing_on_the_clipboard() {
 
     assert_eq!(previews(&history), vec!["address"]);
     assert_eq!(current(&history), vec![false]);
+}
+
+/// A copy too big to keep is on the clipboard without a row, so no row is
+/// current, and removing the newest leaves the clipboard alone.
+#[test]
+fn no_row_is_current_after_a_copy_too_big_to_keep() {
+    let mut history = History::default();
+    history.record(Contents::text("address"));
+    let address = history.entries()[0].id;
+
+    assert!(history.record(Contents::text("x".repeat(LONGEST_COPY + 1))));
+
+    assert_eq!(current(&history), vec![false]);
+    assert_eq!(history.remove(address), Some(Removed::Earlier));
 }
 
 /// A row already gone removes nothing.

@@ -3,7 +3,7 @@
 //! Transfers are `crate::clipboard`'s.
 
 use std::os::fd::OwnedFd;
-use std::thread;
+use std::sync::Arc;
 
 use smithay::input::Seat;
 use smithay::wayland::{
@@ -30,15 +30,14 @@ use smithay::{
 use tracing::{debug, warn};
 use zbus::OwnedObjectPath;
 
-use domicile_host::clipboard::{
-    image_mime, text_mime, Contents, History, LONGEST_COPY, LONGEST_IMAGE,
-};
+use domicile_host::clipboard::{image_mime, text_mime, Contents, History, LONGEST_PASTE};
 use domicile_protocol::HostMessage;
 
 use crate::client_requests::ClientRequest;
 use crate::clipboard;
 use crate::engine::Clipboard;
 use crate::portals::Selection;
+use crate::transfers::Transfers;
 use crate::DomicileCompositor;
 
 /// The seat's two clipboards: the protocols that set and read them, what
@@ -91,10 +90,12 @@ pub struct Selections {
     /// Needed for the browser, which is not a Wayland client here and cannot be
     /// served by another client directly. It also serves Wayland clients
     /// pasting what the browser copied. See [`Clipboard`].
-    pub holding: [Option<Contents>; 2],
+    pub holding: [Option<Arc<Contents>>; 2],
     /// How many times each clipboard was replaced. A copy is read on a thread,
     /// and one read after the count moved on is dropped.
     pub replaced: [u64; 2],
+    /// The copies being read and written.
+    pub transfers: Transfers,
 }
 
 /// Both clipboards, in slot order.
@@ -221,6 +222,31 @@ fn read_as(offered: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// Read each type of one copy from the pipe its client writes.
+///
+/// A type that can't be read is logged and left out, so a slow image does not
+/// lose the text beside it. With none read the copy is empty, and the browser
+/// pastes nothing rather than the copy before it.
+fn read_offers(asked: Vec<(String, OwnedFd)>) -> Contents {
+    let mut offers = Vec::new();
+    for (mime, ours) in asked {
+        let text = text_mime(std::slice::from_ref(&mime)).is_some();
+        match clipboard::read_copy(ours, LONGEST_PASTE, clipboard::PATIENCE) {
+            // The client offered UTF-8 text and sent something else.
+            // Logged, not repaired: a repaired copy would differ from
+            // what was copied.
+            Ok(copied) if text && std::str::from_utf8(&copied).is_err() => {
+                warn!("a client offered text that is not UTF-8, so it is not read");
+            }
+            Ok(copied) => offers.push((mime, copied)),
+            Err(err) => {
+                warn!(%err, %mime, "a client offered the clipboard and did not hand it over");
+            }
+        }
+    }
+    Contents::from_offers(offers)
+}
+
 /// The slot index for `clipboard` in per-clipboard arrays.
 pub fn at(clipboard: Clipboard) -> usize {
     match clipboard {
@@ -244,12 +270,14 @@ impl DomicileCompositor {
                     Holder::Portal(session.clone()),
                 );
                 // Read like a client's copy, for the history and the browser.
+                self.selections.holding[at(Clipboard::Copy)] = None;
                 self.selections.replaced[at(Clipboard::Copy)] += 1;
                 self.selections.copying[at(Clipboard::Copy)] = read_as(&mime_types);
                 self.hub
                     .portals
                     .selection_changed(mime_types, Some(session));
             }
+            Selection::Ended { session } => self.outlive_the_portal_session(&session),
             // A copied screenshot is a copy like any other, so it is a row.
             Selection::Hold { contents } => {
                 if self.selections.history.record(contents.clone()) {
@@ -274,26 +302,42 @@ impl DomicileCompositor {
         }
     }
 
+    /// Serve what `session` copied, now that its application can't. A copy
+    /// that was not read goes with the session.
+    fn outlive_the_portal_session(&mut self, session: &OwnedObjectPath) {
+        let offered = current_data_device_selection_userdata(&self.seat)
+            .is_some_and(|held| matches!(&*held, Holder::Portal(holder) if holder == session));
+        if offered {
+            match self.selections.holding[at(Clipboard::Copy)].clone() {
+                Some(contents) => self.hold_on_the_clipboard(contents),
+                None => self.empty_the_clipboard(),
+            }
+        }
+    }
+
     /// Write a selection the compositor set into `fd`.
     ///
-    /// Written on a thread, since a client that stops reading would otherwise
-    /// block the Wayland thread. The deadline in `crate::clipboard` bounds the
-    /// thread. A portal session's offer is written by its application.
+    /// The deadline in `crate::clipboard` bounds the transfer. A portal
+    /// session's offer is written by its application.
     ///
     /// If nothing is held, the fd is dropped and the client reads EOF.
     fn serve_a_selection(&self, held: &Holder, mime_type: String, fd: OwnedFd) {
         match held {
             Holder::Desk(clipboard) => match self.selections.holding[at(*clipboard)]
                 .as_ref()
-                .and_then(|held| held.bytes(&mime_type))
+                .filter(|held| held.bytes(&mime_type).is_some())
             {
-                Some(bytes) => {
-                    let copy = bytes.to_vec();
-                    thread::spawn(move || {
-                        if let Err(err) = clipboard::write_copy(fd, &copy, clipboard::PATIENCE) {
+                Some(held) => {
+                    let held = Arc::clone(held);
+                    let started = self.selections.transfers.start(move || {
+                        let copy = held.bytes(&mime_type).expect("checked before the transfer");
+                        if let Err(err) = clipboard::write_copy(fd, copy, clipboard::PATIENCE) {
                             warn!(%err, "a client asked for the clipboard and did not take it");
                         }
                     });
+                    if let Err(err) = started {
+                        warn!(%err, "a client is pasting, and gets nothing");
+                    }
                 }
                 None => warn!(
                     ?clipboard,
@@ -316,11 +360,11 @@ impl DomicileCompositor {
         if clipboard == Clipboard::Copy && self.selections.history.record(contents.clone()) {
             self.tell_the_chromes_the_clipboard();
         }
-        self.hold(clipboard, Some(contents));
+        self.hold(clipboard, Some(Arc::new(contents)));
     }
 
     /// Replace what `clipboard` holds.
-    fn hold(&mut self, clipboard: Clipboard, contents: Option<Contents>) {
+    fn hold(&mut self, clipboard: Clipboard, contents: Option<Arc<Contents>>) {
         self.selections.replaced[at(clipboard)] += 1;
         self.selections.holding[at(clipboard)] = contents;
     }
@@ -354,7 +398,8 @@ impl DomicileCompositor {
     /// Put `contents` on the clipboard, served by the compositor: a restored
     /// history row or a copied screenshot. Wayland clients, portal sessions
     /// and the browser all paste it. The history is the caller's.
-    pub fn hold_on_the_clipboard(&mut self, contents: Contents) {
+    pub fn hold_on_the_clipboard(&mut self, contents: impl Into<Arc<Contents>>) {
+        let contents = contents.into();
         let mimes = contents.mimes();
         self.hold(Clipboard::Copy, Some(contents));
         set_data_device_selection(
@@ -394,9 +439,9 @@ impl DomicileCompositor {
         if let Some(session) = self.engine.as_ref() {
             session.set_clipboard(
                 clipboard,
-                &self.selections.holding[at(clipboard)]
-                    .clone()
-                    .unwrap_or_default(),
+                self.selections.holding[at(clipboard)]
+                    .as_deref()
+                    .unwrap_or(&Contents::default()),
             );
         }
     }
@@ -436,32 +481,18 @@ impl DomicileCompositor {
         }
         let hub = self.hub.clone();
         let replaced = self.selections.replaced[at(clipboard)];
-        thread::spawn(move || {
-            let mut offers = Vec::new();
-            for (mime, ours) in asked {
-                let text = text_mime(std::slice::from_ref(&mime)).is_some();
-                let longest = if text { LONGEST_COPY } else { LONGEST_IMAGE };
-                match clipboard::read_copy(ours, longest, clipboard::PATIENCE) {
-                    // The client offered UTF-8 text and sent something else.
-                    // Logged, not repaired: a repaired copy would differ from
-                    // what was copied.
-                    Ok(copied) if text && std::str::from_utf8(&copied).is_err() => {
-                        warn!("a client offered text that is not UTF-8, so it is not a row");
-                        return;
-                    }
-                    Ok(copied) => offers.push((mime, copied)),
-                    Err(err) => {
-                        warn!(%err, %mime, "a client offered the clipboard and did not hand it over");
-                        return;
-                    }
-                }
-            }
+        let started = self.selections.transfers.start(move || {
             hub.send_request(ClientRequest::ClipboardCopied {
                 clipboard,
-                contents: Contents::from_offers(offers),
+                contents: read_offers(asked),
                 replaced,
             });
         });
+        if let Err(err) = started {
+            warn!(%err, "a client copied, and its copy is not kept");
+            // Empty, so the browser doesn't paste the copy before it.
+            self.read_a_copy(clipboard, Contents::default(), replaced);
+        }
     }
 
     /// Ask whoever holds one clipboard to write it as `mime`, returning the end
@@ -512,7 +543,49 @@ impl DomicileCompositor {
 
 #[cfg(test)]
 mod tests {
-    use super::{at, clipboard_of, Clipboard, SelectionTarget, BOTH};
+    use std::fs::File;
+    use std::io::Write;
+    use std::os::fd::OwnedFd;
+    use std::thread;
+
+    use domicile_host::clipboard::{Contents, LONGEST_COPY, LONGEST_PASTE};
+
+    use super::{at, clipboard_of, read_offers, Clipboard, SelectionTarget, BOTH};
+
+    /// A client writing `bytes` as `mime`, and the end to read.
+    fn offer(mime: &str, bytes: Vec<u8>) -> (String, OwnedFd) {
+        let (ours, theirs) = crate::clipboard::pipe().expect("a pipe");
+        // The reader may hang up on a copy that is too long.
+        thread::spawn(move || drop(File::from(theirs).write_all(&bytes)));
+        (mime.into(), ours)
+    }
+
+    /// The history skips long text; the browser still pastes it.
+    #[test]
+    fn text_too_long_for_the_history_is_still_read() {
+        let long = "a".repeat(LONGEST_COPY + 1);
+
+        assert_eq!(
+            read_offers(vec![offer("text/plain", long.clone().into_bytes())]),
+            Contents::text(long)
+        );
+    }
+
+    #[test]
+    fn an_image_that_is_not_read_leaves_its_text() {
+        assert_eq!(
+            read_offers(vec![
+                offer("text/plain", b"cells".to_vec()),
+                offer("image/png", vec![0; LONGEST_PASTE + 1]),
+            ]),
+            Contents::text("cells")
+        );
+    }
+
+    #[test]
+    fn a_copy_that_is_not_read_is_empty() {
+        assert!(read_offers(vec![offer("text/plain", vec![0xff])]).is_empty());
+    }
 
     /// Smithay's selection targets map to the matching engine clipboards. A
     /// swap would be silent: Ctrl-C would land on the primary selection.

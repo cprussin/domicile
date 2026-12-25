@@ -281,6 +281,14 @@ impl DomicileCompositor {
             .is_some_and(|captures| captures.divert(seen, &self.desk()))
     }
 
+    /// Let go of the keys and buttons InputCapture clients hold, as
+    /// [`Self::release_pressed_keys`] does for the seat.
+    pub fn release_captured_input(&self) {
+        if let Some(captures) = &self.captures {
+            captures.let_go();
+        }
+    }
+
     /// Mark the window with keyboard focus as activated, and no other.
     ///
     /// Chromium treats `activated` as page focus. Without it, Electron windows
@@ -477,7 +485,7 @@ impl DomicileCompositor {
         keyboard.input_forward(self, key, state, serial, time, modifiers_changed);
     }
 
-    /// Hold the modifiers `said` names on the seat, and set Caps Lock as it
+    /// Hold the modifiers `said` names on the seat, and set the lock keys as it
     /// says.
     ///
     /// A key pressed while a page or a browser window had the keyboard never
@@ -485,11 +493,18 @@ impl DomicileCompositor {
     /// its next key.
     pub fn follow_the_modifiers(&mut self, said: KeyModifiers) {
         let keyboard = self.seat.get_keyboard().unwrap();
-        // Caps Lock first: a modifier can change what its key does.
-        if keyboard.modifier_state().caps_lock != said.caps_lock {
-            // A Caps Lock still down turns off as it comes up.
+        // The lock keys first: a modifier can change what their keys do.
+        let now = keyboard.modifier_state();
+        for (keysym, on, already) in [
+            (Keysym::Caps_Lock, Some(said.caps_lock), now.caps_lock),
+            (Keysym::Num_Lock, said.num_lock, now.num_lock),
+        ] {
+            if on.is_none_or(|on| on == already) {
+                continue;
+            }
+            // A lock key still down turns off as it comes up.
             if let Some(key) = self
-                .key_for(Keysym::Caps_Lock)
+                .key_for(keysym)
                 .filter(|key| !keyboard.pressed_keys().contains(&(key + 8).into()))
             {
                 self.inject_key(key, true);
@@ -606,8 +621,33 @@ impl DomicileCompositor {
         self.put_the_pointer_over(target);
     }
 
-    /// Release the held buttons as the desktop locks, which refuses their real
-    /// releases. Off every window first: a drag released over one drops there.
+    /// Take the user's pointer off every window.
+    pub fn the_pointer_leaves(&mut self) {
+        self.the_users_pointer_passes(None);
+        self.cancel_pinch();
+        self.cancel_swipe();
+        self.cast_pointer(None);
+        self.pointer.app = None;
+        self.pointer.cursor_surface = None;
+        self.pointer.surface = None;
+        self.offer_pointer_constraint();
+        let pointer = self.seat.get_pointer().unwrap();
+        let (serial, time) = (SERIAL_COUNTER.next_serial(), self.now_ms());
+        pointer.motion(
+            self,
+            None,
+            &MotionEvent {
+                location: (0.0, 0.0).into(),
+                serial,
+                time,
+            },
+        );
+        pointer.frame(self);
+    }
+
+    /// Release the held buttons where the user has not let go, as when the
+    /// desktop locks, a touch is canceled or a new page starts. Off every
+    /// window first: a drag released over one drops there.
     pub fn release_held_buttons_dropping_nothing(&mut self) {
         if !self.pointer.held_buttons.is_empty() {
             self.put_the_pointer_over(None);

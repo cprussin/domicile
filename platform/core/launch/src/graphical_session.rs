@@ -4,8 +4,8 @@
 //! only a session can start. [`name`] exports the desktop's name before any
 //! component starts, since the engine can D-Bus activate the portal frontend
 //! before the compositor is up. [`begin`] exports the rest of the desktop's
-//! environment and then starts [`TARGET`], so services started by it inherit
-//! that environment.
+//! environment and then [`start`] starts [`TARGET`], so services started by it
+//! inherit that environment.
 //! [`end`] stops the session and unsets the environment, so later services do
 //! not find a dead socket or display.
 //!
@@ -21,6 +21,7 @@
 use std::collections::HashMap;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use domicile_control::socket::VARIABLE;
 
@@ -69,7 +70,7 @@ pub fn name(manager: &zbus::Connection) -> Result<Vec<String>, zbus::Error> {
     Ok(before)
 }
 
-/// Exports the desktop's environment to `manager`, then starts [`TARGET`].
+/// Exports the desktop's environment to `manager`, before [`start`].
 ///
 /// Returns `before`, the variables [`name`] replaced, for [`end`]. Empty when
 /// they name this desktop's control socket.
@@ -95,8 +96,42 @@ pub fn begin(
         .map(|(name, value)| format!("{name}={value}"))
         .collect();
     call(manager, "SetEnvironment", &(assignments,))?;
-    call(manager, "StartUnit", &(TARGET, "replace"))?;
     Ok(earlier)
+}
+
+/// Starts [`TARGET`], unless the desktop has `ended`, which is held during each
+/// ask so that [`end`] comes after it.
+///
+/// A manager still stopping the last session refuses. It is asked again after
+/// `wait`, until `wait` returns false.
+pub fn start(
+    manager: &zbus::Connection,
+    ended: &Mutex<bool>,
+    wait: &mut dyn FnMut() -> bool,
+) -> Result<(), zbus::Error> {
+    loop {
+        let asked = {
+            let ended = ended.lock().expect("nothing panics holding it");
+            match *ended {
+                true => Ok(()),
+                false => call(manager, "StartUnit", &(TARGET, "replace")),
+            }
+        };
+        match asked {
+            Err(why) if still_stopping(&why) && wait() => {}
+            answered => return answered,
+        }
+    }
+}
+
+/// Whether [`start`] was refused because the last session is still stopping:
+/// [`end`]'s job can't be replaced.
+pub fn still_stopping(why: &zbus::Error) -> bool {
+    matches!(
+        why,
+        zbus::Error::MethodError(name, ..)
+            if *name == "org.freedesktop.systemd1.TransactionIsDestructive"
+    )
 }
 
 /// Ends the session of the desktop at `control`, which took it over from

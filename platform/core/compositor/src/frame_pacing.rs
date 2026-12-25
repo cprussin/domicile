@@ -184,16 +184,15 @@ impl DomicileCompositor {
         presented: Presented<PresentationFeedbackCallback>,
         shown: Option<engine::Shown>,
     ) {
+        let bounds = self
+            .by_surface
+            .iter()
+            .find(|(_, (id, _))| id == app_id)
+            .and_then(|(surface, _)| self.bounds_around(surface));
         let output = self
             .outputs
-            .iter()
-            .zip(
-                self.screens
-                    .entered_by(self.app_bounds.get(app_id).copied()),
-            )
-            .find(|(_, entered)| *entered)
-            .map(|(live, _)| &live.output)
-            .or_else(|| self.outputs.first().map(|live| &live.output));
+            .get(self.screens.synced_to(bounds))
+            .map(|live| &live.output);
         match (shown, output) {
             (Some(shown), Some(output)) => {
                 self.hub

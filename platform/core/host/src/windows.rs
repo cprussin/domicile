@@ -131,6 +131,15 @@ impl Windows {
         self.browser_windows.iter().any(|window| window.id == id)
     }
 
+    /// Whether the application with desktop id `app` has a browser window
+    /// open, as a web app or an Electron app on the engine does. The engine
+    /// lists none its app hid.
+    pub fn has_a_browser_window(&self, app: &str) -> bool {
+        self.browser_windows
+            .iter()
+            .any(|window| window.app_id == app)
+    }
+
     /// Whether the browser window with engine id `id` is private, or `None`
     /// when the engine listed none.
     pub fn browser_window_private(&self, id: &str) -> Option<bool> {
@@ -208,6 +217,16 @@ impl Windows {
         };
         *frame += 1;
         Some(*frame)
+    }
+
+    /// The engine was replaced, and the new one has every surface at frame 0.
+    pub fn engine_replaced(&mut self) {
+        for app in self.apps.values_mut() {
+            app.frame = 0;
+        }
+        for popup in self.popups.values_mut() {
+            popup.frame = 0;
+        }
     }
 
     /// A window drew its first frame. Returns the messages that announce it,

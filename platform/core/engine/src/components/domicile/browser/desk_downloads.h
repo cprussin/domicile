@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/observer_list.h"
 #include "base/observer_list_types.h"
@@ -39,9 +40,19 @@ class DeskDownloads final : public download::DownloadItem::Observer {
   DeskDownloads& operator=(const DeskDownloads&) = delete;
   ~DeskDownloads() override;
 
+  // Asks the user whether to keep a download that came unencrypted.
+  using AskToKeep =
+      base::RepeatingCallback<void(const download::DownloadItem& item,
+                                   base::OnceCallback<void(bool)> answered)>;
+
   // Lists `item`, which the page of browser window `window` started. `window`
   // is empty for a <webview> that is not a browser window.
-  void Add(download::DownloadItem* item, const std::string& window);
+  //
+  // Chrome holds an insecure download at its end until the user keeps it.
+  // `ask_to_keep` runs once for one, as soon as it has a place to go.
+  void Add(download::DownloadItem* item,
+           const std::string& window,
+           AskToKeep ask_to_keep);
 
   // The listed downloads, oldest first. See IsListed in download_list.h.
   std::vector<mojom::DownloadPtr> List() const;
@@ -58,6 +69,8 @@ class DeskDownloads final : public download::DownloadItem::Observer {
   struct Entry {
     raw_ptr<download::DownloadItem> item;
     std::string window;
+    // Null once it ran.
+    AskToKeep ask_to_keep;
     // Its file, once it finished.
     std::unique_ptr<DownloadFileWatch> file;
   };
@@ -65,6 +78,12 @@ class DeskDownloads final : public download::DownloadItem::Observer {
   // download::DownloadItem::Observer:
   void OnDownloadUpdated(download::DownloadItem* item) override;
   void OnDownloadDestroyed(download::DownloadItem* item) override;
+
+  // Asks whether to keep `item`, if it is insecure and was not asked about.
+  void AskIfInsecure(download::DownloadItem* item);
+
+  // Finishes insecure download `id` or cancels it, as the user said.
+  void Keep(const std::string& id, bool keep);
 
   // Watches the file of `item`'s entry, which finished. Watches again if its
   // path changed.

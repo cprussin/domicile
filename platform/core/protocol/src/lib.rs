@@ -890,7 +890,7 @@ fn is_frame_zero(frame: &u32) -> bool {
     *frame == 0
 }
 
-/// The modifiers held as a key went down or came up, and whether Caps Lock is
+/// The modifiers held as a key went down or came up, and which lock keys are
 /// on.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct KeyModifiers {
@@ -899,6 +899,9 @@ pub struct KeyModifiers {
     pub caps_lock: bool,
     pub ctrl: bool,
     pub logo: bool,
+    /// Unset by an engine that keeps no Num Lock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub num_lock: Option<bool>,
     pub shift: bool,
 }
 

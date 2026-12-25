@@ -5,6 +5,7 @@
 //! without a restart. See `docs/LOGGING.md`.
 
 use domicile_protocol::{LogLevels, Subsystem};
+use tracing_subscriber::filter::ParseError;
 use tracing_subscriber::{reload, EnvFilter, Registry};
 
 /// The modules under `src/` each subsystem covers. Every module is in exactly
@@ -62,6 +63,7 @@ const MODULES: [(Subsystem, &[&str]); 13] = [
             "foreign_toplevels",
             "configure_answers",
             "once_per_window",
+            "accepting",
             "clients",
             "client_requests",
             "activation",
@@ -136,7 +138,13 @@ const MODULES: [(Subsystem, &[&str]); 13] = [
     ),
     (
         Subsystem::Clipboard,
-        &["clipboard", "page_drag", "selections", "window_drag"],
+        &[
+            "clipboard",
+            "page_drag",
+            "selections",
+            "transfers",
+            "window_drag",
+        ],
     ),
     (Subsystem::Notifications, &["notifications", "bell", "tray"]),
     (Subsystem::Electron, &["electron_apps"]),
@@ -172,8 +180,9 @@ const MODULES: [(Subsystem, &[&str]); 13] = [
 ///
 /// `engine_pump` hears every engine event; its lines about other subsystems
 /// take these targets, so they follow those subsystems' levels.
-const TARGETS: [(Subsystem, &str); 8] = [
+const TARGETS: [(Subsystem, &str); 9] = [
     (Subsystem::Portals, "domicile_portal"),
+    (Subsystem::Agents, "domicile_agents"),
     (Subsystem::Input, "domicile_eis"),
     (Subsystem::Rendering, "domicile::engine::spike"),
     (Subsystem::Displays, "domicile::engine::displays"),
@@ -183,11 +192,20 @@ const TARGETS: [(Subsystem, &str); 8] = [
     (Subsystem::Clipboard, "domicile::engine::clipboard"),
 ];
 
-/// The filter for `levels`, over the `starting` one (`RUST_LOG`, or `info`).
+/// Targets whose warnings show at any levels: what must never happen unseen.
+const NOTICES: [&str; 1] = [domicile_agents::UNASKED];
+
+/// The filter [`directives`] and [`NOTICES`] make.
+pub fn filter(starting: &str, levels: &LogLevels) -> Result<EnvFilter, ParseError> {
+    let notices = NOTICES.map(|target| format!("{target}=warn")).join(",");
+    EnvFilter::try_new(format!("{},{notices}", directives(starting, levels)))
+}
+
+/// The directives for `levels`, over the `starting` one (`RUST_LOG`, or `info`).
 ///
 /// `all` applies to Domicile's own targets, not to Smithay or other crates,
 /// which keep their starting levels.
-pub fn directives(starting: &str, levels: &LogLevels) -> String {
+fn directives(starting: &str, levels: &LogLevels) -> String {
     let all = levels.all.into_iter().flat_map(|level| {
         ["domicile_compositor", "domicile"].map(|target| format!("{target}={}", level.name()))
     });
@@ -229,7 +247,7 @@ impl LogFilter {
 
     /// Logs at `levels` from now on.
     pub fn set(&self, levels: &LogLevels) -> Result<(), String> {
-        let filter = EnvFilter::try_new(directives(&self.starting, levels))
+        let filter = filter(&self.starting, levels)
             .map_err(|why| format!("the levels make no filter: {why}"))?;
         self.handle
             .reload(filter)
@@ -269,7 +287,7 @@ mod tests {
         };
         assert_eq!(
             directives("warn", &levels),
-            "warn,domicile_compositor::clipboard=trace,domicile_compositor::page_drag=trace,domicile_compositor::selections=trace,domicile_compositor::window_drag=trace,domicile::engine::clipboard=trace"
+            "warn,domicile_compositor::clipboard=trace,domicile_compositor::page_drag=trace,domicile_compositor::selections=trace,domicile_compositor::transfers=trace,domicile_compositor::window_drag=trace,domicile::engine::clipboard=trace"
         );
     }
 
@@ -295,6 +313,22 @@ mod tests {
             || tracing::enabled!(target: "domicile_portal_print", tracing::Level::TRACE),
         );
         assert!(heard);
+    }
+
+    #[test]
+    fn an_agent_let_in_unasked_shows_at_the_starting_levels() {
+        use tracing_subscriber::layer::SubscriberExt;
+
+        let filter = filter("error", &LogLevels::default()).expect("a filter");
+        let (notice, others) =
+            tracing::subscriber::with_default(Registry::default().with(filter), || {
+                (
+                    tracing::enabled!(target: domicile_agents::UNASKED, tracing::Level::WARN),
+                    tracing::enabled!(target: "domicile_agents", tracing::Level::WARN),
+                )
+            });
+        assert!(notice);
+        assert!(!others);
     }
 
     #[test]

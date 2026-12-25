@@ -1,6 +1,8 @@
 //! xdg-shell and xdg-activation: the windows and popups clients create, and what
 //! they ask of them.
 
+use std::mem::discriminant;
+
 use smithay::input::pointer::MotionEvent;
 use smithay::output::Output;
 use smithay::reexports::{
@@ -441,7 +443,7 @@ impl DomicileCompositor {
                 surface.wl_surface().clone(),
                 (app_id.clone(), Role::Toplevel(surface.clone())),
             );
-            self.unannounced.insert(app_id.clone());
+            self.unannounced.insert(app_id.clone(), Vec::new());
             self.foreign_toplevels.opened(&app_id, listing);
             self.toplevels.push((app_id, surface));
         }
@@ -559,12 +561,6 @@ impl DomicileCompositor {
         invitation.is_some_and(|token| self.xdg_activation_state.remove_token(&token))
     }
 
-    /// Tell the pages listening what a client asked of its window, and answer
-    /// with a configure of the states it has.
-    ///
-    /// The shell decides and sets states with `set_window_states`. xdg-shell
-    /// requires the configure even when nothing changed. Before the first
-    /// configure, that configure is the answer.
     /// Whether `serial` is the press `surface`'s client still holds, as
     /// `xdg_toplevel.move` and `resize` must name. If it is, the client loses
     /// the pointer: it is told the pointer left and gets no release, as sway
@@ -610,11 +606,26 @@ impl DomicileCompositor {
         true
     }
 
-    fn pass_on_a_window_request(&self, surface: &ToplevelSurface, request: WindowRequest) {
+    /// Tell the pages listening what a client asked of its window, and answer
+    /// with a configure of the states it has.
+    ///
+    /// The shell decides and sets states with `set_window_states`. xdg-shell
+    /// requires the configure even when nothing changed. Before the first
+    /// configure, that configure is the answer.
+    ///
+    /// A request made before the window's first frame waits until the shell has
+    /// heard of the window. Only the last of each kind is kept.
+    fn pass_on_a_window_request(&mut self, surface: &ToplevelSurface, request: WindowRequest) {
         // `None` for the chrome's own window, which is never announced.
         if let Some(app_id) = self.app_id_of(surface.wl_surface()) {
             debug!(%app_id, ?request, "a window request -> the shell");
-            self.hub.outbound.window_request(app_id, request);
+            match self.unannounced.get_mut(&app_id) {
+                Some(early) => {
+                    early.retain(|asked| discriminant(asked) != discriminant(&request));
+                    early.push(request);
+                }
+                None => self.hub.outbound.window_request(app_id, request),
+            }
         }
         if surface.is_initial_configure_sent() {
             surface.send_configure();

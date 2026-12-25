@@ -28,8 +28,12 @@ pub enum Heard {
     Built(Shell),
     /// A dev server is serving the shell, until it is stopped.
     Serving(Shell),
-    /// A config module was evaluated to this JSON file.
-    Evaluated(PathBuf),
+    /// A config module was evaluated to the JSON file `config`. `shell` is
+    /// whether it exports a `Shell`.
+    Evaluated {
+        config: PathBuf,
+        shell: bool,
+    },
     /// The build failed, with the builder's message.
     Failed(String),
     /// A build log line.
@@ -51,6 +55,7 @@ enum Line {
     },
     Evaluated {
         config: PathBuf,
+        shell: bool,
     },
     Serving {
         socket: PathBuf,
@@ -74,7 +79,7 @@ pub fn heard(line: &str) -> Heard {
             origins,
         }) => shell(root, module, ShellFiles::Directory, origins)
             .map_or_else(Heard::Failed, Heard::Built),
-        Ok(Line::Evaluated { config }) => Heard::Evaluated(config),
+        Ok(Line::Evaluated { config, shell }) => Heard::Evaluated { config, shell },
         Ok(Line::Serving {
             socket,
             module,

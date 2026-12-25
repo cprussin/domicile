@@ -15,11 +15,16 @@ pub const REMEMBERED: usize = 32;
 
 /// Longest text kept, in bytes, to bound memory.
 ///
-/// A larger copy still pastes from its client but is not added to history.
+/// A larger copy still pastes, up to [`LONGEST_PASTE`] in the browser, but is
+/// not added to history.
 pub const LONGEST_COPY: usize = 1024 * 1024;
 
 /// Largest image kept, in bytes. A screenshot of several monitors fits.
 pub const LONGEST_IMAGE: usize = 32 * 1024 * 1024;
+
+/// Longest text or image read from a client, in bytes, for the browser to
+/// paste. The history keeps less text: [`LONGEST_COPY`].
+pub const LONGEST_PASTE: usize = LONGEST_IMAGE;
 
 /// Most bytes the history holds. The oldest rows go first; the newest stays.
 pub const HELD_BYTES: usize = 128 * 1024 * 1024;
@@ -27,6 +32,11 @@ pub const HELD_BYTES: usize = 128 * 1024 * 1024;
 /// Characters of each copy sent to the shell as a preview. Restoring a copy
 /// always uses the full text. Enough to fill a few lines of a wide row.
 pub const PREVIEW_CHARACTERS: usize = 480;
+
+/// Characters of a copied web address sent to the shell. The shell opens the
+/// address from its preview, and one cut short opens another page. Links to
+/// sign in with run to thousands.
+pub const ADDRESS_CHARACTERS: usize = 16 * 1024;
 
 /// Text MIME types, preferred first.
 ///
@@ -208,13 +218,27 @@ impl Contents {
     /// The row a shell shows: the start of the text, else the image's size.
     fn preview(&self) -> String {
         match (&self.text, &self.image) {
-            (Some(text), _) => text.chars().take(PREVIEW_CHARACTERS).collect(),
+            (Some(text), _) => text.chars().take(previewed(text)).collect(),
             (None, Some(image)) => match png_size(image) {
                 Some((width, height)) => format!("Image, {width} × {height}"),
                 None => format!("Image ({})", image.mime),
             },
             (None, None) => String::new(),
         }
+    }
+}
+
+/// How many characters of `text` the shell is sent.
+fn previewed(text: &str) -> usize {
+    let text = text.trim();
+    let is_address = ["https://", "http://"].iter().any(|scheme| {
+        text.get(..scheme.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+    }) && !text.contains(char::is_whitespace);
+    if is_address {
+        ADDRESS_CHARACTERS
+    } else {
+        PREVIEW_CHARACTERS
     }
 }
 
@@ -242,8 +266,8 @@ pub struct History {
     /// Total entries ever taken, which is also the last id issued. Never
     /// reset, so a stale id never names a different row.
     taken: u32,
-    /// Whether the clipboard was emptied by removing the newest entry, so no
-    /// entry is what it holds.
+    /// Whether no entry is what the clipboard holds: the newest was removed,
+    /// which emptied it, or the last copy was not kept.
     cleared: bool,
 }
 
@@ -271,7 +295,8 @@ impl History {
     /// a drag, so a repeat of the newest entry returns `false`.
     pub fn record(&mut self, contents: Contents) -> bool {
         if contents.is_empty() || contents.too_big() {
-            false
+            // It is on the clipboard all the same, so no entry is.
+            !std::mem::replace(&mut self.cleared, true) && !self.entries.is_empty()
         } else {
             self.remember(contents)
         }

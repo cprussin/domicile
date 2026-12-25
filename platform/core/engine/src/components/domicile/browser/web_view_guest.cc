@@ -3879,7 +3879,50 @@ void WebViewGuest::OnDownloadCreated(content::DownloadManager* manager,
   if (content::DownloadItemUtils::GetWebContents(item) != guest_contents_) {
     return;
   }
-  DeskDownloads::Get().Add(item, window_id_);
+  DeskDownloads::Get().Add(item, window_id_,
+                           base::BindRepeating(&WebViewGuest::AskToKeep,
+                                               weak_factory_.GetWeakPtr()));
+}
+
+void WebViewGuest::AskToKeep(const download::DownloadItem& item,
+                             base::OnceCallback<void(bool)> answered) {
+  if (is_app_page()) {
+    // Electron saves an app's download however it came.
+    std::move(answered).Run(true);
+    return;
+  }
+  const base::FilePath& path = item.GetTargetFilePath();
+  waiting_to_keep_.emplace_back(
+      mojom::WebViewPrompt::New(
+          mojom::WebViewPromptKind::kFileInsecure,
+          url::Origin::Create(item.GetTabUrl()).GetURL(),
+          path.BaseName().AsUTF8Unsafe(),
+          std::vector<std::string>{path.AsUTF8Unsafe()}, std::string()),
+      std::move(answered));
+  if (!asking_to_keep_) {
+    AskToKeepNext();
+  }
+}
+
+void WebViewGuest::AskToKeepNext() {
+  asking_to_keep_ = !waiting_to_keep_.empty();
+  if (!asking_to_keep_) {
+    return;
+  }
+  auto [prompt, answered] = std::move(waiting_to_keep_.front());
+  waiting_to_keep_.pop_front();
+  AskPrompt(std::move(prompt),
+            base::BindOnce(
+                [](base::WeakPtr<WebViewGuest> guest,
+                   base::OnceCallback<void(bool)> answered, bool accepted, int,
+                   std::string) {
+                  std::move(answered).Run(accepted);
+                  // Posted: AskPrompt answers the prompt it replaces.
+                  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+                      FROM_HERE,
+                      base::BindOnce(&WebViewGuest::AskToKeepNext, guest));
+                },
+                weak_factory_.GetWeakPtr(), std::move(answered)));
 }
 
 void WebViewGuest::ManagerGoingDown(content::DownloadManager* manager) {

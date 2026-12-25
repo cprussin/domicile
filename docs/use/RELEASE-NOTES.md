@@ -157,6 +157,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - An app's open menu shows its new choice when the app switches between options, such as light and dark.
 - An app's menu shows one choice checked, not two, after the app switches between them itself.
 - Clicking an app's tray icon, such as Element's, shows its window right away instead of after half a second.
+- Clicking a notification from an app that has a window open no longer starts the app a second time.
 - An app's tray icon comes back after the session bus restarts.
 - An app's tray icon uses its high-resolution picture when it has one.
 - Claude desktop 18.19841.1 and later open again.
@@ -192,6 +193,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Dragging an image into another window drops the image, not its link.
 - Images, links and text drag from a page into native apps, such as ChatGPT's.
 - Text, links and files drag from one native app to another.
+- Something you drag with a finger in a native app is no longer dropped when the screen locks or you touch another window.
 - Ctrl+Shift+I and Ctrl+Shift+P work with Caps Lock on.
 - Typing `@prussin.net` or `what is example.com` in the launcher or an address bar searches for it, instead of opening a site.
 - Password managers such as Bitwarden offer a site's logins as soon as you click its login field.
@@ -206,11 +208,19 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Sites that notify often, such as Google Messages, keep their permission to show notifications.
 - Agents can press a page's buttons and checkboxes with Space.
 - A page that downloads several files at once asks where to save each, one after the other. Only the last was saved before.
+- Apps and games hear every mouse button, so you can aim with one and fire with another, and a button no longer sticks.
+- Clicking while you compose Japanese, Chinese or Korean no longer types the same text again.
+- Text you copy from a web page keeps its links, tables and formatting when you paste it into another page.
+- Num Lock works in web pages and the desktop's own text fields when you log in to Domicile directly, so the number pad types digits.
+- Downloads from `http://` sites, such as your router's, finish. Domicile asks before it saves one, since someone could have changed it on the way.
+- Allowing a site to edit a folder or file you open works: it used to be refused half of what you allowed.
 
 #### Windows
 
 - Meta+drag and Meta+right-drag move and resize windows reliably, including floating windows that hang onto another monitor.
 - Shift and other keys no longer stay held in an app after an input method opens.
+- With an input method running, the first Enter you press in an app you just opened from the launcher works.
+- With an input method running, a page hears a shortcut key such as `/` come up after it opened a text field.
 - Google Chrome and similar apps no longer freeze. [#2458](https://github.com/cprussin/domicile/issues/2458)
 - Windows no longer tear or show their popups a frame early.
 - After a graphics crash, app windows and every screen come back instead of staying blank.
@@ -223,6 +233,10 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - `domicile open --profile private` works right after the desktop starts.
 - A window that draws faster than your screen, such as a game, no longer keeps stale patches where it skipped a frame.
 - App popups that resize, such as Chrome's address bar suggestions, no longer look stretched.
+- After a graphics crash, app windows come back on the next reload if the desktop could not reach the new browser at first.
+- After a graphics crash, a window that had opened a menu no longer shows late.
+- An app that starts fullscreen, such as `foot --fullscreen`, opens fullscreen instead of as an ordinary window.
+- A tiled app that changes its own window size, such as a Slack huddle, no longer stays stretched after you switch to another window and back.
 - Press Escape while dragging a tab or tiled window to put it back. A tab drag the system cancels goes back too, and tab groups stay solid while merging.
 - Resizing a floating window past its smallest size, on a monitor scaled to 125% for example, no longer slides it along.
 - On a touchscreen, a finger drags windows, tabs, borders and floating videos all the way, and a second finger no longer takes the drag over.
@@ -243,6 +257,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Closing a dialog puts the keyboard back in the window it was for, instead of in another floating window.
 - Hiding the scratchpad over a fullscreen window puts the keyboard back in that window, instead of in a floating one hidden behind it.
 - Meta+Tab in a fullscreen window goes to a dialog over it and back, instead of to a floating window hidden behind it.
+- Apps that draw their window in parts, such as Firefox, stay sharp when you change a monitor's scale or move them to another monitor.
 
 #### Sharing and recording
 
@@ -252,6 +267,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Casting to a TV from Intel Haswell graphics, such as a Surface Pro 3, shows video instead of a blank screen.
 - Sharing an app's window or a monitor in a browser call no longer adds a "Screen cast sound" microphone, which the call could switch to and mute you.
 - Starting a new share no longer hangs every dialog.
+- Sharing or recording part of a window keeps showing the part you picked when the window moves to a monitor with another scale.
 - Closing a browser window while you pick what to share or screenshot no longer picks a different window.
 - Sharing part of a window shares the part you picked.
 - Picking one window to share with an app that takes several no longer shares the whole desk too.
@@ -268,7 +284,10 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Casting to a TV with the engine flag `--enable-native-gpu-memory-buffers` no longer restarts every 16 seconds.
 - On NixOS, the browser decodes video on your graphics card, and can encode casts there where the card's driver supports it.
 - Remote desktop apps can share the clipboard when you allow it.
+- After you copy something too big for the clipboard history, the copy before it can be picked again, and removing it no longer empties the clipboard.
+- What you copied on the far side of a remote desktop app still pastes in native apps after you disconnect.
 - Keyboard and mouse sharing apps, such as Input Leap, can cross the right and bottom edges of your screen, and a key or button held as you cross no longer sticks.
+- Dragging something to a screen edge shared with another computer no longer drops it on the window there.
 
 #### Agents on the web
 
@@ -283,6 +302,10 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 #### Desktop
 
+- An agent already using your desktop can't do anything on it while it's locked. It could still list your windows, change the theme and open pages. [Agents](AGENTS.md)
+- `domicile agent` on a locked desktop says it's locked, instead of that the desktop isn't answering.
+- A `domicile` command piped into one that stops reading, such as `domicile logs | head -1`, ends quietly instead of with a crash message.
+- `domicile status` names the agents using your desktop, instead of leaving a blank.
 - `domicile inhibit-idle` stops its command when it's stopped, instead of leaving the command running.
 - Intel Haswell graphics, such as a Surface Pro 3, show the desk instead of a black screen.
 - A key bound to a command that was not called, such as `nightLight` for `nightLight()`, no longer turns off `domicile send-shell`. The log names it, and any option `runManganese` doesn't have.
@@ -333,6 +356,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - The volume and brightness keys, your layout switch shortcut and Meta+Shift+Enter to lock work while the launcher is open.
 - Bar panels stay on their own screen and resize smoothly.
 - The launcher's preview of a folder with more than 200 files counts them all.
+- A network drive or sshfs folder you unmount and mount again is back in the launcher's file search.
 - After you press something in the top bar, typing goes to your window again without clicking it first.
 - `domicile send-shell keymap <name>` fails and lists your keymaps when none has that name, instead of doing nothing.
 - Small gray text in the bar's panels is brighter, so it reads over a bright wallpaper or page.
@@ -345,6 +369,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Screen readers and agents hear each bar panel's name, which window a title bar's buttons belong to, and which download or notification a button acts on.
 - Shift+Tab leaves the filter box when you pick several files.
 - Text files no app claims open in your text editor.
+- A very long copy from a native app, such as a big log, pastes in browser windows and Electron apps, instead of what you copied before it.
+- Meta+Shift+Space opens a long address you copied, such as a sign-in link, whole. It cut one off after 480 characters.
 - Printing some of an app's pages prints those pages, instead of the wrong ones or none, and a document with a very long title prints.
 - What an app asks for while the desktop is locked waits for you to unlock, so its name, icon and choices are all there.
 - Offline, the screenshot and screen sharing pickers show a plain icon for a site whose icon can't load, instead of a broken image.
@@ -359,6 +385,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Typing a name with an accent in a file dialog finds files that came from a Mac.
 - Saving works in an app that suggests a file name without a folder, which used to save nothing.
 - The screen blanks and locks again after the desktop portal service restarts while an app, such as a video player, kept it awake.
+- When the times for blanking and locking are far apart, both come on time after you use the desktop again, instead of minutes late.
 - Plugging in a monitor while the screens are off no longer keeps your computer busy until they wake.
 - A window squeezed to a few pixels, as on a monitor that shrinks, no longer freezes the desktop as it grows back.
 - An app like mpv no longer crashes when a monitor connects and disconnects quickly, as on a loose cable.
@@ -372,6 +399,9 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A sandboxed app, such as a Flatpak browser installing a web app, can add a launcher to your apps. It failed after you agreed.
 - Settings stays quick when your config's `shell` is a built `shell.js`, as in the NixOS example. Each change took up to half a second and ever more memory.
 - An app's print, account or shortcuts dialog no longer appears or stays up after the app gave up on it.
+- Push-to-talk held as the shell reloads ends, instead of leaving your microphone open.
+- Locking the desktop, or reloading the shell, while another computer has your keyboard and mouse no longer leaves Meta or Shift held down on it.
+- A remote desktop app you allowed before asks again when it wants more, such as the clipboard, instead of being refused without a word.
 - An app can change your wallpaper after the last picture's copy was deleted.
 - A startup command you type in Settings keeps its backslashes inside double quotes, such as `sh -c "printf 'done\n'"`.
 - Settings saves a color as you close its picker, and changing a setting no longer reorders your config file.
@@ -411,6 +441,11 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - If the browser crashes as the desktop starts, the desktop comes back instead of staying black.
 - If the desktop freezes for about 30 seconds, it restarts the part that froze by itself, instead of staying frozen.
 - With a mistake in your config, the desktop starts on the last settings that worked instead of not starting, at login and after a crash. If its shell or `domicile.tsx` does not build, the desktop starts on its own shell. At login, a notification says what to fix. [Configure](CONFIGURE.md#the-config-file)
+- A `domicile.ts` config with settings and no `Shell` starts on manganese, instead of on an error page.
+- Logging back in right after logging out no longer leaves the desktop without file dialogs, screen sharing and the apps you start at login.
+- With a mistake in your config, the desktop starts on the last settings that worked instead of not starting, at login and after a crash. If its shell or `domicile.tsx` does not build, the desktop starts on its own shell. A notification says what to fix. [Configure](CONFIGURE.md#the-config-file)
+- After you rename `domicile.json` to `domicile.tsx`, Settings no longer writes a second config beside it. With two configs, the desktop starts on the last settings that worked, instead of not starting, and a notification names the files. [Configure](CONFIGURE.md#a-config-module)
+- A keyboard layout that doesn't exist, such as a typo in Settings, says so in a notification instead of doing nothing until your next login, which then left out every setting you changed since.
 - A config can list keyboard layouts to switch between and also set how held keys repeat, instead of being refused.
 - The desktop's shortcuts, such as Meta+D, work on Russian, Greek, Hebrew, Arabic and other keyboard layouts without Latin letters.
 - In browser windows, Ctrl+L, Ctrl+F, Ctrl+R and the rest work on those layouts too, and Ctrl+0 works without Shift on a French or Czech one. So do shortcuts in History, Settings, Scanner, the launcher and the screenshot dialog.
@@ -427,6 +462,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - With automatic brightness on, pressing brightness up on a screen that is already full, as in the sun, no longer makes it dimmer in every other room.
 - Automatic brightness eases from the level another program set, such as `brightnessctl`, instead of jumping.
 - Right-clicking a tray icon whose app names a menu it doesn't have, such as Steam under Wine, opens the app's own menu instead of "Menu unavailable".
+- With Input Leap or Deskflow, what you type while the pointer is on the other computer goes there, instead of into the window here.
+- After the shell reloads or the browser restarts, a game holds the pointer again, the window under the pointer gets its own cursor back, and a mouse button you held doesn't stay down.
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl) & [yanbab](https://github.com/yanbab)
 

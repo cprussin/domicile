@@ -1050,6 +1050,67 @@ fn a_page_key_goes_to_the_input_method_and_back() {
     );
 }
 
+/// A launcher's field goes as Enter opens an app, before Enter comes up, and
+/// the engine tells the compositor of no release. The app's first Enter still
+/// types.
+#[test]
+fn a_key_held_as_a_page_field_goes_types_again() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut chrome = compositor.chrome();
+    let mut ime = a_composing_page(&compositor, &mut chrome);
+    a_browser_key(&mut chrome, true);
+    assert!(ime.waits_for("key(30, 1)", 1), "it heard {}", ime.said());
+
+    chrome
+        .say(&ChromeMessage::TextInput {
+            field: TextField::default(),
+        })
+        .expect("the chrome socket takes a field");
+    let stopped =
+        chrome.wait_for(|message| *message == HostMessage::InputMethod { composing: false });
+    assert!(stopped.is_ok(), "{}", compositor.complaint());
+    let (_editor, app_id) = a_focused_editor(&compositor, &mut chrome, "editor");
+    a_key(&mut chrome, &app_id, true);
+
+    assert!(
+        ime.waits_for("key(30, 1)", 2),
+        "the window's first press went nowhere; the input method heard {}\n{}",
+        ime.said(),
+        compositor.complaint()
+    );
+}
+
+/// A shortcut such as `/` opens a page's search field while it is down. The
+/// page had the press, so it gets the release, not the input method.
+#[test]
+fn a_key_held_as_a_page_field_opens_comes_up_in_the_page() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut chrome = compositor.chrome();
+    let ime = a_composing_page(&compositor, &mut chrome);
+
+    a_browser_key(&mut chrome, false);
+
+    let passed = chrome.wait_for(|message| {
+        matches!(message, HostMessage::KeyPassed { keycode, pressed: false, .. } if *keycode == EVDEV_KEY_A)
+    });
+    assert!(
+        passed.is_ok(),
+        "the page never heard its key come up; the input method heard {}\n{}",
+        ime.said(),
+        compositor.complaint()
+    );
+}
+
+/// `a` from a browser field while the input method composes, down or up.
+fn a_browser_key(chrome: &mut test_chrome::Chrome, pressed: bool) {
+    chrome
+        .say(&ChromeMessage::KeyForInputMethod {
+            keycode: EVDEV_KEY_A,
+            pressed,
+        })
+        .expect("the chrome socket takes a key");
+}
+
 /// With no input method, a page's key comes straight back, and the browser is
 /// never told to send keys to one.
 #[test]

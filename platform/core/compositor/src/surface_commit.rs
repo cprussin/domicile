@@ -399,7 +399,7 @@ impl DomicileCompositor {
             });
             // A buffer of no known kind is not shown, so it has no size.
             if let Some(size) = window_size(geometry, drawn) {
-                if self.unannounced.contains(app_id) {
+                if self.unannounced.contains_key(app_id) {
                     self.announce_a_new_window(app_id, toplevel, size);
                 } else {
                     self.tell_the_size(app_id, size);
@@ -598,7 +598,7 @@ impl DomicileCompositor {
         // no buffer before its window first draws, which hides nothing.
         if let (true, Committer::App(app_id)) = (unmapped, &committer) {
             match &role {
-                Role::Toplevel(toplevel) if !self.unannounced.contains(app_id) => {
+                Role::Toplevel(toplevel) if !self.unannounced.contains_key(app_id) => {
                     self.window_hid(app_id, toplevel);
                 }
                 Role::Popup(popup) => self.popup_hid(app_id, popup),

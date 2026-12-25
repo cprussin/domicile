@@ -65,6 +65,7 @@ use smithay::wayland::{
 };
 use tracing::{debug, error, info, warn};
 
+mod accepting;
 mod activation;
 mod agent_seats;
 mod anchors;
@@ -178,6 +179,7 @@ mod theme_turnover;
 mod thread_priority;
 mod timing_window;
 mod touch;
+mod transfers;
 mod tray;
 mod uploads;
 mod viewport;
@@ -192,6 +194,7 @@ mod windows;
 mod xdg_foreign;
 mod xdg_shell;
 
+use crate::accepting::{Accepting, Maker};
 use crate::dev_switches::dev_switch;
 use crate::engine_session::EngineSession;
 use crate::frame_callbacks::FrameCallbacks;
@@ -201,6 +204,7 @@ use crate::held_frames::HeldFrames;
 use crate::log_levels::LogFilter;
 use crate::presentations::Presentations;
 use crate::shm_upload::render_modifiers;
+use crate::transfers::Transfers;
 use crate::uploads::Uploads;
 
 use crate::chrome_connection::{bind_chrome_socket, serve_chrome};
@@ -237,6 +241,7 @@ use domicile_launch::arguments::arguments;
 use domicile_launch::handshake::{silence, Handshake, WAIT_FOR_A_PAGE};
 use domicile_launch::kept_lock::{LockKeeper, Starts};
 use domicile_launch::session::{publish, Session};
+use domicile_protocol::WindowRequest;
 use domicile_xdg::data_dirs::data_dirs;
 use smithay::backend::renderer::gles::GlesRenderer;
 
@@ -537,9 +542,10 @@ struct DomicileCompositor {
     /// Each window's last buffer, for a commit that attaches none but changes
     /// how it maps. See `surface_commit`.
     last_buffers: HashMap<String, LastBuffer>,
-    /// Windows that have not drawn yet, which the chromes have not heard of.
-    /// See `announce_a_new_window`.
-    unannounced: HashSet<String>,
+    /// Windows that have not drawn yet, which the chromes have not heard of,
+    /// each with what its client asked of it, for the shell to hear after the
+    /// window. See `announce_a_new_window`.
+    unannounced: HashMap<String, Vec<WindowRequest>>,
     /// Every announced surface's app id and role, kept in step with
     /// `toplevels`, `popups` and `subsurfaces`, so a commit finds its window
     /// without searching them.
@@ -712,8 +718,10 @@ fn start_logging() -> Result<LogFilter, Box<dyn std::error::Error>> {
         .ok()
         .filter(|directives| tracing_subscriber::EnvFilter::try_new(directives).is_ok())
         .unwrap_or_else(|| "info".to_string());
-    let (filter, handle) =
-        tracing_subscriber::reload::Layer::new(tracing_subscriber::EnvFilter::try_new(&starting)?);
+    let (filter, handle) = tracing_subscriber::reload::Layer::new(log_levels::filter(
+        &starting,
+        &domicile_protocol::LogLevels::default(),
+    )?);
     let stdout = std::io::stdout();
     let journal = domicile_log::journal::is_the_journal(stdout.as_fd());
     tracing_subscriber::registry()
@@ -1379,6 +1387,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             copying: [Vec::new(), Vec::new()],
             holding: [None, None],
             replaced: [0, 0],
+            transfers: Transfers::default(),
         },
         page_drag: page_drag::PageDrag::default(),
         window_drag: window_drag::WindowDrag::default(),
@@ -1441,7 +1450,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         shown: engine_damage::Shown::default(),
         size_limits: HashMap::new(),
         last_buffers: HashMap::new(),
-        unannounced: HashSet::new(),
+        unannounced: HashMap::new(),
         by_surface: HashMap::new(),
         first_frame_logged: OncePerWindow::default(),
         probes: Default::default(),
@@ -1542,9 +1551,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // Accept on the sockets bound above.
     let handle = event_loop.handle();
-    handle.insert_source(source, move |stream, _, data: &mut CalloopData| {
-        accept_app_client(data.display.handle(), stream, None);
-    })?;
+    handle.insert_source(
+        Accepting::new(source, Maker::Compositor),
+        move |stream, _, data: &mut CalloopData| {
+            accept_app_client(data.display.handle(), stream, None);
+        },
+    )?;
     handle.insert_source(chrome_source, move |stream, _, data: &mut CalloopData| {
         data.display
             .handle()
@@ -1756,7 +1768,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     // A config that fails to parse keeps the live one and is
                     // recorded as the last error.
-                    if let Err(err) = data.state.config.apply_watch(parsed) {
+                    let told = data.state.config.last_error().cloned();
+                    let applied = data.state.config.apply_watch(parsed);
+                    data.state.tell_of_a_config_mistake(told.as_ref(), &applied);
+                    if let Err(err) = applied {
                         tracing::error!(%err, "keeping the last config that parsed");
                         return;
                     }

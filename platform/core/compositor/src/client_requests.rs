@@ -501,9 +501,7 @@ impl ClientRequest {
                 stop_y: *stop_y,
             },
             ClientRequest::Key {
-                keycode,
-                pressed,
-                modifiers: None,
+                keycode, pressed, ..
             } => Seen::Key {
                 keycode: *keycode,
                 pressed: *pressed,
@@ -549,7 +547,7 @@ impl DomicileCompositor {
             self.page_drag_leaves();
             // The capture takes their releases.
             self.release_pressed_keys();
-            self.release_held_buttons();
+            self.release_held_buttons_dropping_nothing();
             return;
         }
         match event {
@@ -648,28 +646,7 @@ impl DomicileCompositor {
             ClientRequest::PointerConstrained { app_id, active } => {
                 self.page_constrained(&app_id, active);
             }
-            ClientRequest::PointerLeave => {
-                self.the_users_pointer_passes(None);
-                self.cancel_pinch();
-                self.cancel_swipe();
-                self.cast_pointer(None);
-                self.pointer.app = None;
-                self.pointer.cursor_surface = None;
-                self.pointer.surface = None;
-                self.offer_pointer_constraint();
-                let pointer = self.seat.get_pointer().unwrap();
-                let (serial, time) = (SERIAL_COUNTER.next_serial(), self.now_ms());
-                pointer.motion(
-                    self,
-                    None,
-                    &MotionEvent {
-                        location: (0.0, 0.0).into(),
-                        serial,
-                        time,
-                    },
-                );
-                pointer.frame(self);
-            }
+            ClientRequest::PointerLeave => self.the_pointer_leaves(),
             ClientRequest::PointerButton { button, pressed } => {
                 tracing::debug!(button, pressed, "pointer button -> client");
                 let state = if pressed {
@@ -831,7 +808,12 @@ impl DomicileCompositor {
                 if let Some(server) = self.hub.notifications.get() {
                     let pid = server.pid(id);
                     let token = activation::mint(&mut self.xdg_activation_state, pid, None);
-                    let windowed = pid.is_some_and(|pid| self.has_a_window(pid));
+                    // An Electron app on the engine draws browser windows.
+                    let windowed = pid.is_some_and(|pid| self.has_a_window(pid))
+                        || server.desktop_entry(id).is_some_and(|app| {
+                            let host = self.hub.host.lock().unwrap();
+                            host.windows.has_a_browser_window(&app)
+                        });
                     server.invoke(id, action, token, windowed);
                 }
             }
@@ -923,6 +905,8 @@ impl DomicileCompositor {
                 // desktop one page starting releases keys held through another.
                 // `held` is cleared on the same terms.
                 self.release_pressed_keys();
+                self.release_captured_input();
+                self.hub.portals.let_go_of_held_shortcuts();
                 self.tell_the_browser_if_composing();
                 // The new page has reported no boxes, so it has hidden
                 // nothing. One that never reports them would otherwise leave
@@ -935,6 +919,11 @@ impl DomicileCompositor {
                 // Catch up the new page on state it would otherwise only learn
                 // on the next change.
                 announce_open_apps(&self.hub);
+                // The page before this one said no release and no leave. The
+                // next motion enters the window again, which sends the new
+                // page its cursor and its pointer constraint.
+                self.release_held_buttons_dropping_nothing();
+                self.the_pointer_leaves();
                 // An empty clipboard is a valid message, so the normal
                 // broadcast works.
                 self.tell_the_chromes_the_clipboard();

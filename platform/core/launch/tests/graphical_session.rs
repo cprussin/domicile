@@ -3,7 +3,9 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use domicile_launch::graphical_session::{begin, end, name, SHUTDOWN, TARGET};
+use domicile_launch::graphical_session::{
+    begin, end, name, start, still_stopping, SHUTDOWN, TARGET,
+};
 use domicile_launch::notification::connected;
 
 /// A call the fake user manager received.
@@ -25,6 +27,7 @@ enum Refused {
     ZBus(zbus::Error),
     NoSuchUnit(String),
     JobTypeNotApplicable(String),
+    TransactionIsDestructive(String),
 }
 
 /// What the manager says to restarting the portal frontend.
@@ -39,6 +42,9 @@ struct Manager {
     heard: Arc<Mutex<Vec<Heard>>>,
     environment: Vec<String>,
     frontend: Frontend,
+    /// How many `StartUnit` calls are refused first, as while the last session
+    /// stops.
+    stopping: usize,
 }
 
 /// The bus daemon, which keeps an activation environment of its own.
@@ -79,12 +85,18 @@ impl Manager {
             .push(Heard::UnsetAndSetEnvironment(names, assignments));
     }
 
-    fn start_unit(&self, name: String, mode: String) -> zbus::OwnedObjectPath {
+    fn start_unit(&mut self, name: String, mode: String) -> Result<zbus::OwnedObjectPath, Refused> {
         self.heard
             .lock()
             .unwrap()
-            .push(Heard::StartUnit(name, mode));
-        zbus::OwnedObjectPath::try_from("/org/freedesktop/systemd1/job/1").unwrap()
+            .push(Heard::StartUnit(name.clone(), mode));
+        match self.stopping {
+            0 => Ok(zbus::OwnedObjectPath::try_from("/org/freedesktop/systemd1/job/1").unwrap()),
+            _ => {
+                self.stopping -= 1;
+                Err(Refused::TransactionIsDestructive(name))
+            }
+        }
     }
 
     fn stop_unit(&self, name: String, mode: String) -> zbus::OwnedObjectPath {
@@ -125,13 +137,22 @@ fn paired() -> (zbus::Connection, zbus::Connection, Arc<Mutex<Vec<Heard>>>) {
 fn paired_with(
     environment: &[&str],
 ) -> (zbus::Connection, zbus::Connection, Arc<Mutex<Vec<Heard>>>) {
-    paired_with_frontend(environment, Frontend::Restarts)
+    paired_with_manager(environment, Frontend::Restarts, 0)
 }
 
 /// The same, with the manager answering for the portal frontend as `frontend`.
 fn paired_with_frontend(
     environment: &[&str],
     frontend: Frontend,
+) -> (zbus::Connection, zbus::Connection, Arc<Mutex<Vec<Heard>>>) {
+    paired_with_manager(environment, frontend, 0)
+}
+
+/// The same, with the manager refusing the first `stopping` starts.
+fn paired_with_manager(
+    environment: &[&str],
+    frontend: Frontend,
+    stopping: usize,
 ) -> (zbus::Connection, zbus::Connection, Arc<Mutex<Vec<Heard>>>) {
     let (theirs, ours) = UnixStream::pair().unwrap();
     let heard = Arc::new(Mutex::new(Vec::new()));
@@ -156,6 +177,7 @@ fn paired_with_frontend(
                             heard,
                             environment,
                             frontend,
+                            stopping,
                         },
                     )
                     .build(),
@@ -216,6 +238,7 @@ fn a_desk_that_is_the_session_is_said_before_the_session_starts() {
         &[],
     )
     .unwrap();
+    start(&client, &Mutex::new(false), &mut || false).unwrap();
     assert_eq!(
         *heard.lock().unwrap(),
         [
@@ -228,6 +251,33 @@ fn a_desk_that_is_the_session_is_said_before_the_session_starts() {
             Heard::StartUnit(TARGET.into(), "replace".into()),
         ]
     );
+}
+
+#[test]
+fn a_session_starts_once_the_last_one_has_stopped() {
+    let starts = |heard: &Mutex<Vec<Heard>>| heard.lock().unwrap().len();
+    let ended = Mutex::new(false);
+
+    let (_server, client, heard) = paired_with_manager(&[], Frontend::Restarts, 2);
+    start(&client, &ended, &mut || true).unwrap();
+    assert_eq!(starts(&heard), 3);
+
+    let (_server, client, heard) = paired_with_manager(&[], Frontend::Restarts, 2);
+    let refused = start(&client, &ended, &mut || false).expect_err("it is given up on");
+    assert!(still_stopping(&refused), "{refused}");
+    assert_eq!(starts(&heard), 1);
+}
+
+#[test]
+fn a_desk_that_ended_starts_no_session() {
+    let (_server, client, heard) = paired_with_manager(&[], Frontend::Restarts, 2);
+    let ended = Mutex::new(false);
+    start(&client, &ended, &mut || {
+        *ended.lock().unwrap() = true;
+        true
+    })
+    .unwrap();
+    assert_eq!(heard.lock().unwrap().len(), 1);
 }
 
 #[test]

@@ -5,6 +5,7 @@
 #define COMPONENTS_DOMICILE_BROWSER_WEB_VIEW_GUEST_H_
 
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <memory>
 #include <optional>
@@ -1425,6 +1426,12 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Lists each download this page starts on the desk. See DeskDownloads.
   void OnDownloadCreated(content::DownloadManager* manager,
                          download::DownloadItem* item) override;
+
+  // Asks whether to keep this page's download `item`, which came unencrypted.
+  // One at a time: a newer prompt would answer the older one no.
+  void AskToKeep(const download::DownloadItem& item,
+                 base::OnceCallback<void(bool)> answered);
+  void AskToKeepNext();
   void ManagerGoingDown(content::DownloadManager* manager) override;
 
   // zoom::ZoomObserver:
@@ -1786,6 +1793,13 @@ class WebViewGuest : public mojom::WebViewGuest,
   // or 0 for none. See AskToSignIn.
   int last_sign_in_ = 0;
   int open_sign_in_ = 0;
+
+  // The downloads that wait to be asked about, and whether one is asked now or
+  // about to be. See AskToKeep.
+  std::deque<
+      std::pair<mojom::WebViewPromptPtr, base::OnceCallback<void(bool)>>>
+      waiting_to_keep_;
+  bool asking_to_keep_ = false;
 
   // The same for AskPrompt.
   int last_prompt_ = 0;

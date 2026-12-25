@@ -744,6 +744,64 @@ fn a_lock_the_page_takes_holds_the_pointer_for_the_client() {
         .expect("the pointer leaving withdraws the offer");
 }
 
+/// A page that starts over, as after a shell reload or an engine restart,
+/// holds no lock and no button. The client is told both ended and the pointer
+/// left, so the next motion enters it and offers its lock again.
+#[test]
+fn a_new_page_takes_the_pointer_afresh() {
+    const BTN_LEFT: u32 = 0x110;
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let mut client = compositor.client_with("app", &["--constrain-pointer", "lock"]);
+    let app = an_app_under_the_pointer(&mut chrome);
+    let offer = HostMessage::AppPointerConstraint {
+        app_id: app.clone(),
+        constraint: Some(PointerConstraint::Lock),
+        region: None,
+    };
+    chrome
+        .wait_for(|message| *message == offer)
+        .expect("the lock is offered to the page");
+    say(
+        &mut chrome,
+        ChromeMessage::PointerConstrained {
+            app_id: app.clone(),
+            active: true,
+        },
+    );
+    say(
+        &mut chrome,
+        ChromeMessage::PointerButton {
+            app_id: app.clone(),
+            button: BTN_LEFT,
+            pressed: true,
+        },
+    );
+    assert!(client.wait_for_trace(&format!(", {BTN_LEFT}, 1)"), 1));
+
+    drop(chrome);
+    let mut reloaded = compositor.chrome();
+    for ended in [&format!(", {BTN_LEFT}, 0)"), ".unlocked()"] {
+        assert!(
+            client.wait_for_trace(ended, 1),
+            "`{ended}` never came; it traced:\n{}",
+            client.trace()
+        );
+    }
+    say(
+        &mut reloaded,
+        ChromeMessage::PointerMotion {
+            app_id: app,
+            x: 11.0,
+            y: 11.0,
+            moved: true,
+        },
+    );
+    reloaded
+        .wait_for(|message| *message == offer)
+        .expect("the lock is offered to the new page");
+}
+
 /// A confinement is offered and told the same way, and the pointer still
 /// moves for its client. The page answering for a window it was not offered
 /// is dropped.
@@ -1019,6 +1077,32 @@ fn a_keymap_the_reload_cannot_compile_leaves_the_desktop_typing() {
     );
 }
 
+/// A layout xkb does not know, as mistyped in Settings, is said on the desktop,
+/// until the keyboard is one that works.
+#[test]
+fn a_keyboard_layout_that_does_not_exist_is_said_on_the_desktop() {
+    let said = |message: &HostMessage| match message {
+        HostMessage::Notifications { items } => Some(
+            items
+                .iter()
+                .any(|shown| shown.summary == "No such keyboard layout"),
+        ),
+        _ => None,
+    };
+    let compositor = Compositor::started_with(A_DVORAK_KEYBOARD);
+    let mut chrome = compositor.chrome();
+
+    compositor.reconfigure(A_KEYBOARD_XKB_HAS_NEVER_HEARD_OF);
+    chrome
+        .wait_for(|message| said(message) == Some(true))
+        .expect("the desktop says the layout does not exist");
+
+    compositor.reconfigure(A_DVORAK_KEYBOARD);
+    chrome
+        .wait_for(|message| said(message) == Some(false))
+        .expect("the notification goes once the layout is fixed");
+}
+
 /// A keymap the chrome was sent, compiled as the browser compiles it.
 ///
 /// The text itself varies by libxkbcommon version: 1.12 writes keysyms as hex
@@ -1094,6 +1178,19 @@ fn a_pinch_ignores_another_sender_and_cancels_when_the_pointer_leaves() {
     let compositor = Compositor::started_with(ONE_DISPLAY);
     let (mut chrome, mut client, app) = a_client_being_typed_at(&compositor);
     let mut other = compositor.chrome();
+    // Its hello takes the pointer off the window.
+    other
+        .wait_for(|message| matches!(message, HostMessage::AppAppeared { .. }))
+        .expect("the other page is told of the window");
+    say(
+        &mut chrome,
+        ChromeMessage::PointerMotion {
+            app_id: app.clone(),
+            x: 10.0,
+            y: 10.0,
+            moved: true,
+        },
+    );
     let begin = serde_json::from_value(serde_json::json!({
         "type": "pointer_pinch", "app_id": app, "phase": "begin",
         "device": 7, "time": 10, "fingers": 2,

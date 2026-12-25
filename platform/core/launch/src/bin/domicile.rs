@@ -62,6 +62,7 @@ use domicile_launch::compositor_socket::{
     CompositorError,
 };
 use domicile_launch::config_check::check;
+use domicile_launch::config_notice::{ConfigNotice, DID_NOT_BUILD};
 use domicile_launch::config_path::{config_file, ConfigFile};
 use domicile_launch::config_shell::shell_in;
 use domicile_launch::config_watch;
@@ -112,8 +113,9 @@ use domicile_launch::restart::{
     keep_a_desktop_up, keep_the_parts_up, restarts, Attempt, BothDown, Ending, PartAttempt, Policy,
     Started, CLEANLY,
 };
-use domicile_launch::serving::{serve, serve_in_place_of, Replaced, Serving};
+use domicile_launch::serving::{serve, serve_in_place_of, serve_the_configs, Replaced, Serving};
 use domicile_launch::session::Session;
+use domicile_launch::settings_files::settings_files;
 use domicile_launch::shell_manifest::origins_in;
 use domicile_launch::shell_path::{Shell, ShellFiles};
 use domicile_launch::shell_source::{shell_source, ShellSource, DEFAULT_SHELL};
@@ -181,6 +183,10 @@ const FOCUS_WITHIN: Duration = Duration::from_secs(5);
 /// the terminal rather than a timeout.
 const EMULATE_WITHIN: Duration = Duration::from_secs(6);
 
+/// How long the last session may take to stop: past the 90 s systemd gives a
+/// service.
+const STOPS_WITHIN: Duration = Duration::from_secs(120);
+
 /// How long a first build may take before the splash shows. A cached build
 /// answers well within it, so the desk starts on its shell.
 const SPLASH_AFTER: Duration = Duration::from_millis(500);
@@ -194,6 +200,27 @@ const FETCH_WITHIN: &str = "30";
 /// Fits a typical config error (about six lines) without repeating a whole
 /// panic backtrace.
 const WORTH_REPEATING: usize = 20;
+
+/// Prints a command's answer to stdout. A reader that has seen enough, such as
+/// `head`, ends the command quietly. The standard macros panic instead.
+fn print_or_end(said: std::fmt::Arguments) {
+    match std::io::stdout().write_fmt(said) {
+        Ok(()) => {}
+        Err(why) if why.kind() == std::io::ErrorKind::BrokenPipe => std::process::exit(0),
+        Err(why) => panic!("cannot print to stdout: {why}"),
+    }
+}
+
+/// [`print_or_end`], for every command here. What the running desktop prints
+/// is `std::println!`: exiting there would leave its parts behind.
+macro_rules! print {
+    ($($said:tt)*) => { print_or_end(format_args!($($said)*)) };
+}
+
+/// [`print!`], with a newline.
+macro_rules! println {
+    ($($said:tt)*) => { print_or_end(format_args!("{}\n", format_args!($($said)*))) };
+}
 
 fn main() -> ExitCode {
     // The MCP server's own lines follow the desktop's log levels.
@@ -575,6 +602,20 @@ fn recorded_with(
     match status.success() {
         true => Ok(()),
         false => Err(format!("perfetto did not record: {status}")),
+    }
+}
+
+/// The build `binary` is of, such as `domicile stable 229ac5589416`: the first
+/// line of the version file beside it, or `None` for one cargo built.
+fn build(binary: &Path) -> Option<String> {
+    let said = std::fs::read_to_string(version_file(binary)).ok()?;
+    said.lines().next().map(str::to_string)
+}
+
+/// Tells the MCP server which build it serves from, for `initialize`.
+fn name_the_build(binary: &Path) {
+    if let Some(build) = build(binary) {
+        mcp::versioned(build.trim_start_matches("domicile ").to_string());
     }
 }
 
@@ -1058,10 +1099,7 @@ fn built(
         .map_err(|why| format!("cannot wait for the shell builder: {why}"))?;
     match answer {
         Some(Ok(done)) if status.success() => Ok(done),
-        Some(Err(why)) => Err(format!(
-            "the shell did not build: {why}\n{}",
-            log.join("\n")
-        )),
+        Some(Err(why)) => Err(format!("{DID_NOT_BUILD}{why}\n{}", log.join("\n"))),
         _ => Err(format!(
             "the shell builder stopped ({status}) without saying it built anything\n{}",
             log.join("\n")
@@ -1257,14 +1295,15 @@ fn as_shell(heard: BuilderHeard) -> Result<Shell, String> {
     }
 }
 
-/// Evaluates the module config at `config` to JSON with the builder.
-fn evaluated_json(binary: &Path, config: &Path) -> Result<PathBuf, String> {
+/// Evaluates the module config at `config` to JSON with the builder. Returns
+/// the JSON's file, and whether the config exports a `Shell`.
+fn evaluated_json(binary: &Path, config: &Path) -> Result<(PathBuf, bool), String> {
     match built(
         binary,
         &["--evaluate".into(), config.as_os_str().to_os_string()],
         &mut |_| {},
     )? {
-        BuilderHeard::Evaluated(json) => Ok(json),
+        BuilderHeard::Evaluated { config, shell } => Ok((config, shell)),
         other => Err(format!(
             "the shell builder answered an evaluation with {other:?}"
         )),
@@ -1415,9 +1454,10 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
         }
         // Only `domicile monitor` asks for this, and holds the connection.
         Response::VirtualMonitor { .. }
-        // Only `domicile agent` and `domicile debug-pipe` ask for this, and
+        // Only `domicile agent` and `domicile debug-pipe` ask for these, and
         // hold the connection.
         | Response::Agent { .. }
+        | Response::NotAsked { .. }
         // `subscribed` asks for these.
         | Response::Heard { .. }
         // Only `link_taken` asks for this.
@@ -1464,22 +1504,22 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
     }
 }
 
-/// Asks the running desktop for `listing` and prints it as a table, or with
-/// `json` as the JSON array it answered with.
-/// Serves the Model Context Protocol on stdio, each tool running this
-/// binary.
+/// Whether the desktop at `socket` is locked.
+fn locked(socket: &Path) -> Result<bool, String> {
+    match ask(socket, &Request::Status, Some(ANSWER_WITHIN)).map_err(|why| why.to_string())? {
+        Response::Status { status, .. } => Ok(status.locked),
+        other => Err(format!("the desktop answered status with {other:?}")),
+    }
+}
+
 /// The process and title of native window `id`, as `list-windows` lists it,
 /// while the desktop is unlocked.
 fn native_window(id: Option<&str>, agent: Option<u32>) -> Result<(u32, String), String> {
     let socket = this_desktop().map_err(|why| why.to_string())?;
     let asked =
         |request| ask(&socket, &request, Some(ANSWER_WITHIN)).map_err(|why| why.to_string());
-    match asked(Request::Status)? {
-        Response::Status { status, .. } if status.locked => {
-            return Err("the desktop is locked".to_string())
-        }
-        Response::Status { .. } => {}
-        other => return Err(format!("the desktop answered status with {other:?}")),
+    if locked(&socket)? {
+        return Err("the desktop is locked".to_string());
     }
     let Response::Windows { windows } = asked(Request::Windows)? else {
         return Err("the desktop did not answer with its windows".to_string());
@@ -1506,8 +1546,11 @@ fn native_window(id: Option<&str>, agent: Option<u32>) -> Result<(u32, String), 
     }
 }
 
+/// Serves the Model Context Protocol on stdio, each tool running this
+/// binary.
 fn agents_served() -> Result<ExitCode, String> {
     let binary = myself()?;
+    name_the_build(&binary);
     let following = Following {
         socket: Arc::new(Mutex::new(advertised_in_env().map(PathBuf::from))),
         runtime_dir: std::env::var("XDG_RUNTIME_DIR").ok(),
@@ -1680,6 +1723,7 @@ fn agents_served_at(listener: std::net::TcpListener, base: String) -> Result<Exi
     // An agent's connection through the relay is about ten files.
     open_files::raise().map_err(|why| format!("mcp: could not open more files: {why}"))?;
     let binary = myself()?;
+    name_the_build(&binary);
     let web = mcp::Web {
         listener,
         base,
@@ -1903,10 +1947,15 @@ fn let_in(
             ended.store(true, Ordering::SeqCst);
         }
     });
+    let socket = socket.map(Path::to_path_buf);
     Ok(mcp::Grant {
         session,
         reach: Box::new(move || reach.lock().unwrap().clone()),
         stopped: Box::new(move || stopped.load(Ordering::SeqCst)),
+        locked: Box::new(move || match &socket {
+            Some(socket) => locked(socket),
+            None => locked(&this_desktop().map_err(|why| why.to_string())?),
+        }),
         gone: Box::new(move || gone.load(Ordering::SeqCst)),
         did: Box::new(move |said| {
             // Gone once it ended, which the next call finds.
@@ -1915,6 +1964,8 @@ fn let_in(
     })
 }
 
+/// Asks the running desktop for `listing` and prints it as a table, or with
+/// `json` as the JSON array it answered with.
 fn listed(listing: Listing, json: bool) -> Result<ExitCode, String> {
     let socket = this_desktop().map_err(|why| why.to_string())?;
     let answer =
@@ -2154,6 +2205,7 @@ fn admitted(name: String, sign_in: Option<String>) -> Result<ExitCode, String> {
             eprint!("{}", error(err(), &why));
             return Ok(ExitCode::from(STOPPED));
         }
+        Response::NotAsked { why } => return Err(why),
         answer => return Err(format!("the desktop answered {answer:?} to an agent")),
     }
     told.get_ref()
@@ -2226,15 +2278,29 @@ fn subscribed(topics: Vec<WatchTopic>) -> Result<ExitCode, String> {
 }
 
 /// Domicile's own shell, for a login whose config names one that does not
-/// build, as `why` says. `mistake` becomes what the desk says about it.
+/// build, as `why` says. `mistake` becomes what the desk says about it, unless
+/// it has something to say of the config already.
 ///
 /// Without one in the install, `why` is the error.
-fn ours_instead(why: String, mistake: &mut Option<String>) -> Result<Shell, String> {
+fn ours_instead(
+    why: String,
+    config: Option<&Path>,
+    mistake: &mut Option<ConfigNotice>,
+) -> Result<Shell, String> {
     match wanted(DEFAULT_SHELL, None, None) {
         Ok(Wanted::Ours(ours)) => {
-            *mistake = Some(format!(
-                "Its shell does not build, so the desktop started on Domicile's own:\n{why}"
+            launcher_log::error(&format!(
+                "the config's shell does not build, so the desktop starts on Domicile's own: {why}"
             ));
+            *mistake = mistake.take().or_else(|| {
+                config.map(|config| {
+                    ConfigNotice::mistake(
+                        config,
+                        &why,
+                        "Its shell does not build, so the desktop started on Domicile's own.",
+                    )
+                })
+            });
             Ok(ours)
         }
         _ => Err(why),
@@ -2255,9 +2321,6 @@ fn desktop(
 ) -> Result<ExitCode, String> {
     let env = process_env;
     let config = config_file(flag, &env, &|path| path.exists());
-    if let ConfigFile::Several(_) = config {
-        return Err(format!("config: {config}"));
-    }
 
     // One named with `--config` is refused instead: see `last_config`.
     let last = match flag {
@@ -2270,11 +2333,36 @@ fn desktop(
 
     let binary = std::env::current_exe().map_err(|why| format!("cannot find myself: {why}"))?;
     let (compositor_config, named) = match config.path() {
+        None => match (&config, &last) {
+            (ConfigFile::Several(configs), Some(last)) => {
+                launcher_log::error(&format!("config: {config}"));
+                mistake = Some(ConfigNotice::several(configs));
+                let named = match shell {
+                    Some(_) => None,
+                    None => shell_in(last).unwrap_or(None),
+                };
+                (
+                    Some(last.clone()),
+                    named.map(|named| (named, beside(&configs[0]))),
+                )
+            }
+            (ConfigFile::Several(_), None) => return Err(format!("config: {config}")),
+            _ => (None, None),
+        },
         Some(path) if is_module(path) => match (evaluated_json(&binary, path), &last) {
-            (Ok(json), _) => (Some(json), Some((path.display().to_string(), beside(path)))),
+            (Ok((json, exports_shell)), _) => (
+                Some(json),
+                exports_shell.then(|| (path.display().to_string(), beside(path))),
+            ),
             (Err(why), Some(last)) => {
-                mistake = Some(format!(
-                    "The desktop started without it, and loads it once you fix it:\n{why}"
+                launcher_log::error(&format!(
+                    "the desktop starts without {}: {why}",
+                    path.display()
+                ));
+                mistake = Some(ConfigNotice::mistake(
+                    path,
+                    &why,
+                    "The desktop started without it, and loads it once you fix it.",
                 ));
                 (Some(last.clone()), None)
             }
@@ -2292,7 +2380,6 @@ fn desktop(
                 .map(|named| (named, beside(path))),
             },
         ),
-        None => (None, None),
     };
     let components =
         components(&binary, &env, &|path| path.exists()).map_err(|missing| missing.to_string())?;
@@ -2305,7 +2392,7 @@ fn desktop(
         (Some(shell), _) => wanted(shell, env("DOMICILE_PAGE").as_deref(), None)?,
         (None, Some((named, from))) => match (wanted(&named, None, Some(&from)), &last) {
             (Ok(wanted), _) => wanted,
-            (Err(why), Some(_)) => Wanted::Ours(ours_instead(why, &mut mistake)?),
+            (Err(why), Some(_)) => Wanted::Ours(ours_instead(why, config.path(), &mut mistake)?),
             (Err(why), None) => return Err(why),
         },
         (None, None) => wanted(DEFAULT_SHELL, None, None)?,
@@ -2338,8 +2425,8 @@ fn desktop(
         software_compositing::vmwgfx_has_3d,
     )
     .map_err(|why| why.to_string())?;
-    let version = std::fs::read_to_string(version_file(&binary)).ok();
-    let version = version.as_deref().and_then(|said| said.lines().next());
+    let version = build(&binary);
+    let version = version.as_deref();
 
     // On a terminal, print the choices before starting anything, so later
     // failures can be read against them. A login session's journal stays
@@ -2349,13 +2436,13 @@ fn desktop(
         let paint = out();
         let home = env("HOME").map(PathBuf::from);
         let at_home = |said: &str| at_home(said, home.as_deref());
-        println!("{}", heading(paint, version));
+        std::println!("{}", heading(paint, version));
         // What was asked for, so a wrong shell is visible.
-        println!("{}", row(paint, "shell", &at_home(&wanted.shown())));
+        std::println!("{}", row(paint, "shell", &at_home(&wanted.shown())));
         // A wrong config is a common cause of a wrong monitor layout.
-        println!("{}", row(paint, "config", &at_home(&config.to_string())));
+        std::println!("{}", row(paint, "config", &at_home(&config.to_string())));
         // The profile decides which sign-ins the desktop has.
-        println!(
+        std::println!(
             "{}",
             row(
                 paint,
@@ -2363,19 +2450,18 @@ fn desktop(
                 &at_home(&profile.path.display().to_string())
             )
         );
-        println!("{}", row(paint, "platform", &platform.to_string()));
+        std::println!("{}", row(paint, "platform", &platform.to_string()));
         if on_the_cpu {
-            println!("{}", row(paint, "engine", "composites on the CPU"));
+            std::println!("{}", row(paint, "engine", "composites on the CPU"));
         }
         // What `DOMICILE_SOCK` is in a terminal outside the desktop.
-        println!("{}", row(paint, "socket", &control.display().to_string()));
-        println!();
+        std::println!("{}", row(paint, "socket", &control.display().to_string()));
+        std::println!();
     }
-    // Loud on every run that sets it, on the terminal or in the journal,
-    // since it lets any agent that connects use the whole computer without
-    // asking.
+    // Said at any levels, on the terminal or in the journal, since it lets any
+    // agent that connects use the whole computer without asking.
     if agents_full_control {
-        launcher_log::warn(FULL_CONTROL_WARNING);
+        launcher_log::notice(FULL_CONTROL_WARNING);
     }
 
     let setup = match setup_app(&binary, &config, shell.is_some(), &platform, ran_before) {
@@ -2404,14 +2490,21 @@ fn desktop(
 
     // What the Settings app edits. A module config is evaluated to
     // `config.json` in the runtime directory, below. The shell's options are
-    // beside the module served when the app asks.
+    // beside the module served when the app asks. Of several configs, the
+    // first is a module, which Settings only shows.
+    let several = match &config {
+        ConfigFile::Several(configs) => Some(configs[0].clone()),
+        _ => None,
+    };
     let files = SettingsFiles {
         config: config
             .path()
             .map(Path::to_path_buf)
-            .or_else(|| to_create.clone()),
+            .or_else(|| to_create.clone())
+            .or_else(|| several.clone()),
         evaluated: config
             .path()
+            .or(several.as_deref())
             .is_some_and(is_module)
             .then(|| runtime.join("config.json")),
         shell: wanted.source(),
@@ -2426,7 +2519,7 @@ fn desktop(
         Wanted::Ready(page) | Wanted::Ours(page) => (page, None),
         Wanted::Built(asked) => match first_build(&binary, asked, &splash) {
             Err(why) if shell.is_none() && last.is_some() => {
-                (ours_instead(why, &mut mistake)?, None)
+                (ours_instead(why, config.path(), &mut mistake)?, None)
             }
             built => built?,
         },
@@ -2454,6 +2547,20 @@ fn desktop(
 
     let module = page.root.join(&page.module);
 
+    // One named with `--config` stays the one, whatever is in the config
+    // directory.
+    let looked_up = flag.is_none();
+    let kept_config = places.kept_config.clone();
+    let files = move || {
+        if looked_up {
+            let exists = |path: &Path| path.exists();
+            let there = config_file(None, &process_env, &exists);
+            settings_files(&files, &there, &kept_config, &exists)
+        } else {
+            files.clone()
+        }
+    };
+
     // Bind before starting components, which inherit the path. The
     // supervisor owns it because it routes commands to the engine and the
     // compositor, and it is keyed on the pid because no Wayland display exists
@@ -2473,7 +2580,7 @@ fn desktop(
         Arc::clone(&levels),
         Arc::clone(&starts),
         Arc::clone(&up_said),
-        files,
+        Arc::new(files),
         places.command.clone(),
         places.chrome_socket.clone(),
     )?;
@@ -2484,13 +2591,20 @@ fn desktop(
             first,
             Arc::clone(&serving),
             places.command.clone(),
+            (shell.is_none() && last.is_some())
+                .then(|| config.path())
+                .flatten()
+                .map(|config| (config.to_path_buf(), places.session.clone())),
         );
     }
 
     // Watch a module config's directory. On an edit, re-evaluate it into the
     // JSON the compositor watches, and if the config is also the shell,
     // rebuild and load it. A failure is reported and changes nothing.
-    let compositor_config = match (config.path(), compositor_config) {
+    //
+    // The last config is copied too, as the compositor writes the original and
+    // would take that for an edit.
+    let compositor_config = match (config.path().or(several.as_deref()), compositor_config) {
         (Some(module_config), Some(evaluated)) if is_module(module_config) => {
             let stable = runtime.join("config.json");
             // The last config, which stands in for one that did not evaluate,
@@ -2553,7 +2667,7 @@ fn desktop(
         browser: &browser,
         components: &components,
         config: compositor_config.as_deref().or(to_create.as_deref()),
-        may_be_passed_over: last.as_ref().and(config.path()),
+        may_be_passed_over: last.as_ref().and(config.path().or(several.as_deref())),
         mistake: &mistake,
         config_may_come_later: to_create.is_some(),
         env: &env,
@@ -2631,9 +2745,9 @@ struct Desktop<'a> {
     /// The user's file that `config` is or comes from, when a mistake in it
     /// does not stop a login. See `domicile_launch::last_config`.
     may_be_passed_over: Option<&'a Path>,
-    /// Why the desktop started without the config's module or shell, until the
-    /// desk has said so.
-    mistake: &'a Mutex<Option<String>>,
+    /// Why the desktop started without the config, its module or its shell,
+    /// until the desk has said so.
+    mistake: &'a Mutex<Option<ConfigNotice>>,
     /// Whether `config` is where Settings creates one, so may be missing.
     config_may_come_later: bool,
     env: &'a dyn Fn(&str) -> Option<String>,
@@ -2758,10 +2872,10 @@ fn up(desktop: &Desktop, heard: &Arc<Mutex<Heard>>) -> Result<(), Down> {
     // Scripts wait for this line, so it prints as it is off a terminal.
     match std::io::stdout().is_terminal() {
         true => {
-            println!();
-            println!("{}", startup::running(out()));
+            std::println!();
+            std::println!("{}", startup::running(out()));
         }
-        false => println!("{}", desktop.up),
+        false => std::println!("{}", desktop.up),
     }
     open_setup(desktop);
 
@@ -2960,7 +3074,7 @@ fn ended(exit: &Exit, over: &mut Option<Result<(), String>>) -> PartAttempt {
     *over = Some(match exit.how == CLEANLY {
         // The up line's counterpart: a clean end says why on stdout.
         true => {
-            println!("domicile is down: {exit}");
+            std::println!("domicile is down: {exit}");
             Ok(())
         }
         false => Err(exit.to_string()),
@@ -3067,14 +3181,18 @@ fn start_a_compositor(
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
-        let why = mistake.or_else(|| {
+        let notice = mistake.or_else(|| {
             passed_over(taken, &desktop.places.kept_config).map(|why| {
-                format!("The desktop is on the last settings that worked, until you fix it:\n{why}")
+                launcher_log::error(&format!("{} has a mistake: {why}", written.display()));
+                ConfigNotice::mistake(
+                    written,
+                    &why,
+                    "The desktop is on the last settings that worked, until you fix it.",
+                )
             })
         });
-        if let Some(why) = why {
-            launcher_log::error(&format!("{} has a mistake. {why}", written.display()));
-            say_on_the_desk(written, "has a mistake", &why);
+        if let Some(notice) = notice {
+            say_on_the_desk(&notice);
         }
     }
     if std::io::stdout().is_terminal() {
@@ -3082,7 +3200,7 @@ fn start_a_compositor(
             "WAYLAND_DISPLAY={}",
             published(desktop.places)?.wayland_display
         );
-        println!("{}", done(out(), "Compositor up", Some(&display)));
+        std::println!("{}", done(out(), "Compositor up", Some(&display)));
     }
     Ok(())
 }
@@ -3201,7 +3319,7 @@ fn start_an_engine(desktop: &Desktop, running: &mut Running) -> Result<(), Down>
         desktop,
     )?;
     if std::io::stdout().is_terminal() {
-        println!("{}", done(out(), "Engine up", None));
+        std::println!("{}", done(out(), "Engine up", None));
     }
     Ok(())
 }
@@ -3261,14 +3379,14 @@ fn answering(
     levels: Arc<Mutex<LogLevels>>,
     starts: Arc<EngineStarts>,
     up: Arc<OnceLock<String>>,
-    files: SettingsFiles,
+    files: Arc<dyn Fn() -> SettingsFiles + Send + Sync>,
     engine: PathBuf,
     chrome: PathBuf,
 ) -> Result<(), String> {
     let listener = control
         .listener()
         .map_err(|why| format!("cannot answer the control socket: {why}"))?;
-    let (files, engine, chrome) = (Arc::new(files), Arc::new(engine), Arc::new(chrome));
+    let (engine, chrome) = (Arc::new(engine), Arc::new(chrome));
     std::thread::spawn(move || {
         for connection in listener.incoming() {
             match connection {
@@ -3284,7 +3402,7 @@ fn answering(
                     );
                     std::thread::spawn(move || {
                         answer_a_command(
-                            stream, &serving, &levels, &starts, &up, &files, &engine, &chrome,
+                            stream, &serving, &levels, &starts, &up, &*files, &engine, &chrome,
                         )
                     });
                 }
@@ -3303,7 +3421,7 @@ fn answer_a_command(
     levels: &Mutex<LogLevels>,
     starts: &EngineStarts,
     up: &OnceLock<String>,
-    files: &SettingsFiles,
+    files: &(dyn Fn() -> SettingsFiles + Send + Sync),
     engine: &Path,
     chrome: &Path,
 ) {
@@ -3326,11 +3444,12 @@ fn answer_a_command(
         ANSWER_WITHIN,
         &|line| {
             let page = serving.shell();
+            let files = files();
             answer(
                 line,
                 &ControlDesktop {
                     shell: &page,
-                    files,
+                    files: &files,
                     // Asked once: the client stops waiting after `LOAD_WITHIN`
                     // plus `ANSWER_WITHIN`, so a retry could load a shell after
                     // it reported a failure.
@@ -3611,7 +3730,7 @@ fn answer_a_command(
 ///
 /// Re-evaluates into `evaluated`, which the compositor watches. With `shell`
 /// (the served module and the engine socket), also rebuilds the config as the
-/// shell and loads it.
+/// shell and loads it, or Domicile's own when it exports none, unless a shell loaded by hand is served.
 fn watching_the_config(
     binary: &Path,
     config: &Path,
@@ -3621,29 +3740,47 @@ fn watching_the_config(
     let binary = binary.to_path_buf();
     let module_config = config.to_path_buf();
     config_watch::watch(&beside(config), Duration::from_millis(250), move || {
-        let reloaded = reevaluated(&binary, &module_config, &evaluated).and_then(|()| {
-            shell.as_ref().map_or(Ok(()), |(serving, engine)| {
-                built(
+        let reloaded = reevaluated(&binary, &module_config, &evaluated).and_then(|exports_shell| {
+            let Some((serving, engine)) = &shell else {
+                return Ok(Replaced::Yes);
+            };
+            let page = match exports_shell {
+                true => built(
                     &binary,
                     &["--entry".into(), module_config.clone().into_os_string()],
                     &mut |_| {},
                 )
-                .and_then(as_shell)
-                // A reload can land while the engine restarts after a crash.
-                .and_then(|page| {
-                    load_the_shell(engine, &page, serving, &while_the_engine_starts())
-                        .map_err(|why| why.to_string())
-                })
-            })
+                .and_then(as_shell)?,
+                false => shell_named(DEFAULT_SHELL, None, None)?,
+            };
+            // Domicile's own is prebuilt, so an edit changes nothing in it.
+            if !exports_shell && page == serving.shell() {
+                return Ok(Replaced::Yes);
+            }
+            // A reload can land while the engine restarts after a crash.
+            serve_the_configs(
+                &page,
+                serving,
+                &|page| load_shell(engine, page, LOAD_WITHIN),
+                &while_the_engine_starts(),
+                &mut || std::thread::sleep(ASK_EVERY),
+            )
+            .map_err(|why| why.to_string())
         });
         match reloaded {
-            Ok(()) => launcher_log::info(&format!("{} reloaded", module_config.display())),
+            Ok(Replaced::Yes) => {
+                launcher_log::info(&format!("{} reloaded", module_config.display()))
+            }
+            Ok(Replaced::No) => launcher_log::info(&format!(
+                "{} reloaded, and the shell loaded over its own stays",
+                module_config.display()
+            )),
             Err(why) => {
                 launcher_log::error(&format!(
                     "{} did not reload, and the desk is as it was: {why}",
                     module_config.display()
                 ));
-                say_on_the_desk(&module_config, "did not reload", &why);
+                say_on_the_desk(&ConfigNotice::did_not_reload(&module_config, &why));
             }
         }
     })
@@ -3651,25 +3788,22 @@ fn watching_the_config(
 
 /// Reports what is wrong with a config as a notification, since the user is
 /// not watching the terminal.
-fn say_on_the_desk(config: &Path, what: &str, why: &str) {
-    let name = config
-        .file_name()
-        .unwrap_or(config.as_os_str())
-        .to_string_lossy();
+fn say_on_the_desk(notice: &ConfigNotice) {
     let said = notification::session_bus()
-        .and_then(|bus| notification::notify(&bus, "", &format!("{name} {what}"), why));
+        .and_then(|bus| notification::notify(&bus, "", &notice.summary, &notice.body));
     if let Err(unsaid) = said {
         launcher_log::error(&format!("cannot say so on the desk: {unsaid}"));
     }
 }
 
 /// Re-evaluates `config` into `evaluated` atomically, so the compositor never
-/// reads a partial file.
-fn reevaluated(binary: &Path, config: &Path, evaluated: &Path) -> Result<(), String> {
-    let fresh = evaluated_json(binary, config)?;
+/// reads a partial file. Returns whether the config exports a `Shell`.
+fn reevaluated(binary: &Path, config: &Path, evaluated: &Path) -> Result<bool, String> {
+    let (fresh, exports_shell) = evaluated_json(binary, config)?;
     let staged = evaluated.with_extension("json.next");
     std::fs::copy(&fresh, &staged)
         .and_then(|_| std::fs::rename(&staged, evaluated))
+        .map(|()| exports_shell)
         .map_err(|why| format!("cannot place the evaluated config: {why}"))
 }
 
@@ -3729,7 +3863,7 @@ fn first_build(
     match building.recv_timeout(SPLASH_AFTER) {
         Ok(page) => page.map(|page| {
             if std::io::stdout().is_terminal() {
-                println!("{}", built_in(out(), started.elapsed()));
+                std::println!("{}", built_in(out(), started.elapsed()));
             }
             (page, None)
         }),
@@ -3749,8 +3883,10 @@ fn first_build(
 /// directory `splash`, on a thread. A shell loaded over the splash meanwhile
 /// stays.
 ///
-/// The splash plays its ending first, which it says by writing [`ENDED`]. A
-/// failed build or load stays on the splash, which shows why and logs out on a
+/// The splash plays its ending first, which it says by writing [`ENDED`]. With
+/// `named_by`, the config that named the shell and the session document of the
+/// desktop, a failed build loads Domicile's own shell and the desk says why.
+/// Any other failure stays on the splash, which shows why and logs out on a
 /// key.
 fn replacing_the_splash(
     building: Building,
@@ -3758,16 +3894,23 @@ fn replacing_the_splash(
     shown: Shell,
     serving: Arc<Serving>,
     engine: PathBuf,
+    named_by: Option<(PathBuf, PathBuf)>,
 ) {
     std::thread::spawn(move || {
-        let loaded = building
+        let built = building
             .recv()
-            .unwrap_or_else(|_| Err("the shell builder's thread ended without an answer".into()))
-            .and_then(|page| {
-                let module = page.root.join(&page.module);
-                if serving.shell() != shown {
-                    return Ok((Replaced::No, module));
-                }
+            .unwrap_or_else(|_| Err("the shell builder's thread ended without an answer".into()));
+        let mut mistake = None;
+        let page = match built {
+            Err(why) if named_by.is_some() && serving.shell() == shown => {
+                let config = named_by.as_ref().map(|(config, _)| config.as_path());
+                ours_instead(why, config, &mut mistake)
+            }
+            built => built,
+        };
+        let loaded = page.and_then(|page| {
+            let module = page.root.join(&page.module);
+            if serving.shell() == shown {
                 let ended = splash.join(ENDED);
                 if let Err(why) = tell(&splash, &Progress::Built { ended: &ended }) {
                     launcher_log::warn(&format!("the splash missed its ending: {why}"));
@@ -3777,17 +3920,18 @@ fn replacing_the_splash(
                 if !the_page_ends(&ended, PATIENCE) {
                     launcher_log::warn("the splash did not end, so the shell loads over it");
                 }
-                serve_in_place_of(
-                    &shown,
-                    &page,
-                    &serving,
-                    &|page| load_shell(&engine, page, LOAD_WITHIN),
-                    &while_the_engine_starts(),
-                    &mut || std::thread::sleep(ASK_EVERY),
-                )
-                .map(|replaced| (replaced, module))
-                .map_err(|why| why.to_string())
-            });
+            }
+            serve_in_place_of(
+                &shown,
+                &page,
+                &serving,
+                &|page| load_shell(&engine, page, LOAD_WITHIN),
+                &while_the_engine_starts(),
+                &mut || std::thread::sleep(ASK_EVERY),
+            )
+            .map(|replaced| (replaced, module))
+            .map_err(|why| why.to_string())
+        });
         match loaded {
             Ok((Replaced::Yes, module)) => {
                 launcher_log::info(&format!("the splash gave way to {}", module.display()))
@@ -3811,6 +3955,14 @@ fn replacing_the_splash(
                 // Last, so whoever reads this finds the splash told.
                 launcher_log::error(&format!("the desk stays on the splash: {why}"));
             }
+        }
+        if let (Some(notice), Some((_, session))) = (mistake, named_by) {
+            // The compositor shows the notification, and may still be starting.
+            let given_up = while_the_engine_starts();
+            while !session.exists() && !given_up() {
+                std::thread::sleep(ASK_EVERY);
+            }
+            say_on_the_desk(&notice);
         }
     });
 }
@@ -3915,6 +4067,8 @@ struct SaidSession {
     before: Vec<String>,
     /// This run's control socket and the session it took over, once said.
     took_over: Mutex<Option<(PathBuf, Vec<String>)>>,
+    /// Whether the run has ended, for a start that waits on the last session.
+    ended: Arc<Mutex<bool>>,
 }
 
 impl SaidSession {
@@ -3932,6 +4086,7 @@ impl SaidSession {
             manager: Mutex::new(manager),
             before,
             took_over: Mutex::new(None),
+            ended: Arc::new(Mutex::new(false)),
         }
     }
 
@@ -3998,7 +4153,7 @@ impl SaidSession {
     /// Registers the desktop that just came up.
     fn say(&self, places: &Runtime) {
         if self.is_the_session {
-            match Self::said(places, &self.before) {
+            match self.said(places) {
                 Ok((manager, earlier)) => {
                     *self.manager.lock().expect("nothing panics holding it") = Some(manager);
                     self.took_over
@@ -4014,21 +4169,50 @@ impl SaidSession {
         }
     }
 
-    fn said(
-        places: &Runtime,
-        before: &[String],
-    ) -> Result<(zbus::Connection, Vec<String>), String> {
+    fn said(&self, places: &Runtime) -> Result<(zbus::Connection, Vec<String>), String> {
         let session = published(places)?;
         let manager = notification::session_bus().map_err(|why| why.to_string())?;
-        let earlier =
-            graphical_session::begin(&manager, &session.wayland_display, &places.control, before)
-                .map_err(|why| why.to_string())?;
+        let earlier = graphical_session::begin(
+            &manager,
+            &session.wayland_display,
+            &places.control,
+            &self.before,
+        )
+        .map_err(|why| why.to_string())?;
+        match graphical_session::start(&manager, &self.ended, &mut || false) {
+            Err(why) if graphical_session::still_stopping(&why) => {
+                self.start_once_stopped(manager.clone());
+            }
+            started => started.map_err(|why| why.to_string())?,
+        }
         Ok((manager, earlier))
+    }
+
+    /// Starts the session on a thread once the last one, which a service can
+    /// take a minute and a half to leave, has stopped.
+    fn start_once_stopped(&self, manager: zbus::Connection) {
+        launcher_log::info("the last session is still stopping, so this one starts after it");
+        let ended = Arc::clone(&self.ended);
+        std::thread::spawn(move || {
+            let asked = Instant::now();
+            let started = graphical_session::start(&manager, &ended, &mut || {
+                std::thread::sleep(Duration::from_secs(1));
+                asked.elapsed() < STOPS_WITHIN
+            });
+            if let Err(why) = started {
+                launcher_log::error(&format!(
+                    "the graphical session did not start, so the portal will not \
+                     either: {why}"
+                ));
+            }
+        });
     }
 }
 
 impl Drop for SaidSession {
     fn drop(&mut self) {
+        // Before the session ends, so no start comes after it.
+        *self.ended.lock().expect("nothing panics holding it") = true;
         let manager = self.manager.get_mut().expect("nothing panics holding it");
         let took_over = self.took_over.get_mut().expect("nothing panics holding it");
         // A run that never said its desktop started no session to end, and

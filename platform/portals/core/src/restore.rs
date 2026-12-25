@@ -19,6 +19,25 @@ pub struct Grant {
     pub app_id: String,
     pub devices: Devices,
     pub clipboard: bool,
+    /// What the user was asked for, granted or not.
+    pub asked: Asked,
+}
+
+/// What an application asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Asked {
+    pub devices: Devices,
+    pub clipboard: bool,
+}
+
+impl Asked {
+    /// Whether `other` asks for nothing this does not.
+    pub fn covers(&self, other: &Asked) -> bool {
+        (self.devices.keyboard || !other.devices.keyboard)
+            && (self.devices.pointer || !other.devices.pointer)
+            && (self.devices.touchscreen || !other.devices.touchscreen)
+            && (self.clipboard || !other.clipboard)
+    }
 }
 
 /// The kept grants, by token.
@@ -115,11 +134,25 @@ fn read(path: PathBuf) -> (Option<PathBuf>, HashMap<String, Grant>) {
     (Some(path), grants)
 }
 
+/// A grant saved without what was asked for reads as granted whole.
 fn parsed_grant(value: Value) -> Option<Grant> {
+    let devices = |value: &Value| serde_json::from_value(value.clone()).ok();
+    let granted = Asked {
+        devices: devices(value.get("devices")?)?,
+        clipboard: value.get("clipboard")?.as_bool()?,
+    };
+    let asked = match value.get("asked") {
+        Some(asked) => Asked {
+            devices: devices(asked.get("devices")?)?,
+            clipboard: asked.get("clipboard")?.as_bool()?,
+        },
+        None => granted,
+    };
     Some(Grant {
         app_id: value.get("app_id")?.as_str()?.to_owned(),
-        devices: serde_json::from_value(value.get("devices")?.clone()).ok()?,
-        clipboard: value.get("clipboard")?.as_bool()?,
+        devices: granted.devices,
+        clipboard: granted.clipboard,
+        asked,
     })
 }
 
@@ -133,6 +166,10 @@ fn write(path: &Path, saved: &HashMap<String, Grant>) -> io::Result<()> {
                     "app_id": grant.app_id,
                     "devices": grant.devices,
                     "clipboard": grant.clipboard,
+                    "asked": {
+                        "devices": grant.asked.devices,
+                        "clipboard": grant.asked.clipboard,
+                    },
                 }),
             )
         })
@@ -168,6 +205,14 @@ mod tests {
                 touchscreen: false,
             },
             clipboard: true,
+            asked: Asked {
+                devices: Devices {
+                    keyboard: true,
+                    pointer: true,
+                    touchscreen: true,
+                },
+                clipboard: true,
+            },
         }
     }
 
@@ -210,6 +255,30 @@ mod tests {
             Tokens::load(Some(path)).take("org.example.App", &token),
             None,
             "taking it rewrote the file"
+        );
+    }
+
+    #[test]
+    fn a_grant_saved_without_what_was_asked_for_was_granted_whole() {
+        let state = tempfile::tempdir().expect("a directory");
+        let path = state.path().join("remote-desktop.json");
+        fs::write(
+            &path,
+            r#"{"t": {"app_id": "org.example.App", "clipboard": false,
+                "devices": {"keyboard": true, "pointer": false, "touchscreen": false}}}"#,
+        )
+        .expect("written");
+
+        let grant = Tokens::load(Some(path))
+            .take("org.example.App", "t")
+            .expect("kept");
+
+        assert_eq!(
+            grant.asked,
+            Asked {
+                devices: grant.devices,
+                clipboard: false,
+            }
         );
     }
 

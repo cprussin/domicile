@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: an unplugged monitor's planes are not an error
+
+On lyra every undock logged `Failed to commit properties for page
+flip.: Invalid argument (22)`. It is not a page flip: RemoveCrtc turns
+off the planes of a CRTC whose monitor is gone, and the kernel refuses
+the commit. The CRTC is disabled next, which turns its planes off.
+
+- DisableOverlayPlanes logs a refusal at VLOG(1), named for what it
+  does.
+
+Verified: not built. This repository cannot build Chromium; the engine
+job builds it on `crux`.
+---
+ .../drm/gpu/hardware_display_plane_manager_atomic.cc         | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/ui/ozone/platform/drm/gpu/hardware_display_plane_manager_atomic.cc b/ui/ozone/platform/drm/gpu/hardware_display_plane_manager_atomic.cc
+index eeac9e1..c526bc3 100644
+--- a/ui/ozone/platform/drm/gpu/hardware_display_plane_manager_atomic.cc
++++ b/ui/ozone/platform/drm/gpu/hardware_display_plane_manager_atomic.cc
+@@ -506,7 +506,10 @@ bool HardwareDisplayPlaneManagerAtomic::DisableOverlayPlanes(
+     }
+     ret = drm_->CommitProperties(atomic_property_set.get(),
+                                  /*flags=*/0, 0 /*unused*/, nullptr);
+-    PLOG_IF(ERROR, !ret) << "Failed to commit properties for page flip.";
++    // DOMICILE: a monitor unplugged, as by an undock, refuses this on its
++    // CRTC (EINVAL). The CRTC is disabled next anyway, which turns its planes
++    // off, so this is no error.
++    VPLOG_IF(1, !ret) << "domicile: failed to turn off a CRTC's planes";
+   }
+   return ret;
+ }

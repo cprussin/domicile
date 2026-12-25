@@ -106,6 +106,7 @@ class DrmInputMethodTest : public testing::Test {
   // the platform sets up outside a test.
   ScopedKeyboardLayoutEngine layout_{
       std::make_unique<StubKeyboardLayoutEngine>()};
+  base::test::SingleThreadTaskEnvironment task_environment_;
   FakeDelegate delegate_;
   std::vector<DeskTextField> fields_;
   std::vector<std::pair<uint32_t, bool>> keys_;
@@ -236,6 +237,52 @@ TEST_F(DrmInputMethodTest, DeletingAroundTheCursorCountsUtf16) {
   deleted.deleted = std::make_pair(2u, 1u);  // the accented e, then b
   method_.Compose(deleted);
   EXPECT_EQ(delegate_.heard, (std::vector<std::string>{"delete 1 1"}));
+}
+
+// A click in the field ends its preedit. The input method hears the field go
+// and come back, which makes it drop the preedit too.
+TEST_F(DrmInputMethodTest, APreeditTheFieldEndsIsDroppedByTheInputMethod) {
+  Focus();
+  context_->SetSurroundingText(u"hi", gfx::Range(0, 2), gfx::Range(),
+                               gfx::Range(2));
+  DeskComposition preedit;
+  preedit.preedit = DeskPreedit{"ni", 2, 2};
+  method_.Compose(preedit);
+  fields_.clear();
+
+  context_->Reset();
+  task_environment_.RunUntilIdle();
+
+  ASSERT_EQ(fields_.size(), 2u);
+  EXPECT_FALSE(fields_[0].enabled);
+  EXPECT_TRUE(fields_[1].enabled);
+  EXPECT_FALSE(fields_[1].surrounding)
+      << "the text around the cursor is from before the preedit ended";
+}
+
+TEST_F(DrmInputMethodTest, AResetWithNoPreeditSendsNothing) {
+  Focus();
+  fields_.clear();
+
+  context_->Reset();
+  task_environment_.RunUntilIdle();
+
+  EXPECT_TRUE(fields_.empty());
+}
+
+TEST_F(DrmInputMethodTest, AnotherFieldTakesNoPreeditWithIt) {
+  Focus();
+  DeskComposition preedit;
+  preedit.preedit = DeskPreedit{"ni", 2, 2};
+  method_.Compose(preedit);
+  fields_.clear();
+
+  Focus(TEXT_INPUT_TYPE_URL);
+
+  ASSERT_EQ(fields_.size(), 2u);
+  EXPECT_FALSE(fields_[0].enabled);
+  EXPECT_TRUE(fields_[1].enabled);
+  EXPECT_EQ(fields_[1].purpose, 5u) << "the new field's";
 }
 
 TEST_F(DrmInputMethodTest, ACompositionReachesOnlyTheFocusedWindow) {

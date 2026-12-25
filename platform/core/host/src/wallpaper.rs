@@ -56,6 +56,13 @@ impl Wallpapers {
         picture: &Path,
         stamp: u64,
     ) -> io::Result<&PortalWallpaper> {
+        // Asked before opening, since opening a pipe waits for its writer.
+        if !fs::metadata(picture)?.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{} is not a file", picture.display()),
+            ));
+        }
         fs::create_dir_all(&self.dir)?;
         let name = match picture.extension() {
             Some(extension) => format!("{}-{stamp}.{}", slot(target), extension.to_string_lossy()),
@@ -125,7 +132,12 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::channel;
+    use std::thread;
+    use std::time::Duration;
+
     use super::*;
+    use crate::test_pipe::pipe_in;
 
     fn picture(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
         let path = dir.join(name);
@@ -168,6 +180,29 @@ mod tests {
             Wallpapers::load(dir).expect("it loads").chosen(),
             &chosen,
             "the choice outlives the compositor"
+        );
+    }
+
+    #[test]
+    fn a_pipe_nobody_writes_to_is_not_waited_for() {
+        let state = tempfile::tempdir().expect("a directory");
+        let dir = state.path().join("wallpaper");
+        let pipe = pipe_in(state.path(), "sky.jpg");
+        let (told, heard) = channel();
+
+        thread::spawn(move || {
+            let mut store = Wallpapers::load(dir).expect("it loads");
+            told.send(
+                store
+                    .set(WallpaperTarget::Background, &pipe, 7)
+                    .map_err(|why| why.kind())
+                    .err(),
+            )
+        });
+
+        assert_eq!(
+            heard.recv_timeout(Duration::from_secs(10)),
+            Ok(Some(io::ErrorKind::InvalidInput))
         );
     }
 

@@ -6,7 +6,6 @@
 
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
-use std::thread;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -199,16 +198,17 @@ impl DomicileCompositor {
 impl ServerDndGrabHandler for DomicileCompositor {
     type DndUserData = DragContents;
 
-    /// Written on a thread, as a paste is: a client that stops reading would
-    /// block the Wayland thread.
     fn send(&mut self, mime_type: String, fd: OwnedFd, _seat: Seat<Self>, contents: &DragContents) {
         let data = contents
             .data(&mime_type)
             .expect("Smithay sends only a type the drag offered");
-        thread::spawn(move || {
+        let started = self.selections.transfers.start(move || {
             if let Err(err) = clipboard::write_copy(fd, &data, clipboard::PATIENCE) {
                 warn!(%mime_type, %err, "a client asked for a drag's contents and did not take them");
             }
         });
+        if let Err(err) = started {
+            warn!(%err, "a client is taking a drag's contents, and gets nothing");
+        }
     }
 }

@@ -25,11 +25,13 @@ namespace ui {
 // it on the Wayland seat. The compositor sends every other copy to
 // `SetContents` as it is made (see `domicile_host::clipboard`), so a paste is
 // answered from memory. Text and images cross; a copy holding neither clears
-// the clipboard. See docs/architecture/A-DESKTOP-ON-A-TTY.md#the-clipboard.
+// the clipboard for other windows. The rest of a page's copy, such as its HTML,
+// stays here for pages to paste until the next copy. See
+// docs/architecture/A-DESKTOP-ON-A-TTY.md#the-clipboard.
 class DrmClipboard : public PlatformClipboard {
  public:
   // A clipboard's contents by MIME type: text under
-  // `kMimeTypeUtf8PlainText`, each image under its own type. The compositor
+  // `kMimeTypeUtf8PlainText`, the rest under their own types. The compositor
   // may send text under any text type.
   using Contents = base::flat_map<std::string, std::vector<uint8_t>>;
 

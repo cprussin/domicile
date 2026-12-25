@@ -14,8 +14,9 @@ For what a shell does with these settings, see
   can go before or after the shell.
 - Without the flag, `domicile` looks for
   `$XDG_CONFIG_HOME/domicile/domicile.{ts,tsx,js,mjs,json}` (or
-  `~/.config/domicile/` if `XDG_CONFIG_HOME` is unset). Two matches is an
-  error.
+  `~/.config/domicile/` if `XDG_CONFIG_HOME` is unset). With two
+  matches, the desktop starts on the last config that worked, or the defaults,
+  and a notification names the files.
 - With no config file, the compositor uses its defaults: one output that
   follows the engine's window (suits a nested dev run).
 - `--config` with no value, or given twice, is an error.
@@ -38,7 +39,8 @@ A `.ts`, `.tsx`, `.js` or `.mjs` config is evaluated to JSON.
 - In a JSON config, name the shell with `"shell"`, relative to the config
   file: `{ "shell": "@domicile-desktop/manganese" }`. A module that exports
   `shell` is refused.
-- With no config, or a JSON one without `"shell"`, the shell is manganese.
+- With no config, a module without a `Shell` export, or a JSON config without
+  `"shell"`, the shell is manganese.
 - An `options` export is the shell's declared options
   ([WRITING-A-SHELL.md](WRITING-A-SHELL.md#options)), not a section.
 - Every other export is a top-level section of the schema. Keybindings are
@@ -187,8 +189,9 @@ An edit applies to the running desktop, and windows stay open:
 - A config module is watched with its directory, except `node_modules` and
   dot directories, and with the files that links in it lead to. An edit
   re-evaluates it and, if it is the shell, rebuilds and reloads the shell. A
-  reload during an engine restart waits for the engine. A failure is logged,
-  posted as a notification, and leaves the desktop as it was.
+  shell you put on with `domicile dev` or `domicile load-shell` stays, and only
+  the settings apply. A reload during an engine restart waits for the engine. A
+  failure is logged, posted as a notification, and leaves the desktop as it was.
 - `startup` is read only at startup. Rerunning it would duplicate its
   commands.
 - A file that fails to parse is rejected and logged. The last good config

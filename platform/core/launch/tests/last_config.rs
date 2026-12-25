@@ -1,8 +1,11 @@
 //! What a login starts on when the usual config has a mistake.
 
+use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 use domicile_launch::last_config::passed_over;
@@ -59,6 +62,7 @@ fn a_config_with_an_unknown_layout_was_passed_over() {
 }
 
 const ENGINE: &str = r#"#!/bin/sh
+printf '%s\n' "$@" > "$HOME/engine-said"
 for given in "$@"; do
   case "$given" in --domicile-broker-socket=*) : > "${given#*=}" ;; esac
 done
@@ -82,9 +86,25 @@ exit 1
 const ONLY_EVALUATES: &str = r#"#!/bin/sh
 case "$1" in
   --evaluate) echo '{}' > "$HOME/config.json"
-    echo '{"step":"evaluated","cached":false,"config":"'"$HOME"'/config.json"}' ;;
+    echo '{"step":"evaluated","cached":false,"config":"'"$HOME"'/config.json","shell":true}' ;;
   *) echo '{"step":"failed","why":"Unexpected end of file"}'; exit 1 ;;
 esac
+"#;
+
+/// One whose config module exports no `Shell`.
+const EVALUATES_SETTINGS: &str = r#"#!/bin/sh
+case "$1" in
+  --evaluate) echo '{}' > "$HOME/config.json"
+    echo '{"step":"evaluated","cached":false,"config":"'"$HOME"'/config.json","shell":false}' ;;
+  *) echo '{"step":"built","cached":false,"root":"'"$HOME"'/built","module":"shell.js","origins":[]}' ;;
+esac
+"#;
+
+/// One that takes longer than the desktop waits before it shows the splash.
+const FAILS_SLOWLY: &str = r#"#!/bin/sh
+sleep 1
+echo '{"step":"failed","why":"Unexpected end of file"}'
+exit 1
 "#;
 
 /// A `domicile` run with stand-ins for the engine and the compositor.
@@ -113,6 +133,7 @@ impl Login {
             "engine",
             "run",
             "shells/manganese",
+            "shells/splash",
             "state/domicile",
         ] {
             std::fs::create_dir_all(at(made)).expect("a directory");
@@ -120,6 +141,7 @@ impl Login {
         program(&at("engine/chrome"), ENGINE);
         program(&at("compositor"), COMPOSITOR);
         std::fs::write(at("shells/manganese/shell.js"), "export {};\n").expect("a shell");
+        std::fs::write(at("shells/splash/shell.js"), "export {};\n").expect("a splash");
         program(&at("builder"), builder);
         for (name, text) in config {
             std::fs::write(at("config/domicile").join(name), text).expect("a config");
@@ -207,6 +229,24 @@ fn a_login_with_a_mistake_starts_on_the_last_config() {
 }
 
 #[test]
+fn a_login_with_two_configs_starts_on_the_last_config() {
+    let files = [("domicile.tsx", "export {}"), ("domicile.json", DARK)];
+    for last in [Some(LIGHT), None] {
+        let mut login = Login::with_files(&files, BUILDS_NOTHING, last, &[]);
+
+        let said = login.compositor_said().expect("the compositor starts");
+
+        // Not the last config itself, which the compositor writes and would
+        // take for an edit.
+        let config = given(&said, "--config").expect("it is given a config");
+        assert_eq!(std::fs::read_to_string(config).ok().as_deref(), last);
+        let kept = login.at("state/domicile/last-config.json");
+        assert_eq!(given(&said, "--kept-config"), kept.to_str());
+        assert_eq!(given(&said, "--config-may-not-load"), Some("yes"));
+    }
+}
+
+#[test]
 fn a_mistake_in_a_config_named_at_a_terminal_is_refused() {
     let mut login = Login::with("{}", Some(LIGHT), &["--config", "broken.json"]);
 
@@ -245,4 +285,60 @@ fn a_shell_named_at_a_terminal_that_does_not_build_is_refused() {
     let why = login.compositor_said().expect_err("it is refused");
 
     assert!(why.contains("Unexpected end of file"), "{why}");
+}
+
+#[test]
+fn a_config_module_with_no_shell_starts_domiciles_own() {
+    let files = [("domicile.ts", "export const theme = {};")];
+    let mut login = Login::with_files(&files, EVALUATES_SETTINGS, None, &[]);
+
+    login.compositor_said().expect("the compositor starts");
+
+    let engine = std::fs::read_to_string(login.at("engine-said")).expect("the engine's arguments");
+    let own = login.at("shells/manganese").display().to_string();
+    assert!(
+        engine.contains(&format!("--domicile-shell-root={own}\n")),
+        "{engine}"
+    );
+}
+
+/// The engine's stand-in has no command socket, so this answers on it.
+#[test]
+fn a_shell_that_fails_to_build_behind_the_splash_gives_way_to_domiciles_own() {
+    let files = [
+        ("domicile.json", r#"{"shell":"./mine.tsx"}"#),
+        ("mine.tsx", "export const Shell = ("),
+    ];
+    let mut login = Login::with_files(&files, FAILS_SLOWLY, Some(LIGHT), &[]);
+    login.compositor_said().expect("the compositor starts");
+    let engine = std::fs::read_to_string(login.at("engine-said")).expect("the engine's arguments");
+    let flag = |name: &str| {
+        let given = engine.lines().find_map(|line| line.strip_prefix(name));
+        PathBuf::from(given.expect("the engine is given it"))
+    };
+    std::fs::write(flag("--domicile-shell-root=").join("ended"), "").expect("the splash ends");
+    let commands = UnixListener::bind(flag("--domicile-command-socket=")).expect("a socket");
+
+    let asked = first_line(commands, Duration::from_secs(20)).expect("a shell is loaded");
+
+    let own = login.at("shells/manganese").display().to_string();
+    assert!(asked.contains(&own), "{asked}");
+}
+
+/// The first line a client of `listener` sends, answered as the engine answers
+/// a shell it loaded.
+fn first_line(listener: UnixListener, within: Duration) -> Option<String> {
+    let (said, heard) = channel();
+    std::thread::spawn(move || {
+        let (stream, _) = listener.accept().expect("a client");
+        let mut line = String::new();
+        BufReader::new(&stream)
+            .read_line(&mut line)
+            .expect("a line");
+        (&stream)
+            .write_all(b"{\"type\":\"loaded\"}\n")
+            .expect("it is answered");
+        said.send(line).expect("the test waits");
+    });
+    heard.recv_timeout(within).ok()
 }

@@ -25,21 +25,17 @@ pub(crate) fn read_small(path: &Path, largest: u64) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt as _;
     use std::sync::mpsc::channel;
     use std::thread;
     use std::time::Duration;
 
     use super::*;
+    use crate::test_pipe::pipe_in;
 
     #[test]
     fn a_pipe_nobody_writes_to_is_not_waited_for() {
         let dir = tempfile::tempdir().unwrap();
-        let pipe = dir.path().join("icon.png");
-        let name = CString::new(pipe.as_os_str().as_bytes()).unwrap();
-        // SAFETY: `name` is a C string that outlives the call.
-        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let pipe = pipe_in(dir.path(), "icon.png");
         let (told, heard) = channel();
 
         thread::spawn(move || told.send(read_small(&pipe, 8)));

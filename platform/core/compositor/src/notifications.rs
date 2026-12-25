@@ -56,6 +56,9 @@ use zbus::OwnedVariant;
 
 use crate::bus_names::{Closing, Retry};
 
+/// The id of the notification of a mistake in the config.
+const CONFIG_MISTAKE: &str = "config-mistake";
+
 /// The name a notification server answers on.
 const SERVER_NAME: &str = "org.freedesktop.Notifications";
 
@@ -99,7 +102,7 @@ enum Event {
     Dismiss { ids: Vec<u32> },
     /// The user pressed `action` on `id`. `token` lets its application raise
     /// its window; see [`crate::activation`].
-    /// `windowed` says whether the process that sent it has a window.
+    /// `windowed` says whether its application has a window.
     Invoke {
         id: u32,
         action: String,
@@ -169,8 +172,8 @@ impl NotificationServer {
     }
 
     /// The user pressed `action` on `id`. Its application gets `token` to
-    /// raise its window with. `windowed` says whether the process that sent
-    /// it has a window; one with none is started again to show one.
+    /// raise its window with. `windowed` says whether the application has a
+    /// window; one with none is started again to show one.
     ///
     /// The press reads the rest of its application's notifications too, as
     /// GNOME's does, so they clear.
@@ -190,6 +193,15 @@ impl NotificationServer {
     /// The process that sent `id`, if it came over the bus.
     pub fn pid(&self, id: u32) -> Option<u32> {
         self.store.held.lock().unwrap().notifications.pid(id)
+    }
+
+    /// The desktop id of the application that sent `id`, if it came over the
+    /// bus and named its desktop entry.
+    pub fn desktop_entry(&self, id: u32) -> Option<String> {
+        let held = self.store.held.lock().unwrap();
+        held.notifications
+            .application(id)
+            .map(|application| application.desktop_entry.clone())
     }
 
     /// The user replied `text` to `id`.
@@ -347,6 +359,60 @@ impl NotificationServer {
                 display_hint: Vec::new(),
             },
         );
+    }
+
+    /// Tell the person an edit to the config has a mistake, and `why`. Urgent,
+    /// as from the launcher at a login: the desktop does not match the config
+    /// until it is fixed. A later mistake replaces an earlier one.
+    pub fn warn_of_a_config_mistake(&self, why: &str) {
+        self.add_from_portal(
+            OWN_APP.into(),
+            CONFIG_MISTAKE.into(),
+            PortalNotification {
+                title: "Your config has a mistake".into(),
+                body: format!(
+                    "{why}\nThe desktop stays on the last settings that worked, until you fix it."
+                ),
+                icon: None,
+                priority: Priority::Urgent,
+                default_action: None,
+                buttons: Vec::new(),
+                display_hint: Vec::new(),
+            },
+        );
+    }
+
+    /// Take back [`Self::warn_of_a_config_mistake`], once the config loads.
+    pub fn the_config_mistake_is_fixed(&self) {
+        self.remove_from_portal(OWN_APP, CONFIG_MISTAKE);
+    }
+
+    /// Warn that the config names a keyboard `layout` that does not exist, so
+    /// the desktop types on the one it had. Urgent, so the shell keeps it up
+    /// until it is read. A later one replaces an earlier one.
+    pub fn warn_of_an_unknown_layout(&self, layout: &str) {
+        self.add_from_portal(
+            OWN_APP.into(),
+            UNKNOWN_LAYOUT.into(),
+            PortalNotification {
+                title: "No such keyboard layout".into(),
+                body: format!(
+                    "The desktop can't type on {layout}, so it keeps the layout it has. Change \
+                     it in Settings, under Keyboard."
+                ),
+                icon: None,
+                priority: Priority::Urgent,
+                default_action: None,
+                buttons: Vec::new(),
+                display_hint: Vec::new(),
+            },
+        );
+    }
+
+    /// Take down [`Self::warn_of_an_unknown_layout`]'s warning, once the
+    /// config's layouts all exist.
+    pub fn forget_the_unknown_layout(&self) {
+        self.remove_from_portal(OWN_APP, UNKNOWN_LAYOUT);
     }
 
     /// Call `invoked` with each action the user takes on a portal
@@ -795,6 +861,9 @@ impl Starting {
 /// not through the portal.
 const OWN_APP: &str = "domicile";
 
+/// The id of the warning that a keyboard layout does not exist.
+const UNKNOWN_LAYOUT: &str = "unknown-layout";
+
 /// The checked engine's warning's button.
 const HOW_TO_SWITCH: &str = "how-to-switch";
 
@@ -830,7 +899,7 @@ enum Reached<'a> {
 }
 
 /// How a press on a notification from `application` reaches it. `windowed`
-/// says whether its process has a window, `owned` whether a bus name is on
+/// says whether it has a window, `owned` whether a bus name is on
 /// the bus. One that names no desktop entry can only hear it.
 fn reach(
     application: Option<&Application>,

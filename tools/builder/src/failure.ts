@@ -8,7 +8,8 @@ import { z } from "zod";
  *
  * Bun reports a bundle's errors as one that holds them, whose own message is
  * only "Bundle failed". Vite colors its own when run from a terminal, and the
- * splash would show the codes.
+ * splash would show the codes. The sandbox wraps what a module threw as it
+ * loaded, once for each module that imported it.
  */
 export const reasonFor = (failure: unknown, file?: string): string => {
   if (failure instanceof AggregateError && failure.errors.length > 0) {
@@ -17,11 +18,15 @@ export const reasonFor = (failure: unknown, file?: string): string => {
     const { success, data } = located.safeParse(failure);
     return success
       ? `${file ?? data.position.file}:${data.position.line}: ${failure.message}`
-      : stripVTControlCharacters(failure.message);
+      : stripVTControlCharacters(failure.message).replace(WRAPPED, "");
   } else {
     return String(failure);
   }
 };
+
+/** What comes before why a module failed: this program's name, or the sandbox's. */
+const WRAPPED =
+  /^(?:domicile-builder: |Failed to load module "[^"]*" in package "[^"]*" \(\d+ underlying failures: )+/;
 
 const located = z.object({
   position: z.object({ file: z.string(), line: z.number() }),

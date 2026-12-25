@@ -15,10 +15,10 @@ use zbus::message::Header;
 use zbus::object_server::ObjectServer;
 use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
-use crate::{Remoting, Told};
+use crate::{Remoting, Selection, Told};
 use domicile_eis::{self as eis, Capabilities, Emulated, Emulator};
 use domicile_portal::queue::{ask_in_session, Listed};
-use domicile_portal::restore::Grant;
+use domicile_portal::restore::{Asked, Grant};
 use domicile_portal::session;
 
 /// The `org.freedesktop.impl.portal.RemoteDesktop` version implemented.
@@ -87,8 +87,7 @@ impl RemoteDesktop {
                 started: None,
             },
         );
-        let remotes = std::sync::Arc::clone(&self.remoting.remotes);
-        let transfers = std::sync::Arc::clone(&self.remoting.transfers);
+        let remoting = self.remoting.clone();
         let closing = session_handle.clone();
         session::open(
             server,
@@ -96,8 +95,12 @@ impl RemoteDesktop {
             &header,
             &session_handle,
             move || {
-                remotes.0.lock().unwrap().remove(&closing);
-                transfers.lock().unwrap().end(&closing);
+                remoting.remotes.0.lock().unwrap().remove(&closing);
+                remoting.transfers.lock().unwrap().end(&closing);
+                // Before the desktop has a clipboard, no session offers one.
+                if let Some(select) = remoting.selections.get() {
+                    select(Selection::Ended { session: closing });
+                }
             },
         )
         .await?;
@@ -122,8 +125,8 @@ impl RemoteDesktop {
         Ok((0, HashMap::new()))
     }
 
-    /// Ask the user, unless a restore token stands for an earlier answer, and
-    /// start the session with what was granted.
+    /// Ask the user, unless a restore token stands for an earlier answer to
+    /// all of this, and start the session with what was granted.
     #[allow(clippy::too_many_arguments)] // The spec's own signature.
     async fn start(
         &self,
@@ -144,8 +147,13 @@ impl RemoteDesktop {
                     remote.restore.take(),
                 )
             })?;
-        let restored =
-            restore.and_then(|token| self.remoting.tokens.lock().unwrap().take(&app_id, &token));
+        let asking = Asked {
+            devices: asked,
+            clipboard: clipboard_asked,
+        };
+        let restored = restore
+            .and_then(|token| self.remoting.tokens.lock().unwrap().take(&app_id, &token))
+            .filter(|grant| grant.asked.covers(&asking));
         let granted = match restored {
             Some(grant) => Ok(grant),
             None => {
@@ -169,6 +177,7 @@ impl RemoteDesktop {
                         app_id: app_id.clone(),
                         devices: both(asked, devices),
                         clipboard: clipboard_asked && clipboard,
+                        asked: asking,
                     }),
                     // The user dismissed it, or no shell could ask.
                     PortalAnswer::Canceled => Err(1),
@@ -757,32 +766,26 @@ mod tests {
         assert!(keycode(&served, 0).is_err(), "the session is gone");
     }
 
-    #[test]
-    fn a_restore_token_starts_the_session_again_without_asking() {
-        let served = served(Tokens::load(None));
-        let results = {
-            let started = starting(
-                &served,
-                options(vec![
-                    ("types", Variant::from(KEYBOARD)),
-                    ("persist_mode", Variant::from(1u32)),
-                ]),
-                false,
-            );
-            let (items, _) = next(&served);
-            served.remoting.queue.answer(
-                items[0].id,
-                PortalAnswer::RemoteDesktop {
-                    devices: Devices {
-                        keyboard: true,
-                        ..Devices::default()
-                    },
-                    clipboard: false,
-                },
-            );
-            started.join().expect("Start returned").1
-        };
-        let restore = results.get("restore_data").expect("a token").clone();
+    /// The restore token of a session, now closed, that asked for the keyboard,
+    /// and the clipboard if `clipboard`, and was granted the keyboard alone.
+    fn a_kept_keyboard(served: &Served, clipboard: bool) -> OwnedVariant {
+        let started = starting(
+            served,
+            options(vec![
+                ("types", Variant::from(KEYBOARD)),
+                ("persist_mode", Variant::from(1u32)),
+            ]),
+            clipboard,
+        );
+        let (items, _) = next(served);
+        served.remoting.queue.answer(
+            items[0].id,
+            PortalAnswer::RemoteDesktop {
+                devices: devices(KEYBOARD),
+                clipboard: false,
+            },
+        );
+        let results = started.join().expect("Start returned").1;
         zbus::block_on(served.client.call_method(
             None::<&str>,
             SESSION,
@@ -791,17 +794,32 @@ mod tests {
             &(),
         ))
         .expect("closed");
+        results.get("restore_data").expect("a token").clone()
+    }
 
-        let (response, again) = starting(
-            &served,
-            options(vec![("restore_data", Variant::from(restore))]),
-            false,
-        )
-        .join()
-        .expect("Start returned");
+    fn restoring(types: u32, restore: OwnedVariant) -> Results {
+        options(vec![
+            ("types", Variant::from(types)),
+            ("restore_data", Variant::from(restore)),
+        ])
+    }
+
+    #[test]
+    fn a_restore_token_starts_the_session_again_without_asking() {
+        let served = served(Tokens::load(None));
+        // The user turned the clipboard off, so it is not asked about again.
+        let restore = a_kept_keyboard(&served, true);
+
+        let (response, again) = starting(&served, restoring(KEYBOARD, restore), true)
+            .join()
+            .expect("Start returned");
 
         assert_eq!(response, 0);
         assert_eq!(again.get("devices"), Some(&OwnedVariant::from(KEYBOARD)));
+        assert_eq!(
+            again.get("clipboard_enabled"),
+            Some(&OwnedVariant::from(false))
+        );
         assert!(
             served
                 .published
@@ -809,6 +827,32 @@ mod tests {
                 .all(|(items, _)| items.is_empty()),
             "no dialog"
         );
+    }
+
+    #[test]
+    fn an_application_that_asks_for_more_than_before_asks_the_user() {
+        for (types, clipboard) in [(KEYBOARD, true), (KEYBOARD | POINTER, false)] {
+            let served = served(Tokens::load(None));
+            let restore = a_kept_keyboard(&served, false);
+
+            let started = starting(&served, restoring(types, restore), clipboard);
+
+            let asked = std::iter::from_fn(|| Some(next(&served).0))
+                .find_map(|items| items.into_iter().next())
+                .expect("a dialog");
+            assert_eq!(
+                asked.kind,
+                PortalKind::RemoteDesktop(RemoteDesktopDialog {
+                    devices: devices(types),
+                    clipboard,
+                })
+            );
+            served
+                .remoting
+                .queue
+                .answer(asked.id, PortalAnswer::Canceled);
+            assert_eq!(started.join().expect("Start returned").0, 1);
+        }
     }
 
     #[test]

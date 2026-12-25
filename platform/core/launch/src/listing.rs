@@ -4,8 +4,8 @@
 use std::path::Path;
 
 use domicile_protocol::{
-    AgentReach, DesktopStatus, KnownAgents, ListedDisplay, ListedInput, ListedWindow, LogLevels,
-    ShellBinding, ShellCommandHelp,
+    AgentReach, CapturingKind, DesktopStatus, KnownAgents, ListedDisplay, ListedInput,
+    ListedWindow, LogLevels, ShellBinding, ShellCommandHelp,
 };
 use serde::Serialize;
 
@@ -148,8 +148,13 @@ pub fn status_table(paint: Paint, shell: &Path, status: &DesktopStatus) -> Strin
                         let kind = serde_json::to_value(&capturing.kind)
                             .expect("a capture always serializes");
                         let kind = kind["kind"].as_str().expect("a capture's kind is a word");
+                        // An agent names itself; it has no app.
+                        let holder = match &capturing.kind {
+                            CapturingKind::Agent(session) => &session.agent,
+                            _ => &capturing.app_id,
+                        };
                         vec![
-                            (capturing.app_id.clone(), Style::Bad),
+                            (holder.clone(), Style::Bad),
                             (format!(" ({kind})"), Style::Dim),
                         ]
                     })
