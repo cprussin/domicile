@@ -68,6 +68,10 @@ fn known_apps_schemes_register_before_their_first_run() {
         "{switch}"
     );
     assert!(
+        switch.contains("claude-mcp-app:standard,secure,corsEnabled,supportFetchAPI"),
+        "{switch}"
+    );
+    assert!(
         switch.contains("codex-sandbox:standard,secure,corsEnabled,supportFetchAPI"),
         "{switch}"
     );
