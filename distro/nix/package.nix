@@ -17,7 +17,13 @@ in
 pkgs.stdenv.mkDerivation {
   pname = "domicile";
   version = "0.0.0";
-  src = self;
+  # Without docs/media's captures, which GitHub's source archives leave out
+  # (.gitattributes): the binary cache is filled from a checkout, which has
+  # them, and what `nix run github:…` asks it for is built from an archive.
+  src = pkgs.lib.cleanSourceWith {
+    src = self;
+    filter = path: _: builtins.match ".*/docs/media/[^/]*\\.(mp4|png|webm)" path == null;
+  };
   nativeBuildInputs = [ pkgs.bun workspace.bunAsNode pkgs.jq pkgs.makeWrapper ];
 
   configurePhase = workspace.configure;
