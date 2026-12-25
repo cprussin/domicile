@@ -33,7 +33,8 @@ To try an app once without listing it, run
 - **Sign in again.** An app starts with nothing saved the first time it runs
   here.
 - **An app that can't run here doesn't open.** A notification says why.
-  Signal, Joplin, Teams for Linux and Zulip can't run here yet, and ChatGPT
-  only starts on OpenAI's own Chromium, so leave them out of `apps`.
+  Standard Notes, Logseq, Delta Chat, Ferdium and Beekeeper Studio can't run
+  here yet, Obsidian opens an empty window, and ChatGPT only starts on
+  OpenAI's own Chromium, so leave them out of `apps`.
 - **An app may not open the first time.** An app that brings a new kind of
   link the first time it runs here opens from your next login.

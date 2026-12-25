@@ -79,6 +79,18 @@ fn known_apps_schemes_register_before_their_first_run() {
         switch.contains("vscode-file:standard,secure,corsEnabled,supportFetchAPI"),
         "{switch}"
     );
+    assert!(
+        switch.contains("app:standard,secure,corsEnabled,supportFetchAPI"),
+        "{switch}"
+    );
+    assert!(
+        switch.contains("joplin-content:standard,secure,corsEnabled,supportFetchAPI"),
+        "{switch}"
+    );
+    assert!(
+        switch.contains("oc:standard,secure,corsEnabled,supportFetchAPI"),
+        "{switch}"
+    );
 
     // What an app kept adds to what is known of it.
     let kept = r#"{ "element-desktop": [{ "scheme": "vector", "privileges": ["corsEnabled"] }] }"#;
