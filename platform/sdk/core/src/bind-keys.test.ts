@@ -363,6 +363,45 @@ describe("bindKeys", () => {
       ]);
     });
 
+    it("answers a command that throws with why, and still runs the next", async () => {
+      const host = new FakeHost();
+      unbind = bindKeys(keysOf(host), DESK, {
+        commands: HELP,
+        onCommand: ([command]) => {
+          if (command === "break") {
+            throw new Error("the shell broke");
+          } else {
+            return Ok("ran");
+          }
+        },
+        onModeChanged: () => undefined,
+      }).unbind;
+      host.answer({ reply: { kind: "started" }, type: "system_reply" });
+      await host.settled();
+
+      host.answer({
+        event: { command: ["break"], kind: "shell_command", sent: 7 },
+        type: "system_event",
+      });
+      host.answer({
+        event: { command: ["terminal"], kind: "shell_command", sent: 8 },
+        type: "system_event",
+      });
+      await host.settled();
+
+      expect(host.calls.slice(-2)).toStrictEqual([
+        [
+          2,
+          {
+            call: "answer_shell_command",
+            refused: "the shell broke",
+            sent: 7,
+          },
+        ],
+        [3, { call: "answer_shell_command", sent: 8 }],
+      ]);
+    });
+
     it("runs a command on a window through onCommand, naming the window and the agent that sent it", async () => {
       const host = new FakeHost();
       const help = [
