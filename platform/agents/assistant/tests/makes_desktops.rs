@@ -18,6 +18,7 @@ use domicile_assistant::guide;
 use domicile_assistant::maker::{Job, Maker};
 use domicile_assistant::showing::Showing;
 use domicile_assistant::tryout::{Tried, Tries};
+use domicile_host::shell_answers::{Answers, ShellAnswers};
 use stand_ins::Tools;
 use tempfile::TempDir;
 
@@ -58,7 +59,10 @@ fn bench_for(goes: Result<Tried, String>, job: impl FnOnce(Tools) -> Job<Tools>)
         goes,
         shown: Rc::clone(&shown),
     };
-    let desktops = Desktops::at(home.path().join("desktops"));
+    let desktops = Desktops::at(
+        home.path().join("desktops"),
+        home.path().join("answers.json"),
+    );
     let (asks, _) = mpsc::channel();
     let showing = Showing::new(Arc::new(|| Command::new("true")), desktops.clone(), asks);
     Bench {
@@ -361,4 +365,35 @@ fn changing_a_desktop_the_user_was_shown_asks() {
     let (outcome, _) = bench.calls("change_desktop", change, true);
     assert!(!outcome.failed);
     assert_eq!(std::fs::read_to_string(&entry).unwrap(), "const sea = 2;");
+}
+
+/// Settings runs one too, which takes no picture, and one whose folder is gone
+/// is still agreed to by its name.
+#[test]
+fn changing_a_desktop_the_user_agreed_to_run_asks() {
+    let mut bench = bench(fine());
+    let project = bench.home.path().join("desktops/harbor");
+    ShellAnswers::load(bench.home.path().join("answers.json"))
+        .unwrap()
+        .record(project.to_str().unwrap(), Answers::new())
+        .unwrap();
+    let write = json!({
+        "desktop": "harbor",
+        "files": [{"path": "src/index.tsx", "text": "const sea = 1;"}],
+        "permissions": ["browser"],
+    });
+    let widens = Step {
+        what: "Change your desktop, “harbor”, and let it use: browser".into(),
+        kind: Kind::Known,
+        again: None,
+    };
+
+    let (outcome, asked) = bench.calls("write_desktop", write.clone(), false);
+    assert!(outcome.failed);
+    assert_eq!(asked, [widens]);
+    assert!(!project.exists());
+
+    assert!(!bench.calls("write_desktop", write.clone(), true).0.failed);
+    let (_, asked) = bench.calls("write_desktop", write, false);
+    assert_eq!(asked[0].what, "Change your desktop, “harbor”");
 }

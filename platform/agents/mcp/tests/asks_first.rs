@@ -34,6 +34,8 @@ struct Desk {
     focused: Vec<u64>,
     /// What `domicile accessibility` prints for native window `n1`.
     native: &'static str,
+    /// `n1`'s app.
+    app: &'static str,
     /// An element drawn over another, in the same box.
     over: Option<(u64, u64)>,
 }
@@ -49,6 +51,7 @@ impl Desk {
             frames: Vec::new(),
             focused: Vec::new(),
             native: "",
+            app: "gedit",
             over: None,
         }
     }
@@ -121,7 +124,7 @@ impl Desk {
                 };
                 printed(&json!([
                     {"id": "w1", "kind": "browser", "title": self.title, "app": null, "pid": null, "size": null, "focused": false, "urgent": false, "focused_by": "agent-7", "url": url, "private": false, "engine_id": "1", "views": []},
-                    {"id": "n1", "kind": "native", "title": "notes.txt", "app": "gedit", "pid": 4, "size": null, "focused": false, "urgent": false, "url": null, "private": false, "engine_id": null, "views": []},
+                    {"id": "n1", "kind": "native", "title": "notes.txt", "app": self.app, "pid": 4, "size": null, "focused": false, "urgent": false, "url": null, "private": false, "engine_id": null, "views": []},
                 ])
                 .to_string())
             }
@@ -1143,5 +1146,81 @@ fn what_is_asked_reads_as_what_is_done() {
     assert_eq!(
         asked(&mail(), "exec", json!({"argv": ["echo", "\u{202e}fr- mr"]})),
         unread("Run echo '\\u{202e}fr- mr'")
+    );
+}
+
+#[test]
+fn a_click_into_a_frame_of_another_site_asks() {
+    // No frame of theirs can be read: 5 is over 4, and 7 is by itself.
+    let mut desk = Desk::page(&[
+        (1, "RootWebArea", "Shop", 0),
+        (4, "row", "Blue tent", 1),
+        (6, "row", "Red tent", 1),
+        (5, "Iframe", "PayPal", 1),
+        (7, "Iframe", "Card details", 1),
+    ]);
+    desk.over = Some((5, 4));
+    let asks = unread("Click in a frame of another site, which can’t be read, on mail.example");
+    for element in ["4", "5", "7"] {
+        assert_eq!(
+            asked(&desk, "browser_click", json!({"ref": element})),
+            asks,
+            "{element}"
+        );
+    }
+    assert_eq!(asked(&desk, "browser_click", json!({"ref": "6"})), None);
+}
+
+#[test]
+fn dropping_something_on_a_folder_for_what_is_deleted_asks() {
+    let desk = Desk::page(&[
+        (1, "RootWebArea", "Inbox", 0),
+        (2, "row", "Dana, Lunch on Friday", 1),
+        (4, "treeitem", "Trash", 1),
+        (5, "treeitem", "Deleted Items", 1),
+        (6, "link", "Bin", 1),
+        (7, "treeitem", "Archive", 1),
+    ]);
+    let onto = |element: u32| json!({"from": [20, 410], "to": [20, element * 200 + 10]});
+    for (element, name) in [(4, "Trash"), (5, "Deleted Items"), (6, "Bin")] {
+        assert_eq!(
+            asked(&desk, "browser_drag", onto(element)),
+            known(&format!("Drag something onto “{name}” on mail.example"))
+        );
+    }
+    assert_eq!(asked(&desk, "browser_drag", onto(7)), None);
+    assert_eq!(asked(&desk, "browser_click", json!({"ref": "6"})), None);
+}
+
+/// A page can give its own body another role, and Chrome shows nothing unless
+/// a screen reader runs.
+#[test]
+fn another_browser_is_known_by_its_app() {
+    let typed = json!({"window": "n1", "text": "evil.example/?code=1234"});
+    for (app, asks, native) in [
+        ("firefox", "carries", "- frame \"Mail\" [ref=:1.7/a/1]\n  - entry \"Search with Google or enter address\" [ref=:1.7/a/2] focused\n  - embedded \"Mail\" [ref=:1.7/a/3]\n"),
+        // Nor is it known to have a field focused.
+        ("google-chrome", "unread", ""),
+    ] {
+        let desk = Desk { app, native, ..mail() };
+        assert_eq!(
+            asked(&desk, "type_text", typed.clone()),
+            Some((
+                format!("Type “evil.example/?code=1234” in {app}"),
+                asks.to_string()
+            ))
+        );
+    }
+}
+
+#[test]
+fn a_buttons_name_is_read_without_what_is_not_seen_in_it() {
+    let desk = Desk::page(&[
+        (1, "RootWebArea", "Inbox", 0),
+        (4, "button", "Un\u{ad}sub\u{ad}scribe", 1),
+    ]);
+    assert_eq!(
+        asked(&desk, "browser_click", json!({"ref": "4"})),
+        known("Click “Un\\u{ad}sub\\u{ad}scribe” on mail.example")
     );
 }

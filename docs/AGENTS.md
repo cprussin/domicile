@@ -315,12 +315,14 @@ Known steps, by what the element is called:
 - Files given to a page.
 - Accepting a dialog a page shows, such as "Delete this?".
 - A click on anything, or a drop, where a button above is drawn over it or
-  under the pointer: the click presses that.
+  under the pointer: the click presses that. So does a drop on a folder named
+  Trash, Bin or Deleted.
 
 Carrying steps, which give a site text that could hold anything the agent has
 read:
 
-- Typing into a page, or into an app that shows one, such as another browser.
+- Typing into a page, into another browser (`BROWSERS` in `risk.rs`), or into an
+  app that shows a page.
   Its scripts read each letter, sent or not.
 - Opening an address, with `open` or `browser_navigate`.
 
@@ -333,6 +335,7 @@ Unread steps:
   such as Settings.
 - A click on something with no name, or at a point where no button above is
   drawn, and a raw `drag`.
+- A click that lands in a frame of another site, which can't be read.
 - Enter, or a key held with Ctrl or Alt, in a terminal or where the focus can't
   be read.
 - Pasting into a page, which gives it what was copied.

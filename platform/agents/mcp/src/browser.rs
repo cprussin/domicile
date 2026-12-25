@@ -1385,7 +1385,8 @@ pub(super) enum Aim {
     /// Those drawn at this point, in browser_screenshot's pixels.
     Point(f64, f64),
     /// Those drawn where a click on the one with this ref lands, but for it
-    /// and what it is in.
+    /// and what it is in. Without one, a frame that can't be read there, which
+    /// may be the one with this ref.
     Over(u64),
 }
 
@@ -1431,12 +1432,30 @@ pub(super) fn elements_at(
                 return Ok(Vec::new());
             };
             let holds_it: Vec<&Value> = above(aimed, &nodes).map(|node| &node["nodeId"]).collect();
-            drawn_at(&mut page, &nodes, point, &|node| {
+            let over = drawn_at(&mut page, &nodes, point, &|node| {
                 !holds_it.contains(&&node["nodeId"]) && wanted(&element_of(node))
-            })?
+            })?;
+            match over {
+                Some(over) => Some(over),
+                None => {
+                    let unread: Vec<&Value> = nodes
+                        .iter()
+                        .filter(|node| node["name"]["value"] == UNREAD_FRAME)
+                        .map(|node| &node["parentId"])
+                        .collect();
+                    drawn_at(&mut page, &nodes, point, &|node| {
+                        is_a_frame(&element_of(node)) && unread.contains(&&node["nodeId"])
+                    })?
+                }
+            }
         }
     };
     Ok(found.map_or_else(Vec::new, |node| chain_from(node, &nodes)))
+}
+
+/// Whether `element` shows a frame.
+pub(super) fn is_a_frame(element: &Element) -> bool {
+    element.role.starts_with("Iframe")
 }
 
 /// The first of `nodes` that is `wanted` and drawn at the point, in the page's

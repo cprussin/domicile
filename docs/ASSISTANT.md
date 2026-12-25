@@ -174,8 +174,8 @@ see it, and shows it to them. Its tools for that, beside the desk's:
 - **Showing one** asks as [above](#what-it-asks-about). The first time, Domicile
   also [asks the user](SHELL-PERMISSIONS.md#before-your-shell-first-runs). It is
   refused until the desktop ran as it is.
-- **Changing one the user was shown** asks as well, before a file is written: it
-  may be the one they use, and the next start runs its files. Letting it use
+- **Changing one the user was shown**, or ran from Settings, asks as well, before
+  a file is written: it may be the one they use, and the next start runs its files. Letting it use
   more always asks the user. The card's changes ask nothing, as they asked for
   them.
 - Its [permissions](SHELL-PERMISSIONS.md) are the ones a bar, a launcher and

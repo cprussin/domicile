@@ -83,7 +83,7 @@ impl Desk {
             command.current_dir(&home);
             command
         });
-        let desktops = Desktops::at(dir.path().join("desktops"));
+        let desktops = Desktops::at(dir.path().join("desktops"), dir.path().join("answers.json"));
         let (asks, asked) = mpsc::channel();
         let showing = Showing::new(domicile, desktops.clone(), asks);
         let screen = Screen::default();

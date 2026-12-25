@@ -218,6 +218,30 @@ const SLIDES: [&str; 5] = [
     "spin button",
 ];
 
+/// The first words of the names of folders for what is deleted, beside
+/// [`WORDS`]: a drop there deletes, though a click only opens them.
+const DELETED: [&str; 2] = ["bin", "deleted"];
+
+/// Words of other browsers' app ids. Their pages can't be told by their
+/// outline alone: a page picks its body's role, and Chromium shows none unless
+/// a screen reader runs.
+const BROWSERS: [&str; 14] = [
+    "brave",
+    "chrome",
+    "chromium",
+    "edge",
+    "epiphany",
+    "falkon",
+    "firefox",
+    "floorp",
+    "librewolf",
+    "opera",
+    "qutebrowser",
+    "vivaldi",
+    "waterfox",
+    "zen",
+];
+
 /// The longest name a step shows, in characters.
 const LONGEST: usize = 80;
 
@@ -305,7 +329,7 @@ fn waiting(
                 Ok(window) => window,
                 Err(why) => return Ok(Err(why)),
             };
-            let web = shows_a_page(tree_of(&window.id, domicile)?.as_deref());
+            let web = shows_a_page(&window, tree_of(&window.id, domicile)?.as_deref());
             typing(&text("text"), &window, web)
         }
         Tool::AppAct("click") => {
@@ -567,11 +591,14 @@ fn in_a_page(
             && clicking(std::slice::from_ref(found), &place, page)
                 .is_some_and(|step| is_known(&step))
     };
-    let mut reading = |aim| browser::elements_at(&window.id, view.clone(), aim, &wanted, domicile);
+    let takes_a_drop = |found: &Element| dropping(found, &place, page).is_some();
+    let mut reading = |aim, wanted: &dyn Fn(&Element) -> bool| {
+        browser::elements_at(&window.id, view.clone(), aim, wanted, domicile)
+    };
     let step = match tool {
         Browser::Click => match (element, pair(arguments, "at")) {
             (Some(element), _) => {
-                let chain = reading(Aim::Element(element))?;
+                let chain = reading(Aim::Element(element), &wanted)?;
                 let named = match chain.is_empty() {
                     true => Some(unread(format!(
                         "Click an element that can’t be read {place}"
@@ -582,12 +609,23 @@ fn in_a_page(
                     Some(step) if is_known(&step) => Some(step),
                     // The click lands in its middle, on whatever is drawn
                     // there: a message can be under a “Send”.
-                    named => clicking(&reading(Aim::Over(element))?, &place, page)
-                        .filter(is_known)
-                        .or(named),
+                    named => {
+                        let over = reading(Aim::Over(element), &wanted)?;
+                        // The shell draws its own over every page on the desk.
+                        let into = match page {
+                            Page::Desktop => chain.first(),
+                            Page::Ordinary | Page::Checkout => over.first(),
+                        };
+                        match into.is_some_and(browser::is_a_frame) {
+                            true => Some(unread(format!(
+                                "Click in a frame of another site, which can’t be read, {place}"
+                            ))),
+                            false => clicking(&over, &place, page).filter(is_known).or(named),
+                        }
+                    }
                 }
             }
-            (None, Ok((x, y))) => clicking(&reading(Aim::Point(x, y))?, &place, page)
+            (None, Ok((x, y))) => clicking(&reading(Aim::Point(x, y), &wanted)?, &place, page)
                 .filter(is_known)
                 .or_else(|| Some(unread(format!("Click at a point {place}")))),
             // The tool says what it lacks.
@@ -600,17 +638,15 @@ fn in_a_page(
             }
             (Ok(from), Ok(to)) => {
                 let pressed =
-                    clicking(&reading(Aim::Point(from.0, from.1))?, &place, page).filter(is_known);
+                    clicking(&reading(Aim::Point(from.0, from.1), &wanted)?, &place, page)
+                        .filter(is_known);
                 match (pressed, short(Some(from), Some(to))) {
                     (Some(step), _) => Some(step),
                     (None, true) => Some(unread(format!("Click at a point {place}"))),
                     // A message dropped on “Trash” goes there.
-                    (None, false) => clicking(&reading(Aim::Point(to.0, to.1))?, &place, page)
-                        .filter(is_known)
-                        .map(|step| Step {
-                            what: step.what.replacen("Click", "Drag something onto", 1),
-                            ..step
-                        }),
+                    (None, false) => reading(Aim::Point(to.0, to.1), &takes_a_drop)?
+                        .first()
+                        .and_then(|onto| dropping(onto, &place, page)),
                 }
             }
             _ => None,
@@ -784,7 +820,7 @@ impl Focus {
             WindowKind::Native => {
                 let tree = tree_of(&window.id, domicile)?;
                 Focus::InApp {
-                    web: shows_a_page(tree.as_deref()),
+                    web: shows_a_page(window, tree.as_deref()),
                     focused: tree
                         .into_iter()
                         .flatten()
@@ -977,6 +1013,22 @@ fn clicking(chain: &[Element], place: &str, page: Page) -> Option<Step> {
     }
 }
 
+/// The step a drop on `element` is, if it waits: a button above, or a folder
+/// for what is deleted.
+fn dropping(element: &Element, place: &str, page: Page) -> Option<Step> {
+    let takes = element.role == "treeitem" || PRESSED.contains(&element.role.as_str());
+    let deletes = words_of(&element.name)
+        .first()
+        .is_some_and(|word| DELETED.contains(&word.as_str()));
+    let presses = || clicking(std::slice::from_ref(element), place, page);
+    (takes && (deletes || presses().as_ref().is_some_and(is_known))).then(|| {
+        known(format!(
+            "Drag something onto “{}” {place}",
+            shown(&element.name)
+        ))
+    })
+}
+
 /// Whether the first of `words`, the rest of a name `of` words long, says the
 /// button commits something. "Cancel" alone only closes what asks.
 fn commits(words: &[String], of: usize) -> bool {
@@ -996,9 +1048,11 @@ fn is_a_page(element: &Element) -> bool {
     ["RootWebArea", "WebArea", "frame", "window"].contains(&element.role.as_str())
 }
 
-/// `name`'s words, in lower case.
+/// `name`'s words, in lower case. A place to break a word, or not to, is no
+/// part of it.
 fn words_of(name: &str) -> Vec<String> {
-    name.split(|letter: char| !letter.is_alphanumeric())
+    name.replace(['\u{ad}', '\u{200c}', '\u{200d}', '\u{2060}'], "")
+        .split(|letter: char| !letter.is_alphanumeric())
         .filter(|word| !word.is_empty())
         .map(str::to_lowercase)
         .collect()
@@ -1121,10 +1175,15 @@ struct Node {
     focused: bool,
 }
 
-/// Whether `tree`, a native window's, holds a page of the web, as another
-/// browser's does.
-fn shows_a_page(tree: Option<&[Node]>) -> bool {
-    tree.into_iter()
+/// Whether native window `window` is another browser's, or its `tree` holds a
+/// page of the web.
+fn shows_a_page(window: &ListedWindow, tree: Option<&[Node]>) -> bool {
+    window.app.as_deref().is_some_and(|app| {
+        words_of(app)
+            .iter()
+            .any(|word| BROWSERS.contains(&word.as_str()))
+    }) || tree
+        .into_iter()
         .flatten()
         .any(|node| node.element.role == "document web")
 }

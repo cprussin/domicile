@@ -8,6 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use domicile_host::made_desktops::{names, PICTURE};
+use domicile_host::shell_answers::ShellAnswers;
 use serde_json::{json, Value};
 
 pub use domicile_host::made_desktops::ENTRY;
@@ -80,11 +81,13 @@ pub struct Version {
 #[derive(Debug, Clone)]
 pub struct Desktops {
     root: PathBuf,
+    /// Which shells the user agreed to run ([`ShellAnswers`]).
+    answers: PathBuf,
 }
 
 impl Desktops {
-    pub fn at(root: PathBuf) -> Desktops {
-        Desktops { root }
+    pub fn at(root: PathBuf, answers: PathBuf) -> Desktops {
+        Desktops { root, answers }
     }
 
     /// Their names, in order.
@@ -213,13 +216,22 @@ impl Desktops {
         }
     }
 
-    /// What `name` may do, if the user was ever shown it: they may run it now,
-    /// or from the next start.
+    /// What `name` may do, if the user was ever shown it or agreed to run it,
+    /// as from Settings: they may run it now, or from the next start. One whose
+    /// folder is gone may do nothing, and is still agreed to.
     pub fn was_shown(&self, name: &str) -> Result<Option<Vec<String>>, Mistake> {
         check_name(name)?;
-        match self.root.join(name).join(PICTURE).try_exists()? {
-            true => Ok(Some(self.ours(name)?.1)),
-            false => Ok(None),
+        let project = self.root.join(name);
+        let agreed = ShellAnswers::load(self.answers.clone())?
+            .shells()
+            .contains_key(&project.display().to_string());
+        match (
+            agreed || project.join(PICTURE).try_exists()?,
+            project.join("package.json").try_exists()?,
+        ) {
+            (true, true) => Ok(Some(self.ours(name)?.1)),
+            (true, false) => Ok(Some(Vec::new())),
+            (false, _) => Ok(None),
         }
     }
 

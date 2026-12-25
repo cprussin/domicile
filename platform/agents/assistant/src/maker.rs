@@ -137,8 +137,8 @@ impl<W: Works, T: Tries> Maker<W, T> {
         }
     }
 
-    /// Asks before `desktop` changes, once the user was shown it: it may be the
-    /// one they use, which runs its new files at the next start and asks
+    /// Asks before `desktop` changes, once the user was shown it or ran it: it
+    /// may be the one they use, which runs its new files at the next start and asks
     /// nothing. `permissions` are what it may do from then on, if that changes.
     fn may_change(
         &self,

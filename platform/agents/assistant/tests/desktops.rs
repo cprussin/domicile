@@ -7,7 +7,10 @@ use tempfile::TempDir;
 
 fn desktops() -> (TempDir, Desktops) {
     let home = tempfile::tempdir().expect("a directory");
-    let desktops = Desktops::at(home.path().join("desktops"));
+    let desktops = Desktops::at(
+        home.path().join("desktops"),
+        home.path().join("answers.json"),
+    );
     (home, desktops)
 }
 
