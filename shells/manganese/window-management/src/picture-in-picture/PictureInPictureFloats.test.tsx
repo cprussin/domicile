@@ -336,6 +336,12 @@ describe("PictureInPictureFloats", () => {
     expect(fake.calls).toContainEqual(["pictureInPicture.seek", "1", 103]);
   });
 
+  it("follows a finger without the browser scrolling instead", () => {
+    const { container } = floating();
+
+    expect(floatOf(container)).toHaveStyle({ touchAction: "none" });
+  });
+
   it("does not move when its progress bar is pressed", () => {
     const { container } = floating({ ...VIDEO, playing: false });
     const float = shown(container).closest<HTMLElement>(
