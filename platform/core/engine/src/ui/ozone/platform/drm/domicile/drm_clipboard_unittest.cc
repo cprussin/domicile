@@ -69,15 +69,15 @@ std::string Read(DrmClipboard& clipboard,
 }
 
 // Returns the types `buffer` offers.
-std::vector<std::string> Types(DrmClipboard& clipboard, ClipboardBuffer buffer) {
+std::vector<std::string> Types(DrmClipboard& clipboard,
+                               ClipboardBuffer buffer) {
   std::vector<std::string> types;
   clipboard.GetAvailableMimeTypes(
-      buffer, base::BindOnce(
-                  [](std::vector<std::string>* types,
-                     const std::vector<std::string>& offered) {
-                    *types = offered;
-                  },
-                  &types));
+      buffer,
+      base::BindOnce(
+          [](std::vector<std::string>* types,
+             const std::vector<std::string>& offered) { *types = offered; },
+          &types));
   return types;
 }
 
@@ -126,8 +126,8 @@ TEST(DrmClipboardTest, ACopyMadeHereReachesTheCompositor) {
 }
 
 // A page's copied image goes to the compositor under its type. Types the
-// desktop does not carry, such as the HTML a copied image comes with, stay
-// behind.
+// desktop does not carry, such as the HTML a copied image comes with, stay in
+// the browser, for its pages to paste.
 TEST(DrmClipboardTest, ACopiedImageReachesTheCompositor) {
   DrmClipboard clipboard;
   std::vector<DrmClipboard::Contents> sent;
@@ -146,6 +146,24 @@ TEST(DrmClipboardTest, ACopiedImageReachesTheCompositor) {
   EXPECT_EQ(sent[0], (DrmClipboard::Contents{{kMimeTypePng, Png()}}));
   EXPECT_EQ(Read(clipboard, ClipboardBuffer::kCopyPaste, kMimeTypePng),
             PngRead());
+  EXPECT_EQ(Read(clipboard, ClipboardBuffer::kCopyPaste, kMimeTypeHtml),
+            "<img>");
+  EXPECT_EQ(Types(clipboard, ClipboardBuffer::kCopyPaste),
+            (std::vector<std::string>{kMimeTypePng, kMimeTypeHtml}));
+}
+
+// A copy made elsewhere replaces all of a page's copy.
+TEST(DrmClipboardTest, ACopyMadeElsewhereLeavesNothingOfAPagesCopy) {
+  DrmClipboard clipboard;
+  PlatformClipboard::DataMap html = Copy("bold");
+  html[kMimeTypeHtml] = base::MakeRefCounted<base::RefCountedBytes>(
+      std::vector<uint8_t>{'<', 'b', '>'});
+  clipboard.OfferClipboardData(ClipboardBuffer::kCopyPaste, html);
+
+  clipboard.SetContents(ClipboardBuffer::kCopyPaste, Text("from elsewhere"));
+
+  EXPECT_EQ(Types(clipboard, ClipboardBuffer::kCopyPaste),
+            DomicileTextMimeTypes());
 }
 
 // An image the compositor says is on the clipboard pastes, and is offered
@@ -166,9 +184,14 @@ TEST(DrmClipboardTest, AnImageFromTheCompositorPastes) {
 }
 
 // Copying neither text nor an image clears the clipboard for other windows
-// instead of leaving the previous copy.
-TEST(DrmClipboardTest, ACopyWithNothingTheDesktopCarriesEmptiesTheClipboard) {
+// instead of leaving the previous copy. A page still pastes it.
+TEST(DrmClipboardTest, ACopyWithNothingTheDesktopCarriesPastesOnlyInPages) {
   DrmClipboard clipboard;
+  std::vector<DrmClipboard::Contents> sent;
+  clipboard.SetCopiedCallback(base::BindRepeating(
+      [](std::vector<DrmClipboard::Contents>* sent, ClipboardBuffer buffer,
+         const DrmClipboard::Contents& contents) { sent->push_back(contents); },
+      &sent));
   clipboard.SetContents(ClipboardBuffer::kCopyPaste, Text("copied earlier"));
 
   PlatformClipboard::DataMap html;
@@ -176,8 +199,10 @@ TEST(DrmClipboardTest, ACopyWithNothingTheDesktopCarriesEmptiesTheClipboard) {
       std::vector<uint8_t>{'<', 'b', '>'});
   clipboard.OfferClipboardData(ClipboardBuffer::kCopyPaste, html);
 
+  ASSERT_EQ(sent.size(), 1u);
+  EXPECT_TRUE(sent[0].empty());
   EXPECT_EQ(Read(clipboard, ClipboardBuffer::kCopyPaste), "");
-  EXPECT_TRUE(Types(clipboard, ClipboardBuffer::kCopyPaste).empty());
+  EXPECT_EQ(Read(clipboard, ClipboardBuffer::kCopyPaste, kMimeTypeHtml), "<b>");
 }
 
 // Every text type is answered, since readers differ: Blink reads
@@ -227,9 +252,9 @@ TEST(DrmClipboardTest, EveryChangeIsAnnounced) {
   clipboard.SetContents(ClipboardBuffer::kCopyPaste, Text("from elsewhere"));
   clipboard.OfferClipboardData(ClipboardBuffer::kSelection, Copy("from here"));
 
-  EXPECT_EQ(changed, (std::vector<ClipboardBuffer>{
-                         ClipboardBuffer::kCopyPaste,
-                         ClipboardBuffer::kSelection}));
+  EXPECT_EQ(changed,
+            (std::vector<ClipboardBuffer>{ClipboardBuffer::kCopyPaste,
+                                          ClipboardBuffer::kSelection}));
 }
 
 // Never the selection owner, even after a local copy, so `ClipboardOzone`

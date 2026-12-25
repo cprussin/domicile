@@ -176,8 +176,8 @@ The compositor pushes every selection, so:
 
 Contents cross keyed by MIME type (`DomicileClipboardContents`, patch `0111`):
 the text once, offered under every text type, and an image under its own type
-(`image/png` from a page). Other types, such as the HTML a copied image comes
-with, stay in the browser.
+(`image/png` from a page). Other types, such as HTML or a page's own formats,
+stay in the browser, where its pages paste them until the next copy.
 
 The primary selection works too (`zwp_primary_selection_device_manager_v1`).
 A nested run still uses the host's clipboard; [KNOWN-GAPS.md](/docs/KNOWN-GAPS.md#clipboard) tracks it.

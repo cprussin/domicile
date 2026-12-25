@@ -51,7 +51,7 @@ SUITES=(
   DrmCursorFactoryTest:5
   DrmCursorFactoryThemeTest:9
   DrmCursorTintTest:4
-  DrmClipboardTest:12
+  DrmClipboardTest:13
   DrmEdidSerialTest:18
   DrmConnectorNameTest:6
   DrmPointerCrossingTest:20
