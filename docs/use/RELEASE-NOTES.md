@@ -210,6 +210,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A dialog or a small window an app opens while it's fullscreen shows over it, and so does the scratchpad, instead of opening out of sight behind it with your keyboard.
 - Going to a window from the launcher, the overview or a notification shows it when a fullscreen window covers it, instead of typing into it unseen.
 - Closing a dialog puts the keyboard back in the window it was for, instead of in another floating window.
+- Hiding the scratchpad over a fullscreen window puts the keyboard back in that window, instead of in a floating one hidden behind it.
 
 #### Sharing and recording
 

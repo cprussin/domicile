@@ -289,12 +289,24 @@ export const closed = (workspace: Workspace, id: string): Workspace => {
     // Focus the rest of its group, else the front float, else the tiling.
     floatFocus:
       workspace.floatFocus === id
-        ? focusIn(left ?? floats.at(-1))
+        ? focusIn(left ?? frontOf({ ...workspace, floats }))
         : workspace.floatFocus,
     floats,
     tiling: removed(workspace.tiling, id),
   };
   return fullscreenKept(workspace, focusKept(rest));
+};
+
+/**
+ * The front float the user can see. With something still filling the screen,
+ * that is one over it, or else the float it is in.
+ */
+const frontOf = (workspace: Workspace): Float | undefined => {
+  const { floats, fullscreen } = workspace;
+  return fullscreen === undefined || !holds(workspace, fullscreen.id)
+    ? floats.at(-1)
+    : (floats.findLast((float) => showsOverFullscreen(workspace, float)) ??
+        floatOn(workspace, fullscreen.id));
 };
 
 /**

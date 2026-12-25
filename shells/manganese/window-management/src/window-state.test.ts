@@ -2473,6 +2473,35 @@ describe("the pointer", () => {
     });
   });
 
+  it("goes back to the fullscreen window when the scratchpad over it hides, not to a float behind it", () => {
+    const state = reduce(
+      desktop("editor", "kitty", "music"),
+      WindowAction.WindowSentToScratchpad(),
+      WindowAction.WindowSelected(APP("kitty")),
+      WindowAction.FloatToggled(),
+      WindowAction.ModeSwapped(),
+      WindowAction.FullscreenToggled(false),
+      WindowAction.ScratchpadShown(),
+      WindowAction.ScratchpadShown(),
+    );
+
+    expect(state.scratchpad).toStrictEqual([APP("music")]);
+    expect(activeIdOf(state)).toBe(APP("editor"));
+  });
+
+  it("goes to the front float when a fullscreen float closes", () => {
+    const state = reduce(
+      desktop("editor", "kitty", "music"),
+      WindowAction.FloatToggled(),
+      WindowAction.WindowSelected(APP("kitty")),
+      WindowAction.FloatToggled(),
+      WindowAction.FullscreenToggled(false),
+      WindowAction.AppClosed("kitty"),
+    );
+
+    expect(activeIdOf(state)).toBe(APP("music"));
+  });
+
   describe("with a window filling the screen", () => {
     const filled = reduce(
       desktop("kitty", "editor"),
