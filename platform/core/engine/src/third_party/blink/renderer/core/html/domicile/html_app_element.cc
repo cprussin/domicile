@@ -14,6 +14,7 @@
 #include "base/task/single_thread_task_runner.h"
 #include "base/time/time.h"
 #include "cc/layers/deadline_policy.h"
+#include "components/domicile/common/pointer_buttons.h"
 #include "components/domicile/common/synced_frame.h"
 #include "third_party/blink/public/platform/browser_interface_broker_proxy.h"
 #include "third_party/blink/public/platform/task_type.h"
@@ -44,21 +45,6 @@
 namespace blink {
 
 namespace {
-
-// Linux input-event-codes.h, for MouseEvent.button's 0 primary, 1 auxiliary
-// and 2 secondary. Any other button has no code a client is sent.
-std::optional<uint32_t> LinuxButton(int16_t button) {
-  switch (button) {
-    case 0:
-      return 0x110;  // BTN_LEFT
-    case 1:
-      return 0x112;  // BTN_MIDDLE
-    case 2:
-      return 0x111;  // BTN_RIGHT
-    default:
-      return std::nullopt;
-  }
-}
 
 // `wl_pointer.axis_value120` counts 120 per detent of a classic wheel, and a
 // detent scrolls 100 pixels, 3 lines or 1 page -- the conventions browsers use.
@@ -571,8 +557,14 @@ void HTMLAppElement::ForwardInput(AppInputClient& client,
     ForwardTouch(client, app_id, *pointer);
     return;
   }
+  const std::optional<domicile::ButtonChange> button =
+      domicile::ButtonChangeOf(pointer->button(), pointer->buttons());
   if (type == event_type_names::kPointermove) {
     ForwardMotion(client, app_id, *pointer);
+    // A button that goes down or up while another is held is a move to a page.
+    if (button) {
+      client.AppPointerButton(app_id, button->code, button->pressed);
+    }
   } else if (type == event_type_names::kPointerdown) {
     // Asked first: a click is the user reaching for this window, and the
     // keyboard follows it unless the shell says otherwise. Then where the
@@ -582,8 +574,8 @@ void HTMLAppElement::ForwardInput(AppInputClient& client,
       return;
     }
     ForwardMotion(client, app_id, *pointer);
-    if (const std::optional<uint32_t> button = LinuxButton(pointer->button())) {
-      client.AppPointerButton(app_id, *button, true);
+    if (button) {
+      client.AppPointerButton(app_id, button->code, true);
       // The pointer stays with this element until every button is up, as a
       // Wayland seat keeps it on the pressed surface. Without it the release
       // lands on whatever is under the pointer, and a button let go over the
@@ -593,8 +585,8 @@ void HTMLAppElement::ForwardInput(AppInputClient& client,
       frame->GetEventHandler().SetPointerCapture(pointer->pointerId(), this);
     }
   } else if (type == event_type_names::kPointerup) {
-    if (const std::optional<uint32_t> button = LinuxButton(pointer->button())) {
-      client.AppPointerButton(app_id, *button, false);
+    if (button) {
+      client.AppPointerButton(app_id, button->code, false);
     }
   } else if (type == event_type_names::kPointerout) {
     // `pointerout` rather than `pointerleave`: the two differ only for a

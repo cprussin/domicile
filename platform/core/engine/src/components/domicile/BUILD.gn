@@ -422,6 +422,12 @@ source_set("held_chords") {
   sources = [ "common/held_chords.h" ]
 }
 
+# Which mouse button a page's pointer event says went down or up. Header only,
+# for :held_chords' reason.
+source_set("pointer_buttons") {
+  sources = [ "common/pointer_buttons.h" ]
+}
+
 # Which pointer move is the shell's own warp landing. Header only, for
 # :held_chords' reason.
 source_set("warp_landing") {
@@ -2724,6 +2730,7 @@ source_set("unit_tests") {
     "common/login_fields_unittest.cc",
     "common/native_gesture_sequence_unittest.cc",
     "common/pinch_metadata_unittest.cc",
+    "common/pointer_buttons_unittest.cc",
     "common/scroll_metadata_unittest.cc",
     "common/synced_frame_unittest.cc",
     "common/theme_unittest.cc",
@@ -2858,6 +2865,7 @@ source_set("unit_tests") {
     ":theme",
     ":unfocused_web_views",
     ":waiting_bytes",
+    ":pointer_buttons",
     ":warp_landing",
     ":web_view_names",
     ":web_view_partition",
