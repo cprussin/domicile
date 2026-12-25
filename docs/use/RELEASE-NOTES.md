@@ -227,6 +227,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - `domicile open --profile private` works right after the desktop starts.
 - A window that draws faster than your screen, such as a game, no longer keeps stale patches where it skipped a frame.
 - App popups that resize, such as Chrome's address bar suggestions, no longer look stretched.
+- After a graphics crash, app windows come back on the next reload if the desktop could not reach the new browser at first.
 - After a graphics crash, a window that had opened a menu no longer shows late.
 - An app that starts fullscreen, such as `foot --fullscreen`, opens fullscreen instead of as an ordinary window.
 - A tiled app that changes its own window size, such as a Slack huddle, no longer stays stretched after you switch to another window and back.
