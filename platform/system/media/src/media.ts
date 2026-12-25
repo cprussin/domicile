@@ -25,6 +25,9 @@ const log = logger("media");
 /** Every player's bus name starts with this, such as `org.mpris.MediaPlayer2.mpv`. */
 export const PLAYERS = "org.mpris.MediaPlayer2.";
 
+/** playerctl's daemon. It passes calls on to a player that is listed itself. */
+const PLAYERCTLD = "org.mpris.MediaPlayer2.playerctld";
+
 const PATH = "/org/mpris/MediaPlayer2";
 const ROOT = "org.mpris.MediaPlayer2";
 const PLAYER = "org.mpris.MediaPlayer2.Player";
@@ -72,6 +75,11 @@ export type MediaDesktop = { readonly dbus: Pick<Dbus, "call" | "match"> };
 
 type CallDesktop = { readonly dbus: Pick<Dbus, "call"> };
 
+/** Reads the player with a name, or `undefined` for one that never answers. */
+type ReadInTime = (
+  name: string,
+) => Promise<Result<Player, SystemError> | undefined>;
+
 /**
  * The names on the bus now, and each player's properties, without players
  * that quit, aren't serving yet or never answer, such as a suspended one. One
@@ -82,6 +90,13 @@ export const readPlayers = async (
   domicile: CallDesktop,
   now: () => number = Date.now,
 ): Promise<Result<Player[], SystemError>> =>
+  readPlayersWith(domicile, (name) => inTime(readPlayer(domicile, name, now)));
+
+/** {@link readPlayers}, each read by `read`: `undefined` leaves a player out. */
+const readPlayersWith = async (
+  domicile: CallDesktop,
+  read: ReadInTime,
+): Promise<Result<Player[], SystemError>> =>
   (
     await domicile.dbus.call({
       bus: Bus.Session,
@@ -91,18 +106,14 @@ export const readPlayers = async (
       path: BUS_PATH,
     })
   ).andThenAsync(async ({ body }) => {
-    const names = listNamesSchema
-      .parse(body)[0]
-      .filter((name) => name.startsWith(PLAYERS))
-      .sort();
-    const answers = await Promise.all(
-      names.map((name) => inTime(readPlayer(domicile, name, now))),
+    const names = listNamesSchema.parse(body)[0].filter(isAPlayersName).sort();
+    const answers = (await Promise.all(names.map(read))).filter(
+      (answer) => answer !== undefined,
     );
-    const read = answers.filter((answer) => answer !== undefined);
-    const players = read.flatMap((player) =>
+    const players = answers.flatMap((player) =>
       player.match({ Err: () => [], Ok: (each) => [each] }),
     );
-    const [failure] = read.flatMap((player) =>
+    const [failure] = answers.flatMap((player) =>
       player.match({
         Err: (error) => (absent(error) ? [] : [error]),
         Ok: () => [],
@@ -129,6 +140,36 @@ export const readPlayer = async (
       playerOf(name, rootProperties, properties, readAt),
     ),
   );
+};
+
+const isAPlayersName = (name: string): boolean =>
+  name.startsWith(PLAYERS) && name !== PLAYERCTLD;
+
+/**
+ * Reads players in time, and asks one that was too late nothing more until its
+ * call ends, so it holds up one reading and not each one after. `onEnd` is
+ * called then.
+ */
+const skippingLate = (domicile: CallDesktop, onEnd: () => void): ReadInTime => {
+  const late = new Set<string>();
+  return async (name) => {
+    if (late.has(name)) {
+      return undefined;
+    } else {
+      const reading = readPlayer(domicile, name);
+      const answer = await inTime(reading);
+      if (answer === undefined) {
+        late.add(name);
+        reading
+          .finally(() => {
+            late.delete(name);
+            onEnd();
+          })
+          .catch(logFailure);
+      }
+      return answer;
+    }
+  };
 };
 
 /** What `read` resolves with, or `undefined` once it takes too long. */
@@ -164,7 +205,8 @@ const absent = (error: SystemError): boolean =>
  * Calls `onPlayers` with the players now and after each change, and returns a
  * function that stops watching. A change is a player that starts or quits, or
  * one whose properties change or that seeks. Changes come in bursts, so a read
- * in progress is followed by one more read, not one per change.
+ * in progress is followed by one more read, not one per change. A player that
+ * never answers holds up the first read only, and is listed once it answers.
  *
  * An `Err` is a D-Bus failure. The watch keeps listening after a failed read,
  * so a later change reads again.
@@ -179,8 +221,13 @@ export const watchPlayers = (
       onPlayers(players);
     }
   };
+  const read = skippingLate(domicile, () => {
+    if (!watch.stopped) {
+      reread().catch(logFailure);
+    }
+  });
   const reread = coalesced(async () => {
-    report(await readPlayers(domicile));
+    report(await readPlayersWith(domicile, read));
   });
   follow(domicile, watch, report, reread).catch(logFailure);
   return () => {
@@ -321,7 +368,7 @@ const hear = async (
 
 const isAPlayer = (signal: DbusSignal): boolean => {
   const [name] = signal.body;
-  return typeof name === "string" && name.startsWith(PLAYERS);
+  return typeof name === "string" && isAPlayersName(name);
 };
 
 /**
