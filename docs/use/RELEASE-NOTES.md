@@ -290,6 +290,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - An area you select for a screenshot stays on the desktop, also when a monitor joins meanwhile, so Save always saves it.
 - Sandboxed apps' notifications show formatted text instead of an empty body, and can carry their own icons.
 - The file picker keeps the file you clicked when the folder changes, as while a download finishes, or when you show hidden files. It could open another file.
+- Double-clicking a file to upload, after clicking another, uploads the one you double-clicked too. It uploaded only the first.
 - The screen blanks and locks again after the desktop portal service restarts while an app, such as a video player, kept it awake.
 - Plugging in a monitor while the screens are off no longer keeps your computer busy until they wake.
 - A window squeezed to a few pixels, as on a monitor that shrinks, no longer freezes the desktop as it grows back.

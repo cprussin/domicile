@@ -293,6 +293,18 @@ export const FilePicker = ({ ref, request }: Props) => {
     }
   };
 
+  // Its two clicks marked and unmarked the file, or the reverse, so with other
+  // files marked it may not be among them.
+  const doubleClick = (row: Row) => {
+    if (row.kind === RowKind.File) {
+      if (multiple) {
+        choose(marks.includes(row.path) ? marks : [...marks, row.path]);
+      } else {
+        openFile(row);
+      }
+    }
+  };
+
   return (
     <dialog
       aria-labelledby={titleId}
@@ -567,9 +579,7 @@ export const FilePicker = ({ ref, request }: Props) => {
                       pick(row);
                     }}
                     onDoubleClick={() => {
-                      if (row.kind === RowKind.File) {
-                        openFile(row);
-                      }
+                      doubleClick(row);
                     }}
                     // Keeps focus in the box.
                     onMouseDown={(event) => {

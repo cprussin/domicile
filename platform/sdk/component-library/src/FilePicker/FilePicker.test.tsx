@@ -557,6 +557,22 @@ describe("FilePicker", () => {
     });
   });
 
+  describe("double-clicking one of several files", () => {
+    it("chooses it with the files marked", async () => {
+      const answered = picker(ChooserMode.OpenMultiple);
+      await userEvent.type(box(), "Pictures/");
+      await rows();
+      await userEvent.click(screen.getByRole("option", { name: "cat.png" }));
+
+      await userEvent.dblClick(screen.getByRole("option", { name: "dog.png" }));
+
+      expect(await answered).toStrictEqual([
+        `${HOME}/Pictures/cat.png`,
+        `${HOME}/Pictures/dog.png`,
+      ]);
+    });
+  });
+
   describe("choosing a folder", () => {
     it("offers no files, and chooses the folder it is in", async () => {
       const answered = picker(ChooserMode.OpenFolder);
