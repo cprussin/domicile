@@ -4936,6 +4936,28 @@ describe("the keyboard as a page comes, fails or asks", () => {
     return field;
   };
 
+  // As Chrome's omnibox does, so Space and the arrows scroll the page.
+  it("goes to the page an address is entered for", async () => {
+    const { container } = render(pageWindow());
+    await userEvent.clear(address());
+
+    await userEvent.type(address(), "docs.example.com{Enter}");
+
+    expect(view(container)).toHaveFocus();
+  });
+
+  it("goes to the page whose suggestion is clicked", async () => {
+    const { container } = render(pageWindow());
+    await userEvent.clear(address());
+    await userEvent.type(address(), "docs.example.com");
+
+    await userEvent.click(
+      await screen.findByRole("option", { name: /https:\/\/docs\.example/ }),
+    );
+
+    expect(view(container)).toHaveFocus();
+  });
+
   /** A window the user is not in until they reach it, as the desk has it. */
   const BesideTheUser = () => {
     const [focused, setFocused] = useState(false);
