@@ -37,6 +37,20 @@ bool MayAskForScreen(blink::mojom::MediaStreamType video,
 // `getDisplayMedia()`'s `audio`, or a desktop `getUserMedia()`'s.
 bool WantsScreenSound(blink::mojom::MediaStreamType audio);
 
+// The sound a screen capture may carry.
+enum class ScreenSound {
+  kNone,
+  kAny,
+  // Any but a monitor's or a region's, which is every app's: the page asked
+  // with `systemAudio: "exclude"`. A call would send its participants
+  // themselves.
+  kNotTheDesks,
+};
+
+// The sound a request for `audio` may carry.
+ScreenSound ScreenSoundOf(blink::mojom::MediaStreamType audio,
+                          bool exclude_system_audio);
+
 // `answer`, its video and sound as the request's `video` and `audio` types
 // ask: content opens a `preferCurrentTab` or desktop `getUserMedia()`
 // request's pick as its own types.
@@ -61,8 +75,8 @@ struct PortalPick {
 
 // The answer to a page's `getDisplayMedia()` once the desktop's ScreenCast
 // portal picked a window, a monitor or a region (see ScreenChoice): one screen,
-// of the surface `pick` names, and its sound when `audio` is asked for and the
-// pick carries any.
+// of the surface `pick` names, and its sound when `sound` takes it and the pick
+// carries any.
 //
 // `source` is the webrtc source id the pick's restore token is kept under.
 // The capture selects it, so its own portal session restores the pick rather
@@ -73,7 +87,7 @@ struct PortalPick {
 blink::mojom::StreamDevicesSetPtr PortalScreenCapture(
     content::DesktopMediaID::Id source,
     const PortalPick& pick,
-    bool audio);
+    ScreenSound sound);
 
 // The answer to a page's `getDisplayMedia()` once the user picked a browser
 // window: its page, captured as Chrome captures a tab, so the page gets the

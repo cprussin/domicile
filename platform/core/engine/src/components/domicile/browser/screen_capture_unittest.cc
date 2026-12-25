@@ -50,7 +50,7 @@ TEST(ScreenCaptureTest, APreferCurrentTabPickIsOfItsRequestsType) {
       MediaStreamType::DISPLAY_VIDEO_CAPTURE_THIS_TAB,
       MediaStreamType::DISPLAY_AUDIO_CAPTURE,
       PortalScreenCapture(7, PortalPick{.sound = "domicile-sound-desk"},
-                          /*audio=*/true));
+                          ScreenSound::kAny));
 
   EXPECT_EQ(answer->stream_devices[0]->video_device->type,
             MediaStreamType::DISPLAY_VIDEO_CAPTURE_THIS_TAB);
@@ -63,7 +63,7 @@ TEST(ScreenCaptureTest, ADesktopGetUserMediaPickIsOfItsRequestsTypes) {
       MediaStreamType::GUM_DESKTOP_VIDEO_CAPTURE,
       MediaStreamType::GUM_DESKTOP_AUDIO_CAPTURE,
       PortalScreenCapture(7, PortalPick{.sound = "domicile-sound-desk"},
-                          /*audio=*/true));
+                          ScreenSound::kAny));
 
   EXPECT_EQ(answer->stream_devices[0]->video_device->type,
             MediaStreamType::GUM_DESKTOP_VIDEO_CAPTURE);
@@ -81,7 +81,7 @@ TEST(ScreenCaptureTest, ScreenSoundIsAskedEitherWay) {
 
 TEST(ScreenCaptureTest, TheAnswerIsOneScreenThePortalPicked) {
   const blink::mojom::StreamDevicesSetPtr answer =
-      PortalScreenCapture(7, PortalPick{.source_type = 4}, /*audio=*/false);
+      PortalScreenCapture(7, PortalPick{.source_type = 4}, ScreenSound::kNone);
 
   ASSERT_EQ(answer->stream_devices.size(), 1u);
   const blink::mojom::StreamDevices& devices = *answer->stream_devices[0];
@@ -102,20 +102,50 @@ TEST(ScreenCaptureTest, TheSoundIsThePicksNodeWhenThePageAsks) {
   const PortalPick desk{.source_type = 1, .sound = "domicile-sound-desk"};
 
   const blink::mojom::StreamDevicesSetPtr heard =
-      PortalScreenCapture(7, desk, /*audio=*/true);
+      PortalScreenCapture(7, desk, ScreenSound::kAny);
   ASSERT_TRUE(heard->stream_devices[0]->audio_device.has_value());
   EXPECT_EQ(heard->stream_devices[0]->audio_device->type,
             MediaStreamType::DISPLAY_AUDIO_CAPTURE);
   EXPECT_EQ(heard->stream_devices[0]->audio_device->id, "domicile-sound-desk");
 
-  EXPECT_FALSE(PortalScreenCapture(7, desk, /*audio=*/false)
+  EXPECT_FALSE(PortalScreenCapture(7, desk, ScreenSound::kNone)
                    ->stream_devices[0]
                    ->audio_device.has_value());
   // A window whose sound the compositor cannot tell.
-  EXPECT_FALSE(PortalScreenCapture(7, PortalPick{.source_type = 2},
-                                   /*audio=*/true)
-                   ->stream_devices[0]
-                   ->audio_device.has_value());
+  EXPECT_FALSE(
+      PortalScreenCapture(7, PortalPick{.source_type = 2}, ScreenSound::kAny)
+          ->stream_devices[0]
+          ->audio_device.has_value());
+}
+
+// `systemAudio: "exclude"`: a call would hear itself in the desk's sound. A
+// window's own is not the system's.
+TEST(ScreenCaptureTest, TheDesksSoundIsLeftOutWhenThePageExcludesIt) {
+  EXPECT_EQ(ScreenSoundOf(MediaStreamType::NO_SERVICE,
+                          /*exclude_system_audio=*/true),
+            ScreenSound::kNone);
+  EXPECT_EQ(ScreenSoundOf(MediaStreamType::DISPLAY_AUDIO_CAPTURE,
+                          /*exclude_system_audio=*/false),
+            ScreenSound::kAny);
+  EXPECT_EQ(ScreenSoundOf(MediaStreamType::DISPLAY_AUDIO_CAPTURE,
+                          /*exclude_system_audio=*/true),
+            ScreenSound::kNotTheDesks);
+
+  for (const uint32_t desk : {1u, 4u}) {
+    EXPECT_FALSE(
+        PortalScreenCapture(
+            7, PortalPick{.source_type = desk, .sound = "domicile-sound-desk"},
+            ScreenSound::kNotTheDesks)
+            ->stream_devices[0]
+            ->audio_device.has_value());
+  }
+  EXPECT_TRUE(
+      PortalScreenCapture(
+          7,
+          PortalPick{.source_type = 2, .sound = "domicile-sound-window-app-3"},
+          ScreenSound::kNotTheDesks)
+          ->stream_devices[0]
+          ->audio_device.has_value());
 }
 
 TEST(ScreenCaptureTest, ABrowserWindowIsATabWithTheTabsSound) {
@@ -145,7 +175,7 @@ TEST(ScreenCaptureTest, OnlyABrowserWindowsAnswerCapturesATab) {
                                     /*zoom_percent=*/100, /*audio=*/true)),
             tab);
   EXPECT_EQ(CapturedTab(*PortalScreenCapture(7, PortalPick{.source_type = 2},
-                                             /*audio=*/false)),
+                                             ScreenSound::kNone)),
             std::nullopt);
   // A canceled pick's.
   EXPECT_EQ(CapturedTab(blink::mojom::StreamDevicesSet()), std::nullopt);

@@ -31,6 +31,14 @@ bool WantsScreenSound(blink::mojom::MediaStreamType audio) {
          audio == blink::mojom::MediaStreamType::GUM_DESKTOP_AUDIO_CAPTURE;
 }
 
+ScreenSound ScreenSoundOf(blink::mojom::MediaStreamType audio,
+                          bool exclude_system_audio) {
+  if (!WantsScreenSound(audio)) {
+    return ScreenSound::kNone;
+  }
+  return exclude_system_audio ? ScreenSound::kNotTheDesks : ScreenSound::kAny;
+}
+
 blink::mojom::StreamDevicesSetPtr AsRequested(
     blink::mojom::MediaStreamType video,
     blink::mojom::MediaStreamType audio,
@@ -65,7 +73,8 @@ blink::mojom::StreamDevicesSetPtr OneStream(
 blink::mojom::StreamDevicesSetPtr PortalScreenCapture(
     content::DesktopMediaID::Id source,
     const PortalPick& pick,
-    bool audio) {
+    ScreenSound sound) {
+  const bool is_window = pick.source_type == 2;
   const content::DesktopMediaID screen(content::DesktopMediaID::TYPE_SCREEN,
                                        source);
   blink::MediaStreamDevice device(
@@ -74,18 +83,19 @@ blink::mojom::StreamDevicesSetPtr PortalScreenCapture(
   // The portal draws the pointer into the frames. A region is part of a
   // monitor, and so is captured as one.
   device.display_media_info = media::mojom::DisplayMediaInformation::New(
-      pick.source_type == 2 ? media::mojom::DisplayCaptureSurfaceType::WINDOW
-                            : media::mojom::DisplayCaptureSurfaceType::MONITOR,
+      is_window ? media::mojom::DisplayCaptureSurfaceType::WINDOW
+                : media::mojom::DisplayCaptureSurfaceType::MONITOR,
       /*logical_surface=*/true, media::mojom::CursorCaptureType::ALWAYS,
       /*capture_handle=*/nullptr, /*initial_zoom_level=*/100);
 
-  std::optional<blink::MediaStreamDevice> sound;
-  if (audio && !pick.sound.empty()) {
-    sound.emplace(blink::mojom::MediaStreamType::DISPLAY_AUDIO_CAPTURE,
-                  pick.sound,
-                  pick.source_type == 2 ? "Window audio" : "System audio");
+  const bool heard = sound == ScreenSound::kAny ||
+                     (sound == ScreenSound::kNotTheDesks && is_window);
+  std::optional<blink::MediaStreamDevice> audio;
+  if (heard && !pick.sound.empty()) {
+    audio.emplace(blink::mojom::MediaStreamType::DISPLAY_AUDIO_CAPTURE,
+                  pick.sound, is_window ? "Window audio" : "System audio");
   }
-  return OneStream(std::move(sound), std::move(device));
+  return OneStream(std::move(audio), std::move(device));
 }
 
 blink::mojom::StreamDevicesSetPtr TabCapture(

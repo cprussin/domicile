@@ -4506,15 +4506,16 @@ void WebViewGuest::CaptureScreen(content::WebContents& web_contents,
       base::Unretained(this), id, request.video_type, request.audio_type,
       std::move(callback));
   ask.turn = ScreenPickers().Wait(base::BindOnce(
-      [](WebViewGuest* guest, int id, bool audio,
+      [](WebViewGuest* guest, int id, ScreenSound sound,
          ScreenChoice::CaptureBrowserWindow capture_browser_window,
          ScreenChoice::Answer answer) {
         guest->screen_asks_.at(id).choice = std::make_unique<ScreenChoice>(
-            MakePortalPicker(), audio,
+            MakePortalPicker(), sound,
             base::BindOnce(&AskWhatThePortalPicked),
             std::move(capture_browser_window), std::move(answer));
       },
-      base::Unretained(this), id, audio,
+      base::Unretained(this), id,
+      ScreenSoundOf(request.audio_type, request.exclude_system_audio),
       base::BindOnce(&PickedBrowserWindowTab, web_contents.GetWeakPtr(),
                      request.url_origin, audio,
                      request.suppress_local_audio_playback),

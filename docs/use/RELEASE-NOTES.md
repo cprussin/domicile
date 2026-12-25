@@ -66,6 +66,7 @@ Browse your folders with a preview beside them, search what is in your files, an
 - The night light keeps HDR highlights and wide colors on a monitor in HDR.
 - When two pages ask to share your screen at once, each gets its picker in turn. The second used to be refused.
 - The screen share picker closes when its page reloads or goes to another address.
+- Sharing a monitor in a call that asks to leave out the computer's sound no longer sends people their own voices back.
 - A shadow that takes the text's color fades smoothly, and no longer stops the desktop.
 - Domicile takes about 80 MiB less disk space: its spelling dictionaries are compressed until you use one.
 - Turkish text is spell-checked.
