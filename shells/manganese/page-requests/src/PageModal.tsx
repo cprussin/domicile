@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent, ReactNode, RefCallback } from "react";
 import { useId } from "react";
 
 import { css } from "../styled-system/css";
@@ -19,6 +19,12 @@ type Props = {
   onDismiss: () => void;
   /** Enter or the `submit` button. */
   onSubmit: () => void;
+  /**
+   * Gets the dialog itself, for the caller to focus instead of an answer: for
+   * a question whose yes allows something, so a key the user is typing in the
+   * page as it asks answers nothing.
+   */
+  ref?: RefCallback<HTMLElement> | undefined;
 };
 
 /**
@@ -37,6 +43,7 @@ export const PageModal = ({
   note,
   onDismiss,
   onSubmit,
+  ref,
   title,
 }: Props) => {
   const titleId = useId();
@@ -58,7 +65,9 @@ export const PageModal = ({
           event.preventDefault();
           onSubmit();
         }}
+        ref={ref}
         role="alertdialog"
+        tabIndex={ref === undefined ? undefined : -1}
       >
         <h2 className={titleStyles} id={titleId}>
           {title}

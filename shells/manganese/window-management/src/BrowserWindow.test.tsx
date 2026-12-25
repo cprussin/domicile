@@ -2640,32 +2640,47 @@ describe("BrowserWindow", () => {
           window="1"
         />,
       );
-      fireEvent(
-        view(container),
-        Object.assign(
-          new Event(WEBVIEW_EXTERNAL_APP_EVENT, { cancelable: true }),
-          {
-            dismiss: () => undefined,
-            mayRemember: true,
-            open: (remember: boolean) => {
-              answers.push(`open ${String(remember)}`);
+      const asks = (url: string) => {
+        fireEvent(
+          view(container),
+          Object.assign(
+            new Event(WEBVIEW_EXTERNAL_APP_EVENT, { cancelable: true }),
+            {
+              dismiss: () => undefined,
+              mayRemember: true,
+              open: (remember: boolean) => {
+                answers.push(`open ${url} ${String(remember)}`);
+              },
+              origin: "https://zoom.us",
+              url,
             },
-            origin: "https://zoom.us",
-            url: "zoommtg://zoom.us/join?confno=1",
-          },
-        ),
-      );
+          ),
+        );
+      };
+      asks("zoommtg://zoom.us/join?confno=1");
 
-      const open = within(
-        await screen.findByRole("alertdialog", { name: "Open Zoom?" }),
-      ).getByRole("button", { name: "Open Zoom" });
       // The page waits on it, so a focused window gives it the keyboard.
       await waitFor(() => {
-        expect(open).toHaveFocus();
+        expect(
+          screen.getByRole("alertdialog", { name: "Open Zoom?" }),
+        ).toHaveFocus();
       });
-      await userEvent.click(open);
 
-      expect(answers).toStrictEqual(["open false"]);
+      // Another link starts over, rather than on the button for the first.
+      act(() => {
+        screen.getByRole("button", { name: "Open Zoom" }).focus();
+      });
+      asks("zoommtg://zoom.us/join?confno=2");
+      await waitFor(() => {
+        expect(
+          screen.getByRole("alertdialog", { name: "Open Zoom?" }),
+        ).toHaveFocus();
+      });
+      await userEvent.click(screen.getByRole("button", { name: "Open Zoom" }));
+
+      expect(answers).toStrictEqual([
+        "open zoommtg://zoom.us/join?confno=2 false",
+      ]);
       expect(screen.queryByRole("alertdialog")).toBeNull();
     });
   });
@@ -2820,14 +2835,13 @@ describe("BrowserWindow", () => {
       const dialog = await screen.findByRole("alertdialog", {
         name: "Sign in to news.example with idp.example",
       });
-      const continuing = within(dialog).getByRole("button", {
-        name: "Continue as Alex",
-      });
       // The page waits on it, so a focused window gives it the keyboard.
       await waitFor(() => {
-        expect(continuing).toHaveFocus();
+        expect(dialog).toHaveFocus();
       });
-      await userEvent.keyboard("{Enter}");
+      await userEvent.click(
+        within(dialog).getByRole("button", { name: "Continue as Alex" }),
+      );
 
       expect(answers).toStrictEqual(["choose 0"]);
       expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -2968,16 +2982,16 @@ describe("BrowserWindow", () => {
         }),
       );
 
-      const allow = within(
-        await screen.findByRole("alertdialog", {
-          name: "Let vscode.dev edit notes.md?",
-        }),
-      ).getByRole("button", { name: "Allow" });
+      const dialog = await screen.findByRole("alertdialog", {
+        name: "Let vscode.dev edit notes.md?",
+      });
       // The page waits on it, so a focused window gives it the keyboard.
       await waitFor(() => {
-        expect(allow).toHaveFocus();
+        expect(dialog).toHaveFocus();
       });
-      await userEvent.click(allow);
+      await userEvent.click(
+        within(dialog).getByRole("button", { name: "Allow" }),
+      );
 
       expect(answers).toStrictEqual(["accept 0 "]);
       expect(screen.queryByRole("alertdialog")).toBeNull();

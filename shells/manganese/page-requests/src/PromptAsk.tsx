@@ -15,7 +15,7 @@ import { hostOf } from "./site-host";
 import type { PromptRequest } from "./usePromptRequest";
 
 type Props = {
-  /** Gets the element to focus: the PIN field, or the answer button. */
+  /** Gets the element to focus: the PIN field, or else the dialog. */
   ref?: RefCallback<HTMLElement> | undefined;
   request: PromptRequest;
 };
@@ -25,8 +25,8 @@ type Props = {
  * page that asked: file access, a certificate to sign in with, Bluetooth
  * pairing, or an extension's permissions.
  *
- * A `PageModal`: Enter answers yes and Escape no. Takes no focus itself: the
- * caller focuses `ref`'s element as its own focus rules allow.
+ * A `PageModal`: Escape answers no, and yes takes its button. Takes no focus
+ * itself: the caller focuses `ref`'s element as its own focus rules allow.
  */
 export const PromptAsk = ({ ref, request }: Props) => {
   const [choice, setChoice] = useState(0);
@@ -39,11 +39,7 @@ export const PromptAsk = ({ ref, request }: Props) => {
           <Button onClick={request.dismiss} variant="outline">
             {words.no}
           </Button>
-          <Button
-            ref={request.kind === "bluetooth-pin" ? undefined : ref}
-            type="submit"
-            variant="accent"
-          >
+          <Button type="submit" variant="accent">
             {words.yes}
           </Button>
         </>
@@ -53,6 +49,7 @@ export const PromptAsk = ({ ref, request }: Props) => {
       onSubmit={() => {
         request.accept(choice, text);
       }}
+      ref={request.kind === "bluetooth-pin" ? undefined : ref}
       title={words.title}
     >
       {detailsFor(request, { choice, ref, setChoice, setText, text })}
