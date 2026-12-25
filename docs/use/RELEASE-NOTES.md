@@ -306,6 +306,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - The launcher no longer lists a bookmark for text hidden in its link, such as the account in `?authuser=me@home.example`. Typing `@home.example` finds only what shows it, such as a folder with that name.
 - An app's tray "Show" item always raises its window, and a headset's play button plays and pauses.
 - An app that describes its tray icon wrongly no longer stops the whole tray.
+- `domicile-settings <page>` opens every page by its name, such as `power-and-lock`. Some names opened Appearance instead.
 - Settings keeps your changes on a desktop with no config file: the first one creates it. [Configure](CONFIGURE.md#the-settings-app)
 - Opening a file the launcher can't read, such as a mistyped path, says so instead of doing nothing.
 - Choosing a file from a folder of thousands no longer freezes the desktop.

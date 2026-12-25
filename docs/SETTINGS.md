@@ -2,7 +2,7 @@
 
 Every desktop has a Settings app. `domicile-settings`, or **Settings** in the
 launcher, opens it in an app window. `domicile-settings <page>` opens it on a
-page, by its name in kebab case: `privacy`, `site-data`, `advanced`. So
+page, by its name in kebab case: `privacy`, `site-data`, `touchpad-and-mouse`. So
 does `domicile open domicile://settings/<page>`. It is an app module
 ([APP-MODULES.md](architecture/APP-MODULES.md)), not an extension, so it is
 not in the Extensions page or any extension list.
