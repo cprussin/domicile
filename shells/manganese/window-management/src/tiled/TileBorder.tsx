@@ -3,7 +3,7 @@ import type { Direction, Stretch } from "../direction";
 import { Axis, axisOf } from "../direction";
 import { TILED } from "../placement";
 import type { Rect } from "../rect";
-import { placedAt } from "../window-styles";
+import { dragHandleStyles, placedAt } from "../window-styles";
 import { useBorderDrag } from "./useBorderDrag";
 
 type Props = {
@@ -26,6 +26,7 @@ export const TileBorder = ({ edge, id, rect, ...handlers }: Props) => {
       aria-hidden
       className={cx(
         borderStyles,
+        dragHandleStyles,
         axisOf(edge) === Axis.Horizontal ? acrossStyles : upDownStyles,
       )}
       // The window this border belongs to. See `FloatGrab`.

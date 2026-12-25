@@ -25,6 +25,8 @@ type Drag = {
   onMove: (x: number, y: number) => void;
   onPull: () => void;
   onResize: (box: Rect) => void;
+  /** The pointer dragging it. Other fingers' events reach `window` too. */
+  pointerId: number;
 };
 
 /** The running drag's state, for its cursor. */
@@ -142,6 +144,7 @@ export const useFloatDrag = ({
               onPull();
             },
             onResize,
+            pointerId: event.pointerId,
           },
           () => {
             running.current = undefined;
@@ -168,15 +171,20 @@ const follow = (drag: Drag, ended: () => void): (() => void) => {
   // Whether a move has moved the window yet.
   let pulled = false;
   const moved = (event: PointerEvent) => {
-    const dx = event.clientX - drag.from.x;
-    const dy = event.clientY - drag.from.y;
+    if (event.pointerId === drag.pointerId) {
+      movedTo(event.clientX, event.clientY);
+    }
+  };
+  const movedTo = (x: number, y: number) => {
+    const dx = x - drag.from.x;
+    const dy = y - drag.from.y;
     if (drag.corner === undefined) {
       if (!pulled) {
         pulled = true;
         drag.onPull();
       }
       drag.onMove(drag.box.x + dx, drag.box.y + dy);
-      const now = drag.aimer?.at(event.clientX, event.clientY);
+      const now = drag.aimer?.at(x, y);
       // Report only changes, to avoid a redraw on every move.
       if (!aimsAlike(now, aim)) {
         drag.aimer?.onAim(now);
@@ -191,14 +199,16 @@ const follow = (drag: Drag, ended: () => void): (() => void) => {
     window.removeEventListener("pointerup", released);
     window.removeEventListener("pointercancel", released);
   };
-  const released = () => {
-    stop();
-    ended();
-    if (aim !== undefined) {
-      drag.aimer?.onAim(undefined);
-      drag.aimer?.onDropOn(aim);
+  const released = (event: PointerEvent) => {
+    if (event.pointerId === drag.pointerId) {
+      stop();
+      ended();
+      if (aim !== undefined) {
+        drag.aimer?.onAim(undefined);
+        drag.aimer?.onDropOn(aim);
+      }
+      drag.onDrop();
     }
-    drag.onDrop();
   };
   window.addEventListener("pointermove", moved);
   window.addEventListener("pointerup", released);

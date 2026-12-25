@@ -35,6 +35,7 @@ import {
   clickThroughStyles,
   clippedAlong,
   collapsedAlong,
+  dragHandleStyles,
   edgeStyles,
   heldStyles,
   movingStyles,
@@ -280,6 +281,7 @@ export const TitleBar = ({
       aria-label={title}
       className={cx(
         slotStyles,
+        dragHandleStyles,
         strip !== undefined &&
           tabSlotStyles({ stacked: tabbed === Layout.Stacking }),
         movingStyles({ motion }),

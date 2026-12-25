@@ -8,7 +8,7 @@ import { tabAimAt } from "./tiled/aim";
 import { useTileDrag } from "./tiled/useTileDrag";
 import type { StripGroup } from "./tree/frames";
 import { GrabCursor } from "./useGrabCursor";
-import { placedIn } from "./window-styles";
+import { dragHandleStyles, placedIn } from "./window-styles";
 
 /** The primary button, as `PointerEvent.button` numbers it. */
 const PRIMARY_BUTTON = 0;
@@ -95,6 +95,7 @@ export const StripEnd = ({
       aria-hidden
       className={cx(
         endStyles,
+        dragHandleStyles,
         // It holds pointer capture during a drag, so its cursor shows.
         drag.drag?.pulled === true && grabCursorStyles[GrabCursor.Grabbing],
       )}

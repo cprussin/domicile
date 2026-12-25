@@ -136,6 +136,28 @@ describe("useTileDrag", () => {
       expect(calls.onAim).toHaveBeenLastCalledWith(undefined);
     });
 
+    it("goes on past another finger's moves and release", () => {
+      const { calls, grab } = dragging();
+      grab(100, 100);
+      act(() => {
+        fireEvent.pointerMove(document, {
+          buttons: 1,
+          clientX: 900,
+          clientY: 300,
+          pointerId: 2,
+        });
+        fireEvent.pointerUp(document, { pointerId: 2 });
+        fireEvent.pointerCancel(document, { pointerId: 2 });
+      });
+      expect(calls.onAim).not.toHaveBeenCalled();
+      expect(calls.onDrop).not.toHaveBeenCalled();
+      act(() => {
+        moveTo(520, 200);
+        release();
+      });
+      expect(calls.onDropOn).toHaveBeenCalledWith(LEFT_OF_OTHER);
+    });
+
     it("says where it would land only when that changes", () => {
       // Only changes are reported, to avoid a redraw on every move.
       const { calls, grab } = dragging();

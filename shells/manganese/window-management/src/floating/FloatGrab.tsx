@@ -5,7 +5,7 @@ import type { Spot } from "../pointer-warp";
 import type { Rect } from "../rect";
 import { useGrabCursor } from "../useGrabCursor";
 import { useHandedPress } from "../useHandedPress";
-import { placedAt } from "../window-styles";
+import { dragHandleStyles, placedAt } from "../window-styles";
 import type { Float } from "./float";
 import { rectOf } from "./float";
 import { useFloatDrag } from "./useFloatDrag";
@@ -69,7 +69,7 @@ export const FloatGrab = ({
     // keyboard.
     <div
       aria-hidden
-      className={cx(grabStyles, grabCursorStyles[cursor])}
+      className={cx(grabStyles, dragHandleStyles, grabCursorStyles[cursor])}
       // Read by `AppWindow`, not for styling: a press here lands outside every
       // `<app>`, so the window is named for the focus handling in
       // `AppWindow`.

@@ -56,6 +56,15 @@ describe("followPress", () => {
     }
   });
 
+  it("leaves another finger's moves and release alone", () => {
+    const { calls } = following();
+    fireEvent.pointerMove(document, { buttons: 1, pointerId: 2 });
+    fireEvent.pointerUp(document, { pointerId: 2 });
+    fireEvent.pointerCancel(document, { pointerId: 2 });
+    expect(calls.onMove).not.toHaveBeenCalled();
+    expect(calls.onEnd).not.toHaveBeenCalled();
+  });
+
   it("stops without ending", () => {
     const { calls, element, stop } = following();
     stop();
