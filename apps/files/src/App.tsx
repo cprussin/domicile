@@ -200,6 +200,10 @@ export const App = ({
   const shownFolder = searching ? undefined : folderOf(trail.at);
   const inTrash = !searching && trail.at.kind === PlaceKind.Trash;
   const single = chosen.length === 1 ? chosen[0] : undefined;
+  if (large && single === undefined) {
+    // It went, or was a folder gone to: the next one picked shows as usual.
+    setLarge(false);
+  }
 
   const show = (next: Look) => {
     setLook(next);

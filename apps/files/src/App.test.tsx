@@ -287,4 +287,20 @@ describe("the preview", () => {
     });
     expect(picked()).toEqual(["notes.txt"]);
   });
+
+  it("shows none large once the folder shown so is opened", async () => {
+    const { user } = renderApp(TREE);
+    await user.click(await option("Pictures"));
+    await user.keyboard(" ");
+    const large = within(
+      await screen.findByRole("dialog", { name: "Pictures" }),
+    );
+    await user.click(large.getByRole("button", { name: "Open folder" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(await option("notes.txt"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
 });
