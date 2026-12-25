@@ -324,6 +324,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Wi-Fi shows as connected once it is, instead of while it's still connecting.
 - The Bluetooth panel no longer says "Couldn't pair" about headphones that paired, or are connected.
 - Locking with the Bluetooth panel open no longer leaves your computer looking for devices after you unlock.
+- Speakers, headphones, songs and apps with an accent, a curly quote, an emoji or another alphabet in their name show it in the sound panel, instead of "(null)".
 - A shell that stops reading a program's output still hears when the program ends.
 - In light mode, warnings in the bar, such as Bluetooth being unavailable, are easy to see.
 - A native app that waits for its next frame without drawing one no longer keeps a processor core busy.
