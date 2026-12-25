@@ -7,28 +7,40 @@ building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 
 _Unreleased_
 
-### Before you update from the apt, dnf, zypper or pacman repositories
+### Before you update
 
-The repositories are signed with a new key. Download it again before updating, or your package manager refuses the update:
+The repositories are signed with a new key. Get it before you update, or your package manager refuses the update:
 
 - Debian and Ubuntu: `sudo curl -fsSL -o /etc/apt/keyrings/domicile.asc https://packages.domicile-desktop.com/domicile.asc`
 - Fedora: `sudo rpm --import https://packages.domicile-desktop.com/domicile.asc`, then answer yes when `sudo dnf upgrade` asks to import it
 - openSUSE: `sudo rpm --import https://packages.domicile-desktop.com/domicile.asc`
 - Arch: `curl -fsSL -o domicile.asc https://packages.domicile-desktop.com/domicile.asc`, then `sudo pacman-key --add domicile.asc` and `sudo pacman-key --lsign-key "$(gpg --show-keys --with-colons domicile.asc | awk -F: '/^fpr/ {print $10; exit}')"`
-
-Installs through Nix need nothing.
+- Nix: `packages.domicile-desktop.com-2:+TorPPTN/N/cgo1D2/+67rXvOw9VcJXx0Uw3kWaIAqo=`. On NixOS, add it to `nix.settings.trusted-public-keys` and run `sudo nixos-rebuild switch`, then update. Without it, your computer compiles Domicile itself.
 
 [Install](INSTALL.md)
 
 ### If you may go back to 1.3
 
-Copy your browser profile before you update. An older version empties the databases websites saved in a newer one, such as Element's encryption keys. [Going back to an older version](INSTALL.md#going-back-to-an-older-version)
+Before you update, copy both:
+
+- **Your browser profile.** An older version empties the databases websites saved in a newer one, such as Element's encryption keys. [Going back to an older version](INSTALL.md#going-back-to-an-older-version)
+- **Your settings:** `cp -a ~/.config/domicile ~/domicile-config-before`. An older version doesn't start if they use anything newer.
+
+### If you have your own config or scripts
+
+- **Keys:** Meta+C, Meta+M, Meta+T, Meta+Shift+C and Meta+Shift+T now do something, and so do Ctrl+L, Alt+D, Ctrl+Shift+A and Ctrl+Shift+C in browser windows. [Keys](KEYS.md)
+- **Password manager keys:** apps that use the same keys no longer get them, such as Ctrl+Shift+L in Visual Studio Code. [Passwords](PASSWORDS.md#set-up-a-password-manager)
+- **ChatGPT:** take it out of `electron.apps`, or it doesn't open. It no longer falls back to its own Chromium.
+- **Wallpapers:** a wallpaper from a web address, other than a Commons photo, needs its site named in the `package.json` beside your config. [Wallpaper](APPEARANCE.md#wallpaper)
+- **Scripts:** `domicile close-window` and `kill-window` take `--window <id>` instead of the id alone.
+- **Your own bar in `domicile.tsx`:** import `Agents` from `@domicile-desktop/manganese-bar-module-agents`. In items you wrote, `@domicile-desktop/react` is now `@domicile-desktop/sdk-react`, and `@domicile-desktop/component-library` is `@domicile-desktop/sdk-component-library`.
+- **Agents on the web:** one you told the desktop to remember asks once more.
 
 ### Window effects and smoother motion
 
 ![A workspace switch, the overview, a theme change and a window closing, with manganese's window effects](../media/release-window-effects.png)
 
-Workspaces blur as they slide, the overview blurs your wallpaper, and windows and panels move on springs that turn back if you change your mind. Turn them off with Window effects in Settings.
+Workspaces blur as they slide, the overview blurs your wallpaper, and windows and panels move on springs that turn back if you change your mind. Turn the blur off with **Window effects** in Settings, or cut all motion short with **Reduce motion**.
 
 [Window effects](APPEARANCE.md#window-effects)
 
@@ -48,13 +60,13 @@ Browser windows now block ads, trackers, cookie banners and unwanted popups out 
 
 ### Your own colors
 
-Set the desktop's colors, corners and spacing with the `theme` option. The bar, panels, launcher, lock screen and window chrome all follow it, and changes show as soon as you save.
+Set the desktop's colors, corners and spacing in your config file, with `theme` under `shell_options`. The bar, panels, launcher, lock screen and window chrome all follow it, and changes show as soon as you save.
 
 [Your own colors](APPEARANCE.md#your-own-colors)
 
 ### Scan documents and photos
 
-The new Scanner app finds each page or photo on the glass, straightens it and shrinks it into a small PDF you can search. Drag pages to reorder them or split them into documents. Every option your scanner has is there, down to its driver's own. It scans both sides through a feeder that reads one, turns pages by their text, and scans when you press the scanner's own button. Its colors can follow your scanner's ICC profile, and it makes that profile from an IT8 color card. Save a film's tint and tones once, and use them for every roll. All of it works from the keyboard, cropping too.
+The new Scanner app finds each page or photo on the glass, straightens it and shrinks it into a small PDF you can search. Drag pages to reorder them or split them into documents. Every option your scanner has is there, down to its driver's own. For a feeder that reads one side, it asks you to turn the stack over and puts the pages in order. It turns pages by their text, and scans when you press the scanner's own button. Its colors can follow your scanner's ICC profile, and it makes that profile from an IT8 color card. Save a film's tint and tones once, and use them for every roll. All of it works from the keyboard, cropping too. It needs a driver for your scanner, and Tesseract to read text.
 
 [Scanning](../SCANNING.md)
 
@@ -64,8 +76,7 @@ The new Scanner app finds each page or photo on the glass, straightens it and sh
 - The desktop starts faster and takes less memory.
 - Switching workspaces stays smooth with busy pages open, and does less work the more browser windows you have.
 - A virtual monitor, such as one you extend onto a TV, draws at its own refresh rate instead of 60 frames a second.
-- Electron apps such as VSCodium start faster.
-- Electron apps take about 10 MB less memory for each process they run.
+- Electron apps on the desktop's browser start faster.
 - An Electron app stops for a moment, not for seconds, to read a large screenshot you paste.
 - A USB webcam that sends MJPEG decodes on your graphics card where it supports VA-API, instead of taking most of a CPU core.
 - The browser no longer downloads or runs parts of Chrome it doesn't use, such as its on-device AI models.
@@ -74,11 +85,11 @@ The new Scanner app finds each page or photo on the glass, straightens it and sh
 
 ### Safer code
 
-Every change to Domicile passes an automatic security gate that refuses code reaching further than its package is allowed to. At run time, the Electron app host keeps each package sandboxed to the same rules.
+Every change to Domicile passes an automatic security gate that refuses code reaching further than its package is allowed to. At run time, the part of Domicile that runs Electron apps holds its own packages to the same rules. It doesn't sandbox the apps.
 
 [Package policy](../PACKAGE-POLICY.md)
 
-- Your desktop's own page loads only from the sites it names. A wallpaper from a web address, other than a Commons photo, needs its site named beside your config. [Wallpaper](APPEARANCE.md#wallpaper)
+- Your desktop's own page loads only from the sites it names.
 - With Mesa graphics drivers, such as AMD's, the process that draws the desktop now runs in its full sandbox. NVIDIA's own driver is not covered yet.
 
 ### Also new
@@ -86,7 +97,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 #### Browser
 
 - Browser windows run Chromium 162, up from 160.
-- Spotify, Netflix and other DRM-protected media now play.
+- Spotify, Netflix and other DRM-protected media now play. The browser downloads Google's Widevine for them by itself.
 - Meta+Shift+T reopens the last window you closed, where it was and with its history. Meta+T opens the launcher. [Keys](KEYS.md)
 - Meta+C labels every link and button you can see, so you can press one by typing its letters, with no extension. Meta+Shift+C opens a link in a new window. [Browsing](BROWSER.md#press-links-from-the-keyboard)
 - Ctrl+L and Alt+D jump to the address field, as in Chrome. [Keys](KEYS.md#in-a-browser-window)
@@ -95,11 +106,12 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Point at parts of a page for an AI agent: press Ctrl+Shift+C, click them, add a note, and copy it all as text or as a numbered picture. [Browsing](BROWSER.md#point-at-parts-of-a-page)
 - Hide a part of a site for good: right-click it and choose **Hide this…**. [Browsing](BROWSER.md#hide-a-part-of-a-site)
 - Type a profile's tag, such as `!work`, in the launcher to open a site in that profile. [The launcher](LAUNCHER.md)
-- Extensions are turned on per profile, and their keyboard shortcuts and right-click menu items work. [Extensions](BROWSER.md#extensions)
+- An extension you install asks which profiles to turn it on in. Extensions' keyboard shortcuts and right-click menu items work. [Extensions](BROWSER.md#extensions)
 - Extensions such as Vimium and Detach Tab can move a tab into a window of its own, which opens as a tab group beside the one it left. [Extensions](BROWSER.md#extensions)
 - History imports the last 90 days of history from Chrome, Chromium, Brave, Edge and Vivaldi, and can take it out again. [History](BROWSER.md#history-and-site-data)
 - Change or clear an extension's keyboard shortcuts in Settings › Extensions. [Extensions](BROWSER.md#extensions)
 - A finished download leaves the downloads list once you move, rename or delete its file. [Browsing](BROWSER.md)
+- The launcher offers each site and search in every profile, not only Private. [The launcher](LAUNCHER.md)
 
 #### Screen recording
 
@@ -113,15 +125,15 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 #### Desktop
 
-- Your password manager's own keys, such as Ctrl+Shift+L for Bitwarden, fill in an app's login too, in GTK, Qt and Electron apps. [Passwords](PASSWORDS.md)
-- Hold Meta+M and talk to type into any window. Your voice becomes text on your own computer and is never sent anywhere. The first time, it downloads what it needs. [Dictation](DICTATION.md)
+- Your password manager extension's own keys, such as Ctrl+Shift+L for Bitwarden, work in GTK, Qt and Electron apps too: they fill in the login, or open a panel to pick one. [Passwords](PASSWORDS.md)
+- Hold Meta+M and talk to type into any window. Your voice becomes text on your own computer and is never sent anywhere. It understands English, and offers to download what it needs the first time, 661 MB. [Dictation](DICTATION.md)
 - Dictate through a speech-to-text program you pick, such as one for your language, in Settings › Apps. [Dictation](DICTATION.md#use-another-speech-program)
 - A one-minute tour shows you around: open two windows, put them side by side, and move between workspaces, with the keys for each. Start it with `domicile send-shell tour`. [First steps](FIRST-STEPS.md)
 - Resting the pointer on a background tab shows a picture of its page, and on a workspace number in the bar, the names of its windows. [Windows and workspaces](WINDOWS.md)
 - Choose your own buttons on tabs and tab rails in your config, such as a **+** that opens a terminal. [Windows](WINDOWS.md#change-a-tabs-buttons)
 - A fresh install logs in to manganese without a config file. [Install](INSTALL.md)
-- The desktop and its lock screen start on the keyboard layout your computer was set up with, instead of US. [Keyboard](CONFIGURE.md#keyboard)
-- Your first login opens a short setup: your keyboard, dark or light, your history from another browser, and when to lock. Skip it any time, or run it again from Settings › Advanced. [First steps](FIRST-STEPS.md)
+- The desktop and its lock screen start on the keyboard layout your computer was set up with, instead of US. [Keyboard](CONFIGURE.md#keyboard-layout)
+- On a new install, your first login opens a short setup: your keyboard, dark or light, your history from another browser, and when to lock. Run it any time from Settings › Advanced. [First steps](FIRST-STEPS.md)
 - Settings has fewer pages, in groups, and a search: press / and type what you want to change. [Configure](CONFIGURE.md)
 - Settings has a Touchpad & mouse page: speed, scrolling, clicks and the pointer. [Touchpad and mouse](CONFIGURE.md#touchpad-and-mouse)
 - Turn Chromium's flags on and off in Settings › Advanced. If one stops the browser from starting, the desktop starts without your flags. [Chromium flags](CONFIGURE.md#chromium-flags) · [#3338](https://github.com/cprussin/domicile/issues/3338)
@@ -131,25 +143,31 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Settings › Keyboard lists every shortcut: the desktop's, your extensions' and your apps'. Search by name or keys, and see when two things want the same ones. [Keys](KEYS.md)
 - Settings can change a config file it can't write, such as home-manager's, until the desktop restarts. [Configure](CONFIGURE.md)
 - Settings and History use your accent color, high contrast and reduced motion, and change as soon as you do. [Appearance](APPEARANCE.md#color-contrast-and-motion)
-- Settings and History take your own colors, corners and spacing from the config file's `theme` option. [Appearance](APPEARANCE.md#your-own-colors)
+- Settings and History take your own colors, corners and spacing from `theme` under `shell_options` in your config file. [Appearance](APPEARANCE.md#your-own-colors)
 - The tray's menu groups icons into shown, hidden and turned off.
 - Enter in the launcher on a file no app opens asks which of your apps to open it with. [The launcher](LAUNCHER.md)
 - History has a calendar to go to a day, and a list of sites to see one at a time. [Browser](BROWSER.md#history-and-site-data)
 - **Import** and **Clear browsing data** are at the foot of History's sidebar, in reach however far you scroll. [Browser](BROWSER.md#history-and-site-data)
 - Closing tabs one after another keeps the next close button under the pointer, as in Chrome.
 - Codex can connect as a local server, which answers about 40 times faster than a ChatGPT connector. [Agents](AGENTS.md#codex)
-- Agents can't see your private windows, even in screenshots.
+- Agents' window lists and screenshots leave out your private windows. An agent with Full control can still run any program, so give it only to agents you trust. [Agents](AGENTS.md)
 - The screens stay on, and don't lock by themselves, while an agent is using your desktop. [Agents](AGENTS.md)
 - Giving an agent the entire desktop is now called Full control, and warns you first. [Agents](AGENTS.md)
-- Save how your windows are arranged and load it back from a script: `domicile send-shell set-tree` takes what `get-tree` printed. [Keys](../../shells/manganese/window-management/docs/KEYS.md#commands)
+- Save how your windows are arranged and load it back from a script: `domicile send-shell set-tree` takes what `get-tree` printed. It arranges windows that are still open, so it can't bring them back after a restart. [Keys](../../shells/manganese/window-management/docs/KEYS.md#commands)
+- `domicile send-shell` commands can name a window, such as `kill --window <id>`. [Keys](../../shells/manganese/window-management/docs/KEYS.md#commands)
+- On a remote machine you can't answer the dialog on, `domicile --agents-full-control` lets agents in without asking, and the bar says so the whole time. [Agents](AGENTS.md)
+- `domicile` commands complete with Tab in bash, zsh, fish, nushell, elvish and PowerShell. [How to turn it on](../CLI.md#domicile-completions-bashzshfishnushellelvishpowershell)
+- If your mouse moves by itself and keeps the screens on, set `idle.ignore_pointer_motion`. [Locking and sleep](LOCK-AND-IDLE.md)
 
 ### Fixes
 
 #### Electron apps
 
+For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
+
 - An app the desktop's browser can't run doesn't open, and a notification says why, instead of quietly starting on its own Chromium. A crash says so too.
 - Claude, Slack and other apps put the keyboard back where you were typing, and their shortcuts follow your keyboard layout, including Ctrl++ and Ctrl+Shift+7 on a German one.
-- Spelling suggestions, Cut, Copy and Paste, find, and zoom work.
+- Spelling suggestions, Cut, Copy and Paste, and find work.
 - Pasting works in apps that look for a picture or formatted text first, instead of failing when you copied something else.
 - Find next goes to the next match, instead of staying on the first.
 - Downloads keep their file names, and sharing an app's window in a call shows its content.
@@ -158,23 +176,20 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Signing in works in apps whose sign-in goes through a redirect.
 - An app's open menu shows its new choice when the app switches between options, such as light and dark.
 - An app's menu shows one choice checked, not two, after the app switches between them itself.
-- Clicking an app's tray icon, such as Element's, shows its window right away instead of after half a second.
 - Clicking a notification from an app that has a window open no longer starts the app a second time.
 - An app's tray icon comes back after the session bus restarts.
 - An app's tray icon uses its high-resolution picture when it has one.
 - Claude desktop 18.19841.1 and later open again.
-- Apps made for an older Node.js no longer stop as they start.
 - An app that keeps sign-ins in your keyring, such as one started with `--password-store=gnome-libsecret`, asks you to make a keyring when you have none, instead of forgetting them at every start.
-- VSCodium picks up your login shell's environment.
 - Apps that play protected media open, such as TIDAL Hi-Fi.
 - Apps that keep a translation per language, not per country, start in your language instead of English.
-- An app started from a terminal, such as `slack`, runs on the desktop's browser too, instead of as a second copy.
+- An app you listed, started from a terminal, such as `slack`, runs on the desktop's browser too, instead of as a second copy.
 - Apps that open maximized show their window, an app coming to the front no longer shows its hidden windows, and Reload works in more apps.
 - An app's Zoom In, Zoom Out, Developer Tools and About menu items work.
 - An app's second shortcut for a menu item, such as Ctrl+= to zoom in, works, and so do Ctrl++ and Ctrl+? on a US keyboard.
 - Quitting an app, or logging out, closes its windows first, so it saves your work or asks about it.
 - Editors that ask before they close, such as draw.io, get their answer, so closing one no longer loses your work.
-- More apps open, such as Joplin, Teams for Linux, Zulip, Wire, Session, WebCord, Headlamp, WebTorrent and r2modman.
+- More apps open, such as VSCodium, Signal, Joplin, Teams for Linux, Zulip, Wire, Session, WebCord, Headlamp, WebTorrent and r2modman.
 - Signal, Joplin, Ente, Legcord and other popular apps open on their first run, without a restart of the desktop.
 - Known problem: Obsidian opens an empty window. A fix comes in the next release.
 - More apps open, such as Joplin, Teams for Linux, Zulip, Wire, Session, WebCord and Headlamp.
@@ -203,7 +218,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - History's list is up to date after clearing or importing history fails partway, and a search of only spaces lists every page.
 - A site's sign-in form starts empty for each server that asks.
 - Hidden tabs no longer flash the old theme when you show them.
-- History shows the pages you visit while it's open.
+- History keeps showing the pages you visit after you scroll to the end of the list.
 - History keeps answering while it clears browsing data.
 - Wi-Fi sign-in pages, as at a hotel, open even on slow networks.
 - The Wi-Fi sign-in page opens when you rejoin a network while the desktop is locked, with NetworkManager.
@@ -218,6 +233,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Num Lock works in web pages and the desktop's own text fields when you log in to Domicile directly, so the number pad types digits.
 - Downloads from `http://` sites, such as your router's, finish. Domicile asks before it saves one, since someone could have changed it on the way.
 - Allowing a site to edit a folder or file you open works: it used to be refused half of what you allowed.
+- IP addresses, such as `192.168.1.1`, open from the launcher and the address bar.
+- A "Sign in with" popup, or another window a page opens, no longer crashes the browser when it is dark or goes fullscreen right away. [#4250](https://github.com/cprussin/domicile/issues/4250)
 
 #### Windows
 
@@ -247,9 +264,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Dragging a group of one tab by its tab rail moves just the tab, so dropping it in another group adds a tab rather than a group inside a tab.
 - Windows stay put when you connect or disconnect a monitor, or start or end an Extend desktop cast, instead of sliding around. Picture-in-picture videos keep their place too.
 - A program asking for a password on the console can no longer freeze the desktop.
-- A menu an agent opens in a window you can't see, such as a dropdown on another workspace, no longer shows on your screen.
 - Shift, Ctrl and other modifiers you hold while switching to an app count there, and so does Caps Lock.
-- A window an agent's page opens works for the agent straight away, even on a workspace nobody is on. It used to have no size until you went there, so the agent couldn't click in it.
 - What you type right after a shortcut that switches windows goes to the new window.
 - What you type on an empty workspace no longer goes to the app window you left.
 - Closing the last tiled window puts the keyboard in the floating window in front, instead of in none.
@@ -262,6 +277,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Hiding the scratchpad over a fullscreen window puts the keyboard back in that window, instead of in a floating one hidden behind it.
 - Meta+Tab in a fullscreen window goes to a dialog over it and back, instead of to a floating window hidden behind it.
 - Apps that draw their window in parts, such as Firefox, stay sharp when you change a monitor's scale or move them to another monitor.
+- App windows stay on their workspaces when the browser restarts, instead of all going to workspace 1.
 
 #### Sharing and recording
 
@@ -286,7 +302,6 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Unplugging the microphone or losing the headset while recording the screen no longer ends the recording. The rest records without it.
 - Casting to a Miracast TV starts on Debian, Ubuntu, Fedora, openSUSE and Arch, whose packages left out the file that starts it.
 - Sound on a Miracast TV no longer breaks up while the picture is still, and a change after a pause shows at once instead of up to a second later.
-- Casting to a TV with the engine flag `--enable-native-gpu-memory-buffers` no longer restarts every 16 seconds.
 - On NixOS, the browser decodes video on your graphics card, and can encode casts there where the card's driver supports it.
 - Remote desktop apps can share the clipboard when you allow it.
 - After you copy something too big for the clipboard history, the copy before it can be picked again, and removing it no longer empties the clipboard.
@@ -297,13 +312,12 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 #### Agents on the web
 
 - Your desktop stays reachable when it restarts while its certificate is due renewal, and Settings says so if the certificate runs out.
-- Try again in Settings reconnects right away when the relay can't be reached, and a certificate problem stays on show after the relay comes back.
-- A relay that takes the connection but never answers no longer leaves your desktop unreachable until it restarts.
+- Try again in Settings reconnects right away when Domicile's server can't be reached, and a certificate problem stays on show after the server comes back.
+- If Domicile's server stops answering, your desktop reconnects by itself instead of staying unreachable until it restarts.
 - An agent you sign out stays signed out when another one connects.
 - An agent on the web stays signed in when your connection drops as it renews its sign-in.
 - Agents' broken connections close, instead of piling up as you move between networks.
 - Settings lists an agent only while it's signed in, not after 30 days unused.
-- The relay and your desktop limit how many connections and agents that never sign in they hold, and an agent's session is only its own.
 
 #### Desktop
 
@@ -344,8 +358,6 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - An app that opens dialogs without end no longer stalls the desktop. Past 16 waiting, its next ones are refused.
 - The overview opens without a hitch the first time, also with an empty bar.
 - The bar's highlight stays on the workspace you're on when moving a window empties an earlier one.
-- A window an agent opened on another workspace moves with that workspace as the overview opens.
-- `domicile send-shell` commands that name a window, such as `kill --window <id>`, work while the overview is open.
 - One `domicile send-shell` command that breaks no longer stops every later one, such as sending `idle-inhibitor` twice quickly.
 - The launcher finds an app you just installed the first time you open it.
 - Ctrl+N and Ctrl+P move through the launcher and other lists with Caps Lock on.
@@ -359,6 +371,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Choosing a file from a folder of thousands no longer freezes the desktop.
 - The launcher finds files you just saved, and previews sites signed in to the row's profile.
 - The volume and brightness keys, your layout switch shortcut and Meta+Shift+Enter to lock work while the launcher is open.
+- A network drive that stops answering no longer holds up the launcher's other files.
+- Photos you add to a wallpaper folder show without logging in again.
 - Bar panels stay on their own screen and resize smoothly.
 - The launcher's preview of a folder with more than 200 files counts them all.
 - A network drive or sshfs folder you unmount and mount again is back in the launcher's file search.
@@ -436,7 +450,6 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Locking with the Bluetooth panel open no longer leaves your computer looking for devices after you unlock.
 - Speakers, headphones, songs and apps with an accent, a curly quote, an emoji or another alphabet in their name show it in the sound panel, instead of "(null)".
 - Opening the volume panel with a Bluetooth headset connected no longer turns its music to call quality.
-- A shell that stops reading a program's output still hears when the program ends.
 - In light mode, warnings in the bar, such as Bluetooth being unavailable, are easy to see.
 - A native app that waits for its next frame without drawing one no longer keeps a processor core busy.
 - The battery and Bluetooth appear in the bar when their system services start after you log in.
@@ -445,11 +458,10 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A `stable` package you downloaded stays until a newer release comes. A routine upgrade replaced it with the older release, which empties the databases websites saved. If you already run one, download it again before you upgrade. [The newest build](INSTALL.md#the-newest-build)
 - Domicile installed with Nix on another distribution no longer locks the screen where your password could never unlock it. Two files turn the lock on. [LOCK.md](../LOCK.md#verifiers)
 - After you edit a stylesheet, font or image that your config's CSS names, the desktop runs your change at the next start, instead of keeping the old build.
-- Red buttons in dark mode, the default profile's name and warnings in light mode are easier to read, and the buttons at the end of a tab strip are easier to press.
+- The default profile's name is easier to read, and the buttons at the end of a tab strip are easier to press.
 - A crashed page still says so when you come back to its workspace, instead of turning blank.
 - If the browser crashes as the desktop starts, the desktop comes back instead of staying black.
 - If the desktop freezes for about 30 seconds, it restarts the part that froze by itself, instead of staying frozen.
-- With a mistake in your config, the desktop starts on the last settings that worked instead of not starting, at login and after a crash. If its shell or `domicile.tsx` does not build, the desktop starts on its own shell. At login, a notification says what to fix. [Configure](CONFIGURE.md#the-config-file)
 - A `domicile.ts` config with settings and no `Shell` starts on manganese, instead of on an error page.
 - Logging back in right after logging out no longer leaves the desktop without file dialogs, screen sharing and the apps you start at login.
 - With a mistake in your config, the desktop starts on the last settings that worked instead of not starting, at login and after a crash. If its shell or `domicile.tsx` does not build, the desktop starts on its own shell. A notification says what to fix. [Configure](CONFIGURE.md#the-config-file)
@@ -490,7 +502,7 @@ Slack, Element, Claude and other Electron apps run on the desktop's browser, wit
 
 ### Let agents use your desktop
 
-Claude Code, claude.ai, ChatGPT and other agents can use your desktop: full control, which warns plainly that it hands the agent your computer, or only the windows you pick. One pill in the bar lists every agent at work, and you can stop any of them at any time. On a remote machine you can't answer the dialog on, `domicile --agents-full-control` lets agents in without asking, and the bar says so the whole time. An agent can also leave on its own when it's done.
+Claude Code, claude.ai, ChatGPT and other agents can use your desktop, all of it or only the windows you pick. One pill in the bar lists every agent at work, and you can stop any of them at any time. An agent can also leave on its own when it's done.
 
 [How to set it up](AGENTS.md)
 
@@ -546,7 +558,6 @@ Keep work and personal apart: each profile has its own sign-ins and extensions, 
 - Menus, tooltips and dialogs show over a fullscreen window, such as Claude's menu button in fullscreen.
 - Menus, panels and tooltips close when the overview, a fullscreen window or the scratchpad moves or covers what they belong to, instead of floating out of place.
 - The pointer keeps your cursor theme and size after you undock.
-- A "Sign in with" popup, or another window a page opens, no longer crashes the browser when it is dark or goes fullscreen right away. [#4250](https://github.com/cprussin/domicile/issues/4250)
 - GTK3 apps and Firefox no longer burn CPU and stutter while they draw their windows. [#2466](https://github.com/cprussin/domicile/issues/2466)
 - In a virtual machine (VMware, VirtualBox, QEMU), the pointer's tip is where your clicks land. [#2432](https://github.com/cprussin/domicile/issues/2432)
 - Logging out, restarting or shutting down no longer counts as a browser crash, so the browser saves your profile on the way out.
