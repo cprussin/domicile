@@ -85,6 +85,26 @@ describe("npm", () => {
     expect(await registry.provenance("harbor", "1.0.0")).toBeUndefined();
   });
 
+  // npm keeps a page without versions for one its maker took off.
+  test("has nothing for a package taken off npm", async () => {
+    const registry = npm(
+      answering({
+        "https://registry.npmjs.org/harbor": {
+          _id: "harbor",
+          name: "harbor",
+          time: {
+            "1.0.0": "2026-12-01T00:00:00.000Z",
+            unpublished: {
+              time: "2026-12-02T00:00:00.000Z",
+              versions: ["1.0.0"],
+            },
+          },
+        },
+      }),
+    );
+    expect(await registry.published("harbor")).toBeUndefined();
+  });
+
   test("fails when npm does", () => {
     const registry = npm((() =>
       Promise.resolve(

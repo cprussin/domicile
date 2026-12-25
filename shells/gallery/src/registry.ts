@@ -106,20 +106,29 @@ const packageSchema = z.object({
   ),
 });
 
-const readPublished = (body: unknown): Published => {
-  const { "dist-tags": tags, time, versions } = packageSchema.parse(body);
-  return {
-    latest: tags.latest,
-    versions: Object.entries(versions).map(
-      ([version, { deprecated, dist }]) => ({
-        deprecated: deprecated === "" ? undefined : deprecated,
-        integrity: dist.integrity,
-        published: z.iso.datetime().parse(time[version]),
-        tarball: dist.tarball,
-        version,
-      }),
-    ),
-  };
+/** What npm keeps of a package its maker took off it: no versions. */
+const takenOffSchema = z.object({
+  time: z.object({ unpublished: z.object({}) }),
+});
+
+const readPublished = (body: unknown): Published | undefined => {
+  if (takenOffSchema.safeParse(body).success) {
+    return undefined;
+  } else {
+    const { "dist-tags": tags, time, versions } = packageSchema.parse(body);
+    return {
+      latest: tags.latest,
+      versions: Object.entries(versions).map(
+        ([version, { deprecated, dist }]) => ({
+          deprecated: deprecated === "" ? undefined : deprecated,
+          integrity: dist.integrity,
+          published: z.iso.datetime().parse(time[version]),
+          tarball: dist.tarball,
+          version,
+        }),
+      ),
+    };
+  }
 };
 
 const attestationsSchema = z.object({
