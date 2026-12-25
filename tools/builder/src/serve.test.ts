@@ -11,6 +11,9 @@ import { DEV_MODULE, documentScripts, HMR_PATH, serve } from "./serve";
 /** This checkout, which has the same layout as a Domicile install. */
 const DOMICILE = path.resolve(import.meta.dir, "..", "..", "..");
 
+/** The module the shell's `Shell` is wrapped by, as the page imports it. */
+const RELOAD_AFTER_THROW = `/@fs${path.join(DOMICILE, "tools/builder/src/reload-after-throw.ts")}`;
+
 /** The servers a test started, closed after it. */
 const running: Serving[] = [];
 afterEach(async () => {
@@ -120,7 +123,10 @@ describe("serve", () => {
     const socket = await served(directory, "shell.ts");
 
     expect(await fetched(socket, `/${DEV_MODULE}`)).toMatch(
-      /^import "\/@domicile\/preamble\.js";\nexport const \{ HostShell, Shell \} = await import\("\/shell\.ts"\);/,
+      /import "\/@domicile\/preamble\.js";\n[\s\S]*await import\("\/shell\.ts"\);[\s\S]*export const Shell = reloadAfterThrow\(/,
+    );
+    expect(await fetched(socket, RELOAD_AFTER_THROW)).toContain(
+      "export const reloadAfterThrow",
     );
     expect(await fetched(socket, "/@domicile/preamble.js")).toContain(
       'import "/@vite/client"',

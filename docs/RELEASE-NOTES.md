@@ -171,6 +171,7 @@ Every pull request passes a security gate that refuses code using more than its 
 
 ### Fixes
 
+- A React shell that throws while first drawn is refused, as one in plain JavaScript is: `domicile load-shell` prints the error and goes back to the shell before, instead of leaving an error screen with no windows or keys. [`mount`](WRITING-A-SHELL.md#with-react)
 - A cast that extends the desk onto a Google Cast TV keeps running: the SDK answers the second ScreenCast request Chrome's mirroring makes, whose refusal ended every such cast two seconds in. [Casting to TVs](CASTING-TO-TVS.md#google-cast-in-the-engine)
 - Screen capture works from the first login: OBS and other apps that ask for a cursor mode no longer get "Unavailable cursor mode" when the portal frontend started before the desktop. [Portals](PORTALS.md#key-decisions)
 - On a desktop that composites on the CPU, windows in XRGB, such as Qt apps and software-rendered GL, show their real colors instead of red and blue swapped. [Window compositing](architecture/WINDOW-COMPOSITING.md#wl_shm-clients-on-the-cpu)

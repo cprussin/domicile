@@ -105,8 +105,11 @@ domicile dev ./my-desktop/src/shell.tsx
   (Fast Refresh).
 - An edit nothing accepts, such as one to the entry itself, reloads the shell.
   Windows stay open.
-- A shell that starts out with a mistake loads once you fix it and save. The
+- A shell that can't be read at first loads once you fix it and save. The
   terminal says what is wrong, and you keep the shell you had meanwhile.
+- A shell whose `Shell` throws at first ends `domicile dev`, which says why, and
+  you keep the shell you had. If it throws after an edit, the error stays on the
+  screen until your next edit.
 - Ctrl-C goes back to the shell you had.
 - Your `vite.config` applies, as in a build. After you change it, run
   `domicile dev` again. `import.meta.hot` works as in
@@ -258,8 +261,9 @@ export const Shell: ShellModule = mount(Taskbar);
 ```
 
 - `mount(App)` is a `Shell` (or an app's `main`). It draws `App` before
-  returning, in `StrictMode`, under `<DomicileProvider>`, and shows the error
-  in its place if `App` throws.
+  returning, in `StrictMode`, under `<DomicileProvider>`. If `App` throws while
+  first drawn, so does the `Shell`, and `domicile load-shell` goes back to the
+  shell before. If it throws later, the error shows in its place.
 - `<DomicileProvider domicile>` is what `mount` renders. Use it to mount
   yourself.
 - `useDomicile()` is the desktop. `useAppDomicile()` is an app's.
