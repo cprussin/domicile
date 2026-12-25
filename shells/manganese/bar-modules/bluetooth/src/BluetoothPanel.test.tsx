@@ -135,6 +135,35 @@ describe("BluetoothPanel", () => {
       ]);
     });
 
+    it("stops once the desktop unlocks when a lock closed it", async () => {
+      const desktop = new FakeDesktop();
+      const held = heldActions(([name]) =>
+        name === "stopDiscovery" && desktop.domicile.session.locked === true
+          ? Err({ kind: SystemErrorKind.Locked, message: "locked" })
+          : Ok("done"),
+      );
+      const panel = render(
+        <BluetoothPanel
+          actions={held.actions}
+          bluetooth={reading()}
+          host={desktop.domicile}
+        />,
+      );
+      const stops = () =>
+        held.asked.filter(([name]) => name === "stopDiscovery").length;
+
+      desktop.set({ session: { locked: true } });
+      panel.unmount();
+      await Bun.sleep(0);
+      expect(stops()).toBe(1);
+      desktop.set({ session: { locked: false } });
+      await Bun.sleep(0);
+      desktop.set({ session: { locked: true } });
+      desktop.set({ session: { locked: false } });
+
+      expect(stops()).toBe(2);
+    });
+
     it("logs BlueZ's refusal to scan", async () => {
       const refused: SystemError = {
         kind: SystemErrorKind.Dbus,

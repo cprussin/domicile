@@ -23,6 +23,7 @@ import { XIcon } from "@phosphor-icons/react/dist/ssr/X";
 import type { ReactNode } from "react";
 import { useEffect } from "react";
 import type { BluetoothActions } from "./bluetooth-actions";
+import { stopScanning } from "./stop-scanning";
 
 const log = logger("bluetooth");
 
@@ -187,7 +188,7 @@ const Discovery = ({
   useEffect(() => {
     report("start scanning", actions.startDiscovery(host, adapter));
     return () => {
-      report("stop scanning", actions.stopDiscovery(host, adapter));
+      report("stop scanning", stopScanning(host, actions, adapter));
     };
   }, [actions, adapter, host]);
   return undefined;
