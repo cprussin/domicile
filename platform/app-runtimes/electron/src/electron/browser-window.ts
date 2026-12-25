@@ -3281,7 +3281,37 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     };
     readonly blurWebView = () => undefined;
 
-    readonly reload = () => this.webContents.reload();
+    // The page's own methods Electron's window forwards, most undocumented.
+    readonly closeDevTools: WebContents["closeDevTools"] = (...args) =>
+      this.webContents.closeDevTools(...args);
+    readonly getBackgroundThrottling: WebContents["getBackgroundThrottling"] = (
+      ...args
+    ) => this.webContents.getBackgroundThrottling(...args);
+    readonly getURL: WebContents["getURL"] = (...args) =>
+      this.webContents.getURL(...args);
+    readonly inspectElement: WebContents["inspectElement"] = (...args) =>
+      this.webContents.inspectElement(...args);
+    readonly inspectServiceWorker: WebContents["inspectServiceWorker"] = (
+      ...args
+    ) => this.webContents.inspectServiceWorker(...args);
+    readonly inspectSharedWorker: WebContents["inspectSharedWorker"] = (
+      ...args
+    ) => this.webContents.inspectSharedWorker(...args);
+    readonly isDevToolsFocused: WebContents["isDevToolsFocused"] = (...args) =>
+      this.webContents.isDevToolsFocused(...args);
+    readonly isDevToolsOpened: WebContents["isDevToolsOpened"] = (...args) =>
+      this.webContents.isDevToolsOpened(...args);
+    readonly openDevTools: WebContents["openDevTools"] = (...args) =>
+      this.webContents.openDevTools(...args);
+    readonly reload: WebContents["reload"] = (...args) =>
+      this.webContents.reload(...args);
+    readonly send: WebContents["send"] = (...args) =>
+      this.webContents.send(...args);
+    readonly setBackgroundThrottling: WebContents["setBackgroundThrottling"] = (
+      ...args
+    ) => this.webContents.setBackgroundThrottling(...args);
+    readonly toggleDevTools: WebContents["toggleDevTools"] = (...args) =>
+      this.webContents.toggleDevTools(...args);
 
     readonly setBrowserView = (view: BrowserView | null) => {
       for (const held of this.getBrowserViews()) {
