@@ -1531,7 +1531,7 @@ const appNoteStyles = vstack({
 
 // Break anywhere, since paths have no spaces to wrap at.
 const commandStyles = css({
-  color: "textTertiary",
+  color: "textFaint",
   fontFamily: "mono",
   wordBreak: "break-all",
 });

@@ -30,16 +30,17 @@ export const options = defineOptions({
   keymap: onPage("keyboard", {
     hideDefault: option.toggle("Hide the keymap on the first one", false),
   }),
+  // biome-ignore assist/source/useSortedKeys: Settings shows them in this order
   nightLight: onPage("displays", {
-    // A custom schedule's hours, and sunset to sunrise's where the sun
-    // neither rises nor sets.
-    from: option.choice("Custom start", HALF_HOURS, "22:00"),
     // Sunset in the time zone's principal city.
     schedule: option.choice(
       "Schedule",
       ["sunset to sunrise", "custom", "off"],
       "sunset to sunrise",
     ),
+    // A custom schedule's hours, and sunset to sunrise's where the sun
+    // neither rises nor sets.
+    from: option.choice("Custom start", HALF_HOURS, "22:00"),
     to: option.choice("Custom end", HALF_HOURS, "07:00"),
     warmth: option.number("Warmth (0 to 100)", 50, { max: 100, min: 0 }),
   }),

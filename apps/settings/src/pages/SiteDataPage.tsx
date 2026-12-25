@@ -66,27 +66,21 @@ export const SiteDataPage = ({ host, onBack, report, title }: Props) => {
                   })}
             />
           ) : (
-            <div>
-              {shown.map((site) => (
-                <SettingRow
-                  hint={stored(site)}
-                  key={site.host}
-                  title={site.host}
+            shown.map((site) => (
+              <SettingRow hint={stored(site)} key={site.host} title={site.host}>
+                <Button
+                  label={`Remove ${site.host}'s data`}
+                  onClick={() => {
+                    setRemoving(site.host);
+                    setConfirming(true);
+                  }}
+                  size="sm"
+                  variant="outline"
                 >
-                  <Button
-                    label={`Remove ${site.host}'s data`}
-                    onClick={() => {
-                      setRemoving(site.host);
-                      setConfirming(true);
-                    }}
-                    size="sm"
-                    variant="outline"
-                  >
-                    <TrashIcon size={14} />
-                  </Button>
-                </SettingRow>
-              ))}
-            </div>
+                  <TrashIcon size={14} />
+                </Button>
+              </SettingRow>
+            ))
           )}
         </RowGroup>
       )}

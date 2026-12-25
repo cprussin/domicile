@@ -1,5 +1,6 @@
 import { RowGroup } from "@domicile-desktop/sdk-component-library/RowGroup";
 
+import { css } from "../../styled-system/css";
 import type { ConfigEditor, OptionsPageProps } from "../config-editor";
 import { Page } from "../Page";
 import { SettingRow } from "../SettingRow";
@@ -30,6 +31,9 @@ export const PowerPage = ({
             value={idle.blank_after_seconds?.toString() ?? ""}
             width={28}
           />
+          <span aria-hidden className={unitStyles}>
+            seconds
+          </span>
         </SettingRow>
       </RowGroup>
       <RowGroup title="Lock">
@@ -46,6 +50,9 @@ export const PowerPage = ({
             value={idle.lock_after_seconds?.toString() ?? ""}
             width={28}
           />
+          <span aria-hidden className={unitStyles}>
+            seconds
+          </span>
         </SettingRow>
         <SettingRow
           hint={
@@ -75,6 +82,8 @@ export const PowerPage = ({
     </Page>
   );
 };
+
+const unitStyles = css({ color: "muted", fontSize: "ui" });
 
 /** Commits a whole number of seconds to `idle.<key>`, or removes it when empty. */
 const commitSeconds =
