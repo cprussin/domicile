@@ -11,10 +11,11 @@ use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use domicile_control::framed_json::{read_message, write_message};
+use domicile_control::framed_json::{read_body, write_message};
 use domicile_xdg::opening::{openers, Places};
 use rustix::fs::statvfs;
 use rustix::process::getuid;
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::archive::{compress, extract};
@@ -55,9 +56,9 @@ pub fn serve(desk: &Desk, input: &mut impl Read, output: &mut (impl Write + Send
     };
     let under_way = UnderWay::default();
     scope(|requests| -> Result<()> {
-        while let Some(message) = read_message(input)? {
-            let id = message["id"].as_u64().unwrap_or(0);
-            let request = serde_json::from_value(message);
+        while let Some(message) = read_body(input)? {
+            let Asked { id } = serde_json::from_slice(&message).unwrap_or_default();
+            let request = serde_json::from_slice(&message);
             // Known before the next request is read, which can cancel it.
             let stop = matches!(
                 request,
@@ -90,6 +91,14 @@ pub fn serve(desk: &Desk, input: &mut impl Read, output: &mut (impl Write + Send
         Ok(())
     })?;
     app.lost.into_inner().expect("no thread panics holding it")
+}
+
+/// What a request is answered under, read apart from the rest: what is wrong
+/// with that, such as text that holds half an emoji, is told under it.
+#[derive(Default, Deserialize)]
+struct Asked {
+    #[serde(default)]
+    id: u64,
 }
 
 /// The app, as every request's thread speaks to it.
@@ -398,6 +407,7 @@ mod tests {
     use std::os::unix::ffi::OsStrExt as _;
     use std::os::unix::net::UnixListener;
 
+    use domicile_control::framed_json::read_message;
     use serde_json::json;
     use tempfile::tempdir;
 
@@ -516,8 +526,13 @@ mod tests {
         for request in requests {
             write_message(&mut input, request).expect("a Vec takes any write");
         }
+        replies_to(desk, &input)
+    }
+
+    /// The replies to what `input` holds, by id.
+    fn replies_to(desk: &Desk, mut input: &[u8]) -> Vec<Value> {
         let mut output = Vec::new();
-        serve(desk, &mut input.as_slice(), &mut output).expect("the service ends with its input");
+        serve(desk, &mut input, &mut output).expect("the service ends with its input");
         let mut output = output.as_slice();
         let mut replies: Vec<Value> =
             std::iter::from_fn(|| read_message(&mut output).expect("whole messages")).collect();
@@ -735,6 +750,27 @@ mod tests {
         assert_eq!(
             replies(&[json!({"id": 1, "type": "cancel", "request": 9})]),
             vec![json!({"id": 1, "type": "canceled"})]
+        );
+    }
+
+    /// Half of an emoji is no text, though an app can write it as JSON.
+    #[test]
+    fn a_request_that_cannot_be_read_is_refused_and_the_next_answered() {
+        let mut input = Vec::new();
+        for request in [
+            br#"{"id":1,"type":"rename","path":"/a","name":"\ud83d"}"#.as_slice(),
+            br#"{"id":2,"type":"cancel","request":9}"#,
+        ] {
+            let length = u32::try_from(request.len()).expect("a short request");
+            input.extend(length.to_ne_bytes());
+            input.extend(request);
+        }
+        let mut replies = replies_to(&bare_desk(Path::new("/no/such/trash")), &input);
+        assert_eq!(replies.pop(), Some(json!({"id": 2, "type": "canceled"})));
+        let refused = replies.pop().expect("a reply");
+        assert_eq!(
+            (&refused["id"], &refused["type"]),
+            (&json!(1), &json!("refused"))
         );
     }
 
