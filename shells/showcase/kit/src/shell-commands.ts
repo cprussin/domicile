@@ -22,7 +22,10 @@ type Commands<T extends object> = {
   onMode?: ((mode: string) => void) | undefined;
 };
 
-/** Answers with what switches the binding mode. */
+/**
+ * Answers with what switches the binding mode. While the desktop is locked,
+ * only `volume` runs.
+ */
 export const useShellCommands = <T extends object>({
   help,
   keys,
@@ -37,15 +40,17 @@ export const useShellCommands = <T extends object>({
   const command = useEffectEvent(
     (words: readonly string[], named: string | undefined) =>
       parse(words).map((asked) => {
-        // Drawn at once, so the keys typed next go where it put the keyboard.
-        flushSync(() => {
-          run(
-            asked,
-            named === undefined
-              ? active
-              : windows.find(({ ref }) => ref === named),
-          );
-        });
+        if (domicile.session.locked !== true || words[0] === "volume") {
+          // Drawn at once, so the keys typed next go where it put the keyboard.
+          flushSync(() => {
+            run(
+              asked,
+              named === undefined
+                ? active
+                : windows.find(({ ref }) => ref === named),
+            );
+          });
+        }
         return "ran" as const;
       }),
   );
