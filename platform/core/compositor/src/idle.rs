@@ -341,11 +341,10 @@ impl<S: StillThere + PartialEq> Idle<S> {
     /// The delay before the timer should fire again.
     ///
     /// The soonest of the blanking and the lock still to come, so an inhibitor
-    /// released between them still acts on time. When none is to
-    /// come, it is the time from input to its first check: input resets the
-    /// clock without re-arming the timer, so the timer must come round before
-    /// that input's first deadline. It is never zero, which would spin the
-    /// event loop.
+    /// released between them still acts on time. Never longer than the time
+    /// from input to its first check: input resets the clock without re-arming
+    /// the timer, so the timer must come round before that input's first
+    /// deadline. It is never zero, which would spin the event loop.
     pub fn next_check(&self, now: Instant) -> Duration {
         let first_check = [self.blank_after, self.lock_after]
             .into_iter()
@@ -365,7 +364,7 @@ impl<S: StillThere + PartialEq> Idle<S> {
             .flatten()
             .filter(|at| *at > now)
             .min()
-            .map_or(first_check, |at| at - now)
+            .map_or(first_check, |at| (at - now).min(first_check))
     }
 
     /// Updates the state and returns the edge, if any.
@@ -864,6 +863,25 @@ mod tests {
         assert!(!idle.lock_due(start + AFTER, || SHOWING_NOTHING.to_vec()));
         assert_eq!(idle.next_check(start + AFTER), lock_after - AFTER);
         assert!(idle.lock_due(start + lock_after, || SHOWING_NOTHING.to_vec()));
+    }
+
+    #[test]
+    fn input_after_the_first_timeout_is_checked_on_by_its_own_first_deadline() {
+        // Input does not arm the timer again, so a check a whole second
+        // timeout away would come long after that input's first deadline.
+        let start = Instant::now();
+        let sooner = AFTER / 10;
+
+        let mut locks_first = locking_desk(Some(AFTER), sooner, start);
+        assert!(locks_first.lock_due(start + sooner, || SHOWING_NOTHING.to_vec()));
+        assert_eq!(locks_first.next_check(start + sooner), sooner);
+
+        let mut blanks_first = locking_desk(Some(sooner), AFTER, start);
+        assert_eq!(
+            blanks_first.elapsed(start + sooner, SHOWING_NOTHING),
+            Some(Blanking::GoDark)
+        );
+        assert_eq!(blanks_first.next_check(start + sooner), sooner);
     }
 
     #[test]

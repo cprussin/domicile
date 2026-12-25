@@ -368,6 +368,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Typing a name with an accent in a file dialog finds files that came from a Mac.
 - Saving works in an app that suggests a file name without a folder, which used to save nothing.
 - The screen blanks and locks again after the desktop portal service restarts while an app, such as a video player, kept it awake.
+- When the times for blanking and locking are far apart, both come on time after you use the desktop again, instead of minutes late.
 - Plugging in a monitor while the screens are off no longer keeps your computer busy until they wake.
 - A window squeezed to a few pixels, as on a monitor that shrinks, no longer freezes the desktop as it grows back.
 - An app like mpv no longer crashes when a monitor connects and disconnects quickly, as on a loose cable.
