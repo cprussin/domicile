@@ -119,14 +119,17 @@ impl Trials {
     /// Makes the tried shell the desktop's own.
     pub fn keep(&self) -> Result<(), String> {
         let _changing = self.change();
-        let named = match &self.now().trying {
+        // Held throughout, so an engine that dies meanwhile ends no trial that
+        // is being kept.
+        let mut now = self.now();
+        let named = match &now.trying {
             Some(trying) => trying.named.clone(),
             None => return Err("no shell is being tried, so there is none to keep".to_string()),
         };
         if let Some(kept) = &self.kept {
             kept.keep(&named)?;
         }
-        *self.now() = Now {
+        *now = Now {
             own: match same_shell(&named) == same_shell(&self.configured) {
                 true => Own::Configured,
                 false => Own::Kept,

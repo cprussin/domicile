@@ -236,6 +236,27 @@ fn a_part_that_crashes_during_a_trial_comes_back_on_the_shell_before_it() {
 }
 
 #[test]
+fn a_shell_is_kept_or_its_crash_goes_back_but_never_both() {
+    for _ in 0..300 {
+        let desk = Desk::new();
+        desk.try_shell(HARBOR);
+        let trials = &desk.trials;
+        let ready = std::sync::Barrier::new(2);
+        let (kept, back) = std::thread::scope(|both| {
+            let keeps = both.spawn(|| {
+                ready.wait();
+                trials.keep()
+            });
+            ready.wait();
+            let back = trials.crashed();
+            (keeps.join().expect("it keeps or says why not"), back)
+        });
+        assert_eq!(kept.is_ok(), back.is_none(), "{kept:?}, {back:?}");
+        assert_eq!(kept.is_ok(), desk.next_start().is_some());
+    }
+}
+
+#[test]
 fn an_edit_to_the_config_is_what_a_trial_goes_back_to() {
     let desk = Desk::new();
     desk.try_shell(HARBOR);
