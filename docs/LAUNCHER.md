@@ -22,6 +22,8 @@ changes.
 - An omitted directory is not walked or watched, so `!` cannot re-include
   anything under it.
 - Symlinks are listed by name but not followed.
+- A network drive or FUSE mount, such as sshfs, is walked apart. One that
+  doesn't answer holds back only its own files.
 - A reload walks the home directory again. The launcher keeps its old list
   until the walk finishes.
 

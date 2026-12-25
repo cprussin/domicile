@@ -96,6 +96,7 @@ mod display_sleep;
 mod dmabuf_descriptor;
 mod dmabuf_import;
 
+mod drive_walks;
 mod electron_apps;
 mod emulated_input;
 mod engine;
@@ -211,8 +212,9 @@ use crate::config_adoption::{
 };
 use crate::configure_answers::ConfigureAnswers;
 use crate::dmabuf_import::{headless_renderer, DmabufImporter};
+use crate::drive_walks::Mounts;
 use crate::engine_pump::poll_the_engine;
-use crate::file_indexing::{keep_the_index, kept_at, Heard};
+use crate::file_indexing::{keep_the_index, kept_at, Heard, Kept};
 use crate::idle::Idle;
 use crate::keymap::{compiled_keymap, listed_keymaps};
 use crate::latency_run::spike_latency_point;
@@ -1608,7 +1610,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let (told, heard) = mpsc::channel();
             data.state.index = Some(told.clone());
             thread::spawn(move || {
-                keep_the_index(home, kept_at(), omit, (told, heard), |offered| {
+                let kept = Kept {
+                    at: kept_at(),
+                    home,
+                    mounts: Mounts::real(),
+                };
+                keep_the_index(kept, omit, (told, heard), |offered| {
                     // Published only for `search_files`; pages get query
                     // results, never the index.
                     *hub.offered.lock().unwrap() = Some(Arc::new(offered));

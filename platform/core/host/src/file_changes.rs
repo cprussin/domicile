@@ -79,7 +79,7 @@ fn offerable<'a, O: Fn(&str) -> bool>(
 }
 
 /// `path` and its ancestors, shallowest first: `a`, `a/b`, `a/b/c`.
-fn ancestry(path: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn ancestry(path: &str) -> impl Iterator<Item = &str> {
     path.match_indices('/')
         .map(|(at, _)| &path[..at])
         .chain(std::iter::once(path))

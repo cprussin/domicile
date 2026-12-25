@@ -35,7 +35,7 @@ fn the_walk_ending_drops_what_it_did_not_find_and_stops_saying_it_is_building() 
     let mut index = FileIndex::building(["gone.txt".to_string(), "still-here".to_string()]);
 
     index.found(["still-here".to_string()]);
-    index.built();
+    index.built(everywhere);
 
     assert_eq!(index.files(), vec!["still-here".to_string()]);
     assert!(!index.indexing());
@@ -48,7 +48,7 @@ fn a_file_that_appeared_during_the_walk_survives_the_walk_ending() {
     let mut index = FileIndex::building([]);
 
     index.appeared("just-written.txt".to_string());
-    index.built();
+    index.built(everywhere);
 
     assert_eq!(index.files(), vec!["just-written.txt".to_string()]);
 }
@@ -130,7 +130,7 @@ fn the_walk_ending_is_news_even_when_it_found_nothing_new() {
     index.found(["src".to_string()]);
     assert!(index.changed());
 
-    index.built();
+    index.built(everywhere);
 
     assert!(index.changed());
 }
@@ -145,7 +145,7 @@ fn an_index_that_lost_events_can_be_put_back_to_building() {
     // answer.
     let mut index = FileIndex::building([]);
     index.found(["src".to_string()]);
-    index.built();
+    index.built(everywhere);
     index.changed();
 
     index.rebuilding();
@@ -157,6 +157,28 @@ fn an_index_that_lost_events_can_be_put_back_to_building() {
     // The second walk sweeps against the current index, not the original
     // seed, so files deleted since are removed.
     index.found(["Notes".to_string()]);
-    index.built();
+    index.built(everywhere);
     assert_eq!(index.files(), vec!["Notes".to_string()]);
+}
+
+#[test]
+fn a_drive_s_paths_stay_until_its_own_walk_ends() {
+    // A drive that doesn't answer is walked apart, so the home's walk ending
+    // says nothing about its files.
+    let mut index =
+        FileIndex::building(["NAS/film.mkv", "NAS/gone.mkv", "gone.txt"].map(str::to_string));
+    let on_the_drive = |path: &str| path.starts_with("NAS/");
+
+    index.built(|path| !on_the_drive(path));
+    assert_eq!(index.files(), ["NAS/film.mkv", "NAS/gone.mkv"]);
+    assert!(!index.indexing());
+
+    index.found(["NAS/film.mkv".to_string()]);
+    index.swept(on_the_drive);
+    assert_eq!(index.files(), ["NAS/film.mkv"]);
+}
+
+/// Of a walk that covered the whole home.
+fn everywhere(_path: &str) -> bool {
+    true
 }
