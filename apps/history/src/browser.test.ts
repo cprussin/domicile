@@ -160,6 +160,29 @@ describe(hostBrowser, () => {
     expect(count.changes).toBe(1);
   });
 
+  it("reports a change when a clear or an import fails partway", async () => {
+    const failed = () => Promise.reject(new Error("the disk is full"));
+    const browser = browserOver({
+      ...fakeHost().host,
+      clearBrowsingData: failed,
+      importHistory: failed,
+      removeImportedHistory: failed,
+    });
+    const { count } = counted(browser);
+    await expect(browser.removeBrowsingData(0, ["history"])).rejects.toThrow(
+      "the disk is full",
+    );
+    expect(count.changes).toBe(1);
+    await expect(
+      browser.importHistory("google-chrome/Default", () => undefined),
+    ).rejects.toThrow("the disk is full");
+    expect(count.changes).toBe(2);
+    await expect(browser.removeImportedHistory()).rejects.toThrow(
+      "the disk is full",
+    );
+    expect(count.changes).toBe(3);
+  });
+
   it("clears cookies and site data for a page's origin", async () => {
     const { calls, host } = fakeHost();
     await browserOver(host).clearSiteData("https://a.test:8080/b?c=1");

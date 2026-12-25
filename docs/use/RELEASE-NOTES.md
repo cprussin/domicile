@@ -188,6 +188,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Ctrl+Shift+I and Ctrl+Shift+P work with Caps Lock on.
 - Typing `@prussin.net` or `what is example.com` in the launcher or an address bar searches for it, instead of opening a site.
 - Password managers such as Bitwarden offer a site's logins as soon as you click its login field.
+- History's list is up to date after clearing or importing history fails partway, and a search of only spaces lists every page.
 - Hidden tabs no longer flash the old theme when you show them.
 - History shows the pages you visit while it's open.
 - History keeps answering while it clears browsing data.
