@@ -82,6 +82,7 @@ fn an_entry_says_what_its_application_is() {
             window_class: Some("Navigator".into()),
             mime_types: vec!["text/html".into(), "x-scheme-handler/http".into()],
             terminal: false,
+            folder: None,
             no_display: false,
         })
     );
@@ -114,6 +115,58 @@ fn a_recorded_terminal_entry_runs_in_the_desks_terminal() {
     assert!(vim.terminal);
     assert_eq!(vim.command(Some(&kitty)), words(&["kitty", "--", "vim"]));
     assert_eq!(vim.command(None), None, "a desk with no terminal");
+}
+
+/// `argv` as `env` starts it in `folder`.
+fn started_in(folder: &str, argv: &[&str]) -> Option<Vec<String>> {
+    let chdir = format!("--chdir={folder}");
+    words(&[&["env", chdir.as_str()], argv].concat())
+}
+
+#[test]
+fn an_application_starts_in_the_folder_its_entry_names() {
+    let place = tempfile::tempdir().unwrap();
+    let folder = place.path().join("My Game").display().to_string();
+    fs::create_dir(&folder).unwrap();
+    let game = parsed(&format!(
+        "{}Path={}\n",
+        entry("Game", "./game %f"),
+        folder.replace(' ', "\\s")
+    ));
+
+    assert_eq!(game.command(None), started_in(&folder, &["./game"]));
+    assert_eq!(
+        game.file_command("/a", None),
+        started_in(&folder, &["./game", "/a"])
+    );
+    assert_eq!(
+        game.url_command("a:b", None),
+        started_in(&folder, &["./game", "a:b"])
+    );
+}
+
+#[test]
+fn a_terminal_starts_an_application_in_the_folder_its_entry_names() {
+    let place = tempfile::tempdir().unwrap();
+    let folder = place.path().display().to_string();
+    let vim = parsed(&format!(
+        "{}Terminal=true\nPath={folder}\n",
+        entry("Vim", "vim")
+    ));
+
+    assert_eq!(
+        vim.command(Some(&["kitty".to_string()])),
+        words(&["kitty", "env", &format!("--chdir={folder}"), "vim"])
+    );
+}
+
+#[test]
+fn a_folder_that_is_not_there_is_left_out() {
+    for path in ["", "/no/such/folder"] {
+        let app = parsed(&format!("{}Path={path}\n", entry("A", "a")));
+
+        assert_eq!(app.command(None), words(&["a"]), "Path={path}");
+    }
 }
 
 #[test]

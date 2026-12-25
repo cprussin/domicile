@@ -16,6 +16,10 @@ use crate::desk_terminal::wrapped;
 /// The group keys are read from.
 const GROUP: &str = "[Desktop Entry]";
 
+/// The program that starts another in a folder, and its option for that.
+const ENV: &str = "env";
+const CHDIR: &str = "--chdir=";
+
 /// The field codes a URL takes the place of.
 pub(crate) const URL_CODES: &[char] = &['u', 'U'];
 
@@ -47,6 +51,9 @@ pub struct DesktopEntry {
     pub mime_types: Vec<String>,
     /// `Terminal`: it runs in the desk's terminal, as htop and vim do.
     pub terminal: bool,
+    /// `Path`: the folder it starts in. An application started anywhere else
+    /// may not find its files, as many games and Wine programs don't.
+    pub folder: Option<String>,
     /// `NoDisplay`: not to be listed, though it still opens files.
     pub no_display: bool,
 }
@@ -85,15 +92,17 @@ impl DesktopEntry {
             window_class: text("StartupWMClass"),
             mime_types: list("MimeType"),
             terminal: flag("Terminal"),
+            folder: text("Path"),
             no_display: flag("NoDisplay"),
         })
     }
 
     /// The argv that starts it, opening nothing, or `None` if its `Exec` is
     /// malformed or it runs in a terminal and `terminal`, the desk's (see
-    /// [`crate::desk_terminal`]), is `None`. Field codes are dropped.
+    /// [`crate::desk_terminal`]), is `None`. Field codes are dropped. It
+    /// starts in its `folder`, if that is there; see [`without_folder`].
     pub fn command(&self, terminal: Option<&[String]>) -> Option<Vec<String>> {
-        self.in_terminal(
+        self.started(
             terminal,
             expanded(&self.exec, "", &[]).map(|(words, _)| words),
         )
@@ -103,13 +112,13 @@ impl DesktopEntry {
     /// the place of the first `%u` or `%U`. Without either, `url` goes last,
     /// as GIO does.
     pub fn url_command(&self, url: &str, terminal: Option<&[String]>) -> Option<Vec<String>> {
-        self.in_terminal(terminal, placed(&self.exec, url, URL_CODES))
+        self.started(terminal, placed(&self.exec, url, URL_CODES))
     }
 
     /// The argv that opens the local file `path`, as
     /// [`DesktopEntry::url_command`], but `%f` and `%F` take it too.
     pub fn file_command(&self, path: &str, terminal: Option<&[String]>) -> Option<Vec<String>> {
-        self.in_terminal(terminal, placed(&self.exec, path, FILE_CODES))
+        self.started(terminal, placed(&self.exec, path, FILE_CODES))
     }
 
     /// Whether its `Exec` has a place for a file, as an application that
@@ -123,18 +132,43 @@ impl DesktopEntry {
         self.mime_types.iter().any(|declared| declared == mime)
     }
 
-    /// `argv`, in `terminal` for a `Terminal` entry, which has none to run in
-    /// without one.
-    fn in_terminal(
+    /// `argv` in the entry's folder, and in `terminal` for a `Terminal` entry,
+    /// which has none to run in without one.
+    fn started(
         &self,
         terminal: Option<&[String]>,
         argv: Option<Vec<String>>,
     ) -> Option<Vec<String>> {
+        let argv = argv.map(|argv| self.in_folder(argv));
         match (self.terminal, terminal) {
             (false, _) => argv,
             (true, Some(terminal)) => argv.map(|argv| wrapped(terminal, argv)),
             (true, None) => None,
         }
+    }
+
+    /// `argv` started in the entry's folder, by `env`, so that whatever runs
+    /// it need not know of the folder. One that isn't there is left out, since
+    /// the application may do without it.
+    fn in_folder(&self, argv: Vec<String>) -> Vec<String> {
+        match &self.folder {
+            Some(folder) if Path::new(folder).is_dir() => {
+                [ENV.to_string(), format!("{CHDIR}{folder}")]
+                    .into_iter()
+                    .chain(argv)
+                    .collect()
+            }
+            _ => argv,
+        }
+    }
+}
+
+/// The application's own argv in `argv`, one [`DesktopEntry::command`] gave,
+/// without the `env` that starts it in its folder.
+pub fn without_folder(argv: &[String]) -> &[String] {
+    match argv {
+        [env, chdir, own @ ..] if env == ENV && chdir.starts_with(CHDIR) => own,
+        _ => argv,
     }
 }
 

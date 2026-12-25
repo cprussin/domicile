@@ -186,6 +186,28 @@ fn a_program_named_without_a_path_is_found_on_the_path() {
 }
 
 #[test]
+fn a_program_started_in_a_folder_gets_its_script() {
+    let root = tempfile::tempdir().unwrap();
+    let apps = root.path().join("share/applications");
+    let entry = SLACK.replace("TryExec", "Path=/\nTryExec");
+    write(&apps, "slack.desktop", &entry);
+    let out = root.path().join("out");
+
+    let written = write_electron_entries(
+        &["slack.desktop".to_string()],
+        &[apps],
+        None,
+        &[],
+        &|_| true,
+        &out,
+    )
+    .unwrap();
+
+    assert_eq!(written.unshimmed, vec![]);
+    assert!(out.join("bin/slack").exists());
+}
+
+#[test]
 fn a_program_not_on_the_path_is_unfound() {
     let root = tempfile::tempdir().unwrap();
     let apps = root.path().join("share/applications");
