@@ -3336,7 +3336,8 @@ const sameFields = <Fields extends object>(
  * unplugged, else the lowest unused one. One plugged in again also gets back
  * the hidden workspaces it had.
  * New displays are numbered in reading order (see `readingOrder`), whatever
- * order the host lists them in. No two screens show one workspace.
+ * order the host lists them in. No two screens show one workspace, so those
+ * past the last workspace are left out and draw nothing.
  *
  * With no displays, keeps one {@link UNDESCRIBED_SCREEN} so open windows
  * still have a workspace. The first display back takes over from it only when
@@ -3349,7 +3350,7 @@ const describeScreens = (
   const kept =
     described.length === 0
       ? [{ box: NOWHERE, name: UNDESCRIBED_SCREEN }]
-      : described;
+      : withWorkspaces(state, described);
   const names = kept.map(({ name }) => name);
   const removed = state.screens.filter(({ name }) => !names.includes(name));
   const returned = names.flatMap((name) => {
@@ -3392,6 +3393,23 @@ const describeScreens = (
 };
 
 /**
+ * `described` without the screens there is no workspace for: the last of the
+ * new ones, in reading order.
+ */
+const withWorkspaces = (
+  state: WindowState,
+  described: readonly PlacedScreen[],
+): readonly PlacedScreen[] => {
+  const inUse = ({ name }: PlacedScreen) =>
+    state.screens.some((screen) => screen.name === name);
+  const fitting = [
+    ...described.filter(inUse),
+    ...readingOrder(described.filter((screen) => !inUse(screen))),
+  ].slice(0, WORKSPACES.length);
+  return described.filter((screen) => fitting.includes(screen));
+};
+
+/**
  * The workspace screen `name` shows after the desk is re-described, once
  * `placed` have theirs: `removed` are the screens gone from it, and `returned`
  * what those plugged in again had.
@@ -3431,7 +3449,7 @@ const showing = (
   if (before !== undefined) {
     return before.current;
   } else if (next === undefined) {
-    // More than ten monitors. Showing a workspace twice is not allowed.
+    // Screens are left out past the last workspace. No two may share one.
     throw new Error(`shell: no workspace left for screen ${name}`);
   } else {
     return next;

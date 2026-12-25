@@ -32,6 +32,7 @@ import {
   shutIdsOf,
   titlesByWorkspace,
   WindowAction,
+  WORKSPACES,
   windowActedOn,
   windowNamed,
   workspaceHere,
@@ -1101,6 +1102,30 @@ describe("the screens", () => {
       ["right", "3"],
     ]);
     expect(state.focused).toBe("laptop");
+  });
+
+  it("leaves out the monitors there is no workspace for", () => {
+    const [first, ...others] = WORKSPACES.map((name) => `monitor ${name}`);
+    const ten = [first ?? "", ...others];
+    const state = reduce(
+      desktop("kitty"),
+      WindowAction.ScreensDescribed(sideBySide(...ten)),
+    );
+    // The new one is leftmost, so it comes first in reading order.
+    const eleven = reduce(
+      state,
+      WindowAction.ScreensDescribed(sideBySide("new", ...ten)),
+    );
+    const unplugged = reduce(
+      eleven,
+      WindowAction.ScreensDescribed(sideBySide("new", ...others)),
+    );
+
+    expect(eleven.screens.map(({ name }) => name)).toEqual(ten);
+    expect(reduceWindows(eleven, WindowAction.ScreenHovered("new"))).toBe(
+      eleven,
+    );
+    expect(currentOn(unplugged, "new")).toBe("1");
   });
 
   it("numbers the monitors plugged in together in reading order", () => {
