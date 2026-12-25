@@ -4,6 +4,9 @@
 import type { FileChanges } from "./file-changes";
 import type { PackageChange } from "./lockfile";
 import type { ListedSite } from "./package";
+import type { Publisher } from "./publisher";
+import type { PublisherChange } from "./publisher-change";
+import { PublisherChangeKind } from "./publisher-change";
 import { shown } from "./said";
 
 /** The kind of step a line reports. */
@@ -30,6 +33,8 @@ export type ShellPackage = {
   name: string | undefined;
   /** `undefined` means it has no list; `domicile` decides what that allows. */
   permissions: readonly string[] | undefined;
+  /** `undefined` for one whose publisher wasn't checked. */
+  publisher?: Publisher | undefined;
   /** Why it wants what it lists, in its own words. */
   reasons: Readonly<Record<string, string>>;
   /** What it lists for one website each, beyond `permissions`. */
@@ -41,6 +46,14 @@ export type ShellPackage = {
 /** The latest version, which the user's wait holds back, and how old it is. */
 type Waiting = { readonly age: string; readonly version: string };
 
+/** A shell package that ran for the first time. */
+type InstalledShell = {
+  readonly name: string;
+  readonly published: string | undefined;
+  readonly publisher: Publisher | undefined;
+  readonly version: string;
+};
+
 /** An update to a shell, for the user to look over. */
 export type ShellUpdate = {
   /** The file that has every change, as a unified diff. */
@@ -50,6 +63,8 @@ export type ShellUpdate = {
   readonly name: string;
   readonly packages: readonly PackageChange[];
   readonly published: string | undefined;
+  /** `undefined` for a shell from an address, such as GitHub. */
+  readonly publisher: PublisherChange | undefined;
   /** The shell as the user names it. */
   readonly spec: string;
   readonly to: string;
@@ -104,11 +119,10 @@ export const Step = {
   /** The build failed, with the reason. */
   Failed: (why: string) => ({ kind: StepKind.Failed as const, why }),
   /** A shell package runs for the first time, and stays at `version`. */
-  Installed: (
-    name: string,
-    version: string,
-    published: string | undefined,
-  ) => ({ kind: StepKind.Installed as const, name, published, version }),
+  Installed: (shell: InstalledShell) => ({
+    kind: StepKind.Installed as const,
+    shell,
+  }),
   /** Installing the packages the entry imports that the project lacks. */
   Installing: (packages: readonly string[]) => ({
     kind: StepKind.Installing as const,
@@ -195,7 +209,7 @@ export const line = (step: Step): string => {
         cached: step.cached,
         module: step.module,
         origins: step.origins,
-        package: step.shell,
+        package: packageWire(step.shell),
         root: step.root,
         step: "built",
       });
@@ -212,17 +226,18 @@ export const line = (step: Step): string => {
       return JSON.stringify({
         module: step.module,
         origins: step.origins,
-        package: step.shell,
+        package: packageWire(step.shell),
         socket: step.socket,
         step: "serving",
       });
     }
     case StepKind.Installed: {
       return JSON.stringify({
-        name: step.name,
-        published: step.published,
+        name: step.shell.name,
+        published: step.shell.published,
+        publisher: publisherWire(step.shell.publisher),
         step: "installed",
-        version: step.version,
+        version: step.shell.version,
       });
     }
     case StepKind.Current: {
@@ -234,7 +249,11 @@ export const line = (step: Step): string => {
       });
     }
     case StepKind.Update: {
-      return JSON.stringify({ ...step.update, step: "update" });
+      return JSON.stringify({
+        ...step.update,
+        publisher: publisherChangeWire(step.update.publisher),
+        step: "update",
+      });
     }
     case StepKind.Updated: {
       return JSON.stringify({ step: "updated" });
@@ -256,6 +275,41 @@ export const line = (step: Step): string => {
     }
     case StepKind.Failed: {
       return JSON.stringify({ step: "failed", why: shown(step.why) });
+    }
+  }
+};
+
+/** A shell's package as `domicile` reads it. */
+const packageWire = (shell: ShellPackage) => ({
+  ...shell,
+  publisher: publisherWire(shell.publisher),
+});
+
+/** `{}` means that nobody can tell who published it. */
+const publisherWire = (publisher: Publisher | undefined) =>
+  publisher === undefined
+    ? undefined
+    : { repository: publisher.project?.repository };
+
+const publisherChangeWire = (change: PublisherChange | undefined) => {
+  switch (change?.kind) {
+    case undefined: {
+      return undefined;
+    }
+    case PublisherChangeKind.Found: {
+      return { change: "found", to: change.to };
+    }
+    case PublisherChangeKind.Lost: {
+      return { change: "lost", from: change.from };
+    }
+    case PublisherChangeKind.Other: {
+      return { change: "other", from: change.from, to: change.to };
+    }
+    case PublisherChangeKind.Same: {
+      return { change: "same", to: change.to };
+    }
+    case PublisherChangeKind.Unknown: {
+      return { change: "unknown" };
     }
   }
 };

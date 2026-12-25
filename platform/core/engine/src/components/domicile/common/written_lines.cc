@@ -87,6 +87,8 @@ base::Value ValueOf(const std::array<T, N>& value);
 template <typename T>
 base::Value ValueOf(const base::flat_map<std::string, T>& value);
 
+base::DictValue FieldsOf(const ShellPublisher& value);
+base::Value ValueOf(const ShellPublisher& value);
 base::DictValue FieldsOf(const ListedSite& value);
 base::Value ValueOf(const ListedSite& value);
 base::DictValue FieldsOf(const ShellPackage& value);
@@ -159,6 +161,18 @@ std::string_view TagOf(const ShellAnswerUnanswered&) {
   return "unanswered";
 }
 
+base::DictValue FieldsOf(const ShellPublisher& value) {
+  base::DictValue dict;
+  if (value.repository) {
+    dict.Set("repository", ValueOf(*value.repository));
+  }
+  return dict;
+}
+
+base::Value ValueOf(const ShellPublisher& value) {
+  return base::Value(FieldsOf(value));
+}
+
 base::DictValue FieldsOf(const ListedSite& value) {
   base::DictValue dict;
   if (value.reason) {
@@ -182,6 +196,9 @@ base::DictValue FieldsOf(const ShellPackage& value) {
   }
   if (value.permissions) {
     dict.Set("permissions", ValueOf(*value.permissions));
+  }
+  if (value.publisher) {
+    dict.Set("publisher", ValueOf(*value.publisher));
   }
   if (value.reasons) {
     dict.Set("reasons", ValueOf(*value.reasons));

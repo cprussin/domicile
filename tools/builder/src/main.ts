@@ -76,6 +76,7 @@ import {
 } from "./package";
 import type { Shells } from "./pinned-package";
 import { withPinnedPackage } from "./pinned-package";
+import type { ShellPackage } from "./progress";
 import { Step, say } from "./progress";
 import {
   cacheKey,
@@ -92,6 +93,7 @@ import {
   viteConfigOf,
 } from "./project";
 import { manifestOf, readFile } from "./project-files";
+import type { Publisher } from "./publisher";
 import type { Reach } from "./reach";
 import {
   buildReach,
@@ -113,6 +115,9 @@ type Prepared = Project & {
   /** The directory the shell's own `package.json` is in. */
   readonly root: string;
 };
+
+/** The package a user runs, as they name it, and who published it. */
+type PackageSource = Pick<ShellPackage, "publisher" | "spec">;
 
 /** Pass on a confined step's output. */
 const RELAY = {
@@ -141,12 +146,12 @@ const allowedIn = (project: string) => {
  * lists, and manganese's own when it runs manganese. A project with no list of
  * permissions still has none.
  *
- * `spec` is the package the user ran, if it is one.
+ * `from` is the package the user ran, if it is one.
  */
 const allowedFor = (
   { entry, packages, root }: Prepared,
   domicile: string,
-  spec: string = specOf(entry, root, manifestOf(root)),
+  from: PackageSource = { spec: specOf(entry, root, manifestOf(root)) },
 ) => {
   const own = allowedIn(root);
   const manganese = packages.has("@domicile-desktop/manganese")
@@ -162,7 +167,7 @@ const allowedFor = (
           : union(own.permissions, manganese.permissions ?? []),
       reasons: own.reasons,
       sites: bySite([...own.sites, ...manganese.sites]),
-      spec,
+      ...from,
     },
   };
 };
@@ -458,14 +463,14 @@ const buildInto = (
   });
 
 /**
- * Build `entry`, the shell of the package the user ran as `spec`, if any,
+ * Build `entry`, the shell of the package the user ran, `from`, if any,
  * unless it is built already, and return the step to say.
  */
 const build = async (
   entry: string,
   install: Install,
   installed?: string,
-  spec?: string,
+  from?: PackageSource,
 ): Promise<Step> => {
   const read = await prepared(entry, install, installed);
   const key = keyOf(read, install.domicile);
@@ -478,7 +483,7 @@ const build = async (
     cached: cached !== undefined,
     module: MODULE,
     root: cached ?? (await buildInto(key, read, install)),
-    ...allowedFor(read, install.domicile, spec),
+    ...allowedFor(read, install.domicile, from),
   });
 };
 
@@ -660,6 +665,7 @@ const buildInstalled = async (
   project: string,
   install: Install,
   spec: string,
+  publisher: Publisher | undefined,
 ): Promise<Step> => {
   const name = installedName(manifestOf(project) ?? {});
   const installed = path.join(project, "node_modules", name);
@@ -671,7 +677,7 @@ const buildInstalled = async (
       realInside(project, entryOf(name, project)),
       install,
       realpathSync(project),
-      spec,
+      { publisher, spec },
     );
   } else {
     const published = path.join(installed, prebuilt);
@@ -691,7 +697,7 @@ const buildInstalled = async (
       module: path.basename(module),
       origins,
       root: path.dirname(module),
-      shell: { name: called, permissions, reasons, sites, spec },
+      shell: { name: called, permissions, publisher, reasons, sites, spec },
     });
   }
 };
@@ -791,8 +797,8 @@ const askedOf = (install: Install): Promise<void> | undefined => {
 const askedOfShells = (shells: Shells): Promise<void> => {
   if (spec !== undefined) {
     say(Step.Resolving());
-    return withPinnedPackage(spec, shells, (project, install) =>
-      buildInstalled(project, install, spec),
+    return withPinnedPackage(spec, shells, (project, install, publisher) =>
+      buildInstalled(project, install, spec, publisher),
     ).then(say);
   } else if (updated === undefined) {
     say(Step.Looking());

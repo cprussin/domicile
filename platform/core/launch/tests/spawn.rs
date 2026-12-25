@@ -193,6 +193,7 @@ fn an_engine_is_told_the_package_its_shell_is_and_what_it_lists() {
                     bundled: false,
                     permissions,
                     sites: Vec::new(),
+                    publisher: None,
                     reasons: Default::default(),
                 },
                 ..shell()
@@ -253,6 +254,7 @@ fn an_engine_is_told_its_shells_name_and_whether_it_came_with_domicile() {
                     bundled,
                     permissions: None,
                     sites: Vec::new(),
+                    publisher: None,
                     reasons: Default::default(),
                 },
                 ..shell()

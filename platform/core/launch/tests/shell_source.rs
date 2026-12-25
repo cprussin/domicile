@@ -53,13 +53,13 @@ fn a_bundle_is_served_as_it_is() {
                 ("/home/me/desk/dist/chunk.js", "export const a = 1;"),
             ]
         ),
-        Ok(ShellSource::Module(Shell {
+        Ok(ShellSource::Module(Box::new(Shell {
             files: ShellFiles::Directory,
             package: ShellPackage::unlisted("/home/me/desk/dist/shell.js"),
             origins: Vec::new(),
             root: "/home/me/desk/dist".into(),
             module: "shell.js".into(),
-        }))
+        })))
     );
 }
 
@@ -123,13 +123,13 @@ fn a_word_that_is_a_file_where_it_was_typed_is_the_file() {
             "shell.js",
             &[("/home/me/desk/shell.js", "export const Shell = () => {};")]
         ),
-        Ok(ShellSource::Module(Shell {
+        Ok(ShellSource::Module(Box::new(Shell {
             files: ShellFiles::Directory,
             package: ShellPackage::unlisted("/home/me/desk/shell.js"),
             origins: Vec::new(),
             root: "/home/me/desk".into(),
             module: "shell.js".into(),
-        }))
+        })))
     );
 }
 
@@ -148,13 +148,13 @@ fn a_packaged_desktop_s_module_is_its_own() {
                 .then(String::new)
                 .ok_or_else(|| ErrorKind::NotFound.into()),
         ),
-        Ok(ShellSource::Module(Shell {
+        Ok(ShellSource::Module(Box::new(Shell {
             files: ShellFiles::Directory,
             package: ShellPackage::unlisted("/nix/store/x-page/shell.js"),
             origins: Vec::new(),
             root: "/nix/store/x-page".into(),
             module: "shell.js".into(),
-        }))
+        })))
     );
 }
 
@@ -225,13 +225,13 @@ fn javascript_its_package_json_names_as_the_shell_is_served_as_it_is() {
                 ),
             ]
         ),
-        Ok(ShellSource::Module(Shell {
+        Ok(ShellSource::Module(Box::new(Shell {
             files: ShellFiles::Directory,
             package: ShellPackage::unlisted("/home/me/desk"),
             origins: Vec::new(),
             root: "/home/me/desk/dist".into(),
             module: "shell.js".into(),
-        }))
+        })))
     );
 }
 
@@ -255,13 +255,13 @@ fn a_named_module_reached_through_a_parent_is_served_as_it_is() {
                 ),
             ]
         ),
-        Ok(ShellSource::Module(Shell {
+        Ok(ShellSource::Module(Box::new(Shell {
             files: ShellFiles::Directory,
             package: ShellPackage::unlisted("/home/me/other"),
             origins: Vec::new(),
             root: "/home/me/desk/../other/dist".into(),
             module: "shell.js".into(),
-        }))
+        })))
     );
 }
 
@@ -297,7 +297,7 @@ fn a_directory_s_named_module_is_never_built() {
                     .ok_or_else(|| ErrorKind::NotFound.into())
             },
         ),
-        Ok(ShellSource::Module(Shell {
+        Ok(ShellSource::Module(Box::new(Shell {
             files: ShellFiles::Directory,
             package: ShellPackage::unlisted("/home/me/desk"),
             origins: vec![
@@ -305,7 +305,7 @@ fn a_directory_s_named_module_is_never_built() {
             ],
             root: "/home/me/desk/dist".into(),
             module: "shell.js".into(),
-        }))
+        })))
     );
 }
 
@@ -414,6 +414,7 @@ fn a_module_has_the_permissions_the_nearest_package_json_lists() {
         bundled: false,
         permissions,
         sites: Vec::new(),
+        publisher: None,
         reasons: Default::default(),
     };
     assert_eq!(

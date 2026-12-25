@@ -329,6 +329,15 @@ struct AskedPermission {
                          const AskedPermission&) = default;
 };
 
+// Who published a shell's package, by the signed record of its build.
+struct ShellPublisher {
+  // A link to the project it was built from. `None` when nobody can tell.
+  std::optional<std::string> repository;
+
+  friend bool operator==(const ShellPublisher&,
+                         const ShellPublisher&) = default;
+};
+
 // A question about a shell, which Domicile's own screen asks the user.
 struct ShellQuestion {
   // The everyday permissions the shell lists, which running it allows. Only
@@ -343,6 +352,9 @@ struct ShellQuestion {
   std::string name;
   // What the shell asks for beyond the everyday.
   std::vector<AskedPermission> permissions;
+  // Who published it, as [`ShellPackage::publisher`]. Only before its first
+  // use.
+  std::optional<ShellPublisher> publisher;
   // The spec the shell is run by, which says where it comes from.
   std::string shell;
   // Whether the desktop is starting, so no other shell is in use to keep.

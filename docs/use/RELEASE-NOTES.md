@@ -23,6 +23,7 @@ Browse your folders with a preview beside them, search what is in your files, an
 - Tell the assistant what you want your desktop to look like, and it makes one for you to try with your windows still open.
 - Browse other people's desktops in Settings and try one. Keep it, or go back.
 - An installed desktop stays at its version until you update it, and shows what an update changes first. [Shells from npm](CONFIGURE.md#shells-from-npm)
+- Domicile says who published a desktop from npm, and warns you when an update comes from someone else. [Shells from npm](CONFIGURE.md#shells-from-npm)
 ### An assistant that uses your apps
 Press Meta+I and say what you want done, or hold it and talk. The assistant does it with your apps, in windows of its own, on your ChatGPT plan. It asks before it sends, pays, deletes or publishes. [The assistant](ASSISTANT.md)
 - Ask aloud, and it answers aloud, with a voice that runs on your own computer.

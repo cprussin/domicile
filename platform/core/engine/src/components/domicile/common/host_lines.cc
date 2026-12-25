@@ -139,6 +139,8 @@ bool Read(const base::Value& value, AgentPageInput& out, Path& at);
 bool ReadFields(const base::DictValue& dict, HostLineAgentInput& out, Path& at);
 bool ReadFields(const base::DictValue& dict, AskedPermission& out, Path& at);
 bool Read(const base::Value& value, AskedPermission& out, Path& at);
+bool ReadFields(const base::DictValue& dict, ShellPublisher& out, Path& at);
+bool Read(const base::Value& value, ShellPublisher& out, Path& at);
 bool ReadFields(const base::DictValue& dict, ShellQuestion& out, Path& at);
 bool Read(const base::Value& value, ShellQuestion& out, Path& at);
 bool ReadFields(const base::DictValue& dict, HostLineAskAboutShell& out, Path& at);
@@ -682,6 +684,18 @@ bool ReadFields(const base::DictValue& dict, AskedPermission& out, Path& at) {
          Optional(dict, "reason", out.reason, at);
 }
 
+bool Read(const base::Value& value, ShellPublisher& out, Path& at) {
+  const base::DictValue* dict = value.GetIfDict();
+  if (!dict) {
+    return at.Fail("is not an object");
+  }
+  return ReadFields(*dict, out, at);
+}
+
+bool ReadFields(const base::DictValue& dict, ShellPublisher& out, Path& at) {
+  return Optional(dict, "repository", out.repository, at);
+}
+
 bool Read(const base::Value& value, ShellQuestion& out, Path& at) {
   const base::DictValue* dict = value.GetIfDict();
   if (!dict) {
@@ -696,6 +710,7 @@ bool ReadFields(const base::DictValue& dict, ShellQuestion& out, Path& at) {
          Required(dict, "id", out.id, at) &&
          Required(dict, "name", out.name, at) &&
          Required(dict, "permissions", out.permissions, at) &&
+         Optional(dict, "publisher", out.publisher, at) &&
          Required(dict, "shell", out.shell, at) &&
          Optional(dict, "starting", out.starting, at);
 }

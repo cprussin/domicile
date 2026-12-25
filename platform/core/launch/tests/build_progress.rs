@@ -6,12 +6,12 @@ use domicile_control::shell_origin::ShellOrigin;
 use domicile_launch::build_progress::{bar, heard, Heard, Step};
 use domicile_launch::paint::Paint;
 use domicile_launch::shell_path::{Shell, ShellFiles};
-use domicile_protocol::{Permission, ShellPackage};
+use domicile_launch::shell_update::{Current, Installed, Listed, PublisherChange};
+use domicile_protocol::{Permission, ShellPackage, ShellPublisher};
 
 fn origin(text: &str) -> ShellOrigin {
     ShellOrigin::try_from(text.to_string()).expect("an origin")
 }
-use domicile_launch::shell_update::{Current, Installed, Listed};
 
 #[test]
 fn each_step_is_read_off_its_line() {
@@ -30,7 +30,7 @@ fn each_step_is_read_off_its_line() {
 fn a_build_ends_with_the_module_or_why_not() {
     assert_eq!(
         heard(
-            r#"{"cached":true,"module":"shell.js","origins":["https://api.example.com"],"package":{"name":"harbor","permissions":["sound"],"spec":"my-shell"},"root":"/c/k","step":"built"}"#
+            r#"{"cached":true,"module":"shell.js","origins":["https://api.example.com"],"package":{"name":"harbor","permissions":["sound"],"publisher":{"repository":"https://github.com/oak/pine"},"reasons":{},"spec":"my-shell"},"root":"/c/k","step":"built"}"#
         ),
         Heard::Built(Shell {
             files: ShellFiles::Directory,
@@ -41,6 +41,9 @@ fn a_build_ends_with_the_module_or_why_not() {
                 bundled: false,
                 permissions: Some(vec![Permission::Sound]),
                 sites: Vec::new(),
+                publisher: Some(ShellPublisher {
+                    repository: Some("https://github.com/oak/pine".to_string()),
+                }),
                 reasons: Default::default(),
             },
             root: PathBuf::from("/c/k"),
@@ -114,10 +117,13 @@ fn a_shell_s_update_is_read_with_what_changed() {
 #[test]
 fn a_shell_s_version_is_read_with_where_it_stands() {
     assert_eq!(
-        heard(r#"{"name":"oak","published":"December 2","step":"installed","version":"1.0.0"}"#),
+        heard(
+            r#"{"name":"oak","published":"December 2","publisher":{},"step":"installed","version":"1.0.0"}"#
+        ),
         Heard::Installed(Installed {
             name: "oak".into(),
             published: Some("December 2".into()),
+            publisher: Some(ShellPublisher { repository: None }),
             version: "1.0.0".into(),
         })
     );
@@ -140,6 +146,32 @@ fn a_shell_s_version_is_read_with_where_it_stands() {
     );
     assert_eq!(heard(r#"{"step":"looking"}"#), Heard::Step(Step::Looking));
     assert_eq!(bar(Paint::PLAIN, &Step::Looking), "  ⠁ Looking for updates");
+}
+
+#[test]
+fn an_update_says_how_its_publisher_compares() {
+    let compared = |publisher: &str| match heard(&format!(
+        r#"{{"changes":"/c.diff","files":{{"packages":{{"added":0,"changed":0,"removed":0}},"shell":{{"added":0,"changed":0,"removed":0}}}},"from":"1.0.0","name":"oak","packages":[],{publisher}"spec":"oak","step":"update","to":"1.1.0","unreadable":[]}}"#
+    )) {
+        Heard::Update(update) => update.publisher,
+        other => panic!("not an update: {other:?}"),
+    };
+    assert_eq!(compared(""), None);
+    assert_eq!(
+        compared(r#""publisher":{"change":"other","from":"a","to":"b"},"#),
+        Some(PublisherChange::Other {
+            from: "a".into(),
+            to: "b".into()
+        })
+    );
+    assert_eq!(
+        compared(r#""publisher":{"change":"lost","from":"a"},"#),
+        Some(PublisherChange::Lost { from: "a".into() })
+    );
+    assert_eq!(
+        compared(r#""publisher":{"change":"unknown"},"#),
+        Some(PublisherChange::Unknown)
+    );
 }
 
 #[test]

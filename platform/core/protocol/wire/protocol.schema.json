@@ -9201,6 +9201,17 @@
             "$ref": "#/$defs/Permission"
           }
         },
+        "publisher": {
+          "description": "Who published it. `None` for one whose spec says that itself, such as a\nfile or a GitHub repository, or that wasn't checked.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShellPublisher"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "reasons": {
           "description": "Why it wants what `permissions` lists, in its own words, for the question before\nit first runs.",
           "type": "object",
@@ -9282,6 +9293,19 @@
         }
       ]
     },
+    "ShellPublisher": {
+      "description": "Who published a shell's package, by the signed record of its build.",
+      "type": "object",
+      "properties": {
+        "repository": {
+          "description": "A link to the project it was built from. `None` when nobody can tell.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
     "ShellQuestion": {
       "description": "A question about a shell, which Domicile's own screen asks the user.",
       "type": "object",
@@ -9313,6 +9337,17 @@
           "items": {
             "$ref": "#/$defs/AskedPermission"
           }
+        },
+        "publisher": {
+          "description": "Who published it, as [`ShellPackage::publisher`]. Only before its first\nuse.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShellPublisher"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "shell": {
           "description": "The spec the shell is run by, which says where it comes from.",

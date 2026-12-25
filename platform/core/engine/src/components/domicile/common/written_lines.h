@@ -38,6 +38,9 @@ struct ShellPackage {
   // allows everything. The launcher gives a shell the user is asked about an
   // empty list instead.
   std::optional<std::vector<Permission>> permissions;
+  // Who published it. `None` for one whose spec says that itself, such as a
+  // file or a GitHub repository, or that wasn't checked.
+  std::optional<ShellPublisher> publisher;
   // Why it wants what `permissions` lists, in its own words, for the question
   // before
   // it first runs.

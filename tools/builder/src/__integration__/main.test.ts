@@ -206,7 +206,7 @@ const evaluated = (libexec: string, config: string) =>
     join(libexec, "cache"),
   ]);
 
-/** Starts `my-shell`, already installed with `manifest` as its package.json and no other file, and returns the last step the builder reports. */
+/** Starts `my-shell`, already installed with `manifest` as its package.json and no other file of its own, and returns the last step the builder reports. */
 const packaged = async (manifest: object) => {
   const cache = await mkdtemp(join(tmpdir(), "builder-package-"));
   const project = packageProject(cache, "my-shell");
@@ -216,6 +216,22 @@ const packaged = async (manifest: object) => {
     writeFile(
       join(project, "package.json"),
       JSON.stringify({ dependencies: { "my-shell": "1.0.0" } }),
+    ),
+    // From a registry that isn't npm's, so nothing is asked of npm.
+    writeFile(
+      join(project, "bun.lock"),
+      JSON.stringify({
+        lockfileVersion: 1,
+        packages: {
+          "my-shell": [
+            "my-shell@1.0.0",
+            "https://registry.domicile-desktop.com/my-shell/-/my-shell-1.0.0.tgz",
+            {},
+            "sha512-AAAA",
+          ],
+        },
+        workspaces: { "": { dependencies: { "my-shell": "1.0.0" } } },
+      }),
     ),
     writeFile(join(installed, "package.json"), JSON.stringify(manifest)),
   ]);

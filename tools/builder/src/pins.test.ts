@@ -37,6 +37,20 @@ describe("a pin", () => {
     ]);
   });
 
+  it("keeps who published the shell, even that nobody can tell", () => {
+    const pins = directory();
+    const project = {
+      id: "1",
+      issuer: "https://gitlab.com",
+      owner: "10",
+      repository: "https://gitlab.com/me/oak",
+    };
+    for (const publisher of [{ project }, {}]) {
+      writePin(pins, "oak", { ...PIN, publisher });
+      expect(readPin(pins, "oak")).toEqual({ ...PIN, publisher });
+    }
+  });
+
   it("is refused, naming its file, if it can't be read", () => {
     const pins = directory();
     const file = pinFile(pins, "my-shell");

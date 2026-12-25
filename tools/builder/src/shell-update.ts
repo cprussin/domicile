@@ -11,10 +11,10 @@ import type { Shells } from "./pinned-package";
 import {
   addNewest,
   explained,
+  installedIn,
   installOf,
   installPinned,
   moveInto,
-  pinOf,
   releasesOf,
   shellIn,
   shellOf,
@@ -22,10 +22,13 @@ import {
 import type { Pin } from "./pins";
 import { readPin, readPins, writePin } from "./pins";
 import { Step, say } from "./progress";
+import type { Publisher } from "./publisher";
+import { publisherChange } from "./publisher-change";
 import { isTooNew, namesVersion } from "./release-age";
 import type { Releases } from "./releases";
 import { isHeldBack, publishedOn, waiting } from "./releases";
 import { withScratch } from "./scratch";
+import { pinnedPublisher, publisherIn } from "./shell-publisher";
 
 /**
  * Update the shell that `asked` names, or put it at the version it names.
@@ -39,7 +42,12 @@ import { withScratch } from "./scratch";
 export const updateShell = async (
   asked: string,
   shells: Shells,
-  build: (project: string, install: Install, spec: string) => Promise<unknown>,
+  build: (
+    project: string,
+    install: Install,
+    spec: string,
+    publisher: Publisher | undefined,
+  ) => Promise<unknown>,
   isAccepted: () => Promise<boolean>,
 ): Promise<void> => {
   const { pins, wait } = shells;
@@ -59,7 +67,10 @@ export const updateShell = async (
     if (to === undefined) {
       say(Step.Current(spec, from, waiting(releases, wait, now)));
     } else {
-      await build(made, install, spec);
+      const installed = installedIn(made);
+      const publisher = await publisherIn(installed);
+      const last = await pinnedPublisher(pin);
+      await build(made, install, spec, publisher);
       const changes = path.join(scratch, "changes.diff");
       const { text, unreadable, ...files } = fileChanges(name, project, made);
       writeFileSync(changes, text);
@@ -72,9 +83,10 @@ export const updateShell = async (
           packages: packageChanges(
             name,
             lockedPackages(pin.lock),
-            lockedPackages(pinOf(made).lock),
+            lockedPackages(installed.lock),
           ),
           published: publishedOn(releases, to, now),
+          publisher: publisherChange(last, publisher),
           spec,
           to,
           unreadable,
@@ -82,7 +94,7 @@ export const updateShell = async (
         }),
       );
       if (await isAccepted()) {
-        const accepted = pinOf(made);
+        const accepted = { ...installedIn(made), publisher };
         moveInto(made, project);
         writePin(pins, spec, accepted);
         say(Step.Updated());

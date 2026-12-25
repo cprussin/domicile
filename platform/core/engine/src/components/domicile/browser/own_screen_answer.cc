@@ -217,6 +217,13 @@ base::DictValue QuestionForPage(const wire::ShellQuestion& question) {
   page.Set("id", static_cast<int>(question.id));
   page.Set("name", question.name);
   page.Set("shell", question.shell);
+  if (question.publisher) {
+    base::DictValue publisher;
+    if (question.publisher->repository) {
+      publisher.Set("repository", *question.publisher->repository);
+    }
+    page.Set("publisher", std::move(publisher));
+  }
   page.Set("firstUse", question.first_use);
   page.Set("starting", question.starting.value_or(false));
   page.Set("permissions", std::move(permissions));

@@ -255,6 +255,21 @@ describe(mountPage, () => {
       expect(screen.getByText("From harbor-shell@1.4.2")).toBeInTheDocument();
     });
 
+    it("says who published it, or that nobody can tell", async () => {
+      await ask({
+        publisher: { repository: "https://github.com/harborline/harbor-shell" },
+      });
+      expect(
+        screen.getByText("Published by github.com/harborline/harbor-shell"),
+      ).toBeInTheDocument();
+      await ask({ id: 2, publisher: {} });
+      expect(
+        screen.getByText(/^Nobody can tell who published this/),
+      ).toBeInTheDocument();
+      await ask({ id: 3 });
+      expect(screen.queryByText(/publishe/i)).not.toBeInTheDocument();
+    });
+
     it("starts every switch off, and allows nothing if they stay so", async () => {
       await ask({ permissions });
       for (const toggle of screen.getAllByRole("switch")) {

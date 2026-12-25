@@ -53,6 +53,21 @@ TEST(OwnScreenAnswerTest, ARunningShellsQuestionHasNothingEveryday) {
             base::ListValue());
 }
 
+TEST(OwnScreenAnswerTest, ThePageReadsWhoPublishedTheShell) {
+  wire::ShellQuestion question = Harbor();
+  EXPECT_FALSE(QuestionForPage(question).contains("publisher"));
+  question.publisher = wire::ShellPublisher{
+      .repository = "https://github.com/harborline/harbor-shell"};
+  EXPECT_EQ(
+      *QuestionForPage(question).FindDict("publisher"),
+      base::test::ParseJsonDict(
+          R"({"repository": "https://github.com/harborline/harbor-shell"})"));
+  // Nobody can tell who did.
+  question.publisher = wire::ShellPublisher{};
+  EXPECT_EQ(*QuestionForPage(question).FindDict("publisher"),
+            base::DictValue());
+}
+
 TEST(OwnScreenAnswerTest, AgreeingAllowsWhatIsSwitchedOn) {
   EXPECT_EQ(Answered(R"([7, "agreed", ["screen"]])"),
             wire::ShellAnswer(wire::ShellAnswerAgreed{.allowed = {"screen"}}));

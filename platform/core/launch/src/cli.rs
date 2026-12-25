@@ -1844,12 +1844,12 @@ fn chord_input(chord: &str) -> Vec<EmulatedInput> {
 
 fn verb(word: &str) -> Option<Verb> {
     match word {
-        "which-shell" => Some(Verb::Asking(Box::new(Request::WhichShell))),
+        "which-shell" => Some(Verb::Asking(Request::WhichShell.into())),
         "load-shell" => Some(Verb::Loading),
         "try-shell" => Some(Verb::Trying),
         "take-changes" => Some(Verb::TakingChanges),
-        "keep-shell" => Some(Verb::Asking(Box::new(Request::KeepShell))),
-        "leave-shell" => Some(Verb::Asking(Box::new(Request::LeaveShell))),
+        "keep-shell" => Some(Verb::Asking(Request::KeepShell.into())),
+        "leave-shell" => Some(Verb::Asking(Request::LeaveShell.into())),
         "update-shell" => Some(Verb::Updating),
         "load-extension" => Some(Verb::LoadingExtension),
         "dev" => Some(Verb::Developing),
@@ -1872,7 +1872,7 @@ fn verb(word: &str) -> Option<Verb> {
         "log-out" => Some(Verb::Powering(Power::LogOut)),
         "monitor" => Some(Verb::Monitoring),
         "subscribe" => Some(Verb::Subscribing),
-        "lock" => Some(Verb::Asking(Box::new(Request::Lock))),
+        "lock" => Some(Verb::Asking(Request::Lock.into())),
         "focus-window" => Some(Verb::Acting(WindowAct::Focus)),
         "close-window" => Some(Verb::Acting(WindowAct::Close)),
         "kill-window" => Some(Verb::Acting(WindowAct::Kill)),

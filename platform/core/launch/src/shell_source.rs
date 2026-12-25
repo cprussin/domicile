@@ -25,7 +25,7 @@ use crate::shell_path::{located_module, Shell, ShellPathError};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShellSource {
     /// A built module, served as it is.
-    Module(Shell),
+    Module(Box<Shell>),
     /// A TypeScript or JavaScript entry the builder bundles. Absolute.
     Entry(PathBuf),
     /// One of Domicile's own shells, by name: `manganese` for
@@ -74,7 +74,7 @@ pub fn shell_source(
         if !declared && !is_declared_shell(&file, read)? && needs_building(&file, exists, read) {
             ShellSource::Entry(file)
         } else {
-            ShellSource::Module(shell)
+            ShellSource::Module(Box::new(shell))
         },
     )
 }

@@ -87,6 +87,7 @@ describe("updating a shell", () => {
       name: "oak",
       packages: [{ from: [], name: "ms", to: ["2.0.0"] }],
       published: expect.stringContaining("3 days ago"),
+      publisher: { change: "unknown" },
       spec: "oak",
       step: "update",
       to: "1.1.0",

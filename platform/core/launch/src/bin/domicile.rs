@@ -1114,7 +1114,7 @@ fn wanted(
     )
     .map_err(|why| why.to_string())?;
     match source {
-        ShellSource::Module(page) => Ok(Wanted::Ready(page)),
+        ShellSource::Module(page) => Ok(Wanted::Ready(*page)),
         // Prebuilt in the install, so no build is needed.
         ShellSource::Ours(name) => our_shell(&myself()?, &name, &env, &|path| path.exists())
             .map_err(|missing| missing.to_string())
@@ -1241,13 +1241,13 @@ fn shell_updated(shell: &str) -> Result<ExitCode, String> {
 fn agreed(update: &Update) -> Result<bool, String> {
     print!("\n");
     loop {
-        print!("{}", question(out(), &update.to));
+        print!("{}", question(out(), update));
         let mut typed = String::new();
         std::io::stdout()
             .flush()
             .and_then(|()| std::io::stdin().read_line(&mut typed))
             .map_err(|why| format!("cannot ask whether to switch: {why}"))?;
-        match update_answer(&typed) {
+        match update_answer(update, &typed) {
             UpdateAnswer::Switch => return Ok(true),
             UpdateAnswer::Keep => return Ok(false),
             UpdateAnswer::Show => paged(&update.changes)?,
@@ -2966,7 +2966,7 @@ fn desktop(
     // holds the desk while the user is asked about a new shell.
     let splash = runtime.join("splash");
     let coming = match wanted {
-        Wanted::Ready(page) | Wanted::Ours(page) => Coming::Built(page),
+        Wanted::Ready(page) | Wanted::Ours(page) => Coming::Built(Box::new(page)),
         Wanted::Built(asked) => {
             let (binary_of, trials, instead) =
                 (binary.clone(), Arc::clone(&trials), configured.clone());
@@ -2994,7 +2994,7 @@ fn desktop(
                 }),
             ) {
                 Err(why) if shell.is_none() && last.is_some() => {
-                    Coming::Built(ours_instead(why, config.path(), &mut mistake)?)
+                    Coming::Built(Box::new(ours_instead(why, config.path(), &mut mistake)?))
                 }
                 built => built?,
             }
@@ -3004,9 +3004,9 @@ fn desktop(
     let (page, coming) = match coming {
         Coming::Built(page) => {
             let page = if on_the_users {
-                the_users_own(page)
+                the_users_own(*page)
             } else {
-                page
+                *page
             };
             match admission(page, None, &shell_answers()) {
                 Admission::Runs(page) => (page, None),
@@ -3015,7 +3015,10 @@ fn desktop(
                         "asking whether to run {}, which is new here",
                         page.package.spec
                     ));
-                    (splashed(&binary, &splash)?, Some(Coming::Built(page)))
+                    (
+                        splashed(&binary, &splash)?,
+                        Some(Coming::Built(Box::new(page))),
+                    )
                 }
             }
         }
@@ -4739,7 +4742,7 @@ fn started_splash(splash: &Path) -> Result<(), String> {
 
 /// The shell the desktop starts on, once it is built.
 enum Coming {
-    Built(Shell),
+    Built(Box<Shell>),
     /// A build still running, which sends the shell, or why it did not build.
     Building(Receiver<Result<Shell, String>>),
 }
@@ -4773,7 +4776,7 @@ fn first_build(
             if std::io::stdout().is_terminal() {
                 std::println!("{}", built_in(out(), started.elapsed()));
             }
-            Coming::Built(page)
+            Coming::Built(Box::new(page))
         }),
         Err(_) => Ok(Coming::Building(building)),
     }
@@ -4800,7 +4803,7 @@ fn replacing_the_splash(
 ) {
     std::thread::spawn(move || {
         let built = match coming {
-            Coming::Built(page) => Ok(page),
+            Coming::Built(page) => Ok(*page),
             Coming::Building(building) => building.recv().unwrap_or_else(|_| {
                 Err("the shell builder's thread ended without an answer".into())
             }),

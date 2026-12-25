@@ -1,6 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
-import { lockedPackages, packageChanges, shellVersion } from "./lockfile";
+import {
+  lockedPackages,
+  Origin,
+  originOf,
+  packageChanges,
+  shellVersion,
+} from "./lockfile";
 
 const lock = (packages: Record<string, string>): string =>
   `{
@@ -66,5 +72,59 @@ describe("packageChanges", () => {
     expect(packageChanges("oak", before, after)).toEqual([
       { from: ["2.0.0"], name: "ms", to: ["2.0.0", "3.0.0"] },
     ]);
+  });
+});
+
+describe("where a shell came from", () => {
+  const lockOf = (entry: readonly unknown[]): string =>
+    JSON.stringify({ packages: { "@oak/shell": entry } });
+
+  it("is npm, with the hash of its files", () => {
+    expect(
+      originOf(
+        lockOf(["@oak/shell@1.0.0", "", {}, "sha512-q80="]),
+        "@oak/shell",
+      ),
+    ).toEqual(
+      Origin.Npm({ name: "@oak/shell", sha512: "abcd", version: "1.0.0" }),
+    );
+  });
+
+  it("is npm without a hash for a package too old to have a strong one", () => {
+    expect(
+      originOf(lockOf(["@oak/shell@1.0.0", "", {}, "sha1-q80="]), "@oak/shell"),
+    ).toEqual(
+      Origin.Npm({ name: "@oak/shell", sha512: undefined, version: "1.0.0" }),
+    );
+  });
+
+  it("is another registry when the lockfile names one", () => {
+    expect(
+      originOf(
+        lockOf([
+          "@oak/shell@1.0.0",
+          "https://npm.example.com/oak.tgz",
+          {},
+          "sha512-q80=",
+        ]),
+        "@oak/shell",
+      ),
+    ).toEqual(Origin.OtherRegistry());
+  });
+
+  it("is an address for one from GitHub or a file", () => {
+    expect(
+      originOf(
+        lockOf([
+          "@oak/shell@github:oak/shell#1a2b3c4",
+          {},
+          "oak-shell-1a2b3c4",
+        ]),
+        "@oak/shell",
+      ),
+    ).toEqual(Origin.Address());
+    expect(
+      originOf(lockOf(["@oak/shell@./shell.tgz", {}]), "@oak/shell"),
+    ).toEqual(Origin.Address());
   });
 });

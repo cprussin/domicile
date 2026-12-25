@@ -13,17 +13,20 @@ import path from "node:path";
 import type { Install } from "./install-packages";
 import { runBun } from "./install-packages";
 import { shellVersion } from "./lockfile";
+import { UncheckedError } from "./npm-attestations";
 import { installedName, packageProject } from "./package";
-import type { Pin } from "./pins";
+import type { Installed, Pin } from "./pins";
 import { readPin, writePin } from "./pins";
 import { Step, say } from "./progress";
 import { parseManifest } from "./project";
 import { manifestOf, readFile } from "./project-files";
+import type { Publisher } from "./publisher";
 import { packageGround } from "./reach";
 import { ageSettings, isTooNew, namesVersion } from "./release-age";
 import type { Releases } from "./releases";
 import { parseReleases, publishDay } from "./releases";
 import { withScratch } from "./scratch";
+import { publisherIn } from "./shell-publisher";
 
 /** Where shells install and are pinned, and which versions may be. */
 export type Shells = {
@@ -41,7 +44,11 @@ export type Shells = {
 export const withPinnedPackage = async <T>(
   spec: string,
   shells: Shells,
-  use: (project: string, install: Install) => Promise<T>,
+  use: (
+    project: string,
+    install: Install,
+    publisher: Publisher | undefined,
+  ) => Promise<T>,
 ): Promise<T> => {
   const { pins } = shells;
   const install = installOf(shells, spec);
@@ -49,21 +56,23 @@ export const withPinnedPackage = async <T>(
   const project = packageProject(install.cache, spec);
   if (pin === undefined) {
     const isNew = manifestOf(project)?.dependencies === undefined;
+    const publisher = isNew
+      ? await installNewest(project, spec, { ...shells, install })
+      : await publisherBefore(project);
+    const used = await use(project, install, publisher).catch(
+      (error: unknown) => {
+        rmSync(project, { force: true, recursive: true });
+        throw error;
+      },
+    );
+    writePin(pins, spec, { ...installedIn(project), publisher });
     if (isNew) {
-      await installNewest(project, spec, { ...shells, install });
-    }
-    const used = await use(project, install).catch((error: unknown) => {
-      rmSync(project, { force: true, recursive: true });
-      throw error;
-    });
-    writePin(pins, spec, pinOf(project));
-    if (isNew) {
-      say(await firstRun(project, install));
+      say(await firstRun(project, install, publisher));
     }
     return used;
   } else {
     await installPinned(spec, pin, install);
-    return use(project, install);
+    return use(project, install, pin.publisher);
   }
 };
 
@@ -132,8 +141,8 @@ export const moveInto = (made: string, project: string): void => {
   renameSync(made, project);
 };
 
-/** The pin of what `project` has installed. */
-export const pinOf = (project: string): Pin => ({
+/** What `project` has installed. */
+export const installedIn = (project: string): Installed => ({
   lock: textOf(path.join(project, "bun.lock")),
   manifest: textOf(path.join(project, "package.json")),
 });
@@ -145,9 +154,9 @@ export type InstalledShell = {
 
 /** The shell that `project` was made for. */
 export const shellIn = (project: string): InstalledShell =>
-  shellOf(pinOf(project));
+  shellOf(installedIn(project));
 
-export const shellOf = ({ lock, manifest }: Pin): InstalledShell => {
+export const shellOf = ({ lock, manifest }: Installed): InstalledShell => {
   const name = installedName(parseManifest(manifest));
   return { name, version: shellVersion(lock, name) };
 };
@@ -181,35 +190,57 @@ export const explained = (
       )
     : failure;
 
+/**
+ * Who published the shell in `project`, installed before Domicile kept that.
+ * It ran without this, so not reaching npm mustn't stop it.
+ */
+const publisherBefore = (project: string): Promise<Publisher | undefined> =>
+  publisherIn(installedIn(project)).catch((error: unknown) => {
+    if (error instanceof UncheckedError) {
+      process.stderr.write(`${error.message}\n`);
+      return undefined;
+    } else {
+      throw error;
+    }
+  });
+
 /** The step that says which version a shell stays at. */
-const firstRun = async (project: string, install: Install): Promise<Step> => {
+const firstRun = async (
+  project: string,
+  install: Install,
+  publisher: Publisher | undefined,
+): Promise<Step> => {
   const shell = shellIn(project);
   // The shell works, so not knowing its age mustn't stop it.
   const releases = await releasesOf(shell, install).catch((error: unknown) => {
     process.stderr.write(`${String(error)}\n`);
     return NO_RELEASES;
   });
-  return Step.Installed(
-    shell.name,
-    shell.version,
-    publishDay(releases, shell.version, new Date()),
-  );
+  return Step.Installed({
+    name: shell.name,
+    published: publishDay(releases, shell.version, new Date()),
+    publisher,
+    version: shell.version,
+  });
 };
 
-const installNewest = async (
+/** Install the newest `spec` in `project`, and return who published it. */
+const installNewest = (
   project: string,
   spec: string,
   shells: Shells,
-): Promise<void> => {
+): Promise<Publisher | undefined> => {
   say(Step.Installing([spec]));
-  await withScratch(shells.install.cache, async (scratch) => {
+  return withScratch(shells.install.cache, async (scratch) => {
     const making = path.join(scratch, "project");
     try {
       await addNewest(making, spec, shells);
     } catch (error) {
       throw explained(error, spec, shells.wait);
     }
+    const publisher = await publisherIn(installedIn(making));
     moveInto(making, project);
+    return publisher;
   });
 };
 

@@ -48,7 +48,7 @@
 {"type":"executed","refused":"kitty is not on the desktop's PATH; give its full path"}
 {"type":"keymap","keymap":"xkb_keymap {\n  xkb_keycodes { include \"evdev+aliases(qwerty)\" };\n};\n"}
 {"type":"extensions","web_store":["ddkjiahejlhfcafbddmgiahcphecmpfh"],"unpacked":["/home/you/src/my-extension"],"settings":{"ddkjiahejlhfcafbddmgiahcphecmpfh":{"file_access":false,"site_access":["github.com","*.example.com"]},"eimadpbcbfnmbkopoojfekhnkhdbieeh":{"user_scripts":true,"site_access":"on_click"}}}
-{"type":"ask_about_shell","question":{"id":7,"name":"Harbor","shell":"github:harbor/shell","first_use":true,"permissions":[{"permission":"clipboard-history","reason":"For the clipboard list"},{"permission":"programs"}]}}
+{"type":"ask_about_shell","question":{"id":7,"name":"Harbor","shell":"github:harbor/shell","publisher":{"repository":"https://github.com/harborline/harbor-shell"},"first_use":true,"permissions":[{"permission":"clipboard-history","reason":"For the clipboard list"},{"permission":"programs"}]}}
 {"type":"ask_about_shell","question":null}
 {"type":"ask_for_app","asker":"Call","request":{"id":3,"app_id":"org.example.Call","kind":"usb","body":{"devices":[]}}}
 {"type":"ask_for_app","apps":{"org.example.Notes":"Notes"},"request":{"id":4,"app_id":"","kind":"agent","body":{"agent":"Codex","windows":[{"id":"w1","kind":"native","title":"Boat trip","app":"org.example.Notes"}]}}}

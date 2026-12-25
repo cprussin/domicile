@@ -149,6 +149,7 @@ pub fn allowed_in(
             name: name.map(|name| name.replace(char::is_control, "")),
             bundled: false,
             permissions: domicile.permissions,
+            publisher: None,
             sites: domicile
                 .sites
                 .into_iter()

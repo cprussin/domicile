@@ -1323,6 +1323,7 @@ fn read_chrome_messages(
                             bundled: false,
                             permissions: Some(Vec::new()),
                             sites: Vec::new(),
+                            publisher: None,
                             reasons: Default::default(),
                         }),
                         hub.shell_permissions.clone(),

@@ -147,6 +147,8 @@ describe("a shell installed as a package", () => {
     expect(await run()).toContainEqual({
       name: "oak",
       published: expect.stringMatching(/^[A-Z][a-z]+ \d+$/),
+      // A registry of the user's own, which keeps no records.
+      publisher: {},
       step: "installed",
       version: "1.0.0",
     });

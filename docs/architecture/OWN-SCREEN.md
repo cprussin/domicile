@@ -42,7 +42,7 @@ compositor ── ask_about_shell ──► browser ── askAboutShell(questio
 | The page | |
 |---|---|
 | `chrome.send("ready")` | it can take a question |
-| `askAboutShell(question)` | what the browser calls, with `id`, `name`, `shell`, `firstUse`, `starting`, `permissions` and `everyday`, what the shell may do by running at all. One for one website has it after the name: `signed-in-pages https://mail.google.com` |
+| `askAboutShell(question)` | what the browser calls, with `id`, `name`, `shell`, `publisher`, `firstUse`, `starting`, `permissions` and `everyday`, what the shell may do by running at all. One for one website has it after the name: `signed-in-pages https://mail.google.com` |
 | `askForApp(request)` | the same for an application, with its name (`asker`), its `PortalRequest`, the names of the applications whose windows that offers (`apps`), and what it may share (`offers`). With `for_a_shell`, a shell asks for a folder |
 | `askForSite(request)` | the same for a website, with `id`, `origin`, and `permissions`, what its file dialog needs (`files`), the devices it may use (`device`), a link for an app (`link`), a name and password (`signIn`), an account (`identity`), or another question of the browser's (`prompt`) |
 | `chrome.send("folders", [n, ask])` | the file dialog asks for something in the user's folders |
@@ -173,7 +173,9 @@ told to run: a package's name and version, or a path.
 - Every switch starts off. A switch left off is kept as a no; saying no to the
   shell keeps nothing, so the next try asks again.
 - The page shows where the shell comes from under its name, since the name is
-  the shell's to choose. It drops invisible characters from the shell's words.
+  the shell's to choose. For one from npm it also says which project
+  [published it](/tools/builder/README.md#who-published-a-shell), or that nobody
+  can tell. It drops invisible characters from the shell's words.
 
 ## Limits
 

@@ -534,6 +534,14 @@ export const permissionSchema = z.enum([
   "dbus",
 ]);
 
+/** Who published a shell's package, by the signed record of its build. */
+export const shellPublisherSchema = z.object({
+  repository: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+});
+
 /**
  * A site a shell may use as the user: [`Permission::SignedInPages`] there
  * alone.
@@ -555,6 +563,9 @@ export const shellPackageSchema = z.object({
     .transform((value) => value ?? undefined),
   permissions: z
     .array(permissionSchema)
+    .nullish()
+    .transform((value) => value ?? undefined),
+  publisher: shellPublisherSchema
     .nullish()
     .transform((value) => value ?? undefined),
   reasons: z.record(z.string(), z.string()).optional(),
@@ -2592,6 +2603,9 @@ export const shellQuestionSchema = z.object({
   id: z.number().int().min(0).max(4_294_967_295),
   name: z.string(),
   permissions: z.array(askedPermissionSchema),
+  publisher: shellPublisherSchema
+    .nullish()
+    .transform((value) => value ?? undefined),
   shell: z.string(),
   starting: z.boolean().optional(),
 });

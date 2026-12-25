@@ -43,6 +43,7 @@ Reach one part of the system instead of running a program for it, so a shell can
 Reading the clipboard's history, recording the screen or starting any program now needs the user's yes, for a shell they installed. Domicile asks on a screen of its own, which no shell can cover or answer.
 - **Breaking:** Domicile asks before it runs a shell from npm, GitHub or a path for the first time, with a switch, off to begin with, for each private thing its package lists. What it lists that needs no yes is shown too, folded. A package that lists no `permissions` is allowed none. Your own config's shell runs as before. [Before your shell first runs](SHELL-PERMISSIONS.md#before-your-shell-first-runs)
 - **Breaking:** what a shell stores is its own. One that lists its `permissions`, or comes from npm, GitHub or a path, no longer reads what another shell stored. [Running it](WRITING-A-SHELL.md#running-it)
+- Publish with `npm publish --provenance`, and Domicile tells people which project your shell came from. Without it, it says nobody can tell. [Distributing](SHELL-PACKAGING.md#distributing)
 - Say why your shell wants something with `"reasons"` beside `"permissions"`. [Before your shell first runs](SHELL-PERMISSIONS.md#before-your-shell-first-runs)
 - **Breaking:** `signed-in-pages` covers `read-pages`, which is gone: a shell that can click in a signed-in page can do what its cookies can.
 - List a website in `sites` to use it as the user, without asking for every website. [One site at a time](SHELL-PERMISSIONS.md#one-site-at-a-time)

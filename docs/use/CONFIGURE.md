@@ -74,6 +74,10 @@ A shell stays at the version you first ran.
 - `domicile update-shell` lists the ones with an update.
 - `domicile update-shell my-shell` shows what the update changes, then asks
   before it switches.
+- Domicile says which project published a shell, if its author signed it. That's
+  where the shell came from, not a promise that it does no harm.
+- If an update comes from someone else than before, ask the author before you
+  switch. Someone may have taken over their account.
 - `"min_release_age": 7` in the config file waits until a version has been out
   for 7 days.
 

@@ -275,6 +275,18 @@ pub struct ShellPackage {
     /// it first runs.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub reasons: BTreeMap<Permission, String>,
+    /// Who published it. `None` for one whose spec says that itself, such as a
+    /// file or a GitHub repository, or that wasn't checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publisher: Option<ShellPublisher>,
+}
+
+/// Who published a shell's package, by the signed record of its build.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ShellPublisher {
+    /// A link to the project it was built from. `None` when nobody can tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
 }
 
 /// A shell the user runs or ran, and what it may do beyond the everyday, for
@@ -344,6 +356,7 @@ impl ShellPackage {
             permissions: None,
             sites: Vec::new(),
             reasons: BTreeMap::new(),
+            publisher: None,
         }
     }
 

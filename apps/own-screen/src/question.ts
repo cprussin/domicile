@@ -11,12 +11,23 @@ import { shellNameSchema } from "./shell-name";
 /** What a shell wants, as the browser says it. */
 export type Question = z.infer<typeof questionSchema>;
 
+/** Who published a shell, as Domicile checked. */
+export type Publisher = z.infer<typeof publisherSchema>;
+
 const isPermission = (name: string): name is Permission =>
   Object.hasOwn(SHELL_PERMISSION_WORDS, name);
 
 const NO_WORDS = "no permission this page can ask for";
 
 const permissionSchema = z.string().refine(isPermission, { error: NO_WORDS });
+
+const publisherSchema = z.strictObject({
+  /** The project its package was built from. Absent when nobody can tell. */
+  repository: z
+    .string()
+    .transform((url) => plainText(url).replace(/^https:\/\//, ""))
+    .optional(),
+});
 
 /**
  * What the browser calls `askAboutShell` with. A permission this page has no
@@ -46,6 +57,8 @@ export const questionSchema = z.strictObject({
         }
       }),
   ),
+  /** Absent for a shell that is no package from npm. */
+  publisher: publisherSchema.optional(),
   /** Where the shell comes from: a package's name and version, or a path. */
   shell: z.string().transform(plainText),
   /** Whether the desktop is starting, so the user has none to keep. */

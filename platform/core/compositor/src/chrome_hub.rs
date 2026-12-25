@@ -883,6 +883,7 @@ mod tests {
                     bundled: true,
                     permissions: Some(permissions),
                     sites: Vec::new(),
+                    publisher: None,
                     reasons: Default::default(),
                 }),
                 hub.shell_permissions.clone(),

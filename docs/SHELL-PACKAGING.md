@@ -360,6 +360,11 @@ domicile ./my-desktop/dist/shell.js
   `domicile my-desktop`.
 - `domicile my-desktop` keeps the version it first installed. To update, a user
   names the new one: `domicile my-desktop@1.0.1`. Say so in your release notes.
+- Publish from GitHub Actions or GitLab CI with `npm publish --provenance`
+  ([how to](https://docs.npmjs.com/generating-provenance-statements)), and
+  Domicile tells people which project your shell came from. Without it, or once
+  you publish a version by hand, it says nobody can tell. Then, and after
+  a move to another project, people type your shell's name to update it.
 - `domicile github:me/my-desktop` runs a repository as it is committed. Commit
   `dist`, or name the source in `exports` instead of `domicile.shell` and
   Domicile builds it. The packages the source imports then go in
@@ -408,6 +413,9 @@ domicile @domicile-desktop/manganese     # Domicile's own, prebuilt
   starts run the same versions, also after the cache is cleared.
   [`domicile update-shell`](CLI.md#domicile-update-shell-shell) moves to a newer
   one.
+- [Who published a package](/tools/builder/README.md#who-published-a-shell) is
+  checked as it installs and updates. One whose signature is wrong isn't
+  installed.
 - A package's build may import packages its `package.json` doesn't list. They
   are installed at the versions its `devDependencies` name, or else the newest.
 - On first start, a build that takes over 500 ms runs behind a splash

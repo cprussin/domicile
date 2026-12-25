@@ -119,6 +119,7 @@ until you do.
 $ domicile update-shell my-shell
 my-shell  2.3.1 → 2.4.0
 Published December 12, 10 days ago
+By github.com/me/my-shell, like 2.3.1
 
 Packages inside
   ~ preact 10.29.1 → 10.29.4
@@ -134,6 +135,10 @@ Switch to 2.4.0? [y/N, d shows the changes]
   to.
 - `my-shell@2.5.0` switches to that version, older ones included.
 - `d` opens every changed line in `less`, or prints them without it.
+- An update from another project than the last, or one that nobody can tell who
+  published any more, may be from someone who took over the author's account.
+  It says so, and switches only when you type the shell's name.
+- One whose publisher's signature is wrong is refused.
 - The new version is built before it asks, so one that doesn't build is never
   offered. The running desktop keeps its shell until you load the new one.
 - To wait before new versions, set

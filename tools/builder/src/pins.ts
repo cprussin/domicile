@@ -16,16 +16,22 @@ import { z } from "zod";
 
 import { packageHash } from "./package";
 import { readFile } from "./project-files";
+import { publisherSchema } from "./publisher";
 
 const pinSchema = z.object({
   lock: z.string(),
   manifest: z.string(),
+  /** Absent for a shell from an address, or whose publisher wasn't checked. */
+  publisher: publisherSchema.optional(),
   /** The package as the user names it, since the file's name is its hash. */
   spec: z.string(),
 });
 
-/** The `package.json` and `bun.lock` that install one version of a shell. */
+/** One version of a shell, and who published it. */
 export type Pin = Omit<z.infer<typeof pinSchema>, "spec">;
+
+/** The `package.json` and `bun.lock` that install one version of a shell. */
+export type Installed = Pick<Pin, "lock" | "manifest">;
 
 /** Where the pin of `spec` is kept in `pins`. */
 export const pinFile = (pins: string, spec: string): string =>
@@ -38,8 +44,8 @@ export const readPin = (pins: string, spec: string): Pin | undefined => {
   if (text === undefined) {
     return undefined;
   } else {
-    const { lock, manifest } = parsePin(file, text);
-    return { lock, manifest };
+    const { spec: _, ...pin } = parsePin(file, text);
+    return pin;
   }
 };
 

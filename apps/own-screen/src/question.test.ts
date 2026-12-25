@@ -59,6 +59,15 @@ describe("questionSchema", () => {
     );
   });
 
+  it("names a project without its scheme", () => {
+    expect(
+      questionSchema.parse({
+        ...asked,
+        publisher: { repository: "https://github.com/harborline/harbor-shell" },
+      }).publisher,
+    ).toEqual({ repository: "github.com/harborline/harbor-shell" });
+  });
+
   it("drops what the shell hid in its words", () => {
     const { name, permissions } = questionSchema.parse({
       ...asked,

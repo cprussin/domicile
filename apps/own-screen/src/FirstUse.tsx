@@ -8,6 +8,7 @@ import { css } from "../styled-system/css";
 import { flex } from "../styled-system/patterns";
 import type { Answer } from "./browser";
 import { EverydayList } from "./EverydayList";
+import { PublishedBy } from "./PublishedBy";
 import type { Question } from "./question";
 import { Sheet } from "./Sheet";
 import { ShellOrigin } from "./ShellOrigin";
@@ -26,7 +27,7 @@ type Props = {
 export const FirstUse = ({
   answered,
   onAnswer,
-  question: { everyday, id, name, permissions, shell, starting },
+  question: { everyday, id, name, permissions, publisher, shell, starting },
 }: Props) => {
   const [allowed, setAllowed] = useState<ReadonlySet<string>>(new Set());
   return (
@@ -68,6 +69,7 @@ export const FirstUse = ({
     >
       <h1 className={headingStyles}>Use {name} as your desktop?</h1>
       <ShellOrigin shell={shell} />
+      {publisher !== undefined && <PublishedBy publisher={publisher} />}
       <div className={everydayStyles}>
         <span className={iconStyles}>
           <AppWindowIcon aria-hidden size={22} />

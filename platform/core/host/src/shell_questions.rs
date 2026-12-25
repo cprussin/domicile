@@ -364,6 +364,7 @@ impl ShellPermissions {
                 })
                 .collect();
             let question = ShellQuestion {
+                publisher: shell.publisher.clone(),
                 first_use: true,
                 starting,
                 everyday: everyday
@@ -695,6 +696,7 @@ fn asks(shell: String, name: String, permissions: Vec<AskedPermission>) -> Shell
         id: 0,
         name,
         shell,
+        publisher: None,
         first_use: false,
         starting: false,
         permissions,
@@ -749,6 +751,7 @@ fn answers(question: &ShellQuestion, allowed: &[String]) -> Answers {
 mod tests {
     use std::sync::mpsc::{channel, Receiver};
 
+    use domicile_protocol::ShellPublisher;
     use domicile_protocol::Site;
 
     use super::*;
@@ -862,6 +865,12 @@ mod tests {
         }
     }
 
+    fn harborline() -> ShellPublisher {
+        ShellPublisher {
+            repository: Some("github.com/harborline/harbor-shell".into()),
+        }
+    }
+
     fn harbor() -> ShellPackage {
         ShellPackage {
             spec: "github:harbor/shell".into(),
@@ -873,6 +882,7 @@ mod tests {
                 Permission::Files,
             ]),
             sites: vec![],
+            publisher: Some(harborline()),
             reasons: [(Permission::Screen, "For the Record button".into())].into(),
         }
     }
@@ -921,6 +931,7 @@ mod tests {
                 id: question.id,
                 name: "Harbor".into(),
                 shell: "github:harbor/shell".into(),
+                publisher: None,
                 first_use: false,
                 starting: false,
                 permissions: vec![AskedPermission {
@@ -1062,6 +1073,7 @@ mod tests {
                 id: question.id,
                 name: "Harbor".into(),
                 shell: "github:harbor/shell".into(),
+                publisher: Some(harborline()),
                 first_use: true,
                 starting: true,
                 permissions: vec![

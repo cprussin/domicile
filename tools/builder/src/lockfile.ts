@@ -3,6 +3,7 @@
 import { z } from "zod";
 
 import { printable } from "./printable";
+import type { Release } from "./publisher";
 
 /** Each package's entry begins with what it resolved to, `name@version`. */
 const lockSchema = z.looseObject({
@@ -47,6 +48,57 @@ export const shellVersion = (lock: string, name: string): string => {
   } else {
     return version;
   }
+};
+
+export enum OriginKind {
+  Address,
+  Npm,
+  OtherRegistry,
+}
+
+/** Where a package came from. */
+export const Origin = {
+  /** The place the user named, such as a GitHub repository. */
+  Address: () => ({ kind: OriginKind.Address as const }),
+  Npm: (release: Release) => ({ kind: OriginKind.Npm as const, release }),
+  /** A registry that isn't npm's, which npm shouldn't hear about. */
+  OtherRegistry: () => ({ kind: OriginKind.OtherRegistry as const }),
+};
+
+export type Origin = ReturnType<(typeof Origin)[keyof typeof Origin]>;
+
+/** Where `lock` installs the shell `name` from. */
+export const originOf = (lock: string, name: string): Origin => {
+  const entry = lockSchema.parse(Bun.JSONC.parse(lock)).packages[name];
+  if (entry === undefined) {
+    throw new Error(`domicile-builder: the lockfile has no ${name}`);
+  } else {
+    const registry = registryEntry.safeParse(entry);
+    if (registry.success) {
+      const [resolved, tarball, , integrity] = registry.data;
+      return tarball === ""
+        ? Origin.Npm({ ...parted(resolved), sha512: sha512In(integrity) })
+        : Origin.OtherRegistry();
+    } else {
+      return Origin.Address();
+    }
+  }
+};
+
+/** A registry's package: where it's from if that isn't npm, and its hash. */
+const registryEntry = z.tuple([
+  z.string(),
+  z.string(),
+  z.unknown(),
+  z.string(),
+]);
+
+/** The SHA-512 in `integrity` in hex, or `undefined` for a weaker hash. */
+const sha512In = (integrity: string): string | undefined => {
+  const base64 = /^sha512-(.+)$/.exec(integrity)?.[1];
+  return base64 === undefined
+    ? undefined
+    : Buffer.from(base64, "base64").toString("hex");
 };
 
 /** What `after` installs differently from `before`, besides `shell` itself. */

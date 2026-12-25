@@ -20,7 +20,7 @@ pub mod touch;
 pub use origin::is_origin;
 pub use permission::{
     KnownShell, ListedSite, Permission, PermissionSwitch, ShellPackage, ShellPermissionChange,
-    Site, Wanted,
+    ShellPublisher, Site, Wanted,
 };
 
 /// The protocol version this build speaks.
@@ -996,6 +996,10 @@ pub struct ShellQuestion {
     pub name: String,
     /// The spec the shell is run by, which says where it comes from.
     pub shell: String,
+    /// Who published it, as [`ShellPackage::publisher`]. Only before its first
+    /// use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publisher: Option<ShellPublisher>,
     /// Whether the user has never run this shell. Otherwise it is running,
     /// and asks for something more.
     pub first_use: bool,

@@ -42,6 +42,7 @@ impl Page {
                 bundled: true,
                 permissions,
                 sites: Vec::new(),
+                publisher: None,
                 reasons: Default::default(),
             },
         )
@@ -172,6 +173,7 @@ fn harbor() -> ShellPackage {
         bundled: false,
         permissions: Some(vec![Permission::ClipboardHistory, Permission::Files]),
         sites: Vec::new(),
+        publisher: None,
         reasons: [(Permission::Files, "For your notes".into())].into(),
     }
 }

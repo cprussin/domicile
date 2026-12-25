@@ -6,6 +6,7 @@
 
 use std::path::PathBuf;
 
+use domicile_protocol::ShellPublisher;
 use serde::Deserialize;
 
 use crate::paint::{Paint, Style};
@@ -22,12 +23,31 @@ pub struct Update {
     /// When the version was published, as `December 12, 10 days ago`. Only a
     /// registry says.
     pub published: Option<String>,
+    /// `None` for a shell from an address, such as GitHub.
+    pub publisher: Option<PublisherChange>,
     /// The shell as the user names it.
     pub spec: String,
     pub to: String,
     /// Changed files that nobody can read, as `<package>/<file>`.
     pub unreadable: Vec<String>,
     pub waiting: Option<Waiting>,
+}
+
+/// How who published an update compares with the version there is. Each project
+/// is an address, as `https://github.com/owner/project`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "change", rename_all = "lowercase")]
+pub enum PublisherChange {
+    /// `to` published it. Who published the last one isn't known.
+    Found { to: String },
+    /// Nobody can tell who published it, though `from` did the last one.
+    Lost { from: String },
+    /// `to` published it, and another project, `from`, the last one.
+    Other { from: String, to: String },
+    /// `to` published both.
+    Same { to: String },
+    /// Nobody can tell who published either.
+    Unknown,
 }
 
 /// What changed in the shell's own files, and in its packages'.
@@ -75,6 +95,8 @@ pub struct Installed {
     pub name: String,
     /// The day the version was published, as `December 2`.
     pub published: Option<String>,
+    /// `None` for a shell from an address, such as GitHub.
+    pub publisher: Option<ShellPublisher>,
     pub version: String,
 }
 
@@ -132,6 +154,7 @@ pub fn review(paint: Paint, update: &Update, wait: Option<u32>) -> String {
             .as_ref()
             .map(|day| paint.style(Style::Dim, &format!("Published {day}"))),
     )
+    .chain(publisher_line(paint, update))
     .chain(held_back(paint, update.waiting.as_ref(), wait));
     let packages = update
         .packages
@@ -144,6 +167,7 @@ pub fn review(paint: Paint, update: &Update, wait: Option<u32>) -> String {
     );
     [
         head.collect(),
+        doubt(paint, update),
         section(paint, "Packages inside", packages.collect()),
         section(paint, "Files", files.collect()),
     ]
@@ -165,20 +189,36 @@ pub fn current(paint: Paint, shell: &Current, wait: Option<u32>) -> String {
     said.map(|line| format!("{line}\n")).collect()
 }
 
-/// Asks whether to switch to the version `to`.
-pub fn question(paint: Paint, to: &str) -> String {
-    format!(
-        "Switch to {to}? {} ",
-        paint.style(Style::Dim, "[y/N, d shows the changes]")
-    )
+/// Asks whether to switch to `update`.
+pub fn question(paint: Paint, update: &Update) -> String {
+    let Update { from, name, to, .. } = update;
+    match is_doubtful(update) {
+        true => format!(
+            "To switch anyway, type {name}. {} ",
+            paint.style(
+                Style::Dim,
+                &format!("[Enter keeps {from}, d shows the changes]")
+            )
+        ),
+        false => format!(
+            "Switch to {to}? {} ",
+            paint.style(Style::Dim, "[y/N, d shows the changes]")
+        ),
+    }
 }
 
 /// What the user typed to [`question`]. The end of the input is empty.
-pub fn answer(typed: &str) -> Answer {
-    match typed.trim().to_lowercase().as_str() {
-        "y" | "yes" => Answer::Switch,
-        "d" => Answer::Show,
-        _ => Answer::Keep,
+pub fn answer(update: &Update, typed: &str) -> Answer {
+    let typed = typed.trim();
+    let agrees = match is_doubtful(update) {
+        // A habit of answering `y` isn't enough.
+        true => typed == update.name,
+        false => matches!(typed.to_lowercase().as_str(), "y" | "yes"),
+    };
+    match (agrees, typed) {
+        (true, _) => Answer::Switch,
+        (false, "d" | "D") => Answer::Show,
+        (false, _) => Answer::Keep,
     }
 }
 
@@ -202,8 +242,21 @@ pub fn installed(paint: Paint, shell: &Installed) -> String {
         .as_ref()
         .map(|day| format!(", published {day}"))
         .unwrap_or_default();
+    let publisher = match &shell.publisher {
+        Some(ShellPublisher {
+            repository: Some(repository),
+        }) => format!("It came from {}.\n", place(repository)),
+        Some(ShellPublisher { repository: None }) => format!(
+            "{}\n",
+            paint.style(
+                Style::Warn,
+                "Nobody can tell who published it. Use it only if you trust where you heard of it."
+            )
+        ),
+        None => String::new(),
+    };
     format!(
-        "Installed {} {version}{published}.\nDomicile will keep using {version} until you run {}.\n",
+        "Installed {} {version}{published}.\n{publisher}Domicile will keep using {version} until you run {}.\n",
         shell.name,
         paint.style(Style::Command, "domicile update-shell"),
         version = shell.version,
@@ -256,6 +309,78 @@ fn standing(paint: Paint, Listed { from, to, why, .. }: &Listed) -> String {
             format!("{from}   {}", paint.style(Style::Warn, &said))
         }
     }
+}
+
+/// Whether someone other than the shell's author may have published `update`,
+/// so the user types its name to take it.
+fn is_doubtful(update: &Update) -> bool {
+    match update.publisher {
+        Some(PublisherChange::Lost { .. } | PublisherChange::Other { .. }) => true,
+        Some(
+            PublisherChange::Found { .. } | PublisherChange::Same { .. } | PublisherChange::Unknown,
+        )
+        | None => false,
+    }
+}
+
+/// Who published `update`, unless that is in [`doubt`].
+fn publisher_line(paint: Paint, update: &Update) -> Option<String> {
+    let Update { from, to, .. } = update;
+    match update.publisher.as_ref()? {
+        PublisherChange::Found { to: project } => Some(paint.style(
+            Style::Dim,
+            &format!(
+                "By {}. Domicile doesn't know who published {from}.",
+                place(project)
+            ),
+        )),
+        PublisherChange::Same { to: project } => {
+            Some(paint.style(Style::Dim, &format!("By {}, like {from}", place(project))))
+        }
+        PublisherChange::Unknown => Some(paint.style(
+            Style::Warn,
+            &format!("Nobody can tell who published {to}, or {from}."),
+        )),
+        PublisherChange::Lost { .. } | PublisherChange::Other { .. } => None,
+    }
+}
+
+/// Why `update` may not be from the shell's author, if it may not.
+fn doubt(paint: Paint, update: &Update) -> Vec<String> {
+    let Update { from, to, .. } = update;
+    match &update.publisher {
+        Some(PublisherChange::Lost { from: project }) => vec![
+            paint.style(Style::Warn, &format!("Nobody can tell who published {to}.")),
+            format!("  {from} came from {}.", place(project)),
+            "  The author may have published this one by hand, or someone may have".to_string(),
+            "  taken over their account. Ask the author before you switch.".to_string(),
+        ],
+        Some(PublisherChange::Other {
+            from: last,
+            to: project,
+        }) => {
+            let width = from.chars().count().max(to.chars().count());
+            vec![
+                paint.style(Style::Warn, &format!("A different project published {to}.")),
+                format!("  {from:<width$}  {}", place(last)),
+                format!(
+                    "  {to:<width$}  {}",
+                    paint.style(Style::Warn, place(project))
+                ),
+                "  Someone may have taken over the author's account. Ask the author".to_string(),
+                "  before you switch.".to_string(),
+            ]
+        }
+        Some(
+            PublisherChange::Found { .. } | PublisherChange::Same { .. } | PublisherChange::Unknown,
+        )
+        | None => vec![],
+    }
+}
+
+/// A project's address as people read it.
+fn place(repository: &str) -> &str {
+    repository.strip_prefix("https://").unwrap_or(repository)
 }
 
 /// The version that waits, and why.

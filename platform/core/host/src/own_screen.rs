@@ -317,6 +317,7 @@ mod tests {
             id: 7,
             name: "Harbor".into(),
             shell: "github:harbor/shell".into(),
+            publisher: None,
             first_use: true,
             starting: false,
             permissions: vec![],
