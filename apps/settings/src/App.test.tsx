@@ -3279,6 +3279,23 @@ describe(App, () => {
       await screen.findByRole("button", { name: /Harbor/ });
     });
 
+    it("reads the gallery again on focus, keeping it when it can't", async () => {
+      let gallery = () => Promise.resolve(GALLERY);
+      await renderApp("Shells", { gallery: () => gallery() });
+      await screen.findByRole("button", { name: /Harbor/ });
+      const focus = () =>
+        act(async () => {
+          dispatchEvent(new Event("focus"));
+          await Promise.resolve();
+        });
+      gallery = () => Promise.reject(new Error("no network"));
+      await focus();
+      expect(screen.getByRole("button", { name: /Harbor/ })).toBeVisible();
+      gallery = () => Promise.resolve({ ...GALLERY, shells: [] });
+      await focus();
+      expect(await screen.findByText("No shells yet")).toBeVisible();
+    });
+
     it("says when there are none yet", async () => {
       await renderApp("Shells", {
         gallery: () => Promise.resolve({ ...GALLERY, shells: [] }),
