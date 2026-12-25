@@ -151,7 +151,11 @@ impl DomicileCompositor {
     }
 
     fn gamma_set(&mut self, control: &ZwlrGammaControlV1, fd: OwnedFd) {
-        let ramp = match read_ramp(fd) {
+        let Some(entries) = self.gamma.ramps.entries(control) else {
+            // Refused or let go already, and told so then.
+            return;
+        };
+        let ramp = match read_ramp(fd, entries) {
             Ok(ramp) => ramp,
             Err(error) => {
                 warn!(%error, "gamma control: could not read a client's ramp");
@@ -162,8 +166,7 @@ impl DomicileCompositor {
         };
         match self.gamma.ramps.set(control, ramp) {
             Ok(Some(display)) => self.restate_the_gamma_of(display),
-            // Refused or let go already, and told so then.
-            Ok(None) => {}
+            Ok(None) => unreachable!("the control holds a monitor"),
             Err(wrong) => control.post_error(
                 zwlr_gamma_control_v1::Error::InvalidGamma,
                 format!(
@@ -183,11 +186,13 @@ impl DomicileCompositor {
 }
 
 /// Reads a client's gamma table: what `fd` holds now, as native-endian 16-bit
-/// entries. Never waits on a pipe the client has not filled, as wlroots does
-/// not: the compositor's loop would stall.
-fn read_ramp(fd: OwnedFd) -> std::io::Result<Vec<u16>> {
+/// entries. Reads one entry past `entries`, enough to tell that a table is too
+/// long. Never waits on a pipe the client has not filled, as wlroots does not:
+/// the compositor's loop would stall.
+fn read_ramp(fd: OwnedFd, entries: usize) -> std::io::Result<Vec<u16>> {
     let mut bytes = Vec::new();
-    match without_blocking(fd)?.read_to_end(&mut bytes) {
+    let longest = 2 * (entries as u64 + 1);
+    match without_blocking(fd)?.take(longest).read_to_end(&mut bytes) {
         Ok(_) => {}
         Err(error) if error.kind() == ErrorKind::WouldBlock => {}
         Err(error) => return Err(error),
@@ -277,13 +282,24 @@ mod tests {
         file.write_all(&[1, 0, 2, 0, 3, 0]).expect("written");
         std::io::Seek::rewind(&mut file).expect("rewound");
 
-        assert_eq!(read_ramp(file.into()).expect("read"), vec![1, 2, 3]);
+        assert_eq!(read_ramp(file.into(), 3).expect("read"), vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn a_table_longer_than_the_ramp_is_read_one_entry_past_it() {
+        let file = tempfile::tempfile().expect("a temporary file");
+        file.set_len(1 << 20).expect("made longer");
+
+        assert_eq!(read_ramp(file.into(), 3).expect("read"), vec![0; 4]);
     }
 
     #[test]
     fn an_empty_pipe_is_an_empty_ramp_rather_than_a_wait() {
         let (reader, _writer) = std::io::pipe().expect("a pipe");
 
-        assert_eq!(read_ramp(reader.into()).expect("read"), Vec::<u16>::new());
+        assert_eq!(
+            read_ramp(reader.into(), 3).expect("read"),
+            Vec::<u16>::new()
+        );
     }
 }
