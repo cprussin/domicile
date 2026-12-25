@@ -140,13 +140,19 @@ export type MenuItemOptions<Window> = {
   checked?: boolean;
   registerAccelerator?: boolean;
   acceleratorWorksWhenHidden?: boolean;
-  submenu?: readonly MenuItemOptions<Window>[] | Menu<Window>;
+  submenu?: MenuTemplate<Window> | Menu<Window>;
   id?: string;
   before?: readonly string[];
   after?: readonly string[];
   beforeGroupContaining?: readonly string[];
   afterGroupContaining?: readonly string[];
 };
+
+/** What a menu is built from: options, or items the app keeps. */
+export type MenuTemplate<Window> = readonly (
+  | MenuItemOptions<Window>
+  | MenuItem<Window>
+)[];
 
 /** A menu entry as the tray and the menu bar draw it. */
 export type MenuEntry = {
@@ -176,6 +182,9 @@ export type MenuItem<Window> = {
   /** As the app gave it. */
   readonly accelerator: unknown;
   readonly icon: NativeImage | undefined;
+  /** The ids of the items a template puts it before or after. */
+  readonly before?: readonly string[];
+  readonly after?: readonly string[];
   /** The menu it was last put in. */
   readonly menu: Menu<Window> | undefined;
   /** Clicks it as its menu would: toggles it, then its click or its role. */
@@ -323,14 +332,12 @@ export const createMenu = <Window>(dependencies: MenuDependencies<Window>) => {
 
   /** A submenu given as a menu or a template, built if a template. */
   const submenuOf = (
-    submenu: readonly MenuItemOptions<Window>[] | Menu<Window> | undefined,
+    submenu: MenuTemplate<Window> | Menu<Window> | undefined,
   ): Menu<Window> | undefined => {
     if (submenu === undefined || submenu instanceof MenuImpl) {
       return submenu;
     } else {
-      return Menu.buildFromTemplate(
-        submenu as readonly MenuItemOptions<Window>[],
-      );
+      return Menu.buildFromTemplate(submenu as MenuTemplate<Window>);
     }
   };
 
@@ -409,11 +416,7 @@ export const createMenu = <Window>(dependencies: MenuDependencies<Window>) => {
       if (this.type === "checkbox") {
         this.checked = !this.checked;
       } else if (this.type === "radio") {
-        for (const radio of this.menu === undefined
-          ? [this]
-          : radioGroup(this.menu, this)) {
-          radio.checked = radio === this;
-        }
+        this.checked = true;
       }
       // Electron runs an item's role, and its own click only without one that acts.
       const action =
@@ -463,11 +466,21 @@ export const createMenu = <Window>(dependencies: MenuDependencies<Window>) => {
     get checked() {
       return this.#checked;
     }
+    /** Checking a radio unchecks the rest of its group. */
     set checked(value: boolean) {
+      if (value && this.type === "radio" && this.menu !== undefined) {
+        for (const radio of radioGroup(this.menu, this)) {
+          radio.checked = false;
+        }
+      }
       this.#checked = value;
       changed(this);
     }
   }
+
+  const isMenuItem = (
+    entry: MenuTemplate<Window>[number],
+  ): entry is MenuItem<Window> => entry instanceof MenuItemImpl;
 
   class MenuImpl extends EventEmitter implements Menu<Window> {
     readonly items: MenuItem<Window>[] = [];
@@ -545,12 +558,12 @@ export const createMenu = <Window>(dependencies: MenuDependencies<Window>) => {
   }
 
   const Menu = Object.assign(MenuImpl, {
-    buildFromTemplate: (template: readonly MenuItemOptions<Window>[]) => {
+    buildFromTemplate: (template: MenuTemplate<Window>) => {
       const menu = new MenuImpl();
       const items = template.map((options) => ({
         after: options.after,
         before: options.before,
-        item: new MenuItemImpl(options),
+        item: isMenuItem(options) ? options : new MenuItemImpl(options),
       }));
       for (const item of placed(items)) {
         menu.append(item);
