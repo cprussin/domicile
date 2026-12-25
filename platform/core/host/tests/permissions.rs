@@ -2,6 +2,7 @@
 //! it is told.
 
 use domicile_host::permissions::{needs, Needs, Refusal, Shell};
+use domicile_host::shell_answers::ShellAnswers;
 use domicile_host::shell_questions::ShellPermissions;
 use domicile_protocol::{
     AccountDialog, ChromeMessage, ConfigKey, FileChooserDialog, HostMessage, Permission,
@@ -308,6 +309,44 @@ fn a_shell_that_lists_nothing_may_do_nothing_and_one_with_no_list_everything() {
 }
 
 /// The page matches these answers to its questions in order.
+#[test]
+fn a_file_missing_from_a_picked_folder_is_not_found() {
+    let home = tempfile::tempdir().expect("a directory");
+    let home = home.path().canonicalize().expect("it is there");
+    std::fs::create_dir(home.join("Lake")).expect("made");
+    std::os::unix::fs::symlink(home.join("gone"), home.join("Lake/out")).expect("linked");
+    let mut answers = ShellAnswers::load(home.join("answers.json")).expect("no file yet");
+    let harbor = ShellPackage {
+        permissions: Some(vec![]),
+        ..ShellPackage::unlisted("github:harbor/shell")
+    };
+    let lake = home.join("Lake").to_string_lossy().into_owned();
+    answers.give_folder(&harbor.spec, lake).expect("saved");
+    let permissions = ShellPermissions::default();
+    permissions.keep(answers);
+    let shell = Shell::named(Some(harbor), permissions);
+
+    let said = |path: &str| {
+        let path = home.join(path).to_string_lossy().into_owned();
+        let refusal = shell.refusal(&ChromeMessage::SystemRequest {
+            id: 1,
+            request: SystemRequest::Stat { path },
+        });
+        match refusal.expect("it is no file").answer {
+            Some(HostMessage::SystemReply {
+                reply: SystemReply::Failed { error },
+                ..
+            }) => error.kind,
+            other => panic!("no failure: {other:?}"),
+        }
+    };
+    assert_eq!(said("Lake/gone.jpg"), SystemErrorKind::NotFound);
+    for elsewhere in ["gone.jpg", "Lake/out", "Lake/../gone.jpg", "Lake/gone/.."] {
+        let kind = said(elsewhere);
+        assert_eq!(kind, SystemErrorKind::PermissionDenied, "{elsewhere}");
+    }
+}
+
 #[test]
 fn a_refused_settings_change_is_answered() {
     let refused = shell(Some(vec![]))

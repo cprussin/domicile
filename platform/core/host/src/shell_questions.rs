@@ -14,6 +14,7 @@
 //! no permission, and it may read what is in there from then on.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -203,6 +204,16 @@ impl ShellPermissions {
                 let mut folders = state.answers.folders(&shell.spec);
                 folders.any(|folder| path.starts_with(folder))
             })
+    }
+
+    /// Whether nothing is at `path`, whose directory is in a folder the user
+    /// picked for `shell`. A link that leads nowhere is something.
+    pub fn is_missing(&self, shell: &ShellPackage, path: &Path) -> bool {
+        path.file_name().is_some()
+            && path.parent().is_some_and(|parent| self.gave(shell, parent))
+            && path
+                .symlink_metadata()
+                .is_err_and(|why| why.kind() == io::ErrorKind::NotFound)
     }
 
     /// The folders the user picked for `shell`.

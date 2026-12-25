@@ -59,8 +59,17 @@ impl Shell {
         match (&self.package, &grant.needs) {
             (Some(shell), Needs::AnyOf(any)) if !self.has(&grant) => {
                 let why = lacks(shell, any);
+                let missing = grant
+                    .reads
+                    .as_deref()
+                    .is_some_and(|path| self.permissions.is_missing(shell, Path::new(path)));
                 Some(Refusal {
-                    answer: answer(message, &why),
+                    answer: match (message, missing) {
+                        (ChromeMessage::SystemRequest { id, request }, true) => {
+                            refused(*id, request, SystemErrorKind::NotFound, "nothing is there")
+                        }
+                        _ => answer(message, &why),
+                    },
                     why,
                 })
             }
