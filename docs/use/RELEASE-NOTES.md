@@ -192,6 +192,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Dragging an image into another window drops the image, not its link.
 - Images, links and text drag from a page into native apps, such as ChatGPT's.
 - Text, links and files drag from one native app to another.
+- Something you drag with a finger in a native app is no longer dropped when the screen locks or you touch another window.
 - Ctrl+Shift+I and Ctrl+Shift+P work with Caps Lock on.
 - Typing `@prussin.net` or `what is example.com` in the launcher or an address bar searches for it, instead of opening a site.
 - Password managers such as Bitwarden offer a site's logins as soon as you click its login field.

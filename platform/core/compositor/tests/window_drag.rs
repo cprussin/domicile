@@ -150,6 +150,38 @@ fn a_window_drags_what_was_touched_in_it() {
     traces(&mut client, "drag_enter(");
 }
 
+/// A canceled touch is no release, so the window under the drag gets nothing.
+#[test]
+fn a_drag_whose_touch_is_canceled_drops_nothing() {
+    a_canceled_touch_drops_nothing(&["--drag-out", "a word", "--take-drag", TEXT]);
+}
+
+/// The same finger, driving the pointer.
+#[test]
+fn a_drag_whose_touch_is_canceled_drops_nothing_without_wl_touch() {
+    a_canceled_touch_drops_nothing(&["--drag-out", "a word", "--take-drag", TEXT, "--no-touch"]);
+}
+
+fn a_canceled_touch_drops_nothing(arguments: &[&str]) {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let mut client = compositor.client_with("app", arguments);
+    let app = appeared(&mut chrome);
+    touch(&mut chrome, &app, DOWN);
+    traces(&mut client, "drag out handled");
+    touch(&mut chrome, &app, MOVED);
+    traces(&mut client, "drag action: ");
+
+    touch(&mut chrome, &app, Touch::Cancel { time: 2 });
+
+    traces(&mut client, "drag left");
+    assert!(
+        !client.trace().contains("drag dropped"),
+        "the canceled drag dropped:\n{}",
+        client.trace()
+    );
+}
+
 /// A finger on one window can't drag out of another.
 #[test]
 fn a_window_cannot_drag_with_a_finger_on_another() {
