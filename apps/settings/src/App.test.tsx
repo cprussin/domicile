@@ -3416,6 +3416,39 @@ describe(App, () => {
       ).toHaveTextContent("Private");
     });
 
+    it("keeps the case of a site's path, which the browser matches", async () => {
+      const { host, user } = await openProfiles();
+      await user.type(
+        await screen.findByRole("textbox", { name: "Add a site" }),
+        "GitLab.com/Acme",
+      );
+      await user.click(screen.getByRole("button", { name: "Add" }));
+      await waitFor(() => {
+        expect(host.pinned.map(({ site }) => site)).toEqual([
+          "gitlab.com/Acme",
+        ]);
+      });
+    });
+
+    it("adds a site to another profile once the one picked is the default", async () => {
+      const { host, user } = await openProfiles();
+      const work = await profileCard("Work");
+      await user.click(work.getByRole("button", { name: "Make default" }));
+      host.state.profiles = { ...PROFILES, defaultProfile: "work" };
+      host.change();
+      await work.findByText("Default");
+      await user.type(
+        screen.getByRole("textbox", { name: "Add a site" }),
+        "example.com",
+      );
+      await user.click(screen.getByRole("button", { name: "Add" }));
+      await waitFor(() => {
+        expect(host.pinned).toEqual([
+          { profile: "personal", site: "example.com" },
+        ]);
+      });
+    });
+
     it("refuses a site that is already listed, pointing at its row", async () => {
       const { host, user } = await openProfiles();
       await user.type(
