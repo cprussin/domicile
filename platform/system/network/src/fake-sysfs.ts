@@ -27,6 +27,7 @@ export const ETHERNET = {
   device: null,
   operstate: "up\n",
   speed: "1000\n",
+  uevent: "INTERFACE=enp0s31f6\nIFINDEX=2\n",
 };
 
 /** A Wi-Fi card, on a network. */
@@ -36,7 +37,16 @@ export const WIFI = {
   operstate: "up\n",
   phy80211: null,
   speed: "-1\n",
+  uevent: "DEVTYPE=wlan\nINTERFACE=wlan0\nIFINDEX=3\n",
   wireless: null,
+};
+
+/** A laptop's cellular modem, which has a `device` and no `wireless`. */
+export const MODEM = {
+  address: "8a:11:22:33:44:55\n",
+  device: null,
+  operstate: "up\n",
+  uevent: "DEVTYPE=wwan\nINTERFACE=wwan0\nIFINDEX=4\n",
 };
 
 /** The loopback and a WireGuard tunnel: no `device`, so no hardware. */
