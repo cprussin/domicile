@@ -50,6 +50,7 @@ fn Desktop() -> Element {
     let windows = use_windows();
     rsx! {
         main {
+            box_sizing: "border-box",
             display: "flex",
             gap: "8px",
             height: "100vh",

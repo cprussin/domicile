@@ -2,6 +2,9 @@
 
 Manganese's top bar: three columns of items over a scrim, and the context each item reads.
 
+Mounted in a shell of your own:
+[Take its parts](/docs/SHELL-FROM-MANGANESE.md#take-its-parts).
+
 ## Exports
 
 - `@domicile-desktop/manganese-bar/bar-context`

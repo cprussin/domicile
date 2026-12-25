@@ -153,7 +153,7 @@ export const options = defineOptions({
 // vite.config.ts
 import { shellBuild } from "@domicile-desktop/sdk-vite";
 import { defineConfig } from "vite";
-import { options } from "./src/options";
+import { options } from "./src/options.ts";
 
 const shell = shellBuild({
   entry: "src/index.tsx", // src/index.ts in JavaScript
@@ -171,6 +171,7 @@ export default defineConfig({
 // tsconfig.json
 {
   "compilerOptions": {
+    "allowImportingTsExtensions": true,
     "jsx": "react-jsx",
     "lib": ["esnext", "dom", "dom.iterable"],
     "module": "esnext",
@@ -345,6 +346,8 @@ domicile ./my-desktop/dist/shell.js
 - To publish to npm, build, then run `npm publish`. Keep `dist` in `files`: npm
   otherwise leaves out what git ignores. Anyone then runs it with
   `domicile my-desktop`.
+- `domicile my-desktop` keeps the version it first installed. To update, a user
+  names the new one: `domicile my-desktop@1.0.1`. Say so in your release notes.
 - `domicile github:me/my-desktop` runs a repository as it is committed. Commit
   `dist`, or name the source in `exports` instead of `domicile.shell` and
   Domicile builds it. The packages the source imports then go in

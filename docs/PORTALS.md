@@ -17,9 +17,15 @@ import { useWindows } from "@domicile-desktop/sdk-react/windows";
 
 const Desktop = () => (
   <>
-    {useWindows().map(({ appId }) => (
-      <app app-id={appId} key={appId} />
-    ))}
+    {useWindows()
+      .filter(({ parent }) => parent === undefined)
+      .map(({ appId }) => (
+        <app
+          app-id={appId}
+          key={appId}
+          style={{ height: "100%", inset: 0, position: "fixed", width: "100%" }}
+        />
+      ))}
     <PortalDialogs domicile={useDomicile()} />
   </>
 );
@@ -29,6 +35,9 @@ export const Shell = mount(Desktop);
 
 - `useDomicile()` reads the desktop from the `DomicileProvider` that `mount`
   puts around `Desktop`. Outside it, it throws.
+- It loads the component library's stylesheet, which restyles your whole page,
+  and its dialogs are dark until a `Provider` gives them the desktop's theme:
+  [With the component library](SHELL-DESKTOP-EVENTS.md#with-the-component-library).
 - It shows one dialog at a time, oldest first, over the app that asked.
 - Pass `holdKeyboard` to take the keyboard off your windows while a dialog is
   up. It is called with the dialog's screen, and the function it returns when
@@ -67,6 +76,7 @@ out:
 import { PortalDialogs } from "@domicile-desktop/manganese-portal-dialogs";
 import type { PortalDialogProps } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import { PortalAnswer, PortalKind } from "@domicile-desktop/sdk/portal";
+import { useDomicile } from "@domicile-desktop/sdk-react/domicile-provider";
 
 const Ask = ({
   answer,
@@ -98,8 +108,9 @@ To draw every dialog yourself, use `usePortalRequests(domicile)` from
 `@domicile-desktop/sdk-react/portals`. It has no UI and no component library:
 
 ```tsx
-import { usePortalRequests } from "@domicile-desktop/sdk-react/portals";
 import { PortalAnswer, PortalKind } from "@domicile-desktop/sdk/portal";
+import { useDomicile } from "@domicile-desktop/sdk-react/domicile-provider";
+import { usePortalRequests } from "@domicile-desktop/sdk-react/portals";
 
 const Dialogs = () =>
   usePortalRequests(useDomicile()).map((request) =>
@@ -543,7 +554,7 @@ One request channel carries all dialogs. Each interface's backend builds on it.
 
 The shell records the screen itself, not through a portal. `domicile
 screen-record`, the Screen Record launcher entry and the SDK's
-`desktop().capture.screenRecord()` all send the `screen_record` system call
+`domicile.capture.screenRecord()` all send the `screen_record` system call
 (`portals::recording::for_the_shell`).
 
 - **The picker is the screen cast one.** Asked as `SHELL_APP_ID` for one

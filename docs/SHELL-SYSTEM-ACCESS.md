@@ -44,6 +44,45 @@ export const Shell = (root, domicile) => {
 
 <!-- /tabs -->
 
+Run a program and read what it printed:
+
+```ts
+const ran = await domicile.processes.run(["uname", "-r"]);
+ran.match({
+  Err: (error) => console.error("could not start uname", error),
+  Ok: ({ code, stdout }) => console.log(code, stdout),
+});
+```
+
+Call a D-Bus method, here one that shows a notification:
+
+```ts
+import { Bus } from "@domicile-desktop/sdk/system"; // 0 is Session, 1 is System
+
+const sent = await domicile.dbus.call({
+  bus: Bus.Session,
+  destination: "org.freedesktop.Notifications",
+  path: "/org/freedesktop/Notifications",
+  interface: "org.freedesktop.Notifications",
+  member: "Notify",
+  signature: "susssasa{sv}i",
+  body: [
+    "Notes", // s
+    0, // u
+    "", // s
+    "Saved", // s
+    "notes.txt is saved", // s
+    [], // as
+    { urgency: { signature: "y", value: 1 } }, // a{sv}
+    5000, // i
+  ],
+});
+sent.match({
+  Err: (error) => console.error("no notification", error),
+  Ok: ({ body }) => console.log("notification", body[0]),
+});
+```
+
 - Each call resolves a `Result<T, SystemError>`. A process's output and a
   watch's changes are `ReadableStream`s. The SDK's types are the reference.
 - Don't make `Shell` itself `async`: the desktop is blank until its first
@@ -54,8 +93,10 @@ export const Shell = (root, domicile) => {
   their `/sys/class` names (`sound`, `power_supply`). `files.watch()` can't
   hear those under `/sys`.
 - `dbus.call()` and `dbus.match()` reach the session and system buses. A body is
-  JSON read against its D-Bus signature; `domicile_host::dbus_json` documents
-  the mapping.
+  an array with one value for each complete type in its D-Bus signature:
+  numbers, booleans and strings as they are, `a{…}` an object, other arrays and
+  structures an array, and `v` a `{ signature, value }`. A file descriptor
+  (`h`) can't be sent.
 - `apps.installed()` lists the applications installed on the desk, from the
   desktop entries in its XDG data directories, each with the argv that starts
   it (in the desk's terminal for a `Terminal` one). `apps.openers(path)` names

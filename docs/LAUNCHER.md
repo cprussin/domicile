@@ -15,8 +15,9 @@ changes.
 { "files": { "omit": ["*/*", "!Scratch/*"] } }
 ```
 
-- Patterns are globs relative to your home directory, with gitignore rules: `*`
-  stops at `/`, `**` does not, `!` re-includes, and the last match wins.
+- Patterns are globs relative to your home directory: `*` stops at `/`, `**`
+  does not, `!` re-includes, and the last match wins. A name alone matches only
+  in the home directory, unlike in a `.gitignore`: write `**/node_modules`.
 - The default is `["**/.*"]`, which hides dotfiles at any depth. Setting
   `files.omit` replaces the default.
 - An omitted directory is not walked or watched, so `!` cannot re-include
@@ -89,6 +90,8 @@ The empty box's hint names a few `!` tags. Manganese's `launcherHint` option
 replaces it, for a desktop whose launcher opens other things:
 
 ```tsx
+import { runManganese } from "@domicile-desktop/manganese";
+
 export const Shell = runManganese({ launcherHint: "Open a chapter or Docs" });
 ```
 
@@ -98,6 +101,8 @@ Manganese's `applications.bookmarks` option adds web pages to the launcher.
 Selecting one opens it as a browser window in the shell.
 
 ```tsx
+import { runManganese } from "@domicile-desktop/manganese";
+
 export const Shell = runManganese({
   applications: {
     bookmarks: [
