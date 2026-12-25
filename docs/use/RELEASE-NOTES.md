@@ -253,6 +253,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Casting to a TV from Intel Haswell graphics, such as a Surface Pro 3, shows video instead of a blank screen.
 - Sharing an app's window or a monitor in a browser call no longer adds a "Screen cast sound" microphone, which the call could switch to and mute you.
 - Starting a new share no longer hangs every dialog.
+- Sharing or recording part of a window keeps showing the part you picked when the window moves to a monitor with another scale.
 - Closing a browser window while you pick what to share or screenshot no longer picks a different window.
 - Sharing part of a window shares the part you picked.
 - Picking one window to share with an app that takes several no longer shares the whole desk too.
