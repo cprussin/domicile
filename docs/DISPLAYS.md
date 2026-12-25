@@ -444,9 +444,9 @@ light. So a monitor driven in HDR:
   instead: `domicile_displays_set_color_matrix` → `FrameSinkBroker.SetColorMatrix`
   → `ui::Compositor::SetDisplayColorMatrix` on the browser window showing it.
   Viz applies it to the finished frame in linear light (patches `0217` and
-  `0440`), so a `backdrop-filter` reads the page's own colors. Each gain
-  is the ramp's raised to 2.2, so the night light looks the same in HDR as
-  in SDR.
+  `0440`), unclamped, so highlights and wide colors stay and a
+  `backdrop-filter` reads the page's own colors. Each gain is the ramp's
+  raised to 2.2, so the night light looks the same in HDR as in SDR.
 - refuses `wlr-gamma-control` clients with `failed`, since their ramps assume
   SDR. A client holding a monitor when it goes into HDR is let go the same way.
 - Every other monitor draws through the identity matrix, so leaving HDR

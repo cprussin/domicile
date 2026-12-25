@@ -22,7 +22,7 @@ job builds it on `crux`.
  2 files changed, 36 insertions(+)
 
 diff --git a/components/viz/service/display/skia_renderer.cc b/components/viz/service/display/skia_renderer.cc
-index 4ac00d2..b629c3f 100644
+index 46073cf..d76275d 100644
 --- a/components/viz/service/display/skia_renderer.cc
 +++ b/components/viz/service/display/skia_renderer.cc
 @@ -1595,6 +1595,15 @@ void SkiaRenderer::BeginDrawingRenderPass(
