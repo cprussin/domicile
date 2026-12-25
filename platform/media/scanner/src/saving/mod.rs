@@ -97,6 +97,10 @@ pub enum SaveError {
     Jpeg(#[from] BadJpeg),
     #[error(transparent)]
     Text(#[from] BadReading),
+    #[error("Tesseract, which reads the text, is not installed")]
+    NoReader,
+    #[error("Tesseract has no data for the language the text is in")]
+    NoLanguage,
     #[error("one page goes in a file of this format, and {0} were asked for")]
     Pages(usize),
 }
@@ -111,9 +115,13 @@ impl SaveError {
                 }
                 _ => Trouble::Other,
             },
-            Self::Picture(_) | Self::Image(_) | Self::Jpeg(_) | Self::Text(_) | Self::Pages(_) => {
-                Trouble::Other
-            }
+            Self::Picture(_)
+            | Self::Image(_)
+            | Self::Jpeg(_)
+            | Self::Text(_)
+            | Self::NoReader
+            | Self::NoLanguage
+            | Self::Pages(_) => Trouble::Other,
         }
     }
 }
@@ -148,7 +156,15 @@ impl Saver {
             let made: Result<Vec<_>, SaveError> = file
                 .pages
                 .iter()
-                .map(|page| Ok((self.ready(page, making)?, self.text(page, making)?.1)))
+                .map(|page| {
+                    let ready = self.ready(page, making)?;
+                    let (read, text) = self.text(page, making)?;
+                    match (making.format, read) {
+                        (Format::Text, TextRead::NoReader) => Err(SaveError::NoReader),
+                        (Format::Text, TextRead::NoLanguage) => Err(SaveError::NoLanguage),
+                        _ => Ok((ready, text)),
+                    }
+                })
                 .collect();
             pages.push(made?);
         }
