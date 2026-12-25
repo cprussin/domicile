@@ -125,7 +125,10 @@ impl DomicileCompositor {
         toplevel: &ToplevelSurface,
         size: (f64, f64),
     ) {
-        self.unannounced.remove(app_id);
+        let requests = self
+            .unannounced
+            .remove(app_id)
+            .expect("a window is announced once");
         self.presentations.appeared(app_id);
         // Before the chromes hear of it, so they hear it held first.
         self.agents_window_appeared(app_id, toplevel.wl_surface());
@@ -146,6 +149,9 @@ impl DomicileCompositor {
         info!(%app_id, ?mapped, "toplevel drew -> app_appeared");
         for message in announce {
             self.hub.broadcast(message);
+        }
+        for request in requests {
+            self.hub.outbound.window_request(app_id.to_owned(), request);
         }
     }
 
