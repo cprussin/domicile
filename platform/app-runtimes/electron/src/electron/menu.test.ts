@@ -142,6 +142,21 @@ describe("Menu.buildFromTemplate", () => {
     });
   });
 
+  it("names a shifted character's key with Shift, as Electron reads it", () => {
+    const { Menu, model } = setUp();
+
+    const menu = Menu.buildFromTemplate([
+      { accelerator: "CmdOrCtrl+?", label: "Shortcuts" },
+      { accelerator: "Ctrl++", label: "Zoom In" },
+    ]);
+
+    expect(model(menu).map(({ accelerator }) => accelerator)).toEqual([
+      "CmdOrCtrl+Shift+/",
+      "Ctrl++",
+    ]);
+    expect(menu.items[0]?.accelerator).toBe("CmdOrCtrl+?");
+  });
+
   it("draws an item whose role Electron has not, and runs its click, as Electron does", () => {
     const { Menu, model } = setUp();
     const clicked: string[] = [];
@@ -262,6 +277,20 @@ describe("a click", () => {
 
     expect(did).toEqual(["quit"]);
     expect(clicked).toEqual(["help"]);
+  });
+
+  it("runs a hidden item, whose keys work, but not a disabled one", () => {
+    const { click, did, Menu, model } = setUp();
+    const menu = Menu.buildFromTemplate([
+      { role: "copy", visible: false },
+      { enabled: false, role: "quit" },
+    ]);
+
+    for (const { id } of model(menu)) {
+      click(menu, id);
+    }
+
+    expect(did).toEqual(["copy"]);
   });
 
   it("finds an item in a submenu", () => {

@@ -761,13 +761,16 @@ the shell draws under the window's tab.
 its entries with mnemonics found, hidden ones left out and accelerators
 parsed (with a `label` such as `Ctrl+Shift+N` to show). `acceleratedBy` finds
 the entry a `domicile-guest-keydown` runs, and `openedByMnemonic` the menu Alt
-and a letter open.
+and a letter open. Give `acceleratedBy` the entries
+`@domicile-desktop/sdk/app-menu-shortcuts` reads: a hidden entry's accelerator
+runs it too, as in Electron.
 
 <!-- tab: React -->
 
 ```tsx
 import { useDomicile } from "@domicile-desktop/sdk-react/domicile-provider";
 import { acceleratedBy, appMenu } from "@domicile-desktop/sdk/app-menu";
+import { appMenuShortcuts } from "@domicile-desktop/sdk/app-menu-shortcuts";
 import { type RefObject, useEffect, useMemo } from "react";
 
 const AppMenu = ({
@@ -781,17 +784,18 @@ const AppMenu = ({
 }) => {
   const { browser } = useDomicile();
   const entries = useMemo(() => appMenu(menu), [menu]);
+  const shortcuts = useMemo(() => appMenuShortcuts(menu), [menu]);
   useEffect(() => {
     const element = view.current;
     const run = (event: KeyboardEvent) => {
-      const entry = acceleratedBy(entries, event);
+      const entry = acceleratedBy(shortcuts, event);
       if (entry !== undefined) {
         browser.clickMenu(id, entry.id);
       }
     };
     element?.addEventListener("domicile-guest-keydown", run);
     return () => element?.removeEventListener("domicile-guest-keydown", run);
-  }, [browser, entries, id, view]);
+  }, [browser, id, shortcuts, view]);
   return (
     <MenuBar
       entries={entries}
@@ -805,15 +809,17 @@ const AppMenu = ({
 
 ```js
 import { acceleratedBy, appMenu } from "@domicile-desktop/sdk/app-menu";
+import { appMenuShortcuts } from "@domicile-desktop/sdk/app-menu-shortcuts";
 
 for (const window of domicile.browser.windows ?? []) {
   if (window.menu !== undefined && window.menuBarVisible) {
     const entries = appMenu(window.menu);
+    const shortcuts = appMenuShortcuts(window.menu);
     drawMenuBar(window.id, entries, (entry) => {
       domicile.browser.clickMenu(window.id, entry.id);
     });
     viewOf(window.id).addEventListener("domicile-guest-keydown", (event) => {
-      const entry = acceleratedBy(entries, event);
+      const entry = acceleratedBy(shortcuts, event);
       if (entry !== undefined) {
         domicile.browser.clickMenu(window.id, entry.id);
       }
