@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import type { Plugin, Rollup } from "vite";
 
 import type { ModuleOwner, OwnerOf } from "../module-owners";
-import type { Attribution, Unit } from "./attribution";
+import type { Attribution, Stretches, Unit } from "./attribution";
 import { NO_UNIT, SANDBOX_UNIT } from "./attribution";
 import { stretchesOf } from "./stretches";
 
@@ -107,10 +107,12 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
         const files = Object.fromEntries(
           chunks.map((chunk) => [
             chunk.fileName,
-            stretchesOf(
-              mappingsOf(chunk),
-              sourceUnits(chunk, dir ?? "", unitOf),
-            ),
+            chunk.map === null
+              ? unmappedStretches(chunk, unitOf)
+              : stretchesOf(
+                  chunk.map.mappings,
+                  sourceUnits(chunk, dir ?? "", unitOf),
+                ),
           ]),
         );
         const holder = chunks.find(({ moduleIds }) =>
@@ -284,13 +286,24 @@ export const prependLines = (
   }
 };
 
-const mappingsOf = ({ fileName, map }: Rollup.OutputChunk): string => {
-  if (map === null) {
+/**
+ * The stretches of a chunk with no map, which has no package's text in it: the
+ * bundler's own helpers, or only imports of other chunks.
+ */
+const unmappedStretches = (
+  { fileName, modules }: Rollup.OutputChunk,
+  unitOf: (id: string) => number,
+): Stretches => {
+  const written = Object.entries(modules).filter(
+    ([, { renderedLength }]) => renderedLength > 0,
+  );
+  if (written.some(([id]) => unitOf(id) !== SANDBOX_UNIT)) {
     throw new Error(
       `domicile-sandbox: ${fileName} has no source map, which says whose code is where`,
     );
+  } else {
+    return written.length === 0 ? [] : [1, 1, SANDBOX_UNIT];
   }
-  return map.mappings;
 };
 
 /** The unit of each source of `chunk`'s map, by its index there. */

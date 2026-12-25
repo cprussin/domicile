@@ -183,6 +183,27 @@ describe("a shell build's sandbox", () => {
     expect(unitWith(module, "in-index")).toMatchObject({ unlimited: true });
   });
 
+  it("builds a shell that loads parts of itself later", async () => {
+    const { module } = await built({
+      ...project,
+      "src/index.ts": 'export const Shell = () => import("./late");\n',
+      "src/late.ts":
+        'export const later = () => Promise.all([import("./one"), import("./two")]);\n',
+      "src/one.ts":
+        'import { shared } from "./shared";\nexport const one = shared;\n',
+      "src/shared.ts": 'export const shared = () => log("in-shared");\n',
+      "src/two.ts":
+        'import { shared } from "./shared";\nexport const two = () => shared;\n',
+    });
+
+    // The bundler's helpers get a file of their own, with no source in it.
+    const { files } = attributionIn(module);
+    const [helper = ""] = Object.keys(files).filter((file) =>
+      /^assets\/preload-helper-/u.test(file),
+    );
+    expect(unitAt(files[helper] ?? [], 1, 1)).toBe(SANDBOX_UNIT);
+  });
+
   it("writes no map when the build asks for none", async () => {
     const { module, names } = await built(project, { sourcemap: false });
 
