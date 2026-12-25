@@ -748,6 +748,24 @@ describe(mountPage, () => {
         ]);
       });
 
+      it("drops the marks GTK puts before an access key", async () => {
+        await choose({
+          accept_label: "_Import",
+          choices: [
+            {
+              id: "mode",
+              initial: "a",
+              label: "_Scan__mode",
+              options: [{ id: "a", label: "_All pages" }],
+            },
+          ],
+        });
+        expect(screen.getByRole("button", { name: "Import" })).toBeVisible();
+        expect(
+          screen.getByRole("combobox", { name: "Scan_mode" }),
+        ).toHaveTextContent("All pages");
+      });
+
       it("lets a shell see a folder the user picks", async () => {
         await askForFolder("Pictures for your desktop");
         expect(

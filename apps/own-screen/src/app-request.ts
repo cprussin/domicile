@@ -48,9 +48,16 @@ export type Devices = z.infer<typeof devicesSchema>;
 
 const text = z.string().transform(plainText);
 
-const optionalText = text
-  .nullish()
-  .transform((value) => (value === "" || value === null ? undefined : value));
+const unlessEmpty = (value: string | null | undefined) =>
+  value === "" || value === null ? undefined : value;
+
+const optionalText = text.nullish().transform(unlessEmpty);
+
+/**
+ * A GTK label: `_` marks the next letter as the access key, and `__` is a
+ * literal `_`. The SDK drops the marks from a shell's requests the same way.
+ */
+const label = text.transform((marked) => marked.replaceAll(/_(.)/gsu, "$1"));
 
 const optional = <Schema extends z.ZodType>(schema: Schema) =>
   schema.nullish().transform((value) => value ?? undefined);
@@ -100,13 +107,13 @@ const offerSchema = z.object({
 /** An application's file dialog, as `useFileChooser` takes it. */
 const fileChooserSchema = z
   .object({
-    accept_label: optionalText,
+    accept_label: label.nullish().transform(unlessEmpty),
     choices: z.array(
       z.object({
         id: z.string(),
         initial: z.string(),
-        label: text,
-        options: z.array(z.object({ id: z.string(), label: text })),
+        label,
+        options: z.array(z.object({ id: z.string(), label })),
       }),
     ),
     current_filter: optional(z.int()),
