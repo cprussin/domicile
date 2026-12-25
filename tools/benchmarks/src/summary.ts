@@ -121,6 +121,8 @@ const runSchema = z.object({
   browsers: z.record(z.string(), z.string()).optional(),
   /** Clock reads that made a system call in one `date`: 0 on the vDSO. */
   clockSyscalls: z.number().int().optional(),
+  /** Whether Domicile logged windows and input at debug as the apps started. */
+  focusLog: z.boolean().optional(),
   /** The guest kernel's clock source. */
   clocksource: z.string().optional(),
   /** The commit the run's code came from. */
@@ -555,6 +557,8 @@ export type Row = {
   othersVideo?: number | null;
   /** Runs whose clock reads made a system call, or weren't checked. */
   clockSyscalls: number;
+  /** Runs that logged Domicile's focus at debug as the apps started. */
+  focusLogged: number;
   /** The branches or tags its runs' workflow ran from, other than main. */
   otherRefs: string[];
   /** Runs whose animation callbacks ran faster than the output refreshes. */
@@ -1016,6 +1020,7 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
             }
           : {}),
         clockSyscalls: group.filter((run) => run.clockSyscalls !== 0).length,
+        focusLogged: group.filter((run) => run.focusLog === true).length,
         cpuHoldsHarness: group.some((run) => !harnessRead(run)),
         darkPages: [
           ...new Set(
@@ -2601,6 +2606,16 @@ const unpublishable = (
             .join(
               ", ",
             )}): kvm-clock without a stable TSC, so CPU counts how often a program reads the clock.`,
+        ]
+      : []),
+    ...(rows.some((row) => row.focusLogged > 0)
+      ? [
+          `A run logged Domicile's windows and input at debug as its apps started (${rows
+            .filter((row) => row.focusLogged > 0)
+            .map((row) => `${row.desktop} ${row.workload}`)
+            .join(
+              ", ",
+            )}): a diagnostic (\`BENCH_FOCUS_LOG\`), whose extra logging lands in Domicile's timed launches.`,
         ]
       : []),
     ...(varied.length > 0

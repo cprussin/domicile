@@ -22,6 +22,10 @@ RUN = int(os.environ["BENCH_RUN"])
 WAIT = dt.timedelta(seconds=300)
 SETTLE_SECONDS = int(os.environ.get("BENCH_SETTLE_SECONDS", "120"))
 WINDOW_SECONDS = int(os.environ.get("BENCH_WINDOW_SECONDS", "300"))
+# Whether Domicile logs windows and input at debug while the apps start
+# (`focus_log`): a diagnostic, never set on a night to publish, as it costs
+# Domicile's launches extra logging. The run records it.
+FOCUS_LOG = os.environ.get("BENCH_FOCUS_LOG") == "1"
 INTERVAL_SECONDS = 10
 SCREENSHOT_SETTLE_SECONDS = 30
 # src/summary.ts's workloadApps names the same apps: keep the two alike.
@@ -567,14 +571,22 @@ def start_slack():
     started = in_the_session(DESKTOP["slack"], "/tmp/slack.log")
     # Until it has loaded, however long that takes: a slow launch is timed
     # as it is.
+    # The screen the wait saw, kept: reading it again could miss it for a
+    # moment (a slow DevTools answer on a busy VM), which failed a run once.
+    seen = []
+
+    def first_screen(_):
+        screen = one_first_screen()
+        if screen is not None:
+            seen.append(screen)
+        return screen is not None
+
     try:
-        retry(lambda _: one_first_screen() is not None, timeout=WAIT)
+        retry(first_screen, timeout=WAIT)
     except Exception:
         print(masked(f"Slack's first-run screen didn't load: {cdp_urls()}"))
         raise
-    screen = one_first_screen()
-    if screen is None:
-        raise RuntimeError(masked(f"Slack's first-run screen went away as it was read: {cdp_urls()}"))
+    screen = seen[-1]
     ended = on_page(screen, LOAD_ENDED)
     RAW["slackFirstScreen"] = {"started": started, "loadEnded": ended}
     MEASURED["slackFirstScreenSeconds"] = round(ended - started, 2)
@@ -2099,10 +2111,11 @@ def focus_log():
     for shell in [t for t in json.loads(cdp_targets(9222)) if t.get("url", "").startswith("domicile://shell")]:
         state = evaluate(shell, "[document.hasFocus(), document.activeElement?.localName ?? null]")
         print(f"the shell's page: hasFocus, activeElement = {state}")
-    print(machine.execute(
+    print("\n".join(masked_lines(machine.execute(
         "grep -aE 'SetFocused|took focus|active|keyboard|focus' /tmp/desktop.log"
-        " | grep -v 'chrome client' | tail -80 | cut -c1-240")[1])
-    machine.succeed(session_command(["domicile", "set-log-level", "--reset"]))
+        " | grep -v 'chrome client' | tail -80")[1], 240)))
+    if FOCUS_LOG:
+        machine.succeed(session_command(["domicile", "set-log-level", "--reset"]))
 
 
 def measure():
@@ -2342,10 +2355,13 @@ try:
     if WORKLOAD == "overview":
         overview_trace()
     else:
-        if DESKTOP["engineBuild"] is not None and WORKLOADS[WORKLOAD]:
+        if FOCUS_LOG and DESKTOP["engineBuild"] is not None and WORKLOADS[WORKLOAD]:
             # Domicile's windows and input logged while the apps start, so
             # a page that never gets the keyboard says why; set back before
-            # the window (see `focus_log`).
+            # the window (see `focus_log`). Only when asked for
+            # (`FOCUS_LOG`): it lowers every engine process's log floor to
+            # INFO, extra work inside Domicile's timed launches that the
+            # others don't do.
             machine.succeed(session_command(["domicile", "set-log-level", "debug", "windows", "input"]))
         for app in WORKLOADS[WORKLOAD]:
             timed_step(f"launch {app}", STARTS[app])
@@ -2473,6 +2489,7 @@ try:
             if "editor" in WORKLOADS[WORKLOAD]
             else [],
             "focus": FOCUS,
+            "focusLog": FOCUS_LOG,
             # Which attempt of the workflow's run: results from two attempts
             # aren't one night's comparison.
             **({"attempt": int(os.environ["GITHUB_RUN_ATTEMPT"])} if "GITHUB_RUN_ATTEMPT" in os.environ else {}),

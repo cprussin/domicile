@@ -147,7 +147,11 @@ editor side by side. The log prints the resulting `get-tree`.
   desktop's own traffic in the window too (manganese's wallpaper photos
   are downloaded at login, before it).
 - Which apps' pages have the keyboard, before and after the window
-  (`focus`): a focused page blinks a caret and draws focus rings.
+  (`focus`): a focused page blinks a caret and draws focus rings. With
+  `BENCH_FOCUS_LOG=1` (a diagnostic the workflow never sets), Domicile also
+  logs its windows and input at debug while the apps start, which lowers
+  every engine process's log floor inside its timed launches; the run
+  records it (`focusLog`), and such results are not ones to publish.
 - Memory's peak and its growth from the window's first sample to its last,
   beside its median.
 - A screenshot before and after the window, taken in the session with the
@@ -544,8 +548,8 @@ still differs, and which way it leans:
   by the compositor too, and the browser's pages open in the running
   engine.
 - **Versions**, which way unmeasured: Domicile's engine is its own Chromium
-  fork, on a newer Chromium than nixpkgs' (on 2026-12-09, 161.0.8206.0, a
-  trunk build, against 158; see `platform/core/engine/CHROMIUM_VERSION`), and
+  fork, on a newer Chromium than nixpkgs' (on 2026-12-24, 162.0.8230.0, a
+  trunk build, against 159; see `platform/core/engine/CHROMIUM_VERSION`), and
   Slack and VSCodium run on it, while elsewhere they run on the Electron
   they bundle. The summary's Browsers column gives each app's Chromium, as
   its DevTools names it (Slack's and VSCodium's Electron as well), and its
@@ -710,7 +714,11 @@ still differs, and which way it leans:
   restarts a part (the engine's patches 0237, 0248, 0255, logged at the
   error level the engine runs at; patch 0314's lines are warnings, which
   it doesn't log; "starting the ... again"), as start-hyprland does when
-  it restarts a Hyprland that crashed. Hyprland is started by
+  it restarts a Hyprland that crashed. To notice a part that hangs rather
+  than crashes, Domicile's launcher asks the engine and the compositor a
+  question every 10 seconds (every 5 while one owes an answer), through
+  the window too: a little work no other desktop does at rest (against
+  Domicile), whose restart would be logged as above. Hyprland is started by
   start-hyprland, as Hyprland asks: started bare it draws a red warning
   for its first 15 seconds. Other desktops restart their parts too (KWin's
   wrapper restarts KWin, systemd restarts plasmashell), so the run also
