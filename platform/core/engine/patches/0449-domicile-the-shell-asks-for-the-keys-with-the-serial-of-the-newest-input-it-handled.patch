@@ -21,11 +21,14 @@ handled when it asked.
   the page's handlers run (DomicileHandledSerial). The shell's
   DomicileHost asks for the keys with it.
 
+Only a widget in the shell's process gets the newest serial. A site would
+learn from it how much the user clicks and types elsewhere.
+
 Pages without an owner number nothing and behave as upstream.
 ---
  components/input/render_widget_host_view_input.cc                             |  4 ++++
  components/input/render_widget_host_view_input.h                              |  3 +++
- components/input/render_widget_targeter.cc                                    |  8 ++++++++
+ components/input/render_widget_targeter.cc                                    | 13 +++++++++++++
  components/input/render_widget_targeter.h                                     |  2 ++
  content/browser/renderer_host/render_widget_host_view_base.cc                 |  4 ++++
  content/browser/renderer_host/render_widget_host_view_base.h                  |  1 +
@@ -35,7 +38,7 @@ Pages without an owner number nothing and behave as upstream.
  ui/latency/mojom/latency_info.mojom                                           |  4 ++++
  ui/latency/mojom/latency_info_mojom_traits.cc                                 | 16 ++++++++++++++++
  ui/latency/mojom/latency_info_mojom_traits.h                                  |  2 ++
- 12 files changed, 77 insertions(+), 4 deletions(-)
+ 12 files changed, 82 insertions(+), 4 deletions(-)
 
 diff --git a/components/input/render_widget_host_view_input.cc b/components/input/render_widget_host_view_input.cc
 index 2bf4781..7fd2819 100644
@@ -67,7 +70,7 @@ index 12fd276..b1958f0 100644
    // Stops flinging if a GSU event with momentum phase is sent to the renderer
    // but not consumed.
 diff --git a/components/input/render_widget_targeter.cc b/components/input/render_widget_targeter.cc
-index dfe28a5..fbce8ac 100644
+index dfe28a5..135ab38 100644
 --- a/components/input/render_widget_targeter.cc
 +++ b/components/input/render_widget_targeter.cc
 @@ -158,6 +158,11 @@ const ui::LatencyInfo& RenderWidgetTargeter::TargetingRequest::GetLatency()
@@ -92,6 +95,18 @@ index dfe28a5..fbce8ac 100644
      // Domicile: a press moves the focus only once its target is known, and
      // keys wait for it. It starts here and not as it joined the queue: a key
      // that waits ahead of it there would wait for it too, for good.
+@@ -854,6 +862,11 @@ void RenderWidgetTargeter::FoundTarget(
+         request->domicile_press->Landed(
+             target, resolved_location.value_or(gfx::PointF()));
+       }
++      // Domicile: a page other than the shell's is told nothing of the inputs
++      // before this one, which went to others.
++      if (!target || target->DomicileInputSerial() == 0) {
++        request->SetDomicileSerial(0);
++      }
+       delegate_->DispatchEventToTarget(
+           request->GetRootView(), target, request->GetEvent(),
+           request->GetLatency(), resolved_location);
 diff --git a/components/input/render_widget_targeter.h b/components/input/render_widget_targeter.h
 index cc1fa6a..54bd78e 100644
 --- a/components/input/render_widget_targeter.h

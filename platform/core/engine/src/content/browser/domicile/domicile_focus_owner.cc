@@ -266,8 +266,18 @@ scoped_refptr<DomicilePressInTurn> StartDomicilePressInTurn(
   return press;
 }
 
-uint64_t DomicileInputSerial(RenderWidgetHostImpl* root) {
-  DomicileFocusOwner* owner = DomicileFocusOwnerFor(root);
+uint64_t DomicileInputSerial(RenderWidgetHostImpl* widget) {
+  WebContentsImpl* contents = ContentsOf(widget);
+  if (!contents) {
+    return 0;
+  }
+  WebContentsImpl* page = contents->GetOutermostWebContents();
+  // By process, as a frame of another site is drawn in one of its own and
+  // could read it there.
+  if (widget->GetProcess() != page->GetPrimaryMainFrame()->GetProcess()) {
+    return 0;
+  }
+  DomicileFocusOwner* owner = GetDomicileFocusOwner(page);
   return owner ? owner->InputSerial() : 0;
 }
 

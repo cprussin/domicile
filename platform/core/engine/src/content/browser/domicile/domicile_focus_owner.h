@@ -36,10 +36,12 @@ using DomicilePressInTurn = base::RefCountedData<
 scoped_refptr<DomicilePressInTurn> StartDomicilePressInTurn(
     RenderWidgetHostImpl* root);
 
-// The newest serial the owner of the page `root` is in gave an input, or 0
-// for a page without one. Every input to the page carries it (ui::LatencyInfo
-// ::domicile_serial), so the shell's asks count the inputs before it.
-uint64_t DomicileInputSerial(RenderWidgetHostImpl* root);
+// The newest serial the owner of the page `widget` is in gave an input, or 0
+// for a page without one, and for a widget that isn't in the shell's process: a
+// site would learn from it how much the user clicks and types elsewhere. Every
+// input to the shell carries it (ui::LatencyInfo::domicile_serial), so the
+// shell's asks count the inputs before it.
+uint64_t DomicileInputSerial(RenderWidgetHostImpl* widget);
 
 // Whether a key arriving at `widget` now may go at once: nothing is ahead of
 // it. If not, the caller hands the key to DomicileKeyInTurn next.

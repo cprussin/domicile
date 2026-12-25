@@ -91,7 +91,7 @@ index 1e5ddcb..b63d055 100644
    size_t RegisteredViewCountForTesting() const;
    const gfx::PointF& mouse_down_post_transformed_coordinate_for_testing()
 diff --git a/components/input/render_widget_targeter.cc b/components/input/render_widget_targeter.cc
-index fbce8ac..d59a19b 100644
+index 135ab38..80705dc 100644
 --- a/components/input/render_widget_targeter.cc
 +++ b/components/input/render_widget_targeter.cc
 @@ -103,6 +103,10 @@ RenderWidgetTargeter::TargetingRequest::TargetingRequest(
