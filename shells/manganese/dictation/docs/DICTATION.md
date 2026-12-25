@@ -10,6 +10,9 @@ Meta+M up ──── `dictation stop` ──▶ `stop` ─ transcribing, text 
 
 - `create-dictation.ts` holds the state. The programs it runs are in
   [SPEECH.md](/docs/SPEECH.md).
+- `useDictation`'s `program`, an argv, runs in place of `domicile-speech` when
+  it isn't empty ([SPEECH.md](/docs/SPEECH.md#another-program)). Manganese
+  takes it from its `speech` option.
 - The pill says **Listening** only once the microphone's first samples come,
   and **Writing**, with the microphone off, after.
 - The window is the one with the keyboard at the press. If another window, a

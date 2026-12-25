@@ -42,7 +42,7 @@ describe(recordSpeech, () => {
       '{"kind":"listening"}\n{"kind":"text","text":"Hi."}\n',
     );
     const said: Speech[] = [];
-    const recording = recordSpeech(domicile, (speech) => said.push(speech));
+    const recording = recordSpeech(domicile, [], (speech) => said.push(speech));
     recording.stop();
     recording.cancel();
     await recording.ended;
@@ -57,10 +57,37 @@ describe(recordSpeech, () => {
     ]);
   });
 
-  it("rejects with what the program complained of", async () => {
+  it("runs the program it is given, each argument whole", async () => {
+    const { did, domicile } = desk("");
+    const program = ["my-speech", "--model", "small en"];
+    const recording = recordSpeech(domicile, program, () => undefined);
+    recording.cancel();
+    await recording.ended;
+    expect(did).toEqual([[program, { stdin: true }], "closed"]);
+  });
+
+  it.each([
+    ["text", '{"kind":"listening"}\n{"kind":"text","text":""}\n'],
+    ["not_downloaded", '{"kind":"not_downloaded","bytes":100}\n'],
+  ])("ends well after a %s line", async (_, stdout) => {
+    const recording = recordSpeech(desk(stdout).domicile, [], () => undefined);
+    await expect(recording.ended).resolves.toBeUndefined();
+  });
+
+  it("rejects a run that ends without saying what it heard", async () => {
+    const { domicile } = desk('{"kind":"listening"}\n');
+    const recording = recordSpeech(domicile, ["my-speech"], () => undefined);
+    await expect(recording.ended).rejects.toThrow(
+      "my-speech ended without saying what it heard",
+    );
+  });
+
+  it("rejects naming the program, with what it complained of", async () => {
     const { domicile } = desk("", 1, "parec did not start\n");
-    const recording = recordSpeech(domicile, () => undefined);
-    await expect(recording.ended).rejects.toThrow("parec did not start");
+    const recording = recordSpeech(domicile, ["my-speech"], () => undefined);
+    await expect(recording.ended).rejects.toThrow(
+      "my-speech failed: parec did not start",
+    );
   });
 });
 
