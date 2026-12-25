@@ -1530,6 +1530,24 @@ describe(App, () => {
       });
     });
 
+    it("says ad blocking differs from a read-only config, and resets it", async () => {
+      const { user } = await renderApp("Privacy", {
+        config: { browser: BROWSER },
+        writable: false,
+      });
+      await choose(user, "Block ads and trackers", "Strict");
+      await user.click(
+        await screen.findByRole("button", {
+          name: "Reset Block ads and trackers",
+        }),
+      );
+      await waitFor(() => {
+        expect(
+          screen.getByRole("combobox", { name: "Block ads and trackers" }),
+        ).toHaveTextContent("Standard");
+      });
+    });
+
     it("shows a private profile on strict, and writes nothing to keep it there", async () => {
       const { host, user } = await renderApp("Privacy", {
         config: {
