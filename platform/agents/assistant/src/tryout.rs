@@ -90,7 +90,9 @@ pub struct TryOut {
 enum Now {
     #[default]
     Free,
-    Running(Child),
+    /// A program, and the home it runs in, if that is its own: gone only once
+    /// the program is, as it can write there until then.
+    Running(Child, Option<Arc<TempDir>>),
     Ended,
 }
 
@@ -113,16 +115,16 @@ impl TryOut {
         self.now.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Takes `child` on, to be stopped with the rest.
-    fn holds(&self, child: Child) -> Result<(), String> {
+    /// Takes `child`, in `home`, on, to be stopped with the rest.
+    fn holds(&self, child: Child, home: Option<Arc<TempDir>>) -> Result<(), String> {
         let mut now = self.now();
         match *now {
             Now::Ended => {
-                stop(Now::Running(child));
+                stop(Now::Running(child, home));
                 Err(STOPPED.to_string())
             }
-            Now::Free | Now::Running(_) => {
-                *now = Now::Running(child);
+            Now::Free | Now::Running(..) => {
+                *now = Now::Running(child, home);
                 Ok(())
             }
         }
@@ -133,14 +135,14 @@ impl TryOut {
         let mut now = self.now();
         match *now {
             Now::Ended => Err(STOPPED.to_string()),
-            Now::Free | Now::Running(_) => Ok(std::mem::take(&mut *now)),
+            Now::Free | Now::Running(..) => Ok(std::mem::take(&mut *now)),
         }
     }
 
     /// Whether the desktop still runs.
     fn runs(&self) -> bool {
         match &mut *self.now() {
-            Now::Running(child) => matches!(child.try_wait(), Ok(None)),
+            Now::Running(child, _) => matches!(child.try_wait(), Ok(None)),
             Now::Free | Now::Ended => false,
         }
     }
@@ -160,7 +162,7 @@ impl TryOut {
             .map_err(broke)?;
         let says = Lines::of(child.stdout.take().expect("its stdout is piped"));
         let log = Lines::of(child.stderr.take().expect("its stderr is piped"));
-        self.holds(child)?;
+        self.holds(child, Some(Arc::clone(&home.dir)))?;
 
         let up = until(UP, || match says.find("domicile is up.") {
             Some(line) => Some(Some(line)),
@@ -215,12 +217,12 @@ impl Tries for TryOut {
             .spawn()
             .map_err(broke)?;
         let log = Lines::of(child.stderr.take().expect("its stderr is piped"));
-        self.holds(child)?;
+        self.holds(child, None)?;
         while self.runs() {
             thread::sleep(OFTEN);
         }
         match self.frees()? {
-            Now::Running(child) => how_it_went(child, &log),
+            Now::Running(child, _) => how_it_went(child, &log),
             Now::Free | Now::Ended => unreachable!("only `frees` lets go of what is held"),
         }
     }
@@ -232,7 +234,7 @@ fn how_it_went(mut child: Child, log: &Lines) -> Result<(), String> {
         Some(status) if status.success() => Ok(()),
         Some(_) => Err(log.why_not()),
         None => {
-            stop(Now::Running(child));
+            stop(Now::Running(child, None));
             Err("It took too long to answer.".to_string())
         }
     }
@@ -240,7 +242,7 @@ fn how_it_went(mut child: Child, log: &Lines) -> Result<(), String> {
 
 /// Stops the desktop, which ends all it started when asked nicely.
 fn stop(now: Now) {
-    let Now::Running(mut child) = now else {
+    let Now::Running(mut child, _home) = now else {
         return;
     };
     if matches!(child.try_wait(), Ok(None)) {
@@ -257,7 +259,7 @@ fn stop(now: Now) {
 
 /// The home of a desktop that is tried, and what runs in it.
 struct Home {
-    dir: TempDir,
+    dir: Arc<TempDir>,
     domicile: Domicile,
     cache: PathBuf,
     engine_args: String,
@@ -299,7 +301,7 @@ impl Home {
              \"--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1\""
         );
         Ok(Home {
-            dir,
+            dir: Arc::new(dir),
             domicile: Arc::clone(&tries.domicile),
             cache: tries.cache.clone(),
             engine_args,

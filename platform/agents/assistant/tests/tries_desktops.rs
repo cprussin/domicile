@@ -209,3 +209,19 @@ fn showing_a_desktop_tries_it_on_the_users_own_desk() {
         Err("error: no desktop is running here".into())
     );
 }
+
+/// An engine writes its history as it ends.
+#[test]
+fn nothing_a_desktop_writes_as_it_ends_is_left_behind() {
+    let (dir, tries) = domicile(
+        &format!("trap 'mkdir -p $HOME/late; exit' TERM; {UP}; while :; do sleep 0.05; done"),
+        "true",
+    );
+    tries.try_out(&harbor()).unwrap();
+    let env = std::fs::read_to_string(dir.path().join("env")).unwrap();
+    let home = env
+        .lines()
+        .find_map(|line| line.strip_prefix("HOME="))
+        .expect("it has a home");
+    assert!(!PathBuf::from(home).exists());
+}
