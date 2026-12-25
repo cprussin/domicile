@@ -10,6 +10,7 @@
 
 #include "base/types/expected.h"
 #include "components/domicile/common/written_lines.h"
+#include "url/gurl.h"
 #include "url/origin.h"
 
 namespace domicile {
@@ -39,7 +40,16 @@ struct PermissionUse {
 
   wire::Permission permission;
   std::optional<url::Origin> site;
+  // Whether the page is at an address with no origin to go by, as one on an
+  // Electron app's own scheme can be. `site` is then opaque, and may count as
+  // coming from the website that sent the page there.
+  bool has_no_site = false;
 };
+
+// Reading the frame at `url`, of `origin`, and clicking in it.
+PermissionUse ReadingFrame(const GURL& url,
+                           const url::Origin& origin,
+                           bool is_main_frame);
 
 // What `package` may use before the compositor says what the user allowed:
 // what needs no answer of theirs.

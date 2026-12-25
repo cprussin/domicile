@@ -10,6 +10,7 @@
 #include "components/domicile/browser/app_roots.h"
 #include "components/domicile/common/domicile_scheme.h"
 #include "url/gurl.h"
+#include "url/scheme_host_port.h"
 #include "url/url_constants.h"
 
 namespace domicile {
@@ -84,6 +85,38 @@ bool Holds(const std::optional<std::vector<wire::Permission>>& permissions,
                                &wire::ListedSite::site);
 }
 
+// extension_misc::kPdfExtensionId, which no component may include.
+constexpr char kPdfViewer[] = "mhjfbmdgcfjbbpaeojofohoefgiehjai";
+
+// What a shell needs besides kSignedInPages to read `use`'s page and click in
+// it, for one that is no website. A local file is one of the user's files. An
+// app's window and an extension's page do what the user can: Settings can start
+// any program, and a password manager shows what it keeps. An opaque origin
+// counts as where it came from, and as an app's when that is unknown.
+std::optional<wire::Permission> AlsoNeeded(
+    const std::optional<wire::ShellPackage>& package,
+    const PermissionUse& use) {
+  if (use.permission != wire::Permission::kSignedInPages ||
+      !use.site.has_value()) {
+    return std::nullopt;
+  }
+  const url::SchemeHostPort& from =
+      use.site->GetTupleOrPrecursorTupleIfOpaque();
+  if (from.scheme() == url::kFileScheme) {
+    return wire::Permission::kFiles;
+  }
+  const bool is_web = !use.has_no_site && (from.scheme() == url::kHttpsScheme ||
+                                           from.scheme() == url::kHttpScheme);
+  // A website's PDF is shown in a frame of the viewer's.
+  const bool is_pdf_viewer =
+      from.scheme() == "chrome-extension" && from.host() == kPdfViewer;
+  // Domicile's own shells show hints in every window.
+  if (is_web || is_pdf_viewer || package->bundled.value_or(false)) {
+    return std::nullopt;
+  }
+  return wire::Permission::kPrograms;
+}
+
 // `use` as a refusal names it.
 std::string NameOfUse(const PermissionUse& use) {
   const std::string name =
@@ -102,6 +135,23 @@ PermissionUse::PermissionUse(wire::Permission permission, url::Origin site)
 PermissionUse::PermissionUse(const PermissionUse&) = default;
 PermissionUse& PermissionUse::operator=(const PermissionUse&) = default;
 PermissionUse::~PermissionUse() = default;
+
+PermissionUse ReadingFrame(const GURL& url,
+                           const url::Origin& origin,
+                           bool is_main_frame) {
+  PermissionUse use(wire::Permission::kSignedInPages, origin);
+  // These have the origin of the page that made them. A frame that has loaded
+  // nothing yet has no address.
+  const bool has_its_makers_origin =
+      url.is_empty() || url.SchemeIs(url::kAboutScheme) ||
+      url.SchemeIs(url::kDataScheme) || url.SchemeIs(url::kBlobScheme);
+  // An app's page that a site opened names that site in its opaque origin, and
+  // so does a window the page opens. Nothing above a main frame tells the two
+  // apart.
+  use.has_no_site = !url.IsStandard() && (!has_its_makers_origin ||
+                                          (is_main_frame && origin.opaque()));
+  return use;
+}
 
 base::expected<wire::ShellPackage, std::string> ShellPackageListing(
     wire::ShellPackage package,
@@ -181,6 +231,9 @@ std::optional<std::string> ShellRefusal(
     return base::StrCat({package->spec, " has not been allowed ",
                          NameOfUse(use),
                          " by the user; domicile.permissions.ask() asks them"});
+  }
+  if (const std::optional<wire::Permission> also = AlsoNeeded(package, use)) {
+    return ShellRefusal(package, allowed, *also);
   }
   return std::nullopt;
 }

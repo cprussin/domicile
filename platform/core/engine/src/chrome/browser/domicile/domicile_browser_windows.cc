@@ -2072,8 +2072,9 @@ class BrowserWindowsService final
   // another site's.
   bool MayReadFrame(content::RenderFrameHost& frame) {
     return ShellIsTold(render_frame_host(),
-                       PermissionUse(wire::Permission::kSignedInPages,
-                                     frame.GetLastCommittedOrigin()));
+                       ReadingFrame(frame.GetLastCommittedURL(),
+                                    frame.GetLastCommittedOrigin(),
+                                    !frame.GetParent()));
   }
 
   void CountMatches(const std::string& id,

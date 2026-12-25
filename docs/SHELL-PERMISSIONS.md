@@ -81,6 +81,9 @@ These allow nearly everything. Use one only when no other covers the call:
 
 ### One site at a time
 
+It covers websites alone. Reading and clicking in a page of a local file needs
+`files` too, and in an app's or an extension's needs `programs`.
+
 `signed-in-pages` in `permissions` is for every website. For a few, list each in
 `sites` instead:
 

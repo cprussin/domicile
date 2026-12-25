@@ -1662,9 +1662,10 @@ bool WebViewGuest::ShellMay(wire::Permission permission) const {
 
 PermissionUse WebViewGuest::ReadingThePage() const {
   CHECK(guest_contents_);
-  return PermissionUse(
-      wire::Permission::kSignedInPages,
-      guest_contents_->GetPrimaryMainFrame()->GetLastCommittedOrigin());
+  const content::RenderFrameHost& page =
+      *guest_contents_->GetPrimaryMainFrame();
+  return ReadingFrame(page.GetLastCommittedURL(),
+                      page.GetLastCommittedOrigin(), /*is_main_frame=*/true);
 }
 
 bool WebViewGuest::MayReadEveryFrame() const {
@@ -1674,8 +1675,9 @@ bool WebViewGuest::MayReadEveryFrame() const {
   // back/forward cache too.
   guest_contents_->GetPrimaryMainFrame()->ForEachRenderFrameHost(
       [this, &may](content::RenderFrameHost* frame) {
-        may = may && may_.Run(PermissionUse(wire::Permission::kSignedInPages,
-                                            frame->GetLastCommittedOrigin()));
+        may = may && may_.Run(ReadingFrame(frame->GetLastCommittedURL(),
+                                           frame->GetLastCommittedOrigin(),
+                                           !frame->GetParent()));
       });
   return may;
 }

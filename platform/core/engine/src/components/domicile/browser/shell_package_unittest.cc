@@ -12,6 +12,7 @@
 #include "testing/gtest/include/gtest/gtest.h"
 #include "url/gurl.h"
 #include "url/origin.h"
+#include "url/url_util.h"
 
 namespace domicile {
 namespace {
@@ -184,6 +185,96 @@ TEST(ShellPackageTest, APermissionForEverySiteIsOneForEach) {
               std::nullopt)
         << page;
   }
+}
+
+TEST(ShellPackageTest, EverySiteIsNoFileNoAppAndNoExtension) {
+  // As ChromeContentClient does: an unknown scheme's origin is opaque.
+  url::ScopedSchemeRegistryForTests registry;
+  url::AddStandardScheme(kDomicileScheme, url::SCHEME_WITH_HOST);
+  url::AddStandardScheme("chrome-extension", url::SCHEME_WITH_HOST);
+  constexpr char kFile[] = "file:///home/user/.ssh/id_ed25519";
+  constexpr char kApp[] = "domicile://app-3f34b27d8967e876d882c16c62df92be/";
+  const auto listed = ShellPackageListing(
+      MyShell(),
+      std::vector<std::string>{"signed-in-pages", "files", "programs"});
+  AllowedPermissions allowed{.allowed = std::vector<wire::Permission>{
+                                 wire::Permission::kSignedInPages}};
+  EXPECT_EQ(ShellRefusal(*listed, allowed, Reading("https://example.com/")),
+            std::nullopt);
+  EXPECT_THAT(ShellRefusal(*listed, allowed, Reading(kFile)),
+              Optional(HasSubstr("has not been allowed \"files\"")));
+  EXPECT_THAT(ShellRefusal(*listed, allowed, Reading(kApp)),
+              Optional(HasSubstr("has not been allowed \"programs\"")));
+  EXPECT_THAT(
+      ShellRefusal(*listed, allowed,
+                   Reading("chrome-extension://"
+                           "aeblfdkhhhdcdjpifhhbdiojplfjncoa/popup.html")),
+      Optional(HasSubstr("has not been allowed \"programs\"")));
+  // A website's PDF is in a frame of the viewer's.
+  EXPECT_EQ(
+      ShellRefusal(*listed, allowed,
+                   Reading("chrome-extension://"
+                           "mhjfbmdgcfjbbpaeojofohoefgiehjai/index.html")),
+      std::nullopt);
+  // A sandboxed frame of a file's is the file's.
+  EXPECT_NE(ShellRefusal(*listed, allowed,
+                         PermissionUse(wire::Permission::kSignedInPages,
+                                       url::Origin::Create(GURL(kFile))
+                                           .DeriveNewOpaqueOrigin())),
+            std::nullopt);
+
+  allowed.allowed = listed->permissions;
+  EXPECT_EQ(ShellRefusal(*listed, allowed, Reading(kFile)), std::nullopt);
+  EXPECT_EQ(ShellRefusal(*listed, allowed, Reading(kApp)), std::nullopt);
+}
+
+TEST(ShellPackageTest, AnAppsPageWithNoOriginIsNoSite) {
+  const GURL app("some-app://main/index.html");
+  const auto listed =
+      ShellPackageListing(MyShell(), std::vector<std::string>{
+                                         "signed-in-pages", "programs"});
+  const AllowedPermissions allowed{.allowed = std::vector<wire::Permission>{
+                                       wire::Permission::kSignedInPages}};
+  const auto refusal = [&](const GURL& url, const url::Origin& origin,
+                           bool is_main_frame = true) {
+    return ShellRefusal(*listed, allowed,
+                        ReadingFrame(url, origin, is_main_frame));
+  };
+  const auto needs_programs =
+      Optional(HasSubstr("has not been allowed \"programs\""));
+  const url::Origin site = url::Origin::Create(GURL("https://example.com/"));
+  // Opened by the app, and by a website it signs in at.
+  EXPECT_THAT(refusal(app, url::Origin::Create(app)), needs_programs);
+  EXPECT_THAT(refusal(app, url::Origin::Resolve(app, site)), needs_programs);
+  // What the app's page writes in a window of its own.
+  EXPECT_THAT(refusal(GURL("about:blank"), url::Origin::Create(app)),
+              needs_programs);
+  const GURL data("data:text/html,hello");
+  for (const GURL& url : {GURL(), GURL("about:blank"), data}) {
+    SCOPED_TRACE(url.possibly_invalid_spec());
+    EXPECT_THAT(refusal(url, url::Origin::Resolve(app, site)), needs_programs);
+    // A frame in a site's page.
+    EXPECT_EQ(refusal(url, url::Origin::Resolve(data, site),
+                      /*is_main_frame=*/false),
+              std::nullopt);
+  }
+
+  EXPECT_EQ(refusal(GURL("https://example.com/"), site), std::nullopt);
+  EXPECT_EQ(refusal(GURL("about:blank"), site), std::nullopt);
+  // A site's window that has loaded nothing yet.
+  EXPECT_EQ(refusal(GURL(), site), std::nullopt);
+}
+
+TEST(ShellPackageTest, DomicilesOwnShellShowsHintsInItsApps) {
+  url::ScopedSchemeRegistryForTests registry;
+  url::AddStandardScheme(kDomicileScheme, url::SCHEME_WITH_HOST);
+  const auto bundled = ShellPackageListing(
+      wire::ShellPackage{.bundled = true, .spec = "my-shell"},
+      std::vector<std::string>{"signed-in-pages"});
+  EXPECT_EQ(
+      ShellRefusal(*bundled, AllowedUnasked(*bundled),
+                   Reading("domicile://app-3f34b27d8967e876d882c16c62df92be/")),
+      std::nullopt);
 }
 
 TEST(ShellPackageTest, SaysWhatIsNoSite) {
