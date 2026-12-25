@@ -8,8 +8,15 @@ if [ "${VERCEL_GIT_COMMIT_REF:-}" != main ]; then
   echo "not main: skipping"
   exit 0
 fi
-if ! git rev-parse -q --verify HEAD^ >/dev/null ||
-  ! git diff --quiet HEAD^ HEAD -- . ../site/kit; then
+# A group lands as several commits in one push, and Vercel builds only the
+# last, so compare with the last deployed commit, not just HEAD^.
+base="${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}"
+echo "comparing with $base"
+if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+  git fetch -q --depth=100 origin main 2>/dev/null || true
+fi
+if ! git rev-parse -q --verify "$base^{commit}" >/dev/null ||
+  ! git diff --quiet "$base" HEAD -- . ../site/kit; then
   echo "main changed the work site: building"
   exit 1
 fi

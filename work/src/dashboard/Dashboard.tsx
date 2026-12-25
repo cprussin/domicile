@@ -798,10 +798,13 @@ const Verify = ({ lists, me }: { lists: VerifyList[]; me: Me }) => {
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const canTick = me.login !== null;
   const shown = lists
-    // The stable not deployed yet goes last; deployed ones newest first.
+    // Open lists in the order they ship (oldest stable first, the next stable
+    // last), then finished ones, newest first.
     .toSorted(
       (a, b) =>
-        Number(a.kind === "next") - Number(b.kind === "next") || b.n - a.n,
+        Number(b.open) - Number(a.open) ||
+        Number(a.kind === "next") - Number(b.kind === "next") ||
+        (a.open ? a.n - b.n : b.n - a.n),
     )
     .map((l) => ({
       ...l,
