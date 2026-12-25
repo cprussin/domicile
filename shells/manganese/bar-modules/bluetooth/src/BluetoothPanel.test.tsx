@@ -229,6 +229,13 @@ describe("BluetoothPanel", () => {
   });
 
   describe("its devices", () => {
+    it("lists a device that connects as it pairs once", () => {
+      shown(reading({ devices: [{ ...speaker, connected: true }] }));
+
+      expect(screen.getAllByText("Kitchen")).toHaveLength(1);
+      expect(screen.queryByRole("region", { name: "Nearby" })).toBeNull();
+    });
+
     it("groups them as connected, paired and nearby, with each one's details", () => {
       shown(reading());
 

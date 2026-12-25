@@ -226,9 +226,10 @@ button, and their controls in one panel, each labeled in words.
 - On joining a network, the desk checks for a captive portal and shows its
   sign-in page in a dialog on the screen with the keyboard. The check asks
   `curl` for `http://www.gstatic.com/generate_204`, so it works with iwd and
-  wpa_supplicant too. Any answer but `204` is a portal.
+  wpa_supplicant too. A page, a redirect or `511` is a
+  portal; `204` or any other error is none.
   - While the dialog shows, the check repeats every 3 seconds. The dialog
-    closes once the probe answers `204`, or on leaving the network.
+    closes once the probe finds no portal, or on leaving the network.
   - A check that gets no answer repeats, after 3 seconds, then twice as long
     each time, up to a minute, until one gets an answer or the desk leaves the
     network.

@@ -76,7 +76,11 @@ describe("watchNetworkManager", () => {
       watchNetworkManager(bus.domicile, seen.on);
 
       expect(await seen.next()).toStrictEqual(
-        Ok({ connectivity: Connectivity.Full, link: Link.Wifi("Home", 0.72) }),
+        Ok({
+          connection: ACTIVE,
+          connectivity: Connectivity.Full,
+          link: Link.Wifi("Home", 0.72),
+        }),
       );
       expect(bus.calls.map(({ interface: _, ...call }) => call)).toStrictEqual(
         [ROOT, ACTIVE, ACCESS_POINT].map((path, index) => ({
@@ -112,6 +116,7 @@ describe("watchNetworkManager", () => {
 
       expect(await seen.next()).toStrictEqual(
         Ok({
+          connection: ACTIVE,
           connectivity: Connectivity.Full,
           link: Link.Wired("Wired connection 1"),
         }),
@@ -130,7 +135,11 @@ describe("watchNetworkManager", () => {
       watchNetworkManager(bus.domicile, seen.on);
 
       expect(await seen.next()).toStrictEqual(
-        Ok({ connectivity: Connectivity.Limited, link: Link.Other("wg0") }),
+        Ok({
+          connection: ACTIVE,
+          connectivity: Connectivity.Limited,
+          link: Link.Other("wg0"),
+        }),
       );
     });
 
@@ -145,7 +154,11 @@ describe("watchNetworkManager", () => {
       watchNetworkManager(bus.domicile, seen.on);
 
       expect(await seen.next()).toStrictEqual(
-        Ok({ connectivity: Connectivity.None, link: Link.None() }),
+        Ok({
+          connection: undefined,
+          connectivity: Connectivity.None,
+          link: Link.None(),
+        }),
       );
     });
   });
@@ -198,7 +211,11 @@ describe("watchNetworkManager", () => {
       );
 
       expect(await seen.next()).toStrictEqual(
-        Ok({ connectivity: Connectivity.Full, link: Link.Wifi("Home", 0.41) }),
+        Ok({
+          connection: ACTIVE,
+          connectivity: Connectivity.Full,
+          link: Link.Wifi("Home", 0.41),
+        }),
       );
     });
 

@@ -101,6 +101,16 @@ describe(readInterfaces, () => {
     );
   });
 
+  it("takes a port whose driver doesn't say as up, such as a phone's", async () => {
+    const { domicile: system } = fakeSysfs({
+      usb0: { ...ETHERNET, operstate: "unknown\n" },
+    });
+
+    const [phone] = okOf(await readInterfaces(system));
+
+    expect(phone?.up).toBe(true);
+  });
+
   it("finds none on a machine with only virtual interfaces", async () => {
     const { domicile: system } = fakeSysfs(VIRTUAL);
 

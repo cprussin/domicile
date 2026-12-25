@@ -54,12 +54,14 @@ export const checkPortal = async (domicile: {
         }),
   );
 
-/** The sign-in address in curl's `<status> <redirect>`, or `None` for `204`. */
+/**
+ * The sign-in address in curl's `<status> <redirect>`, or `None` for `204` and
+ * for an error, such as a filter's `403`, which offers no sign-in. `511` is
+ * the error that asks for one.
+ */
 const signInOf = (written: string): Option<string> => {
-  const [status, redirect = ""] = written.split(" ");
-  if (status === "204") {
-    return None();
-  } else {
-    return Some(redirect === "" ? PORTAL_PROBE : redirect);
-  }
+  const [status = "", redirect = ""] = written.split(" ");
+  return status === "511" || (/^[23]/.test(status) && status !== "204")
+    ? Some(redirect === "" ? PORTAL_PROBE : redirect)
+    : None();
 };

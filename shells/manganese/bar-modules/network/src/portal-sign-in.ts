@@ -5,7 +5,7 @@ import type { Option, Result } from "@cprussin/option-result";
 import { logger } from "@domicile-desktop/sdk/logger";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import type { SharedWatch } from "@domicile-desktop/sdk-react/shared-watch";
-import type { Link, Network } from "@domicile-desktop/system-network/network";
+import type { Network } from "@domicile-desktop/system-network/network";
 import { LinkKind } from "@domicile-desktop/system-network/network";
 
 const log = logger("network");
@@ -54,7 +54,7 @@ export const followPortals = ({
 }: Options): PortalWatch => {
   const state: FollowState = {
     cancel: undefined,
-    name: undefined,
+    joined: undefined,
     round: 0,
     shown: false,
   };
@@ -111,10 +111,10 @@ export const followPortals = ({
     // A failed reading is the bar item's to show; the joined network stays.
     network.current()?.match({
       Err: () => undefined,
-      Ok: ({ link }) => {
-        const name = nameOf(link);
-        if (name !== state.name) {
-          state.name = name;
+      Ok: (joined) => {
+        const name = nameOf(joined);
+        if (name !== state.joined) {
+          state.joined = name;
           forget();
           if (state.shown) {
             state.shown = false;
@@ -144,7 +144,7 @@ type FollowState = {
   /** Cancels the pending recheck. */
   cancel: (() => void) | undefined;
   /** The joined network, by {@link nameOf}. */
-  name: string | undefined;
+  joined: string | undefined;
   /** Counts networks joined, so a check for one left behind is ignored. */
   round: number;
   /** Whether the sign-in page shows. */
@@ -160,18 +160,22 @@ const waitToRecheck = (ms: number, then: () => void): (() => void) => {
   };
 };
 
-/** Which network `link` is, or `undefined` for none. */
-const nameOf = (link: Link): string | undefined => {
+/**
+ * Which join of which network this is, or `undefined` for none. The desk reads
+ * nothing while locked, so it can leave a network and join one of the same name
+ * with no reading between.
+ */
+const nameOf = ({ connection = "", link }: Network): string | undefined => {
   switch (link.kind) {
     case LinkKind.None: {
       return undefined;
     }
     case LinkKind.Wifi: {
-      return `wifi:${link.ssid}`;
+      return `wifi:${link.ssid}:${connection}`;
     }
     case LinkKind.Wired:
     case LinkKind.Other: {
-      return `${LinkKind[link.kind]}:${link.name}`;
+      return `${LinkKind[link.kind]}:${link.name}:${connection}`;
     }
   }
 };
