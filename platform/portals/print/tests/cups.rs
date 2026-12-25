@@ -247,6 +247,37 @@ fn a_job_past_what_ipp_holds_asks_for_the_most_it_does() {
     );
 }
 
+/// CUPS refuses ranges out of order or that share a page (RFC 8011, 5.2.7).
+#[test]
+fn a_jobs_pages_go_in_order_and_each_once() {
+    let fake = fake_cups(|_| 0x0000);
+    let options = PrintOptions {
+        media: None,
+        copies: 1,
+        sides: None,
+        color_mode: None,
+        orientation: None,
+        quality: None,
+        // Typed as `9, 1-3, 2-5`.
+        pages: [(9, 9), (1, 3), (2, 5)]
+            .map(|(first, last)| PageRange { first, last })
+            .into(),
+    };
+
+    let printed = fake.cups.print("office", &options, "Report", b"%PDF");
+
+    assert_eq!(printed, Ok(()));
+    let (request, _) = fake.heard.recv().expect("the job arrived");
+    let job = request.groups(ipp::JOB).next().expect("job attributes");
+    assert_eq!(
+        job.values("page-ranges"),
+        [
+            Value::Range { lower: 1, upper: 5 },
+            Value::Range { lower: 9, upper: 9 }
+        ]
+    );
+}
+
 #[test]
 fn a_job_cups_refuses_is_an_error() {
     let fake = fake_cups(|_| 0x0400);

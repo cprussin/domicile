@@ -310,6 +310,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - One printer that doesn't answer no longer empties the print dialog's list.
 - Typing a name on your own network, such as `homeassistant.local:8123` or `app.localhost:3000`, opens it instead of searching for it.
 - The launcher stays on the row you moved to while it is still finding files. Enter could open another one.
+- Pages typed out of order in the print dialog, such as `5, 1-3`, print. The printer could refuse them.
 - Settings stays quick when your config's `shell` is a built `shell.js`, as in the NixOS example. Each change took up to half a second and ever more memory.
 - An app's print, account or shortcuts dialog no longer appears or stays up after the app gave up on it.
 - An app can change your wallpaper after the last picture's copy was deleted.
