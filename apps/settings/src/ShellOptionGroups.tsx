@@ -79,7 +79,7 @@ const OptionRow = ({ editor, option, path }: OptionRowProps) => {
             }))}
             size="sm"
             value={readOption(option, given)}
-            width={36}
+            width={44}
           />
         </SettingRow>
       );

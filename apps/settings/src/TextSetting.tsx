@@ -13,7 +13,8 @@ type Props = {
    */
   onCommit: (text: string) => void;
   placeholder?: string | undefined;
-  width?: number | undefined;
+  /** In spacing steps, or `full` to fill the row it is in. */
+  width?: number | "full" | undefined;
 };
 
 /**
@@ -57,7 +58,7 @@ export const TextSetting = ({
       placeholder={placeholder}
       size="sm"
       value={draft}
-      width={width}
+      width={width === "full" ? undefined : width}
     />
   );
 };

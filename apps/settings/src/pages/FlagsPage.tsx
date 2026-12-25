@@ -218,11 +218,11 @@ const Flags = ({ flags, linked, onChoose }: FlagsProps) => {
       {shown.length === 0 ? (
         <NoFlags list={list} searched={search.trim() !== ""} />
       ) : (
-        <div>
-          {shown.slice(0, length).map((flag) => (
+        shown
+          .slice(0, length)
+          .map((flag) => (
             <FlagRow flag={flag} key={flag.id} onChoose={onChoose} />
-          ))}
-        </div>
+          ))
       )}
       {shown.length > length && (
         <Button

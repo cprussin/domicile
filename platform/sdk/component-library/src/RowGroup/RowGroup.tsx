@@ -63,10 +63,12 @@ const headingStyles = css({
 });
 
 // Rows marked `data-row` space themselves and draw the rule between them; other
-// children stand apart. `stack` leaves `alignItems` unset, so all stretch to
+// children stand apart, from rows too. `stack` leaves `alignItems` unset, so all stretch to
 // the group's width.
 const surfaceStyles = stack({
-  "& > * + *:not([data-row])": { marginBlockStart: 3 },
+  "& > * + *:not([data-row]), & > :not([data-row]) + [data-row]": {
+    marginBlockStart: 3,
+  },
   backgroundColor: "raised",
   border: "1px solid {colors.divider}",
   borderRadius: "xl",

@@ -221,7 +221,7 @@ const CopyButton = ({ report, text }: { report: Report; text: string }) => {
 };
 
 const addressStyles = css({
-  bg: "surface",
+  backgroundColor: "fill",
   borderRadius: "md",
   color: "foreground",
   fontFamily: "mono",

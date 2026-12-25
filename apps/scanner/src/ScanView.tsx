@@ -234,7 +234,6 @@ export const ScanView = ({
             { label: deviceTitle(device), value: device.name },
             { label: "Other scanner…", value: OTHER },
           ]}
-          size="sm"
           value={device.name}
         />
         <PresetList
