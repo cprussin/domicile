@@ -40,19 +40,27 @@ pub enum Kind {
 }
 
 /// Words that say a button sends, pays, deletes or hands something over.
-const WORDS: [&str; 36] = [
+const WORDS: [&str; 56] = [
     "accept",
     "agree",
     "allow",
     "approve",
     "authorize",
+    "bet",
+    "bid",
+    "book",
     "buy",
     "checkout",
+    "clear",
+    "comment",
     "commit",
     "confirm",
+    "deactivate",
+    "decline",
     "delete",
     "discard",
     "donate",
+    "empty",
     "erase",
     "give",
     "grant",
@@ -67,15 +75,27 @@ const WORDS: [&str; 36] = [
     "publish",
     "purchase",
     "remove",
+    "renew",
+    "reply",
+    "repost",
     "reset",
     "revoke",
+    "rsvp",
+    "sell",
     "send",
     "share",
     "submit",
     "subscribe",
+    "trade",
     "transfer",
+    "trash",
+    "tweet",
     "uninstall",
+    "unsend",
     "unsubscribe",
+    "upgrade",
+    "vote",
+    "wipe",
     "withdraw",
 ];
 
@@ -256,19 +276,11 @@ pub(super) fn risky(
             }
         }
         Tool::TypeText => {
-            let typed = text("text");
-            if typed.contains(['\n', '\r']) {
-                let press = Press {
-                    said: format!("Type “{}”", carried(&typed)),
-                    held: false,
-                    key: Key::Enter,
-                };
-                return in_the_seats_window(arguments, seat, press, domicile);
-            }
-            match window_of(arguments, seat, domicile)? {
-                Ok(window) => typing(&typed, &window),
+            let window = match window_of(arguments, seat, domicile)? {
+                Ok(window) => window,
                 Err(why) => return Ok(Err(why)),
-            }
+            };
+            keyed(&text("text"), &window, domicile)?
         }
         Tool::AppAct("click") => {
             let window = match window_of(arguments, seat, domicile)? {
@@ -368,10 +380,78 @@ fn typing(text: &str, window: &ListedWindow) -> Option<Step> {
     }
 }
 
+/// The step typing `text` in `window` with the agent's own keyboard is, by
+/// each key it presses: the first known to do something, then the first that
+/// can't be read, then as any typing.
+fn keyed(
+    text: &str,
+    window: &ListedWindow,
+    domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
+) -> io::Result<Option<Step>> {
+    let page = Page::of(window);
+    let place = place_of(window);
+    let said = format!("Type “{}”", carried(text));
+    let focus = Focus::of(window, domicile)?;
+    let mut keys: Vec<Key> = Vec::new();
+    for key in text.chars().map(key_typing) {
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    let mut steps: Vec<Step> = keys
+        .into_iter()
+        .filter(|key| *key != Key::Move)
+        .filter_map(|key| {
+            let press = Press {
+                said: said.clone(),
+                held: false,
+                key,
+            };
+            focus.pressed(&press, &place, page)
+        })
+        .collect();
+    if moves_and_presses(text, window.kind) {
+        steps.push(unread(format!("{said} {place}")));
+    }
+    let first = steps.iter().position(is_known).unwrap_or(0);
+    Ok(match steps.is_empty() {
+        true => typing(text, window),
+        false => Some(steps.swap_remove(first)),
+    })
+}
+
+/// The key that types `character`.
+fn key_typing(character: char) -> Key {
+    match character {
+        '\n' | '\r' => Key::Enter,
+        ' ' => Key::Space,
+        '\u{7f}' => Key::Delete,
+        '\t' | '\u{8}' | '\u{1b}' => Key::Move,
+        _ => Key::Mark,
+    }
+}
+
+/// Whether a key of `text` could move the focus, and one after it press what
+/// it moved to: any, in a page, and all but letters in an app.
+fn moves_and_presses(text: &str, kind: WindowKind) -> bool {
+    text.split_once(['\n', '\r', '\t', '\u{1b}'])
+        .is_some_and(|(_, after)| {
+            after.chars().map(key_typing).any(|key| match key {
+                Key::Enter | Key::Space | Key::Delete => true,
+                Key::Mark => kind == WindowKind::Browser,
+                Key::Paste | Key::Move => false,
+            })
+        })
+}
+
 /// `text` on one line, cut to [`LONGEST_CARRIED`] characters. What is left
 /// out is counted, as it could be what matters.
 fn carried(text: &str) -> String {
-    let line = text.replace("\r\n", "⏎").replace(['\n', '\r'], "⏎");
+    let line = text
+        .replace("\r\n", "⏎")
+        .replace(['\n', '\r'], "⏎")
+        .replace('\t', "⇥")
+        .replace('\u{7f}', "⌦");
     let left = line.chars().count().saturating_sub(LONGEST_CARRIED);
     match left {
         0 => line,
@@ -495,7 +575,7 @@ fn in_a_page(
                 Some(press) if press.key == Key::Move && page != Page::Desktop => None,
                 Some(press) => {
                     let focused = browser::focused_in(&window.id, view.clone(), domicile)?;
-                    pressed_in_a_page(&press, focused, &place, page)
+                    pressed_in_a_page(&press, focused.as_deref(), &place, page)
                 }
             }
         }
@@ -623,23 +703,45 @@ fn in_the_seats_window(
     if press.key == Key::Move && page != Page::Desktop {
         return Ok(Ok(None));
     }
-    Ok(Ok(match window.kind {
-        WindowKind::Browser => {
-            let focused = browser::focused_in(&window.id, None, domicile)?;
-            pressed_in_a_page(&press, focused, &place, page)
+    Ok(Ok(
+        Focus::of(&window, domicile)?.pressed(&press, &place, page)
+    ))
+}
+
+/// What may have the keyboard in a window: an element, then those it is in.
+enum Focus {
+    /// As [`browser::focused_in`] gives it.
+    InPage(Option<Vec<Vec<Element>>>),
+    InApp(Vec<Element>),
+}
+
+impl Focus {
+    fn of(
+        window: &ListedWindow,
+        domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
+    ) -> io::Result<Focus> {
+        Ok(match window.kind {
+            WindowKind::Browser => Focus::InPage(browser::focused_in(&window.id, None, domicile)?),
+            WindowKind::Native => Focus::InApp(
+                tree_of(&window.id, domicile)?
+                    .into_iter()
+                    .flatten()
+                    .filter(|node| node.focused)
+                    .map(|node| node.element)
+                    .next_back()
+                    .into_iter()
+                    .collect(),
+            ),
+        })
+    }
+
+    /// The step `press` is there, if it waits.
+    fn pressed(&self, press: &Press, place: &str, page: Page) -> Option<Step> {
+        match self {
+            Focus::InPage(focused) => pressed_in_a_page(press, focused.as_deref(), place, page),
+            Focus::InApp(focused) => pressed(press, focused, place, page, WindowKind::Native),
         }
-        WindowKind::Native => {
-            let focused: Vec<Element> = tree_of(&window.id, domicile)?
-                .into_iter()
-                .flatten()
-                .filter(|node| node.focused)
-                .map(|node| node.element)
-                .next_back()
-                .into_iter()
-                .collect();
-            pressed(&press, &focused, &place, page, window.kind)
-        }
-    }))
+    }
 }
 
 /// The step `press` is in a page where each of `focused` may have the
@@ -647,7 +749,7 @@ fn in_the_seats_window(
 /// something first.
 fn pressed_in_a_page(
     press: &Press,
-    focused: Option<Vec<Vec<Element>>>,
+    focused: Option<&[Vec<Element>]>,
     place: &str,
     page: Page,
 ) -> Option<Step> {
@@ -655,7 +757,7 @@ fn pressed_in_a_page(
     match focused {
         // It could press anything.
         None => on(&[]).or_else(|| Some(unread(format!("{} {place}", press.said)))),
-        Some(chains) if chains.is_empty() => on(&[]),
+        Some([]) => on(&[]),
         Some(chains) => {
             let mut steps: Vec<Step> = chains.iter().filter_map(|chain| on(chain)).collect();
             let first = steps.iter().position(is_known).unwrap_or(0);
@@ -706,10 +808,7 @@ fn pressed(
                 true => "a text field".to_string(),
                 false => format!("“{name}”"),
             };
-            let searches = matches!(field.role.as_str(), "searchbox" | "combobox" | "combo box")
-                || words_of(&field.name).iter().any(|word| {
-                    ["search", "find", "address", "url", "filter"].contains(&word.as_str())
-                });
+            let searches = field.role == "searchbox" || searches(&words_of(&field.name));
             (press.held || !searches).then(|| known(format!("{} in {named} {place}", press.said)))
         }
         // It edits the text, or types.
@@ -744,6 +843,13 @@ fn pressed(
         // mostly the browser's.
         (Key::Mark | Key::Paste, None, _) => (!press.held).then(|| unread(what)),
     }
+}
+
+/// Whether a field named `words` takes a search or an address to go to, not
+/// one to send to, such as an email address.
+fn searches(words: &[String]) -> bool {
+    let has = |any: &[&str]| words.iter().any(|word| any.contains(&word.as_str()));
+    has(&["search", "find", "filter", "url"]) || (has(&["address"]) && has(&["bar"]))
 }
 
 /// What Enter or Space does on `focused`: the step it is, if it waits, once
@@ -785,18 +891,31 @@ fn clicking(chain: &[Element], place: &str, page: Page) -> Option<Step> {
         return Some(unread(format!("Click {what} {place}")));
     }
     let words = words_of(&element.name);
-    let warned = |word: &String| WORDS.contains(&word.as_str());
+    let warned = |at: usize| commits(&words[at..], words.len());
     // A link is named for where it goes, and a page's text can be long: only
     // its first word says what pressing it does.
     let risky = match button && !link {
-        true => page == Page::Checkout || words.iter().any(warned),
-        false => words.first().is_some_and(warned),
+        true => page == Page::Checkout || (0..words.len()).any(warned),
+        false => !words.is_empty() && warned(0),
     };
     let what = format!("Click “{name}” {place}");
     match (risky, page) {
         (true, _) => Some(known(what)),
         (false, Page::Desktop) if button && !link => Some(unread(what)),
         (false, _) => None,
+    }
+}
+
+/// Whether the first of `words`, the rest of a name `of` words long, says the
+/// button commits something. "Cancel" alone only closes what asks.
+fn commits(words: &[String], of: usize) -> bool {
+    let next = words.get(1).map(String::as_str);
+    match words.first().map(String::as_str) {
+        Some("cancel") => of > 1,
+        Some("check") => next == Some("out"),
+        Some("sign") => !matches!(next, Some("in" | "out")),
+        Some(word) => WORDS.contains(&word),
+        None => false,
     }
 }
 

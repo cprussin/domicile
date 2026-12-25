@@ -310,6 +310,8 @@ Known steps, by what the element is called:
   any, and Enter or Space on a button that would ask when clicked. Ctrl+J and
   Ctrl+M are Enter too.
 - Delete outside a text field.
+- Text typed with `type_text` that holds a key above: a new line is Enter, and
+  a space with a button focused presses it.
 - Files given to a page.
 - Accepting a dialog a page shows, such as "Delete this?".
 
@@ -331,7 +333,8 @@ Unread steps:
 - Enter, or a key held with Ctrl or Alt, in a terminal or where the focus can't
   be read.
 - Pasting into a page, which gives it what was copied.
-- A page's one-key shortcuts, pressed outside a field.
+- A page's one-key shortcuts, pressed or typed outside a field.
+- Text that goes on past a Tab or a new line, which may move to a button.
 
 Each step names what one yes could cover from then on (`again`), or nothing for
 a known step. After a yes the step is read again, and asked again if it changed.

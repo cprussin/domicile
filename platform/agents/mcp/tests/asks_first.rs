@@ -270,7 +270,7 @@ fn mail() -> Desk {
         (2, "button", "Send", 1),
         (3, "StaticText", "Send", 2),
         (4, "link", "Delivery and payment help", 1),
-        (5, "button", "Reply", 1),
+        (5, "button", "More", 1),
         (6, "textbox", "Message Dana", 1),
         (7, "searchbox", "Search mail", 1),
         (8, "button", "", 1),
@@ -338,7 +338,10 @@ fn what_a_site_is_told_asks_as_carrying() {
     );
     assert_eq!(
         asked(
-            &mail(),
+            &Desk {
+                focused: vec![6],
+                ..mail()
+            },
             "type_text",
             json!({"window": "w1", "text": "the code is 123"})
         ),
@@ -594,6 +597,115 @@ fn enter_asks_where_it_would_send_or_press() {
         ),
         known("Press Ctrl+Enter in “Search mail” on mail.example")
     );
+}
+
+#[test]
+fn enter_asks_in_a_field_only_partly_named_as_a_search_or_address() {
+    for (role, name, asks) in [
+        ("combobox", "Search", false),
+        ("combobox", "Add people", true),
+        ("textbox", "Search or enter address", false),
+        ("textbox", "Address bar", false),
+        ("textbox", "Email address", true),
+        ("textbox", "Filter messages", false),
+    ] {
+        let desk = Desk {
+            focused: vec![2],
+            ..Desk::page(&[(1, "RootWebArea", "Page", 0), (2, role, name, 1)])
+        };
+        let step = asked(
+            &desk,
+            "browser_key",
+            json!({"window": "w1", "key": "Enter"}),
+        );
+        assert_eq!(step.is_some(), asks, "{name}");
+    }
+}
+
+#[test]
+fn typing_asks_as_the_keys_it_presses() {
+    let typed = |focused: Vec<u64>, text: &str| {
+        asked(
+            &Desk { focused, ..mail() },
+            "type_text",
+            json!({"window": "w1", "text": text}),
+        )
+    };
+    assert_eq!(
+        typed(vec![6], "hi\n"),
+        known("Type “hi⏎” in “Message Dana” on mail.example")
+    );
+    // A search is sent to the site as any text is.
+    assert_eq!(
+        typed(vec![7], "the code\n"),
+        carries("Type “the code⏎” on mail.example")
+    );
+    // A space presses a button, and a letter is the page's own shortcut.
+    assert_eq!(typed(vec![2], " "), known("Press “Send” on mail.example"));
+    assert_eq!(typed(vec![0], "#"), unread("Type “#” on mail.example"));
+    // Tab and Enter may move to what the rest presses.
+    assert_eq!(
+        typed(vec![7], "hi\t "),
+        unread("Type “hi⇥ ” on mail.example")
+    );
+    assert_eq!(
+        typed(vec![7], "hi\n "),
+        unread("Type “hi⏎ ” on mail.example")
+    );
+    assert_eq!(
+        typed(vec![7], "hi\t"),
+        carries("Type “hi⇥” on mail.example")
+    );
+}
+
+#[test]
+fn typing_in_an_app_asks_as_the_keys_it_presses() {
+    let typed = |native: &'static str, text: &str| {
+        asked(
+            &Desk { native, ..mail() },
+            "type_text",
+            json!({"window": "n1", "text": text}),
+        )
+    };
+    let button =
+        "- frame \"Files\" [ref=:1.7/a/1]\n  - push button \"Delete\" [ref=:1.7/a/2] focused\n";
+    let field = "- frame \"Files\" [ref=:1.7/a/1]\n  - text \"Notes\" [ref=:1.7/a/2] focused\n";
+    let files =
+        "- frame \"Files\" [ref=:1.7/a/1]\n  - table cell \"tax.pdf\" [ref=:1.7/a/2] focused\n";
+    assert_eq!(typed(button, " "), known("Press “Delete” in gedit"));
+    assert_eq!(typed(files, "\u{7f}"), known("Type “⌦” in gedit"));
+    assert_eq!(typed(field, "two words"), None);
+    assert_eq!(typed(field, "name\tother"), None);
+    assert_eq!(typed(field, "name\t "), unread("Type “name⇥ ” in gedit"));
+}
+
+#[test]
+fn a_button_that_commits_asks_whatever_word_it_uses() {
+    let click = |name: &'static str| {
+        let desk = Desk::page(&[(1, "RootWebArea", "Page", 0), (2, "button", name, 1)]);
+        asked(&desk, "browser_click", json!({"window": "w1", "ref": "2"}))
+    };
+    for name in [
+        "Book now",
+        "Cancel subscription",
+        "Check out",
+        "Clear history",
+        "Comment",
+        "Empty Trash",
+        "Place bid",
+        "Reply all",
+        "Sign",
+        "Sign document",
+        "Unsend",
+    ] {
+        assert_eq!(
+            click(name),
+            known(&format!("Click “{name}” on mail.example"))
+        );
+    }
+    for name in ["Cancel", "Check spelling", "Sign in", "Sign out"] {
+        assert_eq!(click(name), None, "{name}");
+    }
 }
 
 #[test]
