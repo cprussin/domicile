@@ -58,6 +58,7 @@ export type FilesRequest =
   | {
       contents: string;
       into: string;
+      more: boolean;
       name: string;
       type: "save";
     }
@@ -65,6 +66,11 @@ export type FilesRequest =
       contents: string;
       path: string;
       type: "append";
+    }
+  | {
+      name: string;
+      path: string;
+      type: "keep";
     }
   | {
       folder: string;

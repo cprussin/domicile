@@ -22,7 +22,7 @@ use crate::archive::{compress, extract};
 use crate::listing::{list, Listing};
 use crate::mounts::mounts;
 use crate::rename::rename;
-use crate::saving::{append, save};
+use crate::saving::{append, save, Saving};
 use crate::search::search;
 use crate::thumbnails::Thumbnails;
 use crate::transfer::{transfer, Manner, Transferred};
@@ -55,6 +55,7 @@ pub fn serve(desk: &Desk, input: &mut impl Read, output: &mut (impl Write + Send
         lost: Mutex::new(Ok(())),
     };
     let under_way = UnderWay::default();
+    let saving = Saving::default();
     scope(|requests| -> Result<()> {
         while let Some(message) = read_body(input)? {
             let Asked { id } = serde_json::from_slice(&message).unwrap_or_default();
@@ -75,6 +76,7 @@ pub fn serve(desk: &Desk, input: &mut impl Read, output: &mut (impl Write + Send
                 id,
                 stop: stop.unwrap_or_default(),
                 under_way: &under_way,
+                saving: &saving,
             };
             requests.spawn(move || {
                 let reply = request
@@ -176,6 +178,7 @@ struct Service<'a, Output> {
     /// Whether this request was canceled.
     stop: Arc<AtomicBool>,
     under_way: &'a UnderWay,
+    saving: &'a Saving,
 }
 
 impl<Output: Write> Service<'_, Output> {
@@ -202,8 +205,19 @@ impl<Output: Write> Service<'_, Output> {
                 into,
                 name,
                 contents,
-            } => Ok(FilesReply::Saved {
-                path: save(&into, &name, &decoded(&contents)?)?,
+                more,
+            } => {
+                let contents = decoded(&contents)?;
+                Ok(FilesReply::Saved {
+                    path: if more {
+                        self.saving.start(&into, &name, &contents)?
+                    } else {
+                        save(&into, &name, &contents)?
+                    },
+                })
+            }
+            FilesRequest::Keep { path, name } => Ok(FilesReply::Saved {
+                path: self.saving.keep(&path, &name)?,
             }),
             FilesRequest::Append { path, contents } => {
                 append(&path, &decoded(&contents)?)?;
@@ -277,6 +291,7 @@ impl<Output: Write> Service<'_, Output> {
                 let trashes = trashes(&self.desk.home_trash)?;
                 let failed = paths
                     .into_iter()
+                    .filter(|path| !self.saving.give_up(path))
                     .filter_map(|path| Some(trashes.delete(&path).err()?.about(path)))
                     .collect();
                 Ok(FilesReply::Deleted { failed })
@@ -452,20 +467,58 @@ mod tests {
     }
 
     #[test]
-    fn a_file_is_saved_in_parts() {
+    fn a_file_saved_in_parts_has_its_name_once_it_is_whole() {
         let folder = tempdir().expect("a folder");
-        let path = folder.path().join("a.txt");
+        let names = || {
+            let entries = std::fs::read_dir(folder.path()).expect("a folder");
+            let mut names: Vec<_> = entries
+                .map(|entry| entry.expect("an item").file_name().into_string())
+                .map(|name| name.expect("a UTF-8 name"))
+                .filter(|name| !name.starts_with('.'))
+                .collect();
+            names.sort();
+            names
+        };
+        std::fs::write(folder.path().join("a.txt"), "").expect("a file");
+        let desk = bare_desk(Path::new("/no/such/trash"));
+        talking_to(&desk, |ask| {
+            let mut started = || {
+                let save = json!({
+                    "id": 1, "type": "save", "into": folder.path(), "name": "a.txt",
+                    "contents": "b25l", "more": true,
+                });
+                ask(save)["path"].clone()
+            };
+            let (path, given_up) = (started(), started());
+            assert_eq!(
+                ask(json!({"id": 2, "type": "append", "path": path, "contents": "dHdv"})),
+                json!({"id": 2, "type": "appended"})
+            );
+            assert_eq!(names(), ["a.txt"]);
+            let kept = folder.path().join("a (2).txt");
+            assert_eq!(
+                ask(json!({"id": 3, "type": "keep", "path": path, "name": "a.txt"})),
+                json!({"id": 3, "type": "saved", "path": kept})
+            );
+            assert_eq!(std::fs::read(&kept).expect("the file"), b"onetwo");
+            assert_eq!(
+                ask(json!({"id": 4, "type": "delete", "paths": [given_up]})),
+                json!({"id": 4, "type": "deleted", "failed": []})
+            );
+            assert_eq!(
+                std::fs::read_dir(folder.path()).expect("a folder").count(),
+                2
+            );
+            // One the app never ends, as its window closes.
+            ask(json!({
+                "id": 5, "type": "save", "into": folder.path(), "name": "b.txt",
+                "contents": "b25l", "more": true,
+            }));
+        });
         assert_eq!(
-            replies(&[
-                json!({"id": 1, "type": "save", "into": folder.path(), "name": "a.txt", "contents": "b25l"})
-            ]),
-            [json!({"id": 1, "type": "saved", "path": path})]
+            std::fs::read_dir(folder.path()).expect("a folder").count(),
+            2
         );
-        assert_eq!(
-            replies(&[json!({"id": 2, "type": "append", "path": path, "contents": "dHdv"})]),
-            [json!({"id": 2, "type": "appended"})]
-        );
-        assert_eq!(std::fs::read(&path).expect("the file"), b"onetwo");
     }
 
     #[test]
@@ -496,6 +549,22 @@ mod tests {
         assert!(find()["picture"]
             .as_str()
             .is_some_and(|kept| kept.starts_with("iVBORw0KGgo")));
+    }
+
+    /// Runs `talk` with what asks the service on `desk` one thing at a time.
+    fn talking_to(desk: &Desk, talk: impl FnOnce(&mut dyn FnMut(Value) -> Value)) {
+        let (mut input, mut asks) = std::io::pipe().expect("a pipe");
+        let (mut answers, mut output) = std::io::pipe().expect("a pipe");
+        scope(|threads| {
+            threads.spawn(move || serve(desk, &mut input, &mut output).expect("it ends"));
+            talk(&mut |request| {
+                write_message(&mut asks, &request).expect("the service listens");
+                read_message(&mut answers)
+                    .expect("a whole message")
+                    .expect("a reply")
+            });
+            drop(asks);
+        });
     }
 
     /// The replies to `requests`, by id.

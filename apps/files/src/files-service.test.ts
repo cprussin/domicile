@@ -160,20 +160,31 @@ describe(spawnedFilesService, () => {
     });
     expect(hosts[0]?.sent[0]).toMatchObject({
       into: "/f",
+      more: true,
       name: "a.png",
       type: "save",
     });
-    hosts[0]?.answer({ id: 1, path: "/f/a (2).png", type: "saved" });
+    hosts[0]?.answer({ id: 1, path: "/f/.half", type: "saved" });
     await waitFor(() => {
       expect(hosts[0]?.sent).toHaveLength(2);
     });
     expect(hosts[0]?.sent[1]).toEqual({
       contents: "ZW5k",
       id: 2,
-      path: "/f/a (2).png",
+      path: "/f/.half",
       type: "append",
     });
     hosts[0]?.answer({ id: 2, type: "appended" });
+    await waitFor(() => {
+      expect(hosts[0]?.sent).toHaveLength(3);
+    });
+    expect(hosts[0]?.sent[2]).toEqual({
+      id: 3,
+      name: "a.png",
+      path: "/f/.half",
+      type: "keep",
+    });
+    hosts[0]?.answer({ id: 3, path: "/f/a (2).png", type: "saved" });
     expect(await asked).toBe("/f/a (2).png");
   });
 

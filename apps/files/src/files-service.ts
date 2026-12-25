@@ -230,10 +230,12 @@ export const spawnedFilesService = (spawn: Spawn): FilesService => {
     rename: async (path, name) =>
       (await ask({ name, path, type: "rename" }, "renamed")).path,
     save: async (into, contents) => {
+      const more = contents.size > PART;
       const { path } = await ask(
         {
           contents: await base64Of(contents.slice(0, PART)),
           into,
+          more,
           name: contents.name,
           type: "save",
         },
@@ -250,12 +252,15 @@ export const spawnedFilesService = (spawn: Spawn): FilesService => {
             "appended",
           );
         }
+        return more
+          ? (await ask({ name: contents.name, path, type: "keep" }, "saved"))
+              .path
+          : path;
       } catch (error) {
         // Half a file is no use.
         await ask({ paths: [path], type: "delete" }, "deleted");
         throw error;
       }
-      return path;
     },
     search: (folder, query, onFound) => {
       const { id, reply } = send({ folder, query, type: "search" });

@@ -41,15 +41,20 @@ pub enum FilesRequest {
     /// zip's name.
     Extract { path: PathBuf },
     /// Makes a file called `name` in the folder `into` of `contents`, in
-    /// base64. It gets a new name when another item has it.
+    /// base64. It gets a new name when another item has it. When there is
+    /// `more`, it is hidden until a [`FilesRequest::Keep`] of the path told.
     Save {
         into: PathBuf,
         name: String,
         contents: String,
+        more: bool,
     },
     /// Adds `contents`, in base64, to the end of the file at `path`: the rest
     /// of one too large for a message.
     Append { path: PathBuf, contents: String },
+    /// Gives the file at `path`, now whole, its name, as a
+    /// [`FilesRequest::Save`] with no more does.
+    Keep { path: PathBuf, name: String },
     /// Finds what matches `query` in `folder` and every folder in it. Each
     /// [`FilesEvent::Found`] holds some, names before contents.
     Search { folder: PathBuf, query: Query },

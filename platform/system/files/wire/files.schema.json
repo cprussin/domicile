@@ -618,7 +618,7 @@
           ]
         },
         {
-          "description": "Makes a file called `name` in the folder `into` of `contents`, in\nbase64. It gets a new name when another item has it.",
+          "description": "Makes a file called `name` in the folder `into` of `contents`, in\nbase64. It gets a new name when another item has it. When there is\n`more`, it is hidden until a [`FilesRequest::Keep`] of the path told.",
           "type": "object",
           "properties": {
             "contents": {
@@ -626,6 +626,9 @@
             },
             "into": {
               "type": "string"
+            },
+            "more": {
+              "type": "boolean"
             },
             "name": {
               "type": "string"
@@ -639,7 +642,8 @@
             "type",
             "into",
             "name",
-            "contents"
+            "contents",
+            "more"
           ]
         },
         {
@@ -661,6 +665,27 @@
             "type",
             "path",
             "contents"
+          ]
+        },
+        {
+          "description": "Gives the file at `path`, now whole, its name, as a\n[`FilesRequest::Save`] with no more does.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "keep"
+            }
+          },
+          "required": [
+            "type",
+            "path",
+            "name"
           ]
         },
         {
