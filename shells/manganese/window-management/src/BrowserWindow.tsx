@@ -762,7 +762,7 @@ export const BrowserWindow = ({
         const accelerated =
           menuBar === undefined
             ? undefined
-            : acceleratedBy(menuBar.entries, event);
+            : acceleratedBy(menuBar.shortcuts, event);
         const mnemonic =
           menuBar === undefined || !menuBar.visible
             ? undefined

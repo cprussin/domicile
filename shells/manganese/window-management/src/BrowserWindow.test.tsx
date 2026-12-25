@@ -3813,12 +3813,16 @@ describe("an Electron app's menu bar", () => {
     }),
   ]);
 
-  /** A browser window "1" whose app set `MENU`, and the host's calls. */
-  const appWindow = ({ autoHide = false, visible = true } = {}) => {
+  /** A browser window "1" whose app set `menu`, and the host's calls. */
+  const appWindow = ({
+    autoHide = false,
+    menu = MENU,
+    visible = true,
+  } = {}) => {
     const host = new FakeDesktop();
     host.openBrowser("https://claude.test/");
     host.changeBrowser("1", {
-      menu: MENU,
+      menu,
       menuBarAutoHide: autoHide,
       menuBarVisible: visible,
     });
@@ -3915,6 +3919,28 @@ describe("an Electron app's menu bar", () => {
 
     expect(clicks()).toEqual([["browser.clickMenu", "1", 3]]);
     expect(reloads).toEqual([]);
+  });
+
+  it("runs a hidden entry's accelerator, and shows no bar of hidden entries alone", () => {
+    const { clicks, rendered } = appWindow({
+      menu: JSON.stringify([
+        entry({
+          accelerator: "CmdOrCtrl+=",
+          id: 1,
+          label: "Zoom In",
+          visible: false,
+        }),
+      ]),
+    });
+
+    expect(menuBar()).not.toBeInTheDocument();
+    guestPresses(view(rendered.container), {
+      code: "Equal",
+      ctrlKey: true,
+      key: "=",
+    });
+
+    expect(clicks()).toEqual([["browser.clickMenu", "1", 1]]);
   });
 
   it("runs an accelerator pressed in one of the app's views", () => {

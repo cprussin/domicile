@@ -168,6 +168,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - An app started from a terminal, such as `slack`, runs on the desktop's browser too, instead of as a second copy.
 - Apps that open maximized show their window, an app coming to the front no longer shows its hidden windows, and Reload works in more apps.
 - An app's Zoom In, Zoom Out, Developer Tools and About menu items work.
+- An app's second shortcut for a menu item, such as Ctrl+= to zoom in, works, and so do Ctrl++ and Ctrl+? on a US keyboard.
 - Quitting an app, or logging out, closes its windows first, so it saves your work or asks about it.
 - Editors that ask before they close, such as draw.io, get their answer, so closing one no longer loses your work.
 - More apps open, such as Joplin, Teams for Linux, Zulip, Wire, Session, WebCord, Headlamp, WebTorrent and r2modman.
