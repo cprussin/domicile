@@ -323,8 +323,16 @@ export const renamesOf = (
   } else {
     return patternOf(old, flags).andThen((pattern) => {
       const renames = names.flatMap((name, index) => {
-        const renamed = name.replace(pattern, (...found: string[]) =>
-          filled(next, found),
+        const renamed = name.replace(
+          pattern,
+          (...found: (number | string | undefined)[]) => {
+            // The match and its groups, before where it is.
+            const at = found.findIndex((each) => typeof each === "number");
+            return filled(
+              next,
+              found.slice(0, at).map((each) => String(each ?? "")),
+            );
+          },
         );
         return renamed === name ? [] : [[index, renamed] as const];
       });

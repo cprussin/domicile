@@ -83,6 +83,10 @@ describe(renamesOf, () => {
       Err("A name can't have / in it"),
     );
     expect(renamesOf(String.raw`/a/\&$1/`, ["a"])).toEqual(Ok([[0, "&$1"]]));
+    // A group there is none of is empty, as in vim.
+    expect(renamesOf(String.raw`/b(c)(d)?/\1\2\3x/`, ["abc"])).toEqual(
+      Ok([[0, "acx"]]),
+    );
   });
 
   it("says what it can't do", () => {
