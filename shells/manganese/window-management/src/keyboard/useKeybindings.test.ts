@@ -18,6 +18,7 @@ import { useKeybindings } from "./useKeybindings";
 /** A sample of manganese's bindings. */
 const KEYS: ShellKeybindings = {
   keybindings: {
+    "Meta+k": KeyAction.SendShell(["keymap", "next"]),
     "Meta+l": KeyAction.SendShell(["focus", "right"]),
     "Meta+m": KeyAction.SendShell(["dictation", "start"]),
     "Meta+n": KeyAction.SendShell(["dictation", "stop"]),
@@ -25,6 +26,7 @@ const KEYS: ShellKeybindings = {
     "Meta+Return": KeyAction.SendShell(["terminal"]),
     "Meta+r": KeyAction.Mode("resize"),
     "Meta+Shift+l": KeyAction.SendShell(["move", "right"]),
+    "Meta+Shift+Return": KeyAction.SendShell(["lock"]),
     "Meta+space": KeyAction.SendShell(["launcher"]),
     "Meta+t": KeyAction.SendShell(["get-tree"]),
     "Meta+v": KeyAction.SendShell(["clipboard"]),
@@ -174,7 +176,7 @@ describe("useKeybindings", () => {
     });
   });
 
-  it("answers only the launcher's own key and Print while it is up", () => {
+  it("works no window behind the launcher while it is up", () => {
     // The launcher is modal, so keys must not act on windows behind it. A
     // screenshot acts on none, and is how the launcher is shot.
     const { acted, presses } = bound(true);
@@ -187,6 +189,20 @@ describe("useKeybindings", () => {
       WindowAction.ScreenshotTaken(),
       WindowAction.LauncherToggled(),
     ]);
+  });
+
+  it("switches layouts, turns the volume and locks while the launcher or the overview is up", () => {
+    for (const { acted, presses } of [bound(true), bound(false, true)]) {
+      presses("Meta+k");
+      presses("XF86AudioRaiseVolume");
+      presses("Shift+Meta+Return");
+
+      expect(acted).toStrictEqual([
+        WindowAction.KeymapSelected(KeymapChoice.Next()),
+        WindowAction.MediaKeyPressed(MediaKey.VolumeUp),
+        WindowAction.DeskLocked(),
+      ]);
+    }
   });
 
   it("answers only the overview's own keys while it is up, and the hardware keys", () => {

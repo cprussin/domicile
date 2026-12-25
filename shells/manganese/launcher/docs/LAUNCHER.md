@@ -119,5 +119,5 @@ settles, and keeps the last preview until then.
 - A pick runs once the launcher has finished closing and a frame without it
   has been painted, so nothing it opens sees the launcher. A screenshot app
   would shoot it.
-- While the launcher is open, other bindings are ignored. See
+- While the launcher is open, bindings that work windows are ignored. See
   [Keys](../../window-management/docs/KEYS.md#commands).

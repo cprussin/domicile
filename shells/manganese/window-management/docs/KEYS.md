@@ -155,8 +155,9 @@ Manganese-only commands:
   - A tree it can't lay out, such as one with a window in two places, changes
     nothing and fails, saying why.
 - An unknown command logs to the console and does nothing.
-- While the launcher is open, only the `launcher` command and mode changes
-  run.
+- While the launcher is open, only the `launcher` command, mode changes and
+  what works no window run: `lock`, `keymap`, `volume`, `mic`, `brightness`
+  and `screenshot`.
 - While locked, only `volume`, `brightness`, `keymap`, `night-light`,
   `dictation stop` and mode changes run.
 - `volume`, `mic` and `brightness` use the sound server and backlight the
