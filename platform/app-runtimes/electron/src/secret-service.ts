@@ -49,11 +49,9 @@ const busDaemon = (bus: MessageBus, member: string, body: unknown[]) =>
     body,
   );
 
-/** Whether `why` is the Secret Service refusing a locked collection. */
-const isLocked = (why: unknown) =>
-  why instanceof Error &&
-  (why as Error & { type?: string }).type ===
-    "org.freedesktop.Secret.Error.IsLocked";
+/** The D-Bus error name of `why`, or undefined when it isn't one. */
+const errorName = (why: unknown) =>
+  why instanceof Error ? (why as Error & { type?: string }).type : undefined;
 
 /** Whether a Secret Service runs on `bus`, or would start when asked. */
 const hasSecretService = async (bus: MessageBus) => {
@@ -184,18 +182,7 @@ export const readSafeStoragePassword = async (
     try {
       created = await create();
     } catch (why) {
-      if (!isLocked(why)) {
-        throw why;
-      }
-      // A keyring the login didn't unlock: unlock it through its prompt, as
-      // libsecret does for Electron, then make the item.
-      const [collection] = (await service("ReadAlias", "s", ["default"])) as [
-        string,
-      ];
-      const [, prompt] = (await service("Unlock", "ao", [
-        [collection === "/" ? DEFAULT_COLLECTION : collection],
-      ])) as [string[], string];
-      if (!(await prompted(bus, prompt))) {
+      if (!(await prompted(bus, await keyringPrompt(service, why)))) {
         return undefined;
       }
       created = await create();
@@ -211,5 +198,47 @@ export const readSafeStoragePassword = async (
       "",
       [],
     );
+  }
+};
+
+/**
+ * The prompt that readies the default keyring after `why` refused an item in
+ * it, as libsecret does for Electron: unlocks one the login didn't, or makes
+ * one when there is none.
+ */
+const keyringPrompt = async (
+  service: (
+    member: string,
+    signature: string,
+    body: unknown[],
+  ) => Promise<unknown[]>,
+  why: unknown,
+): Promise<string> => {
+  switch (errorName(why)) {
+    case "org.freedesktop.Secret.Error.IsLocked": {
+      const [collection] = (await service("ReadAlias", "s", ["default"])) as [
+        string,
+      ];
+      const [, prompt] = (await service("Unlock", "ao", [
+        [collection === "/" ? DEFAULT_COLLECTION : collection],
+      ])) as [string[], string];
+      return prompt;
+    }
+    case "org.freedesktop.Secret.Error.NoSuchObject":
+    case "org.freedesktop.DBus.Error.UnknownMethod":
+    case "org.freedesktop.DBus.Error.UnknownObject": {
+      const [, prompt] = (await service("CreateCollection", "a{sv}s", [
+        {
+          "org.freedesktop.Secret.Collection.Label": new Variant(
+            "s",
+            "Default keyring",
+          ),
+        },
+        "default",
+      ])) as [string, string];
+      return prompt;
+    }
+    default:
+      throw why;
   }
 };
