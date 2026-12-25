@@ -250,6 +250,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - `domicile inhibit-idle` stops its command when it's stopped, instead of leaving the command running.
 - Intel Haswell graphics, such as a Surface Pro 3, show the desk instead of a black screen.
 - Notifications clear when you switch to the window they came from, Claude Desktop's included.
+- Pressing a new-mail notification shows Gmail, also when it's already on your inbox behind other windows.
+- Escape in a notification's reply closes the reply and keeps what you wrote, instead of closing the notification.
 - Running out of memory closes a page, not the whole desktop.
 - Many notifications waiting, or coming at once, no longer freeze the desktop.
 - Notifications that come while the desktop starts show once it's up, instead of only waiting under the bell.
@@ -257,6 +259,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Choosing a file in a short window, or on a small monitor beside a tall one, no longer hides Open and Cancel.
 - The Wi-Fi panel keeps the password you're typing when the network changes, and joins WPA3-only networks.
 - Clearing the last downloads closes the downloads panel smoothly instead of blinking it away.
+- Playing a song or scrolling a PDF in the launcher's preview, or removing a copy from the clipboard history, leaves you typing in the search box.
 - The lock screen's passphrase field keeps focus, also after you close the lid, switch monitors or click a window as it locks.
 - A locked desktop that crashes comes back locked, and with your own wallpaper once you unlock.
 - If the system's login service fails or restarts, the desktop still locks before your computer sleeps.
@@ -270,6 +273,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - `domicile send-shell` commands that name a window, such as `kill --window <id>`, work while the overview is open.
 - One `domicile send-shell` command that breaks no longer stops every later one, such as sending `idle-inhibitor` twice quickly.
 - The launcher finds an app you just installed the first time you open it.
+- Ctrl+N and Ctrl+P move through the launcher and other lists with Caps Lock on.
 - The launcher no longer lists a bookmark for text hidden in its link, such as the account in `?authuser=me@home.example`. Typing `@home.example` finds only what shows it, such as a folder with that name.
 - An app's tray "Show" item always raises its window, and a headset's play button plays and pauses.
 - An app that describes its tray icon wrongly no longer stops the whole tray.
