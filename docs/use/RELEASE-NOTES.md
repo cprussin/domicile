@@ -57,6 +57,7 @@ Browse your folders with a preview beside them, search what is in your files, an
 - **Night light on DisplayLink and HDR monitors:** the launcher, dialogs and the volume pop-up are as warm as the rest of the screen, not orange.
 - **Sharper apps on a second monitor:** an app's text is as sharp on a monitor with a lower scale than the one beside it as on its own.
 - Taking a failed download off the list deletes the part of it left in your folder.
+- A site's question whether to open an app closes when the page goes to another site.
 - After the desktop falls back to drawing without your graphics card and its browser then restarts, app windows come back instead of staying blank until they draw again.
 - A shadow that takes the text's color fades smoothly, and no longer stops the desktop.
 - Domicile takes about 80 MiB less disk space: its spelling dictionaries are compressed until you use one.

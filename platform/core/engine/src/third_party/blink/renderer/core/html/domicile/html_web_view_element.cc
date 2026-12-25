@@ -1645,11 +1645,7 @@ void HTMLWebViewElement::ExternalAppRequested(
     const KURL& origin,
     bool may_remember,
     ExternalAppRequestedCallback callback) {
-  if (external_app_) {
-    external_app_->DismissIfUnanswered();
-    DispatchEvent(
-        *Event::CreateBubble(AtomicString(kExternalAppWithdrawnEvent)));
-  }
+  ExternalAppWithdrawn();
   auto* event = MakeGarbageCollected<DomicileExternalAppEvent>(
       AtomicString(kExternalAppEvent), url.GetString(),
       origin.IsValid() ? SecurityOrigin::Create(origin)->ToString()
@@ -1659,6 +1655,15 @@ void HTMLWebViewElement::ExternalAppRequested(
   DispatchEvent(*event);
   if (!event->defaultPrevented()) {
     event->DismissIfUnanswered();
+  }
+}
+
+// Only for a request still held: one the shell answered is already gone.
+void HTMLWebViewElement::ExternalAppWithdrawn() {
+  if (external_app_) {
+    external_app_->DismissIfUnanswered();
+    DispatchEvent(
+        *Event::CreateBubble(AtomicString(kExternalAppWithdrawnEvent)));
   }
 }
 

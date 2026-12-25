@@ -115,6 +115,7 @@
 #include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "mojo/public/cpp/bindings/message.h"
 #include "net/base/net_errors.h"
+#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
 #include "net/http/http_request_headers.h"
 #include "net/http/http_response_headers.h"
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
@@ -1752,6 +1753,8 @@ void WebViewGuest::AskToOpenExternalApp(
   const GURL site = origin.has_value() ? origin->GetURL() : GURL();
   // Takes back the last one, as the element does.
   own_screen_link_.RunAndReset();
+  link_asked_on_ =
+      guest_contents_->GetPrimaryMainFrame()->GetLastCommittedOrigin();
   if (!may_.Run(wire::Permission::kAppRequests)) {
     LOG(INFO) << "domicile: a <webview>'s page asked to open a "
               << url.GetScheme() << ": link; asking on Domicile's own screen.";
@@ -3886,6 +3889,18 @@ void WebViewGuest::PrimaryPageChanged(content::Page& page) {
   EnableAutoResize();
   EndFind();
   WithdrawUnresponsivePrompt();
+  // As Chrome's dialog closes: a page that opens an app often moves on within
+  // its site, and still means it.
+  if (link_asked_on_.has_value() &&
+      !net::registry_controlled_domains::SameDomainOrHost(
+          *link_asked_on_, page.GetMainDocument().GetLastCommittedOrigin(),
+          net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES)) {
+    link_asked_on_.reset();
+    own_screen_link_.RunAndReset();
+    AskOnceShown(base::BindOnce(
+        [](WebViewGuest* guest) { guest->client_->ExternalAppWithdrawn(); },
+        base::Unretained(this)));
+  }
   favicon_reads_.InvalidateWeakPtrs();
   // A page left for the back/forward cache is frozen, not gone, so its asks
   // would wait until it is evicted. Each hears null, and asks the new page.

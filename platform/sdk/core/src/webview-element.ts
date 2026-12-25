@@ -659,7 +659,7 @@ export const WEBVIEW_EXTERNAL_APP_EVENT = "domicile-external-app";
 
 /**
  * Fired when a newer {@link WEBVIEW_EXTERNAL_APP_EVENT} replaces the one still
- * unanswered, which then opens nothing. Answering it afterward throws. Carries
+ * unanswered, or the page goes to another site. It then opens nothing. Answering it afterward throws. Carries
  * no payload. Bubbles.
  */
 export const WEBVIEW_EXTERNAL_APP_WITHDRAWN_EVENT =

@@ -549,6 +549,10 @@ class CORE_EXPORT HTMLWebViewElement final
                             bool may_remember,
                             ExternalAppRequestedCallback callback) override;
 
+  // Dismisses the held request and dispatches
+  // `domicile-external-app-withdrawn`, so the shell stops showing it.
+  void ExternalAppWithdrawn() override;
+
   // Dispatches `domicile-sign-in`. If no listener calls `preventDefault()`,
   // it is dismissed after dispatch. See domicile_sign_in_event.h.
   void SignInRequested(const KURL& url,

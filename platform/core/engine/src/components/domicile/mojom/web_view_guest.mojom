@@ -610,6 +610,10 @@ interface WebViewGuestClient {
                        bool may_remember)
       => (bool open, bool remember);
 
+  // The browser dropped the unanswered ExternalAppRequested, because the page
+  // went to another site. Its answer, if one is sent, is ignored.
+  ExternalAppWithdrawn();
+
   // A site or a proxy asked for a user name and password (HTTP
   // authentication), so the shell must ask the user. `url` is the server or
   // proxy that asked, such as https://example.com. `realm` is its name for

@@ -2033,6 +2033,9 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // Takes back the link Domicile's own screen asks to open, if any.
   base::ScopedClosureRunner own_screen_link_;
+  // The site the page was on when it last asked to open an application, until
+  // it goes to another.
+  std::optional<url::Origin> link_asked_on_;
 
   // The one sign-in of this page's that Domicile's own screen has.
   struct OwnSignIn {

@@ -1522,7 +1522,8 @@ frame.addEventListener(WEBVIEW_EXTERNAL_APP_EVENT, (event) => {
   that claims `mailto:` gets it from `domicile.shell.links`
   ([Links](WRITING-A-SHELL.md#links)).
 - **One at a time.** A newer one replaces the open one, which opens nothing
-  and fires `domicile-external-app-withdrawn`.
+  and fires `domicile-external-app-withdrawn`. So does the open one when the
+  page goes to another site.
 
 Manganese asks over the page, naming the application from its desktop entry
 (`shells/manganese/page-requests/src/ExternalAppAsk.tsx`).

@@ -20,7 +20,7 @@ guard-webview-empty-window.sh fails without it.
  2 files changed, 19 insertions(+)
 
 diff --git a/chrome/browser/external_protocol/external_protocol_handler.cc b/chrome/browser/external_protocol/external_protocol_handler.cc
-index d1ec008..74a666c 100644
+index c314bf6..4ac53ed 100644
 --- a/chrome/browser/external_protocol/external_protocol_handler.cc
 +++ b/chrome/browser/external_protocol/external_protocol_handler.cc
 @@ -75,6 +75,9 @@ ExternalProtocolHandler::Delegate* g_external_protocol_handler_delegate =
