@@ -80,6 +80,29 @@ describe("readSafeStoragePassword", () => {
     }
   });
 
+  it("makes a keyring to create the password in when there is none", async () => {
+    desktopBus.keyring.missing = true;
+
+    const password = await readSafeStoragePassword(bus, "First-keyring");
+
+    expect(desktopBus.keyring.missing).toBe(false);
+    expect(password).toBe(desktopBus.secrets.at(-1)?.secret);
+    expect(desktopBus.secrets.at(-1)?.attributes.application).toBe(
+      "First-keyring",
+    );
+  });
+
+  it("has no password to create when the user won't make a keyring", async () => {
+    desktopBus.keyring.missing = true;
+    desktopBus.keyring.dismiss = true;
+    try {
+      expect(await readSafeStoragePassword(bus, "No-keyring")).toBeUndefined();
+    } finally {
+      desktopBus.keyring.missing = false;
+      desktopBus.keyring.dismiss = false;
+    }
+  });
+
   it("has no password when the user won't unlock the keyring", async () => {
     desktopBus.keyring.locked = true;
     desktopBus.keyring.dismiss = true;
