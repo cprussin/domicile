@@ -25,15 +25,15 @@ pub fn draws(kind: &PortalKind) -> bool {
         | PortalKind::InputCapture(_)
         | PortalKind::RemoteDesktop(_)
         | PortalKind::ScreenCast(_)
-        | PortalKind::Usb(_)
-        | PortalKind::Wallpaper(_) => true,
+        | PortalKind::Usb(_) => true,
         PortalKind::AppChooser(_)
         | PortalKind::DynamicLauncher(_)
         | PortalKind::GlobalShortcuts(_)
         | PortalKind::Inhibit(_)
         | PortalKind::PickColor(_)
         | PortalKind::Print(_)
-        | PortalKind::Screenshot(_) => false,
+        | PortalKind::Screenshot(_)
+        | PortalKind::Wallpaper(_) => false,
     }
 }
 
@@ -283,7 +283,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use domicile_protocol::{
-        AccountDialog, AgentDialog, AgentWindow, CastPick, FileChooserDialog, Inhibited, Inhibition,
+        AccountDialog, AgentDialog, AgentWindow, CastPick, FileChooserDialog, Inhibited,
+        Inhibition, WallpaperDialog, WallpaperTarget,
     };
 
     use super::*;
@@ -557,6 +558,11 @@ mod tests {
             screen.requests(&[held, request(2)]),
             vec![asks(Some(request(2)))]
         );
+        // The picture is the shell's to draw, and this one is never told it.
+        assert!(!draws(&PortalKind::Wallpaper(WallpaperDialog {
+            path: "/a.png".into(),
+            set_on: WallpaperTarget::Both,
+        })));
     }
 
     #[test]

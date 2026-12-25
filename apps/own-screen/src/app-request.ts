@@ -226,10 +226,5 @@ export const appRequestSchema = z.object({
       }),
       kind: z.literal("usb"),
     }),
-    z.object({
-      ...base,
-      body: z.object({ set_on: z.enum(["background", "lockscreen", "both"]) }),
-      kind: z.literal("wallpaper"),
-    }),
   ]),
 });

@@ -427,10 +427,8 @@ describe(mountPage, () => {
     });
 
     it("asks for an application with no name", async () => {
-      await askForApp("wallpaper", { path: "/a.png", set_on: "both" }, "");
-      expect(
-        heading("Let an app change your wallpaper and lock screen picture?"),
-      ).toBeVisible();
+      await askForApp("remote_desktop", { clipboard: true, devices }, "");
+      expect(heading("Let an app control your computer?")).toBeVisible();
     });
 
     describe("that is an agent", () => {

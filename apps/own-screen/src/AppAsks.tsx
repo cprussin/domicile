@@ -129,21 +129,8 @@ const wordsFor = (asker: string, request: YesOrNo): Words => {
             : "these USB devices"
         }?`,
       };
-    case "wallpaper":
-      return {
-        allow: "Change it",
-        allowed: { kind: "access" },
-        deny: "Keep mine",
-        title: `Let ${asker} change ${WALLPAPERS[request.body.set_on]}?`,
-      };
   }
 };
-
-const WALLPAPERS = {
-  background: "your wallpaper",
-  both: "your wallpaper and lock screen picture",
-  lockscreen: "your lock screen picture",
-} as const;
 
 const LIST = new Intl.ListFormat("en-US", { type: "conjunction" });
 
