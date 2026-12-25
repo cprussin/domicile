@@ -134,7 +134,9 @@ it does to a client. It asks the browser instead:
   moving over it takes nothing (`TakenBy` in
   `components/domicile/browser/agent_seat_takeover.h`), nor does their press on
   what the shell draws over it, such as the overview or a dialog: the browser
-  asks the shell's page where a press goes (`DomicileFindPressedWidget`).
+  asks the shell's page where a press goes (`DomicileFindPressedWidget`). It
+  asks the same of the user's pointer before it refuses an agent the window
+  that pointer is over.
 
 ### Taking over
 
