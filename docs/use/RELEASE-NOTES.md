@@ -296,6 +296,11 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - File dialogs keep an app's "All files (*.*)" filter, start its options at their first choice, and save files whose names aren't UTF-8 under their own names.
 - An area you select for a screenshot stays on the desktop, also when a monitor joins meanwhile, so Save always saves it.
 - Sandboxed apps' notifications show formatted text instead of an empty body, and can carry their own icons.
+- The file picker keeps the file you clicked when the folder changes, as while a download finishes, or when you show hidden files. It could open another file.
+- Double-clicking a file to upload, after clicking another, uploads the one you double-clicked too. It uploaded only the first.
+- Double-clicking a folder in a file picker opens the folder. It could go on to upload or open the first file inside.
+- Typing a name with an accent in a file dialog finds files that came from a Mac.
+- Saving works in an app that suggests a file name without a folder, which used to save nothing.
 - The screen blanks and locks again after the desktop portal service restarts while an app, such as a video player, kept it awake.
 - Plugging in a monitor while the screens are off no longer keeps your computer busy until they wake.
 - A window squeezed to a few pixels, as on a monitor that shrinks, no longer freezes the desktop as it grows back.

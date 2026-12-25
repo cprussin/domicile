@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use domicile_host::file_filters::{extensions, MimeTypes};
@@ -175,11 +175,12 @@ impl Asked {
             .iter()
             .map(|name| unterminated(name).to_vec())
             .collect();
-        let mut current_folder = path(take("current_folder"));
+        let mut current_folder =
+            path(take("current_folder")).and_then(|sent| folder(Path::new(&sent)));
         let mut current_name = text(take("current_name"));
         if let Some(file) = path(take("current_file")) {
             let file = PathBuf::from(file);
-            current_folder = file.parent().map(|folder| folder.display().to_string());
+            current_folder = file.parent().and_then(folder);
             current_name = file
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned());
@@ -314,6 +315,14 @@ fn numbered(name: &[u8], copy: u32) -> Vec<u8> {
         .unwrap_or(name.len());
     let (stem, extension) = name.split_at(extension);
     [stem, format!("({copy})").as_bytes(), extension].concat()
+}
+
+/// `sent` as a folder the picker can start in, without a trailing slash.
+/// `None`, which starts it in the home, for one that is not absolute: Chromium
+/// and Electron send `.` when the application suggests a name alone.
+fn folder(sent: &Path) -> Option<String> {
+    sent.is_absolute()
+        .then(|| sent.components().collect::<PathBuf>().display().to_string())
 }
 
 /// A portal byte-string path as text.
@@ -515,6 +524,41 @@ mod tests {
             (asked.dialog.current_folder, asked.dialog.current_name),
             (Some("/home/me".into()), Some("notes.txt".into()))
         );
+    }
+
+    #[test]
+    fn a_save_with_no_full_path_starts_in_the_home() {
+        // Chromium and Electron send `.` for a default path of `notes.txt`.
+        let started = |option: &'static str, path: &str| {
+            Asked::new(
+                FileChooserMode::Save,
+                "Save".into(),
+                options(vec![(option, bytes(path))]),
+                &types(),
+                "/home/me",
+            )
+            .dialog
+            .current_folder
+        };
+
+        assert_eq!(started("current_folder", "."), None);
+        assert_eq!(started("current_folder", ""), None);
+        assert_eq!(started("current_file", "notes.txt"), None);
+    }
+
+    #[test]
+    fn a_folder_is_named_without_its_last_slash() {
+        let folder = |path: &str| {
+            opened(vec![("current_folder", bytes(path))])
+                .dialog
+                .current_folder
+        };
+
+        assert_eq!(
+            folder("/home/me/Pictures/"),
+            Some("/home/me/Pictures".into())
+        );
+        assert_eq!(folder("/"), Some("/".into()));
     }
 
     #[test]

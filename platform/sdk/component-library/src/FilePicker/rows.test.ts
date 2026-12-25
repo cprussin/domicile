@@ -33,6 +33,20 @@ const listed = (
   );
 
 describe("rowsIn", () => {
+  it("finds a name written as macOS writes it, letter and accent apart", () => {
+    const name = "Résumé.pdf".normalize("NFD");
+    expect(
+      rowsIn({
+        accept: [],
+        directory: "/",
+        entries: [name],
+        filter: "résu",
+        hidden: false,
+        mode: ChooserMode.Open,
+      }),
+    ).toStrictEqual([{ kind: RowKind.File, name, path: `/${name}` }]);
+  });
+
   it("starts with the parent, then directories, then files", () => {
     expect(listed(ChooserMode.Open)).toStrictEqual([
       "..",
