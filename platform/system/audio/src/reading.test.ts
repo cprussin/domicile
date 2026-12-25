@@ -2,11 +2,17 @@ import { describe, expect, it } from "bun:test";
 
 import type { Audio, AudioChoice } from "./audio";
 import { Meter } from "./audio";
-import { FILTERED_LIST, INFO, LIST } from "./pactl.fixture";
+import {
+  FILTERED_LIST,
+  INFO,
+  LIST,
+  NAMES,
+  UNNAMED_LIST,
+} from "./pactl.fixture";
 import { reading } from "./reading";
 
-const read = (list: string = LIST): Audio =>
-  reading(INFO, list).match({
+const read = (list: string = LIST, names = ""): Audio =>
+  reading(INFO, list, names).match({
     Err: (error) => {
       throw new Error(`unreadable: ${error}`);
     },
@@ -20,6 +26,30 @@ const choice = (
 ): AudioChoice => ({ available, description, name });
 
 describe("reading", () => {
+  it("reads the names pactl left out of its JSON from its plain output", () => {
+    const { cards, outputs, playback } = read(UNNAMED_LIST, NAMES);
+
+    expect(outputs[0]?.description).toBe("Audio interne Stéréo analogique");
+    expect(outputs[0]?.ports.map(({ description }) => description)).toEqual([
+      "Speakers",
+      "Écouteurs (avant)",
+    ]);
+    expect(playback[0]?.title).toBe('Sigur Rós – "Hoppípolla"');
+    expect(cards[0]?.description).toBe("Carte son intégrée");
+    expect(cards[0]?.profiles.map(({ description }) => description)).toContain(
+      "Sortie Stéréo analogique",
+    );
+  });
+
+  it("shows the ids of what no output names", () => {
+    const { cards, outputs, playback } = read(UNNAMED_LIST);
+
+    expect(outputs[0]?.description).toBe("alsa_output.analog-stereo");
+    expect(outputs[0]?.ports[1]?.description).toBe("analog-output-headphones");
+    expect(playback[0]?.title).toBeUndefined();
+    expect(cards[0]?.description).toBe("alsa_card.pci");
+  });
+
   it("reads outputs from the sinks, at their loudest channel", () => {
     expect(read().outputs).toStrictEqual([
       {
@@ -252,7 +282,9 @@ describe("reading", () => {
   });
 
   it("fails on what is not pactl's JSON", () => {
-    expect(reading(INFO, "Connection failure").isErr()).toBe(true);
-    expect(reading(INFO, `{"sinks": [{"index": "one"}]}`).isErr()).toBe(true);
+    expect(reading(INFO, "Connection failure", "").isErr()).toBe(true);
+    expect(reading(INFO, `{"sinks": [{"index": "one"}]}`, "").isErr()).toBe(
+      true,
+    );
   });
 });

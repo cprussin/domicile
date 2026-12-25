@@ -36,8 +36,15 @@ const HOME_JOINED = "2025-11-18T21:46:40Z";
 
 const v = (signature: string, value: unknown) => ({ signature, value });
 
-/** `GetManagedObjects` as the compositor writes it, trimmed. */
-const managed = (powered: boolean, diagnostics = true): DbusBody => ({
+/**
+ * `GetManagedObjects` as the compositor writes it, trimmed. iwd has a network's
+ * `Connected` true from the moment it starts joining it.
+ */
+const managed = (
+  powered: boolean,
+  diagnostics = true,
+  state = "connected",
+): DbusBody => ({
   body: [
     {
       "/net/connman/iwd": { [`${IWD}.AgentManager`]: {} },
@@ -56,7 +63,7 @@ const managed = (powered: boolean, diagnostics = true): DbusBody => ({
               [`${IWD}.Station`]: {
                 ConnectedNetwork: v("o", HOME),
                 Scanning: v("b", false),
-                State: v("s", "connected"),
+                State: v("s", state),
               },
               ...(diagnostics ? { [`${IWD}.StationDiagnostic`]: {} } : {}),
             }
@@ -275,6 +282,27 @@ describe("watchIwdWifi", () => {
     watchIwdWifi(bus.domicile, seen.on);
 
     expect(await seen.next()).toStrictEqual(Ok(Some(CONNECTED)));
+  });
+
+  it.each([
+    ["roaming", CONNECTED],
+    [
+      "connecting",
+      {
+        ...CONNECTED,
+        connection: undefined,
+        networks: [{ ...home, connected: false }, cafe],
+      },
+    ],
+  ])("reads a station that is %s", async (state, wifi) => {
+    const replies = recorded(true);
+    replies.set("/ GetManagedObjects", Ok(managed(true, true, state)));
+    const bus = iwdBus(replies);
+    const seen = reports<Option<Wifi>>();
+
+    watchIwdWifi(bus.domicile, seen.on);
+
+    expect(await seen.next()).toStrictEqual(Ok(Some(wifi)));
   });
 
   it("reads a device that is off, which has no station", async () => {
