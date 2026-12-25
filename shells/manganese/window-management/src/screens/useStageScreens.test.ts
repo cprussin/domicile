@@ -5,6 +5,8 @@ import { renderHook } from "@testing-library/react";
 import { Layout } from "../tree/node";
 import type { WindowState } from "../window-state";
 import { NO_WINDOWS, reduceWindows, WindowAction } from "../window-state";
+import type { LaidOut } from "./stage-screens";
+import { stageScreensOf } from "./stage-screens";
 import { useStageScreens } from "./useStageScreens";
 
 const LEFT: Display = {
@@ -115,5 +117,16 @@ describe("useStageScreens", () => {
     rerender({ now: reduce(floating, WindowAction.ScreenHovered("right")) });
 
     expect(depths()).toEqual([4, 8]);
+  });
+});
+
+describe("stageScreensOf", () => {
+  it("forgets a display that left the desk", () => {
+    const laidOut: LaidOut = { byDesk: new WeakMap(), last: new Map() };
+    stageScreensOf(BOTH, DESK, laidOut);
+
+    stageScreensOf(BOTH, [LEFT], laidOut);
+
+    expect([...laidOut.last.keys()]).toEqual(["left"]);
   });
 });
