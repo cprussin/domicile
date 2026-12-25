@@ -58,6 +58,7 @@ use crate::keymaps::Keymaps;
 use crate::links::{claimable, Links};
 use crate::loudness::{self, LoudnessMeter};
 use crate::open_files;
+use crate::permissions::Grant;
 use crate::priority;
 use crate::screen_keyboard::{self, Claim, ScreenKeyboard, Type, Typed};
 use crate::sessions;
@@ -142,6 +143,8 @@ pub struct System {
     starts: Starts,
     tell: Tell,
     running: Arc<Mutex<HashMap<u32, Running>>>,
+    /// What let each running call start. See [`System::end_ungranted`].
+    grants: Mutex<HashMap<u32, Grant>>,
     connect: Connect,
     /// The connection each bus's calls share, once one was made.
     buses: Arc<Mutex<HashMap<Bus, Connection>>>,
@@ -788,6 +791,7 @@ impl System {
             },
             tell: Arc::new(tell),
             running: Arc::new(Mutex::new(HashMap::new())),
+            grants: Mutex::new(HashMap::new()),
             connect: Arc::new(|bus| match bus {
                 Bus::Session => zbus::block_on(Connection::session()),
                 Bus::System => zbus::block_on(Connection::system()),
@@ -1043,6 +1047,48 @@ impl System {
                 message: why.to_string(),
             }),
         })
+    }
+
+    /// Keep the `grant` the call about to run under `id` takes, for
+    /// [`System::end_ungranted`].
+    pub fn note(&self, id: u32, grant: Grant) {
+        let running = self.running.lock().unwrap();
+        // Then the call drives it, or is refused for its id.
+        if !running.contains_key(&id) {
+            let mut grants = self.grants.lock().unwrap();
+            // An agent runs only once the user lets it in.
+            grants.retain(|id, grant| running.contains_key(id) || grant.is_for_an_agent());
+            grants.insert(id, grant);
+        }
+    }
+
+    /// End each running call whose grant `holds` no more, as when its page goes
+    /// away.
+    pub fn end_ungranted(&self, holds: impl Fn(&Grant) -> bool) {
+        let ungranted: Vec<u32> = self
+            .grants
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, grant)| !holds(grant))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in ungranted {
+            let is_process = matches!(
+                self.running.lock().unwrap().get(&id),
+                Some(Running::Process { .. })
+            );
+            self.handle(
+                id,
+                if is_process {
+                    SystemRequest::Kill {
+                        signal: Signal::Kill,
+                    }
+                } else {
+                    SystemRequest::Unwatch
+                },
+            );
+        }
     }
 
     /// Run `request` under the page's `id`.

@@ -55,19 +55,30 @@ impl Shell {
 
     /// Why `message` may not be acted on, or `None` when it may.
     pub fn refusal(&self, message: &ChromeMessage) -> Option<Refusal> {
-        match (&self.package, needs(message)) {
-            (Some(shell), Needs::AnyOf(any))
-                if !any.iter().any(|&one| self.allows(one))
-                    && !read_by(message)
-                        .is_some_and(|path| self.permissions.gave(shell, Path::new(path))) =>
-            {
-                let why = lacks(shell, &any);
+        let grant = Grant::to_do(message);
+        match (&self.package, &grant.needs) {
+            (Some(shell), Needs::AnyOf(any)) if !self.has(&grant) => {
+                let why = lacks(shell, any);
                 Some(Refusal {
                     answer: answer(message, &why),
                     why,
                 })
             }
             _ => None,
+        }
+    }
+
+    /// Whether the user lets the shell do what takes `grant`.
+    pub fn has(&self, grant: &Grant) -> bool {
+        match (&self.package, &grant.needs) {
+            (Some(shell), Needs::AnyOf(any)) => {
+                any.iter().any(|&one| self.allows(one))
+                    || grant
+                        .reads
+                        .as_deref()
+                        .is_some_and(|path| self.permissions.gave(shell, Path::new(path)))
+            }
+            _ => true,
         }
     }
 
@@ -250,6 +261,29 @@ pub enum Needs {
     AnyOf(Vec<Permission>),
 }
 
+/// What lets a shell do something.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Grant {
+    needs: Needs,
+    /// The path it reads, which the user may have picked for the shell.
+    reads: Option<String>,
+}
+
+impl Grant {
+    /// What lets a shell send `message`.
+    pub fn to_do(message: &ChromeMessage) -> Grant {
+        Grant {
+            needs: needs(message),
+            reads: read_by(message).map(str::to_string),
+        }
+    }
+
+    /// Whether it lets a shell work with agents.
+    pub(crate) fn is_for_an_agent(&self) -> bool {
+        self.needs == only(Permission::Agents)
+    }
+}
+
 /// What `message` needs.
 pub fn needs(message: &ChromeMessage) -> Needs {
     match message {
@@ -352,7 +386,7 @@ pub fn needs(message: &ChromeMessage) -> Needs {
     }
 }
 
-/// The path `message` reads, which the user may have picked for the shell.
+/// The path `message` reads.
 fn read_by(message: &ChromeMessage) -> Option<&str> {
     match message {
         ChromeMessage::SystemRequest {

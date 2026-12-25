@@ -187,7 +187,8 @@ picked for each.
 - A change holds at once, with your shell running. Nothing tells it, so call
   `permissions.allows()` each time rather than keeping the answer.
 - A call for something switched off fails with `PermissionDenied`.
-- What is already under way, such as a program your shell started, goes on.
+- What it had running ends too, such as a program or a watch: its call says so.
+  Apps your shell opened stay open.
 
 ## Which calls need which
 

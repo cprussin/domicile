@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Instant;
 
 use domicile_host::bells::Bells;
@@ -21,6 +21,7 @@ use domicile_host::screen_keyboard::ScreenKeyboard;
 use domicile_host::shell_answers::ShellAnswers;
 use domicile_host::shell_commands::ShellCommands;
 use domicile_host::shell_questions::ShellPermissions;
+use domicile_host::system::System;
 use domicile_host::unlock_refusals::UnlockRefusals;
 use domicile_host::window_requests::WindowRequests;
 use domicile_host::Host;
@@ -57,6 +58,13 @@ pub struct Chrome {
     pub syncs_frames: bool,
     /// Decides which broadcasts the page hears.
     pub shell: Shell,
+    /// The calls the page has running. Weak: they end with its connection.
+    pub system: Weak<System>,
+}
+
+/// End what `system` has running that `shell` may no longer ask for.
+pub fn end_what_it_may_not_ask(system: &System, shell: &Shell) {
+    system.end_ungranted(|grant| shell.has(grant));
 }
 
 /// The name of the application whose desktop file's id is `app_id`.
@@ -529,10 +537,18 @@ impl ChromeHub {
     /// Tell every page that runs `shell` what it may use now, and what it may
     /// hear for the first time.
     fn tell_the_shell_what_it_may_use(&self, shell: &str) {
+        let mut systems = Vec::new();
         for chrome in self.chromes.lock().unwrap().iter() {
             let package = chrome.shell.package();
             if package.is_some_and(|package| package.spec == shell) {
                 tell_what_it_may_use(&chrome.writer, &chrome.shell);
+                systems.push((chrome.system.clone(), chrome.shell.clone()));
+            }
+        }
+        // After `chromes` is let go: ending a call can wait for its thread.
+        for (system, shell) in systems {
+            if let Some(system) = system.upgrade() {
+                end_what_it_may_not_ask(&system, &shell);
             }
         }
         // Each is only sent when it changes. Hearing one again is harmless, so
@@ -862,6 +878,7 @@ mod tests {
                 }),
                 hub.shell_permissions.clone(),
             ),
+            system: std::sync::Weak::new(),
         });
         BufReader::new(page)
     }

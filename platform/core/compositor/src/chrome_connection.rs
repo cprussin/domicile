@@ -11,7 +11,7 @@ use std::thread;
 use std::time::Instant;
 
 use domicile_host::ipc::{apply_chrome_message, parse_chrome, to_line};
-use domicile_host::permissions::{Refusal, Shell};
+use domicile_host::permissions::{Grant, Refusal, Shell};
 use domicile_host::screen_keyboard::Typed;
 use domicile_host::system::{
     locked_out, reach, refused_to_an_app, AgentTold, Agents, AskingAgent, Handled, LetIn, System,
@@ -28,7 +28,8 @@ use tracing::{debug, error, info, warn};
 use crate::agent_seats::AgentStep;
 use crate::app_logins::AppLogins;
 use crate::chrome_hub::{
-    broadcast_focus_change, broadcast_focus_request, tell_what_it_may_use, Chrome, ChromeHub,
+    broadcast_focus_change, broadcast_focus_request, end_what_it_may_not_ask, tell_what_it_may_use,
+    Chrome, ChromeHub,
 };
 use crate::client_requests::ClientRequest;
 use crate::config_overrides::ConfigChange;
@@ -540,6 +541,8 @@ fn read_chrome_messages(
             Ok(())
         }
     });
+    // Shared with the hub, which ends what a permission switched off started.
+    let system = Arc::new(system);
     let mut ready = false;
     // Whether this connection is in the broadcast list. Separate from `ready`
     // because a socket can send `hello` twice, and the writer must not be added
@@ -585,6 +588,9 @@ fn read_chrome_messages(
                 return;
             }
             continue;
+        }
+        if let Ok(call @ ChromeMessage::SystemRequest { id, .. }) = &said {
+            system.note(*id, Grant::to_do(call));
         }
         let responses = match said {
             // `hello` means a page started (including after a reload or crash),
@@ -645,6 +651,7 @@ fn read_chrome_messages(
                             writer: writer.clone(),
                             syncs_frames: false,
                             shell: shell.clone(),
+                            system: Arc::downgrade(&system),
                         });
                         joined = true;
                         debug!("chrome agreed the protocol; it now gets the desktop");
@@ -963,12 +970,17 @@ fn read_chrome_messages(
                     ended
                 });
                 match aimed(hub, request) {
-                    Ok(request) => call_the_system(hub, &system, id, request, move || {
-                        if let Some(ended) = handed {
-                            // Only ever ends by the sender dropping.
-                            let _ = ended.recv();
-                        }
-                    }),
+                    Ok(request) => {
+                        let answers = call_the_system(hub, &system, id, request, move || {
+                            if let Some(ended) = handed {
+                                // Only ever ends by the sender dropping.
+                                let _ = ended.recv();
+                            }
+                        });
+                        // The user may have switched it off as it started.
+                        end_what_it_may_not_ask(&system, &shell);
+                        answers
+                    }
                     Err(message) => vec![HostMessage::SystemReply {
                         id,
                         reply: SystemReply::Failed {
@@ -2729,6 +2741,7 @@ mod tests {
                 writer,
                 syncs_frames: false,
                 shell: domicile_host::permissions::Shell::default(),
+                system: std::sync::Weak::new(),
             });
         })
     }

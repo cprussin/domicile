@@ -583,3 +583,71 @@ fn no_folder_is_asked_for_while_the_desk_is_locked() {
     };
     assert_eq!(error.kind, SystemErrorKind::Locked);
 }
+
+/// What a shell started is as good as the permission it took: a program's
+/// `stdin` runs anything, however long ago it started.
+#[test]
+fn a_permission_switched_off_ends_what_it_started() {
+    let compositor = Compositor::started_with(A_DESK);
+    let (_folder, folder) = a_folder();
+    let mut page = Page::running_a(
+        &compositor,
+        ShellPackage {
+            permissions: Some(vec![Permission::Files, Permission::Programs]),
+            ..harbor()
+        },
+    );
+    let mut agrees_to = |permission: Permission, request| {
+        page.say(&wants(permission));
+        let id = page.hears(question).id;
+        page.say(&ChromeMessage::AnswerAboutShell {
+            id,
+            answer: ShellAnswer::Agreed {
+                allowed: vec![permission.to_string()],
+            },
+        });
+        assert!(page.hears(permitted));
+        page.say(&request);
+        let reply = page.hears(|message| match message {
+            HostMessage::SystemReply { reply, .. } => Some(reply.clone()),
+            _ => None,
+        });
+        assert_eq!(reply, SystemReply::Started);
+    };
+    agrees_to(
+        Permission::Files,
+        ChromeMessage::SystemRequest {
+            id: 11,
+            request: SystemRequest::Watch { path: folder },
+        },
+    );
+    agrees_to(
+        Permission::Programs,
+        ChromeMessage::SystemRequest {
+            id: 12,
+            request: SystemRequest::Spawn {
+                argv: vec!["sh".into()],
+                cwd: None,
+                env: Default::default(),
+                stdin: true,
+            },
+        },
+    );
+
+    let mut settings = Page::connected(&compositor);
+    let mut switches_off = |permission| {
+        settings.say(&ChromeMessage::SetShellPermission {
+            change: ShellPermissionChange::Switch {
+                shell: harbor().spec,
+                permission,
+                allowed: false,
+            },
+        });
+        page.hears(|message| match message {
+            HostMessage::SystemEnd { id, .. } => Some(*id),
+            _ => None,
+        })
+    };
+    assert_eq!(switches_off(Permission::Programs), 12);
+    assert_eq!(switches_off(Permission::Files), 11);
+}
