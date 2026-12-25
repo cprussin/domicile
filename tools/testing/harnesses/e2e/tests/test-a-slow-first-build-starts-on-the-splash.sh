@@ -97,7 +97,7 @@ ENGINE
 chmod +x "$WORK/engine/chrome"
 
 # Stub compositor: answers the question about a new shell with $WORK/user-says,
-# once there is one.
+# once there is one. It hangs up on anything else, which may come first.
 cat >"$WORK/domicile-compositor" <<COMPOSITOR
 #!/usr/bin/env python3
 import json, os, socket, sys, time
@@ -112,10 +112,11 @@ while True:
     asked = connection.makefile("rb").readline()
     with open("$WORK/compositor-heard", "a") as heard:
         heard.write(asked.decode())
-    while not os.path.exists("$WORK/user-says"):
-        time.sleep(0.05)
-    answer = open("$WORK/user-says").read().strip()
-    connection.sendall((json.dumps({"type": "shell_may_run", "answer": answer}) + "\n").encode())
+    if asked and json.loads(asked)["type"] == "ask_to_run_shell":
+        while not os.path.exists("$WORK/user-says"):
+            time.sleep(0.05)
+        answer = open("$WORK/user-says").read().strip()
+        connection.sendall((json.dumps({"type": "shell_may_run", "answer": answer}) + "\n").encode())
     connection.close()
 COMPOSITOR
 chmod +x "$WORK/domicile-compositor"
