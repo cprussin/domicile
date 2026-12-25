@@ -501,9 +501,7 @@ impl ClientRequest {
                 stop_y: *stop_y,
             },
             ClientRequest::Key {
-                keycode,
-                pressed,
-                modifiers: None,
+                keycode, pressed, ..
             } => Seen::Key {
                 keycode: *keycode,
                 pressed: *pressed,

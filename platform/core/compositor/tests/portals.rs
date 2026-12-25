@@ -340,6 +340,44 @@ fn capturing_past_the_left_edge(
 }
 
 #[test]
+fn a_letter_typed_past_a_capture_s_edge_goes_to_its_client() {
+    let bus = Bus::started();
+    let compositor = Compositor::started_on_a_bus(ONE_DISPLAY, &bus.address);
+    let mut chrome = compositor.chrome();
+    let _window = compositor.client("beside the edge");
+    let app_id = focus(&mut chrome, "beside the edge");
+    let got = capturing_past_the_left_edge(&bus.client_once(BACKEND), &mut chrome);
+    let key = |pressed, modifiers| ChromeMessage::Key {
+        app_id: app_id.clone(),
+        keycode: 30,
+        pressed,
+        modifiers,
+    };
+
+    for said in [
+        ChromeMessage::SetAppBounds {
+            app_id: app_id.clone(),
+            position: [0.0, 0.0],
+            size: [100.0, 100.0],
+        },
+        ChromeMessage::PointerMotion {
+            app_id: app_id.clone(),
+            x: 0.0,
+            y: 10.0,
+            moved: true,
+        },
+        key(true, Some(domicile_protocol::KeyModifiers::default())),
+        key(false, None),
+    ] {
+        chrome.say(&said).expect("the chrome socket takes input");
+    }
+
+    for expected in [Got::Emulating(1), Got::Key(30, true), Got::Key(30, false)] {
+        assert_eq!(got.recv_timeout(Duration::from_secs(10)), Ok(expected));
+    }
+}
+
+#[test]
 fn a_key_and_button_held_as_a_capture_starts_are_let_go_of_for_the_client() {
     const BTN_LEFT: u32 = 0x110;
     let bus = Bus::started();
