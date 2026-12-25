@@ -22,6 +22,7 @@ import { usePageState } from "./page-state";
 import { privateMark } from "./private-mark";
 import { QuestionForm } from "./QuestionForm";
 import { ShownMenuList } from "./ShownMenuList";
+import { useKeyboardBack } from "./useKeyboardBack";
 import { usePageQuestion } from "./usePageQuestion";
 
 type Props = {
@@ -58,6 +59,11 @@ export const PagePane = ({
     onFullscreen(now === true);
   });
   useAppWindowState(useDomicile(), window.ref, fullscreen, onFullscreen);
+  useKeyboardBack(
+    window.id,
+    menu !== undefined || question !== undefined,
+    seen,
+  );
   usePageKeys(view, (command) => {
     if (command === BrowserCommand.Find) {
       setFinding(true);
