@@ -84,13 +84,17 @@ export const Workspaces = ({
   const chips = useRef(new Map<string, HTMLButtonElement>());
   const [place, setPlace] = useState<Place>();
 
+  // Measured again for each new list: a chip can move without the row
+  // resizing, as when one goes before it and another comes after.
   useLayoutEffect(() => {
-    const chip = chips.current.get(current);
+    const chip = workspaces.includes(current)
+      ? chips.current.get(current)
+      : undefined;
     if (chip === undefined) {
       throw new Error(`manganese: workspace ${current} is not in the bar`);
     }
     return measureChip(chip, setPlace);
-  }, [current, measureChip]);
+  }, [current, measureChip, workspaces]);
 
   return (
     <nav aria-label="Workspaces" className={listStyles}>
