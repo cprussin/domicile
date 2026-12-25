@@ -272,7 +272,7 @@ fn a_popup_takes_the_screen_and_scale_of_its_window() {
     let mut chrome = compositor.chrome();
     let mut client = compositor.client_with("app", &["--popup"]);
     let app_id = appeared(&mut chrome);
-    let popup = popup_surface(&mut client);
+    let popup = opened_surface(&mut client);
 
     placed(&mut chrome, &app_id, [100.0, 100.0], [800.0, 600.0]);
 
@@ -319,11 +319,80 @@ fn a_popup_takes_the_screen_and_scale_of_its_window() {
     );
 }
 
-/// The `wl_surface@N` of the popup a `--popup` client opened.
-fn popup_surface(client: &mut Client) -> String {
+/// A subsurface is on the screens its window is on, at that screen's scale,
+/// and follows the window to the next screen. Firefox draws its whole window
+/// in one.
+#[test]
+fn a_subsurface_takes_the_screen_and_scale_of_its_window() {
+    let compositor = Compositor::started_with(TWO_DISPLAYS);
+    let mut chrome = compositor.chrome();
+    let mut client = compositor.client_with("app", &["--bubble"]);
+    let app_id = appeared(&mut chrome);
+    let bubble = opened_surface(&mut client);
+
+    assert!(
+        client.wait_for_trace(&format!("{bubble}.enter("), 2),
+        "a subsurface of a window on every screen never entered both; it \
+         traced:\n{}",
+        client.trace()
+    );
+
+    placed(&mut chrome, &app_id, [100.0, 100.0], [800.0, 600.0]);
+
+    assert!(
+        client.wait_for_trace(&format!("{bubble}.preferred_scale(120)"), 1),
+        "a subsurface of a window on the 1x screen was not given scale 1; it \
+         traced:\n{}",
+        client.trace()
+    );
+    assert_eq!(client.surface_on_screens(&bubble), vec!["left".to_string()]);
+
+    placed(&mut chrome, &app_id, [2000.0, 100.0], [800.0, 600.0]);
+
+    assert!(
+        // Its first was the densest screen's, before its window was placed.
+        client.wait_for_trace(&format!("{bubble}.preferred_scale(240)"), 2),
+        "a subsurface of a window moved to the 2x screen kept scale 1; it \
+         traced:\n{}",
+        client.trace()
+    );
+    assert_eq!(
+        client.surface_on_screens(&bubble),
+        vec!["right".to_string()]
+    );
+}
+
+/// A subsurface that a menu gains is on the screen the menu is on.
+#[test]
+fn a_subsurface_of_a_popup_is_on_the_popups_screen() {
+    let compositor = Compositor::started_with(TWO_DISPLAYS);
+    let mut chrome = compositor.chrome();
+    let mut client = Raw::connected(&compositor);
+    client.bind_the_first_displays();
+    let window = client.drawn_window((800, 600));
+    client.flush();
+    let app_id = appeared(&mut chrome);
+    placed(&mut chrome, &app_id, [100.0, 100.0], [800.0, 600.0]);
+    client.waits_for("surface left a display", 1);
+    let popup = client.popup(&window, (200, 100));
+    client.configured(&popup);
+    client.draw(&popup.surface, (200, 100));
+    client.roundtrip();
+    let entered = client.heard("surface entered a display");
+
+    let subsurface = client.subsurface(&popup.surface, (0, 0));
+    client.draw(&subsurface, (50, 50));
+    client.draw(&popup.surface, (200, 100));
+    client.roundtrip();
+
+    assert_eq!(client.heard("surface entered a display") - entered, 1);
+}
+
+/// The `wl_surface@N` of the popup or bubble a client opened.
+fn opened_surface(client: &mut Client) -> String {
     assert!(
         client.wait_for_trace(".opened(", 1),
-        "the client never opened its popup; it traced:\n{}",
+        "the client never opened its popup or bubble; it traced:\n{}",
         client.trace()
     );
     let trace = client.trace();
