@@ -23,6 +23,7 @@
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::fs::Permissions;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Component, Path, PathBuf};
@@ -2290,21 +2291,40 @@ fn read_range(path: &Path, offset: u64, length: Option<u64>) -> io::Result<Vec<u
     Ok(bytes)
 }
 
-/// Write through a temporary file beside `path`, renamed over it.
+/// Write through a temporary file beside `path`, renamed over it. The file
+/// keeps its mode and any link to it.
 fn written_atomically(path: &Path, bytes: &[u8], id: u32) -> io::Result<()> {
+    let (path, held) = match path.canonicalize() {
+        Ok(file) => {
+            let held = std::fs::metadata(&file)?.permissions();
+            (file, Some(held))
+        }
+        Err(why) if why.kind() == io::ErrorKind::NotFound => (path.to_path_buf(), None),
+        Err(why) => return Err(why),
+    };
     let name = path
         .file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no file name"))?;
     let mut temporary = name.to_owned();
     temporary.push(format!(".domicile-{}-{id}", std::process::id()));
     let temporary = path.with_file_name(temporary);
-    std::fs::write(&temporary, bytes)
-        .and_then(|()| std::fs::rename(&temporary, path))
+    written_with(&temporary, bytes, held)
+        .and_then(|()| std::fs::rename(&temporary, &path))
         .inspect_err(|_| {
             // The write failed already; a leftover temporary is the lesser
             // problem, and the error reported is the write's.
             let _ = std::fs::remove_file(&temporary);
         })
+}
+
+/// Write a new file at `path` with the permissions `held`, or the default ones.
+fn written_with(path: &Path, bytes: &[u8], held: Option<Permissions>) -> io::Result<()> {
+    let mut file = std::fs::File::create(path)?;
+    // Before the bytes go in, so a private file's are never readable by others.
+    if let Some(held) = held {
+        file.set_permissions(held)?;
+    }
+    file.write_all(bytes)
 }
 
 fn file_type(of: std::fs::FileType) -> FileType {

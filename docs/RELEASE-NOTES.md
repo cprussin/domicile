@@ -225,6 +225,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - Editing a file your shell's CSS names with `@import` or `url()` builds the shell again, and a build that failed is never loaded from the cache. Builds no longer leave `domicile-config-*` directories in `/tmp`.
 - Editing a file your config module reaches by a `tsconfig` path, a `package.json` `imports` name or `import "."` applies the change. The old values stayed, even after a restart.
 - Under low memory the kernel kills pages before your shell, so running out of memory no longer restarts the desktop. Pages keep Chrome's OOM score; `renderProcessGone` and `reload()` recover them.
+- `domicile.files.write` keeps a symlink and the file's permissions, instead of replacing the link with a file others can read.
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl) & [yanbab](https://github.com/yanbab)
 
