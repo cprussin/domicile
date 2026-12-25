@@ -668,6 +668,8 @@ const Progress = ({
   const [now, setNow] = useState(() => performance.now());
   useEffect(() => {
     if (ticking && playing) {
+      // Where it got to while it was hidden, not a tick from now.
+      setNow(performance.now());
       const tick = setInterval(() => {
         setNow(performance.now());
       }, TICK_MS);
