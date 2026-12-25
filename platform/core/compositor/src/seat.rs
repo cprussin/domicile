@@ -606,8 +606,33 @@ impl DomicileCompositor {
         self.put_the_pointer_over(target);
     }
 
-    /// Release the held buttons as the desktop locks, which refuses their real
-    /// releases. Off every window first: a drag released over one drops there.
+    /// Take the user's pointer off every window.
+    pub fn the_pointer_leaves(&mut self) {
+        self.the_users_pointer_passes(None);
+        self.cancel_pinch();
+        self.cancel_swipe();
+        self.cast_pointer(None);
+        self.pointer.app = None;
+        self.pointer.cursor_surface = None;
+        self.pointer.surface = None;
+        self.offer_pointer_constraint();
+        let pointer = self.seat.get_pointer().unwrap();
+        let (serial, time) = (SERIAL_COUNTER.next_serial(), self.now_ms());
+        pointer.motion(
+            self,
+            None,
+            &MotionEvent {
+                location: (0.0, 0.0).into(),
+                serial,
+                time,
+            },
+        );
+        pointer.frame(self);
+    }
+
+    /// Release the held buttons when their real releases will not come: as the
+    /// desktop locks, which refuses them, or as a new page starts. Off every
+    /// window first: a drag released over one drops there.
     pub fn release_held_buttons_dropping_nothing(&mut self) {
         if !self.pointer.held_buttons.is_empty() {
             self.put_the_pointer_over(None);
