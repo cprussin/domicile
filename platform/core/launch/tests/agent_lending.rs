@@ -37,17 +37,28 @@ fn an_agent_the_user_refuses_is_told_so() {
     assert!(said[0].contains("refused"), "{said:?}");
 }
 
-/// As while the compositor or its shell restarts.
+/// As while the desktop is locked.
 #[test]
-fn an_agent_the_user_was_not_asked_about_is_only_hung_up_on() {
+fn an_agent_the_user_was_not_asked_about_is_told_why() {
+    let said = said_to_an_agent(failing("locked"));
+    assert_eq!(
+        said,
+        [r#"{"type":"not_asked","why":"it is not in"}"#.to_string()]
+    );
+}
+
+/// As while the compositor restarts.
+#[test]
+fn an_agent_whose_compositor_went_before_it_answered_is_only_hung_up_on() {
     assert_eq!(said_to_an_agent(String::new()), Vec::<String>::new());
-    assert_eq!(said_to_an_agent(failing("other")), Vec::<String>::new());
 }
 
 #[test]
 fn the_command_exits_apart_for_a_refusal_and_a_desktop_away() {
     let refused = "{\"type\":\"refused\",\"why\":\"the user did not let it in\"}\n";
     assert_eq!(exit_of_an_agent_answered(refused), Some(STOPPED.into()));
+    let locked = "{\"type\":\"not_asked\",\"why\":\"the desktop is locked\"}\n";
+    assert_eq!(exit_of_an_agent_answered(locked), Some(1));
     assert_eq!(exit_of_an_agent_answered(""), Some(1));
 }
 

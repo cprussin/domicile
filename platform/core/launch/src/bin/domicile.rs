@@ -1414,9 +1414,10 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
         }
         // Only `domicile monitor` asks for this, and holds the connection.
         Response::VirtualMonitor { .. }
-        // Only `domicile agent` and `domicile debug-pipe` ask for this, and
+        // Only `domicile agent` and `domicile debug-pipe` ask for these, and
         // hold the connection.
         | Response::Agent { .. }
+        | Response::NotAsked { .. }
         // `subscribed` asks for these.
         | Response::Heard { .. }
         // Only `link_taken` asks for this.
@@ -2157,6 +2158,7 @@ fn admitted(name: String, sign_in: Option<String>) -> Result<ExitCode, String> {
             eprint!("{}", error(err(), &why));
             return Ok(ExitCode::from(STOPPED));
         }
+        Response::NotAsked { why } => return Err(why),
         answer => return Err(format!("the desktop answered {answer:?} to an agent")),
     }
     told.get_ref()

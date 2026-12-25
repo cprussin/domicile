@@ -29,7 +29,7 @@ pub const STOPPED: u8 = 3;
 
 /// Holds the agent `admission` asks for, from the compositor at `chrome`,
 /// until either side hangs up. `patience` covers the user deciding. An agent
-/// the user was not asked about is hung up on with no answer, since a
+/// the user was not asked about is told [`Response::NotAsked`], since a
 /// [`Response::Refused`] says they refused it.
 pub fn admit(admission: Admission, chrome: &Path, patience: Duration) {
     let Admission {
@@ -41,6 +41,12 @@ pub fn admit(admission: Admission, chrome: &Path, patience: Duration) {
     let held = agent(chrome, &name, sign_in, false, Some(patience));
     match &held {
         Ok(_) | Err(CompositorError::Refused { .. }) => {}
+        Err(CompositorError::NotAsked { why }) => {
+            // The client may be gone already; there is no one else to tell.
+            let _ =
+                (&client).write_all(to_line(&Response::NotAsked { why: why.clone() }).as_bytes());
+            return;
+        }
         Err(why) => {
             crate::launcher_log::warn(&format!("{name} was not let in: {why}"));
             return;
