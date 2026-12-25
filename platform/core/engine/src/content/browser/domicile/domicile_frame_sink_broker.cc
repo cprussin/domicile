@@ -451,7 +451,9 @@ void RedrawDisplay(int64_t display_id) {
 // display no window shows has nothing to draw.
 //
 // The cursor plane skips that matrix, so the pointer on the display is warmed
-// by its gains too. The night light's matrix is diagonal.
+// by its gains too. The night light's matrix is diagonal. It skips viz's HDR
+// encoding as well, so the pointer is told that too: the compositor sends every
+// display's matrix after each display report, so with each turn of HDR.
 void SetColorMatrix(int64_t display_id,
                     const domicile::FrameSinkBroker::ColorMatrix& m) {
   const std::vector<display::Display> displays =
@@ -459,8 +461,11 @@ void SetColorMatrix(int64_t display_id,
   const auto display =
       std::ranges::find(displays, display_id, &display::Display::id);
   if (display != displays.end()) {
+    const gfx::DisplayColorSpaces& drawn = display->GetColorSpaces();
     ui::OzonePlatform::GetInstance()->SetDomicileCursorTint(
-        display_id, display->bounds(), {m[0], m[4], m[8]});
+        display_id, display->bounds(), {m[0], m[4], m[8]},
+        drawn.SupportsHDR() ? std::optional(drawn.GetSDRMaxLuminanceNits())
+                            : std::nullopt);
   }
   const std::optional<viz::FrameSinkId> target =
       DisplayCaptureTarget(display_id);

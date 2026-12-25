@@ -50,7 +50,7 @@ SUITES=(
   DrmInputControllerTest:7
   DrmCursorFactoryTest:5
   DrmCursorFactoryThemeTest:9
-  DrmCursorTintTest:4
+  DrmCursorTintTest:8
   DrmClipboardTest:13
   DrmEdidSerialTest:18
   DrmConnectorNameTest:6

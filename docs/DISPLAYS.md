@@ -429,8 +429,8 @@ host compositor.
 The cursor plane skips that matrix, and a white pointer on a warm screen looks
 blue. So the pointer on a monitor drawn through a matrix, with no gamma or in
 HDR, is warmed by the matrix's gains (patch `0269`): the broker sends them with each matrix
-(`OzonePlatform::SetDomicileCursorTint`), and `DrmCursor` scales the pointer
-image's encoded channels by their 2.2nd roots, as a ramp would. The broker
+(`OzonePlatform::SetDomicileCursorTint`), and with no gamma `DrmCursor` scales
+the pointer image's encoded channels by their 2.2nd roots, as a ramp would. The broker
 refuses a matrix whose diagonal is outside 0 to 1. On every other monitor the
 CRTC's ramp warms the cursor plane with the rest.
 
@@ -447,6 +447,9 @@ light. So a monitor driven in HDR:
   `0440`), unclamped, so highlights and wide colors stay and a
   `backdrop-filter` reads the page's own colors. Each gain is the ramp's
   raised to 2.2, so the night light looks the same in HDR as in SDR.
+- draws the pointer in BT.2020 PQ, its white at the monitor's SDR white, warmed
+  in linear light (patch `0269`, `TintedCursorBitmaps`). The cursor plane skips
+  viz, and the panel decodes it as it does the frame.
 - refuses `wlr-gamma-control` clients with `failed`, since their ramps assume
   SDR. A client holding a monitor when it goes into HDR is let go the same way.
 - Every other monitor draws through the identity matrix, so leaving HDR

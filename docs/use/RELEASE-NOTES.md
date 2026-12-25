@@ -64,6 +64,7 @@ Browse your folders with a preview beside them, search what is in your files, an
 - After the desktop falls back to drawing without your graphics card and its browser then restarts, app windows come back instead of staying blank until they draw again.
 - A link or form you open in a new window with a middle or Ctrl click works as in Chrome: the site hears where you came from, and a form's data is sent.
 - The night light keeps HDR highlights and wide colors on a monitor in HDR.
+- The pointer on a monitor in HDR is as bright as the white of a page, not as bright as the monitor goes.
 - When two pages ask to share your screen at once, each gets its picker in turn. The second used to be refused.
 - The screen share picker closes when its page reloads or goes to another address.
 - Sharing a monitor in a call that asks to leave out the computer's sound no longer sends people their own voices back.
