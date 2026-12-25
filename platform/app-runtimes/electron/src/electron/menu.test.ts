@@ -317,6 +317,45 @@ describe("a MenuItem's own members", () => {
     expect([small?.checked, large?.checked]).toEqual([false, true]);
   });
 
+  it("unchecks the rest of its group when the app checks a radio", () => {
+    const { Menu, model } = setUp();
+    const menu = Menu.buildFromTemplate([
+      { checked: true, label: "Light", type: "radio" },
+      { id: "dark", label: "Dark", type: "radio" },
+      { type: "separator" },
+      { checked: true, label: "Other group", type: "radio" },
+    ]);
+    const dark = menu.getMenuItemById("dark");
+    if (dark === null) {
+      throw new Error("the menu has no Dark");
+    }
+
+    dark.checked = true;
+
+    expect(model(menu).map(({ checked }) => checked)).toEqual([
+      false,
+      true,
+      false,
+      true,
+    ]);
+  });
+
+  it("stays the app's own when a template holds it", () => {
+    const { Menu, MenuItem, model } = setUp();
+    const sync = new MenuItem({ enabled: false, label: "Sync" });
+    const menu = Menu.buildFromTemplate([
+      { label: "File", submenu: [{ label: "Open" }, sync] },
+    ]);
+
+    sync.enabled = true;
+
+    expect(menu.items[0]?.submenu?.items[1]).toBe(sync);
+    expect(model(menu)[0]?.submenu?.[1]).toMatchObject({
+      enabled: true,
+      label: "Sync",
+    });
+  });
+
   it("knows the menu it is in and whether to register its accelerator", () => {
     const { Menu, MenuItem } = setUp();
     const item = new MenuItem({ label: "Find", registerAccelerator: false });
