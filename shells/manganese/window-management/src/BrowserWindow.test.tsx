@@ -1149,15 +1149,14 @@ describe("BrowserWindow", () => {
       expect(pickerBox()).toHaveFocus();
     });
 
-    // A newer request replaces the older one (see `useFileRequest`) and starts
+    // The next request waits for the first (see `useFileRequest`), and starts
     // empty.
     it("starts afresh on a second question", async () => {
       const answers: string[] = [];
       const { container } = render(<BrowserWindow {...windowProps} focused />);
       asksForAFile(view(container), answers);
-      await userEvent.type(pickerBox(), "notes");
-
       asksForAFile(view(container), answers);
+      await userEvent.type(pickerBox(), "notes{Escape}");
 
       expect(answers).toStrictEqual(["cancel"]);
       expect(pickerBox()).toHaveValue("");

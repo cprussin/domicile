@@ -193,6 +193,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A web app or extension window asks before a site uses your camera, microphone or location, instead of leaving the page waiting forever.
 - Sites that notify often, such as Google Messages, keep their permission to show notifications.
 - Agents can press a page's buttons and checkboxes with Space.
+- A page that downloads several files at once asks where to save each, one after the other. Only the last was saved before.
 
 #### Windows
 
