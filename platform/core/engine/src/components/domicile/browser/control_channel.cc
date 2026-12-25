@@ -1449,10 +1449,13 @@ void ControlChannel::Track(const wire::HostLine& line) {
     open_apps_.erase(closed->app_id);
   } else if (const auto* locked = std::get_if<wire::HostLineLocked>(&line)) {
     // Before the page hears it, which may wait for SetClient: the home is shut
-    // to domicile://home/, and what is typed is kept, no later than the desk
-    // locks.
+    // to domicile://home/, what is typed is kept, and Domicile's own screen
+    // stops asking for websites, no later than the desk locks.
     DeskLock::Set(locked->locked);
     DeskPassphrase::Get().SetLocked(passphrase_, locked->locked);
+    if (DeskLockSlot()) {
+      DeskLockSlot().Run(locked->locked);
+    }
   }
 }
 
@@ -2007,9 +2010,6 @@ void ControlChannel::Handle(wire::HostLineLocked line) {
   // window's page keeps the keys at a locked desk. `Track` wrote it down.
   if (!DeskLockedSlot().is_null()) {
     DeskLockedSlot().Run(page_, line.locked);
-  }
-  if (DeskLockSlot()) {
-    DeskLockSlot().Run(line.locked);
   }
   client_->Locked(line.locked);
 }
