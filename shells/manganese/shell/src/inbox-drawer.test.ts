@@ -77,6 +77,17 @@ const drawer = () => {
   return { chat, fake, hook, opened, reading };
 };
 
+/** An inbox in window `appId`. */
+const messagesIn = (appId: string): InboxType =>
+  Inbox.Window({
+    appId,
+    countUnread: () => () => undefined,
+    icon: EnvelopeSimpleIcon,
+    name: appId,
+    notifiesAs: appId,
+    url: CHAT_URL,
+  });
+
 /** The app windows `fake` was asked to open. */
 const appsOpened = (fake: FakeDesktop) =>
   fake.calls.filter(([name]) => name === "browser.openApp");
@@ -150,6 +161,51 @@ describe("useInboxDrawer", () => {
     });
 
     expect(appsOpened(fake)).toHaveLength(1);
+  });
+
+  it("asks once for each of several inboxes' windows", () => {
+    // Asked again, the browser brings the window up over the desktop.
+    const work = messagesIn("work");
+    const home = messagesIn("home");
+    const fake = new FakeDesktop();
+    const list = [work, home];
+    renderHook(() =>
+      useInboxDrawer({
+        domicile: fake.domicile,
+        inboxes: list,
+        onClose: () => undefined,
+      }),
+    );
+
+    fake.answer("browser.openApp", () => undefined);
+
+    // The engine opens each window in turn, and lists them after each.
+    act(() => {
+      fake.set({ browser: { windows: [] } });
+    });
+    for (const appId of ["work", "home"]) {
+      act(() => {
+        fake.openBrowser(CHAT_URL, { appId, isApp: true });
+      });
+    }
+
+    expect(appsOpened(fake)).toEqual([
+      ["browser.openApp", CHAT_URL, { id: "work", reuse: AppReuse.Focus }],
+      ["browser.openApp", CHAT_URL, { id: "home", reuse: AppReuse.Focus }],
+    ]);
+  });
+
+  it("opens an inbox's window again once it is gone", () => {
+    const { fake } = drawer();
+
+    act(() => {
+      fake.set({ browser: { windows: [] } });
+    });
+    act(() => {
+      fake.set({ browser: { windows: [] } });
+    });
+
+    expect(appsOpened(fake)).toHaveLength(2);
   });
 
   it("opens an inbox read from outside with its reading, closing the drawer", () => {
