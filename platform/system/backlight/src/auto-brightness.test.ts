@@ -189,6 +189,47 @@ describe("runAutoBrightness", () => {
     expect(desk.adjusted.at(-1)).toBeCloseTo(brightnessFor(10, -0.2));
   });
 
+  it("learns nothing from asking for more than full", () => {
+    const desk = backlightAt(0.2);
+    const sensor = room();
+    const timers = ticker();
+    const { store } = memory();
+    runAutoBrightness(desk.backlight, sensor.light, timers.every, store);
+    sensor.read(1000);
+    desk.backlight.set(1);
+    sensor.read(20_000);
+
+    desk.backlight.set(1);
+    sensor.read(1000);
+    timers.tickUntilDone();
+
+    expect(desk.adjusted).toEqual([]);
+  });
+
+  it("learns nothing from asking for less than the dimmest", () => {
+    const desk = backlightAt(0.2);
+    const sensor = room();
+    const { store, stored } = memory(-0.5);
+    runAutoBrightness(desk.backlight, sensor.light, ticker().every, store);
+    sensor.read(0);
+
+    desk.backlight.set(0);
+
+    expect(stored.offset).toBe(-0.5);
+  });
+
+  it("learns no more than a stored offset may be", () => {
+    const desk = backlightAt(1);
+    const sensor = room();
+    const { store, stored } = memory();
+    runAutoBrightness(desk.backlight, sensor.light, ticker().every, store);
+    sensor.read(50_000);
+
+    desk.backlight.set(0.05);
+
+    expect(stored.offset).toBe(-1);
+  });
+
   it("stops easing once the user chooses", () => {
     const desk = backlightAt(0.2);
     const sensor = room();
@@ -202,6 +243,47 @@ describe("runAutoBrightness", () => {
     sensor.read(10_000);
 
     desk.backlight.set(0.5);
+
+    expect(timers.running()).toBe(0);
+  });
+
+  it("eases from a level another program set", () => {
+    const desk = backlightAt(0.2);
+    const sensor = room();
+    const timers = ticker();
+    runAutoBrightness(
+      desk.backlight,
+      sensor.light,
+      timers.every,
+      memory().store,
+    );
+    sensor.read(50);
+    timers.tickUntilDone();
+    desk.adjusted.length = 0;
+
+    desk.report(0.1);
+    sensor.read(80);
+    timers.tickUntilDone();
+
+    expect(desk.adjusted[0]).toBeCloseTo(0.11);
+    expect(desk.adjusted.at(-1)).toBeCloseTo(brightnessFor(80, 0));
+  });
+
+  it("ignores a coarse backlight's rounding", () => {
+    const desk = backlightAt(0.2);
+    const sensor = room();
+    const timers = ticker();
+    runAutoBrightness(
+      desk.backlight,
+      sensor.light,
+      timers.every,
+      memory().store,
+    );
+    sensor.read(100);
+    timers.tickUntilDone();
+
+    desk.report(0.5);
+    sensor.read(101);
 
     expect(timers.running()).toBe(0);
   });
