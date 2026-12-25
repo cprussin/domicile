@@ -428,7 +428,7 @@ const takeScreenshot = async (
  * The copy on the clipboard as a site or a search URL, or `undefined` when the
  * clipboard holds no text.
  *
- * Reads the row's preview, so a long copy is cut short.
+ * Reads the row's preview, which cuts long text short but not an address.
  */
 const clipboardUrl = (
   domicile: Pick<Domicile, "clipboard">,

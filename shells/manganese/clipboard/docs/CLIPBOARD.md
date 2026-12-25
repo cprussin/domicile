@@ -29,8 +29,9 @@ so the copy outlives the client that copied it.
   `domicile_host::clipboard`, tested in `platform/core/host/tests/clipboard.rs`.
 - The compositor pushes the history to the page, so the panel is current when
   it opens.
-- A row is an id and a preview of up to 480 characters. The full copy stays in
-  the compositor; `copyClipboardEntry` and `removeClipboardEntry` take the id.
+- A row is an id and a preview of up to 480 characters, or 16,384 of a web
+  address. The full copy stays in the compositor; `copyClipboardEntry` and
+  `removeClipboardEntry` take the id.
   This limits how much of a copied secret reaches the page.
 - `current` marks the row on the clipboard: the newest, unless it was removed
   or a later copy was too big to keep.

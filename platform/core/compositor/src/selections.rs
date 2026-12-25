@@ -30,9 +30,7 @@ use smithay::{
 use tracing::{debug, warn};
 use zbus::OwnedObjectPath;
 
-use domicile_host::clipboard::{
-    image_mime, text_mime, Contents, History, LONGEST_COPY, LONGEST_IMAGE,
-};
+use domicile_host::clipboard::{image_mime, text_mime, Contents, History, LONGEST_PASTE};
 use domicile_protocol::HostMessage;
 
 use crate::client_requests::ClientRequest;
@@ -219,6 +217,31 @@ fn read_as(offered: &[String]) -> Vec<String> {
         .into_iter()
         .chain(image_mime(offered))
         .collect()
+}
+
+/// Read each type of one copy from the pipe its client writes.
+///
+/// A type that can't be read is logged and left out, so a slow image does not
+/// lose the text beside it. With none read the copy is empty, and the browser
+/// pastes nothing rather than the copy before it.
+fn read_offers(asked: Vec<(String, OwnedFd)>) -> Contents {
+    let mut offers = Vec::new();
+    for (mime, ours) in asked {
+        let text = text_mime(std::slice::from_ref(&mime)).is_some();
+        match clipboard::read_copy(ours, LONGEST_PASTE, clipboard::PATIENCE) {
+            // The client offered UTF-8 text and sent something else.
+            // Logged, not repaired: a repaired copy would differ from
+            // what was copied.
+            Ok(copied) if text && std::str::from_utf8(&copied).is_err() => {
+                warn!("a client offered text that is not UTF-8, so it is not read");
+            }
+            Ok(copied) => offers.push((mime, copied)),
+            Err(err) => {
+                warn!(%err, %mime, "a client offered the clipboard and did not hand it over");
+            }
+        }
+    }
+    Contents::from_offers(offers)
 }
 
 /// The slot index for `clipboard` in per-clipboard arrays.
@@ -452,28 +475,9 @@ impl DomicileCompositor {
         let hub = self.hub.clone();
         let replaced = self.selections.replaced[at(clipboard)];
         thread::spawn(move || {
-            let mut offers = Vec::new();
-            for (mime, ours) in asked {
-                let text = text_mime(std::slice::from_ref(&mime)).is_some();
-                let longest = if text { LONGEST_COPY } else { LONGEST_IMAGE };
-                match clipboard::read_copy(ours, longest, clipboard::PATIENCE) {
-                    // The client offered UTF-8 text and sent something else.
-                    // Logged, not repaired: a repaired copy would differ from
-                    // what was copied.
-                    Ok(copied) if text && std::str::from_utf8(&copied).is_err() => {
-                        warn!("a client offered text that is not UTF-8, so it is not a row");
-                        return;
-                    }
-                    Ok(copied) => offers.push((mime, copied)),
-                    Err(err) => {
-                        warn!(%err, %mime, "a client offered the clipboard and did not hand it over");
-                        return;
-                    }
-                }
-            }
             hub.send_request(ClientRequest::ClipboardCopied {
                 clipboard,
-                contents: Contents::from_offers(offers),
+                contents: read_offers(asked),
                 replaced,
             });
         });
@@ -527,7 +531,49 @@ impl DomicileCompositor {
 
 #[cfg(test)]
 mod tests {
-    use super::{at, clipboard_of, Clipboard, SelectionTarget, BOTH};
+    use std::fs::File;
+    use std::io::Write;
+    use std::os::fd::OwnedFd;
+    use std::thread;
+
+    use domicile_host::clipboard::{Contents, LONGEST_COPY, LONGEST_PASTE};
+
+    use super::{at, clipboard_of, read_offers, Clipboard, SelectionTarget, BOTH};
+
+    /// A client writing `bytes` as `mime`, and the end to read.
+    fn offer(mime: &str, bytes: Vec<u8>) -> (String, OwnedFd) {
+        let (ours, theirs) = crate::clipboard::pipe().expect("a pipe");
+        // The reader may hang up on a copy that is too long.
+        thread::spawn(move || drop(File::from(theirs).write_all(&bytes)));
+        (mime.into(), ours)
+    }
+
+    /// The history skips long text; the browser still pastes it.
+    #[test]
+    fn text_too_long_for_the_history_is_still_read() {
+        let long = "a".repeat(LONGEST_COPY + 1);
+
+        assert_eq!(
+            read_offers(vec![offer("text/plain", long.clone().into_bytes())]),
+            Contents::text(long)
+        );
+    }
+
+    #[test]
+    fn an_image_that_is_not_read_leaves_its_text() {
+        assert_eq!(
+            read_offers(vec![
+                offer("text/plain", b"cells".to_vec()),
+                offer("image/png", vec![0; LONGEST_PASTE + 1]),
+            ]),
+            Contents::text("cells")
+        );
+    }
+
+    #[test]
+    fn a_copy_that_is_not_read_is_empty() {
+        assert!(read_offers(vec![offer("text/plain", vec![0xff])]).is_empty());
+    }
 
     /// Smithay's selection targets map to the matching engine clipboards. A
     /// swap would be silent: Ctrl-C would land on the primary selection.
