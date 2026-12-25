@@ -108,17 +108,26 @@ export { options } from "./options";
 export const Shell: ShellModule = (root, domicile) => {
   const main = document.createElement("main");
   root.append(main);
+  const shown = new Map<string, HTMLElement>();
   const show = () => {
     const windows = domicile.windows.list.filter(
       (window) => window.parent === undefined,
     );
-    main.replaceChildren(
-      ...windows.map((window) => {
+    for (const [appId, app] of shown) {
+      if (!windows.some((window) => window.appId === appId)) {
+        app.remove();
+        shown.delete(appId);
+      }
+    }
+    // A window keeps its element: a new one would drop a drag in it.
+    for (const { appId } of windows) {
+      if (!shown.has(appId)) {
         const app = document.createElement("app");
-        app.setAttribute("app-id", window.appId);
-        return app;
-      }),
-    );
+        app.setAttribute("app-id", appId);
+        main.append(app);
+        shown.set(appId, app);
+      }
+    }
   };
   show();
   domicile.windows.on("change", show);
