@@ -2,7 +2,8 @@
 // against the package that makes it.
 
 import type { Unit } from "../attribution";
-import type { Check, Use } from "./check";
+import type { Ask, Check, Use } from "./check";
+import { refusing } from "./check";
 
 type AnyFunction = (...args: unknown[]) => unknown;
 
@@ -40,7 +41,8 @@ const FETCH = "browser.fetch";
 
 /**
  * `desktop`, checked. Holding it gives a package nothing: a function read
- * from it has the grants of the package that read it.
+ * from it has the grants of the package that read it, and a value, such as what
+ * the user copied, reads as `undefined` for one with no desktop.
  *
  * - Handing one on, as in `onClear={domicile.downloads.clear}`, lends it.
  * - Where a call takes what to run, open or fetch, its caller needs the grant
@@ -49,15 +51,16 @@ const FETCH = "browser.fetch";
 export const checkedDesktop = <T extends object>(
   desktop: T,
   who: () => Unit,
-  check: Check,
-): T => viewOf(desktop, "", who, check);
+  ask: Ask,
+): T => viewOf(desktop, "", who, ask);
 
 const viewOf = <T extends object>(
   target: T,
   path: string,
   who: () => Unit,
-  check: Check,
+  ask: Ask,
 ): T => {
+  const check = refusing(ask);
   const namespaces = new WeakMap<object, object>();
   const functions = new Map<PropertyKey, Map<Unit, object>>();
   const read = (key: PropertyKey): unknown => {
@@ -83,11 +86,13 @@ const viewOf = <T extends object>(
       return made;
     } else if (isNamespace(value, path)) {
       const known =
-        namespaces.get(value) ?? viewOf(value, `${name}.`, who, check);
+        namespaces.get(value) ?? viewOf(value, `${name}.`, who, ask);
       namespaces.set(value, known);
       return known;
     } else {
-      return value;
+      return value === undefined || ask(who(), { kind: "desktop", name })
+        ? value
+        : undefined;
     }
   };
   return new Proxy(target, {

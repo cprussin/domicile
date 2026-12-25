@@ -497,9 +497,10 @@ What each package gets:
   use:
   - Calling, constructing or writing what a package may not use throws.
   - Reading a member of the window or the navigator that a package may not use,
-    such as `localStorage` or `navigator.clipboard`, gives `undefined`, as in a
-    browser without it. So a package that looks for one first, as xterm.js does,
-    goes on without it.
+    such as `localStorage` or `navigator.clipboard`, or a value of the desktop,
+    such as `clipboard.entries`, gives `undefined`, as in a browser without it.
+    So a package that looks for one first, as xterm.js does, goes on without
+    it.
 
 Not covered here:
 

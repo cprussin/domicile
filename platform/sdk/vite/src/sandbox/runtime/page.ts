@@ -68,7 +68,7 @@ freezePage();
 export const entering = (main: unknown): unknown =>
   typeof main === "function"
     ? (root: unknown, desktop: object) =>
-        main(root, checkedDesktop(desktop, who, check))
+        main(root, checkedDesktop(desktop, who, ask))
     : main;
 
 const { commonJs, units } = __DOMICILE_ATTRIBUTION__;

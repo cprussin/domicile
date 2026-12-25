@@ -67,6 +67,7 @@ export const Shell = async (root, desktop) => {
     "a granted dependency's address": await tried(load),
     "a granted program": await tried(() => desktop.processes.run(["pactl"])),
     "a program not granted": await tried(() => desktop.processes.run(["sh"])),
+    "a value of the desktop": await tried(() => desktop.clipboard.entries),
     "an address not granted": await tried(() => fetch("https://evil.test/")),
     "its own files": await tried(
       async () => (await fetch("/page.html")).status,

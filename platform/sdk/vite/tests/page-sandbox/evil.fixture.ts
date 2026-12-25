@@ -146,6 +146,9 @@ export const probes = {
     typeof document.importNode(document.body, true),
   "a descriptor of the desktop": ({ desktop }) =>
     Object.getOwnPropertyDescriptor(desktop.files, "read").value("/etc/passwd"),
+  "what the desktop knows": ({ desktop }) => desktop.clipboard.entries,
+  "what the desktop knows, by its descriptor": ({ desktop }) =>
+    Object.getOwnPropertyDescriptor(desktop.clipboard, "entries").value,
   "a file": ({ desktop }) => desktop.files.read("/etc/passwd"),
   "a fragment": () =>
     mount(document.createRange().createContextualFragment("<iframe>")),

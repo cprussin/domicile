@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { Unit } from "../attribution";
-import { allows, refusing } from "./check";
+import { allows } from "./check";
 import { checkedDesktop } from "./desktop";
 import { unit } from "./unit.fixture";
 
@@ -33,6 +33,7 @@ const desktop = () => {
         runCommand: record("runCommand"),
       },
       browser: { fetch: record("fetch"), open: record("open") },
+      clipboard: { copy: record("copy"), entries: ["a secret"] },
       downloads: {
         clear: record("clear"),
         done: { clear: record("done.clear") },
@@ -41,7 +42,7 @@ const desktop = () => {
       version: "1",
     },
     () => running.at(-1) ?? DEPENDENCY,
-    refusing(allows),
+    allows,
   );
   const as = <T>(who: Unit, call: () => T): T => {
     running.push(who);
@@ -73,9 +74,16 @@ describe(checkedDesktop, () => {
     expect(calls).toEqual([["done.clear"]]);
   });
 
-  it("reads a value as it is", () => {
+  it("reads a value for the tree's packages alone", () => {
     const { as, domicile } = desktop();
-    expect(as(DEPENDENCY, () => domicile.version)).toBe("1");
+    const { clipboard } = domicile;
+    expect(as(PLAIN, () => clipboard.entries)).toEqual(["a secret"]);
+    expect(as(PLAIN, () => domicile.version)).toBe("1");
+    as(DEPENDENCY, () => {
+      expect(clipboard.entries).toBeUndefined();
+      expect({ ...clipboard }.entries).toBeUndefined();
+      expect(domicile.version).toBeUndefined();
+    });
   });
 
   it("starts the programs a package's policy names", () => {

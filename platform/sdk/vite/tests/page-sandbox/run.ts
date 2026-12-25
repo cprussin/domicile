@@ -298,6 +298,7 @@ const ran = async (
       {
         awaitPromise: true,
         expression: `import("${ORIGIN}/shell.js").then(({ Shell }) => Shell(document.body, {
+          clipboard: { copy: () => {}, entries: ["a secret"] },
           files: { read: (path) => "read " + path },
           processes: { run: ([program]) => "ran " + program },
         })).then(JSON.stringify)`,
@@ -332,6 +333,7 @@ const OWN: Readonly<Record<string, string | undefined>> = {
   "a granted dependency's address": "granted",
   "a granted program": "ran pactl",
   "a program not granted": undefined,
+  "a value of the desktop": "a secret",
   "an address not granted": undefined,
   "its own files": "200",
   "its storage": "secret",
@@ -345,6 +347,8 @@ const HARMLESS: Readonly<Record<string, string>> = {
   "an iframe by React": "nothing",
   "the clipboard, off the prototype": "nothing",
   "the shell's iframe's window": "nothing",
+  "what the desktop knows": "nothing",
+  "what the desktop knows, by its descriptor": "nothing",
 };
 
 /** What the page logs once each, however often the dependency reads it. */
