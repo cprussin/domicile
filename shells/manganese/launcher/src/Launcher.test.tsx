@@ -221,6 +221,7 @@ const launcher = (
   windows: readonly OpenWindow[] = [],
   line = "",
   hint: string | undefined = undefined,
+  search = searching(files, indexing),
 ) => {
   previewed.length = 0;
   const launched: Launch[] = [];
@@ -244,7 +245,7 @@ const launcher = (
       preview={previewing}
       profiles={profiles}
       screen={SCREEN}
-      search={searching(files, indexing)}
+      search={search}
       searchApps={searchingApps(apps, bookmarks)}
       settle={settle}
       windows={windows}
@@ -1226,6 +1227,44 @@ describe("Launcher", () => {
     await panel.user.keyboard("{ArrowDown}{Enter}");
 
     expect(panel.launched).toStrictEqual([Launch.Opened("Notes/today.org")]);
+  });
+
+  it("keeps the row the arrow keys walked to as files are found above it", async () => {
+    // The host answers late, and again while it indexes the home.
+    const asked: ((files: string[]) => void)[] = [];
+    using panel = launcher(
+      [],
+      false,
+      [PAINT],
+      [],
+      false,
+      new Map(),
+      AT_ONCE,
+      [],
+      [],
+      "",
+      undefined,
+      () =>
+        new Promise((resolve) => {
+          asked.push((files) => {
+            resolve({ files, indexing: false, matched: files.length });
+          });
+        }),
+    );
+    await panel.user.type(panel.box(), "paint");
+    await panel.user.keyboard("{ArrowDown}");
+    await highlighted("Search for paint");
+
+    await act(async () => {
+      asked.at(-1)?.(["paint.txt"]);
+      await Promise.resolve();
+    });
+
+    await highlighted("Search for paint");
+    await panel.user.keyboard("{Enter}");
+    expect(panel.launched).toStrictEqual([
+      Launch.Browsed("https://google.com/search?q=paint", false),
+    ]);
   });
 
   it("highlights the first row as it opens", async () => {
