@@ -509,9 +509,21 @@ const floatedOver = (workspace: Workspace, float: Float): Float =>
     ? float
     : { ...float, overFullscreen: true };
 
-/** `focus mode_toggle`: moves the keyboard between tiling and floats. */
+/**
+ * `focus mode_toggle`: moves the keyboard between tiling and floats, or
+ * between what fills the screen and the floats over it.
+ */
 export const modeToggled = (workspace: Workspace): Workspace => {
-  if (workspace.floatFocus === undefined) {
+  const full = fullscreenOn(workspace);
+  if (full?.tiling.root !== undefined) {
+    const filling = focusedWindowIn(full.tiling.root);
+    const over = workspace.floats.findLast((float) =>
+      showsOverFullscreen(workspace, float),
+    );
+    return over !== undefined && focusedOn(workspace) === filling
+      ? floatFocused(workspace, focusedWindowIn(over.root))
+      : reached(workspace, filling);
+  } else if (workspace.floatFocus === undefined) {
     // The front float is the one last raised.
     const front = focusIn(workspace.floats.at(-1));
     return front === undefined ? workspace : floatFocused(workspace, front);

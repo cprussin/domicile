@@ -2502,6 +2502,59 @@ describe("the pointer", () => {
     expect(activeIdOf(state)).toBe(APP("music"));
   });
 
+  describe("switching between tiles and floats under a fullscreen window", () => {
+    // kitty floats behind editor, which fills the screen.
+    const filled = reduce(
+      desktop("editor", "kitty"),
+      WindowAction.FloatToggled(),
+      WindowAction.ModeSwapped(),
+      WindowAction.FullscreenToggled(false),
+    );
+
+    it("stays in it, not going to a float behind it", () => {
+      expect(activeIdOf(reduce(filled, WindowAction.ModeSwapped()))).toBe(
+        APP("editor"),
+      );
+    });
+
+    it("goes between it and a dialog over it", () => {
+      const back = reduce(
+        filled,
+        WindowAction.AppAppearedFloating(
+          "dialog",
+          "Open",
+          [600, 400],
+          false,
+          "editor",
+        ),
+        WindowAction.ModeSwapped(),
+      );
+
+      expect(activeIdOf(back)).toBe(APP("editor"));
+      expect(activeIdOf(reduce(back, WindowAction.ModeSwapped()))).toBe(
+        APP("dialog"),
+      );
+    });
+
+    it("goes back to a fullscreen float from a dialog over it", () => {
+      const state = reduce(
+        desktop("editor", "kitty"),
+        WindowAction.FloatToggled(),
+        WindowAction.FullscreenToggled(false),
+        WindowAction.AppAppearedFloating(
+          "dialog",
+          "Open",
+          [600, 400],
+          false,
+          "kitty",
+        ),
+        WindowAction.ModeSwapped(),
+      );
+
+      expect(activeIdOf(state)).toBe(APP("kitty"));
+    });
+  });
+
   describe("with a window filling the screen", () => {
     const filled = reduce(
       desktop("kitty", "editor"),
