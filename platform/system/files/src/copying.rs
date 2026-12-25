@@ -2,10 +2,14 @@
 
 use std::fs::{self, DirBuilder, File, Metadata, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::unix::fs::{symlink, DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
+use std::os::unix::fs::{
+    symlink, DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _,
+};
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{fsetxattr, getxattr, getxattr_query, listxattr, listxattr_query, XattrFlags};
+use rustix::fs::{
+    fsetxattr, getxattr, getxattr_query, listxattr, listxattr_query, seek, SeekFrom, XattrFlags,
+};
 use rustix::io::Errno;
 
 use crate::trouble::FilesError;
@@ -74,8 +78,8 @@ fn copy_item(
             .create_new(true)
             .mode(0o600)
             .open(to)?;
-        let copied =
-            copy_bytes(&mut source, &mut copy, going).and_then(|()| Ok(keep(&item, from, &copy)?));
+        let copied = copy_contents(&mut source, &mut copy, going)
+            .and_then(|()| Ok(keep(&item, from, &copy)?));
         if copied.is_err() {
             fs::remove_file(to)?;
         }
@@ -88,6 +92,40 @@ fn copy_item(
 /// Whether nothing more can be copied after `why`.
 pub fn ends_it(why: &FilesError) -> bool {
     matches!(why.trouble(), Trouble::Canceled | Trouble::NoRoom)
+}
+
+/// Copies the file `from` to the empty file `to`, with holes where it has them:
+/// a virtual machine's disk can say it is larger than the drive.
+fn copy_contents(from: &mut File, to: &mut File, going: &mut Going<'_>) -> Result<(), FilesError> {
+    let item = from.metadata()?;
+    // The system counts the blocks a file takes in 512 bytes.
+    if item.blocks() * 512 >= item.len() {
+        return copy_bytes(from, to, going);
+    }
+    let mut at = 0;
+    loop {
+        let (start, end) = match seek(&*from, SeekFrom::Data(at)) {
+            Ok(start) => {
+                let end = seek(&*from, SeekFrom::Hole(start)).map_err(io::Error::from)?;
+                (start, Some(end))
+            }
+            // The rest is a hole.
+            Err(Errno::NXIO) => (from.metadata()?.len().max(at), None),
+            // Not a file system that tells where the holes are.
+            Err(Errno::INVAL | Errno::NOTSUP) if at == 0 => return copy_bytes(from, to, going),
+            Err(why) => return Err(io::Error::from(why).into()),
+        };
+        if start > at && !going(start - at) {
+            return Err(FilesError::Canceled);
+        }
+        let Some(end) = end else {
+            return Ok(to.set_len(start)?);
+        };
+        seek(&*from, SeekFrom::Start(start)).map_err(io::Error::from)?;
+        seek(&*to, SeekFrom::Start(start)).map_err(io::Error::from)?;
+        copy_bytes(&mut (&mut *from).take(end - start), to, going)?;
+        at = end;
+    }
 }
 
 /// Copies what `from` has to `to`, telling `going` as [`copy`] does.
@@ -166,7 +204,7 @@ fn keep_notes(from: &Path, copy: &File) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use std::fs::{create_dir, create_dir_all, read, read_link, set_permissions, write};
-    use std::os::unix::fs::MetadataExt as _;
+    use std::os::unix::fs::FileExt as _;
     use std::os::unix::net::UnixListener;
     use std::time::{Duration, UNIX_EPOCH};
 
@@ -238,6 +276,29 @@ mod tests {
             );
             assert_eq!(&tag[..3], b"red");
         }
+    }
+
+    /// Such as a virtual machine's disk, which says it is larger than the drive.
+    #[test]
+    fn a_copy_of_a_file_with_holes_has_them_too() {
+        const HOLE: u64 = 16 * 1024 * 1024;
+        let folder = tempdir().expect("a folder");
+        let at = |name: &str| folder.path().join(name);
+        let from = File::create(at("from")).expect("a file");
+        from.write_all_at(b"start", 0).expect("room");
+        from.write_all_at(b"middle", HOLE).expect("room");
+        from.set_len(2 * HOLE).expect("room");
+
+        let mut copied = 0;
+        copy(&at("from"), &at("to"), &mut |more| {
+            copied += more;
+            true
+        })
+        .expect("it copies");
+        assert_eq!(copied, 2 * HOLE);
+        assert!(read(at("from")).expect("a file") == read(at("to")).expect("a file"));
+        let blocks = |name: &str| fs::metadata(at(name)).expect("a file").blocks();
+        assert!(blocks("to") <= blocks("from"), "{}", blocks("to"));
     }
 
     #[test]
