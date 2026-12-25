@@ -552,7 +552,10 @@ fn a_cursor_a_client_draws_reaches_the_chrome_as_its_image() {
             pressed: true,
         })
         .expect("the chrome can press");
-    let redrawn = drawn_cursor(&mut chrome, &app_id, 6);
+    // Six pixels for four logical ones, so eight at a whole scale.
+    let redrawn = drawn_cursor(&mut chrome, &app_id, 8);
+    assert_eq!(redrawn.scale, 2);
+    assert_eq!(pixels_of(&redrawn.png), (8, 8, [0xc0, 0x40, 0x20, 0xff]));
     assert_eq!(redrawn.hotspot, (1, 2), "a redraw keeps the hotspot");
 }
 
