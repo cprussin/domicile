@@ -2895,6 +2895,19 @@ describe(App, () => {
       expect(host.state.shells?.[0]?.permissions[0]?.allowed).toBe(false);
     });
 
+    it("shows what the user answered on Domicile's own screen meanwhile", async () => {
+      const { host } = await renderApp("What shells can do", {
+        shells: [HARBOR],
+      });
+      await screen.findByRole("region", { name: "Harbor" });
+      host.state.shells = [{ ...TIDEPOOL, running: true }];
+      act(() => {
+        dispatchEvent(new Event("focus"));
+      });
+      const now = await screen.findByRole("region", { name: "tidepool-shell" });
+      expect(within(now).getByText("Your desktop now")).toBeInTheDocument();
+    });
+
     it("takes back a folder a shell may see", async () => {
       const lake = "/home/ada/Pictures/Lake";
       const { host, user } = await renderApp("What shells can do", {
