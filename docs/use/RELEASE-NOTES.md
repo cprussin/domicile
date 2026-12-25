@@ -159,7 +159,9 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - An app's Zoom In, Zoom Out, Developer Tools and About menu items work.
 - Quitting an app, or logging out, closes its windows first, so it saves your work or asks about it.
 - Editors that ask before they close, such as draw.io, get their answer, so closing one no longer loses your work.
-- More apps open, such as Joplin, Teams for Linux, Zulip, Wire, Session, WebCord and Headlamp.
+- More apps open, such as Joplin, Teams for Linux, Zulip, Wire, Session, WebCord, Headlamp, WebTorrent and r2modman.
+- Signal, Joplin, Ente, Legcord and other popular apps open on their first run, without a restart of the desktop.
+- Known problem: Obsidian opens an empty window. A fix comes in the next release.
 - After a download from Claude, the next Save dialog opens in the folder you last saved to.
 
 #### Browser
