@@ -14,6 +14,9 @@ import { FailureBoundary } from "./failure-boundary";
  * A `Shell` or `main` that draws `App` with the desktop it is handed, in
  * strict mode, showing an error in its place if it throws.
  *
+ * Throws what `App` throws while it is first drawn, so Domicile hears that the
+ * shell did not run and goes back to the one before.
+ *
  * ```ts
  * export const Shell: ShellModule = mount(Desktop);
  * ```
@@ -28,11 +31,12 @@ export const mount =
     element.style.display = "contents";
     root.append(element);
     const reactRoot = createRoot(element);
+    const failures: unknown[] = [];
     // Synchronously: the page draws nothing until `Shell` returns.
     flushSync(() => {
       reactRoot.render(
         <StrictMode>
-          <FailureBoundary>
+          <FailureBoundary onFailure={(error) => failures.push(error)}>
             <DomicileProvider domicile={domicile}>
               <App />
             </DomicileProvider>
@@ -40,4 +44,7 @@ export const mount =
         </StrictMode>,
       );
     });
+    if (failures.length > 0) {
+      throw failures[0];
+    }
   };

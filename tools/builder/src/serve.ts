@@ -303,6 +303,9 @@ const hmrOverRequests = (): Plugin => ({
   },
 });
 
+/** The module of `reloadAfterThrow`, in Domicile's install. */
+const RELOAD_AFTER_THROW = "tools/builder/src/reload-after-throw.ts";
+
 /** A document for the plugins' `transformIndexHtml` to add their scripts to. */
 const STUB_DOCUMENT = "<!doctype html><html><head></head><body></body></html>";
 
@@ -339,9 +342,10 @@ export const documentScripts = (document: string): string => {
  * entry does not accept reloads the page.
  *
  * The entry is imported once Vite's client runs, so one that fails to load
- * still gets the error overlay and the reload that follows its fix.
+ * still gets the error overlay and the reload that follows its fix. So does one
+ * whose `Shell` throws (see `reload-after-throw.ts`).
  */
-const devModule = (entry: string): Plugin => {
+const devModule = (entry: string, domicile: string): Plugin => {
   const id = `/${DEV_MODULE}`;
   const preamble = "/@domicile/preamble.js";
   let server: ViteDevServer | undefined;
@@ -354,7 +358,14 @@ const devModule = (entry: string): Plugin => {
       if (source === id) {
         return [
           `import ${JSON.stringify(preamble)};`,
-          `export const { HostShell, Shell } = await import(${JSON.stringify(`/@fs${entry}`)});`,
+          `import { reloadAfterThrow } from ${JSON.stringify(`/@fs${path.join(domicile, RELOAD_AFTER_THROW)}`)};`,
+          `const shell = await import(${JSON.stringify(`/@fs${entry}`)});`,
+          "export const { HostShell } = shell;",
+          "export const Shell = reloadAfterThrow(",
+          "  shell.Shell,",
+          '  (listener) => import.meta.hot.on("vite:afterUpdate", listener),',
+          "  () => location.reload(),",
+          ");",
         ].join("\n");
       } else if (source === preamble) {
         if (server === undefined) {
@@ -539,7 +550,7 @@ export const serve = async ({
       // dependency it finds late.
       optimizeDeps: { entries: [entry], holdUntilCrawlEnd: false },
       plugins: [
-        devModule(entry),
+        devModule(entry, domicile),
         fromDomicile(domicile),
         postcssConfigLoads(),
         stylesheets(project),

@@ -269,6 +269,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 - `domicile inhibit-idle` stops its command when it's stopped, instead of leaving the command running.
 - Intel Haswell graphics, such as a Surface Pro 3, show the desk instead of a black screen.
+- A key bound to a command that was not called, such as `nightLight` for `nightLight()`, no longer turns off `domicile send-shell`. The log names it, and any option `runManganese` doesn't have.
 - Notifications clear when you switch to the window they came from, Claude Desktop's included.
 - Pressing a new-mail notification shows Gmail, also when it's already on your inbox behind other windows.
 - Escape in a notification's reply closes the reply and keeps what you wrote, instead of closing the notification.
