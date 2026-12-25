@@ -79,10 +79,15 @@ export const usePageActions = ({
       made.push({ of: page, pages: cuts });
     }
     change((all) =>
-      made.reduce(
-        (now, { of, pages: cuts }) => withReplaced(now, of.id, cuts),
-        all,
-      ),
+      made.reduce((now, { of, pages: cuts }) => {
+        // The user may have turned or removed it since.
+        const { turned } = pagesOf(now).find(({ id }) => id === of.id) ?? of;
+        return withReplaced(
+          now,
+          of.id,
+          cuts.map((page) => ({ ...page, turned })),
+        );
+      }, all),
     );
     pick(made.flatMap(({ pages: cuts }) => cuts.map(({ id }) => id)));
   };
