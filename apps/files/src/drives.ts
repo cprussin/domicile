@@ -53,10 +53,22 @@ export type Drives = {
 
 export const systemDrives = (dbus: Pick<Dbus, "call" | "match">): Drives => {
   const read = async () => objectsOf(await dbus.call(MANAGED));
-  const mount = async (id: string) =>
-    pathReply.parse(
-      answered(await dbus.call(asking(id, FILESYSTEM, "Mount"))).body,
-    )[0];
+  const mount = async (id: string) => {
+    const reply = await dbus.call(asking(id, FILESYSTEM, "Mount"));
+    try {
+      return pathReply.parse(answered(reply).body)[0];
+    } catch (error) {
+      // Something else, such as another file manager, was faster.
+      const path = isMounted(error)
+        ? (await read())[id]?.[FILESYSTEM]?.MountPoints[0]
+        : undefined;
+      if (path === undefined) {
+        throw error;
+      } else {
+        return path;
+      }
+    }
+  };
   return {
     eject: async ({ hardware, name }) => {
       if (hardware === undefined) {
@@ -156,6 +168,11 @@ const isMissing = (error: unknown): boolean =>
   error instanceof CallError &&
   error.refused.kind === SystemErrorKind.Dbus &&
   error.message.startsWith("org.freedesktop.DBus.Error.ServiceUnknown");
+
+/** Whether `error` says that the drive is mounted already. */
+const isMounted = (error: unknown): boolean =>
+  error instanceof CallError &&
+  error.message.startsWith(`${SERVICE}.Error.AlreadyMounted`);
 
 /** Whether `error` says that something on the drive is open. */
 export const isBusy = (error: unknown): boolean =>

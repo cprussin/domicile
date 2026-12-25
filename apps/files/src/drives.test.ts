@@ -216,6 +216,18 @@ describe(systemDrives, () => {
     expect(calls).toEqual([`Mount ${at("sda1")}`]);
   });
 
+  it("gives where one is that something else mounted first", async () => {
+    const { calls, dbus } = bus((call) =>
+      call.member === "GetManagedObjects"
+        ? managed(call)
+        : refused(`${UDISKS}.Error.AlreadyMounted`),
+    );
+    expect(await systemDrives(dbus).mount({ ...BACKUP, path: undefined })).toBe(
+      "/run/media/me/Backup",
+    );
+    expect(calls[0]).toBe(`Mount ${at("sda1")}`);
+  });
+
   it("unmounts all that is on it, then turns it off", async () => {
     const { calls, dbus } = bus((call) =>
       call.member === "GetManagedObjects"
