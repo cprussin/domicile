@@ -234,6 +234,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A recording of a window you close ends with a finished file.
 - A screenshot or a recording that can't be saved, such as on a full disk, says so, also when you start it from the launcher.
 - Casting to a Miracast TV starts on Debian, Ubuntu, Fedora, openSUSE and Arch, whose packages left out the file that starts it.
+- Sound on a Miracast TV no longer breaks up while the picture is still, and a change after a pause shows at once instead of up to a second later.
 - Casting to a TV with the engine flag `--enable-native-gpu-memory-buffers` no longer restarts every 16 seconds.
 - On NixOS, the browser decodes video on your graphics card, and can encode casts there where the card's driver supports it.
 - Remote desktop apps can share the clipboard when you allow it.
@@ -334,6 +335,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Removing a site in Settings, under Site permissions, also removes what you allowed it while the page was open.
 - The code editor in Settings keeps what you type while it saves and while you visit other pages, and still warns that the file changed elsewhere after you switch tabs.
 - The cast panel lists your TVs again after the Miracast service restarts.
+- Stop ends a Miracast cast within two seconds when the TV doesn't answer, instead of sending your screen for up to 15 more.
 - The desktop uses less CPU when no sound server is running.
 - A shell that stops reading a program's output still hears when the program ends.
 - In light mode, warnings in the bar, such as Bluetooth being unavailable, are easy to see.
