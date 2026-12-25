@@ -6,10 +6,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { css } from "../../styled-system/css";
 import { watchChapters } from "./chapter-watch";
+import { fakeScreen } from "./fake-screen";
 import { heading, LANDS_WITHIN } from "./heading";
 import { siteApps, siteLaunch } from "./site-apps";
 import { siteBar } from "./site-bar";
-import { standInForWindows } from "./stand-ins";
+import { standInForWindows, TERMINAL } from "./stand-ins";
 import { Tour } from "./Tour";
 import { useTourKeys } from "./tour-keys";
 
@@ -23,8 +24,6 @@ type Props = {
   /** The desk is up, with every window's page loaded. */
   onReady: () => void;
 };
-
-const TERMINAL = "/desk/app/terminal";
 
 /** Set once the visitor has seen the tip about workspaces. */
 const TOURED = "domicile-site:toured";
@@ -174,7 +173,7 @@ const boot = (
           const fake = new FakeDesktop();
           pageOf = (window) =>
             fake.domicile.browser.windows?.find(({ id }) => id === window)?.url;
-          fake.set({ displays: { list: [display()] } });
+          fake.set({ displays: { list: [fakeScreen()] } });
           const goTo = (index: number) => {
             fake.press(`Meta+${(index + 1).toString()}`);
           };
@@ -216,7 +215,7 @@ const boot = (
               "Open a chapter, the terminal, Install, Docs or GitHub",
           })(mountedIn, fake.domicile);
           resize = () => {
-            fake.set({ displays: { list: [display()] } });
+            fake.set({ displays: { list: [fakeScreen()] } });
           };
           window.addEventListener("resize", resize);
           await openChapters(fake, chapters);
@@ -298,23 +297,6 @@ const settled = async (element: HTMLElement): Promise<void> => {
       .map((animation) => animation.finished),
   );
 };
-
-const display = () => ({
-  adaptiveSync: "unsupported" as const,
-  hdr: "unsupported" as const,
-  height: window.innerHeight,
-  modeHeight: window.innerHeight,
-  modeWidth: window.innerWidth,
-  name: "domicile-desktop.com",
-  peakLuminance: 0,
-  refreshMhz: 60_000,
-  scale: 1,
-  sdrWhite: 0,
-  transform: "normal" as const,
-  width: window.innerWidth,
-  x: 0,
-  y: 0,
-});
 
 /** The site's own links, in the bar. */
 const SiteLinks = ({ onLeave }: { onLeave: () => void }) => (
