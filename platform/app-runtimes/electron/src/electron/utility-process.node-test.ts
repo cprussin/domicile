@@ -175,6 +175,25 @@ describe("utilityProcess.fork", () => {
     child.kill();
   });
 
+  it("sends a message as it was when posted, before the module listens too", async () => {
+    const child = utilityProcess.fork(
+      await worker(
+        "posted.js",
+        `process.parentPort.on("message", ({ data }) => {
+          process.parentPort.postMessage(data);
+        });`,
+      ),
+    );
+    const echo = next<[unknown]>(child, "message");
+    const message = { step: 1 };
+
+    child.postMessage(message);
+    message.step = 2;
+
+    assert.deepEqual(await echo, [{ step: 1 }]);
+    child.kill();
+  });
+
   it("closes the module's ports and says how it exited when it goes", async () => {
     const child = utilityProcess.fork(
       await worker(
