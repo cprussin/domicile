@@ -308,7 +308,8 @@ One request channel carries all dialogs. Each interface's backend builds on it.
     frame if the window shrinks. A restore token keeps a part only while
     the compositor runs (persist mode 1), so a page's capture restores it.
   - When the application may have a region, the list starts with
-    "Everything", the whole desk as a region, picked as it opens.
+    "Everything", the whole desk as a region, picked as it opens. It is shared
+    alone: checking anything else drops it.
 - **Input uses EIS.** RemoteDesktop and InputCapture hand out a libei socket
   (`ConnectToEIS`) served by the compositor (`reis`). Emulated input takes the
   engine's input injection path, so the lock screen still blocks it.
