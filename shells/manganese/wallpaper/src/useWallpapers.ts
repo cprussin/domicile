@@ -2,7 +2,13 @@
 
 import type { Files } from "@domicile-desktop/sdk/desktop/files";
 import { logger } from "@domicile-desktop/sdk/logger";
-import { FileType } from "@domicile-desktop/sdk/system";
+import { eachOf } from "@domicile-desktop/sdk/streams";
+import type { Listened } from "@domicile-desktop/sdk/system";
+import {
+  FileType,
+  ListenedKind,
+  WatchState,
+} from "@domicile-desktop/sdk/system";
 import { useEffect, useState } from "react";
 
 import type { Wallpapers } from "./wallpapers";
@@ -10,15 +16,18 @@ import { isWebAddress } from "./wallpapers";
 
 const log = logger("wallpaper");
 
-type FolderCalls = Pick<Files, "readDir" | "stat">;
+type FolderCalls = Pick<Files, "readDir" | "stat" | "watch">;
 
 /** The names a folder's images end in. */
 const IMAGE = /\.(avif|gif|jpe?g|png|webp)$/i;
 
+/** How long a folder is quiet before it is listed: a copy may still be running. */
+const QUIET_MS = 1000;
+
 /**
- * `wallpapers` with each folder replaced by its images, sorted by name.
- * `undefined` until the folders are read. A path that cannot be read is
- * logged and left out.
+ * `wallpapers` with each folder replaced by its images, sorted by name, and
+ * again after a change to them. `undefined` until the folders are read. A path
+ * that cannot be read is logged and left out.
  *
  * `files` and `wallpapers` must be stable: a new one lists again.
  */
@@ -28,28 +37,130 @@ export const useWallpapers = (
 ): Wallpapers | undefined => {
   const [listed, setListed] = useState<Wallpapers | undefined>(undefined);
 
-  useEffect(() => {
-    // Drops a listing that finishes after the config changed.
-    let current = true;
-    Promise.all([
-      listPhotos(files, wallpapers.dark),
-      listPhotos(files, wallpapers.light),
-    ])
-      .then(([dark, light]) => {
-        if (current) {
-          setListed({ dark, light });
-        }
-      })
-      .catch((error: unknown) => {
-        log.error("cannot list the wallpapers", error);
-      });
-    return () => {
-      current = false;
-    };
-  }, [files, wallpapers]);
+  useEffect(
+    () => followWallpapers(files, wallpapers, setListed),
+    [files, wallpapers],
+  );
 
   return listed;
 };
+
+/**
+ * Calls `onListed` with `wallpapers` listed now and after each change to a
+ * folder's images, until the returned function is called.
+ */
+const followWallpapers = (
+  files: FolderCalls,
+  { dark, light }: Wallpapers,
+  onListed: (listed: Wallpapers) => void,
+): (() => void) => {
+  const following: Following = {
+    listing: 0,
+    quiet: undefined,
+    stopped: false,
+  };
+  const list = async () => {
+    following.listing += 1;
+    const { listing } = following;
+    const [darkPhotos, lightPhotos] = await Promise.all([
+      listPhotos(files, dark),
+      listPhotos(files, light),
+    ]);
+    if (listing === following.listing && !following.stopped) {
+      onListed({ dark: darkPhotos, light: lightPhotos });
+    }
+  };
+  const paths = new Set(
+    [...dark, ...light]
+      .filter((photo) => !isWebAddress(photo))
+      .map((photo) => homeRelative(photo)),
+  );
+  const watches = [...paths].map((path) => ({
+    path,
+    watch: new WatchState<Listened<string>>(),
+  }));
+  // Watched before they are listed, so no change between the two is missed.
+  Promise.all(
+    watches.map(({ path, watch }) =>
+      watchFolder(files, path, watch, () => {
+        clearTimeout(following.quiet);
+        following.quiet = setTimeout(() => {
+          list().catch(reportListing);
+        }, QUIET_MS);
+      }),
+    ),
+  )
+    .then(list)
+    .catch(reportListing);
+  return () => {
+    following.stopped = true;
+    clearTimeout(following.quiet);
+    for (const { watch } of watches) {
+      watch.stop();
+    }
+  };
+};
+
+type Following = {
+  /** Counts the listings. Only the newest is shown, since they can cross. */
+  listing: number;
+  /** Runs out once the folders are quiet. */
+  quiet: ReturnType<typeof setTimeout> | undefined;
+  stopped: boolean;
+};
+
+/** Log that the wallpapers could not be listed. */
+const reportListing = (error: unknown): void => {
+  log.error("cannot list the wallpapers", error);
+};
+
+/**
+ * Calls `changed` after each change to the images in the folder at `path`,
+ * until `watch` stops. Settles once the watch has started. A folder that
+ * cannot be watched is logged. {@link listPath} logs a path that cannot be
+ * read.
+ */
+const watchFolder = async (
+  files: FolderCalls,
+  path: string,
+  watch: WatchState<Listened<string>>,
+  changed: () => void,
+): Promise<void> => {
+  const isFolder = (await files.stat(path)).match({
+    Err: () => false,
+    Ok: ({ fileType }) => fileType === FileType.Directory,
+  });
+  if (isFolder && !watch.stopped) {
+    const report = (error: unknown) => {
+      log.error(`cannot watch the wallpaper folder ${path}`, error);
+    };
+    (await files.watch(path)).match({
+      Err: report,
+      Ok: (listening) => {
+        watch.listen(listening);
+        eachOf(listening.items, (heard) => {
+          if (!watch.stopped && isAboutImages(heard)) {
+            changed();
+          }
+        }).catch(report);
+        listening.ended
+          .then((ended) => {
+            ended.match({
+              Err: report,
+              Ok: () => {
+                /* stopped with the wallpaper */
+              },
+            });
+          })
+          .catch(report);
+      },
+    });
+  }
+};
+
+/** Whether `heard` may change which images a folder has. */
+const isAboutImages = (heard: Listened<string>): boolean =>
+  heard.kind === ListenedKind.Missed || IMAGE.test(heard.item);
 
 /** One theme's `photos`, with each folder replaced by its images. */
 const listPhotos = async (

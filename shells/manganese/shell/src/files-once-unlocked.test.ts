@@ -2,8 +2,12 @@ import { describe, expect, it } from "bun:test";
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 import type { Files } from "@domicile-desktop/sdk/desktop/files";
-import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
-import type { SystemError } from "@domicile-desktop/sdk/system";
+import { FakeDesktop, fakeListening } from "@domicile-desktop/sdk/fake-desktop";
+import type {
+  Listened,
+  SystemError,
+  Watch,
+} from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 
 import { filesOnceUnlocked } from "./files-once-unlocked";
@@ -61,6 +65,31 @@ describe(filesOnceUnlocked, () => {
     lock(false);
 
     expect(await read).toStrictEqual(Ok(SKY));
+  });
+
+  it("watches a folder the lock refused once the desktop unlocks", async () => {
+    const fake = new FakeDesktop();
+    const changes = fakeListening<Listened<string>>();
+    const { files, session } = fake.domicile;
+    const answers = [() => Err<Watch, SystemError>(LOCKED), changes.answer];
+    const watch: Files["watch"] = () => {
+      const answer = answers.shift();
+      return answer === undefined
+        ? Promise.reject(new Error("watched too often"))
+        : Promise.resolve(answer());
+    };
+
+    const watched = filesOnceUnlocked({
+      files: { ...files, watch },
+      session,
+    }).watch("Walls");
+    await settle();
+    fake.set({ session: { locked: true } });
+    fake.set({ session: { locked: false } });
+
+    expect(
+      (await watched).match({ Err: () => "refused", Ok: () => "watching" }),
+    ).toBe("watching");
   });
 
   it("answers any other failure right away", async () => {

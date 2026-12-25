@@ -172,7 +172,8 @@ export const Shell = runManganese({
 });
 ```
 
-- Paths start with `/` or `~/`. A folder is read when the desktop starts.
+- Paths start with `/` or `~/`. Photos you add to a folder join the rotation,
+  and those you remove leave it.
 - A web address, other than a Commons photo's, loads only from an origin the
   `package.json` beside your config names ([Network](../SHELL-PACKAGING.md#network)):
 
