@@ -4,7 +4,11 @@
 import type { ReactNode } from "react";
 import { Component } from "react";
 
-type Props = { children: ReactNode };
+type Props = {
+  children: ReactNode;
+  /** Hears each error caught, once it is shown. */
+  onFailure: (error: unknown) => void;
+};
 type State = { error: unknown };
 
 /** Shows the error a child throws while drawing, in place of the children. */
@@ -13,6 +17,10 @@ export class FailureBoundary extends Component<Props, State> {
 
   static getDerivedStateFromError(error: unknown): State {
     return { error };
+  }
+
+  override componentDidCatch(error: unknown): void {
+    this.props.onFailure(error);
   }
 
   override render(): ReactNode {

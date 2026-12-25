@@ -107,8 +107,28 @@ export type ManganeseOptions = {
   readonly wallpapers?: WallpapersOptions;
 };
 
+/** Every option, so one `runManganese` doesn't have can be named. */
+const OPTIONS: Readonly<Record<keyof ManganeseOptions, true>> = {
+  applications: true,
+  bar: true,
+  floating: true,
+  inboxes: true,
+  keybindings: true,
+  launcherHint: true,
+  tab: true,
+  tabRail: true,
+  theme: true,
+  wallpapers: true,
+};
+
 /** Build a `Shell` that mounts manganese with `options`. */
 export const runManganese = (options: ManganeseOptions = {}): ShellModule => {
+  for (const key of Object.keys(options)) {
+    if (!Object.hasOwn(OPTIONS, key)) {
+      // biome-ignore lint/suspicious/noConsole: the option does nothing, and the shell's author should learn why
+      console.error(`runManganese: ${key}: no such option`);
+    }
+  }
   // Parsed when the config is built, so a bad bookmark or pattern fails it.
   const applications = applicationsConfigSchema.parse(options.applications);
   const floating = floatingRulesSchema.parse(options.floating);
