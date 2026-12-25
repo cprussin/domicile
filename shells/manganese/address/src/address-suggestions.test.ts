@@ -20,6 +20,16 @@ describe("addressSuggestions", () => {
       ]);
     });
 
+    it("offers a page gone back to once", () => {
+      const wentBack = [...VISITED, "https://example.com"];
+
+      expect(addressSuggestions("", wentBack)).toStrictEqual([
+        AddressSuggestion.Visited("https://example.com"),
+        AddressSuggestion.Visited("https://news.ycombinator.com"),
+        AddressSuggestion.Visited("https://docs.example.com/guide"),
+      ]);
+    });
+
     it("offers nothing at all when the window has been nowhere", () => {
       expect(addressSuggestions("  ", [])).toStrictEqual([]);
     });

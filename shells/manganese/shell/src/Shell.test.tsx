@@ -2344,6 +2344,25 @@ describe("Shell", () => {
       expect(domicile.calls).toContainEqual(["windows.focus", "one"]);
     });
 
+    it("gives the keyboard to a page a popup opens, and shuts the popup", async () => {
+      const { container } = await renderShell();
+      extensionsInstalled();
+      await userEvent.click(screen.getByRole("button", { name: "Popped" }));
+      await waitFor(() => {
+        expect(container.ownerDocument.querySelector("webview")).not.toBeNull();
+      });
+      act(() => {
+        domicile.engineOpens("https://vault.example/options");
+      });
+
+      await waitFor(() => {
+        expect(container.querySelector("webview")).toHaveFocus();
+      });
+      await waitFor(() => {
+        expect(document.querySelectorAll("webview")).toHaveLength(1);
+      });
+    });
+
     it("forgets a popup whose action was disabled while it was open", async () => {
       // Re-enabling the action is not a click, so the popup stays closed.
       const { container } = await renderShell();
