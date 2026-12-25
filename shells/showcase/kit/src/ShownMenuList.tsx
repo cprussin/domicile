@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 
 import type { ShownMenu } from "./page-commands";
+import { privateMark } from "./private-mark";
 
 /** A menu at its click, closed by a press outside it or Escape. */
 export const ShownMenuList = ({ menu }: { menu: ShownMenu }) => {
@@ -32,9 +33,10 @@ export const ShownMenuList = ({ menu }: { menu: ShownMenu }) => {
     >
       {groups.map((group) => (
         <div data-menu-group="" key={group.map(({ label }) => label).join()}>
-          {group.map(({ checked, disabled, keys, label, run }) => (
+          {group.map(({ checked, disabled, isPrivate, keys, label, run }) => (
             // biome-ignore lint/a11y/useAriaPropsSupportedByRole: only an item with a checkbox's role is checked
             <button
+              {...privateMark(isPrivate)}
               aria-checked={checked}
               disabled={disabled}
               key={label}

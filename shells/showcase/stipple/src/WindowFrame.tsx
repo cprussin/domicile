@@ -9,6 +9,7 @@ import { Handles } from "@domicile-desktop/showcase-kit/Handles";
 import type { OpenWindow } from "@domicile-desktop/showcase-kit/open-window";
 import { WindowKind } from "@domicile-desktop/showcase-kit/open-window";
 import { PagePane } from "@domicile-desktop/showcase-kit/PagePane";
+import { privateMark } from "@domicile-desktop/showcase-kit/private-mark";
 
 import type { WindowCommand } from "./command";
 import { Command } from "./command";
@@ -93,7 +94,7 @@ export const WindowFrame = ({
               onCommand(Command.Close());
             }}
           />
-          <span>{window.title}</span>
+          <span {...privateMark(window.isPrivate)}>{window.title}</span>
           <TitleButton
             label={zoomed ? "Shrink" : "Fill the screen"}
             onPress={() => {

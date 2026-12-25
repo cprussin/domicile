@@ -8,6 +8,7 @@ import { Handles } from "@domicile-desktop/showcase-kit/Handles";
 import type { OpenWindow } from "@domicile-desktop/showcase-kit/open-window";
 import { WindowKind } from "@domicile-desktop/showcase-kit/open-window";
 import { PagePane } from "@domicile-desktop/showcase-kit/PagePane";
+import { privateMark } from "@domicile-desktop/showcase-kit/private-mark";
 
 type Props = {
   window: OpenWindow;
@@ -69,7 +70,12 @@ export const WindowPane = ({
       }}
     >
       {barred || fullscreen ? undefined : (
-        <button className="title" onClick={onPress} type="button">
+        <button
+          {...privateMark(window.isPrivate)}
+          className="title"
+          onClick={onPress}
+          type="button"
+        >
           {titled(name, window)}
         </button>
       )}
