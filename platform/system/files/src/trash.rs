@@ -164,16 +164,22 @@ impl Trashes {
     }
 
     /// The trash of the drive mounted at `top`, made if missing: in the one
-    /// an administrator shares, or else this user's own.
+    /// an administrator shares if it can be, or else this user's own.
     fn make_at(&self, top: &Path) -> Result<PathBuf> {
         let shared = top.join(".Trash");
-        let trash = if fs::symlink_metadata(&shared)
+        let own = self.own_at(top);
+        if fs::symlink_metadata(&shared)
             .is_ok_and(|found| found.is_dir() && found.mode() & STICKY != 0)
         {
-            shared.join(self.uid.to_string())
+            self.made(shared.join(self.uid.to_string()))
+                .or_else(|_| self.made(own))
         } else {
-            self.own_at(top)
-        };
+            self.made(own)
+        }
+    }
+
+    /// The trash at `trash`, made if missing.
+    fn made(&self, trash: PathBuf) -> Result<PathBuf> {
         match private().create(&trash) {
             Err(why) if why.kind() == ErrorKind::AlreadyExists => {}
             made => made?,
@@ -513,6 +519,16 @@ mod tests {
 
     /// As a folder mounted from elsewhere on the home's drive is: nothing can
     /// be renamed out of it. `/dev/shm` stands in for one.
+    #[test]
+    fn a_drive_whose_shared_trash_cannot_be_used_has_one_of_the_users() {
+        let computer = computer();
+        // Where this user's folder in the shared one would be.
+        computer.file(&format!("usb/.Trash/{}", computer.trashes.uid));
+        set_permissions(computer.at("usb/.Trash"), Permissions::from_mode(0o1777)).expect("a mode");
+        let trashed = computer.trashed("usb/photo.jpg");
+        assert_eq!(trashed, computer.own_trash().join("files/photo.jpg"));
+    }
+
     #[test]
     fn an_item_that_cannot_reach_the_home_trash_goes_in_one_beside_it() {
         let mut computer = computer();
