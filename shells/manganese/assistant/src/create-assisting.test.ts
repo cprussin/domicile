@@ -460,6 +460,14 @@ describe(createAssisting, () => {
     expect(assisting.state().voice).toEqual(Voice.Quiet());
   });
 
+  it("reads nothing of an answer the user stopped", () => {
+    const { assisting, did, tell } = talked();
+    tell({ ...ANSWERED, phase: AssistantPhase.Working });
+    assisting.stop();
+    tell(ANSWERED);
+    expect(did).not.toContain("say It is moved.");
+  });
+
   it("reads nothing to a user who typed, put it away or turned it off", () => {
     const typed = played();
     typed.assisting.press(MAIL);

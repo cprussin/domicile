@@ -766,6 +766,7 @@ export const createAssisting = ({
     },
     state: () => at.state,
     stop: () => {
+      hush();
       at.pass = undefined;
       tell(service.stop());
       if (at.call !== undefined) {
