@@ -92,8 +92,8 @@ export const DisplaysPage = ({
             label="New profile name"
             onAdd={(name) => {
               editor.set(["output", "profiles", output.profiles.length], {
-                displays: (monitors ?? []).map((monitor) => ({
-                  display: profileName(monitor),
+                displays: (monitors ?? []).map((monitor, _, all) => ({
+                  display: profileName(monitor, all),
                 })),
                 name,
               });
@@ -280,16 +280,16 @@ const ProfileCard = ({
           {left.map((monitor) => (
             <Button
               beforeIcon={<PlusIcon size={14} />}
-              key={profileName(monitor)}
+              key={profileName(monitor, monitors)}
               onClick={() => {
                 set([...path, "displays", profile.displays.length], {
-                  display: profileName(monitor),
+                  display: profileName(monitor, monitors),
                 });
               }}
               size="sm"
               variant="outline"
             >
-              {`Add ${calledBy(profileName(monitor), monitors)}`}
+              {`Add ${calledBy(profileName(monitor, monitors), monitors)}`}
             </Button>
           ))}
           <AddRow
