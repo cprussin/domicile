@@ -179,6 +179,7 @@ mod theme_turnover;
 mod thread_priority;
 mod timing_window;
 mod touch;
+mod transfers;
 mod tray;
 mod uploads;
 mod viewport;
@@ -203,6 +204,7 @@ use crate::held_frames::HeldFrames;
 use crate::log_levels::LogFilter;
 use crate::presentations::Presentations;
 use crate::shm_upload::render_modifiers;
+use crate::transfers::Transfers;
 use crate::uploads::Uploads;
 
 use crate::chrome_connection::{bind_chrome_socket, serve_chrome};
@@ -1385,6 +1387,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             copying: [Vec::new(), Vec::new()],
             holding: [None, None],
             replaced: [0, 0],
+            transfers: Transfers::default(),
         },
         page_drag: page_drag::PageDrag::default(),
         window_drag: window_drag::WindowDrag::default(),
