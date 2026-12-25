@@ -360,6 +360,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Settings keeps every change when you make several quickly, and puts back a field whose change the desktop refused.
 - The desktop and Settings pick up edits to a config that is a link, as in a dotfiles folder, whether it is JSON or a module such as `domicile.tsx`. Settings also keeps working while its folder picker is open or logs are being saved.
 - Adding `localhost:3000` in Settings, under Site permissions, adds it as http.
+- A site you add in Settings, under Profiles, opens in the profile you picked when its address has capitals, such as `github.com/Acme`, or after you change the default profile.
 - Settings names a site served over `http` by its whole address, under Site permissions, so it reads apart from the `https` one.
 - Settings lists the sites you allowed and the cameras you plugged in since you opened it, once you come back to its window.
 - A night light you switched on by hand goes off at sunrise once you set a schedule, instead of staying on for good.
