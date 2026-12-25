@@ -173,7 +173,10 @@ export const HintLayer = ({
       (event) => {
         event.preventDefault();
         event.stopPropagation();
-        keyed(event.key);
+        // A letter held while its user looks for the next is typed once.
+        if (!event.repeat) {
+          keyed(event.key);
+        }
       },
       heard,
     );
