@@ -1,6 +1,7 @@
 // The programs dictation runs: `domicile-speech`, which hears the microphone,
-// and `domicile-speech-model`, which downloads what it needs. See
-// docs/SPEECH.md at the repository's root.
+// or another program that says the same lines, and `domicile-speech-model`,
+// which downloads what `domicile-speech` needs. See docs/SPEECH.md at the
+// repository's root.
 
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import type { Subprocess } from "@domicile-desktop/sdk/system";
@@ -43,24 +44,39 @@ export type ModelDownload = {
 
 type ProcessesDesktop = { processes: Pick<Domicile["processes"], "spawn"> };
 
+/** Records through the program `argv` starts, or `domicile-speech` if empty. */
 export const recordSpeech = (
   domicile: ProcessesDesktop,
+  argv: readonly string[],
   onSpeech: (speech: Speech) => void,
 ): SpeechRecording => {
+  const name = argv[0] ?? "domicile-speech";
+  // A run that isn't canceled ends after its last line, `text` or
+  // `not_downloaded`. Dictation waits for that line, so a run without it fails.
+  const run = { canceled: false, said: false };
   const program = startProgram(
-    "domicile-speech",
-    domicile.processes.spawn(["domicile-speech"], { stdin: true }),
+    name,
+    argv.length === 0
+      ? domicile.processes.spawn(["domicile-speech"], { stdin: true })
+      : domicile.processes.spawn(argv, { stdin: true }),
     (line) => {
-      onSpeech(speechSchema.parse(JSON.parse(line)));
+      const speech = speechSchema.parse(JSON.parse(line));
+      run.said ||= speech.kind === "text" || speech.kind === "not_downloaded";
+      onSpeech(speech);
     },
   );
   return {
     cancel: () => {
+      run.canceled = true;
       program.use((process) => {
         process.closeStdin();
       });
     },
-    ended: program.ended,
+    ended: program.ended.then(() => {
+      if (!run.canceled && !run.said) {
+        throw new Error(`${name} ended without saying what it heard`);
+      }
+    }),
     stop: () => {
       program.use((process) => {
         process.write("stop\n");

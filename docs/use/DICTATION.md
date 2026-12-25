@@ -24,6 +24,22 @@ Your voice is turned into text on your own computer. It is never sent anywhere
 or saved, and nothing listens while you aren't holding the keys. Recordings and
 shared screens don't show the pill.
 
+## Use another speech program
+
+Dictation can turn speech into text with a program you pick, such as one for
+your language. Add the program, then each of its arguments, under
+**Speech-to-text program** on Settings' **Apps** page, or:
+
+```json
+{ "shell_options": { "speech": ["my-speech", "--model", "small"] } }
+```
+
+- Each item is one argument, passed as written, with no shell.
+- The program must write the lines and read the commands in
+  [Speech to text](../SPEECH.md#another-program).
+- When the list is empty, dictation runs the built-in program. What this page
+  says of privacy, English and the download holds for that program only.
+
 ## Use other keys
 
 Bind `dictation()` from

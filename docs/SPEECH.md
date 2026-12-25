@@ -9,8 +9,8 @@ shell or program can.
 | `domicile-speech` | Records the default microphone until told to stop, then says what it heard | None |
 | `domicile-speech-model` | Downloads the model | `curl`, to one pinned address |
 
-They are apart so the program that hears the microphone never uses the
-network ([PACKAGE-POLICY.md](PACKAGE-POLICY.md)).
+They are apart so `domicile-speech`, which hears the microphone, never uses
+the network ([PACKAGE-POLICY.md](PACKAGE-POLICY.md)).
 
 ## `domicile-speech`
 
@@ -33,6 +33,25 @@ It reads commands from stdin, one a line:
 - `cancel`, or closing stdin: turn it off and forget what it heard.
 
 It exits with 0, or with 1 and why on stderr.
+
+## Another program
+
+Manganese's `speech` shell option names a program for dictation to run in
+place of `domicile-speech`, as an argv
+([Dictation](use/DICTATION.md#use-another-speech-program)). When the option is
+empty, as it is by default, dictation runs `domicile-speech`. The program keeps
+the lines and commands above:
+
+- Every line on its stdout is one of them, written as it happens. Any other
+  line fails the dictation.
+- It never writes `not_downloaded`: that line offers to download
+  `domicile-speech`'s model. Without it, the download card never shows.
+- One run is one recording. A run that isn't canceled ends with a `text` line,
+  then exits. Exiting without one fails the dictation.
+- It turns the microphone off by itself if `stop` never comes, as
+  `domicile-speech` does after five minutes.
+- Manganese cancels by closing stdin, and never writes `cancel`.
+- Whether it uses the network is up to the program, which the user picks.
 
 ## `domicile-speech-model`
 

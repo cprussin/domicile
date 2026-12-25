@@ -40,6 +40,12 @@
   "policy": {
     "layer": "manganese",
     "programs": {
+      "{}": {
+        "files": {
+          "src/programs.ts": 1
+        },
+        "why": "Listens through the speech-to-text program the user names in manganese's `speech` shell option, in place of domicile-speech, while the dictation chord is held."
+      },
       "domicile": {
         "files": {
           "src/typing.ts": 1

@@ -1,6 +1,6 @@
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import { logger } from "@domicile-desktop/sdk/logger";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Dictation } from "./create-dictation";
 import { createDictation } from "./create-dictation";
 import { downloadModel, recordSpeech } from "./programs";
@@ -15,6 +15,8 @@ type Options = {
   locked: boolean;
   /** Whether any modifier is down. */
   modifierHeld: boolean;
+  /** The argv a press records through; `domicile-speech` while empty. */
+  program: readonly string[];
 };
 
 /**
@@ -23,13 +25,21 @@ type Options = {
  */
 export const useDictation = (
   domicile: Domicile,
-  { locked, modifierHeld }: Options,
+  { locked, modifierHeld, program }: Options,
 ): Dictation => {
-  const [{ dictation, modifiers }] = useState(() => dictationOn(domicile));
+  // Read at each press, so a new program takes effect at the next one.
+  const latestProgram = useRef(program);
+  const [{ dictation, modifiers }] = useState(() =>
+    dictationOn(domicile, latestProgram),
+  );
 
   useLayoutEffect(() => {
     modifiers.set(!modifierHeld);
   }, [modifiers, modifierHeld]);
+
+  useLayoutEffect(() => {
+    latestProgram.current = program;
+  }, [program]);
 
   useEffect(() => {
     if (locked) {
@@ -56,13 +66,16 @@ export const useDictationFocus = (
   }, [dictation, focused]);
 };
 
-const dictationOn = (domicile: Domicile) => {
+const dictationOn = (
+  domicile: Domicile,
+  program: { readonly current: readonly string[] },
+) => {
   const modifiers = waits();
   return {
     dictation: createDictation({
       download: (onProgress) => downloadModel(domicile, onProgress),
       now: Date.now,
-      record: (onSpeech) => recordSpeech(domicile, onSpeech),
+      record: (onSpeech) => recordSpeech(domicile, program.current, onSpeech),
       report: (why) => {
         log.error("failed", why);
       },
