@@ -34,11 +34,42 @@ repo="${DOMICILE_GATE_REPOSITORY:-cprussin/domicile}"
 source "${DOMICILE_AUTH_LIB:-$(dirname "${BASH_SOURCE[0]}")/../../../tools/auth/lib/auth.sh}"
 gh_login
 
+# The terminal, for `loading` where what it runs has its output captured.
+exec 3>&2
+
+# Runs <command>, showing <what> it does and for how long while it runs, if
+# there is a terminal to show it on.
+loading() { # what, command...
+  local what="$1" status=0 spinner parent="$BASHPID"
+  shift
+  if [ ! -t 3 ]; then
+    "$@"
+    return
+  fi
+  # Until this process ends too: Ctrl-C stops it, but not what it runs in the
+  # background.
+  (
+    frames=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
+    SECONDS=0
+    for ((i = 0; ; i++)); do
+      kill -0 "$parent" 2>/dev/null || exit 0
+      printf '\r\e[K\e[36m%s\e[0m %s \e[2m%ss\e[0m' "${frames[i % 10]}" "$what" "$SECONDS" >&3
+      sleep 0.1
+    done
+  ) >/dev/null 2>&1 &
+  spinner=$!
+  "$@" || status=$?
+  kill "$spinner"
+  wait "$spinner" 2>/dev/null || true
+  printf '\r\e[K' >&3
+  return "$status"
+}
+
 # One pull request, start to end. Run in a subshell, so its `exit` ends only it.
 approve_one() {
   local pr="$1"
 
-  pr_json="$(gh pr view "$pr" --repo "$repo" --json headRefOid,baseRefName,title,body,author)"
+  pr_json="$(loading "Reading #$pr" gh pr view "$pr" --repo "$repo" --json headRefOid,baseRefName,title,body,author)"
   head="$(jq -r .headRefOid <<< "$pr_json")"
   base_ref="$(jq -r .baseRefName <<< "$pr_json")"
   # The gate passes only pull requests into main, as a status belongs to a
@@ -47,14 +78,6 @@ approve_one() {
     echo "#$pr is into another branch than main, which the gate never passes: nothing to sign." >&2
     exit 1
   }
-  # The diff the gate reads: from the merge base with the base branch to exactly
-  # the head being signed, so a push while you read can't swap it.
-  compare="repos/$repo/compare/$base_ref...$head"
-  diff="$(gh api -H "Accept: application/vnd.github.diff" "$compare")"
-  # Read from the diff, as GitHub's own list stops at 300 files. Only a file's
-  # header starts so: a line of its content starts with a space, + or -.
-  files="$(sed -n 's/^diff --git //p' <<< "$diff")"
-
   # What the gate finds at this head, and what to check for each: the flake's
   # gate checks (DOMICILE_GATE_FINDINGS), or without it the checks of the
   # checkout this script is in (after `bun install`), run on the pull request's
@@ -94,7 +117,7 @@ approve_one() {
     while true; do
       # Past this, all of it: the largest depth git takes.
       [ "$depth" -le 25600 ] || depth=2147483647
-      out="$(git -C "$cache" fetch -q --no-tags --filter=blob:none --depth="$depth" origin \
+      out="$(loading "Fetching #$pr" git -C "$cache" fetch -q --no-tags --filter=blob:none --depth="$depth" origin \
         "+refs/pull/$pr/head:refs/gate/head" "+refs/heads/$base_ref:refs/gate/base" 2>&1)" || {
         echo "Couldn't fetch the pull request from $remote: $out"
         return 1
@@ -110,7 +133,7 @@ approve_one() {
       return 1
     }
     local code=0
-    out="$(GIT_DIR="$cache" "${findings[@]}" --base refs/gate/base --head "$head" --view 2>&1)" || code=$?
+    out="$(loading "Running the gate's checks on #$pr" env GIT_DIR="$cache" "${findings[@]}" --base refs/gate/base --head "$head" --view 2>&1)" || code=$?
     # A conflict by its exit code (findings.ts), never by its words: a crash's
     # trace can quote them.
     if [ "$code" = 3 ]; then
@@ -200,8 +223,8 @@ approve_one() {
   # A request GitHub refuses leads to the prompt.
   unjudged_signature() {
     local comments statuses comment
-    comments="$(gh pr view "$pr" --repo "$repo" --json comments)" || return 1
-    statuses="$(gh api "repos/$repo/commits/$head/statuses?per_page=100" \
+    comments="$(loading "Looking for your signature on #$pr" gh pr view "$pr" --repo "$repo" --json comments)" || return 1
+    statuses="$(loading "Looking for the gate's verdict on #$pr" gh api "repos/$repo/commits/$head/statuses?per_page=100" \
       --jq '[.[] | select(.context == "security-gate") | {state, created_at}]')" || return 1
     comment="$(jq -c --arg subject "(\`$subject\`)." --argjson statuses "$statuses" '
       ([.comments[]
@@ -241,6 +264,13 @@ approve_one() {
       echo "Not signing: #$pr doesn't merge cleanly into main. Merge main into it, then approve the new head." >&2
       exit 1
     fi
+    # Shown in the report's place: from the merge base with the base branch to
+    # exactly the head being signed, so a push while you read can't swap it.
+    diff="$(loading "Reading the diff of #$pr" gh api -H "Accept: application/vnd.github.diff" \
+      "repos/$repo/compare/$base_ref...$head")"
+    # Read from the diff, as GitHub's own list stops at 300 files. Only a file's
+    # header starts so: a line of its content starts with a space, + or -.
+    files="$(sed -n 's/^diff --git //p' <<< "$diff")"
   fi
 
   # What the findings judged, by fingerprint, so a new head that leaves them as
