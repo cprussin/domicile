@@ -461,7 +461,11 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
     /// Shows who is signed in, and `failure`.
     fn settle_account(&self, failure: Option<Failure>) {
         let who = self.accounts.who();
-        let keys = self.accounts.keys().unwrap_or_default();
+        // A keyring that can't be read asks the user to unlock it each time.
+        let keys = match &who {
+            Ok(_) => self.accounts.keys().unwrap_or_default(),
+            Err(_) => Vec::new(),
+        };
         self.board.alter(|now| {
             now.state.keys = keys;
             // A sign-in that started meanwhile says it later.

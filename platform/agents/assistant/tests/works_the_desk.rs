@@ -10,9 +10,11 @@ use serde_json::{json, Value};
 
 use domicile_assistant::account::Accounts;
 use domicile_assistant::desk::{Kind, Step};
+use domicile_assistant::keyring::Keyring;
 use domicile_assistant::state::{self, Entry, Phase, Status, Who};
 use domicile_assistant::talk::{End, Purpose, Talk};
 use domicile_assistant::turn::{Answer, Request};
+use domicile_assistant::Failure;
 
 use stand_ins::{calls, no_phone, says, until, OpenAi, Pocket, Tools};
 
@@ -768,4 +770,32 @@ fn a_turn_that_never_ends_stops_until_the_user_says_go_on() {
     idle(&talk);
     let input = openai.asked()[100].json()["input"].to_string();
     assert!(input.contains("I stopped after 100 steps"), "{input}");
+}
+
+/// A keyring the user will not unlock.
+struct Locked(Arc<AtomicUsize>);
+
+impl Keyring for Locked {
+    fn read(&self) -> Result<Option<String>, Failure> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Err(Failure::Keyring("it is locked".into()))
+    }
+
+    fn write(&self, _text: &str) -> Result<(), Failure> {
+        unreachable!("nothing is kept")
+    }
+}
+
+#[test]
+fn a_user_who_leaves_the_keyring_locked_is_asked_once() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let talk = Talk::new(
+        Accounts::new(Locked(Arc::clone(&asked)), OpenAi::started().endpoints),
+        Box::new(|_| -> Result<(End, Tools), Failure> { unreachable!("nothing is asked") }),
+        no_phone(),
+        Box::new(|| {}),
+    );
+    let failure = until("it says so", || talk.state().failure);
+    assert_eq!(failure.kind, state::Kind::Keyring);
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
 }
