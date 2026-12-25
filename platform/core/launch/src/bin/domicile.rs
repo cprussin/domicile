@@ -181,6 +181,10 @@ const FOCUS_WITHIN: Duration = Duration::from_secs(5);
 /// the terminal rather than a timeout.
 const EMULATE_WITHIN: Duration = Duration::from_secs(6);
 
+/// How long the last session may take to stop: past the 90 s systemd gives a
+/// service.
+const STOPS_WITHIN: Duration = Duration::from_secs(120);
+
 /// How long a first build may take before the splash shows. A cached build
 /// answers well within it, so the desk starts on its shell.
 const SPLASH_AFTER: Duration = Duration::from_millis(500);
@@ -3961,6 +3965,8 @@ struct SaidSession {
     before: Vec<String>,
     /// This run's control socket and the session it took over, once said.
     took_over: Mutex<Option<(PathBuf, Vec<String>)>>,
+    /// Whether the run has ended, for a start that waits on the last session.
+    ended: Arc<Mutex<bool>>,
 }
 
 impl SaidSession {
@@ -3978,6 +3984,7 @@ impl SaidSession {
             manager: Mutex::new(manager),
             before,
             took_over: Mutex::new(None),
+            ended: Arc::new(Mutex::new(false)),
         }
     }
 
@@ -4044,7 +4051,7 @@ impl SaidSession {
     /// Registers the desktop that just came up.
     fn say(&self, places: &Runtime) {
         if self.is_the_session {
-            match Self::said(places, &self.before) {
+            match self.said(places) {
                 Ok((manager, earlier)) => {
                     *self.manager.lock().expect("nothing panics holding it") = Some(manager);
                     self.took_over
@@ -4060,21 +4067,50 @@ impl SaidSession {
         }
     }
 
-    fn said(
-        places: &Runtime,
-        before: &[String],
-    ) -> Result<(zbus::Connection, Vec<String>), String> {
+    fn said(&self, places: &Runtime) -> Result<(zbus::Connection, Vec<String>), String> {
         let session = published(places)?;
         let manager = notification::session_bus().map_err(|why| why.to_string())?;
-        let earlier =
-            graphical_session::begin(&manager, &session.wayland_display, &places.control, before)
-                .map_err(|why| why.to_string())?;
+        let earlier = graphical_session::begin(
+            &manager,
+            &session.wayland_display,
+            &places.control,
+            &self.before,
+        )
+        .map_err(|why| why.to_string())?;
+        match graphical_session::start(&manager, &self.ended, &mut || false) {
+            Err(why) if graphical_session::still_stopping(&why) => {
+                self.start_once_stopped(manager.clone());
+            }
+            started => started.map_err(|why| why.to_string())?,
+        }
         Ok((manager, earlier))
+    }
+
+    /// Starts the session on a thread once the last one, which a service can
+    /// take a minute and a half to leave, has stopped.
+    fn start_once_stopped(&self, manager: zbus::Connection) {
+        launcher_log::info("the last session is still stopping, so this one starts after it");
+        let ended = Arc::clone(&self.ended);
+        std::thread::spawn(move || {
+            let asked = Instant::now();
+            let started = graphical_session::start(&manager, &ended, &mut || {
+                std::thread::sleep(Duration::from_secs(1));
+                asked.elapsed() < STOPS_WITHIN
+            });
+            if let Err(why) = started {
+                launcher_log::error(&format!(
+                    "the graphical session did not start, so the portal will not \
+                     either: {why}"
+                ));
+            }
+        });
     }
 }
 
 impl Drop for SaidSession {
     fn drop(&mut self) {
+        // Before the session ends, so no start comes after it.
+        *self.ended.lock().expect("nothing panics holding it") = true;
         let manager = self.manager.get_mut().expect("nothing panics holding it");
         let took_over = self.took_over.get_mut().expect("nothing panics holding it");
         // A run that never said its desktop started no session to end, and
