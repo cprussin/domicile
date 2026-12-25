@@ -131,8 +131,10 @@ export const DisplaysPage = ({
             button="Add display"
             label="New display name"
             onAdd={(name) => {
+              const position = placeBeside(output.displays);
               editor.set(["output", "displays", output.displays.length], {
                 name,
+                ...(position === undefined ? {} : { position }),
                 size: [1920, 1080],
               });
             }}
@@ -542,6 +544,20 @@ const Field = ({ children, label }: FieldProps) => (
     <div className={fieldControlStyles}>{children}</div>
   </div>
 );
+
+/**
+ * Where a new display goes: right of `displays`, level with their top, since
+ * the config refuses two that overlap. The first one takes the default.
+ */
+const placeBeside = (displays: readonly Display[]): Point | undefined =>
+  displays.length === 0
+    ? undefined
+    : [
+        Math.max(
+          ...displays.map(({ position, size }) => position[0] + size[0]),
+        ),
+        Math.min(...displays.map(({ position }) => position[1])),
+      ];
 
 type DescribedDisplayProps = {
   editor: ConfigEditor;

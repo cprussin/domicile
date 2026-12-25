@@ -31,8 +31,23 @@ export const SETTINGS: readonly Setting[] = [
   },
   { page: PageId.Displays, title: "Highest scale", words: "zoom size dpi" },
   { page: PageId.Displays, title: "New profile", words: "arrangement hdr" },
+  {
+    page: PageId.Displays,
+    title: "Described displays",
+    words: "monitor virtual size",
+  },
   { page: PageId.Keyboard, title: "Layout", words: "language qwerty dvorak" },
   { page: PageId.Keyboard, title: "Variant", words: "dvorak colemak" },
+  {
+    page: PageId.Keyboard,
+    title: "Model",
+    words: "pc105 kind",
+  },
+  {
+    page: PageId.Keyboard,
+    title: "Rules",
+    words: "xkb layouts",
+  },
   { page: PageId.Keyboard, title: "Options", words: "caps lock escape xkb" },
   { page: PageId.Keyboard, title: "New keymap", words: "layout switch" },
   {
@@ -118,6 +133,11 @@ export const SETTINGS: readonly Setting[] = [
     title: "Setup",
     words: "run setup again first welcome tour start over",
   },
+  {
+    page: PageId.Advanced,
+    title: "Edit as code",
+    words: "config file json shell source",
+  },
   { page: PageId.Apps, title: "Open at startup", words: "autostart commands" },
   {
     page: PageId.Apps,
@@ -131,13 +151,53 @@ export const SETTINGS: readonly Setting[] = [
     words: "lockdown permission",
   },
   { page: PageId.Apps, title: "Use your location", words: "lockdown" },
+  {
+    page: PageId.Apps,
+    title: "Play sound",
+    words: "lockdown audio",
+  },
+  {
+    page: PageId.Apps,
+    title: "Print",
+    words: "lockdown printer",
+  },
+  {
+    page: PageId.Apps,
+    title: "Save files",
+    words: "lockdown download",
+  },
+  {
+    page: PageId.Apps,
+    title: "Open other apps",
+    words: "lockdown links",
+  },
   { page: PageId.Privacy, title: "Block ads and trackers", words: "adblock" },
   { page: PageId.Privacy, title: "Block popups", words: "windows" },
+  {
+    page: PageId.Privacy,
+    title: "Hide your device's details",
+    words: "fingerprinting tracking",
+  },
   { page: PageId.Privacy, title: "Hide cookie banners", words: "consent" },
   {
     page: PageId.Privacy,
     title: "Block cookies from other sites",
     words: "third party tracking",
+  },
+  {
+    page: PageId.Privacy,
+    title: "Remove tracking from links",
+    words: "urls parameters",
+  },
+  {
+    page: PageId.Privacy,
+    title: "Ask sites not to sell or share your data",
+    words: "global privacy control gpc do not track",
+  },
+  {
+    page: PageId.Privacy,
+    title: "Hide your local network address",
+    words: "ip webrtc",
   },
   {
     page: PageId.Extensions,
@@ -146,6 +206,11 @@ export const SETTINGS: readonly Setting[] = [
   },
   { page: PageId.Agents, title: "Connect from the web", words: "claude relay" },
   { page: PageId.Advanced, title: "Save logs", words: "bug report export" },
+  {
+    page: PageId.Advanced,
+    title: "Hide web addresses and window titles",
+    words: "logs private",
+  },
   { page: PageId.Advanced, title: "Detailed logging", words: "debug" },
 ];
 

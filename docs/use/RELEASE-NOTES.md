@@ -376,6 +376,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Settings saves a color as you close its picker, and changing a setting no longer reorders your config file.
 - Settings keeps every change when you make several quickly, and puts back a field whose change the desktop refused.
 - The desktop and Settings pick up edits to a config that is a link, as in a dotfiles folder, whether it is JSON or a module such as `domicile.tsx`. Settings also keeps working while its folder picker is open or logs are being saved.
+- Search in Settings finds every setting, such as Print, Play sound and Remove tracking from links.
 - Adding `localhost:3000` in Settings, under Site permissions, adds it as http.
 - A site you add in Settings, under Profiles, opens in the profile you picked when its address has capitals, such as `github.com/Acme`, or after you change the default profile.
 - Settings names a site served over `http` by its whole address, under Site permissions, so it reads apart from the `https` one.
@@ -386,6 +387,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - After you rename a monitor profile or a keymap in Settings, Tab goes to the next field and your next click counts.
 - Removing a site in Settings, under Site permissions, also removes what you allowed it while the page was open.
 - The code editor in Settings keeps what you type while it saves and while you visit other pages, and still warns that the file changed elsewhere after you switch tabs.
+- In Settings, a second display you describe yourself lands beside the first, instead of being refused.
 - The cast panel lists your TVs again after the Miracast service restarts.
 - Stop ends a Miracast cast within two seconds when the TV doesn't answer, instead of sending your screen for up to 15 more.
 - The cast panel still shows a running cast, with its Stop button, after the desktop reloads.

@@ -66,7 +66,8 @@ export const PowerPage = ({
           <TextSetting
             disabled={disabled || temporary}
             label="PAM service"
-            onCommit={(service) => {
+            onCommit={(text) => {
+              const service = text.trim();
               set(
                 ["lock", "pam_service"],
                 service === "" ? undefined : service,
