@@ -65,6 +65,12 @@ describe("typedAddress", () => {
       "192.168.1.1",
       "127.0.0.1:3000/status",
       "[::1]:3000",
+      "LOCALHOST:3000",
+      "app.localhost:3000",
+      "homeassistant.local:8123",
+      "wiki.corp.internal/start",
+      "router.home.arpa",
+      "shop.test",
     ])("loads %s over http", (address) => {
       expect(typedAddress(address)).toStrictEqual(
         TypedAddress.Site(`http://${address}`),
@@ -129,6 +135,12 @@ describe("typedAddress", () => {
         "[1, 2]",
         "[a]",
       ]) {
+        expect(typedAddress(words)?.kind).toBe(TypedAddressKind.Search);
+      }
+    });
+
+    it("searches for words that end in a name of this network", () => {
+      for (const words of ["open nas.local", "me@nas.local", ".local"]) {
         expect(typedAddress(words)?.kind).toBe(TypedAddressKind.Search);
       }
     });
