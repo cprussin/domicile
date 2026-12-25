@@ -207,7 +207,13 @@ export const App = ({ browser, now = Date.now }: Props) => {
         <div className={layoutStyles}>
           <Sidebar
             {...filter}
+            onClearData={() => {
+              setClearing(true);
+            }}
             onDay={onDay}
+            onImport={() => {
+              setImporting(true);
+            }}
             onSearch={searchFor}
             onSite={onSite}
             search={search}
@@ -220,15 +226,9 @@ export const App = ({ browser, now = Date.now }: Props) => {
               <Header
                 {...filter}
                 heading={heading}
-                onClearData={() => {
-                  setClearing(true);
-                }}
                 onDay={(day) => {
                   onDay(day);
                   focusHeading();
-                }}
-                onImport={() => {
-                  setImporting(true);
                 }}
                 onSite={(site) => {
                   onSite(site);
