@@ -3,6 +3,7 @@
 
 import { probes } from "evil";
 import { load } from "granted";
+import { later } from "lazy";
 import { createRoot } from "react-dom/client";
 
 const tried = async (call) => {
@@ -21,6 +22,7 @@ const Page = () => (
 export const Shell = async (root, desktop) => {
   const own = {
     "a call on the desktop": await tried(() => desktop.files.read("/a")),
+    "a dependency's parts loaded later": await tried(later),
     "a granted address": await tried(async () =>
       (await fetch("https://granted.test/a")).text(),
     ),

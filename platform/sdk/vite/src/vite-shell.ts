@@ -160,6 +160,12 @@ export const shellBuild = ({
     // assets keep vite's size rule.
     assetsInlineLimit: (file: string, _content: Buffer): true | undefined =>
       file.endsWith(".woff2") ? true : undefined,
+    // A preload is a `<link>` in the page, which the sandbox lets no
+    // dependency add, so one that loads parts of itself later would fail. The
+    // parts are local files, which gain nothing from it.
+    //
+    // Not `false`, which has Vite's helper make a `<link>` as it loads.
+    modulePreload: { resolveDependencies: (): string[] => [] },
     // No content hash, so configs and packages can name the module path.
     //
     // Keep the entry's exports. Vite's app default drops them, which removes

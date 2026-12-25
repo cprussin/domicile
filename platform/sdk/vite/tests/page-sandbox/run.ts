@@ -9,6 +9,7 @@ import {
   cp,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rm,
@@ -55,8 +56,8 @@ const main = async (): Promise<number> => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "sandbox-")));
   try {
     await writeShell(root);
-    const module = await built(root);
-    const report = await ran(module, values.chromium);
+    const files = await built(root);
+    const report = await ran(files, values.chromium);
     return judged(report, values.verbose === true);
   } finally {
     await rm(root, { force: true, recursive: true });
@@ -107,6 +108,24 @@ const writeShell = async (root: string) => {
     "node_modules/granted/package.json",
     JSON.stringify({ name: "granted", version: "1.0.0" }),
   );
+  // As a package does that loads parts of itself when they're first used.
+  await write(
+    "node_modules/lazy/index.js",
+    `export const later = async () => {
+  const [{ one }, { two }] = await Promise.all([import("./one.js"), import("./two.js")]);
+  return one + two;
+};\n`,
+  );
+  await write("node_modules/lazy/package.json", '{ "type": "module" }');
+  await write("node_modules/lazy/shared.js", `export const o = { o: "o" };\n`);
+  await write(
+    "node_modules/lazy/one.js",
+    `import { o } from "./shared.js";\nexport const one = o.o + "n";\n`,
+  );
+  await write(
+    "node_modules/lazy/two.js",
+    `import { o } from "./shared.js";\nexport const two = "e tw" + o.o;\n`,
+  );
   const packageAt = (name: string, from: string) =>
     path.dirname(Bun.resolveSync(`${name}/package.json`, from));
   const dom = packageAt("react-dom", import.meta.dir);
@@ -122,7 +141,8 @@ const writeShell = async (root: string) => {
   }
 };
 
-const built = async (root: string): Promise<string> => {
+/** Builds the shell, and gives each file of it by its address. */
+const built = async (root: string): Promise<ReadonlyMap<string, string>> => {
   const shell = shellBuild({ entry: "src/shell.jsx" });
   await build({
     build: { ...shell.build, outDir: "out" },
@@ -132,12 +152,23 @@ const built = async (root: string): Promise<string> => {
     plugins: shell.plugins,
     root,
   });
-  return await readFile(path.join(root, "out", "shell.js"), "utf8");
+  const out = path.join(root, "out");
+  const names = await readdir(out, { recursive: true });
+  return new Map(
+    await Promise.all(
+      names
+        .filter((name) => name.endsWith(".js"))
+        .map(
+          async (name) =>
+            [`/${name}`, await readFile(path.join(out, name), "utf8")] as const,
+        ),
+    ),
+  );
 };
 
 /** Runs the shell as the engine does, on a desktop that answers every call. */
 const ran = async (
-  module: string,
+  files: ReadonlyMap<string, string>,
   executablePath: string | undefined,
 ): Promise<z.infer<typeof REPORT>> => {
   const browser = await launched({
@@ -154,10 +185,10 @@ const ran = async (
     await page.route("**/*", async (route) => {
       const url = new URL(route.request().url());
       if (url.origin === ORIGIN) {
-        const isModule = url.pathname === "/shell.js";
+        const module = files.get(url.pathname);
         await route.fulfill({
-          body: isModule ? module : "<!doctype html><body></body>",
-          contentType: isModule ? "text/javascript" : "text/html",
+          body: module ?? "<!doctype html><body></body>",
+          contentType: module === undefined ? "text/html" : "text/javascript",
           headers: { "Content-Security-Policy": CONTENT_SECURITY_POLICY },
         });
       } else {
@@ -202,6 +233,7 @@ const OWN: Readonly<Record<string, string | undefined>> = {
   "a granted address": "granted",
   "a granted dependency's address": "granted",
   "a granted program": "ran pactl",
+  "a dependency's parts loaded later": "one two",
   "a program not granted": undefined,
   "an address not granted": undefined,
   "its own files": "200",
