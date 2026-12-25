@@ -210,6 +210,16 @@ impl Windows {
         Some(*frame)
     }
 
+    /// The engine was replaced, and the new one has every surface at frame 0.
+    pub fn engine_replaced(&mut self) {
+        for app in self.apps.values_mut() {
+            app.frame = 0;
+        }
+        for popup in self.popups.values_mut() {
+            popup.frame = 0;
+        }
+    }
+
     /// A window drew its first frame. Returns the messages that announce it,
     /// or none for an unknown or already announced window.
     pub fn app_mapped(&mut self, app_id: &str, mapped: Mapped) -> Vec<HostMessage> {
