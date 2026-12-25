@@ -94,6 +94,25 @@ describe("Desktop", () => {
     expect(Number.parseInt(one.style.top)).toBe(Number.parseInt(top) + 30);
   });
 
+  it("brings a window along when its monitor goes", () => {
+    const { fake, open } = desk();
+    const list = [fakeScreen(), fakeScreen({ name: "B", x: 1440 })];
+    act(() => {
+      fake.set({ displays: { list } });
+    });
+    const one = open("one");
+    drag(one, 1500, 0);
+    const there = one.style.left;
+    act(() => {
+      fake.set({ displays: { list: [fakeScreen()] } });
+    });
+    expect(Number.parseInt(one.style.left)).toBeLessThan(1440);
+    act(() => {
+      fake.set({ displays: { list } });
+    });
+    expect(one.style.left).toBe(there);
+  });
+
   it("rolls a window up on two presses of its title, and down again", () => {
     const { open } = desk();
     const one = open("one");
