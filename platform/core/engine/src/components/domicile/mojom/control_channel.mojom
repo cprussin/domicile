@@ -339,7 +339,7 @@ struct Notification {
   string browser_window;
 };
 
-// The modifiers held as a key went down or came up, and whether Caps Lock is
+// The modifiers held as a key went down or came up, and which lock keys are
 // on. A window's client never heard those pressed while a page or a browser
 // window had the keyboard, so they go with each press of any other key, and
 // with each release whose press the page sent nowhere.
@@ -349,6 +349,7 @@ struct KeyModifiers {
   bool caps_lock;
   bool ctrl;
   bool logo;
+  bool num_lock;
   bool shift;
 };
 

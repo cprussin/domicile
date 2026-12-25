@@ -42,6 +42,9 @@ const LAST_KEY: u32 = 48;
 const SHIFT_MASK: u32 = 1;
 /// Caps Lock in its mask of locked modifiers.
 const CAPS_LOCK_MASK: u32 = 2;
+const NUM_LOCK: u32 = 69;
+/// Num Lock in its mask of locked modifiers, xkb's Mod2.
+const NUM_LOCK_MASK: u32 = 16;
 
 /// The `app_id` on a `key`, which the compositor ignores. See [`key`].
 const WHEREVER_THE_KEYBOARD_IS: &str = "wherever-the-keyboard-is";
@@ -285,6 +288,7 @@ const NOTHING_HELD: KeyModifiers = KeyModifiers {
     alt: false,
     alt_gr: false,
     caps_lock: false,
+    num_lock: Some(false),
     ctrl: false,
     logo: false,
     shift: false,
@@ -294,7 +298,7 @@ const SHIFT_HELD: KeyModifiers = KeyModifiers {
     ..NOTHING_HELD
 };
 
-/// Caps Lock as the window last heard it, as an xkb mask.
+/// The lock keys that are on as the window last heard them, as an xkb mask.
 fn locked(window: &Client) -> u32 {
     let trace = window.trace();
     let last = trace.rsplit("modifiers(").next().expect("a mask");
@@ -363,6 +367,34 @@ fn caps_lock_set_elsewhere_is_set_for_the_next_key() {
 
     // Tapped once to turn it on and once to turn it off.
     assert_eq!(heard(&mut chrome, &mut window, CAPS_LOCK), (2, 2));
+}
+
+/// Num Lock turned on, then off, in a browser window.
+#[test]
+fn num_lock_set_elsewhere_is_set_for_the_next_key() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let (mut window, app_id) = a_window(&compositor, &mut chrome, "window");
+    focus(&mut chrome, &app_id);
+
+    // An engine that says nothing of it leaves it be.
+    for (press, num_lock, expected) in [
+        (1, Some(true), NUM_LOCK_MASK),
+        (2, None, NUM_LOCK_MASK),
+        (3, Some(false), 0),
+    ] {
+        let now = KeyModifiers {
+            num_lock,
+            ..NOTHING_HELD
+        };
+        key_with(&mut chrome, KEY_A, true, now);
+        key(&mut chrome, KEY_A, false);
+        assert!(window.wait_for_trace(&format!(", {KEY_A}, 0)"), press));
+        assert_eq!(locked(&window), expected, "press {press}");
+    }
+
+    // Tapped once to turn it on and once to turn it off.
+    assert_eq!(heard(&mut chrome, &mut window, NUM_LOCK), (2, 2));
 }
 
 /// Caps Lock turns off as its key comes up, though the page says it is off as

@@ -75,6 +75,7 @@ SUITES=(
   TypingGuardTest:15
   EvdevWarpTest:2
   EvdevCapsLockTest:2
+  EvdevNumLockTest:1
   WheelTicksTest:3
   AbsoluteMouseDeviceTest:2
   AbsoluteMouseConverterTest:8
@@ -82,7 +83,7 @@ SUITES=(
   WaylandPointerGesturesTest:2
   WaylandKeyboardWithoutKeymapTest:1
   HeadlessDeskTest:10
-  HeadlessDeskInputTest:10
+  HeadlessDeskInputTest:11
   HeadlessDeskCursorsTest:4
   DrmColorCommitTest:5
   DrmDisplayColorTest:4
