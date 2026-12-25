@@ -2365,11 +2365,10 @@ fn desktop(
         println!("{}", row(paint, "socket", &control.display().to_string()));
         println!();
     }
-    // Loud on every run that sets it, on the terminal or in the journal,
-    // since it lets any agent that connects use the whole computer without
+    // Said at any levels, on the terminal or in the journal, since it lets any agent that connects use the whole computer without
     // asking.
     if agents_full_control {
-        launcher_log::warn(FULL_CONTROL_WARNING);
+        launcher_log::notice(FULL_CONTROL_WARNING);
     }
 
     let setup = match setup_app(&binary, &config, shell.is_some(), &platform, ran_before) {
