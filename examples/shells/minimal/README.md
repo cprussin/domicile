@@ -12,6 +12,10 @@ Meta+Enter. It is the worked example from [WRITING-A-SHELL.md](/docs/WRITING-A-S
   [`@domicile-desktop/manganese`](/shells/manganese/shell/README.md) (the
   bundled chrome).
 
+It draws no lock screen, so it cannot be unlocked once the desktop locks, as it
+does before the machine sleeps. Add one before you use it as your desktop:
+[Locking](/docs/SHELL-IDLE-AND-LOCK.md#locking).
+
 ## Build and run
 
 ```sh

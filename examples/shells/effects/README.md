@@ -22,6 +22,10 @@ that picks the close effect, and the close effect on every window that goes.
 - `domicile send-shell` runs the same commands, for scripts and agents:
   `workspace 2`, `close-effect cloth`, `kill`.
 
+It draws no lock screen, so it cannot be unlocked once the desktop locks, as it
+does before the machine sleeps. Add one before you use it as your desktop:
+[Locking](../../../docs/SHELL-IDLE-AND-LOCK.md#locking).
+
 ## Run
 
 Inside a desktop, from a checkout:

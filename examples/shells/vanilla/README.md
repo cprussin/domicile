@@ -15,3 +15,7 @@ domicile ./shell.js
 ```
 
 It imports nothing, so Domicile runs it as it is.
+
+It draws no lock screen, so it cannot be unlocked once the desktop locks, as it
+does before the machine sleeps. Add one before you use it as your desktop:
+[Locking](/docs/SHELL-IDLE-AND-LOCK.md#locking).

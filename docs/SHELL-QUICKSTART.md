@@ -246,6 +246,10 @@ Then put `// @ts-check` at the top of `shell.js` and
 - [Dialogs](SHELL-DESKTOP-EVENTS.md#application-dialogs): this shell draws
   none, so an app that asks for a file picker or a screen share waits. Mount
   `<PortalDialogs />` to draw them all, or refuse them.
+- [Lock screen](SHELL-IDLE-AND-LOCK.md#locking): this shell draws none. A
+  desktop also locks by itself before the machine sleeps, and then nothing here
+  takes your password. Draw a password field while `session.locked` is `true`
+  before you use the shell as your desktop.
 - [Ship it](SHELL-PACKAGING.md): bundle and distribute your shell.
 - This shell is [`examples/shells/react`](/examples/shells/react) in React,
   [`examples/shells/vanilla`](/examples/shells/vanilla) in JavaScript and
