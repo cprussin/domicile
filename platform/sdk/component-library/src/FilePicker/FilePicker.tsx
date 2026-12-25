@@ -871,7 +871,7 @@ const crumbStyles = hstack({
 
 const crumbSeparatorStyles = css({
   _rtl: { transform: "scaleX(-1)" },
-  color: "textTertiary",
+  color: "textFaint",
   display: "inline-flex",
   marginInline: 0.5,
 });
@@ -898,7 +898,7 @@ const resultsStyles = css({
 const columnsStyles = grid({
   backdropFilter: "blur({spacing.3})",
   backgroundColor: "color-mix(in oklab, {colors.card} 70%, transparent)",
-  color: "textTertiary",
+  color: "textFaint",
   columnGap: 3,
   fontSize: "overline",
   fontWeight: "semibold",
@@ -1001,7 +1001,7 @@ const placeholderStyles = vstack({
 const placeholderGlyphStyles = css({
   backgroundColor: "fillSubtle",
   borderRadius: "full",
-  color: "textTertiary",
+  color: "textFaint",
   display: "inline-flex",
   marginBlockEnd: 2,
   padding: 4,

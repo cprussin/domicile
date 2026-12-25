@@ -1372,6 +1372,7 @@ describe(App, () => {
       const after = screen.getByRole("textbox", {
         name: "Blank the screens after (seconds)",
       });
+      expect(screen.getAllByText("seconds")).toHaveLength(2);
       await user.clear(after);
       await user.tab();
       await waitFor(() => {

@@ -41,14 +41,14 @@ const foldStyles = css({
   "&:first-child": { borderBlockStart: "none", paddingBlockStart: 0 },
   "&:last-child": { paddingBlockEnd: 0 },
   borderBlockStart: "1px solid {colors.divider}",
-  paddingBlock: 1.5,
+  paddingBlock: 2,
 });
 
 const buttonStyles = flex({
   _focusVisible: { outline: "{spacing.0.5} solid {colors.accent}" },
   align: "center",
   background: "none",
-  blockSize: 8,
+  blockSize: 7,
   borderRadius: "md",
   borderStyle: "none",
   color: { _hover: "foreground", base: "muted" },
