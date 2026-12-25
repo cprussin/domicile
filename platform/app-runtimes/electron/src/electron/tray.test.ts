@@ -35,6 +35,16 @@ describe("pixmapsOf", () => {
     ]);
   });
 
+  it("gives the largest picture, in its own pixels, as Electron does", () => {
+    const image = nativeImage.createFromBitmap(Buffer.alloc(4), {
+      height: 1,
+      width: 1,
+    });
+    image.addRepresentation({ buffer: RED_BLUE.toPNG(), scaleFactor: 2 });
+
+    expect(pixmapsOf(image)).toEqual(pixmapsOf(RED_BLUE));
+  });
+
   it("gives none for an empty image", () => {
     expect(pixmapsOf(nativeImage.createEmpty())).toEqual([]);
   });
