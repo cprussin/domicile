@@ -71,7 +71,7 @@ export type SoundServer = {
 export type Timing = {
   /** Quiet after a change before the server is read again. */
   settleMs: number;
-  /** Delay before subscribing again after a subscription ends. */
+  /** Delay before subscribing, or metering, again after either ends. */
   reopenMs: number;
   /** The longest delay, which doubles from `reopenMs` while there is no server. */
   reopenMaxMs: number;
@@ -97,7 +97,7 @@ export const soundServer = (
 ): SoundServer => {
   const ask = requestQueue(domicile);
   return {
-    meters: (onLevels) => meters(domicile, onLevels, timing.tickMs, report),
+    meters: (onLevels) => meters(domicile, onLevels, timing, report),
     moveStream: (id, device) => ask(Request.Move(id, device)),
     setDefault: (id) => ask(Request.Default(id)),
     setMuted: (id, muted) =>
