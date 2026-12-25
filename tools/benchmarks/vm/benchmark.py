@@ -40,6 +40,9 @@ WORKLOADS = {
     # windows on three workspaces. See `overview_trace`.
     "overview": [],
 }
+# Whether this run does log it: only Domicile has the engine's levels, and
+# only a workload that starts apps has launches to log.
+FOCUS_LOGGED = FOCUS_LOG and DESKTOP["engineBuild"] is not None and bool(WORKLOADS[WORKLOAD])
 
 
 def session_command(argv):
@@ -575,14 +578,14 @@ def start_slack():
     # moment (a slow DevTools answer on a busy VM), which failed a run once.
     seen = []
 
-    def first_screen(_):
+    def screen_loaded(_):
         screen = one_first_screen()
         if screen is not None:
             seen.append(screen)
         return screen is not None
 
     try:
-        retry(first_screen, timeout=WAIT)
+        retry(screen_loaded, timeout=WAIT)
     except Exception:
         print(masked(f"Slack's first-run screen didn't load: {cdp_urls()}"))
         raise
@@ -2104,9 +2107,9 @@ def focused():
 
 def focus_log():
     """Prints what Domicile logged of focus while the apps started, and
-    which apps' pages have the keyboard, then sets its logs back to their
-    levels at start, before the window: every desktop measures with its
-    usual logging."""
+    which apps' pages have the keyboard, then, if it logged at debug
+    (`FOCUS_LOGGED`), sets its logs back to their levels at start, before
+    the window."""
     print(f"focused before the window: {focused()}")
     for shell in [t for t in json.loads(cdp_targets(9222)) if t.get("url", "").startswith("domicile://shell")]:
         state = evaluate(shell, "[document.hasFocus(), document.activeElement?.localName ?? null]")
@@ -2114,7 +2117,7 @@ def focus_log():
     print("\n".join(masked_lines(machine.execute(
         "grep -aE 'SetFocused|took focus|active|keyboard|focus' /tmp/desktop.log"
         " | grep -v 'chrome client' | tail -80")[1], 240)))
-    if FOCUS_LOG:
+    if FOCUS_LOGGED:
         machine.succeed(session_command(["domicile", "set-log-level", "--reset"]))
 
 
@@ -2355,7 +2358,7 @@ try:
     if WORKLOAD == "overview":
         overview_trace()
     else:
-        if FOCUS_LOG and DESKTOP["engineBuild"] is not None and WORKLOADS[WORKLOAD]:
+        if FOCUS_LOGGED:
             # Domicile's windows and input logged while the apps start, so
             # a page that never gets the keyboard says why; set back before
             # the window (see `focus_log`). Only when asked for
@@ -2489,7 +2492,7 @@ try:
             if "editor" in WORKLOADS[WORKLOAD]
             else [],
             "focus": FOCUS,
-            "focusLog": FOCUS_LOG,
+            "focusLog": FOCUS_LOGGED,
             # Which attempt of the workflow's run: results from two attempts
             # aren't one night's comparison.
             **({"attempt": int(os.environ["GITHUB_RUN_ATTEMPT"])} if "GITHUB_RUN_ATTEMPT" in os.environ else {}),
