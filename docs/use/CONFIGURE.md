@@ -50,8 +50,8 @@ windows stay open.
 ```
 
 - `$schema` lets your editor complete and check it.
-- A mistake is logged, and the last good settings stay, also the next time you
-  log in. A notification then says what to fix.
+- After a mistake, the last good settings stay, also the next time you log in.
+  A notification says what to fix.
 - `domicile check-config ~/.config/domicile/domicile.json` checks it.
 - If the file is read-only, as with home-manager, a change in Settings lasts
   until the desktop restarts or the file changes that setting. Settings marks
@@ -71,6 +71,10 @@ export const Shell = runManganese({
 });
 ```
 
+- Log out and in once after you rename it. The desktop then reloads it when you
+  save.
+- Keep one config. With two, the desktop starts on the last settings that
+  worked, and a notification names the files.
 - Each export other than `Shell` is a section of the JSON.
 - Settings shows what it evaluates to, and its **Advanced** page edits it. Other
   pages' changes last until the desktop restarts.

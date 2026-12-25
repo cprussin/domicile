@@ -9,6 +9,8 @@
 
 use std::path::{Path, PathBuf};
 
+use domicile_config::MODULE_EXTENSIONS;
+
 /// The config file for a run, and how it was chosen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigFile {
@@ -36,7 +38,7 @@ impl ConfigFile {
     /// Where Settings creates a config, for a run that found none.
     pub fn to_create(&self) -> Option<PathBuf> {
         match self {
-            Self::Absent(directory) => Some(directory.join(format!("{FILE}.json"))),
+            Self::Absent(directory) => Some(directory.join(format!("{FILE}.{JSON}"))),
             Self::Named(_) | Self::Found(_) | Self::Several(_) | Self::Nowhere => None,
         }
     }
@@ -51,7 +53,7 @@ impl std::fmt::Display for ConfigFile {
             Self::Absent(directory) => write!(
                 out,
                 "none -- no domicile.{{{}}} in {} -- so the compositor's defaults",
-                EXTENSIONS.join(","),
+                extensions().collect::<Vec<_>>().join(","),
                 directory.display()
             ),
             Self::Several(paths) => write!(
@@ -87,8 +89,7 @@ pub fn config_file(
             None => ConfigFile::Nowhere,
             Some(home) => {
                 let directory = home.join(DIRECTORY);
-                let found: Vec<PathBuf> = EXTENSIONS
-                    .iter()
+                let found: Vec<PathBuf> = extensions()
                     .map(|extension| directory.join(format!("{FILE}.{extension}")))
                     .filter(|path| exists(path))
                     .collect();
@@ -108,8 +109,13 @@ const DIRECTORY: &str = "domicile";
 /// The config file name without its extension.
 const FILE: &str = "domicile";
 
+/// The JSON config's extension.
+const JSON: &str = "json";
+
 /// Config file extensions: modules to evaluate, or JSON.
-const EXTENSIONS: [&str; 5] = ["ts", "tsx", "js", "mjs", "json"];
+fn extensions() -> impl Iterator<Item = &'static str> {
+    MODULE_EXTENSIONS.into_iter().chain([JSON])
+}
 
 /// The user's config home: `XDG_CONFIG_HOME`, or `~/.config`.
 fn config_home(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
