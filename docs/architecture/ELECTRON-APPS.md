@@ -441,7 +441,8 @@ names it to apps in `DOMICILE_ELECTRON_SOCK`.
     held while the app decides: destroyed if denied, adopted as the app's
     window if allowed (`ElectronDesk::Adopt`), in the opener's session.
     Content has started its first navigation by then, so its preload and
-    its session's user agent apply from its next document.
+    its session's user agent apply from its next document. The app's scripts
+    and CSS reach the one already up (`ElectronPage::Adopted`).
 - **What a page reports** reaches its `webContents`
   ([`electron_page_reports.h`](../../platform/core/engine/src/components/domicile/browser/electron_page_reports.h),
   `ElectronPageEvents` in

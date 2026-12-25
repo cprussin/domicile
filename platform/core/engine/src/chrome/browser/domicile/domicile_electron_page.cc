@@ -15,7 +15,9 @@
 #include "base/containers/flat_map.h"
 #include "base/containers/flat_set.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/json/json_writer.h"
+#include "base/location.h"
 #include "base/logging.h"
 #include "base/memory/raw_ref.h"
 #include "base/memory/weak_ptr.h"
@@ -23,6 +25,7 @@
 #include "base/strings/strcat.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/supports_user_data.h"
+#include "base/task/sequenced_task_runner.h"
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "components/domicile/browser/electron_downloads.h"
@@ -496,6 +499,33 @@ void ElectronPage::ManagerGoingDown(content::DownloadManager* manager) {
   download_manager_observation_.Reset();
 }
 
+void ElectronPage::Adopted(base::OnceClosure loaded) {
+  content::WebContents& contents = *web_contents();
+  content::RenderFrameHost& frame = *contents.GetPrimaryMainFrame();
+  const bool navigating = contents.HasUncommittedNavigationInPrimaryMainFrame();
+  if (!navigating && frame.IsRenderFrameLive()) {
+    BindFrame(frame);
+  }
+  const bool has_loaded =
+      !navigating && !contents.IsLoading() &&
+      contents.IsDocumentOnLoadCompletedInPrimaryMainFrame();
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE,
+      base::BindOnce(
+          [](base::WeakPtr<ElectronPage> page, base::OnceClosure loaded) {
+            if (page) {
+              page->ReportState();
+              std::move(loaded).Run();
+            }
+          },
+          weak_factory_.GetWeakPtr(),
+          has_loaded ? std::move(loaded) : base::DoNothing()));
+}
+
+void ElectronPage::BindFrame(content::RenderFrameHost& frame) {
+  frame.GetRemoteAssociatedInterfaces()->GetInterface(&frame_);
+}
+
 void ElectronPage::Deliver(const std::string& channel,
                            const std::string& args_json) {
   // Without a preload there is no ipcRenderer to hear it, as in Electron.
@@ -616,6 +646,12 @@ void ElectronPage::DidFinishNavigation(content::NavigationHandle* navigation) {
   // replaced, says nothing more.
   if (!navigation->HasCommitted() || !InShownPage(*navigation)) {
     return;
+  }
+  // A new window's first about:blank, which its renderer commits by itself, or
+  // a page about to commit as the app allowed its window: neither came through
+  // ReadyToCommitNavigation.
+  if (!frame_.is_bound() && navigation->IsInPrimaryMainFrame()) {
+    BindFrame(*navigation->GetRenderFrameHost());
   }
   ElectronNavigation navigated = NavigationOf(*navigation);
   if (navigation->IsErrorPage()) {
@@ -1020,9 +1056,7 @@ void ElectronPage::ReadyToCommitNavigation(
   // Associated with the frame's channel, as the commit is, so the preload
   // arrives first and the next Deliver or script after. Every document gets
   // one, for the app's scripts; only one the preload runs in hears IPC.
-  navigation->GetRenderFrameHost()
-      ->GetRemoteAssociatedInterfaces()
-      ->GetInterface(&frame_);
+  BindFrame(*navigation->GetRenderFrameHost());
   content::RenderProcessHost* process =
       navigation->GetRenderFrameHost()->GetProcess();
   if (!node_.has_value() && IsNodeRenderer(*process)) {

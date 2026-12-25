@@ -144,6 +144,12 @@ class ElectronPage final : public content::WebContentsObserver,
   static base::WeakPtr<ElectronSession> SessionOf(
       content::WebContents& contents);
 
+  // The app allowed this page's window after its first navigation started: the
+  // app's scripts reach the document already up, if one is, and the app hears
+  // the page's state. `loaded` tells it the page finished loading, if it had.
+  // Both once the app has heard that the window opened.
+  void Adopted(base::OnceClosure loaded);
+
   // The app's IPC to the page, each dropped while no document with the
   // preload is up, as nothing in the page could hear it. webContents.send:
   void Deliver(const std::string& channel, const std::string& args_json);
@@ -307,6 +313,9 @@ class ElectronPage final : public content::WebContentsObserver,
   void PreloadFailed(const std::string& name,
                      const std::string& message,
                      const std::string& stack);
+
+  // Has the app's scripts reach the document `frame` shows or is about to.
+  void BindFrame(content::RenderFrameHost& frame);
 
   // Whether a document has a preload, or Node, and so hears IPC.
   bool HasPreload() const;

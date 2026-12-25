@@ -474,6 +474,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
     // preload runs from the page's next document, and the session's user agent
     // from its next request.
     GiveToTheApp(*guest, std::move(page));
+    ElectronPage& made = *ElectronPage::FromWebContents(&guest->contents());
     const std::string id = guest->window_id();
     std::unique_ptr<Watch> watch = WatchOver(*guest, id);
     windows_.push_back(Window{.id = id,
@@ -488,6 +489,9 @@ class DeskWindows final : public base::SupportsUserData::Data,
     LOG(INFO) << "domicile: Electron app " << app_id
               << " allowed its page's window " << id << ".";
     Changed();
+    // What the page did before the app answered, no observer above heard.
+    made.Adopted(base::BindOnce(
+        [](const std::string& id) { BrowserWindowLoads().Notify(id); }, id));
     return id;
   }
 

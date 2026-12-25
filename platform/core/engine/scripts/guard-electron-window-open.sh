@@ -22,6 +22,8 @@
 #   popup opened   allowed, it opened as the app's window 2
 #   denied closed  a held window the app denied closed: its opener sees
 #                  window.closed
+#   blank ran      an allowed about:blank popup, which its renderer commits by
+#                  itself, is said to have loaded and runs the app's script
 #   undrawn ran    a dark page that starts WebXR runs in a held window, which
 #                  nothing draws, and the engine keeps running
 set -u
@@ -160,10 +162,10 @@ def hear(wanted):
             return event
     return None
 
-def run(call, code):
+def run(call, code, window=1):
     """The page's answer, or None once the engine is gone."""
     try:
-        send({"type": "execute_javascript", "window": 1, "call": call,
+        send({"type": "execute_javascript", "window": window, "call": call,
               "code": code, "user_gesture": True})
     except OSError:
         return None
@@ -181,7 +183,7 @@ try:
     reader = app.makefile("r", encoding="utf-8")
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 
 send({"type": "hello", "version": 1, "app_id": "guard.electron",
@@ -191,7 +193,7 @@ hear(lambda e: e["type"] in ("ready", "refused"))
 send({"type": "open_window", "window": 1, "url": page})
 loaded = hear(lambda e: e.get("window") == 1 and
               e["type"] in ("window_loaded", "window_refused"))
-link = popup = opened = closed = ran = None
+link = popup = opened = closed = blank = ran = None
 if loaded is not None and loaded["type"] == "window_loaded":
     # As a click would: a noopener link the app denies.
     run(1, "window.open('%s?link', '_blank', 'noopener'); 1" % page)
@@ -218,6 +220,16 @@ if loaded is not None and loaded["type"] == "window_loaded":
             if closed is not None and closed.get("result") is True:
                 break
             time.sleep(0.25)
+    # An empty one it keeps, allowed as window 3: no commit comes later.
+    run(65, "window.open('about:blank', 'blank'); 65")
+    empty = hear(lambda e: e.get("type") == "window_open" and
+                 e.get("url") == "about:blank")
+    if empty is not None:
+        send({"type": "window_open_answer", "ask": empty["ask"],
+              "action": "allow", "window": 3, "title": "Blank"})
+        if hear(lambda e: e.get("window") == 3 and
+                e["type"] in ("window_loaded", "window_refused")) is not None:
+            blank = run(66, "location.href", window=3)
     # One it keeps and the app never answers for. Its page runs meanwhile.
     run(24, "window.open('%s', 'undrawn'); 24" %
         page.replace("index.html", "undrawn.html"))
@@ -227,11 +239,12 @@ if loaded is not None and loaded["type"] == "window_loaded":
             break
         time.sleep(0.25)
 
-print("measured: %d %d %d %d %d" % (
+print("measured: %d %d %d %d %d %d" % (
     link is not None,
     popup is not None,
     opened is not None and opened["type"] == "window_opened",
     closed is not None and closed.get("result") is True,
+    blank is not None and blank.get("result") == "about:blank",
     ran is not None and ran.get("result") is True), flush=True)
 PY
 sleep 2
@@ -243,23 +256,24 @@ ALONE="$(awk -v page="$PAGE" '
   END { printf "%d\n", asked && !opened }
 ' "$ENGINE_LOG" 2>/dev/null)"
 APP="$(sed -n 's/^measured: //p' "$APP_LOG")"
-# "<link-asked> <popup-asked> <popup-opened> <denied-closed> <undrawn-ran>" and
+# "<link-asked> <popup-asked> <popup-opened> <denied-closed> <blank-ran> <undrawn-ran>" and
 # "<link-alone>", in the verdict's order.
 set -- $APP
-MEASURED="${1:-0} ${ALONE:-0} ${2:-0} ${3:-0} ${4:-0} ${5:-0}"
+MEASURED="${1:-0} ${ALONE:-0} ${2:-0} ${3:-0} ${4:-0} ${5:-0} ${6:-0}"
 echo
 echo "measured: $MEASURED"
-echo "  (link-asked link-alone popup-asked popup-opened denied-closed undrawn-ran)"
+echo "  (link-asked link-alone popup-asked popup-opened denied-closed blank-ran undrawn-ran)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-window-open-guard.sh`
 # runs this block directly.
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1")
+"1 1 1 1 1 1 1")
   PASSED="an Electron page's noopener link and its popup each asked the app; \
 the denied link opened nowhere, the allowed popup opened as the app's window, \
-a denied popup closed, and a page ran in a popup nothing draws"
+a denied popup closed, an allowed about:blank one ran the app's script, and a \
+page ran in a popup nothing draws"
   ;;
 "0 "*)
   FAILURE="THE APP WAS NOT ASKED ABOUT ITS PAGE'S NOOPENER LINK: patch 0239 \
@@ -284,7 +298,12 @@ ElectronApp::AnswerWindowOpen adopts the held page through ElectronDesk::Adopt \
   FAILURE="A POPUP THE APP DENIED STAYED OPEN: dropping the held page must \
 destroy its WebContents, so its opener's handle reads closed"
   ;;
-"1 1 1 1 1 0")
+"1 1 1 1 1 0 "*)
+  FAILURE="AN ALLOWED ABOUT:BLANK POPUP DID NOT RUN ITS APP'S SCRIPT: its \
+renderer commits it before the app answers, so ElectronPage::Adopted must bind \
+its frame and say it loaded"
+  ;;
+"1 1 1 1 1 1 0")
   FAILURE="A PAGE IN A POPUP THE APP HAS NOT ANSWERED FOR DID NOT RUN: with no \
 view, its dark background or WebXR ends the engine (patch 0414)"
   ;;
