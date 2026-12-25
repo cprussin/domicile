@@ -708,6 +708,38 @@ describe(createBrowserWindow, () => {
     expect(sent).toMatchObject([{ css: "a{}", type: "page_call" }]);
   });
 
+  it("rejects a load another replaced, and resolves the one that replaced it", async () => {
+    const { BrowserWindow, say } = setUp();
+    const window = new BrowserWindow();
+    const started = { ...MOVE, same_document: false };
+    const replaced = window.loadURL("https://a.test").catch((e: unknown) => e);
+    const loaded = window.loadURL("https://b.test/");
+
+    say({ ...started, type: "navigation_started", url: "https://a.test/" });
+    say({ ...started, type: "navigation_started", url: "https://b.test/" });
+    say({ type: "window_loaded", window: 1 });
+
+    expect(await replaced).toMatchObject({
+      code: "ERR_ABORTED",
+      errno: -3,
+      url: "https://b.test/",
+    });
+    await expect(loaded).resolves.toBeUndefined();
+  });
+
+  it("keeps a load the page's own navigation started before", async () => {
+    const { BrowserWindow, say } = setUp();
+    const window = new BrowserWindow();
+    const started = { ...MOVE, same_document: false };
+    const loaded = window.loadURL("https://a.test");
+
+    say({ ...started, type: "navigation_started", url: "https://link.test/" });
+    say({ ...started, type: "navigation_started", url: "https://a.test/" });
+    say({ type: "window_loaded", window: 1 });
+
+    await expect(loaded).resolves.toBeUndefined();
+  });
+
   it("rejects a load the engine refused, with why", async () => {
     const { BrowserWindow, say } = setUp();
     const window = new BrowserWindow();

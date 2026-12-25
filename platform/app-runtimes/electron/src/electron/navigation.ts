@@ -15,7 +15,7 @@ export const asksBeforeNavigating = (name: string | symbol) =>
   (ASKS_BEFORE_NAVIGATING as readonly (string | symbol)[]).includes(name);
 
 /** ERR_ABORTED: a navigation canceled or replaced, which Electron doesn't call a failed load. */
-const ABORTED = -3;
+export const ABORTED = -3;
 
 /** What the navigation events need of their page. */
 export type NavigatingPage<Frame> = {
