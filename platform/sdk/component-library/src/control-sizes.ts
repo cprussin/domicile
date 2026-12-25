@@ -38,7 +38,7 @@ export const CONTROL_HEIGHT = {
   "4xl": 30,
   lg: 10,
   md: 8,
-  sm: 6,
+  sm: 7,
   xl: 12,
   xs: 5,
 } as const satisfies Record<Size, number>;

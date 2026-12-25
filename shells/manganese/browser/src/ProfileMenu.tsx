@@ -281,7 +281,7 @@ const chipStyles = hstack({
       "color-mix(in oklab, var(--profile-color) 70%, {colors.foreground})",
     base: "var(--profile-color)",
   },
-  blockSize: 6,
+  blockSize: 7,
   border: "none",
   borderRadius: "full",
   color: "var(--profile-ink)",

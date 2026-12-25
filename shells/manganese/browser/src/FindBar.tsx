@@ -157,7 +157,7 @@ const barStyles = hstack({
   gap: 1,
   insetBlockStart: 2,
   insetInlineEnd: 4,
-  padding: 1.5,
+  padding: 1,
   position: "absolute",
 });
 
