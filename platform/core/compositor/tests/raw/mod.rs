@@ -34,6 +34,9 @@ use wayland_protocols::wp::text_input::zv3::client::{
 use wayland_protocols::xdg::shell::client::{
     xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
 };
+use wayland_protocols::xdg::xdg_output::zv1::client::{
+    zxdg_output_manager_v1::ZxdgOutputManagerV1, zxdg_output_v1::ZxdgOutputV1,
+};
 
 use crate::running::Compositor;
 
@@ -68,6 +71,7 @@ struct Heard {
     data_control: Option<ExtDataControlManagerV1>,
     text_inputs: Option<ZwpTextInputManagerV3>,
     idle_inhibit: Option<ZwpIdleInhibitManagerV1>,
+    xdg_outputs: Option<ZxdgOutputManagerV1>,
     /// The name and version of each `wl_output`, which only a test binds.
     outputs: Vec<(u32, u32)>,
     /// Each event a test reads, in order.
@@ -101,12 +105,24 @@ impl Raw {
 
     /// Binds the displays the client was told of on connecting, whether or not
     /// they are still there.
-    pub fn bind_the_first_displays(&self) {
-        for (name, version) in &self.heard.outputs {
-            let _: wl_output::WlOutput =
+    pub fn bind_the_first_displays(&self) -> Vec<wl_output::WlOutput> {
+        self.heard
+            .outputs
+            .iter()
+            .map(|(name, version)| {
                 self.registry
-                    .bind(*name, *version, &self.queue.handle(), ());
-        }
+                    .bind(*name, *version, &self.queue.handle(), ())
+            })
+            .collect()
+    }
+
+    /// Asks where `display` is on the desk.
+    pub fn ask_where(&self, display: &wl_output::WlOutput) {
+        self.heard
+            .xdg_outputs
+            .as_ref()
+            .expect("zxdg_output_manager_v1")
+            .get_xdg_output(display, &self.queue.handle(), ());
     }
 
     pub fn roundtrip(&mut self) {
@@ -391,6 +407,9 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Heard {
                 "zwp_idle_inhibit_manager_v1" => {
                     heard.idle_inhibit = Some(registry.bind(name, 1, handle, ()));
                 }
+                "zxdg_output_manager_v1" => {
+                    heard.xdg_outputs = Some(registry.bind(name, 3, handle, ()));
+                }
                 _ => {}
             }
         }
@@ -563,3 +582,5 @@ wayland_client::delegate_noop!(Heard: ignore ExtDataControlOfferV1);
 wayland_client::delegate_noop!(Heard: ignore ZwpTextInputManagerV3);
 wayland_client::delegate_noop!(Heard: ignore ZwpIdleInhibitManagerV1);
 wayland_client::delegate_noop!(Heard: ignore ZwpIdleInhibitorV1);
+wayland_client::delegate_noop!(Heard: ignore ZxdgOutputManagerV1);
+wayland_client::delegate_noop!(Heard: ignore ZxdgOutputV1);

@@ -366,6 +366,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Plugging in a monitor while the screens are off no longer keeps your computer busy until they wake.
 - A window squeezed to a few pixels, as on a monitor that shrinks, no longer freezes the desktop as it grows back.
 - An app like mpv no longer crashes when a monitor connects and disconnects quickly, as on a loose cable.
+- The desktop keeps running when an app asks about a monitor that has gone.
 - Dialogs, screen shares, remote control and app shortcuts end when the desktop portal service stops, instead of staying up until you log out.
 - A monitor you plug in again gets back the workspaces it had, and a new one starts on an empty workspace. [Windows and workspaces](WINDOWS.md)
 - One printer that doesn't answer no longer empties the print dialog's list.
