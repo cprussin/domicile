@@ -221,6 +221,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - On a tty, `--enable-native-gpu-memory-buffers` no longer hangs the GPU process until its watchdog kills it every 30 seconds. [GPU flags](RUNNING-A-DESKTOP.md#gpu-flags)
 - A compositor restarted right after a crash waits for the engine to listen again, instead of sometimes failing to start. [Engine fork](architecture/ENGINE-FORK.md#a-compositor-restart)
 - Editing a file your shell's CSS names with `@import` or `url()` builds the shell again, and a build that failed is never loaded from the cache. Builds no longer leave `domicile-config-*` directories in `/tmp`.
+- Editing a file your config module reaches by a `tsconfig` path, a `package.json` `imports` name or `import "."` applies the change. The old values stayed, even after a restart.
 - Under low memory the kernel kills pages before your shell, so running out of memory no longer restarts the desktop. Pages keep Chrome's OOM score; `renderProcessGone` and `reload()` recover them.
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl) & [yanbab](https://github.com/yanbab)

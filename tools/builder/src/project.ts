@@ -6,6 +6,8 @@ import path from "node:path";
 
 import { z } from "zod";
 
+import { packageOf } from "./graph";
+
 /** Whether a file exists. */
 export type Exists = (file: string) => boolean;
 
@@ -39,6 +41,10 @@ const FROM_DOMICILE = /^(@domicile-desktop\/.+|react|react-dom)$/;
  * resolves.
  */
 const PACKAGE_NAME = /^(@[a-z\d][\w.-]*\/)?[a-z\d][\w.-]*$/i;
+
+/** Whether an import of `specifier` could be of a package. */
+export const namesPackage = (specifier: string): boolean =>
+  PACKAGE_NAME.test(packageOf(specifier));
 
 /**
  * The directory whose `package.json` and `bun.lock` hold an entry's packages:

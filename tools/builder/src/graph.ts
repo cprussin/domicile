@@ -8,6 +8,15 @@ import { reasonFor } from "./failure";
 /** Read a file's text, or `undefined` if there is none. */
 export type ReadFile = (file: string) => string | undefined;
 
+/**
+ * The user's file an import from `directory` names other than by its path, such
+ * as by a tsconfig path, or `undefined` if it names none.
+ */
+export type FindFile = (
+  specifier: string,
+  directory: string,
+) => string | undefined;
+
 /** An entry's local files and the packages they import. */
 export type Graph = {
   /** The user's files the entry reaches, by absolute path, with their text. */
@@ -96,7 +105,8 @@ const COMPILED_STYLES = new Set([
  * reached by a relative import, by its URL in a script, or from a stylesheet.
  *
  * An import that starts with `/` is from `root`, as Vite has it, or a path a
- * plugin makes up, which names no file.
+ * plugin makes up, which names no file. Any other import is of the file `find`
+ * answers, or else of a package.
  *
  * Throws on a relative import that names no file. The bundler would reject it
  * too, but later and less clearly.
@@ -105,6 +115,7 @@ export const importGraph = (
   entry: string,
   read: ReadFile,
   root: string = path.dirname(path.resolve(entry)),
+  find: FindFile = () => undefined,
 ): Graph => {
   const files = new Map<string, string>();
   const packages = new Set<string>();
@@ -121,7 +132,12 @@ export const importGraph = (
     for (const specifier of imports.filter(
       (one) => !(isRelative(one) || one.startsWith("/")),
     )) {
-      packages.add(packageOf(specifier));
+      const found = find(specifier, directory);
+      if (found === undefined) {
+        packages.add(packageOf(specifier));
+      } else if (!files.has(found)) {
+        pending.push(found);
+      }
     }
     pending.push(
       ...[
