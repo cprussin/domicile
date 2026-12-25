@@ -314,6 +314,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Bar panels stay on their own screen and resize smoothly.
 - The launcher's preview of a folder with more than 200 files counts them all.
 - After you press something in the top bar, typing goes to your window again without clicking it first.
+- `domicile send-shell keymap <name>` fails and lists your keymaps when none has that name, instead of doing nothing.
 - Small gray text in the bar's panels is brighter, so it reads over a bright wallpaper or page.
 - In the dark theme, small gray text in the launcher and other frosted panels is brighter, and so are red buttons such as Remove.
 - After you unplug a monitor you changed with `domicile configure-display`, the monitors you plug in next work again.

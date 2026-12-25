@@ -1086,6 +1086,7 @@ export const Desktop = ({
     answer: (query) => answerQuery(query, windows, listedIds()),
     domicile,
     keybindings,
+    keymaps: keymaps?.keymaps.map(({ name }) => name),
     launcherOpen: windows.launcherOpen,
     locked: lock.locked,
     mode: windows.mode,
