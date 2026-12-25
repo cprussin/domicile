@@ -4,11 +4,11 @@ import type { Session } from "@domicile-desktop/sdk/desktop/session";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 
-type Reads = Pick<Files, "read" | "readDir" | "stat">;
+type Reads = Pick<Files, "read" | "readDir" | "stat" | "watch">;
 type Locking = Pick<Session, "locked" | "on">;
 
 /**
- * The desktop's file reads, each one refused by the lock made again once the
+ * The desktop's file reads and watches, each one refused by the lock made again once the
  * desktop unlocks. For what a shell started on a locked desktop reads once.
  */
 export const filesOnceUnlocked = ({
@@ -21,6 +21,7 @@ export const filesOnceUnlocked = ({
   read: (path, range) => onceUnlocked(session, () => files.read(path, range)),
   readDir: (path) => onceUnlocked(session, () => files.readDir(path)),
   stat: (path) => onceUnlocked(session, () => files.stat(path)),
+  watch: (path) => onceUnlocked(session, () => files.watch(path)),
 });
 
 /** What `read` answers, asked again on each unlock while the lock refuses it. */

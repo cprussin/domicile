@@ -158,6 +158,45 @@ describe("Wallpaper", () => {
     jest.useRealTimers();
   });
 
+  it("keeps the photograph on screen when the list changes, then shows the new ones", () => {
+    jest.useFakeTimers();
+    const light = ["https://example.com/z.jpg"];
+    const listing = (...dark: string[]) => (
+      <Wallpaper
+        files={NO_FILES}
+        order={inOrder}
+        photos={{ dark, light }}
+        theme="dark"
+      />
+    );
+    const { container, rerender } = render(
+      listing("https://example.com/b.jpg", "https://example.com/c.jpg"),
+      { wrapper: OnOneScreen },
+    );
+    loadPhotos(container);
+
+    rerender(
+      listing(
+        "https://example.com/a.jpg",
+        "https://example.com/b.jpg",
+        "https://example.com/c.jpg",
+      ),
+    );
+    expect(layer(container, "dark", "current")).toEqual([
+      "https://example.com/b.jpg",
+    ]);
+    act(() => {
+      jest.advanceTimersByTime(DWELL_MS);
+    });
+    expect(layer(container, "dark", "previous")).toEqual([
+      "https://example.com/b.jpg",
+    ]);
+    expect(layer(container, "dark", "current")).toEqual([
+      "https://example.com/a.jpg",
+    ]);
+    jest.useRealTimers();
+  });
+
   it("shows a photograph from a path, read through the files", async () => {
     const files: Pick<Files, "read"> = {
       read: () => Promise.resolve(Ok(new Uint8Array([1]))),
