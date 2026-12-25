@@ -64,6 +64,7 @@ Browse your folders with a preview beside them, search what is in your files, an
 - A link or form you open in a new window with a middle or Ctrl click works as in Chrome: the site hears where you came from, and a form's data is sent.
 - The night light keeps HDR highlights and wide colors on a monitor in HDR.
 - When two pages ask to share your screen at once, each gets its picker in turn. The second used to be refused.
+- The screen share picker closes when its page reloads or goes to another address.
 - A shadow that takes the text's color fades smoothly, and no longer stops the desktop.
 - Domicile takes about 80 MiB less disk space: its spelling dictionaries are compressed until you use one.
 - Turkish text is spell-checked.

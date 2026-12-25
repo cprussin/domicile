@@ -3568,6 +3568,12 @@ void WebViewGuest::RendererResponsive(
 
 void WebViewGuest::RenderFrameDeleted(
     content::RenderFrameHost* render_frame_host) {
+  // An iframe taken out, or a renderer that crashed: its document may still be
+  // there.
+  std::erase_if(screen_asks_, [render_frame_host](const auto& entry) {
+    return entry.second.document.AsRenderFrameHostIfValid() ==
+           render_frame_host;
+  });
   if (unresponsive_prompt_ == 0) {
     return;
   }
@@ -3795,6 +3801,8 @@ void WebViewGuest::DidFinishNavigation(
                                     weak_factory_.GetWeakPtr()));
     }
   }
+  // Any frame's: an iframe asks for itself.
+  EndLeftScreenAsks();
   if (!navigation_handle->IsInPrimaryMainFrame() ||
       !navigation_handle->HasCommitted() ||
       navigation_handle->IsSameDocument()) {
@@ -4377,6 +4385,15 @@ bool StillAsks(const content::MediaStreamRequest& request) {
 
 }  // namespace
 
+void WebViewGuest::EndLeftScreenAsks() {
+  std::erase_if(screen_asks_, [](const auto& entry) {
+    content::RenderFrameHost* const frame =
+        entry.second.document.AsRenderFrameHostIfValid();
+    // A page left for the back/forward cache is not active.
+    return frame == nullptr || !frame->IsActive();
+  });
+}
+
 void WebViewGuest::RequestMediaAccessPermission(
     content::WebContents* web_contents,
     const content::MediaStreamRequest& request,
@@ -4466,9 +4483,13 @@ void WebViewGuest::CaptureScreen(content::WebContents& web_contents,
         /*ui=*/nullptr);
     return;
   }
+  content::RenderFrameHost* const frame = content::RenderFrameHost::FromID(
+      request.render_process_id, request.render_frame_id);
+  CHECK(frame);
   const int id = next_screen_ask_++;
   const bool audio = WantsScreenSound(request.audio_type);
   ScreenAsk& ask = screen_asks_[id];
+  ask.document = frame->GetWeakDocumentPtr();
   // Unretained, here and below: the guest owns the ask, whose turn and
   // choice run these only while alive.
   ScreenChoice::Answer answer = base::BindOnce(

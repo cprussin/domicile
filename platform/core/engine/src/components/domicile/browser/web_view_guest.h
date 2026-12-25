@@ -2273,13 +2273,17 @@ class WebViewGuest : public mojom::WebViewGuest,
   // See AddZoomChangedCallback.
   base::RepeatingCallbackList<void(double, double)> zoom_callbacks_;
 
-  // A page's getDisplayMedia() request that is not answered yet.
+  // A document's getDisplayMedia() request that is not answered yet.
   struct ScreenAsk {
+    content::WeakDocumentPtr document;
     // Its place among every page's pickers, and its picker, null while it
     // waits. The picker goes first, so the next opens after it closed.
     std::unique_ptr<PickerTurns::Turn> turn;
     std::unique_ptr<ScreenChoice> choice;
   };
+
+  // Drops the asks of documents that are gone, which closes their pickers.
+  void EndLeftScreenAsks();
 
   // By a number of their own. Each leaves when the page is answered.
   std::map<int, ScreenAsk> screen_asks_;

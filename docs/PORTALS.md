@@ -493,6 +493,7 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   - Every page is on the engine's one D-Bus connection, which this backend
     takes for one app. So the engine opens one page's picker at a time, and
     the next once it closes (`PickerTurns`).
+  - A page that navigates, reloads or goes takes its picker with it.
 - **A cast carries its source's sound.** A window's cast holds a PipeWire
   `Audio/Source/Virtual` node, `domicile-sound-window-<stream id>`, into
   which the compositor links the audio streams of the window's client
