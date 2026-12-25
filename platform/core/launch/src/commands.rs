@@ -1411,11 +1411,27 @@ pub fn meant(word: &str) -> Option<&'static str> {
                 .map(|part| distance(word, part))
                 .min()
                 .expect("a name has a word");
+            // Words both names share say nothing: `my-shell` is a shell's name.
+            let whole = match word_by_word(word, command.name) {
+                true => whole,
+                false => usize::MAX,
+            };
             (whole.min(part + 1), command.name)
         })
         .filter(|(distance, name)| *distance <= (name.len().min(word.len()) / 3).max(1))
         .min_by_key(|(distance, _)| *distance)
         .map(|(_, name)| name)
+}
+
+/// Whether each word of `said` is near the one in its place in `name`. True of
+/// names with more or fewer words, which can't be paired.
+fn word_by_word(said: &str, name: &str) -> bool {
+    let (said, name): (Vec<_>, Vec<_>) = (said.split('-').collect(), name.split('-').collect());
+    said.len() != name.len()
+        || said
+            .iter()
+            .zip(&name)
+            .all(|(said, name)| distance(said, name) <= (said.len().min(name.len()) / 2).max(1))
 }
 
 /// The Levenshtein distance between `a` and `b`.

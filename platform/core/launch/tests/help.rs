@@ -99,6 +99,10 @@ fn a_near_miss_suggests_the_command_it_likely_meant() {
     assert_eq!(meant("screnshot"), Some("screenshot"));
     assert_eq!(meant("./dist/shell.js"), None);
     assert_eq!(meant("manganese"), None);
+    // A shell's own name, though it ends as `try-shell` does.
+    assert_eq!(meant("my-shell"), None);
+    assert_eq!(meant("sky-shell"), None);
+    assert_eq!(meant("tri-shell"), Some("try-shell"));
 }
 
 #[test]
