@@ -3609,12 +3609,14 @@ describe(App, () => {
       });
     });
 
-    it("sets any color from the well", async () => {
+    it("sets any color from the well as its picker closes", async () => {
       const { host } = await openProfiles();
       const work = await profileCard("Work");
       const well = work.getByLabelText("Work's color, any color");
-      fireEvent.change(well, { target: { value: "#2bd96b" } });
-      fireEvent.blur(well);
+      fireEvent.input(well, { target: { value: "#2bd96b" } });
+      expect(host.writes).toEqual([]);
+      // What the browser sends as the picker closes, the focus still here.
+      fireEvent.change(well);
       await waitFor(() => {
         expect(written(host.writes).browser.profiles.work?.color).toBe(
           "#2bd96b",

@@ -7,6 +7,9 @@ import { Err, Ok } from "@cprussin/option-result";
 /** Characters that make an argument need quotes. */
 const SPECIAL = /[\s"'\\]/;
 
+/** Characters a backslash escapes in double quotes; before others it stays. */
+const ESCAPED_IN_QUOTES = /["$\\`]/;
+
 /** `argv` as one line, each argument quoted only if it needs it. */
 export const joinArgv = (argv: readonly string[]): string =>
   argv
@@ -28,7 +31,8 @@ export const splitArgv = (line: string): Result<string[], string> => {
   let escaped = false;
   for (const char of line) {
     if (escaped) {
-      word = (word ?? "") + char;
+      const stays = quote !== undefined && !ESCAPED_IN_QUOTES.test(char);
+      word = (word ?? "") + (stays ? `\\${char}` : char);
       escaped = false;
     } else if (char === "\\" && quote !== "'") {
       escaped = true;

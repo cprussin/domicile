@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { cva } from "../styled-system/css";
 
@@ -42,19 +42,33 @@ export const ColorWell = ({
     setShown(value);
     setDraft(value ?? unsetShownAs);
   }
+  const well = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const input = well.current;
+    if (input === null) {
+      throw new Error("The color well is not on the page");
+    }
+    const commit = () => {
+      if (input.value !== (value ?? unsetShownAs)) {
+        onCommit(input.value);
+      }
+    };
+    // The browser's own `change`, sent as the picker closes. React's
+    // `onChange` is `input`, sent for every color.
+    input.addEventListener("change", commit);
+    return () => {
+      input.removeEventListener("change", commit);
+    };
+  }, [onCommit, unsetShownAs, value]);
   return (
     <input
       aria-label={label}
       className={wellStyles({ rainbow, shape })}
       disabled={disabled}
-      onBlur={() => {
-        if (draft !== (value ?? unsetShownAs)) {
-          onCommit(draft);
-        }
-      }}
       onChange={(event) => {
         setDraft(event.target.value);
       }}
+      ref={well}
       type="color"
       value={draft}
     />
