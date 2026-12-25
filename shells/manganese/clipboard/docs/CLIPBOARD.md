@@ -32,7 +32,8 @@ so the copy outlives the client that copied it.
 - A row is an id and a preview of up to 480 characters. The full copy stays in
   the compositor; `copyClipboardEntry` and `removeClipboardEntry` take the id.
   This limits how much of a copied secret reaches the page.
-- `current` marks the row on the clipboard: the newest, unless it was removed.
+- `current` marks the row on the clipboard: the newest, unless it was removed
+  or a later copy was too big to keep.
   Removing it clears the seat's selection, so Wayland clients, portal sessions
   and the browser paste nothing.
 - Text and images. A copy keeps its text and one image (PNG if offered, else
