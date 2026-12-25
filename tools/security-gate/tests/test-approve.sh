@@ -30,7 +30,16 @@ mkdir "$WORK/bin"
 # signature. A later head adds a binary nothing pins, which no signature passes.
 REMOTE="$WORK/remote.git"
 git init -q -b main "$WORK/src"
-git -C "$WORK/src" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
+# Packages the head leaves as they are, whose policies the checks read anyway.
+for package in one two three; do
+  mkdir "$WORK/src/$package"
+  printf '{"name":"%s","policy":{}}\n' "$package" > "$WORK/src/$package/package.json"
+done
+# The repository's own package, whose files are any outside another's.
+echo '{"name":"root","policy":{}}' > "$WORK/src/package.json"
+echo 'a video' > "$WORK/src/video.webm"
+git -C "$WORK/src" add -A
+git -C "$WORK/src" -c user.name=t -c user.email=t@t commit -q -m base
 mkdir -p "$WORK/src/.github"
 echo 'on: push' > "$WORK/src/.github/x.yml"
 echo 'on: pull_request' > "$WORK/src/.github/y.yml"
@@ -48,6 +57,12 @@ printf '\0\1\2' > "$WORK/src/blob.bin"
 git -C "$WORK/src" add -A
 git -C "$WORK/src" -c user.name=t -c user.email=t@t commit -q -m binary
 BINARY_SHA="$(git -C "$WORK/src" rev-parse HEAD)"
+# Another head, which changes the repository's own package.json, not its policy.
+git -C "$WORK/src" checkout -q -b manifest "$HEAD_SHA~1"
+echo '{"name":"root","policy":{},"workspaces":["pkg"]}' > "$WORK/src/package.json"
+git -C "$WORK/src" -c user.name=t -c user.email=t@t commit -q -a -m manifest
+MANIFEST_SHA="$(git -C "$WORK/src" rev-parse HEAD)"
+git -C "$WORK/src" checkout -q main
 git clone -q --bare "$WORK/src" "$REMOTE"
 echo "$HEAD_SHA" > "$WORK/head"
 git -C "$REMOTE" config uploadpack.allowFilter true
@@ -100,8 +115,6 @@ rm -f "$WORK/login"
 printf 'n\n' | PATH="$WORK/bin:$PATH" "$ROOT/scripts/approve.sh" 7 > /dev/null 2>&1
 expect "and not again" "no" "$([ -e "$WORK/login" ] && echo yes || echo no)"
 expect "declining posts nothing" "no" "$([ -e "$WORK/comment" ] && echo yes || echo no)"
-expect "it shows the diff from the merge base to exactly the signed head" "yes" \
-  "$(grep -qx "api -H Accept: application/vnd.github.diff repos/cprussin/domicile/compare/main...$HEAD_SHA" "$WORK/diffs" && echo yes || echo no)"
 expect "it links the diff on GitHub" "yes" \
   "$(printf 'n\n' | PATH="$WORK/bin:$PATH" "$ROOT/scripts/approve.sh" 7 2>/dev/null \
     | grep -qx "This diff on GitHub: https://github.com/cprussin/domicile/compare/main...$HEAD_SHA" && echo yes || echo no)"
@@ -167,6 +180,39 @@ expect "the policy and the findings come before the rest of the diff" "yes" \
   "$([ "$(line_of '── Policy · pkg')" -lt "$(line_of '── .github/x.yml')" ] \
     && [ "$(line_of '── e.sh')" -lt "$(line_of '── Everything else')" ] && echo yes || echo no)"
 
+# On a terminal, which `script` stands in for. Not a report that captured the
+# progress with it, nor progress still drawn over the question.
+# It drops what is typed before its question, so the answer waits for that.
+on_terminal="$(
+  {
+    for _ in $(seq 600); do
+      if grep -qs 'Sign an approval' "$WORK/typescript"; then break; fi
+      sleep 0.1
+    done
+    echo n
+  } | PATH="$WORK/bin:$PATH" timeout 60 script -qfec "$ROOT/scripts/approve.sh 7" "$WORK/typescript"
+)"
+expect "on a terminal it says what it is doing while you wait, and clears it" "yes" \
+  "$(grep -q 'Fetching #7' <<< "$on_terminal" && grep -q "Running the gate's checks on #7" <<< "$on_terminal" \
+    && grep -q '── Why it needs your approval (1 policy change' <<< "$on_terminal" \
+    && ! sed -n '/What the author says/,$p' <<< "$on_terminal" | grep -q '⠋' && echo yes || echo no)"
+expect "and elsewhere it says nothing of it" "no" \
+  "$(printf 'n\n' | PATH="$WORK/bin:$PATH" "$ROOT/scripts/approve.sh" 7 2>&1 | grep -q 'Fetching #7' && echo yes || echo no)"
+
+# How often approve fetches for the head <sha>.
+fetches() {
+  echo "$1" > "$WORK/head"
+  git -C "$REMOTE" update-ref refs/pull/7/head "$1"
+  rm -f "$WORK/trace"
+  printf 'n\n' | PATH="$WORK/bin:$PATH" GIT_TRACE="$WORK/trace" "$ROOT/scripts/approve.sh" 7 > /dev/null 2>&1
+  grep -c 'built-in: git fetch' "$WORK/trace"
+}
+# Read one at a time, a large pull request's files are hundreds of requests.
+expect "it fetches the commits, then every file the checks read at once" "2" "$(fetches "$HEAD_SHA")"
+expect "and not the code of a package whose policy doesn't change" "2" "$(fetches "$MANIFEST_SHA")"
+echo "$HEAD_SHA" > "$WORK/head"
+git -C "$REMOTE" update-ref refs/pull/7/head "$HEAD_SHA"
+
 not_available() {
   not_available_from "$ROOT/scripts/approve.sh" "$@"
 }
@@ -186,6 +232,8 @@ expect "a pull request that moved while it was read is not checked, and it says 
 expect "without the report, it lists each file of the diff, and none its lines name" "yes" \
   "$(files="$(not_available env DOMICILE_GATE_REMOTE="file://$WORK/nowhere.git" | sed -n '/^── Files changed (1) /,/^── The diff/p')"
     grep -qx '  a/a.ts b/a.ts' <<< "$files" && ! grep -q forged <<< "$files" && echo yes || echo no)"
+expect "without it, the diff is from the merge base to exactly the signed head" "yes" \
+  "$(grep -qx "api -H Accept: application/vnd.github.diff repos/cprussin/domicile/compare/main...$HEAD_SHA" "$WORK/diffs" && echo yes || echo no)"
 expect "a fetch that fails says what git answered, and it still shows the diff" "yes" \
   "$(not_available env DOMICILE_GATE_REMOTE="file://$WORK/nowhere.git" | grep -q "Couldn't fetch the pull request from file://$WORK/nowhere.git" && echo yes || echo no)"
 expect "run from a checkout without the flake's gate checks, it runs the checkout's" "yes" \
@@ -203,7 +251,7 @@ expect "run outside a checkout without the flake's gate checks, it says how to g
 printf '#!/usr/bin/env bash\nread -r line\n' > "$WORK/bin/quitter"
 chmod +x "$WORK/bin/quitter"
 touch "$WORK/long"
-printf 'y\n' | PAGER=quitter PATH="$WORK/bin:$PATH" "$ROOT/scripts/approve.sh" 7 > /dev/null 2>&1
+printf 'y\n' | PAGER=quitter PATH="$WORK/bin:$PATH" DOMICILE_GATE_REMOTE="file://$WORK/nowhere.git" "$ROOT/scripts/approve.sh" 7 > /dev/null 2>&1
 rm "$WORK/long"
 expect "quitting the pager early still asks to sign" "yes" "$([ -e "$WORK/comment" ] && echo yes || echo no)"
 rm -f "$WORK/comment"

@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { json } from "node:stream/consumers";
-
+import { json, text } from "node:stream/consumers";
+import { cookieSession, siteCookie } from "./cookies.fixture.ts";
 import { createNet } from "./net.ts";
 import { NETWORK } from "./network.fixture.ts";
 
@@ -239,6 +239,46 @@ describe("net.request", () => {
     expect(heard).toEqual(["data", "error"]);
   });
 
+  it("takes a callback in place of a chunk or an encoding, as a Writable does", async () => {
+    const request = net.request({
+      method: "POST",
+      url: `http://localhost:${server.port}/api`,
+    });
+    const called: string[] = [];
+    const answered = new Promise<string>((resolve, reject) => {
+      request.on("response", (response) => {
+        text(response).then(resolve, reject);
+      });
+      request.on("error", reject);
+    });
+
+    request.write("hi", () => called.push("write"));
+    request.end(() => called.push("end"));
+
+    expect(await answered).toBe("POST /api hi null");
+    expect(called).toEqual(["write", "end"]);
+  });
+
+  it("sends no body for an empty one, which fetch refuses for a GET", async () => {
+    const bodies: unknown[] = [];
+    const request = createNet(
+      {
+        ...NETWORK,
+        fetch: (_input, init) => {
+          bodies.push(init?.body);
+          return Promise.resolve(new Response("hi"));
+        },
+      },
+      undefined,
+    ).request("http://a.test/");
+    const status = statusOf(request);
+
+    request.end("");
+
+    expect(await status).toBe(200);
+    expect(bodies).toEqual([undefined]);
+  });
+
   it("emits error when the request can't be made", async () => {
     const request = net.request("http://localhost:1/nothing");
     const failed = new Promise((resolve) => request.on("error", resolve));
@@ -417,5 +457,85 @@ describe("ClientRequest's redirects, followed by itself", () => {
     request.end();
 
     await expect(seen).rejects.toThrow("net::ERR_UNSAFE_REDIRECT");
+  });
+});
+
+describe("ClientRequest's session cookies", () => {
+  /** What `/seen` saw of a request with `options` through `path`, and its session. */
+  const send = async (
+    path: string,
+    options: Partial<Parameters<typeof net.request>[0] & object>,
+  ) => {
+    const session = cookieSession([siteCookie("sid", "localhost")]);
+    const request = net.request({
+      session,
+      url: `http://localhost:${redirecting.port}${path}`,
+      ...options,
+    });
+    const seen = seenOf(request);
+    request.end();
+    const answered = await seen;
+    return { kept: session.kept, seen: answered };
+  };
+
+  it("sends and keeps them when the app asks, each redirect's too", async () => {
+    const { kept, seen } = await send("/hop?302", { useSessionCookies: true });
+
+    expect(seen).toMatchObject({ cookie: "sid=1; a=1; b=2" });
+    expect(kept).toEqual(["sid", "a", "b"]);
+    expect(
+      (await send("/hop?302", { credentials: "include" })).seen,
+    ).toMatchObject({ cookie: "sid=1; a=1; b=2" });
+  });
+
+  it("neither sends nor keeps any unless asked, as Electron doesn't", async () => {
+    for (const options of [
+      {},
+      { useSessionCookies: false },
+      { credentials: "omit", useSessionCookies: true },
+      { credentials: "same-origin", origin: "https://a.test" },
+    ] as const) {
+      const { kept, seen } = await send("/hop?302", options);
+
+      expect(seen).toMatchObject({ cookie: null });
+      expect(kept).toEqual(["sid"]);
+    }
+  });
+
+  it("sends the app's own Cookie header over them", async () => {
+    const { seen } = await send("/seen", {
+      headers: { cookie: "mine=1" },
+      useSessionCookies: true,
+    });
+
+    expect(seen).toMatchObject({ cookie: "mine=1" });
+  });
+
+  it("goes by the default session, or the partition named", async () => {
+    const own = cookieSession([siteCookie("own", "localhost")]);
+    const named = cookieSession([siteCookie("a", "localhost")]);
+    const withSessions = createNet(NETWORK, undefined, {
+      defaultSession: own,
+      fromPartition: (partition) => (partition === "" ? own : named),
+    });
+    const url = `http://localhost:${redirecting.port}/seen`;
+    const cookieOf = (options: object) => {
+      const request = withSessions.request({
+        url,
+        useSessionCookies: true,
+        ...options,
+      });
+      const seen = seenOf(request);
+      request.end();
+      return seen;
+    };
+
+    expect(await cookieOf({})).toMatchObject({ cookie: "own=1" });
+    expect(await cookieOf({ partition: "persist:a" })).toMatchObject({
+      cookie: "a=1",
+    });
+    expect(await (await withSessions.fetch(new URL(url))).text()).toBe(
+      `sent ${url}`,
+    );
   });
 });

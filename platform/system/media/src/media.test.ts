@@ -12,10 +12,17 @@ import type {
 import { Bus, Listened, SystemErrorKind } from "@domicile-desktop/sdk/system";
 
 import type { Player } from "./media";
-import { control, positionAt, readPlayer, watchPlayers } from "./media";
+import {
+  control,
+  positionAt,
+  readPlayer,
+  readPlayers,
+  watchPlayers,
+} from "./media";
 
 const MPV = "org.mpris.MediaPlayer2.mpv";
 const SPOTIFY = "org.mpris.MediaPlayer2.spotify";
+const PLAYERCTLD = "org.mpris.MediaPlayer2.playerctld";
 
 const NO_REPLY: SystemError = {
   kind: SystemErrorKind.Dbus,
@@ -25,6 +32,13 @@ const NO_REPLY: SystemError = {
 const SERVICE_UNKNOWN: SystemError = {
   kind: SystemErrorKind.Dbus,
   message: "org.freedesktop.DBus.Error.ServiceUnknown: The name is not owned",
+};
+
+/** What playerctld answers a player's calls with while none runs. */
+const NO_ACTIVE_PLAYER: SystemError = {
+  kind: SystemErrorKind.Dbus,
+  message:
+    "com.github.altdesktop.playerctld.NoActivePlayer: No player is being controlled by playerctld",
 };
 
 /** `GetAll` of `org.mpris.MediaPlayer2.Player`, as mpv's MPRIS script answers. */
@@ -400,10 +414,35 @@ describe(watchPlayers, () => {
       title.current = "Two";
       bus.send(1, seeked);
       await settle();
+
+      expect(heard).toEqual([Ok(["One"]), Ok(["Two"])]);
+    });
+
+    it("lists it once it answers", async () => {
+      jest.useFakeTimers();
+      const awake = Promise.withResolvers<void>();
+      const bus = fakeBus({
+        current: async (call) => {
+          if (call.member === "ListNames") {
+            return Ok(names(MPV, SPOTIFY));
+          } else if (call.destination === SPOTIFY) {
+            await awake.promise;
+            return mpvPlays("Two")(call);
+          } else {
+            return mpvPlays("One")(call);
+          }
+        },
+      });
+      const heard: Result<string[], SystemError>[] = [];
+      watchPlayers(bus.domicile, (report) => heard.push(titles(report)));
+      await settle();
       jest.advanceTimersByTime(SILENT_MS);
       await settle();
 
-      expect(heard).toEqual([Ok(["One"]), Ok(["Two"])]);
+      awake.resolve();
+      await settle();
+
+      expect(heard).toEqual([Ok(["One"]), Ok(["One", "Two"])]);
     });
   });
 
@@ -450,6 +489,30 @@ describe(watchPlayers, () => {
     stop();
 
     expect(bus.stopped).toBe(2);
+  });
+});
+
+describe(readPlayers, () => {
+  it("leaves out playerctld, which passes calls on to another player", async () => {
+    const bus = fakeBus({
+      current: (call) =>
+        call.member === "ListNames"
+          ? Ok(names(MPV, PLAYERCTLD))
+          : mpvPlays("One")(call),
+    });
+
+    expect(titles(await readPlayers(bus.domicile))).toEqual(Ok(["One"]));
+  });
+
+  it("finds no players when only playerctld runs", async () => {
+    const bus = fakeBus({
+      current: (call) =>
+        call.member === "ListNames"
+          ? Ok(names(PLAYERCTLD))
+          : Err(NO_ACTIVE_PLAYER),
+    });
+
+    expect(await readPlayers(bus.domicile)).toEqual(Ok([]));
   });
 });
 

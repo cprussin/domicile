@@ -27,6 +27,7 @@ const recordingWindow = (fullscreen: boolean) => {
       pasteAndMatchStyle: edit("pasteAndMatchStyle"),
       redo: edit("redo"),
       reload: edit("reload"),
+      reloadIgnoringCache: edit("reloadIgnoringCache"),
       selectAll: edit("selectAll"),
       session: {
         isSpellCheckerEnabled: () => spelling.at(-1) ?? true,
@@ -68,11 +69,11 @@ describe(windowRoles, () => {
     expect(asked).toEqual(["minimize"]);
   });
 
-  it("reloads the page from Reload and Force Reload", () => {
+  it("reloads the page from Reload, and past its cache from Force Reload", () => {
     const { asked, window } = recordingWindow(false);
     roles.reload(window);
     roles.forceReload(window);
-    expect(asked).toEqual(["reload", "reload"]);
+    expect(asked).toEqual(["reload", "reloadIgnoringCache"]);
   });
 
   it("runs the Edit menu's roles at the page", () => {

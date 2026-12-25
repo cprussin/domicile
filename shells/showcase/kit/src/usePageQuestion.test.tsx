@@ -134,7 +134,7 @@ describe("usePageQuestion", () => {
       "Not now",
       "Block",
     ]);
-    run(question().others[1]?.run);
+    run(() => question().others[1]?.run({}));
     expect(calls).toEqual([["deny"]]);
   });
 
@@ -227,6 +227,14 @@ describe("usePageQuestion", () => {
       "browser.answerMessageBox",
       "1",
       1,
+      true,
+      4,
+    ]);
+    run(() => question().others[1]?.run({ checked: "yes" }));
+    expect(fake.calls).toContainEqual([
+      "browser.answerMessageBox",
+      "1",
+      2,
       true,
       4,
     ]);

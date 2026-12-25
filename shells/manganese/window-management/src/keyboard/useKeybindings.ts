@@ -3,6 +3,7 @@ import { Err, Ok } from "@cprussin/option-result";
 import type { KeyBinding } from "@domicile-desktop/sdk/bind-keys";
 import { bindKeys } from "@domicile-desktop/sdk/bind-keys";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { KeymapChoiceKind } from "@domicile-desktop/sdk/keymap-choice";
 import { logger } from "@domicile-desktop/sdk/logger";
 import type { ShellKeybindings } from "@domicile-desktop/sdk/own-keybindings";
 import type { CommandRan } from "@domicile-desktop/sdk/shell-command";
@@ -35,8 +36,12 @@ type Options = {
   domicile: Domicile;
   /** The shell's keybindings. */
   keybindings: ShellKeybindings;
+  /** The names of the config's keymaps, once the desktop has listed them. */
+  keymaps?: readonly string[] | undefined;
   /** Whether the launcher is open, which blocks every key but its own. */
   launcherOpen: boolean;
+  /** Whether the desktop is locked, which blocks every key but a few. */
+  locked: boolean;
   /** The desk-wide binding mode, whichever page entered it. */
   mode: string;
   /** Whether the overview is open, which blocks every key but its own. */
@@ -69,7 +74,8 @@ type Options = {
  *
  * The SDK grabs the chords and reads each `shortcut` in the binding mode. This
  * hook parses `send-shell` commands (see `command.ts`), blocks keys while the
- * launcher or the overview is open, and syncs the binding mode.
+ * desktop is locked or the launcher or the overview is open, and syncs the
+ * binding mode.
  *
  * The mode is desk-wide: each monitor is a separate page, so a mode entered on
  * one page goes out via `onModeChanged` and comes back to every page as
@@ -81,7 +87,9 @@ export const useKeybindings = ({
   answer,
   domicile,
   keybindings,
+  keymaps,
   launcherOpen,
+  locked,
   mode,
   onAction,
   onModeChanged,
@@ -94,10 +102,15 @@ export const useKeybindings = ({
 
   // At once, effects and all: the browser sends the next key to whichever
   // window has the keyboard when this returns, and an effect moves it.
+  //
+  // `session` turns before this page is drawn with `locked`.
   const act = (action: WindowAction): void => {
-    flushSync(() => {
-      onAction(action);
-    });
+    const isLocked = locked || domicile.session.locked === true;
+    if (!isLocked || HEARD_WHILE_LOCKED.has(action.kind)) {
+      flushSync(() => {
+        onAction(action);
+      });
+    }
   };
 
   // A known command the launcher or overview holds back still counts as run:
@@ -109,7 +122,10 @@ export const useKeybindings = ({
       if (query !== undefined) {
         return Ok({ output: answer(query) });
       }
-      return parseCommand(args).map((action): CommandRan => {
+      const known = parseCommand(args).andThen((action) =>
+        withKnownKeymap(action, keymaps),
+      );
+      return known.map((action): CommandRan => {
         // A script sends it, so neither the launcher nor the overview holds it
         // back.
         if (action.kind === WindowActionKind.TreeLoaded) {
@@ -117,9 +133,11 @@ export const useKeybindings = ({
           act(WindowAction.TreeLoaded(tree));
           return leftOut(notOpen);
         }
+        // The lock screen covers both, so they hold nothing back under it.
         if (
-          (!launcherOpen || heardOverLauncher(action)) &&
-          (!overviewOpen || HEARD_OVER_OVERVIEW.has(action.kind))
+          locked ||
+          ((!launcherOpen || heardOverLauncher(action)) &&
+            (!overviewOpen || HEARD_OVER_OVERVIEW.has(action.kind)))
         ) {
           act(action);
         }
@@ -204,6 +222,21 @@ export const useKeybindings = ({
   }, [mode]);
 };
 
+/** `action`, unless it switches to a keymap `keymaps` doesn't have. */
+const withKnownKeymap = (
+  action: WindowAction,
+  keymaps: readonly string[] | undefined,
+): Result<WindowAction, string> =>
+  action.kind === WindowActionKind.KeymapSelected &&
+  action.choice.kind === KeymapChoiceKind.Named &&
+  keymaps?.includes(action.choice.name) === false
+    ? Err(
+        `manganese: no keymap \`${action.choice.name}\`; the config has ${keymaps
+          .map((name) => `\`${name}\``)
+          .join(", ")}`,
+      )
+    : Ok(action);
+
 /** `set-tree`'s answer: a line for each window `ids` it left out. */
 const leftOut = (ids: readonly string[]): CommandRan =>
   ids.length === 0
@@ -211,37 +244,57 @@ const leftOut = (ids: readonly string[]): CommandRan =>
     : { output: ids.map((id) => `not open: ${id}`).join("\n") };
 
 /**
+ * The actions a key runs while the desktop is locked: the keys a keyboard's
+ * hardware labels, the keymap the passphrase is typed on, the night light and
+ * the dictation chord's release. None shows or changes what is behind the lock
+ * screen.
+ */
+const HEARD_WHILE_LOCKED: ReadonlySet<WindowActionKind> = new Set([
+  WindowActionKind.DictationStopped,
+  WindowActionKind.KeymapSelected,
+  WindowActionKind.MediaKeyPressed,
+  WindowActionKind.NightLightToggled,
+]);
+
+/**
  * Whether an action runs while the launcher is open.
  *
  * The launcher is modal, so keys must not act on windows behind it. Its own
- * toggle runs, and so does a screenshot, which acts on no window and is how
- * the launcher is shot. So does the dictation chord's release, so the
- * microphone turns off.
+ * toggle runs, and so do the {@link HEARD_ANYWHERE} ones.
  */
 const heardOverLauncher = (action: WindowAction): boolean =>
   action.kind === WindowActionKind.LauncherToggled ||
-  action.kind === WindowActionKind.ScreenshotTaken ||
-  action.kind === WindowActionKind.DictationStopped;
+  HEARD_ANYWHERE.has(action.kind);
+
+/**
+ * The actions a key runs over the launcher and the overview alike, as they act
+ * on no window: locking, the hardware keys, a screenshot, which is how either
+ * is shot, a layout switch, as for a name typed in the launcher, and the
+ * dictation chord's release, so the microphone turns off.
+ */
+const HEARD_ANYWHERE: ReadonlySet<WindowActionKind> = new Set([
+  WindowActionKind.DeskLocked,
+  WindowActionKind.DictationStopped,
+  WindowActionKind.KeymapSelected,
+  WindowActionKind.MediaKeyPressed,
+  WindowActionKind.ScreenshotTaken,
+]);
 
 /**
  * The actions a key runs while the overview is open: its own, which steer it
  * (see `steeredInOverview`), close it or swap it for the launcher or the
- * clipboard, the dictation chord's release, and the keys a keyboard's hardware
- * labels, which act on no window. The overview is for picking a workspace, so
- * keys that open or work windows behind it wait.
+ * clipboard, and the {@link HEARD_ANYWHERE} ones. The overview is for picking a
+ * workspace, so keys that open or work windows behind it wait.
  */
 const HEARD_OVER_OVERVIEW: ReadonlySet<WindowActionKind> = new Set([
+  ...HEARD_ANYWHERE,
   WindowActionKind.ClipboardToggled,
-  WindowActionKind.DeskLocked,
-  WindowActionKind.DictationStopped,
   WindowActionKind.FocusStepped,
   WindowActionKind.LauncherToggled,
   WindowActionKind.LayerLowered,
   WindowActionKind.LayerRaised,
-  WindowActionKind.MediaKeyPressed,
   WindowActionKind.OverviewDismissed,
   WindowActionKind.OverviewShown,
   WindowActionKind.OverviewToggled,
-  WindowActionKind.ScreenshotTaken,
   WindowActionKind.WindowStepped,
 ]);

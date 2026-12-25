@@ -409,6 +409,20 @@ describe("a loaded tree", () => {
       );
     });
 
+    it("keeps a scratchpad window over the fullscreen one it opened over", () => {
+      const brought = reduce(
+        desk(["a", "b"]),
+        WindowAction.WindowSentToScratchpad(),
+        WindowAction.FullscreenToggled(false),
+        WindowAction.ScratchpadShown(),
+      );
+
+      expect(
+        workspaceNamed(loaded(desk(["a", "b"], [small]), saved(brought)), "1")
+          .floats,
+      ).toMatchObject([{ overFullscreen: true }]);
+    });
+
     it("leaves a float hanging off a screen of the same size", () => {
       const box = { height: 280, width: 400, x: 1800, y: 900 };
 

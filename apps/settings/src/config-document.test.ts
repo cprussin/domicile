@@ -45,6 +45,13 @@ describe(withValue, () => {
     expect(config.theme.mode).toBe("dark");
   });
 
+  it("keeps the keys in order", () => {
+    const config = { theme: { contrast: "high", mode: "dark" }, window: {} };
+    expect(serialize(withValue(config, ["theme", "contrast"], "normal"))).toBe(
+      serialize({ theme: { contrast: "normal", mode: "dark" }, window: {} }),
+    );
+  });
+
   it("removes a value set to nothing, and a section left empty", () => {
     expect(
       withValue(

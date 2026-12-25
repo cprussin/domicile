@@ -2,7 +2,7 @@ import { css, cx } from "../../styled-system/css";
 import { grabCursorStyles } from "../grab-cursor-styles";
 import type { Rect } from "../rect";
 import type { GrabCursor } from "../useGrabCursor";
-import { placedAt } from "../window-styles";
+import { dragHandleStyles, placedAt } from "../window-styles";
 import type { Float, Grip } from "./float";
 import { useFloatBorderDrag } from "./useFloatBorderDrag";
 
@@ -40,7 +40,7 @@ export const FloatBorder = ({
     // keyboard.
     <div
       aria-hidden
-      className={cx(borderStyles, grabCursorStyles[cursor])}
+      className={cx(borderStyles, dragHandleStyles, grabCursorStyles[cursor])}
       // Distinguishes a border from a `FloatGrab`.
       data-border
       // See `FloatGrab`.

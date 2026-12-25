@@ -368,14 +368,19 @@ const pdf: Printer = {
   sides: [],
 };
 
-const print = (id: number, printers: readonly Printer[], start = "office") =>
+const print = (
+  id: number,
+  printers: readonly Printer[],
+  start = "office",
+  title = "Report",
+) =>
   PortalRequest.Print(from("org.example.Editor", id), {
     acceptLabel: "Print it",
     home: "/home/me",
     pdf,
     printer: start,
     printers,
-    title: "Report",
+    title,
   });
 
 const launcher = (id: number, body: Partial<LauncherBody> = {}) =>
@@ -2051,6 +2056,44 @@ describe("PortalDialogs", () => {
       ]);
     });
 
+    it("keeps the pages and copies typed for another printer", async () => {
+      const user = userEvent.setup();
+      const host = new FakeHost();
+      render(<PortalDialogs domicile={host.domicile} />);
+      host.push([print(1, twoPrinters)]);
+
+      await choose(user, "Pages", "Custom");
+      await user.type(screen.getByRole("textbox", { name: "Page range" }), "2");
+      await user.type(
+        screen.getByRole("spinbutton", { name: "Copies" }),
+        "{Backspace}5",
+      );
+      await choose(user, "Destination", "lab printer");
+
+      expect(
+        screen.getByRole("combobox", { name: "Pages" }).textContent,
+      ).toContain("Custom");
+      expect(screen.getByRole("textbox", { name: "Page range" })).toHaveValue(
+        "2",
+      );
+      expect(screen.getByRole("spinbutton", { name: "Copies" })).toHaveValue(5);
+    });
+
+    it("drops the copies typed for a printer that makes fewer", async () => {
+      const user = userEvent.setup();
+      const host = new FakeHost();
+      render(<PortalDialogs domicile={host.with(home())} />);
+      host.push([print(1, twoPrinters)]);
+
+      await user.type(
+        screen.getByRole("spinbutton", { name: "Copies" }),
+        "{Backspace}5",
+      );
+      await choose(user, "Destination", "Save to PDF");
+
+      expect(screen.getByRole("button", { name: "Save…" })).toBeEnabled();
+    });
+
     it("takes the layout chosen", async () => {
       const user = userEvent.setup();
       const host = new FakeHost();
@@ -2197,6 +2240,20 @@ describe("PortalDialogs", () => {
           }),
         ],
       ]);
+    });
+
+    it("names the PDF of a document that is one once", async () => {
+      const user = userEvent.setup();
+      const host = new FakeHost();
+      render(<PortalDialogs domicile={host.with(home())} />);
+      host.push([print(1, [], "", "Bill.PDF")]);
+
+      await user.click(screen.getByRole("button", { name: "Save…" }));
+      await listed();
+
+      expect(screen.getByRole("combobox", { name: "Name" })).toHaveValue(
+        "Bill.pdf",
+      );
     });
 
     it("goes back to its options when the PDF's picker is canceled", async () => {
@@ -3940,6 +3997,42 @@ describe("screen cast", () => {
           ]),
         ],
       ]);
+    });
+
+    // It is picked as the dialog opens, so a window checked would share all.
+    it("shares only the window checked, not the whole desk too", async () => {
+      const host = new FakeHost();
+      render(<PortalDialogs domicile={host.domicile} />);
+      host.push([
+        screenCast(true, [...WINDOWS, ...MONITORS], true, { desk: FROZEN }),
+      ]);
+      await userEvent.click(
+        screen.getByRole("checkbox", { name: "Firefox: Notes" }),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Share" }));
+
+      expect(host.answers).toEqual([[5, PortalAnswer.ScreenCast([NOTES])]]);
+    });
+
+    it("shares the whole desk alone, picked after a window", async () => {
+      const host = new FakeHost();
+      render(<PortalDialogs domicile={host.domicile} />);
+      host.push([
+        screenCast(true, [...WINDOWS, ...MONITORS], true, { desk: FROZEN }),
+      ]);
+      await userEvent.click(
+        screen.getByRole("checkbox", { name: "Firefox: Notes" }),
+      );
+      await userEvent.click(
+        screen.getByRole("checkbox", { name: "Everything" }),
+      );
+
+      expect(
+        screen.getByRole("checkbox", { name: "Firefox: Notes" }),
+      ).not.toBeChecked();
+      expect(
+        screen.getByRole("checkbox", { name: "Everything" }),
+      ).toBeChecked();
     });
 
     it("offers no whole desk when the application asks for no region", () => {

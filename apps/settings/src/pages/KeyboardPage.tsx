@@ -18,6 +18,7 @@ import type { Xkb } from "../keyboard";
 import {
   defaultOf,
   keyboardChange,
+  onLayout,
   typesOnSystem,
   writtenKeymap,
 } from "../keyboard";
@@ -92,10 +93,9 @@ export const KeyboardPage = ({
                   : undefined
               }
               onChange={(field, value) => {
-                // The computer's variant is one of the computer's layout.
                 change(
-                  onSystem && field === "xkb_layout"
-                    ? { xkb_layout: value, xkb_variant: "" }
+                  field === "xkb_layout"
+                    ? onLayout(keyboard, value)
                     : { [field]: value },
                 );
               }}
@@ -119,7 +119,7 @@ export const KeyboardPage = ({
           <KeymapCard
             editor={editor}
             index={index}
-            key={`${index}-${keymap.name}`}
+            key={index}
             keymap={keymap}
           />
         ))
@@ -127,8 +127,8 @@ export const KeyboardPage = ({
       {!disabled && (
         <RowGroup title="New keymap">
           <p className={hintStyles}>
-            Switch between keymaps from the bar, or with the `keymap` command.
-            The desktop starts on the first.
+            Switch between keymaps from the bar. The desktop starts on the
+            first.
           </p>
           <AddRow
             button="Add keymap"
@@ -232,54 +232,59 @@ const KeymapCard = ({ editor, index, keymap }: KeymapCardProps) => {
           </Button>
         )}
       </div>
-      <div>
-        <SettingRow hint="What the `keymap` command calls it." title="Name">
-          <TextSetting
-            disabled={disabled}
-            label={`${keymap.name} name`}
-            onCommit={(text) => {
-              const name = text.trim();
-              const why = refusedName(
-                name,
-                keymapNames(settings).filter((_, at) => at !== index),
-              );
-              if (why === undefined) {
-                set([...path, "name"], name);
-                return true;
-              } else {
-                report("Not a keymap name")(why);
-                return false;
-              }
-            }}
-            value={keymap.name}
-          />
-        </SettingRow>
-        <XkbRows
-          editor={editor}
-          labelOf={(field) => `${keymap.name} ${field.toLowerCase()}`}
-          onChange={(field, value) => {
+      <SettingRow hint="What the bar calls it." title="Name">
+        <TextSetting
+          disabled={disabled}
+          label={`${keymap.name} name`}
+          onCommit={(text) => {
+            const name = text.trim();
+            const why = refusedName(
+              name,
+              keymapNames(settings).filter((_, at) => at !== index),
+            );
+            if (why === undefined) {
+              set([...path, "name"], name);
+              return true;
+            } else {
+              report("Not a keymap name")(why);
+              return false;
+            }
+          }}
+          value={keymap.name}
+        />
+      </SettingRow>
+      <XkbRows
+        editor={editor}
+        labelOf={(field) => `${keymap.name} ${field.toLowerCase()}`}
+        onChange={(field, value) => {
+          if (field === "xkb_layout") {
+            set(path, {
+              name: keymap.name,
+              ...writtenKeymap(onLayout(keymap, value)),
+            });
+          } else {
             set(
               [...path, field],
               value === defaultOf(field) ? undefined : value,
             );
+          }
+        }}
+        path={path}
+        xkb={keymap}
+      />
+      <SettingRow title="Options">
+        <OptionList
+          addLabel={`Add an option to ${keymap.name}`}
+          editor={editor}
+          onChange={(options) => {
+            set(
+              [...path, "xkb_options"],
+              options.length === 0 ? undefined : options,
+            );
           }}
-          path={path}
           xkb={keymap}
         />
-        <SettingRow title="Options">
-          <OptionList
-            addLabel={`Add an option to ${keymap.name}`}
-            editor={editor}
-            onChange={(options) => {
-              set(
-                [...path, "xkb_options"],
-                options.length === 0 ? undefined : options,
-              );
-            }}
-            xkb={keymap}
-          />
-        </SettingRow>
-      </div>
+      </SettingRow>
     </RowGroup>
   );
 };
@@ -376,7 +381,7 @@ const refusedName = (
   if (name === "") {
     return "A keymap needs a name";
   } else if (name === "next") {
-    return "next is the `keymap` command's, so a keymap cannot be named it";
+    return "“next” already means the next keymap, so pick another name";
   } else if (others.includes(name)) {
     return `A keymap is already named ${name}`;
   } else {

@@ -16,6 +16,7 @@ import {
   zoomedIn,
   zoomedOut,
 } from "@domicile-desktop/manganese-browser/zoom-steps";
+import type { BrowserWindow } from "@domicile-desktop/sdk/desktop/browser";
 import {
   WEBVIEW_GUEST_KEYDOWN_EVENT,
   WEBVIEW_ZOOM_IN_REQUEST_EVENT,
@@ -121,6 +122,8 @@ export type MenuItem = {
   disabled?: boolean | undefined;
   /** Whether it is on, for one that turns something on and off. */
   checked?: boolean | undefined;
+  /** Whether it names a private window; see `privateMark`. */
+  isPrivate?: boolean | undefined;
   /** The keys that do the same, as the shell writes them. */
   keys?: string | undefined;
   run: () => void;
@@ -139,9 +142,13 @@ const NOT_DRAWN: ReadonlySet<PageMenuCommand> = new Set([
   PageMenuCommand.PickElements,
 ]);
 
-/** The context menu a right click in `view` asks for, if one is open. */
+/**
+ * The context menu a right click in `view` asks for, if one is open. A private
+ * window's links open in its own `profile`, and any other's in their site's.
+ */
 export const useShownPageMenu = (
   view: HTMLWebViewElement | null,
+  { isPrivate, profile }: Pick<BrowserWindow, "isPrivate" | "profile">,
 ): ShownMenu | undefined => {
   const domicile = useDomicile();
   const [asked, close] = usePageMenu(view);
@@ -161,7 +168,10 @@ export const useShownPageMenu = (
           // Never offered: `canHide` is off below.
           hideAt: () => undefined,
           openWindow: (url) => {
-            domicile.browser.open(url);
+            domicile.browser.open(
+              url,
+              isPrivate && profile !== undefined ? { profile } : {},
+            );
           },
         });
       },

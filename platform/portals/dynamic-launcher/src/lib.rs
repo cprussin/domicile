@@ -71,7 +71,7 @@ impl DynamicLauncher {
                         "name".to_string(),
                         OwnedVariant::from(zbus::Str::from(name)),
                     ),
-                    ("icon".to_string(), icon_v),
+                    ("icon".to_string(), of_type_v(icon_v)),
                 ]),
             ),
             PortalAnswer::Canceled => (1, HashMap::new()),
@@ -100,6 +100,13 @@ impl DynamicLauncher {
     fn version(&self) -> u32 {
         INTERFACE_VERSION
     }
+}
+
+/// `value` as a result of type `v`, which the frontend checks: a value put in
+/// the results as it is has its own type.
+fn of_type_v(value: OwnedVariant) -> OwnedVariant {
+    OwnedVariant::try_from(Variant::Variant(Box::new(Variant::from(value))))
+        .expect("no file descriptors in a serialized icon's bytes")
 }
 
 /// The dialog a call asks for, and whether it is modal (by default it is). A
@@ -279,9 +286,9 @@ mod tests {
             Some(Ok("Work mail".to_string()))
         );
         assert_eq!(
-            results.get("icon").and_then(icon_bytes),
-            Some(PNG.to_vec()),
-            "the icon goes back as it came"
+            results.get("icon").map(|icon| &**icon),
+            Some(&Variant::Variant(Box::new(Variant::from(icon())))),
+            "the frontend refuses an icon that is not of type `v`"
         );
     }
 

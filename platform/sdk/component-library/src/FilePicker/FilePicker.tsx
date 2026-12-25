@@ -40,6 +40,7 @@ import { flex, grid, hstack, vstack } from "../../styled-system/patterns";
 import { focusOnAttach } from "../_control/focusOnAttach";
 import { useStableRef } from "../_control/useStableRef";
 import { Button } from "../Button/Button";
+import { caseFolded } from "../case-folded";
 import { Input } from "../Input/Input";
 import { ListFilter } from "../ListFilter/ListFilter";
 import { highlightIn, keepInView, steppedTo } from "../list-walk";
@@ -47,7 +48,7 @@ import { resultId } from "../ResultList/ResultList";
 import { Select } from "../Select/Select";
 import { Clash, clashOf } from "./clash";
 import { FileKind, fileKindOf, kindLabel } from "./file-kind";
-import type { FileFilter, FileRequest } from "./file-request";
+import type { FileRequest } from "./file-request";
 import { ChooserMode } from "./file-request";
 import { onScreen } from "./on-screen";
 import { pathIn } from "./path-in";
@@ -139,24 +140,28 @@ export const FilePicker = ({ ref, request }: Props) => {
     request.currentFolder ?? request.home,
   );
   const [query, setQuery] = useState("");
-  // The highlighted row, or `undefined` for the default: the first row below
-  // `..`, or none when saving, so Enter saves.
-  const [stepped, setStepped] = useState<number | undefined>(undefined);
+  // The highlighted row's path, or `undefined` for the default: the first row
+  // below `..`, or none when saving, so Enter saves. A path, as rows move when
+  // the folder changes.
+  const [stepped, setStepped] = useState<string | undefined>(undefined);
   // Marked file paths for multi-select, in marking order.
   const [marks, setMarks] = useState<readonly string[]>([]);
   const [name, setName] = useState(request.suggestedName);
-  // Whether the user is asked to confirm replacing a file.
+  // Whether the user is asked to confirm replacing a file. A new name or
+  // folder ends the question, or it could come back with Replace focused under
+  // the user's typing.
   const [replacing, setReplacing] = useState(false);
   // Whether dotfiles show without a dot typed.
   const [hidden, setHidden] = useState(false);
   const [newFolder, setNewFolder] = useState<NewFolder | undefined>(undefined);
-  const [filter, setFilter] = useState<FileFilter | undefined>(
-    request.filters?.[request.currentFilter ?? 0],
-  );
-  const filterIndex =
-    filter === undefined ? undefined : request.filters?.indexOf(filter);
+  // An index, as each change to the desktop's requests makes new filters.
+  const [filterIndex, setFilterIndex] = useState(request.currentFilter ?? 0);
+  const filter = request.filters?.[filterIndex];
+  // Whether the last click entered a folder. The rest of a double click then
+  // lands on what is listed in its place.
+  const entered = useRef(false);
   const choose = (paths: readonly string[]) => {
-    request.choose(paths, filterIndex);
+    request.choose(paths, filter === undefined ? undefined : filterIndex);
   };
 
   const saving = request.mode === ChooserMode.Save;
@@ -173,10 +178,7 @@ export const FilePicker = ({ ref, request }: Props) => {
     [accept, directory, entries, query, hidden, mode],
   );
   const page = useScrolledPage(results, list, rows.length);
-  const highlighted =
-    saving && stepped === undefined
-      ? undefined
-      : highlightIn(rows.length, stepped ?? firstOf(rows));
+  const highlighted = highlightOf(rows, saving, stepped);
   const current = highlighted === undefined ? undefined : rows[highlighted];
   const multiple = request.mode === ChooserMode.OpenMultiple;
   const answer = answerOf({
@@ -190,10 +192,15 @@ export const FilePicker = ({ ref, request }: Props) => {
   });
   const asking = replacing && clash === Clash.File;
 
+  const stepTo = (at: number) => {
+    setStepped(rows[at]?.path);
+  };
+
   const go = (to: string) => {
     setDirectory(to);
     setQuery("");
     setStepped(undefined);
+    setReplacing(false);
   };
 
   // Chooses the answer, asking first if it replaces a file.
@@ -269,6 +276,7 @@ export const FilePicker = ({ ref, request }: Props) => {
       case ChooserMode.Save: {
         setName(row.name);
         setStepped(undefined);
+        setReplacing(false);
         break;
       }
     }
@@ -276,18 +284,30 @@ export const FilePicker = ({ ref, request }: Props) => {
 
   // A single click: enters a directory, or selects a file and marks or names
   // it as the mode requires.
-  const pick = (row: Row, at: number) => {
+  const pick = (row: Row) => {
     if (row.kind === RowKind.File) {
       if (multiple) {
-        setStepped(at);
+        setStepped(row.path);
         setMarks(toggled(marks, row.path));
       } else if (saving) {
         openFile(row);
       } else {
-        setStepped(at);
+        setStepped(row.path);
       }
     } else {
       go(row.path);
+    }
+  };
+
+  // Its two clicks marked and unmarked the file, or the reverse, so with other
+  // files marked it may not be among them.
+  const doubleClick = (row: Row) => {
+    if (row.kind === RowKind.File) {
+      if (multiple) {
+        choose(marks.includes(row.path) ? marks : [...marks, row.path]);
+      } else {
+        openFile(row);
+      }
     }
   };
 
@@ -423,6 +443,7 @@ export const FilePicker = ({ ref, request }: Props) => {
             onChange={(event) => {
               if (saving) {
                 setName(event.target.value);
+                setReplacing(false);
               } else {
                 const to = walked({
                   directory,
@@ -459,7 +480,7 @@ export const FilePicker = ({ ref, request }: Props) => {
                   highlighted !== undefined
                 ) {
                   setMarks(toggled(marks, current.path));
-                  setStepped(steppedTo(highlighted, 1, rows.length));
+                  stepTo(steppedTo(highlighted, 1, rows.length));
                 }
               } else if (
                 event.key === "Backspace" &&
@@ -473,7 +494,7 @@ export const FilePicker = ({ ref, request }: Props) => {
                 confirm();
               }
             }}
-            onStep={setStepped}
+            onStep={stepTo}
             placeholder={saving ? "Name the file" : "Filter, or type a path"}
             prefixIcon={
               saving ? (
@@ -485,6 +506,7 @@ export const FilePicker = ({ ref, request }: Props) => {
             ref={setBox}
             scroller={results}
             size={saving ? "lg" : "md"}
+            start={firstOf(rows) - 1}
             value={saving ? name : query}
           />
           {newFolder !== undefined && (
@@ -561,12 +583,15 @@ export const FilePicker = ({ ref, request }: Props) => {
                     data-tone={toneOf(row)}
                     id={resultId(listId, at)}
                     key={`${toneOf(row)}:${row.path}`}
-                    onClick={() => {
-                      pick(row, at);
+                    onClick={({ detail }) => {
+                      if (detail < 2 || !entered.current) {
+                        entered.current = row.kind !== RowKind.File;
+                        pick(row);
+                      }
                     }}
                     onDoubleClick={() => {
-                      if (row.kind === RowKind.File) {
-                        openFile(row);
+                      if (!entered.current) {
+                        doubleClick(row);
                       }
                     }}
                     // Keeps focus in the box.
@@ -656,14 +681,14 @@ export const FilePicker = ({ ref, request }: Props) => {
                   aria-label="File type"
                   onValueChange={(picked) => {
                     if (picked !== null) {
-                      setFilter(picked);
+                      setFilterIndex(picked);
                     }
                   }}
-                  options={request.filters.map((group) => ({
+                  options={request.filters.map((group, at) => ({
                     label: group.name,
-                    value: group,
+                    value: at,
                   }))}
-                  value={filter}
+                  value={filterIndex}
                 />
               )}
               <Button onClick={request.cancel} variant="ghost">
@@ -846,7 +871,7 @@ const crumbStyles = hstack({
 
 const crumbSeparatorStyles = css({
   _rtl: { transform: "scaleX(-1)" },
-  color: "textTertiary",
+  color: "textFaint",
   display: "inline-flex",
   marginInline: 0.5,
 });
@@ -873,7 +898,7 @@ const resultsStyles = css({
 const columnsStyles = grid({
   backdropFilter: "blur({spacing.3})",
   backgroundColor: "color-mix(in oklab, {colors.card} 70%, transparent)",
-  color: "textTertiary",
+  color: "textFaint",
   columnGap: 3,
   fontSize: "overline",
   fontWeight: "semibold",
@@ -976,7 +1001,7 @@ const placeholderStyles = vstack({
 const placeholderGlyphStyles = css({
   backgroundColor: "fillSubtle",
   borderRadius: "full",
-  color: "textTertiary",
+  color: "textFaint",
   display: "inline-flex",
   marginBlockEnd: 2,
   padding: 4,
@@ -1379,6 +1404,23 @@ const firstOf = (rows: readonly Row[]): number =>
   rows[0]?.kind === RowKind.Parent && rows.length > 1 ? 1 : 0;
 
 /**
+ * The row to highlight: `stepped`, the path of the one stepped to, or none if
+ * it is gone, so another file isn't opened in its place.
+ */
+const highlightOf = (
+  rows: readonly Row[],
+  saving: boolean,
+  stepped: string | undefined,
+): number | undefined => {
+  if (stepped === undefined) {
+    return saving ? undefined : highlightIn(rows.length, firstOf(rows));
+  } else {
+    const at = rows.findIndex(({ path }) => path === stepped);
+    return at === -1 ? undefined : at;
+  }
+};
+
+/**
  * The paths the picker would return now, or `undefined` if nothing valid is
  * selected. A folder request returns the current directory; multi-select
  * returns the marks, or the highlighted file if none; a save returns the name
@@ -1561,7 +1603,7 @@ const selectStem = (event: FocusEvent<HTMLInputElement>) => {
 
 /** Ctrl, or Cmd, and `key`. */
 const isChord = (event: KeyboardEvent, key: string): boolean =>
-  event.key === key && (event.ctrlKey || event.metaKey);
+  caseFolded(event) === key && (event.ctrlKey || event.metaKey);
 
 /** Why a folder could not be made, for the user. */
 const failureOf = (error: SystemError): string => {

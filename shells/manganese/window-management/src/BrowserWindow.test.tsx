@@ -23,6 +23,7 @@ import {
   WEBVIEW_PERMISSION_REQUEST_EVENT,
   WEBVIEW_PICKER_EVENT,
   WEBVIEW_PROMPT_EVENT,
+  WEBVIEW_RENDER_PROCESS_CHANGE_EVENT,
   WEBVIEW_SIGN_IN_EVENT,
   WEBVIEW_SITE_PERMISSIONS_CHANGE_EVENT,
   WEBVIEW_SITE_PRIVACY_CHANGE_EVENT,
@@ -50,6 +51,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
+import { useState } from "react";
 import { css } from "../styled-system/css";
 import { BrowserWindow } from "./BrowserWindow";
 import { CROSSING } from "./placement";
@@ -1147,15 +1149,14 @@ describe("BrowserWindow", () => {
       expect(pickerBox()).toHaveFocus();
     });
 
-    // A newer request replaces the older one (see `useFileRequest`) and starts
+    // The next request waits for the first (see `useFileRequest`), and starts
     // empty.
     it("starts afresh on a second question", async () => {
       const answers: string[] = [];
       const { container } = render(<BrowserWindow {...windowProps} focused />);
       asksForAFile(view(container), answers);
-      await userEvent.type(pickerBox(), "notes");
-
       asksForAFile(view(container), answers);
+      await userEvent.type(pickerBox(), "notes{Escape}");
 
       expect(answers).toStrictEqual(["cancel"]);
       expect(pickerBox()).toHaveValue("");
@@ -3811,12 +3812,16 @@ describe("an Electron app's menu bar", () => {
     }),
   ]);
 
-  /** A browser window "1" whose app set `MENU`, and the host's calls. */
-  const appWindow = ({ autoHide = false, visible = true } = {}) => {
+  /** A browser window "1" whose app set `menu`, and the host's calls. */
+  const appWindow = ({
+    autoHide = false,
+    menu = MENU,
+    visible = true,
+  } = {}) => {
     const host = new FakeDesktop();
     host.openBrowser("https://claude.test/");
     host.changeBrowser("1", {
-      menu: MENU,
+      menu,
       menuBarAutoHide: autoHide,
       menuBarVisible: visible,
     });
@@ -3913,6 +3918,28 @@ describe("an Electron app's menu bar", () => {
 
     expect(clicks()).toEqual([["browser.clickMenu", "1", 3]]);
     expect(reloads).toEqual([]);
+  });
+
+  it("runs a hidden entry's accelerator, and shows no bar of hidden entries alone", () => {
+    const { clicks, rendered } = appWindow({
+      menu: JSON.stringify([
+        entry({
+          accelerator: "CmdOrCtrl+=",
+          id: 1,
+          label: "Zoom In",
+          visible: false,
+        }),
+      ]),
+    });
+
+    expect(menuBar()).not.toBeInTheDocument();
+    guestPresses(view(rendered.container), {
+      code: "Equal",
+      ctrlKey: true,
+      key: "=",
+    });
+
+    expect(clicks()).toEqual([["browser.clickMenu", "1", 1]]);
   });
 
   it("runs an accelerator pressed in one of the app's views", () => {
@@ -4066,6 +4093,28 @@ describe("an Electron app's views and the keyboard", () => {
       return { chat, host, page: view(rendered.container), requests, workIn };
     }
   };
+
+  // Claude Desktop ends its window's own page while its chat view covers it, to
+  // save memory.
+  it("keeps the view over a crashed page's notice, and in the keyboard", () => {
+    const { chat, page } = appWindow();
+    act(() => {
+      chat.focus();
+    });
+
+    Object.defineProperty(page, "renderProcessGone", {
+      configurable: true,
+      value: "killed",
+    });
+    fireEvent(page, new Event(WEBVIEW_RENDER_PROCESS_CHANGE_EVENT));
+
+    const notice = screen.getByRole("region", { name: "This page crashed" });
+    // Later in the document is drawn on top.
+    expect(
+      notice.compareDocumentPosition(chat) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(chat).toHaveFocus();
+  });
 
   it("gives the keyboard back to the view that had it when the user comes back", () => {
     const { chat, workIn } = appWindow();
@@ -4263,6 +4312,200 @@ describe("an Electron app's message box", () => {
     expect(
       screen.getByRole("switch", { name: "Don't ask again" }),
     ).not.toBeChecked();
+  });
+});
+
+describe("a menu an agent opens", () => {
+  const menuIn = (
+    domicile: Domicile,
+    {
+      focused,
+      heldByAnAgent,
+      unseen = false,
+    }: { focused: boolean; heldByAnAgent: boolean; unseen?: boolean },
+    reached: string[] = [],
+  ) => (
+    <BrowserWindow
+      behindPanel={false}
+      clickThrough={false}
+      covered={false}
+      depth={0}
+      domicile={domicile}
+      dragging={false}
+      focused={focused}
+      frame={FRAME}
+      fullscreen={false}
+      heldByAnAgent={heldByAnAgent}
+      motion="resting"
+      onDescription={noDescription}
+      onFocusRequest={() => undefined}
+      onIcon={noIcon}
+      onMotionEnded={nothingEnded}
+      onPageFullscreen={noFullscreen}
+      onReach={() => {
+        reached.push("reached");
+      }}
+      onSearchPages={() => undefined}
+      rect={ON_SCREEN}
+      resizing={false}
+      unseen={unseen}
+      url="https://example.com"
+      window="1"
+    />
+  );
+
+  it.each([
+    { focused: false, heldByAnAgent: true },
+    // By ref, in a window the user's keyboard waits in.
+    { focused: true, heldByAnAgent: true },
+    // An agent shared only this window has no seat to hold it.
+    { focused: false, heldByAnAgent: false },
+  ])(
+    "leaves the user's keyboard and focus where they are, and works, with %p",
+    async (user) => {
+      const reached: string[] = [];
+      const { container } = render(
+        <>
+          <input aria-label="Elsewhere" />
+          {menuIn(silentDomicile, user, reached)}
+        </>,
+      );
+      const typing = screen.getByRole("textbox", { name: "Elsewhere" });
+      typing.focus();
+      reached.length = 0;
+
+      const ran = asksForAMenu(view(container), { linkUrl: "https://a.test/" });
+
+      const menu = screen.getByRole("menu", { name: "Page" });
+      expect(
+        within(menu).queryByRole("menuitem", {
+          name: "Open link in new window",
+        }),
+      ).not.toBeInTheDocument();
+      await userEvent.click(
+        within(menu).getByRole("menuitem", { name: "Copy link address" }),
+      );
+      expect(ran).toEqual(["copy-link-address"]);
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+      expect(typing).toHaveFocus();
+      expect(reached).toEqual([]);
+    },
+  );
+
+  it("runs an extension's items, those in submenus too", async () => {
+    const { container } = render(
+      menuIn(silentDomicile, { focused: false, heldByAnAgent: true }),
+    );
+    const entry = { checked: false, enabled: true, visible: true };
+    const ran = asksForAMenu(view(container), {
+      extensionItems: JSON.stringify([
+        {
+          ...entry,
+          id: 1,
+          label: "Vault",
+          submenu: [{ ...entry, id: 2, label: "Save", type: "normal" }],
+          type: "submenu",
+        },
+      ]),
+    });
+
+    await userEvent.click(
+      within(screen.getByRole("group", { name: "Vault" })).getByRole(
+        "menuitem",
+        { name: "Save" },
+      ),
+    );
+
+    expect(ran).toEqual(["extension item 2"]);
+  });
+
+  it("closes with nothing chosen", async () => {
+    const { container } = render(
+      menuIn(silentDomicile, { focused: false, heldByAnAgent: true }),
+    );
+    const ran = asksForAMenu(view(container), {});
+
+    await userEvent.click(screen.getByRole("menuitem", { name: "Close menu" }));
+
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(ran).toEqual([]);
+  });
+
+  it("becomes the user's once they take the window, and stays so", async () => {
+    // Their own right click there can open the menu before the seat lets go.
+    const { container, rerender } = render(
+      menuIn(silentDomicile, { focused: true, heldByAnAgent: true }),
+    );
+    asksForAMenu(view(container), {});
+
+    rerender(menuIn(silentDomicile, { focused: true, heldByAnAgent: false }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("menu", { name: "Page" })).toHaveFocus();
+    });
+    rerender(menuIn(silentDomicile, { focused: true, heldByAnAgent: true }));
+    expect(screen.getByRole("menu", { name: "Page" })).toHaveFocus();
+  });
+
+  it("shows only once its window does", () => {
+    // Its items lie under what the user sees, where the agent's click on one
+    // would land.
+    const agents = { focused: false, heldByAnAgent: true };
+    const { container, rerender } = render(
+      menuIn(silentDomicile, { ...agents, unseen: true }),
+    );
+    asksForAMenu(view(container), {});
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    rerender(menuIn(silentDomicile, agents));
+
+    expect(screen.getByRole("menu", { name: "Page" })).toBeInTheDocument();
+  });
+
+  it("closes once the user takes the window it was left open in", () => {
+    const { container, rerender } = render(
+      menuIn(silentDomicile, { focused: false, heldByAnAgent: true }),
+    );
+    asksForAMenu(view(container), {});
+
+    // Their pointer over the window takes nothing.
+    rerender(menuIn(silentDomicile, { focused: true, heldByAnAgent: true }));
+    expect(screen.getByRole("menu", { name: "Page" })).toBeInTheDocument();
+    rerender(menuIn(silentDomicile, { focused: true, heldByAnAgent: false }));
+
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("leaves the user's keyboard for an Electron app's popup menu too", async () => {
+    const host = new FakeDesktop();
+    host.openBrowser("https://claude.test/");
+    host.changeBrowser("1", {
+      popupMenu: JSON.stringify({
+        menu: [
+          {
+            checked: false,
+            enabled: true,
+            id: 7,
+            label: "New Chat",
+            type: "normal",
+            visible: true,
+          },
+        ],
+        x: 12,
+        y: 30,
+      }),
+    });
+    const reached: string[] = [];
+    render(
+      menuIn(host.domicile, { focused: false, heldByAnAgent: true }, reached),
+    );
+
+    await userEvent.click(screen.getByRole("menuitem", { name: "New Chat" }));
+
+    expect(
+      host.calls.filter(([name]) => name === "browser.answerPopupMenu"),
+    ).toEqual([["browser.answerPopupMenu", "1", 7]]);
+    expect(reached).toEqual([]);
   });
 });
 
@@ -4892,6 +5135,272 @@ describe("the address bar's controls and the page behind them", () => {
     } finally {
       errors.mockRestore();
     }
+  });
+});
+
+describe("the keyboard as a page comes, fails or asks", () => {
+  const pageWindow = (
+    props: Partial<ComponentProps<typeof BrowserWindow>> = {},
+  ) => (
+    <BrowserWindow
+      behindPanel={false}
+      clickThrough={false}
+      covered={false}
+      depth={0}
+      domicile={silentDomicile}
+      dragging={false}
+      focused
+      frame={FRAME}
+      fullscreen={false}
+      motion="resting"
+      onDescription={noDescription}
+      onFocusRequest={() => undefined}
+      onIcon={noIcon}
+      onMotionEnded={nothingEnded}
+      onPageFullscreen={noFullscreen}
+      onReach={() => undefined}
+      onSearchPages={() => undefined}
+      rect={ON_SCREEN}
+      resizing={false}
+      url="https://example.com"
+      window="1"
+      {...props}
+    />
+  );
+
+  /** Fails the page's load, as an address nobody answers does. */
+  const fails = (element: HTMLWebViewElement): void => {
+    Object.defineProperties(element, {
+      pageFailure: { configurable: true, value: "network" },
+      pageFailureCanProceed: { configurable: true, value: false },
+      pageFailureError: { configurable: true, value: "ERR_TIMED_OUT" },
+      pageFailureHttpStatus: { configurable: true, value: 0 },
+      pageFailureUrl: { configurable: true, value: "https://example.com/" },
+    });
+    fireEvent(element, new Event(WEBVIEW_PAGE_FAILURE_CHANGE_EVENT));
+  };
+
+  /** Opens the page's `alert()`. */
+  const alerts = (element: HTMLWebViewElement): void => {
+    fireEvent(
+      element,
+      Object.assign(new Event(WEBVIEW_DIALOG_EVENT, { cancelable: true }), {
+        accept: () => undefined,
+        defaultValue: "",
+        dialogType: "alert",
+        dismiss: () => undefined,
+        message: "Time's up",
+        origin: "https://example.com",
+      }),
+    );
+  };
+
+  /** A field elsewhere on the desk, such as the launcher's, being typed in. */
+  const typingElsewhere = (): HTMLInputElement => {
+    const field = document.createElement("input");
+    document.body.append(field);
+    act(() => {
+      field.focus();
+    });
+    return field;
+  };
+
+  // As Chrome's omnibox does, so Space and the arrows scroll the page.
+  it("goes to the page an address is entered for", async () => {
+    const { container } = render(pageWindow());
+    await userEvent.clear(address());
+
+    await userEvent.type(address(), "docs.example.com{Enter}");
+
+    expect(view(container)).toHaveFocus();
+  });
+
+  it("goes to the page whose suggestion is clicked", async () => {
+    const { container } = render(pageWindow());
+    await userEvent.clear(address());
+    await userEvent.type(address(), "docs.example.com");
+
+    await userEvent.click(
+      await screen.findByRole("option", { name: /https:\/\/docs\.example/ }),
+    );
+    // Past the list closing, which might hand focus back to the field.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(view(container)).toHaveFocus();
+  });
+
+  it("stays in the address being typed as the page fails to load", async () => {
+    const { container } = render(pageWindow());
+    await userEvent.clear(address());
+    await userEvent.type(address(), "docs");
+
+    fails(view(container));
+
+    // By its text: the open suggestions hide the rest from screen readers.
+    await screen.findByText("Try again");
+    expect(address()).toHaveFocus();
+  });
+
+  it("stays in a desktop panel until it closes, though the page asks something", async () => {
+    const { container, rerender } = render(pageWindow({ behindPanel: true }));
+    const field = typingElsewhere();
+
+    alerts(view(container));
+
+    const ok = await screen.findByRole("button", { name: "OK" });
+    expect(field).toHaveFocus();
+
+    field.remove();
+    rerender(pageWindow());
+
+    await waitFor(() => {
+      expect(ok).toHaveFocus();
+    });
+  });
+
+  // Alt+Left there would go back, and lose the form the file was for.
+  it("drives nothing behind a question the page waits on", async () => {
+    const answers: string[] = [];
+    const { container } = render(pageWindow());
+    const wentBack: string[] = [];
+    view(container).goBack = () => {
+      wentBack.push("back");
+    };
+    asksForAFile(view(container), answers);
+    await waitFor(() => {
+      expect(pickerBox()).toHaveFocus();
+    });
+
+    await userEvent.keyboard("{Alt>}{ArrowLeft}{/Alt}{Control>}l{/Control}");
+
+    expect(wentBack).toStrictEqual([]);
+    expect(pickerBox()).toHaveFocus();
+  });
+
+  it("stays in a desktop panel though the page asks for the window in front", () => {
+    const { container } = render(pageWindow({ behindPanel: true }));
+    const field = typingElsewhere();
+
+    fireEvent(
+      view(container),
+      new Event(WEBVIEW_FOCUS_REQUEST_EVENT, { bubbles: true }),
+    );
+
+    expect(field).toHaveFocus();
+    field.remove();
+  });
+
+  /** A window the user is not in until they reach it, as the desk has it. */
+  const BesideTheUser = () => {
+    const [focused, setFocused] = useState(false);
+    return pageWindow({
+      focused,
+      onReach: () => {
+        setFocused(true);
+      },
+    });
+  };
+
+  /** Asks to show notifications from the page, recording the answer. */
+  const asksToNotify = (element: HTMLWebViewElement): string[] => {
+    const answers: string[] = [];
+    fireEvent(
+      element,
+      Object.assign(
+        new Event(WEBVIEW_PERMISSION_REQUEST_EVENT, { cancelable: true }),
+        {
+          allow: () => {
+            answers.push("allow");
+          },
+          deny: () => undefined,
+          dismiss: () => {
+            answers.push("dismiss");
+          },
+          origin: "https://example.com",
+          permissions: ["notifications"],
+        },
+      ),
+    );
+    return answers;
+  };
+
+  it("stays in the window being typed in though a page beside it asks for a permission", async () => {
+    const { container } = render(<BesideTheUser />);
+    const field = typingElsewhere();
+
+    const answers = asksToNotify(view(container));
+
+    await screen.findByRole("button", { name: "Allow" });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(field).toHaveFocus();
+    expect(answers).toStrictEqual([]);
+    field.remove();
+  });
+
+  it("stays in the page being typed in as it asks for a permission", async () => {
+    const { container } = render(pageWindow());
+    expect(view(container)).toHaveFocus();
+
+    const answers = asksToNotify(view(container));
+
+    const allow = await screen.findByRole("button", { name: "Allow" });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(view(container)).toHaveFocus();
+    await userEvent.click(allow);
+    expect(answers).toStrictEqual(["allow"]);
+  });
+
+  // Such as the pointer crossing onto it, where focus follows the pointer.
+  it("goes to a page's permission question as its window gets it", async () => {
+    const { container, rerender } = render(pageWindow({ focused: false }));
+    const answers = asksToNotify(view(container));
+    const allow = await screen.findByRole("button", { name: "Allow" });
+
+    rerender(pageWindow());
+
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(answers).toStrictEqual([]);
+    expect(view(container)).not.toHaveFocus();
+    await userEvent.click(allow);
+    expect(answers).toStrictEqual(["allow"]);
+  });
+
+  // Not to where the user was, such as another window's page.
+  it("goes to the page beside the user once it is allowed", async () => {
+    const { container } = render(<BesideTheUser />);
+    const field = typingElsewhere();
+    asksToNotify(view(container));
+
+    await userEvent.click(await screen.findByRole("button", { name: "Allow" }));
+
+    // Past the panel closing, which hands focus back.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(view(container)).toHaveFocus();
+    field.remove();
+  });
+
+  it("goes to the page's question as a panel closes, though the page took it", async () => {
+    const { container, rerender } = render(pageWindow({ behindPanel: true }));
+    alerts(view(container));
+    const ok = await screen.findByRole("button", { name: "OK" });
+    act(() => {
+      view(container).focus();
+    });
+
+    rerender(pageWindow());
+
+    expect(ok).toHaveFocus();
+  });
+
+  it("lets a page beside the user be allowed what it asks for", async () => {
+    const { container } = render(<BesideTheUser />);
+    const field = typingElsewhere();
+    const answers = asksToNotify(view(container));
+
+    await userEvent.click(await screen.findByRole("button", { name: "Allow" }));
+
+    expect(answers).toStrictEqual(["allow"]);
+    field.remove();
   });
 });
 

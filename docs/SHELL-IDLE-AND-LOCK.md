@@ -6,6 +6,9 @@ What a shell does when the screens blank and when the desktop locks. Part of
 [SHELL-CONFIG.md](SHELL-CONFIG.md#lock). Implementation:
 [IDLE.md](IDLE.md), [LOCK.md](LOCK.md).
 
+React samples leave out the imports of React's own hooks and of `useDomicile`,
+from `@domicile-desktop/sdk-react/domicile-provider`.
+
 ## Idle
 
 After `idle.blank_after_seconds` without input, the screens turn off and
@@ -272,6 +275,9 @@ the page in devtools does not unlock the desktop.
   during a check is dropped.
 - A newly loaded page reads the current state. A reloaded shell must check it
   before drawing an unlocked desktop.
+- Give each lock and each attempt a new passphrase field; do not keep one and
+  empty it. In React, mount the form only while locked, and change the input's
+  `key` on each refusal.
 - `locked` is `undefined` only until the compositor's first message. After
   that it is `true` or `false`.
 - Without the PAM service's file, nor `/etc/pam.d/domicile`, the

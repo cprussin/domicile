@@ -23,7 +23,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { css, cva } from "../../styled-system/css";
+import { css, cva, cx } from "../../styled-system/css";
 import { Direction } from "../direction";
 import type { Grip } from "../floating/float";
 import { followPress } from "../follow-press";
@@ -31,6 +31,7 @@ import type { Rect } from "../rect";
 import { sameRect } from "../rect";
 import type { ScreenBoxes } from "../screens/desk-place";
 import { shiftedBy } from "../screens/desk-place";
+import { dragHandleStyles } from "../window-styles";
 import type { Offset, Shape } from "./pip-box";
 import {
   inPage,
@@ -486,7 +487,7 @@ const Float = ({
 
   return (
     <div
-      className={floatStyles}
+      className={cx(floatStyles, dragHandleStyles)}
       data-motion={motionName(motion)}
       data-picture-in-picture={id}
       onAnimationEnd={(event) => {
@@ -668,6 +669,8 @@ const Progress = ({
   const [now, setNow] = useState(() => performance.now());
   useEffect(() => {
     if (ticking && playing) {
+      // Where it got to while it was hidden, not a tick from now.
+      setNow(performance.now());
       const tick = setInterval(() => {
         setNow(performance.now());
       }, TICK_MS);

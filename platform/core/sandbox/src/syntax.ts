@@ -44,15 +44,23 @@ export type SyntaxNode = {
 export const nodesUnder = (
   node: SyntaxNode,
   stop: (node: SyntaxNode) => boolean = () => false,
-): SyntaxNode[] => [
-  node,
-  ...(stop(node)
-    ? []
-    : Object.entries(node)
-        .filter(([field]) => !COMMENT_FIELDS.has(field))
-        .flatMap(([, value]) => childrenOf(value))
-        .flatMap((child) => nodesUnder(child, stop))),
-];
+): SyntaxNode[] => {
+  // One array for the whole tree: a copy at each level is most of a build's
+  // time on a large module.
+  const nodes: SyntaxNode[] = [];
+  const add = (under: SyntaxNode) => {
+    nodes.push(under);
+    if (!stop(under)) {
+      for (const [field, value] of Object.entries(under)) {
+        if (!COMMENT_FIELDS.has(field)) {
+          childrenOf(value).forEach(add);
+        }
+      }
+    }
+  };
+  add(node);
+  return nodes;
+};
 
 /** A node's position, which the parser always sets. */
 export const positionOf = (position: number | null | undefined): number => {

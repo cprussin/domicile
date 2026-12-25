@@ -15,6 +15,7 @@ if [ ! -d "$build" ]; then
   mkdir -p "$cache"
   staging="$build.partial"
   cp -r --no-preserve=mode "$SITE_SOURCE" "$staging"
+  bash "$PREVIEW_MEDIA" "$staging" "$SITE_COMMIT"
   (
     cd "$staging"
     bun install --frozen-lockfile --filter @domicile-desktop/site --filter ./

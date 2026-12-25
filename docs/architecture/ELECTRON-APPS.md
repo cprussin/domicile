@@ -789,6 +789,9 @@ the host with no part of the engine's own.
   the handshake's headers and origin and, with `useSessionCookies`, the
   session's cookies (`src/electron/web-socket.ts`). Cookies the handshake's
   answer sets are not kept.
+- **`setProxy`** (a session's and app's) rejects for a config that names a
+  proxy, which the engine doesn't take from an app yet, so an app never shows
+  itself as proxied when it isn't.
 - **`setSSLConfig`** takes what the engine already does, TLS 1.2 and up with
   its own ciphers, and throws on a narrower choice: the profile's SSL settings
   reach each partition's network.
@@ -895,6 +898,9 @@ Electron changes the surface, opens a pull request with coverage.json
 measured against it, listing each gap it adds
 (`.github/scripts/electron-surface-refresh.sh`). That pull request isn't set
 to merge itself: close each new gap, or merge to accept it as listed.
+
+One module comes from castLabs' Electron, which apps with Widevine ship:
+`components`, always ready, since the engine downloads Widevine itself.
 
 At start the host fills what it lacks from the surface
 (`src/electron/complete.ts`):

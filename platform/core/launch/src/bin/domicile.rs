@@ -134,6 +134,7 @@ use domicile_launch::supervise::{
 };
 use domicile_launch::trace::{self, producer_socket};
 use domicile_launch::uninstall_app::uninstall_app;
+use domicile_launch::unsaved_capture::unsaved;
 use domicile_launch::version::engine as engine_version;
 use domicile_log::journal::{self, stderr_is_the_journal};
 use domicile_mcp as mcp;
@@ -1453,7 +1454,12 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
             "the desktop answered {answer:?}, which no command asks for"
         )),
         // Print the desktop's own reason.
-        Response::EngineStarting { why } | Response::Refused { why } => Ok(fail(&why)),
+        Response::EngineStarting { why } | Response::Refused { why } => {
+            if let Some(unsaved) = unsaved(request, stderr_is_the_journal()) {
+                notify_of_app("a capture", "dialog-error", unsaved, &why);
+            }
+            Ok(fail(&why))
+        }
     }
 }
 

@@ -57,6 +57,7 @@ export const Workspace = ({
   ...scan
 }: Props) => {
   const session = useScanSession({
+    onHold: arrange.hold,
     onPage: arrange.addPage,
     opened,
     service: scan.service,

@@ -6,9 +6,10 @@ use std::rc::Rc;
 use super::bitmap::Bitmap;
 use super::jpeg::{self, BadJpeg, Packing, Pixels};
 use super::pack::{differences, samples, Shades};
+use super::paper::{fitted, Fitted};
 use super::How;
 use crate::picture::Picture;
-use crate::wire::{Compression, Shrink};
+use crate::wire::{Compression, Paper, Shrink};
 
 /// A page ready to go in a PostScript file.
 pub struct Sheet {
@@ -105,7 +106,12 @@ impl Sheet {
 }
 
 /// Writes a PostScript file of `pages` called `title`.
-pub fn write(mut output: impl Write, pages: &[Rc<Sheet>], title: &str) -> std::io::Result<()> {
+pub fn write(
+    mut output: impl Write,
+    pages: &[Rc<Sheet>],
+    title: &str,
+    paper: Paper,
+) -> std::io::Result<()> {
     // A comment ends with its line, and is ASCII.
     let title: String = title
         .chars()
@@ -125,11 +131,17 @@ pub fn write(mut output: impl Write, pages: &[Rc<Sheet>], title: &str) -> std::i
     )?;
     for (index, sheet) in pages.iter().enumerate() {
         let number = index + 1;
+        let Fitted {
+            size,
+            scale,
+            corner,
+        } = fitted((sheet.width, sheet.height), paper);
         write!(
             output,
-            "%%Page: {number} {number}\n<</PageSize [{:.3} {:.3}]>> setpagedevice\ngsave\n{}{}\
+            "%%Page: {number} {number}\n<</PageSize [{:.3} {:.3}]>> setpagedevice\ngsave\n\
+             {:.3} {:.3} translate\n{scale:.6} dup scale\n{}{}\
              grestore\nshowpage\n",
-            sheet.width, sheet.height, sheet.drawing, sheet.samples
+            size.0, size.1, corner.0, corner.1, sheet.drawing, sheet.samples
         )?;
     }
     output.write_all(b"%%EOF\n")?;
@@ -178,10 +190,37 @@ fn ascii85(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::saving::tests::how;
+    use crate::wire::Format;
 
     #[test]
     fn bytes_are_letters() {
         assert_eq!(ascii85(b"Man sure."), "9jqo^F*2M7/c\n~>\n");
         assert_eq!(ascii85(&[0; 4]), "z\n~>\n");
+    }
+
+    fn page() -> Picture {
+        Picture::drawn_gray(600, 300, |x, _| if x % 50 < 4 { 0 } else { 255 })
+    }
+
+    fn written(paper: Paper) -> String {
+        let sheet = sheet(&page(), 300.0, &how(Format::Postscript)).expect("a page");
+        let mut made = Vec::new();
+        write(&mut made, &[Rc::new(sheet)], "Gas", paper).expect("a Vec takes it");
+        String::from_utf8(made).expect("it is ASCII")
+    }
+
+    #[test]
+    fn a_page_is_its_own_size() {
+        let made = written(Paper::Scan);
+        assert!(made.contains("/PageSize [144.000 72.000]"), "{made}");
+    }
+
+    #[test]
+    fn a_page_is_centered_on_its_paper() {
+        let made = written(Paper::Letter);
+        assert!(made.contains("/PageSize [792.000 612.000]"), "{made}");
+        assert!(made.contains("324.000 270.000 translate"), "{made}");
+        assert!(made.contains("1.000000 dup scale"), "{made}");
     }
 }

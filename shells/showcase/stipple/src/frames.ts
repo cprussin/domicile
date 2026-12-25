@@ -104,11 +104,61 @@ export const frameBox = (
   }
 };
 
-/** `frames` with window `id`'s at `box`, no higher than the menu bar. */
+/** The least of a title bar that stays on a screen, to drag it back by. */
+const HELD = 2 * BAR;
+
+/**
+ * `frames` with each title bar where it can be reached: under the menu bar of
+ * the screen nearest to it. Only for drawing, so that windows go back to a
+ * screen that comes back.
+ */
+export const reachable = (
+  frames: Frames,
+  screens: readonly [Box, ...Box[]],
+): Frames =>
+  new Map(
+    [...frames].map(([id, frame]) => [
+      id,
+      { ...frame, box: reachableBox(frame.box, screens) },
+    ]),
+  );
+
+const reachableBox = (box: Box, [first, ...rest]: readonly [Box, ...Box[]]) => {
+  const away = (screen: Box) =>
+    Math.hypot(
+      outside(box.x + box.width / 2, screen.x, screen.width),
+      outside(box.y + BAR / 2, screen.y, screen.height),
+    );
+  const { height, width, x, y } = rest.reduce(
+    (nearest, screen) => (away(screen) < away(nearest) ? screen : nearest),
+    first,
+  );
+  const seen =
+    box.x < x + width &&
+    x < box.x + box.width &&
+    box.y < y + height &&
+    y < box.y + BAR;
+  // One on no screen comes all the way onto this one.
+  const held = seen ? { height: BAR, width: Math.min(HELD, box.width) } : box;
+  return {
+    ...box,
+    x: Math.max(
+      x + held.width - box.width,
+      Math.min(x + width - held.width, box.x),
+    ),
+    y: Math.max(y + BAR, Math.min(y + height - held.height, box.y)),
+  };
+};
+
+/** How far `at` is from what starts at `start` and is `length` long. */
+const outside = (at: number, start: number, length: number): number =>
+  Math.max(start - at, at - (start + length), 0);
+
+/** `frames` with window `id`'s at `box`. */
 export const moved = (frames: Frames, id: string, box: Box): Frames =>
   changed(frames, id, (frame) => ({
     ...frame,
-    box: { ...box, y: Math.max(BAR, box.y) },
+    box,
     zoomed: false,
   }));
 

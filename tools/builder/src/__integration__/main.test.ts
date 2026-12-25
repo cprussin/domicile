@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it } from "bun:test";
 import {
   mkdir,
   mkdtemp,
@@ -25,6 +25,12 @@ const VANILLA = join(ROOT, "examples/shells/vanilla/shell.js");
 
 /** Runs the builder in the sandbox, as a Domicile install does. */
 const SANDBOX = sandboxedEnv(ROOT, [MAIN]);
+
+// Compiling the builder for the sandbox takes far longer than any build here,
+// so no test's own limit counts it.
+beforeAll(async () => {
+  await SANDBOX;
+}, 300_000);
 
 /** Builds `entry` into a new cache, in the sandbox or as plain Bun runs it. */
 const build = async (entry: string, sandboxed: boolean) => {
@@ -600,6 +606,57 @@ describe("domicile-builder", () => {
         cached: true,
         text: expect.stringContaining("ash"),
       });
+    },
+    60_000,
+  );
+
+  it.each([
+    [
+      "a tsconfig path",
+      {
+        "domicile.ts": `import "node:process";
+          export { idle } from "@/idle";`,
+        "tsconfig.json": `{ "compilerOptions": { "paths": { "@/*": ["./*"] } } }`,
+      },
+      "idle.ts",
+    ],
+    [
+      'an import of "."',
+      {
+        "domicile.ts": `export { idle } from "./parts/all";`,
+        "parts/all.ts": `export { idle } from ".";`,
+      },
+      "parts/index.ts",
+    ],
+  ])(
+    "evaluates a config again after an edit to a file reached by %s",
+    async (_, files, edited) => {
+      const directory = dirname(
+        await viteShell({
+          ...files,
+          [edited]: "export const idle = { blank_after_seconds: 60 };",
+        }),
+      );
+      const cache = await mkdtemp(join(tmpdir(), "builder-cache-"));
+      const idle = async () => {
+        const { cached, config } = await lastStep([
+          "--evaluate",
+          join(directory, "domicile.ts"),
+          "--domicile",
+          ROOT,
+          "--cache",
+          cache,
+        ]);
+        return { cached, ...JSON.parse(await readFile(config, "utf8")).idle };
+      };
+
+      expect(await idle()).toEqual({ blank_after_seconds: 60, cached: false });
+      expect(await idle()).toEqual({ blank_after_seconds: 60, cached: true });
+      await writeFile(
+        join(directory, edited),
+        "export const idle = { blank_after_seconds: 600 };",
+      );
+      expect(await idle()).toEqual({ blank_after_seconds: 600, cached: false });
     },
     60_000,
   );

@@ -16,7 +16,7 @@ type Press = {
  * `onEnd`. Returns a function that stops following without calling it.
  *
  * Listens on `window`, as `useFloatDrag` explains, and only while the press
- * lasts.
+ * lasts. Other fingers' events come there too, and are left alone.
  *
  * The press ends at its release or cancel. The release can also land where
  * this page never hears it, which would leave `element` holding the pointer:
@@ -31,16 +31,23 @@ export const followPress = ({
   pointerId,
 }: Press): (() => void) => {
   const moved = (event: PointerEvent) => {
-    if (event.buttons === 0) {
+    if (event.pointerId === pointerId) {
+      if (event.buttons === 0) {
+        ended();
+      } else {
+        onMove({ clientX: event.clientX, clientY: event.clientY });
+      }
+    }
+  };
+  const released = (event: PointerEvent) => {
+    if (event.pointerId === pointerId) {
       ended();
-    } else {
-      onMove({ clientX: event.clientX, clientY: event.clientY });
     }
   };
   const stop = () => {
     window.removeEventListener("pointermove", moved);
-    window.removeEventListener("pointerup", ended);
-    window.removeEventListener("pointercancel", ended);
+    window.removeEventListener("pointerup", released);
+    window.removeEventListener("pointercancel", released);
     element.removeEventListener("lostpointercapture", ended);
   };
   const ended = () => {
@@ -51,8 +58,8 @@ export const followPress = ({
     onEnd();
   };
   window.addEventListener("pointermove", moved);
-  window.addEventListener("pointerup", ended);
-  window.addEventListener("pointercancel", ended);
+  window.addEventListener("pointerup", released);
+  window.addEventListener("pointercancel", released);
   element.addEventListener("lostpointercapture", ended);
   return stop;
 };

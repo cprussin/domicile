@@ -16,6 +16,7 @@ import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { Popover } from "@domicile-desktop/sdk-component-library/Popover";
 import type { SelectOption } from "@domicile-desktop/sdk-component-library/Select";
 import { Select } from "@domicile-desktop/sdk-component-library/Select";
+import type { RefCallback } from "react";
 import { useCallback, useEffect, useState } from "react";
 import { css } from "../styled-system/css";
 import { hstack, vstack } from "../styled-system/patterns";
@@ -39,6 +40,11 @@ type Props = {
   /** The request the page is waiting on, if any. Opens the panel. */
   request: PermissionRequest | undefined;
   /**
+   * The panel while it asks {@link Props.request}, to focus as its window gets
+   * the keyboard. See `BrowserWindow`.
+   */
+  requestRef?: RefCallback<HTMLElement> | undefined;
+  /**
    * The page's address, for the panel's heading. Must come from the same
    * report as `permissions` (see `useShownPage`).
    */
@@ -61,6 +67,7 @@ export const SitePermissions = ({
   onSet,
   permissions,
   request,
+  requestRef,
   url,
 }: Props) => {
   // Whether the user opened the panel. A request opens it regardless.
@@ -80,6 +87,8 @@ export const SitePermissions = ({
       align="start"
       onOpenChange={changeOpen}
       open={open}
+      // A page asks at any time, such as while the user types.
+      quiet={!browsing}
       side="bottom"
       title={
         <span className={headingStyles}>
@@ -94,7 +103,11 @@ export const SitePermissions = ({
       }
       wide
     >
-      <div className={panelStyles}>
+      <div
+        className={panelStyles}
+        ref={request === undefined ? undefined : requestRef}
+        tabIndex={-1}
+      >
         {request === undefined ? undefined : (
           <PermissionAsk
             // The heading names the page's site, so only another site is
@@ -291,6 +304,8 @@ const panelStyles = vstack({
   alignItems: "stretch",
   gap: 3,
   minInlineSize: 64,
+  // Focused as a whole, as the popover around it is, with no ring.
+  outlineStyle: "none",
 });
 
 const settingsStyles = vstack({

@@ -119,6 +119,7 @@
     "./RowGroup": "./src/RowGroup/RowGroup.tsx",
     "./RowTile": "./src/ResultList/RowTile.tsx",
     "./Screen": "./src/Screen/Screen.tsx",
+    "./SearchField": "./src/SearchField/SearchField.tsx",
     "./Select": "./src/Select/Select.tsx",
     "./SlideOver": "./src/SlideOver/SlideOver.tsx",
     "./Slider": "./src/Slider/Slider.tsx",

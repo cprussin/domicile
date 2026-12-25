@@ -28,7 +28,6 @@ export type Canvas2D<Path> = Pick<
   | "save"
   | "strokeStyle"
   | "strokeText"
-  | "textBaseline"
   | "translate"
 > & {
   drawImage: (image: CanvasImageSource, ...at: number[]) => void;
@@ -73,7 +72,6 @@ export const paint = <Path>(
         break;
       case ShapeKind.Label:
         canvas.font = String(labelFont(shape.size));
-        canvas.textBaseline = "top";
         canvas.lineJoin = "round";
         canvas.strokeStyle = String(HALO);
         canvas.lineWidth = Number(haloWidth(shape.size));

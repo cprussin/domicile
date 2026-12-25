@@ -119,4 +119,32 @@ describe("screen", () => {
     expect(screen.getAllDisplays()).toHaveLength(2);
     expect(screen.getPrimaryDisplay().label).toBe("BOE NE135A1M-NY1");
   });
+
+  it("says nothing of the displays there as an app starts to listen", () => {
+    let changed: (displays: readonly ListedDisplay[]) => void = () => undefined;
+    const screen = createScreen(
+      () => [LAPTOP],
+      (hear) => {
+        changed = hear;
+      },
+    );
+    const added: string[] = [];
+    screen.on("display-added", (_event, display) => added.push(display.label));
+
+    changed([LAPTOP]);
+    changed([LAPTOP, PORTRAIT]);
+
+    expect(added).toEqual(["Dell U2723QE"]);
+  });
+
+  it("gives a point on the edge two displays share the one that starts there", () => {
+    const screen = createScreen(
+      () => [LAPTOP, PORTRAIT],
+      () => undefined,
+    );
+
+    expect(screen.getDisplayNearestPoint({ x: 1504, y: 0 }).label).toBe(
+      "Dell U2723QE",
+    );
+  });
 });

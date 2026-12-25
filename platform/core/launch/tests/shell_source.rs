@@ -42,10 +42,13 @@ fn a_bundle_is_served_as_it_is() {
     assert_eq!(
         source(
             "./dist/shell.js",
-            &[(
-                "/home/me/desk/dist/shell.js",
-                r#"import{a}from"./chunk.js";export{a as Shell}"#
-            )]
+            &[
+                (
+                    "/home/me/desk/dist/shell.js",
+                    r#"import{a}from"./chunk.js?v=1";export{a as Shell}"#
+                ),
+                ("/home/me/desk/dist/chunk.js", "export const a = 1;"),
+            ]
         ),
         Ok(ShellSource::Module(Shell {
             files: ShellFiles::Directory,
@@ -72,6 +75,21 @@ fn javascript_that_imports_a_package_is_built() {
             &[(
                 "/home/me/desk/entry.js",
                 r#"import { runManganese } from "@domicile-desktop/manganese";"#
+            )]
+        ),
+        Ok(ShellSource::Entry("/home/me/desk/entry.js".into()))
+    );
+}
+
+/// The builder names the missing file. The engine names only the shell.
+#[test]
+fn javascript_that_imports_a_missing_file_is_built() {
+    assert_eq!(
+        source(
+            "./entry.js",
+            &[(
+                "/home/me/desk/entry.js",
+                r#"import { bar } from "./bar.js"; export const Shell = () => bar;"#
             )]
         ),
         Ok(ShellSource::Entry("/home/me/desk/entry.js".into()))

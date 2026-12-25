@@ -43,7 +43,7 @@ export const Shell = mount(Focused);
 - `./use-named-icons`: `useNamedIcons(domicile, names, icons, failure)`, the
   icons a lookup finds for `names`, looked up again on unlock.
 - `./superseded`: `superseded(error)`, whether a host request such as
-  `searchFiles` failed only because a newer one replaced it.
+  `files.search` failed only because a newer one replaced it.
 - Hooks over the desktop's core state, each rerendering on change:
   - `./windows`: `useWindows`, `useFocusedWindow`
   - `./displays`: `useDisplays`

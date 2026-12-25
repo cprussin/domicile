@@ -15,6 +15,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -206,11 +207,20 @@ const useWindowCounts = (domicile: Domicile, inboxes: readonly Inbox[]) => {
       }
     };
   }, [domicile, inboxes, listed]);
+  // The app ids asked for and not listed yet. The engine lists the windows
+  // after each one it opens, and asked again for one already open, it brings
+  // it up.
+  const opening = useRef<ReadonlySet<string>>(new Set());
   useEffect(() => {
     if (listed !== undefined) {
       const ids = listed.split(" ");
-      for (const [index, inbox] of inboxes.entries()) {
-        if (inbox.kind === InboxKind.Window && ids[index] === "") {
+      const missing = inboxes.flatMap((inbox, index) =>
+        inbox.kind === InboxKind.Window && ids[index] === "" ? [inbox] : [],
+      );
+      const asked = opening.current;
+      opening.current = new Set(missing.map(({ appId }) => appId));
+      for (const inbox of missing) {
+        if (!asked.has(inbox.appId)) {
           domicile.browser.openApp(inbox.url, {
             id: inbox.appId,
             reuse: AppReuse.Focus,

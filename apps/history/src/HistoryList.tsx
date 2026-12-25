@@ -112,6 +112,7 @@ const dateStyles = css({
     fontSize: "ui",
     fontWeight: "normal",
     letterSpacing: "normal",
+    marginInlineStart: 1,
   },
 });
 

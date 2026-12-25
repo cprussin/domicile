@@ -29,6 +29,7 @@ import { createBrowserWindow } from "./electron/browser-window.ts";
 import { ClipboardItem, createClipboard } from "./electron/clipboard.ts";
 import type { InstanceType } from "./electron/complete.ts";
 import { completeElectron, completeInstances } from "./electron/complete.ts";
+import { components } from "./electron/components.ts";
 import { createCrashReporter } from "./electron/crash-reporter.ts";
 import { desktopCapturer } from "./electron/desktop-capturer.ts";
 import { createDialog } from "./electron/dialog.ts";
@@ -381,12 +382,6 @@ export const prepareApp = async (
       }
     });
     const desktopState = subscribeDesktop();
-    hooks.focus = () => {
-      for (const window of BaseWindow.getAllWindows()) {
-        window.show();
-        window.focus();
-      }
-    };
     hooks.windows = () => BaseWindow.getAllWindows();
     hooks.applicationMenu = {
       get: Menu.getApplicationMenu,
@@ -404,6 +399,7 @@ export const prepareApp = async (
       BrowserWindow,
       ClipboardItem,
       clipboard,
+      components,
       contentTracing: createContentTracing(tmpdir),
       crashReporter: createCrashReporter(),
       desktopCapturer,
@@ -442,7 +438,7 @@ export const prepareApp = async (
       }),
       nativeImage,
       nativeTheme,
-      net: createNet(network, WebSocket),
+      net: createNet(network, WebSocket, session),
       netLog: createNetLog(),
       powerMonitor: createPowerMonitor(
         desktopState.statuses,

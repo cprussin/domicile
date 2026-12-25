@@ -14,6 +14,12 @@ const STEP_MS = 100;
 /** How far the room's level must move from the screen's before it follows. */
 const HYSTERESIS = 0.03;
 
+/**
+ * How far the backlight must be from the level last asked for to have been set
+ * by another program. More than one with ten steps rounds a level by.
+ */
+const SET_ELSEWHERE = 0.06;
+
 /** What {@link runAutoBrightness} stores the learned offset with. */
 export type OffsetStore = {
   learned: () => number;
@@ -84,15 +90,23 @@ export const runAutoBrightness = (
   };
 
   const stopLevel = backlight.level.subscribe(() => {
+    const level = backlight.level.current();
     if (state.position === undefined) {
       aim();
+    } else if (
+      state.stopRamp === undefined &&
+      level !== undefined &&
+      Math.abs(level - state.position) >= SET_ELSEWHERE
+    ) {
+      // Eased from once the light changes, not put back now.
+      state.position = level;
     }
   });
   const stopChosen = backlight.chosen((level) => {
     stopRamp();
     state.position = level;
     if (state.lux !== undefined) {
-      state.offset = offsetFor(state.lux, level);
+      state.offset = offsetFor(state.lux, level, state.offset);
       store.learn(state.offset);
     }
   });

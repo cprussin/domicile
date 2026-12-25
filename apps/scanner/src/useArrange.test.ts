@@ -119,6 +119,24 @@ describe("useArrange", () => {
     expect(result.current.isSaved(only())).toBeTrue();
   });
 
+  it("leaves pages held unsaved, though not among the documents", () => {
+    const { only, result } = arranged();
+    act(() => {
+      result.current.markSaved(result.current.documents);
+    });
+    expect(result.current.unsaved).toEqual([]);
+    act(() => {
+      result.current.hold([scanned("d")]);
+    });
+    expect(result.current.unsaved).toMatchObject([
+      {
+        id: only(),
+        pages: ["a", "b", "c", "d"].map((name) => scanned(name)),
+      },
+    ]);
+    expect(pagesOf(result.current.documents)).toHaveLength(3);
+  });
+
   it("gives every file it held when cleared, removed pages' too", () => {
     const { id, result } = arranged();
     act(() => {

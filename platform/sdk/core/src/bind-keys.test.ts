@@ -138,7 +138,8 @@ type Heard =
   | readonly ["command", readonly string[]]
   | readonly ["mode", string]
   | readonly ["report", unknown]
-  | readonly ["refused", string];
+  | readonly ["refused", string]
+  | readonly ["mistake", string];
 
 /** DESK's bindings, as `domicile list-bindings` prints them. */
 const DESK_BOUND = [
@@ -185,6 +186,9 @@ const bound = (own: ShellKeybindings = DESK) => {
     },
     report: (error) => {
       heard.push(["report", error]);
+    },
+    reportMistake: (mistake) => {
+      heard.push(["mistake", mistake]);
     },
     reportRefusal: (why) => {
       heard.push(["refused", why]);
@@ -234,6 +238,24 @@ describe("bindKeys", () => {
       ),
     ).toThrow("Hyper+l");
     expect(host.grabbed).toStrictEqual([]);
+  });
+
+  it("reports a chord bound to no action, and binds and lists the others", () => {
+    const { heard, host } = bound({
+      keybindings: {
+        // @ts-expect-error a helper that was not called is no action.
+        "Meta+i": () => KeyAction.SendShell(["night-light"]),
+        "Meta+Return": KeyAction.SendShell(["terminal"]),
+      },
+    });
+
+    expect(heard).toStrictEqual([
+      ["mistake", expect.stringContaining("keybindings.Meta+i: ")],
+    ]);
+    expect(host.grabbed).toStrictEqual(["Meta+Return"]);
+    expect(host.calls).toStrictEqual([
+      [1, expect.objectContaining({ bindings: DESK_BOUND.slice(0, 1) })],
+    ]);
   });
 
   it("runs the command bound to a press", () => {

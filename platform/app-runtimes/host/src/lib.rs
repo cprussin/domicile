@@ -154,14 +154,16 @@ pub fn answer(message: &Value, host: &Host) -> Value {
 
 /// Whether `message` asks for what may take minutes, which the host answers
 /// beside the requests after it: the folder picker, open until the user
-/// chooses, a log export, an import of a history and its removal.
+/// chooses, a log export, an import of a history, its removal and clearing
+/// browsing data.
 pub fn takes_long(message: &Value) -> bool {
     matches!(
         serde_json::from_value(message.clone()),
         Ok(AppRequest::ChooseFolder
             | AppRequest::ExportLogs { .. }
             | AppRequest::ImportHistory { .. }
-            | AppRequest::RemoveImportedHistory)
+            | AppRequest::RemoveImportedHistory
+            | AppRequest::ClearBrowsingData(_))
     )
 }
 

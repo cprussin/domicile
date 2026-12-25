@@ -9,7 +9,7 @@ import { Inhibiting } from "./idle-inhibitor";
 type Props = {
   /** The desk's idle inhibitor. */
   inhibitor: IdleInhibitor;
-  /** What else keeps the screens on: windows and applications, by name. */
+  /** What else keeps the screens on: applications and websites, by name. */
   holders?: readonly string[] | undefined;
 };
 

@@ -185,6 +185,17 @@ describe(ScreenshotDialog, () => {
       expect(answers).toMatchObject([{ copy: false, png: "bWFya2Vk" }]);
     });
 
+    it("copies on the C key of a layout that types no Latin letters", () => {
+      const { answers } = dialog();
+      fireEvent.keyDown(document.activeElement ?? document.body, {
+        code: "KeyC",
+        ctrlKey: true,
+        key: "с",
+      });
+
+      expect(answers).toMatchObject([{ copy: true }]);
+    });
+
     it("copies the pick as it is when nothing is drawn", async () => {
       const { answers, drawn } = dialog();
       await userEvent.click(screen.getByRole("button", { name: "Mark up" }));

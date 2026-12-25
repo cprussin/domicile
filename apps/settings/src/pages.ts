@@ -162,6 +162,10 @@ const ALIASES: ReadonlyMap<string, PageId> = new Map([
 export const pageName = (page: PageId): string =>
   PageId[page].replaceAll(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
 
+/** `page`'s title in kebab case, `touchpad-and-mouse`, which opens it too. */
+const titleName = (page: PageId): string =>
+  PAGES[page].title.replaceAll("&", "and").replaceAll(" ", "-").toLowerCase();
+
 /** A place in Settings: a page, and on Flags the flag it opens on. */
 export type Place = {
   page: PageId;
@@ -202,7 +206,9 @@ const placeCalled = (name: string): Place | undefined => {
   const lower = name.toLowerCase();
   const flag = /^flags\/([\w-]+)$/.exec(lower)?.[1];
   const page =
-    PAGE_IDS.find((each) => pageName(each) === lower) ?? ALIASES.get(lower);
+    PAGE_IDS.find(
+      (each) => pageName(each) === lower || titleName(each) === lower,
+    ) ?? ALIASES.get(lower);
   if (flag !== undefined) {
     return { flag, page: PageId.Flags };
   } else if (page === undefined) {

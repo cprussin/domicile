@@ -135,6 +135,35 @@ describe("BluetoothPanel", () => {
       ]);
     });
 
+    it("stops once the desktop unlocks when a lock closed it", async () => {
+      const desktop = new FakeDesktop();
+      const held = heldActions(([name]) =>
+        name === "stopDiscovery" && desktop.domicile.session.locked === true
+          ? Err({ kind: SystemErrorKind.Locked, message: "locked" })
+          : Ok("done"),
+      );
+      const panel = render(
+        <BluetoothPanel
+          actions={held.actions}
+          bluetooth={reading()}
+          host={desktop.domicile}
+        />,
+      );
+      const stops = () =>
+        held.asked.filter(([name]) => name === "stopDiscovery").length;
+
+      desktop.set({ session: { locked: true } });
+      panel.unmount();
+      await Bun.sleep(0);
+      expect(stops()).toBe(1);
+      desktop.set({ session: { locked: false } });
+      await Bun.sleep(0);
+      desktop.set({ session: { locked: true } });
+      desktop.set({ session: { locked: false } });
+
+      expect(stops()).toBe(2);
+    });
+
     it("logs BlueZ's refusal to scan", async () => {
       const refused: SystemError = {
         kind: SystemErrorKind.Dbus,
@@ -200,6 +229,13 @@ describe("BluetoothPanel", () => {
   });
 
   describe("its devices", () => {
+    it("lists a device that connects as it pairs once", () => {
+      shown(reading({ devices: [{ ...speaker, connected: true }] }));
+
+      expect(screen.getAllByText("Kitchen")).toHaveLength(1);
+      expect(screen.queryByRole("region", { name: "Nearby" })).toBeNull();
+    });
+
     it("groups them as connected, paired and nearby, with each one's details", () => {
       shown(reading());
 
@@ -276,6 +312,46 @@ describe("BluetoothPanel", () => {
           "[role=status]",
         ),
       ).toHaveAttribute("title", "org.bluez.Error.Failed: Page Timeout");
+    });
+
+    describe("paired, but not connected by its Pair button", () => {
+      const refused: SystemError = {
+        kind: SystemErrorKind.Dbus,
+        message: "org.bluez.Error.InProgress: br-connection-busy",
+      };
+      const paired = async (then: Partial<Device>) => {
+        const held = heldActions(([name]) =>
+          name === "connect" ? Err(refused) : Ok("done"),
+        );
+        const panel = shown(reading(), held);
+        await userEvent.click(
+          row("Kitchen").getByRole("button", { name: "Pair" }),
+        );
+        await row("Kitchen").findByRole("status");
+        panel.rerender(
+          <BluetoothPanel
+            actions={held.actions}
+            bluetooth={reading({
+              devices: [{ ...speaker, paired: true, ...then }],
+            })}
+            host={NO_HOST}
+          />,
+        );
+      };
+
+      it("says it couldn't connect", async () => {
+        await paired({});
+
+        expect(row("Kitchen").getByRole("status")).toHaveTextContent(
+          "Couldn't connect",
+        );
+      });
+
+      it("says nothing failed once the device connects by itself", async () => {
+        await paired({ connected: true });
+
+        expect(row("Kitchen").queryByRole("status")).toBeNull();
+      });
     });
   });
 });

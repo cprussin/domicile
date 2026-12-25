@@ -165,6 +165,8 @@ export type ScanJob = Job & {
   boxes: readonly Box[];
   /** Takes each page as it is made, and which sheet it is from, from 0. */
   onPage: (page: ScannedPage, sheet: number) => void;
+  /** Hears why a page was left as scanned rather than turned by its text. */
+  onUnturned: (error: unknown) => void;
 };
 
 /** What a run of scans came to. */
@@ -216,7 +218,7 @@ export const scanPages = async (job: ScanJob): Promise<Ran> => {
         } else {
           const turned =
             settings.turns === "text"
-              ? TURNED[await service.findUpright(page.path, dpi)]
+              ? await turnByText(job, page.path, dpi)
               : 0;
           onPage({ ...page, dpi, turned }, sheets);
         }
@@ -232,6 +234,23 @@ export const scanPages = async (job: ScanJob): Promise<Ran> => {
     return { canceled: scanned.kind === ScannedKind.Canceled, sheets };
   } finally {
     await service.finish();
+  }
+};
+
+/**
+ * The turn that puts a page's text upright. A page whose text can't be read
+ * stays as it is: its sheet has left the feeder.
+ */
+const turnByText = async (
+  { onUnturned, service }: ScanJob,
+  path: string,
+  dpi: number,
+): Promise<Turned> => {
+  try {
+    return TURNED[await service.findUpright(path, dpi)];
+  } catch (error) {
+    onUnturned(error);
+    return 0;
   }
 };
 

@@ -50,7 +50,7 @@ fullscreen and close it. In a tabbed group the title bars are the tabs.
   memory shows no picture, so resting on its tab does not load it. Once one
   card is open, moving to the next tab shows its card at once.
 - To keep tab cards to text, turn off **Show a picture of a hidden tab** on
-  the Shell page in Settings, or:
+  the **Appearance** page in Settings, or:
 
   ```json
   { "shell_options": { "windows": { "tabPictures": false } } }
@@ -118,6 +118,8 @@ To always float some app, add a rule in your
 [config module](CONFIGURE.md#a-config-module):
 
 ```tsx
+import { runManganese } from "@domicile-desktop/manganese";
+
 export const Shell = runManganese({
   floating: [{ app: "pinentry" }, { app: "^Slack$", title: "^Huddle" }],
 });

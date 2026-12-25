@@ -668,6 +668,11 @@ pub fn now() -> Taken {
     let seconds = unsafe { libc::time(std::ptr::null_mut()) };
     // SAFETY: all-zero is a valid `tm`, filled below.
     let mut local: libc::tm = unsafe { std::mem::zeroed() };
+    // `localtime_r` reads the time zone only once, so without this a
+    // traveler's screenshots would keep the last zone's time. `mktime` reads
+    // it every time, and is wanted for nothing else here.
+    // SAFETY: the pointer is to a live local, and the C library locks the zone.
+    unsafe { libc::mktime(&mut local) };
     // SAFETY: both pointers are to live locals.
     unsafe { libc::localtime_r(&seconds, &mut local) };
     Taken {

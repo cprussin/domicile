@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { arranged, dropped, stepped } from "./arrangement";
+import { arranged, dropped, rejoined, stepped } from "./arrangement";
 import type { Placement } from "./config-schema";
 import type { Monitor } from "./host";
 
@@ -92,6 +92,120 @@ describe("dropped", () => {
 
   it("puts a monitor of its own at 0, 0", () => {
     expect(dropped([A], 0, { x: 40, y: 90 })).toEqual([A]);
+  });
+});
+
+describe("rejoined", () => {
+  const FOUR_K: Monitor = { hdr: "off", mode: [3840, 2160], names: ["big"] };
+  const LEFT: Monitor = { hdr: "off", mode: [1920, 1080], names: ["left"] };
+  const RIGHT: Monitor = { hdr: "off", mode: [1920, 1080], names: ["right"] };
+  const plugged = [LEFT, FOUR_K, RIGHT];
+  const row: [Placement, Placement, Placement] = [
+    placement("left", { position: [0, 0] }),
+    placement("big", { position: [1920, 0] }),
+    placement("right", { position: [5760, 0] }),
+  ];
+  const [left, big, right] = row;
+
+  it("closes the gap beside a monitor that shrinks", () => {
+    expect(
+      rejoined(row, [left, { ...big, scale: 2 }, right], 1, plugged),
+    ).toEqual([
+      [0, 0],
+      [1920, 0],
+      [3840, 0],
+    ]);
+  });
+
+  it("makes room for a monitor that grows", () => {
+    const before: [Placement, Placement] = [
+      { ...big, position: [0, 0], scale: 2 },
+      { ...right, position: [1920, 0] },
+    ];
+    expect(
+      rejoined(before, [{ ...before[0], scale: 1 }, before[1]], 0, plugged),
+    ).toEqual([
+      [0, 0],
+      [3840, 0],
+    ]);
+  });
+
+  it("keeps monitors apart below one that shrinks", () => {
+    const before: [Placement, Placement, Placement] = [
+      { ...big, position: [0, 0] },
+      { ...left, position: [3840, 0] },
+      { ...right, position: [3000, 2160] },
+    ];
+    expect(
+      rejoined(
+        before,
+        [{ ...before[0], scale: 2 }, before[1], before[2]],
+        0,
+        plugged,
+      ),
+    ).toEqual([
+      [0, 0],
+      [1920, 0],
+      [3000, 1080],
+    ]);
+  });
+
+  it("closes the gap a monitor turned off leaves", () => {
+    expect(
+      rejoined(row, [left, { ...big, enabled: false }, right], 1, plugged),
+    ).toEqual([[0, 0], undefined, [1920, 0]]);
+  });
+
+  it("puts a monitor turned on beside the others, not over one", () => {
+    const after: [Placement, Placement, Placement] = [
+      left,
+      { ...big, position: [0, 0], scale: 2 },
+      { ...right, position: [1920, 0] },
+    ];
+    expect(
+      rejoined(
+        [after[0], { ...after[1], enabled: false }, after[2]],
+        after,
+        1,
+        plugged,
+      ),
+    ).toEqual([
+      [0, 0],
+      [0, 1080],
+      [1920, 0],
+    ]);
+  });
+
+  it("leaves monitors that still touch", () => {
+    expect(
+      rejoined(row, [left, big, { ...right, scale: 2 }], 2, plugged),
+    ).toBeUndefined();
+  });
+
+  it("leaves monitors that were already apart", () => {
+    const apart: [Placement, Placement] = [
+      left,
+      { ...big, position: [4000, 0] },
+    ];
+    expect(
+      rejoined(apart, [left, { ...apart[1], scale: 2 }], 1, plugged),
+    ).toBeUndefined();
+  });
+
+  it("leaves monitors whose size isn't known", () => {
+    expect(
+      rejoined(row, [left, { ...big, scale: 2 }, right], 1, [LEFT, FOUR_K]),
+    ).toBeUndefined();
+  });
+
+  it("leaves monitors the desktop places", () => {
+    const placed: [Placement, Placement] = [
+      placement("big"),
+      placement("right"),
+    ];
+    expect(
+      rejoined(placed, [{ ...placed[0], scale: 2 }, placed[1]], 0, plugged),
+    ).toBeUndefined();
   });
 });
 

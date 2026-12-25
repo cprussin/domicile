@@ -1,4 +1,5 @@
 import { describe, expect, it, jest } from "bun:test";
+import { ClockOptionsContext } from "@domicile-desktop/manganese-bar-module-clock/clock-options";
 import { act, render, screen } from "@testing-library/react";
 
 import { LockClock } from "./LockClock";
@@ -11,6 +12,21 @@ describe("LockClock", () => {
 
     expect(screen.getByText("08:03")).toBeVisible();
     expect(screen.getByText("Wednesday, September 16")).toBeVisible();
+  });
+
+  it.each([
+    [0, "12:03"],
+    [8, "8:03"],
+    [12, "12:03"],
+    [20, "8:03"],
+  ])("reads hour %i as %s on a 12-hour clock", (hour, read) => {
+    render(
+      <ClockOptionsContext value={{ format: "12h", seconds: true }}>
+        <LockClock locked now={() => new Date(2026, 8, 16, hour, 3, 40)} />
+      </ClockOptionsContext>,
+    );
+
+    expect(screen.getByText(read)).toBeVisible();
   });
 
   it("stops while unlocked, and reads the time afresh on locking", () => {

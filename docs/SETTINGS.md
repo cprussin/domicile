@@ -2,8 +2,10 @@
 
 Every desktop has a Settings app. `domicile-settings`, or **Settings** in the
 launcher, opens it in an app window. `domicile-settings <page>` opens it on a
-page, by its name in kebab case: `privacy`, `site-data`, `advanced`. So
-does `domicile open domicile://settings/<page>`. It is an app module
+page, and so does `domicile open domicile://settings/<page>`: `appearance`,
+`displays`, `keyboard`, `touchpad`, `power`, `apps`, `profiles`, `privacy`,
+`permissions`, `site-data`, `extensions`, `agents`, `advanced`, `flags`, or
+`shell` for Desktop options. It is an app module
 ([APP-MODULES.md](architecture/APP-MODULES.md)), not an extension, so it is
 not in the Extensions page or any extension list.
 
@@ -93,7 +95,7 @@ not in the Extensions page or any extension list.
 | JSON config, writable | edit | edit |
 | JSON config, read-only (for example, home-manager's link into the Nix store) | temporary changes | show |
 | Module config (`.ts`, `.js`) | temporary changes over the JSON it evaluated to | edit |
-| No config file | temporary changes over the defaults | nothing to show |
+| No config file | edit: the first change creates `domicile.json` | nothing to show |
 | Shell that is a file | | edit, or show if read-only |
 | Shell that is a package | | nothing to show |
 
@@ -223,6 +225,8 @@ and Advanced has **Run setup again**.
   `$XDG_STATE_HOME/domicile/setup-pending` is there until then. A config
   Settings can't write, such as one from Nix or a config module, never opens it.
 - **Skip:** every screen has it. Answers given so far stay.
+- **History still coming over:** at a first login, setup closes once the import
+  is done, and stays open to say why one failed.
 - **A config Settings can't write** gets no questions: setup says the config
   sets the desktop up already.
 - **The tour:** where the shell lists a `tour` command

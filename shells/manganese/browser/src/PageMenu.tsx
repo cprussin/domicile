@@ -2,9 +2,11 @@ import type { AppMenuEntry } from "@domicile-desktop/sdk/app-menu";
 import { ContextMenu } from "@domicile-desktop/sdk-component-library/ContextMenu";
 import { Fragment } from "react";
 import { css } from "../styled-system/css";
+import { AgentMenu, AgentMenuEntries, AgentMenuItem } from "./AgentMenu";
 import { AppMenuEntries } from "./AppMenuBar";
 
 import type { PageMenuItem } from "./page-menu";
+import { agentPageMenu } from "./page-menu";
 
 type Props = {
   /** Where the click was, in the viewport's CSS pixels. */
@@ -80,3 +82,38 @@ const keyOf = (item: PageMenuItem): string =>
 
 /** A misspelled word's suggestions stand out from the commands below them. */
 const suggestionStyles = css({ fontWeight: "semibold" });
+
+type AgentProps = Omit<Props, "at"> & {
+  /** Where the click was, in CSS pixels from the page's top left. */
+  at: { x: number; y: number };
+};
+
+/** {@link PageMenu} for an agent's right click. See `AgentMenu`. */
+export const AgentPageMenu = ({
+  at,
+  extensionItems,
+  items,
+  onChoose,
+  onChooseExtensionItem,
+  onClose,
+}: AgentProps) => (
+  <AgentMenu at={at} label="Page" onClose={onClose}>
+    {agentPageMenu(items)
+      .flat()
+      .map((item) => (
+        <AgentMenuItem
+          disabled={item.disabled}
+          key={keyOf(item)}
+          onClick={() => {
+            onChoose(item);
+          }}
+        >
+          {item.label}
+        </AgentMenuItem>
+      ))}
+    <AgentMenuEntries
+      entries={extensionItems}
+      onChoose={onChooseExtensionItem}
+    />
+  </AgentMenu>
+);

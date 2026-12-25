@@ -9,16 +9,32 @@
 use std::collections::BTreeMap;
 
 use domicile_config::{Config, Keymap};
+use smithay::input::keyboard::xkb;
 
 use crate::keymap::{Keyboard, UnknownLayout};
 
 /// Every keysym `keymap` can type, mapped to every key it is on, lowest first.
+/// A letter, digit or symbol it cannot type is on its keys of a plain `us`
+/// keyboard, so `Meta+l` works on a layout with no Latin letters.
 ///
 /// Compiles the keymap itself because this runs before the compositor state,
 /// which owns the seat's keymap, exists. The same keymap always compiles the
 /// same.
 pub fn keys(keymap: &Keymap) -> Result<BTreeMap<String, Vec<u32>>, UnknownLayout> {
-    Keyboard::compiled(keymap).map(|keyboard| keyboard.keys())
+    let typed = Keyboard::compiled(keymap)?.keys();
+    let on_us = Keyboard::compiled(&Keymap::default())?.keys();
+    Ok(on_us
+        .into_iter()
+        .filter(|(name, _)| is_ascii_character(name))
+        .chain(typed)
+        .collect())
+}
+
+/// Whether the keysym named `name` types a printable ASCII character. The rest
+/// of a keyboard, such as Caps Lock, is where the config's options put it.
+fn is_ascii_character(name: &str) -> bool {
+    let typed = xkb::keysym_to_utf32(xkb::keysym_from_name(name, xkb::KEYSYM_NO_FLAGS));
+    char::from_u32(typed).is_some_and(|character| character.is_ascii_graphic())
 }
 
 /// The config's `shell_options` as JSON text. The compositor does not read
@@ -31,9 +47,12 @@ pub fn options(config: &Config) -> String {
 mod tests {
     use super::*;
 
-    /// Evdev codes for `Escape` and `p`. On `dvp`, the `p` key types `l`.
+    /// Evdev codes. On `dvp`, the `p` key types `l`.
     const KEY_ESC: u32 = 1;
+    const KEY_4: u32 = 5;
     const KEY_P: u32 = 25;
+    const KEY_LEFTBRACE: u32 = 26;
+    const KEY_L: u32 = 38;
 
     fn parsed(text: &str) -> Config {
         Config::parse(text).expect("the fixtures are configs a desk could run")
@@ -50,6 +69,35 @@ mod tests {
         .expect("the layout compiles");
         assert_eq!(keys.get("l"), Some(&vec![KEY_P]));
         assert_eq!(keys.get("Escape"), Some(&vec![KEY_ESC]));
+    }
+
+    #[test]
+    fn a_layout_without_latin_letters_keeps_a_us_keyboards_shortcuts() {
+        // `ru` types `д` on the `l` key, and no bracket on any.
+        let keys = keys(
+            &parsed(r#"{ "input": { "keyboard": { "xkb_layout": "ru" } } }"#)
+                .input
+                .keyboard
+                .keymaps()[0],
+        )
+        .expect("the layout compiles");
+        assert_eq!(keys.get("l"), Some(&vec![KEY_L]));
+        assert_eq!(keys.get("bracketleft"), Some(&vec![KEY_LEFTBRACE]));
+        assert_eq!(keys.get("Cyrillic_de"), Some(&vec![KEY_L]));
+        // A keysym the layout does type stays where it is.
+        assert_eq!(keys.get("semicolon"), Some(&vec![KEY_4]));
+    }
+
+    #[test]
+    fn a_key_an_option_takes_away_stays_gone() {
+        let keys = keys(
+            &parsed(r#"{ "input": { "keyboard": { "xkb_options": ["caps:escape"] } } }"#)
+                .input
+                .keyboard
+                .keymaps()[0],
+        )
+        .expect("the layout compiles");
+        assert_eq!(keys.get("Caps_Lock"), None);
     }
 
     #[test]

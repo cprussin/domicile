@@ -174,6 +174,53 @@ pub const KNOWN: &str = r#"{
     { "scheme": "app", "privileges": ["standard", "secure"] },
     { "scheme": "plugin", "privileges": ["standard", "secure"] },
     { "scheme": "theme", "privileges": ["standard", "secure", "corsEnabled"] }
+  ],
+  "obsidian": [
+    { "scheme": "app", "privileges": ["standard", "secure", "corsEnabled", "supportFetchAPI"] }
+  ],
+  "signal-desktop": [
+    { "scheme": "asset", "privileges": ["corsEnabled"] },
+    { "scheme": "attachment", "privileges": ["standard", "corsEnabled", "supportFetchAPI"] }
+  ],
+  "@joplin/app-desktop": [
+    { "scheme": "joplin-content", "privileges": ["standard", "secure", "corsEnabled", "supportFetchAPI"] },
+    { "scheme": "joplin-plugin", "privileges": ["standard", "secure"] }
+  ],
+  "@affine/electron": [
+    { "scheme": "assets", "privileges": ["standard", "secure", "corsEnabled", "supportFetchAPI"] }
+  ],
+  "equibop": [
+    { "scheme": "equibop", "privileges": ["standard", "secure", "corsEnabled", "supportFetchAPI"] }
+  ],
+  "ente": [
+    { "scheme": "ente", "privileges": ["standard", "secure", "corsEnabled", "supportFetchAPI"] },
+    { "scheme": "stream", "privileges": ["corsEnabled", "supportFetchAPI"] }
+  ],
+  "legcord": [
+    { "scheme": "legcord", "privileges": ["standard", "secure", "bypassCSP", "corsEnabled", "supportFetchAPI"] }
+  ],
+  "electron-mail": [
+    { "scheme": "webclient", "privileges": ["standard", "secure", "corsEnabled", "supportFetchAPI"] },
+    { "scheme": "web-data-url", "privileges": ["standard"] }
+  ],
+  "rambox": [
+    { "scheme": "crx", "privileges": ["bypassCSP"] },
+    { "scheme": "rambox", "privileges": ["standard", "secure"] },
+    { "scheme": "rambox-sound", "privileges": ["standard", "secure", "supportFetchAPI"] }
+  ],
+  "hydralauncher": [
+    { "scheme": "local", "privileges": ["corsEnabled", "supportFetchAPI"] },
+    { "scheme": "gradient", "privileges": ["corsEnabled", "supportFetchAPI"] }
+  ],
+  "@opencode/desktop": [
+    { "scheme": "oc-preview", "privileges": ["standard", "secure", "corsEnabled", "supportFetchAPI"] },
+    { "scheme": "oc", "privileges": ["standard", "secure", "corsEnabled", "supportFetchAPI"] }
+  ],
+  "@filen/desktop": [
+    { "scheme": "filendesktop", "privileges": ["standard", "secure", "corsEnabled", "supportFetchAPI"] }
+  ],
+  "r2modman": [
+    { "scheme": "public", "privileges": ["standard", "secure", "supportFetchAPI"] }
   ]
 }"#;
 

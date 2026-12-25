@@ -1,7 +1,12 @@
 import type { Box } from "@domicile-desktop/sdk/desktop/windows";
 import { useKeyboardWhile } from "@domicile-desktop/showcase-kit/desk";
 import type { Found } from "@domicile-desktop/showcase-kit/finder";
-import { FoundKind, useFinder } from "@domicile-desktop/showcase-kit/finder";
+import {
+  FoundKind,
+  isPrivateResult,
+  useFinder,
+} from "@domicile-desktop/showcase-kit/finder";
+import { privateMark } from "@domicile-desktop/showcase-kit/private-mark";
 import { useEffect, useRef, useState } from "react";
 
 import type { Command } from "./command";
@@ -22,6 +27,7 @@ type Line = {
   label: string;
   detail: string;
   kind: string;
+  isPrivate: boolean;
   run: () => void;
 };
 
@@ -45,6 +51,7 @@ export const Prompt = ({ box, onCommand, onDone, onSplit }: Props) => {
       : PHRASES.filter((phrase) => phrase.startsWith(typed))
     ).map((phrase) => ({
       detail: "",
+      isPrivate: false,
       key: phrase,
       kind: "command",
       label: phrase,
@@ -59,6 +66,7 @@ export const Prompt = ({ box, onCommand, onDone, onSplit }: Props) => {
     })),
     ...results.map((result) => ({
       ...described(result),
+      isPrivate: isPrivateResult(result),
       key: result.key,
       label: result.label,
       run: () => {
@@ -126,6 +134,7 @@ export const Prompt = ({ box, onCommand, onDone, onSplit }: Props) => {
         <div className="lines" role="listbox">
           {lines.slice(first, first + LINES).map((line, index) => (
             <button
+              {...privateMark(line.isPrivate)}
               aria-selected={first + index === picked}
               key={line.key}
               onClick={line.run}

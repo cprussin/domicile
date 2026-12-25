@@ -125,7 +125,8 @@ each mode, and `cursor_hide_after_ms`:
   and `cursor_hide_when_typing: true` hides it while you type. Moving it shows
   it again.
 - The desktop itself draws its text in Inter. Pick another installed face with
-  the manganese shell's `font` option.
+  **Desktop font** on Settings' **Appearance** page, or
+  `{ "shell_options": { "font": "DejaVu Serif" } }`.
 
 ## Dark sites
 

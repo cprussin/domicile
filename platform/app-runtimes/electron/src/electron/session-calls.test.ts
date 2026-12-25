@@ -185,6 +185,26 @@ describe(createSessionCalls, () => {
     ]);
   });
 
+  it("clears the storages it knows, whatever else the app names", async () => {
+    const { calls, sent } = setUp();
+    const session = calls.forSession("");
+
+    const cleared = session.clearStorageData({
+      storages: ["appcache", "Cookies", "localstorage"],
+    });
+    calls.hear({ call: 1, result: null, type: "session_result" });
+    await cleared;
+    // Nothing named is not everything.
+    await session.clearStorageData({ storages: ["appcache"] });
+
+    expect(sent).toMatchObject([
+      {
+        method: "clear_storage_data",
+        storages: ["cookies", "localstorage"],
+      },
+    ]);
+  });
+
   it("clears what Electron's clearData, clearAuthCache and clearCodeCaches name", async () => {
     const { calls, sent } = setUp();
     const session = calls.forSession("persist:a");

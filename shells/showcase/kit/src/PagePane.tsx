@@ -19,8 +19,10 @@ import { usePageKeys, useShownPageMenu } from "./page-commands";
 import { problemWords } from "./page-problem";
 import type { PageState } from "./page-state";
 import { usePageState } from "./page-state";
+import { privateMark } from "./private-mark";
 import { QuestionForm } from "./QuestionForm";
 import { ShownMenuList } from "./ShownMenuList";
+import { useKeyboardBack } from "./useKeyboardBack";
 import { usePageQuestion } from "./usePageQuestion";
 
 type Props = {
@@ -49,7 +51,7 @@ export const PagePane = ({
   const page = usePageState(view);
   const problem = usePageProblem(view);
   const question = usePageQuestion(window.ref, view);
-  const menu = useShownPageMenu(view);
+  const menu = useShownPageMenu(view, window.page);
   const [finding, setFinding] = useState(false);
   // A stand-in for the engine's element, as on the website, has no answer yet
   // as it mounts.
@@ -57,6 +59,11 @@ export const PagePane = ({
     onFullscreen(now === true);
   });
   useAppWindowState(useDomicile(), window.ref, fullscreen, onFullscreen);
+  useKeyboardBack(
+    window.id,
+    menu !== undefined || question !== undefined,
+    seen,
+  );
   usePageKeys(view, (command) => {
     if (command === BrowserCommand.Find) {
       setFinding(true);
@@ -64,12 +71,15 @@ export const PagePane = ({
       page.askForAddress();
     }
   });
+  const mark = privateMark(window.isPrivate);
   return (
     <>
       {window.page.isApp || fullscreen ? undefined : (
-        <div data-toolbar="">{toolbar(page)}</div>
+        <div {...mark} data-toolbar="">
+          {toolbar(page)}
+        </div>
       )}
-      <div data-page="">
+      <div {...mark} data-page="">
         <PageView
           onView={setView}
           resizing={resizing}

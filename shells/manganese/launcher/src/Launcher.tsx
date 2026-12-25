@@ -298,9 +298,9 @@ const Query = ({
   const [query, setQuery] = useState(
     `${fromPrivate ? `${PRIVATE_TAG} ` : ""}${line}`,
   );
-  // The requested highlight index. `highlightIn` clamps it to the current
-  // list.
-  const [stepped, setStepped] = useState(0);
+  // The key of the row walked to, or `undefined` for the first. A key, as
+  // files found late, or while the home is indexed, move the rows.
+  const [stepped, setStepped] = useState<string | undefined>(undefined);
 
   const found = useFound(search, query);
   const offered = useFoundApps(searchApps, query, opening);
@@ -317,11 +317,18 @@ const Query = ({
       ),
     [found.files, offered.apps, offered.bookmarks, profiles, query, windows],
   );
-  // The windows listed and the files found, which `!t` leaves out.
-  const matched =
-    choices.filter((choice) => choice.kind === ChoiceKind.Window).length +
-    (offersPages(query) ? 0 : found.matched);
-  const highlighted = highlightIn(choices.length, stepped);
+  const matched = matchedIn(choices, found.matched);
+  const highlighted = highlightIn(
+    choices.length,
+    Math.max(
+      choices.findIndex((choice) => keyOf(choice) === stepped),
+      0,
+    ),
+  );
+  const stepTo = (at: number) => {
+    const choice = choices[at];
+    setStepped(choice === undefined ? undefined : keyOf(choice));
+  };
   const chosen = highlighted === undefined ? undefined : choices[highlighted];
   // The previewed row: the highlighted one once it has settled, else the
   // previous one. Settles by key, since a choice is a new object per search.
@@ -358,7 +365,7 @@ const Query = ({
       choice.kind === ChoiceKind.ProfileTag
     ) {
       setQuery(choice.line);
-      setStepped(0);
+      setStepped(undefined);
     } else if (choice.kind === ChoiceKind.File && !openWith) {
       const { path } = choice.row;
       opens(path).then(
@@ -378,7 +385,10 @@ const Query = ({
 
   // Not while it closes, when the press that closed it may be going to a window
   // on another screen.
-  useEffect(() => (open ? keepKeyboardIn(mounted(box)) : undefined), [open]);
+  useEffect(
+    () => (open ? keepKeyboardIn(mounted(box), mounted(pane)) : undefined),
+    [open],
+  );
   useEffect(() => scrollOnWheel(mounted(pane)), []);
 
   return (
@@ -396,7 +406,7 @@ const Query = ({
           onChange={(event) => {
             setQuery(event.target.value);
             // Reset, since the old index refers to the previous list.
-            setStepped(0);
+            setStepped(undefined);
           }}
           onKeyDown={(event) => {
             if (event.key === "Enter" && chosen !== undefined) {
@@ -417,17 +427,19 @@ const Query = ({
               }
             }
           }}
-          onStep={setStepped}
+          onStep={stepTo}
           placeholder={hint}
           prefixIcon={<MagnifyingGlassIcon size={ICON_SIZE} />}
           ref={box}
           scroller={results}
           size="lg"
-          // Match count, like a find bar's.
+          // Match count, like a find bar's. None over rows that only search.
           suffixIcon={
-            <span aria-hidden="true" className={countStyles}>
-              {`${matched.toString()} matched`}
-            </span>
+            matched > 0 && (
+              <span aria-hidden="true" className={countStyles}>
+                {`${matched.toString()} matched`}
+              </span>
+            )
           }
           value={query}
         />
@@ -447,7 +459,7 @@ const Query = ({
             onChoose={(choice) => {
               choose(choice, false);
             }}
-            onHighlight={setStepped}
+            onHighlight={stepTo}
           >
             {(choice) => (
               <ChoiceRow choice={choice} learned={learned} query={query} />
@@ -472,6 +484,18 @@ const Query = ({
   );
 };
 
+/**
+ * How many apps, bookmarks, windows and files the query matched. `files` is
+ * how many files the host found, and it sends only the first of them.
+ */
+const matchedIn = (choices: readonly Choice[], files: number): number =>
+  choices.filter(
+    ({ kind }) =>
+      kind === ChoiceKind.App ||
+      kind === ChoiceKind.Bookmark ||
+      kind === ChoiceKind.Window,
+  ).length + (choices.some(({ kind }) => kind === ChoiceKind.File) ? files : 0);
+
 /** A ref's element, which must be mounted (as it is inside an effect). */
 const mounted = <T,>(ref: RefObject<T | null>): T => {
   if (ref.current === null) {
@@ -482,12 +506,16 @@ const mounted = <T,>(ref: RefObject<T | null>): T => {
 
 /**
  * Keep focus in `box`: block focus changes from presses anywhere in the
- * document, and reclaim it from a focused preview page. Returns a cleanup.
+ * document, and reclaim it from a preview in `pane`: a page, a PDF's frame or a
+ * song's player, which take it on a press all the same. Returns a cleanup.
  *
  * Listens on the document because the dialog's title and footer are outside
  * the panel.
  */
-const keepKeyboardIn = (box: HTMLInputElement): (() => void) => {
+const keepKeyboardIn = (
+  box: HTMLInputElement,
+  pane: HTMLElement,
+): (() => void) => {
   const document = box.ownerDocument;
   const stayPut = (event: MouseEvent) => {
     if (event.target !== box) {
@@ -497,11 +525,31 @@ const keepKeyboardIn = (box: HTMLInputElement): (() => void) => {
   const takeBack = () => {
     box.focus();
   };
+  // A frame that takes the focus fires no `focusin`, only the window's `blur`.
+  // Taken back after it: during it, the box looks focused but the engine still
+  // sends the keys to the frame.
+  const waiting = new Set<ReturnType<typeof setTimeout>>();
+  const takeBackFromFrame = () => {
+    const wait = setTimeout(() => {
+      waiting.delete(wait);
+      if (pane.contains(document.activeElement)) {
+        takeBack();
+      }
+    }, 0);
+    waiting.add(wait);
+  };
   document.addEventListener("mousedown", stayPut);
   document.addEventListener(WEBVIEW_GUEST_FOCUS_EVENT, takeBack);
+  pane.addEventListener("focusin", takeBack);
+  globalThis.addEventListener("blur", takeBackFromFrame);
   return () => {
     document.removeEventListener("mousedown", stayPut);
     document.removeEventListener(WEBVIEW_GUEST_FOCUS_EVENT, takeBack);
+    pane.removeEventListener("focusin", takeBack);
+    globalThis.removeEventListener("blur", takeBackFromFrame);
+    for (const wait of waiting) {
+      clearTimeout(wait);
+    }
   };
 };
 
@@ -1494,7 +1542,7 @@ const appNoteStyles = vstack({
 
 // Break anywhere, since paths have no spaces to wrap at.
 const commandStyles = css({
-  color: "textTertiary",
+  color: "textFaint",
   fontFamily: "mono",
   wordBreak: "break-all",
 });

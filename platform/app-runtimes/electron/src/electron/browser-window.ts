@@ -34,6 +34,7 @@ import type { MessagePortMain } from "./message-port-main.ts";
 import { createPagePorts } from "./message-port-main.ts";
 import type { NativeImage } from "./native-image.ts";
 import {
+  ABORTED,
   ASKS_BEFORE_NAVIGATING,
   asksBeforeNavigating,
   loadError,
@@ -300,6 +301,10 @@ const BLANK_PAGE = "about:blank";
 
 /** ERR_FAILED: what Electron rejects a load with that stopped with no page. */
 const FAILED = -2;
+
+/** Whether the app's `asked` is the address the engine names `url`. */
+const isSameUrl = (asked: string, url: string) =>
+  asked === url || (URL.canParse(asked) && new URL(asked).href === url);
 
 /** A load the app started, and whether the engine started its navigation. */
 type PendingLoad = {
@@ -1038,7 +1043,18 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     readonly isLoadingMainFrame = () => this.isLoading();
     readonly isWaitingForResponse = () => this.#state?.waiting ?? false;
     readonly isCrashed = () => this.#state?.crashed ?? false;
-    readonly reload = () => this.owner.loadURL(this.owner.url);
+    /**
+     * Loads the page again. The engine takes a load of the page's own address
+     * with a `#` as a move within the page, so it reloads that one instead.
+     */
+    readonly reload = () => {
+      if (this.owner.url.includes("#")) {
+        this.reloadIgnoringCache();
+        return Promise.resolve();
+      } else {
+        return this.owner.loadURL(this.owner.url);
+      }
+    };
     // A workspace is DevTools', which the desktop doesn't give apps.
     readonly addWorkSpace = (_path: string) => undefined;
     readonly removeWorkSpace = (_path: string) => undefined;
@@ -1755,9 +1771,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         case "frame_created":
         case "will_prevent_unload": {
           if (event.type === "navigation_started" && event.main_frame) {
-            for (const load of this.#loads) {
-              load.started = true;
-            }
+            this.#navigationStarted(event.url, event.same_document);
           }
           takeNavigation(
             {
@@ -1820,6 +1834,28 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
           }
           break;
         }
+      }
+    };
+
+    /**
+     * The main frame started for `url`. A load that had started for another
+     * is replaced, as in Electron, unless this only moves in its document.
+     */
+    readonly #navigationStarted = (url: string, sameDocument: boolean) => {
+      if (!sameDocument) {
+        const replaced = this.#loads.filter(
+          (load) => load.started && !isSameUrl(load.url, url),
+        );
+        this.#loads = this.#loads.filter((load) => !replaced.includes(load));
+        for (const load of replaced) {
+          load.reject(loadError(ABORTED, "ERR_ABORTED", url));
+        }
+      }
+      const own = this.#loads.filter((load) => isSameUrl(load.url, url));
+      // One no load asked for may be a load's still, at an address the engine
+      // wrote its own way.
+      for (const load of own.length === 0 ? this.#loads : own) {
+        load.started = true;
       }
     };
 
@@ -2713,12 +2749,18 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         this.#state.minimized ||
         this.#state.fullscreen
       );
+    /** Shows a window the app hid, minimized, as Electron's. */
     readonly minimize = () => {
       this.#ask({ ...this.#wants, minimized: true });
+      this.#setHidden(false);
     };
-    /** Electron's restores a minimized window as it maximizes it. */
+    /**
+     * Shows a window the app hid, maximized, without focusing it. Electron's
+     * restores a minimized window as it maximizes it.
+     */
     readonly maximize = () => {
       this.#ask({ ...this.#wants, maximized: true, minimized: false });
+      this.#setHidden(false);
     };
     readonly unmaximize = () => {
       this.#ask({ ...this.#wants, maximized: false });
@@ -3281,7 +3323,37 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     };
     readonly blurWebView = () => undefined;
 
-    readonly reload = () => this.webContents.reload();
+    // The page's own methods Electron's window forwards, most undocumented.
+    readonly closeDevTools: WebContents["closeDevTools"] = (...args) =>
+      this.webContents.closeDevTools(...args);
+    readonly getBackgroundThrottling: WebContents["getBackgroundThrottling"] = (
+      ...args
+    ) => this.webContents.getBackgroundThrottling(...args);
+    readonly getURL: WebContents["getURL"] = (...args) =>
+      this.webContents.getURL(...args);
+    readonly inspectElement: WebContents["inspectElement"] = (...args) =>
+      this.webContents.inspectElement(...args);
+    readonly inspectServiceWorker: WebContents["inspectServiceWorker"] = (
+      ...args
+    ) => this.webContents.inspectServiceWorker(...args);
+    readonly inspectSharedWorker: WebContents["inspectSharedWorker"] = (
+      ...args
+    ) => this.webContents.inspectSharedWorker(...args);
+    readonly isDevToolsFocused: WebContents["isDevToolsFocused"] = (...args) =>
+      this.webContents.isDevToolsFocused(...args);
+    readonly isDevToolsOpened: WebContents["isDevToolsOpened"] = (...args) =>
+      this.webContents.isDevToolsOpened(...args);
+    readonly openDevTools: WebContents["openDevTools"] = (...args) =>
+      this.webContents.openDevTools(...args);
+    readonly reload: WebContents["reload"] = (...args) =>
+      this.webContents.reload(...args);
+    readonly send: WebContents["send"] = (...args) =>
+      this.webContents.send(...args);
+    readonly setBackgroundThrottling: WebContents["setBackgroundThrottling"] = (
+      ...args
+    ) => this.webContents.setBackgroundThrottling(...args);
+    readonly toggleDevTools: WebContents["toggleDevTools"] = (...args) =>
+      this.webContents.toggleDevTools(...args);
 
     readonly setBrowserView = (view: BrowserView | null) => {
       for (const held of this.getBrowserViews()) {

@@ -1,9 +1,11 @@
 import type { Found } from "@domicile-desktop/showcase-kit/finder";
 import {
   FoundKind,
+  isPrivateResult,
   useFinder,
   useFinderElements,
 } from "@domicile-desktop/showcase-kit/finder";
+import { privateMark } from "@domicile-desktop/showcase-kit/private-mark";
 import { useState } from "react";
 
 import type { Place } from "./kept-sheet";
@@ -18,7 +20,13 @@ type Props = {
   onDone: () => void;
 };
 
-type Line = { key: string; label: string; detail: string; run: () => void };
+type Line = {
+  key: string;
+  label: string;
+  detail: string;
+  isPrivate?: boolean;
+  run: () => void;
+};
 
 /** Goes to a place, a square or a window, or opens an app or a page. */
 export const GoBox = ({ onDone, onGo, places, squareOf }: Props) => {
@@ -53,6 +61,7 @@ export const GoBox = ({ onDone, onGo, places, squareOf }: Props) => {
       })),
     ...results.map((result) => ({
       detail: detailOf(result, squareOf),
+      isPrivate: isPrivateResult(result),
       key: result.key,
       label: result.label,
       run: () => {
@@ -92,8 +101,9 @@ export const GoBox = ({ onDone, onGo, places, squareOf }: Props) => {
         value={query}
       />
       <div className="found" ref={list} role="listbox">
-        {lines.map(({ detail, key, label, run }, at) => (
+        {lines.map(({ detail, isPrivate, key, label, run }, at) => (
           <button
+            {...privateMark(isPrivate)}
             aria-selected={at === picked}
             key={key}
             onClick={run}

@@ -48,3 +48,14 @@ describe("the <app> element's events", () => {
     ]);
   });
 });
+
+describe("the <app> element's properties", () => {
+  // tsc checks this: the engine reflects each one, and happy-dom none.
+  it("are typed as the engine's", () => {
+    const app = document.createElement("app");
+    Object.assign(app, { frame: 3, resizing: false });
+    const { frame, resizing }: { frame: number; resizing: boolean } = app;
+
+    expect({ frame, resizing }).toEqual({ frame: 3, resizing: false });
+  });
+});

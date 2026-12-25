@@ -46,8 +46,8 @@ export const Field = {
 
 export type Field = ReturnType<(typeof Field)[keyof typeof Field]>;
 
-/** A button besides the one that answers yes. */
-export type OtherAnswer = { label: string; run: () => void };
+/** A button besides the one that answers yes, given each field's value too. */
+export type OtherAnswer = { label: string; run: (values: Values) => void };
 
 export type Question = {
   title: string;
@@ -59,8 +59,8 @@ export type Question = {
   yes: { label: string; run: (values: Values) => void };
   /** The rest, the one that dismisses it first. */
   others: readonly OtherAnswer[];
-  /** What Escape does. */
-  dismiss: () => void;
+  /** What Escape does, given each field's value. */
+  dismiss: (values: Values) => void;
 };
 
 export type Values = Readonly<Record<string, string>>;

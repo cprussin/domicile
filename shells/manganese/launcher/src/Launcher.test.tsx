@@ -221,6 +221,7 @@ const launcher = (
   windows: readonly OpenWindow[] = [],
   line = "",
   hint: string | undefined = undefined,
+  search = searching(files, indexing),
 ) => {
   previewed.length = 0;
   const launched: Launch[] = [];
@@ -244,7 +245,7 @@ const launcher = (
       preview={previewing}
       profiles={profiles}
       screen={SCREEN}
-      search={searching(files, indexing)}
+      search={search}
       searchApps={searchingApps(apps, bookmarks)}
       settle={settle}
       windows={windows}
@@ -1228,6 +1229,44 @@ describe("Launcher", () => {
     expect(panel.launched).toStrictEqual([Launch.Opened("Notes/today.org")]);
   });
 
+  it("keeps the row the arrow keys walked to as files are found above it", async () => {
+    // The host answers late, and again while it indexes the home.
+    const asked: ((files: string[]) => void)[] = [];
+    using panel = launcher(
+      [],
+      false,
+      [PAINT],
+      [],
+      false,
+      new Map(),
+      AT_ONCE,
+      [],
+      [],
+      "",
+      undefined,
+      () =>
+        new Promise((resolve) => {
+          asked.push((files) => {
+            resolve({ files, indexing: false, matched: files.length });
+          });
+        }),
+    );
+    await panel.user.type(panel.box(), "paint");
+    await panel.user.keyboard("{ArrowDown}");
+    await highlighted("Search for paint");
+
+    await act(async () => {
+      asked.at(-1)?.(["paint.txt"]);
+      await Promise.resolve();
+    });
+
+    await highlighted("Search for paint");
+    await panel.user.keyboard("{Enter}");
+    expect(panel.launched).toStrictEqual([
+      Launch.Browsed("https://google.com/search?q=paint", false),
+    ]);
+  });
+
   it("highlights the first row as it opens", async () => {
     using panel = launcher();
     await panel.rows();
@@ -1298,6 +1337,28 @@ describe("Launcher", () => {
     ]);
   });
 
+  it("counts the apps and bookmarks it lists", async () => {
+    using panel = launcher(
+      ["editor.txt"],
+      false,
+      [EDITOR],
+      [{ ...MAIL, name: "Mail for the editor" }],
+    );
+
+    await panel.user.type(panel.box(), "editor");
+
+    expect(await screen.findByText("3 matched")).toBeVisible();
+  });
+
+  it("shows no count over rows that only search the web", async () => {
+    using panel = launcher();
+
+    await panel.user.type(panel.box(), "!g notes");
+
+    expect(await panel.rows()).toStrictEqual(["Search for notes on Google"]);
+    expect(screen.queryByText(/matched$/)).toBeNull();
+  });
+
   it("counts how much of the home is still answering", async () => {
     // The match count shows in the box.
     using panel = launcher();
@@ -1352,6 +1413,45 @@ describe("Launcher", () => {
       );
 
       expect(panel.box()).toHaveFocus();
+    });
+
+    it("gives the keyboard back to the box when a song's player takes it", async () => {
+      using panel = launcher(["Music/song.flac"]);
+
+      await panel.user.type(panel.box(), "song");
+      const player = await within(previewPane()).findByLabelText(
+        "Play song.flac",
+      );
+      act(() => {
+        player.focus();
+      });
+
+      expect(panel.box()).toHaveFocus();
+    });
+
+    it("gives the keyboard back to the box when a PDF takes it", async () => {
+      using panel = launcher(["report.pdf"]);
+
+      await panel.user.type(panel.box(), "report");
+      const pdf = await within(previewPane()).findByTitle("report.pdf");
+      // The engine fires no `focusin` for a frame, only the window's `blur`.
+      act(() => {
+        pdf.addEventListener("focusin", (event) => {
+          event.stopPropagation();
+        });
+        pdf.tabIndex = -1;
+        pdf.focus();
+      });
+      expect(pdf).toHaveFocus();
+      act(() => {
+        globalThis.dispatchEvent(new Event("blur"));
+      });
+      // Focus moved during the `blur` leaves the keys going to the frame.
+      expect(pdf).toHaveFocus();
+
+      await waitFor(() => {
+        expect(panel.box()).toHaveFocus();
+      });
     });
 
     it("lets a page have the keyboard while it closes", () => {

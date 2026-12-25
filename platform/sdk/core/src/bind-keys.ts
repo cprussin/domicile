@@ -31,6 +31,7 @@ import {
 } from "./gesture-binding";
 import type { KeyAction, OneKeyAction } from "./key-action";
 import { KeyActionKind } from "./key-action";
+import { keybindingMistakes } from "./keybinding-mistakes";
 import { logger } from "./logger";
 import type { KeybindingsByMode, ShellKeybindings } from "./own-keybindings";
 import { inhibitedChords, ownKeybindings } from "./own-keybindings";
@@ -89,6 +90,8 @@ export type KeyHandlers = {
   onModeChanged: (mode: string) => void;
   /** The page cannot hear `domicile send-shell`. Logs by default. */
   report?: (error: SystemError) => void;
+  /** A binding runs nothing, where it is and why. Logs by default. */
+  reportMistake?: (mistake: string) => void;
   /** A pressed binding's command was not run, and why. Logs by default. */
   reportRefusal?: (why: string) => void;
 };
@@ -121,8 +124,8 @@ export type KeyDesktop = {
  *   unknown mode falls back to `default` and is reported.
  *
  * @throws for an invalid chord or gesture (see `ownKeybindings`), before anything is
- *   grabbed. A keysym the layout cannot type is logged, so the other keys
- *   still work.
+ *   grabbed. A keysym the layout cannot type and a chord bound to no action
+ *   are logged, so the other keys still work.
  */
 export const bindKeys = (
   domicile: KeyDesktop,
@@ -133,11 +136,15 @@ export const bindKeys = (
     onComplete,
     onModeChanged,
     report = reportToConsole,
+    reportMistake = mistakeToConsole,
     reportRefusal = refusalToConsole,
   }: KeyHandlers,
 ): KeyBinding => {
   const bindings: KeybindingsByMode = ownKeybindings(own);
   const inhibited = inhibitedChords(own);
+  for (const mistake of keybindingMistakes(own)) {
+    reportMistake(mistake);
+  }
   let mode = DEFAULT_MODE;
 
   const enter = (next: string) => {
@@ -344,6 +351,11 @@ const actionWords = (action: KeyAction): string => {
       return `hold ${actionWords(action.press)} / ${actionWords(action.release)}`;
     }
   }
+};
+
+/** Log that a binding runs nothing. */
+const mistakeToConsole = (mistake: string): void => {
+  log.error(mistake);
 };
 
 /** Log that a pressed binding's command was not run. */

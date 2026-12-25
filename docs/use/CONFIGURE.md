@@ -78,6 +78,7 @@ export const Shell = runManganese({
 - Each export other than `Shell` is a section of the JSON.
 - Settings shows what it evaluates to, and its **Advanced** page edits it. Other
   pages' changes last until the desktop restarts.
+- For completion in your editor: [Types](../SHELL-CONFIG.md#types-and-schema).
 
 ### Home-manager
 
@@ -162,7 +163,7 @@ Open **Settings**, then **Apps**, and **Add a command** under **Open at startup*
 Each command is a list: the program, then its arguments.
 
 ```json
-{ "startup": { "commands": [["nm-applet"], ["sh", "-c", "mako > /dev/null"]] } }
+{ "startup": { "commands": [["nm-applet"], ["sh", "-c", "syncthing --no-browser > /dev/null"]] } }
 ```
 
 <!-- /tabs -->
@@ -174,9 +175,9 @@ These run once when you log in, not when you save. Apps in
 
 <!-- tab: Settings app -->
 
-Open **Settings**, then **Privacy**. Each switch asks apps not to use the
-camera, the microphone, your location, sound, printing, saving files or
-opening other apps.
+Open **Settings**, then **Apps**. Under **Apps may**, turn a switch off to ask
+apps not to use the camera, the microphone, your location, sound, printing,
+saving files or opening other apps.
 
 <!-- tab: Config file -->
 

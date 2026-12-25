@@ -279,6 +279,20 @@ describe(pressesAccelerator, () => {
     ).toBe(true);
   });
 
+  it("matches Plus where the layout types + with Shift", () => {
+    const zoomIn = acceleratorOf("CmdOrCtrl+Plus");
+    const usPlus = keys({
+      code: "Equal",
+      ctrlKey: true,
+      key: "+",
+      shiftKey: true,
+    });
+
+    expect(zoomIn !== undefined && pressesAccelerator(zoomIn, usPlus)).toBe(
+      true,
+    );
+  });
+
   it("needs exactly its modifiers", () => {
     expect(
       newWindow !== undefined &&
@@ -320,5 +334,14 @@ describe(openedByMnemonic, () => {
     expect(
       openedByMnemonic(menu, keys({ altKey: true, code: "KeyZ", key: "z" })),
     ).toBeUndefined();
+  });
+
+  it("opens a menu whose letter is not Latin", () => {
+    const menu = appMenu(written([entry({ id: 1, label: "&Файл" })]));
+
+    expect(
+      openedByMnemonic(menu, keys({ altKey: true, code: "KeyA", key: "ф" }))
+        ?.id,
+    ).toBe(1);
   });
 });

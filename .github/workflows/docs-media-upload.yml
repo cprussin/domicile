@@ -65,6 +65,8 @@ jobs:
             exit 1
           fi
           mkdir -p "$RUNNER_TEMP/media"
+          # .gitattributes leaves them out of archives; this one is for them.
+          echo "/docs/media/** -export-ignore" >>.git/info/attributes
           git archive "$HEAD" docs/media | tar -x -C "$RUNNER_TEMP/media"
           echo "dir=$RUNNER_TEMP/media/docs/media" >>"$GITHUB_OUTPUT"
 

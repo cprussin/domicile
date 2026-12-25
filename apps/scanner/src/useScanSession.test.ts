@@ -20,7 +20,9 @@ const renderSession = (
   return {
     onPage,
     service,
-    ...renderHook(() => useScanSession({ onPage, opened, service })),
+    ...renderHook(() =>
+      useScanSession({ onHold: mock(), onPage, opened, service }),
+    ),
   };
 };
 
@@ -275,6 +277,26 @@ describe(useScanSession, () => {
     expect(result.current.failure?.title).toBe("The feeder is empty");
   });
 
+  it("says when a page's text can't turn it, and scans on", async () => {
+    const { onPage, result } = renderSession(
+      fakeService({
+        findUpright: () => Promise.reject(new Error("no Tesseract")),
+        scan: stacks(2),
+      }),
+    );
+    act(() => {
+      result.current.change({ source: "feeder", turns: "text" });
+    });
+    await act(async () => {
+      expect(await result.current.scan()).toBe(true);
+    });
+    expect(onPage).toHaveBeenCalledTimes(2);
+    expect(result.current.failure).toMatchObject({
+      detail: "no Tesseract",
+      title: "Can't turn every page by its text",
+    });
+  });
+
   it("scans by another preset, and keeps it", async () => {
     const { result, service } = renderSession();
     await act(() => result.current.scan(PHOTOS_PRESET));
@@ -334,6 +356,26 @@ describe(useScanSession, () => {
       result.current.choose(PRESETS[1] ?? DOCUMENT_PRESET);
     });
     expect(result.current.settings.dpi).toBe(600);
+  });
+
+  it("keeps the password when the settings become a preset", () => {
+    const { result } = renderSession();
+    const { save } = result.current.settings;
+    act(() => {
+      result.current.change({
+        colors: "gray",
+        save: { ...save, password: "hush" },
+      });
+    });
+    act(() => {
+      expect(result.current.makePreset("Bills")).toMatchObject({
+        name: "Bills",
+        settings: { colors: "gray", save: { password: "" } },
+      });
+    });
+    expect(result.current.preset.name).toBe("Bills");
+    expect(result.current.changed).toBe(false);
+    expect(result.current.settings.save.password).toBe("hush");
   });
 
   it("puts the scanner's own options back for a preset without them", async () => {

@@ -42,7 +42,7 @@ import { COMMANDS, CommandKind, commandOf, STIPPLE_KEYS } from "./command";
 import { DesktopIcons } from "./DesktopIcons";
 import { FindBox } from "./FindBox";
 import type { Frames } from "./frames";
-import { frameBox, moved, toggled, withFrames } from "./frames";
+import { frameBox, moved, reachable, toggled, withFrames } from "./frames";
 import { LockScreen } from "./LockScreen";
 import { keptLook } from "./look";
 import { MenuBar } from "./MenuBar";
@@ -128,11 +128,14 @@ const PlacedDesk = ({ desk, first, screens }: PlacedDeskProps) => {
   usePointerLock(domicile.windows);
 
   const [held, setFrames] = useState<Frames>(new Map());
-  const here = screenOf(active && held.get(active.id)?.box, screens) ?? first;
-  const frames = withFrames(held, windows, here);
-  if (frames !== held) {
-    setFrames(frames);
+  const drawnIn = (all: Frames) => reachable(all, [first, ...screens]);
+  const here =
+    screenOf(active && drawnIn(held).get(active.id)?.box, screens) ?? first;
+  const kept = withFrames(held, windows, here);
+  if (kept !== held) {
+    setFrames(kept);
   }
+  const frames = drawnIn(kept);
   const screenFor = (id: string): Screen =>
     screenOf(frames.get(id)?.box, screens) ?? first;
 

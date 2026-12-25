@@ -1,6 +1,7 @@
 import { describe, expect, it, mock } from "bun:test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
+import { pagesOf } from "./documents";
 import type { User } from "./fake-app";
 import { press, renderApp } from "./fake-app";
 import { SCANNED } from "./fake-arrange";
@@ -284,22 +285,26 @@ describe(App, () => {
         Scanned.Page(page),
         Scanned.FeederEmpty(),
       ];
-      const { user } = renderApp({
+      const { store, user } = renderApp({
         scan: () => ({
           cancel: mock(),
           done: Promise.resolve(sheets.shift() ?? Scanned.FeederEmpty()),
         }),
       });
+      const kept = () => pagesOf(store.unsaved?.read() ?? []);
       await user.click(await screen.findByRole("radio", { name: "Feeder" }));
       await user.click(screen.getByRole("switch", { name: /^Both sides/ }));
       await press(user, "Scan all");
       expect(
         await screen.findByText("Turn the whole stack over and put it back"),
       ).toBeInTheDocument();
+      // The app may close before the backs are scanned.
+      expect(kept()).toHaveLength(1);
       await press(user, "Scan backs");
       expect(
         await screen.findAllByRole("button", { name: /^Page \d/ }),
       ).toHaveLength(2);
+      expect(kept()).toHaveLength(2);
     });
 
     it("empties a scanner that has only a feeder", async () => {
@@ -351,7 +356,9 @@ describe(App, () => {
       await user.keyboard("/hand-scanner");
       await user.click(screen.getByRole("switch", { name: "hand-scanner" }));
       expect(screen.queryByText("Brightness")).toBeNull();
-      await user.clear(screen.getByRole("textbox", { name: "Find an option" }));
+      await user.clear(
+        screen.getByRole("searchbox", { name: "Find an option" }),
+      );
       expect(screen.getByText("Brightness")).toBeInTheDocument();
     });
 
@@ -386,34 +393,6 @@ describe(App, () => {
       expect(
         screen.getByRole("heading", { name: "Document" }),
       ).toBeInTheDocument();
-    });
-
-    it("keeps the password when the settings become a preset", async () => {
-      const { service, store, user } = renderApp();
-      await press(user, "Scan");
-      await press(user, /^File options/);
-      await user.click(screen.getByLabelText("Password"));
-      await user.keyboard("hush{Enter}");
-      await press(user, "Scan settings");
-      await user.click(screen.getByRole("radio", { name: "Gray" }));
-      await press(user, "Save as preset");
-      await user.type(
-        screen.getByRole("textbox", { name: "Preset name" }),
-        "Bills{Enter}",
-      );
-      expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
-      expect(store.presets.read()).toMatchObject([
-        { settings: { save: { password: "" } } },
-      ]);
-      await press(user, "Arrange and save");
-      await press(user, "Save PDF");
-      await waitFor(() => {
-        expect(service.save).toHaveBeenCalledWith(
-          expect.anything(),
-          expect.objectContaining({ password: "hush" }),
-          "replace",
-        );
-      });
     });
 
     it("puts a preset back as it was", async () => {

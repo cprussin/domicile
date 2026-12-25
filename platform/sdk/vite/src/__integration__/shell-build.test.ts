@@ -121,6 +121,41 @@ describe("a shell build", () => {
     }
   });
 
+  // The shell links it when it wants it, such as for a theme.
+  it("leaves a stylesheet imported by its address in a file of its own", async () => {
+    const out = await built({
+      "src/index.css": "body { color: red; }\n",
+      "src/index.ts":
+        'import "./index.css";\nimport night from "./night.css?url";\nexport const Shell = () => night;\n',
+      "src/night.css": 'body { background: url("./night.png"); }\n',
+      "src/night.png": LARGE,
+    });
+
+    const module = await readFile(path.join(out, "shell.js"), "utf8");
+    expect(module).toContain("color:red");
+    expect(module).not.toContain("background");
+    const [night = ""] = module.match(/assets\/night-[^`"']*\.css/) ?? [];
+    const sheet = await readFile(path.join(out, night), "utf8");
+    const [, image = ""] = sheet.match(/url\(([^)]+)\)/) ?? [];
+    expect(
+      await readFile(path.join(out, path.dirname(night), image), "utf8"),
+    ).toContain(LARGE);
+  });
+
+  // Vite writes the two as one file.
+  it("applies a stylesheet that is also imported by its address", async () => {
+    const out = await built({
+      "src/day.css": "body { color: red; }\n",
+      "src/index.ts":
+        'import "./day.css";\nimport day from "./day.css?url";\nexport const Shell = () => day;\n',
+    });
+
+    const module = await readFile(path.join(out, "shell.js"), "utf8");
+    expect(module).toContain("color:red");
+    const [day = ""] = module.match(/assets\/day-[^`"']*\.css/) ?? [];
+    expect(await readFile(path.join(out, day), "utf8")).toContain("color:red");
+  });
+
   // Vite's preload rejects the import when a stylesheet it lists is missing.
   it("lets a module with its own CSS load late", async () => {
     const out = await built({

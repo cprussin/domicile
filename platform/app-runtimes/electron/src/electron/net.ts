@@ -8,6 +8,16 @@ import { Readable } from "node:stream";
 import { fetchWithFiles } from "./file-fetch.ts";
 import type { Network } from "./network.ts";
 import { isOnline } from "./online.ts";
+import type { Hop } from "./redirects.ts";
+import { headersToDrop, MAX_REDIRECTS, redirectOf } from "./redirects.ts";
+import type { CookieRequest } from "./session-cookies.ts";
+import { cookieHeader, keepCookies, sendAs } from "./session-cookies.ts";
+
+/** Electron's `session` module, whose cookies the app's requests go by. */
+type Sessions = {
+  readonly defaultSession: object;
+  readonly fromPartition: (partition: string) => object;
+};
 
 type RequestOptions = {
   readonly method?: string;
@@ -19,6 +29,14 @@ type RequestOptions = {
   readonly path?: string;
   readonly headers?: Record<string, string | string[]>;
   readonly redirect?: "follow" | "error" | "manual";
+  /** The session its cookies are in. */
+  readonly session?: object;
+  /** Its name instead; the default session without either. */
+  readonly partition?: string;
+  readonly useSessionCookies?: boolean;
+  readonly credentials?: CookieRequest["credentials"];
+  /** The origin it is for, over its `Origin` header. */
+  readonly origin?: string;
 };
 
 /** Electron's `IncomingMessage`: a readable body with the status and headers. */
@@ -84,6 +102,7 @@ export const clientRequest = (
   network: Network,
   options: string | RequestOptions,
   heard?: Heard,
+  sessions?: Sessions,
 ) => {
   const request = new EventEmitter();
   if (heard !== undefined) {
@@ -107,18 +126,45 @@ export const clientRequest = (
 
   /**
    * The response to `hop`, past its redirects. The app hears of each, and
-   * with `redirect: "manual"` says whether to follow it.
+   * with `redirect: "manual"` says whether to follow it. `from` is what
+   * redirected to it.
    */
-  const responseTo = async (hop: Hop, followed = 0): Promise<Response> => {
+  const responseTo = async (
+    hop: Hop<Buffer>,
+    from: readonly string[] = [],
+  ): Promise<Response> => {
     const { body, method, url } = hop;
-    const go = () =>
-      network.fetch(url, {
+    const asked: CookieRequest = {
+      // Electron's sends none unless the app asks.
+      credentials:
+        opts.credentials ?? (opts.useSessionCookies ? "include" : "omit"),
+      from,
+      origin: opts.origin ?? headers.get("origin") ?? undefined,
+      url,
+    };
+    const go = async () => {
+      const session =
+        opts.session ?? sessions?.fromPartition(opts.partition ?? "");
+      const sent = new Headers(headers);
+      const cookie =
+        session === undefined || sent.has("cookie")
+          ? undefined
+          : await cookieHeader(session, asked);
+      if (cookie !== undefined) {
+        sent.set("cookie", cookie);
+      }
+      const response = await network.fetch(url, {
         body,
-        headers,
+        headers: sent,
         method,
         redirect: opts.redirect === "error" ? "error" : "manual",
         signal: abort.signal,
       });
+      if (session !== undefined) {
+        await keepCookies(session, asked, response);
+      }
+      return response;
+    };
     const first = await go();
     const signIn = await askToSignIn(request, url, first);
     if (signIn !== undefined) {
@@ -128,7 +174,7 @@ export const clientRequest = (
     const next = redirectOf(hop, response);
     if (next === undefined) {
       return response;
-    } else if (followed === MAX_REDIRECTS) {
+    } else if (from.length === MAX_REDIRECTS) {
       throw new Error("net::ERR_TOO_MANY_REDIRECTS");
     } else {
       await response.body?.cancel();
@@ -145,7 +191,7 @@ export const clientRequest = (
         for (const name of headersToDrop(hop, next)) {
           headers.delete(name);
         }
-        return responseTo(next, followed + 1);
+        return responseTo(next, [...from, url]);
       } else {
         throw new Error("Redirect was canceled");
       }
@@ -154,8 +200,10 @@ export const clientRequest = (
 
   const send = async () => {
     try {
+      const body = Buffer.concat(chunks);
       const response = await responseTo({
-        body: chunks.length === 0 ? undefined : Buffer.concat(chunks),
+        // A GET with a body fails, even an empty one.
+        body: body.length === 0 ? undefined : body,
         method: opts.method ?? "GET",
         url,
       });
@@ -198,11 +246,11 @@ export const clientRequest = (
     },
     chunkedEncoding: false,
     end: (
-      chunk?: string | Uint8Array,
-      _encoding?: string,
-      callback?: () => void,
+      chunk?: string | Uint8Array | Done,
+      encoding?: string | Done,
+      callback?: Done,
     ) => {
-      if (chunk !== undefined) {
+      if (chunk !== undefined && typeof chunk !== "function") {
         chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
       }
       if (!ended) {
@@ -210,7 +258,7 @@ export const clientRequest = (
         request.emit("finish");
         void send();
       }
-      callback?.();
+      doneIn(chunk, encoding, callback)?.();
       return request;
     },
     followRedirect: () => {
@@ -231,26 +279,22 @@ export const clientRequest = (
     },
     write: (
       chunk: string | Uint8Array,
-      _encoding?: string,
-      callback?: () => void,
+      encoding?: string | Done,
+      callback?: Done,
     ) => {
       chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
-      callback?.();
+      doneIn(encoding, callback)?.();
       return true;
     },
   });
 };
 
-/** One request of the chain a redirect makes. */
-type Hop = {
-  readonly body: Buffer | undefined;
-  readonly method: string;
-  readonly url: string;
-};
+type Done = () => void;
 
-/** The statuses that redirect, and how many of them one request follows: fetch's. */
-const REDIRECTS: readonly number[] = [301, 302, 303, 307, 308];
-const MAX_REDIRECTS = 20;
+/** The callback a Writable's `write` or `end` was given, in any place. */
+const doneIn = (
+  ...given: readonly (string | Uint8Array | Done | undefined)[]
+) => given.find((each) => typeof each === "function");
 
 /** Electron's headers of a redirect: each name's values. */
 const valuesByName = (headers: Headers): Record<string, string[]> =>
@@ -260,48 +304,6 @@ const valuesByName = (headers: Headers): Record<string, string[]> =>
       name === "set-cookie" ? headers.getSetCookie() : [value],
     ]),
   );
-
-/**
- * Where `response` redirects `hop`, or none. Its method and body are what
- * fetch sends on. Throws for one to what isn't HTTP, which fetch would read
- * when asked for it by itself.
- */
-const redirectOf = (hop: Hop, { headers, status }: Response) => {
-  const location = headers.get("location");
-  if (location === null || !REDIRECTS.includes(status)) {
-    return undefined;
-  } else {
-    const { href: url, protocol } = new URL(location, hop.url);
-    if (protocol === "http:" || protocol === "https:") {
-      const method = hop.method.toUpperCase();
-      const becomesGet =
-        status === 303
-          ? method !== "GET" && method !== "HEAD"
-          : (status === 301 || status === 302) && method === "POST";
-      return becomesGet
-        ? { body: undefined, method: "GET", url }
-        : { ...hop, url };
-    } else {
-      throw new Error("net::ERR_UNSAFE_REDIRECT");
-    }
-  }
-};
-
-/** The headers fetch drops as a redirect takes `from` to `to`. */
-const headersToDrop = (from: Hop, to: Hop) => [
-  ...(new URL(from.url).origin === new URL(to.url).origin
-    ? []
-    : ["authorization", "cookie", "host", "proxy-authorization"]),
-  ...(from.method === to.method
-    ? []
-    : [
-        "content-encoding",
-        "content-language",
-        "content-length",
-        "content-location",
-        "content-type",
-      ]),
-];
 
 /**
  * The `Authorization` a `login` listener's callback signs in with, for a
@@ -356,16 +358,29 @@ const askToSignIn = async (
 
 const defaultPort = (protocol: string) => (protocol === "https:" ? 443 : 80);
 
-/** Electron's `net`, whose `WebSocket` is the host's (see web-socket.ts). */
-export const createNet = <W>(network: Network, WebSocket: W) => ({
+/**
+ * Electron's `net`, whose `WebSocket` is the host's (see web-socket.ts). A
+ * utility process has no `sessions`.
+ */
+export const createNet = <W>(
+  network: Network,
+  WebSocket: W,
+  sessions?: Sessions,
+) => ({
   fetch: async (input: string | URL | Request, init?: RequestInit) =>
-    await fetchWithFiles(network, input, init),
+    sessions === undefined
+      ? await fetchWithFiles(network, input, init)
+      : await sendAs(
+          sessions.defaultSession,
+          input instanceof URL ? input.href : input,
+          init,
+        ),
   isOnline: () => isOnline(),
   get online() {
     return isOnline();
   },
   request: (options: string | RequestOptions, heard?: Heard) =>
-    clientRequest(network, options, heard),
+    clientRequest(network, options, heard, sessions),
   resolveHost: async (host: string, _options?: unknown) => {
     const addresses = await lookup(host, { all: true });
     return {

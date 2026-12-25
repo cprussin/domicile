@@ -148,6 +148,18 @@ describe(createSignIns, () => {
         { action: "default", ask: 3, type: "login_answer" },
       ]);
     });
+
+    it("leaves a sign-in whose listener throws to the desktop's prompt, and throws on", () => {
+      const { app, sent, signIns } = setUp();
+      app.on("login", () => {
+        throw new Error("listener broke");
+      });
+
+      expect(() => signIns.hear(login())).toThrow("listener broke");
+      expect(sent).toEqual([
+        { action: "default", ask: 3, type: "login_answer" },
+      ]);
+    });
   });
 
   describe("certificate-error", () => {

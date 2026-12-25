@@ -56,6 +56,7 @@ const read = async (domicile: NetworkDesktop): Promise<Reading<Network>> => {
       return {
         matters: ({ path }) => paths.has(path),
         value: link.result.map((found) => ({
+          connection: primary === NO_OBJECT ? undefined : primary,
           connectivity,
           link: found,
         })),

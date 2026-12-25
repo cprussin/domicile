@@ -1,0 +1,6 @@
+# Left out of the source archives GitHub makes, which `nix run
+# github:cprussin/domicile` downloads each time main moves: the site serves
+# these from R2, and they were 175 of the archive's 190 MB.
+/docs/media/*.mp4 export-ignore
+/docs/media/*.png export-ignore
+/docs/media/*.webm export-ignore

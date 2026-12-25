@@ -95,6 +95,7 @@ import {
   tabSplitOut,
   tabSubgrouped,
   tiledStretched,
+  uncovered,
   windowFloatToggled,
   windowGrown,
   windowMoved,
@@ -1995,6 +1996,7 @@ const reduceAction = (
     case WindowActionKind.LauncherToggled: {
       return {
         ...state,
+        clipboardOpen: false,
         launcherLine: state.launcherOpen ? state.launcherLine : action.line,
         launcherOpen: !state.launcherOpen,
         overviewOpen: false,
@@ -2079,7 +2081,9 @@ const reduceAction = (
     case WindowActionKind.OverviewWindowPicked: {
       // Counted as a press, so the pointer moves to the window.
       return {
-        ...reachWindow(state, action.id, picked),
+        ...reachWindow(state, action.id, (workspace, to) =>
+          picked(uncovered(workspace, to), to),
+        ),
         overviewOpen: false,
         pressed: state.pressed + 1,
       };
@@ -2969,9 +2973,31 @@ const closeWindow = (state: WindowState, id: string): WindowState => ({
   scratchpad: state.scratchpad.filter((hidden) => hidden !== id),
   windows: state.windows.filter((window) => window.id !== id),
   workspaces: state.workspaces.map((workspace) =>
-    holds(workspace, id) ? closed(workspace, id) : workspace,
+    holds(workspace, id)
+      ? openerReached(state, workspace, id, closed(workspace, id))
+      : workspace,
   ),
 });
+
+// `rest`, what closing window `id` left of `workspace`, with the keyboard back
+// in the window `id` was a dialog for, if the dialog had it. One in a hidden
+// tab or behind a fullscreen window stays there: the user was elsewhere.
+const openerReached = (
+  state: WindowState,
+  workspace: Workspace,
+  id: string,
+  rest: Workspace,
+): Workspace => {
+  const window = windowOf(state, id);
+  const opener = window?.kind === WindowKind.App ? window.opener : undefined;
+  return opener !== undefined &&
+    focusedOn(workspace) === id &&
+    holds(rest, opener) &&
+    hiding(rest, opener).length === 0 &&
+    uncovered(rest, opener) === rest
+    ? reached(rest, opener)
+    : rest;
+};
 
 // The closed windows with window `id`, closing now, as the newest. A
 // background app's window only hides, so it is no closed window.
@@ -3095,10 +3121,21 @@ const reaches = (root: LayoutNode, { id, up }: NodeRef): boolean => {
 // - A change is counted as a key press, so the pointer follows: it is
 //   elsewhere, and focus follows the pointer.
 const grantFocus = (state: WindowState, id: string): WindowState => {
-  const reached =
-    id === state.focusedId ? state : reachWindow(showBackground(state, id), id);
-  return reached === state ? state : { ...reached, pressed: state.pressed + 1 };
+  const granted =
+    id === state.focusedId
+      ? state
+      : reachWindow(broughtOut(state, id), id, (workspace, to) =>
+          reached(uncovered(workspace, to), to),
+        );
+  return granted === state ? state : { ...granted, pressed: state.pressed + 1 };
 };
+
+// Window `id` on the current workspace if it was on none: out of the
+// scratchpad, as `scratchpad show` brings it, or a hidden background app's.
+const broughtOut = (state: WindowState, id: string): WindowState =>
+  state.scratchpad.includes(id)
+    ? stashedShown(state, id)
+    : showBackground(state, id);
 
 // Follows compositor focus to its window and that window's workspace, so the
 // user can see where they are typing, and ends the replay (see
@@ -3757,25 +3794,36 @@ const hideInScratchpad = (state: WindowState): WindowState => {
 };
 
 /**
- * `scratchpad show`: hides the focused scratchpad float to the back of the
+ * `scratchpad show`: hides the scratchpad window on screen at the back of the
  * scratchpad, or else shows the front one as a float, so presses rotate through
- * the windows as in sway.
+ * the windows as in sway. With none hidden, brings the one another workspace
+ * shows.
  */
 const showScratchpad = (state: WindowState): WindowState => {
-  const workspace = workspaceHere(state);
-  const id = focusedOn(workspace);
-  const up = id === undefined ? undefined : floatOn(workspace, id);
-  const [hidden, ...rest] = state.scratchpad;
-  if (up?.scratchpad === true && id !== undefined) {
-    return restowed(state, id);
-  } else if (hidden === undefined) {
+  const up = scratchpadShownHere(state);
+  const next = state.scratchpad[0] ?? scratchpadShownElsewhere(state);
+  if (up !== undefined) {
+    return restowed(state, up);
+  } else if (next === undefined) {
     return state;
   } else {
-    return onCurrent({ ...state, scratchpad: rest }, (found) =>
-      shown(found, hidden, screenHere(state)),
-    );
+    return stashedShown(state, next);
   }
 };
+
+// Shows scratchpad window `id`, hidden or on another workspace, as a float on
+// the current workspace.
+const stashedShown = (state: WindowState, id: string): WindowState =>
+  onCurrent(
+    {
+      ...state,
+      scratchpad: state.scratchpad.filter((held) => held !== id),
+      workspaces: state.workspaces.map((workspace) =>
+        holds(workspace, id) ? closed(workspace, id) : workspace,
+      ),
+    },
+    (workspace) => shown(workspace, id, screenHere(state)),
+  );
 
 /**
  * The scratchpad window shown on the workspace on screen: the focused one, or
@@ -3794,6 +3842,15 @@ const scratchpadShownHere = (state: WindowState): string | undefined => {
     return front === undefined ? undefined : windowsIn(front.root)[0];
   }
 };
+
+/** The scratchpad window some workspace shows, once none here does. */
+const scratchpadShownElsewhere = ({
+  workspaces,
+}: WindowState): string | undefined =>
+  workspaces
+    .flatMap(({ floats }) => floats)
+    .filter(({ scratchpad }) => scratchpad)
+    .flatMap(({ root }) => windowsIn(root))[0];
 
 // Hides the shown scratchpad window `id` at the back of the scratchpad.
 const restowed = (state: WindowState, id: string): WindowState =>

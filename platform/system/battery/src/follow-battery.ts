@@ -1,6 +1,7 @@
 import type { Option } from "@cprussin/option-result";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import { logger } from "@domicile-desktop/sdk/logger";
+import { sleep } from "@domicile-desktop/sdk/sleep";
 import { eachOf } from "@domicile-desktop/sdk/streams";
 import type { Listening } from "@domicile-desktop/sdk/system";
 import type { Battery } from "./battery";
@@ -106,16 +107,6 @@ const follow = async (
     }
   }
 };
-
-/** Resolves after `ms`, or at once when `signal` aborts. */
-const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
-  new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener("abort", () => {
-      clearTimeout(timer);
-      resolve();
-    });
-  });
 
 const logFailure = (error: unknown) => {
   log.error("No battery reading", error);

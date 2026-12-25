@@ -215,7 +215,11 @@ import { deskVirtualMonitors } from "./virtual-monitors";
 const log = logger("desktop");
 
 /** What the labels to press from the keyboard are up for. */
-type HintsFor = { newWindow: boolean };
+type HintsFor = {
+  newWindow: boolean;
+  /** Whether an overlay held the keyboard as they went up, and is labeled. */
+  overOverlay: boolean;
+};
 
 /** No photographs, while the config's folders are listed. */
 const NO_WALLPAPERS: Wallpapers = { dark: [], light: [] };
@@ -602,9 +606,16 @@ export const Desktop = ({
   const [levelPress, setLevelPress] = useState<LevelPress | undefined>();
   // The labels to press from the keyboard, while they are up: whether they are
   // for opening a link in a new window. Not on the lock screen or in the
-  // overview, whose keys are its own.
+  // overview, whose keys are its own, nor once an overlay opens, whose keys
+  // they would take.
   const [hints, setHints] = useState<HintsFor | undefined>();
-  if (hints !== undefined && (lock.locked || windows.overviewOpen)) {
+  if (
+    hints !== undefined &&
+    (lock.locked ||
+      windows.overviewOpen ||
+      windows.launcherOpen ||
+      (overlays.held && !hints.overOverlay))
+  ) {
     setHints(undefined);
   }
   const closeHints = useCallback(() => {
@@ -682,7 +693,9 @@ export const Desktop = ({
         }
         case WindowActionKind.HintsToggled: {
           setHints(
-            hints === undefined ? { newWindow: action.newWindow } : undefined,
+            hints === undefined
+              ? { newWindow: action.newWindow, overOverlay: overlays.held }
+              : undefined,
           );
           break;
         }
@@ -779,6 +792,7 @@ export const Desktop = ({
       notificationIds,
       notificationsOpen,
       openNotifications,
+      overlays.held,
       overviews,
       pointed,
       spendShift,
@@ -1072,7 +1086,9 @@ export const Desktop = ({
     answer: (query) => answerQuery(query, windows, listedIds()),
     domicile,
     keybindings,
+    keymaps: keymaps?.keymaps.map(({ name }) => name),
     launcherOpen: windows.launcherOpen,
+    locked: lock.locked,
     mode: windows.mode,
     onAction,
     onModeChanged: (mode) => {

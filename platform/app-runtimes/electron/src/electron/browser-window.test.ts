@@ -708,6 +708,38 @@ describe(createBrowserWindow, () => {
     expect(sent).toMatchObject([{ css: "a{}", type: "page_call" }]);
   });
 
+  it("rejects a load another replaced, and resolves the one that replaced it", async () => {
+    const { BrowserWindow, say } = setUp();
+    const window = new BrowserWindow();
+    const started = { ...MOVE, same_document: false };
+    const replaced = window.loadURL("https://a.test").catch((e: unknown) => e);
+    const loaded = window.loadURL("https://b.test/");
+
+    say({ ...started, type: "navigation_started", url: "https://a.test/" });
+    say({ ...started, type: "navigation_started", url: "https://b.test/" });
+    say({ type: "window_loaded", window: 1 });
+
+    expect(await replaced).toMatchObject({
+      code: "ERR_ABORTED",
+      errno: -3,
+      url: "https://b.test/",
+    });
+    await expect(loaded).resolves.toBeUndefined();
+  });
+
+  it("keeps a load the page's own navigation started before", async () => {
+    const { BrowserWindow, say } = setUp();
+    const window = new BrowserWindow();
+    const started = { ...MOVE, same_document: false };
+    const loaded = window.loadURL("https://a.test");
+
+    say({ ...started, type: "navigation_started", url: "https://link.test/" });
+    say({ ...started, type: "navigation_started", url: "https://a.test/" });
+    say({ type: "window_loaded", window: 1 });
+
+    await expect(loaded).resolves.toBeUndefined();
+  });
+
   it("rejects a load the engine refused, with why", async () => {
     const { BrowserWindow, say } = setUp();
     const window = new BrowserWindow();
@@ -797,6 +829,27 @@ describe(createBrowserWindow, () => {
     expect(sent).toEqual([]);
   });
 
+  it("reloads a page at an address with a # instead of moving in it", () => {
+    const { BrowserWindow, sent } = setUp();
+    const window = new BrowserWindow();
+    void window.loadURL("https://notes.test/#/today");
+    sent.length = 0;
+
+    void window.reload();
+    void window.loadURL("https://notes.test/");
+    void window.reload();
+
+    expect(sent).toEqual([
+      expect.objectContaining({
+        method: "reload_ignoring_cache",
+        type: "page_call",
+        window: 1,
+      }),
+      { type: "load_url", url: "https://notes.test/", window: 1 },
+      { type: "load_url", url: "https://notes.test/", window: 1 },
+    ]);
+  });
+
   it("puts the user's close to the app's close listeners", () => {
     const { BrowserWindow, say, sent } = setUp();
     const kept = new BrowserWindow();
@@ -852,6 +905,51 @@ describe(createBrowserWindow, () => {
       { hidden: false, type: "set_hidden", window: 1 },
     ]);
     expect(heard).toEqual(["show", "hide", "show"]);
+  });
+
+  it("shows a hidden window as it maximizes or minimizes, without focusing it", () => {
+    const { BrowserWindow, sent } = setUp();
+    const editor = new BrowserWindow({ show: false });
+    const player = new BrowserWindow({ show: false });
+    void editor.loadURL("https://a.test/");
+    void player.loadURL("https://b.test/");
+    sent.length = 0;
+
+    editor.maximize();
+    player.minimize();
+
+    expect(sent).toEqual([
+      {
+        fullscreen: false,
+        maximized: true,
+        minimized: false,
+        type: "set_window_state",
+        window: 1,
+      },
+      { hidden: false, type: "set_hidden", window: 1 },
+      {
+        fullscreen: false,
+        maximized: false,
+        minimized: true,
+        type: "set_window_state",
+        window: 2,
+      },
+      { hidden: false, type: "set_hidden", window: 2 },
+    ]);
+  });
+
+  it("focuses the app's first window that shows with app.focus()", () => {
+    const { app, BrowserWindow, sent } = setUp();
+    const worker = new BrowserWindow({ show: false });
+    void worker.loadURL("https://worker.test/");
+    for (const url of ["https://a.test/", "https://b.test/"]) {
+      void new BrowserWindow().loadURL(url);
+    }
+    sent.length = 0;
+
+    app.focus();
+
+    expect(sent).toEqual([{ focused: false, type: "focus_window", window: 2 }]);
   });
 
   it("hides a window not yet open by opening it hidden", () => {
@@ -1341,6 +1439,52 @@ describe(createBrowserWindow, () => {
     );
     expect(window.webContents.getType()).toBe("window");
     expect(view.webContents.getType()).toBe("browserView");
+  });
+
+  // Electron forwards these without documenting them, and apps call them, as
+  // WebTorrent does `send`.
+  it.each<
+    [
+      string,
+      (
+        window: InstanceType<ReturnType<typeof setUp>["BrowserWindow"]>,
+      ) => unknown,
+      unknown[],
+    ]
+  >([
+    ["closeDevTools", (window) => window.closeDevTools(), []],
+    [
+      "getBackgroundThrottling",
+      (window) => window.getBackgroundThrottling(),
+      [],
+    ],
+    ["getURL", (window) => window.getURL(), []],
+    ["inspectElement", (window) => window.inspectElement(1, 2), [1, 2]],
+    ["inspectServiceWorker", (window) => window.inspectServiceWorker(), []],
+    ["inspectSharedWorker", (window) => window.inspectSharedWorker(), []],
+    ["isDevToolsFocused", (window) => window.isDevToolsFocused(), []],
+    ["isDevToolsOpened", (window) => window.isDevToolsOpened(), []],
+    ["openDevTools", (window) => window.openDevTools(), []],
+    ["send", (window) => window.send("dispatch", 1), ["dispatch", 1]],
+    [
+      "setBackgroundThrottling",
+      (window) => window.setBackgroundThrottling(false),
+      [false],
+    ],
+    ["toggleDevTools", (window) => window.toggleDevTools(), []],
+  ])("forwards %s to its page", (method, call, args) => {
+    const { BrowserWindow } = setUp();
+    const window = new BrowserWindow();
+    const calls: unknown[][] = [];
+    Object.assign(window.webContents, {
+      [method]: (...given: unknown[]) => {
+        calls.push(given);
+        return "answered";
+      },
+    });
+
+    expect(call(window)).toBe("answered");
+    expect(calls).toEqual([args]);
   });
 
   it("focuses its page, and leaves blurring it to the desktop", () => {

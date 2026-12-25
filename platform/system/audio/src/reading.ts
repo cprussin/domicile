@@ -16,6 +16,7 @@ import type {
 } from "./audio";
 import { Meter } from "./audio";
 import { Target, targetId } from "./ids";
+import { pactlNames } from "./pactl-names";
 
 /** The raw volume `pactl` reports for 100%. */
 export const NORMAL = 65_536;
@@ -34,12 +35,22 @@ const MIXERS = new Set([
 /** PipeWire property shared by a filter's device and its stream. */
 const LINK_GROUP = "node.link-group";
 
-/** Parses the output of `pactl -f json info` and `pactl -f json list`. */
-export const reading = (info: string, list: string): Result<Audio, string> => {
+/**
+ * Parses the output of `pactl -f json info` and `pactl -f json list`, with the
+ * names the JSON lacks taken from `names`, `pactl list`'s output or `""`. What
+ * neither names goes by its id.
+ */
+export const reading = (
+  info: string,
+  list: string,
+  names: string,
+): Result<Audio, string> => {
   const parsedInfo = parseJson(infoSchema, info);
   const parsedList = parseJson(listSchema, list);
   return parsedInfo.andThen((server) =>
-    parsedList.map((devices) => audioOf(server, devices)),
+    parsedList.map((devices) =>
+      audioOf(server, namedBy(devices, pactlNames(names))),
+    ),
   );
 };
 
@@ -86,6 +97,7 @@ const streamSchema = z.object({
 
 const cardSchema = z.object({
   active_profile: z.string().nullish(),
+  index: z.number(),
   name: z.string(),
   profiles: z.record(
     z.string(),
@@ -105,6 +117,49 @@ const listSchema = z.object({
   source_outputs: z.array(streamSchema).default([]),
   sources: z.array(deviceSchema).default([]),
 });
+
+/** `list` with the names it lacks from `names`. */
+const namedBy = (list: List, names: ReturnType<typeof pactlNames>): List => {
+  const deviceNamed =
+    (kind: string) =>
+    (device: Device): Device => {
+      const its = names(kind, device.index);
+      return {
+        ...device,
+        description: its.description(device.description),
+        ports: device.ports.map((port) => ({
+          ...port,
+          description: its.choice(port.name, port.description),
+        })),
+        properties: its.properties(device.properties),
+      };
+    };
+  const streamNamed =
+    (kind: string) =>
+    (stream: Stream): Stream => ({
+      ...stream,
+      properties: names(kind, stream.index).properties(stream.properties),
+    });
+  return {
+    cards: list.cards.map((each) => {
+      const its = names("Card", each.index);
+      return {
+        ...each,
+        profiles: Object.fromEntries(
+          Object.entries(each.profiles).map(([name, profile]) => [
+            name,
+            { ...profile, description: its.choice(name, profile.description) },
+          ]),
+        ),
+        properties: its.properties(each.properties),
+      };
+    }),
+    sink_inputs: list.sink_inputs.map(streamNamed("Sink Input")),
+    sinks: list.sinks.map(deviceNamed("Sink")),
+    source_outputs: list.source_outputs.map(streamNamed("Source Output")),
+    sources: list.sources.map(deviceNamed("Source")),
+  };
+};
 
 type Info = z.infer<typeof infoSchema>;
 type List = z.infer<typeof listSchema>;

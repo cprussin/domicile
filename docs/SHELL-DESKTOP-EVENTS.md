@@ -3,6 +3,10 @@
 What a shell receives about the desktop around its windows: displays, theme,
 tray icons, notifications and application dialogs. Part of [WRITING-A-SHELL.md](WRITING-A-SHELL.md).
 
+React samples leave out the imports of `useDomicile`
+(`@domicile-desktop/sdk-react/domicile-provider`) and `useWatch`
+(`@domicile-desktop/sdk-react/use-watch`).
+
 ## Displays
 
 The shell is one page covering the bounding box of every display, in logical
@@ -97,10 +101,71 @@ update callback is too early:
 - Until `ready`, the screen shows the live page, and an `<app>` in it turns at
   once.
 
-`ThemeProvider` in `@domicile-desktop/sdk-component-library` runs the view
-transition. Implement its `ThemeSource.turnWindows` to call
-`domicile.theme.captured(theme)` and resolve on `windowschange` (see
-manganese's `theme/host-theme.ts`).
+### With the component library
+
+Its components and `PortalDialogs` draw dark until a `Provider` around your
+shell gives them the desktop's theme. The `Provider` also runs the view
+transition:
+
+<!-- tab: React -->
+
+```tsx
+import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { Provider } from "@domicile-desktop/sdk-component-library/Provider";
+import type { ThemeSource } from "@domicile-desktop/sdk-component-library/theme-source";
+import { useDomicile } from "@domicile-desktop/sdk-react/domicile-provider";
+import { watchHost } from "@domicile-desktop/sdk-react/watch-host";
+import { type PropsWithChildren, useMemo } from "react";
+
+const themeSource = ({ theme }: Domicile): ThemeSource => ({
+  onTheme: (handler) =>
+    watchHost(
+      (heard) => theme.on("change", heard),
+      () => theme.current,
+      handler,
+    ),
+  setTheme: (next) => theme.set(next),
+  get theme() {
+    return theme.current;
+  },
+  turnWindows: (next) =>
+    new Promise((resolve) => {
+      const stop = theme.on("windowschange", () => {
+        stop();
+        resolve();
+      });
+      theme.captured(next);
+    }),
+});
+
+/** Put your whole shell in it. */
+const Themed = ({ children }: PropsWithChildren) => {
+  const domicile = useDomicile();
+  const theme = useMemo(() => themeSource(domicile), [domicile]);
+  return <Provider theme={theme}>{children}</Provider>;
+};
+```
+
+<!-- tab: JavaScript -->
+
+```js
+// The component library needs React. Without it, set the theme for your own CSS.
+const paint = () => {
+  const { current } = domicile.theme;
+  if (current !== undefined) {
+    document.documentElement.dataset.theme = current;
+    domicile.theme.captured(current); // now the windows change too
+  }
+};
+paint();
+domicile.theme.on("change", paint);
+```
+
+<!-- /tabs -->
+
+The library's stylesheet applies to the whole page, whichever component loads
+it. It sets the page's background and text color, and takes the browser's look
+off headings, lists and buttons of your own: style them yourself.
 
 ## System tray
 
@@ -202,7 +267,9 @@ is its backend. The shell draws each one. See
 
 A shell must answer each request. One that ignores them leaves the app waiting
 for an answer: a file picker that never opens, a call that never shares.
-Either draw them or refuse them:
+Either draw them or refuse them. `PortalDialogs` brings the component library's
+stylesheet, which restyles your whole page: put your shell in a `Provider` first
+([With the component library](#with-the-component-library)).
 
 <!-- tab: React -->
 
@@ -283,7 +350,8 @@ import { PortalDialogs } from "@domicile-desktop/manganese-portal-dialogs";
 - Dialogs and the indicator name an application by its desktop entry, with
   its icon, else by its app id; no app id is "An application".
   `useApps` in `@domicile-desktop/sdk-component-library/useApps` does the same for
-  a shell's own UI, and `sourceName` in `./source-name` names a screen cast's
+  a shell's own UI, and `sourceName` in
+  `@domicile-desktop/manganese-portal-dialog/source-name` names a screen cast's
   sources.
 - `PortalDialogs` also fires the chords apps hold. `shellChords` are the
   shell's own, which a review flags as taken.

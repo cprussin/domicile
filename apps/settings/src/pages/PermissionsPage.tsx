@@ -501,7 +501,9 @@ const entryStyles = hstack({
   cursor: "pointer",
   fontFamily: "inherit",
   gap: 3,
-  inlineSize: "100%",
+  inlineSize: "calc(100% + {spacing.6})",
+  // The words line up with the other rows; the wash reaches past them.
+  marginInline: -3,
   paddingBlock: 2.5,
   paddingInline: 3,
   textAlign: "start",

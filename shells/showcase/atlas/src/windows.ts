@@ -15,14 +15,17 @@ const SIZES = {
   page: { height: 640, width: 860 },
 };
 
+/** Where windows are, by their `OpenWindow.toplevelId`, the last opened last. */
+type KeptSpots = readonly [string, Box][];
+
 /**
- * `spots` with one for each of `windows`: a new one near `around`, a dialog
- * over its window, none over what is `written`. Those of closed windows stay, as after a reload the running
- * ones are listed one at a time.
+ * `spots` with one for each of `windows`: where it is `kept`, else near
+ * `around`, a dialog over its window, and none over what is `written`.
  */
 export const withWindows = (
   spots: Spots,
   windows: readonly OpenWindow[],
+  kept: ReadonlyMap<string, Box>,
   around: Point,
   most: Pick<Box, "height" | "width">,
   written: readonly Box[],
@@ -30,6 +33,10 @@ export const withWindows = (
   windows.every(({ id }) => spots.has(id))
     ? spots
     : windows.reduce<Spots>((all, window) => {
+        const before =
+          window.toplevelId === undefined
+            ? undefined
+            : kept.get(window.toplevelId);
         const size = fitted(openingSize(window, SIZES), most);
         const over =
           window.dialog && window.opener !== undefined
@@ -45,12 +52,37 @@ export const withWindows = (
               ...all,
               [
                 window.id,
-                over === undefined
-                  ? roomFor(size, around, taken)
-                  : middled(size, centerOf(over)),
+                before ??
+                  (over === undefined
+                    ? roomFor(size, around, taken)
+                    : middled(size, centerOf(over))),
               ],
             ]);
       }, spots);
+
+/** Closed windows' places are kept too, but not without end. */
+const MOST_KEPT = 200;
+
+/**
+ * `kept` with where each of `windows` is now. The others stay: after a reload
+ * the running windows are listed one at a time.
+ */
+export const keeping = (
+  kept: KeptSpots,
+  windows: readonly OpenWindow[],
+  spots: Spots,
+): KeptSpots =>
+  [
+    ...new Map([
+      ...kept,
+      ...windows.flatMap(({ id, toplevelId }): [string, Box][] => {
+        const box = spots.get(id);
+        return toplevelId === undefined || box === undefined
+          ? []
+          : [[toplevelId, box]];
+      }),
+    ]),
+  ].slice(-MOST_KEPT);
 
 const fitted = (
   { height, width }: Pick<Box, "height" | "width">,

@@ -10,7 +10,8 @@ Part of [WRITING-A-SHELL.md](WRITING-A-SHELL.md). Extensions are in
 
 Each example is in React and in plain JavaScript. React ignores `on…` props on
 `<webview>`, as on `<app>`, so the React examples listen in an effect, on a
-ref to the element.
+ref to the element. They leave out the imports of React's own hooks and of
+`useDomicile`, from `@domicile-desktop/sdk-react/domicile-provider`.
 
 ## The engine owns browser windows
 
@@ -45,7 +46,14 @@ const BrowserWindows = () => {
 const drawn = new Map();
 
 const show = () => {
-  for (const { id } of domicile.browser.windows ?? []) {
+  const windows = domicile.browser.windows ?? [];
+  for (const [id, view] of drawn) {
+    if (!windows.some((window) => window.id === id)) {
+      view.remove();
+      drawn.delete(id);
+    }
+  }
+  for (const { id } of windows) {
     if (!drawn.has(id)) {
       const view = document.createElement("webview");
       view.setAttribute("window", id); // before append
@@ -88,7 +96,7 @@ plus.addEventListener("click", () => {
 - **`browser.openApp(url, { id, reuse })`** opens an app window, as `domicile
   open --app` does, for your own launcher. It is listed with `isApp: true` and
   `appId: id` ([New windows](#new-windows)). With an `id`, `AppReuse.Focus`
-  brings that app's open window to the front instead (its `<webview>` fires
+  (`AppReuse` is in `@domicile-desktop/sdk/desktop/browser`) brings that app's open window to the front instead (its `<webview>` fires
   `domicile-focus-request`), and `AppReuse.Navigate` also loads `url` in it.
   The engine matches the window, so two quick calls never open two.
 - **`browser.countMatches(id, selector)`** counts the elements matching a CSS
@@ -142,15 +150,15 @@ import {
   WEBVIEW_PICK_HOVER_EVENT,
 } from "@domicile-desktop/sdk/webview-element";
 
-const [box, setBox] = useState();
-const [outlines, setOutlines] = useState();
+const [box, setBox] = useState<DOMRectReadOnly>();
+const [outlines, setOutlines] = useState<DomicilePageOutlines>();
 useEffect(() => {
   const view = viewRef.current; // the <webview>
   if (view) {
     const hovered = () => {
       setBox(view.pickHover()?.box); // undefined once the pointer is on nothing
     };
-    const picked = (event) => {
+    const picked = (event: DomicilePickEvent) => {
       const { ref, similar } = event.element();
       view.stopPicking();
       view.outline([ref], similar);
@@ -507,10 +515,14 @@ const [history, setHistory] = useState({ back: false, forward: false });
 useEffect(() => {
   const view = viewRef.current; // the <webview>
   const readHistory = () =>
-    setHistory({ back: view.canGoBack, forward: view.canGoForward });
+    setHistory({
+      back: view?.canGoBack ?? false,
+      forward: view?.canGoForward ?? false,
+    });
   readHistory();
-  view.addEventListener(WEBVIEW_HISTORY_CHANGE_EVENT, readHistory);
-  return () => view.removeEventListener(WEBVIEW_HISTORY_CHANGE_EVENT, readHistory);
+  view?.addEventListener(WEBVIEW_HISTORY_CHANGE_EVENT, readHistory);
+  return () =>
+    view?.removeEventListener(WEBVIEW_HISTORY_CHANGE_EVENT, readHistory);
 }, []);
 
 // <button disabled={!history.back}>…
@@ -559,7 +571,9 @@ import { WEBVIEW_GUEST_FOCUS_EVENT } from "@domicile-desktop/sdk/webview-element
 useEffect(() => {
   const frame = frameRef.current; // the browser window's element
   const focused = () => {
-    raise(frame);
+    if (frame) {
+      raise(frame);
+    }
   };
   frame?.addEventListener(WEBVIEW_GUEST_FOCUS_EVENT, focused);
   return () => frame?.removeEventListener(WEBVIEW_GUEST_FOCUS_EVENT, focused);
@@ -761,13 +775,16 @@ the shell draws under the window's tab.
 its entries with mnemonics found, hidden ones left out and accelerators
 parsed (with a `label` such as `Ctrl+Shift+N` to show). `acceleratedBy` finds
 the entry a `domicile-guest-keydown` runs, and `openedByMnemonic` the menu Alt
-and a letter open.
+and a letter open. Give `acceleratedBy` the entries
+`@domicile-desktop/sdk/app-menu-shortcuts` reads: a hidden entry's accelerator
+runs it too, as in Electron.
 
 <!-- tab: React -->
 
 ```tsx
 import { useDomicile } from "@domicile-desktop/sdk-react/domicile-provider";
 import { acceleratedBy, appMenu } from "@domicile-desktop/sdk/app-menu";
+import { appMenuShortcuts } from "@domicile-desktop/sdk/app-menu-shortcuts";
 import { type RefObject, useEffect, useMemo } from "react";
 
 const AppMenu = ({
@@ -781,17 +798,18 @@ const AppMenu = ({
 }) => {
   const { browser } = useDomicile();
   const entries = useMemo(() => appMenu(menu), [menu]);
+  const shortcuts = useMemo(() => appMenuShortcuts(menu), [menu]);
   useEffect(() => {
     const element = view.current;
     const run = (event: KeyboardEvent) => {
-      const entry = acceleratedBy(entries, event);
+      const entry = acceleratedBy(shortcuts, event);
       if (entry !== undefined) {
         browser.clickMenu(id, entry.id);
       }
     };
     element?.addEventListener("domicile-guest-keydown", run);
     return () => element?.removeEventListener("domicile-guest-keydown", run);
-  }, [browser, entries, id, view]);
+  }, [browser, id, shortcuts, view]);
   return (
     <MenuBar
       entries={entries}
@@ -805,15 +823,17 @@ const AppMenu = ({
 
 ```js
 import { acceleratedBy, appMenu } from "@domicile-desktop/sdk/app-menu";
+import { appMenuShortcuts } from "@domicile-desktop/sdk/app-menu-shortcuts";
 
 for (const window of domicile.browser.windows ?? []) {
   if (window.menu !== undefined && window.menuBarVisible) {
     const entries = appMenu(window.menu);
+    const shortcuts = appMenuShortcuts(window.menu);
     drawMenuBar(window.id, entries, (entry) => {
       domicile.browser.clickMenu(window.id, entry.id);
     });
     viewOf(window.id).addEventListener("domicile-guest-keydown", (event) => {
-      const entry = acceleratedBy(entries, event);
+      const entry = acceleratedBy(shortcuts, event);
       if (entry !== undefined) {
         domicile.browser.clickMenu(window.id, entry.id);
       }
@@ -824,7 +844,10 @@ for (const window of domicile.browser.windows ?? []) {
 
 <!-- /tabs -->
 
-Manganese draws it with the component library's `MenuBar`.
+In the React sample, `MenuBar` is a component of your own. Manganese builds it
+from the component library's `MenuBar`, which takes a `label` and a
+`MenuBar.Menu` for each menu
+([`AppMenuBar.tsx`](/shells/manganese/browser/src/AppMenuBar.tsx)).
 
 An app can also pop a menu up (`Menu.popup`), as Claude's menu button does:
 
@@ -975,11 +998,11 @@ const [gone, setGone] = useState("");
 
 useEffect(() => {
   const view = viewRef.current; // the <webview>
-  const readGone = () => setGone(view.renderProcessGone);
+  const readGone = () => setGone(view?.renderProcessGone ?? "");
   readGone();
-  view.addEventListener(WEBVIEW_RENDER_PROCESS_CHANGE_EVENT, readGone);
+  view?.addEventListener(WEBVIEW_RENDER_PROCESS_CHANGE_EVENT, readGone);
   return () =>
-    view.removeEventListener(WEBVIEW_RENDER_PROCESS_CHANGE_EVENT, readGone);
+    view?.removeEventListener(WEBVIEW_RENDER_PROCESS_CHANGE_EVENT, readGone);
 }, []);
 
 // gone === "" ? null : (
@@ -1138,7 +1161,9 @@ sees the same one.
 
 - **Listed** once the shell picks where it goes. A download canceled in the
   picker is never listed.
-- **Each download:** `id`, `state` (`InProgress`, `Complete` or `Failed`),
+- **Each download:** `id`, `state` (a `DownloadState` from
+  `@domicile-desktop/sdk/desktop/downloads`: `InProgress`, `Complete` or
+  `Failed`),
   `path`, `receivedBytes`, `totalBytes` (0 when the server sent no size),
   `window` (the browser window that started it, or `undefined`) and `page`.
 - **`cancel(id)`** stops a download in progress; it leaves the list.
@@ -1726,13 +1751,13 @@ crashed page: the page is left blank and the element says why.
 import { WEBVIEW_PAGE_FAILURE_CHANGE_EVENT } from "@domicile-desktop/sdk/webview-element";
 
 useEffect(() => {
-  const frame = frameRef.current; // the browser window's element
+  const view = viewRef.current; // the <webview>
   const changed = () => {
-    setFailure(frame?.pageFailure ?? ""); // "" once a page loads
+    setFailure(view?.pageFailure ?? ""); // "" once a page loads
   };
-  frame?.addEventListener(WEBVIEW_PAGE_FAILURE_CHANGE_EVENT, changed);
+  view?.addEventListener(WEBVIEW_PAGE_FAILURE_CHANGE_EVENT, changed);
   return () =>
-    frame?.removeEventListener(WEBVIEW_PAGE_FAILURE_CHANGE_EVENT, changed);
+    view?.removeEventListener(WEBVIEW_PAGE_FAILURE_CHANGE_EVENT, changed);
 }, []);
 ```
 
@@ -1741,8 +1766,8 @@ useEffect(() => {
 ```js
 import { WEBVIEW_PAGE_FAILURE_CHANGE_EVENT } from "@domicile-desktop/sdk/webview-element";
 
-frame.addEventListener(WEBVIEW_PAGE_FAILURE_CHANGE_EVENT, () => {
-  showFailure(frame.pageFailure); // "" once a page loads
+view.addEventListener(WEBVIEW_PAGE_FAILURE_CHANGE_EVENT, () => {
+  showFailure(view.pageFailure); // "" once a page loads
 });
 ```
 

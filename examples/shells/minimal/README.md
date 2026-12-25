@@ -12,6 +12,10 @@ Meta+Enter. It is the worked example from [WRITING-A-SHELL.md](/docs/WRITING-A-S
   [`@domicile-desktop/manganese`](/shells/manganese/shell/README.md) (the
   bundled chrome).
 
+It draws no lock screen, so it cannot be unlocked once the desktop locks, as it
+does before the machine sleeps. Add one before you use it as your desktop:
+[Locking](/docs/SHELL-IDLE-AND-LOCK.md#locking).
+
 ## Build and run
 
 ```sh
@@ -25,6 +29,12 @@ nix run github:cprussin/domicile/efd3e703ec70efc67ed7b543a494960d89be5669 -- ./.
 - The SDK version, `0.0.0-alpha-efd3e703ec70`, is published from that commit,
   a `stable` release. Run the shell on the commit its SDK names. To move
   forward, change both to a newer `stable` commit.
+
+With Domicile already installed, run the built shell on it instead:
+
+```sh
+domicile ./.vite/renderer/main_window/shell.js
+```
 
 To load a rebuilt shell, run this in a terminal inside the desktop:
 

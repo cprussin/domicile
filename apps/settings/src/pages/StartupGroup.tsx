@@ -39,7 +39,7 @@ export const StartupGroup = ({ editor }: Props) => {
       </p>
       <ol className={listStyles}>
         {commands.map((argv, index) => (
-          <li className={itemStyles} key={`${index}-${argv.join(" ")}`}>
+          <li className={fieldStyles} key={`${index}-${argv.join(" ")}`}>
             <TextSetting
               disabled={disabled}
               label={`Command ${index + 1}`}
@@ -56,7 +56,7 @@ export const StartupGroup = ({ editor }: Props) => {
                 })
               }
               value={joinArgv(argv)}
-              width={120}
+              width="full"
             />
             {!disabled && (
               <Button
@@ -79,7 +79,7 @@ export const StartupGroup = ({ editor }: Props) => {
         ))}
       </ol>
       {!disabled && (
-        <div className={addStyles}>
+        <div className={fieldStyles}>
           <Input
             aria-label="Add a command"
             onChange={(event) => {
@@ -118,9 +118,8 @@ const listStyles = flex({
   padding: 0,
 });
 
-const itemStyles = flex({ align: "center", gap: 2 });
-
-const addStyles = grid({
+// A field over the row's room, and its button at the end.
+const fieldStyles = grid({
   alignItems: "center",
   gap: 2,
   gridTemplateColumns: "minmax(0, 1fr) auto",

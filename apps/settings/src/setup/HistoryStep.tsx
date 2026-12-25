@@ -9,13 +9,15 @@ import { SettingRow } from "../SettingRow";
 
 type Props = {
   host: Pick<SettingsHost, "importHistory">;
+  /** An import started, resolving with how many visits it added. */
+  onImport: (importing: Promise<number>) => void;
   report: Report;
   /** The other browsers' profiles, at least one. */
   sources: readonly HistorySource[];
 };
 
 /** Copies history from each browser this computer has. */
-export const HistoryStep = ({ host, report, sources }: Props) => (
+export const HistoryStep = ({ host, onImport, report, sources }: Props) => (
   <>
     <RowGroup>
       {[...Map.groupBy(sources, ({ from }) => from)].map(
@@ -24,6 +26,7 @@ export const HistoryStep = ({ host, report, sources }: Props) => (
             host={host}
             key={browser}
             name={browser}
+            onImport={onImport}
             profiles={profiles}
             report={report}
           />
@@ -43,17 +46,14 @@ type RowProps = Omit<Props, "sources"> & {
 };
 
 /** One browser, and how bringing its history over is going. */
-const BrowserRow = ({ host, name, profiles, report }: RowProps) => {
+const BrowserRow = ({ host, name, onImport, profiles, report }: RowProps) => {
   const [stage, setStage] = useState<Stage>(Stage.Waiting());
   const bring = async () => {
     setStage(Stage.Bringing());
+    const importing = importAll(host, profiles);
+    onImport(importing);
     try {
-      let added = 0;
-      // One at a time: the desktop runs one import at once.
-      for (const { id } of profiles) {
-        added += await host.importHistory(id);
-      }
-      setStage(Stage.Brought(added));
+      setStage(Stage.Brought(await importing));
     } catch (error) {
       setStage(Stage.Waiting());
       report(`Couldn't bring over ${name}'s history`)(error);
@@ -84,6 +84,18 @@ const BrowserRow = ({ host, name, profiles, report }: RowProps) => {
       )}
     </SettingRow>
   );
+};
+
+const importAll = async (
+  host: Props["host"],
+  profiles: readonly HistorySource[],
+): Promise<number> => {
+  let added = 0;
+  // One at a time: the desktop runs one import at once.
+  for (const { id } of profiles) {
+    added += await host.importHistory(id);
+  }
+  return added;
 };
 
 const broughtOver = (added: number): string =>

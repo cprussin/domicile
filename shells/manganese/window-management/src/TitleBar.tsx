@@ -19,6 +19,7 @@ import { CROSSING, raised } from "./placement";
 import type { Rect } from "./rect";
 import type { Restack } from "./restacking";
 import { SlidingScreen } from "./sliding-screen";
+import { tabButtonStyles } from "./tab-button-styles";
 import { TabContext } from "./tab-context";
 import { TitleControlsContext } from "./title-controls";
 import type { TitleFocus } from "./title-focus";
@@ -34,6 +35,7 @@ import {
   clickThroughStyles,
   clippedAlong,
   collapsedAlong,
+  dragHandleStyles,
   edgeStyles,
   heldStyles,
   movingStyles,
@@ -279,6 +281,7 @@ export const TitleBar = ({
       aria-label={title}
       className={cx(
         slotStyles,
+        dragHandleStyles,
         strip !== undefined &&
           tabSlotStyles({ stacked: tabbed === Layout.Stacking }),
         movingStyles({ motion }),
@@ -390,7 +393,7 @@ export const TitleBar = ({
         retarget the click to the bar.
       */}
           <span
-            className={controlStyles}
+            className={cx(controlStyles, tabButtonStyles)}
             onPointerDown={(event) => {
               event.stopPropagation();
             }}

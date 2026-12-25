@@ -23,8 +23,12 @@ import { z } from "zod";
 import type { Link } from "./module-policies";
 import { policiesFile } from "./module-policies";
 
+/** Vite's name for the one stylesheet it extracts from the whole build. */
+const EXTRACTED = "style.css";
+
 /**
- * Moves the CSS assets vite extracted into the entry chunk as a `<style>`.
+ * Moves the CSS assets vite extracted into the entry chunk as a `<style>`. A
+ * stylesheet imported by its address, with `?url`, stays a file.
  *
  * Runs in `generateBundle` with `enforce: "post"` because the CSS assets only
  * exist at that point.
@@ -35,19 +39,16 @@ const cssInTheModule = (): Plugin => ({
     // wait for a stylesheet of its own, which is no longer there.
     build: { cssCodeSplit: false },
     // The `<style>` is the document's, beside the module, so that is what the
-    // URLs in it resolve against.
+    // URLs in it resolve against. Those in any other stylesheet resolve
+    // against its own file, as vite has them.
     experimental: {
-      renderBuiltUrl: (file, { hostType }) =>
-        hostType === "css" ? `./${file}` : undefined,
+      renderBuiltUrl: (file, { hostId, hostType }) =>
+        hostType === "css" && hostId === EXTRACTED ? `./${file}` : undefined,
     },
   }),
   enforce: "post",
   generateBundle(_options, bundle) {
-    const styles = Object.entries(bundle).flatMap(([name, output]) =>
-      output.type === "asset" && name.endsWith(".css")
-        ? [{ css: String(output.source), name }]
-        : [],
-    );
+    const styles = stylesIn(bundle);
     if (styles.length === 0) {
       return;
     }
@@ -58,8 +59,10 @@ const cssInTheModule = (): Plugin => ({
       // No entry chunk. Vite reports that better than this plugin can.
       return;
     }
-    for (const style of styles) {
-      delete bundle[style.name];
+    for (const { addressed, name } of styles) {
+      if (!addressed) {
+        delete bundle[name];
+      }
     }
     // Prepend so the styles are in place before the shell reads its theme.
     const install = `${installStyles(styles.map((style) => style.css).join("\n"))}\n`;
@@ -78,6 +81,41 @@ const cssInTheModule = (): Plugin => ({
   },
   name: "domicile:css-in-the-module",
 });
+
+/**
+ * The stylesheets of `bundle` to put in the document, and whether its code also
+ * names each by its address.
+ */
+const stylesIn = (bundle: Rollup.OutputBundle) => {
+  const chunks = Object.values(bundle).filter(
+    (output) => output.type === "chunk",
+  );
+  const addresses = new Set(
+    chunks.flatMap((chunk) => [...(chunk.viteMetadata?.importedAssets ?? [])]),
+  );
+  const sheets = Object.entries(bundle).flatMap(([name, output]) =>
+    output.type === "asset" && name.endsWith(".css")
+      ? [
+          {
+            addressed: addresses.has(name),
+            css: String(output.source),
+            name,
+            sources: output.originalFileNames,
+          },
+        ]
+      : [],
+  );
+  const extracted = sheets.filter(({ addressed }) => !addressed);
+  // Vite writes an extracted stylesheet equal to an addressed one as that one.
+  const modules = new Set(
+    chunks.flatMap((chunk) => Object.keys(chunk.modules)),
+  );
+  return extracted.length > 0
+    ? extracted
+    : sheets.filter(({ sources }) =>
+        sources.some((source) => modules.has(source)),
+      );
+};
 
 /** The source map `map`, for its module moved down by `lines`. */
 const movedDown = (map: string, lines: number): string => {

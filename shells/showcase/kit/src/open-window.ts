@@ -16,11 +16,18 @@ type Common = {
   id: string;
   /** What the desktop calls it: an app id, or a browser window's id. */
   ref: string;
+  /**
+   * The compositor's id for the window, never given to another, not even after
+   * a restart as `ref` is. `undefined` until it has listed a browser window.
+   */
+  toplevelId: string | undefined;
   title: string;
   app: App;
   /** The {@link OpenWindow.id} of the window it came from. */
   opener: string | undefined;
   urgent: boolean;
+  /** Its page is private, and so are its title and address. */
+  isPrivate: boolean;
   /** A dialog, or a window of a fixed size. */
   dialog: boolean;
   /** An agent works in it, so it opens without taking the keyboard. */
@@ -68,6 +75,7 @@ export const openWindows = (
           app: named(client.desktopId),
           dialog: client.dialog,
           id: appWindowId(client.appId),
+          isPrivate: false,
           opener:
             client.transientFor === undefined
               ? undefined
@@ -75,6 +83,7 @@ export const openWindows = (
           ref: client.appId,
           title:
             client.title === "" ? named(client.desktopId).name : client.title,
+          toplevelId: client.toplevelId,
           urgent: client.urgent,
         },
         client,
@@ -87,10 +96,12 @@ export const openWindows = (
         app: page.isApp ? named(page.appId) : WEB,
         dialog: false,
         id: pageWindowId(page.id),
+        isPrivate: page.isPrivate,
         opener:
           page.opener === undefined ? undefined : pageWindowId(page.opener),
         ref: page.id,
         title: page.title === "" ? siteOf(page.url) : page.title,
+        toplevelId: page.toplevelId,
         urgent: page.urgent,
       },
       page,

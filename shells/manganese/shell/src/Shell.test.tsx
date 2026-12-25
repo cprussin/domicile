@@ -1632,6 +1632,19 @@ describe("Shell", () => {
       expect(dialogBox()).toStrictEqual({ left: "1920px", width: "1280px" });
     });
 
+    it("gives the keyboard to the launcher as it opens", async () => {
+      await renderShell();
+      press("v", true);
+
+      press("space");
+
+      const launcher = await screen.findByRole("dialog", { name: "Open" });
+      await waitFor(() => {
+        expect(screen.getAllByRole("dialog")).toStrictEqual([launcher]);
+      });
+      expect(launcher.contains(document.activeElement)).toBe(true);
+    });
+
     it("puts the row that was picked back on the clipboard", async () => {
       // By id, never by text: the page may only choose among entries already
       // on the seat's clipboard.
@@ -2040,6 +2053,42 @@ describe("Shell", () => {
       expect(hints()).toEqual([]);
     });
 
+    it.each([
+      ["the launcher", "space", false],
+      ["the clipboard history", "v", true],
+    ] as const)(
+      "leaves the keys to %s once it opens",
+      async (_, keysym, shift) => {
+        await twoWindows();
+        press("c");
+        await waitFor(() => {
+          expect(hints()).toHaveLength(1);
+        });
+
+        press(keysym, shift);
+        await screen.findByRole("dialog");
+
+        await waitFor(() => {
+          expect(hints()).toHaveLength(0);
+        });
+        expect(fireEvent.keyDown(document.body, { key: "a" })).toBe(true);
+      },
+    );
+
+    it("labels the clipboard history, and goes as the launcher opens over it", async () => {
+      await twoWindows();
+      press("v", true);
+      await screen.findByRole("dialog");
+
+      press("c");
+      await waitFor(() => {
+        expect(hints()).toHaveLength(1);
+      });
+      press("space");
+
+      expect(hints()).toEqual([]);
+    });
+
     it("labels nothing while the overview is open", async () => {
       await twoWindows();
       press("o");
@@ -2293,6 +2342,25 @@ describe("Shell", () => {
       await userEvent.keyboard("{Escape}");
 
       expect(domicile.calls).toContainEqual(["windows.focus", "one"]);
+    });
+
+    it("gives the keyboard to a page a popup opens, and shuts the popup", async () => {
+      const { container } = await renderShell();
+      extensionsInstalled();
+      await userEvent.click(screen.getByRole("button", { name: "Popped" }));
+      await waitFor(() => {
+        expect(container.ownerDocument.querySelector("webview")).not.toBeNull();
+      });
+      act(() => {
+        domicile.engineOpens("https://vault.example/options");
+      });
+
+      await waitFor(() => {
+        expect(container.querySelector("webview")).toHaveFocus();
+      });
+      await waitFor(() => {
+        expect(document.querySelectorAll("webview")).toHaveLength(1);
+      });
     });
 
     it("forgets a popup whose action was disabled while it was open", async () => {
@@ -3362,6 +3430,31 @@ describe("Shell", () => {
   });
 
   describe("which window has the keyboard", () => {
+    it.each([
+      ["gone from", () => press("parenright"), () => press("parenleft")],
+      ["sent away", () => press("parenright", true), () => press("parenright")],
+      ["hidden", () => press("minus", true), () => press("minus")],
+    ])(
+      "takes the keyboard off the last window once it is %s, and gives it back",
+      async (_how, leave, comeBack) => {
+        // Or what is typed next runs in a window nobody sees.
+        await renderShell();
+        clientAppears("one");
+        domicile.set({ windows: { focused: "one" } });
+        domicile.calls.length = 0;
+
+        leave();
+
+        expect(domicile.calls).toContainEqual(["windows.focusShell"]);
+
+        domicile.set({ windows: { focused: undefined } });
+        domicile.calls.length = 0;
+        comeBack();
+
+        expect(domicile.calls).toContainEqual(["windows.focus", "one"]);
+      },
+    );
+
     it("marks the focused window's bar and leaves the others resting", async () => {
       const { container } = await renderShell();
       clientAppears("one");

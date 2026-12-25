@@ -81,7 +81,7 @@ describe(App, () => {
           .map((item) => item.textContent),
       ).toEqual([
         "2:05 PMCatshttps://www.cats.test/",
-        "1:00 PMhttps://untitled.test/pagehttps://untitled.test/page",
+        "1:00 PMhttps://untitled.test/page",
       ]);
       expect(
         screen.getByRole("region", {
@@ -176,6 +176,19 @@ describe(App, () => {
       expect(box).toHaveFocus();
       await user.keyboard("cats{Escape}");
       expect(box).toHaveValue("");
+    });
+
+    it("focuses on Ctrl+F, on a layout without Latin letters too", async () => {
+      renderApp();
+      await screen.findByRole("link", { name: /Cats/ });
+      fireEvent.keyDown(document.body, {
+        code: "KeyF",
+        ctrlKey: true,
+        key: "а",
+      });
+      expect(
+        screen.getByRole("searchbox", { name: "Search history" }),
+      ).toHaveFocus();
     });
   });
 
@@ -301,6 +314,30 @@ describe(App, () => {
       expect(
         screen.getByRole("checkbox", { name: "Select Cats" }),
       ).toBeChecked();
+    });
+
+    it("asks nothing about the rows on Delete in a dialog or a menu", async () => {
+      const { user } = renderApp();
+      await user.click(
+        await screen.findByRole("checkbox", { name: "Select Cats" }),
+      );
+      const question = () =>
+        screen.queryByRole("dialog", { name: "Remove selected items?" });
+
+      await user.click(
+        screen.getByRole("button", { name: "Actions for Dogs" }),
+      );
+      await screen.findByRole("menu");
+      await user.keyboard("{Delete}");
+      expect(question()).toBeNull();
+      await user.keyboard("{Escape}");
+
+      await user.click(
+        screen.getByRole("button", { name: "Clear browsing data" }),
+      );
+      await screen.findByRole("dialog", { name: "Clear browsing data" });
+      await user.keyboard("{Delete}");
+      expect(question()).toBeNull();
     });
 
     it("clears the selection on Cancel", async () => {
@@ -592,10 +629,22 @@ describe(App, () => {
     ).toBeInTheDocument();
   });
 
-  it("opens the dialog to clear browsing data", async () => {
+  it("opens the dialog to clear browsing data, from beside the list it would scroll with", async () => {
     const { user } = renderApp();
+    const sidebar = screen.getByRole("complementary");
     await user.click(
-      screen.getByRole("button", { name: "Clear browsing data" }),
+      within(sidebar).getByRole("button", { name: "Clear browsing data" }),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Clear browsing data" }),
+    ).toBeInTheDocument();
+  });
+
+  it("offers importing and clearing in a menu, for a narrow window", async () => {
+    const { user } = renderApp();
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Clear browsing data" }),
     );
     expect(
       await screen.findByRole("dialog", { name: "Clear browsing data" }),

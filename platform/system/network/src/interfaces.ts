@@ -48,8 +48,8 @@ export type InterfaceDesktop = {
 };
 
 /**
- * The interfaces with hardware behind them, by name. Virtual ones, such as
- * the loopback, a bridge or a VPN, have no `device` link and are left out.
+ * The cable ports and Wi-Fi cards, by name. Virtual interfaces, such as the
+ * loopback, a bridge or a VPN, and cellular modems are left out.
  */
 export const readInterfaces = async (
   domicile: InterfaceDesktop,
@@ -130,20 +130,38 @@ export const readAddresses = async (domicile: {
   );
 };
 
-/** The interface `name`, or `None` for a virtual one. */
+/** The interface `name`, or `None` for a virtual one or a cellular modem. */
 const interfaceOf = async (
   domicile: InterfaceDesktop,
   name: string,
 ): Promise<Result<Option<NetworkInterface>, SystemError>> => {
   const at = `${NET}/${name}`;
-  return (await exists(domicile, `${at}/device`)).match({
+  return (await isPortOrCard(domicile, at)).match({
     Err: (error) => Promise.resolve(Err(error)),
-    Ok: async (physical) =>
-      physical
+    Ok: async (listed) =>
+      listed
         ? (await hardwareOf(domicile, name)).map(Some)
         : Ok<Option<NetworkInterface>, SystemError>(None()),
   });
 };
+
+/**
+ * Whether the interface at `at` is a cable port or Wi-Fi card. A virtual one
+ * has no `device`, and the kernel types a cellular modem `wwan`.
+ */
+const isPortOrCard = async (
+  domicile: InterfaceDesktop,
+  at: string,
+): Promise<Result<boolean, SystemError>> =>
+  (await exists(domicile, `${at}/device`)).match({
+    Err: (error) => Promise.resolve(Err(error)),
+    Ok: async (physical) =>
+      physical
+        ? (await domicile.files.readText(`${at}/uevent`)).map(
+            (uevent) => !uevent.split("\n").includes("DEVTYPE=wwan"),
+          )
+        : Ok<boolean, SystemError>(false),
+  });
 
 /** The interface `name`, which has a `device`. */
 const hardwareOf = async (
@@ -154,7 +172,11 @@ const hardwareOf = async (
   const wireless = await exists(domicile, `${at}/wireless`);
   const address = await line(domicile, `${at}/address`);
   const state = await line(domicile, `${at}/operstate`);
-  const up = state.map((operstate) => operstate === "up");
+  // A driver that never sets the state, such as a tethered phone's, leaves it
+  // `unknown` while running. A port turned off reads `down`.
+  const up = state.map(
+    (operstate) => operstate === "up" || operstate === "unknown",
+  );
   const speed =
     up.unwrapOr(false) && !wireless.unwrapOr(true)
       ? await speedOf(domicile, at)

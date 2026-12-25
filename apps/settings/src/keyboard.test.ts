@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import type { Settings } from "./config-schema";
 import { readSettings } from "./config-schema";
-import { keyboardChange, onSystemKeyboard } from "./keyboard";
+import { keyboardChange, onLayout, onSystemKeyboard } from "./keyboard";
 
 const GERMAN = {
   xkb_layout: "de",
@@ -118,6 +118,27 @@ describe(keyboardChange, () => {
     expect(change({}, { xkb_options: [] })).toEqual({
       path: ["input", "keyboard", "xkb_options"],
       value: [],
+    });
+  });
+});
+
+describe(onLayout, () => {
+  const { keyboard } = settings({
+    xkb_layout: "us,ru",
+    xkb_variant: "dvp,phonetic",
+  }).input;
+
+  it.each([
+    ["de", ""],
+    ["us", "dvp"],
+    ["us,ru,de", "dvp,phonetic"],
+    ["us,de", "dvp"],
+    ["de,ru", ",phonetic"],
+  ])("on %s keeps the variants of the layouts that stay", (layout, variant) => {
+    expect(onLayout(keyboard, layout)).toEqual({
+      ...keyboard,
+      xkb_layout: layout,
+      xkb_variant: variant,
     });
   });
 });

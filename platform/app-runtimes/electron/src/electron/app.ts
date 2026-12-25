@@ -7,12 +7,15 @@ import { cwd, env as processEnv } from "node:process";
 import { apart, throwApart } from "../apart.ts";
 import type { AppPackage } from "../app-package.ts";
 import type { PathName } from "../paths.ts";
+import { pathsUnder } from "../paths.ts";
 import type { AboutPanel } from "./about.ts";
 import { aboutBox } from "./about.ts";
 import type { MessageBoxOptions } from "./message-boxes.ts";
 import { nativeImage } from "./native-image.ts";
+import { setProxy } from "./proxy.ts";
 import type { SecondInstance } from "./single-instance.ts";
 import { createSingleInstanceLock } from "./single-instance.ts";
+import { uiLocale } from "./ui-locale.ts";
 
 export type AppOptions = {
   /** The app directory: the mirror's extracted `app.asar`. */
@@ -37,10 +40,12 @@ export type AppOptions = {
 
 /** Hooks the rest of the host gives `app` once they exist. */
 export type AppHooks = {
-  /** Shows the app's windows, as `app.focus()` does. */
-  focus?: () => void;
   /** The app's open windows, which `app.quit()` closes first. */
-  windows?: () => readonly { readonly close: () => void }[];
+  windows?: () => readonly {
+    readonly close: () => void;
+    readonly focus: () => void;
+    readonly isShowing: () => boolean;
+  }[];
   /** Shows the app's about panel. */
   showAbout?: (box: MessageBoxOptions) => void;
   /** `app.applicationMenu`, which `Menu` owns. */
@@ -144,6 +149,7 @@ export class ElectronApp extends EventEmitter {
   #isReady = false;
   /** Whether `quit` waits on the app's windows or its will-quit. */
   #quitting = false;
+  #saidQuit = false;
   #badgeCount = 0;
   #relaunchWith: readonly string[] | undefined;
   #aboutPanel: AboutPanel = {};
@@ -230,8 +236,13 @@ export class ElectronApp extends EventEmitter {
     this.#name = name;
   }
 
+  /** Exits without asking the windows or the app: it hears only `quit`. */
   readonly exit = (code = 0) => {
-    this.#leave(code);
+    if (this.#isReady) {
+      this.#sayQuitAndLeave(code);
+    } else {
+      this.#leave(code);
+    }
   };
 
   /** Every way out: frees the lock, starts again if asked, and exits. */
@@ -254,9 +265,12 @@ export class ElectronApp extends EventEmitter {
   readonly setClientCertRequestPasswordHandler = (_handler: unknown) =>
     undefined;
 
-  /** Shows the app's windows. */
+  /** Focuses the app's first window that shows, as Electron does on Linux. */
   readonly focus = (_options?: unknown) => {
-    this.hooks.focus?.();
+    this.hooks
+      .windows?.()
+      .find((window) => window.isShowing())
+      ?.focus();
   };
 
   /** This process, as Electron lists the app's processes. */
@@ -325,8 +339,8 @@ export class ElectronApp extends EventEmitter {
     machineModelVersion: "",
   });
 
-  /** `en-US` from `LANG=en_US.UTF-8`, as Chromium reads it on Linux. */
-  readonly getLocale = () => localeOf(this.env);
+  /** The language of Chromium's own text: `de` from `LANG=de_DE.UTF-8`. */
+  readonly getLocale = () => uiLocale(localeOf(this.env));
 
   readonly getLocaleCountryCode = () => localeOf(this.env).split("-")[1] ?? "";
 
@@ -399,7 +413,7 @@ export class ElectronApp extends EventEmitter {
   /** Every connection goes direct: the engine doesn't take a proxy from the app. */
   readonly resolveProxy = async (_url: string) => "DIRECT";
 
-  readonly setProxy = async (_config: unknown) => undefined;
+  readonly setProxy = setProxy;
 
   readonly setAboutPanelOptions = (options: AboutPanel) => {
     this.#aboutPanel = { ...options };
@@ -454,9 +468,9 @@ export class ElectronApp extends EventEmitter {
   readonly isSecureKeyboardEntryEnabled = () => false;
   readonly setUserTasks = (_tasks: unknown) => false;
 
-  /** Shows the app's windows, as on macOS. */
+  /** macOS's, which brings the app forward. */
   readonly show = () => {
-    this.hooks.focus?.();
+    this.focus();
   };
 
   /** Whether Unity's launcher shows the badge: no Domicile shell is Unity. */
@@ -470,8 +484,12 @@ export class ElectronApp extends EventEmitter {
 
   readonly getName = () => this.#name;
 
-  readonly getPath = (name: string) => {
-    const path = this.#paths.get(name);
+  readonly getPath = (name: string): string => {
+    const path =
+      this.#paths.get(name) ??
+      (name === "userData"
+        ? undefined
+        : pathsUnder(this.getPath("userData")).get(name));
     if (path === undefined) {
       throw new Error(`Failed to get '${name}' path`);
     } else {
@@ -546,16 +564,24 @@ export class ElectronApp extends EventEmitter {
     if (willQuit.defaultPrevented) {
       this.#quitting = false;
     } else {
+      this.#sayQuitAndLeave(0);
+    }
+  };
+
+  readonly #sayQuitAndLeave = (code: number) => {
+    // A quit listener can call exit, and hears of the quit only once.
+    if (!this.#saidQuit) {
+      this.#saidQuit = true;
       try {
-        this.emit("quit", eventObject(), 0);
+        this.emit("quit", eventObject(), code);
       } catch (error) {
         // The app goes all the same, as in Electron, but once its
         // uncaughtException has heard of this.
-        setImmediate(() => this.#leave(0));
+        setImmediate(() => this.#leave(code));
         throw error;
       }
-      this.#leave(0);
     }
+    this.#leave(code);
   };
 
   readonly setName = (name: string) => {
@@ -583,10 +609,10 @@ const localeEnvironment = () => {
   return { LANG, LANGUAGE, LC_ALL, LC_MESSAGES };
 };
 
-/** Chromium's locale from the environment: `en_US.UTF-8` is `en-US`. */
+/** The system's locale from the environment: `en_US.UTF-8` is `en-US`. */
 const localeOf = (env: Readonly<Record<string, string | undefined>>) => {
-  const raw = env.LC_ALL || env.LC_MESSAGES || env.LANG || "en_US";
-  return raw === "C" || raw === "POSIX" ? "en-US" : asBcp47(raw);
+  const locale = asBcp47(env.LC_ALL || env.LC_MESSAGES || env.LANG || "en_US");
+  return locale === "C" || locale === "POSIX" ? "en-US" : locale;
 };
 
 const asBcp47 = (locale: string) =>

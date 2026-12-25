@@ -31,6 +31,13 @@ describe(splitArgv, () => {
     );
   });
 
+  it("keeps a backslash in double quotes that escapes nothing, as a shell does", () => {
+    expect(splitArgv(String.raw`sh -c "sed 's/\.//' f"`)).toEqual(
+      Ok(["sh", "-c", String.raw`sed 's/\.//' f`]),
+    );
+    expect(splitArgv('"\\\\ \\" \\$ \\`"')).toEqual(Ok(['\\ " $ `']));
+  });
+
   it("refuses an unfinished quote and an empty command", () => {
     expect(splitArgv(`sh -c "echo`)).toEqual(Err("A quote is not closed"));
     expect(splitArgv("   ")).toEqual(Err("A command needs a program"));

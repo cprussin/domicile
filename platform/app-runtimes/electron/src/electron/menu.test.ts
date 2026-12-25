@@ -142,6 +142,21 @@ describe("Menu.buildFromTemplate", () => {
     });
   });
 
+  it("names a shifted character's key with Shift, as Electron reads it", () => {
+    const { Menu, model } = setUp();
+
+    const menu = Menu.buildFromTemplate([
+      { accelerator: "CmdOrCtrl+?", label: "Shortcuts" },
+      { accelerator: "Ctrl++", label: "Zoom In" },
+    ]);
+
+    expect(model(menu).map(({ accelerator }) => accelerator)).toEqual([
+      "CmdOrCtrl+Shift+/",
+      "Ctrl++",
+    ]);
+    expect(menu.items[0]?.accelerator).toBe("CmdOrCtrl+?");
+  });
+
   it("draws an item whose role Electron has not, and runs its click, as Electron does", () => {
     const { Menu, model } = setUp();
     const clicked: string[] = [];
@@ -264,6 +279,20 @@ describe("a click", () => {
     expect(clicked).toEqual(["help"]);
   });
 
+  it("runs a hidden item, whose keys work, but not a disabled one", () => {
+    const { click, did, Menu, model } = setUp();
+    const menu = Menu.buildFromTemplate([
+      { role: "copy", visible: false },
+      { enabled: false, role: "quit" },
+    ]);
+
+    for (const { id } of model(menu)) {
+      click(menu, id);
+    }
+
+    expect(did).toEqual(["copy"]);
+  });
+
   it("finds an item in a submenu", () => {
     const { click, Menu, model } = setUp();
     let clicked = false;
@@ -315,6 +344,45 @@ describe("a MenuItem's own members", () => {
 
     expect(heard).toEqual(["Large", null, true]);
     expect([small?.checked, large?.checked]).toEqual([false, true]);
+  });
+
+  it("unchecks the rest of its group when the app checks a radio", () => {
+    const { Menu, model } = setUp();
+    const menu = Menu.buildFromTemplate([
+      { checked: true, label: "Light", type: "radio" },
+      { id: "dark", label: "Dark", type: "radio" },
+      { type: "separator" },
+      { checked: true, label: "Other group", type: "radio" },
+    ]);
+    const dark = menu.getMenuItemById("dark");
+    if (dark === null) {
+      throw new Error("the menu has no Dark");
+    }
+
+    dark.checked = true;
+
+    expect(model(menu).map(({ checked }) => checked)).toEqual([
+      false,
+      true,
+      false,
+      true,
+    ]);
+  });
+
+  it("stays the app's own when a template holds it", () => {
+    const { Menu, MenuItem, model } = setUp();
+    const sync = new MenuItem({ enabled: false, label: "Sync" });
+    const menu = Menu.buildFromTemplate([
+      { label: "File", submenu: [{ label: "Open" }, sync] },
+    ]);
+
+    sync.enabled = true;
+
+    expect(menu.items[0]?.submenu?.items[1]).toBe(sync);
+    expect(model(menu)[0]?.submenu?.[1]).toMatchObject({
+      enabled: true,
+      label: "Sync",
+    });
   });
 
   it("knows the menu it is in and whether to register its accelerator", () => {

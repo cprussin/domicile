@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import {
+  WEBVIEW_CONTEXT_MENU_EVENT,
   WEBVIEW_DIALOG_EVENT,
   WEBVIEW_GUEST_KEYDOWN_EVENT,
   WEBVIEW_PAGE_CHANGE_EVENT,
@@ -9,14 +10,15 @@ import { FakeDomicile } from "@domicile-desktop/sdk-react/fake-domicile";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import { AddressForm } from "./AddressForm";
-import { useDeskState } from "./desk";
+import { DeskProvider, useDeskState } from "./desk";
 import { WindowKind } from "./open-window";
 import { PagePane } from "./PagePane";
 
 const reported: unknown[] = [];
 
-const Shell = () =>
-  useDeskState().windows.map((window) =>
+const Shell = () => {
+  const desk = useDeskState();
+  const windows = desk.windows.map((window) =>
     window.kind === WindowKind.Page ? (
       <div data-window={window.id} key={window.id}>
         <PagePane
@@ -33,8 +35,10 @@ const Shell = () =>
       </div>
     ) : undefined,
   );
+  return <DeskProvider value={desk}>{windows}</DeskProvider>;
+};
 
-const page = () => {
+const page = (fields: Parameters<FakeDesktop["openBrowser"]>[1] = {}) => {
   const fake = new FakeDesktop();
   fake.set({ browser: { windows: [] } });
   render(
@@ -43,7 +47,7 @@ const page = () => {
     </FakeDomicile>,
   );
   act(() => {
-    fake.openBrowser("https://example.com/a");
+    fake.openBrowser("https://example.com/a", fields);
   });
   const view = document.querySelector("webview");
   if (view === null) {
@@ -64,6 +68,7 @@ const page = () => {
   });
   return {
     calls,
+    fake,
     press: (key: string) => {
       act(() => {
         view.dispatchEvent(
@@ -94,6 +99,27 @@ describe("PagePane", () => {
     fireEvent.change(address, { target: { value: "nixos.org" } });
     fireEvent.submit(address);
     expect(view.getAttribute("src") ?? view.src).toBe("https://nixos.org");
+  });
+
+  it("gives the page the keyboard back once its question is answered", () => {
+    const { view } = page();
+    // happy-dom focuses only what has a tabindex.
+    view.tabIndex = -1;
+    act(() => {
+      view.dispatchEvent(
+        Object.assign(new Event(WEBVIEW_DIALOG_EVENT, { cancelable: true }), {
+          accept: () => undefined,
+          defaultValue: "",
+          dialogType: "alert",
+          dismiss: () => undefined,
+          message: "Hello",
+          origin: "https://example.com",
+        }),
+      );
+    });
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(view).toHaveFocus();
   });
 
   it("puts the caret in the address on Ctrl+L", () => {
@@ -134,4 +160,70 @@ describe("PagePane", () => {
     });
     expect(screen.getByRole("dialog")).toHaveTextContent("Hello");
   });
+
+  it("opens a private page's link in its private profile", () => {
+    const { fake, view } = page({ isPrivate: true, profile: "secret" });
+    rightClickLink(view);
+    fireEvent.click(screen.getByRole("menuitem", { name: OPEN_LINK }));
+    expect(opened(fake)).toEqual([
+      ["https://example.com/b", { profile: "secret" }],
+    ]);
+  });
+
+  it("opens any other page's link in its site's profile", () => {
+    const { fake, view } = page({ profile: "work" });
+    rightClickLink(view);
+    fireEvent.click(screen.getByRole("menuitem", { name: OPEN_LINK }));
+    expect(opened(fake)).toEqual([["https://example.com/b", {}]]);
+  });
+
+  it("hides from an agent what names a private page", () => {
+    page({ isPrivate: true });
+    expect(
+      screen.getByLabelText("Address").closest("[data-domicile-private]"),
+    ).not.toBeNull();
+  });
+
+  it("hides nothing of any other page", () => {
+    page();
+    expect(document.querySelector("[data-domicile-private]")).toBeNull();
+  });
 });
+
+const OPEN_LINK = /open link/i;
+
+const opened = (fake: FakeDesktop): readonly unknown[] =>
+  fake.calls
+    .filter(([name]) => name === "browser.open")
+    .map(([, ...given]) => given);
+
+const LINK_MENU = {
+  canCopy: false,
+  canCut: false,
+  canDelete: false,
+  canPaste: false,
+  canPictureInPicture: false,
+  canRedo: false,
+  canSelectAll: false,
+  canUndo: false,
+  extensionItems: "[]",
+  hasImageContents: false,
+  inPictureInPicture: false,
+  isEditable: false,
+  linkUrl: "https://example.com/b",
+  mediaType: "none",
+  misspelledWord: "",
+  selectionText: "",
+  spellingSuggestions: [],
+  srcUrl: "",
+  x: 1,
+  y: 1,
+};
+
+const rightClickLink = (view: Element) => {
+  act(() => {
+    view.dispatchEvent(
+      Object.assign(new Event(WEBVIEW_CONTEXT_MENU_EVENT), LINK_MENU),
+    );
+  });
+};
