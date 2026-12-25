@@ -226,7 +226,9 @@ fn a_desktop_is_shown_once_it_ran_as_it_is_and_the_user_says_yes() {
     let picture = bench.home.path().join("desktops/harbor/picture.png");
     assert!(std::fs::read(picture).unwrap().starts_with(b"\x89PNG"));
 
-    bench.writes();
+    let again = json!({"path": "src/index.tsx", "text": "const sea = 2;"});
+    let again = json!({"desktop": "harbor", "files": [again]});
+    assert!(!bench.calls("write_desktop", again, true).0.failed);
     assert_eq!(
         bench.fails("show_desktop", harbor()),
         "Try it first, as it is now."
@@ -317,4 +319,46 @@ fn a_change_has_only_the_tools_for_its_own_desktop() {
     bench.does("try_desktop", harbor());
     bench.does("show_desktop", harbor());
     assert_eq!(bench.shown.borrow().len(), 1);
+}
+
+/// The user may run it by now, and the next start asks them nothing.
+#[test]
+fn changing_a_desktop_the_user_was_shown_asks() {
+    let mut bench = bench(fine());
+    bench.writes();
+    bench.does("try_desktop", harbor());
+    bench.calls("show_desktop", harbor(), true);
+
+    let entry = bench.home.path().join("desktops/harbor/src/index.tsx");
+    let change = json!({"desktop": "harbor", "path": "src/index.tsx", "find": "1", "replace": "2"});
+    let write = |permissions: Value| {
+        json!({
+            "desktop": "harbor",
+            "files": [{"path": "src/index.tsx", "text": "const sea = 3;"}],
+            "permissions": permissions,
+        })
+    };
+    let changes = Step {
+        what: "Change your desktop, “harbor”".into(),
+        kind: Kind::Unread,
+        again: Some("Change “harbor”".into()),
+    };
+    let widens = Step {
+        what: "Change your desktop, “harbor”, and let it use: apps, browser".into(),
+        kind: Kind::Known,
+        again: None,
+    };
+    for (tool, arguments, step) in [
+        ("change_desktop", change.clone(), &changes),
+        ("write_desktop", write(json!([])), &changes),
+        ("write_desktop", write(json!(["apps", "browser"])), &widens),
+    ] {
+        let (outcome, asked) = bench.calls(tool, arguments, false);
+        assert!(outcome.failed);
+        assert_eq!(asked, std::slice::from_ref(step), "{tool}");
+        assert_eq!(std::fs::read_to_string(&entry).unwrap(), "const sea = 1;");
+    }
+    let (outcome, _) = bench.calls("change_desktop", change, true);
+    assert!(!outcome.failed);
+    assert_eq!(std::fs::read_to_string(&entry).unwrap(), "const sea = 2;");
 }

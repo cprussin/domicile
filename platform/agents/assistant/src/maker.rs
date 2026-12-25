@@ -109,8 +109,8 @@ impl<W: Works, T: Tries> Maker<W, T> {
                 })
             }),
             "read_desktop" => taken(arguments).and_then(|Read { desktop }| self.read(&desktop)),
-            "write_desktop" => taken(arguments).and_then(|asked| self.write(asked)),
-            "change_desktop" => taken(arguments).and_then(|asked| self.change(&asked)),
+            "write_desktop" => taken(arguments).and_then(|asked| self.write(asked, allows)),
+            "change_desktop" => taken(arguments).and_then(|asked| self.change(&asked, allows)),
             "try_desktop" => taken(arguments).and_then(|Read { desktop }| self.try_out(&desktop)),
             "show_desktop" => {
                 taken(arguments).and_then(|Read { desktop }| self.show(&desktop, allows))
@@ -137,8 +137,58 @@ impl<W: Works, T: Tries> Maker<W, T> {
         }
     }
 
-    fn write(&mut self, asked: Write) -> Result<Vec<Value>, String> {
-        self.may_touch(&asked.desktop)?;
+    /// Asks before `desktop` changes, once the user was shown it: it may be the
+    /// one they use, which runs its new files at the next start and asks
+    /// nothing. `permissions` are what it may do from then on, if that changes.
+    fn may_change(
+        &self,
+        desktop: &str,
+        permissions: Option<&[String]>,
+        allows: &mut dyn FnMut(&Step) -> bool,
+    ) -> Result<(), String> {
+        self.may_touch(desktop)?;
+        let had = match &self.job {
+            // They asked for the change.
+            Job::Change(_) => None,
+            Job::Any(_) => self.desktops.was_shown(desktop).map_err(told)?,
+        };
+        let Some(had) = had else {
+            return Ok(());
+        };
+        let name = desktop.replace('-', " ");
+        let more: Vec<&str> = permissions
+            .unwrap_or_default()
+            .iter()
+            .filter(|permission| !had.contains(permission))
+            .map(String::as_str)
+            .collect();
+        let step = match more.is_empty() {
+            true => Step {
+                what: format!("Change your desktop, “{name}”"),
+                kind: Kind::Unread,
+                again: Some(format!("Change “{name}”")),
+            },
+            false => Step {
+                what: format!(
+                    "Change your desktop, “{name}”, and let it use: {}",
+                    more.join(", ")
+                ),
+                kind: Kind::Known,
+                again: None,
+            },
+        };
+        match allows(&step) {
+            true => Ok(()),
+            false => Err("The user said no.".to_string()),
+        }
+    }
+
+    fn write(
+        &mut self,
+        asked: Write,
+        allows: &mut dyn FnMut(&Step) -> bool,
+    ) -> Result<Vec<Value>, String> {
+        self.may_change(&asked.desktop, asked.permissions.as_deref(), allows)?;
         let files: Vec<(String, String)> = asked
             .files
             .into_iter()
@@ -151,8 +201,12 @@ impl<W: Works, T: Tries> Maker<W, T> {
         Ok(text("Written. Try it next.".to_string()))
     }
 
-    fn change(&mut self, asked: &Change) -> Result<Vec<Value>, String> {
-        self.may_touch(&asked.desktop)?;
+    fn change(
+        &mut self,
+        asked: &Change,
+        allows: &mut dyn FnMut(&Step) -> bool,
+    ) -> Result<Vec<Value>, String> {
+        self.may_change(&asked.desktop, None, allows)?;
         self.desktops
             .change(&asked.desktop, &asked.path, &asked.find, &asked.replace)
             .map_err(told)?;

@@ -1384,6 +1384,9 @@ pub(super) enum Aim {
     Element(u64),
     /// Those drawn at this point, in browser_screenshot's pixels.
     Point(f64, f64),
+    /// Those drawn where a click on the one with this ref lands, but for it
+    /// and what it is in.
+    Over(u64),
 }
 
 /// The element `aim` names in browser window `window`'s page or its view
@@ -1411,22 +1414,49 @@ pub(super) fn elements_at(
             let Ok(scale) = page.scale()? else {
                 return Ok(Vec::new());
             };
-            let (x, y) = (x / scale, y / scale);
-            let mut at = None;
-            for node in nodes.iter().filter(|node| wanted(&element_of(node))) {
-                let Some(element) = node["backendDOMNodeId"].as_u64() else {
-                    continue;
-                };
-                let quads = page.send("DOM.getContentQuads", json!({"backendNodeId": element}))?;
-                if quads.is_ok_and(|quads| covers(&quads, x, y)) {
-                    at = Some(node);
-                    break;
-                }
-            }
-            at
+            drawn_at(&mut page, &nodes, (x / scale, y / scale), &|node| {
+                wanted(&element_of(node))
+            })?
+        }
+        Aim::Over(element) => {
+            let Some(aimed) = nodes
+                .iter()
+                .find(|node| node["backendDOMNodeId"].as_u64() == Some(element))
+            else {
+                return Ok(Vec::new());
+            };
+            let Ok(Place { point, .. }) = pointed_at(&mut page, "", &Map::new(), Some(element))?
+            else {
+                // Nor can it be clicked.
+                return Ok(Vec::new());
+            };
+            let holds_it: Vec<&Value> = above(aimed, &nodes).map(|node| &node["nodeId"]).collect();
+            drawn_at(&mut page, &nodes, point, &|node| {
+                !holds_it.contains(&&node["nodeId"]) && wanted(&element_of(node))
+            })?
         }
     };
     Ok(found.map_or_else(Vec::new, |node| chain_from(node, &nodes)))
+}
+
+/// The first of `nodes` that is `wanted` and drawn at the point, in the page's
+/// CSS pixels.
+fn drawn_at<'a, D: FnMut(&[String]) -> io::Result<Ran>>(
+    page: &mut Page<'_, D>,
+    nodes: &'a [&'a Value],
+    (x, y): (f64, f64),
+    wanted: &dyn Fn(&Value) -> bool,
+) -> io::Result<Option<&'a &'a Value>> {
+    for node in nodes.iter().filter(|node| wanted(node)) {
+        let Some(element) = node["backendDOMNodeId"].as_u64() else {
+            continue;
+        };
+        let quads = page.send("DOM.getContentQuads", json!({"backendNodeId": element}))?;
+        if quads.is_ok_and(|quads| covers(&quads, x, y)) {
+            return Ok(Some(node));
+        }
+    }
+    Ok(None)
 }
 
 /// Each element that may have the keyboard in browser window `window`'s page

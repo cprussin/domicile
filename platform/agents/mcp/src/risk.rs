@@ -7,6 +7,7 @@
 
 use std::io;
 
+use domicile_host::plain_text::plainly;
 use domicile_protocol::{focused_window, named_window, ListedWindow, WindowKind};
 use serde_json::{Map, Value};
 
@@ -227,8 +228,25 @@ const LONGEST_CARRIED: usize = 300;
 const DRAGGED: f64 = 8.0;
 
 /// The step `tool` with `arguments` waits on a yes for, if it does, or why
-/// that can't be told. Agent session `seat` calls it.
+/// that can't be told. Agent session `seat` calls it. It reads as what it
+/// does: a page's names and the agent's words can't turn it around.
 pub(super) fn risky(
+    tool: Tool,
+    arguments: &Map<String, Value>,
+    seat: u32,
+    domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
+) -> io::Result<Result<Option<Step>, String>> {
+    Ok(waiting(tool, arguments, seat, domicile)?.map(|step| {
+        step.map(|step| Step {
+            what: plainly(&step.what),
+            again: step.again.as_deref().map(plainly),
+            ..step
+        })
+    }))
+}
+
+/// [`risky`], its words as they came.
+fn waiting(
     tool: Tool,
     arguments: &Map<String, Value>,
     seat: u32,
@@ -281,6 +299,14 @@ pub(super) fn risky(
                 Err(why) => return Ok(Err(why)),
             };
             keyed(&text("text"), &window, domicile)?
+        }
+        Tool::AppAct("set-text") => {
+            let window = match window_of(arguments, seat, domicile)? {
+                Ok(window) => window,
+                Err(why) => return Ok(Err(why)),
+            };
+            let web = shows_a_page(tree_of(&window.id, domicile)?.as_deref());
+            typing(&text("text"), &window, web)
         }
         Tool::AppAct("click") => {
             let window = match window_of(arguments, seat, domicile)? {
@@ -370,11 +396,13 @@ fn scheme_of(target: &str) -> Option<String> {
 
 /// The step typing `text` in `window` is: a page's scripts read it as it is
 /// typed, before anything sends it. In the desktop's own page it could pass
-/// for the user's words.
-fn typing(text: &str, window: &ListedWindow) -> Option<Step> {
+/// for the user's words. An app that shows a page (`web`), such as another
+/// browser, gives it the text as well.
+fn typing(text: &str, window: &ListedWindow, web: bool) -> Option<Step> {
     let what = format!("Type “{}” {}", carried(text), place_of(window));
     match (window.kind, Page::of(window)) {
-        (WindowKind::Native, _) => None,
+        // Which site it is on, nothing says.
+        (WindowKind::Native, _) => web.then(|| carries(what, None)),
         (WindowKind::Browser, Page::Desktop) => Some(unread(what)),
         (WindowKind::Browser, _) => Some(carries(what, window.url.as_deref().and_then(host_of))),
     }
@@ -410,12 +438,17 @@ fn keyed(
             focus.pressed(&press, &place, page)
         })
         .collect();
-    if moves_and_presses(text, window.kind) {
+    let web = focus.on_a_page();
+    let kind = match web {
+        true => WindowKind::Browser,
+        false => window.kind,
+    };
+    if moves_and_presses(text, kind) {
         steps.push(unread(format!("{said} {place}")));
     }
     let first = steps.iter().position(is_known).unwrap_or(0);
     Ok(match steps.is_empty() {
-        true => typing(text, window),
+        true => typing(text, window, web),
         false => Some(steps.swap_remove(first)),
     })
 }
@@ -537,12 +570,23 @@ fn in_a_page(
     let mut reading = |aim| browser::elements_at(&window.id, view.clone(), aim, &wanted, domicile);
     let step = match tool {
         Browser::Click => match (element, pair(arguments, "at")) {
-            (Some(element), _) => match reading(Aim::Element(element))? {
-                chain if chain.is_empty() => Some(unread(format!(
-                    "Click an element that can’t be read {place}"
-                ))),
-                chain => clicking(&chain, &place, page),
-            },
+            (Some(element), _) => {
+                let chain = reading(Aim::Element(element))?;
+                let named = match chain.is_empty() {
+                    true => Some(unread(format!(
+                        "Click an element that can’t be read {place}"
+                    ))),
+                    false => clicking(&chain, &place, page),
+                };
+                match named {
+                    Some(step) if is_known(&step) => Some(step),
+                    // The click lands in its middle, on whatever is drawn
+                    // there: a message can be under a “Send”.
+                    named => clicking(&reading(Aim::Over(element))?, &place, page)
+                        .filter(is_known)
+                        .or(named),
+                }
+            }
             (None, Ok((x, y))) => clicking(&reading(Aim::Point(x, y))?, &place, page)
                 .filter(is_known)
                 .or_else(|| Some(unread(format!("Click at a point {place}")))),
@@ -554,11 +598,21 @@ fn in_a_page(
             (Ok(_), Ok(_)) if page == Page::Desktop => {
                 Some(unread(format!("Drag something {place}")))
             }
-            (Ok(from), Ok(to)) => clicking(&reading(Aim::Point(from.0, from.1))?, &place, page)
-                .filter(is_known)
-                .or_else(|| {
-                    short(Some(from), Some(to)).then(|| unread(format!("Click at a point {place}")))
-                }),
+            (Ok(from), Ok(to)) => {
+                let pressed =
+                    clicking(&reading(Aim::Point(from.0, from.1))?, &place, page).filter(is_known);
+                match (pressed, short(Some(from), Some(to))) {
+                    (Some(step), _) => Some(step),
+                    (None, true) => Some(unread(format!("Click at a point {place}"))),
+                    // A message dropped on “Trash” goes there.
+                    (None, false) => clicking(&reading(Aim::Point(to.0, to.1))?, &place, page)
+                        .filter(is_known)
+                        .map(|step| Step {
+                            what: step.what.replacen("Click", "Drag something onto", 1),
+                            ..step
+                        }),
+                }
+            }
             _ => None,
         },
         Browser::Key => {
@@ -608,6 +662,7 @@ fn in_a_page(
         Browser::Type => typing(
             &string(arguments, "text").ok().flatten().unwrap_or_default(),
             &window,
+            true,
         ),
         Browser::Navigate => {
             let url = string(arguments, "url").ok().flatten().unwrap_or_default();
@@ -712,7 +767,11 @@ fn in_the_seats_window(
 enum Focus {
     /// As [`browser::focused_in`] gives it.
     InPage(Option<Vec<Vec<Element>>>),
-    InApp(Vec<Element>),
+    InApp {
+        focused: Vec<Element>,
+        /// Whether the app shows a page.
+        web: bool,
+    },
 }
 
 impl Focus {
@@ -722,24 +781,36 @@ impl Focus {
     ) -> io::Result<Focus> {
         Ok(match window.kind {
             WindowKind::Browser => Focus::InPage(browser::focused_in(&window.id, None, domicile)?),
-            WindowKind::Native => Focus::InApp(
-                tree_of(&window.id, domicile)?
-                    .into_iter()
-                    .flatten()
-                    .filter(|node| node.focused)
-                    .map(|node| node.element)
-                    .next_back()
-                    .into_iter()
-                    .collect(),
-            ),
+            WindowKind::Native => {
+                let tree = tree_of(&window.id, domicile)?;
+                Focus::InApp {
+                    web: shows_a_page(tree.as_deref()),
+                    focused: tree
+                        .into_iter()
+                        .flatten()
+                        .filter(|node| node.focused)
+                        .map(|node| node.element)
+                        .next_back()
+                        .into_iter()
+                        .collect(),
+                }
+            }
         })
+    }
+
+    /// Whether an app shows a page, which gets what is typed there.
+    fn on_a_page(&self) -> bool {
+        matches!(self, Focus::InApp { web: true, .. })
     }
 
     /// The step `press` is there, if it waits.
     fn pressed(&self, press: &Press, place: &str, page: Page) -> Option<Step> {
         match self {
             Focus::InPage(focused) => pressed_in_a_page(press, focused.as_deref(), place, page),
-            Focus::InApp(focused) => pressed(press, focused, place, page, WindowKind::Native),
+            Focus::InApp { focused, web } => {
+                let on = |kind| pressed(press, focused, place, page, kind);
+                on(WindowKind::Native).or_else(|| web.then(|| on(WindowKind::Browser)).flatten())
+            }
         }
     }
 }
@@ -1048,6 +1119,14 @@ struct Node {
     element: Element,
     reference: String,
     focused: bool,
+}
+
+/// Whether `tree`, a native window's, holds a page of the web, as another
+/// browser's does.
+fn shows_a_page(tree: Option<&[Node]>) -> bool {
+    tree.into_iter()
+        .flatten()
+        .any(|node| node.element.role == "document web")
 }
 
 /// Native window `window`'s elements, or `None` when it shows none.

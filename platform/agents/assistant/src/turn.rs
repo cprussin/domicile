@@ -1,6 +1,7 @@
 //! One thing the user asked for: the model thinks, the desk's tools run, and
 //! round again until the model has nothing left to do.
 
+use domicile_host::plain_text::plainly;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -253,7 +254,7 @@ impl Wrote {
             .filter(|text| !text.shown && text.within(window))
             .map(|text| {
                 text.shown = true;
-                text.text.clone()
+                plainly(&text.text)
             })
             .collect()
     }

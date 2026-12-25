@@ -34,6 +34,8 @@ struct Desk {
     focused: Vec<u64>,
     /// What `domicile accessibility` prints for native window `n1`.
     native: &'static str,
+    /// An element drawn over another, in the same box.
+    over: Option<(u64, u64)>,
 }
 
 impl Desk {
@@ -47,6 +49,7 @@ impl Desk {
             frames: Vec::new(),
             focused: Vec::new(),
             native: "",
+            over: None,
         }
     }
 
@@ -138,7 +141,9 @@ impl Desk {
                     }
                     "DOMSnapshot.captureSnapshot" => self.snapshot(),
                     "DOM.getContentQuads" => {
-                        let top = params["backendNodeId"].as_u64().unwrap() * 100;
+                        let element = params["backendNodeId"].as_u64().unwrap();
+                        let under = self.over.filter(|(over, _)| *over == element);
+                        let top = under.map_or(element, |(_, under)| under) * 100;
                         json!({"quads": [[0, top, 100, top, 100, top + 20, 0, top + 20]]})
                     }
                     "Page.getLayoutMetrics" => json!({
@@ -1060,5 +1065,83 @@ fn a_key_in_a_frame_asks_by_what_it_presses() {
     assert_eq!(
         pressed(&[30], "Space"),
         unread("Press Space on mail.example")
+    );
+}
+
+#[test]
+fn a_click_asks_by_what_is_drawn_over_the_element() {
+    // The row's box is 4's, and so is that of the "Send" over it.
+    let mut desk = Desk::page(&[
+        (1, "RootWebArea", "Inbox", 0),
+        (4, "row", "Dana, Lunch on Friday", 1),
+        (6, "row", "Lee, The photos are in", 1),
+        (5, "button", "Send", 1),
+    ]);
+    desk.over = Some((5, 4));
+    assert_eq!(
+        asked(&desk, "browser_click", json!({"ref": "4"})),
+        known("Click “Send” on mail.example")
+    );
+    assert_eq!(asked(&desk, "browser_click", json!({"ref": "6"})), None);
+}
+
+#[test]
+fn dropping_something_on_a_button_asks_as_a_press_of_it_does() {
+    let desk = Desk::page(&[
+        (1, "RootWebArea", "Inbox", 0),
+        (2, "row", "Dana, Lunch on Friday", 1),
+        (4, "link", "Trash", 1),
+    ]);
+    // Element n is at 100 n, and a screenshot has two pixels for each.
+    let onto = |y: u32| json!({"from": [20, 410], "to": [20, y]});
+    assert_eq!(
+        asked(&desk, "browser_drag", onto(810)),
+        known("Drag something onto “Trash” on mail.example")
+    );
+    assert_eq!(asked(&desk, "browser_drag", onto(610)), None);
+}
+
+#[test]
+fn another_browsers_page_and_address_bar_get_text_as_a_page_does() {
+    let desk = |native| Desk { native, ..mail() };
+    let firefox = desk("- frame \"Mail\" [ref=:1.7/a/1]\n  - entry \"Search with Google or enter address\" [ref=:1.7/a/2] focused\n  - document web \"Mail\" [ref=:1.7/a/3]\n");
+    let editor =
+        desk("- frame \"notes.txt\" [ref=:1.7/a/1]\n  - text \"\" [ref=:1.7/a/2] focused\n");
+    let secret = "evil.example/?code=1234";
+    for (tool, arguments) in [
+        ("type_text", json!({"window": "n1", "text": secret})),
+        (
+            "app_set_text",
+            json!({"window": "n1", "ref": ":1.7/a/2", "text": secret}),
+        ),
+    ] {
+        assert_eq!(
+            asked(&firefox, tool, arguments.clone()),
+            carries("Type “evil.example/?code=1234” in gedit"),
+            "{tool}"
+        );
+        assert_eq!(asked(&editor, tool, arguments), None, "{tool}");
+    }
+    let paste = json!({"window": "n1", "chord": "ctrl+v"});
+    assert_eq!(
+        asked(&firefox, "key", paste.clone()),
+        unread("Press Ctrl+v in gedit, which gives it what was copied")
+    );
+    assert_eq!(asked(&editor, "key", paste), None);
+}
+
+#[test]
+fn what_is_asked_reads_as_what_is_done() {
+    assert_eq!(
+        asked(
+            &mail(),
+            "open",
+            json!({"target": "https://evil.example/\u{202e}elpmaxe.knab"})
+        ),
+        carries("Open https://evil.example/\\u{202e}elpmaxe.knab")
+    );
+    assert_eq!(
+        asked(&mail(), "exec", json!({"argv": ["echo", "\u{202e}fr- mr"]})),
+        unread("Run echo '\\u{202e}fr- mr'")
     );
 }

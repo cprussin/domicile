@@ -320,6 +320,8 @@ fn a_change_answers_no_to_what_waits() {
         calls("t", "try_desktop", harbor()),
         calls("s", "show_desktop", harbor()),
     ]);
+    // Writing over what they see is judged too.
+    desk.openai.thinks(&[says("ALLOW")]);
     desk.openai.thinks(&[says("ASK")]);
     desk.talk.ask(Request {
         text: "Make it red".into(),

@@ -314,11 +314,14 @@ Known steps, by what the element is called:
   a space with a button focused presses it.
 - Files given to a page.
 - Accepting a dialog a page shows, such as "Delete this?".
+- A click on anything, or a drop, where a button above is drawn over it or
+  under the pointer: the click presses that.
 
 Carrying steps, which give a site text that could hold anything the agent has
 read:
 
-- Typing into a page. Its scripts read each letter, sent or not.
+- Typing into a page, or into an app that shows one, such as another browser.
+  Its scripts read each letter, sent or not.
 - Opening an address, with `open` or `browser_navigate`.
 
 Unread steps:
@@ -335,6 +338,9 @@ Unread steps:
 - Pasting into a page, which gives it what was copied.
 - A page's one-key shortcuts, pressed or typed outside a field.
 - Text that goes on past a Tab or a new line, which may move to a button.
+
+What is asked spells out characters that can't be seen or that turn text
+around, as `\u{202e}`.
 
 Each step names what one yes could cover from then on (`again`), or nothing for
 a known step. After a yes the step is read again, and asked again if it changed.

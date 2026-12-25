@@ -213,6 +213,16 @@ impl Desktops {
         }
     }
 
+    /// What `name` may do, if the user was ever shown it: they may run it now,
+    /// or from the next start.
+    pub fn was_shown(&self, name: &str) -> Result<Option<Vec<String>>, Mistake> {
+        check_name(name)?;
+        match self.root.join(name).join(PICTURE).try_exists()? {
+            true => Ok(Some(self.ours(name)?.1)),
+            false => Ok(None),
+        }
+    }
+
     /// Keeps `picture`, a PNG, as how `name` looks.
     pub fn pictured(&self, name: &str, picture: &[u8]) -> Result<(), Mistake> {
         let (project, _) = self.ours(name)?;
