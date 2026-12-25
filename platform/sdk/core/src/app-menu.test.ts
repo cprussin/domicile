@@ -321,4 +321,13 @@ describe(openedByMnemonic, () => {
       openedByMnemonic(menu, keys({ altKey: true, code: "KeyZ", key: "z" })),
     ).toBeUndefined();
   });
+
+  it("opens a menu whose letter is not Latin", () => {
+    const menu = appMenu(written([entry({ id: 1, label: "&Файл" })]));
+
+    expect(
+      openedByMnemonic(menu, keys({ altKey: true, code: "KeyA", key: "ф" }))
+        ?.id,
+    ).toBe(1);
+  });
 });

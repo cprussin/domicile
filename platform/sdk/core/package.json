@@ -218,6 +218,10 @@
       "types": "./dist/per-desktop.d.ts",
       "default": "./dist/per-desktop.js"
     },
+    "./shortcut-key": {
+      "types": "./dist/shortcut-key.d.ts",
+      "default": "./dist/shortcut-key.js"
+    },
     "./shell-command": {
       "types": "./dist/shell-command.d.ts",
       "default": "./dist/shell-command.js"

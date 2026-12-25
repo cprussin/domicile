@@ -74,6 +74,7 @@ See [docs/ELEMENTS.md](docs/ELEMENTS.md) for `<app>` input and focus, and the
 | `./dbusmenu` | `watchMenu(domicile, { bus, path })`: a tray item's `com.canonical.dbusmenu` menu, read again on each change, with `click` and `aboutToShow`. Hidden entries are left out; labels lose their mnemonic underscore, and `mnemonic` says where it was. `icon-data` comes as a PNG `data:` URL. See [SYSTEM-TRAY.md](/docs/architecture/SYSTEM-TRAY.md). |
 | `./app-menu`, `./message-box` | `appMenu` and `messageBox`: an Electron app window's menu bar and message box, read from the browser window into what a shell draws. See [SHELL-BROWSER-WINDOWS.md](/docs/SHELL-BROWSER-WINDOWS.md). |
 | `./cast`, `./miracast` | `casting(domicile)`: the TVs each backend finds and the casts the user started. `engineCast` and `miracastCast` are the backends. See [CASTING-TO-TVS.md](/docs/CASTING-TO-TVS.md). |
+| `./shortcut-key` | `shortcutKey(event)`: the key to match a page's own shortcut against, which on a layout without Latin letters is the one at its place on a US keyboard. |
 | `./shell-command` | The types of the commands `domicile send-shell` sends, and how a shell lists and answers them. |
 | `./window-state` | The states a shell sets on a window, and what clients ask for. |
 | `./keymap-choice`, `./inhibitor-action`, `./screen-keyboard`, `./previewed-window` | What `keyboard`'s keymaps, shortcuts inhibitor and on-screen keyboard, and a picker's window previews, take and report. |

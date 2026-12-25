@@ -177,6 +177,19 @@ describe(App, () => {
       await user.keyboard("cats{Escape}");
       expect(box).toHaveValue("");
     });
+
+    it("focuses on Ctrl+F, on a layout without Latin letters too", async () => {
+      renderApp();
+      await screen.findByRole("link", { name: /Cats/ });
+      fireEvent.keyDown(document.body, {
+        code: "KeyF",
+        ctrlKey: true,
+        key: "а",
+      });
+      expect(
+        screen.getByRole("searchbox", { name: "Search history" }),
+      ).toHaveFocus();
+    });
   });
 
   describe("sites", () => {

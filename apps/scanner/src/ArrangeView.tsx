@@ -1,4 +1,5 @@
 import { Button as BaseButton } from "@base-ui/react/button";
+import { shortcutKey } from "@domicile-desktop/sdk/shortcut-key";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import type { Point } from "@domicile-desktop/sdk-component-library/ContextMenu";
 import { ContextMenu } from "@domicile-desktop/sdk-component-library/ContextMenu";
@@ -911,11 +912,11 @@ type Keyed = Pick<Arrange, "pick" | "redo" | "undo"> & {
 
 /** What a key does, if anything. */
 const keyAction = (
-  { ctrlKey, key, metaKey, shiftKey }: KeyboardEvent,
+  { code, ctrlKey, key, metaKey, shiftKey }: KeyboardEvent,
   { acted, close, isOpen, pages, pick, redo, remove, undo }: Keyed,
 ): (() => void) | undefined => {
   const held = ctrlKey || metaKey;
-  switch (key.toLowerCase()) {
+  switch (shortcutKey({ code, key }).toLowerCase()) {
     case "delete": {
       return acted.size > 0 && remove !== undefined
         ? () => {

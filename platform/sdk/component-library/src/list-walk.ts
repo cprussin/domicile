@@ -2,6 +2,8 @@
 // input above it. Used by the launcher, the clipboard history and the
 // pickers.
 
+import { shortcutKey } from "@domicile-desktop/sdk/shortcut-key";
+
 /**
  * How far a key press moves the highlight, or `undefined` if it does not move
  * it. Handles the arrows, Emacs-style `ctrl+n` / `ctrl+p`, Page Up / Page Down
@@ -10,16 +12,15 @@
  * `ctrl+u` takes the key from the box, which would otherwise clear the line.
  */
 export const stepOf = (
-  {
-    ctrlKey,
-    key,
-  }: {
+  press: {
+    code: string;
     ctrlKey: boolean;
     key: string;
   },
   page: number,
 ): number | undefined => {
-  switch (key) {
+  const { ctrlKey } = press;
+  switch (shortcutKey(press)) {
     case "PageDown": {
       return page;
     }

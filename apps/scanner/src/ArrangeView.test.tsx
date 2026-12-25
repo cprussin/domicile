@@ -73,6 +73,13 @@ describe("ArrangeView", () => {
     expect(counts()).toEqual(["3 pages"]);
     await press(user, "Redo");
     expect(counts()).toEqual(["1 page", "2 pages"]);
+    // The same key on a Russian keyboard.
+    fireEvent.keyDown(document.body, {
+      code: "KeyZ",
+      ctrlKey: true,
+      key: "я",
+    });
+    expect(counts()).toEqual(["3 pages"]);
   });
 
   it("joins a document with the one above from its menu", async () => {
