@@ -4,7 +4,9 @@
 mod stand_ins;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
@@ -770,6 +772,40 @@ fn a_turn_that_never_ends_stops_until_the_user_says_go_on() {
     idle(&talk);
     let input = openai.asked()[100].json()["input"].to_string();
     assert!(input.contains("I stopped after 100 steps"), "{input}");
+}
+
+/// A desktop being tried takes seconds to end.
+#[test]
+fn a_stop_shows_while_the_tools_still_end() {
+    let openai = OpenAi::started();
+    let (ending, has_begun) = mpsc::channel();
+    let (lets, let_go) = mpsc::channel::<()>();
+    let let_go = Arc::new(Mutex::new(let_go));
+    let talk = Talk::new(
+        Accounts::new(Pocket::signed_in(3600), openai.endpoints.clone()),
+        Box::new(move |_| {
+            let (ending, let_go) = (ending.clone(), Arc::clone(&let_go));
+            let end: End = Box::new(move || {
+                ending.send(()).unwrap();
+                let _ = let_go.lock().unwrap().recv();
+            });
+            Ok((end, Tools::default()))
+        }),
+        no_phone(),
+        Box::new(|| {}),
+    );
+    talk.ask(request("Make me a desktop"));
+    until("it thinks", || (!openai.asked().is_empty()).then_some(()));
+    let stopping = thread::spawn({
+        let talk = Arc::clone(&talk);
+        move || talk.stop()
+    });
+    has_begun.recv().unwrap();
+    let (tells, told) = mpsc::channel();
+    thread::spawn(move || tells.send(talk.state().phase));
+    assert_eq!(told.recv_timeout(Duration::from_secs(5)), Ok(Phase::Idle));
+    drop(lets);
+    stopping.join().unwrap();
 }
 
 /// A keyring the user will not unlock.

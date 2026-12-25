@@ -266,18 +266,21 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
 
     /// Stops the turn under way, and what it is doing on the desk.
     pub fn stop(&self) {
+        let mut end = None;
         self.board.alter(|now| {
             if let Some(turn) = now.turn.take() {
                 turn.stopped.store(true, Ordering::Relaxed);
-                if let Some(end) = turn.end {
-                    end();
-                }
+                end = turn.end;
                 // Dropping its `reply` is a no.
             }
             now.state.phase = Phase::Idle;
             now.state.ask = None;
             ended(&mut now.state, false);
         });
+        // It can take seconds, which nobody waits for to see the state.
+        if let Some(end) = end {
+            end();
+        }
     }
 
     /// Stops, and forgets the conversation.
