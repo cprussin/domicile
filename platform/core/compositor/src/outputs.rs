@@ -322,12 +322,15 @@ impl DomicileCompositor {
             .collect();
         // `retired` holds exactly the indices no slot kept, so loop order does
         // not matter.
-        for retired in plan.retired {
-            let live = had[retired]
-                .take()
-                .expect("a retired output is one no slot kept");
-            self.retire_output(dh, live);
-        }
+        let retired: Vec<LiveOutput> = plan
+            .retired
+            .into_iter()
+            .map(|index| {
+                had[index]
+                    .take()
+                    .expect("a retired output is one no slot kept")
+            })
+            .collect();
         self.outputs = outputs;
         self.screens = screens;
         self.display_colors.restate(&self.screens);
@@ -357,6 +360,10 @@ impl DomicileCompositor {
         }
         // Displays may have moved under windows that did not.
         self.enter_the_displays_each_window_is_on();
+        // After the enters, so no window is on no display in between.
+        for live in retired {
+            self.retire_output(dh, live);
+        }
         // Prompt clients to redraw at any new scale.
         for (_, toplevel) in &self.toplevels {
             toplevel.send_configure();
@@ -392,7 +399,18 @@ impl DomicileCompositor {
     /// disabled now and removed after [`RETIRED_OUTPUT_GRACE`], as wlroots
     /// does. Dropping only the `Output` would leave it advertised for the rest
     /// of the run.
+    ///
+    /// Every surface leaves it first. Smithay enters a client's surfaces on an
+    /// output as the client binds it, and one bound late is one the client has
+    /// dropped: mpv crashes looking it up.
     fn retire_output(&self, dh: &DisplayHandle, live: LiveOutput) {
+        let chrome = self
+            .chrome_toplevel
+            .as_ref()
+            .map(ToplevelSurface::wl_surface);
+        for surface in self.by_surface.keys().chain(chrome) {
+            live.output.leave(surface);
+        }
         dh.disable_global::<DomicileCompositor>(live.global.clone());
         self.loop_handle
             .insert_source(

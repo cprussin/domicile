@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use wayland_client::backend::protocol::{Argument, Message};
 use wayland_client::protocol::{
-    wl_buffer, wl_callback, wl_compositor, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool,
-    wl_subcompositor, wl_subsurface, wl_surface,
+    wl_buffer, wl_callback, wl_compositor, wl_output, wl_pointer, wl_registry, wl_seat, wl_shm,
+    wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface,
 };
 use wayland_client::{
     event_created_child, Connection, Dispatch, DispatchError, EventQueue, Proxy, QueueHandle,
@@ -44,6 +44,7 @@ const PATIENCE: Duration = Duration::from_secs(10);
 pub struct Raw {
     connection: Connection,
     queue: EventQueue<Heard>,
+    registry: wl_registry::WlRegistry,
     heard: Heard,
 }
 
@@ -67,6 +68,8 @@ struct Heard {
     data_control: Option<ExtDataControlManagerV1>,
     text_inputs: Option<ZwpTextInputManagerV3>,
     idle_inhibit: Option<ZwpIdleInhibitManagerV1>,
+    /// The name and version of each `wl_output`, which only a test binds.
+    outputs: Vec<(u32, u32)>,
     /// Each event a test reads, in order.
     said: Vec<String>,
     /// The pipes to write this client's copy into.
@@ -81,7 +84,7 @@ impl Raw {
             .expect("the apps' display takes a connection");
         let connection = Connection::from_socket(socket).expect("a Wayland connection");
         let mut queue = connection.new_event_queue();
-        connection.display().get_registry(&queue.handle(), ());
+        let registry = connection.display().get_registry(&queue.handle(), ());
         let mut heard = Heard::default();
         queue.roundtrip(&mut heard).expect("globals listed");
         heard.pointer = heard
@@ -91,7 +94,18 @@ impl Raw {
         Raw {
             connection,
             queue,
+            registry,
             heard,
+        }
+    }
+
+    /// Binds the displays the client was told of on connecting, whether or not
+    /// they are still there.
+    pub fn bind_the_first_displays(&self) {
+        for (name, version) in &self.heard.outputs {
+            let _: wl_output::WlOutput =
+                self.registry
+                    .bind(*name, *version, &self.queue.handle(), ());
         }
     }
 
@@ -354,7 +368,9 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Heard {
         handle: &QueueHandle<Self>,
     ) {
         if let wl_registry::Event::Global {
-            name, interface, ..
+            name,
+            interface,
+            version,
         } = event
         {
             match interface.as_str() {
@@ -363,6 +379,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Heard {
                     heard.subcompositor = Some(registry.bind(name, 1, handle, ()));
                 }
                 "wl_shm" => heard.shm = Some(registry.bind(name, 1, handle, ())),
+                "wl_output" => heard.outputs.push((name, version)),
                 "wl_seat" => heard.seat = Some(registry.bind(name, 5, handle, ())),
                 "xdg_wm_base" => heard.wm_base = Some(registry.bind(name, 3, handle, ())),
                 "ext_data_control_manager_v1" => {
@@ -407,6 +424,21 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for Heard {
         if let xdg_surface::Event::Configure { serial } = event {
             xdg_surface.ack_configure(serial);
             heard.said.push(format!("{}.configure", xdg_surface.id()));
+        }
+    }
+}
+
+impl Dispatch<wl_surface::WlSurface, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &wl_surface::WlSurface,
+        event: wl_surface::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_surface::Event::Enter { .. } = event {
+            heard.said.push("surface entered a display".to_string());
         }
     }
 }
@@ -519,10 +551,10 @@ impl Dispatch<ExtDataControlDeviceV1, ()> for Heard {
 wayland_client::delegate_noop!(Heard: ignore wl_compositor::WlCompositor);
 wayland_client::delegate_noop!(Heard: ignore wl_subcompositor::WlSubcompositor);
 wayland_client::delegate_noop!(Heard: ignore wl_subsurface::WlSubsurface);
-wayland_client::delegate_noop!(Heard: ignore wl_surface::WlSurface);
 wayland_client::delegate_noop!(Heard: ignore wl_shm::WlShm);
 wayland_client::delegate_noop!(Heard: ignore wl_shm_pool::WlShmPool);
 wayland_client::delegate_noop!(Heard: ignore wl_seat::WlSeat);
+wayland_client::delegate_noop!(Heard: ignore wl_output::WlOutput);
 wayland_client::delegate_noop!(Heard: ignore xdg_positioner::XdgPositioner);
 wayland_client::delegate_noop!(Heard: ignore xdg_toplevel::XdgToplevel);
 wayland_client::delegate_noop!(Heard: ignore xdg_popup::XdgPopup);
