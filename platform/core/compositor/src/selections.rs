@@ -3,7 +3,7 @@
 //! Transfers are `crate::clipboard`'s.
 
 use std::os::fd::OwnedFd;
-use std::thread;
+use std::sync::Arc;
 
 use smithay::input::Seat;
 use smithay::wayland::{
@@ -37,6 +37,7 @@ use crate::client_requests::ClientRequest;
 use crate::clipboard;
 use crate::engine::Clipboard;
 use crate::portals::Selection;
+use crate::transfers::Transfers;
 use crate::DomicileCompositor;
 
 /// The seat's two clipboards: the protocols that set and read them, what
@@ -89,10 +90,12 @@ pub struct Selections {
     /// Needed for the browser, which is not a Wayland client here and cannot be
     /// served by another client directly. It also serves Wayland clients
     /// pasting what the browser copied. See [`Clipboard`].
-    pub holding: [Option<Contents>; 2],
+    pub holding: [Option<Arc<Contents>>; 2],
     /// How many times each clipboard was replaced. A copy is read on a thread,
     /// and one read after the count moved on is dropped.
     pub replaced: [u64; 2],
+    /// The copies being read and written.
+    pub transfers: Transfers,
 }
 
 /// Both clipboards, in slot order.
@@ -314,24 +317,27 @@ impl DomicileCompositor {
 
     /// Write a selection the compositor set into `fd`.
     ///
-    /// Written on a thread, since a client that stops reading would otherwise
-    /// block the Wayland thread. The deadline in `crate::clipboard` bounds the
-    /// thread. A portal session's offer is written by its application.
+    /// The deadline in `crate::clipboard` bounds the transfer. A portal
+    /// session's offer is written by its application.
     ///
     /// If nothing is held, the fd is dropped and the client reads EOF.
     fn serve_a_selection(&self, held: &Holder, mime_type: String, fd: OwnedFd) {
         match held {
             Holder::Desk(clipboard) => match self.selections.holding[at(*clipboard)]
                 .as_ref()
-                .and_then(|held| held.bytes(&mime_type))
+                .filter(|held| held.bytes(&mime_type).is_some())
             {
-                Some(bytes) => {
-                    let copy = bytes.to_vec();
-                    thread::spawn(move || {
-                        if let Err(err) = clipboard::write_copy(fd, &copy, clipboard::PATIENCE) {
+                Some(held) => {
+                    let held = Arc::clone(held);
+                    let started = self.selections.transfers.start(move || {
+                        let copy = held.bytes(&mime_type).expect("checked before the transfer");
+                        if let Err(err) = clipboard::write_copy(fd, copy, clipboard::PATIENCE) {
                             warn!(%err, "a client asked for the clipboard and did not take it");
                         }
                     });
+                    if let Err(err) = started {
+                        warn!(%err, "a client is pasting, and gets nothing");
+                    }
                 }
                 None => warn!(
                     ?clipboard,
@@ -354,11 +360,11 @@ impl DomicileCompositor {
         if clipboard == Clipboard::Copy && self.selections.history.record(contents.clone()) {
             self.tell_the_chromes_the_clipboard();
         }
-        self.hold(clipboard, Some(contents));
+        self.hold(clipboard, Some(Arc::new(contents)));
     }
 
     /// Replace what `clipboard` holds.
-    fn hold(&mut self, clipboard: Clipboard, contents: Option<Contents>) {
+    fn hold(&mut self, clipboard: Clipboard, contents: Option<Arc<Contents>>) {
         self.selections.replaced[at(clipboard)] += 1;
         self.selections.holding[at(clipboard)] = contents;
     }
@@ -392,7 +398,8 @@ impl DomicileCompositor {
     /// Put `contents` on the clipboard, served by the compositor: a restored
     /// history row or a copied screenshot. Wayland clients, portal sessions
     /// and the browser all paste it. The history is the caller's.
-    pub fn hold_on_the_clipboard(&mut self, contents: Contents) {
+    pub fn hold_on_the_clipboard(&mut self, contents: impl Into<Arc<Contents>>) {
+        let contents = contents.into();
         let mimes = contents.mimes();
         self.hold(Clipboard::Copy, Some(contents));
         set_data_device_selection(
@@ -432,9 +439,9 @@ impl DomicileCompositor {
         if let Some(session) = self.engine.as_ref() {
             session.set_clipboard(
                 clipboard,
-                &self.selections.holding[at(clipboard)]
-                    .clone()
-                    .unwrap_or_default(),
+                self.selections.holding[at(clipboard)]
+                    .as_deref()
+                    .unwrap_or(&Contents::default()),
             );
         }
     }
@@ -474,13 +481,18 @@ impl DomicileCompositor {
         }
         let hub = self.hub.clone();
         let replaced = self.selections.replaced[at(clipboard)];
-        thread::spawn(move || {
+        let started = self.selections.transfers.start(move || {
             hub.send_request(ClientRequest::ClipboardCopied {
                 clipboard,
                 contents: read_offers(asked),
                 replaced,
             });
         });
+        if let Err(err) = started {
+            warn!(%err, "a client copied, and its copy is not kept");
+            // Empty, so the browser doesn't paste the copy before it.
+            self.read_a_copy(clipboard, Contents::default(), replaced);
+        }
     }
 
     /// Ask whoever holds one clipboard to write it as `mime`, returning the end
