@@ -9,7 +9,7 @@
 //! unanswered. Newer boxes wait, and only the newest goes out when the client
 //! answers one or after [`PATIENCE`].
 //!
-//! A client that acks the newest configure but draws another size is sent it
+//! A client that acks the newest size but draws another is sent it
 //! again, once: Electron apps (Slack's huddle) resize their own windows after
 //! they map, and the engine would stretch that frame over the box.
 
@@ -128,13 +128,14 @@ impl<S: PartialOrd + Copy> ConfigureAnswers<S> {
     }
 
     /// The client committed a frame of logical size `drawn` after acking
-    /// `acked`. The resize to send again when it acked the newest configure
-    /// but drew another size, once per resize: a client that cannot fit keeps
-    /// its size.
+    /// `acked`. The resize to send again when it acked the newest configure,
+    /// or a later one that kept its size, such as a focus change's, but drew
+    /// another size. Once per resize: a client that cannot fit keeps its size.
     pub fn drew(&mut self, acked: Option<S>, drawn: (u32, u32)) -> Option<Resize> {
         let (serial, resize) = self.newest?;
-        let again =
-            acked == Some(serial) && drawn != resize.size && self.told_again != Some(resize);
+        let again = acked.is_some_and(|acked| acked >= serial)
+            && drawn != resize.size
+            && self.told_again != Some(resize);
         again.then(|| {
             self.told_again = Some(resize);
             resize
@@ -367,6 +368,16 @@ mod tests {
         answers.sent(11, resize(1, SIZE), Instant::now());
         // A client that cannot fit keeps its size.
         assert_eq!(answers.drew(Some(11), (400, 300)), None);
+    }
+
+    /// A focus change configures the window again at the size it has, under a
+    /// serial [`ConfigureAnswers::sent`] never hears of.
+    #[test]
+    fn a_client_that_acked_a_later_configure_of_the_same_size_is_told_again() {
+        let mut answers = ConfigureAnswers::new();
+        answers.sent(10_u32, resize(1, SIZE), Instant::now());
+
+        assert_eq!(answers.drew(Some(11), (400, 300)), Some(resize(1, SIZE)));
     }
 
     #[test]
