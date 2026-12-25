@@ -8,6 +8,8 @@ type Job = {
   run: (take: (page: ScannedPage, sheet: number) => void) => Promise<Ran>;
   /** Resolves with whether the user turned the stack over. */
   turnedOver: () => Promise<boolean>;
+  /** Keeps the pages not put yet, in case the app closes first. */
+  hold: (pages: readonly ScannedPage[]) => void;
   /** Takes the pages in order. */
   put: (page: ScannedPage) => void;
   onUneven: (error: Error) => void;
@@ -19,6 +21,7 @@ type Job = {
  * backs fail or are not wanted.
  */
 export const scanBothSides = async ({
+  hold,
   onUneven,
   put,
   run,
@@ -27,14 +30,18 @@ export const scanBothSides = async ({
   const pages: Side[] = [];
   let fronts = 0;
   let backs: number | undefined;
+  const take = (side: Side) => {
+    pages.push(side);
+    hold(inOrder(pages, undefined));
+  };
   try {
     const frontsRan = await run((page, sheet) => {
-      pages.push({ isBack: false, page, sheet });
+      take({ isBack: false, page, sheet });
     });
     fronts = frontsRan.sheets;
     if (!frontsRan.canceled && fronts > 0 && (await turnedOver())) {
       const backsRan = await run((page, sheet) => {
-        pages.push({ isBack: true, page, sheet });
+        take({ isBack: true, page, sheet });
       });
       backs = backsRan.sheets;
       if (!backsRan.canceled && backs !== fronts) {
@@ -49,6 +56,7 @@ export const scanBothSides = async ({
     for (const page of inOrder(pages, fronts === backs ? fronts : undefined)) {
       put(page);
     }
+    hold([]);
   }
 };
 

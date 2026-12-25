@@ -55,15 +55,13 @@ export const App = ({
   const [faxCommand, setFaxCommand] = useState(() => store.fax.read());
   const [unsaved] = useState(() => store.unsaved?.read() ?? []);
   const arrange = useArrange(unsaved);
-  const { documents, isSaved } = arrange;
+  const { documents, unsaved: left } = arrange;
   const [keepsUnsaved, setKeepsUnsaved] = useState(() =>
     store.keepUnsaved.read(),
   );
   useEffect(() => {
-    store.unsaved?.write(
-      keepsUnsaved ? documents.filter(({ id }) => !isSaved(id)) : [],
-    );
-  }, [documents, isSaved, keepsUnsaved, store]);
+    store.unsaved?.write(keepsUnsaved ? left : []);
+  }, [left, keepsUnsaved, store]);
   useEffect(() => {
     if (store.unsaved !== undefined) {
       maker
