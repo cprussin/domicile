@@ -4,7 +4,7 @@
 mod running;
 
 use std::io::PipeWriter;
-use std::os::fd::AsFd as _;
+use std::os::fd::{AsFd as _, BorrowedFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 
@@ -94,6 +94,24 @@ fn a_sandboxed_window_names_its_sandbox() {
     );
 }
 
+#[test]
+fn a_listener_that_does_not_accept_is_closed() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let (not_listening, peer) = UnixStream::pair().expect("a pair of sockets");
+    let (closed, _close) = std::io::pipe().expect("a pipe");
+    let _creator = commit_a_context(
+        &compositor.wayland_socket(),
+        not_listening.as_fd(),
+        closed.as_fd(),
+    );
+    // Readable from here on.
+    drop(peer);
+
+    compositor.wait_for_log("a sandbox's listener does not accept");
+
+    globals_on(&compositor.wayland_socket());
+}
+
 /// A security context's listener, open while this lives.
 struct Listener {
     path: PathBuf,
@@ -111,22 +129,7 @@ impl Listener {
         let listening = UnixListener::bind(&path).expect("the listener binds");
         let (closed, close) = std::io::pipe().expect("a pipe");
 
-        let creator = Connection::from_socket(UnixStream::connect(socket).expect("it connects"))
-            .expect("a Wayland connection");
-        let (globals, mut queue) =
-            registry_queue_init::<Globals>(&creator).expect("the registry lists");
-        let manager: WpSecurityContextManagerV1 = globals
-            .bind(&queue.handle(), 1..=1, ())
-            .expect("the compositor offers wp_security_context_manager_v1");
-        let context =
-            manager.create_listener(listening.as_fd(), closed.as_fd(), &queue.handle(), ());
-        context.set_sandbox_engine("org.example.sandbox".to_string());
-        context.set_app_id("org.example.App".to_string());
-        context.set_instance_id("1".to_string());
-        context.commit();
-        queue
-            .roundtrip(&mut Globals)
-            .expect("the compositor took the context");
+        let creator = commit_a_context(socket, listening.as_fd(), closed.as_fd());
 
         Listener {
             path,
@@ -135,6 +138,27 @@ impl Listener {
             _creator: creator,
         }
     }
+}
+
+/// Has the compositor at `socket` accept on `listening` until `closed` hangs
+/// up. Returns the connection that asked.
+fn commit_a_context(socket: &Path, listening: BorrowedFd, closed: BorrowedFd) -> Connection {
+    let creator = Connection::from_socket(UnixStream::connect(socket).expect("it connects"))
+        .expect("a Wayland connection");
+    let (globals, mut queue) =
+        registry_queue_init::<Globals>(&creator).expect("the registry lists");
+    let manager: WpSecurityContextManagerV1 = globals
+        .bind(&queue.handle(), 1..=1, ())
+        .expect("the compositor offers wp_security_context_manager_v1");
+    let context = manager.create_listener(listening, closed, &queue.handle(), ());
+    context.set_sandbox_engine("org.example.sandbox".to_string());
+    context.set_app_id("org.example.App".to_string());
+    context.set_instance_id("1".to_string());
+    context.commit();
+    queue
+        .roundtrip(&mut Globals)
+        .expect("the compositor took the context");
+    creator
 }
 
 /// The interfaces a client connected to `socket` is offered.
