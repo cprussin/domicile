@@ -22,9 +22,15 @@ type ShownPage = {
    * form posts.
    */
   url: string;
-  /** Every address shown, oldest first, for address bar suggestions. */
+  /** The addresses last shown, each once, oldest first, for address bar suggestions. */
   visited: readonly string[];
 };
+
+/**
+ * How many addresses a view remembers. A map or mail page changes its address
+ * all day, and its window can stay open for weeks.
+ */
+export const MOST_VISITED = 200;
 
 /** The state before a view has shown anything, or when there is no view. */
 const NOTHING: ShownPage = {
@@ -72,7 +78,8 @@ export const useShownPage = (view: HTMLWebViewElement | null): ShownPage => {
 };
 
 /**
- * `visited` with `url` appended, unless it is empty or already last.
+ * `visited` with `url` last, listed once, and the oldest beyond
+ * {@link MOST_VISITED} dropped. Unchanged when `url` is empty or already last.
  *
  * A security change without navigation (such as a late subresource with a bad
  * certificate) sends another message for the same address.
@@ -81,4 +88,6 @@ const visitedAfter = (
   visited: readonly string[],
   url: string,
 ): readonly string[] =>
-  url === "" || visited.at(-1) === url ? visited : [...visited, url];
+  url === "" || visited.at(-1) === url
+    ? visited
+    : [...visited.filter((other) => other !== url), url].slice(-MOST_VISITED);
