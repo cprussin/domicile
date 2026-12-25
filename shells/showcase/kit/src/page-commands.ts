@@ -132,6 +132,8 @@ export type MenuItem = {
 export type ShownMenu = {
   /** Its top left corner, in the element it is drawn in. */
   at: { x: number; y: number };
+  /** Whether `at.y` is from the bottom of the element, for a menu that rises. */
+  above?: boolean | undefined;
   /** Its items, in groups a line goes between. */
   groups: readonly (readonly MenuItem[])[];
   close: () => void;

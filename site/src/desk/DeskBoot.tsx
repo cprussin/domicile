@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { css } from "../../styled-system/css";
 import { BootSplash } from "./BootSplash";
+import type { Desktop } from "./desktops";
+import { PICKED, pickedDesktop } from "./desktops";
 
 const Desk = dynamic(() => import("./Desk").then(({ Desk }) => Desk), {
   ssr: false,
@@ -23,8 +25,21 @@ type Props = { chapters: readonly { slug: string; title: string }[] };
  */
 export const DeskBoot = ({ chapters }: Props) => {
   const [shown, setShown] = useState(false);
+  const [desktop, setDesktop] = useState<Desktop>("manganese");
   const here = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    const asked = new URLSearchParams(window.location.search).get("desktop");
+    const picked = pickedDesktop(asked, window.localStorage.getItem(PICKED));
+    window.localStorage.setItem(PICKED, picked);
+    if (asked !== null) {
+      // Asking for a desktop asks for the desk, even after leaving it.
+      window.localStorage.removeItem(PLAIN);
+      // Asked once: a reload, such as leaving the desk, mustn't ask again.
+      const url = new URL(window.location.href);
+      url.searchParams.delete("desktop");
+      window.history.replaceState(window.history.state, "", url);
+    }
+    setDesktop(picked);
     const roomy =
       // A desk window showing the homepage gets the plain page.
       (window.frameElement ?? undefined) === undefined &&
@@ -61,6 +76,8 @@ export const DeskBoot = ({ chapters }: Props) => {
     window.location.reload();
   }, []);
   const fail = useCallback(() => {
+    // A desktop that didn't boot isn't tried again: Manganese runs next time.
+    window.localStorage.removeItem(PICKED);
     window.location.replace(`${window.location.pathname}?plain`);
   }, []);
   const enter = () => {
@@ -77,6 +94,7 @@ export const DeskBoot = ({ chapters }: Props) => {
       {shown ? (
         <Desk
           chapters={chapters}
+          desktop={desktop}
           onFail={fail}
           onLeave={leave}
           onReady={ready}

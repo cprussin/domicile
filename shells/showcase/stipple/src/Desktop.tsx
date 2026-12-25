@@ -4,6 +4,7 @@ import type { ResizeEdge } from "@domicile-desktop/sdk/window-state";
 import { useDomicile } from "@domicile-desktop/sdk-react/domicile-provider";
 import { usePointerLock } from "@domicile-desktop/sdk-react/pointer-lock";
 import { useShellOptions } from "@domicile-desktop/sdk-react/use-shell-options";
+import { useBarMenus } from "@domicile-desktop/showcase-kit/bar-menus";
 import type { Desk } from "@domicile-desktop/showcase-kit/desk";
 import {
   DeskProvider,
@@ -282,20 +283,24 @@ const PlacedDesk = ({ desk, first, screens }: PlacedDeskProps) => {
   useBells(setRinging);
 
   const apps = useInstalledApps(panel?.kind === PanelKind.Menu);
-  const menus = menusOf({
-    activate,
-    active,
-    apps,
-    look,
-    openApp: launch.app,
-    openHome: launch.home,
-    run,
-    setLook,
-    showAbout: () => {
-      setPanel(Panel.About());
-    },
-    windows,
-  });
+  const barMenus = useBarMenus();
+  const menus = [
+    ...menusOf({
+      activate,
+      active,
+      apps,
+      look,
+      openApp: launch.app,
+      openHome: launch.home,
+      run,
+      setLook,
+      showAbout: () => {
+        setPanel(Panel.About());
+      },
+      windows,
+    }),
+    ...barMenus,
+  ];
 
   const drawn = drawnOrder(windows, recent);
   const hidePanel = () => {

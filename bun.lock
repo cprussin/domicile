@@ -2136,6 +2136,7 @@
         "@domicile-desktop/shell-atlas": "workspace:*",
         "@domicile-desktop/shell-nightjar": "workspace:*",
         "@domicile-desktop/shell-stipple": "workspace:*",
+        "@domicile-desktop/showcase-kit": "workspace:*",
         "@domicile-desktop/site-kit": "workspace:*",
         "@phosphor-icons/react": "catalog:",
         "@tailwindcss/browser": "catalog:",

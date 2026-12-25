@@ -68,3 +68,12 @@ export const watchChapters = (
   });
   return watcher;
 };
+
+/** The window showing chapter `slug`'s page, if it's open. */
+export const chapterWindow = (
+  mountedIn: HTMLElement,
+  slug: string,
+): Element | undefined =>
+  [...mountedIn.querySelectorAll("webview > iframe")].find(
+    (frame) => chapterOf(frame) === slug,
+  )?.parentElement ?? undefined;

@@ -4,12 +4,8 @@ import { join } from "node:path";
 import { css } from "../../styled-system/css";
 import { CodeBlock } from "../code/CodeBlock";
 import { REPO_ROOT } from "../docs/pages";
-import type { Captured } from "../media/captured";
-import { captured } from "../media/captured";
 import { Media } from "../media/Media";
 import { Chapter } from "./Chapter";
-import { ShellPicker } from "./ShellPicker";
-import { SHOWCASE } from "./shells";
 
 /** The example shell's desktop, as the quickstart has it whole. */
 const DESKTOP = (() => {
@@ -25,37 +21,6 @@ const DESKTOP = (() => {
   return shell.slice(start, end + 3);
 })();
 
-/** A still of `media`, if it has one. */
-const pictureOf = (media: Captured): string | undefined => {
-  switch (media.kind) {
-    case "video": {
-      return media.poster;
-    }
-    case "picture": {
-      return media.png;
-    }
-    case "missing": {
-      return undefined;
-    }
-  }
-};
-
-/** Manganese, then the showcase desktops, for as many as are captured. */
-const SHELLS = (() => {
-  const picture = pictureOf(captured("manganese-hero"));
-  return picture === undefined
-    ? SHOWCASE
-    : [
-        {
-          name: "Manganese",
-          picture,
-          pitch:
-            "Ours: tiling and tabs, a launcher, and everything else a desktop needs.",
-        },
-        ...SHOWCASE,
-      ];
-})();
-
 /** Writing a desktop of your own, and swapping it in while it runs. */
 export const Build = ({ heading }: { heading?: "h1" | "h2" }) => (
   <Chapter
@@ -64,7 +29,6 @@ export const Build = ({ heading }: { heading?: "h1" | "h2" }) => (
     lede="The bar, the tiling, the look: on Domicile they're a web app you write, in React or plain JavaScript. Manganese is one. Swap yours in while the desktop runs, and every window stays open."
     title="Write your own desktop."
   >
-    <ShellPicker shells={SHELLS} />
     <div className={pairStyles}>
       <div className={codeStyles}>
         <p className={captionStyles}>A whole desktop, every window tiled:</p>

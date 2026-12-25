@@ -5,6 +5,9 @@ import type { InstalledApp } from "@domicile-desktop/sdk/system";
 
 const COMMAND = "domicile-site";
 
+/** The command that shows the terminal, as a shell asks for one. */
+export const siteTerminal: readonly string[] = [COMMAND, "terminal"];
+
 /** Pages of the site, and beyond it, that open in a tab of their own. */
 const TABS: readonly {
   slug: string;
