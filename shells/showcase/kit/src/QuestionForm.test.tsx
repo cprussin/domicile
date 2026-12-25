@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { QuestionForm } from "./QuestionForm";
-import type { Question } from "./question";
+import type { Question, Values } from "./question";
 import { Field } from "./question";
 
 const asked = (fields: Partial<Question> = {}) => {
@@ -69,6 +69,22 @@ describe("QuestionForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Not now" }));
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(calls).toEqual(["not now", "dismiss"]);
+  });
+
+  it("gives its other answers and Escape every field too", () => {
+    const calls: unknown[] = [];
+    const heard = (values: Values) => {
+      calls.push(values);
+    };
+    asked({
+      dismiss: heard,
+      fields: [Field.Toggle({ initial: "", label: "Always", name: "always" })],
+      others: [{ label: "No", run: heard }],
+    });
+    fireEvent.click(screen.getByLabelText("Always"));
+    fireEvent.click(screen.getByRole("button", { name: "No" }));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(calls).toEqual([{ always: "yes" }, { always: "yes" }]);
   });
 
   it("starts in its first field, or on yes", () => {
