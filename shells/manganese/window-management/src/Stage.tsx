@@ -78,6 +78,7 @@ import { useLentWindow } from "./useLentWindow";
 import { useCaptured, useDiscarded } from "./useListedBrowserWindows";
 import { useTabDrop } from "./useTabDrop";
 import { useTravels } from "./useTravels";
+import { useUnfocusedDesk } from "./useUnfocusedDesk";
 import type { DrawnWindow, WindowMotions } from "./useWindowMotion";
 import { useWindowMotion } from "./useWindowMotion";
 import { WindowFrame } from "./WindowFrame";
@@ -394,6 +395,7 @@ export const Stage = memo(
     const { onPlayedOut } = motions;
     const seats = useSeats(domicile);
     const lending = useLentWindow(domicile, activeId, seats);
+    useUnfocusedDesk(domicile, activeId, focusedId);
     const { reached } = lending;
     const shared = useSharedWindows(domicile);
     const stopAgent = (seatId: string) => {
