@@ -513,7 +513,7 @@ fn a_desktop_that_takes_the_connection_and_says_nothing_is_not_a_transport_fault
 #[test]
 fn a_desktop_that_hangs_up_without_answering_is_the_same_answer() {
     // Reported as an unreadable response, the message would end in an empty
-    // "not a response: " and look like a bug.
+    // "It said: " and look like a bug.
     let (_scratch, path) = scratch();
     let control = take(&path).expect("nothing was there");
     let listener = control.listener().expect("the run's own listener");
@@ -528,6 +528,25 @@ fn a_desktop_that_hangs_up_without_answering_is_the_same_answer() {
         }
     );
     hanging_up.join().expect("the desktop that hung up");
+}
+
+#[test]
+fn a_desktop_from_before_an_update_is_said_to_need_a_new_login() {
+    let (_scratch, path) = scratch();
+    let control = take(&path).expect("nothing was there");
+    let listener = control.listener().expect("the run's own listener");
+    // As 1.4.0 answers, which knows no package.
+    let older = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().expect("the client connected");
+        answer_one(stream, BRIEFLY, &|_| {
+            String::from("{\"type\":\"shell\",\"module\":\"/a/shell.js\",\"root\":\"/a\"}\n")
+        })
+        .expect("the client heard it");
+    });
+
+    let why = ask(&path, &Request::WhichShell, Some(BRIEFLY)).unwrap_err();
+    assert!(why.to_string().contains("log out and in again"), "{why}");
+    older.join().expect("the desktop answered");
 }
 
 #[test]
