@@ -423,6 +423,44 @@ describe("FilePicker", () => {
       expect(await chosen).toStrictEqual([[`${HOME}/notes.txt`], 1]);
     });
 
+    // Each change to the desktop's requests parses them all again.
+    it("keeps the filter group as the same request is parsed again", async () => {
+      const chosen: [Answer, number | undefined][] = [];
+      const { folders } = foldersOf();
+      const parsed = () => (
+        <FilePicker
+          request={{
+            accept: [],
+            cancel: () => undefined,
+            choose: (paths, filter) => {
+              chosen.push([paths, filter]);
+            },
+            filters: [
+              { extensions: ["png"], name: "Images" },
+              { extensions: ["txt"], name: "Text" },
+            ],
+            folders,
+            home: HOME,
+            mode: ChooserMode.Open,
+            suggestedName: "",
+          }}
+        />
+      );
+      const { rerender } = render(parsed());
+      await rows();
+      await choose(userEvent, "File type", "Text");
+
+      rerender(parsed());
+
+      expect(
+        screen.getByRole("combobox", { name: "File type" }),
+      ).toHaveTextContent("Text");
+      await userEvent.dblClick(
+        screen.getByRole("option", { name: "notes.txt" }),
+      );
+      expect(chosen).toStrictEqual([[[`${HOME}/notes.txt`], 1]]);
+    });
+
     it("has no filter groups to pick unless the request names some", async () => {
       const answered = picker(ChooserMode.Open);
       await rows();
