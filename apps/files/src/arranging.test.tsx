@@ -1,4 +1,4 @@
-import { describe, expect, it, setDefaultTimeout } from "bun:test";
+import { describe, expect, it, mock, setDefaultTimeout } from "bun:test";
 import { RefusedError } from "@domicile-desktop/app-host-client/framed-client";
 import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
 import {
@@ -18,6 +18,7 @@ import {
 import type { Drive } from "./drives";
 import { listed, option, options, picked, renderApp } from "./fake-app";
 import { fakeDrive, item } from "./fake-files";
+import type { Transfer } from "./files-service";
 
 // The first test pays the warm-up, and CI runs every task at once.
 setDefaultTimeout(15_000);
@@ -409,6 +410,85 @@ describe("moving and copying", () => {
     expect(await namesIn(app, "/home/me/Pictures")).toEqual([
       "alps.jpg",
       "alps.jpg (2)",
+    ]);
+  });
+
+  it("keeps each of the files of one name that come together", async () => {
+    const app = renderApp({
+      ...TREE,
+      "/home/me/one": [item("x.jpg")],
+      "/home/me/two": [item("x.jpg")],
+    });
+    dropFromAnotherApp(await option("Pictures"), [
+      "/home/me/one/x.jpg",
+      "/home/me/two/x.jpg",
+    ]);
+    await screen.findByText("2 items copied to Pictures");
+    expect(await namesIn(app, "/home/me/Pictures")).toEqual([
+      "lake.jpg",
+      "x.jpg",
+      "x.jpg (2)",
+    ]);
+  });
+
+  it("copies no more of them once canceled", async () => {
+    const transfer = mock((_transfer: Transfer) => ({
+      cancel: () => undefined,
+      done: Promise.resolve({
+        failed: [
+          { path: "/two/x", trouble: "taken" as const, why: "" },
+          { path: "/one/y", trouble: "canceled" as const, why: "" },
+        ],
+        moved: [{ from: "/one/x", to: "/home/me/Pictures/x" }],
+        replaced: [],
+      }),
+    }));
+    renderApp(TREE, { service: { transfer } });
+    dropFromAnotherApp(await option("Pictures"), [
+      "/one/x",
+      "/one/y",
+      "/two/x",
+    ]);
+    await screen.findByText("x copied to Pictures");
+    expect(transfer).toHaveBeenCalledTimes(1);
+  });
+
+  it("replaces nothing once keeping the others is canceled", async () => {
+    const failing = (path: string, trouble: "canceled" | "taken") => ({
+      path,
+      trouble,
+      why: "",
+    });
+    const transfer = mock(({ clash }: Transfer) => ({
+      cancel: () => undefined,
+      done: Promise.resolve(
+        clash.type === "refuse"
+          ? {
+              failed: [failing("/two/x", "taken"), failing("/one/y", "taken")],
+              moved: [{ from: "/one/x", to: "/home/me/Pictures/x" }],
+              replaced: [],
+            }
+          : {
+              failed: [failing("/two/x", "canceled")],
+              moved: [],
+              replaced: [],
+            },
+      ),
+    }));
+    const app = renderApp(TREE, { service: { transfer } });
+    dropFromAnotherApp(await option("Pictures"), [
+      "/one/x",
+      "/one/y",
+      "/two/x",
+    ]);
+    const dialog = await screen.findByRole("dialog");
+    await app.user.click(
+      within(dialog).getByRole("button", { name: "Replace" }),
+    );
+    await screen.findByText("x copied to Pictures");
+    expect(transfer.mock.calls.map(([{ clash }]) => clash.type)).toEqual([
+      "refuse",
+      "keep_both",
     ]);
   });
 

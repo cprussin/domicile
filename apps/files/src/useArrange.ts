@@ -301,9 +301,14 @@ const arrangeWith = ({
       paths,
       type,
     });
-    const taken = first.failed
+    const refused = first.failed
       .filter(({ trouble }) => trouble === "taken")
       .map(({ path }) => path);
+    const came = new Set(first.paths.map(nameOf));
+    // Replacing what came with them would lose one of the files moved.
+    const { alike = [], taken = [] } = Object.groupBy(refused, (path) =>
+      came.has(nameOf(path)) ? "alike" : "taken",
+    );
     const answer =
       taken.length === 0
         ? ClashAnswer.Skip
@@ -314,24 +319,35 @@ const arrangeWith = ({
               answered,
             ),
           );
+    const second =
+      alike.length === 0 || isCanceled(first)
+        ? undefined
+        : await transferShown({
+            clash: { type: "keep_both" },
+            into,
+            paths: alike,
+            type,
+          });
+    // The question was answered before it was canceled.
+    const third =
+      answer === ClashAnswer.Skip ||
+      (second !== undefined && isCanceled(second))
+        ? undefined
+        : await transferShown({
+            clash:
+              answer === ClashAnswer.Replace
+                ? { at: localTime(clock()), type: "replace" }
+                : { type: "keep_both" },
+            into,
+            paths: taken,
+            type,
+          });
     return joined([
       {
         ...first,
         failed: first.failed.filter(({ trouble }) => trouble !== "taken"),
       },
-      ...(answer === ClashAnswer.Skip
-        ? []
-        : [
-            await transferShown({
-              clash:
-                answer === ClashAnswer.Replace
-                  ? { at: localTime(clock()), type: "replace" }
-                  : { type: "keep_both" },
-              into,
-              paths: taken,
-              type,
-            }),
-          ]),
+      ...[second, third].filter((done) => done !== undefined),
     ]);
   };
 
@@ -536,3 +552,7 @@ const run = (act: Promise<unknown>) => {
     console.error("arranging files broke", error);
   });
 };
+
+/** Whether the user stopped it. */
+const isCanceled = ({ failed }: Arranged) =>
+  failed.some(({ trouble }) => trouble === "canceled");
