@@ -73,7 +73,8 @@ export const useArrange = ({
   service,
   toasts,
 }: Options): { arrange: Arrange; question: Question | undefined } => {
-  const [question, setQuestion] = useState<Question | undefined>(undefined);
+  /** Those not yet answered, the first shown. */
+  const [questions, setQuestions] = useState<readonly Question[]>([]);
   // What can be undone is kept with these calls, so they stay when a drive is
   // plugged in.
   const latest = useRef({ onArranged, roots });
@@ -85,12 +86,11 @@ export const useArrange = ({
       arrangeWith({
         ask: (make) =>
           new Promise((resolve) => {
-            setQuestion(
-              make((answer) => {
-                setQuestion(undefined);
-                resolve(answer);
-              }),
-            );
+            const question: Question = make((answer) => {
+              setQuestions((all) => all.filter((each) => each !== question));
+              resolve(answer);
+            });
+            setQuestions((all) => [...all, question]);
           }),
         clock,
         folders,
@@ -103,7 +103,7 @@ export const useArrange = ({
       }),
     [clock, folders, service, toasts],
   );
-  return { arrange, question };
+  return { arrange, question: questions[0] };
 };
 
 type With = Omit<Options, "roots"> & {

@@ -11,7 +11,7 @@ import {
 } from "./drag.fixture";
 import type { Drive } from "./drives";
 import { listed, option, options, picked, renderApp } from "./fake-app";
-import { item } from "./fake-files";
+import { fakeDrive, item } from "./fake-files";
 
 // The first test pays the warm-up, and CI runs every task at once.
 setDefaultTimeout(15_000);
@@ -143,6 +143,64 @@ describe("undoing", () => {
     await screen.findByRole("button", { name: "Backup" });
     await user.keyboard("{Control>}z{/Control}");
     await listed("Pictures", "alps.jpg", "notes.txt");
+  });
+});
+
+describe("a copy that takes long", () => {
+  /** The app over `tree`, whose copies end only once `end` is called. */
+  const slow = async (tree: typeof TREE) => {
+    const drive = fakeDrive(tree);
+    const ends: (() => void)[] = [];
+    const app = renderApp(tree, {
+      folders: drive.folders,
+      service: {
+        ...drive.service,
+        transfer: (...asked) => {
+          const { promise, resolve } = Promise.withResolvers<void>();
+          ends.push(resolve);
+          return {
+            cancel: () => undefined,
+            done: promise.then(() => drive.service.transfer(...asked).done),
+          };
+        },
+      },
+    });
+    await listed("Pictures", "alps.jpg", "notes.txt");
+    return {
+      ...app,
+      end: () => {
+        ends.shift()?.();
+      },
+      names: async (folder: string) =>
+        (await drive.service.list(folder)).items.map(({ name }) => name),
+    };
+  };
+
+  it("asks its question after one already asked", async () => {
+    const app = await slow({
+      ...TREE,
+      "/home/me/Pictures": [item("alps.jpg")],
+    });
+    drag(await option("alps.jpg"), await option("Pictures"));
+    await app.user.click(await option("notes.txt"));
+    await app.user.keyboard("{Shift>}{Delete}{/Shift}");
+    const sure = { name: "Delete notes.txt forever?" };
+    await screen.findByRole("dialog", sure);
+    app.end();
+    await waitFor(async () => {
+      // The copy has ended, and has something to ask.
+      expect(await app.names(HOME)).toContain("alps.jpg");
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve);
+    });
+    const dialog = screen.getByRole("dialog", sure);
+    await app.user.click(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    );
+    await screen.findByRole("dialog", {
+      name: "Pictures already has alps.jpg",
+    });
   });
 });
 
