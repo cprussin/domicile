@@ -69,10 +69,12 @@ pub fn terminal(places: &Places) -> io::Result<Vec<String>> {
 /// The command that opens the file or folder at the absolute `path`: with
 /// what `domicile open` runs, or with `app`, one of its openers.
 pub fn file_command(path: &Path, app: Option<&str>, places: &Places) -> io::Result<Vec<String>> {
-    openers(path, places)?
+    let found = openers(path, places)?;
+    found
         .apps
         .into_iter()
-        .find(|opener| app.is_none_or(|app| opener.entry.id == app))
+        // With none known, the openers are every application, to pick from.
+        .find(|opener| app.map_or(found.known, |app| opener.entry.id == app))
         .map(|opener| opener.command)
         .ok_or_else(|| {
             not_found(match app {

@@ -4764,6 +4764,37 @@ mod desk_apps {
     }
 
     #[test]
+    fn a_file_nothing_opens_starts_no_application_unless_one_is_named() {
+        let (_home, system, heard) = desk(
+            &[
+                (
+                    "data/applications/editor.desktop",
+                    &entry("Editor", "editor %f", "MimeType=text/plain;\n"),
+                ),
+                ("data/mime/globs2", "50:application/x-krita:*.kra\n"),
+                ("a.kra", "\0"),
+            ],
+            None,
+        );
+        let (system, starts) = launching(system);
+        let open = |id: u32, app: Option<&str>| {
+            system.handle(
+                id,
+                SystemRequest::OpenFile {
+                    path: "a.kra".into(),
+                    app: app.map(Into::into),
+                    from: None,
+                },
+            );
+            reply(&heard, id)
+        };
+
+        assert_eq!(failure(open(1, None)), SystemErrorKind::NotFound);
+        assert!(starts.try_recv().is_err());
+        assert_eq!(open(2, Some("editor.desktop")), SystemReply::Launched);
+    }
+
+    #[test]
     fn a_missing_file_has_no_openers() {
         let (_home, system, heard) = desk(&[], None);
 
