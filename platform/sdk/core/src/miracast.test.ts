@@ -2,7 +2,8 @@ import { describe, expect, it } from "bun:test";
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 
-import type { CastTarget, Sending } from "./cast";
+import type { CastTarget, ResumedCast, Sending } from "./cast";
+import { CastMode } from "./cast";
 import { FakeDomicileHost } from "./fake-host";
 import { miracastCast } from "./miracast";
 import type {
@@ -44,6 +45,8 @@ class FakeService {
     signature: "s",
   });
   missing = false;
+  /** The casts running: each one's id, and its TV's id and name. */
+  running: [string, string, string][] = [];
   /** Holds back each answer to `Sinks` until its turn, when given. */
   answers: PromiseWithResolvers<undefined>[] = [];
   readonly listeners = new Map<
@@ -68,6 +71,10 @@ class FakeService {
       switch (call.member) {
         case "Sinks":
           return this.answer(this.sinks);
+        case "Casts":
+          return Promise.resolve(
+            Ok({ body: [this.running], signature: "a(sss)" }),
+          );
         case "Cast":
           return Promise.resolve(this.castReply);
         default:
@@ -334,6 +341,37 @@ describe("miracastCast", () => {
     service.emit("Ended", ["cast-0", ""]);
     await settle();
     expect(heard).toEqual(["ended"]);
+  });
+
+  it("resumes the cast a page before this one started, and stops it", async () => {
+    const service = new FakeService();
+    service.running = [["cast-0", "p2p:/peer/1", "Fire TV"]];
+    service.host.set({ locked: true });
+    const resumed: ResumedCast[] = [];
+    miracastCast(service).resume?.((cast) => {
+      resumed.push(cast);
+    });
+    await settle();
+    expect(resumed).toEqual([]);
+
+    service.host.set({ locked: false });
+    await settle();
+    expect(resumed).toMatchObject([
+      { mode: CastMode.Pick, silent: false, target: TV },
+    ]);
+    resumed[0]?.sending.stop();
+    service.emit("Ended", ["cast-0", ""]);
+    await resumed[0]?.sending.ended;
+    expect(service.calls.at(-1)).toMatchObject({
+      body: ["cast-0"],
+      member: "Stop",
+    });
+
+    // This page's casts are its own from then on.
+    service.host.set({ locked: true });
+    service.host.set({ locked: false });
+    await settle();
+    expect(resumed).toHaveLength(1);
   });
 
   it("ends a cast whose service stopped", async () => {

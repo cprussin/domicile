@@ -65,7 +65,9 @@ bar item ──casting(host).start(target, Extend | Pick)──▶ backend (engi
 - **The SDK** (`@domicile-desktop/sdk/cast`): each backend is a
   `CastBackend` (`watchTargets`, `send`, and the app id its portal requests
   carry). `casting(host).start(backend, target, CastMode.Extend |
-  CastMode.Pick)` starts a cast and `watch` lists them. `<PortalDialogs />`
+  CastMode.Pick)` starts a cast and `watch` lists them.
+  `resume(backend)` lists the ones a page before this one started, so a
+  reloaded shell can stop them; the bar item calls it for each backend. `<PortalDialogs />`
   asks `claimCastRequest` of each ScreenCast request: Extend's is answered
   with its monitor, Pick's picker is titled for the TV. The bar item merges
   every backend's TVs.
@@ -148,7 +150,8 @@ bar item ──casting(host).start(target, Extend | Pick)──▶ backend (engi
   protocol frames.
 - **API** (`com.domicile_desktop.Miracast1` at `/com/domicile_desktop/Miracast`): `Sinks()`
   and `SinksChanged`; `Cast(id)`, which returns a cast id at once, then
-  `Started(cast)` once the TV plays or `Ended(cast, reason)`; `Stop(cast)`.
+  `Started(cast)` once the TV plays or `Ended(cast, reason)`; `Stop(cast)`;
+  `Casts()`, each cast that has not ended.
 - **Discovery and links:** NetworkManager's `WifiP2P` D-Bus API for Wi-Fi
   Direct, connecting with the source's WFD IEs; Avahi browsing
   `_display._tcp` for MICE, which is told `SOURCE_READY` over TCP 7250.

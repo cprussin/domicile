@@ -383,6 +383,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - The code editor in Settings keeps what you type while it saves and while you visit other pages, and still warns that the file changed elsewhere after you switch tabs.
 - The cast panel lists your TVs again after the Miracast service restarts.
 - Stop ends a Miracast cast within two seconds when the TV doesn't answer, instead of sending your screen for up to 15 more.
+- The cast panel still shows a running cast, with its Stop button, after the desktop reloads.
+- The cast panel still says why a cast failed after the share picker closes it, and starts one cast at a time.
 - The desktop uses less CPU when no sound server is running.
 - A volume slider you moved shows the right volume after the volume keys put it back where it was, or another output plays at that volume.
 - Wi-Fi shows as connected once it is, instead of while it's still connecting.

@@ -99,6 +99,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - `FakeDesktop` is a desktop for your shell's tests in `domicile`'s own names, and it answers calls such as `apps.installed` with what the test says. [Tests](WRITING-A-SHELL.md#tests)
 - `domicile-speech` turns what the microphone hears into text on this computer, for dictation or a voice assistant of your own. [Speech to text](SPEECH.md)
 - A cast can leave the sound out: `casting(domicile).start(backend, target, mode, { silent: true })` sends the picture alone, for a room that hears the desk on its own speaker. [Casting to TVs](CASTING-TO-TVS.md#ux)
+- `casting(domicile).resume(backend)` lists the casts that a page before a reload started, so the shell can stop them. A backend of your own supports it with `resume`. [Casting to TVs](CASTING-TO-TVS.md#design)
 - `engineCast(domicile.googleCast, mode)` takes the mode an extended desk casts at, such as 720p30 for a host that encodes in software. [Casting to TVs](CASTING-TO-TVS.md#google-cast-in-the-engine)
 - `domicile.apps` lists apps, what opens each file type, icons and the terminal, so shells no longer parse desktop entries or icon themes. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md)
 - Draw an on-screen keyboard for a touch desk: `keyboard.screen()` hears the focused editor's purpose and text, `keyboard.typeOnScreen()` types into it, and `keyboard.tapOnScreen()` taps a named key. [Text input](architecture/TEXT-INPUT.md#on-screen-keyboard)

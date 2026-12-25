@@ -56,7 +56,11 @@ const heldCasting = () => {
   const replies: ((started: Result<Running, string>) => void)[] = [];
   const listeners = new Set<(casts: readonly Running[]) => void>();
   let casts: readonly Running[] = [];
+  const resumed: CastBackend[] = [];
   const casting: Casting = {
+    resume: (backend) => {
+      resumed.push(backend);
+    },
     start: (_backend, target, mode) => {
       started.push([target.id, mode]);
       return new Promise((resolve) => {
@@ -81,6 +85,7 @@ const heldCasting = () => {
         await Promise.resolve();
       });
     },
+    resumed,
     /** `target` is being cast to, as `mode`. */
     running: (backend: CastBackend, target: CastTarget, mode: CastMode) => {
       const cast: Running = {
@@ -205,6 +210,40 @@ describe("Cast", () => {
     );
   });
 
+  it("still says why a cast failed once its closed panel opens again", async () => {
+    const { backend } = backendFinding([LIVING_ROOM]);
+    const held = heldCasting();
+    render(<Cast backends={[backend]} casting={held.casting} />);
+    await open();
+    await userEvent.click(
+      row("Living Room TV").getByRole("button", { name: "Show…" }),
+    );
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
+    await held.refuse("The TV is busy");
+    await open();
+
+    expect(section("TVs nearby").getByRole("status")).toHaveTextContent(
+      "The TV is busy",
+    );
+  });
+
+  it("starts no second cast from a panel opened again while one starts", async () => {
+    const { backend } = backendFinding([LIVING_ROOM]);
+    const held = heldCasting();
+    render(<Cast backends={[backend]} casting={held.casting} />);
+    await open();
+    await userEvent.click(
+      row("Living Room TV").getByRole("button", { name: "Show…" }),
+    );
+    await userEvent.keyboard("{Escape}");
+    await open();
+
+    expect(
+      row("Living Room TV").getByRole("button", { name: "Show…" }),
+    ).toBeDisabled();
+  });
+
   it("says what it casts to, and stops it", async () => {
     const { backend } = backendFinding([LIVING_ROOM]);
     const held = heldCasting();
@@ -223,6 +262,14 @@ describe("Cast", () => {
     );
 
     expect(held.stopped).toEqual(["1"]);
+  });
+
+  it("resumes each backend's casts from before the page loaded", () => {
+    const { backend } = backendFinding([]);
+    const held = heldCasting();
+    render(<Cast backends={[backend]} casting={held.casting} />);
+
+    expect(held.resumed).toEqual([backend]);
   });
 
   it("stays while casting to a TV that went out of reach", () => {
