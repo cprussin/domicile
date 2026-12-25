@@ -85,9 +85,11 @@ const droppedIn = (
   contents: boolean,
 ): Dropped | undefined => {
   const carried = carriedIn(event.dataTransfer);
-  if (carried !== undefined) {
+  const held = contents && event.dataTransfer.types.includes(CONTENTS);
+  // Another app's names no path that is not UTF-8.
+  if (carried !== undefined && (carried.paths.length > 0 || !held)) {
     return Dropped.Paths(cutBy(event), carried.paths);
-  } else if (contents && event.dataTransfer.types.includes(CONTENTS)) {
+  } else if (held) {
     return Dropped.Contents([...event.dataTransfer.files]);
   } else {
     return undefined;

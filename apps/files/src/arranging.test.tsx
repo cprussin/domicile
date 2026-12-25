@@ -362,6 +362,14 @@ describe("moving and copying", () => {
     expect(options()).toContain("alps.jpg");
   });
 
+  it("saves what another app drops whose path no message can carry", async () => {
+    const app = await rendered();
+    const cafe = new File(["odd"], "caf\uFFFD.txt");
+    dropFromAnotherApp(await option("Pictures"), [], [cafe]);
+    await screen.findByText("caf\uFFFD.txt saved to Pictures");
+    expect(await namesIn(app, "/home/me/Pictures")).toContain("caf\uFFFD.txt");
+  });
+
   it("saves a picture dropped from a web page, and undoes it", async () => {
     const app = await rendered();
     const cat = new File(["cat"], "cat.png");

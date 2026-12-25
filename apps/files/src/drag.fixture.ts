@@ -50,12 +50,20 @@ export const dropFiles = (to: Element, files: readonly File[]): boolean => {
   return takes;
 };
 
-/** Drops the files at `paths` from another app's window on `to`. */
-export const dropFromAnotherApp = (to: Element, paths: readonly string[]) => {
+/**
+ * Drops the files at `paths` from another app's window on `to`. The browser
+ * gives `files` themselves too, and leaves out paths that are not UTF-8.
+ */
+export const dropFromAnotherApp = (
+  to: Element,
+  paths: readonly string[],
+  files: readonly File[] = [],
+) => {
   const dataTransfer = dragData();
   carry(dataTransfer, { cut: false, paths: [...paths] });
   const held = {
     ...dataTransfer,
+    files,
     types: ["Files", ...dataTransfer.types],
   };
   const over = createEvent.dragOver(to, { dataTransfer: held });
