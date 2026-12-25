@@ -103,6 +103,29 @@ fn a_copy_too_big_to_keep_is_refused_and_disturbs_nothing() {
     assert_eq!(previews(&history), vec!["small"]);
 }
 
+/// The shell opens the address on the clipboard from its preview, and one to
+/// sign in with is often longer than text needs to be recognized.
+#[test]
+fn an_address_is_previewed_whole() {
+    let address = format!(
+        "https://example.com/authorize?state={}",
+        "y".repeat(PREVIEW_CHARACTERS)
+    );
+    let mut history = History::default();
+
+    let words = format!("{address} is where to sign in");
+    history.record(Contents::text(words.as_str()));
+    history.record(Contents::text(address.as_str()));
+
+    assert_eq!(
+        previews(&history),
+        vec![
+            address,
+            words.chars().take(PREVIEW_CHARACTERS).collect::<String>()
+        ]
+    );
+}
+
 /// A long preview is truncated; the copied text is not.
 #[test]
 fn a_long_copy_is_shown_cut_and_handed_back_whole() {

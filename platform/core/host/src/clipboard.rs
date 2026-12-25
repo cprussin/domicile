@@ -33,6 +33,11 @@ pub const HELD_BYTES: usize = 128 * 1024 * 1024;
 /// always uses the full text. Enough to fill a few lines of a wide row.
 pub const PREVIEW_CHARACTERS: usize = 480;
 
+/// Characters of a copied web address sent to the shell. The shell opens the
+/// address from its preview, and one cut short opens another page. Links to
+/// sign in with run to thousands.
+pub const ADDRESS_CHARACTERS: usize = 16 * 1024;
+
 /// Text MIME types, preferred first.
 ///
 /// Used both to read a selection and to offer a restored one, so anything
@@ -213,13 +218,27 @@ impl Contents {
     /// The row a shell shows: the start of the text, else the image's size.
     fn preview(&self) -> String {
         match (&self.text, &self.image) {
-            (Some(text), _) => text.chars().take(PREVIEW_CHARACTERS).collect(),
+            (Some(text), _) => text.chars().take(previewed(text)).collect(),
             (None, Some(image)) => match png_size(image) {
                 Some((width, height)) => format!("Image, {width} × {height}"),
                 None => format!("Image ({})", image.mime),
             },
             (None, None) => String::new(),
         }
+    }
+}
+
+/// How many characters of `text` the shell is sent.
+fn previewed(text: &str) -> usize {
+    let text = text.trim();
+    let is_address = ["https://", "http://"].iter().any(|scheme| {
+        text.get(..scheme.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+    }) && !text.contains(char::is_whitespace);
+    if is_address {
+        ADDRESS_CHARACTERS
+    } else {
+        PREVIEW_CHARACTERS
     }
 }
 
