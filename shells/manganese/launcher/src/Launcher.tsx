@@ -317,10 +317,7 @@ const Query = ({
       ),
     [found.files, offered.apps, offered.bookmarks, profiles, query, windows],
   );
-  // The windows listed and the files found, which `!t` leaves out.
-  const matched =
-    choices.filter((choice) => choice.kind === ChoiceKind.Window).length +
-    (offersPages(query) ? 0 : found.matched);
+  const matched = matchedIn(choices, found.matched);
   const highlighted = highlightIn(
     choices.length,
     Math.max(
@@ -436,11 +433,13 @@ const Query = ({
           ref={box}
           scroller={results}
           size="lg"
-          // Match count, like a find bar's.
+          // Match count, like a find bar's. None over rows that only search.
           suffixIcon={
-            <span aria-hidden="true" className={countStyles}>
-              {`${matched.toString()} matched`}
-            </span>
+            matched > 0 && (
+              <span aria-hidden="true" className={countStyles}>
+                {`${matched.toString()} matched`}
+              </span>
+            )
           }
           value={query}
         />
@@ -484,6 +483,18 @@ const Query = ({
     </div>
   );
 };
+
+/**
+ * How many apps, bookmarks, windows and files the query matched. `files` is
+ * how many files the host found, and it sends only the first of them.
+ */
+const matchedIn = (choices: readonly Choice[], files: number): number =>
+  choices.filter(
+    ({ kind }) =>
+      kind === ChoiceKind.App ||
+      kind === ChoiceKind.Bookmark ||
+      kind === ChoiceKind.Window,
+  ).length + (choices.some(({ kind }) => kind === ChoiceKind.File) ? files : 0);
 
 /** A ref's element, which must be mounted (as it is inside an effect). */
 const mounted = <T,>(ref: RefObject<T | null>): T => {

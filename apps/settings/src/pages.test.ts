@@ -41,6 +41,18 @@ describe(placeNamed, () => {
     }
   });
 
+  it("finds a page by its title in kebab case", () => {
+    for (const [name, page] of [
+      ["touchpad-and-mouse", PageId.Pointer],
+      ["power-and-lock", PageId.Power],
+      ["site-permissions", PageId.Permissions],
+      ["desktop-options", PageId.Shell],
+      ["chromium-flags", PageId.Flags],
+    ] as const) {
+      expect(placeNamed(`#${name}`)).toEqual({ page });
+    }
+  });
+
   it("finds the page that holds what a page of its own once did", () => {
     expect(placeNamed("#launcher")).toEqual({ page: PageId.Apps });
     expect(placeNamed("#startup")).toEqual({ page: PageId.Apps });

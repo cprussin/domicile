@@ -315,9 +315,11 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - One `domicile send-shell` command that breaks no longer stops every later one, such as sending `idle-inhibitor` twice quickly.
 - The launcher finds an app you just installed the first time you open it.
 - Ctrl+N and Ctrl+P move through the launcher and other lists with Caps Lock on.
+- The launcher's "matched" count includes the apps and bookmarks it lists. It said "0 matched" above a list of apps.
 - The launcher no longer lists a bookmark for text hidden in its link, such as the account in `?authuser=me@home.example`. Typing `@home.example` finds only what shows it, such as a folder with that name.
 - An app's tray "Show" item always raises its window, and a headset's play button plays and pauses.
 - An app that describes its tray icon wrongly no longer stops the whole tray.
+- `domicile-settings <page>` opens every page by its name, such as `power-and-lock`. Some names opened Appearance instead.
 - Settings keeps your changes on a desktop with no config file: the first one creates it. [Configure](CONFIGURE.md#the-settings-app)
 - Opening a file the launcher can't read, such as a mistyped path, says so instead of doing nothing.
 - Choosing a file from a folder of thousands no longer freezes the desktop.
@@ -325,6 +327,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Bar panels stay on their own screen and resize smoothly.
 - The launcher's preview of a folder with more than 200 files counts them all.
 - After you press something in the top bar, typing goes to your window again without clicking it first.
+- `domicile send-shell keymap <name>` fails and lists your keymaps when none has that name, instead of doing nothing.
 - Small gray text in the bar's panels is brighter, so it reads over a bright wallpaper or page.
 - In the dark theme, small gray text in the launcher and other frosted panels is brighter, and so are red buttons such as Remove.
 - After you unplug a monitor you changed with `domicile configure-display`, the monitors you plug in next work again.

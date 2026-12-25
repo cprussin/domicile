@@ -7,6 +7,12 @@ describe("the engine's elements in JSX", () => {
     expect(container.querySelector("app")?.getAttribute("app-id")).toBe("term");
   });
 
+  // tsc checks this too, as `DomicileWindow.frame` is a number.
+  it("draws an <app> showing a window's synced frame", () => {
+    const { container } = render(<app app-id="term" frame={3} />);
+    expect(container.querySelector("app")?.getAttribute("frame")).toBe("3");
+  });
+
   it("draws an <app> for a video in picture-in-picture, by its id", () => {
     const { container } = render(<app picture-in-picture="1" />);
     expect(
