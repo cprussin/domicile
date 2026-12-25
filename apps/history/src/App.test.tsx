@@ -81,7 +81,7 @@ describe(App, () => {
           .map((item) => item.textContent),
       ).toEqual([
         "2:05 PMCatshttps://www.cats.test/",
-        "1:00 PMhttps://untitled.test/pagehttps://untitled.test/page",
+        "1:00 PMhttps://untitled.test/page",
       ]);
       expect(
         screen.getByRole("region", {
@@ -592,10 +592,22 @@ describe(App, () => {
     ).toBeInTheDocument();
   });
 
-  it("opens the dialog to clear browsing data", async () => {
+  it("opens the dialog to clear browsing data, from beside the list it would scroll with", async () => {
     const { user } = renderApp();
+    const sidebar = screen.getByRole("complementary");
     await user.click(
-      screen.getByRole("button", { name: "Clear browsing data" }),
+      within(sidebar).getByRole("button", { name: "Clear browsing data" }),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Clear browsing data" }),
+    ).toBeInTheDocument();
+  });
+
+  it("offers importing and clearing in a menu, for a narrow window", async () => {
+    const { user } = renderApp();
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Clear browsing data" }),
     );
     expect(
       await screen.findByRole("dialog", { name: "Clear browsing data" }),

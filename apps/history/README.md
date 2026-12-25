@@ -42,6 +42,7 @@ not loaded yet:
 | `src/useHistory.ts` | Loads, pages, reloads and removes rows. |
 | `src/App.tsx` | The page and its dialogs. |
 | `src/Sidebar.tsx`, `src/Filters.tsx`, `src/Calendar.tsx` | The search, and the days and sites that narrow the list. |
+| `src/Actions.tsx` | Import and Clear browsing data, at the sidebar's foot. |
 | `icons/` | The app icon and the launcher preview. |
 
 ## Build and test
