@@ -87,29 +87,42 @@ describe("useFileRequest", () => {
     expect(result.current).toBeUndefined();
   });
 
-  // Only one picker can show, and the newest request is the relevant one.
-  it("cancels the question it was holding when another arrives", () => {
+  // Only one picker can show, and a page may start several downloads at once.
+  it("asks a second question once the first is answered", () => {
     const view = document.createElement("webview");
     const answers: string[] = [];
     const { result } = renderHook(() => useFileRequest(view, NO_FOLDERS));
 
     asks(view, "open", answers);
+    const first = result.current;
     asks(view, "save", answers);
 
-    expect(answers).toStrictEqual(["cancel open"]);
+    expect(answers).toStrictEqual([]);
+    expect(result.current).toBe(first);
+
+    act(() => {
+      result.current?.choose(["notes.txt"]);
+    });
     expect(result.current?.mode).toBe(ChooserMode.Save);
+
+    act(() => {
+      result.current?.cancel();
+    });
+    expect(answers).toStrictEqual(["choose open notes.txt", "cancel save"]);
+    expect(result.current).toBeUndefined();
   });
 
   // Otherwise the page would wait forever.
-  it("cancels the question it was holding when it goes", () => {
+  it("cancels every question it was holding when it goes", () => {
     const view = document.createElement("webview");
     const answers: string[] = [];
     const { unmount } = renderHook(() => useFileRequest(view, NO_FOLDERS));
     asks(view, "open", answers);
+    asks(view, "save", answers);
 
     unmount();
 
-    expect(answers).toStrictEqual(["cancel open"]);
+    expect(answers).toStrictEqual(["cancel open", "cancel save"]);
   });
 
   it("asks nothing of a window with no view yet", () => {

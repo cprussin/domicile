@@ -17,9 +17,10 @@ export type HeldRequest = FileRequest & { serial: number };
  * when dispatch returns (see `WEBVIEW_FILE_CHOOSER_EVENT`). An unknown mode
  * throws before claiming, so the engine cancels it.
  *
- * Only the newest request is kept: a new one cancels the previous one, and
- * unmounting cancels any open one so the page does not wait forever.
- * Answering the request clears it.
+ * One is shown at a time: a page that starts several downloads at once asks
+ * about each, and each waits for the ones before it. Answering the request
+ * shows the next. Unmounting cancels them all, so the page does not wait
+ * forever.
  *
  * `view` is `null` when missing, as React's callback refs provide.
  */
@@ -28,9 +29,9 @@ export const useFileRequest = (
   folders: FileRequest["folders"],
 ): HeldRequest | undefined => {
   const [asking, setAsking] = useState<HeldRequest | undefined>(undefined);
-  // The pending request, in a ref because two can arrive before a render.
-  // State drives rendering; this is what gets canceled.
-  const outstanding = useRef<HeldRequest | undefined>(undefined);
+  // The pending requests, oldest first, in a ref because two can arrive before
+  // a render. State drives rendering; these are what get canceled.
+  const waiting = useRef<readonly HeldRequest[]>([]);
   const asked = useRef(0);
 
   useEffect(() => {
@@ -40,13 +41,10 @@ export const useFileRequest = (
       const took = (event: DomicileFileChooserEvent) => {
         const request = fileRequestOf(event, folders);
         event.preventDefault();
-        outstanding.current?.cancel();
         asked.current += 1;
         const settled = () => {
-          if (outstanding.current === held) {
-            outstanding.current = undefined;
-            setAsking(undefined);
-          }
+          waiting.current = waiting.current.filter((other) => other !== held);
+          setAsking(waiting.current[0]);
         };
         const held: HeldRequest = {
           ...request,
@@ -60,13 +58,15 @@ export const useFileRequest = (
           },
           serial: asked.current,
         };
-        outstanding.current = held;
-        setAsking(held);
+        waiting.current = [...waiting.current, held];
+        setAsking(waiting.current[0]);
       };
       view.addEventListener(WEBVIEW_FILE_CHOOSER_EVENT, took);
       return () => {
         view.removeEventListener(WEBVIEW_FILE_CHOOSER_EVENT, took);
-        outstanding.current?.cancel();
+        for (const request of waiting.current) {
+          request.cancel();
+        }
       };
     }
   }, [view, folders]);
