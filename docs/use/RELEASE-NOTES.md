@@ -408,6 +408,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - If the browser crashes as the desktop starts, the desktop comes back instead of staying black.
 - If the desktop freezes for about 30 seconds, it restarts the part that froze by itself, instead of staying frozen.
 - With a mistake in your config, the desktop starts on the last settings that worked instead of not starting, at login and after a crash. If its shell or `domicile.tsx` does not build, the desktop starts on its own shell. At login, a notification says what to fix. [Configure](CONFIGURE.md#the-config-file)
+- A `domicile.ts` config with settings and no `Shell` starts on manganese, instead of on an error page.
 - A config can list keyboard layouts to switch between and also set how held keys repeat, instead of being refused.
 - The desktop's shortcuts, such as Meta+D, work on Russian, Greek, Hebrew, Arabic and other keyboard layouts without Latin letters.
 - In browser windows, Ctrl+L, Ctrl+F, Ctrl+R and the rest work on those layouts too, and Ctrl+0 works without Shift on a French or Czech one. So do shortcuts in History, Settings, Scanner, the launcher and the screenshot dialog.

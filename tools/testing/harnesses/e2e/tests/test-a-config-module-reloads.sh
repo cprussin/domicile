@@ -39,7 +39,7 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # The config's text acts as a version: the stub builder puts it in both the
-# evaluated JSON and the build directory name.
+# evaluated JSON and the build directory name. "settings" exports no `Shell`.
 mkdir -p "$WORK/config/domicile"
 CONFIG="$WORK/config/domicile/domicile.ts"
 echo "first" >"$CONFIG"
@@ -55,7 +55,9 @@ case "$mode" in
     mkdir -p "$cache/configs"
     out="$cache/configs/$said.json"
     printf '{"said":"%s"}\n' "$said" >"$out"
-    printf '{"step":"evaluated","config":"%s","cached":false}\n' "$out" ;;
+    shell=true
+    [ "$said" = settings ] && shell=false
+    printf '{"step":"evaluated","config":"%s","cached":false,"shell":%s}\n' "$out" "$shell" ;;
   --entry)
     mkdir -p "$cache/$said"
     : >"$cache/$said/shell.js"
@@ -63,6 +65,10 @@ case "$mode" in
 esac
 BUILDER
 chmod +x "$WORK/builder"
+
+# Domicile's own shell, prebuilt.
+mkdir -p "$WORK/shells/manganese"
+: >"$WORK/shells/manganese/shell.js"
 
 mkdir -p "$WORK/engine"
 cat >"$WORK/engine/chrome" <<ENGINE
@@ -117,6 +123,7 @@ env OZONE=headless \
     DOMICILE_ENGINE="$WORK/engine" \
     DOMICILE_COMPOSITOR="$WORK/domicile-compositor" \
     DOMICILE_BUILDER="$WORK/builder" \
+    DOMICILE_SHELLS="$WORK/shells" \
     "$DOMICILE" >"$LOG" 2>&1 &
 DESKTOP=$!
 
@@ -179,6 +186,22 @@ else
   sed 's/^/    /' "$WORK/engine-heard" 2>/dev/null
   echo "    and the desktop said:"
   sed 's/^/    /' "$LOG"
+  FAILED=1
+fi
+
+echo "== a config left with no shell gives way to Domicile's own =="
+echo "settings" >"$CONFIG"
+WANT="{\"type\":\"load_shell\",\"version\":1,\"root\":\"$WORK/shells/manganese\",\"module\":\"shell.js\"}"
+WAITED=0
+while ! grep -qxF "$WANT" "$WORK/engine-heard" 2>/dev/null && [ "$WAITED" -lt 100 ]; do
+  sleep 0.1
+  WAITED=$((WAITED + 1))
+done
+if grep -qxF "$WANT" "$WORK/engine-heard" 2>/dev/null; then
+  echo "PASS: the engine was told $WANT"
+else
+  echo "FAIL: the engine heard:"
+  sed 's/^/    /' "$WORK/engine-heard" 2>/dev/null
   FAILED=1
 fi
 

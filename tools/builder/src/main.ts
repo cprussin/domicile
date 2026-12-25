@@ -361,15 +361,20 @@ const evaluateConfig = async (
   cache: string,
 ): Promise<void> => {
   const read = prepared(config, undefined, readFile, aliasedFile);
-  const out = path.join(cache, "configs", `${keyOf(read, domicile)}.json`);
-  if (readFile(out) === undefined) {
+  const key = path.join(cache, "configs", keyOf(read, domicile));
+  const out = `${key}.json`;
+  // Whether the config exports a `Shell`, kept for the next evaluation.
+  const exportsShell = `${key}.shell`;
+  const cached = readFile(exportsShell);
+  if (cached === undefined || readFile(out) === undefined) {
     installed(read);
     mkdirSync(path.dirname(out), { recursive: true });
     const { evaluate } = await import("./evaluate");
-    await evaluate(config, out, domicile);
-    say(Step.Evaluated(out, false));
+    const shell = await evaluate(config, out, domicile);
+    writeFileSync(exportsShell, String(shell));
+    say(Step.Evaluated(out, shell, false));
   } else {
-    say(Step.Evaluated(out, true));
+    say(Step.Evaluated(out, cached === "true", true));
   }
 };
 

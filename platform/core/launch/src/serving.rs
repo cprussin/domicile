@@ -11,12 +11,16 @@ pub struct Serving {
     /// took last. Apart from `shell`, which is read while a load runs.
     loading: Mutex<()>,
     shell: Mutex<Shell>,
+    /// The shells the desktop's config gave, newest last. A shell not among
+    /// them was loaded by hand.
+    configs: Mutex<Vec<Shell>>,
 }
 
 impl Serving {
     pub fn new(shell: Shell) -> Serving {
         Serving {
             loading: Mutex::new(()),
+            configs: Mutex::new(vec![shell.clone()]),
             shell: Mutex::new(shell),
         }
     }
@@ -30,6 +34,12 @@ impl Serving {
         self.shell
             .lock()
             .expect("nothing panics holding which shell is served")
+    }
+
+    fn held_configs(&self) -> MutexGuard<'_, Vec<Shell>> {
+        self.configs
+            .lock()
+            .expect("nothing panics holding the config's shells")
     }
 
     fn one_load_at_a_time(&self) -> MutexGuard<'_, ()> {
@@ -70,7 +80,8 @@ pub enum Replaced {
     No,
 }
 
-/// [`serve`], unless the engine serves a shell other than `old` by then.
+/// [`serve`] for `page`, the config's first build, unless the engine serves a
+/// shell other than `old` by then.
 pub fn serve_in_place_of(
     old: &Shell,
     page: &Shell,
@@ -79,14 +90,43 @@ pub fn serve_in_place_of(
     given_up: &dyn Fn() -> bool,
     wait: &mut dyn FnMut(),
 ) -> Result<Replaced, CommandError> {
+    let old_is_served = || serving.shell() == *old;
+    serve_while(&old_is_served, page, serving, load, given_up, wait)
+}
+
+/// [`serve`] for `page`, a new build of the config, unless a shell the config
+/// didn't give is served by then.
+pub fn serve_the_configs(
+    page: &Shell,
+    serving: &Serving,
+    load: &dyn Fn(&Shell) -> Result<(), CommandError>,
+    given_up: &dyn Fn() -> bool,
+    wait: &mut dyn FnMut(),
+) -> Result<Replaced, CommandError> {
+    let the_configs_is_served = || serving.held_configs().contains(&serving.shell());
+    serve_while(&the_configs_is_served, page, serving, load, given_up, wait)
+}
+
+/// [`serve`] for `page`, one of the config's, unless `replaceable` says the
+/// shell served by then must stay.
+fn serve_while(
+    replaceable: &dyn Fn() -> bool,
+    page: &Shell,
+    serving: &Serving,
+    load: &dyn Fn(&Shell) -> Result<(), CommandError>,
+    given_up: &dyn Fn() -> bool,
+    wait: &mut dyn FnMut(),
+) -> Result<Replaced, CommandError> {
+    serving.held_configs().push(page.clone());
     when_the_engine_answers(
         &mut || {
             let _loading = serving.one_load_at_a_time();
-            if serving.shell() != *old {
+            if !replaceable() {
                 return Ok(Replaced::No);
             }
             load(page)?;
             *serving.held() = page.clone();
+            *serving.held_configs() = vec![page.clone()];
             Ok(Replaced::Yes)
         },
         given_up,
@@ -226,6 +266,68 @@ mod tests {
             (loaded, serving.shell()),
             (Ok(Replaced::No), shell("/desktops/asked-for"))
         );
+    }
+
+    fn reloaded(page: &Shell, serving: &Serving) -> Result<Replaced, CommandError> {
+        serve_the_configs(page, serving, &|_| Ok(()), &|| false, &mut || {})
+    }
+
+    #[test]
+    fn a_config_takes_the_place_of_its_last_build() {
+        let serving = Serving::new(shell("/config/1"));
+        for build in ["/config/2", "/config/3"] {
+            assert_eq!(
+                (reloaded(&shell(build), &serving), serving.shell()),
+                (Ok(Replaced::Yes), shell(build))
+            );
+        }
+    }
+
+    #[test]
+    fn a_config_leaves_a_shell_loaded_by_hand() {
+        let serving = Serving::new(shell("/config/1"));
+        serve(
+            &shell("/by/hand"),
+            &serving,
+            &|_| Ok(()),
+            &|| false,
+            &mut || {},
+        )
+        .expect("it loads");
+        assert_eq!(
+            (reloaded(&shell("/config/2"), &serving), serving.shell()),
+            (Ok(Replaced::No), shell("/by/hand"))
+        );
+
+        // Back on either of the config's builds, it reloads again.
+        for build in ["/config/1", "/config/2"] {
+            let serving = Serving::new(shell("/config/1"));
+            let by_hand =
+                |page: &str| serve(&shell(page), &serving, &|_| Ok(()), &|| false, &mut || {});
+            by_hand("/by/hand").expect("it loads");
+            reloaded(&shell("/config/2"), &serving).expect("it is asked");
+            by_hand(build).expect("it loads");
+            assert_eq!(
+                reloaded(&shell("/config/3"), &serving),
+                Ok(Replaced::Yes),
+                "{build}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_config_takes_the_place_of_the_shell_that_followed_the_splash() {
+        let serving = Serving::new(shell("/run/splash"));
+        serve_in_place_of(
+            &shell("/run/splash"),
+            &shell("/config/1"),
+            &serving,
+            &|_| Ok(()),
+            &|| false,
+            &mut || {},
+        )
+        .expect("it loads");
+        assert_eq!(reloaded(&shell("/config/2"), &serving), Ok(Replaced::Yes));
     }
 
     fn starting() -> CommandError {

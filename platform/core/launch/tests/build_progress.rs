@@ -38,8 +38,11 @@ fn a_build_ends_with_the_module_or_why_not() {
         })
     );
     assert_eq!(
-        heard(r#"{"cached":false,"config":"/c/configs/k.json","step":"evaluated"}"#),
-        Heard::Evaluated(PathBuf::from("/c/configs/k.json"))
+        heard(r#"{"cached":false,"config":"/c/configs/k.json","shell":true,"step":"evaluated"}"#),
+        Heard::Evaluated {
+            config: PathBuf::from("/c/configs/k.json"),
+            shell: true,
+        }
     );
     assert_eq!(
         heard(r#"{"step":"failed","why":"no file at /x"}"#),
