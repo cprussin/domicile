@@ -110,6 +110,12 @@ export const useDeskState = ({
     setRecent((was) => used(was, id));
   }, []);
 
+  // The page or view that last had the keyboard in each browser window.
+  const lastPages = useRef<ReadonlyMap<string, string>>(new Map());
+  const pageReached = useCallback(({ id, ref }: PageElement) => {
+    lastPages.current = new Map([...lastPages.current, [id, ref]]);
+  }, []);
+
   const current = useRef(windows);
   current.current = windows;
   const activate = useCallback(
@@ -117,7 +123,7 @@ export const useDeskState = ({
       const window = current.current.find((each) => each.id === id);
       if (window !== undefined) {
         entered(id);
-        giveKeyboard(domicile, window);
+        giveKeyboard(domicile, window, lastPages.current.get(id));
       }
     },
     [domicile, entered],
@@ -146,9 +152,17 @@ export const useDeskState = ({
     };
   }, [activate, domicile]);
 
+  /** A panel being typed in keeps the keyboard, and gives it to `id` after. */
+  const goOnTo = (id: string) => {
+    if (isTypingInPanel()) {
+      entered(id);
+    } else {
+      activate(id);
+    }
+  };
   const opened = useEffectEvent((window: OpenWindow) => {
     if (takes(window)) {
-      activate(window.id);
+      goOnTo(window.id);
     }
   });
   const left = useEffectEvent(() => {
@@ -159,7 +173,7 @@ export const useDeskState = ({
       setActiveId(undefined);
       domicile.windows.focusShell();
     } else {
-      activate(following.id);
+      goOnTo(following.id);
     }
   });
   useOpenings(domicile, windows, opened);
@@ -172,7 +186,19 @@ export const useDeskState = ({
   const asked = useEffectEvent((id: string) => {
     (onAsked ?? activate)(id);
   });
-  useKeyboardMoves(domicile, entered, asked);
+  const viewAsked = useEffectEvent((view: PageElement) => {
+    pageReached(view);
+    // Its window may have just been left, so it is not raised.
+    if (view.id === activeId && !isTypingInPanel()) {
+      view.element.focus();
+    }
+  });
+  useKeyboardMoves(domicile, {
+    onAsked: asked,
+    onEntered: entered,
+    onPageReached: pageReached,
+    onViewAsked: viewAsked,
+  });
 
   // The lock screen had the keyboard.
   const locked = useLocked() === true;
@@ -283,33 +309,44 @@ const useOpenings = (
   }, [domicile, running, windows]);
 };
 
+type KeyboardMoves = {
+  onEntered: (id: string) => void;
+  /** A page or view has the keyboard. */
+  onPageReached: (page: PageElement) => void;
+  onAsked: (id: string) => void;
+  onViewAsked: (view: PageElement) => void;
+};
+
 /** Hears the keyboard move by a click, and windows ask for it. */
 const useKeyboardMoves = (
   domicile: Domicile,
-  onEntered: (id: string) => void,
-  onAsked: (id: string) => void,
+  { onAsked, onEntered, onPageReached, onViewAsked }: KeyboardMoves,
 ): void => {
   const asked = useEffectEvent(onAsked);
+  const viewAsked = useEffectEvent(onViewAsked);
   useEffect(() => {
     const moved = () => {
       const { focused } = domicile.windows;
-      const page = pageIn(document.activeElement);
+      const page = pageIn(domicile, document.activeElement);
       if (focused !== undefined) {
         onEntered(appWindowId(focused));
       } else if (page !== undefined) {
-        onEntered(page);
+        onEntered(page.id);
       }
     };
     const pageEntered = (event: Event) => {
-      const page = pageIn(event.target);
+      const page = pageIn(domicile, event.target);
       if (page !== undefined) {
-        onEntered(page);
+        onPageReached(page);
+        onEntered(page.id);
       }
     };
     const pageAsked = (event: Event) => {
-      const page = pageIn(event.target);
-      if (page !== undefined) {
-        asked(page);
+      const page = pageIn(domicile, event.target);
+      if (page?.isView === true) {
+        viewAsked(page);
+      } else if (page !== undefined) {
+        asked(page.id);
       }
     };
     const stops = [
@@ -343,7 +380,7 @@ const useKeyboardMoves = (
         keepInFrame,
       );
     };
-  }, [domicile, onEntered]);
+  }, [domicile, onEntered, onPageReached]);
 };
 
 /** A press on an application's own frame leaves the keyboard in it. */
@@ -357,16 +394,51 @@ const keepInFrame = (event: CustomEvent<AppFocusReleaseRequest>): void => {
   }
 };
 
-/** The id of the browser window `target` is the page of. */
-const pageIn = (target: EventTarget | null): string | undefined => {
-  const id =
-    target instanceof Element && target.localName === "webview"
-      ? target.getAttribute("window")
-      : null;
-  return id === null ? undefined : pageWindowId(id);
+/** A browser window's page, or a view its app lays over it. */
+type PageElement = {
+  element: HTMLElement;
+  /** The {@link OpenWindow.id} of the window it is in. */
+  id: string;
+  isView: boolean;
+  /** What the engine calls it. */
+  ref: string;
 };
 
-const giveKeyboard = (domicile: Domicile, window: OpenWindow): void => {
+/** The page or view `target` is, if any. */
+const pageIn = (
+  domicile: Domicile,
+  target: EventTarget | null,
+): PageElement | undefined => {
+  if (target instanceof HTMLElement && target.localName === "webview") {
+    const ref = target.getAttribute("window");
+    const parent = domicile.browser.views?.find(({ id }) => id === ref)?.parent;
+    return ref === null
+      ? undefined
+      : {
+          element: target,
+          id: pageWindowId(parent ?? ref),
+          isView: parent !== undefined,
+          ref,
+        };
+  } else {
+    return undefined;
+  }
+};
+
+/** What the user types in, outside a window. A bar's buttons are not. */
+const TYPED_IN =
+  'input:not([type="range"]), textarea, [role="dialog"] *, [role="alertdialog"] *';
+
+const isTypingInPanel = (): boolean =>
+  document.activeElement?.matches(TYPED_IN) === true &&
+  document.activeElement.closest("[data-window]") === null;
+
+/** `lastPage` is the page or view of `window` that had the keyboard last. */
+const giveKeyboard = (
+  domicile: Domicile,
+  window: OpenWindow,
+  lastPage: string | undefined,
+): void => {
   switch (window.kind) {
     case WindowKind.App: {
       leavePage();
@@ -377,8 +449,14 @@ const giveKeyboard = (domicile: Domicile, window: OpenWindow): void => {
       domicile.windows.focusShell();
       const frame = document.querySelector(`[data-window="${window.id}"]`);
       if (frame?.contains(document.activeElement) !== true) {
+        const view = domicile.browser.views?.find(
+          ({ id, isHidden, parent }) =>
+            id === lastPage && parent === window.ref && !isHidden,
+        );
         frame
-          ?.querySelector<HTMLElement>(`webview[window="${window.ref}"]`)
+          ?.querySelector<HTMLElement>(
+            `webview[window="${view?.id ?? window.ref}"]`,
+          )
           ?.focus();
       }
       break;
