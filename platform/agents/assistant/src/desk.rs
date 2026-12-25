@@ -1,8 +1,10 @@
 //! Working the desk: a client of `domicile mcp --ask-first`.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
@@ -13,6 +15,10 @@ const PROTOCOL: &str = "2025-06-18";
 
 /// What the desk calls the assistant, in its bar and its questions.
 const NAME: &str = "Assistant";
+
+/// How often a desk hears that its turn goes on: well within the two minutes
+/// after which it lets go.
+const PING_EVERY: Duration = Duration::from_secs(45);
 
 /// The client's version, which the protocol wants and the desk ignores.
 const VERSION: &str = "1";
@@ -76,7 +82,8 @@ pub trait Works {
 /// A desk's tools, over the protocol's stdio transport.
 pub struct Desk<R, W> {
     from: R,
-    to: W,
+    /// Written a whole message at a time.
+    to: Arc<Mutex<W>>,
     asked: u64,
     guide: String,
 }
@@ -86,7 +93,7 @@ impl<R: BufRead, W: Write> Desk<R, W> {
     pub fn greet(from: R, to: W) -> Result<Desk<R, W>, Failure> {
         let mut desk = Desk {
             from,
-            to,
+            to: Arc::new(Mutex::new(to)),
             asked: 0,
             guide: String::new(),
         };
@@ -154,10 +161,35 @@ impl<R: BufRead, W: Write> Desk<R, W> {
     }
 
     fn send(&mut self, message: &Value) -> Result<(), Failure> {
-        writeln!(self.to, "{message}")
-            .and_then(|()| self.to.flush())
-            .map_err(gone)
+        sent(&self.to, message).map_err(gone)
     }
+}
+
+impl<R, W: Write + Send + 'static> Desk<R, W> {
+    /// Pings the server each `every` until this is dropped. It lets go of the
+    /// desk once it hears nothing for a while, and a model can think, or a
+    /// desktop be tried, for longer.
+    fn stays(&self, every: Duration) {
+        let to = Arc::downgrade(&self.to);
+        thread::spawn(move || loop {
+            thread::sleep(every);
+            let Some(to) = to.upgrade() else {
+                return;
+            };
+            // Its answer is left out of the next call's by its id.
+            let ping = json!({"jsonrpc": "2.0", "id": "ping", "method": "ping"});
+            if sent(&to, &ping).is_err() {
+                return;
+            }
+        });
+    }
+}
+
+/// Writes `message` to `to` as a line.
+fn sent(to: &Mutex<impl Write>, message: &Value) -> io::Result<()> {
+    let mut to = to.lock().unwrap_or_else(PoisonError::into_inner);
+    writeln!(to, "{message}")?;
+    to.flush()
 }
 
 impl<R: BufRead, W: Write> Works for Desk<R, W> {
@@ -226,6 +258,7 @@ impl Server {
         let server = Server(Arc::new(Mutex::new(Running(child))));
         Desk::greet(from, to)
             .inspect_err(|_| server.end())
+            .inspect(|desk| desk.stays(PING_EVERY))
             .map(|desk| (server.clone(), desk))
     }
 
@@ -245,6 +278,33 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+
+    #[test]
+    fn a_desk_it_works_at_hears_of_it_between_calls() {
+        let (from_desk, to_client) = io::pipe().expect("a pipe");
+        let (from_client, to_desk) = io::pipe().expect("a pipe");
+        let (mut from_client, mut to_client) = (BufReader::new(from_client), to_client);
+        let answers = thread::spawn(move || {
+            let mut greeting = String::new();
+            from_client.read_line(&mut greeting).expect("a greeting");
+            writeln!(to_client, "{}", json!({"id": 1, "result": {}})).expect("it is read");
+            from_client
+        });
+        let desk = Desk::greet(BufReader::new(from_desk), to_desk).expect("it is greeted");
+        let mut from_client = answers.join().expect("it answers");
+        desk.stays(Duration::from_millis(1));
+        let mut hears = || {
+            let mut line = String::new();
+            from_client.read_line(&mut line).expect("a line");
+            serde_json::from_str::<Value>(&line).unwrap_or_default()["method"].clone()
+        };
+        assert_eq!(hears(), "notifications/initialized");
+        assert_eq!(hears(), "ping");
+        assert_eq!(hears(), "ping");
+        drop(desk);
+        // The rest, and then no more.
+        while hears() == "ping" {}
+    }
 
     #[test]
     fn a_server_nobody_has_any_more_is_gone() {

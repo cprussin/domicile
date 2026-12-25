@@ -30,6 +30,9 @@ that already told the user what the assistant can do can answer for them:
 - **Stop** in the bar ends that: the same ask gets the dialog. So does a user
   who gave it windows instead of the desk, until they give it the desk again.
 - Without a pass, the user answers the dialog.
+- It stays in until its turn ends. An agent that says nothing for two minutes is
+  [let go](AGENTS.md), so the assistant pings `domicile mcp` while it thinks or
+  tries a desktop.
 
 ## Signing in
 
