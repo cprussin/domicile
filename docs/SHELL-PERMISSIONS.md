@@ -43,7 +43,7 @@ A shell lists what it uses in its `package.json`:
 | `displays` | set up monitors, warm their colors, and turn them off and on |
 | `downloads` | see, cancel and clear the browser's downloads |
 | `extensions` | show the browser's extensions, run them, and switch them on and off |
-| `hardware` | read `/sys`, and hear devices come and go |
+| `hardware` | read `/sys`, and hear devices come and go. The brightness, the network's interfaces, `useHasBattery()`, `useHasBluetooth()` and `useHasSoundCard()` need it beside their own |
 | `icon-theme` | read the icon theme the config names |
 | `keep-awake` | keep the desktop from going idle |
 | `media` | see and control what plays |
