@@ -20,3 +20,37 @@ test("shows the first desktop, and another once it's picked", async () => {
     "true",
   );
 });
+
+test("runs a desktop that can be tried, in a frame of its own, once asked", async () => {
+  render(
+    <ShellPicker
+      shells={[
+        ...SHELLS,
+        {
+          name: "Stipple",
+          picture: "/s.png",
+          pitch: "Dots.",
+          tryAt: "/desk/try/stipple",
+        },
+      ]}
+    />,
+  );
+
+  expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Stipple" }));
+  await userEvent.click(screen.getByRole("button", { name: "Try Stipple" }));
+
+  expect(screen.getByTitle("Stipple, running")).toHaveAttribute(
+    "src",
+    "/desk/try/stipple",
+  );
+  expect(
+    screen.getByRole("link", { name: "Open Stipple in a new tab" }),
+  ).toHaveAttribute("href", "/desk/try/stipple");
+  expect(
+    screen.getByRole("link", { name: "Open Stipple in a new tab" }),
+  ).toHaveFocus();
+
+  await userEvent.click(screen.getByRole("button", { name: "Atlas" }));
+  expect(screen.queryByTitle("Stipple, running")).toBeNull();
+});

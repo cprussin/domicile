@@ -5,6 +5,9 @@
 
 import { WEBVIEW_ZOOM_CHANGE_EVENT } from "@domicile-desktop/sdk/webview-element";
 
+/** The page standing in for a terminal. */
+export const TERMINAL = "/desk/app/terminal";
+
 type Options = {
   /** The page standing in for each native app, by app id. */
   apps: Readonly<Record<string, string>>;
