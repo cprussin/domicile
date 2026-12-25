@@ -61,8 +61,20 @@ has "Fedora's pipewire plugin" "$fedora" '- pipewire-gstreamer'
 has "Fedora's good plugins" "$fedora" '- gstreamer1-plugins-good'
 has "openSUSE's pipewire plugin" "$opensuse" '- gstreamer-plugin-pipewire'
 has "openSUSE's good plugins" "$opensuse" '- gstreamer-plugins-good'
-opensuse_depends="$(sed -n '/^  rpm:/,/^    recommends:/p' <<<"$opensuse")"
-lacks "no Fedora names in openSUSE's dependencies" "$opensuse_depends" 'gstreamer1-'
+rpm_of() { sed -n '/^  rpm:/,/^  archlinux:/p' <<<"$1"; } # config
+fedora_rpm="$(rpm_of "$fedora")"
+opensuse_rpm="$(rpm_of "$opensuse")"
+lacks "no Fedora names in openSUSE's package" "$opensuse_rpm" '- gstreamer1'
+
+echo "each RPM distribution recommends what casting and scanning run by its own names"
+for package in gstreamer1 gstreamer1-plugins-bad-free gstreamer1-plugin-libav \
+  tesseract poppler-utils; do
+  has "Fedora's $package" "$fedora_rpm" "- $package"$'\n'
+done
+for package in gstreamer-utils gstreamer-plugins-bad gstreamer-plugins-libav \
+  tesseract-ocr poppler-tools; do
+  has "openSUSE's $package" "$opensuse_rpm" "- $package"$'\n'
+done
 lacks "every placeholder on openSUSE" "$opensuse" '"@rpm-gstreamer@"'
 
 echo "every format recommends wl-clipboard, which Electron apps' clipboard runs"

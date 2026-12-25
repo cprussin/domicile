@@ -344,6 +344,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Caps Lock works in browser windows when the desktop runs without another one underneath, and its light comes on.
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl) & [yanbab](https://github.com/yanbab)
+- On openSUSE, the package brings what casting to a TV and reading the text on scans need.
 
 ## 1.3.0
 
