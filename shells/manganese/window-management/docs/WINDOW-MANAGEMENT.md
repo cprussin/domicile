@@ -180,6 +180,9 @@ For how warping, browser-window focus and modifier drags work, see
 - A fullscreen group follows its windows: it takes in windows opened inside it
   and survives splits, moves and closes inside it (`fullscreenKept`). It ends
   with its last window.
+- A float opened while a window fills the screen, such as its dialog or a
+  scratchpad window, shows over it until another window fills the screen
+  (`Float.overFullscreen`). Every other float stays under it.
 - A browser window fills its screen while its page is fullscreen, such as
   after a video's fullscreen button (`pageFullscreened`), and hides its title
   bar or tab and its address bar, even if Meta+F made it fullscreen. Leaving

@@ -385,6 +385,56 @@ describe("placementsOf", () => {
     );
   });
 
+  describe("a float opened over a fullscreen window", () => {
+    const depthOf = (state: WindowState, id: string) =>
+      placementFor(state, id)?.depth ?? 0;
+    const dialog = WindowAction.AppAppearedFloating(
+      "dialog",
+      "Open",
+      [600, 400],
+      false,
+      "editor",
+    );
+
+    it("shows over it, as an app's dialog does", () => {
+      const state = reduce(
+        desktop("editor"),
+        WindowAction.FullscreenToggled(false),
+        dialog,
+      );
+
+      expect(depthOf(state, "dialog")).toBeGreaterThan(
+        popupDepthOf(depthOf(state, "editor")),
+      );
+    });
+
+    it("shows over it from the scratchpad", () => {
+      const state = reduce(
+        desktop("editor", "kitty"),
+        WindowAction.WindowSentToScratchpad(),
+        WindowAction.FullscreenToggled(false),
+        WindowAction.ScratchpadShown(),
+      );
+
+      expect(depthOf(state, "kitty")).toBeGreaterThan(
+        popupDepthOf(depthOf(state, "editor")),
+      );
+    });
+
+    it("goes under the next window to fill the screen", () => {
+      const state = reduce(
+        desktop("editor", "kitty"),
+        WindowAction.FullscreenToggled(false),
+        dialog,
+        WindowAction.WindowSelected(appWindowId("kitty")),
+        WindowAction.FullscreenToggled(false),
+        WindowAction.FullscreenToggled(false),
+      );
+
+      expect(depthOf(state, "dialog")).toBeLessThan(depthOf(state, "kitty"));
+    });
+  });
+
   describe("a fullscreen group", () => {
     // Kitty and the editor tabbed, the group selected and filling the screen.
     const full = () =>

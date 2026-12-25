@@ -167,7 +167,8 @@ export const popupDepthOf = (depth: number): number =>
   depth < FLOATING ? FLOATING - 1 : depth + 3;
 
 /**
- * The depth of a fullscreen window, over everything else, as in sway.
+ * The depth of a fullscreen window, as in sway over everything but the floats
+ * opened since it filled the screen. See {@link floorOf}.
  *
  * A closing fullscreen window clears its workspace's fullscreen (see
  * `workspace.ts`), so it is never hidden itself.
@@ -211,7 +212,7 @@ export const placementsOf = (
   const floating = workspace.floats
     .map((float) => onScreen(float, geometry.screen))
     .map((float, at) => ({
-      depth: FLOATING + 4 * (below + at),
+      depth: floorOf(workspace, float) + 4 * (below + at),
       float,
       ...framesOf(
         float,
@@ -266,6 +267,17 @@ export const placementsOf = (
     ],
   };
 };
+
+/**
+ * The depth `float` stacks up from: over the fullscreen window it opened over,
+ * as an app's dialog does, or else {@link FLOATING}.
+ */
+const floorOf = ({ fullscreen }: Workspace, float: Float): number =>
+  fullscreen !== undefined &&
+  float.overFullscreen === true &&
+  !floatHolds(float, fullscreen.id)
+    ? FULLSCREEN + FLOATING
+    : FLOATING;
 
 /**
  * The focus box of the focused float, at its depth, or else of the tiling. A

@@ -366,7 +366,10 @@ export const floatToggled = (workspace: Workspace, screen: Rect): Workspace => {
       floatFocus: focusedWindowIn(node),
       floats: [
         ...workspace.floats,
-        floatFor(tabbed(node), workspace.floats.length, screen),
+        floatedOver(
+          workspace,
+          floatFor(tabbed(node), workspace.floats.length, screen),
+        ),
       ],
       // Not {@link floatFocused}: `removedAt` already leaves the tiling's
       // focus on a window.
@@ -422,7 +425,10 @@ export const shown = (
   screen: Rect,
 ): Workspace => ({
   ...floatFocused(workspace, id),
-  floats: [...workspace.floats, scratchpadFloatFor(Node.Window(id), screen)],
+  floats: [
+    ...workspace.floats,
+    floatedOver(workspace, scratchpadFloatFor(Node.Window(id), screen)),
+  ],
 });
 
 /**
@@ -441,12 +447,15 @@ export const openedFloating = (
       ...workspace,
       floats: [
         ...workspace.floats,
-        floatAskedFor(
-          Node.Window(id),
-          workspace.floats.length,
-          screen,
-          width,
-          height,
+        floatedOver(
+          workspace,
+          floatAskedFor(
+            Node.Window(id),
+            workspace.floats.length,
+            screen,
+            width,
+            height,
+          ),
         ),
       ],
     },
@@ -470,11 +479,23 @@ export const openedCentered = (
       ...workspace,
       floats: [
         ...workspace.floats,
-        floatCenteredFor(Node.Window(id), screen, width, height, bare),
+        floatedOver(
+          workspace,
+          floatCenteredFor(Node.Window(id), screen, width, height, bare),
+        ),
       ],
     },
     id,
   );
+
+/**
+ * `float`, new on `workspace`, marked to show over the window filling its
+ * screen, if any. Under it, the float would take the keyboard unseen.
+ */
+const floatedOver = (workspace: Workspace, float: Float): Float =>
+  workspace.fullscreen === undefined
+    ? float
+    : { ...float, overFullscreen: true };
 
 /** `focus mode_toggle`: moves the keyboard between tiling and floats. */
 export const modeToggled = (workspace: Workspace): Workspace => {
@@ -684,12 +705,21 @@ export const nodeFullscreenToggled = (
   } else {
     // A fullscreen page stays one when it spreads to every screen and back.
     const same = was !== undefined && sameNode(workspace, was, target);
-    return {
-      ...workspace,
-      fullscreen: same ? { ...was, ...target, global } : { ...target, global },
-    };
+    return same
+      ? { ...workspace, fullscreen: { ...was, ...target, global } }
+      : filledBy(workspace, { ...target, global });
   }
 };
+
+/**
+ * `workspace` with `fullscreen` newly filling the screen, over every float
+ * there is.
+ */
+const filledBy = (workspace: Workspace, fullscreen: Fullscreen): Workspace => ({
+  ...workspace,
+  floats: workspace.floats.map(({ overFullscreen: _, ...float }) => float),
+  fullscreen,
+});
 
 /**
  * Window `id`'s page or client entered or left fullscreen, as a video's
@@ -706,10 +736,13 @@ export const pageFullscreened = (
   const own = was !== undefined && was.id === id && was.up === 0;
   if (!own) {
     return fullscreen
-      ? {
-          ...workspace,
-          fullscreen: { bare: true, byPage: true, global: false, id, up: 0 },
-        }
+      ? filledBy(workspace, {
+          bare: true,
+          byPage: true,
+          global: false,
+          id,
+          up: 0,
+        })
       : workspace;
   } else if (fullscreen === (was.bare === true)) {
     return workspace;
@@ -801,7 +834,10 @@ export const floatLifted = (workspace: Workspace, id: string): Workspace => {
 /** Adds a float dragged in from another screen as the focused front float. */
 export const floatLanded = (workspace: Workspace, float: Float): Workspace =>
   floatFocused(
-    { ...workspace, floats: [...workspace.floats, float] },
+    {
+      ...workspace,
+      floats: [...workspace.floats, floatedOver(workspace, float)],
+    },
     focusedWindowIn(float.root),
   );
 
