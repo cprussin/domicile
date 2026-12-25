@@ -174,6 +174,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - More apps open, such as Joplin, Teams for Linux, Zulip, Wire, Session, WebCord, Headlamp, WebTorrent and r2modman.
 - Signal, Joplin, Ente, Legcord and other popular apps open on their first run, without a restart of the desktop.
 - Known problem: Obsidian opens an empty window. A fix comes in the next release.
+- More apps open, such as Joplin, Teams for Linux, Zulip, Wire, Session, WebCord and Headlamp.
+- Pages some older apps build themselves show as pages, with their accents, instead of as their source.
 - After a download from Claude, the next Save dialog opens in the folder you last saved to.
 - Claude no longer shows "This page crashed" over its window about a minute after it opens.
 
