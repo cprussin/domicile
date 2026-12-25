@@ -789,6 +789,9 @@ the host with no part of the engine's own.
   the handshake's headers and origin and, with `useSessionCookies`, the
   session's cookies (`src/electron/web-socket.ts`). Cookies the handshake's
   answer sets are not kept.
+- **`setProxy`** (a session's and app's) rejects for a config that names a
+  proxy, which the engine doesn't take from an app yet, so an app never shows
+  itself as proxied when it isn't.
 - **`setSSLConfig`** takes what the engine already does, TLS 1.2 and up with
   its own ciphers, and throws on a narrower choice: the profile's SSL settings
   reach each partition's network.

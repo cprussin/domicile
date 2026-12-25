@@ -446,6 +446,28 @@ describe(createSessions, () => {
     }
   });
 
+  it("refuses a proxy it would not use", async () => {
+    const session = setUp().sessions.defaultSession;
+
+    for (const direct of [
+      {},
+      { mode: "direct" },
+      { mode: "system", proxyRules: "a.test:8080" },
+      { proxyRules: "" },
+      { proxyRules: "direct://" },
+    ] as const) {
+      await expect(session.setProxy(direct)).resolves.toBeUndefined();
+    }
+    for (const proxied of [
+      { proxyRules: "socks5://127.0.0.1:9050" },
+      { mode: "fixed_servers", proxyRules: "a.test:8080" },
+      { pacScript: "https://a.test/proxy.pac" },
+      { mode: "pac_script", pacScript: "https://a.test/proxy.pac" },
+    ] as const) {
+      await expect(session.setProxy(proxied)).rejects.toThrow("no proxy");
+    }
+  });
+
   it("gives each session its own webRequest", () => {
     const { sent, sessions } = setUp();
     const { webRequest } = sessions.fromPartition("persist:a");
