@@ -85,9 +85,13 @@ export const arranger = ({ clock, folders, service }: Options): Arranger => {
     (moved: readonly Move[], replaced: readonly Move[]) => async () => {
       const failed: Failure[] = [];
       for (const [folder, items] of byFolder(moved)) {
+        // One that kept both had a new name, which its folder can hold too.
+        const renamed = items.some(
+          ({ from, to }) => nameOf(from) !== nameOf(to),
+        );
         const back = await service.transfer(
           {
-            clash: { type: "refuse" },
+            clash: { type: renamed ? "keep_both" : "refuse" },
             into: folder,
             paths: items.map(({ to }) => to),
             type: "move",
@@ -97,9 +101,9 @@ export const arranger = ({ clock, folders, service }: Options): Arranger => {
         failed.push(...back.failed);
         for (const { from, to } of back.moved) {
           const name = items.find((item) => item.to === from)?.from;
-          // One that kept both had a new name.
           if (name !== undefined && nameOf(name) !== nameOf(to)) {
-            await service.rename(to, nameOf(name));
+            const named = await rename(to, nameOf(name)).catch(failedAt(to));
+            failed.push(...named.failed);
           }
         }
       }

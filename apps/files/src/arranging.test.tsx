@@ -263,4 +263,19 @@ describe("moving and copying", () => {
       "alps.jpg (2)",
     ]);
   });
+
+  it("undoes keeping both where the number's name is taken too", async () => {
+    const app = renderApp({
+      [HOME]: [...TREE[HOME], item("alps.jpg (2)")],
+      "/home/me/Pictures": [item("alps.jpg")],
+    });
+    drag(await option("alps.jpg"), await option("Pictures"));
+    const dialog = await screen.findByRole("dialog");
+    await app.user.click(
+      within(dialog).getByRole("button", { name: "Keep both" }),
+    );
+    await listed("Pictures", "alps.jpg (2)", "notes.txt");
+    await undo(app.user);
+    await listed("Pictures", "alps.jpg", "alps.jpg (2)", "notes.txt");
+  });
 });
