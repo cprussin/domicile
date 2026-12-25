@@ -121,8 +121,6 @@ const runSchema = z.object({
   browsers: z.record(z.string(), z.string()).optional(),
   /** Clock reads that made a system call in one `date`: 0 on the vDSO. */
   clockSyscalls: z.number().int().optional(),
-  /** Whether Domicile logged windows and input at debug as the apps started. */
-  focusLog: z.boolean().optional(),
   /** The guest kernel's clock source. */
   clocksource: z.string().optional(),
   /** The commit the run's code came from. */
@@ -152,6 +150,8 @@ const runSchema = z.object({
   focus: z
     .object({ after: z.array(z.string()), before: z.array(z.string()) })
     .optional(),
+  /** Whether Domicile logged windows and input at debug as the apps started. */
+  focusLog: z.boolean().optional(),
   gpuContexts: z.array(z.string()).optional(),
   /** On a GPU run, each app's browser's chrome://gpu feature status. */
   gpuFeatures: z
@@ -1020,7 +1020,6 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
             }
           : {}),
         clockSyscalls: group.filter((run) => run.clockSyscalls !== 0).length,
-        focusLogged: group.filter((run) => run.focusLog === true).length,
         cpuHoldsHarness: group.some((run) => !harnessRead(run)),
         darkPages: [
           ...new Set(
@@ -1072,6 +1071,7 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
             ),
           ),
         ].toSorted(),
+        focusLogged: group.filter((run) => run.focusLog === true).length,
         gpuContexts: [
           ...new Set(group.flatMap((run) => run.gpuContexts ?? [])),
         ].toSorted(),
