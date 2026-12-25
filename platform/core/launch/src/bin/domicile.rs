@@ -114,7 +114,7 @@ use domicile_launch::listing::{
 use domicile_launch::login_variables;
 use domicile_launch::man;
 use domicile_launch::milestones::{reach, Milestone, Stalled};
-use domicile_launch::min_release_age::min_release_age;
+use domicile_launch::min_release_age::{wait_at_start, wait_in};
 use domicile_launch::monitor_lending::{forward_sizes, lend};
 use domicile_launch::notification;
 use domicile_launch::open::{
@@ -1180,14 +1180,6 @@ fn configured_wait() -> Result<Option<u32>, String> {
         Some(path) => wait_in(&path),
         None => Ok(None),
     }
-}
-
-/// The `min_release_age` in the JSON config at `config`.
-fn wait_in(config: &Path) -> Result<Option<u32>, String> {
-    std::fs::read_to_string(config)
-        .map_err(|why| why.to_string())
-        .and_then(|text| min_release_age(&text))
-        .map_err(|why| format!("{}: {why}", config.display()))
 }
 
 /// `domicile update-shell`: lists each shell package with its update.
@@ -2813,7 +2805,7 @@ fn desktop(
     // desktops.
     let handed_in = env("DOMICILE_PAGE");
     let configured = named.as_ref().map(|(named, _)| named.clone());
-    let wait = || compositor_config.as_deref().map_or(Ok(None), wait_in);
+    let wait = || wait_at_start(compositor_config.as_deref(), last.as_deref());
     let wanted = match (shell, named) {
         (Some(shell), _) => wanted(shell, handed_in.as_deref(), None, &wait)?,
         (None, Some((named, from))) => match (wanted(&named, None, Some(&from), &wait), &last) {

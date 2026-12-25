@@ -107,6 +107,12 @@ echo '{"step":"failed","why":"Unexpected end of file"}'
 exit 1
 "#;
 
+/// One that says what it is asked, and builds it as a prebuilt shell.
+const SAYS_WHAT_IT_BUILDS: &str = r#"#!/bin/sh
+printf '%s\n' "$@" > "$HOME/built"
+echo '{"step":"built","cached":true,"root":"'"$HOME"'/shells/manganese","module":"shell.js","origins":[],"package":{"spec":"my-shell","permissions":[]}}'
+"#;
+
 /// A `domicile` run with stand-ins for the engine and the compositor.
 struct Login {
     home: tempfile::TempDir,
@@ -126,6 +132,17 @@ impl Login {
         last: Option<&str>,
         given: &[&str],
     ) -> Login {
+        Login::with_kept(config, builder, last, None, given)
+    }
+
+    /// With `kept` as what is saved of a shell the user kept.
+    fn with_kept(
+        config: &[(&str, &str)],
+        builder: &str,
+        last: Option<&str>,
+        kept: Option<&str>,
+        given: &[&str],
+    ) -> Login {
         let home = tempfile::tempdir().expect("a directory");
         let at = |name: &str| home.path().join(name);
         for made in [
@@ -141,6 +158,7 @@ impl Login {
         program(&at("engine/chrome"), ENGINE);
         program(&at("compositor"), COMPOSITOR);
         std::fs::write(at("shells/manganese/shell.js"), "export {};\n").expect("a shell");
+        std::fs::write(at("shells/splash/shell.js"), "export {};\n").expect("a shell");
         std::fs::write(at("shells/splash/shell.js"), "export {};\n").expect("a splash");
         program(&at("builder"), builder);
         for (name, text) in config {
@@ -149,6 +167,9 @@ impl Login {
         std::fs::write(at("broken.json"), A_MISTAKE).expect("a config");
         if let Some(last) = last {
             std::fs::write(at("state/domicile/last-config.json"), last).expect("a last config");
+        }
+        if let Some(kept) = kept {
+            std::fs::write(at("state/domicile/kept-shell.json"), kept).expect("a kept shell");
         }
         let desktop = Command::new(env!("CARGO_BIN_EXE_domicile"))
             .args(given)
@@ -379,4 +400,29 @@ fn first_line(listener: UnixListener, within: Duration) -> Option<String> {
         said.send(line).expect("the test waits");
     });
     heard.recv_timeout(within).ok()
+}
+
+#[test]
+fn a_mistake_in_the_config_leaves_a_shell_from_npm_running() {
+    let last = r#"{"shell":"my-shell","min_release_age":7}"#;
+    let kept = r#"{"instead_of":"@domicile-desktop/manganese","shell":"my-shell"}"#;
+    for (last, kept, typed, waits) in [
+        // The last config names it, or the session's command line, or the user
+        // kept it and no config was ever taken up.
+        (Some(last), None, None, Some("7")),
+        (Some(last), None, Some("my-shell"), Some("7")),
+        (None, None, Some("my-shell"), None),
+        (None, Some(kept), None, None),
+    ] {
+        let given_to_it: Vec<&str> = typed.into_iter().collect();
+        let files = [("domicile.json", A_MISTAKE)];
+        let mut login = Login::with_kept(&files, SAYS_WHAT_IT_BUILDS, last, kept, &given_to_it);
+
+        login.compositor_said().expect("the compositor starts");
+
+        let built = std::fs::read_to_string(login.at("built")).expect("the shell is built");
+        let built: Vec<String> = built.lines().map(str::to_string).collect();
+        assert_eq!(given(&built, "--package"), Some("my-shell"));
+        assert_eq!(given(&built, "--min-release-age"), waits);
+    }
 }
