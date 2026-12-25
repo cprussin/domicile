@@ -10,13 +10,14 @@ use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
 use domicile_protocol::{
-    ChromeMessage, FileChooserAnswer, HostMessage, Permission, PortalAnswer, Settled, ShellAnswer,
-    ShellPackage, ShellPermissionChange, ShellQuestion, SystemErrorKind, SystemReply,
+    ChromeMessage, FileChooserAnswer, HostMessage, Passphrase, Permission, PortalAnswer, Settled,
+    ShellAnswer, ShellPackage, ShellPermissionChange, ShellQuestion, SystemErrorKind, SystemReply,
     SystemRequest, PROTOCOL_VERSION,
 };
 use test_chrome::{hear, say};
 
-use crate::running::Compositor;
+use crate::running::bus::Bus;
+use crate::running::{Compositor, THE_PASSPHRASE};
 
 const A_DESK: &str = r#"{ "output": { "displays": [{ "name": "left", "size": [1920, 1080] }] } }"#;
 
@@ -468,6 +469,71 @@ fn settings_lists_the_shells_and_changes_what_one_may_use() {
     });
     let (_, reply) = page.asked(the_home());
     assert!(matches!(reply, SystemReply::Failed { .. }), "{reply:?}");
+}
+
+fn requests(message: &HostMessage) -> Option<usize> {
+    match message {
+        HostMessage::PortalRequests { items, .. } => Some(items.len()),
+        _ => None,
+    }
+}
+
+/// An application on `bus` asks which app opens a file. Says once it hears.
+fn asks_which_app(bus: &Bus) -> Receiver<()> {
+    let backend = "org.freedesktop.impl.portal.desktop.domicile";
+    let app = bus.client_once(backend);
+    let (answered, answer) = channel();
+    std::thread::spawn(move || {
+        let request = "/org/freedesktop/portal/desktop/request/1_9/a";
+        zbus::block_on(app.call_method(
+            Some(backend),
+            "/org/freedesktop/portal/desktop",
+            Some("org.freedesktop.impl.portal.AppChooser"),
+            "ChooseApplication",
+            &(
+                zbus::ObjectPath::try_from(request).expect("a path"),
+                "org.example.Files",
+                "",
+                vec!["org.example.Editor"],
+                HashMap::<String, zbus::OwnedVariant>::new(),
+            ),
+        ))
+        .map(|_| answered.send(()))
+    });
+    answer
+}
+
+/// Nothing is answered while the desk is locked, so the refusal waits for it.
+#[test]
+fn an_app_no_shell_may_answer_is_refused_once_the_desk_opens() {
+    let bus = Bus::started();
+    let compositor = Compositor::started_on_a_bus(A_DESK, &bus.address);
+    let mut page = Page::running(&compositor, None);
+    // An application asking before the shell has joined is refused at once.
+    page.asked(the_home());
+    let answer = asks_which_app(&bus);
+    page.hears(|message| requests(message).filter(|&count| count == 1));
+    page.say(&ChromeMessage::Lock);
+    let locked = |wanted| {
+        move |message: &HostMessage| match message {
+            HostMessage::Locked { locked } if *locked == wanted => Some(()),
+            _ => None,
+        }
+    };
+    page.hears(locked(true));
+    drop(page);
+    let mut page = Page::running(&compositor, Some(vec![]));
+    page.hears(locked(true));
+    compositor.wait_for_log("this desktop is locked");
+
+    page.say(&ChromeMessage::Unlock {
+        passphrase: Passphrase::from(THE_PASSPHRASE),
+    });
+    page.hears(locked(false));
+
+    answer
+        .recv_timeout(AS_LONG_AS_AN_ANSWER_TAKES)
+        .expect("the application is answered");
 }
 
 /// A folder to pick, holding `boat.jpg`.
