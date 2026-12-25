@@ -11,7 +11,7 @@ The shell's control channel is bound with what takes up the compositor's
  1 file changed, 6 insertions(+), 1 deletion(-)
 
 diff --git a/chrome/browser/chrome_browser_interface_binders.cc b/chrome/browser/chrome_browser_interface_binders.cc
-index 5688e9b..14737c7 100644
+index bfab94c..e02fea8 100644
 --- a/chrome/browser/chrome_browser_interface_binders.cc
 +++ b/chrome/browser/chrome_browser_interface_binders.cc
 @@ -699,7 +699,12 @@ void PopulateChromeFrameBinders(

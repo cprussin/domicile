@@ -351,7 +351,6 @@ export type Permission2 =
   | "dictation"
   | "fill-logins"
   | "browser"
-  | "read-pages"
   | "signed-in-pages"
   | "extensions"
   | "downloads"
@@ -373,6 +372,8 @@ export type ShellPermissionChange =
       kind: "switch";
       permission: Permission2;
       shell: string;
+      /** As [`PermissionSwitch::site`]. */
+      site?: string | null | undefined;
     }
   | {
       folder: string;

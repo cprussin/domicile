@@ -153,6 +153,12 @@ TEST(ShellSourceTest, StartsWithThePackageTheCommandLineNamed) {
   EXPECT_THAT(ShellSource(command_line).Package()->permissions,
               Optional(ElementsAre(wire::Permission::kSound,
                                    wire::Permission::kKeepAwake)));
+
+  command_line.AppendSwitchASCII(kDomicileShellSitesSwitch,
+                                 "https://a.example,https://b.example:8443");
+  EXPECT_EQ(ShellSource(command_line).Package()->sites,
+            (std::vector<wire::ListedSite>{{.site = "https://a.example"},
+                                           {.site = "https://b.example:8443"}}));
 }
 
 }  // namespace

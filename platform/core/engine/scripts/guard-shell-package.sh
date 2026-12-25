@@ -2,7 +2,7 @@
 # The compositor hears which package the running shell is and what it lists: from
 # the command line for the first shell, and from `load_shell` for one loaded over
 # it. And the engine refuses the calls it answers itself, until the compositor
-# says the user allowed them. And a shell held to a list finds nothing another
+# says the user allowed them, on the one site they were allowed for. And a shell held to a list finds nothing another
 # shell stored.
 #
 #   nix develop .#full --command \
@@ -78,7 +78,8 @@ path, allow = sys.argv[1], sys.argv[2]
 def permit(connection):
     while not os.path.exists(allow):
         time.sleep(0.25)
-    line = {"type": "shell_permissions", "allowed": ["signed-in-pages"]}
+    line = {"type": "shell_permissions", "allowed": [], "sites": [
+        {"site": "https://localhost"}]}
     connection.sendall((json.dumps(line) + "\n").encode())
 
 
@@ -165,7 +166,9 @@ path, root = sys.argv[1], sys.argv[2]
 line = json.dumps({"type": "load_shell", "version": 1, "root": root,
                    "module": "guard-shell-package.js",
                    "package": {"spec": "guard-second", "name": "Second guard",
-                               "permissions": ["signed-in-pages"]}})
+                               "permissions": [],
+                               "sites": [{"site": "https://localhost",
+                                          "permissions": ["signed-in-pages"]}]}})
 try:
     connection = socket.socket(socket.AF_UNIX)
     connection.settimeout(10)
@@ -178,7 +181,7 @@ EOF
 )"
 echo "the engine answered: $ANSWER"
 
-heard '{"name": "Second guard", "permissions": ["signed-in-pages"], "spec": "guard-second"}' \
+heard '{"name": "Second guard", "permissions": [], "sites": [{"site": "https://localhost"}], "spec": "guard-second"}' \
   "the compositor never heard which package the second shell is"
 
 wait_for_line "$TRIES" 'source: domicile://shell-' "$ENGINE_LOG" || {
@@ -191,13 +194,23 @@ grep -q 'guard: found "a secret" stored' "$ENGINE_LOG" && {
   exit 1
 }
 
-refused "fetch" "guard-second has not been allowed \"signed-in-pages\"" \
+refused "fetch" "guard-second has not been allowed \"signed-in-pages\" on https://localhost" \
   "a request with the user's cookies, before the user allowed one"
+
+refused "other fetch" \
+  "guard-second needs \"signed-in-pages\" on https://other.localhost" \
+  "a request to a site it does not list"
 
 # The request then fails for want of a server, and no longer for the shell.
 touch "$ALLOW"
 for _ in $(seq 1 "$TRIES"); do
   grep "guard: fetch was" "$ENGINE_LOG" | grep -qv "signed-in-pages" && {
+    # The other request's answer, if it went out, comes about then too.
+    sleep 1
+    grep "guard: other fetch was" "$ENGINE_LOG" | grep -v "signed-in-pages" && {
+      annotate_from "guard-shell-package: one site's yes let another through" "$ENGINE_LOG"
+      exit 1
+    }
     echo "PASS: the compositor hears which shell runs, and the engine holds it to its list and the user's answers, apart from what another stored"
     exit 0
   }

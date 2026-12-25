@@ -8,7 +8,7 @@ import "../stylesheet";
 import { ShellPermissionIcon } from "./ShellPermissionIcon";
 import {
   allowsNearlyEverything,
-  SHELL_PERMISSION_WORDS,
+  shellPermissionWords,
 } from "./shell-permission-words";
 
 type Props = {
@@ -18,6 +18,8 @@ type Props = {
   permission: Permission;
   /** Why the shell wants it, in the shell's own words, and whose they are. */
   says?: { reason: string; shell: string } | undefined;
+  /** The origin of the one website it is for. */
+  site?: string | undefined;
 };
 
 /**
@@ -30,9 +32,10 @@ export const ShellPermissionRow = ({
   onCheckedChange,
   permission,
   says,
+  site,
 }: Props) => {
   const meaningId = useId();
-  const { does, means } = SHELL_PERMISSION_WORDS[permission];
+  const { does, means } = shellPermissionWords({ permission, site });
   return (
     <div
       className={rowStyles}
@@ -86,6 +89,9 @@ const doesStyles = css({
   color: "foreground",
   fontSize: "md",
   fontWeight: "semibold",
+  // A website's name can be any length, and shows whole: cut, it could read as
+  // another's.
+  overflowWrap: "anywhere",
 });
 
 const meansStyles = css({ color: "foreground", fontSize: "sm" });

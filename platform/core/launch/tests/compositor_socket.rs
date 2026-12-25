@@ -488,6 +488,7 @@ fn the_compositor_is_asked_its_shells_and_says_what_each_may_use() {
             bundled: false,
             permissions: vec![PermissionSwitch {
                 permission: Permission::Screen,
+                site: None,
                 allowed: true,
             }],
             folders: vec![],
@@ -501,6 +502,7 @@ fn a_shells_permission_is_changed_unless_the_compositor_says_why_not() {
     let change = ShellPermissionChange::Switch {
         shell: "github:harbor/shell".to_string(),
         permission: Permission::Screen,
+        site: None,
         allowed: false,
     };
     let (_scratch, path) = scratch();

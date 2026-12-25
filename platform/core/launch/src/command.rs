@@ -297,6 +297,7 @@ pub fn load_shell_line(shell: &Shell) -> String {
             name: shell.package.name.as_deref(),
             bundled: shell.package.bundled,
             permissions: shell.package.permissions.as_deref(),
+            sites: &shell.package.sites,
         },
         version: VERSION,
     })
@@ -693,6 +694,10 @@ struct Package<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Vec<String>>")]
     permissions: Option<&'a [domicile_protocol::Permission]>,
+    /// What it may use on one site each, beyond `permissions`. Left out for
+    /// none.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    sites: &'a [domicile_protocol::ListedSite],
 }
 
 /// A request to the engine, as `command_schema` names it.

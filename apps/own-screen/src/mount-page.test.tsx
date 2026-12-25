@@ -358,6 +358,18 @@ describe(mountPage, () => {
       expect(sent.at(-1)).toEqual(["answer", [3, "agreed", ["screen"]]]);
     });
 
+    it("asks about one website, and answers with it", async () => {
+      const permission = "signed-in-pages https://mail.google.com";
+      await ask({ ...more, permissions: [{ permission }] });
+      expect(
+        screen.getByRole("heading", {
+          name: "Let Harbor use mail.google.com as you?",
+        }),
+      ).toBeInTheDocument();
+      await press("Allow");
+      expect(sent.at(-1)).toEqual(["answer", [3, "agreed", [permission]]]);
+    });
+
     it("answers no", async () => {
       await ask(more);
       await press("Don't allow");

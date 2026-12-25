@@ -1,6 +1,6 @@
-import type { Permission } from "@domicile-desktop/sdk/permission";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { ShellPermissionRow } from "@domicile-desktop/sdk-component-library/ShellPermissionRow";
+import { shellPermissionName } from "@domicile-desktop/sdk-component-library/shell-permission-words";
 import { AppWindowIcon } from "@phosphor-icons/react/dist/ssr/AppWindow";
 import { useState } from "react";
 
@@ -28,7 +28,7 @@ export const FirstUse = ({
   onAnswer,
   question: { everyday, id, name, permissions, shell, starting },
 }: Props) => {
-  const [allowed, setAllowed] = useState<ReadonlySet<Permission>>(new Set());
+  const [allowed, setAllowed] = useState<ReadonlySet<string>>(new Set());
   return (
     <Sheet
       actions={
@@ -81,20 +81,24 @@ export const FirstUse = ({
         <>
           <h2 className={alsoStyles}>It would also like to</h2>
           <div>
-            {permissions.map(({ permission, reason }) => (
-              <ShellPermissionRow
-                checked={allowed.has(permission)}
-                disabled={answered}
-                key={permission}
-                onCheckedChange={(checked) => {
-                  setAllowed(flipped(allowed, permission, checked));
-                }}
-                permission={permission}
-                says={
-                  reason === undefined ? undefined : { reason, shell: name }
-                }
-              />
-            ))}
+            {permissions.map(({ permission, reason, site }) => {
+              const wanted = shellPermissionName({ permission, site });
+              return (
+                <ShellPermissionRow
+                  checked={allowed.has(wanted)}
+                  disabled={answered}
+                  key={wanted}
+                  onCheckedChange={(checked) => {
+                    setAllowed(flipped(allowed, wanted, checked));
+                  }}
+                  permission={permission}
+                  says={
+                    reason === undefined ? undefined : { reason, shell: name }
+                  }
+                  site={site}
+                />
+              );
+            })}
           </div>
         </>
       )}
@@ -104,15 +108,15 @@ export const FirstUse = ({
 };
 
 const flipped = (
-  allowed: ReadonlySet<Permission>,
-  permission: Permission,
+  allowed: ReadonlySet<string>,
+  wanted: string,
   checked: boolean,
-): ReadonlySet<Permission> => {
+): ReadonlySet<string> => {
   const next = new Set(allowed);
   if (checked) {
-    next.add(permission);
+    next.add(wanted);
   } else {
-    next.delete(permission);
+    next.delete(wanted);
   }
   return next;
 };

@@ -69,7 +69,8 @@ The engine has two channels to the rest of Domicile:
 - **Between the compositor and the browser, never the page:**
   `ask_about_shell` and `answer_about_shell`, the question on Domicile's own
   screen ([OWN-SCREEN.md](/docs/architecture/OWN-SCREEN.md)), and
-  `shell_permissions`, what the shell may use, sent after `hello` and each time
+  `shell_permissions`, what the shell may use, on every site (`allowed`) and on
+  one each (`sites`), sent after `hello` and each time
   the user changes it.
 - **Not from the compositor:** `browserwindowschanged`, the desk's browser
   windows, which the browser owns

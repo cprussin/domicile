@@ -193,6 +193,15 @@ pub fn engine(
         let names: Vec<String> = permissions.iter().map(Permission::to_string).collect();
         args.push(format!("--domicile-shell-permissions={}", names.join(",")).into());
     }
+    if !shell.package.sites.is_empty() {
+        let sites: Vec<String> = shell
+            .package
+            .sites
+            .iter()
+            .map(|listed| listed.site.to_string())
+            .collect();
+        args.push(format!("--domicile-shell-sites={}", sites.join(",")).into());
+    }
     // On drm, a window drives a CRTC only if its bounds match the CRTC's
     // exactly (`ScreenManager::FindWindowAt`). Otherwise its page flips are
     // dropped and the screen stays black. Fullscreen takes the display's own

@@ -2056,17 +2056,24 @@ class BrowserWindowsService final
     windows_->OpenApp(url, app_id, reuse, profile);
   }
 
-  // The window's page, for a shell that may read pages. Null for one that may
+  // The window's page, for a shell that may read it. Null for one that may
   // not, as for a window that isn't open.
   WebViewGuest* ReadablePage(const std::string& id) {
-    WebViewGuest* guest =
-        ShellMay(render_frame_host(), wire::Permission::kReadPages)
-            ? windows_->Find(id)
-            : nullptr;
-    if (guest != nullptr) {
-      guest->AskedBy(WhatTheShellMayDo(render_frame_host()));
+    WebViewGuest* guest = windows_->Find(id);
+    if (guest == nullptr ||
+        !ShellMay(render_frame_host(), guest->ReadingThePage())) {
+      return nullptr;
     }
+    guest->AskedBy(WhatTheShellMayDo(render_frame_host()));
     return guest;
+  }
+
+  // Whether the shell may read `frame` of a page it may read: a frame can be
+  // another site's.
+  bool MayReadFrame(content::RenderFrameHost& frame) {
+    return ShellIsTold(render_frame_host(),
+                       PermissionUse(wire::Permission::kSignedInPages,
+                                     frame.GetLastCommittedOrigin()));
   }
 
   void CountMatches(const std::string& id,
@@ -2121,7 +2128,10 @@ class BrowserWindowsService final
       std::move(callback).Run(std::nullopt);
       return;
     }
-    ListTargets(*guest->contents().GetPrimaryMainFrame(), std::move(callback));
+    ListTargets(
+        *guest->contents().GetPrimaryMainFrame(),
+        [this](content::RenderFrameHost& frame) { return MayReadFrame(frame); },
+        std::move(callback));
   }
 
   void PressTarget(const std::string& id,
@@ -2133,8 +2143,10 @@ class BrowserWindowsService final
       std::move(callback).Run(std::nullopt);
       return;
     }
-    domicile::PressTarget(*guest->contents().GetPrimaryMainFrame(), ref,
-                          new_window, std::move(callback));
+    domicile::PressTarget(
+        *guest->contents().GetPrimaryMainFrame(),
+        [this](content::RenderFrameHost& frame) { return MayReadFrame(frame); },
+        ref, new_window, std::move(callback));
   }
 
   void Close(const std::string& id) override { windows_->UserAskedToClose(id); }

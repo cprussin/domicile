@@ -1547,6 +1547,26 @@
         "pinned"
       ]
     },
+    "ListedSite": {
+      "description": "A site a shell may use as the user: [`Permission::SignedInPages`] there\nalone.",
+      "type": "object",
+      "properties": {
+        "reason": {
+          "description": "Why it wants to, in its own words, where its package lists the site.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "site": {
+          "description": "The website a shell may use, as its origin: `https://mail.example.com`. Not\none over http, which anyone on the way could answer for.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "site"
+      ]
+    },
     "MediaDevice": {
       "description": "One camera or microphone.",
       "type": "object",
@@ -1618,6 +1638,13 @@
           ],
           "items": {
             "type": "string"
+          }
+        },
+        "sites": {
+          "description": "What it may use on one site each, beyond `permissions`. Left out for\nnone.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ListedSite"
           }
         },
         "spec": {

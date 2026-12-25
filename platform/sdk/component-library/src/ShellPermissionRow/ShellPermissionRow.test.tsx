@@ -36,6 +36,20 @@ describe(ShellPermissionRow, () => {
     ).toBeInTheDocument();
   });
 
+  it("names the one website it is for", () => {
+    render(
+      <ShellPermissionRow
+        checked={false}
+        onCheckedChange={unheard}
+        permission="signed-in-pages"
+        site="https://mail.google.com"
+      />,
+    );
+    expect(
+      screen.getByRole("switch", { name: "Use mail.google.com as you" }),
+    ).toBeInTheDocument();
+  });
+
   it("quotes nobody when the shell gave no reason", () => {
     render(
       <ShellPermissionRow

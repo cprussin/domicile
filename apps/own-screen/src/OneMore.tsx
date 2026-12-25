@@ -1,7 +1,8 @@
 import { ShellPermissionIcon } from "@domicile-desktop/sdk-component-library/ShellPermissionIcon";
 import {
   allowsNearlyEverything,
-  SHELL_PERMISSION_WORDS,
+  shellPermissionName,
+  shellPermissionWords,
 } from "@domicile-desktop/sdk-component-library/shell-permission-words";
 
 import { css } from "../styled-system/css";
@@ -29,8 +30,8 @@ export const OneMore = ({
       `A running shell asks for one permission at a time, not ${permissions.length.toString()}`,
     );
   }
-  const { permission, reason } = asked;
-  const { alone, does, means } = SHELL_PERMISSION_WORDS[permission];
+  const { permission, reason, site } = asked;
+  const { alone, does, means } = shellPermissionWords({ permission, site });
   return (
     <Sheet
       actions={
@@ -41,7 +42,10 @@ export const OneMore = ({
             onAnswer({ kind: "declined" });
           }}
           onYes={() => {
-            onAnswer({ allowed: [permission], kind: "agreed" });
+            onAnswer({
+              allowed: [shellPermissionName({ permission, site })],
+              kind: "agreed",
+            });
           }}
           yes="Allow"
         />
@@ -78,10 +82,11 @@ const iconStyles = css({
   display: "flex",
 });
 
+// Never cut: a website's name can be any length, and cut it could read as
+// another's. The shell's own is short already.
 const headingStyles = css({
   fontSize: "2xl",
   fontWeight: "bold",
-  lineClamp: 3,
   marginBlockStart: 3.5,
   overflowWrap: "anywhere",
 });

@@ -73,7 +73,6 @@ export const permissionSchema = z.enum([
   "dictation",
   "fill-logins",
   "browser",
-  "read-pages",
   "signed-in-pages",
   "extensions",
   "downloads",
@@ -82,6 +81,18 @@ export const permissionSchema = z.enum([
   "programs",
   "dbus",
 ]);
+
+/**
+ * A site a shell may use as the user: [`Permission::SignedInPages`] there
+ * alone.
+ */
+export const listedSiteSchema = z.object({
+  reason: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  site: z.string(),
+});
 
 /** The text around a field's cursor, in [`TextField`]. */
 export const surroundingSchema = z.object({
@@ -312,6 +323,7 @@ export const systemReplySchema = z.union([
       .nullish()
       .transform((value) => value ?? undefined),
     kind: z.literal("permissions"),
+    sites: z.array(listedSiteSchema).optional(),
   }),
   z.object({
     kind: z.literal("folder"),

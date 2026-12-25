@@ -8,8 +8,8 @@ use std::borrow::Cow;
 use std::path::Path;
 
 use domicile_protocol::{
-    ChromeMessage, ConfigKey, HostMessage, Permission, PortalKind, PortalWallpaper, ShellPackage,
-    SystemErrorKind, SystemRequest, WatchTopic,
+    ChromeMessage, ConfigKey, HostMessage, ListedSite, Permission, PortalKind, PortalWallpaper,
+    ShellPackage, SystemErrorKind, SystemRequest, WatchTopic,
 };
 
 use crate::shell_questions::ShellPermissions;
@@ -51,6 +51,14 @@ impl Shell {
     /// Everything the shell may use now, for the browser and the page.
     pub fn allowed(&self) -> Option<Vec<Permission>> {
         self.permissions.allowed(self.package.as_ref()?)
+    }
+
+    /// What it may use on one site each, beyond [`allowed`](Self::allowed).
+    pub fn allowed_on_sites(&self) -> Vec<ListedSite> {
+        self.package
+            .as_ref()
+            .map(|shell| self.permissions.allowed_on_sites(shell))
+            .unwrap_or_default()
     }
 
     /// Why `message` may not be acted on, or `None` when it may.

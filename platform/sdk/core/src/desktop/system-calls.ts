@@ -380,14 +380,15 @@ export type System = {
    * docs/IDLE.md#sleeping-on-demand.
    */
   sleepDisplays: (display?: string) => Promise<Result<"set", SystemError>>;
-  /** Whether the shell may use `permission` now. */
+  /** Whether the shell may use `permission` now, on `site` if one is given. */
   allowsPermission: (
     permission: Permission,
+    options?: { site?: string | undefined },
   ) => Promise<Result<boolean, SystemError>>;
   /** Ask the user to let the shell use `permission`; whether they do. */
   askPermission: (
     permission: Permission,
-    options?: { reason?: string | undefined },
+    options?: { reason?: string | undefined; site?: string | undefined },
   ) => Promise<Result<boolean, SystemError>>;
   /** Ask the user for a folder the shell may read; the one they picked. */
   askForFolder: (options?: {
@@ -508,13 +509,18 @@ export const system = (host: SystemHost): System => {
             }
           : unexpected(reply),
       ),
-    allowsPermission: (permission) =>
-      oneShot(calls, { call: "permissions" }, (reply) =>
+    allowsPermission: (permission, options) => {
+      const site = originOf(options?.site);
+      return oneShot(calls, { call: "permissions" }, (reply) =>
         reply.kind === "permissions"
           ? // Left out when it may use everything.
-            (reply.allowed?.includes(permission) ?? true)
+            (reply.allowed?.includes(permission) ?? true) ||
+            (reply.sites ?? []).some(
+              (on) => on.site === site && permission === "signed-in-pages",
+            )
           : unexpected(reply),
-      ),
+      );
+    },
     answerShellCommand: (sent, ran) =>
       oneShot(
         calls,
@@ -554,6 +560,7 @@ export const system = (host: SystemHost): System => {
           call: "ask_permission",
           permission,
           ...optional("reason", options?.reason),
+          ...optional("site", originOf(options?.site)),
         },
         (reply) =>
           reply.kind === "permitted" ? reply.allowed : unexpected(reply),
@@ -1550,6 +1557,10 @@ const busName = (bus: Bus): string => {
     }
   }
 };
+
+/** The origin of any of a website's addresses, as its package lists it. */
+const originOf = (address: string | undefined): string | undefined =>
+  address === undefined ? undefined : new URL(address).origin;
 
 /** `{ [name]: value }`, or nothing when `value` is absent. */
 const optional = (name: string, value: string | number | undefined) =>

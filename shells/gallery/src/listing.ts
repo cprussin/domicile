@@ -5,7 +5,7 @@
 
 import { z } from "zod";
 
-import { permissionSchema } from "./permissions";
+import { wantedSchema } from "./permissions";
 import { isRelease } from "./version";
 
 /** Plain text on one line: no control characters, and none that reorder it. */
@@ -30,10 +30,11 @@ const listingSchema = z.strictObject({
     .string()
     .max(214)
     .regex(/^(?:@[a-z\d][a-z\d._-]*\/)?[a-z\d][a-z\d._-]*$/),
-  /** The most it may ask for with no further reading. */
-  permissions: z
-    .array(permissionSchema)
-    .refine(isUnique, "repeats a permission"),
+  /**
+   * The most it may ask for with no further reading. "signed-in-pages" is for every
+   * website, "signed-in-pages https://mail.google.com" for one.
+   */
+  permissions: z.array(wantedSchema).refine(isUnique, "repeats a permission"),
   /** The last version a maintainer read. */
   read: z.string().refine(isRelease, "isn't a released version"),
   /** The only repository its versions may be built from. */

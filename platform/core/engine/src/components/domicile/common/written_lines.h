@@ -38,9 +38,12 @@ struct ShellPackage {
   // allows everything. The launcher gives a shell the user is asked about an
   // empty list instead.
   std::optional<std::vector<Permission>> permissions;
-  // Why it wants what it lists, in its own words, for the question before
+  // Why it wants what `permissions` lists, in its own words, for the question
+  // before
   // it first runs.
   std::optional<base::flat_map<std::string, std::string>> reasons;
+  // The sites it lists, beyond `permissions`.
+  std::optional<std::vector<ListedSite>> sites;
   // What the desktop was told to run: a package's name and version, or a
   // path.
   std::string spec;

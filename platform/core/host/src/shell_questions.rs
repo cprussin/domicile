@@ -10,6 +10,9 @@
 //! The first question about a shell comes before any of its code runs: whether
 //! to use it at all, with everything it lists beyond the everyday.
 //!
+//! A package can list some for one site alone, and the user is asked about each
+//! site ([`Wanted`]).
+//!
 //! A running shell can also ask for a folder. The user picks which, so it needs
 //! no permission, and it may read what is in there from then on.
 
@@ -19,13 +22,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use domicile_protocol::{
-    AskedPermission, FileChooserAnswer, FileChooserDialog, KnownShell, Permission,
+    AskedPermission, FileChooserAnswer, FileChooserDialog, KnownShell, ListedSite, Permission,
     PermissionSwitch, PortalAnswer, PortalKind, PortalRequest, Settled, ShellAnswer, ShellPackage,
-    ShellPermissionChange, ShellQuestion,
+    ShellPermissionChange, ShellQuestion, Wanted,
 };
-
-use serde::de::value::{Error as ValueError, StrDeserializer};
-use serde::Deserialize;
 
 use crate::shell_answers::{Answer, Answers, ShellAnswers};
 
@@ -181,9 +181,7 @@ impl ShellPermissions {
 
     /// Whether `shell` may use `permission` now.
     pub fn allows(&self, shell: &ShellPackage, permission: Permission) -> bool {
-        shell.lists(permission)
-            && (needs_no_answer(shell, permission)
-                || self.0.lock().unwrap().answer(shell, permission) == Some(Answer::Allowed))
+        shell.lists(permission) && self.allows_listed(shell, &permission.into())
     }
 
     /// Everything `shell` may use now, or `None` when that is everything.
@@ -196,6 +194,27 @@ impl ShellPermissions {
                 .filter(|&permission| self.allows(shell, permission))
                 .collect(),
         )
+    }
+
+    /// What `shell` may use now on one site each, beyond
+    /// [`allowed`](Self::allowed).
+    pub fn allowed_on_sites(&self, shell: &ShellPackage) -> Vec<ListedSite> {
+        let narrower = !shell.lists(Permission::SignedInPages);
+        shell
+            .sites
+            .iter()
+            .filter(|listed| narrower && self.allows_listed(shell, &listed.wanted()))
+            .map(|listed| ListedSite {
+                site: listed.site.clone(),
+                reason: None,
+            })
+            .collect()
+    }
+
+    /// Whether the user lets `shell` use `wanted`, which its package lists.
+    fn allows_listed(&self, shell: &ShellPackage, wanted: &Wanted) -> bool {
+        needs_no_answer(shell, wanted.permission)
+            || self.0.lock().unwrap().answer(shell, wanted) == Some(Answer::Allowed)
     }
 
     /// Whether the user picked a folder for `shell` that `path`, with every link
@@ -236,14 +255,12 @@ impl ShellPermissions {
                     name: shell.name.clone(),
                     running: true,
                     bundled: shell.bundled,
-                    permissions: shell
-                        .permissions
-                        .iter()
-                        .flatten()
-                        .filter(|permission| !needs_no_answer(shell, **permission))
-                        .map(|&permission| PermissionSwitch {
-                            permission,
-                            allowed: self.allows(shell, permission),
+                    permissions: asked_about(shell)
+                        .filter(|(wanted, _)| !needs_no_answer(shell, wanted.permission))
+                        .map(|(wanted, _)| PermissionSwitch {
+                            allowed: self.allows_listed(shell, &wanted),
+                            permission: wanted.permission,
+                            site: wanted.site,
                         })
                         .collect(),
                     folders: self.folders(&shell.spec),
@@ -289,19 +306,24 @@ impl ShellPermissions {
             ShellPermissionChange::Switch {
                 shell,
                 permission,
+                site,
                 allowed,
             } => {
                 // An answer is also what lets a shell run unasked.
                 if !state.answers.shells().contains_key(shell) {
                     return Err(format!("{shell} is no shell you agreed to run"));
                 }
+                let wanted = Wanted {
+                    permission: *permission,
+                    site: site.clone(),
+                };
                 if *allowed && running.iter().any(|shell| !shell.bundled) {
                     let name = running
                         .iter()
                         .find(|known| known.spec == *shell)
                         .map_or_else(|| shell.clone(), name_of);
                     let asked = AskedPermission {
-                        permission: permission.to_string(),
+                        permission: wanted.to_string(),
                         reason: None,
                     };
                     let question = asks(shell.clone(), name, vec![asked]);
@@ -312,7 +334,7 @@ impl ShellPermissions {
                     true => Answer::Allowed,
                     false => Answer::Refused,
                 };
-                let answers = Answers::from([(permission.to_string(), answer)]);
+                let answers = Answers::from([(wanted.to_string(), answer)]);
                 state.answers.record(shell, answers)
             }
             ShellPermissionChange::TakeFolder { shell, folder } => {
@@ -332,43 +354,42 @@ impl ShellPermissions {
             drop(state);
             settle(Settled::Agreed);
         } else {
-            let (everyday, asked): (Vec<Permission>, Vec<Permission>) = shell
-                .permissions
-                .iter()
-                .flatten()
-                .copied()
-                .partition(|permission| permission.is_everyday());
+            let (everyday, asked): (Vec<_>, Vec<_>) =
+                asked_about(shell).partition(|(wanted, _)| wanted.permission.is_everyday());
             let permissions = asked
-                .iter()
-                .map(|permission| AskedPermission {
-                    permission: permission.to_string(),
-                    reason: shell.reasons.get(permission).cloned(),
+                .into_iter()
+                .map(|(wanted, reason)| AskedPermission {
+                    permission: wanted.to_string(),
+                    reason: reason.cloned(),
                 })
                 .collect();
             let question = ShellQuestion {
                 first_use: true,
                 starting,
-                everyday: everyday.iter().map(Permission::to_string).collect(),
+                everyday: everyday
+                    .into_iter()
+                    .map(|(wanted, _)| wanted.to_string())
+                    .collect(),
                 ..about(shell, permissions)
             };
             state.question(asker, question, settle);
         }
     }
 
-    /// Ask the user to let `shell`, which lists `permission`, use it. `settle`
+    /// Ask the user to let `shell`, which lists `wanted`, use it. `settle`
     /// hears the answer, at once when it was given before.
     pub fn ask(
         &self,
         asker: Asker,
         shell: &ShellPackage,
-        permission: Permission,
+        wanted: &Wanted,
         reason: Option<String>,
         settle: Settle,
     ) {
         let mut state = self.0.lock().unwrap();
-        let answer = match needs_no_answer(shell, permission) {
+        let answer = match needs_no_answer(shell, wanted.permission) {
             true => Some(Answer::Allowed),
-            false => state.answer(shell, permission),
+            false => state.answer(shell, wanted),
         };
         match answer {
             Some(answer) => {
@@ -379,7 +400,7 @@ impl ShellPermissions {
                 });
             }
             None => {
-                let permission = permission.to_string();
+                let permission = wanted.to_string();
                 let question = about(shell, vec![AskedPermission { permission, reason }]);
                 state.question(asker, question, settle);
             }
@@ -550,8 +571,8 @@ impl ShellPermissions {
 }
 
 impl State {
-    fn answer(&self, shell: &ShellPackage, permission: Permission) -> Option<Answer> {
-        self.answers.answer(&shell.spec, &permission.to_string())
+    fn answer(&self, shell: &ShellPackage, wanted: &Wanted) -> Option<Answer> {
+        self.answers.answer(&shell.spec, &wanted.to_string())
     }
 
     /// Put `question` in line, or wait for the same one with who asked first.
@@ -620,12 +641,23 @@ fn needs_no_answer(shell: &ShellPackage, permission: Permission) -> bool {
     shell.bundled || shell.permissions.is_none() || permission.is_everyday()
 }
 
+/// Everything `shell` lists, and why it wants it.
+fn asked_about(shell: &ShellPackage) -> impl Iterator<Item = (Wanted, Option<&String>)> {
+    shell
+        .permissions
+        .iter()
+        .flatten()
+        .map(|&permission| (permission.into(), shell.reasons.get(&permission)))
+        .chain(shell.on_sites())
+}
+
 /// The switch for an answer kept by name. `None` for a permission this version
 /// does not know, which grants nothing here.
 fn switch((name, answer): (&String, &Answer)) -> Option<PermissionSwitch> {
-    let known = Permission::deserialize(StrDeserializer::<ValueError>::new(name));
-    known.ok().map(|permission| PermissionSwitch {
-        permission,
+    let known = name.parse::<Wanted>();
+    known.ok().map(|wanted| PermissionSwitch {
+        permission: wanted.permission,
+        site: wanted.site,
         allowed: *answer == Answer::Allowed,
     })
 }
@@ -717,6 +749,8 @@ fn answers(question: &ShellQuestion, allowed: &[String]) -> Answers {
 mod tests {
     use std::sync::mpsc::{channel, Receiver};
 
+    use domicile_protocol::Site;
+
     use super::*;
 
     /// A desk, what its screen was told to show, and the answers pages heard.
@@ -740,13 +774,13 @@ mod tests {
             &self,
             asker: Asker,
             shell: &ShellPackage,
-            permission: Permission,
+            permission: impl Into<Wanted>,
         ) -> Receiver<Settled> {
             let (settle, settled) = channel();
             self.permissions.ask(
                 asker,
                 shell,
-                permission,
+                &permission.into(),
                 Some("For the Record button".into()),
                 Box::new(move |settled| {
                     // A test may not care.
@@ -838,7 +872,31 @@ mod tests {
                 Permission::Screen,
                 Permission::Files,
             ]),
+            sites: vec![],
             reasons: [(Permission::Screen, "For the Record button".into())].into(),
+        }
+    }
+
+    /// One that uses Gmail as the user.
+    fn tide() -> ShellPackage {
+        ShellPackage {
+            permissions: Some(vec![Permission::Sound]),
+            sites: vec![ListedSite {
+                site: gmail(),
+                reason: Some("For the unread count".into()),
+            }],
+            ..ShellPackage::unlisted("github:tide/pool")
+        }
+    }
+
+    fn gmail() -> Site {
+        Site::try_from("https://mail.example.com".to_string()).expect("a site")
+    }
+
+    fn on_gmail(permission: Permission) -> Wanted {
+        Wanted {
+            permission,
+            site: Some(gmail()),
         }
     }
 
@@ -1268,6 +1326,7 @@ mod tests {
         ShellPermissionChange::Switch {
             shell: shell.into(),
             permission,
+            site: None,
             allowed,
         }
     }
@@ -1275,6 +1334,7 @@ mod tests {
     fn switched(permission: Permission, allowed: bool) -> PermissionSwitch {
         PermissionSwitch {
             permission,
+            site: None,
             allowed,
         }
     }
@@ -1382,5 +1442,128 @@ mod tests {
         assert!(desk.permissions.set(&on, &[manganese()]).is_err());
         assert!(desk.permissions.allows(&harbor(), Permission::Files));
         assert!(desk.unchanged());
+    }
+
+    #[test]
+    fn a_shell_is_asked_about_each_site_it_lists() {
+        let desk = desk();
+        assert_eq!(desk.permissions.allowed_on_sites(&tide()), []);
+
+        let _ = desk.ask_to_run(&tide());
+        let question = desk.on_the_screen().expect("a question");
+        let asked = |permission: &str| AskedPermission {
+            permission: permission.into(),
+            reason: Some("For the unread count".into()),
+        };
+        assert_eq!(
+            question.permissions,
+            [asked("signed-in-pages https://mail.example.com")]
+        );
+
+        desk.answer(
+            question.id,
+            agreed("signed-in-pages https://mail.example.com"),
+        );
+        assert_eq!(
+            desk.permissions.allowed_on_sites(&tide()),
+            [ListedSite {
+                site: gmail(),
+                reason: None,
+            }]
+        );
+        assert!(
+            !desk.permissions.allows(&tide(), Permission::SignedInPages),
+            "one site's answer let it use every site"
+        );
+    }
+
+    /// Two answers could contradict each other, and only one would count.
+    #[test]
+    fn one_for_every_site_is_not_asked_about_again_for_one() {
+        let desk = desk();
+        let tide = ShellPackage {
+            permissions: Some(vec![Permission::SignedInPages]),
+            ..tide()
+        };
+        let _ = desk.ask_to_run(&tide);
+        let question = desk.on_the_screen().expect("a question");
+        assert_eq!(names(&question).collect::<Vec<_>>(), ["signed-in-pages"]);
+        let use_it = on_gmail(Permission::SignedInPages);
+        assert_eq!(
+            tide.listing(&use_it),
+            Some(Permission::SignedInPages.into())
+        );
+    }
+
+    #[test]
+    fn a_running_shell_asks_for_one_site() {
+        let desk = desk();
+        let settled = desk.ask(1, &tide(), on_gmail(Permission::SignedInPages));
+        let question = desk.on_the_screen().expect("a question");
+        assert_eq!(
+            question.permissions[0].permission,
+            "signed-in-pages https://mail.example.com"
+        );
+        desk.answer(
+            question.id,
+            agreed("signed-in-pages https://mail.example.com"),
+        );
+        assert_eq!(settled.try_recv(), Ok(Settled::Agreed));
+        assert_eq!(
+            desk.ask(1, &tide(), on_gmail(Permission::SignedInPages))
+                .try_recv(),
+            Ok(Settled::Agreed)
+        );
+    }
+
+    #[test]
+    fn a_bundled_shell_has_the_sites_it_lists() {
+        let bundled = ShellPackage {
+            bundled: true,
+            ..tide()
+        };
+        let sites = desk().permissions.allowed_on_sites(&bundled);
+        assert_eq!(sites[0].site, gmail());
+    }
+
+    #[test]
+    fn settings_switches_one_site() {
+        let desk = desk();
+        let _ = desk.ask_to_run(&tide());
+        let id = desk.on_the_screen().expect("asked").id;
+        desk.answer(id, agreed("signed-in-pages https://mail.example.com"));
+        let uses = |allowed| PermissionSwitch {
+            permission: Permission::SignedInPages,
+            site: Some(gmail()),
+            allowed,
+        };
+        assert!(desk.permissions.known(&[tide()])[0]
+            .permissions
+            .contains(&uses(true)));
+        assert!(
+            desk.permissions.known(&[])[0]
+                .permissions
+                .contains(&uses(true)),
+            "one that ran before is listed too"
+        );
+
+        let switch = |allowed| ShellPermissionChange::Switch {
+            shell: tide().spec,
+            permission: Permission::SignedInPages,
+            site: Some(gmail()),
+            allowed,
+        };
+        desk.permissions
+            .set(&switch(false), &[tide()])
+            .expect_err("nowhere to save it");
+        assert_eq!(desk.permissions.allowed_on_sites(&tide()), []);
+
+        // Asked about, for that site alone.
+        assert_eq!(desk.permissions.set(&switch(true), &[tide()]), Ok(()));
+        let question = desk.on_the_screen().expect("a question");
+        assert_eq!(
+            names(&question).collect::<Vec<_>>(),
+            ["signed-in-pages https://mail.example.com"]
+        );
     }
 }

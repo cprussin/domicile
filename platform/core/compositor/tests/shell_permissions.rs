@@ -12,9 +12,9 @@ use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
 
 use domicile_protocol::{
-    ChromeMessage, FileChooserAnswer, HostMessage, Passphrase, Permission, PortalAnswer, Settled,
-    ShellAnswer, ShellPackage, ShellPermissionChange, ShellQuestion, SystemErrorKind, SystemReply,
-    SystemRequest, PROTOCOL_VERSION,
+    ChromeMessage, FileChooserAnswer, HostMessage, ListedSite, Passphrase, Permission,
+    PortalAnswer, Settled, ShellAnswer, ShellPackage, ShellPermissionChange, ShellQuestion, Site,
+    SystemErrorKind, SystemReply, SystemRequest, PROTOCOL_VERSION,
 };
 use test_chrome::{hear, say};
 
@@ -41,6 +41,7 @@ impl Page {
                 name: None,
                 bundled: true,
                 permissions,
+                sites: Vec::new(),
                 reasons: Default::default(),
             },
         )
@@ -170,6 +171,7 @@ fn harbor() -> ShellPackage {
         name: Some("Harbor".into()),
         bundled: false,
         permissions: Some(vec![Permission::ClipboardHistory, Permission::Files]),
+        sites: Vec::new(),
         reasons: [(Permission::Files, "For your notes".into())].into(),
     }
 }
@@ -179,6 +181,7 @@ fn wants(permission: Permission) -> ChromeMessage {
         id: 2,
         request: SystemRequest::AskPermission {
             permission,
+            site: None,
             reason: Some("For the clipboard list".into()),
         },
     }
@@ -219,7 +222,7 @@ fn a_shell_uses_what_the_user_lets_it_as_soon_as_they_do() {
         },
     });
     let allowed = page.hears(|message| match message {
-        HostMessage::ShellPermissions { allowed } => {
+        HostMessage::ShellPermissions { allowed, .. } => {
             allowed.clone().filter(|allowed| !allowed.is_empty())
         }
         HostMessage::SystemReply { .. } => panic!("the page was told before the browser"),
@@ -242,7 +245,8 @@ fn a_shell_uses_what_the_user_lets_it_as_soon_as_they_do() {
     assert_eq!(
         reply,
         SystemReply::Permissions {
-            allowed: Some(vec![Permission::ClipboardHistory])
+            allowed: Some(vec![Permission::ClipboardHistory]),
+            sites: vec![],
         }
     );
 }
@@ -276,6 +280,7 @@ fn a_shell_may_not_ask_for_what_its_package_does_not_list() {
     let mut page = Page::running_a(&compositor, harbor());
     let (heard, reply) = page.asked(SystemRequest::AskPermission {
         permission: Permission::Programs,
+        site: None,
         reason: None,
     });
     let SystemReply::Failed { error } = reply else {
@@ -344,7 +349,8 @@ fn a_new_shell_runs_once_the_user_agrees_with_what_they_left_on() {
     assert_eq!(
         reply,
         SystemReply::Permissions {
-            allowed: Some(vec![Permission::Files])
+            allowed: Some(vec![Permission::Files]),
+            sites: vec![],
         }
     );
 
@@ -391,9 +397,89 @@ fn an_answer_outlives_the_desktop() {
     assert_eq!(
         reply,
         SystemReply::Permissions {
-            allowed: Some(vec![Permission::Files])
+            allowed: Some(vec![Permission::Files]),
+            sites: vec![],
         }
     );
+}
+
+/// A permission for one site is asked for and held for that site alone.
+#[test]
+fn a_shell_uses_the_one_site_the_user_lets_it() {
+    let compositor = Compositor::started_with(A_DESK);
+    let site = |text: &str| Site::try_from(text.to_string()).expect("a site");
+    let gmail = ListedSite {
+        site: site("https://mail.example.com"),
+        reason: None,
+    };
+    let mut page = Page::running_a(
+        &compositor,
+        ShellPackage {
+            sites: vec![ListedSite {
+                reason: Some("For the unread count".into()),
+                ..gmail.clone()
+            }],
+            ..harbor()
+        },
+    );
+    let reads = |site: Site| SystemRequest::AskPermission {
+        permission: Permission::SignedInPages,
+        site: Some(site.to_string()),
+        reason: None,
+    };
+
+    let (_, reply) = page.asked(reads(site("https://bank.example")));
+    let SystemReply::Failed { error } = reply else {
+        panic!("the user was asked: {reply:?}");
+    };
+    assert_eq!(error.kind, SystemErrorKind::PermissionDenied);
+    assert!(
+        error.message.contains("domicile.sites"),
+        "{}",
+        error.message
+    );
+
+    page.say(&ChromeMessage::SystemRequest {
+        id: 2,
+        request: reads(gmail.site.clone()),
+    });
+    let asked = page.hears(question);
+    let name = "signed-in-pages https://mail.example.com";
+    assert_eq!(asked.permissions[0].permission, name);
+    page.say(&ChromeMessage::AnswerAboutShell {
+        id: asked.id,
+        answer: ShellAnswer::Agreed {
+            allowed: vec![name.into()],
+        },
+    });
+    let told = page.hears(|message| match message {
+        HostMessage::ShellPermissions { sites, .. } if !sites.is_empty() => Some(sites.clone()),
+        _ => None,
+    });
+    assert_eq!(told, [gmail]);
+}
+
+/// `ask` takes any address, as `allows` does, and one for every website covers
+/// those a package can't name.
+#[test]
+fn a_shell_asks_for_an_address_no_package_can_name() {
+    let compositor = Compositor::started_with(A_DESK);
+    let on_the_network = || SystemRequest::AskPermission {
+        permission: Permission::SignedInPages,
+        site: Some("http://nas.local".into()),
+        reason: None,
+    };
+
+    let mut everywhere = Page::running(&compositor, Some(vec![Permission::SignedInPages]));
+    let (_, reply) = everywhere.asked(on_the_network());
+    assert_eq!(reply, SystemReply::Permitted { allowed: true });
+
+    let mut nowhere = Page::running_a(&compositor, harbor());
+    let (_, reply) = nowhere.asked(on_the_network());
+    let SystemReply::Failed { error } = reply else {
+        panic!("the user was asked: {reply:?}");
+    };
+    assert_eq!(error.kind, SystemErrorKind::PermissionDenied);
 }
 
 /// Whoever is at a locked desk may not be its user.
@@ -409,6 +495,7 @@ fn nothing_is_asked_while_the_desk_is_locked() {
     });
     let (_, reply) = page.asked(SystemRequest::AskPermission {
         permission: Permission::ClipboardHistory,
+        site: None,
         reason: None,
     });
     let SystemReply::Failed { error } = reply else {
@@ -455,6 +542,7 @@ fn settings_lists_the_shells_and_changes_what_one_may_use() {
         change: ShellPermissionChange::Switch {
             shell: harbor().spec,
             permission: Permission::Files,
+            site: None,
             allowed: false,
         },
     });
@@ -464,7 +552,7 @@ fn settings_lists_the_shells_and_changes_what_one_may_use() {
     });
     assert_eq!(refused, None);
     page.hears(|message| match message {
-        HostMessage::ShellPermissions { allowed } => {
+        HostMessage::ShellPermissions { allowed, .. } => {
             allowed.as_ref().filter(|a| a.is_empty()).map(|_| ())
         }
         _ => None,
@@ -566,6 +654,7 @@ fn a_shell_drops_what_it_heard_of_a_part_the_user_takes_back() {
             change: ShellPermissionChange::Switch {
                 shell: shell.spec.clone(),
                 permission,
+                site: None,
                 allowed,
             },
         });
@@ -584,14 +673,16 @@ fn a_shell_drops_what_it_heard_of_a_part_the_user_takes_back() {
             },
         });
         page.hears(|message| match message {
-            HostMessage::ShellPermissions { allowed } => {
+            HostMessage::ShellPermissions { allowed, .. } => {
                 allowed.as_ref()?.contains(&permission).then_some(())
             }
             _ => None,
         });
         switch(permission, false);
         page.hears(|message| match message {
-            HostMessage::ShellPermissions { allowed } => allowed.as_ref()?.is_empty().then_some(()),
+            HostMessage::ShellPermissions { allowed, .. } => {
+                allowed.as_ref()?.is_empty().then_some(())
+            }
             _ => None,
         });
         page.hears(|message| {
@@ -782,6 +873,7 @@ fn a_permission_switched_off_ends_what_it_started() {
             change: ShellPermissionChange::Switch {
                 shell: harbor().spec,
                 permission,
+                site: None,
                 allowed: false,
             },
         });

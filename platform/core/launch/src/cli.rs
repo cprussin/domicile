@@ -659,7 +659,7 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
     if let Some(verb) = verb(&first) {
         return match verb {
             Verb::Asking(request) => match args.next() {
-                None => Ok(Invocation::Ask { request }),
+                None => Ok(Invocation::Ask { request: *request }),
                 Some(extra) => Err(CliError::Extra { extra, verb: first }),
             },
             Verb::TakingChanges => match args.next() {
@@ -1510,7 +1510,7 @@ pub const AGENTS_FULL_CONTROL: &str = "--agents-full-control";
 /// a resolved shell, which needs the filesystem.
 enum Verb {
     /// A query that takes no arguments.
-    Asking(Request),
+    Asking(Box<Request>),
     /// `load-shell`, which takes a shell.
     Loading,
     /// `try-shell`, which takes a shell.
@@ -1844,12 +1844,12 @@ fn chord_input(chord: &str) -> Vec<EmulatedInput> {
 
 fn verb(word: &str) -> Option<Verb> {
     match word {
-        "which-shell" => Some(Verb::Asking(Request::WhichShell)),
+        "which-shell" => Some(Verb::Asking(Box::new(Request::WhichShell))),
         "load-shell" => Some(Verb::Loading),
         "try-shell" => Some(Verb::Trying),
         "take-changes" => Some(Verb::TakingChanges),
-        "keep-shell" => Some(Verb::Asking(Request::KeepShell)),
-        "leave-shell" => Some(Verb::Asking(Request::LeaveShell)),
+        "keep-shell" => Some(Verb::Asking(Box::new(Request::KeepShell))),
+        "leave-shell" => Some(Verb::Asking(Box::new(Request::LeaveShell))),
         "update-shell" => Some(Verb::Updating),
         "load-extension" => Some(Verb::LoadingExtension),
         "dev" => Some(Verb::Developing),
@@ -1872,7 +1872,7 @@ fn verb(word: &str) -> Option<Verb> {
         "log-out" => Some(Verb::Powering(Power::LogOut)),
         "monitor" => Some(Verb::Monitoring),
         "subscribe" => Some(Verb::Subscribing),
-        "lock" => Some(Verb::Asking(Request::Lock)),
+        "lock" => Some(Verb::Asking(Box::new(Request::Lock))),
         "focus-window" => Some(Verb::Acting(WindowAct::Focus)),
         "close-window" => Some(Verb::Acting(WindowAct::Close)),
         "kill-window" => Some(Verb::Acting(WindowAct::Kill)),

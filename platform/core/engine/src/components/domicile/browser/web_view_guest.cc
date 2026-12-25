@@ -1660,6 +1660,26 @@ bool WebViewGuest::ShellMay(wire::Permission permission) const {
   return may_.Run(permission);
 }
 
+PermissionUse WebViewGuest::ReadingThePage() const {
+  CHECK(guest_contents_);
+  return PermissionUse(
+      wire::Permission::kSignedInPages,
+      guest_contents_->GetPrimaryMainFrame()->GetLastCommittedOrigin());
+}
+
+bool WebViewGuest::MayReadEveryFrame() const {
+  CHECK(guest_contents_);
+  bool may = true;
+  // The page's own frames: the contents hold those of the pages left for the
+  // back/forward cache too.
+  guest_contents_->GetPrimaryMainFrame()->ForEachRenderFrameHost(
+      [this, &may](content::RenderFrameHost* frame) {
+        may = may && may_.Run(PermissionUse(wire::Permission::kSignedInPages,
+                                            frame->GetLastCommittedOrigin()));
+      });
+  return may;
+}
+
 void WebViewGuest::AskPermission(
     const GURL& origin,
     std::vector<mojom::WebViewPermission> permissions,
@@ -3891,6 +3911,11 @@ void WebViewGuest::ProceedPastWarning() {
 
 void WebViewGuest::PrimaryPageChanged(content::Page& page) {
   client_->DocumentChanged();
+  // Picking and outlining go on in the next page, if the shell may read it.
+  if (element_picker_ && element_picker_->IsFollowing() &&
+      !may_.Run(ReadingThePage())) {
+    StopFollowing();
+  }
   // A cross-site page has a main frame, and frame sink, of its own.
   if (!full_frame_rate_) {
     UnfocusedWebViews::Get().Track(this, page.GetMainDocument().GetGlobalId(),
@@ -3973,18 +3998,24 @@ void WebViewGuest::ReportDescription(const std::string& description) {
 
 void WebViewGuest::CountMatches(const std::string& selector,
                                 CountMatchesCallback callback) {
-  if (!may_.Run(wire::Permission::kReadPages)) {
+  if (!may_.Run(ReadingThePage())) {
     std::move(callback).Run(std::nullopt);
     return;
   }
-  CHECK(guest_contents_);
-  guest_contents_->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
+  content::RenderFrameHost& frame = *guest_contents_->GetPrimaryMainFrame();
+  frame.ExecuteJavaScriptInIsolatedWorld(
       CountMatchesScript(selector),
-      // A frame that goes before the read runs drops the callback unrun.
+      // A frame that goes before the read runs drops the callback unrun. One
+      // that went to another page first may have counted in that one, which the
+      // shell may not be allowed to read.
       base::BindOnce(
-          [](CountMatchesCallback callback, base::Value result) {
-            std::move(callback).Run(CountFrom(result));
+          [](const content::WeakDocumentPtr& page,
+             CountMatchesCallback callback, base::Value result) {
+            std::move(callback).Run(page.AsRenderFrameHostIfValid() == nullptr
+                                        ? std::nullopt
+                                        : CountFrom(result));
           },
+          frame.GetWeakDocumentPtr(),
           mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(callback),
                                                       std::nullopt)),
       kChromeInternalWorld);
@@ -3993,11 +4024,10 @@ void WebViewGuest::CountMatches(const std::string& selector,
 void WebViewGuest::NextMatchCount(const std::string& selector,
                                   int32_t count,
                                   NextMatchCountCallback callback) {
-  if (!may_.Run(wire::Permission::kReadPages)) {
+  if (!may_.Run(ReadingThePage())) {
     std::move(callback).Run(std::nullopt);
     return;
   }
-  CHECK(guest_contents_);
   content::RenderFrameHost* frame = guest_contents_->GetPrimaryMainFrame();
   if (!frame->IsRenderFrameLive()) {
     std::move(callback).Run(std::nullopt);
@@ -4025,7 +4055,9 @@ void WebViewGuest::MatchCountAnswered(int id, std::optional<int32_t> next) {
   }
   NextMatchCountCallback callback = std::move(waiter->second.callback);
   match_waiters_.erase(waiter);
-  std::move(callback).Run(next);
+  // The page can go, and the user take the permission back, while an ask waits.
+  std::move(callback).Run(
+      guest_contents_ && may_.Run(ReadingThePage()) ? next : std::nullopt);
 }
 
 namespace {
@@ -4048,7 +4080,7 @@ void ClickIfThere(content::WeakDocumentPtr document,
   frame->NotifyUserActivation(
       blink::mojom::UserActivationNotificationType::kInteraction);
   frame->ExecuteJavaScriptInIsolatedWorld(
-      ClickMatchScript(selector),
+      ClickMatchScript(selector, frame->GetLastCommittedOrigin()),
       base::BindOnce(
           [](WebViewGuest::ClickMatchCallback callback, base::Value result) {
             std::move(callback).Run(ClickedFrom(result));
@@ -4061,7 +4093,7 @@ void ClickIfThere(content::WeakDocumentPtr document,
 
 void WebViewGuest::ClickMatch(const std::string& selector,
                               ClickMatchCallback callback) {
-  if (!may_.Run(wire::Permission::kReadPages)) {
+  if (!may_.Run(ReadingThePage())) {
     std::move(callback).Run(std::nullopt);
     return;
   }
@@ -4070,7 +4102,7 @@ void WebViewGuest::ClickMatch(const std::string& selector,
   // Asked first, so a page with nothing to click is not told the user acted.
   // A frame that goes before either script runs drops the callback unrun.
   frame->ExecuteJavaScriptInIsolatedWorld(
-      ClickableScript(selector),
+      ClickableScript(selector, frame->GetLastCommittedOrigin()),
       base::BindOnce(&ClickIfThere, frame->GetWeakDocumentPtr(), selector,
                      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
                          std::move(callback), std::nullopt)),
@@ -4079,27 +4111,25 @@ void WebViewGuest::ClickMatch(const std::string& selector,
 
 void WebViewGuest::ElementAt(const gfx::PointF& at,
                              ElementAtCallback callback) {
-  if (!may_.Run(wire::Permission::kReadPages)) {
+  if (!may_.Run(ReadingThePage())) {
     std::move(callback).Run(false, nullptr);
     return;
   }
-  CHECK(guest_contents_);
   ReadElementAt(*guest_contents_->GetPrimaryMainFrame(), at,
                 std::move(callback));
 }
 
 void WebViewGuest::ElementFor(int32_t ref, ElementForCallback callback) {
-  if (!may_.Run(wire::Permission::kReadPages)) {
+  if (!may_.Run(ReadingThePage())) {
     std::move(callback).Run(false, nullptr);
     return;
   }
-  CHECK(guest_contents_);
   ReadElementFor(*guest_contents_->GetPrimaryMainFrame(), ref,
                  std::move(callback));
 }
 
 void WebViewGuest::StartPicking() {
-  if (may_.Run(wire::Permission::kReadPages)) {
+  if (may_.Run(ReadingThePage())) {
     ElementPicker().Start();
   }
 }
@@ -4110,7 +4140,7 @@ void WebViewGuest::StopPicking() {
 
 void WebViewGuest::Outline(const std::vector<int32_t>& refs,
                            const std::string& selector) {
-  if (may_.Run(wire::Permission::kReadPages)) {
+  if (may_.Run(ReadingThePage())) {
     ElementPicker().Outline(refs, selector);
   }
 }
@@ -4126,16 +4156,37 @@ PageElementPicker& WebViewGuest::ElementPicker() {
 
 void WebViewGuest::PickHoverChanged(mojom::PointedElementPtr element,
                                     base::OnceClosure heard) {
+  // The user can take the permission back while the shell picks. A null element
+  // clears what it heard.
+  if (element && !may_.Run(ReadingThePage())) {
+    StopFollowing();
+    std::move(heard).Run();
+    return;
+  }
   client_->PickHoverChanged(std::move(element), std::move(heard));
 }
 
 void WebViewGuest::Picked(mojom::PointedElementPtr element) {
-  client_->Picked(std::move(element));
+  if (may_.Run(ReadingThePage())) {
+    client_->Picked(std::move(element));
+  }
 }
 
 void WebViewGuest::OutlinesChanged(mojom::PageOutlinesPtr outlines,
                                    base::OnceClosure heard) {
+  // As PickHoverChanged: no outlines clear what the shell heard.
+  if ((outlines->total > 0 || !outlines->elements.empty()) &&
+      !may_.Run(ReadingThePage())) {
+    StopFollowing();
+    std::move(heard).Run();
+    return;
+  }
   client_->OutlinesChanged(std::move(outlines), std::move(heard));
+}
+
+void WebViewGuest::StopFollowing() {
+  element_picker_->Stop();
+  element_picker_->Outline({}, std::string());
 }
 
 content::RenderFrameHost& WebViewGuest::LoginFrame() {
@@ -4646,6 +4697,13 @@ void WebViewGuest::DidReceiveFindReply(int request_id,
                                        bool final_update) {
   // Drop replies to a stopped or replaced search.
   if (find_text_.empty() || request_id < find_session_id_) {
+    return;
+  }
+  // Enough counts spell the text out, so they are for a shell that may read
+  // all of it. The page still shows its matches. None, rather than the count
+  // of an earlier text or of the page before a frame came.
+  if (!MayReadEveryFrame()) {
+    ReportFind(0, 0);
     return;
   }
   // -1 means "no change" in either field.

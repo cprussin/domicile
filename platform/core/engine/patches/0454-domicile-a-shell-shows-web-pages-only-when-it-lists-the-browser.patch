@@ -12,7 +12,7 @@ logins (docs/SHELL-PERMISSIONS.md). An app's own pages are not held to it.
  1 file changed, 9 insertions(+), 1 deletion(-)
 
 diff --git a/chrome/browser/chrome_browser_interface_binders.cc b/chrome/browser/chrome_browser_interface_binders.cc
-index 5231ba0..5688e9b 100644
+index 5231ba0..bfab94c 100644
 --- a/chrome/browser/chrome_browser_interface_binders.cc
 +++ b/chrome/browser/chrome_browser_interface_binders.cc
 @@ -718,8 +718,16 @@ void PopulateChromeFrameBinders(
@@ -21,7 +21,7 @@ index 5231ba0..5688e9b 100644
          domicile::WebViewEmbedder embedder;
 +        // An app shows its own pages, and may do as it likes in them.
 +        domicile::MayCallback may = base::BindRepeating(
-+            [](domicile::wire::Permission) { return true; });
++            [](const domicile::PermissionUse&) { return true; });
          if (domicile::IsShellOrigin(frame->GetLastCommittedOrigin())) {
 +          if (!domicile::ShellMay(*frame,
 +                                  domicile::wire::Permission::kBrowser)) {

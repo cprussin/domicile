@@ -1,14 +1,15 @@
 //! Reads what a shell's `package.json` says of it, as the builder does for an
 //! installed package: the prebuilt module, as in
 //! `"domicile": { "shell": "dist/shell.js" }`, the `origins` its page may load
-//! from, the `permissions` it has and the `reasons` it wants them.
+//! from, the `permissions` it has and the `reasons` it wants them, and the
+//! `sites` it has some for one at a time.
 
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use domicile_control::shell_origin::ShellOrigin;
-use domicile_protocol::{Permission, ShellPackage};
+use domicile_protocol::{ListedSite, Permission, ShellPackage, Site};
 use serde::{Deserialize, Deserializer};
 
 use crate::shell_path::ShellPathError;
@@ -19,7 +20,7 @@ struct Manifest {
     domicile: Option<Domicile>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct Domicile {
     shell: Option<String>,
     #[serde(default)]
@@ -29,6 +30,15 @@ struct Domicile {
     permissions: Option<Vec<Permission>>,
     #[serde(default)]
     reasons: BTreeMap<Permission, String>,
+    #[serde(default)]
+    sites: BTreeMap<Site, OnSite>,
+}
+
+/// What `sites` says of one site.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OnSite {
+    reason: Option<String>,
 }
 
 fn listed<'de, D: Deserializer<'de>>(list: D) -> Result<Option<Vec<Permission>>, D::Error> {
@@ -130,18 +140,24 @@ pub fn allowed_in(
     let (name, domicile) = declared(directory, read)?
         .map(|manifest| (manifest.name, manifest.domicile))
         .unwrap_or_default();
-    let (origins, permissions, reasons) = domicile
-        .map(|domicile| (domicile.origins, domicile.permissions, domicile.reasons))
-        .unwrap_or_default();
+    let domicile = domicile.unwrap_or_default();
     Ok(Allowed {
-        origins,
+        origins: domicile.origins,
         package: ShellPackage {
             spec: directory.display().to_string(),
             // The name is an argument of the engine's, which can't hold a NUL.
             name: name.map(|name| name.replace(char::is_control, "")),
             bundled: false,
-            permissions,
-            reasons,
+            permissions: domicile.permissions,
+            sites: domicile
+                .sites
+                .into_iter()
+                .map(|(site, listed)| ListedSite {
+                    site,
+                    reason: listed.reason,
+                })
+                .collect(),
+            reasons: domicile.reasons,
         },
     })
 }

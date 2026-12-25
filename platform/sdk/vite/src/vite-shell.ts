@@ -210,13 +210,17 @@ const allowedFile = (): Plugin => {
       root = config.root;
     },
     generateBundle() {
-      const { origins, permissions, reasons } = allowedSchema.parse(
+      const { origins, permissions, reasons, sites } = allowedSchema.parse(
         JSON.parse(readManifest(root) ?? "{}"),
       ).domicile;
-      if (origins.length > 0 || permissions !== undefined) {
+      if (
+        origins.length > 0 ||
+        permissions !== undefined ||
+        sites !== undefined
+      ) {
         this.emitFile({
           fileName: "package.json",
-          source: `${JSON.stringify({ domicile: { origins, permissions, reasons } })}\n`,
+          source: `${JSON.stringify({ domicile: { origins, permissions, reasons, sites } })}\n`,
           type: "asset",
         });
       }
@@ -232,6 +236,7 @@ const allowedSchema = z.looseObject({
       origins: z.array(z.string()).default([]),
       permissions: z.array(z.string()).optional(),
       reasons: z.record(z.string(), z.string()).optional(),
+      sites: z.record(z.string(), z.unknown()).optional(),
     })
     .default({ origins: [] }),
 });

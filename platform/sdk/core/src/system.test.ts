@@ -1100,6 +1100,44 @@ describe("permissions", () => {
     expect(await reading).toStrictEqual(Ok(may));
     expect(host.calls).toStrictEqual([[1, { call: "permissions" }]]);
   });
+
+  it("asks for one website, by any of its addresses", async () => {
+    const host = new FakeHost();
+    const asking = system(host).askPermission("signed-in-pages", {
+      site: "https://mail.google.com/mail/u/0",
+    });
+    host.reply(1, { allowed: true, kind: "permitted" });
+
+    expect(await asking).toStrictEqual(Ok(true));
+    expect(host.calls).toStrictEqual([
+      [
+        1,
+        {
+          call: "ask_permission",
+          permission: "signed-in-pages",
+          site: "https://mail.google.com",
+        },
+      ],
+    ]);
+  });
+
+  it.each([
+    { allowed: [], may: true, site: "https://mail.google.com/" },
+    { allowed: [], may: false, site: "https://bank.example" },
+    { allowed: [], may: false, site: undefined },
+    // Every website.
+    { allowed: ["signed-in-pages"], may: true, site: "https://bank.example" },
+  ] as const)("reads $allowed for $site", async ({ allowed, may, site }) => {
+    const host = new FakeHost();
+    const reading = system(host).allowsPermission("signed-in-pages", { site });
+    host.reply(1, {
+      allowed,
+      kind: "permissions",
+      sites: [{ site: "https://mail.google.com" }],
+    });
+
+    expect(await reading).toStrictEqual(Ok(may));
+  });
 });
 
 describe("loudness", () => {

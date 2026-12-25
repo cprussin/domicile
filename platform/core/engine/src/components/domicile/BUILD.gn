@@ -673,6 +673,7 @@ source_set("shell_package") {
   public_deps = [
     ":written_lines",
     "//base",
+    "//url",
   ]
 
   # A limited shell's host.
@@ -1156,6 +1157,8 @@ source_set("web_view_guest") {
     ":screen_capture",
     ":shortcut_registry",
     ":page_privacy",
+    # What a shell may read (ReadingThePage).
+    ":shell_package",
     ":site_permissions",
     ":site_privacy",
     ":unfocused_web_views",

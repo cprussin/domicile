@@ -1618,7 +1618,7 @@ void ControlChannel::AskForApp(base::DictValue line) {
 // often before this comes, so those waiting on "plain-keys" are claimed now.
 template <>
 void ControlChannel::Handle(wire::HostLineShellPermissions line) {
-  allowed_ = line.allowed;
+  allowed_ = line;
   if (ShellRefusal(shell_, allowed_, wire::Permission::kPlainKeys)
           .has_value()) {
     ShortcutRegistry::Get().UngrabTyping(channel_);
@@ -1627,7 +1627,7 @@ void ControlChannel::Handle(wire::HostLineShellPermissions line) {
       ShortcutRegistry::Get().Grab(channel_, key.chord, key.while_inhibited);
     }
   }
-  shell_permissions_sink_.Run(std::move(line.allowed));
+  shell_permissions_sink_.Run(std::move(line));
 }
 
 // A native window's drag, for this process like `keymap`: the browser runs a

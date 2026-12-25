@@ -320,7 +320,7 @@ struct HostLineAgentInput {
 
 // A permission a [`ShellQuestion`] asks for.
 struct AskedPermission {
-  // Its name, as [`ShellAnswer::Agreed`] lists it.
+  // Its name, as [`Wanted`] spells it and [`ShellAnswer::Agreed`] lists it.
   std::string permission;
   // Why, in the shell's own words.
   std::optional<std::string> reason;
@@ -394,7 +394,6 @@ enum class Permission {
   kDictation,
   kFillLogins,
   kBrowser,
-  kReadPages,
   kSignedInPages,
   kExtensions,
   kDownloads,
@@ -404,12 +403,26 @@ enum class Permission {
   kDbus,
 };
 
+// A site a shell may use as the user: [`Permission::SignedInPages`] there
+// alone.
+struct ListedSite {
+  // Why it wants to, in its own words, where its package lists the site.
+  std::optional<std::string> reason;
+  // The website a shell may use, as its origin: `https://mail.example.com`. Not
+  // one over http, which anyone on the way could answer for.
+  std::string site;
+
+  friend bool operator==(const ListedSite&, const ListedSite&) = default;
+};
+
 // What the shell on this connection may use, or `None` for everything.
 //
 // Read by the browser process alone, for the calls it answers itself.
 // Always the full list. Sent with the handshake and when it changes.
 struct HostLineShellPermissions {
   std::optional<std::vector<Permission>> allowed;
+  // What it may use on one site each, beyond `allowed`.
+  std::optional<std::vector<ListedSite>> sites;
 
   friend bool operator==(const HostLineShellPermissions&,
                          const HostLineShellPermissions&) = default;

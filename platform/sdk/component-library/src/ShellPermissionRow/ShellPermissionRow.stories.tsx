@@ -28,6 +28,7 @@ const meta = {
       table: { category: "Contents" },
     },
     says: { control: "object", table: { category: "Contents" } },
+    site: { control: "text", table: { category: "Contents" } },
   },
   component: Demo,
   parameters: {
@@ -57,6 +58,15 @@ export const ShellPermissionRow: StoryObj<typeof Demo> = {
 
 export const NearlyEverything: StoryObj<typeof Demo> = {
   args: { ...ShellPermissionRow.args, permission: "programs", says: undefined },
+};
+
+export const OnOneWebsite: StoryObj<typeof Demo> = {
+  args: {
+    ...ShellPermissionRow.args,
+    permission: "signed-in-pages",
+    says: { reason: "For the unread count", shell: "Harbor" },
+    site: "https://mail.google.com",
+  },
 };
 
 export const Disabled: StoryObj<typeof Demo> = {

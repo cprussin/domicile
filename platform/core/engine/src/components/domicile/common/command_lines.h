@@ -27,6 +27,18 @@
 
 namespace domicile::command_wire {
 
+// A site a shell may use as the user: [`Permission::SignedInPages`] there
+// alone.
+struct ListedSite {
+  // Why it wants to, in its own words, where its package lists the site.
+  std::optional<std::string> reason;
+  // The website a shell may use, as its origin: `https://mail.example.com`. Not
+  // one over http, which anyone on the way could answer for.
+  std::string site;
+
+  friend bool operator==(const ListedSite&, const ListedSite&) = default;
+};
+
 // The package a shell is. The names are text here because a site's
 // permissions already have the name `Permission` on this socket.
 struct Package {
@@ -36,6 +48,9 @@ struct Package {
   std::optional<std::string> name;
   // Left out for a package with no list, which allows everything.
   std::optional<std::vector<std::string>> permissions;
+  // What it may use on one site each, beyond `permissions`. Left out for
+  // none.
+  std::optional<std::vector<ListedSite>> sites;
   std::string spec;
 
   friend bool operator==(const Package&, const Package&) = default;

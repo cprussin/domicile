@@ -122,6 +122,7 @@ describe("a shell build", () => {
       const asked = {
         permissions: ["screen"],
         reasons: { screen: "For the Record button" },
+        sites: { "https://a.example": { reason: "For mail" } },
       };
       expect(await manifestFor(asked)).toEqual({
         domicile: { origins: [], ...asked },

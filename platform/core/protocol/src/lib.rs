@@ -11,13 +11,16 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub mod drag;
+mod origin;
 mod permission;
 pub mod pinch;
 pub mod swipe;
 pub mod touch;
 
+pub use origin::is_origin;
 pub use permission::{
-    KnownShell, Permission, PermissionSwitch, ShellPackage, ShellPermissionChange,
+    KnownShell, ListedSite, Permission, PermissionSwitch, ShellPackage, ShellPermissionChange,
+    Site, Wanted,
 };
 
 /// The protocol version this build speaks.
@@ -1010,7 +1013,7 @@ pub struct ShellQuestion {
 /// A permission a [`ShellQuestion`] asks for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct AskedPermission {
-    /// Its name, as [`ShellAnswer::Agreed`] lists it.
+    /// Its name, as [`Wanted`] spells it and [`ShellAnswer::Agreed`] lists it.
     pub permission: String,
     /// Why, in the shell's own words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1522,7 +1525,12 @@ pub enum HostMessage {
     ///
     /// Read by the browser process alone, for the calls it answers itself.
     /// Always the full list. Sent with the handshake and when it changes.
-    ShellPermissions { allowed: Option<Vec<Permission>> },
+    ShellPermissions {
+        allowed: Option<Vec<Permission>>,
+        /// What it may use on one site each, beyond `allowed`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sites: Vec<ListedSite>,
+    },
 
     /// Host names of sites the browser draws dark while the theme is dark.
     ///
@@ -3477,6 +3485,9 @@ pub enum SystemRequest {
     /// `reason` is shown to them in the shell's own words.
     AskPermission {
         permission: Permission,
+        /// The one site it is for, where the package lists it for that site.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        site: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
     },
@@ -3844,7 +3855,12 @@ pub enum SystemReply {
     /// Whether the user lets the shell use what it asked for.
     Permitted { allowed: bool },
     /// What the shell may use, or `None` for everything.
-    Permissions { allowed: Option<Vec<Permission>> },
+    Permissions {
+        allowed: Option<Vec<Permission>>,
+        /// What it may use on one site each, beyond `allowed`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sites: Vec<ListedSite>,
+    },
     /// The folder the user picked, with every link resolved, or `None` when
     /// they picked none.
     Folder { path: Option<String> },

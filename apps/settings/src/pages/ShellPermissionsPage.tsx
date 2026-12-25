@@ -2,6 +2,7 @@ import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { Drilldown } from "@domicile-desktop/sdk-component-library/Drilldown";
 import { RowGroup } from "@domicile-desktop/sdk-component-library/RowGroup";
 import { ShellPermissionRow } from "@domicile-desktop/sdk-component-library/ShellPermissionRow";
+import { shellPermissionName } from "@domicile-desktop/sdk-component-library/shell-permission-words";
 import type { ReactNode } from "react";
 import { useState } from "react";
 
@@ -129,14 +130,21 @@ const Switches = ({ end, onSet, shell, title }: SwitchesProps) => {
       title={title}
     >
       <div className={switchesStyles}>
-        {permissions.map(({ allowed, permission }) => (
+        {permissions.map(({ allowed, permission, site }) => (
           <ShellPermissionRow
             checked={allowed}
-            key={permission}
+            key={shellPermissionName({ permission, site })}
             onCheckedChange={(next) => {
-              onSet({ allowed: next, kind: "switch", permission, shell: spec });
+              onSet({
+                allowed: next,
+                kind: "switch",
+                permission,
+                shell: spec,
+                site,
+              });
             }}
             permission={permission}
+            site={site}
           />
         ))}
       </div>

@@ -10,7 +10,7 @@ use domicile_launch::spawn::{
     let_the_engine_open_links, let_the_engine_take_input, send_frames_in_memory,
     the_engine_takes_input, Runtime,
 };
-use domicile_protocol::{Permission, ShellPackage};
+use domicile_protocol::{ListedSite, Permission, ShellPackage, Site};
 
 /// A built shell, split as `shell_path` returns it: the directory the engine
 /// serves and the module the generated document loads.
@@ -192,6 +192,7 @@ fn an_engine_is_told_the_package_its_shell_is_and_what_it_lists() {
                     name: None,
                     bundled: false,
                     permissions,
+                    sites: Vec::new(),
                     reasons: Default::default(),
                 },
                 ..shell()
@@ -218,6 +219,29 @@ fn an_engine_is_told_the_package_its_shell_is_and_what_it_lists() {
 }
 
 #[test]
+fn an_engine_is_told_what_its_shell_lists_for_one_site() {
+    let on = |site: &str| ListedSite {
+        site: Site::try_from(site.to_string()).expect("a site"),
+        reason: Some("For the unread count".to_string()),
+    };
+    let args = args_of(&engine(
+        Path::new("/l/engine"),
+        &Shell {
+            package: ShellPackage {
+                sites: vec![on("https://a.example"), on("https://b.example:8443")],
+                ..ShellPackage::unlisted("a-shell")
+            },
+            ..shell()
+        },
+        "wayland",
+        &runtime(),
+        None,
+    ));
+    assert!(args
+        .contains(&"--domicile-shell-sites=https://a.example,https://b.example:8443".to_string()));
+}
+
+#[test]
 fn an_engine_is_told_its_shells_name_and_whether_it_came_with_domicile() {
     let told = |name: Option<&str>, bundled: bool| {
         args_of(&engine(
@@ -228,6 +252,7 @@ fn an_engine_is_told_its_shells_name_and_whether_it_came_with_domicile() {
                     name: name.map(str::to_string),
                     bundled,
                     permissions: None,
+                    sites: Vec::new(),
                     reasons: Default::default(),
                 },
                 ..shell()

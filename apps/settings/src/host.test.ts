@@ -199,7 +199,9 @@ describe(spawnedHost, () => {
         {
           bundled: false,
           name: "Harbor",
-          permissions: [{ allowed: true, permission: "screen" as const }],
+          permissions: [
+            { allowed: true, permission: "screen" as const, site: undefined },
+          ],
           running: true,
           spec: "github:harbor/shell",
         },
@@ -212,6 +214,7 @@ describe(spawnedHost, () => {
         kind: "switch" as const,
         permission: "screen" as const,
         shell: "github:harbor/shell",
+        site: undefined,
       };
       const set = await started((host) => host.setShellPermission(change));
       expect(set.hosts[0]?.sent.at(-1)).toEqual({

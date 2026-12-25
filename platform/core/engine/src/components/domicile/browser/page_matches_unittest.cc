@@ -6,6 +6,8 @@
 #include <optional>
 
 #include "testing/gtest/include/gtest/gtest.h"
+#include "url/gurl.h"
+#include "url/origin.h"
 
 namespace domicile {
 namespace {
@@ -48,24 +50,32 @@ TEST(PageMatchesTest, AnythingElseIsNoAnswer) {
 }
 
 TEST(PageMatchesTest, TheClickPressesTheSelectorsFirstMatch) {
-  const std::u16string script = ClickMatchScript("tr [data-id=\"7\"]");
-  EXPECT_TRUE(script.starts_with(u"((selector) => {"));
-  EXPECT_TRUE(script.ends_with(u"})(\"tr [data-id=\\\"7\\\"]\")"));
+  const std::u16string script =
+      ClickMatchScript("tr [data-id=\"7\"]", url::Origin());
+  EXPECT_TRUE(script.starts_with(u"((selector, origin) => {"));
+  EXPECT_TRUE(script.ends_with(u"})(\"tr [data-id=\\\"7\\\"]\", null)"));
 }
 
 TEST(PageMatchesTest, NoSelectorEndsTheClick) {
   // As for the count, the selector stays one string.
-  EXPECT_TRUE(ClickMatchScript("a\"), alert(1), (\"")
-                  .ends_with(u"})(\"a\\\"), alert(1), (\\\"\")"));
+  EXPECT_TRUE(ClickMatchScript("a\"), alert(1), (\"", url::Origin())
+                  .ends_with(u"})(\"a\\\"), alert(1), (\\\"\", null)"));
+}
+
+TEST(PageMatchesTest, AClickIsForTheSiteItWasAskedFor) {
+  EXPECT_TRUE(ClickMatchScript("a", url::Origin::Create(
+                                        GURL("https://mail.example.com/inbox")))
+                  .ends_with(u"})(\"a\", \"https://mail.example.com\")"));
 }
 
 TEST(PageMatchesTest, WhatIsThereToClickIsWhatTheClickPresses) {
   // Both find the element the same way, up to where the click presses it.
-  const std::u16string there = ClickableScript("a\"), alert(1), (\"");
-  EXPECT_TRUE(there.ends_with(u"})(\"a\\\"), alert(1), (\\\"\")"));
-  const std::u16string found = there.substr(0, there.find(u"return "));
+  const std::u16string there =
+      ClickableScript("a\"), alert(1), (\"", url::Origin());
+  EXPECT_TRUE(there.ends_with(u"})(\"a\\\"), alert(1), (\\\"\", null)"));
+  const std::u16string found = there.substr(0, there.rfind(u"return "));
   EXPECT_NE(found.find(u"checkVisibility()"), std::u16string::npos);
-  EXPECT_TRUE(ClickMatchScript("a").starts_with(found));
+  EXPECT_TRUE(ClickMatchScript("a", url::Origin()).starts_with(found));
   EXPECT_EQ(there.find(u"dispatchEvent"), std::u16string::npos);
 }
 

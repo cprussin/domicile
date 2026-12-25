@@ -318,11 +318,16 @@ void Answer(const command_wire::CommandLoadShell& command,
     }
   }
 
+  std::vector<std::string> sites;
+  for (const command_wire::ListedSite& listed : command.package.sites.value_or(
+           std::vector<command_wire::ListedSite>())) {
+    sites.push_back(listed.site);
+  }
   const base::expected<wire::ShellPackage, std::string> package =
       ShellPackageListing(wire::ShellPackage{.bundled = command.package.bundled,
                                              .name = command.package.name,
                                              .spec = command.package.spec},
-                          command.package.permissions);
+                          command.package.permissions, sites);
   if (!package.has_value()) {
     std::move(reply).Run(RefusedCommand(package.error()));
     return;

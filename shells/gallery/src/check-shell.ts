@@ -10,8 +10,7 @@ import { z } from "zod";
 import type { Listing } from "./listing";
 import type { PackageFiles } from "./package-files";
 import { packageFiles } from "./package-files";
-import type { Permission } from "./permissions";
-import { permissionSchema } from "./permissions";
+import { wantedSchema } from "./permissions";
 import type { Provenance, Published, Registry } from "./registry";
 import { compareVersions, isRelease } from "./version";
 
@@ -26,7 +25,8 @@ export type CheckedVersion = {
   commit: string;
   integrity: string;
   license: string;
-  permissions: Permission[];
+  /** Each with its website after it, where it is for one. */
+  permissions: string[];
   published: string;
   version: string;
 };
@@ -152,6 +152,9 @@ const manifestSchema = z.object({
     .object({
       permissions: z.array(z.string()).optional(),
       shell: z.string().optional(),
+      sites: z
+        .record(z.string(), z.strictObject({ reason: z.string().optional() }))
+        .default({}),
     })
     .optional(),
   license: z.string().min(1).optional(),
@@ -173,7 +176,7 @@ const readManifest = (
       return Err("names no license in its package.json");
     } else {
       return shellModule(domicile?.shell, files)
-        .andThen(() => allowed(listing, domicile?.permissions))
+        .andThen(() => allowed(listing, domicile))
         .map((permissions) => ({ license, permissions }));
     }
   });
@@ -216,25 +219,31 @@ const shellModule = (
 /** What the version asks for, if the listing allows it all. */
 const allowed = (
   listing: Listing,
-  permissions: string[] | undefined,
-): Result<Permission[], string> => {
-  if (permissions === undefined) {
+  domicile: Manifest["domicile"],
+): Result<string[], string> => {
+  if (domicile?.permissions === undefined) {
     return Err(
       "lists no permissions in its package.json: list what it uses, or [] for none",
     );
   } else {
-    const { data } = z.array(permissionSchema).safeParse(permissions);
-    if (data === undefined) {
-      const unknown = permissions.filter(
-        (permission) => !permissionSchema.safeParse(permission).success,
-      );
+    const wanted = [
+      ...domicile.permissions,
+      ...Object.keys(domicile.sites).map((site) => `signed-in-pages ${site}`),
+    ];
+    const unknown = wanted.filter(
+      (name) => !wantedSchema.safeParse(name).success,
+    );
+    // One for every website covers it for each.
+    const more = wanted.filter(
+      (name) =>
+        !listing.permissions.includes(name) &&
+        !listing.permissions.includes(name.split(" ")[0] ?? name),
+    );
+    if (unknown.length > 0) {
       return Err(`asks for a permission there isn't: ${unknown.join(", ")}`);
     } else {
-      const more = data.filter(
-        (permission) => !listing.permissions.includes(permission),
-      );
       return more.length === 0
-        ? Ok(data)
+        ? Ok(wanted)
         : Err(`asks for more: ${more.join(", ")}`);
     }
   }

@@ -10,7 +10,8 @@ The site checks each one against npm and serves the result at
 1. Publish it to npm from GitHub Actions with `npm publish --provenance`. Its
    `package.json` needs:
    - `"domicile": { "shell": "dist/shell.js" }`, its built module
-   - `"domicile": { "permissions": [] }`, [what it uses](/docs/SHELL-PERMISSIONS.md)
+   - `"domicile": { "permissions": [] }`, [what it uses](/docs/SHELL-PERMISSIONS.md), and
+     `sites` for what it uses on one website
    - `license`
 2. Add it to `shells.json` in a pull request:
 
@@ -25,6 +26,9 @@ The site checks each one against npm and serves the result at
      "repository": "https://github.com/harbor-desktop/harbor-shell"
    }
    ```
+
+   A permission for one website has the website after it, as in
+   `"signed-in-pages https://mail.google.com"`.
 
    `layouts` is any of `floating`, `tiling` and `touch`. Its page's address
    comes from `name`.

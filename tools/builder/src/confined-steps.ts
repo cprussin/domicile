@@ -94,6 +94,7 @@ export const serveConfined = async (
         name: undefined,
         permissions: undefined,
         reasons: {},
+        sites: [],
         spec: entry,
       },
       socket,

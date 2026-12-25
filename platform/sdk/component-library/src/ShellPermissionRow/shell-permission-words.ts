@@ -120,10 +120,6 @@ export const SHELL_PERMISSION_WORDS: Readonly<
     does: "Run any program",
     means: "It could then read all your files and do anything you can.",
   },
-  "read-pages": {
-    does: "Read and click in the web pages you open",
-    means: "Including your mail and your bank, signed in as you.",
-  },
   screen: {
     alone:
       "It could take pictures and videos of everything on it, whenever it likes.",
@@ -140,7 +136,7 @@ export const SHELL_PERMISSION_WORDS: Readonly<
   },
   "signed-in-pages": {
     does: "Use any website as you",
-    means: "It could read your mail or post in your name, without showing you.",
+    means: "It could read your mail or post in your name, even out of sight.",
   },
   sound: {
     does: "Control sound",
@@ -151,6 +147,73 @@ export const SHELL_PERMISSION_WORDS: Readonly<
     means: "On your home network too. It isn't signed in as you there.",
   },
 };
+
+/** A permission a shell is asked about: on one website, or on all. */
+export type ShellPermission = {
+  permission: Permission;
+  /** The website's origin. */
+  site?: string | undefined;
+};
+
+/** What `permission` means, naming its website where it is for one. */
+export const shellPermissionWords = ({
+  permission,
+  site,
+}: ShellPermission): ShellPermissionWords => {
+  if (site === undefined) {
+    return SHELL_PERMISSION_WORDS[permission];
+  } else {
+    if (permission === FOR_ONE_SITE) {
+      return {
+        does: `Use ${new URL(site).host} as you`,
+        means:
+          "It could read what's there or act in your name, even out of sight.",
+      };
+    } else {
+      throw new Error(`${permission} is not for one website`);
+    }
+  }
+};
+
+/** What the compositor names a permission: with its site after a space. */
+export const shellPermissionName = ({
+  permission,
+  site,
+}: ShellPermission): string =>
+  site === undefined ? permission : `${permission} ${site}`;
+
+/**
+ * The permission {@link shellPermissionName} named, or `undefined` where there
+ * are no words for it.
+ */
+export const shellPermissionNamed = (
+  name: string,
+): ShellPermission | undefined => {
+  const [permission, site, ...more] = name.split(" ");
+  if (
+    permission === undefined ||
+    !isPermission(permission) ||
+    more.length > 0
+  ) {
+    return undefined;
+  } else if (site === undefined) {
+    return { permission };
+  } else {
+    return permission === FOR_ONE_SITE && isSite(site)
+      ? { permission, site }
+      : undefined;
+  }
+};
+
+const FOR_ONE_SITE = "signed-in-pages" satisfies Permission;
+
+const isPermission = (name: string): name is Permission =>
+  Object.hasOwn(SHELL_PERMISSION_WORDS, name);
+
+const isSite = (site: string): boolean =>
+  site.startsWith("https://") &&
+  URL.canParse(site) &&
+  new URL(site).origin === site;
 
 /** Those that let a shell do nearly anything, drawn as a warning. */
 const NEARLY_EVERYTHING: ReadonlySet<Permission> = new Set([

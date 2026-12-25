@@ -216,6 +216,9 @@ const inbox = await domicile.browser.fetch(
 // { status: 200, url: "https://mail.google.com/mail/u/0/", body: "<!doctype…" }
 ```
 
+- Needs `signed-in-pages`, for every site or
+  [only the ones you name](SHELL-PERMISSIONS.md#one-site-at-a-time). A redirect
+  to any other is refused.
 - Resolves with `status`, the final `url` after redirects, and the `body` as
   text, whatever the status. Rejects with a `NetworkError` for a network
   failure, a refusal, or an answer over 8 MiB.

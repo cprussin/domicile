@@ -702,7 +702,7 @@
       "type": "object",
       "properties": {
         "permission": {
-          "description": "Its name, as [`ShellAnswer::Agreed`] lists it.",
+          "description": "Its name, as [`Wanted`] spells it and [`ShellAnswer::Agreed`] lists it.",
           "type": "string"
         },
         "reason": {
@@ -5843,6 +5843,13 @@
                 "$ref": "#/$defs/Permission"
               }
             },
+            "sites": {
+              "description": "What it may use on one site each, beyond `allowed`.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ListedSite"
+              }
+            },
             "type": {
               "type": "string",
               "const": "shell_permissions"
@@ -6871,6 +6878,26 @@
         "name"
       ]
     },
+    "ListedSite": {
+      "description": "A site a shell may use as the user: [`Permission::SignedInPages`] there\nalone.",
+      "type": "object",
+      "properties": {
+        "reason": {
+          "description": "Why it wants to, in its own words, where its package lists the site.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "site": {
+          "description": "The website a shell may use, as its origin: `https://mail.example.com`. Not\none over http, which anyone on the way could answer for.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "site"
+      ]
+    },
     "ListedView": {
       "description": "A view a [`ListedWindow`] holds: a page the app placed in the window's\npage, which `domicile agent-pipe --view` drives.",
       "type": "object",
@@ -7469,12 +7496,7 @@
           "const": "browser"
         },
         {
-          "description": "Reading a web page a browser window or web view shows, and clicking in\nit.",
-          "type": "string",
-          "const": "read-pages"
-        },
-        {
-          "description": "Requests to any site with the browser's cookies, as the user.",
+          "description": "Using any website as the user: requests with the browser's cookies, and\nreading and clicking in the pages it shows. One permission, since either\ndoes what the other does.",
           "type": "string",
           "const": "signed-in-pages"
         },
@@ -7519,6 +7541,13 @@
         },
         "permission": {
           "$ref": "#/$defs/Permission"
+        },
+        "site": {
+          "description": "The one site it is for, or every one it applies to.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -9173,10 +9202,17 @@
           }
         },
         "reasons": {
-          "description": "Why it wants what it lists, in its own words, for the question before\nit first runs.",
+          "description": "Why it wants what `permissions` lists, in its own words, for the question before\nit first runs.",
           "type": "object",
           "additionalProperties": {
             "type": "string"
+          }
+        },
+        "sites": {
+          "description": "The sites it lists, beyond `permissions`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ListedSite"
           }
         },
         "spec": {
@@ -9207,6 +9243,13 @@
             },
             "shell": {
               "type": "string"
+            },
+            "site": {
+              "description": "As [`PermissionSwitch::site`].",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -10406,6 +10449,13 @@
             "kind": {
               "type": "string",
               "const": "permissions"
+            },
+            "sites": {
+              "description": "What it may use on one site each, beyond `allowed`.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ListedSite"
+              }
             }
           },
           "required": [
@@ -11640,6 +11690,13 @@
               "$ref": "#/$defs/Permission"
             },
             "reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "site": {
+              "description": "The one site it is for, where the package lists it for that site.",
               "type": [
                 "string",
                 "null"

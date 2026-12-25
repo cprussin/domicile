@@ -1,9 +1,12 @@
 // A listed shell in the words the site and Settings both show.
 
-import { SHELL_PERMISSION_WORDS } from "@domicile-desktop/sdk-component-library/shell-permission-words";
+import {
+  shellPermissionNamed,
+  shellPermissionWords,
+} from "@domicile-desktop/sdk-component-library/shell-permission-words";
 
 import type { GalleryShell } from "./gallery-index";
-import { isAsked, permissionSchema } from "./permissions";
+import { isAsked } from "./permissions";
 
 /** What a shell asks before doing, and what it can do without asking. */
 export const describePermissions = (
@@ -21,10 +24,13 @@ export const describePermissions = (
 const describePermission = (
   name: string,
 ): { asked: boolean; words: string } => {
-  const { data } = permissionSchema.safeParse(name);
-  return data === undefined
+  const wanted = shellPermissionNamed(name);
+  return wanted === undefined
     ? { asked: true, words: `Use “${name}”` }
-    : { asked: isAsked(data), words: SHELL_PERMISSION_WORDS[data].does };
+    : {
+        asked: isAsked(wanted.permission),
+        words: shellPermissionWords(wanted).does,
+      };
 };
 
 /** Who made a shell: the owner of its repository. */

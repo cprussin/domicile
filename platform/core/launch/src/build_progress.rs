@@ -144,7 +144,7 @@ fn shell(
             .collect::<Result<_, _>>()
             .map_err(|why| why.to_string())?,
         package: serde_json::from_value(package).map_err(|why| {
-            format!("the shell's package.json lists `domicile.permissions` or `domicile.reasons` wrongly: {why}")
+            format!("the shell's package.json lists `domicile.permissions`, `domicile.sites` or `domicile.reasons` wrongly: {why}")
         })?,
     })
 }

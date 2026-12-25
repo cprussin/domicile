@@ -1156,6 +1156,7 @@ fn a_desktop_changes_what_a_shell_may_use_and_says_when_it_could_not() {
         [ShellPermissionChange::Switch {
             shell: "github:harbor/shell".to_string(),
             permission: domicile_protocol::Permission::Screen,
+            site: None,
             allowed: false,
         }]
     );

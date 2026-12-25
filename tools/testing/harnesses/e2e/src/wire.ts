@@ -525,7 +525,6 @@ export const permissionSchema = z.enum([
   "dictation",
   "fill-logins",
   "browser",
-  "read-pages",
   "signed-in-pages",
   "extensions",
   "downloads",
@@ -534,6 +533,18 @@ export const permissionSchema = z.enum([
   "programs",
   "dbus",
 ]);
+
+/**
+ * A site a shell may use as the user: [`Permission::SignedInPages`] there
+ * alone.
+ */
+export const listedSiteSchema = z.object({
+  reason: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  site: z.string(),
+});
 
 /** The package a shell's page runs from. */
 export const shellPackageSchema = z.object({
@@ -547,6 +558,7 @@ export const shellPackageSchema = z.object({
     .nullish()
     .transform((value) => value ?? undefined),
   reasons: z.record(z.string(), z.string()).optional(),
+  sites: z.array(listedSiteSchema).optional(),
   spec: z.string(),
 });
 
@@ -810,6 +822,10 @@ export const shellPermissionChangeSchema = z.union([
     kind: z.literal("switch"),
     permission: permissionSchema,
     shell: z.string(),
+    site: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
   }),
   z.object({
     folder: z.string(),
@@ -1495,6 +1511,10 @@ export const systemRequestSchema = z.union([
     call: z.literal("ask_permission"),
     permission: permissionSchema,
     reason: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    site: z
       .string()
       .nullish()
       .transform((value) => value ?? undefined),
@@ -2416,6 +2436,10 @@ export const monitorInfoSchema = z.object({
 export const permissionSwitchSchema = z.object({
   allowed: z.boolean(),
   permission: permissionSchema,
+  site: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
 });
 
 /**
@@ -3137,6 +3161,7 @@ export const systemReplySchema = z.union([
       .nullish()
       .transform((value) => value ?? undefined),
     kind: z.literal("permissions"),
+    sites: z.array(listedSiteSchema).optional(),
   }),
   z.object({
     kind: z.literal("folder"),
@@ -3737,6 +3762,7 @@ export const hostMessageSchema = z.union([
       .array(permissionSchema)
       .nullish()
       .transform((value) => value ?? undefined),
+    sites: z.array(listedSiteSchema).optional(),
     type: z.literal("shell_permissions"),
   }),
   z.object({

@@ -9,6 +9,8 @@
 #include "base/strings/strcat.h"
 #include "components/domicile/browser/app_roots.h"
 #include "components/domicile/common/domicile_scheme.h"
+#include "url/gurl.h"
+#include "url/url_constants.h"
 
 namespace domicile {
 namespace {
@@ -49,7 +51,6 @@ bool IsEveryday(wire::Permission permission) {
     case wire::Permission::kScreenKeyboard:
     case wire::Permission::kDictation:
     case wire::Permission::kFillLogins:
-    case wire::Permission::kReadPages:
     case wire::Permission::kSignedInPages:
     case wire::Permission::kPlainKeys:
     case wire::Permission::kFiles:
@@ -59,16 +60,65 @@ bool IsEveryday(wire::Permission permission) {
   }
 }
 
-bool Holds(const AllowedPermissions& permissions, wire::Permission permission) {
-  return !permissions.has_value() ||
-         std::ranges::contains(*permissions, permission);
+// Whether `site` is an https origin as url::Origin writes it, which Holds
+// compares. `Site` in platform/core/protocol/src/permission.rs.
+bool IsSite(const std::string& site) {
+  const GURL url(site);
+  return url.SchemeIs(url::kHttpsScheme) &&
+         url::Origin::Create(url).Serialize() == site;
+}
+
+bool Holds(const std::optional<std::vector<wire::Permission>>& permissions,
+           const std::optional<std::vector<wire::ListedSite>>& sites,
+           const PermissionUse& use) {
+  if (!permissions.has_value() ||
+      std::ranges::contains(*permissions, use.permission)) {
+    return true;
+  }
+  // An opaque origin, as a sandboxed page's, is no site a package can name.
+  if (use.permission != wire::Permission::kSignedInPages ||
+      !use.site.has_value() || use.site->opaque() || !sites.has_value()) {
+    return false;
+  }
+  return std::ranges::contains(*sites, use.site->Serialize(),
+                               &wire::ListedSite::site);
+}
+
+// `use` as a refusal names it.
+std::string NameOfUse(const PermissionUse& use) {
+  const std::string name =
+      base::StrCat({"\"", wire::NameOf(use.permission), "\""});
+  return use.site.has_value()
+             ? base::StrCat({name, " on ", use.site->Serialize()})
+             : name;
 }
 
 }  // namespace
 
+PermissionUse::PermissionUse(wire::Permission permission)
+    : permission(permission) {}
+PermissionUse::PermissionUse(wire::Permission permission, url::Origin site)
+    : permission(permission), site(std::move(site)) {}
+PermissionUse::PermissionUse(const PermissionUse&) = default;
+PermissionUse& PermissionUse::operator=(const PermissionUse&) = default;
+PermissionUse::~PermissionUse() = default;
+
 base::expected<wire::ShellPackage, std::string> ShellPackageListing(
     wire::ShellPackage package,
-    const std::optional<std::vector<std::string>>& permissions) {
+    const std::optional<std::vector<std::string>>& permissions,
+    const std::vector<std::string>& sites) {
+  std::vector<wire::ListedSite> on_sites;
+  for (const std::string& site : sites) {
+    if (!IsSite(site)) {
+      return base::unexpected(base::StrCat(
+          {package.spec, " lists \"", site,
+           "\", which is not a site such as https://mail.example.com"}));
+    }
+    on_sites.push_back({.site = site});
+  }
+  if (!on_sites.empty()) {
+    package.sites = std::move(on_sites);
+  }
   if (!permissions.has_value()) {
     package.permissions = std::nullopt;
     return package;
@@ -89,16 +139,20 @@ base::expected<wire::ShellPackage, std::string> ShellPackageListing(
 
 AllowedPermissions AllowedUnasked(
     const std::optional<wire::ShellPackage>& package) {
+  AllowedPermissions allowed;
   if (!package.has_value() || !package->permissions.has_value()) {
-    return std::nullopt;
+    return allowed;
   }
-  AllowedPermissions allowed = package->permissions;
+  allowed.allowed = package->permissions;
   // The user is never asked about a shell that came with Domicile.
-  if (!package->bundled.value_or(false)) {
-    std::erase_if(*allowed, [](wire::Permission permission) {
-      return !IsEveryday(permission);
-    });
+  if (package->bundled.value_or(false)) {
+    allowed.sites = package->sites;
+    return allowed;
   }
+  // No use of a site is everyday.
+  std::erase_if(*allowed.allowed, [](wire::Permission permission) {
+    return !IsEveryday(permission);
+  });
   return allowed;
 }
 
@@ -114,18 +168,19 @@ std::string ShellHostFor(const std::optional<wire::ShellPackage>& package) {
 std::optional<std::string> ShellRefusal(
     const std::optional<wire::ShellPackage>& package,
     const AllowedPermissions& allowed,
-    wire::Permission permission) {
+    const PermissionUse& use) {
   if (!package.has_value()) {
     return std::nullopt;
   }
-  if (!Holds(package->permissions, permission)) {
-    return base::StrCat({package->spec, " needs \"", wire::NameOf(permission),
-                         "\" in its package.json's domicile.permissions"});
+  if (!Holds(package->permissions, package->sites, use)) {
+    return base::StrCat({package->spec, " needs ", NameOfUse(use),
+                         " in its package.json's domicile.",
+                         use.site.has_value() ? "sites" : "permissions"});
   }
-  if (!Holds(allowed, permission)) {
-    return base::StrCat(
-        {package->spec, " has not been allowed \"", wire::NameOf(permission),
-         "\" by the user; domicile.permissions.ask() asks them"});
+  if (!Holds(allowed.allowed, allowed.sites, use)) {
+    return base::StrCat({package->spec, " has not been allowed ",
+                         NameOfUse(use),
+                         " by the user; domicile.permissions.ask() asks them"});
   }
   return std::nullopt;
 }

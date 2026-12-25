@@ -591,11 +591,13 @@ const changed = (
 ): KnownShell => {
   switch (change.kind) {
     case "switch": {
-      const { allowed, permission } = change;
+      const { allowed, permission, site } = change;
       return {
         ...known,
         permissions: known.permissions.map((each) =>
-          each.permission === permission ? { allowed, permission } : each,
+          each.permission === permission && each.site === site
+            ? { ...each, allowed }
+            : each,
         ),
       };
     }

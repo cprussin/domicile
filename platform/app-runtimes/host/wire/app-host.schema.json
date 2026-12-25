@@ -2803,12 +2803,7 @@
           "const": "browser"
         },
         {
-          "description": "Reading a web page a browser window or web view shows, and clicking in\nit.",
-          "type": "string",
-          "const": "read-pages"
-        },
-        {
-          "description": "Requests to any site with the browser's cookies, as the user.",
+          "description": "Using any website as the user: requests with the browser's cookies, and\nreading and clicking in the pages it shows. One permission, since either\ndoes what the other does.",
           "type": "string",
           "const": "signed-in-pages"
         },
@@ -2853,6 +2848,13 @@
         },
         "permission": {
           "$ref": "#/$defs/Permission2"
+        },
+        "site": {
+          "description": "The one site it is for, or every one it applies to.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -2955,6 +2957,13 @@
             },
             "shell": {
               "type": "string"
+            },
+            "site": {
+              "description": "As [`PermissionSwitch::site`].",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [

@@ -8,6 +8,7 @@ import {
   permissionsOf,
   prebuiltOf,
   reasonsOf,
+  sitesOf,
   unpublished,
 } from "./package";
 
@@ -87,5 +88,22 @@ describe("reasonsOf", () => {
     ).toEqual({ screen: "For the Record button" });
     expect(reasonsOf('{"domicile":{"permissions":["screen"]}}')).toEqual({});
     expect(reasonsOf("{}")).toEqual({});
+  });
+});
+
+describe("sitesOf", () => {
+  it("reads the websites a package lists", () => {
+    expect(
+      sitesOf(
+        '{"domicile":{"sites":{"https://a.example":{"reason":"For mail"},"https://b.example":{}}}}',
+      ),
+    ).toEqual([
+      {
+        reason: "For mail",
+        site: "https://a.example",
+      },
+      { reason: undefined, site: "https://b.example" },
+    ]);
+    expect(sitesOf("{}")).toEqual([]);
   });
 });

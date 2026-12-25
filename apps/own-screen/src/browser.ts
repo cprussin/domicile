@@ -1,15 +1,14 @@
 // What the page says to the browser process, over `chrome.send`. See
 // docs/architecture/OWN-SCREEN.md.
 
-import type { Permission } from "@domicile-desktop/sdk/permission";
-
 import type { AppAnswer } from "./app-request";
 
 /** `chrome.send`, which only a chrome:// page has. */
 export type Send = (message: string, args?: readonly unknown[]) => void;
 
+/** `allowed` names each as the question did. */
 export type Answer =
-  { kind: "agreed"; allowed: readonly Permission[] } | { kind: "declined" };
+  { kind: "agreed"; allowed: readonly string[] } | { kind: "declined" };
 
 /** What the page asks of the user's folders, by absolute path. */
 export type FoldersAsk = {

@@ -319,6 +319,11 @@ pkgs.runCommand "home-manager-module-evaluates" { nativeBuildInputs = [ pkgs.jq 
     echo "the TS config's Shell lost the permissions its package.json lists" >&2
     exit 1
   }
+  jq -e '.domicile.sites == {"https://mail.example.com": {reason: "For the unread count"}}' \
+    "$(dirname ${fromTs.programs.domicile.shell})/package.json" >/dev/null || {
+    echo "the TS config's Shell lost what its package.json lists as sites" >&2
+    exit 1
+  }
   [ ${pkgs.lib.boolToString withoutModule.success} = false ] || {
     echo "a config directory without a config module evaluated" >&2
     exit 1

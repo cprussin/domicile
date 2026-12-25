@@ -9,6 +9,12 @@ test("splits what a shell asks for from what it can always do", () => {
   });
 });
 
+test("names the one website a permission is for", () => {
+  expect(
+    describePermissions(["signed-in-pages https://mail.google.com"]).asked,
+  ).toEqual(["Use mail.google.com as you"]);
+});
+
 test("counts a permission it has no words for as asked", () => {
   expect(describePermissions(["not-yet-known"])).toEqual({
     always: [],

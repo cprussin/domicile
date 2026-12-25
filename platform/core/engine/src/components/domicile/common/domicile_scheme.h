@@ -106,6 +106,10 @@ inline constexpr char kDomicileShellBundledSwitch[] = "domicile-shell-bundled";
 inline constexpr char kDomicileShellPermissionsSwitch[] =
     "domicile-shell-permissions";
 
+// The sites that package lists, to use as the user, separated by commas. Absent
+// when it lists none.
+inline constexpr char kDomicileShellSitesSwitch[] = "domicile-shell-sites";
+
 }  // namespace domicile
 
 #endif  // COMPONENTS_DOMICILE_COMMON_DOMICILE_SCHEME_H_

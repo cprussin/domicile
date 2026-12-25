@@ -2916,8 +2916,8 @@ describe(App, () => {
       bundled: false,
       name: "Harbor",
       permissions: [
-        { allowed: true, permission: "screen" },
-        { allowed: false, permission: "programs" },
+        { allowed: true, permission: "screen", site: undefined },
+        { allowed: false, permission: "programs", site: undefined },
       ],
       running: true,
       spec: "github:harbor/shell",
@@ -2926,8 +2926,8 @@ describe(App, () => {
       bundled: false,
       name: undefined,
       permissions: [
-        { allowed: true, permission: "files" },
-        { allowed: false, permission: "clipboard-history" },
+        { allowed: true, permission: "files", site: undefined },
+        { allowed: false, permission: "clipboard-history", site: undefined },
       ],
       running: false,
       spec: "tidepool-shell",
@@ -2970,6 +2970,32 @@ describe(App, () => {
       });
       expect(await screen.findByText("Rainy library")).toBeInTheDocument();
       expect(screen.getByText(`Allowed 1 of 2 · ${spec}`)).toBeInTheDocument();
+    });
+
+    it("switches what a shell may do on one website, and on no other", async () => {
+      const uses = (site: string) => ({
+        allowed: true,
+        permission: "signed-in-pages" as const,
+        site,
+      });
+      const { host, user } = await renderApp("What shells can do", {
+        shells: [
+          {
+            ...HARBOR,
+            permissions: [uses("https://a.example"), uses("https://b.example")],
+          },
+        ],
+      });
+      await user.click(
+        await screen.findByRole("switch", {
+          name: "Use b.example as you",
+        }),
+      );
+      await waitFor(() => {
+        expect(
+          host.state.shells?.[0]?.permissions.map(({ allowed }) => allowed),
+        ).toEqual([true, false]);
+      });
     });
 
     it("takes back a folder a shell may see", async () => {

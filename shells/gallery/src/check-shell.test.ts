@@ -62,6 +62,51 @@ describe("checkShell", () => {
     expect(held).toEqual({ version: "2.5.0", why: "asks for more: screen" });
   });
 
+  test("counts each website it uses", async () => {
+    const reads = (site: string) => ({
+      manifest: {
+        domicile: {
+          permissions: [],
+          shell: "dist/shell.js",
+          sites: { [site]: {} },
+        },
+      },
+    });
+    const read = async (permissions: string[], site: string) => {
+      const { held, version } = await check(
+        { "2.4.0": reads(site) },
+        { listing: { permissions } },
+      );
+      return held?.why ?? version?.permissions;
+    };
+    const mail = "signed-in-pages https://mail.google.com";
+    expect(await read([mail], "https://mail.google.com")).toEqual([mail]);
+    expect(await read(["signed-in-pages"], "https://mail.google.com")).toEqual([
+      mail,
+    ]);
+    expect(await read([mail], "https://bank.example")).toBe(
+      "asks for more: signed-in-pages https://bank.example",
+    );
+    expect(await read([mail], "http://mail.google.com")).toBe(
+      "asks for a permission there isn't: signed-in-pages http://mail.google.com",
+    );
+  });
+
+  test("holds a site listed with what the launcher refuses", async () => {
+    const { held } = await check({
+      "2.4.0": {
+        manifest: {
+          domicile: {
+            permissions: [],
+            shell: "dist/shell.js",
+            sites: { "https://mail.google.com": { permissions: [] } },
+          },
+        },
+      },
+    });
+    expect(held?.why).toContain("has a package.json that doesn't read");
+  });
+
   test("shows what a version asks for, not all it was allowed", async () => {
     const { version } = await check({
       "2.4.0": {

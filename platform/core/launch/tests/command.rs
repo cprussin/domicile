@@ -32,7 +32,7 @@ use domicile_launch::command::{
     site_privacy_line, uninstall_extension_line, visits_line, Reply,
 };
 use domicile_launch::shell_path::{Shell, ShellFiles};
-use domicile_protocol::{Permission as ShellPermission, ShellPackage};
+use domicile_protocol::{ListedSite, Permission as ShellPermission, ShellPackage, Site};
 
 #[test]
 fn a_load_shell_names_the_version_it_is_written_in() {
@@ -81,6 +81,7 @@ fn a_load_shell_names_the_permissions_its_package_lists() {
                 name: None,
                 bundled: false,
                 permissions: Some(permissions),
+                sites: Vec::new(),
                 reasons: Default::default(),
             },
             module: PathBuf::from("shell.js"),
@@ -102,6 +103,28 @@ fn a_load_shell_names_the_permissions_its_package_lists() {
 }
 
 #[test]
+fn a_load_shell_names_what_its_package_lists_for_one_site() {
+    let line = load_shell_line(&Shell {
+        files: ShellFiles::Directory,
+        origins: Vec::new(),
+        package: ShellPackage {
+            permissions: Some(Vec::new()),
+            sites: vec![ListedSite {
+                site: Site::try_from("https://a.example".to_string()).expect("a site"),
+                reason: None,
+            }],
+            ..ShellPackage::unlisted("my-shell")
+        },
+        module: PathBuf::from("shell.js"),
+        root: PathBuf::from("/x/dist"),
+    });
+    assert!(
+        line.contains(r#""permissions":[],"sites":[{"site":"https://a.example"}]}"#),
+        "{line}"
+    );
+}
+
+#[test]
 fn a_load_shell_names_its_shell_and_says_when_it_came_with_domicile() {
     assert_eq!(
         load_shell_line(&Shell {
@@ -112,6 +135,7 @@ fn a_load_shell_names_its_shell_and_says_when_it_came_with_domicile() {
                 name: Some("manganese".to_string()),
                 bundled: true,
                 permissions: None,
+                sites: Vec::new(),
                 reasons: Default::default(),
             },
             module: PathBuf::from("shell.js"),

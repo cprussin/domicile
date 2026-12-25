@@ -10,19 +10,36 @@
 
 #include "base/types/expected.h"
 #include "components/domicile/common/written_lines.h"
+#include "url/origin.h"
 
 namespace domicile {
 
-// `package`, whose package.json lists `permissions`, or which name of theirs is
-// no permission. nullopt when it has no list, which allows everything; an empty
-// one allows nothing. See docs/SHELL-PERMISSIONS.md.
+// `package`, whose package.json lists `permissions` and `sites`, or why not:
+// which of theirs is no permission, or no site. nullopt when it has no
+// list, which allows everything; an empty one allows nothing but what `sites`
+// does. See docs/SHELL-PERMISSIONS.md.
 base::expected<wire::ShellPackage, std::string> ShellPackageListing(
     wire::ShellPackage package,
-    const std::optional<std::vector<std::string>>& permissions);
+    const std::optional<std::vector<std::string>>& permissions,
+    const std::vector<std::string>& sites = {});
 
-// What a shell may use, or nullopt for everything: the compositor's
-// `shell_permissions`.
-using AllowedPermissions = std::optional<std::vector<wire::Permission>>;
+// What a shell may use: everything when `allowed` is nullopt, else that and
+// kSignedInPages on each of `sites`.
+using AllowedPermissions = wire::HostLineShellPermissions;
+
+// A use of `permission`: on `site`, or wherever it applies. A package can list
+// kSignedInPages for one site, or for all, which one with no site needs.
+struct PermissionUse {
+  // NOLINTNEXTLINE(google-explicit-constructor)
+  PermissionUse(wire::Permission permission);
+  PermissionUse(wire::Permission permission, url::Origin site);
+  PermissionUse(const PermissionUse&);
+  PermissionUse& operator=(const PermissionUse&);
+  ~PermissionUse();
+
+  wire::Permission permission;
+  std::optional<url::Origin> site;
+};
 
 // What `package` may use before the compositor says what the user allowed:
 // what needs no answer of theirs.
@@ -34,12 +51,12 @@ AllowedPermissions AllowedUnasked(
 // storage from theirs. The package's spec names it, so an update keeps it.
 std::string ShellHostFor(const std::optional<wire::ShellPackage>& package);
 
-// Why `package`, which may use `allowed`, may not do what `permission` allows,
-// or nullopt when it may.
+// Why `package`, which may use `allowed`, may not do what `use` needs, or
+// nullopt when it may.
 std::optional<std::string> ShellRefusal(
     const std::optional<wire::ShellPackage>& package,
     const AllowedPermissions& allowed,
-    wire::Permission permission);
+    const PermissionUse& use);
 
 }  // namespace domicile
 

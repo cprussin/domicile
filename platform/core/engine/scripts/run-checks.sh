@@ -224,6 +224,7 @@ TOGETHER=(
   guard-webview-click-match
   guard-webview-pick
   guard-webview-hint-targets
+  guard-shell-sites
   guard-webview-login
   guard-browser-protections
   guard-shell-handover

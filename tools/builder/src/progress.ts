@@ -3,6 +3,7 @@
 
 import type { FileChanges } from "./file-changes";
 import type { PackageChange } from "./lockfile";
+import type { ListedSite } from "./package";
 import { shown } from "./said";
 
 /** The kind of step a line reports. */
@@ -31,6 +32,8 @@ export type ShellPackage = {
   permissions: readonly string[] | undefined;
   /** Why it wants what it lists, in its own words. */
   reasons: Readonly<Record<string, string>>;
+  /** What it lists for one website each, beyond `permissions`. */
+  sites: readonly ListedSite[];
   /** A package's spec, or what `specOf` says of an entry. */
   spec: string;
 };

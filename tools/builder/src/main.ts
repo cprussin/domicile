@@ -62,6 +62,7 @@ import { holdsHome } from "./home";
 import type { Install, Project } from "./install-packages";
 import { runBun } from "./install-packages";
 import { onceItReads } from "./once-it-reads";
+import type { ListedSite } from "./package";
 import {
   installedName,
   nameOf,
@@ -70,6 +71,7 @@ import {
   permissionsOf,
   prebuiltOf,
   reasonsOf,
+  sitesOf,
   unpublished,
 } from "./package";
 import type { Shells } from "./pinned-package";
@@ -130,6 +132,7 @@ const allowedIn = (project: string) => {
     origins: originsOf(text),
     permissions: permissionsOf(text),
     reasons: reasonsOf(text),
+    sites: sitesOf(text),
   };
 };
 
@@ -148,7 +151,7 @@ const allowedFor = (
   const own = allowedIn(root);
   const manganese = packages.has("@domicile-desktop/manganese")
     ? allowedIn(manganeseIn(domicile))
-    : { origins: [], permissions: [] };
+    : { origins: [], permissions: [], sites: [] };
   return {
     origins: union(own.origins, manganese.origins),
     shell: {
@@ -158,10 +161,18 @@ const allowedFor = (
           ? undefined
           : union(own.permissions, manganese.permissions ?? []),
       reasons: own.reasons,
+      sites: bySite([...own.sites, ...manganese.sites]),
       spec,
     },
   };
 };
+
+/** `listed` with each website once. */
+const bySite = (listed: readonly ListedSite[]): readonly ListedSite[] =>
+  [...Map.groupBy(listed, ({ site }) => site)].map(([site, same]) => ({
+    reason: same.find(({ reason }) => reason !== undefined)?.reason,
+    site,
+  }));
 
 const union = (
   some: readonly string[],
@@ -673,13 +684,14 @@ const buildInstalled = async (
       origins,
       permissions,
       reasons,
+      sites,
     } = allowedIn(installed);
     return Step.Built({
       cached: true,
       module: path.basename(module),
       origins,
       root: path.dirname(module),
-      shell: { name: called, permissions, reasons, spec },
+      shell: { name: called, permissions, reasons, sites, spec },
     });
   }
 };

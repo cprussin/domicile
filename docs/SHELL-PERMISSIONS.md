@@ -64,11 +64,10 @@ These reach what is private, or act for the user:
 | `links` | open web addresses, which can carry data to a site, and take the links apps open |
 | `notification-center` | read, press and answer apps' notifications |
 | `plain-keys` | bind a key that types text, such as `H` with no Ctrl, Alt or Super, and so hear it typed in any window |
-| `read-pages` | read and click in the pages the browser shows |
 | `screen` | take pictures and recordings of the screen |
 | `screen-keyboard` | be an on-screen keyboard: read the focused field and type into it |
 | `search-files` | find files in the home directory by name |
-| `signed-in-pages` | read and change any site as the user, with the browser's cookies |
+| `signed-in-pages` | use any site as the user, or [only some](#one-site-at-a-time): read and click in the pages the browser shows, and fetch with its cookies. A `<webview>` can be out of sight, so the user may not see it happen |
 | `web-pages` | read any web page, on the local network too, without the user's cookies |
 
 These allow nearly everything. Use one only when no other covers the call:
@@ -80,6 +79,37 @@ These allow nearly everything. Use one only when no other covers the call:
 | `files` | read and write any of the user's files, show them from `domicile://home/`, and give them to apps and web pages. Without it Domicile shows their file dialogs itself, and the shell never sees them |
 | `programs` | start any program, and change settings, which can name one |
 
+### One site at a time
+
+`signed-in-pages` in `permissions` is for every website. For a few, list each in
+`sites` instead:
+
+```json
+{
+  "domicile": {
+    "permissions": ["browser"],
+    "sites": {
+      "https://mail.google.com": {
+        "reason": "For the unread count"
+      }
+    }
+  }
+}
+```
+
+- Each is an exact `https` origin, with no path and no `*`. A subdomain is
+  another site, and so are the ones a page redirects to or shows in frames.
+- `browser.fetch` fails with a `NetworkError` for any other site, for a
+  redirect to one, and for a `sapisidHashOrigin` that isn't listed.
+- In a page, the shell reads nothing in frames from other sites, and stops
+  reading when the page leaves the site.
+- `find()` marks its matches in any page, but counts them only where the shell
+  may read the page and all its frames.
+- The user gets a switch for each site, or one for every site if
+  `permissions` lists `signed-in-pages` too.
+- `ask()` and `allows()` take the site, as any of its addresses:
+  `permissions.ask("signed-in-pages", { site: "https://mail.google.com" })`.
+
 ## Before your shell first runs
 
 Domicile asks the user before it runs a shell they have not used. The question
@@ -87,7 +117,7 @@ is on a screen of Domicile's own, which no shell can cover or answer. It has a
 switch, off to begin with, for each of these your package lists: `agents`,
 `app-requests`, `assistant`, `clipboard-history`, `commands`, `dbus`,
 `dictation`, `files`, `fill-logins`, `notification-center`, `plain-keys`,
-`programs`, `read-pages`, `screen`, `screen-keyboard`, `signed-in-pages` and
+`programs`, `screen`, `screen-keyboard`, `signed-in-pages` and
 `web-pages`. The rest need only be listed. The question names those too, in a
 folded list with no switches.
 
@@ -139,7 +169,8 @@ const record = async (domicile: Domicile) => {
 };
 ```
 
-- `ask()` takes any of the permissions that have a switch.
+- `ask()` takes any of the permissions that have a switch, for
+  [one site](#one-site-at-a-time) if you name it.
 - Ask when the user reaches for the feature. They are asked once; after that
   `ask()` resolves with the answer they gave.
 - List the permission in `package.json` first: `ask()` fails with
@@ -211,7 +242,7 @@ picked for each.
 `domicile_host::permissions` decides, for every message a shell can send. The
 engine decides for what it does itself: `browser`, `casting`, `downloads`,
 `extensions`, `files` for `domicile://home/` and web pages, `fill-logins` in
-web pages, `plain-keys`, `read-pages` and `signed-in-pages` (`ShellMay` in
+web pages, `plain-keys` and `signed-in-pages` (`ShellMay` in
 `domicile_shell_package.h`). It goes by what the compositor says the user
 allowed. Until it hears that, as a page loads, it refuses what the user is asked
 about, so use those once the desktop has connected.

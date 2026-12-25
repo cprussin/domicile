@@ -45,6 +45,14 @@ const shellManifestSchema = z.looseObject({
       permissions: z.array(z.string()).optional(),
       reasons: z.record(z.string(), z.string()).default({}),
       shell: z.string().min(1).optional(),
+      sites: z
+        .record(
+          z.string(),
+          z.strictObject({
+            reason: z.string().optional(),
+          }),
+        )
+        .default({}),
     })
     .optional(),
   name: z.string().optional(),
@@ -93,3 +101,19 @@ export const permissionsOf = (text: string): readonly string[] | undefined =>
  */
 export const reasonsOf = (text: string): Readonly<Record<string, string>> =>
   shellManifestSchema.parse(JSON.parse(text)).domicile?.reasons ?? {};
+
+/** A website a shell may use as the user, and why it wants to. */
+export type ListedSite = {
+  reason: string | undefined;
+  site: string;
+};
+
+/**
+ * The websites a `package.json` lists, as in `"domicile": { "sites": {
+ * "https://mail.google.com": { "reason": "For the unread count" } } }`.
+ * `domicile` checks that each is one.
+ */
+export const sitesOf = (text: string): readonly ListedSite[] =>
+  Object.entries(
+    shellManifestSchema.parse(JSON.parse(text)).domicile?.sites ?? {},
+  ).map(([site, { reason }]) => ({ reason, site }));

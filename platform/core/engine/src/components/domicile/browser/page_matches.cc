@@ -7,6 +7,7 @@
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
+#include "url/url_constants.h"
 
 namespace domicile {
 
@@ -15,13 +16,19 @@ namespace {
 // A call of a function whose `element` is `selector`'s first shown match in
 // the page's document, or undefined, and whose rest is `then`.
 std::u16string WithFirstShown(std::string_view selector,
+                              const url::Origin& origin,
                               std::string_view then) {
-  return base::UTF8ToUTF16(
-      base::StrCat({"((selector) => {"
-                    "const element = [...Document.prototype.querySelectorAll"
-                    ".call(document, selector)]"
-                    ".find((each) => each.checkVisibility());",
-                    then, "})(", base::GetQuotedJSONString(selector), ")"}));
+  return base::UTF8ToUTF16(base::StrCat(
+      {"((selector, origin) => {"
+       "if (origin !== null && self.origin !== origin) { return false; }"
+       "const element = [...Document.prototype.querySelectorAll"
+       ".call(document, selector)]"
+       ".find((each) => each.checkVisibility());",
+       then, "})(", base::GetQuotedJSONString(selector), ", ",
+       origin.scheme() == url::kHttpsScheme
+           ? base::GetQuotedJSONString(origin.Serialize())
+           : "null",
+       ")"}));
 }
 
 }  // namespace
@@ -72,13 +79,15 @@ std::optional<int32_t> CountFrom(const base::Value& result) {
   return result.is_int() ? std::make_optional(result.GetInt()) : std::nullopt;
 }
 
-std::u16string ClickableScript(std::string_view selector) {
-  return WithFirstShown(selector, "return element !== undefined;");
+std::u16string ClickableScript(std::string_view selector,
+                               const url::Origin& origin) {
+  return WithFirstShown(selector, origin, "return element !== undefined;");
 }
 
-std::u16string ClickMatchScript(std::string_view selector) {
+std::u16string ClickMatchScript(std::string_view selector,
+                                const url::Origin& origin) {
   return WithFirstShown(
-      selector,
+      selector, origin,
       "if (element === undefined) { return false; }"
       "element.scrollIntoView({ block: 'nearest', inline: 'nearest' });"
       "const box = element.getBoundingClientRect();"

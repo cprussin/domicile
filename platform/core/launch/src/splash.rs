@@ -85,6 +85,7 @@ fn splash_package(splash: &Path) -> ShellPackage {
         name: None,
         bundled: true,
         permissions: Some(vec![Permission::Files, Permission::Programs]),
+        sites: Vec::new(),
         reasons: Default::default(),
     }
 }

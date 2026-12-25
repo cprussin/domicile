@@ -414,11 +414,11 @@ TEST_F(ControlChannelTest, AKeyThatTypesTextIsBoundWhileTheUserAllowsIt) {
   EXPECT_FALSE(pressed());
 
   Say("{\"type\":\"shell_permissions\",\"allowed\":[\"plain-keys\"]}\n");
-  ASSERT_TRUE(allowed_.Take().has_value());
+  ASSERT_TRUE(allowed_.Take().allowed.has_value());
   EXPECT_TRUE(pressed());
 
   Say("{\"type\":\"shell_permissions\",\"allowed\":[]}\n");
-  ASSERT_TRUE(allowed_.Take().has_value());
+  ASSERT_TRUE(allowed_.Take().allowed.has_value());
   EXPECT_FALSE(pressed());
 }
 
@@ -822,15 +822,25 @@ TEST_F(ControlChannelTest, WhenToHideThePointerReachesTheBrowser) {
 // has a client, and never the page.
 TEST_F(ControlChannelTest, WhatTheShellMayUseReachesTheBrowser) {
   Say("{\"type\":\"shell_permissions\",\"allowed\":[\"sound\"]}\n");
-  EXPECT_EQ(allowed_.Take(), std::make_optional(std::vector<wire::Permission>{
-                                 wire::Permission::kSound}));
+  EXPECT_EQ(allowed_.Take(),
+            (AllowedPermissions{.allowed = std::vector<wire::Permission>{
+                                    wire::Permission::kSound}}));
 
   // None is everything, and an empty list nothing.
   Say("{\"type\":\"shell_permissions\",\"allowed\":[]}\n");
   EXPECT_EQ(allowed_.Take(),
-            std::make_optional(std::vector<wire::Permission>()));
+            (AllowedPermissions{.allowed = std::vector<wire::Permission>()}));
   Say("{\"type\":\"shell_permissions\",\"allowed\":null}\n");
-  EXPECT_EQ(allowed_.Take(), std::nullopt);
+  EXPECT_EQ(allowed_.Take(), AllowedPermissions());
+
+  Say(R"({"type":"shell_permissions","allowed":[],"sites":[)"
+      R"({"site":"https://mail.example.com"}]})"
+      "\n");
+  EXPECT_EQ(allowed_.Take(),
+            (AllowedPermissions{
+                .allowed = std::vector<wire::Permission>(),
+                .sites = std::vector<wire::ListedSite>{
+                    {.site = "https://mail.example.com"}}}));
 }
 
 // The sites to draw dark are for this process, so they reach it before the

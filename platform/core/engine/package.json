@@ -404,6 +404,7 @@
         "scripts/guard-shell-package.js": 1,
         "scripts/guard-shell-pdf.js": 1,
         "scripts/guard-shell-script-src.js": 1,
+        "scripts/guard-shell-sites.js": 2,
         "scripts/guard-shell-stays.js": 4,
         "scripts/guard-shell-web-apis-worker.js": 1,
         "scripts/guard-shell-web-apis.js": 1,

@@ -87,6 +87,8 @@ base::Value ValueOf(const std::array<T, N>& value);
 template <typename T>
 base::Value ValueOf(const base::flat_map<std::string, T>& value);
 
+base::DictValue FieldsOf(const ListedSite& value);
+base::Value ValueOf(const ListedSite& value);
 base::DictValue FieldsOf(const ShellPackage& value);
 base::Value ValueOf(const ShellPackage& value);
 base::DictValue FieldsOf(const ChromeLineHello& value);
@@ -157,6 +159,19 @@ std::string_view TagOf(const ShellAnswerUnanswered&) {
   return "unanswered";
 }
 
+base::DictValue FieldsOf(const ListedSite& value) {
+  base::DictValue dict;
+  if (value.reason) {
+    dict.Set("reason", ValueOf(*value.reason));
+  }
+  dict.Set("site", ValueOf(value.site));
+  return dict;
+}
+
+base::Value ValueOf(const ListedSite& value) {
+  return base::Value(FieldsOf(value));
+}
+
 base::DictValue FieldsOf(const ShellPackage& value) {
   base::DictValue dict;
   if (value.bundled) {
@@ -170,6 +185,9 @@ base::DictValue FieldsOf(const ShellPackage& value) {
   }
   if (value.reasons) {
     dict.Set("reasons", ValueOf(*value.reasons));
+  }
+  if (value.sites) {
+    dict.Set("sites", ValueOf(*value.sites));
   }
   dict.Set("spec", ValueOf(value.spec));
   return dict;
@@ -505,9 +523,6 @@ std::optional<Permission> PermissionNamed(std::string_view name) {
   }
   if (name == "browser") {
     return Permission::kBrowser;
-  }
-  if (name == "read-pages") {
-    return Permission::kReadPages;
   }
   if (name == "signed-in-pages") {
     return Permission::kSignedInPages;

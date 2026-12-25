@@ -20,8 +20,8 @@ use domicile_launch::handshake::Handshake;
 use domicile_protocol::{
     named_window, negotiate, AgentReach, ChromeMessage, DeskRect, DeskShot, DisplayChange,
     EmulatedInput, HostMessage, KnownAgents, Permission, RecordedSource, Settled, ShellPackage,
-    ShellPermissionChange, SystemError, SystemErrorKind, SystemReply, SystemRequest, Theme,
-    WindowAct, ASKING_FOR_A_WINDOW, PROTOCOL_VERSION, WINDOW_FLAG,
+    ShellPermissionChange, Site, SystemError, SystemErrorKind, SystemReply, SystemRequest, Theme,
+    Wanted, WindowAct, ASKING_FOR_A_WINDOW, PROTOCOL_VERSION, WINDOW_FLAG,
 };
 use tracing::{debug, error, info, warn};
 
@@ -926,6 +926,7 @@ fn read_chrome_messages(
                 id,
                 reply: SystemReply::Permissions {
                     allowed: shell.allowed(),
+                    sites: shell.allowed_on_sites(),
                 },
             }],
             Ok(ChromeMessage::SystemRequest {
@@ -936,8 +937,13 @@ fn read_chrome_messages(
             }) if hub.the_desk_is_locked() => locked_out(id, request).into_iter().collect(),
             Ok(ChromeMessage::SystemRequest {
                 id,
-                request: SystemRequest::AskPermission { permission, reason },
-            }) => ask_the_user(hub, &shell, writer, id, permission, reason)
+                request:
+                    SystemRequest::AskPermission {
+                        permission,
+                        site,
+                        reason,
+                    },
+            }) => ask_the_user(hub, &shell, writer, id, permission, site, reason)
                 .into_iter()
                 .collect(),
             Ok(ChromeMessage::SystemRequest {
@@ -1316,6 +1322,7 @@ fn read_chrome_messages(
                             name: None,
                             bundled: false,
                             permissions: Some(Vec::new()),
+                            sites: Vec::new(),
                             reasons: Default::default(),
                         }),
                         hub.shell_permissions.clone(),
@@ -1342,57 +1349,71 @@ fn is_a_hello(line: &str) -> bool {
         .is_ok_and(|said| said.get("type").is_some_and(|kind| kind == "hello"))
 }
 
-/// Have Domicile ask the user to let `shell` use `permission`. The page's call
-/// `id` is answered once they do; this answers one nothing is asked for.
+/// Have Domicile ask the user to let `shell` use `permission`, on `site` if one
+/// is given. The page's call `id` is answered once they do; this answers one
+/// nothing is asked for.
 fn ask_the_user(
     hub: &Arc<ChromeHub>,
     shell: &Shell,
     writer: &Arc<Mutex<UnixStream>>,
     id: u32,
     permission: Permission,
+    site: Option<String>,
     reason: Option<String>,
 ) -> Option<HostMessage> {
     let permitted = move |allowed| HostMessage::SystemReply {
         id,
         reply: SystemReply::Permitted { allowed },
     };
-    match shell.package() {
-        // The user's own command line.
-        None => Some(permitted(true)),
-        Some(package) if !package.lists(permission) => Some(HostMessage::SystemReply {
+    // The user's own command line.
+    let Some(package) = shell.package() else {
+        return Some(permitted(true));
+    };
+    let listed = match site.clone().map(Site::try_from).transpose() {
+        Ok(site) => package.listing(&Wanted { permission, site }),
+        // One a package can't list, such as one over http, which only the
+        // permission for every site covers.
+        Err(_) => package.listing(&permission.into()),
+    };
+    let Some(listed) = listed else {
+        return Some(HostMessage::SystemReply {
             id,
             reply: SystemReply::Failed {
                 error: SystemError {
                     kind: SystemErrorKind::PermissionDenied,
                     message: format!(
-                        "{} asked for {:?}, which its package.json's domicile.permissions does \
-                         not list",
+                        "{} asked for \"{permission}{}\", which its package.json's domicile.{} \
+                         does not list",
                         package.spec,
-                        permission.to_string()
+                        site.as_ref()
+                            .map(|site| format!(" {site}"))
+                            .unwrap_or_default(),
+                        match site {
+                            Some(_) => "sites",
+                            None => "permissions",
+                        }
                     ),
                 },
             },
-        }),
-        Some(package) => {
-            let answer = {
-                let writer = writer.clone();
-                let hub = hub.clone();
-                move |answer| {
-                    let allowed = answer == Settled::Agreed;
-                    // A failed write means the page is gone.
-                    write_responses(&hub, &writer, vec![permitted(allowed)]);
-                }
-            };
-            hub.shell_permissions.ask(
-                chrome_key(writer),
-                package,
-                permission,
-                reason,
-                Box::new(answer),
-            );
-            None
+        });
+    };
+    let answer = {
+        let writer = writer.clone();
+        let hub = hub.clone();
+        move |answer| {
+            let allowed = answer == Settled::Agreed;
+            // A failed write means the page is gone.
+            write_responses(&hub, &writer, vec![permitted(allowed)]);
         }
-    }
+    };
+    hub.shell_permissions.ask(
+        chrome_key(writer),
+        package,
+        &listed,
+        reason,
+        Box::new(answer),
+    );
+    None
 }
 
 /// Ask the user to pick a folder `shell` may read, or say why they are not

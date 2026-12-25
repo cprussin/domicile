@@ -1478,6 +1478,7 @@ impl Fake {
                                 bundled: false,
                                 permissions: vec![domicile_protocol::PermissionSwitch {
                                     permission: domicile_protocol::Permission::Screen,
+                                    site: None,
                                     allowed: true,
                                 }],
                                 folders: vec!["/home/ada/Lake".to_string()],

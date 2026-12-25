@@ -15,6 +15,7 @@ Browse your folders with a preview beside them, search what is in your files, an
 [Files](../FILES.md)
 ### Other desktops, safely
 - Domicile asks before a desktop you installed first runs, with a switch for each private thing it wants.
+- A desktop can ask for one website, such as your mail, instead of all of them.
 - Change those answers in Settings › Privacy › What shells can do. [What shells can do](CONFIGURE.md#what-shells-can-do)
 - Tell the assistant what you want your desktop to look like, and it makes one for you to try with your windows still open.
 - Browse other people's desktops in Settings and try one. Keep it, or go back.

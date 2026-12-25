@@ -21,6 +21,23 @@ describe("questionSchema", () => {
     });
   });
 
+  it("reads the one website a permission is for", () => {
+    expect(
+      questionSchema.parse({
+        ...asked,
+        permissions: [
+          { permission: "signed-in-pages https://mail.google.com" },
+        ],
+      }).permissions,
+    ).toEqual([
+      {
+        permission: "signed-in-pages",
+        reason: undefined,
+        site: "https://mail.google.com",
+      },
+    ]);
+  });
+
   it("refuses a permission the page has no words for", () => {
     expect(() =>
       questionSchema.parse({

@@ -1,5 +1,8 @@
 import type { Permission } from "@domicile-desktop/sdk/permission";
-import { SHELL_PERMISSION_WORDS } from "@domicile-desktop/sdk-component-library/shell-permission-words";
+import {
+  SHELL_PERMISSION_WORDS,
+  shellPermissionNamed,
+} from "@domicile-desktop/sdk-component-library/shell-permission-words";
 import { z } from "zod";
 
 import { plainText } from "./plain-text";
@@ -11,9 +14,9 @@ export type Question = z.infer<typeof questionSchema>;
 const isPermission = (name: string): name is Permission =>
   Object.hasOwn(SHELL_PERMISSION_WORDS, name);
 
-const permissionSchema = z
-  .string()
-  .refine(isPermission, { error: "no permission this page can ask for" });
+const NO_WORDS = "no permission this page can ask for";
+
+const permissionSchema = z.string().refine(isPermission, { error: NO_WORDS });
 
 /**
  * What the browser calls `askAboutShell` with. A permission this page has no
@@ -27,10 +30,21 @@ export const questionSchema = z.strictObject({
   id: z.int(),
   name: shellNameSchema,
   permissions: z.array(
-    z.strictObject({
-      permission: permissionSchema,
-      reason: z.string().transform(plainText).optional(),
-    }),
+    z
+      .strictObject({
+        /** With its website after it, where it is for one. */
+        permission: z.string(),
+        reason: z.string().transform(plainText).optional(),
+      })
+      .transform(({ permission: name, reason }, context) => {
+        const named = shellPermissionNamed(name);
+        if (named === undefined) {
+          context.addIssue(NO_WORDS);
+          return z.NEVER;
+        } else {
+          return { ...named, reason };
+        }
+      }),
   ),
   /** Where the shell comes from: a package's name and version, or a path. */
   shell: z.string().transform(plainText),

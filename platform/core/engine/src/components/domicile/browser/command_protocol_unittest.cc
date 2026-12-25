@@ -735,6 +735,20 @@ TEST(CommandProtocolTest, LoadsAShellWithThePermissionsItsPackageLists) {
                                 .spec = "my-shell"}));
 }
 
+TEST(CommandProtocolTest, LoadsAShellWithWhatItsPackageListsForOneSite) {
+  Told told;
+  const std::string reply = Answer(
+      R"({"type":"load_shell","version":1,"root":"/x/dist",)"
+      R"("module":"shell.js","package":{"spec":"my-shell","permissions":[],)"
+      R"("sites":[{"site":"https://mail.example.com"}]}})",
+      &told);
+
+  EXPECT_EQ(TypeOf(reply), "loaded");
+  EXPECT_EQ(told.package.sites,
+            (std::vector<wire::ListedSite>{
+                {.site = "https://mail.example.com"}}));
+}
+
 TEST(CommandProtocolTest, LoadsAShellWithItsNameAndWhetherItCameWithDomicile) {
   Told told;
   const std::string reply =

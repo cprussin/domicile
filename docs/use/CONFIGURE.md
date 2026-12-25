@@ -39,7 +39,8 @@ for one, choose an option, then press **Restart browser**. Your apps stay open.
 ### What shells can do
 
 Domicile asks before a shell you installed first runs, with a switch for each
-private thing it wants. To change your mind, open Settings › Privacy › What
+private thing it wants. A shell that needs only some websites, such as your
+mail's, has a switch for each of them. To change your mind, open Settings › Privacy › What
 shells can do. A switch works right away, and the shell keeps running.
 
 Domicile's own shells don't ask.

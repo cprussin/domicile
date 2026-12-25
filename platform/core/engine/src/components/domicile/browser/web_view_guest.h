@@ -35,6 +35,7 @@
 #include "components/domicile/browser/page_element_picker.h"
 #include "components/domicile/browser/picker_turns.h"
 #include "components/domicile/browser/screen_choice.h"
+#include "components/domicile/browser/shell_package.h"
 #include "components/domicile/browser/web_view_partition.h"
 #include "components/domicile/common/written_lines.h"
 #include "components/domicile/mojom/page_elements.mojom.h"
@@ -105,7 +106,7 @@ using GuestCreatedCallback =
 // Whether the document a <webview> is in may do what a permission allows. A
 // callback for the same reason. See
 // //chrome/browser/domicile/domicile_shell_package.h.
-using MayCallback = base::RepeatingCallback<bool(wire::Permission)>;
+using MayCallback = base::RepeatingCallback<bool(const PermissionUse&)>;
 
 class WebViewGuest;
 struct GuestLoadOptions;
@@ -857,6 +858,11 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // Whether the shell showing this page may do what `permission` allows.
   bool ShellMay(wire::Permission permission) const;
+
+  // Reading or clicking in the page shown now, as MayCallback asks of it.
+  PermissionUse ReadingThePage() const;
+  // Whether the shell may read the page and all of its frames.
+  bool MayReadEveryFrame() const;
 
   // Asks the shell to answer a permission prompt for `origin`. See
   // PermissionRequested in the mojom.
@@ -1986,7 +1992,7 @@ class WebViewGuest : public mojom::WebViewGuest,
   // window's page can ask before an element shows it, and Domicile's own screen
   // asks the user.
   MayCallback may_ =
-      base::BindRepeating([](wire::Permission) { return false; });
+      base::BindRepeating([](const PermissionUse&) { return false; });
 
   // A browser window's owner: the shell's WebContents, which survives shell
   // reloads. Null for a shell's own page, which uses `owner_rfh_id_`.
@@ -2222,6 +2228,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   // The element's picking and outlining. Null until it asks for either, and
   // gone with it.
   PageElementPicker& ElementPicker();
+  // Ends both, for a page the shell may not read.
+  void StopFollowing();
   std::unique_ptr<PageElementPicker> element_picker_;
 
   // The last SitePermissionsChanged sent. Empty, as the element starts.

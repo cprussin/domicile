@@ -260,6 +260,7 @@ fn shell(permissions: Option<Vec<Permission>>) -> Shell {
             name: None,
             bundled: true,
             permissions,
+            sites: Vec::new(),
             reasons: Default::default(),
         }),
         ShellPermissions::default(),
@@ -422,6 +423,7 @@ fn a_shell_the_user_has_not_answered_about_is_told_to_ask() {
             name: None,
             bundled: false,
             permissions: Some(vec![Permission::Sound, Permission::Files]),
+            sites: Vec::new(),
             reasons: Default::default(),
         }),
         ShellPermissions::default(),
@@ -442,6 +444,7 @@ fn asking_for_a_permission_needs_none() {
         SystemRequest::Permissions,
         SystemRequest::AskPermission {
             permission: Permission::Screen,
+            site: None,
             reason: None,
         },
     ] {

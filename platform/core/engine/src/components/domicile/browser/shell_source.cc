@@ -45,7 +45,8 @@ std::optional<wire::ShellPackage> PackageOn(
       command_line.HasSwitch(kDomicileShellPermissionsSwitch)
           ? std::make_optional(
                 ListOf(command_line, kDomicileShellPermissionsSwitch))
-          : std::nullopt);
+          : std::nullopt,
+      ListOf(command_line, kDomicileShellSitesSwitch));
   // The launcher writes only names it knows.
   CHECK(package.has_value()) << package.error();
   return *std::move(package);

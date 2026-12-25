@@ -44,6 +44,9 @@ Reading the clipboard's history, recording the screen or starting any program no
 - **Breaking:** Domicile asks before it runs a shell from npm, GitHub or a path for the first time, with a switch, off to begin with, for each private thing its package lists. What it lists that needs no yes is shown too, folded. A package that lists no `permissions` is allowed none. Your own config's shell runs as before. [Before your shell first runs](SHELL-PERMISSIONS.md#before-your-shell-first-runs)
 - **Breaking:** what a shell stores is its own. One that lists its `permissions`, or comes from npm, GitHub or a path, no longer reads what another shell stored. [Running it](WRITING-A-SHELL.md#running-it)
 - Say why your shell wants something with `"reasons"` beside `"permissions"`. [Before your shell first runs](SHELL-PERMISSIONS.md#before-your-shell-first-runs)
+- **Breaking:** `signed-in-pages` covers `read-pages`, which is gone: a shell that can click in a signed-in page can do what its cookies can.
+- List a website in `sites` to use it as the user, without asking for every website. [One site at a time](SHELL-PERMISSIONS.md#one-site-at-a-time)
+- **Breaking:** a `<webview>`'s `findMatches` and `findActiveMatch` stay 0 for a shell without `signed-in-pages`. The page still marks what it finds. [One site at a time](SHELL-PERMISSIONS.md#one-site-at-a-time)
 - `domicile.permissions.ask("screen", { reason })` asks the user, once, and resolves with their answer. [Ask for more later](SHELL-PERMISSIONS.md#ask-for-more-later)
 - `domicile.permissions.allows("screen")` says whether your shell may use it now, without asking. [Ask for more later](SHELL-PERMISSIONS.md#ask-for-more-later)
 - Settings › Privacy › **What shells can do** changes a choice later, for each shell the user has agreed to run. It holds at once, so check `allows` each time. [What the user changes later](SHELL-PERMISSIONS.md#what-the-user-changes-later)

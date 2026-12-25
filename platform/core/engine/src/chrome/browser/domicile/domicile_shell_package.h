@@ -35,24 +35,24 @@ std::optional<wire::ShellPackage> ShellPackageOf(
 base::RepeatingCallback<void(AllowedPermissions)> WhatTheUserAllows(
     content::RenderFrameHost& frame);
 
-// Why the shell whose page `frame` is in may not do what `permission` allows,
-// asked at each use, or nullopt when it may. Logged too. As ShellPackageOf,
-// only for a frame of the shell's origin, on the UI thread.
+// Why the shell whose page `frame` is in may not do what `use` needs, asked at
+// each use, or nullopt when it may. Logged too. As ShellPackageOf, only for a
+// frame of the shell's origin, on the UI thread.
 std::optional<std::string> WhyTheShellMayNot(content::RenderFrameHost& frame,
-                                             wire::Permission permission);
+                                             const PermissionUse& use);
 
 // Whether WhyTheShellMayNot has no reason.
-bool ShellMay(content::RenderFrameHost& frame, wire::Permission permission);
+bool ShellMay(content::RenderFrameHost& frame, const PermissionUse& use);
 
 // ShellMay for the document in `frame`, for as long as it is there. False
 // after.
-base::RepeatingCallback<bool(wire::Permission)> WhatTheShellMayDo(
+base::RepeatingCallback<bool(const PermissionUse&)> WhatTheShellMayDo(
     content::RenderFrameHost& frame);
 
 // ShellMay for what a shell page is told without asking, such as the
 // downloads. A shell that lists no such permission may never want it, so this
 // is no error.
-bool ShellIsTold(content::RenderFrameHost& frame, wire::Permission permission);
+bool ShellIsTold(content::RenderFrameHost& frame, const PermissionUse& use);
 
 // Whether a page may read the user's files at domicile://home/, for
 // ShellURLLoaderFactory: the frame its loads come from, or the one that

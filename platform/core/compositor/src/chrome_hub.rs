@@ -233,6 +233,7 @@ pub fn tell_what_it_may_use(writer: &Mutex<UnixStream>, shell: &Shell) {
     let mut writer = writer.lock().unwrap();
     let line = to_line(&HostMessage::ShellPermissions {
         allowed: shell.allowed(),
+        sites: shell.allowed_on_sites(),
     });
     // A failed write means the page is gone, as its reader hears.
     let _ = writer.write_all(line.as_bytes());
@@ -881,6 +882,7 @@ mod tests {
                     name: None,
                     bundled: true,
                     permissions: Some(permissions),
+                    sites: Vec::new(),
                     reasons: Default::default(),
                 }),
                 hub.shell_permissions.clone(),

@@ -144,6 +144,8 @@ bool Read(const base::Value& value, ShellQuestion& out, Path& at);
 bool ReadFields(const base::DictValue& dict, HostLineAskAboutShell& out, Path& at);
 bool Named(std::string_view name, Permission& out);
 bool Read(const base::Value& value, Permission& out, Path& at);
+bool ReadFields(const base::DictValue& dict, ListedSite& out, Path& at);
+bool Read(const base::Value& value, ListedSite& out, Path& at);
 bool ReadFields(const base::DictValue& dict, HostLineShellPermissions& out, Path& at);
 bool ReadFields(const base::DictValue& dict, DragItem& out, Path& at);
 bool Read(const base::Value& value, DragItem& out, Path& at);
@@ -815,10 +817,6 @@ bool Named(std::string_view name, Permission& out) {
     out = Permission::kBrowser;
     return true;
   }
-  if (name == "read-pages") {
-    out = Permission::kReadPages;
-    return true;
-  }
   if (name == "signed-in-pages") {
     out = Permission::kSignedInPages;
     return true;
@@ -860,8 +858,22 @@ bool Read(const base::Value& value, Permission& out, Path& at) {
              {"is `", *name, "`, which names no Permission"}));
 }
 
+bool Read(const base::Value& value, ListedSite& out, Path& at) {
+  const base::DictValue* dict = value.GetIfDict();
+  if (!dict) {
+    return at.Fail("is not an object");
+  }
+  return ReadFields(*dict, out, at);
+}
+
+bool ReadFields(const base::DictValue& dict, ListedSite& out, Path& at) {
+  return Optional(dict, "reason", out.reason, at) &&
+         Required(dict, "site", out.site, at);
+}
+
 bool ReadFields(const base::DictValue& dict, HostLineShellPermissions& out, Path& at) {
-  return Optional(dict, "allowed", out.allowed, at);
+  return Optional(dict, "allowed", out.allowed, at) &&
+         Optional(dict, "sites", out.sites, at);
 }
 
 bool Read(const base::Value& value, DragItem& out, Path& at) {
@@ -1824,8 +1836,6 @@ std::string_view NameOf(Permission value) {
       return "fill-logins";
     case Permission::kBrowser:
       return "browser";
-    case Permission::kReadPages:
-      return "read-pages";
     case Permission::kSignedInPages:
       return "signed-in-pages";
     case Permission::kExtensions:

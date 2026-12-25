@@ -32,9 +32,9 @@ enum class ShellFiles {
 //
 // Seeded from `--domicile-shell-root`, `--domicile-shell-module`,
 // `--domicile-shell-dev-server`, `--domicile-shell-origins`,
-// `--domicile-shell-package` and `--domicile-shell-permissions`, and
-// mutable so `domicile load-shell` can switch shells without restarting the
-// engine, which would close every window. See
+// `--domicile-shell-package`, `--domicile-shell-permissions` and
+// `--domicile-shell-sites`, and mutable so `domicile load-shell` can switch
+// shells without restarting the engine, which would close every window. See
 // docs/architecture/THE-DOMICILE-BINARY.md#the-engine-command-socket.
 //
 // Not thread-safe: read and write it only on the UI thread.

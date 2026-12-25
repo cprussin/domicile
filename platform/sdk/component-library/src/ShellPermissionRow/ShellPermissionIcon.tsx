@@ -10,7 +10,6 @@ import { ClipboardTextIcon } from "@phosphor-icons/react/dist/ssr/ClipboardText"
 import { CoffeeIcon } from "@phosphor-icons/react/dist/ssr/Coffee";
 import { CommandIcon } from "@phosphor-icons/react/dist/ssr/Command";
 import { CpuIcon } from "@phosphor-icons/react/dist/ssr/Cpu";
-import { CursorClickIcon } from "@phosphor-icons/react/dist/ssr/CursorClick";
 import { DownloadSimpleIcon } from "@phosphor-icons/react/dist/ssr/DownloadSimple";
 import { FileMagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/FileMagnifyingGlass";
 import { FolderOpenIcon } from "@phosphor-icons/react/dist/ssr/FolderOpen";
@@ -80,7 +79,6 @@ const ICONS: Readonly<Record<Permission, Icon>> = {
   notify: BellIcon,
   "plain-keys": CommandIcon,
   programs: TerminalIcon,
-  "read-pages": CursorClickIcon,
   screen: MonitorPlayIcon,
   "screen-keyboard": KeyboardIcon,
   "search-files": FileMagnifyingGlassIcon,

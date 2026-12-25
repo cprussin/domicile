@@ -436,7 +436,6 @@ export const permission2Schema = z.enum([
   "dictation",
   "fill-logins",
   "browser",
-  "read-pages",
   "signed-in-pages",
   "extensions",
   "downloads",
@@ -450,6 +449,10 @@ export const permission2Schema = z.enum([
 export const permissionSwitchSchema = z.object({
   allowed: z.boolean(),
   permission: permission2Schema,
+  site: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
 });
 
 /**

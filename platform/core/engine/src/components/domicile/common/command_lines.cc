@@ -108,6 +108,8 @@ bool Read(const base::Value& value, bool& out, Path& at) {
   return at.Fail("is not true or false");
 }
 
+bool ReadFields(const base::DictValue& dict, ListedSite& out, Path& at);
+bool Read(const base::Value& value, ListedSite& out, Path& at);
 bool ReadFields(const base::DictValue& dict, Package& out, Path& at);
 bool Read(const base::Value& value, Package& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandLoadShell& out, Path& at);
@@ -361,6 +363,19 @@ bool Defaulted(const base::DictValue& dict,
   return Read(*value, out, at);
 }
 
+bool Read(const base::Value& value, ListedSite& out, Path& at) {
+  const base::DictValue* dict = value.GetIfDict();
+  if (!dict) {
+    return at.Fail("is not an object");
+  }
+  return ReadFields(*dict, out, at);
+}
+
+bool ReadFields(const base::DictValue& dict, ListedSite& out, Path& at) {
+  return Optional(dict, "reason", out.reason, at) &&
+         Required(dict, "site", out.site, at);
+}
+
 bool Read(const base::Value& value, Package& out, Path& at) {
   const base::DictValue* dict = value.GetIfDict();
   if (!dict) {
@@ -373,6 +388,7 @@ bool ReadFields(const base::DictValue& dict, Package& out, Path& at) {
   return Optional(dict, "bundled", out.bundled, at) &&
          Optional(dict, "name", out.name, at) &&
          Optional(dict, "permissions", out.permissions, at) &&
+         Optional(dict, "sites", out.sites, at) &&
          Required(dict, "spec", out.spec, at);
 }
 

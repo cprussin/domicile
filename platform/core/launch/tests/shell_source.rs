@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use domicile_control::shell_origin::ShellOrigin;
 use domicile_launch::shell_path::{Shell, ShellFiles, ShellPathError};
 use domicile_launch::shell_source::{imports_a_package, shell_source, ShellSource};
-use domicile_protocol::{Permission, ShellPackage};
+use domicile_protocol::{ListedSite, Permission, ShellPackage, Site};
 
 const HERE: &str = "/home/me/desk";
 
@@ -413,6 +413,7 @@ fn a_module_has_the_permissions_the_nearest_package_json_lists() {
         name: None,
         bundled: false,
         permissions,
+        sites: Vec::new(),
         reasons: Default::default(),
     };
     assert_eq!(
@@ -439,6 +440,27 @@ fn a_module_has_the_permissions_the_nearest_package_json_lists() {
         ShellPackage {
             reasons: [(Permission::Screen, "For the Record button".to_string())].into(),
             ..of_the_desk(Some(vec![Permission::Screen]))
+        }
+    );
+    let site = |reason: Option<&str>| ListedSite {
+        site: Site::try_from("https://mail.example.com".to_string()).expect("a site"),
+        reason: reason.map(str::to_string),
+    };
+    assert_eq!(
+        package(&[
+            module,
+            listing(
+                r#"{"domicile":{
+                    "permissions":[],
+                    "sites":{"https://mail.example.com":{
+                        "reason":"For the unread count"
+                    }}
+                }}"#
+            )
+        ]),
+        ShellPackage {
+            sites: vec![site(Some("For the unread count"))],
+            ..of_the_desk(Some(Vec::new()))
         }
     );
     assert_eq!(
@@ -468,6 +490,30 @@ fn a_module_has_the_permissions_the_nearest_package_json_lists() {
         package(&[module]),
         ShellPackage::unlisted("/home/me/desk/dist/shell.js")
     );
+}
+
+#[test]
+fn a_package_json_that_lists_a_site_wrongly_is_refused() {
+    for sites in [
+        r#"{"https://*.example.com":{}}"#,
+        r#"{"https://mail.example.com":{"permissions":["screen"]}}"#,
+        r#"["https://mail.example.com"]"#,
+    ] {
+        let refused = source(
+            "./shell.js",
+            &[
+                (
+                    "/home/me/desk/package.json",
+                    &format!(r#"{{"domicile":{{"sites":{sites}}}}}"#),
+                ),
+                ("/home/me/desk/shell.js", "export const Shell = () => {};"),
+            ],
+        );
+        assert!(
+            matches!(&refused, Err(ShellPathError::Manifest { .. })),
+            "{sites}: {refused:?}"
+        );
+    }
 }
 
 #[test]

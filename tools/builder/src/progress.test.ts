@@ -20,12 +20,13 @@ describe("line", () => {
             name: "harbor",
             permissions: ["sound"],
             reasons: { sound: "For the volume keys" },
+            sites: [],
             spec: "my-shell",
           },
         }),
       ),
     ).toBe(
-      '{"cached":true,"module":"shell.js","origins":["https://api.example.com"],"package":{"name":"harbor","permissions":["sound"],"reasons":{"sound":"For the volume keys"},"spec":"my-shell"},"root":"/c/k","step":"built"}',
+      '{"cached":true,"module":"shell.js","origins":["https://api.example.com"],"package":{"name":"harbor","permissions":["sound"],"reasons":{"sound":"For the volume keys"},"sites":[],"spec":"my-shell"},"root":"/c/k","step":"built"}',
     );
     expect(line(Step.Evaluated("/c/k.json", true, false))).toBe(
       '{"cached":false,"config":"/c/k.json","shell":true,"step":"evaluated"}',
@@ -39,13 +40,14 @@ describe("line", () => {
             name: undefined,
             permissions: undefined,
             reasons: {},
+            sites: [],
             spec: "/desk",
           },
           socket: "/run/d.sock",
         }),
       ),
     ).toBe(
-      '{"module":"domicile-dev-shell.js","origins":[],"package":{"reasons":{},"spec":"/desk"},"socket":"/run/d.sock","step":"serving"}',
+      '{"module":"domicile-dev-shell.js","origins":[],"package":{"reasons":{},"sites":[],"spec":"/desk"},"socket":"/run/d.sock","step":"serving"}',
     );
     expect(line(Step.Installed("oak", "1.0.0", undefined))).toBe(
       '{"name":"oak","step":"installed","version":"1.0.0"}',
