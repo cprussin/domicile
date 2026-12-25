@@ -20,7 +20,10 @@ export const Shape = {
     area,
     kind: ShapeKind.Cover as const,
   }),
-  /** Text with its top left corner at `at`. */
+  /**
+   * Text with its baseline starting at `at`. SVG and canvas measure a font's
+   * top differently, but agree on its baseline.
+   */
   Label: (at: Point, text: string, color: string, size: number) => ({
     at,
     color,
@@ -49,6 +52,9 @@ export const HALO = "rgb(0 0 0 / 60%)";
 /** The font of text marks, `size` pixels tall. */
 export const labelFont = (size: number): string =>
   `600 ${String(size)}px sans-serif`;
+
+/** How far a text mark's baseline is below its top, as a share of its size. */
+const ASCENT = 0.95;
 
 /** The width of the halo under text `size` pixels tall. */
 export const haloWidth = (size: number): number => size / 5;
@@ -99,7 +105,14 @@ export const shapesOf = (mark: Mark): readonly Shape[] => {
         ),
       ];
     case MarkKind.Text:
-      return [Shape.Label(mark.at, mark.text, mark.color, mark.size)];
+      return [
+        Shape.Label(
+          [mark.at[0], mark.at[1] + mark.size * ASCENT],
+          mark.text,
+          mark.color,
+          mark.size,
+        ),
+      ];
     case MarkKind.Hide:
       return [Shape.Cover(between(mark.from, mark.to))];
   }

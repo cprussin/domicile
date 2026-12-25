@@ -226,7 +226,6 @@ const drawing = (shape: Shape, id: string): ReactNode => {
     case ShapeKind.Label:
       return (
         <text
-          dominantBaseline="text-before-edge"
           fill={shape.color}
           fontFamily="sans-serif"
           fontSize={shape.size}

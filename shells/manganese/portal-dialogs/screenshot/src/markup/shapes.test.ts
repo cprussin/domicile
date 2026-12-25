@@ -51,7 +51,7 @@ describe(shapesOf, () => {
 
   it("draws text and a hidden area as themselves", () => {
     expect(shapesOf(Mark.Text([1, 2], "here", RED, 20))).toStrictEqual([
-      Shape.Label([1, 2], "here", RED, 20),
+      Shape.Label([1, 21], "here", RED, 20),
     ]);
     expect(shapesOf(Mark.Hide([5, 6], [1, 2]))).toStrictEqual([
       Shape.Cover({ height: 4, width: 4, x: 1, y: 2 }),
