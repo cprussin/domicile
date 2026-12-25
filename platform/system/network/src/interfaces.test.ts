@@ -4,7 +4,7 @@ import { Err, Ok } from "@cprussin/option-result";
 import type { Ran, SystemError } from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 
-import { ETHERNET, fakeSysfs, VIRTUAL, WIFI } from "./fake-sysfs";
+import { ETHERNET, fakeSysfs, MODEM, VIRTUAL, WIFI } from "./fake-sysfs";
 import type { NetworkInterface } from "./interfaces";
 import {
   InterfaceKind,
@@ -116,6 +116,14 @@ describe(readInterfaces, () => {
     expect(
       okOf(await readInterfaces(system)).map(({ name }) => name),
     ).toStrictEqual(["enp0s31f6"]);
+  });
+
+  it("leaves out a cellular modem, which is no cable port", async () => {
+    const { domicile: system } = fakeSysfs({ wlan0: WIFI, wwan0: MODEM });
+
+    expect(
+      okOf(await readInterfaces(system)).map(({ name }) => name),
+    ).toStrictEqual(["wlan0"]);
   });
 
   it("fails when the kernel cannot be read", async () => {
