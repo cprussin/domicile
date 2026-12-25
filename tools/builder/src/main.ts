@@ -32,7 +32,7 @@ import { parseArgs } from "node:util";
 
 import { reasonFor } from "./failure";
 import { foundIn, keyWith, listOf } from "./found-files";
-import type { ReadFile } from "./graph";
+import type { FindFile, ReadFile } from "./graph";
 import { importGraph, mergedGraph } from "./graph";
 import { onceItReads } from "./once-it-reads";
 import {
@@ -50,6 +50,7 @@ import {
   listedPackages,
   manganeseIn,
   missingPackages,
+  namesPackage,
   parseManifest,
   projectOf,
   settingsOf,
@@ -127,13 +128,14 @@ const prepared = (
   entry: string,
   installer?: string,
   read: ReadFile = readFile,
+  find?: FindFile,
 ) => {
   say(Step.Resolving());
   const project = projectOf(entry, existsSync);
   const config = viteConfigOf(project, existsSync);
   const graph = mergedGraph(
     [entry, ...(config === undefined ? [] : [config])].map((file) =>
-      importGraph(file, read, project),
+      importGraph(file, read, project, find),
     ),
   );
   const manifest = manifestOf(project, read);
@@ -358,7 +360,7 @@ const evaluateConfig = async (
   domicile: string,
   cache: string,
 ): Promise<void> => {
-  const read = prepared(config);
+  const read = prepared(config, undefined, readFile, aliasedFile);
   const out = path.join(cache, "configs", `${keyOf(read, domicile)}.json`);
   if (readFile(out) === undefined) {
     installed(read);
@@ -368,6 +370,40 @@ const evaluateConfig = async (
     say(Step.Evaluated(out, false));
   } else {
     say(Step.Evaluated(out, true));
+  }
+};
+
+/**
+ * The file Bun resolves `specifier` to from `directory`, if it can't name a
+ * package: `.`, or an alias in `tsconfig.json` or `package.json`. A file in
+ * `node_modules` is left out, as the lockfile covers it.
+ */
+const aliasedFile: FindFile = (specifier, directory) => {
+  const file = namesPackage(specifier)
+    ? undefined
+    : resolvedFrom(directory, specifier);
+  // Bun resolves a built-in module, such as `node:fs`, to its name.
+  return file === undefined ||
+    !path.isAbsolute(file) ||
+    file.includes("/node_modules/")
+    ? undefined
+    : file;
+};
+
+/** What `specifier` resolves to, or `undefined` if nothing. */
+const resolvedFrom = (
+  directory: string,
+  specifier: string,
+): string | undefined => {
+  try {
+    return Bun.resolveSync(specifier, directory);
+  } catch (error) {
+    // The bundler says so, if it doesn't resolve it either.
+    if (error instanceof Error && error.name === "ResolveMessage") {
+      return undefined;
+    } else {
+      throw error;
+    }
   }
 };
 

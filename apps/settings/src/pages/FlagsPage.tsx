@@ -1,8 +1,8 @@
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { EmptyState } from "@domicile-desktop/sdk-component-library/EmptyState";
-import { Input } from "@domicile-desktop/sdk-component-library/Input";
 import { ModalDialog } from "@domicile-desktop/sdk-component-library/ModalDialog";
 import { RowGroup } from "@domicile-desktop/sdk-component-library/RowGroup";
+import { SearchField } from "@domicile-desktop/sdk-component-library/SearchField";
 import { Select } from "@domicile-desktop/sdk-component-library/Select";
 import { ToggleGroup } from "@domicile-desktop/sdk-component-library/ToggleGroup";
 import { FlagIcon } from "@phosphor-icons/react/dist/ssr/Flag";
@@ -192,16 +192,13 @@ const Flags = ({ flags, linked, onChoose }: FlagsProps) => {
   const shown = inList(list);
   return (
     <RowGroup>
-      <Input
-        aria-label="Search flags"
-        onChange={(event) => {
-          setSearch(event.target.value);
+      <SearchField
+        label="Search flags"
+        onSearch={(typed) => {
+          setSearch(typed);
           setLength(PAGE_LENGTH);
         }}
-        placeholder="Search flags"
-        size="sm"
-        type="search"
-        value={search}
+        search={search}
       />
       <ToggleGroup
         label="Show"
@@ -221,11 +218,11 @@ const Flags = ({ flags, linked, onChoose }: FlagsProps) => {
       {shown.length === 0 ? (
         <NoFlags list={list} searched={search.trim() !== ""} />
       ) : (
-        <div>
-          {shown.slice(0, length).map((flag) => (
+        shown
+          .slice(0, length)
+          .map((flag) => (
             <FlagRow flag={flag} key={flag.id} onChoose={onChoose} />
-          ))}
-        </div>
+          ))
       )}
       {shown.length > length && (
         <Button

@@ -144,6 +144,27 @@ describe("importGraph", () => {
     expect([...packages]).toEqual([]);
   });
 
+  it("follows an import `find` answers with a file, and names the package otherwise", () => {
+    const { files, packages } = importGraph(
+      "/desk/domicile.ts",
+      disk({
+        "/desk/domicile.ts": `import "@/parts/idle"; import "zod";`,
+        "/desk/parts/idle.ts": `import "@/parts/idle"; import "./screen";`,
+        "/desk/parts/screen.ts": "0",
+      }),
+      "/desk",
+      (specifier) =>
+        specifier === "@/parts/idle" ? "/desk/parts/idle.ts" : undefined,
+    );
+
+    expect([...files.keys()].sort()).toEqual([
+      "/desk/domicile.ts",
+      "/desk/parts/idle.ts",
+      "/desk/parts/screen.ts",
+    ]);
+    expect([...packages]).toEqual(["zod"]);
+  });
+
   it("says where a file doesn't parse", () => {
     expect(() =>
       importGraph(

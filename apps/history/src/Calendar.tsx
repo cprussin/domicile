@@ -147,11 +147,11 @@ const weekdayStyles = css({ color: "muted", paddingBlock: 1 });
 
 const dayStyles = css({
   _disabled: { cursor: "default", opacity: 0.4 },
-  _enabled: { _hover: { backgroundColor: "fillHover" } },
   _focusVisible: {
     outline: "{spacing.0.5} solid {colors.accent}",
     outlineOffset: -0.5,
   },
+  "&:enabled:not([aria-pressed=true]):hover": { backgroundColor: "fillHover" },
   "&[aria-current=date]": { color: "accent", fontWeight: "semibold" },
   "&[aria-pressed=true]": {
     backgroundColor: "accent",

@@ -5,7 +5,13 @@ import { Asked } from "./asked";
 import type { Audio, Meter as MeterType } from "./audio";
 import { Meter } from "./audio";
 import { AudioError } from "./audio-error";
-import { FILTERED_LIST, INFO, LIST } from "./pactl.fixture";
+import {
+  FILTERED_LIST,
+  INFO,
+  LIST,
+  NAMES,
+  UNNAMED_LIST,
+} from "./pactl.fixture";
 import type { Timing } from "./sound-server";
 import { soundServer } from "./sound-server";
 import type { Answer } from "./system.fixture";
@@ -132,6 +138,31 @@ describe("watch", () => {
     await settle();
 
     expect(system.spawned[0]?.killed).toStrictEqual([undefined]);
+  });
+
+  it("keeps the names it read while pactl's plain output is refused", async () => {
+    const locked = { now: false };
+    const { sound, system } = server((argv) => {
+      if (argv.join(" ") === "pactl list") {
+        return locked.now ? { code: 1, stdout: "" } : { stdout: NAMES };
+      } else {
+        return argv.at(-1) === "list" ? { stdout: UNNAMED_LIST } : pactl(argv);
+      }
+    });
+    const heard: Audio[] = [];
+    const stop = sound.watch((audio) => {
+      heard.push(audio);
+    });
+    await until(() => heard.length === 1);
+    locked.now = true;
+    system.spawned[0]?.print(`{"index":1,"event":"change","on":"sink"}\n`);
+    await until(() => heard.length === 2);
+    stop();
+
+    expect(heard.map(({ outputs }) => outputs[0]?.description)).toStrictEqual([
+      "Audio interne Stéréo analogique",
+      "Audio interne Stéréo analogique",
+    ]);
   });
 
   it("subscribes again when the subscription ends", async () => {
@@ -397,7 +428,7 @@ describe("meters", () => {
 
   const wanted = (entries: [string, MeterType][]) => new Map(entries);
 
-  it("records each with parec, as mono floats named as this library's", async () => {
+  it("records each with parec, as mono floats named as this library's monitor", async () => {
     const { meters, system } = metering();
 
     meters.meter(
@@ -416,6 +447,7 @@ describe("meters", () => {
       "--rate=1000",
       "--latency-msec=30",
       "--property=application.id=com.domicile_desktop.meter",
+      "--property=stream.monitor=true",
     ];
     expect(system.spawned.map(({ argv, options }) => [argv, options])).toEqual([
       [["parec", "--device=mic", ...common], C],

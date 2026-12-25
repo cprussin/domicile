@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { siteCookie } from "./cookies.fixture.ts";
 import { NETWORK } from "./network.fixture.ts";
 import type { PermissionMessage } from "./permissions.ts";
 import { createPermissions } from "./permissions.ts";
@@ -445,6 +446,28 @@ describe(createSessions, () => {
     }
   });
 
+  it("refuses a proxy it would not use", async () => {
+    const session = setUp().sessions.defaultSession;
+
+    for (const direct of [
+      {},
+      { mode: "direct" },
+      { mode: "system", proxyRules: "a.test:8080" },
+      { proxyRules: "" },
+      { proxyRules: "direct://" },
+    ] as const) {
+      await expect(session.setProxy(direct)).resolves.toBeUndefined();
+    }
+    for (const proxied of [
+      { proxyRules: "socks5://127.0.0.1:9050" },
+      { mode: "fixed_servers", proxyRules: "a.test:8080" },
+      { pacScript: "https://a.test/proxy.pac" },
+      { mode: "pac_script", pacScript: "https://a.test/proxy.pac" },
+    ] as const) {
+      await expect(session.setProxy(proxied)).rejects.toThrow("no proxy");
+    }
+  });
+
   it("gives each session its own webRequest", () => {
     const { sent, sessions } = setUp();
     const { webRequest } = sessions.fromPartition("persist:a");
@@ -514,12 +537,19 @@ describe(createSessions, () => {
   describe("fetch", () => {
     /** Sessions whose engine keeps a cookie only for the site of its URL. */
     const keeping = (site: string) => {
-      const kept: unknown[] = [];
+      const kept: [name: string | undefined, url: string][] = [];
       const calls: ReturnType<typeof createSessionCalls> = createSessionCalls(
         (message) => {
           const { call } = message;
           if (message.method === "cookies_get") {
-            calls.hear({ call, result: [], type: "session_result" });
+            const { hostname } = new URL(message.filter?.url ?? "");
+            calls.hear({
+              call,
+              result: kept
+                .filter(([, url]) => new URL(url).hostname === hostname)
+                .map(([name = ""]) => siteCookie(name, hostname)),
+              type: "session_result",
+            });
           } else if (message.method === "cookies_set") {
             const { domain, name, url } = message.details;
             if (domain === undefined || domain === site) {
@@ -561,7 +591,9 @@ describe(createSessions, () => {
         fetch: ({ url }) =>
           new URL(url).hostname === "localhost"
             ? Response.redirect(`http://127.0.0.1:${new URL(url).port}/end`)
-            : new Response("hi", { headers: { "set-cookie": "a=1" } }),
+            : new Response("hi", {
+                headers: { "set-cookie": "a=1; SameSite=None; Secure" },
+              }),
         port: 0,
       });
       const { kept, session } = keeping("127.0.0.1");
@@ -569,6 +601,77 @@ describe(createSessions, () => {
       await session.fetch(`http://localhost:${server.port}/`);
 
       expect(kept).toEqual([["a", `http://127.0.0.1:${server.port}/end`]]);
+    });
+
+    /** Redirects `/in` home with a cookie, and `/again` with the request as it was. */
+    const signIn = () => {
+      const home: unknown[] = [];
+      const server = Bun.serve({
+        fetch: async (request) => {
+          const { pathname } = new URL(request.url);
+          if (pathname === "/") {
+            home.push([
+              request.method,
+              request.headers.get("cookie"),
+              await request.text(),
+            ]);
+            return new Response("home");
+          } else {
+            return new Response(null, {
+              headers: { location: "/", "set-cookie": "sid=1" },
+              status: pathname === "/in" ? 302 : 307,
+            });
+          }
+        },
+        port: 0,
+      });
+      return { home, server, url: `http://localhost:${server.port}` };
+    };
+
+    it("keeps the cookie a sign-in's redirect sets, and sends it on", async () => {
+      const { home, server, url } = signIn();
+      using _server = server;
+      const { kept, session } = keeping("localhost");
+
+      const response = await session.fetch(`${url}/in`, {
+        body: "me",
+        method: "POST",
+      });
+
+      expect(await response.text()).toBe("home");
+      expect(kept).toEqual([["sid", `${url}/in`]]);
+      expect(home).toEqual([["GET", "sid=1", ""]]);
+    });
+
+    it("sends the body again where a redirect asks, unless it was a stream", async () => {
+      const { home, server, url } = signIn();
+      using _server = server;
+      const { session } = keeping("localhost");
+
+      await session.fetch(`${url}/again`, { body: "me", method: "POST" });
+      expect(home).toEqual([["POST", "sid=1", "me"]]);
+
+      const streamed = {
+        body: new Response("me").body,
+        duplex: "half" as const,
+        method: "POST",
+      };
+      await expect(session.fetch(`${url}/again`, streamed)).rejects.toThrow(
+        "redirects a streamed body",
+      );
+    });
+
+    it("leaves redirects to an app that asks for them", async () => {
+      const { home, server, url } = signIn();
+      using _server = server;
+      const { session } = keeping("localhost");
+
+      const { status } = await session.fetch(`${url}/in`, {
+        redirect: "manual",
+      });
+
+      expect(status).toBe(302);
+      expect(home).toEqual([]);
     });
   });
 });

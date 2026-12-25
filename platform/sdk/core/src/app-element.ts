@@ -122,6 +122,12 @@ declare global {
      */
     appId: string;
     /**
+     * The synced frame of the window to show, `DomicileWindow.frame`. Reflects
+     * the `frame` attribute; without one the element shows the window's newest
+     * frame.
+     */
+    frame: number;
+    /**
      * Whether the user is resizing the window with the pointer. Reflects the
      * `resizing` attribute. While set, each new box shows without waiting for
      * the client to draw at it; clearing it waits once for the final size.

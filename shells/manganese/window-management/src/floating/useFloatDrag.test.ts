@@ -52,7 +52,7 @@ const dragging = (resizes = false) => {
   const calls = {
     onDrop: mock(() => undefined),
     onGrab: mock(() => undefined),
-    onMove: mock(() => undefined),
+    onMove: mock((_x: number, _y: number) => undefined),
     onPull: mock(() => undefined),
     onResize: mock(() => undefined),
   };
@@ -228,6 +228,29 @@ describe("useFloatDrag", () => {
   });
 
   describe("ending a drag", () => {
+    it("goes on past another finger's moves and release", () => {
+      const { calls, grab } = dragging();
+      grab();
+      act(() => {
+        fireEvent.pointerMove(document, {
+          buttons: 1,
+          clientX: 900,
+          clientY: 300,
+          pointerId: 2,
+        });
+        fireEvent.pointerUp(document, { pointerId: 2 });
+        fireEvent.pointerCancel(document, { pointerId: 2 });
+      });
+      expect(calls.onMove).not.toHaveBeenCalled();
+      expect(calls.onDrop).not.toHaveBeenCalled();
+      act(() => {
+        moveTo(70, 30);
+        release();
+      });
+      expect(calls.onMove.mock.calls).toEqual([[80, 50]]);
+      expect(calls.onDrop).toHaveBeenCalledTimes(1);
+    });
+
     it("drops a drag that moved", () => {
       const { calls, grab } = dragging();
       grab();

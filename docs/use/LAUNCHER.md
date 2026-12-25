@@ -59,13 +59,14 @@ leaves out**.
 <!-- tab: Config file -->
 
 ```json
-{ "files": { "omit": ["**/.*", "node_modules", "Scratch/**"] } }
+{ "files": { "omit": ["**/.*", "**/node_modules", "Scratch/**"] } }
 ```
 
 <!-- /tabs -->
 
-- Patterns are relative to your home folder, as in a `.gitignore`: `*` stays
-  within a folder, `**` crosses folders, and `!` puts something back.
+- Patterns start at your home folder: `*` stays within a folder, `**` crosses
+  folders, and `!` puts something back. `node_modules` alone is only the one in
+  your home folder; `**/node_modules` is every one.
 - Setting the list replaces the default, `**/.*`, which hides hidden files.
   Keep it in your list to keep them hidden.
 
@@ -74,6 +75,8 @@ leaves out**.
 In a [config module](CONFIGURE.md#a-config-module):
 
 ```tsx
+import { runManganese } from "@domicile-desktop/manganese";
+
 export const Shell = runManganese({
   applications: {
     omit: ["htop.desktop"],

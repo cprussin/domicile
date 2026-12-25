@@ -3,7 +3,10 @@
 import { AddressBar } from "@domicile-desktop/manganese-browser/AddressBar";
 import { AppAddress } from "@domicile-desktop/manganese-browser/AppAddress";
 import { AppMenuBar } from "@domicile-desktop/manganese-browser/AppMenuBar";
-import { AppPopupMenu } from "@domicile-desktop/manganese-browser/AppPopupMenu";
+import {
+  AgentAppPopupMenu,
+  AppPopupMenu,
+} from "@domicile-desktop/manganese-browser/AppPopupMenu";
 import {
   leftOrigin,
   siteOf,
@@ -15,13 +18,20 @@ import {
 import { FindBar } from "@domicile-desktop/manganese-browser/FindBar";
 import { LinkTarget } from "@domicile-desktop/manganese-browser/LinkTarget";
 import { mediaDeviceChoiceFor } from "@domicile-desktop/manganese-browser/media-devices";
-import { PageMenu } from "@domicile-desktop/manganese-browser/PageMenu";
+import {
+  AgentPageMenu,
+  PageMenu,
+} from "@domicile-desktop/manganese-browser/PageMenu";
 import { PagePicker } from "@domicile-desktop/manganese-browser/PagePicker";
 import { PagePopup } from "@domicile-desktop/manganese-browser/PagePopup";
 import { PageProblem } from "@domicile-desktop/manganese-browser/PageProblem";
 import { PageTooltip } from "@domicile-desktop/manganese-browser/PageTooltip";
 import { PageViews } from "@domicile-desktop/manganese-browser/PageViews";
 import { pageHistoryFor } from "@domicile-desktop/manganese-browser/page-history";
+import type {
+  PageContext,
+  PageMenuItem,
+} from "@domicile-desktop/manganese-browser/page-menu";
 import {
   choosePageCommand,
   pageMenuFor,
@@ -40,6 +50,10 @@ import { useFileRequest } from "@domicile-desktop/manganese-browser/useFileReque
 import { useHistoryAvailability } from "@domicile-desktop/manganese-browser/useHistoryAvailability";
 import { useLoading } from "@domicile-desktop/manganese-browser/useLoading";
 import { useLoadProgress } from "@domicile-desktop/manganese-browser/useLoadProgress";
+import {
+  MenuOpener,
+  useMenuOpener,
+} from "@domicile-desktop/manganese-browser/useMenuOpener";
 import { usePageDescription } from "@domicile-desktop/manganese-browser/usePageDescription";
 import { usePageFullscreen } from "@domicile-desktop/manganese-browser/usePageFullscreen";
 import { usePageIcon } from "@domicile-desktop/manganese-browser/usePageIcon";
@@ -96,6 +110,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -178,6 +193,8 @@ type Props = {
   tab?: Rect | undefined;
   /** Whether this window is fullscreen, which removes its edge and corners. */
   fullscreen: boolean;
+  /** Whether an agent's seat holds this window, rather than the user. */
+  heldByAnAgent?: boolean | undefined;
   /** Lists a directory for the file picker. */
   folders?: typeof desktopFolders;
   /**
@@ -300,6 +317,7 @@ export const BrowserWindow = ({
   focused,
   frame,
   fullscreen,
+  heldByAnAgent = false,
   isPrivate = false,
   folders: foldersOf = desktopFolders,
   motion,
@@ -415,6 +433,8 @@ export const BrowserWindow = ({
   const [addressBox, setAddressBox] = useState<HTMLInputElement | null>(null);
   // The context menu the page asked for. The engine draws none.
   const [menu, dismissMenu] = usePageMenu(view);
+  const whoseWindow = { focused, heldByAnAgent };
+  const menuOpener = useMenuOpener(menu, whoseWindow, dismissMenu);
   // The page's site's permissions, and the request it is waiting on. The
   // engine draws no prompt; the address bar's site permissions panel does, or
   // this window over the page when it has no address bar.
@@ -428,6 +448,9 @@ export const BrowserWindow = ({
     [view],
   );
   const permissionRequest = usePermissionRequest(view);
+  // The address bar's panel while it asks that request. It leaves the keyboard
+  // where the user types, and is focused only as the window gets it.
+  const [permissionBox, setPermissionBox] = useState<HTMLElement | null>(null);
   // The device the page asked for. The engine draws no chooser; this window
   // asks over the page, address bar or not.
   const deviceRequest = useDeviceRequest(view);
@@ -440,6 +463,7 @@ export const BrowserWindow = ({
   const appBox = useAppMessageBox(domicile, window);
   // A popup menu the app opened (`Menu.popup`), such as its menu button's.
   const appPopup = useAppPopupMenu(domicile, window);
+  const popupOpener = useMenuOpener(appPopup, whoseWindow, appPopup?.putAway);
   const [appBoxButton, setAppBoxButton] = useState<HTMLElement | null>(null);
   // The link for an application the page opened, the application that opens
   // it, and the button to focus. The engine draws no dialog.
@@ -463,7 +487,9 @@ export const BrowserWindow = ({
   const pagePicker = usePickerRequest(view);
   const [pagePickerBox, setPagePickerBox] = useState<HTMLElement | null>(null);
   // Why the page shows nothing: a failed load or a crash, which the shell
-  // draws over the blank page; and its first answer, to focus.
+  // draws over the blank page; and its first answer, to focus. Not
+  // always a fault: Claude Desktop ends its window's page to save memory while
+  // its chat view covers it.
   const problem = usePageProblem(view);
   const [problemBox, setProblemBox] = useState<HTMLElement | null>(null);
   // Whether the user is picking elements of the page, and the note they write
@@ -482,18 +508,18 @@ export const BrowserWindow = ({
       setHideAt(undefined);
     }
   }
+  // What must be answered before anything else in the page.
+  const blocking =
+    pickerBox ?? appBoxButton ?? dialogBox ?? signInBox ?? promptBox;
   // What the page waits on, which takes the keyboard while it is open. So does
-  // the pick mode's note.
+  // the pick mode's note. The page's problem takes it only from the page: an
+  // app's view the user works in may cover the problem.
   const waiting =
-    pickerBox ??
-    appBoxButton ??
-    dialogBox ??
-    signInBox ??
-    promptBox ??
+    blocking ??
     identityBox ??
     appAskBox ??
     pagePickerBox ??
-    problemBox ??
+    (pageFocus === view ? problemBox : null) ??
     pickNote;
 
   // Focuses an element in this window without reporting it as a user reach.
@@ -563,7 +589,7 @@ export const BrowserWindow = ({
       const asked = ({ target }: Event) => {
         if (isWebView(target)) {
           setLastFocused(target);
-          if (holdsKeyboard) {
+          if (holdsKeyboard && !behindPanel) {
             focusOwn(target);
           }
           if (target === view) {
@@ -578,7 +604,7 @@ export const BrowserWindow = ({
         page.removeEventListener(WEBVIEW_FOCUS_REQUEST_EVENT, asked);
       };
     }
-  }, [focusOwn, holdsKeyboard, onFocusRequest, page, view]);
+  }, [behindPanel, focusOwn, holdsKeyboard, onFocusRequest, page, view]);
 
   // A page asking to stay is closing, perhaps behind a tab. Raise it so the
   // user sees the question, as Chrome switches to the tab.
@@ -736,7 +762,7 @@ export const BrowserWindow = ({
         const accelerated =
           menuBar === undefined
             ? undefined
-            : acceleratedBy(menuBar.entries, event);
+            : acceleratedBy(menuBar.shortcuts, event);
         const mnemonic =
           menuBar === undefined || !menuBar.visible
             ? undefined
@@ -786,23 +812,67 @@ export const BrowserWindow = ({
   // - Skips the page if focus is already in this window. Otherwise a click in
   //   the address bar would have its focus pulled into the page.
   // - Focuses the file picker or the page's dialog instead while one is open,
-  //   since the page is waiting on it.
-  useEffect(() => {
+  //   since the page is waiting on it. A failed load waits on nothing, so it
+  //   leaves an address being typed alone.
+  // - Focuses the site permissions panel while it asks, since focus going to
+  //   the page would shut it and dismiss the request.
+  const giveKeyboard = (
+    waiting: HTMLElement | null,
+    permissionBox: HTMLElement | null,
+  ) => {
     if (holdsKeyboard && pageFocus !== undefined) {
       domicile.windows.focusShell();
-      if (waiting !== null) {
+      const typesAddress =
+        addressBox !== null && addressBox === document.activeElement;
+      if (waiting !== null && !(waiting === problemBox && typesAddress)) {
         focusOwn(waiting);
       } else if (!holdsFocus(element.current)) {
-        focusOwn(pageFocus);
+        focusOwn(permissionBox ?? pageFocus);
       }
     }
-  }, [domicile, focusOwn, holdsKeyboard, pageFocus, waiting]);
+  };
+  // As the window gets the keyboard, or another of its pages does. Even behind
+  // a desktop panel: a page opened from an extension's popup shuts the popup.
+  const windowReached = useEffectEvent(() => {
+    giveKeyboard(waiting, permissionBox);
+  });
+  useEffect(() => {
+    if (holdsKeyboard && pageFocus !== undefined) {
+      windowReached();
+    }
+  }, [holdsKeyboard, pageFocus]);
+  // As what the page waits on changes, or its permissions panel comes or goes.
+  // Leaves the keyboard in a desktop panel, such as the launcher, until it
+  // closes.
+  const pageAsks = useEffectEvent(
+    (waiting: HTMLElement | null, permissionBox: HTMLElement | null) => {
+      if (!behindPanel) {
+        giveKeyboard(waiting, permissionBox);
+      }
+    },
+  );
+  useEffect(() => {
+    pageAsks(waiting, permissionBox);
+  }, [permissionBox, waiting]);
+  // As that panel closes, since the page may have taken the keyboard behind it.
+  // `useReclaimFocus` gives a page that waits on nothing its own back.
+  const panelClosed = useEffectEvent(() => {
+    if (waiting !== null) {
+      giveKeyboard(waiting, permissionBox);
+    }
+  });
+  useEffect(() => {
+    if (!behindPanel) {
+      panelClosed();
+    }
+  }, [behindPanel]);
 
   // Takes the keyboard back for the file picker or the page's dialog when the
   // waiting page takes focus. The PDF viewer refocuses its own button after
-  // asking where to save, and the keys would follow it into the page.
+  // asking where to save, and the keys would follow it into the page. Not
+  // behind a panel, where that is the engine's doing (see `onReach`).
   useEffect(() => {
-    if (view === null || waiting === null) {
+    if (view === null || waiting === null || behindPanel) {
       return undefined;
     } else {
       const reclaim = () => {
@@ -813,7 +883,7 @@ export const BrowserWindow = ({
         view.removeEventListener(WEBVIEW_GUEST_FOCUS_EVENT, reclaim);
       };
     }
-  }, [focusOwn, view, waiting]);
+  }, [behindPanel, focusOwn, view, waiting]);
 
   // Releases focus when the window loses it. The engine forwards keys from this
   // document to clients, but keys sent to a focused guest never reach the
@@ -829,7 +899,7 @@ export const BrowserWindow = ({
   // is open. Not behind a panel or the lock screen, whose keys must not reach
   // the page.
   useReclaimFocus<HTMLElement>(
-    waiting ?? pageFocus ?? null,
+    waiting ?? permissionBox ?? pageFocus ?? null,
     holdsKeyboard && !behindPanel,
     focusOwn,
   );
@@ -909,12 +979,37 @@ export const BrowserWindow = ({
     });
   };
 
+  /** What the menu for `context` offers, and what each choice does. */
+  const pageMenuOf = (context: PageContext) => ({
+    extensionItems: context.extensionItems,
+    items: pageMenuFor(context, {
+      canGoBack,
+      canGoForward,
+      canHide: privacy !== undefined && privacy.mode !== "off",
+      zoom,
+    }),
+    onChoose: (item: PageMenuItem) => {
+      choosePageCommand(item, context, {
+        browse: run,
+        hideAt: (at) => {
+          setHideAt(at);
+          setPicking(true);
+        },
+        openWindow,
+      });
+    },
+    onChooseExtensionItem: context.runExtensionItem,
+    onClose: dismissMenu,
+  });
+
   const navigate = (url: string) => {
     withView((loaded) => {
       // The attribute works without engine support; on a browser without
       // `<webview>` the property would not update the DOM.
       loaded.setAttribute("src", url);
       setSent(url);
+      // As Chrome's address bar does, so the next key is the page's.
+      focusOwn(loaded);
     });
   };
 
@@ -957,12 +1052,15 @@ export const BrowserWindow = ({
       // arrive through `WEBVIEW_GUEST_FOCUS_EVENT`; see `onReach`.
       onFocus={reach}
       // Browser chords pressed in the address bar. `preventDefault` keeps the
-      // input from also handling them.
+      // input from also handling them. In what the page must have answered,
+      // such as its file picker, they do nothing: the page behind stays put.
       onKeyDown={(event) => {
         const command = browserCommandFor(event);
         if (command !== undefined) {
           event.preventDefault();
-          run(command);
+          if (blocking === null || !holdsFocus(page)) {
+            run(command);
+          }
         }
       }}
       ref={element}
@@ -1079,6 +1177,7 @@ export const BrowserWindow = ({
               run(BrowserCommand.ZoomReset);
             }}
             permissionRequest={permissionRequest}
+            permissionRequestRef={setPermissionBox}
             privacy={privacy}
             profile={
               pageProfile === undefined
@@ -1178,12 +1277,7 @@ export const BrowserWindow = ({
             // See `window`.
             window={window}
           />
-          <PageViews
-            domicile={domicile}
-            onReach={onReach}
-            unclickable={unclickable}
-            window={window}
-          />
+          {/* Under the app's views, as the page it stands in for is. */}
           {problem !== undefined && (
             <PageProblem
               canGoBack={canGoBack}
@@ -1202,6 +1296,12 @@ export const BrowserWindow = ({
               ref={setProblemBox}
             />
           )}
+          <PageViews
+            domicile={domicile}
+            onReach={onReach}
+            unclickable={unclickable}
+            window={window}
+          />
           {pagePicker !== undefined && (
             <PickerAsk
               // A new picker per request, so each starts at the page's value.
@@ -1268,38 +1368,39 @@ export const BrowserWindow = ({
               view={view}
             />
           )}
-          {menu !== undefined && (
-            <PageMenu
-              at={menu.at}
-              extensionItems={menu.context.extensionItems}
-              items={pageMenuFor(menu.context, {
-                canGoBack,
-                canGoForward,
-                canHide: privacy !== undefined && privacy.mode !== "off",
-                zoom,
-              })}
-              onChoose={(item) => {
-                choosePageCommand(item, menu.context, {
-                  browse: run,
-                  hideAt: (at) => {
-                    setHideAt(at);
-                    setPicking(true);
-                  },
-                  openWindow,
-                });
-              }}
-              onChooseExtensionItem={menu.context.runExtensionItem}
-              onClose={dismissMenu}
+          {menu !== undefined && menuOpener === MenuOpener.User && (
+            <PageMenu {...pageMenuOf(menu.context)} at={menu.at} />
+          )}
+          {/*
+            Not while nobody sees the page. The agent's press on an item would
+            land on what the user sees over it.
+          */}
+          {menu !== undefined && menuOpener !== MenuOpener.User && !unseen && (
+            <AgentPageMenu
+              {...pageMenuOf(menu.context)}
+              at={{ x: menu.context.x, y: menu.context.y }}
             />
           )}
-          {appPopup !== undefined && view !== null && (
-            <AppPopupMenu
-              at={pagePoint(view, appPopup.popup.at)}
-              entries={appPopup.popup.entries}
-              key={appPopup.key}
-              onAnswer={appPopup.answer}
-            />
-          )}
+          {appPopup !== undefined &&
+            view !== null &&
+            popupOpener === MenuOpener.User && (
+              <AppPopupMenu
+                at={pagePoint(view, appPopup.popup.at)}
+                entries={appPopup.popup.entries}
+                key={appPopup.key}
+                onAnswer={appPopup.answer}
+              />
+            )}
+          {appPopup !== undefined &&
+            popupOpener !== MenuOpener.User &&
+            !unseen && (
+              <AgentAppPopupMenu
+                at={appPopup.popup.at}
+                entries={appPopup.popup.entries}
+                key={appPopup.key}
+                onAnswer={appPopup.answer}
+              />
+            )}
           {(askedOverPage !== undefined || deviceRequest !== undefined) && (
             <div className={asksStyles}>
               {askedOverPage !== undefined && (
@@ -1387,7 +1488,7 @@ const isWebView = (target: EventTarget | null): target is HTMLWebViewElement =>
   target instanceof HTMLElement && target.localName === "webview";
 
 /**
- * Whether focus is anywhere in this window, page or chrome.
+ * Whether focus is anywhere in `frame`, such as this window, page or chrome.
  *
  * The engine fork makes a `<webview>` with a focused guest the document's
  * `activeElement`, so page focus counts. `frame` is `null` before the ref

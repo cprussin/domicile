@@ -134,7 +134,7 @@ listed in the launcher by name.
 ![A web app beside a terminal](../media/tour-web-apps.png)
 
 - **Add one** from a terminal: `domicile install-app <address>`. It reads the
-  site's name and icon from the site.
+  name and icon from the site's app manifest, and refuses a site with none.
 - **Remove it** with `domicile uninstall-app <address>`.
 - **Open a site as an app once**, without adding it:
   `domicile open --app <address>`.
@@ -167,7 +167,7 @@ Open **Settings**, then **Extensions** to see which profiles each one is on
 in, change what it can reach, open its options, or **Load unpacked folder** to
 add one from a folder; it asks which profiles to turn it on in. **Choose
 profiles** opens **Profiles**, where each profile has a switch for each
-extension.
+extension. One you add from the Chrome Web Store starts off in every profile.
 
 Each of an extension's shortcuts has a field. Type its keys, such as
 `Ctrl+Shift+K`, or clear it for none. If something else has those keys, it says
@@ -191,8 +191,12 @@ List Chrome Web Store ids, or folders of unpacked extensions:
 }
 ```
 
-Listed extensions install without asking. Taking one off the list uninstalls
-it.
+Listed extensions install without asking, turned on in every profile but
+private ones. Taking one off the list uninstalls it.
+
+To choose which of them a profile has on, give the profile an `extensions` list
+of ids under `browser.profiles` ([Profiles](#profiles)). It turns the rest off:
+`"work": { "name": "Work", "color": "#d97706", "extensions": ["ddkjiahejlhfcafbddmgiahcphecmpfh"] }`.
 
 `commands` gives an extension's shortcuts their keys, or `""` for none.
 `_execute_action` opens the extension; the others are the names under
@@ -369,6 +373,7 @@ menus. So:
 - **Manifest V3 extensions only.** uBlock Origin Lite works; uBlock Origin
   does not.
 - **Some extension features are missing,** such as reordering or pinning tabs.
+- **No payment prompts** from sites, and [other gaps](../KNOWN-GAPS.md#browser-windows).
 
 Sites are told the browser is Google Chrome, as some sign-ins require.
 
@@ -376,7 +381,7 @@ Sites are told the browser is Google Chrome, as some sign-ins require.
 
 - **History**, in the launcher, lists the pages you visited by day. Search
   them, pick a day in the calendar, or pick a site to see only its pages.
-  **Clear browsing data** removes them.
+  **Clear browsing data**, at the foot of the sidebar, removes them.
 - **Import** in History copies the last 90 days of history from Chrome,
   Chromium, Brave, Edge or Vivaldi, even while it's open. Import again to add
   what's new, or choose **Remove imported history** to take it out.

@@ -22,6 +22,10 @@ that picks the close effect, and the close effect on every window that goes.
 - `domicile send-shell` runs the same commands, for scripts and agents:
   `workspace 2`, `close-effect cloth`, `kill`.
 
+It draws no lock screen, so it cannot be unlocked once the desktop locks, as it
+does before the machine sleeps. Add one before you use it as your desktop:
+[Locking](../../../docs/SHELL-IDLE-AND-LOCK.md#locking).
+
 ## Run
 
 Inside a desktop, from a checkout:
@@ -30,7 +34,10 @@ Inside a desktop, from a checkout:
 domicile load-shell ./examples/shells/effects/src/index.ts
 ```
 
-Domicile builds it against its own SDK. It needs an engine with patch 0274.
+- Domicile builds it against its own SDK. It needs an engine with patch 0274.
+- It runs only inside a full checkout, as a workspace package. To use it
+  elsewhere, copy `src/` into a shell of your own and depend on
+  `@domicile-desktop/sdk` and `@cprussin/option-result`.
 
 ## Test
 
@@ -46,5 +53,4 @@ in the engine.
 
 The rest of `examples/` is outside the bun workspace, so nothing there runs
 `bun test` or `tsc`. The effects are worth testing, so this is a private
-workspace package. Copy `src/` into a shell of your own and depend on
-`@domicile-desktop/sdk` and `@cprussin/option-result`.
+workspace package.

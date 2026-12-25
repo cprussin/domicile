@@ -108,17 +108,26 @@ export { options } from "./options";
 export const Shell: ShellModule = (root, domicile) => {
   const main = document.createElement("main");
   root.append(main);
+  const shown = new Map<string, HTMLElement>();
   const show = () => {
     const windows = domicile.windows.list.filter(
       (window) => window.parent === undefined,
     );
-    main.replaceChildren(
-      ...windows.map((window) => {
+    for (const [appId, app] of shown) {
+      if (!windows.some((window) => window.appId === appId)) {
+        app.remove();
+        shown.delete(appId);
+      }
+    }
+    // A window keeps its element: a new one would drop a drag in it.
+    for (const { appId } of windows) {
+      if (!shown.has(appId)) {
         const app = document.createElement("app");
-        app.setAttribute("app-id", window.appId);
-        return app;
-      }),
-    );
+        app.setAttribute("app-id", appId);
+        main.append(app);
+        shown.set(appId, app);
+      }
+    }
   };
   show();
   domicile.windows.on("change", show);
@@ -144,7 +153,7 @@ export const options = defineOptions({
 // vite.config.ts
 import { shellBuild } from "@domicile-desktop/sdk-vite";
 import { defineConfig } from "vite";
-import { options } from "./src/options";
+import { options } from "./src/options.ts";
 
 const shell = shellBuild({
   entry: "src/index.tsx", // src/index.ts in JavaScript
@@ -162,6 +171,7 @@ export default defineConfig({
 // tsconfig.json
 {
   "compilerOptions": {
+    "allowImportingTsExtensions": true,
     "jsx": "react-jsx",
     "lib": ["esnext", "dom", "dom.iterable"],
     "module": "esnext",
@@ -336,6 +346,8 @@ domicile ./my-desktop/dist/shell.js
 - To publish to npm, build, then run `npm publish`. Keep `dist` in `files`: npm
   otherwise leaves out what git ignores. Anyone then runs it with
   `domicile my-desktop`.
+- `domicile my-desktop` keeps the version it first installed. To update, a user
+  names the new one: `domicile my-desktop@1.0.1`. Say so in your release notes.
 - `domicile github:me/my-desktop` runs a repository as it is committed. Commit
   `dist`, or name the source in `exports` instead of `domicile.shell` and
   Domicile builds it. The packages the source imports then go in

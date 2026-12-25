@@ -27,7 +27,7 @@ export type MailBrowser = Pick<
 >;
 
 /**
- * Shows the inbox in the account's Gmail window, then, given a `thread` (the
+ * Brings up the account's Gmail window on its inbox, then, given a `thread` (the
  * Gmail API's hex id), clicks that mail's row in it, as the user would. With
  * Gmail's reading pane on, that shows the mail beside the list: Gmail keeps
  * the address at `#inbox` then, so no address opens that view. It changes
@@ -54,22 +54,19 @@ export const openMail = (
   const goTo = (started: URL, hash: string) => {
     const target = new URL(started);
     target.hash = hash;
+    // A page already there is only brought up, not loaded again.
     browser.openApp(target.href, {
       id,
-      reuse: AppReuse.Navigate,
+      reuse: started.hash === hash ? AppReuse.Focus : AppReuse.Navigate,
       ...inProfile,
     });
   };
-  const show = (started: URL): (() => void) => {
-    if (started.hash !== INBOX) {
-      goTo(started, INBOX);
-    }
-    return thread === undefined
+  const clickMail = (started: URL): (() => void) =>
+    thread === undefined
       ? () => undefined
       : clickRow(browser, id, thread, warn, () => {
           goTo(started, `${INBOX}/${threadToken(thread)}`);
         });
-  };
   const open = listed(browser, id);
   const started = open === undefined ? undefined : startedAt(open.url);
   if (started === undefined) {
@@ -78,9 +75,15 @@ export const openMail = (
       reuse: AppReuse.Navigate,
       ...inProfile,
     });
-    return whenStarted(browser, id, show);
+    return whenStarted(browser, id, (loaded) => {
+      if (loaded.hash !== INBOX) {
+        goTo(loaded, INBOX);
+      }
+      return clickMail(loaded);
+    });
   } else {
-    return show(started);
+    goTo(started, INBOX);
+    return clickMail(started);
   }
 };
 

@@ -1913,6 +1913,34 @@ describe("the scratchpad", () => {
     expect(workspaceHere(state).floats).toEqual([]);
   });
 
+  // Its window stays out, in front, when another opens under it.
+  it("hides the one it is showing once the focus has moved on", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.WindowSentToScratchpad(),
+      WindowAction.ScratchpadShown(),
+      WindowAction.AppAppeared("files", "files"),
+      WindowAction.ScratchpadShown(),
+    );
+
+    expect(state.scratchpad).toEqual([APP("editor")]);
+    expect(activeIdOf(state)).toBe(APP("files"));
+  });
+
+  it("brings the one out on another workspace when none is hidden", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.WindowSentToScratchpad(),
+      WindowAction.ScratchpadShown(),
+      WindowAction.WorkspaceSelected("2"),
+      WindowAction.ScratchpadShown(),
+    );
+
+    expect(windowsOn(workspaceNamed(state, "1"))).toEqual([APP("kitty")]);
+    expect(windowsOn(workspaceNamed(state, "2"))).toEqual([APP("editor")]);
+    expect(activeIdOf(state)).toBe(APP("editor"));
+  });
+
   it("rotates through its windows, oldest first, as sway does", () => {
     const hidden = reduce(
       desktop("kitty", "editor"),
@@ -2145,6 +2173,20 @@ describe("moves across screens", () => {
         LayoutNode.Window(APP("editor"), 2),
       ]),
     );
+  });
+
+  it("leaves the keyboard in the front float when it was the last tiled", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.ScreensDescribed(sideBySide("left", "right")),
+      WindowAction.FloatToggled(),
+      WindowAction.ModeSwapped(),
+      WindowAction.WindowStepped(Direction.Right),
+      WindowAction.FocusStepped(Direction.Left),
+    );
+
+    expect(state.focused).toBe("left");
+    expect(activeIdOf(state)).toBe(APP("editor"));
   });
 });
 
@@ -3664,6 +3706,16 @@ describe("the clipboard panel", () => {
 
     expect(dismissed.clipboardOpen).toBe(false);
   });
+
+  it("gives way to the launcher", () => {
+    const state = reduce(
+      NO_WINDOWS,
+      WindowAction.ClipboardToggled(),
+      WindowAction.LauncherToggled(),
+    );
+
+    expect([state.clipboardOpen, state.launcherOpen]).toEqual([false, true]);
+  });
 });
 
 describe("the windows focused lately", () => {
@@ -3929,6 +3981,25 @@ describe("a client's limits on its size", () => {
     );
 
     expect(floatOf(state)).toMatchObject({ width: 680, x: right - 680 });
+  });
+
+  it("keep that edge there when the pointer is between whole pixels", () => {
+    // As at 125% scale. The right edge comes back a rounding error away.
+    const box = { height: 700, width: 900, x: 102.4, y: 88 };
+    const width = box.width - 250.4;
+    const x = box.x + 250.4;
+    expect(x + width).not.toBe(box.x + box.width);
+
+    const state = reduce(
+      desktop("vault"),
+      WindowAction.AppMinSize("vault", [700, undefined]),
+      WindowAction.FloatToggled(),
+      WindowAction.WindowResized(APP("vault"), box),
+      WindowAction.WindowResized(APP("vault"), { ...box, width, x }),
+    );
+
+    expect(floatOf(state).width).toBe(700);
+    expect(floatOf(state).x).toBeCloseTo(302.4);
   });
 });
 

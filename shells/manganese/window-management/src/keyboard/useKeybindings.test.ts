@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { Err, Ok } from "@cprussin/option-result";
 import { FakeDesktop, fakeListening } from "@domicile-desktop/sdk/fake-desktop";
 import { KeyAction } from "@domicile-desktop/sdk/key-action";
+import { KeymapChoice } from "@domicile-desktop/sdk/keymap-choice";
 import type { ShellKeybindings } from "@domicile-desktop/sdk/own-keybindings";
 import type { ShellCommand } from "@domicile-desktop/sdk/shell-command";
 import { act, renderHook } from "@testing-library/react";
@@ -17,6 +18,7 @@ import { useKeybindings } from "./useKeybindings";
 /** A sample of manganese's bindings. */
 const KEYS: ShellKeybindings = {
   keybindings: {
+    "Meta+k": KeyAction.SendShell(["keymap", "next"]),
     "Meta+l": KeyAction.SendShell(["focus", "right"]),
     "Meta+m": KeyAction.SendShell(["dictation", "start"]),
     "Meta+n": KeyAction.SendShell(["dictation", "stop"]),
@@ -24,6 +26,7 @@ const KEYS: ShellKeybindings = {
     "Meta+Return": KeyAction.SendShell(["terminal"]),
     "Meta+r": KeyAction.Mode("resize"),
     "Meta+Shift+l": KeyAction.SendShell(["move", "right"]),
+    "Meta+Shift+Return": KeyAction.SendShell(["lock"]),
     "Meta+space": KeyAction.SendShell(["launcher"]),
     "Meta+t": KeyAction.SendShell(["get-tree"]),
     "Meta+v": KeyAction.SendShell(["clipboard"]),
@@ -83,6 +86,7 @@ const bound = (
   overviewOpen = false,
   notOpen: readonly string[] = [],
   locked = false,
+  keymaps: readonly string[] | undefined = undefined,
 ) => {
   const { answers, domicile, presses, sends } = client();
   const acted: Action[] = [];
@@ -98,6 +102,7 @@ const bound = (
         },
         domicile,
         keybindings: KEYS,
+        keymaps,
         launcherOpen,
         locked,
         mode,
@@ -171,7 +176,7 @@ describe("useKeybindings", () => {
     });
   });
 
-  it("answers only the launcher's own key and Print while it is up", () => {
+  it("works no window behind the launcher while it is up", () => {
     // The launcher is modal, so keys must not act on windows behind it. A
     // screenshot acts on none, and is how the launcher is shot.
     const { acted, presses } = bound(true);
@@ -184,6 +189,20 @@ describe("useKeybindings", () => {
       WindowAction.ScreenshotTaken(),
       WindowAction.LauncherToggled(),
     ]);
+  });
+
+  it("switches layouts, turns the volume and locks while the launcher or the overview is up", () => {
+    for (const { acted, presses } of [bound(true), bound(false, true)]) {
+      presses("Meta+k");
+      presses("XF86AudioRaiseVolume");
+      presses("Shift+Meta+Return");
+
+      expect(acted).toStrictEqual([
+        WindowAction.KeymapSelected(KeymapChoice.Next()),
+        WindowAction.MediaKeyPressed(MediaKey.VolumeUp),
+        WindowAction.DeskLocked(),
+      ]);
+    }
   });
 
   it("answers only the overview's own keys while it is up, and the hardware keys", () => {
@@ -379,5 +398,34 @@ describe("useKeybindings", () => {
         },
       ]);
     });
+  });
+
+  it("refuses a keymap the config doesn't have, naming those it does", async () => {
+    const { acted, answers, sends } = bound(false, false, [], false, [
+      "us",
+      "dvp",
+    ]);
+
+    await sends("keymap nope");
+
+    expect(acted).toEqual([]);
+    expect(answers()).toEqual([
+      {
+        ran: Err("manganese: no keymap `nope`; the config has `us`, `dvp`"),
+        sent: 4,
+      },
+    ]);
+  });
+
+  it("switches to a keymap the config has, and to the next", async () => {
+    const { acted, sends } = bound(false, false, [], false, ["us", "dvp"]);
+
+    await sends("keymap dvp");
+    await sends("keymap next");
+
+    expect(acted).toEqual([
+      WindowAction.KeymapSelected(KeymapChoice.Named("dvp")),
+      WindowAction.KeymapSelected(KeymapChoice.Next()),
+    ]);
   });
 });

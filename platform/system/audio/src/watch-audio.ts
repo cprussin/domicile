@@ -4,10 +4,12 @@
 
 import type { Result } from "@cprussin/option-result";
 import { logger } from "@domicile-desktop/sdk/logger";
+import { sleep } from "@domicile-desktop/sdk/sleep";
 
 import type { Audio } from "./audio";
 import { AudioError } from "./audio-error";
 import { C_LOCALE, pactl } from "./pactl";
+import { lacksNames } from "./pactl-names";
 import { reading } from "./reading";
 import type { AudioDesktop, Report, Timing } from "./sound-server";
 import { announcesAChange } from "./subscription";
@@ -45,10 +47,18 @@ const keepSubscribed = async (
   report: Report,
   signal: AbortSignal,
 ) => {
+  const names = lastNames(domicile);
   let said = false;
   let retryMs = timing.reopenMs;
   while (!signal.aborted) {
-    const ended = await subscribe(domicile, onAudio, timing, report, signal);
+    const ended = await subscribe(
+      domicile,
+      onAudio,
+      timing,
+      report,
+      signal,
+      names,
+    );
     if (!said) {
       said = ended.match({
         Err: (error) => {
@@ -80,6 +90,7 @@ const subscribe = async (
   timing: Timing,
   report: Report,
   signal: AbortSignal,
+  names: Names,
 ): Promise<Result<"ended", AudioError>> =>
   (
     await domicile.processes.spawn(
@@ -105,7 +116,7 @@ const subscribe = async (
         clearTimeout(settling.timer);
         settling.timer = setTimeout(() => {
           settling.reads = settling.reads.then(async () => {
-            (await readServer(domicile)).match({
+            (await readServer(domicile, names)).match({
               Err: (error) => {
                 report("the sound server could not be read", error);
               },
@@ -115,7 +126,7 @@ const subscribe = async (
         }, timing.settleMs);
       };
       // Read after subscribing, so no change in between is missed.
-      const first = await readServer(domicile);
+      const first = await readServer(domicile, names);
       first.match({
         // Returned below, once the subscription ends.
         Err: () => undefined,
@@ -133,20 +144,40 @@ const subscribe = async (
       return first.map(() => "ended" as const);
     });
 
-/** Reads the server's whole state once. */
+/** Reads the devices' names, as `pactl list` prints them. */
+type Names = () => Promise<string>;
+
+/**
+ * A `Names` that gives what it last read when `pactl list` fails, as it does
+ * on a locked desktop, which refuses it. `""` when it has read none.
+ */
+const lastNames = (domicile: AudioDesktop): Names => {
+  let last = "";
+  return async () => {
+    last = (await pactl(domicile, ["list"])).unwrapOr(last);
+    return last;
+  };
+};
+
+/**
+ * Reads the server's whole state once. The names `pactl` can't write as JSON
+ * come from `names`.
+ */
 export const readServer = async (
   domicile: AudioDesktop,
+  names: Names = lastNames(domicile),
 ): Promise<Result<Audio, AudioError>> => {
   const info = await pactl(domicile, ["-f", "json", "info"]);
   const list = await pactl(domicile, ["-f", "json", "list"]);
+  const printed = list.map(lacksNames).unwrapOr(false) ? await names() : "";
   return info.andThen((server) =>
-    list.map((devices) => parsed(server, devices)),
+    list.map((devices) => parsed(server, devices, printed)),
   );
 };
 
 /** Throws on output that is not `pactl`'s JSON: a format this does not know. */
-const parsed = (info: string, list: string): Audio =>
-  reading(info, list).match({
+const parsed = (info: string, list: string, names: string): Audio =>
+  reading(info, list, names).match({
     Err: (why) => {
       throw new Error(`unreadable pactl JSON: ${why}`);
     },
@@ -168,13 +199,3 @@ const forEachLine = async (
     }
   }
 };
-
-/** Resolves after `ms`, or at once when `signal` aborts. */
-const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
-  new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener("abort", () => {
-      clearTimeout(timer);
-      resolve();
-    });
-  });

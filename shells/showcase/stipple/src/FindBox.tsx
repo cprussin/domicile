@@ -1,9 +1,11 @@
 import type { Found } from "@domicile-desktop/showcase-kit/finder";
 import {
   FoundKind,
+  isPrivateResult,
   useFinder,
   useFinderElements,
 } from "@domicile-desktop/showcase-kit/finder";
+import { privateMark } from "@domicile-desktop/showcase-kit/private-mark";
 
 import { AlertBox } from "./AlertBox";
 import { Sprite } from "./Sprite";
@@ -46,6 +48,7 @@ export const FindBox = ({ onDone }: { onDone: () => void }) => {
         <div className="found" ref={list} role="listbox">
           {results.map((result, index) => (
             <button
+              {...privateMark(isPrivateResult(result))}
               aria-selected={index === picked}
               key={result.key}
               onClick={() => {

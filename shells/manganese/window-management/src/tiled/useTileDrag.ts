@@ -31,6 +31,8 @@ type Drag = {
   onDropOn: (aim: Aim) => void;
   onPull: () => void;
   onStretch: (edge: Direction, stretch: Stretch) => void;
+  /** The pointer dragging it. Other fingers' events reach `window` too. */
+  pointerId: number;
   /**
    * Whether a move has gone {@link SLOP} from the press. Until then it does not
    * aim, so a click is not a drop.
@@ -147,7 +149,7 @@ export const useTileDrag = ({
     if (held) {
       const moved = (event: PointerEvent) => {
         const started = running.current;
-        if (started !== undefined) {
+        if (started?.pointerId === event.pointerId) {
           running.current = followed(
             started,
             targetsNow(),
@@ -156,11 +158,15 @@ export const useTileDrag = ({
           );
         }
       };
-      const released = () => {
-        ended(dropped);
+      const released = (event: PointerEvent) => {
+        if (running.current?.pointerId === event.pointerId) {
+          ended(dropped);
+        }
       };
-      const canceled = () => {
-        ended(undone);
+      const canceled = (event: PointerEvent) => {
+        if (running.current?.pointerId === event.pointerId) {
+          ended(undone);
+        }
       };
       window.addEventListener("pointermove", moved);
       window.addEventListener("pointerup", released);
@@ -224,6 +230,7 @@ export const useTileDrag = ({
           onPull();
         },
         onStretch,
+        pointerId: event.pointerId,
         pulled: false,
         start: { x: event.clientX, y: event.clientY },
         strayed: false,

@@ -22,7 +22,7 @@ describe("brightnessFor", () => {
 
 describe("offsetFor", () => {
   it("is what puts the curve at the level the user chose", () => {
-    const offset = offsetFor(100, 0.3);
+    const offset = offsetFor(100, 0.3, 0);
 
     expect(brightnessFor(100, offset)).toBeCloseTo(0.3);
   });

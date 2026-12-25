@@ -379,6 +379,37 @@ fn pages_are_saved_with_their_text() {
 }
 
 #[test]
+fn text_alone_is_saved_only_once_it_is_read() {
+    let mut app = App::start();
+    let blank = app.ask(json!({"type": "blank", "width": 40, "height": 40, "dpi": 50.0}));
+    let page = json!({"path": blank["pages"][0]["page"]["path"], "dpi": 50.0, "turns": "none"});
+    let bill = app.folder.path().join("bill.txt");
+    let save = |language| {
+        let mut making = making(language);
+        making["format"] = json!("text");
+        json!({
+            "type": "save",
+            "files": [{"path": bill, "pages": [page]}],
+            "making": making,
+            "clash": "ask",
+        })
+    };
+
+    let no_reader = app.ask(save("eng"));
+    assert_eq!(no_reader["type"], "refused", "{no_reader}");
+    app.install_tesseract();
+    let no_language = app.ask(save("fra"));
+    assert_eq!(no_language["type"], "refused", "{no_language}");
+    assert!(!bill.exists());
+
+    assert_eq!(app.ask(save("eng"))["type"], "saved");
+    assert_eq!(
+        std::fs::read_to_string(&bill).expect("it was saved"),
+        "Gas bill\n"
+    );
+}
+
+#[test]
 fn a_reader_that_quits_early_does_not_end_the_service() {
     let mut app = App::start();
     app.install_tesseract();

@@ -14,7 +14,15 @@ const Desktop = () => {
   // Menus and tooltips have a parent. This shell leaves them out.
   const windows = useWindows().filter((window) => window.parent === undefined);
   return (
-    <main style={{ display: "flex", gap: 8, height: "100vh", padding: 8 }}>
+    <main
+      style={{
+        boxSizing: "border-box",
+        display: "flex",
+        gap: 8,
+        height: "100vh",
+        padding: 8,
+      }}
+    >
       {windows.map((window) => (
         <app
           app-id={window.appId}

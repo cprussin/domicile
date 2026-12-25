@@ -213,6 +213,30 @@ describe("SitePermissions", () => {
       );
     });
 
+    // The user may be typing, in this window or another.
+    it("leaves the keyboard where it is as it opens", async () => {
+      const windows = (request: PermissionRequest | undefined) => (
+        <>
+          <input aria-label="Page" />
+          <SitePermissions
+            onSet={NO_SET}
+            permissions={SITE}
+            request={request}
+            url="https://meet.example.com/abc"
+          />
+        </>
+      );
+      const { rerender } = render(windows(undefined));
+      const page = screen.getByRole("textbox", { name: "Page" });
+      await userEvent.type(page, "hel");
+      rerender(windows(requestFor(["camera"], [])));
+      await screen.findByText("wants to use");
+      await userEvent.keyboard("lo");
+
+      expect(page).toHaveFocus();
+      expect(page).toHaveValue("hello");
+    });
+
     // The heading names the page's site already.
     it("calls the page's own site this site", async () => {
       render(

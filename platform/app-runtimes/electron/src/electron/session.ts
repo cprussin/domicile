@@ -25,6 +25,9 @@ import type {
   Permissions,
 } from "./permissions.ts";
 import type { createProtocols, Protocol } from "./protocol.ts";
+import type { ProxyConfig } from "./proxy.ts";
+import { setProxy } from "./proxy.ts";
+import { headersToDrop, MAX_REDIRECTS, redirectOf } from "./redirects.ts";
 import type { ServiceWorkerEvent } from "./service-workers.ts";
 import { createServiceWorkers } from "./service-workers.ts";
 import type {
@@ -36,6 +39,8 @@ import type {
   SessionCalls,
   SharedDictionaryIsolationKey,
 } from "./session-calls.ts";
+import type { CookieRequest } from "./session-cookies.ts";
+import { cookieHeader, giveJar, keepCookies } from "./session-cookies.ts";
 import type { createWebRequests, WebRequest } from "./web-request.ts";
 
 const partitions = new WeakMap<Session, string>();
@@ -106,6 +111,13 @@ export class Session extends EventEmitter {
     partitions.set(this, partition);
     sessionCalls.set(this, calls);
     this.cookies = calls.cookies;
+    giveJar(this, {
+      cookies: calls.cookies,
+      refused: (why) => {
+        say(Priority.Debug, `electron-host: ${why}`);
+      },
+      send: (input, init) => this.#send(input, init),
+    });
     this.#calls = calls;
     this.#network = network;
     this.#permissions = permissions;
@@ -213,35 +225,79 @@ export class Session extends EventEmitter {
    * A request from the main process with this session's cookies, as
    * Electron's goes out with them, keeping the cookies it sets.
    */
-  async fetch(input: string | Request, init?: RequestInit) {
+  fetch(input: string | Request, init?: RequestInit) {
+    return this.#send(input, init);
+  }
+
+  async #send(input: string | Request, init?: RequestInit) {
     const request =
       typeof input === "string"
         ? new Request(input, init)
         : new Request(input, init);
-    if (!request.headers.has("cookie")) {
-      const cookies = await this.cookies.get({ url: request.url });
-      if (cookies.length > 0) {
-        request.headers.set(
-          "cookie",
-          cookies.map(({ name, value }) => `${name}=${value}`).join("; "),
-        );
+    const origin = request.headers.get("origin") ?? undefined;
+    return await this.#fetch(request, bodyKept(request, init), {
+      // As Electron's, which has no origin to compare without the header.
+      credentials:
+        request.credentials === "same-origin" && origin === undefined
+          ? "include"
+          : request.credentials,
+      from: [],
+      origin,
+      url: request.url,
+    });
+  }
+
+  /**
+   * Sends `request`, whose cookies go as `asked` says, then where it
+   * redirects, each with the cookies the last one set. `kept` is its body, for
+   * a redirect that sends it again.
+   */
+  async #fetch(
+    request: Request,
+    kept: KeptBody | undefined,
+    asked: CookieRequest,
+  ): Promise<Response> {
+    const follows = request.redirect === "follow";
+    // The app's own, for the next: each reads the session's cookies again.
+    const headers = new Headers(request.headers);
+    if (!headers.has("cookie")) {
+      const cookie = await cookieHeader(this, asked);
+      if (cookie !== undefined) {
+        request.headers.set("cookie", cookie);
       }
     }
-    const response = await fetchWithFiles(this.#network, request);
-    // Where a redirect led, when one did. A file's response has no URL.
-    const url = response.url || request.url;
-    for (const line of response.headers.getSetCookie()) {
-      try {
-        await this.cookies.set(cookieFrom(url, line));
-      } catch (error) {
-        // A browser drops a cookie it can't keep and goes on.
-        say(
-          Priority.Debug,
-          `electron-host: a cookie of ${new URL(url).origin} was dropped: ${String(error)}`,
-        );
+    const response = await fetchWithFiles(
+      this.#network,
+      request,
+      follows ? { redirect: "manual" } : undefined,
+    );
+    await keepCookies(this, asked, response);
+    const hop = { body: kept, method: request.method, url: asked.url };
+    const next = follows ? redirectOf(hop, response) : undefined;
+    if (next === undefined) {
+      return response;
+    } else if (asked.from.length === MAX_REDIRECTS) {
+      throw new Error("net::ERR_TOO_MANY_REDIRECTS");
+    } else if (next.body === "streamed") {
+      throw new Error(
+        `${asked.url} redirects a streamed body, which can't be sent again`,
+      );
+    } else {
+      await response.body?.cancel();
+      for (const name of headersToDrop(hop, next)) {
+        headers.delete(name);
       }
+      return await this.#fetch(
+        new Request(next.url, {
+          body: await next.body?.clone().arrayBuffer(),
+          headers,
+          method: next.method,
+          signal: request.signal,
+        }),
+        next.body,
+        { ...asked, from: [...asked.from, asked.url], url: next.url },
+      );
     }
-    return response;
   }
 
   // The engine connects directly, with no proxy from the app, and keeps its
@@ -250,8 +306,8 @@ export class Session extends EventEmitter {
     return Promise.resolve("DIRECT");
   }
 
-  setProxy(_config: unknown) {
-    return Promise.resolve();
+  setProxy(config: ProxyConfig) {
+    return setProxy(config);
   }
 
   forceReloadProxyConfig() {
@@ -493,6 +549,23 @@ export class Session extends EventEmitter {
   }
 }
 
+/** A request's body, as a copy of the request, or one that is sent only once. */
+type KeptBody = ReturnType<Request["clone"]> | "streamed";
+
+/** `request`'s body, to send again. Node takes a stream's only with a `duplex`. */
+const bodyKept = (
+  request: Request,
+  init: RequestInit | undefined,
+): KeptBody | undefined => {
+  if (request.body === null) {
+    return undefined;
+  } else {
+    return init !== undefined && "duplex" in init
+      ? "streamed"
+      : request.clone();
+  }
+};
+
 /** The Electron partition `session` was made for, "" the app's own. */
 export const sessionPartition = (session: Session) => {
   const partition = partitions.get(session);
@@ -646,55 +719,4 @@ export const learnStoragePath = async (session: Session) => {
   } else if (session.isPersistent()) {
     storagePaths.set(session, await calls.storagePath());
   }
-};
-
-/** The `cookies.set` details for a `Set-Cookie` line a response to `url` had. */
-export const cookieFrom = (url: string, line: string) => {
-  const [pair = "", ...attributes] = line.split(";").map((part) => part.trim());
-  const split = pair.indexOf("=");
-  const details: {
-    url: string;
-    name: string;
-    value: string;
-    domain?: string;
-    path?: string;
-    secure?: boolean;
-    httpOnly?: boolean;
-    expirationDate?: number;
-    sameSite?: "unspecified" | "no_restriction" | "lax" | "strict";
-  } = {
-    name: pair.slice(0, split),
-    url,
-    value: pair.slice(split + 1),
-  };
-  for (const attribute of attributes) {
-    const [key = "", value = ""] = attribute.split("=");
-    switch (key.toLowerCase()) {
-      case "domain":
-        details.domain = value;
-        break;
-      case "path":
-        details.path = value;
-        break;
-      case "secure":
-        details.secure = true;
-        break;
-      case "httponly":
-        details.httpOnly = true;
-        break;
-      case "max-age":
-        details.expirationDate = Date.now() / 1000 + Number(value);
-        break;
-      case "expires":
-        details.expirationDate ??= Date.parse(value) / 1000;
-        break;
-      case "samesite":
-        details.sameSite =
-          value.toLowerCase() === "none"
-            ? "no_restriction"
-            : (value.toLowerCase() as "lax" | "strict");
-        break;
-    }
-  }
-  return details;
 };

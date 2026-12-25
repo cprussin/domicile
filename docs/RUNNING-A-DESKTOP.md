@@ -7,7 +7,7 @@ and either a Wayland session or a console login.
 
 ```sh
 domicile @domicile-desktop/manganese      # tiling, sway's keys, address bar
-domicile @domicile-desktop/shell-simple   # floating windows only
+domicile @domicile-desktop/shell-simple   # floating windows only, draws no browser windows
 ```
 
 With Nix, run either without installing:
@@ -61,14 +61,14 @@ Settings live in `~/.config/domicile/domicile.json` (or `.ts`/`.js`). Reference:
   `XDG_RUNTIME_DIR`. Set it to start any Wayland client on the desktop.
 - `simple`: Alt+Enter opens a terminal. More:
   [shell-simple](/shells/simple/README.md#launch-an-app-into-it).
-- manganese has no launch binding by default. Add one that `exec`s your
-  launcher or terminal.
+- manganese: Meta+Space, Meta+D or Meta+T opens the launcher. Meta+Return opens
+  the [`terminal`](SHELL-CONFIG.md#terminal) your config names.
 - Apps started from the desktop's terminal or launcher run on the desktop.
 - `startup.commands` lists programs to start with the desktop, each as an argv.
   They run once at startup, not on reload.
 
 ```json
-{ "startup": { "commands": [["emacsclient", "-e", "t"], ["sh", "-c", "mako >/dev/null"]] } }
+{ "startup": { "commands": [["emacsclient", "-e", "t"], ["sh", "-c", "syncthing --no-browser >/dev/null"]] } }
 ```
 
 ### Each app gets its own scope
@@ -149,9 +149,8 @@ moves focus right in manganese, like Meta+l.
 - Every word after `send-shell` is the command. The shell's README lists its
   commands; manganese's are in [KEYS.md](../shells/manganese/window-management/docs/KEYS.md#commands).
 - Every page of the desktop hears it.
-- It fails when no page listens for commands, and while the desk is locked.
-- It exits 0 once the pages have the command. The shell does not report
-  whether it knew it.
+- It fails, saying why, when the shell has no such command, when no page listens
+  for commands, and while the desk is locked.
 
 ## Disable while typing
 
@@ -225,6 +224,8 @@ bindsym --inhibited Mod4+Shift+q kill
 - The inhibitor covers keys only. sway's `floating_modifier` drag still moves
   the desktop's own window. Use another modifier in sway, such as
   `floating_modifier Mod1 normal`, to drag windows inside the desktop.
+- Nested, the browser uses the host's clipboard, and an app can't hold the
+  pointer in its window ([KNOWN-GAPS.md](KNOWN-GAPS.md)).
 - On a console login there is no host, so none of this applies.
 
 ## Pointer settings on a tty
@@ -452,7 +453,7 @@ sudo dnf install domicile
 
 ```sh
 sudo rpm --import https://packages.domicile-desktop.com/domicile.asc
-sudo zypper addrepo --gpgcheck https://packages.domicile-desktop.com/rpm/opensuse domicile
+sudo zypper addrepo --refresh --gpgcheck https://packages.domicile-desktop.com/rpm/opensuse domicile
 sudo zypper install domicile
 ```
 
@@ -484,15 +485,21 @@ curl -fL -O "$base/$pkg" -O "$base/SHA256SUMS"
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-Then install it:
+[Copy your profile and settings](use/INSTALL.md#before-you-update), then install
+it:
 
 | Distribution | Install |
 |---|---|
 | Debian 13+, Ubuntu 24.04+ | `sudo apt install ./domicile_amd64.deb` |
 | Debian 12, Ubuntu 22.04 | `sudo apt install ./domicile_amd64.noapparmor.deb` |
 | Fedora, RHEL 10+ | `sudo dnf install ./domicile-fedora.x86_64.rpm` |
-| openSUSE Tumbleweed | `sudo zypper install --allow-unsigned-rpm ./domicile-opensuse.x86_64.rpm` |
+| openSUSE Tumbleweed | `sudo zypper install --oldpackage --allow-unsigned-rpm ./domicile-opensuse.x86_64.rpm` |
 | Arch | `sudo pacman -U ./domicile-x86_64.pkg.tar.zst` |
+
+Then [stop updates](use/INSTALL.md#stop-updates). The package's version is
+`0.<date>`, lower than any release, so an ordinary update replaces it with the
+last release, which empties websites' databases. On Debian and Ubuntu, stop
+updates after each install: installing a package ends the hold.
 
 ### After installing
 
@@ -523,7 +530,8 @@ The package installs what [the NixOS module](#the-machines-half) provides:
   ([thread priorities](#thread-priorities)), hwdata (monitor makers), `pactl`
   (the volume readout), curl, `xdg-desktop-portal`.
 
-Upgrade a `stable` package by downloading and installing it again.
+Upgrade a `stable` package by downloading and installing it again. Once a
+release newer than it is out, [get updates again](use/INSTALL.md#stop-updates).
 
 ### Nix on another distribution
 

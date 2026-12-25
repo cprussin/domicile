@@ -93,9 +93,11 @@ export const hostBrowser = (
     },
     getVisits: (pageUrl) => host.visits(pageUrl),
     importHistory: async (id, onProgress) => {
-      const added = await host.importHistory(id, onProgress);
-      changed();
-      return added;
+      try {
+        return await host.importHistory(id, onProgress);
+      } finally {
+        changed();
+      }
     },
     importSources: () => host.importSources(),
     onChange: (listener) => {
@@ -115,12 +117,18 @@ export const hostBrowser = (
     },
     openInNewWindow: (url) => host.openUrl(url),
     removeBrowsingData: async (since, types) => {
-      await host.clearBrowsingData({ since, types });
-      changed();
+      try {
+        await host.clearBrowsingData({ since, types });
+      } finally {
+        changed();
+      }
     },
     removeImportedHistory: async () => {
-      await host.removeImportedHistory();
-      changed();
+      try {
+        await host.removeImportedHistory();
+      } finally {
+        changed();
+      }
     },
     search: (query) => host.history(query),
   };

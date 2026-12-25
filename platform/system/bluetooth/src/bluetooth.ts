@@ -11,6 +11,7 @@ import {
   variant,
 } from "@domicile-desktop/sdk/desktop/dbus-properties";
 import { logger } from "@domicile-desktop/sdk/logger";
+import { sleep } from "@domicile-desktop/sdk/sleep";
 import type { DbusSignal, SystemError } from "@domicile-desktop/sdk/system";
 import { Bus, WatchState } from "@domicile-desktop/sdk/system";
 import { z } from "zod";
@@ -207,16 +208,6 @@ const keepFollowing = async (
     await sleep(waitMs, signal);
   }
 };
-
-/** Resolves after `ms`, or at once when `signal` aborts. */
-const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
-  new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener("abort", () => {
-      clearTimeout(timer);
-      resolve();
-    });
-  });
 
 /**
  * Listen, read, then read again on each change until the match ends. Resolves

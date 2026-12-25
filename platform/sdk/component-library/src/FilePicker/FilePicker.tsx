@@ -40,6 +40,7 @@ import { flex, grid, hstack, vstack } from "../../styled-system/patterns";
 import { focusOnAttach } from "../_control/focusOnAttach";
 import { useStableRef } from "../_control/useStableRef";
 import { Button } from "../Button/Button";
+import { caseFolded } from "../case-folded";
 import { Input } from "../Input/Input";
 import { ListFilter } from "../ListFilter/ListFilter";
 import { highlightIn, keepInView, steppedTo } from "../list-walk";
@@ -47,7 +48,7 @@ import { resultId } from "../ResultList/ResultList";
 import { Select } from "../Select/Select";
 import { Clash, clashOf } from "./clash";
 import { FileKind, fileKindOf, kindLabel } from "./file-kind";
-import type { FileFilter, FileRequest } from "./file-request";
+import type { FileRequest } from "./file-request";
 import { ChooserMode } from "./file-request";
 import { onScreen } from "./on-screen";
 import { pathIn } from "./path-in";
@@ -146,21 +147,21 @@ export const FilePicker = ({ ref, request }: Props) => {
   // Marked file paths for multi-select, in marking order.
   const [marks, setMarks] = useState<readonly string[]>([]);
   const [name, setName] = useState(request.suggestedName);
-  // Whether the user is asked to confirm replacing a file.
+  // Whether the user is asked to confirm replacing a file. A new name or
+  // folder ends the question, or it could come back with Replace focused under
+  // the user's typing.
   const [replacing, setReplacing] = useState(false);
   // Whether dotfiles show without a dot typed.
   const [hidden, setHidden] = useState(false);
   const [newFolder, setNewFolder] = useState<NewFolder | undefined>(undefined);
-  const [filter, setFilter] = useState<FileFilter | undefined>(
-    request.filters?.[request.currentFilter ?? 0],
-  );
-  const filterIndex =
-    filter === undefined ? undefined : request.filters?.indexOf(filter);
+  // An index, as each change to the desktop's requests makes new filters.
+  const [filterIndex, setFilterIndex] = useState(request.currentFilter ?? 0);
+  const filter = request.filters?.[filterIndex];
   // Whether the last click entered a folder. The rest of a double click then
   // lands on what is listed in its place.
   const entered = useRef(false);
   const choose = (paths: readonly string[]) => {
-    request.choose(paths, filterIndex);
+    request.choose(paths, filter === undefined ? undefined : filterIndex);
   };
 
   const saving = request.mode === ChooserMode.Save;
@@ -199,6 +200,7 @@ export const FilePicker = ({ ref, request }: Props) => {
     setDirectory(to);
     setQuery("");
     setStepped(undefined);
+    setReplacing(false);
   };
 
   // Chooses the answer, asking first if it replaces a file.
@@ -274,6 +276,7 @@ export const FilePicker = ({ ref, request }: Props) => {
       case ChooserMode.Save: {
         setName(row.name);
         setStepped(undefined);
+        setReplacing(false);
         break;
       }
     }
@@ -440,6 +443,7 @@ export const FilePicker = ({ ref, request }: Props) => {
             onChange={(event) => {
               if (saving) {
                 setName(event.target.value);
+                setReplacing(false);
               } else {
                 const to = walked({
                   directory,
@@ -502,6 +506,7 @@ export const FilePicker = ({ ref, request }: Props) => {
             ref={setBox}
             scroller={results}
             size={saving ? "lg" : "md"}
+            start={firstOf(rows) - 1}
             value={saving ? name : query}
           />
           {newFolder !== undefined && (
@@ -676,14 +681,14 @@ export const FilePicker = ({ ref, request }: Props) => {
                   aria-label="File type"
                   onValueChange={(picked) => {
                     if (picked !== null) {
-                      setFilter(picked);
+                      setFilterIndex(picked);
                     }
                   }}
-                  options={request.filters.map((group) => ({
+                  options={request.filters.map((group, at) => ({
                     label: group.name,
-                    value: group,
+                    value: at,
                   }))}
-                  value={filter}
+                  value={filterIndex}
                 />
               )}
               <Button onClick={request.cancel} variant="ghost">
@@ -866,7 +871,7 @@ const crumbStyles = hstack({
 
 const crumbSeparatorStyles = css({
   _rtl: { transform: "scaleX(-1)" },
-  color: "textTertiary",
+  color: "textFaint",
   display: "inline-flex",
   marginInline: 0.5,
 });
@@ -893,7 +898,7 @@ const resultsStyles = css({
 const columnsStyles = grid({
   backdropFilter: "blur({spacing.3})",
   backgroundColor: "color-mix(in oklab, {colors.card} 70%, transparent)",
-  color: "textTertiary",
+  color: "textFaint",
   columnGap: 3,
   fontSize: "overline",
   fontWeight: "semibold",
@@ -996,7 +1001,7 @@ const placeholderStyles = vstack({
 const placeholderGlyphStyles = css({
   backgroundColor: "fillSubtle",
   borderRadius: "full",
-  color: "textTertiary",
+  color: "textFaint",
   display: "inline-flex",
   marginBlockEnd: 2,
   padding: 4,
@@ -1598,7 +1603,7 @@ const selectStem = (event: FocusEvent<HTMLInputElement>) => {
 
 /** Ctrl, or Cmd, and `key`. */
 const isChord = (event: KeyboardEvent, key: string): boolean =>
-  event.key === key && (event.ctrlKey || event.metaKey);
+  caseFolded(event) === key && (event.ctrlKey || event.metaKey);
 
 /** Why a folder could not be made, for the user. */
 const failureOf = (error: SystemError): string => {

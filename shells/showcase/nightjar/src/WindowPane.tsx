@@ -8,6 +8,7 @@ import { Handles } from "@domicile-desktop/showcase-kit/Handles";
 import type { OpenWindow } from "@domicile-desktop/showcase-kit/open-window";
 import { WindowKind } from "@domicile-desktop/showcase-kit/open-window";
 import { PagePane } from "@domicile-desktop/showcase-kit/PagePane";
+import { privateMark } from "@domicile-desktop/showcase-kit/private-mark";
 
 type Props = {
   window: OpenWindow;
@@ -18,6 +19,8 @@ type Props = {
   seen: boolean;
   fullscreen: boolean;
   floating: boolean;
+  /** A dialog of a fullscreen window, which it is drawn over. */
+  overFullscreen: boolean;
   inverted: boolean;
   resizing: boolean;
   ringing: boolean;
@@ -39,6 +42,7 @@ export const WindowPane = ({
   onPress,
   onPull,
   onRang,
+  overFullscreen,
   resizing,
   ringing,
   screen,
@@ -56,6 +60,7 @@ export const WindowPane = ({
       data-floating={floating}
       data-fullscreen={fullscreen}
       data-inverted={inverted}
+      data-over-fullscreen={overFullscreen}
       data-ringing={ringing || window.urgent}
       data-window={window.id}
       onAnimationEnd={onRang}
@@ -69,7 +74,12 @@ export const WindowPane = ({
       }}
     >
       {barred || fullscreen ? undefined : (
-        <button className="title" onClick={onPress} type="button">
+        <button
+          {...privateMark(window.isPrivate)}
+          className="title"
+          onClick={onPress}
+          type="button"
+        >
           {titled(name, window)}
         </button>
       )}

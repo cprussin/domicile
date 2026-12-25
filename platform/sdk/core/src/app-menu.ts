@@ -49,7 +49,7 @@ export type AppMenuEntry =
   | (AppMenuItem & { kind: MenuEntryKind.Item })
   | { id: number; kind: MenuEntryKind.Separator };
 
-type Written = {
+export type Written = {
   id: number;
   type: "normal" | "separator" | "submenu" | "checkbox" | "radio";
   label: string;
@@ -61,7 +61,7 @@ type Written = {
   submenu?: Written[] | undefined;
 };
 
-const writtenSchema: z.ZodType<Written> = z.lazy(() =>
+export const writtenSchema: z.ZodType<Written> = z.lazy(() =>
   z.object({
     accelerator: z.string().optional(),
     checked: z.boolean(),
@@ -127,7 +127,7 @@ const entriesOf = (written: readonly Written[]): AppMenuEntry[] =>
         : { ...itemOf(entry), kind: MenuEntryKind.Item },
     );
 
-const itemOf = (entry: Written): AppMenuItem => ({
+export const itemOf = (entry: Written): AppMenuItem => ({
   accelerator:
     entry.accelerator === undefined
       ? undefined
@@ -333,17 +333,24 @@ export type KeyLike = Pick<
   "altKey" | "code" | "ctrlKey" | "key" | "metaKey" | "shiftKey"
 >;
 
-/** Whether `event` presses `accelerator`'s keys, and no other modifiers. */
+/**
+ * Whether `event` presses `accelerator`'s keys, and no other modifiers but
+ * the Shift a layout types Plus with.
+ */
 export const pressesAccelerator = (
   accelerator: Accelerator,
   event: KeyLike,
 ): boolean =>
   accelerator.ctrl === event.ctrlKey &&
   accelerator.alt === event.altKey &&
-  accelerator.shift === event.shiftKey &&
+  (accelerator.shift === event.shiftKey || typesPlus(accelerator, event)) &&
   accelerator.meta === event.metaKey &&
   (accelerator.key === pressedKey(event) ||
     accelerator.key === shiftedDigit(event));
+
+/** Whether `event` types, with Shift, the + that `accelerator` names. */
+const typesPlus = ({ key, shift }: Accelerator, event: KeyLike): boolean =>
+  key === "=" && !shift && event.key === "+";
 
 /**
  * The enabled entry in `entries`, or in the submenus of enabled ones, whose

@@ -351,6 +351,9 @@ const spanStretched = (
     : { size: end - moved, start: moved };
 };
 
+/** How far apart two edges can be, in pixels, and still be the same edge. */
+const SAME_EDGE = 0.01;
+
 /**
  * One axis of {@link limitedTo}: clamps the size between `min` and `max`,
  * anchored at the far edge if only the near edge moved since `before`.
@@ -369,7 +372,8 @@ const spanLimited = (
   const nearEdgeDragged =
     before !== undefined &&
     before.start !== start &&
-    before.start + before.size === end;
+    // The pointer can be between whole pixels, so the sums round apart.
+    Math.abs(before.start + before.size - end) < SAME_EDGE;
   return nearEdgeDragged
     ? { size: limited, start: end - limited }
     : { size: limited, start };

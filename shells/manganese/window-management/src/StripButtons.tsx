@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { Children } from "react";
 
-import { css } from "../styled-system/css";
+import { css, cx } from "../styled-system/css";
 import { hstack } from "../styled-system/patterns";
 import type { Rect } from "./rect";
+import { tabButtonStyles } from "./tab-button-styles";
 import { placedIn } from "./window-styles";
 
 type Props = {
@@ -23,7 +24,9 @@ type Props = {
  */
 export const StripButtons = ({ controls, rect }: Props) => (
   <div className={endStyles} style={placedIn(rect)}>
-    <span className={controlStyles}>{Children.toArray(controls)}</span>
+    <span className={cx(controlStyles, tabButtonStyles)}>
+      {Children.toArray(controls)}
+    </span>
   </div>
 );
 

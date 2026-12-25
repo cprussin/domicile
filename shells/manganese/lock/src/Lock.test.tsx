@@ -8,7 +8,7 @@ import { DisplayProvider } from "@domicile-desktop/sdk-component-library/Display
 import type { Display } from "@domicile-desktop/sdk-component-library/display-source";
 import { Popover } from "@domicile-desktop/sdk-component-library/Popover";
 import { Slider } from "@domicile-desktop/sdk-component-library/Slider";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { PropsWithChildren } from "react";
 import { css } from "../styled-system/css";
@@ -52,6 +52,22 @@ const lock = (locked = true) => {
     },
     user: userEvent.setup(),
   };
+};
+
+/**
+ * Run `test` on fake timers. Runs what is still queued before going back:
+ * React waits for good on work left on the fake clock, and hangs the next test.
+ */
+const onFakeTimers = (test: () => void) => {
+  jest.useFakeTimers();
+  try {
+    test();
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+  } finally {
+    jest.useRealTimers();
+  }
 };
 
 /** Whether each screen's veil fades in. */
@@ -671,8 +687,7 @@ describe("Lock", () => {
     });
 
     it("says the wait once, not on every second of it", () => {
-      jest.useFakeTimers();
-      try {
+      onFakeTimers(() => {
         let time = NOW;
         const drawn = (refusals: number, retryAt: number) => (
           <Lock
@@ -707,9 +722,7 @@ describe("Lock", () => {
         expect(screen.getByRole("alert").textContent).toBe(
           "Wrong passphrase. Try again in 9 s",
         );
-      } finally {
-        jest.useRealTimers();
-      }
+      });
     });
 
     it("says it came too soon, and is not offered until the wait ends", async () => {
@@ -739,6 +752,86 @@ describe("Lock", () => {
       says({ locked: false });
 
       expect(field().value).toBe("");
+    });
+  });
+
+  describe("the field", () => {
+    it("is a new one after the desk opens", async () => {
+      const { field, says, user } = lock();
+      const first = field();
+      await user.type(first, "open sesame{Enter}");
+
+      says({ locked: false });
+
+      expect(field()).not.toBe(first);
+      expect(first.isConnected).toBe(false);
+    });
+
+    it("is a new one after a refusal, and has the keyboard", async () => {
+      const { field, says, user } = lock();
+      const first = field();
+      await user.type(first, "wrong{Enter}");
+      says({ checking: true });
+
+      says({ refusals: 1 });
+
+      expect(field()).not.toBe(first);
+      expect(document.activeElement).toBe(field());
+    });
+
+    it("is a new, empty one once typing stops for half a minute", () => {
+      onFakeTimers(() => {
+        const { field } = lock();
+        const first = field();
+        fireEvent.change(first, { target: { value: "open" } });
+        act(() => {
+          jest.advanceTimersByTime(29_000);
+        });
+        fireEvent.change(first, { target: { value: "open s" } });
+        act(() => {
+          jest.advanceTimersByTime(29_000);
+        });
+
+        expect(field()).toBe(first);
+        expect(field().value).toBe("open s");
+
+        act(() => {
+          jest.advanceTimersByTime(1000);
+        });
+
+        expect(field()).not.toBe(first);
+        expect(field().value).toBe("");
+        expect(document.activeElement).toBe(field());
+      });
+    });
+
+    it("is a new one half a minute after it was emptied by hand", () => {
+      onFakeTimers(() => {
+        const { field } = lock();
+        const first = field();
+        fireEvent.change(first, { target: { value: "open" } });
+        fireEvent.change(first, { target: { value: "" } });
+
+        act(() => {
+          jest.advanceTimersByTime(30_000);
+        });
+
+        expect(field()).not.toBe(first);
+      });
+    });
+
+    it("keeps what is being checked, however long that takes", () => {
+      onFakeTimers(() => {
+        const { field, says } = lock();
+        fireEvent.change(field(), { target: { value: "open sesame" } });
+        says({ checking: true });
+
+        act(() => {
+          jest.advanceTimersByTime(60_000);
+        });
+
+        expect(field().value).toBe("open sesame");
+      });
     });
   });
 });

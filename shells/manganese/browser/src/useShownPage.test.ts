@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { ConnectionSafety } from "@domicile-desktop/manganese-address/connection-safety";
 import { WEBVIEW_PAGE_CHANGE_EVENT } from "@domicile-desktop/sdk/webview-element";
 import { act, renderHook } from "@testing-library/react";
-import { useShownPage } from "./useShownPage";
+import { MOST_VISITED, useShownPage } from "./useShownPage";
 
 /**
  * A fake `<webview>` with page properties and the change event.
@@ -90,6 +90,32 @@ describe("useShownPage", () => {
 
       expect(result.current.visited).toStrictEqual(["https://example.com"]);
       expect(result.current.security).toBe(ConnectionSafety.Dangerous);
+    });
+
+    it("moves an address it returns to last, instead of listing it twice", () => {
+      const view = guest();
+      const { result } = renderHook(() => useShownPage(view.element));
+
+      view.shows("https://example.com/inbox", "secure");
+      view.shows("https://example.com/letter", "secure");
+      view.shows("https://example.com/inbox", "secure");
+
+      expect(result.current.visited).toStrictEqual([
+        "https://example.com/letter",
+        "https://example.com/inbox",
+      ]);
+    });
+
+    it("forgets the oldest addresses of a page that keeps changing its own", () => {
+      const view = guest();
+      const { result } = renderHook(() => useShownPage(view.element));
+
+      for (let step = 0; step <= MOST_VISITED; step++) {
+        view.shows(`https://example.com/map/${step}`, "secure");
+      }
+
+      expect(result.current.visited).toHaveLength(MOST_VISITED);
+      expect(result.current.visited[0]).toBe("https://example.com/map/1");
     });
 
     it("has been nowhere until the browser says otherwise", () => {

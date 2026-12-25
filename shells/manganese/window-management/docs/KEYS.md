@@ -21,7 +21,7 @@ replaces them.
 | Meta+Shift+Tab | `floating toggle`. |
 | Meta+Minus / Meta+Shift+Minus | `scratchpad show` / `move scratchpad`. |
 | Meta+Shift+Q | Close the window. |
-| Meta+Space, Meta+D, Meta+T | Toggle the launcher, closing the overview. |
+| Meta+Space, Meta+D, Meta+T | Toggle the launcher, closing the overview and the clipboard history. |
 | Meta+Shift+T | `reopen`: bring back the window closed last, where it was. |
 | Meta+O, Super tapped alone | Toggle the overview. Super held for a chord, a drag, a scroll or over 300 ms is no tap. |
 | `swipe:3:left/down/up/right` | Move focus that way. |
@@ -33,7 +33,7 @@ replaces them.
 | Meta+Shift+V | Toggle the clipboard history. |
 | Meta+Shift+Space | Open the copied URL, or search Google for the copied text. Private from a private window. |
 | Meta+Return | `terminal`: open the config's terminal. Nothing without one. |
-| Meta+Shift+Return | Lock. Does nothing if the config has no `lock`. |
+| Meta+Shift+Return | Lock. |
 | Meta+M, held | Dictate: the microphone is on while it is held, and what you said is typed into the focused window once you let go. Escape throws it away. |
 | Print | Take a screenshot: pick the area in the screenshot dialog. Ctrl+C there copies it instead of saving. |
 | XF86AudioRaiseVolume / XF86AudioLowerVolume | Raise or lower the default output's volume by 5%, between 0 and 100%. |
@@ -50,7 +50,8 @@ Build commands with the exported helpers (`focus`, `move`, `workspace`,
 `moveToWorkspace`, `grow`, `mode`, `exec`, `searchClipboard`, `fillLogin`, `volume`,
 `micMute`, `brightness`, `keymap`, `notifications`, `clearNotifications`,
 `hints`, `idleInhibitor`, `nightLight`, `tour`, `virtualMonitor`, `reopen`,
-`addressBar`, …). `exec(...argv)` is Domicile's `KeyAction.Exec`, not a
+`addressBar`, …). Call each one, even with nothing to pass: `nightLight()`.
+`exec(...argv)` is Domicile's `KeyAction.Exec`, not a
 manganese command: Domicile starts the program, found on the desktop's `PATH`,
 and says so in a notification when it can't. The rest use sway's names:
 
@@ -61,7 +62,7 @@ and says so in a notification when it can't. The rest use sway's names:
 | `focus parent` / `focus child` | Select the enclosing container, or go back to the window. Both skip a container holding one child, such as a tab group of one window. |
 | `focus mode_toggle` | Switch between floating and tiled windows. |
 | `move left/right/up/down` | Move the window, or the `focus parent` selection: along its tabs, then out of its group. A window alone in its group, or a selected group, joins the next group that way as a tab. |
-| `move scratchpad` / `scratchpad show` | Hide the window / show the oldest hidden one, or hide the shown one, so presses rotate through them. |
+| `move scratchpad` / `scratchpad show` | Hide the window / show the oldest hidden one, or hide the shown one, so presses rotate through them. With none hidden, `scratchpad show` brings the one another workspace shows. |
 | `scratchpad bring` / `scratchpad hide` | Bring out the oldest hidden window / hide the shown one. Neither toggles. |
 | `move container to workspace <name>` | Send the window, or the `focus parent` selection, to workspace `1`–`10`. |
 | `workspace <name>` | Go to workspace `1`–`10`, or back to the previous one if it is already shown. From an agent, the workspace becomes the agent's own: the windows it opens open there, and no screen changes. An agent that chose none gets the last empty workspace no screen shows. |
@@ -80,7 +81,7 @@ Manganese-only commands:
 | `terminal` | Open the config's terminal. Nothing without one. |
 | `group` | Turn the focused tab into a group of its own, nested in its slot, so new windows open in it. Does nothing for a window alone in its group. |
 | `address-bar toggle/show/hide` | Show or hide the browser window's address bar on the same page, with no reload. An app window shows the full bar, and hiding it again restores the app's origin. A window whose bar is hidden shows a read-only address once its page leaves the origin it was hidden at, as an app window does. Does nothing on a client's window or an extension popup. Unbound by default. |
-| `launcher [<text>]` | Toggle the launcher, its box starting with `<text>` and a space, as `launcher !t` does for the open pages. Closes the overview. |
+| `launcher [<text>]` | Toggle the launcher, its box starting with `<text>` and a space, as `launcher !t` does for the open pages. Closes the overview and the clipboard history. |
 | `reopen` | Bring back the window closed last, on its workspace beside the window it was next to. A browser window comes back with its page, back and forward history and profile, its address bar shown or hidden as it was; an app's window relaunches the app, which restores its own state. Private windows, dialogs, popups and windows of apps that can't be relaunched are skipped. Remembers 25, and forgets them when the desktop restarts. |
 | `overview` | Toggle the overview: each screen's workspaces with windows, and the shown one, at once. Closes the launcher and clipboard. While it is open, `focus <way>` moves between its workspaces and `move <way>` swaps them; no other key's command runs but `lock`, `screenshot`, `dictation stop`, the volume and brightness commands, `launcher`, `clipboard`, `layer` and `overview` itself. |
 | `overview show` / `overview hide` | Open / close the overview. |
@@ -154,8 +155,9 @@ Manganese-only commands:
   - A tree it can't lay out, such as one with a window in two places, changes
     nothing and fails, saying why.
 - An unknown command logs to the console and does nothing.
-- While the launcher is open, only the `launcher` command and mode changes
-  run.
+- While the launcher is open, only the `launcher` command, mode changes and
+  what works no window run: `lock`, `keymap`, `volume`, `mic`, `brightness`
+  and `screenshot`.
 - While locked, only `volume`, `brightness`, `keymap`, `night-light`,
   `dictation stop` and mode changes run.
 - `volume`, `mic` and `brightness` use the sound server and backlight the

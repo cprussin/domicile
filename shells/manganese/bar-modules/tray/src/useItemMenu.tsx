@@ -3,7 +3,7 @@ import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import type { TrayItem } from "@domicile-desktop/sdk/tray";
 import type { Point } from "@domicile-desktop/sdk-component-library/ContextMenu";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 import type { MenuIcons } from "./menu-icons";
 import { desktopMenuIcons } from "./menu-icons";
@@ -16,7 +16,7 @@ export type ItemMenu = {
   opened: ReactNode;
   /**
    * Opens the application's dbusmenu with its corner at `at`, or sends it
-   * `ContextMenu` when it has none.
+   * `ContextMenu` when it has none or doesn't serve the one it names.
    */
   show: (at: Point) => void;
 };
@@ -33,7 +33,19 @@ export const useItemMenu = (
 ): ItemMenu => {
   // Where the open menu hangs from, or `undefined` while it is closed.
   const [at, setAt] = useState<Point | undefined>(undefined);
-  const opened = useTrayMenu(domicile, bus, menu, at !== undefined, watch);
+  // Its own menu instead, as for an application that names none.
+  const onUnserved = useCallback(() => {
+    setAt(undefined);
+    domicile.tray.activate(id, "context");
+  }, [domicile, id]);
+  const opened = useTrayMenu(
+    domicile,
+    bus,
+    menu,
+    at !== undefined,
+    onUnserved,
+    watch,
+  );
   const pictures = useMenuIcons(domicile, opened?.menu, icons);
   return {
     opened: at !== undefined && opened !== undefined && (

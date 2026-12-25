@@ -52,6 +52,16 @@ export const ImportDialog = ({
 }: Props) => {
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const [task, setTask] = useState<Task>(Task.Choosing());
+  // Closing on the question of removing answers it. It goes as the dialog
+  // opens again, not while it closes, which would show the choice on its way
+  // out.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open && task.kind === TaskKind.ConfirmingRemoval) {
+      setTask(Task.Choosing());
+    }
+  }
   const found = useSources(
     importSources,
     open && task.kind === TaskKind.Choosing,

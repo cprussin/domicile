@@ -34,7 +34,7 @@ export const ENGINE_LAYER =
 
 /** What the layer is made from: the SDK's sources and the lockfile. */
 const LAYER_SOURCES = "platform/sdk/core/src";
-const LAYER_INPUTS = new Bun.Glob(`{${LAYER_SOURCES}/**,bun.lock}`);
+export const LAYER_INPUTS = new Bun.Glob(`{${LAYER_SOURCES}/**,bun.lock}`);
 
 /** Whether `path` is a generated file, which the line and policy rules skip. */
 export const isGenerated = (path: string): boolean => path === ENGINE_LAYER;

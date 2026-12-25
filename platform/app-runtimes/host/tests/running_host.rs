@@ -39,6 +39,17 @@ fn a_log_export_under_way_holds_up_no_other_request() {
 }
 
 #[test]
+fn clearing_browsing_data_holds_up_no_other_request() {
+    let mut app = App::with_config(|directory| directory.join("domicile.json"));
+    app.asks(&json!({"id": 1, "type": "clear_browsing_data", "since": 0, "types": ["cache"]}));
+    app.asks(&json!({"id": 2, "type": "site_permissions"}));
+    assert_eq!(app.hears()["id"], json!(2));
+
+    app.finish.send(()).unwrap();
+    assert_eq!(app.hears(), json!({"id": 1, "type": "cleared"}));
+}
+
+#[test]
 fn an_import_under_way_holds_up_only_the_removal_of_what_it_imports() {
     let mut app = App::with_config(|directory| {
         let profile = directory.join(".config/google-chrome/Default");
@@ -204,8 +215,9 @@ fn a_visit_a_minute_ago(path: &Path) {
         .unwrap();
 }
 
-/// Answers one request as the desktop does. A log export and an import wait on
-/// `finishing`, and a subscription hears nothing until the host hangs up.
+/// Answers one request as the desktop does. A log export, an import and
+/// clearing browsing data wait on `finishing`, and a subscription hears
+/// nothing until the host hangs up.
 fn answer(mut asked: &UnixStream, files: SettingsFiles, finishing: &Mutex<Receiver<()>>) {
     let mut request = String::new();
     let mut reader = BufReader::new(asked);
@@ -230,6 +242,10 @@ fn answer(mut asked: &UnixStream, files: SettingsFiles, finishing: &Mutex<Receiv
             }
         }
         Request::RemoveImportedVisits => Response::Deleted,
+        Request::ClearBrowsingData(_) => {
+            finishing.lock().unwrap().recv().unwrap();
+            Response::Cleared
+        }
         Request::Subscribe { .. } => {
             reader.read_line(&mut request).unwrap();
             return;

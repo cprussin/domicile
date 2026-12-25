@@ -69,7 +69,7 @@ Or try it with [Nix](https://nixos.org/download):
 nix run github:cprussin/domicile/release#manganese
 ```
 
-**Nix trial:** locking requires a system password-checking service that this command doesn’t install. Until you [configure it](https://www.domicile-desktop.com/docs/manganese/install#try-it-first), don’t lock the trial or suspend the machine. If it locks, close its window.
+**Nix trial:** locking requires a system password-checking service that this command doesn’t install. Until you [configure it](https://www.domicile-desktop.com/docs/manganese/install#try-it-first), the trial doesn’t lock, not even when the machine sleeps.
 
 Packages are available for Debian, Ubuntu, Fedora, openSUSE and Arch, plus NixOS configuration modules. No Chromium build required; that particular penance has already been paid.
 

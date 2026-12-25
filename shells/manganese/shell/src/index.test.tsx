@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
 
 import { runManganese } from "./index";
 
@@ -35,5 +36,17 @@ describe("runManganese", () => {
     expect(() => runManganese({ floating: [{}] })).toThrow(
       "names an app, a title or both",
     );
+  });
+
+  it("logs an option it doesn't have, and builds the shell without it", () => {
+    const logged = spyOnConsoleError().mockImplementation(() => undefined);
+
+    // @ts-expect-error `kebindings` is no option.
+    expect(runManganese({ kebindings: {} })).toBeFunction();
+
+    expect(logged.mock.calls).toEqual([
+      ["runManganese: kebindings: no such option"],
+    ]);
+    logged.mockRestore();
   });
 });

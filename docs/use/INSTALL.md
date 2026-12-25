@@ -42,7 +42,7 @@ openSUSE Tumbleweed.
 
 ```sh
 sudo rpm --import https://packages.domicile-desktop.com/domicile.asc
-sudo zypper addrepo --gpgcheck https://packages.domicile-desktop.com/rpm/opensuse domicile
+sudo zypper addrepo --refresh --gpgcheck https://packages.domicile-desktop.com/rpm/opensuse domicile
 sudo zypper install domicile
 ```
 
@@ -62,10 +62,12 @@ sudo pacman -Syu domicile
 <!-- tab: NixOS -->
 
 Add the flake to your system and home configurations. A complete flake that
-does it: [`examples/nixos`](/examples/nixos).
+does it, passing `domicile` to both files:
+[`examples/nixos`](/examples/nixos).
 
 ```nix
 # configuration.nix
+{ domicile, ... }:
 {
   imports = [domicile.nixosModules.default];
   programs.domicile.enable = true;
@@ -80,11 +82,12 @@ does it: [`examples/nixos`](/examples/nixos).
 
 ```nix
 # home.nix
+{ domicile, pkgs, ... }:
 {
   imports = [domicile.homeManagerModules.default];
   programs.domicile = {
     enable = true;
-    shell = "${domicile.packages.${system}.manganese}/shell.js";
+    shell = "${domicile.packages.${pkgs.stdenv.hostPlatform.system}.manganese}/shell.js";
   };
 }
 ```
@@ -95,6 +98,8 @@ screen, battery and casting support. The home module writes your
 
 `nix.settings` adds Domicile's binary cache, so a rebuild downloads Domicile
 instead of compiling it. The cache holds every `release` and `stable` commit.
+If your configuration has only the key ending `-1`, as Domicile 1.3's guide gave,
+add the `-2` key before you update, or your computer compiles Domicile.
 
 <!-- /tabs -->
 
@@ -132,24 +137,65 @@ domicile @domicile-desktop/manganese
 ## Going back to an older version
 
 An older version empties the databases websites saved in a newer one, for
-good. Element keeps its encryption keys in one. Before you update, log out of
-Domicile and keep a copy, from a console:
+good. Element keeps its encryption keys in one. It also doesn't start with
+settings only the newer one has.
+
+### Before you update
+
+Log out of Domicile and keep a copy of both, from a console. Name it after the
+version you have, which `domicile --version` prints:
 
 ```sh
-cp -a ~/.local/state/domicile/profile ~/domicile-profile-before
+mkdir ~/.domicile-1.3.1 &&
+  cp -a ~/.local/state/domicile/profile ~/.config/domicile ~/.domicile-1.3.1/
 ```
 
-To go back, log out, install the older version, and put the copy back before
-you log in:
+### Go back
 
-```sh
-mv ~/.local/state/domicile/profile ~/domicile-profile-newer
-cp -a ~/domicile-profile-before ~/.local/state/domicile/profile
+1. Log out, and from a console install the older version. If you stopped
+   updates, [get them again](#stop-updates) first.
+
+   | Distribution | Install 1.3.1 |
+   |---|---|
+   | Debian, Ubuntu | `sudo apt install domicile=1.3.1-1` |
+   | Fedora, RHEL | `sudo dnf install domicile-1.3.1` |
+   | openSUSE | `sudo zypper install --oldpackage domicile=1.3.1` |
+   | Arch | `sudo pacman -U https://packages.domicile-desktop.com/arch/x86_64/domicile-1.3.1-1-x86_64.pkg.tar.zst` |
+   | NixOS | Set the flake input to `github:cprussin/domicile/domicile@1.3.1`, then rebuild |
+
+2. [Stop updates](#stop-updates), or the next one installs the newer version
+   again.
+3. Set the newer version's files aside, and put the copy back:
+
+   ```sh
+   mkdir ~/.domicile-newer &&
+     mv ~/.local/state/domicile/profile ~/.config/domicile ~/.domicile-newer/ &&
+     cp -a ~/.domicile-1.3.1/profile ~/.local/state/domicile/ &&
+     cp -a ~/.domicile-1.3.1/domicile ~/.config/
+   ```
+
+Domicile 1.3 and older start only with a shell named in
+`~/.config/domicile/domicile.json`. If you have no copy of yours, write:
+
+```json
+{ "shell": "@domicile-desktop/manganese" }
 ```
+
+### Stop updates
+
+| Distribution | Stop updates | Get them again |
+|---|---|---|
+| Debian, Ubuntu | `sudo apt-mark hold domicile` | `sudo apt-mark unhold domicile` |
+| Fedora, RHEL | `sudo sed -i '$a enabled=0' /etc/yum.repos.d/domicile.repo` | `sudo sed -i '/^enabled=0$/d' /etc/yum.repos.d/domicile.repo` |
+| openSUSE | `sudo zypper modifyrepo --disable domicile` | `sudo zypper modifyrepo --enable domicile` |
+| Arch | `sudo sed -i '/^\[options\]/a IgnorePkg = domicile' /etc/pacman.conf` | `sudo sed -i '/^IgnorePkg = domicile$/d' /etc/pacman.conf` |
+
+On NixOS, Domicile updates only when you update the flake input.
 
 ## The newest build
 
-To run the newest `stable` build before it is released, download its package
+To run the newest `stable` build before it is released, first
+[copy your profile and settings](#before-you-update). Then download its package
 from [`packages-latest`](https://github.com/cprussin/domicile-builds/releases/tag/packages-latest)
 and check it:
 
@@ -165,10 +211,16 @@ sha256sum --check --ignore-missing SHA256SUMS
 | Debian 13+, Ubuntu 24.04+ | `sudo apt install ./domicile_amd64.deb` |
 | Debian 12, Ubuntu 22.04 | `sudo apt install ./domicile_amd64.noapparmor.deb` |
 | Fedora, RHEL 10+ | `sudo dnf install ./domicile-fedora.x86_64.rpm` |
-| openSUSE Tumbleweed | `sudo zypper install --allow-unsigned-rpm ./domicile-opensuse.x86_64.rpm` |
+| openSUSE Tumbleweed | `sudo zypper install --oldpackage --allow-unsigned-rpm ./domicile-opensuse.x86_64.rpm` |
 | Arch | `sudo pacman -U ./domicile-x86_64.pkg.tar.zst` |
 
-Download and install it again to upgrade.
+Then [stop updates](#stop-updates). The build's version starts with `0.`, so an
+ordinary update replaces it with the last release, which empties websites'
+databases.
+
+- To upgrade, download and install it again. On Debian and Ubuntu, stop updates
+  again too: installing a package ends the hold.
+- Once a release newer than your build is out, get updates again.
 
 More detail, including Nix on another distribution:
 [RUNNING-A-DESKTOP.md](../RUNNING-A-DESKTOP.md).

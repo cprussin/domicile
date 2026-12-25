@@ -182,7 +182,7 @@ Stick to the **semantic** color tokens defined by the domicile preset:
 | Token | Use for |
 |---|---|
 | `foreground` / `background` | Primary text / surface |
-| `muted` / `textTertiary` | De-emphasized text |
+| `muted` / `textFaint` | De-emphasized text |
 | `mutedOnGlass` | What `muted` is on a frosted dialog's panel (`data-surface="glass"`) in the dark theme. Use `muted` |
 | `border` / `borderStrong` | Standard / emphasized borders |
 | `card` | Card / elevated surface backgrounds |

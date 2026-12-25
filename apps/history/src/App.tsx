@@ -186,7 +186,11 @@ export const App = ({ browser, now = Date.now }: Props) => {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (selected.size > 0 && !isTextField(event.target)) {
+      if (
+        selected.size > 0 &&
+        !isTextField(event.target) &&
+        !isOverList(event.target)
+      ) {
         if (event.key === "Delete") {
           event.preventDefault();
           setRemoving(true);
@@ -207,7 +211,13 @@ export const App = ({ browser, now = Date.now }: Props) => {
         <div className={layoutStyles}>
           <Sidebar
             {...filter}
+            onClearData={() => {
+              setClearing(true);
+            }}
             onDay={onDay}
+            onImport={() => {
+              setImporting(true);
+            }}
             onSearch={searchFor}
             onSite={onSite}
             search={search}
@@ -220,15 +230,9 @@ export const App = ({ browser, now = Date.now }: Props) => {
               <Header
                 {...filter}
                 heading={heading}
-                onClearData={() => {
-                  setClearing(true);
-                }}
                 onDay={(day) => {
                   onDay(day);
                   focusHeading();
-                }}
-                onImport={() => {
-                  setImporting(true);
                 }}
                 onSite={(site) => {
                   onSite(site);
@@ -493,6 +497,11 @@ const Content = ({
 
 const isTextField = (target: EventTarget | null): boolean =>
   target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
+
+/** Whether `target` is in a dialog or a menu, whose keys are its own. */
+const isOverList = (target: EventTarget | null): boolean =>
+  target instanceof Element &&
+  target.closest('[role="dialog"], [role="menu"]') !== null;
 
 /** A window too narrow for the sidebar and the list beside it. */
 const NARROW = "@container (max-width: 42rem)";

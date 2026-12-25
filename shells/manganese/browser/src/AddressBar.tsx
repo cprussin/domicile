@@ -24,7 +24,7 @@ import { ClockCounterClockwiseIcon } from "@phosphor-icons/react/dist/ssr/ClockC
 import { DetectiveIcon } from "@phosphor-icons/react/dist/ssr/Detective";
 import { GlobeSimpleIcon } from "@phosphor-icons/react/dist/ssr/GlobeSimple";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
-import type { CSSProperties, FormEvent, Ref } from "react";
+import type { CSSProperties, FormEvent, Ref, RefCallback } from "react";
 import { useState } from "react";
 import { css } from "../styled-system/css";
 import { hstack } from "../styled-system/patterns";
@@ -121,6 +121,8 @@ type Props = {
   onZoomReset: () => void;
   /** The permission request the page is waiting on, if any. */
   permissionRequest: PermissionRequest | undefined;
+  /** The site permissions panel while it asks {@link Props.permissionRequest}. */
+  permissionRequestRef?: RefCallback<HTMLElement> | undefined;
   /**
    * What the page blocks, for the protections button; nothing for a page
    * that is never blocked, which shows none.
@@ -175,6 +177,7 @@ export const AddressBar = ({
   onZoomOut,
   onZoomReset,
   permissionRequest,
+  permissionRequestRef,
   privacy,
   profile,
   ref,
@@ -286,6 +289,7 @@ export const AddressBar = ({
               onSet={onSetSitePermission}
               permissions={sitePermissions}
               request={permissionRequest}
+              requestRef={permissionRequestRef}
               url={address}
             />
           </>
@@ -451,7 +455,7 @@ const barStyles = hstack({
   borderBlockEnd: "1px solid {colors.border}",
   flex: "none",
   gap: 2,
-  paddingBlock: 1.5,
+  paddingBlock: 1,
   paddingInline: 2,
   // Anchors the loading bar.
   position: "relative",
@@ -461,7 +465,7 @@ const barStyles = hstack({
 // as well as color.
 const privateStyles = hstack({
   backgroundColor: "private",
-  blockSize: 6,
+  blockSize: 7,
   borderRadius: "full",
   color: "background",
   flex: "none",
@@ -481,7 +485,7 @@ const historyStyles = hstack({
 // size smaller so they sit inside its edge.
 const zoomStyles = hstack({
   backgroundColor: "card",
-  blockSize: 6,
+  blockSize: 7,
   borderRadius: "lg",
   flex: "none",
   gap: 1,

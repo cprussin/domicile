@@ -21,7 +21,7 @@ It writes a JSON object a line to stdout:
 
 | Line | Means |
 |---|---|
-| `{"kind":"not_downloaded","bytes":661288775}` | The model is not here. The only line; the microphone stays off |
+| `{"kind":"not_downloaded","bytes":661288526}` | The model is not here. The only line; the microphone stays off |
 | `{"kind":"listening"}` | The microphone is on |
 | `{"kind":"level","level":0.4}` | How loud it is, 0 to 1, 15 times a second |
 | `{"kind":"transcribing"}` | The microphone is off |
@@ -37,7 +37,7 @@ It exits with 0, or with 1 and why on stderr.
 ## `domicile-speech-model`
 
 Downloads what is missing and exits with 0 once the model is here. It writes
-`{"held":1000,"bytes":661288775}` four times a second. Closing its stdin stops
+`{"held":1000,"bytes":661288526}` four times a second. Closing its stdin stops
 it, and the next run goes on from there. Each file is checked against its
 SHA-256 before it takes its name. Hugging Face redirects to its own file
 servers for them.

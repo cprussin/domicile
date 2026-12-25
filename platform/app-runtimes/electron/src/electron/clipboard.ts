@@ -46,9 +46,9 @@ const HTML = "text/html";
 const RTF = "text/rtf";
 const PNG = "image/png";
 
-/** What `wl-paste` says when there's nothing to paste of a type. */
+/** What `wl-paste` says when there's nothing to paste of a type, by version. */
 const NOTHING =
-  /Nothing is copied|No selection|No suitable type of content copied/;
+  /Nothing is copied|No selection|No suitable type of content copied|Clipboard content is not available as/;
 
 /** Electron's bookmark, which Linux keeps as its link. */
 export type ClipboardBookmark = {
@@ -119,7 +119,10 @@ export const createClipboard = ({ run }: ClipboardDependencies) => {
    * the client that owns the copy didn't hand it over in time.
    */
   const paste = (args: readonly string[], type: ClipboardType | undefined) => {
-    const ran = run(["wl-paste", ...primary(type), ...args], { output: true });
+    // Without --no-newline, wl-paste ends text with a newline of its own.
+    const ran = run(["wl-paste", ...primary(type), "--no-newline", ...args], {
+      output: true,
+    });
     if (ran.code === 0) {
       return ran.stdout;
     } else if (ran.timedOut === true || NOTHING.test(ran.stderr)) {
@@ -148,7 +151,7 @@ export const createClipboard = ({ run }: ClipboardDependencies) => {
   };
 
   const readType = (mime: string, type?: ClipboardType) =>
-    paste(["--no-newline", "--type", mime], type)?.toString("utf8") ?? "";
+    paste(["--type", mime], type)?.toString("utf8") ?? "";
 
   const writeType = (mime: string, data: Uint8Array, type?: ClipboardType) => {
     copy(["--type", mime], type, data);

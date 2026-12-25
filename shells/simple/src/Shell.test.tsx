@@ -226,6 +226,13 @@ describe("Shell", () => {
       expect(host.focused()).toStrictEqual([]);
     });
 
+    it("leaves it alone for a window an agent opened", () => {
+      const host = shell();
+      host.focus(undefined);
+      host.appear("term", { heldBy: "agent-1" });
+      expect(host.focused()).toStrictEqual([]);
+    });
+
     it("grabs the key it is given for a terminal, and opens one on it", () => {
       // `terminal` is the command; the chord comes from the shell's props.
       const host = shell({

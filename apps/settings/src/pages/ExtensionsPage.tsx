@@ -769,7 +769,7 @@ const textStyles = flex({
 
 const nameStyles = css({ fontSize: "sm", fontWeight: "medium" });
 
-const versionStyles = css({ color: "textTertiary", fontSize: "xs" });
+const versionStyles = css({ color: "textFaint", fontSize: "xs" });
 
 const descriptionStyles = css({
   color: "muted",

@@ -97,7 +97,9 @@ library sends; the libraries' tests and the allowlist's both check it.
 - `argv[0]` is looked up on the compositor's `PATH`, like every spawn. The lock
   trusts whatever `pactl` that `PATH` finds.
 - Left out: inputs (unmuting a microphone would let a locked desktop record),
-  `parec` meters, and every other `pactl` command.
+  `parec` meters, and every other `pactl` command. `system-audio` also runs
+  `pactl list`, for the names `pactl` can't write as JSON; while locked it
+  keeps those it read before.
 - Left out of BlueZ: power, scanning, pairing and connecting. Someone at a
   locked desktop must not pair a device.
 

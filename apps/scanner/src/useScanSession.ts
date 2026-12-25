@@ -12,7 +12,7 @@ import {
   settingsOn,
 } from "./driver";
 import type { Preset } from "./presets";
-import { DOCUMENT_PRESET, withoutPassword } from "./presets";
+import { DOCUMENT_PRESET, presetNamed, withoutPassword } from "./presets";
 import type {
   Follow,
   Preview,
@@ -68,6 +68,11 @@ export type ScanSession = {
   changed: boolean;
   change: (settings: Partial<Settings>) => void;
   choose: (preset: Preset) => void;
+  /**
+   * Makes the settings a preset called `name`, and chooses it. It lacks the
+   * password, which the session keeps.
+   */
+  makePreset: (name: string) => Preset;
   setDriver: (option: ScannerOption, value: Value) => void;
   setDriverAutomatic: (option: ScannerOption) => void;
   press: (option: ScannerOption) => void;
@@ -109,6 +114,8 @@ type Options = {
   /** The scanner's options as it opened. */
   opened: readonly ScannerOption[];
   onPage: (page: ScannedPage) => void;
+  /** Keeps the pages `onPage` is yet to be given, in place of the last held. */
+  onHold: (pages: readonly ScannedPage[]) => void;
 };
 
 type Bed = {
@@ -120,6 +127,7 @@ type Bed = {
 const EMPTY: Bed = { drawn: undefined, preview: undefined, selected: 1 };
 
 export const useScanSession = ({
+  onHold,
   onPage,
   opened,
   service,
@@ -345,6 +353,13 @@ export const useScanSession = ({
           pages += 1;
           take(page, sheet);
         },
+        onUnturned: (error) => {
+          fail(
+            error,
+            "Can't turn every page by its text",
+            "No page is lost. Turn the ones that need it yourself.",
+          );
+        },
         service,
         settings: wanted,
       });
@@ -354,6 +369,7 @@ export const useScanSession = ({
       async (follow) => {
         if (flipsStack(options, wanted)) {
           await scanBothSides({
+            hold: onHold,
             onUneven: (error) => {
               fail(
                 error,
@@ -440,6 +456,11 @@ export const useScanSession = ({
           drawn: found,
         }));
       }
+    },
+    makePreset: (name) => {
+      const made = presetNamed(name, settings, crypto.randomUUID());
+      setPreset(made);
+      return made;
     },
     needsUser:
       flipsStack(options, settings) ||

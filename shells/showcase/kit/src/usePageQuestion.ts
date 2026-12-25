@@ -69,8 +69,8 @@ const boxQuestion = ({ answer, box }: AppMessageBoxRequest): Question => {
   const pressed = Math.max(yes, 0);
   return {
     details: [],
-    dismiss: () => {
-      answer(box.cancelButton, box.checkboxChecked);
+    dismiss: ({ checked }) => {
+      answer(box.cancelButton, checked === "yes");
     },
     fields:
       box.checkbox === undefined
@@ -89,8 +89,8 @@ const boxQuestion = ({ answer, box }: AppMessageBoxRequest): Question => {
         : [
             {
               label,
-              run: () => {
-                answer(button, box.checkboxChecked);
+              run: ({ checked }) => {
+                answer(button, checked === "yes");
               },
             },
           ],

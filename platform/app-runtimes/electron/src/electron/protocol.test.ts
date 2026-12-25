@@ -591,6 +591,9 @@ describe(createProtocols, () => {
   });
 });
 
+/** What the page asked, for an answer that doesn't heed it. */
+const PAGE = new Request("app://main/");
+
 describe("the protocol registrations before protocol.handle", () => {
   it("answers a registerFileProtocol scheme with the file its handler names", async () => {
     const dir = await mkdtemp(`${tmpdir()}/legacy-protocol-`);
@@ -609,6 +612,52 @@ describe("the protocol registrations before protocol.handle", () => {
 
     expect(protocol.unregisterProtocol("vector")).toBe(true);
     expect(protocol.isProtocolHandled("vector")).toBe(false);
+  });
+
+  // Electron reads files itself, so the handler never runs: r2modman's would
+  // answer its own page with nothing on Linux.
+  it("takes a registered file: handler, and still reads files itself", async () => {
+    const { protocols, sent } = setUp();
+    const protocol = protocols.forSession("");
+    const asked: unknown[] = [];
+
+    expect(
+      protocol.registerFileProtocol("file", (request, callback) => {
+        asked.push(request);
+        callback("/no/such/file");
+      }),
+    ).toBe(true);
+    expect(protocol.registerFileProtocol("file", () => undefined)).toBe(false);
+    sent.length = 0;
+    await protocols.answer(get("file:///opt/app/index.html"));
+
+    expect(asked).toEqual([]);
+    expect(sent).toEqual([
+      {
+        file: "/opt/app/index.html",
+        headers: [],
+        request: 1,
+        status: 200,
+        type: "protocol_response",
+      },
+    ]);
+    expect(protocol.isProtocolRegistered("file")).toBe(true);
+  });
+
+  it("keeps protocol.handle's file: handler when a registered one goes", async () => {
+    const { protocols } = setUp();
+    const protocol = protocols.forSession("");
+    let asked = 0;
+    protocol.handle("file", () => {
+      asked += 1;
+      return new Response("mine");
+    });
+
+    protocol.registerFileProtocol("file", () => undefined);
+    expect(protocol.unregisterProtocol("file")).toBe(true);
+    await protocols.answer(get("file:///opt/app/index.html"));
+
+    expect(asked).toBe(1);
   });
 
   it("intercepts a scheme with each kind of answer", async () => {
@@ -630,7 +679,7 @@ describe("the protocol registrations before protocol.handle", () => {
 
     expect(sent).toEqual([
       {
-        headers: [["content-type", "text/plain"]],
+        headers: [["content-type", "text/plain; charset=utf-8"]],
         request: 1,
         status: 200,
         stream: true,
@@ -650,39 +699,144 @@ describe("the protocol registrations before protocol.handle", () => {
   it("gives each kind of answer as a response", async () => {
     const { legacyResponse } = await import("./protocol.ts");
 
-    const text = await legacyResponse(NETWORK, "string", {
-      charset: "utf-8",
-      data: "hi",
-      mimeType: "text/plain",
-    });
-    expect(await text.text()).toBe("hi");
-    expect(text.headers.get("content-type")).toBe("text/plain; charset=utf-8");
-    expect(
-      (await legacyResponse(NETWORK, "buffer", Buffer.from("raw"))).status,
-    ).toBe(200);
-    expect((await legacyResponse(NETWORK, "file", { error: -6 })).status).toBe(
-      404,
+    const text = await legacyResponse(
+      NETWORK,
+      "string",
+      { charset: "utf-16", data: "hi", mimeType: "text/plain" },
+      PAGE,
     );
-    expect(
-      (await legacyResponse(NETWORK, "file", "/no/such/file")).status,
-    ).toBe(404);
+    expect(await text.text()).toBe("hi");
+    expect(text.headers.get("content-type")).toBe("text/plain; charset=utf-16");
     const dir = await mkdtemp(`${tmpdir()}/legacy-file-`);
     await writeFile(`${dir}/index.html`, "<title>Element</title>");
     await writeFile(`${dir}/app.MJS`, "export {};");
     await writeFile(`${dir}/data.unknown`, "?");
-    const page = await legacyResponse(NETWORK, "file", `${dir}/index.html`);
+    const page = await legacyResponse(
+      NETWORK,
+      "file",
+      `${dir}/index.html`,
+      PAGE,
+    );
     expect(page.headers.get("content-type")).toBe("text/html;charset=utf-8");
     // The engine reads it, ranges and all, as a file net.fetch answered.
     expect(fileOf(page)).toBe(`${dir}/index.html`);
     expect(await page.text()).toBe("<title>Element</title>");
     expect(
-      (await legacyResponse(NETWORK, "file", `${dir}/app.MJS`)).headers.get(
-        "content-type",
-      ),
+      (
+        await legacyResponse(NETWORK, "file", `${dir}/app.MJS`, PAGE)
+      ).headers.get("content-type"),
     ).toBe("text/javascript;charset=utf-8");
-    const other = await legacyResponse(NETWORK, "file", `${dir}/data.unknown`);
+    const other = await legacyResponse(
+      NETWORK,
+      "file",
+      `${dir}/data.unknown`,
+      PAGE,
+    );
     expect(other.headers.get("content-type")).toBeNull();
     expect(await other.text()).toBe("?");
-    expect((await legacyResponse(NETWORK, "file", dir)).status).toBe(404);
+  });
+
+  it("shows an answer that names no type as HTML in UTF-8, as Electron does", async () => {
+    const { legacyResponse } = await import("./protocol.ts");
+    const typeOf = async (answer: Parameters<typeof legacyResponse>[2]) =>
+      (await legacyResponse(NETWORK, "string", answer, PAGE)).headers.get(
+        "content-type",
+      );
+
+    expect(await typeOf("<h1>é</h1>")).toBe("text/html; charset=utf-8");
+    expect(await typeOf(Buffer.from("<h1>é</h1>"))).toBe(
+      "text/html; charset=utf-8",
+    );
+    expect(await typeOf({ data: "é", mimeType: "text/javascript" })).toBe(
+      "text/javascript; charset=utf-8",
+    );
+    // A page's WebAssembly.compileStreaming takes no other spelling.
+    expect(await typeOf({ data: "", mimeType: "application/wasm" })).toBe(
+      "application/wasm",
+    );
+    expect(
+      await typeOf({
+        data: "",
+        headers: { "Content-Type": "text/css; charset=latin1" },
+        mimeType: "text/html",
+      }),
+    ).toBe("text/css; charset=latin1");
+  });
+
+  it("fails the request for an answer with an error or no file, as Electron does", async () => {
+    const { protocols, sent } = setUp();
+    const protocol = protocols.forSession("");
+    protocol.registerStringProtocol("app", (_request, callback) => {
+      callback({ error: -6 });
+    });
+    protocol.registerFileProtocol("files", (_request, callback) => {
+      callback("/no/such/file");
+    });
+    protocol.registerFileProtocol("directories", (_request, callback) => {
+      callback(tmpdir());
+    });
+    protocol.registerHttpProtocol("web", (_request, callback) => {
+      callback({});
+    });
+    sent.length = 0;
+
+    for (const scheme of ["app", "files", "directories", "web"]) {
+      await protocols.answer(get(`${scheme}://main/`));
+    }
+
+    expect(sent).toEqual(
+      [
+        "the handler answered with net error -6",
+        "net::ERR_FILE_NOT_FOUND",
+        "net::ERR_FILE_NOT_FOUND",
+        "the handler answered with no url",
+      ].map((error) => ({ error, request: 1, type: "protocol_response" })),
+    );
+  });
+
+  it("sends registerHttpProtocol's request as the page made it, with the handler's upload", async () => {
+    const seen: unknown[] = [];
+    using server = Bun.serve({
+      fetch: async (request) => {
+        seen.push([
+          request.method,
+          request.headers.get("x-token"),
+          request.headers.get("content-type"),
+          await request.text(),
+        ]);
+        return new Response("ok");
+      },
+      port: 0,
+    });
+    const url = `http://localhost:${server.port}/`;
+    const { protocols } = setUp();
+    const answers = [
+      { uploadData: { contentType: "text/x-app", data: "mine" }, url },
+      { url },
+      { method: "GET", uploadData: { data: "mine" }, url },
+    ];
+    protocols
+      .forSession("")
+      .registerHttpProtocol("app", (_request, callback) => {
+        callback(answers.shift() ?? {});
+      });
+
+    for (const _ of [...answers]) {
+      await protocols.answer({
+        ...get("app://main/"),
+        body: Buffer.from("page's").toString("base64"),
+        headers: [
+          ["x-token", "t"],
+          ["content-type", "text/plain"],
+        ],
+        method: "POST",
+      });
+    }
+
+    expect(seen).toEqual([
+      ["POST", "t", "text/x-app", "mine"],
+      ["POST", "t", "text/plain", ""],
+      ["GET", "t", "text/plain", ""],
+    ]);
   });
 });

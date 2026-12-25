@@ -70,7 +70,7 @@ pub fn shell_source(
     let (shell, declared) = located_module(argument, handed_in, here, home, exists, read)?;
     let file = shell.root.join(&shell.module);
     Ok(
-        if !declared && !is_declared_shell(&file, read)? && needs_building(&file, read) {
+        if !declared && !is_declared_shell(&file, read)? && needs_building(&file, exists, read) {
             ShellSource::Entry(file)
         } else {
             ShellSource::Module(shell)
@@ -94,34 +94,67 @@ fn is_package(argument: &str, here: &Path, exists: &dyn Fn(&Path) -> Option<bool
 ///
 /// TypeScript and JSX always do. JavaScript does when it imports a package
 /// by name, which a browser cannot resolve, or when it does not parse as a
-/// module: it may hold JSX, and otherwise the builder reports the error.
-fn needs_building(file: &Path, read: &dyn Fn(&Path) -> Option<String>) -> bool {
+/// module: it may hold JSX, and otherwise the builder reports the error. The
+/// builder also reports an import of a file that is not there. The engine
+/// would name only the shell.
+fn needs_building(
+    file: &Path,
+    exists: &dyn Fn(&Path) -> Option<bool>,
+    read: &dyn Fn(&Path) -> Option<String>,
+) -> bool {
     match file.extension().and_then(|extension| extension.to_str()) {
         Some("ts" | "tsx" | "mts" | "jsx") => true,
-        Some("js" | "mjs") => read(file).is_some_and(|text| imports_a_package(&text)),
+        Some("js" | "mjs") => read(file).is_some_and(|text| {
+            imports(&text).is_none_or(|imports| {
+                imports
+                    .iter()
+                    .any(|import| is_bare(import) || is_missing(import, file, exists))
+            })
+        }),
         _ => false,
     }
 }
 
 /// Whether the module `text` imports a package by name, or does not parse.
+pub fn imports_a_package(text: &str) -> bool {
+    imports(text).is_none_or(|imports| imports.iter().any(|import| is_bare(import)))
+}
+
+/// What the module `text` imports, or `None` if it does not parse.
 ///
 /// Reads only real `import` and `export ... from` declarations and `import()`
 /// calls on a string, never strings or comments that look like them.
-pub fn imports_a_package(text: &str) -> bool {
+fn imports(text: &str) -> Option<Vec<String>> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, text, SourceType::mjs()).parse();
     if parsed.fatal_error || parsed.diagnostics.has_errors() {
-        return true;
+        return None;
     }
     let record = &parsed.module_record;
-    record
+    let declared = record
         .requested_modules
         .keys()
-        .any(|specifier| is_bare(specifier))
-        || record
-            .dynamic_imports
-            .iter()
-            .any(|import| literal(import.module_request.source_text(text)).is_some_and(is_bare))
+        .map(|specifier| specifier.to_string());
+    let called = record
+        .dynamic_imports
+        .iter()
+        .filter_map(|import| literal(import.module_request.source_text(text)).map(str::to_string));
+    Some(declared.chain(called).collect())
+}
+
+/// Whether `specifier`, imported by `file`, is relative and names no file. A
+/// percent-encoded one is left to the browser, which decodes it.
+fn is_missing(specifier: &str, file: &Path, exists: &dyn Fn(&Path) -> Option<bool>) -> bool {
+    let path = specifier.split(['?', '#']).next().unwrap_or(specifier);
+    path.starts_with('.')
+        && !path.contains('%')
+        && exists(
+            &file
+                .with_file_name("")
+                .join(path)
+                .components()
+                .collect::<PathBuf>(),
+        ) != Some(false)
 }
 
 /// The text of `expression` when it is a string literal or a template without

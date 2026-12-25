@@ -8,8 +8,8 @@ import { Input } from "@domicile-desktop/sdk-component-library/Input";
 import { PopoverContainer } from "@domicile-desktop/sdk-component-library/Popover";
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr/ArrowRight";
 import { LockIcon } from "@phosphor-icons/react/dist/ssr/Lock";
-import type { ReactNode, RefObject } from "react";
-import { memo, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { memo, useEffect, useState } from "react";
 
 import { css, cva } from "../styled-system/css";
 import { hstack, vstack } from "../styled-system/patterns";
@@ -19,6 +19,28 @@ import type { Refused } from "./useLocked";
 
 /** The field's label, also used by tests to find it. */
 const PASSPHRASE = "Passphrase";
+
+/** How long a typed passphrase waits for the next key before it is dropped. */
+const DROPPED_AFTER_MS = 30_000;
+
+/**
+ * One field and what is typed in it. Each lock and each attempt gets a new
+ * one: see docs/SHELL-IDLE-AND-LOCK.md.
+ */
+type Entry = {
+  /** The field's React key. */
+  id: number;
+  /** Whether anything was typed in it, even if it is empty again. */
+  touched: boolean;
+  typed: string;
+};
+
+/** The entry after `was`: an empty field that was never typed in. */
+const nextEntry = (was: Entry): Entry => ({
+  id: was.id + 1,
+  touched: false,
+  typed: "",
+});
 
 type Props = {
   /** Whether the compositor says the desktop is locked. */
@@ -84,31 +106,49 @@ export const Lock = memo(
     screen,
   }: Props) => {
     const displays = useDisplays();
-    const [typed, setTyped] = useState("");
+    const [entry, setEntry] = useState<Entry>({
+      id: 0,
+      touched: false,
+      typed: "",
+    });
     const [wrong, setWrong] = useState(false);
-    const field = useRef<HTMLInputElement>(null);
     // `null` is React's value for a ref with no element.
+    const [field, setField] = useState<HTMLInputElement | null>(null);
     const [panels, setPanels] = useState<HTMLDivElement | null>(null);
 
-    // Clear the field on unlock: the sheet stays mounted to fade out.
+    // A new field on unlock: the sheet stays mounted to fade out.
     useEffect(() => {
       if (!locked) {
-        setTyped("");
+        setEntry(nextEntry);
         setWrong(false);
       }
     }, [locked]);
 
-    // While locked, keep the keyboard in the field.
+    // While locked, keep the keyboard in the field, and give it to each new one.
     useEffect(
       () => (locked ? holdKeyboard(field, panels) : undefined),
-      [locked, panels],
+      [field, locked, panels],
     );
 
-    // Clear the field on a refusal, so a wrong guess is not left on a locked
+    // Drop what somebody typed and walked away from.
+    useEffect(() => {
+      if (entry.touched && !checking) {
+        const dropping = setTimeout(() => {
+          setEntry(nextEntry);
+        }, DROPPED_AFTER_MS);
+        return () => {
+          clearTimeout(dropping);
+        };
+      } else {
+        return undefined;
+      }
+    }, [checking, entry]);
+
+    // A new field on a refusal, so a wrong guess is not left on a locked
     // screen.
     useEffect(() => {
       if (refusals > 0) {
-        setTyped("");
+        setEntry(nextEntry);
         setWrong(true);
       }
     }, [refusals]);
@@ -128,7 +168,7 @@ export const Lock = memo(
           }
         }}
         onMouseDown={(event) => {
-          if (!keepsFocus(event.target, field.current, panels)) {
+          if (!keepsFocus(event.target, field, panels)) {
             event.preventDefault();
           }
         }}
@@ -168,15 +208,17 @@ export const Lock = memo(
                 // sent while the first is being checked, and refuses one sent
                 // during the wait unchecked.
                 if (!checking && secondsUntil(refused, now()) === 0) {
-                  onUnlock(typed);
+                  onUnlock(entry.typed);
                 }
               }}
             >
               <Input
                 aria-label={PASSPHRASE}
+                key={entry.id}
                 name="passphrase"
                 onChange={(event) => {
-                  setTyped(event.target.value);
+                  const typed = event.target.value;
+                  setEntry((was) => ({ id: was.id, touched: true, typed }));
                   setWrong(false);
                 }}
                 placeholder={PASSPHRASE}
@@ -184,12 +226,12 @@ export const Lock = memo(
                 // Read-only while checking, so the screen shows what is being
                 // checked.
                 readOnly={checking}
-                ref={field}
+                ref={setField}
                 rounded
                 size="lg"
                 // Keep the passphrase hidden from anyone looking at the screen.
                 type="password"
-                value={typed}
+                value={entry.typed}
               />
               <Button
                 label="Unlock"
@@ -539,21 +581,17 @@ const refusalStyles = css({
  * check follows the first.
  */
 const holdKeyboard = (
-  field: RefObject<HTMLInputElement | null>,
+  field: HTMLInputElement | null,
   panels: HTMLDivElement | null,
 ): (() => void) => {
   const hold = () => {
-    if (
-      field.current !== null &&
-      !panelOpen(panels) &&
-      !hasFocus(field.current)
-    ) {
+    if (field !== null && !panelOpen(panels) && !hasFocus(field)) {
       // The engine ignores `focus()` on the document's active element, even
       // when it is not focused.
-      if (document.activeElement === field.current) {
-        field.current.blur();
+      if (document.activeElement === field) {
+        field.blur();
       }
-      field.current.focus();
+      field.focus();
     }
   };
   let pending: ReturnType<typeof setTimeout> | undefined;

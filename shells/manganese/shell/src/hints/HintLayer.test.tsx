@@ -155,6 +155,21 @@ describe("HintLayer", () => {
     expect(done).toEqual(["press 7 3", "close"]);
   });
 
+  it("types a letter once however long it is held", async () => {
+    await show({
+      targets: [0, 1, 2, 3].map((at) => targetAt(String(at), at * 100)),
+    });
+    const letter = labels()
+      .find((label) => label.length === 2 && label[0] === label[1])
+      ?.charAt(0);
+
+    fireEvent.keyDown(document.body, { key: letter });
+    fireEvent.keyDown(document.body, { key: letter, repeat: true });
+
+    expect(letter).toBe("a");
+    expect(done).toEqual([]);
+  });
+
   it("closes on Escape, pressing nothing", async () => {
     await show();
     type("Escape");

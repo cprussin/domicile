@@ -118,6 +118,22 @@ describe(loadPage, () => {
     expect(page.entries.map((entry) => entry.title)).toEqual(["Dogs"]);
   });
 
+  it("searches for nothing when the text is only spaces", async () => {
+    // Chrome finds no page for a search with no words in it.
+    const searched: string[] = [];
+    await loadPage(
+      {
+        getVisits: () => Promise.resolve([]),
+        search: ({ text }) => {
+          searched.push(text);
+          return Promise.resolve([]);
+        },
+      },
+      { endTime: at(10, 0), maxResults: 10, text: "  " },
+    );
+    expect(searched).toEqual([""]);
+  });
+
   it("throws when a full page has a result with no visit before endTime", async () => {
     const source = {
       getVisits: () => Promise.resolve([at(9, 12)]),

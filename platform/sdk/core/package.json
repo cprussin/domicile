@@ -27,6 +27,10 @@
       "types": "./dist/app-menu.d.ts",
       "default": "./dist/app-menu.js"
     },
+    "./app-menu-shortcuts": {
+      "types": "./dist/app-menu-shortcuts.d.ts",
+      "default": "./dist/app-menu-shortcuts.js"
+    },
     "./bind-keys": {
       "types": "./dist/bind-keys.d.ts",
       "default": "./dist/bind-keys.js"
@@ -293,6 +297,10 @@
     "./shell": {
       "types": "./dist/shell.d.ts",
       "default": "./dist/shell.js"
+    },
+    "./sleep": {
+      "types": "./dist/sleep.d.ts",
+      "default": "./dist/sleep.js"
     },
     "./streams": {
       "types": "./dist/streams.d.ts",

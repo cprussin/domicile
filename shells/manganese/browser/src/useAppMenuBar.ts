@@ -1,11 +1,14 @@
 import type { AppMenuEntry } from "@domicile-desktop/sdk/app-menu";
 import { appMenu } from "@domicile-desktop/sdk/app-menu";
+import { appMenuShortcuts } from "@domicile-desktop/sdk/app-menu-shortcuts";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 /** An Electron app window's menu bar, as the app last set it. */
 export type AppMenuBar = {
   entries: readonly AppMenuEntry[];
+  /** What its accelerators run, hidden entries among them. */
+  shortcuts: readonly AppMenuEntry[];
   /** Whether the app shows the bar at all (`setMenuBarVisibility`). */
   visible: boolean;
   /** Whether the bar hides until Alt is tapped (`autoHideMenuBar`). */
@@ -38,14 +41,23 @@ export const useAppMenuBar = (
     () => listed()?.menuBarAutoHide ?? false,
   );
   const entries = useMemo(
-    () => (menu === undefined ? undefined : appMenu(menu)),
+    () => (menu === undefined ? [] : appMenu(menu)),
+    [menu],
+  );
+  const shortcuts = useMemo(
+    () => (menu === undefined ? [] : appMenuShortcuts(menu)),
     [menu],
   );
   return useMemo(
     () =>
-      entries === undefined || entries.length === 0
+      entries.length === 0 && shortcuts.length === 0
         ? undefined
-        : { autoHide, entries, visible },
-    [autoHide, entries, visible],
+        : {
+            autoHide,
+            entries,
+            shortcuts,
+            visible: visible && entries.length > 0,
+          },
+    [autoHide, entries, shortcuts, visible],
   );
 };

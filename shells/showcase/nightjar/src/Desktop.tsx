@@ -391,11 +391,13 @@ const Sessioned = ({
     // A pane is where its layout says, so an app's own title bar moves nothing.
     onDrag: () => undefined,
     onFullscreen: setFullscreen,
-    onMaximize: (_, maximized) => {
-      setSessions((was) => ({
-        ...was,
-        zoomed: flipped(was.zoomed, session, maximized),
-      }));
+    onMaximize: (id, maximized) => {
+      setSessions((was) => {
+        const of = sessionOf(was, id);
+        return of === undefined
+          ? was
+          : { ...was, zoomed: flipped(was.zoomed, of, maximized) };
+      });
     },
     onMinimize: () => undefined,
   });
@@ -505,6 +507,9 @@ const Sessioned = ({
                 onRang={() => {
                   setRinging(undefined);
                 }}
+                overFullscreen={
+                  floating && isOverAny(sessions.fullscreen, window, windows)
+                }
                 resizing={resizing}
                 ringing={ringing === id}
                 screen={on.name}
@@ -714,6 +719,18 @@ const promptBox = (room: Box): Box => {
     x: Math.floor((room.width - width) / 2),
     y: Math.floor((room.height - height) / 2),
   };
+};
+
+/** Whether `window` came from one of `ids`, or from a window that did. */
+const isOverAny = (
+  ids: ReadonlySet<string>,
+  { opener }: OpenWindow,
+  windows: readonly OpenWindow[],
+): boolean => {
+  const from = windows.find(({ id }) => id === opener);
+  return (
+    from !== undefined && (ids.has(from.id) || isOverAny(ids, from, windows))
+  );
 };
 
 const sizeOf = (window: OpenWindow): Size =>

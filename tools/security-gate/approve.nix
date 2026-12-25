@@ -3,7 +3,7 @@
 # by running this flake's gate checks, with this flake's policy, on the pull
 # request's commits itself. `scripts/approve.sh` runs the same from a
 # checkout.
-{ pkgs, self }:
+{ pkgs }:
 let
   root = ../..;
   # The gate's dependencies, as bun.lock pins them: the rest of the
@@ -50,9 +50,13 @@ let
       inherit root;
       # The policy schema lives in the SDK, the engine layer's generator in
       # its codegen, and the lists of built-in modules in the sandbox; the
-      # checks import them by path.
+      # checks import them by path. The footprint and the lockfile are what
+      # they read of main (`--checkout`): only these, so a commit that leaves
+      # them all alone builds nothing.
       fileset = pkgs.lib.fileset.unions [
         ./src
+        ./engine-footprint.json
+        ../../bun.lock
         ../../platform/sdk/core/src/policy-schema.ts
         ../../platform/sdk/core/codegen/generate-engine-layer.ts
         ../../platform/core/sandbox/src/builtin-modules.ts
@@ -66,13 +70,13 @@ let
     installPhase = ''
       runHook preInstall
       mkdir -p "$out/lib"
-      cp -r tools platform "$out/lib/"
+      cp -r bun.lock tools platform "$out/lib/"
       ${pkgs.lib.concatMapStrings (module: ''
         mkdir -p "$out/lib/node_modules/${module.name}"
         tar -xzf ${module.tarball} -C "$out/lib/node_modules/${module.name}" --strip-components=1
       '') (map fetchModule gateModules)}
       makeWrapper ${pkgs.bun}/bin/bun "$out/bin/gate-findings" \
-        --add-flags "$out/lib/tools/security-gate/src/findings.ts --checkout ${self}"
+        --add-flags "$out/lib/tools/security-gate/src/findings.ts --checkout $out/lib"
       runHook postInstall
     '';
   };

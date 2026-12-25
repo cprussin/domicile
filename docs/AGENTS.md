@@ -8,7 +8,8 @@ sees it in the bar the whole time it's in, and can stop it.
 
 The user guide's [Agents](use/AGENTS.md) page is the short version of this.
 
-1. Add the server to the agent: `claude mcp add domicile -- domicile mcp`.
+1. Add the server to the agent:
+   `claude mcp add --scope user domicile -- domicile mcp`.
 2. The first time the agent uses a tool, Domicile asks: **Let Claude Code use
    your desktop?**
    - **Full control**: every window, the pointer and keyboard, and with
@@ -20,7 +21,8 @@ The user guide's [Agents](use/AGENTS.md) page is the short version of this.
      never offered.
    - Either way, an agent never sees a private window: its desktop
      `screenshot` blacks each one out, labeled "Contents hidden: private
-     window", and `list_windows` lists it without its title or address.
+     window", and `list_windows` lists it without its title or address. With
+     full control it can still run a program that takes its own screenshot.
    - **Remember for Claude Code**, shown with full control, lets it in
      from then on without asking.
    - Cancel, or a minute without an answer, refuses it.
@@ -31,7 +33,8 @@ The user guide's [Agents](use/AGENTS.md) page is the short version of this.
    **Stop all** ends every session. Canceling a change keeps what it has.
 4. An agent you cancel or stop is refused from then on, until you ask it to
    try again: its `ask_to_use_desktop` tool, or its next session, asks again.
-   After a stop it asks even when it is remembered.
+   After a stop it asks even when it is remembered, until the desktop
+   restarts.
    An agent done with the desktop, or about to wait on something else, ends
    its own session with `stop_using_desktop`. An agent that calls nothing for
    two minutes is let go the same way. Its next tool call asks again, as its
@@ -229,7 +232,8 @@ agent ── MCP (stdio) ── domicile mcp ── domicile agent <name> ──
   sessions and remembered agents, `stop_agent` ends a session and
   `forget_agent` forgets a name. `domicile list-agents`, `stop-agent` and
   `forget-agent` are the same, and Settings' host calls them on the control
-  socket. All three are refused while the desk is locked, and to apps.
+  socket. All three are refused to apps. While the desk is locked, only
+  `stop_agent` works.
 - **Private windows are never offered, nor seen.** The dialog lists every
   window but private browser windows, the engine refuses DevTools on them
   anyway, and `list_windows` lists them with no title or `url`. `screenshot`

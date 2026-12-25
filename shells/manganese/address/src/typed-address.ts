@@ -1,7 +1,8 @@
 // Interprets a typed line as a site or a search.
 //
 // A line is a site only when that is certain: an explicit scheme, a host under
-// a real TLD, `localhost` or an IP address. Everything else is a search.
+// a real TLD or a name of this network's, `localhost` or an IP address.
+// Everything else is a search.
 //
 // The launcher and the browser address bar share this so they agree on what
 // input like `localhost:5173` means.
@@ -40,8 +41,8 @@ export type TypedAddress = ReturnType<
  */
 export const typedAddress = (typed: string): TypedAddress | undefined => {
   const query = typed.trim();
-  // For this computer and IP addresses, as Chrome does: what answers there
-  // seldom has a certificate.
+  // For this computer, this network and IP addresses, as Chrome does: what
+  // answers there seldom has a certificate.
   const overHttp = `http://${query}`;
   if (query === "") {
     return undefined;
@@ -99,9 +100,19 @@ const PUNYCODE_TLD = /^xn--[a-z\d-]+$/i;
  */
 const hostOf = (typed: string): string => LEADING_HOST.exec(typed)?.[1] ?? "";
 
-/** Whether `host` is `localhost`, which has no TLD, or written as an IP address. */
+/**
+ * What a name on this computer or network ends in. Reserved, so not TLDs:
+ * `.local` is what a printer or Home Assistant answers to, and `.localhost`
+ * and `.test` are for development.
+ */
+const LOCAL_NAME =
+  /^(?:.+\.)?localhost$|^.+\.(?:local|internal|test|home\.arpa)$/i;
+
+/** Whether `host` is a name of this computer or network, or an IP address. */
 const isLocalOrNumeric = (host: string): boolean =>
-  host === "localhost" || host.startsWith("[") || IPV4.test(host);
+  host.startsWith("[") ||
+  IPV4.test(host) ||
+  (HOST.test(host) && LOCAL_NAME.test(host));
 
 /**
  * Whether `host` is a name under a real TLD.

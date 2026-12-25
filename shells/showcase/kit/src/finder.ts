@@ -20,6 +20,8 @@ export enum FoundKind {
   Web,
 }
 
+type Listed = Pick<OpenWindow, "id" | "isPrivate" | "title">;
+
 const Found = {
   App: (app: InstalledApp) => ({
     app,
@@ -33,8 +35,9 @@ const Found = {
     label,
     typed,
   }),
-  Window: ({ id, title }: Pick<OpenWindow, "id" | "title">) => ({
+  Window: ({ id, isPrivate, title }: Listed) => ({
     id,
+    isPrivate,
     key: id,
     kind: FoundKind.Window as const,
     label: title,
@@ -49,7 +52,7 @@ const MOST = 6;
 export const found = (
   query: string,
   apps: readonly InstalledApp[],
-  windows: readonly Pick<OpenWindow, "id" | "title">[],
+  windows: readonly Listed[],
 ): readonly Found[] => {
   const address = typedAddress(query);
   if (address === undefined) {
@@ -70,6 +73,10 @@ export const found = (
       : [...here, Found.Web(words, `Search the web for ${words}`)];
   }
 };
+
+/** Whether `result` names a private window; see `privateMark`. */
+export const isPrivateResult = (result: Found): boolean =>
+  result.kind === FoundKind.Window && result.isPrivate;
 
 export type Finder = {
   query: string;

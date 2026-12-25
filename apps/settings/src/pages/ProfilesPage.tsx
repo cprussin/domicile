@@ -585,8 +585,16 @@ type AddSiteProps = {
  */
 const AddSite = ({ choices, listed, onAdd }: AddSiteProps) => {
   const [typed, setTyped] = useState("");
-  const [profile, setProfile] = useState(choices[0]?.value ?? "");
-  const site = typed.trim().toLowerCase().replace(/\/+$/, "");
+  const [picked, setPicked] = useState(choices[0]?.value ?? "");
+  // A profile made the default, or removed, is no longer a choice.
+  const profile = choices.some(({ value }) => value === picked)
+    ? picked
+    : (choices[0]?.value ?? "");
+  // A host has no case, but the browser matches a path's.
+  const site = typed
+    .trim()
+    .replace(/^[^/]*/, (host) => host.toLowerCase())
+    .replace(/\/+$/, "");
   const existing = listed.sites.find((listedSite) => listedSite.site === site);
   const invalid = site !== "" && !isProfileSite(site);
   const add = () => {
@@ -618,7 +626,7 @@ const AddSite = ({ choices, listed, onAdd }: AddSiteProps) => {
           aria-label="Profile to open it in"
           onValueChange={(chosen) => {
             if (chosen !== null) {
-              setProfile(chosen);
+              setPicked(chosen);
             }
           }}
           options={choices}

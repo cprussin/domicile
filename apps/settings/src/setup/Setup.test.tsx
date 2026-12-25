@@ -252,6 +252,43 @@ describe("Setup", () => {
     ).toBeEnabled();
   });
 
+  describe("finished while history is brought over", () => {
+    /** Setup on its last question, with an import still running. */
+    const finish = async () => {
+      const app = open(state({}, { historySources: CHROME.slice(0, 1) }));
+      const importing = Promise.withResolvers<number>();
+      app.host.importHistory = () => importing.promise;
+      await press(app, "Set it up");
+      await press(app, "Next");
+      await press(app, "Next");
+      await press(app, "Bring over Google Chrome's history");
+      await press(app, "Next");
+      await press(app, "Finish");
+      return { ...app, importing };
+    };
+
+    it("closes once the history is here", async () => {
+      const { closed, importing, setupAsked } = await finish();
+      expect(screen.getByRole("button", { name: "Finish" })).toBeDisabled();
+      expect(setupAsked).not.toContain("finish");
+      importing.resolve(1);
+      await waitFor(() => {
+        expect(closed.times).toBe(1);
+      });
+    });
+
+    it("stays to say why the history did not come over", async () => {
+      const app = await finish();
+      app.importing.reject(new Error("Chrome is open"));
+      expect(await screen.findByText("Chrome is open")).toBeInTheDocument();
+      expect(app.closed.times).toBe(0);
+      await press(app, "Finish");
+      await waitFor(() => {
+        expect(app.closed.times).toBe(1);
+      });
+    });
+  });
+
   it("runs again from Settings, on the answers it has, and comes back", async () => {
     const app = open(
       state({

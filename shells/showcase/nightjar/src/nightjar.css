@@ -87,6 +87,10 @@ body {
   z-index: 100;
 }
 
+.pane[data-over-fullscreen="true"] {
+  z-index: 101;
+}
+
 .pane[data-fullscreen="true"]::before {
   display: none;
 }

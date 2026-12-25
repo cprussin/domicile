@@ -27,6 +27,27 @@ describe("IdleInhibitor", () => {
     }
   });
 
+  it("names a page that holds the desk awake as a web page", async () => {
+    const fake = new FakeDesktop();
+    const holds = fakeListening<readonly string[]>();
+    fake.answer("session.idleHolds", holds.answer);
+    render(
+      <DomicileProvider domicile={fake.domicile}>
+        <IdleInhibitor />
+      </DomicileProvider>,
+    );
+    await act(async () => {
+      holds.say(["domicile-browser"]);
+      await new Promise((done) => setTimeout(done, 0));
+    });
+
+    expect(
+      screen.getByRole("button", {
+        name: "Screens kept on by a web page — click to keep them on too",
+      }),
+    ).toBeVisible();
+  });
+
   it("names what else holds the desk awake by app, but not its own hold", async () => {
     const fake = new FakeDesktop();
     const holds = fakeListening<readonly string[]>();

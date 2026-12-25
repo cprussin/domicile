@@ -195,7 +195,7 @@ const pathStyles = css({
   whiteSpace: "nowrap",
 });
 
-const statusStyles = css({ color: "textTertiary", fontSize: "xs" });
+const statusStyles = css({ color: "textFaint", fontSize: "xs" });
 
 const scrollerStyles = flex({
   alignItems: "flex-start",
@@ -208,7 +208,7 @@ const scrollerStyles = flex({
 const gutterStyles = css({
   backgroundColor: "color-mix(in oklab, {colors.foreground} 3%, transparent)",
   borderInlineEnd: "1px solid {colors.border}",
-  color: "textTertiary",
+  color: "textFaint",
   flexShrink: 0,
   fontFamily: "mono",
   fontSize: "xs",

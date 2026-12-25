@@ -2,7 +2,8 @@
 
 You logged in to Domicile with manganese. The first time, a short setup asks
 for your keyboard, your theme and when to lock. Skip it if you like, and run it
-again from Settings › Advanced. Here is how to get around.
+again from Settings › Advanced, or with
+`domicile open domicile://settings/setup`. Here is how to get around.
 
 ![The manganese desktop](../media/manganese-hero.png)
 

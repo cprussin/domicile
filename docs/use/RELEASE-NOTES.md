@@ -65,6 +65,7 @@ The new Scanner app finds each page or photo on the glass, straightens it and sh
 - A virtual monitor, such as one you extend onto a TV, draws at its own refresh rate instead of 60 frames a second.
 - Electron apps such as VSCodium start faster.
 - Electron apps take about 10 MB less memory for each process they run.
+- An Electron app stops for a moment, not for seconds, to read a large screenshot you paste.
 - A USB webcam that sends MJPEG decodes on your graphics card where it supports VA-API, instead of taking most of a CPU core.
 - The browser no longer downloads or runs parts of Chrome it doesn't use, such as its on-device AI models.
 - The wallpaper stops changing after a minute away from the desk, so an idle desktop uses less power.
@@ -132,6 +133,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - The tray's menu groups icons into shown, hidden and turned off.
 - Enter in the launcher on a file no app opens asks which of your apps to open it with. [The launcher](LAUNCHER.md)
 - History has a calendar to go to a day, and a list of sites to see one at a time. [Browser](BROWSER.md#history-and-site-data)
+- **Import** and **Clear browsing data** are at the foot of History's sidebar, in reach however far you scroll. [Browser](BROWSER.md#history-and-site-data)
 - Closing tabs one after another keeps the next close button under the pointer, as in Chrome.
 - Codex can connect as a local server, which answers about 40 times faster than a ChatGPT connector. [Agents](AGENTS.md#codex)
 - Agents can't see your private windows, even in screenshots.
@@ -146,27 +148,46 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - An app the desktop's browser can't run doesn't open, and a notification says why, instead of quietly starting on its own Chromium. A crash says so too.
 - Claude, Slack and other apps put the keyboard back where you were typing, and their shortcuts follow your keyboard layout, including Ctrl++ and Ctrl+Shift+7 on a German one.
 - Spelling suggestions, Cut, Copy and Paste, find, and zoom work.
+- Pasting works in apps that look for a picture or formatted text first, instead of failing when you copied something else.
 - Find next goes to the next match, instead of staying on the first.
 - Downloads keep their file names, and sharing an app's window in a call shows its content.
+- Moving a file to the trash from an app never replaces one of the same name already there.
 - Apps reconnect after suspend, and apps that start at login open their window reliably.
+- Signing in works in apps whose sign-in goes through a redirect.
 - An app's open menu shows its new choice when the app switches between options, such as light and dark.
+- An app's menu shows one choice checked, not two, after the app switches between them itself.
 - Clicking an app's tray icon, such as Element's, shows its window right away instead of after half a second.
 - An app's tray icon comes back after the session bus restarts.
+- An app's tray icon uses its high-resolution picture when it has one.
 - Claude desktop 18.19841.1 and later open again.
 - Apps made for an older Node.js no longer stop as they start.
+- An app that keeps sign-ins in your keyring, such as one started with `--password-store=gnome-libsecret`, asks you to make a keyring when you have none, instead of forgetting them at every start.
 - VSCodium picks up your login shell's environment.
+- Apps that play protected media open, such as TIDAL Hi-Fi.
+- Apps that keep a translation per language, not per country, start in your language instead of English.
 - An app started from a terminal, such as `slack`, runs on the desktop's browser too, instead of as a second copy.
+- Apps that open maximized show their window, an app coming to the front no longer shows its hidden windows, and Reload works in more apps.
 - An app's Zoom In, Zoom Out, Developer Tools and About menu items work.
+- An app's second shortcut for a menu item, such as Ctrl+= to zoom in, works, and so do Ctrl++ and Ctrl+? on a US keyboard.
 - Quitting an app, or logging out, closes its windows first, so it saves your work or asks about it.
 - Editors that ask before they close, such as draw.io, get their answer, so closing one no longer loses your work.
+- More apps open, such as Joplin, Teams for Linux, Zulip, Wire, Session, WebCord, Headlamp, WebTorrent and r2modman.
+- Signal, Joplin, Ente, Legcord and other popular apps open on their first run, without a restart of the desktop.
+- Known problem: Obsidian opens an empty window. A fix comes in the next release.
 - More apps open, such as Joplin, Teams for Linux, Zulip, Wire, Session, WebCord and Headlamp.
+- Pages some older apps build themselves show as pages, with their accents, instead of as their source.
 - After a download from Claude, the next Save dialog opens in the folder you last saved to.
+- Claude no longer shows "This page crashed" over its window about a minute after it opens.
 
 #### Browser
 
 - Two-finger scrolling and flicks move as far as in Chrome.
 - A window opened by a page uses that page's profile.
 - The profile menu stays open when you pin a site.
+- Alt+Left and Ctrl+R leave a page alone while its file picker or dialog is open, so a filled-in form isn't lost.
+- After you enter an address, Space and the arrow keys scroll the page.
+- A page's alert, sign-in or failed load no longer takes the keyboard out of the launcher or the address you're typing.
+- A site's question about your camera, location or notifications stays until you answer it, and no longer takes the keyboard while you type.
 - A pinned site's sign-in on another of its addresses, such as DocuSign's, stays in the site's profile.
 - Dragging an image into another window drops the image, not its link.
 - Images, links and text drag from a page into native apps, such as ChatGPT's.
@@ -174,12 +195,17 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Ctrl+Shift+I and Ctrl+Shift+P work with Caps Lock on.
 - Typing `@prussin.net` or `what is example.com` in the launcher or an address bar searches for it, instead of opening a site.
 - Password managers such as Bitwarden offer a site's logins as soon as you click its login field.
+- History's list is up to date after clearing or importing history fails partway, and a search of only spaces lists every page.
 - Hidden tabs no longer flash the old theme when you show them.
 - History shows the pages you visit while it's open.
+- History keeps answering while it clears browsing data.
 - Wi-Fi sign-in pages, as at a hotel, open even on slow networks.
+- The Wi-Fi sign-in page opens when you rejoin a network while the desktop is locked, with NetworkManager.
+- A network that blocks the sign-in check, as some offices' do, no longer opens a sign-in page each time you join it.
 - A web app or extension window asks before a site uses your camera, microphone or location, instead of leaving the page waiting forever.
 - Sites that notify often, such as Google Messages, keep their permission to show notifications.
 - Agents can press a page's buttons and checkboxes with Space.
+- A page that downloads several files at once asks where to save each, one after the other. Only the last was saved before.
 
 #### Windows
 
@@ -198,6 +224,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A window that draws faster than your screen, such as a game, no longer keeps stale patches where it skipped a frame.
 - App popups that resize, such as Chrome's address bar suggestions, no longer look stretched.
 - Press Escape while dragging a tab or tiled window to put it back. A tab drag the system cancels goes back too, and tab groups stay solid while merging.
+- Resizing a floating window past its smallest size, on a monitor scaled to 125% for example, no longer slides it along.
+- On a touchscreen, a finger drags windows, tabs, borders and floating videos all the way, and a second finger no longer takes the drag over.
 - Dragging a group of one tab by its tab rail moves just the tab, so dropping it in another group adds a tab rather than a group inside a tab.
 - Windows stay put when you connect or disconnect a monitor, or start or end an Extend desktop cast, instead of sliding around. Picture-in-picture videos keep their place too.
 - A program asking for a password on the console can no longer freeze the desktop.
@@ -205,7 +233,10 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Shift, Ctrl and other modifiers you hold while switching to an app count there, and so does Caps Lock.
 - A window an agent's page opens works for the agent straight away, even on a workspace nobody is on. It used to have no size until you went there, so the agent couldn't click in it.
 - What you type right after a shortcut that switches windows goes to the new window.
+- What you type on an empty workspace no longer goes to the app window you left.
 - Closing the last tiled window puts the keyboard in the floating window in front, instead of in none.
+- Moving the last tiled window to the next monitor puts the keyboard in the floating window left behind.
+- Meta+Minus puts the scratchpad away after another window opens under it, and brings it over from another workspace, instead of doing nothing.
 - Pressing a notification, or opening an app that is already running, shows its window when it is hidden in the scratchpad, instead of doing nothing.
 - A dialog or a small window an app opens while it's fullscreen shows over it, and so does the scratchpad, instead of opening out of sight behind it with your keyboard.
 - Going to a window from the launcher, the overview or a notification shows it when a fullscreen window covers it, instead of typing into it unseen.
@@ -216,19 +247,23 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 #### Sharing and recording
 
 - Sound and video start at once while casting to a TV, instead of waiting up to minutes.
+- A tall picture-in-picture video, such as one a phone recorded, opens inside its screen instead of over the bar.
+- Screenshots and recordings taken after you change time zone are named for the new one, without logging out first.
 - Casting to a TV from Intel Haswell graphics, such as a Surface Pro 3, shows video instead of a blank screen.
 - Sharing an app's window or a monitor in a browser call no longer adds a "Screen cast sound" microphone, which the call could switch to and mute you.
 - Starting a new share no longer hangs every dialog.
 - Closing a browser window while you pick what to share or screenshot no longer picks a different window.
 - Sharing part of a window shares the part you picked.
+- Picking one window to share with an app that takes several no longer shares the whole desk too.
 - A screenshot taken while a monitor changes size no longer crashes the desktop.
 - Sharing a background tab keeps a steady 60 frames a second without loading the computer.
 - Sharing a monitor sends no more frames a second than the monitor refreshes.
 - Sharing a screen on a computer without graphics acceleration no longer slows down the desktop.
 - Paused recordings keep everything after you resume, and the file plays to the end.
 - A recording of a window you close ends with a finished file.
-- A screenshot that can't be saved, such as on a full disk, says so.
+- A screenshot or a recording that can't be saved, such as on a full disk, says so, also when you start it from the launcher.
 - Casting to a Miracast TV starts on Debian, Ubuntu, Fedora, openSUSE and Arch, whose packages left out the file that starts it.
+- Sound on a Miracast TV no longer breaks up while the picture is still, and a change after a pause shows at once instead of up to a second later.
 - Casting to a TV with the engine flag `--enable-native-gpu-memory-buffers` no longer restarts every 16 seconds.
 - On NixOS, the browser decodes video on your graphics card, and can encode casts there where the card's driver supports it.
 - Remote desktop apps can share the clipboard when you allow it.
@@ -249,14 +284,26 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 - `domicile inhibit-idle` stops its command when it's stopped, instead of leaving the command running.
 - Intel Haswell graphics, such as a Surface Pro 3, show the desk instead of a black screen.
+- A key bound to a command that was not called, such as `nightLight` for `nightLight()`, no longer turns off `domicile send-shell`. The log names it, and any option `runManganese` doesn't have.
 - Notifications clear when you switch to the window they came from, Claude Desktop's included.
+- Pressing a new-mail notification shows Gmail, also when it's already on your inbox behind other windows.
+- Escape in a notification's reply closes the reply and keeps what you wrote, instead of closing the notification.
 - Running out of memory closes a page, not the whole desktop.
 - Many notifications waiting, or coming at once, no longer freeze the desktop.
 - Notifications that come while the desktop starts show once it's up, instead of only waiting under the bell.
 - A full disk no longer empties your config, or makes the desktop forget the agents and apps you allowed.
+- Save to PDF no longer names a file `Bill.pdf.pdf`.
+- Picking another printer in the Print dialog keeps the pages and copies you typed, instead of printing everything.
 - Choosing a file in a short window, or on a small monitor beside a tall one, no longer hides Open and Cancel.
+- A laptop's cellular modem no longer shows as a wired connection in quick settings.
 - The Wi-Fi panel keeps the password you're typing when the network changes, and joins WPA3-only networks.
+- A computer without Bluetooth no longer shows a Bluetooth warning in the bar.
+- Flipping the Wi-Fi or Bluetooth switch twice quickly no longer leaves an error on screen from the first flip.
+- The Wi-Fi panel loads while you're connected through iwd with a Wi-Fi card that doesn't report its speed.
+- A phone sharing its connection over USB shows as connected, instead of "No cable".
+- A Bluetooth device you're pairing appears once in the Bluetooth panel, instead of under both Connected and Nearby.
 - Clearing the last downloads closes the downloads panel smoothly instead of blinking it away.
+- Playing a song or scrolling a PDF in the launcher's preview, or removing a copy from the clipboard history, leaves you typing in the search box.
 - The lock screen's passphrase field keeps focus, also after you close the lid, switch monitors or click a window as it locks.
 - A locked desktop that crashes comes back locked, and with your own wallpaper once you unlock.
 - If the system's login service fails or restarts, the desktop still locks before your computer sleeps.
@@ -264,22 +311,29 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - File pickers and other dialogs no longer stop until your next login if the screen locks just as an app, such as a video player, asks to keep it awake.
 - The screen still locks when `lock.pam_service` names a service this computer lacks. [Locking and sleep](LOCK-AND-IDLE.md)
 - Switching workspaces right after login sticks.
+- Opening the launcher over the clipboard history gives it the keyboard, instead of leaving it in the history.
 - An app that opens dialogs without end no longer stalls the desktop. Past 16 waiting, its next ones are refused.
 - The overview opens without a hitch the first time, also with an empty bar.
+- The bar's highlight stays on the workspace you're on when moving a window empties an earlier one.
 - A window an agent opened on another workspace moves with that workspace as the overview opens.
 - `domicile send-shell` commands that name a window, such as `kill --window <id>`, work while the overview is open.
 - One `domicile send-shell` command that breaks no longer stops every later one, such as sending `idle-inhibitor` twice quickly.
 - The launcher finds an app you just installed the first time you open it.
+- Ctrl+N and Ctrl+P move through the launcher and other lists with Caps Lock on.
+- The launcher's "matched" count includes the apps and bookmarks it lists. It said "0 matched" above a list of apps.
 - The launcher no longer lists a bookmark for text hidden in its link, such as the account in `?authuser=me@home.example`. Typing `@home.example` finds only what shows it, such as a folder with that name.
 - An app's tray "Show" item always raises its window, and a headset's play button plays and pauses.
 - An app that describes its tray icon wrongly no longer stops the whole tray.
+- `domicile-settings <page>` opens every page by its name, such as `power-and-lock`. Some names opened Appearance instead.
 - Settings keeps your changes on a desktop with no config file: the first one creates it. [Configure](CONFIGURE.md#the-settings-app)
 - Opening a file the launcher can't read, such as a mistyped path, says so instead of doing nothing.
 - Choosing a file from a folder of thousands no longer freezes the desktop.
 - The launcher finds files you just saved, and previews sites signed in to the row's profile.
+- The volume and brightness keys, your layout switch shortcut and Meta+Shift+Enter to lock work while the launcher is open.
 - Bar panels stay on their own screen and resize smoothly.
 - The launcher's preview of a folder with more than 200 files counts them all.
 - After you press something in the top bar, typing goes to your window again without clicking it first.
+- `domicile send-shell keymap <name>` fails and lists your keymaps when none has that name, instead of doing nothing.
 - Small gray text in the bar's panels is brighter, so it reads over a bright wallpaper or page.
 - In the dark theme, small gray text in the launcher and other frosted panels is brighter, and so are red buttons such as Remove.
 - After you unplug a monitor you changed with `domicile configure-display`, the monitors you plug in next work again.
@@ -295,12 +349,14 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Printing some of an app's pages prints those pages, instead of the wrong ones or none, and a document with a very long title prints.
 - What an app asks for while the desktop is locked waits for you to unlock, so its name, icon and choices are all there.
 - Offline, the screenshot and screen sharing pickers show a plain icon for a site whose icon can't load, instead of a broken image.
+- A file dialog still opens your file when another app asks for something, or a screen share starts or ends, while it is up.
 - File dialogs keep an app's "All files (*.*)" filter, start its options at their first choice, and save files whose names aren't UTF-8 under their own names.
 - An area you select for a screenshot stays on the desktop, also when a monitor joins meanwhile, so Save always saves it.
 - Sandboxed apps' notifications show formatted text instead of an empty body, and can carry their own icons.
 - The file picker keeps the file you clicked when the folder changes, as while a download finishes, or when you show hidden files. It could open another file.
 - Double-clicking a file to upload, after clicking another, uploads the one you double-clicked too. It uploaded only the first.
 - Double-clicking a folder in a file picker opens the folder. It could go on to upload or open the first file inside.
+- Changing the name in a Save dialog that asks to replace a file never replaces another file you type past. A space could press Replace for it.
 - Typing a name with an accent in a file dialog finds files that came from a Mac.
 - Saving works in an app that suggests a file name without a folder, which used to save nothing.
 - The screen blanks and locks again after the desktop portal service restarts while an app, such as a video player, kept it awake.
@@ -310,18 +366,39 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Dialogs, screen shares, remote control and app shortcuts end when the desktop portal service stops, instead of staying up until you log out.
 - A monitor you plug in again gets back the workspaces it had, and a new one starts on an empty workspace. [Windows and workspaces](WINDOWS.md)
 - One printer that doesn't answer no longer empties the print dialog's list.
+- Typing a name on your own network, such as `homeassistant.local:8123` or `app.localhost:3000`, opens it instead of searching for it.
+- The launcher stays on the row you moved to while it is still finding files. Enter could open another one.
+- Pages typed out of order in the print dialog, such as `5, 1-3`, print. The printer could refuse them.
+- A site whose web app has no name, as many do, is refused or takes its short name, instead of being installed as a blank row in the launcher.
+- A sandboxed app, such as a Flatpak browser installing a web app, can add a launcher to your apps. It failed after you agreed.
 - Settings stays quick when your config's `shell` is a built `shell.js`, as in the NixOS example. Each change took up to half a second and ever more memory.
 - An app's print, account or shortcuts dialog no longer appears or stays up after the app gave up on it.
 - An app can change your wallpaper after the last picture's copy was deleted.
+- A startup command you type in Settings keeps its backslashes inside double quotes, such as `sh -c "printf 'done\n'"`.
+- Settings saves a color as you close its picker, and changing a setting no longer reorders your config file.
 - Settings keeps every change when you make several quickly, and puts back a field whose change the desktop refused.
-- The desktop and Settings pick up edits to a config that is a link, as in a dotfiles folder. Settings also keeps working while its folder picker is open or logs are being saved.
+- The desktop and Settings pick up edits to a config that is a link, as in a dotfiles folder, whether it is JSON or a module such as `domicile.tsx`. Settings also keeps working while its folder picker is open or logs are being saved.
 - Adding `localhost:3000` in Settings, under Site permissions, adds it as http.
+- A site you add in Settings, under Profiles, opens in the profile you picked when its address has capitals, such as `github.com/Acme`, or after you change the default profile.
 - Settings names a site served over `http` by its whole address, under Site permissions, so it reads apart from the `https` one.
 - Settings lists the sites you allowed and the cameras you plugged in since you opened it, once you come back to its window.
+- A night light you switched on by hand goes off at sunrise once you set a schedule, instead of staying on for good.
+- A display profile you add in Settings works with two monitors of the same model that report no serial number.
+- Changing Layout on the Keyboard page in Settings works with a variant set, instead of leaving you on the old layout.
+- After you rename a monitor profile or a keymap in Settings, Tab goes to the next field and your next click counts.
 - Removing a site in Settings, under Site permissions, also removes what you allowed it while the page was open.
 - The code editor in Settings keeps what you type while it saves and while you visit other pages, and still warns that the file changed elsewhere after you switch tabs.
 - The cast panel lists your TVs again after the Miracast service restarts.
+- Stop ends a Miracast cast within two seconds when the TV doesn't answer, instead of sending your screen for up to 15 more.
+- The cast panel still shows a running cast, with its Stop button, after the desktop reloads.
+- The cast panel still says why a cast failed after the share picker closes it, and starts one cast at a time.
 - The desktop uses less CPU when no sound server is running.
+- A volume slider you moved shows the right volume after the volume keys put it back where it was, or another output plays at that volume.
+- Wi-Fi shows as connected once it is, instead of while it's still connecting.
+- The Bluetooth panel no longer says "Couldn't pair" about headphones that paired, or are connected.
+- Locking with the Bluetooth panel open no longer leaves your computer looking for devices after you unlock.
+- Speakers, headphones, songs and apps with an accent, a curly quote, an emoji or another alphabet in their name show it in the sound panel, instead of "(null)".
+- Opening the volume panel with a Bluetooth headset connected no longer turns its music to call quality.
 - A shell that stops reading a program's output still hears when the program ends.
 - In light mode, warnings in the bar, such as Bluetooth being unavailable, are easy to see.
 - A native app that waits for its next frame without drawing one no longer keeps a processor core busy.
@@ -343,7 +420,11 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Screen readers hear how many matches a page search has, and a locked desktop's wait once instead of every second.
 - Ads, players and other parts of a page that come from another site flash white less often as they change or close.
 - `domicile logs` no longer fills with harmless messages, such as those from video calls and resumes, a canceled screenshot or a computer without Wi-Fi Direct, and `domicile set-log-level debug` no longer adds Chromium's own debug lines.
+- The lock screen's clock follows the 12-hour clock you pick in Settings.
 - Caps Lock works in browser windows when the desktop runs without another one underneath, and its light comes on.
+- With automatic brightness on, pressing brightness up on a screen that is already full, as in the sun, no longer makes it dimmer in every other room.
+- Automatic brightness eases from the level another program set, such as `brightnessctl`, instead of jumping.
+- Right-clicking a tray icon whose app names a menu it doesn't have, such as Steam under Wine, opens the app's own menu instead of "Menu unavailable".
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl) & [yanbab](https://github.com/yanbab)
 

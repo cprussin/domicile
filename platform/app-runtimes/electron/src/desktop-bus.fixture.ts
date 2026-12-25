@@ -155,8 +155,15 @@ export type AskedChooser = {
 const ITEMS = "/org/freedesktop/secrets/collection/login/";
 const PROMPT = "/org/freedesktop/secrets/prompt/1";
 
-/** Whether the fake keyring is locked, and whether its prompt is dismissed. */
-export type KeyringState = { locked: boolean; dismiss: boolean };
+/**
+ * Whether the fake keyring is locked or not made yet, and whether its prompt
+ * is dismissed.
+ */
+export type KeyringState = {
+  locked: boolean;
+  missing: boolean;
+  dismiss: boolean;
+};
 
 /** Answers the Secret Service calls Chromium's key storage makes. */
 const serveSecrets = (
@@ -194,12 +201,16 @@ const serveSecrets = (
           keyring.locked ? [[], found] : [found, []],
         );
       }
+      case "org.freedesktop.Secret.Service.CreateCollection":
+        // As gnome-keyring answers: made once its prompt has a password.
+        return reply(message, "oo", ["/", PROMPT]);
       case "org.freedesktop.Secret.Service.Unlock":
         return reply(message, "aoo", [[], PROMPT]);
       case "org.freedesktop.Secret.Prompt.Prompt": {
         reply(message, "", []);
         if (!keyring.dismiss) {
           keyring.locked = false;
+          keyring.missing = false;
         }
         bus.send(
           Message.newSignal(
@@ -235,6 +246,17 @@ const serveSecrets = (
           body[0] === "default" ? ITEMS.slice(0, -1) : "/",
         ]);
       case "org.freedesktop.Secret.Collection.CreateItem": {
+        if (keyring.missing) {
+          // As GDBus answers for a path with no object at it.
+          bus.send(
+            Message.newError(
+              message as unknown as string,
+              "org.freedesktop.DBus.Error.UnknownMethod",
+              "Object does not exist at path",
+            ),
+          );
+          return true;
+        }
         if (keyring.locked) {
           // As gnome-keyring answers a locked login keyring.
           // dbus-next's typings call the message replied to a string.
@@ -320,7 +342,11 @@ export const startFakeDesktopBus = async (
     return true;
   });
   const secrets: StoredSecret[] = [];
-  const keyring: KeyringState = { dismiss: false, locked: false };
+  const keyring: KeyringState = {
+    dismiss: false,
+    locked: false,
+    missing: false,
+  };
   if (secretService) {
     await bus.requestName("org.freedesktop.secrets", 0);
     serveSecrets(bus, secrets, keyring);
@@ -376,7 +402,7 @@ export const startFakeDesktopBus = async (
       daemon.kill();
       await daemon.exited;
     },
-    /** Whether the keyring is locked, and what its unlock prompt does. */
+    /** Whether the keyring is locked or missing, and what its prompt does. */
     keyring,
     /** logind's manager, to send its signals. */
     logind,

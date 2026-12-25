@@ -116,6 +116,13 @@ export const PrivacyPage = ({ editor, host, onPage, report, title }: Props) => {
       <RowGroup title="Website protections">
         <SettingRow
           hint="Standard blocks ads and trackers that other sites put on a page. Strict also blocks the site's own, which can break some sites."
+          path={[
+            "browser",
+            "profiles",
+            id,
+            "protections",
+            "block_ads_and_trackers",
+          ]}
           title="Block ads and trackers"
         >
           <Select

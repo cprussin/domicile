@@ -3,7 +3,9 @@
 // bitmap; a JPEG is kept as it came, since the host has no JPEG decoder.
 
 import { readFileSync } from "node:fs";
+import { join, parse } from "node:path";
 
+import { Priority, say } from "../journal.ts";
 import type { Bitmap } from "../png.ts";
 import { decodePng, encodePng, pngSize } from "../png.ts";
 
@@ -108,9 +110,9 @@ const scale = (bitmap: Bitmap, width: number, height: number): Bitmap => {
 export class NativeImage {
   readonly #pictures = new Map<number, Picture>();
 
-  constructor(picture: Picture) {
+  constructor(picture: Picture, scaleFactor = 1) {
     if (picture.kind !== "empty") {
-      this.#pictures.set(1, picture);
+      this.#pictures.set(scaleFactor, picture);
     }
   }
 
@@ -188,15 +190,16 @@ export class NativeImage {
     }
   };
 
-  readonly toDataURL = (_options?: { scaleFactor?: number }) =>
-    `data:image/png;base64,${this.toPNG().toString("base64")}`;
+  readonly toDataURL = (options?: { scaleFactor?: number }) =>
+    `data:image/png;base64,${this.toPNG(options).toString("base64")}`;
 
   /** Its pixels as BGRA, row by row, as Electron's bitmaps are. */
-  readonly toBitmap = (_options?: { scaleFactor?: number }) =>
+  readonly toBitmap = (options?: { scaleFactor?: number }) =>
     Buffer.from(
-      this.#picture.kind === "empty"
-        ? new Uint8Array()
-        : swapRedBlue(this.#bitmap().rgba),
+      swapRedBlue(
+        bitmapOf(this.#closest(options?.scaleFactor ?? 1)?.picture ?? EMPTY)
+          .rgba,
+      ),
     );
 
   readonly getBitmap = (options?: { scaleFactor?: number }) =>
@@ -210,7 +213,7 @@ export class NativeImage {
     if (this.#picture.kind === "empty") {
       return this;
     }
-    const { height, width } = this.#picture.size;
+    const { height, width } = this.getSize();
     const toWidth =
       options.width ??
       (options.height === undefined
@@ -221,22 +224,32 @@ export class NativeImage {
       (options.width === undefined
         ? height
         : Math.round((options.width * height) / width));
-    return fromBitmap(scale(this.#bitmap(), toWidth, toHeight));
+    return fromBitmap(scale(bitmapOf(this.#picture), toWidth, toHeight));
   };
 
+  /** The part of it in `rect`, which is in DIPs. */
   readonly crop = (rect: Rectangle) => {
-    if (this.#picture.kind === "empty") {
+    const closest = this.#closest(1);
+    if (closest === undefined) {
       return this;
     }
-    const bitmap = this.#bitmap();
-    const width = Math.max(0, Math.min(rect.width, bitmap.width - rect.x));
-    const height = Math.max(0, Math.min(rect.height, bitmap.height - rect.y));
+    const bitmap = bitmapOf(closest.picture);
+    const x = Math.round(rect.x * closest.scale);
+    const y = Math.round(rect.y * closest.scale);
+    const width = Math.max(
+      0,
+      Math.min(Math.round(rect.width * closest.scale), bitmap.width - x),
+    );
+    const height = Math.max(
+      0,
+      Math.min(Math.round(rect.height * closest.scale), bitmap.height - y),
+    );
     const rgba = new Uint8Array(width * height * 4);
     for (let row = 0; row < height; row += 1) {
-      const from = ((rect.y + row) * bitmap.width + rect.x) * 4;
+      const from = ((y + row) * bitmap.width + x) * 4;
       rgba.set(bitmap.rgba.subarray(from, from + width * 4), row * width * 4);
     }
-    return fromBitmap({ height, rgba, width });
+    return fromBitmap({ height, rgba, width }, closest.scale);
   };
 
   /** A macOS look; nothing to do elsewhere. */
@@ -256,8 +269,6 @@ export class NativeImage {
         (a, b) =>
           Math.abs(a.scale - scaleFactor) - Math.abs(b.scale - scaleFactor),
       )[0];
-
-  readonly #bitmap = (): Bitmap => bitmapOf(this.#picture);
 }
 
 /** `picture`'s pixels: a JPEG's can't be had, as the host can't decode one. */
@@ -273,21 +284,71 @@ const bitmapOf = (picture: Picture): Bitmap => {
   }
 };
 
-const fromBitmap = (bitmap: Bitmap) =>
-  new NativeImage({
-    bytes: encodePng(bitmap),
-    kind: "png",
-    size: { height: bitmap.height, width: bitmap.width },
-  });
+const fromBitmap = (bitmap: Bitmap, scaleFactor?: number) =>
+  new NativeImage(
+    {
+      bytes: encodePng(bitmap),
+      kind: "png",
+      size: { height: bitmap.height, width: bitmap.width },
+    },
+    scaleFactor,
+  );
 
 /** BGRA `buffer` of `size`, as an image. */
-const fromBgra = (buffer: Uint8Array, size: Size) => {
+const fromBgra = (buffer: Uint8Array, size: Size, scaleFactor?: number) => {
   if (buffer.length !== size.width * size.height * 4) {
     throw new Error(
       `a ${size.width}x${size.height} bitmap is ${size.width * size.height * 4} bytes, not ${buffer.length}`,
     );
   }
-  return fromBitmap({ ...size, rgba: swapRedBlue(buffer) });
+  const { height, width } = size;
+  return fromBitmap({ height, rgba: swapRedBlue(buffer), width }, scaleFactor);
+};
+
+/** The scale factors Electron looks for a file of, as `name@2x.png`. */
+const FILE_SCALE_FACTORS = [1, 1.25, 1.33, 1.4, 1.5, 1.8, 2, 2.5, 3, 4, 5];
+
+/**
+ * The files of the image `path` names, with their scale factors: itself, and
+ * those named for another beside it, unless its own name says its scale.
+ */
+const filesOf = (path: string) => {
+  const { dir, ext, name } = parse(path);
+  return /@.*x$/.test(name)
+    ? [
+        {
+          path,
+          scaleFactor:
+            FILE_SCALE_FACTORS.find((scale) =>
+              name.toLowerCase().endsWith(`@${scale}x`),
+            ) ?? 1,
+        },
+      ]
+    : [
+        ...FILE_SCALE_FACTORS.map((scaleFactor) => ({
+          path: join(dir, `${name}@${scaleFactor}x${ext}`),
+          scaleFactor,
+        })),
+        // Last, over an `@1x`.
+        { path, scaleFactor: 1 },
+      ];
+};
+
+/** The bytes of the file at `path`, or none when there is no such file. */
+const readImage = (path: string) => {
+  try {
+    return readFileSync(path);
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error.code === "ENOENT" || error.code === "ENOTDIR")
+    ) {
+      return undefined;
+    } else {
+      throw error;
+    }
+  }
 };
 
 /** Electron's `nativeImage` module. */
@@ -297,7 +358,7 @@ export const nativeImage = {
   createFromBitmap: (
     buffer: Uint8Array,
     options: { width: number; height: number; scaleFactor?: number },
-  ) => fromBgra(buffer, options),
+  ) => fromBgra(buffer, options, options.scaleFactor),
 
   /** A PNG or JPEG, or with `width` and `height`, a BGRA bitmap. */
   createFromBuffer: (
@@ -305,8 +366,12 @@ export const nativeImage = {
     options?: { width?: number; height?: number; scaleFactor?: number },
   ) =>
     options?.width !== undefined && options.height !== undefined
-      ? fromBgra(buffer, { height: options.height, width: options.width })
-      : new NativeImage(pictureOf(buffer)),
+      ? fromBgra(
+          buffer,
+          { height: options.height, width: options.width },
+          options.scaleFactor,
+        )
+      : new NativeImage(pictureOf(buffer), options?.scaleFactor),
 
   createFromDataURL: (url: string) => {
     const match = /^data:image\/(?:png|jpeg);base64,(.*)$/.exec(url);
@@ -318,21 +383,25 @@ export const nativeImage = {
     return new NativeImage(pictureOf(Buffer.from(match[1] ?? "", "base64")));
   },
 
-  /** The file at `path`, or an empty image when there's none, as in Electron. */
+  /**
+   * The file at `path`, with those beside it for other scale factors. As in
+   * Electron, empty when there's none, or none it can read, which it says.
+   */
   createFromPath: (path: string) => {
-    let bytes: Uint8Array;
-    try {
-      bytes = readFileSync(path);
-    } catch (error) {
-      if (
-        error instanceof Error &&
-        "code" in error &&
-        error.code === "ENOENT"
-      ) {
-        return new NativeImage(EMPTY);
+    const image = new NativeImage(EMPTY);
+    for (const file of filesOf(path)) {
+      try {
+        const buffer = readImage(file.path);
+        if (buffer !== undefined) {
+          image.addRepresentation({ buffer, scaleFactor: file.scaleFactor });
+        }
+      } catch (error) {
+        say(
+          Priority.Warning,
+          `electron-host: the image ${file.path} was left out: ${String(error)}`,
+        );
       }
-      throw error;
     }
-    return new NativeImage(pictureOf(bytes));
+    return image;
   },
 };

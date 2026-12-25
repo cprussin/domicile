@@ -72,6 +72,10 @@ const SESSION_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long the TV may take to answer a request, or to take its next step.
 const ANSWER_WITHIN: Duration = Duration::from_secs(15);
 
+/// How long a stopped TV may take to say `TEARDOWN`. The picture is sent
+/// until it does.
+const TEAR_DOWN_WITHIN: Duration = Duration::from_secs(2);
+
 /// How often [`Playing::serve`] looks at its stop flag while the TV is quiet.
 const TICK: Duration = Duration::from_millis(250);
 
@@ -121,9 +125,9 @@ impl<C: Connection> Playing<C> {
         while !self.talk.stream.torn_down {
             if stop.load(Ordering::Relaxed) {
                 // M5: ask the TV to tear it down; it says TEARDOWN. A TV that
-                // does not is left: the stream stops either way.
+                // does not is left.
                 self.talk.send(trigger("TEARDOWN"))?;
-                let deadline = Instant::now() + ANSWER_WITHIN;
+                let deadline = Instant::now() + TEAR_DOWN_WITHIN;
                 while !self.talk.stream.torn_down && self.talk.hear(deadline).is_ok() {}
                 return Ok(Ended::Stopped);
             }
@@ -456,5 +460,30 @@ mod tests {
             Ended::Stopped
         );
         assert_eq!(asked.join().unwrap(), "wfd_trigger_method: TEARDOWN\r\n");
+    }
+
+    #[test]
+    fn stops_soon_when_the_tv_never_tears_it_down() {
+        let (source, sink) = UnixStream::pair().unwrap();
+        // It answers the request to tear down, and keeps the connection open.
+        let tv = tv(
+            sink.try_clone().unwrap(),
+            vec![("", ""), ("", CAPABILITIES), ("", ""), ("", "")],
+            plays(),
+        );
+        let playing = start(source, "192.168.49.1").unwrap();
+        tv.join().unwrap();
+        let asked = Instant::now();
+        rtsp::write(
+            &mut sink.try_clone().unwrap(),
+            &Message::Response(Request::new("SET_PARAMETER", URI, 5).ok()),
+        )
+        .unwrap();
+
+        assert_eq!(
+            playing.serve(&AtomicBool::new(true)).unwrap(),
+            Ended::Stopped
+        );
+        assert!(asked.elapsed() < Duration::from_secs(5));
     }
 }

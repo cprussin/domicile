@@ -5,8 +5,8 @@ import { AudioError } from "./audio-error";
 import type { AudioDesktop } from "./sound-server";
 
 /**
- * The C locale, because some of `pactl`'s JSON values are read as English
- * words.
+ * The C locale, because some of `pactl`'s JSON values and its plain output's
+ * headings are read as English words.
  */
 export const C_LOCALE = { env: { LC_ALL: "C" } };
 

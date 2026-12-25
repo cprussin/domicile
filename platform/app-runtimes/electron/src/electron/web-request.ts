@@ -301,6 +301,14 @@ const matchesFilter = (
 const escapeRegExp = (text: string) =>
   text.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
 
+/** The ports a URL leaves out, by its scheme. */
+const DEFAULT_PORTS: Readonly<Record<string, string>> = {
+  http: "80",
+  https: "443",
+  ws: "80",
+  wss: "443",
+};
+
 /**
  * Whether `url` matches `pattern`, one of Chromium's URL patterns:
  * `<all_urls>`, or scheme://host/path, where the scheme `*` is http or
@@ -327,7 +335,9 @@ export const matchesUrlPattern = (pattern: string, url: string) => {
     scheme === "*"
       ? ["http", "https", "ws", "wss"].includes(urlScheme)
       : scheme === urlScheme;
-  const [host = "", port] = hostAndPort.split(":");
+  // An IPv6 host's own colons are in its brackets.
+  const [, host = "", port] =
+    /^(\[[^\]]*\]|[^:]*)(?::(.*))?$/.exec(hostAndPort) ?? [];
   const hostMatches =
     host === "*" ||
     (host.startsWith("*.")
@@ -335,7 +345,9 @@ export const matchesUrlPattern = (pattern: string, url: string) => {
         parsed.hostname.endsWith(host.slice(1))
       : parsed.hostname === host);
   const portMatches =
-    port === undefined || port === "*" || parsed.port === port;
+    port === undefined ||
+    port === "*" ||
+    port === (parsed.port || DEFAULT_PORTS[urlScheme]);
   const pathMatches = new RegExp(
     `^${path.split("*").map(escapeRegExp).join(".*")}$`,
   ).test(parsed.pathname + parsed.search);

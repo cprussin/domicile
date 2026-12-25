@@ -25,7 +25,7 @@ export const multilineSizeStyles = cva({
       },
       lg: { lineHeight: "{spacing.5.5}", minBlockSize: 10, paddingBlock: 2.25 },
       md: { lineHeight: "{spacing.5}", minBlockSize: 8, paddingBlock: 1.5 },
-      sm: { lineHeight: "{spacing.4.5}", minBlockSize: 6, paddingBlock: 0.75 },
+      sm: { lineHeight: "{spacing.4.5}", minBlockSize: 7, paddingBlock: 1.25 },
       xl: { lineHeight: "{spacing.6}", minBlockSize: 12, paddingBlock: 3 },
       xs: { lineHeight: "{spacing.4}", minBlockSize: 5, paddingBlock: 0.5 },
     },

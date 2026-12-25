@@ -55,6 +55,7 @@
     "./useHistoryAvailability": "./src/useHistoryAvailability.ts",
     "./useLoading": "./src/useLoading.ts",
     "./useLoadProgress": "./src/useLoadProgress.ts",
+    "./useMenuOpener": "./src/useMenuOpener.ts",
     "./usePageDescription": "./src/usePageDescription.ts",
     "./usePageFullscreen": "./src/usePageFullscreen.ts",
     "./usePageIcon": "./src/usePageIcon.ts",

@@ -29,7 +29,15 @@ const Desktop = () => {
   // Menus and tooltips have a parent. This shell leaves them out.
   const windows = useWindows().filter((window) => window.parent === undefined);
   return (
-    <main style={{ display: "flex", gap: 8, height: "100vh", padding: 8 }}>
+    <main
+      style={{
+        boxSizing: "border-box",
+        display: "flex",
+        gap: 8,
+        height: "100vh",
+        padding: 8,
+      }}
+    >
       {windows.map((window) => (
         <app
           app-id={window.appId}
@@ -86,7 +94,8 @@ export const Shell = mount(Desktop);
 
 - `mount(Desktop)` is the shell: Domicile calls it with the desktop.
 - `useWindows()` is every window, and rerenders when one opens or closes.
-- `<app app-id>` shows that window. A click on it gives it the keyboard.
+- `<app app-id>` shows that window. A click on it gives it the keyboard; a new
+  window does not take it.
 - `Launcher` starts apps: type a command in the box at the bottom, such as
   `firefox`, and press Enter. Meta+Enter opens `kitty`; change it to your
   terminal. `keyboard.grab` takes the chord from apps.
@@ -99,7 +108,8 @@ export const Shell = mount(Desktop);
 /** Every window side by side, the focused one outlined. */
 export const Shell = (root, domicile) => {
   const main = document.createElement("main");
-  main.style.cssText = "display: flex; gap: 8px; height: 100vh; padding: 8px";
+  main.style.cssText =
+    "box-sizing: border-box; display: flex; gap: 8px; height: 100vh; padding: 8px";
   root.append(main);
   const shown = new Map();
 
@@ -161,7 +171,8 @@ export const Shell = (root, domicile) => {
   desktop.
 - `domicile.windows.list` is every window. `change` says one opened, closed or
   changed, and `focuschange` that another has the keyboard.
-- `<app app-id>` shows that window. A click on it gives it the keyboard.
+- `<app app-id>` shows that window. A click on it gives it the keyboard; a new
+  window does not take it.
 - The `<form>` starts apps: type a command in the box at the bottom, such as
   `firefox`, and press Enter. Meta+Enter opens `kitty`; change it to your
   terminal. `keyboard.grab` takes the chord from apps.
@@ -215,7 +226,8 @@ domicile load-shell ./shell.js
 
 <!-- /tabs -->
 
-Windows stay open across the reload.
+- Windows stay open across the reload.
+- Errors the shell logs are in `domicile logs`.
 
 For your editor's types, install the packages beside it:
 
@@ -223,6 +235,22 @@ For your editor's types, install the packages beside it:
 
 ```sh
 bun add -d @domicile-desktop/sdk-react @domicile-desktop/sdk @types/react
+```
+
+and add a `tsconfig.json`:
+
+```json
+{
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "strict": true,
+    "target": "esnext"
+  }
+}
 ```
 
 <!-- tab: JavaScript -->
@@ -246,6 +274,10 @@ Then put `// @ts-check` at the top of `shell.js` and
 - [Dialogs](SHELL-DESKTOP-EVENTS.md#application-dialogs): this shell draws
   none, so an app that asks for a file picker or a screen share waits. Mount
   `<PortalDialogs />` to draw them all, or refuse them.
+- [Lock screen](SHELL-IDLE-AND-LOCK.md#locking): this shell draws none. A
+  desktop also locks by itself before the machine sleeps, and then nothing here
+  takes your password. Draw a password field while `session.locked` is `true`
+  before you use the shell as your desktop.
 - [Ship it](SHELL-PACKAGING.md): bundle and distribute your shell.
 - This shell is [`examples/shells/react`](/examples/shells/react) in React,
   [`examples/shells/vanilla`](/examples/shells/vanilla) in JavaScript and

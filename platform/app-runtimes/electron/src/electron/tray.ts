@@ -36,15 +36,17 @@ export type TrayDependencies<Menu> = {
 type Pixmap = [number, number, Buffer];
 
 /**
- * `image` as `IconPixmap`'s one picture, or none for an empty image. A BGRA
- * pixel's bytes reversed are big-endian ARGB, so `swap32` converts it natively.
+ * `image` as `IconPixmap`'s one picture, or none for an empty image. As in
+ * Electron, it is the one for the largest scale factor. A BGRA pixel's bytes
+ * reversed are big-endian ARGB, so `swap32` converts it natively.
  */
 export const pixmapsOf = (image: NativeImage): Pixmap[] => {
   if (image.isEmpty()) {
     return [];
   }
-  const { height, width } = image.getSize();
-  return [[width, height, image.toBitmap().swap32()]];
+  const scaleFactor = Math.max(...image.getScaleFactors());
+  const { height, width } = image.getSize(scaleFactor);
+  return [[width, height, image.toBitmap({ scaleFactor }).swap32()]];
 };
 
 /**

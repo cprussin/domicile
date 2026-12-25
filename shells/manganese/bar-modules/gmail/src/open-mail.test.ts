@@ -92,6 +92,22 @@ describe("openMail", () => {
     expect(navigations(fake)).toStrictEqual([]);
   });
 
+  it("brings up a window already on its inbox, without loading it again", () => {
+    const fake = withGmail(INBOX);
+
+    openMail(fake.domicile.browser, EMAIL, "a1")();
+
+    expect(
+      fake.calls.filter(([call]) => call === "browser.openApp"),
+    ).toStrictEqual([
+      [
+        "browser.openApp",
+        INBOX,
+        { id: gmailAppId(EMAIL), reuse: AppReuse.Focus },
+      ],
+    ]);
+  });
+
   it("clicks the mail's row in the inbox, so Gmail shows it beside the list", async () => {
     const fake = withGmail(`${INBOX}/FMfcgOld`);
     const { browser, clicks } = clicking(fake, () => true);

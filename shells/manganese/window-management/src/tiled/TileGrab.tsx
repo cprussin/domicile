@@ -7,7 +7,7 @@ import type { Spot } from "../pointer-warp";
 import type { Rect } from "../rect";
 import { useGrabCursor } from "../useGrabCursor";
 import { useHandedPress } from "../useHandedPress";
-import { placedAt } from "../window-styles";
+import { dragHandleStyles, placedAt } from "../window-styles";
 import type { Aim, DropTargets } from "./aim";
 import { useTileDrag } from "./useTileDrag";
 
@@ -61,7 +61,7 @@ export const TileGrab = ({
     // `aria-hidden`: the keyboard offers everything this does.
     <div
       aria-hidden
-      className={cx(grabStyles, grabCursorStyles[cursor])}
+      className={cx(grabStyles, dragHandleStyles, grabCursorStyles[cursor])}
       // The window this sheet belongs to. See `FloatGrab`.
       data-window={id}
       onPointerMove={onPointerMove}

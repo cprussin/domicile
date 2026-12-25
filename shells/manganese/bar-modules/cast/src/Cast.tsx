@@ -29,6 +29,13 @@ type Props = {
 /** A TV, with the backend that found it. */
 type Found = { backend: CastBackend; key: string; target: CastTarget };
 
+/** The cast starting now, by its TV's key, and why the last one failed. */
+type Starting = {
+  failed: { key: string; why: string } | undefined;
+  pending: string | undefined;
+  start: (tv: Found, mode: CastMode) => void;
+};
+
 /**
  * The Cast item on the bar, shown while a TV is near or a cast runs. Its panel
  * lists the running casts, each with a button to stop it, and the TVs nearby,
@@ -38,6 +45,13 @@ type Found = { backend: CastBackend; key: string; target: CastTarget };
 export const Cast = ({ backends, casting }: Props) => {
   const found = useFound(backends);
   const casts = useCasts(casting);
+  // Kept here: the share picker closes the panel, which unmounts it.
+  const starting = useStarting(casting);
+  useEffect(() => {
+    for (const backend of backends) {
+      casting.resume(backend);
+    }
+  }, [backends, casting]);
   if (found.length === 0 && casts.length === 0) {
     return undefined;
   }
@@ -56,7 +70,6 @@ export const Cast = ({ backends, casting }: Props) => {
       wide
     >
       <CastPanel
-        casting={casting}
         casts={casts}
         found={found.filter(
           ({ backend, target }) =>
@@ -65,6 +78,7 @@ export const Cast = ({ backends, casting }: Props) => {
                 cast.backend === backend && cast.target.id === target.id,
             ),
         )}
+        starting={starting}
       />
     </Popover>
   );
@@ -72,37 +86,14 @@ export const Cast = ({ backends, casting }: Props) => {
 
 /** The running casts, and the TVs to start one on. */
 const CastPanel = ({
-  casting,
   casts,
   found,
+  starting: { failed, pending, start },
 }: {
-  casting: Casting;
   casts: readonly Running[];
   found: readonly Found[];
+  starting: Starting;
 }) => {
-  const [pending, setPending] = useState<string | undefined>(undefined);
-  const [failed, setFailed] = useState<
-    { key: string; why: string } | undefined
-  >(undefined);
-  const start = ({ backend, key, target }: Found, mode: CastMode) => {
-    setPending(key);
-    setFailed(undefined);
-    casting.start(backend, target, mode).then(
-      (started) => {
-        setPending(undefined);
-        started.match({
-          Err: (why) => {
-            setFailed({ key, why });
-          },
-          Ok: () => undefined,
-        });
-      },
-      (error: unknown) => {
-        setPending(undefined);
-        log.error(`Failed to cast to ${target.name}`, error);
-      },
-    );
-  };
   return (
     <Panel title="Cast" width="standard">
       {casts.length > 0 && (
@@ -184,6 +175,33 @@ const CastPanel = ({
       )}
     </Panel>
   );
+};
+
+const useStarting = (casting: Casting): Starting => {
+  const [pending, setPending] = useState<string | undefined>(undefined);
+  const [failed, setFailed] = useState<
+    { key: string; why: string } | undefined
+  >(undefined);
+  const start = ({ backend, key, target }: Found, mode: CastMode) => {
+    setPending(key);
+    setFailed(undefined);
+    casting.start(backend, target, mode).then(
+      (started) => {
+        setPending(undefined);
+        started.match({
+          Err: (why) => {
+            setFailed({ key, why });
+          },
+          Ok: () => undefined,
+        });
+      },
+      (error: unknown) => {
+        setPending(undefined);
+        log.error(`Failed to cast to ${target.name}`, error);
+      },
+    );
+  };
+  return { failed, pending, start };
 };
 
 /** Every backend's TVs, each keyed by its backend and id. */

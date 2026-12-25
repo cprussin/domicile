@@ -20,10 +20,16 @@ until you turn it on.
 
 ## Write a script
 
-Install `@domicile-desktop/playwright` and `@playwright/test`. No Playwright
-browser is needed: skip `playwright install`.
+With [Bun](https://bun.sh) 1.4.2 or later:
+
+```sh
+bun add -d @domicile-desktop/playwright @playwright/test
+```
+
+No Playwright browser is needed: skip `playwright install`.
 
 ```ts
+// notes.ts
 import { connectDesk } from "@domicile-desktop/playwright";
 
 await using desk = await connectDesk({ name: "Notes" });
@@ -32,16 +38,25 @@ await using desk = await connectDesk({ name: "Notes" });
 const page = await desk.open("https://example.com/");
 const heading = await page.getByRole("heading").textContent();
 
-// A native app.
-const editor = await desk.launch(["gnome-text-editor", "--new-window"]);
+// A native app. It starts in your home folder.
+const editor = await desk.launch([
+  "gnome-text-editor",
+  "--standalone",
+  "notes.txt",
+]);
 await editor.getByRole("textbox").fill(heading ?? "");
 await editor.press("ctrl+s");
 
 await desk.screenshot({ path: "desk.png" });
 ```
 
+```sh
+bun notes.ts
+```
+
 - `connectDesk` runs `domicile`, so run the script on the desktop it drives.
 - Windows it opens go on a workspace you aren't on, and never take your focus.
+  They stay open when it ends.
 - `desk.pages()` are the browser windows it opened.
   `connectDesk({ everyWindow: true })` adds yours.
 - `desk.windows()` are the native ones. `getByRole` takes ARIA roles or the
@@ -51,6 +66,7 @@ await desk.screenshot({ path: "desk.png" });
 ## Write a test
 
 ```ts
+// tasks.test.ts
 import { expect, test } from "@domicile-desktop/playwright/test";
 
 test("adds a task", async ({ page, desk }) => {
@@ -64,6 +80,8 @@ test("adds a task", async ({ page, desk }) => {
   await expect.poll(() => app.getByRole("listitem").count()).toBe(1);
 });
 ```
+
+Run it with `bun x playwright test`.
 
 - Set `workers: 1` in `playwright.config.ts`: every test shares one desktop.
 - Remember the script when the desktop asks, or it asks on every run.

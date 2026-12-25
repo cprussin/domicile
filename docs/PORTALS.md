@@ -17,9 +17,15 @@ import { useWindows } from "@domicile-desktop/sdk-react/windows";
 
 const Desktop = () => (
   <>
-    {useWindows().map(({ appId }) => (
-      <app app-id={appId} key={appId} />
-    ))}
+    {useWindows()
+      .filter(({ parent }) => parent === undefined)
+      .map(({ appId }) => (
+        <app
+          app-id={appId}
+          key={appId}
+          style={{ height: "100%", inset: 0, position: "fixed", width: "100%" }}
+        />
+      ))}
     <PortalDialogs domicile={useDomicile()} />
   </>
 );
@@ -29,6 +35,9 @@ export const Shell = mount(Desktop);
 
 - `useDomicile()` reads the desktop from the `DomicileProvider` that `mount`
   puts around `Desktop`. Outside it, it throws.
+- It loads the component library's stylesheet, which restyles your whole page,
+  and its dialogs are dark until a `Provider` gives them the desktop's theme:
+  [With the component library](SHELL-DESKTOP-EVENTS.md#with-the-component-library).
 - It shows one dialog at a time, oldest first, over the app that asked.
 - Pass `holdKeyboard` to take the keyboard off your windows while a dialog is
   up. It is called with the dialog's screen, and the function it returns when
@@ -67,6 +76,7 @@ out:
 import { PortalDialogs } from "@domicile-desktop/manganese-portal-dialogs";
 import type { PortalDialogProps } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import { PortalAnswer, PortalKind } from "@domicile-desktop/sdk/portal";
+import { useDomicile } from "@domicile-desktop/sdk-react/domicile-provider";
 
 const Ask = ({
   answer,
@@ -98,8 +108,9 @@ To draw every dialog yourself, use `usePortalRequests(domicile)` from
 `@domicile-desktop/sdk-react/portals`. It has no UI and no component library:
 
 ```tsx
-import { usePortalRequests } from "@domicile-desktop/sdk-react/portals";
 import { PortalAnswer, PortalKind } from "@domicile-desktop/sdk/portal";
+import { useDomicile } from "@domicile-desktop/sdk-react/domicile-provider";
+import { usePortalRequests } from "@domicile-desktop/sdk-react/portals";
 
 const Dialogs = () =>
   usePortalRequests(useDomicile()).map((request) =>
@@ -308,7 +319,8 @@ One request channel carries all dialogs. Each interface's backend builds on it.
     frame if the window shrinks. A restore token keeps a part only while
     the compositor runs (persist mode 1), so a page's capture restores it.
   - When the application may have a region, the list starts with
-    "Everything", the whole desk as a region, picked as it opens.
+    "Everything", the whole desk as a region, picked as it opens. It is shared
+    alone: checking anything else drops it.
 - **Input uses EIS.** RemoteDesktop and InputCapture hand out a libei socket
   (`ConnectToEIS`) served by the compositor (`reis`). Emulated input takes the
   engine's input injection path, so the lock screen still blocks it.
@@ -542,7 +554,7 @@ One request channel carries all dialogs. Each interface's backend builds on it.
 
 The shell records the screen itself, not through a portal. `domicile
 screen-record`, the Screen Record launcher entry and the SDK's
-`desktop().capture.screenRecord()` all send the `screen_record` system call
+`domicile.capture.screenRecord()` all send the `screen_record` system call
 (`portals::recording::for_the_shell`).
 
 - **The picker is the screen cast one.** Asked as `SHELL_APP_ID` for one
@@ -583,6 +595,9 @@ screen-record`, the Screen Record launcher entry and the SDK's
   leaves no gap in the file. Discard deletes the file and the call fails
   `Canceled`. A source that goes, such as a closed window, ends the recording
   and keeps what was recorded.
+- **A failure is told on the desk.** `domicile screen-record` and `domicile
+  screenshot` notify the user of one when their stderr is the journal's, as
+  it is from the launcher or a binding.
 - **It can stop itself.** The picker's answer, or a scripted recording, may
   carry `seconds`: the recording stops and keeps its file once it has
   recorded that long, pauses left out. An application's cast refuses it.

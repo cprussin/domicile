@@ -29,6 +29,10 @@ export type Arrange = {
   markSaved: (files: readonly { pages: readonly Page[] }[]) => void;
 
   addPage: (page: ScannedPage) => void;
+  /** Holds pages still to be added, in place of the last held. */
+  hold: (pages: readonly ScannedPage[]) => void;
+  /** The documents not saved, as they would be with the pages held. */
+  unsaved: Documents;
   /** Lets every page go, and gives the files they were in. */
   clear: () => string[];
 };
@@ -43,6 +47,8 @@ type State = {
   picked: ReadonlySet<string>;
   /** Where a pick with Shift starts. */
   from: string | undefined;
+  /** The pages still to be added. */
+  held: readonly Page[];
   /** What each file saved holds. */
   saved: ReadonlySet<string>;
 };
@@ -53,6 +59,7 @@ export const useArrange = (kept: Documents = []): Arrange => {
     {
       files: new Set(pagesOf(kept).map(({ path }) => path)),
       from: undefined,
+      held: [],
       history: newHistory(kept),
       picked: NONE,
       saved: NONE,
@@ -60,6 +67,7 @@ export const useArrange = (kept: Documents = []): Arrange => {
   );
   const {
     files,
+    held,
     history: { future, now: documents, past },
     picked,
     saved,
@@ -79,6 +87,11 @@ export const useArrange = (kept: Documents = []): Arrange => {
     [change],
   );
 
+  const hold = useCallback((pages: readonly ScannedPage[]) => {
+    const next = pages.map((page) => ({ ...page, id: newId() }));
+    update((now) => ({ ...now, held: next }));
+  }, []);
+
   const pick = useCallback((ids: Iterable<string>) => {
     const next = new Set(ids);
     update((now) => ({
@@ -95,6 +108,7 @@ export const useArrange = (kept: Documents = []): Arrange => {
       update(() => ({
         files: NONE,
         from: undefined,
+        held: [],
         history: newHistory<Documents>([]),
         picked: NONE,
         saved: NONE,
@@ -102,14 +116,10 @@ export const useArrange = (kept: Documents = []): Arrange => {
       return [...files];
     },
     documents,
+    hold,
     isSaved: useMemo(() => {
-      const isIn = (pages: readonly Page[]) => saved.has(markOf(pages));
       const savedIds = new Set(
-        documents
-          .filter(
-            ({ pages }) => isIn(pages) || pages.every((page) => isIn([page])),
-          )
-          .map(({ id }) => id),
+        documents.filter(({ pages }) => isIn(saved, pages)).map(({ id }) => id),
       );
       return (id) => savedIds.has(id);
     }, [documents, saved]),
@@ -151,6 +161,13 @@ export const useArrange = (kept: Documents = []): Arrange => {
         : () => {
             update((now) => withHistory(now, undone(now.history)));
           },
+    unsaved: useMemo(
+      () =>
+        withPages(documents, held, newId).filter(
+          ({ pages }) => !isIn(saved, pages),
+        ),
+      [documents, held, saved],
+    ),
   };
 };
 
@@ -169,6 +186,10 @@ const withHistory = (state: State, history: History<Documents>): State => {
     picked: new Set([...state.picked].filter((id) => there.has(id))),
   };
 };
+
+/** Whether `pages` are in the files `saved`, in one or each in its own. */
+const isIn = (saved: ReadonlySet<string>, pages: readonly Page[]): boolean =>
+  saved.has(markOf(pages)) || pages.every((page) => saved.has(markOf([page])));
 
 /** What a file of `pages` holds, whichever document they came from. */
 const markOf = (pages: readonly Page[]): string =>

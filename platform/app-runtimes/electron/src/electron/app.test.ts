@@ -76,6 +76,15 @@ describe(createApp, () => {
     expect(renamed).toBe(1);
   });
 
+  it("refuses a proxy it would not use", async () => {
+    const { app } = make();
+
+    await expect(app.setProxy({ mode: "direct" })).resolves.toBeUndefined();
+    await expect(app.setProxy({ proxyRules: "a.test:8080" })).rejects.toThrow(
+      "no proxy",
+    );
+  });
+
   it("shows its about panel, with what the app set", () => {
     const { app, hooks } = make();
     const shown: unknown[] = [];
@@ -99,6 +108,21 @@ describe(createApp, () => {
       }
 
       expect(readdirSync(home).sort()).toEqual(["crashDumps", "logs"]);
+      rmSync(home, { recursive: true });
+    });
+
+    it("moves the folders under userData with it, unless the app set them", () => {
+      const { app } = make();
+      const home = mkdtempSync(join(tmpdir(), "electron-app-paths-"));
+      app.setPath("crashDumps", "/crashes");
+
+      app.setPath("userData", home);
+
+      expect(app.getPath("sessionData")).toBe(home);
+      expect(app.getPath("logs")).toBe(join(home, "logs"));
+      app.setPath("logs", join(home, "elsewhere"));
+      app.setPath("userData", "/other");
+      expect(app.getPath("logs")).toBe(join(home, "elsewhere"));
       rmSync(home, { recursive: true });
     });
 
@@ -262,12 +286,61 @@ describe(createApp, () => {
       expect(exits).toEqual([]);
     });
 
-    it("exits at once with the code given", () => {
+    it("exits at once with the code given, saying only quit", () => {
       const exits: number[] = [];
-      const { app } = make((code) => exits.push(code));
+      const { app, markReady } = make((code) => exits.push(code));
+      const heard: unknown[] = [];
+      for (const name of ["before-quit", "will-quit", "quit"]) {
+        app.on(name, (_event, code) => heard.push([name, code]));
+      }
+      markReady();
+
       app.exit(3);
 
-      expect(exits).toEqual([3]);
+      expect({ exits, heard }).toEqual({ exits: [3], heard: [["quit", 3]] });
+    });
+
+    it("exits before it is ready saying nothing, as Electron does", () => {
+      const exits: number[] = [];
+      const { app } = make((code) => exits.push(code));
+      const heard: string[] = [];
+      app.on("quit", () => heard.push("quit"));
+
+      app.exit(3);
+
+      expect({ exits, heard }).toEqual({ exits: [3], heard: [] });
+    });
+
+    it("exits from a quit listener without saying quit again", () => {
+      const exits: number[] = [];
+      const { app, markReady } = make((code) => exits.push(code));
+      markReady();
+      app.on("quit", () => app.exit(4));
+
+      app.quit();
+
+      expect(exits[0]).toBe(4);
+    });
+  });
+
+  describe("locale", () => {
+    it("is Chromium's for the app, and the system's with its country", () => {
+      const { app } = make(undefined, undefined, {
+        env: { LANG: "de_DE.UTF-8" },
+      });
+
+      expect(app.getLocale()).toBe("de");
+      expect(app.getSystemLocale()).toBe("de-DE");
+      expect(app.getLocaleCountryCode()).toBe("DE");
+    });
+
+    it("is American English in the C locale, whatever its encoding", () => {
+      const { app } = make(undefined, undefined, {
+        env: { LANG: "C.UTF-8" },
+      });
+
+      expect(app.getLocale()).toBe("en-US");
+      expect(app.getSystemLocale()).toBe("en-US");
     });
   });
 

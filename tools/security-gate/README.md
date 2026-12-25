@@ -186,11 +186,12 @@ tools/security-gate/scripts/approve.sh <pull request>...
 - It finds them itself, without waiting on the gate's run: it fetches the pull
   request's commits into a throwaway shallow clone (main's tip, the head and
   the commits back to their merge base: commits and trees, and only the file
-  contents the checks read), and runs
+  contents the checks read, all at once: `src/fetch-judged.ts`), and runs
   `src/findings.ts`, the gate's own checks, against them with the policy of
   the flake it was run from: main, for `github:cprussin/domicile#approve`, or
   of the checkout `scripts/approve.sh` is in. If
-  it can't, it says why and shows GitHub's diff alone.
+  it can't, it says why and shows GitHub's diff alone. On a terminal it says
+  which of these it is doing, and for how long.
 - It lasts as long as what the findings judged (`src/held-fingerprint.ts`):
   each finding's rule and path, and its subject, which is exactly what it
   judged, such as the new dependency names or a package's policy keys before

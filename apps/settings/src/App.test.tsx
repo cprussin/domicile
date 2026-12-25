@@ -729,6 +729,21 @@ describe(App, () => {
       });
     });
 
+    it("changes the layout without the variant the old one had", async () => {
+      const { host, user } = await renderApp("Keyboard", {
+        config: { input: { keyboard: { xkb_variant: "dvp" } } },
+      });
+      const layout = screen.getByRole("textbox", { name: "Layout" });
+      await user.clear(layout);
+      await user.type(layout, "de");
+      await user.tab();
+      await waitFor(() => {
+        expect(written(host.writes).input.keyboard).toEqual({
+          xkb_layout: "de",
+        });
+      });
+    });
+
     it("puts back a number too large for the config", async () => {
       const { user } = await renderApp("Displays");
       const scale = screen.getByRole("textbox", { name: "Highest scale" });
@@ -1056,6 +1071,35 @@ describe(App, () => {
         });
       });
 
+      it("changes a keymap's layout without the variant the old one had", async () => {
+        const { host, user } = await renderApp("Keyboard", { config: TWO });
+        const layout = screen.getByRole("textbox", { name: "dvp layout" });
+        await user.clear(layout);
+        await user.type(layout, "de");
+        await user.tab();
+        await waitFor(() => {
+          expect(written(host.writes).input.keyboard).toEqual({
+            keymaps: [{ name: "dvp", xkb_layout: "de" }, { name: "us" }],
+          });
+        });
+      });
+
+      it("goes on to the next field after a keymap's new name", async () => {
+        const { host, user } = await renderApp("Keyboard", { config: TWO });
+        const name = screen.getByRole("textbox", { name: "us name" });
+        await user.clear(name);
+        await user.type(name, "qwerty");
+        await user.tab();
+        await waitFor(() => {
+          expect(written(host.writes).input.keyboard.keymaps[1]).toEqual({
+            name: "qwerty",
+          });
+        });
+        expect(
+          screen.getByRole("textbox", { name: "qwerty layout" }),
+        ).toHaveFocus();
+      });
+
       it("refuses a keymap name the keyboard already has", async () => {
         const { host, user } = await renderApp("Keyboard", { config: TWO });
         await user.type(
@@ -1328,6 +1372,7 @@ describe(App, () => {
       const after = screen.getByRole("textbox", {
         name: "Blank the screens after (seconds)",
       });
+      expect(screen.getAllByText("seconds")).toHaveLength(2);
       await user.clear(after);
       await user.tab();
       await waitFor(() => {
@@ -1483,6 +1528,24 @@ describe(App, () => {
         expect(browser.profiles.default.protections).toEqual({
           block_ads_and_trackers: "strict",
         });
+      });
+    });
+
+    it("says ad blocking differs from a read-only config, and resets it", async () => {
+      const { user } = await renderApp("Privacy", {
+        config: { browser: BROWSER },
+        writable: false,
+      });
+      await choose(user, "Block ads and trackers", "Strict");
+      await user.click(
+        await screen.findByRole("button", {
+          name: "Reset Block ads and trackers",
+        }),
+      );
+      await waitFor(() => {
+        expect(
+          screen.getByRole("combobox", { name: "Block ads and trackers" }),
+        ).toHaveTextContent("Standard");
       });
     });
 
@@ -1933,6 +1996,24 @@ describe(App, () => {
       });
     });
 
+    it("goes on to the next control after a profile's new name", async () => {
+      const { host, user } = await renderApp("Displays", {
+        config: {
+          output: {
+            profiles: [{ displays: [{ display: "drm-1" }], name: "desk" }],
+          },
+        },
+      });
+      const name = screen.getByRole("textbox", { name: "Profile 1 name" });
+      await user.clear(name);
+      await user.type(name, "home");
+      await user.tab();
+      await waitFor(() => {
+        expect(written(host.writes).output.profiles[0].name).toBe("home");
+      });
+      expect(screen.getByRole("switch", { name: "drm-1" })).toHaveFocus();
+    });
+
     describe("a profile's arrangement", () => {
       const TWO = {
         output: {
@@ -1994,6 +2075,43 @@ describe(App, () => {
         fireEvent.pointerUp(monitor);
         await waitFor(() => {
           expect(written(host.writes).output.profiles).toEqual(swapped);
+        });
+      });
+
+      it("keeps the monitors touching when one's scale changes", async () => {
+        const { host, user } = await renderApp("Displays", {
+          config: {
+            output: {
+              profiles: [
+                {
+                  displays: [
+                    { display: "drm-1", position: [0, 0] },
+                    { display: "drm-9", enabled: false },
+                    { display: "drm-2", position: [3840, 0] },
+                  ],
+                  name: "desk",
+                },
+              ],
+            },
+          },
+          monitors,
+        });
+        await screen.findByRole("group", { name: "desk arrangement" });
+        const scale = screen.getByRole("textbox", { name: "drm-1 scale" });
+        await user.clear(scale);
+        await user.type(scale, "2");
+        await user.tab();
+        await waitFor(() => {
+          expect(written(host.writes).output.profiles).toEqual([
+            {
+              displays: [
+                { display: "drm-1", position: [0, 0], scale: 2 },
+                { display: "drm-9", enabled: false },
+                { display: "drm-2", position: [1920, 0] },
+              ],
+              name: "desk",
+            },
+          ]);
         });
       });
 
@@ -3299,6 +3417,39 @@ describe(App, () => {
       ).toHaveTextContent("Private");
     });
 
+    it("keeps the case of a site's path, which the browser matches", async () => {
+      const { host, user } = await openProfiles();
+      await user.type(
+        await screen.findByRole("textbox", { name: "Add a site" }),
+        "GitLab.com/Acme",
+      );
+      await user.click(screen.getByRole("button", { name: "Add" }));
+      await waitFor(() => {
+        expect(host.pinned.map(({ site }) => site)).toEqual([
+          "gitlab.com/Acme",
+        ]);
+      });
+    });
+
+    it("adds a site to another profile once the one picked is the default", async () => {
+      const { host, user } = await openProfiles();
+      const work = await profileCard("Work");
+      await user.click(work.getByRole("button", { name: "Make default" }));
+      host.state.profiles = { ...PROFILES, defaultProfile: "work" };
+      host.change();
+      await work.findByText("Default");
+      await user.type(
+        screen.getByRole("textbox", { name: "Add a site" }),
+        "example.com",
+      );
+      await user.click(screen.getByRole("button", { name: "Add" }));
+      await waitFor(() => {
+        expect(host.pinned).toEqual([
+          { profile: "personal", site: "example.com" },
+        ]);
+      });
+    });
+
     it("refuses a site that is already listed, pointing at its row", async () => {
       const { host, user } = await openProfiles();
       await user.type(
@@ -3459,12 +3610,14 @@ describe(App, () => {
       });
     });
 
-    it("sets any color from the well", async () => {
+    it("sets any color from the well as its picker closes", async () => {
       const { host } = await openProfiles();
       const work = await profileCard("Work");
       const well = work.getByLabelText("Work's color, any color");
-      fireEvent.change(well, { target: { value: "#2bd96b" } });
-      fireEvent.blur(well);
+      fireEvent.input(well, { target: { value: "#2bd96b" } });
+      expect(host.writes).toEqual([]);
+      // What the browser sends as the picker closes, the focus still here.
+      fireEvent.change(well);
       await waitFor(() => {
         expect(written(host.writes).browser.profiles.work?.color).toBe(
           "#2bd96b",

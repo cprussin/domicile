@@ -28,7 +28,17 @@ export const calledBy = (
 
 /**
  * The name to write a monitor in a profile by: its panel's, which stays the
- * same on any port, or else its first.
+ * same on any port, or else its first. Two of a model with no serial number
+ * share a panel's name, and a profile can't name both by it.
  */
-export const profileName = ({ names }: Monitor): string =>
-  names.find((name) => PANEL.test(name)) ?? names[0] ?? "";
+export const profileName = (
+  { names }: Monitor,
+  monitors: readonly Monitor[],
+): string =>
+  names.find(
+    (name) =>
+      PANEL.test(name) &&
+      monitors.filter((monitor) => monitor.names.includes(name)).length === 1,
+  ) ??
+  names[0] ??
+  "";

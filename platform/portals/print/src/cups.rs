@@ -11,7 +11,7 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
 use domicile_protocol::{
-    ColorMode, Media, Orientation, PrintOptions, PrintQuality, Printer, Sides,
+    ColorMode, Media, Orientation, PageRange, PrintOptions, PrintQuality, Printer, Sides,
 };
 
 use tracing::warn;
@@ -417,9 +417,8 @@ fn job(options: &PrintOptions) -> Vec<Attribute> {
         (!options.pages.is_empty()).then(|| {
             Attribute::new(
                 "page-ranges",
-                options
-                    .pages
-                    .iter()
+                in_order(&options.pages)
+                    .into_iter()
                     .map(|range| Value::Range {
                         lower: number(range.first),
                         upper: number(range.last),
@@ -431,6 +430,23 @@ fn job(options: &PrintOptions) -> Vec<Attribute> {
     .into_iter()
     .flatten()
     .collect()
+}
+
+/// `pages` from the first page on, with ranges that share a page joined, as
+/// IPP requires: a dialog's are as the user typed them.
+fn in_order(pages: &[PageRange]) -> Vec<PageRange> {
+    let mut sorted = pages.to_vec();
+    sorted.sort_by_key(|range| range.first);
+    let mut ordered: Vec<PageRange> = Vec::new();
+    for range in sorted {
+        match ordered.last_mut() {
+            Some(before) if range.first <= before.last => {
+                before.last = before.last.max(range.last);
+            }
+            _ => ordered.push(range),
+        }
+    }
+    ordered
 }
 
 /// `title` as a `job-name`, which IPP keeps to 255 bytes.
@@ -536,7 +552,6 @@ fn spelling<T: PartialEq, S: Copy>(table: &[(T, S)], value: T) -> S {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use domicile_protocol::PageRange;
 
     fn keywords(words: &[&str]) -> Vec<Value> {
         words

@@ -70,6 +70,18 @@ describe(createTrash, () => {
     expect(await exists(join(homeTrash, "info/a.2.trashinfo"))).toBe(true);
   });
 
+  it("keeps a file in the trash that has no trash info", async () => {
+    const { homeTrash, root, trashItem } = await setUp();
+    await Bun.write(join(homeTrash, "files/a"), "old");
+    await Bun.write(join(root, "home/a"), "new");
+
+    await trashItem(join(root, "home/a"));
+
+    expect(await readFile(join(homeTrash, "files/a"), "utf8")).toBe("old");
+    expect(await readFile(join(homeTrash, "files/a.2"), "utf8")).toBe("new");
+    expect(await readdir(join(homeTrash, "info"))).toEqual(["a.2.trashinfo"]);
+  });
+
   it("trashes a directory whole", async () => {
     const { homeTrash, root, trashItem } = await setUp();
     await Bun.write(join(root, "home/dir/inner"), "x");

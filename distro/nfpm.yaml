@@ -8,12 +8,14 @@
 # - `@glibc@`: the newest glibc symbol version any staged binary uses.
 # - `@rpm-gstreamer@`: the recorder's GStreamer plugin packages, which Fedora
 #   and openSUSE name differently.
+# - `@rpm-casting@` and `@rpm-scanning@`: what casting and scanning run, by the
+#   same two's names.
 #
 # `distro/nfpm-config.sh` fills them in. Its `--without-apparmor` drops the
 # lines between `# AppArmor 4 {` and `# AppArmor 4 }`.
 #
 # Each format lists its dependencies by its own names. RPM names libraries by
-# soname, so one list serves Fedora and openSUSE.
+# soname, so one list serves Fedora and openSUSE, but for the packages above.
 name: domicile
 arch: amd64
 platform: linux
@@ -220,17 +222,11 @@ overrides:
       # The bad plugins also let screen recordings encode on the GPU.
       - NetworkManager
       - avahi
-      - gstreamer1
-      - gstreamer1-plugins-good
-      - gstreamer1-plugins-bad-free
-      - gstreamer1-plugin-libav
-      - pipewire-gstreamer
+      - "@rpm-casting@"
       # Scanning: the drivers, the one for network scanners, what reads the
       # text on pages and what draws the pages of an added PDF.
       - libsane.so.1()(64bit)
-      - sane-airscan
-      - tesseract
-      - poppler-utils
+      - "@rpm-scanning@"
 
   # nfpm writes no `optdepend`; `distro/arch-optdepends.sh` adds the list in
   # `distro/arch-optdepends`.

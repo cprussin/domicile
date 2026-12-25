@@ -116,6 +116,25 @@ describe(SoundRow, () => {
     expect(await opened.promise).toBe(true);
   });
 
+  it("shows a level it had before the slider moved, once the desk is back at it", () => {
+    const sound = heldSound();
+    const at = (volume: number) => ({
+      ...laptop,
+      outputs: [device({ default: true, volume })],
+    });
+    render(<SoundRow audio={sound.audio} server={sound.server} />);
+    sound.report(at(0.5));
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Volume" }), {
+      key: "ArrowRight",
+    });
+    sound.report(at(0.51));
+
+    // Turned back with the volume keys, or another output at that level.
+    sound.report(at(0.5));
+
+    expect(screen.getByText("50%")).toBeVisible();
+  });
+
   it("has no details on a locked desktop", () => {
     const sound = heldSound();
     render(<SoundRow audio={sound.audio} server={sound.server} />);

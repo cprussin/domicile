@@ -92,12 +92,14 @@ Every pull request passes a security gate that refuses code using more than its 
 - Load an unpacked extension with `domicile load-extension <directory>`. [`domicile load-extension`](CLI.md#domicile-load-extension-directory)
 - `domicile.downloads` drops a finished download once its file is moved, renamed or deleted. [Browser windows](SHELL-BROWSER-WINDOWS.md#downloads)
 - Scriptlets that need a trusted list, such as `trusted-set-cookie`, run only for uBlock Origin's own lists. [Ad and tracker blocking](architecture/AD-BLOCKING.md#scriptlets)
+- The component library's small controls (`size="sm"`) are 28px tall with 13px text, up from 24px and 12px. [Component library](/platform/sdk/component-library/README.md)
 
 #### Shell building blocks
 
 - `FakeDesktop` is a desktop for your shell's tests in `domicile`'s own names, and it answers calls such as `apps.installed` with what the test says. [Tests](WRITING-A-SHELL.md#tests)
 - `domicile-speech` turns what the microphone hears into text on this computer, for dictation or a voice assistant of your own. [Speech to text](SPEECH.md)
 - A cast can leave the sound out: `casting(domicile).start(backend, target, mode, { silent: true })` sends the picture alone, for a room that hears the desk on its own speaker. [Casting to TVs](CASTING-TO-TVS.md#ux)
+- `casting(domicile).resume(backend)` lists the casts that a page before a reload started, so the shell can stop them. A backend of your own supports it with `resume`. [Casting to TVs](CASTING-TO-TVS.md#design)
 - `engineCast(domicile.googleCast, mode)` takes the mode an extended desk casts at, such as 720p30 for a host that encodes in software. [Casting to TVs](CASTING-TO-TVS.md#google-cast-in-the-engine)
 - `domicile.apps` lists apps, what opens each file type, icons and the terminal, so shells no longer parse desktop entries or icon themes. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md)
 - Draw an on-screen keyboard for a touch desk: `keyboard.screen()` hears the focused editor's purpose and text, `keyboard.typeOnScreen()` types into it, and `keyboard.tapOnScreen()` taps a named key. [Text input](architecture/TEXT-INPUT.md#on-screen-keyboard)
@@ -112,6 +114,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - The component library reads right to left: `<Provider direction="rtl">` mirrors every component's layout, motion, arrows and arrow keys. [Component library](/platform/sdk/component-library/README.md)
 - App modules follow the desktop's accent color, contrast and reduced motion: `followPortalAppearance(domicile)` from `@domicile-desktop/sdk-component-library/portal-appearance` applies them, and `watchPortalAppearance` from `@domicile-desktop/sdk/portal-appearance` only reads them. Settings and History use it. [Build an app](BUILD-AN-APP.md)
 - App modules follow the token overrides in the config's `shell_options.theme`: `followPortalTheme(domicile, { token })` from `@domicile-desktop/sdk-component-library/portal-theme` applies them, and `watchPortalTheme` from `@domicile-desktop/sdk/portal-theme` only reads them. [Build an app](BUILD-AN-APP.md)
+- `SearchField` in the component library searches the page or list it heads. With `hotkey`, `/` and Ctrl+F reach it. [Component library](/platform/sdk/component-library/README.md)
 - `TooltipGroup` groups side-by-side tooltips, such as a strip's tabs: once one is open, the next opens at once. [Component library](/platform/sdk/component-library/README.md)
 - `useWindowPreview` draws a window that isn't on screen, as manganese's tab cards and screen pickers do. [manganese-portal-dialog](/shells/manganese/portal-dialogs/core/README.md)
 - App modules can show pages in a `<webview>`, in storage of their own. `<app>` stays the shell's. [App modules](architecture/APP-MODULES.md#webview)
@@ -172,6 +175,9 @@ Every pull request passes a security gate that refuses code using more than its 
 
 ### Fixes
 
+- A plain JavaScript shell that imports a missing file says which one, as a TypeScript shell does, instead of naming the shell itself.
+- A chord bound to no action, such as a helper that was not called, is logged and left out. It turned off `domicile send-shell` and `domicile list-bindings`. [Keybindings](WRITING-A-SHELL.md#keybindings)
+- A React shell that throws while first drawn is refused, as one in plain JavaScript is: `domicile load-shell` prints the error and goes back to the shell before, instead of leaving an error screen with no windows or keys. [`mount`](WRITING-A-SHELL.md#with-react)
 - A cast that extends the desk onto a Google Cast TV keeps running: the SDK answers the second ScreenCast request Chrome's mirroring makes, whose refusal ended every such cast two seconds in. [Casting to TVs](CASTING-TO-TVS.md#google-cast-in-the-engine)
 - Screen capture works from the first login: OBS and other apps that ask for a cursor mode no longer get "Unavailable cursor mode" when the portal frontend started before the desktop. [Portals](PORTALS.md#key-decisions)
 - On a desktop that composites on the CPU, windows in XRGB, such as Qt apps and software-rendered GL, show their real colors instead of red and blue swapped. [Window compositing](architecture/WINDOW-COMPOSITING.md#wl_shm-clients-on-the-cpu)
@@ -181,6 +187,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - Your editor shows docs for every call on `domicile`; `apps`, `files` and some of `windows` and `session` had none. [The SDK](/platform/sdk/core/README.md)
 - The SDK's packages load in Node and type-check under TypeScript's `nodenext`, so Vite and Vitest work there, not only under Bun. [Packaging a shell](SHELL-PACKAGING.md#bundling)
 - A call given an argument of the wrong type, such as `processes.run("ls")`, fails `SystemErrorKind.InvalidInput` with what is wrong; it never settled before. `shell.links` fails for `http`, `https`, `file` and `domicile`, whose links never came. [System access](SHELL-SYSTEM-ACCESS.md#page-api)
+- `<app frame={window.frame}>` and `element.frame` type-check, as the docs use them. [Elements](/platform/sdk/core/docs/ELEMENTS.md)
 - Presses and drags with Meta held always reach your shell's page, never a `<webview>`. [Elements](/platform/sdk/core/docs/ELEMENTS.md)
 - A page's drag over an `<app>` goes to its window; `preventDefault()` keeps it. [Elements](/platform/sdk/core/docs/ELEMENTS.md)
 - Processes the compositor starts run in their own session, so one prompting on the tty can no longer stop the desktop. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md#page-api)
@@ -208,6 +215,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - A command your shell's `onCommand` throws on fails with the reason, and your shell still hears the next. One throw stopped every later `domicile send-shell`.
 - A shell that exports `options` builds when it imports a CSS module's classes by name, such as `import { desk } from "./desk.module.css"`.
 - A built shell finds the images and fonts its CSS names, a lazy `import()` of a module with its own CSS loads, and source maps have the right lines. [Shell packaging](SHELL-PACKAGING.md)
+- A stylesheet your shell imports with `?url`, to link when it wants it, stays a file of its own. It was applied from the start, and its address led nowhere.
 - Starting a shell no longer moves packages from `devDependencies` to another version, or refuses imports only Vite resolves, such as `./x.js` for `x.ts`, `?raw`, `@/…` aliases and virtual modules. An edit in `public/`, to a file its CSS or a worker's URL names, or to one reached by an alias or `import.meta.glob`, now rebuilds it. [Shell packaging](SHELL-PACKAGING.md)
 - In the component library, a `Field`'s error no longer takes focus from the control being typed in, a disabled or read-only `Input` or `Textarea` has no clear button, `Menu` items answer their mnemonics, a `Switch`'s label works with an `id` of your own, and `Autocomplete` takes `defaultValue`.
 - A built shell keeps the `zIndex` tokens `lock`, `modal` and `modalBackdrop` apart.
@@ -215,6 +223,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - On a tty, `--enable-native-gpu-memory-buffers` no longer hangs the GPU process until its watchdog kills it every 30 seconds. [GPU flags](RUNNING-A-DESKTOP.md#gpu-flags)
 - A compositor restarted right after a crash waits for the engine to listen again, instead of sometimes failing to start. [Engine fork](architecture/ENGINE-FORK.md#a-compositor-restart)
 - Editing a file your shell's CSS names with `@import` or `url()` builds the shell again, and a build that failed is never loaded from the cache. Builds no longer leave `domicile-config-*` directories in `/tmp`.
+- Editing a file your config module reaches by a `tsconfig` path, a `package.json` `imports` name or `import "."` applies the change. The old values stayed, even after a restart.
 - Under low memory the kernel kills pages before your shell, so running out of memory no longer restarts the desktop. Pages keep Chrome's OOM score; `renderProcessGone` and `reload()` recover them.
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl) & [yanbab](https://github.com/yanbab)

@@ -16,7 +16,10 @@ describe(BluetoothGlyph, () => {
   it("shows nothing while no device is connected", () => {
     const bluetooth = heldBluetooth();
     const { container } = render(
-      <BluetoothGlyph bluetooth={bluetooth.bluetooth} />,
+      <BluetoothGlyph
+        bluetooth={bluetooth.bluetooth}
+        hardware={heldHardware().hardware}
+      />,
     );
     bluetooth.report(reading(true, []));
     expect(container).toBeEmptyDOMElement();
@@ -24,7 +27,12 @@ describe(BluetoothGlyph, () => {
 
   it("names the connected devices", () => {
     const bluetooth = heldBluetooth();
-    render(<BluetoothGlyph bluetooth={bluetooth.bluetooth} />);
+    render(
+      <BluetoothGlyph
+        bluetooth={bluetooth.bluetooth}
+        hardware={heldHardware().hardware}
+      />,
+    );
     bluetooth.report(reading(true, ["WH-1000XM4"], { "WH-1000XM4": 80 }));
     expect(
       screen.getByRole("img", { name: "Bluetooth: WH-1000XM4 (80%)" }),
@@ -33,11 +41,33 @@ describe(BluetoothGlyph, () => {
 
   it("warns when BlueZ fails", () => {
     const bluetooth = heldBluetooth();
-    render(<BluetoothGlyph bluetooth={bluetooth.bluetooth} />);
+    const hardware = heldHardware();
+    render(
+      <BluetoothGlyph
+        bluetooth={bluetooth.bluetooth}
+        hardware={hardware.hardware}
+      />,
+    );
+    hardware.report(Ok(true));
     bluetooth.report(Err({ kind: SystemErrorKind.Dbus, message: "gone" }));
     expect(
       screen.getByRole("img", { name: "Bluetooth unavailable: gone" }),
     ).toBeVisible();
+  });
+
+  // BlueZ isn't installed on many of them, and asking it fails.
+  it("shows nothing on a machine without Bluetooth hardware", () => {
+    const bluetooth = heldBluetooth();
+    const hardware = heldHardware();
+    const { container } = render(
+      <BluetoothGlyph
+        bluetooth={bluetooth.bluetooth}
+        hardware={hardware.hardware}
+      />,
+    );
+    hardware.report(Ok(false));
+    bluetooth.report(Err({ kind: SystemErrorKind.Dbus, message: "gone" }));
+    expect(container).toBeEmptyDOMElement();
   });
 });
 

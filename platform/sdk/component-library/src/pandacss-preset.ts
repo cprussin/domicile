@@ -329,8 +329,8 @@ export const domicilePreset = definePreset({
               },
               sm: {
                 blockSize: CONTROL_HEIGHT.sm,
-                borderRadius: "sm",
-                fontSize: "sm",
+                borderRadius: "md",
+                fontSize: "ui",
                 gap: 1.5,
                 minBlockSize: CONTROL_HEIGHT.sm,
                 paddingInline: CONTROL_PADDING_INLINE.sm,

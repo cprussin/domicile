@@ -94,6 +94,10 @@ export const asElectronDisplay = (listed: ListedDisplay): Display => {
 
 const isLit = ({ lit }: ListedDisplay) => lit !== false;
 
+/** Whether `point` is on a display: one on its right or bottom edge is past it. */
+const contains = ({ x, y, width, height }: Rectangle, point: Point) =>
+  point.x >= x && point.x < x + width && point.y >= y && point.y < y + height;
+
 const distance = (point: Point, { x, y, width, height }: Rectangle) => {
   const dx = Math.max(x - point.x, 0, point.x - (x + width));
   const dy = Math.max(y - point.y, 0, point.y - (y + height));
@@ -146,9 +150,12 @@ export const createScreen = (
     }
   };
 
-  /** Says how the displays went to `after` from what they were. */
+  /**
+   * Says how the displays went to `after` from what they were. The first the
+   * host hears of were there all along.
+   */
   const tellChanges = (after: Display[]) => {
-    const before = displays ?? [];
+    const before = displays ?? after;
     displays = after;
     for (const display of after) {
       const was = before.find((old) => old.id === display.id);
@@ -196,6 +203,7 @@ export const createScreen = (
   };
 
   const nearest = (point: Point) =>
+    current().find(({ bounds }) => contains(bounds, point)) ??
     current().reduce(
       (best, display) =>
         distance(point, display.bounds) < distance(point, best.bounds)

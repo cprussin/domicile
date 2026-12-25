@@ -16,10 +16,12 @@ const scanned = async (
   runs: readonly (readonly (string | undefined)[])[],
   { canceled = false, turned = true } = {},
 ) => {
+  const held: string[][] = [];
   const put: string[] = [];
   const onUneven = mock();
   let run = 0;
   await scanBothSides({
+    hold: (pages) => held.push(pages.map(({ path }) => path)),
     onUneven,
     put: ({ path }) => put.push(path),
     run: (take) => {
@@ -37,7 +39,7 @@ const scanned = async (
     },
     turnedOver: () => Promise.resolve(turned),
   });
-  return { onUneven, put, runs: run };
+  return { held, onUneven, put, runs: run };
 };
 
 describe(scanBothSides, () => {
@@ -48,6 +50,20 @@ describe(scanBothSides, () => {
     ]);
     expect(put).toEqual(["1", "2", "3", "4", "5", "6"]);
     expect(onUneven).not.toHaveBeenCalled();
+  });
+
+  it("holds the pages until it puts them", async () => {
+    const { held } = await scanned([
+      ["1", "3"],
+      ["4", "2"],
+    ]);
+    expect(held).toEqual([
+      ["1"],
+      ["1", "3"],
+      ["1", "3", "4"],
+      ["1", "3", "2", "4"],
+      [],
+    ]);
   });
 
   it("keeps the order past a side left out as blank", async () => {
@@ -82,6 +98,7 @@ describe(scanBothSides, () => {
     const put = mock();
     let run = 0;
     const scanning = scanBothSides({
+      hold: mock(),
       onUneven: mock(),
       put,
       run: (take) => {
