@@ -14,6 +14,9 @@ After=graphical-session.target
 Type=dbus
 BusName=com.domicile_desktop.Assistant
 ExecStart=@bin@/domicile-assistant
+# It says `Changed` once it runs, so a shell showing the turn that a crash ended
+# reads that it is over.
+Restart=on-failure
 # It works the desk with the `domicile` it came with, has a call's sound from
 # its `domicile-voice`, and starts nothing else.
 Environment=PATH=@bin@

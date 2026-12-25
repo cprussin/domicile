@@ -324,6 +324,7 @@ holds_line "D-Bus starts the assistant as a unit" "$USR/share/dbus-1/services/co
   "SystemdService=domicile-assistant.service"
 holds_line "the assistant's unit runs domicile-assistant" "$ASSISTANT" "ExecStart=/usr/bin/domicile-assistant"
 holds_line "the assistant works the desk with the domicile beside it" "$ASSISTANT" "Environment=PATH=/usr/bin"
+holds_line "an assistant that crashed starts again" "$ASSISTANT" "Restart=on-failure"
 holds_line "the assistant ends with the desk" "$ASSISTANT" "PartOf=graphical-session.target"
 for unit in domicile-session.target domicile-session-shutdown.target; do
   cmp -s "$ROOT/distro/share/$unit" "$USR/lib/systemd/user/$unit" &&
