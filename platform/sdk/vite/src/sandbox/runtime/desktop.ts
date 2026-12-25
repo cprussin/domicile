@@ -32,6 +32,9 @@ const PICKS = new Set([
   "apps.showInFolder",
 ]);
 
+/** An address of Domicile's own pages, such as Settings. */
+const OWN_PAGE = /^domicile:\/\//u;
+
 /** Fetches the address it takes first, with the user's cookies. */
 const FETCH = "browser.fetch";
 
@@ -122,11 +125,11 @@ const checkedCall = (
   check: Check,
 ): AnyFunction =>
   Object.freeze((...given: unknown[]) => {
-    const { args, uses } = usesOf(name, given);
+    const { args, isPick, uses } = usesOf(name, given);
     const running = who();
     for (const use of uses) {
       check(reader, use);
-      if (use.kind !== "desktop" || PICKS.has(name)) {
+      if (use.kind !== "desktop" || isPick) {
         check(running, use);
       }
     }
@@ -140,29 +143,39 @@ const checkedCall = (
 const usesOf = (
   name: string,
   given: readonly unknown[],
-): { readonly args: unknown[]; readonly uses: readonly Use[] } => {
+): {
+  readonly args: unknown[];
+  /** Whether its caller needs the desktop too, as it chooses what opens. */
+  readonly isPick: boolean;
+  readonly uses: readonly Use[];
+} => {
   const [first, ...rest] = given;
   if (STARTS.has(name)) {
     const argv = Array.from(first as readonly unknown[], String);
     return {
       args: [argv, ...rest],
+      isPick: false,
       uses: [
         { kind: "desktop", name },
         { kind: "programs", name: argv[0] ?? "" },
       ],
     };
   } else if (OPENS.has(name)) {
+    const address = String(first);
+    const isOwnPage = OWN_PAGE.test(address);
     return {
-      args: [String(first), ...rest],
+      args: [address, ...rest],
+      isPick: isOwnPage,
       uses: [
         { kind: "desktop", name },
-        { kind: "network", name },
+        ...(isOwnPage ? [] : [{ kind: "network", name } as const]),
       ],
     };
   } else if (name === FETCH) {
     const url = String(first);
     return {
       args: [url, ...rest],
+      isPick: false,
       uses: [
         { kind: "desktop", name },
         { kind: "network", name },
@@ -170,6 +183,10 @@ const usesOf = (
       ],
     };
   } else {
-    return { args: [...given], uses: [{ kind: "desktop", name }] };
+    return {
+      args: [...given],
+      isPick: PICKS.has(name),
+      uses: [{ kind: "desktop", name }],
+    };
   }
 };

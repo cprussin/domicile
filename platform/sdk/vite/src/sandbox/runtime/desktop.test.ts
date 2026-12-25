@@ -118,6 +118,17 @@ describe(checkedDesktop, () => {
     expect(calls).toHaveLength(3);
   });
 
+  it("opens Domicile's own pages, which reach no network, for any package", () => {
+    const { as, calls, domicile } = desktop();
+    const call = () => domicile.apps.openLink("domicile://settings/privacy");
+    as(PLAIN, call);
+    expect(calls).toEqual([["openLink", "domicile://settings/privacy"]]);
+    const lent = as(PLAIN, () => domicile.apps.openLink);
+    expect(() =>
+      as(DEPENDENCY, () => lent("domicile://settings/privacy")),
+    ).toThrow("refused: dep uses desktop apps.openLink");
+  });
+
   describe("a function handed on", () => {
     it("is lent, where its caller chooses nothing it reaches", () => {
       const { as, calls, domicile } = desktop();

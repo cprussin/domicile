@@ -477,7 +477,7 @@ What each package gets:
 |---|---|---|
 | The desktop, storage, `<webview>` and frames, most of `navigator` | Yes | No |
 | Starting a program | Those in its `programs` | Those granted, and only through a function it was handed |
-| Opening an address in a window | With `network` | No |
+| Opening an address in a window | With `network`; Domicile's own pages without | No |
 | `fetch`, `WebSocket`, `EventSource` | Its `endpoints`, with `network` | With `network` granted |
 | The bundle's own files | Yes | Yes |
 | `XMLHttpRequest`, WebRTC, WebTransport | No | No |
