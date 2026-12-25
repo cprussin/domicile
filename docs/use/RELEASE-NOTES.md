@@ -154,6 +154,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - An app's tray icon comes back after the session bus restarts.
 - Claude desktop 18.19841.1 and later open again.
 - Apps made for an older Node.js no longer stop as they start.
+- An app that keeps sign-ins in your keyring, such as one started with `--password-store=gnome-libsecret`, asks you to make a keyring when you have none, instead of forgetting them at every start.
 - VSCodium picks up your login shell's environment.
 - Apps that play protected media open, such as TIDAL Hi-Fi.
 - An app started from a terminal, such as `slack`, runs on the desktop's browser too, instead of as a second copy.
