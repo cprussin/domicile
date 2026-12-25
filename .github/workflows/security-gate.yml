@@ -34,10 +34,11 @@ on:
   schedule:
     - cron: "*/10 * * * *"
   # A push to a pull request someone is landing or signing, or the label that
-  # says so (security-gate-trigger.yml). `find` and `run` skip any other.
+  # says so (security-gate-trigger.yml). `find` and `run` skip any other, by
+  # the run's name, which only a completed run's event carries.
   workflow_run:
     workflows: [Security gate trigger]
-    types: [requested]
+    types: [completed]
   # A signed approval arrives as a comment.
   issue_comment:
     types: [created]
