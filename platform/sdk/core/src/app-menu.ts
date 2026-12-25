@@ -385,12 +385,13 @@ export const openedByMnemonic = (
   if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
     return undefined;
   }
-  const pressed = pressedKey(event);
+  // The letter typed too: a Russian menu's is Cyrillic.
+  const pressed = [event.key.toUpperCase(), pressedKey(event)];
   return entries.find(
     (entry): entry is AppMenuItem & { kind: MenuEntryKind.Item } =>
       entry.kind === MenuEntryKind.Item &&
       entry.enabled &&
       entry.mnemonic !== undefined &&
-      entry.label.charAt(entry.mnemonic).toUpperCase() === pressed,
+      pressed.includes(entry.label.charAt(entry.mnemonic).toUpperCase()),
   );
 };

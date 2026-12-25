@@ -322,6 +322,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A config can list keyboard layouts to switch between and also set how held keys repeat, instead of being refused.
 - The desktop's shortcuts, such as Meta+D, work on Russian, Greek, Hebrew, Arabic and other keyboard layouts without Latin letters.
 - In browser windows, Ctrl+L, Ctrl+F, Ctrl+R and the rest work on those layouts too, and Ctrl+0 works without Shift on a French or Czech one. So do shortcuts in History, Settings, Scanner, the launcher and the screenshot dialog.
+- Alt and a letter that isn't Latin opens an Electron app's menu, such as Alt+Ф for Файл.
 - If the browser crashes and its restart fails too, the desktop starts the browser again instead of restarting itself and closing your apps.
 - After you pick a date or time on a page, typing goes to the page again.
 - In a page's time picker, the arrow keys, Home and End change the hour and minute, and Tab goes straight to the next column.
