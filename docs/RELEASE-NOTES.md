@@ -69,6 +69,7 @@ An npm dependency in your shell can no longer use the desktop, the network or wh
 ### The `domicile` command
 - `domicile pointer` clicks the side buttons: `back-click` and `forward-click`.
 - Sharing or recording a large monitor with an app that can't take frames on the GPU no longer holds up the desktop: the compositor reads and copies those frames beside its main thread.
+- **Breaking:** an `<iframe>` in your page has an origin of its own, even an empty one, a `srcdoc`, a `blob:` or a file of your shell's, so neither can reach into the other. Draw what is yours in the page. [Network](SHELL-PACKAGING.md#network)
 - Electron apps that add to JavaScript's built-in objects open, such as Standard Notes, Logseq and Delta Chat. [Design](architecture/ELECTRON-APPS.md)
 ## 1.5.0
 _Unreleased_

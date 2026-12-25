@@ -311,6 +311,11 @@ module or entry. Given a directory or a package, that is its own:
 - A named origin serves `fetch`, WebSockets, images, fonts, styles, media and
   frames. It never serves scripts or workers.
 - An address that redirects needs every origin on its way.
+- An `<iframe>` has an origin of its own, even an empty one, a `srcdoc`, a
+  `blob:` or a file of the shell's. The page can't read or change what it shows
+  (`contentDocument` is `null`), and it loads none of the shell's files, scripts
+  among them. To draw something of yours, draw it in the page. A PDF of the
+  user's shows in one; a PDF of the shell's own or from a `blob:` does not.
 - `<webview>` and `<app>` load what they like: their pages have their own
   rules.
 - For an address you can't know ahead, such as a feed the user types in, use

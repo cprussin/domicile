@@ -93,6 +93,12 @@
       }
     },
     "globals": {
+      "frame.contentWindow": {
+        "files": {
+          "scripts/guard-shell-frames.js": 1
+        },
+        "why": "Guard fixture only: reads how many frames the guard's own frame holds (`length`), to tell one that shows an error from one that is apart."
+      },
       "window.content_cosmetic = window.content_cosmetic || {}": {
         "files": {
           "src/components/domicile/renderer/procedural_filters/procedural_filters.js": 1
@@ -399,6 +405,7 @@
         "scripts/guard-popup-blocking.js": 1,
         "scripts/guard-profile-routing.js": 2,
         "scripts/guard-reopen-closed.js": 2,
+        "scripts/guard-shell-frames.js": 2,
         "scripts/guard-shell-local-network.js": 1,
         "scripts/guard-shell-opens-no-window.js": 2,
         "scripts/guard-shell-package.js": 1,

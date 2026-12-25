@@ -241,6 +241,7 @@ TOGETHER=(
   guard-webview-chrome-sheets
   guard-desktop-geometry
   guard-portal-requests
+  guard-shell-frames
   guard-shell-pdf
   guard-electron-preload
   guard-electron-schemes
@@ -324,6 +325,7 @@ ONCE=(
   guard-portal-requests
   guard-session-bus-restart
   guard-shell-handover
+  guard-shell-frames
   guard-shell-pdf
   guard-shell-package
   guard-shell-script-src

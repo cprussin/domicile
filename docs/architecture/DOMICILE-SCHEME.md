@@ -92,6 +92,23 @@ The fork writes the shell's HTML document
   rendering until then, so the crossfade is into the shell, not an empty white
   page
 
+## Frames in the shell's page
+
+A frame that would have the shell's origin has an opaque one instead, as from
+`CSP: sandbox`: an empty frame, a `srcdoc`, a `blob:` or a file of the shell's
+own. The page and the frame can't reach into each other, and the frame has none
+of the shell's storage or interfaces (patch 0461).
+
+- The flag is on the document, not the frame, so what the frame shows next
+  doesn't inherit it. Chrome's PDF viewer doesn't run under it. A frame inside
+  such a document does inherit it.
+- `NavigationRequest::ComputePoliciesToCommit` sets it for a navigation.
+  `RenderFrameHostImpl::InitializePolicyContainerHost` and
+  `WebLocalFrameImpl::CreateChildFrame` set it for the empty document a frame
+  starts on, one in each process, and must agree.
+- `domicile://home/` has an origin of its own, so a PDF from there still shows.
+- `DomicileShell` runs no shell in a frame.
+
 ## Dev server
 
 `domicile dev <entry>` serves a shell from its source with Vite, for hot

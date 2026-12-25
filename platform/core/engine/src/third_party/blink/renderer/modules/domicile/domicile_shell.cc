@@ -208,6 +208,12 @@ void DomicileShell::Install(LocalDOMWindow& window) {
       !domicile::IsShellHost(url.Host().ToString().Utf8())) {
     return;
   }
+  // A shell's file in a frame has an origin of its own and may not reach the
+  // desktop: asking for it would kill the renderer. See
+  // NavigationRequest::ComputePoliciesToCommit.
+  if (window.GetSecurityOrigin()->IsOpaque()) {
+    return;
+  }
   // <app>, canvas.embedExternalSurface() and the control channel's interfaces
   // exist only here, and <webview> here and in an app's document
   // (DomicileApp). See DomicileExternalSurface, DomicileControlChannel and
