@@ -27,6 +27,7 @@
 //! [`HostMessage::Composition`]: domicile_protocol::HostMessage::Composition
 //! [`HostMessage::KeyPassed`]: domicile_protocol::HostMessage::KeyPassed
 
+use std::collections::HashSet;
 use std::io;
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
@@ -59,6 +60,9 @@ pub struct BrowserIme {
     pub editor: Option<ChromeEditor>,
     /// Whether the browser's keys go to the input method first, as last told.
     pub composing: bool,
+    /// The browser's keys that went to the input method and are still down,
+    /// evdev codes.
+    keys_down: HashSet<u32>,
     /// The next serial for the browser's input method messages. See
     /// `next_ime_serial`.
     pub serial: Option<u64>,
@@ -279,6 +283,11 @@ impl DomicileCompositor {
     /// while it composes, and straight back otherwise.
     pub fn key_for_the_input_method(&mut self, keycode: u32, pressed: bool) {
         if self.browser_ime.composing {
+            if pressed {
+                self.browser_ime.keys_down.insert(keycode);
+            } else {
+                self.browser_ime.keys_down.remove(&keycode);
+            }
             self.inject_key(keycode, pressed);
         } else {
             self.tell_the_browser(Heard::KeyPassed { keycode, pressed });
@@ -360,7 +369,20 @@ impl DomicileCompositor {
             );
             self.browser_ime.composing = composing;
             self.hub.broadcast(HostMessage::InputMethod { composing });
+            if !composing {
+                self.release_the_browsers_keys();
+            }
         }
+    }
+
+    /// Releases the keys the browser sent the input method. Once it stops
+    /// composing, the browser sends their releases to the page alone, and a
+    /// key the seat holds takes no further press.
+    fn release_the_browsers_keys(&mut self) {
+        for keycode in std::mem::take(&mut self.browser_ime.keys_down) {
+            self.inject_key(keycode, false);
+        }
+        self.tell_the_chromes_the_modifiers();
     }
 
     /// Tells a newly connected browser whether its keys go to the input
