@@ -47,7 +47,7 @@ export const BluetoothPanel = ({ actions, bluetooth, host }: Props) => {
   const on = powered.length > 0;
   const searching = bluetooth.adapters.some(({ discovering }) => discovering);
   const sorted = bluetooth.devices.toSorted(byName);
-  const nearby = sorted.filter((device) => !device.paired);
+  const nearby = sorted.filter((device) => !device.paired && !device.connected);
   const groups = [
     ["Connected", sorted.filter((device) => device.connected)],
     ["Paired", sorted.filter((device) => device.paired && !device.connected)],

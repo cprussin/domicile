@@ -230,6 +230,42 @@ describe("watchIwdWifi", () => {
     expect(bus.matches).toStrictEqual([{ bus: Bus.System, sender: IWD }]);
   });
 
+  it("reads no speed from a driver that reports none", async () => {
+    const replies = recorded(true);
+    replies.set(
+      `${DEVICE} GetDiagnostics`,
+      Ok({
+        body: [
+          {
+            ConnectedBss: v("s", "f0:9f:c2:10:20:30"),
+            Frequency: v("u", 5180),
+            Security: v("s", "WPA2-Personal"),
+          },
+        ],
+        signature: "a{sv}",
+      }),
+    );
+    const bus = iwdBus(replies);
+    const seen = reports<Option<Wifi>>();
+
+    watchIwdWifi(bus.domicile, seen.on);
+
+    expect(await seen.next()).toStrictEqual(
+      Ok(
+        Some({
+          ...CONNECTED,
+          connection: {
+            bitrate: undefined,
+            frequency: 5180,
+            ip: undefined,
+            ssid: "Home",
+            strength: 44 / 60,
+          },
+        }),
+      ),
+    );
+  });
+
   it("reads no frequency or speed without iwd's diagnostics", async () => {
     const replies = recorded(true);
     replies.set("/ GetManagedObjects", Ok(managed(true, false)));

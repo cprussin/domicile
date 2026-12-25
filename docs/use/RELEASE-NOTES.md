@@ -177,6 +177,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Hidden tabs no longer flash the old theme when you show them.
 - History shows the pages you visit while it's open.
 - Wi-Fi sign-in pages, as at a hotel, open even on slow networks.
+- The Wi-Fi sign-in page opens when you rejoin a network while the desktop is locked, with NetworkManager.
+- A network that blocks the sign-in check, as some offices' do, no longer opens a sign-in page each time you join it.
 - A web app or extension window asks before a site uses your camera, microphone or location, instead of leaving the page waiting forever.
 - Sites that notify often, such as Google Messages, keep their permission to show notifications.
 - Agents can press a page's buttons and checkboxes with Space.
@@ -256,6 +258,9 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A full disk no longer empties your config, or makes the desktop forget the agents and apps you allowed.
 - Choosing a file in a short window, or on a small monitor beside a tall one, no longer hides Open and Cancel.
 - The Wi-Fi panel keeps the password you're typing when the network changes, and joins WPA3-only networks.
+- The Wi-Fi panel loads while you're connected through iwd with a Wi-Fi card that doesn't report its speed.
+- A phone sharing its connection over USB shows as connected, instead of "No cable".
+- A Bluetooth device you're pairing appears once in the Bluetooth panel, instead of under both Connected and Nearby.
 - Clearing the last downloads closes the downloads panel smoothly instead of blinking it away.
 - The lock screen's passphrase field keeps focus, also after you close the lid, switch monitors or click a window as it locks.
 - A locked desktop that crashes comes back locked, and with your own wallpaper once you unlock.

@@ -37,7 +37,15 @@ export const Link = {
 
 export type Link = ReturnType<(typeof Link)[keyof typeof Link]>;
 
-export type Network = { connectivity: Connectivity; link: Link };
+export type Network = {
+  connectivity: Connectivity;
+  link: Link;
+  /**
+   * Which join of the network this is, on NetworkManager: joining it again
+   * gives another. Undefined on iwd and wpa_supplicant, and with no link.
+   */
+  connection?: string | undefined;
+};
 
 /** The calls this library makes. */
 export type NetworkDesktop = { readonly dbus: Pick<Dbus, "call" | "match"> };

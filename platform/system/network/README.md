@@ -31,6 +31,8 @@ const stop = watchNetwork(domicile, (network) => {
 | `iwd` `watchIwd` | `net.connman.iwd` | the connected station's network; signal from `GetOrderedNetworks` |
 | `wpa-supplicant` `watchWpaSupplicant` | `fi.w1.wpa_supplicant1` (only with `-u`) | the current BSS of an interface that is `completed` or rekeying (`group_handshake`) |
 
+- `connection` tells one join of a network from the next. Only NetworkManager
+  gives it.
 - iwd and wpa_supplicant know only Wi-Fi: `connectivity` is always `Unknown`,
   and `link` is `Wifi` or `None`, even with a cable plugged in.
 - `strength` is 0 through 1. Both grade dBm as NetworkManager does: -100 dBm
@@ -111,8 +113,9 @@ import { checkPortal } from "@domicile-desktop/system-network/portal";
 ```
 
 - `checkPortal` asks `curl` for `http://www.gstatic.com/generate_204`
-  without following redirects, as Chrome does. `204` is `None`. Any other
-  answer is `Some` of the sign-in page: the redirect's target, else the probe.
+  without following redirects, as Chrome does. `204` is `None`, and so
+  is an error, such as a filter's `403`. Any other answer, or `511`, is `Some`
+  of the sign-in page: the redirect's target, else the probe.
 - Each try gets 15 seconds, so a name lookup can wait out two dead
   nameservers, such as a VPN's while the portal holds its tunnel down.
 - It retries a probe with no answer three times, since an address can arrive

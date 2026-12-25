@@ -53,6 +53,21 @@ describe("checkPortal", () => {
     );
   });
 
+  it("signs in at the probe when a portal answers that it must", async () => {
+    expect(await checkPortal({ processes: curl(0, "511 ") })).toStrictEqual(
+      Ok(Some(PORTAL_PROBE)),
+    );
+  });
+
+  it.each(["403 ", "503 "])(
+    "finds no portal when a filter refuses the probe with %s",
+    async (answer) => {
+      expect(await checkPortal({ processes: curl(0, answer) })).toStrictEqual(
+        Ok(None()),
+      );
+    },
+  );
+
   it("fails when curl gets no answer", async () => {
     // curl's code for a host it could not resolve.
     expect(await checkPortal({ processes: curl(6, "000 ") })).toStrictEqual(
