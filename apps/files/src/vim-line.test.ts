@@ -89,6 +89,15 @@ describe(renamesOf, () => {
     );
   });
 
+  it("takes an emoji as one letter, and never leaves half of one", () => {
+    expect(renamesOf("/^./x/", ["🐈.jpg"])).toEqual(Ok([[0, "x.jpg"]]));
+    // A pattern only the older kind takes, whose letters are half an emoji.
+    expect(renamesOf(String.raw`/\-|^./x/`, ["🐈.jpg"])).toEqual(
+      Err("That would split a letter"),
+    );
+    expect(renamesOf(String.raw`/\-/_/`, ["a-b"])).toEqual(Ok([[0, "a_b"]]));
+  });
+
   it("says what it can't do", () => {
     expect(renamesOf("", names)).toEqual(Err("Try s/old/new/"));
     expect(renamesOf("/(/x/", names)).toEqual(Err("( isn't a pattern"));

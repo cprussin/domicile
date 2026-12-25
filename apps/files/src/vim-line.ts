@@ -338,10 +338,12 @@ export const renamesOf = (
       });
       if (renames.length === 0) {
         return Err(`No name has ${old}`);
+      } else if (renames.some(([, name]) => name.includes("/"))) {
+        return Err("A name can't have / in it");
       } else {
-        return renames.some(([, name]) => name.includes("/"))
-          ? Err("A name can't have / in it")
-          : Ok(renames);
+        return renames.every(([, name]) => name.isWellFormed())
+          ? Ok(renames)
+          : Err("That would split a letter");
       }
     });
   }
@@ -365,7 +367,14 @@ const partsOf = (text: string, mark: string): readonly string[] => {
   return parts;
 };
 
-const patternOf = (old: string, flags: string): Result<RegExp, string> => {
+/**
+ * `old` as a pattern whose letters can be emoji, or where it isn't one, such as
+ * for its `\-`, one whose letters are halves of them.
+ */
+const patternOf = (old: string, flags: string): Result<RegExp, string> =>
+  compiled(old, `${flags}u`).orElse(() => compiled(old, flags));
+
+const compiled = (old: string, flags: string): Result<RegExp, string> => {
   try {
     return Ok(new RegExp(old, flags));
   } catch {
