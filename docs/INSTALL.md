@@ -47,7 +47,7 @@ openSUSE Tumbleweed.
 
 ```sh
 sudo rpm --import https://packages.domicile-desktop.com/domicile.asc
-sudo zypper addrepo --gpgcheck https://packages.domicile-desktop.com/rpm/opensuse domicile
+sudo zypper addrepo --refresh --gpgcheck https://packages.domicile-desktop.com/rpm/opensuse domicile
 sudo zypper install domicile
 ```
 
@@ -67,10 +67,12 @@ sudo pacman -Syu domicile
 <!-- tab: NixOS -->
 
 Add the flake to your system and home configurations. A complete flake that
-does it: [`examples/nixos`](/examples/nixos).
+does it, passing `domicile` to both files:
+[`examples/nixos`](/examples/nixos).
 
 ```nix
 # configuration.nix
+{ domicile, ... }:
 {
   imports = [domicile.nixosModules.default];
   programs.domicile.enable = true;
@@ -85,12 +87,13 @@ does it: [`examples/nixos`](/examples/nixos).
 
 ```nix
 # home.nix
+{ domicile, pkgs, ... }:
 {
   imports = [domicile.homeManagerModules.default];
   programs.domicile = {
     enable = true;
     # manganese, or your own shell's built module.
-    shell = "${domicile.packages.${system}.manganese}/shell.js";
+    shell = "${domicile.packages.${pkgs.stdenv.hostPlatform.system}.manganese}/shell.js";
   };
 }
 ```
@@ -101,6 +104,8 @@ screen, battery and casting support. The home module writes your
 
 `nix.settings` adds Domicile's binary cache, so a rebuild downloads Domicile
 instead of compiling it. The cache holds every `release` and `stable` commit.
+If your configuration has only the key ending `-1`, as Domicile 1.3's guide gave,
+add the `-2` key before you update, or your computer compiles Domicile.
 
 <!-- /tabs -->
 

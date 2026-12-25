@@ -71,6 +71,28 @@ export const Shell = runManganese();
 
 - `@domicile-desktop/sdk/config` has a type for each section (`InputConfig`,
   `OutputConfig`, …) and `Config` for the whole file.
+- For completion in a config module, install the types and add this
+  `tsconfig.json` beside it. Only your editor uses them:
+
+  ```sh
+  cd ~/.config/domicile
+  bun add -d @domicile-desktop/manganese \
+    @domicile-desktop/manganese-window-management \
+    @domicile-desktop/sdk @types/react @types/react-dom
+  ```
+
+  ```jsonc
+  {
+    "compilerOptions": {
+      "jsx": "react-jsx",
+      "module": "esnext",
+      "moduleResolution": "bundler",
+      "noEmit": true,
+      "strict": true,
+      "target": "esnext"
+    }
+  }
+  ```
 - `@domicile-desktop/sdk/config.schema.json` is the JSON Schema. A JSON config
   names it for editors, and the compositor ignores the key:
   `{ "$schema": "https://domicile-desktop.com/config.schema.json" }`. That copy
@@ -546,8 +568,8 @@ In manganese:
 - `reduced_motion` runs every animation and transition once at the shortest
   duration: wallpaper crossfades, the theme wipe, window animations.
 - `icon_theme` draws tray menu, launcher and title bar icons. Symbolic icons take the
-  text's color. It is followed once per desktop; a theme that cannot be read
-  is logged and drawn as `hicolor`.
+  text's color. It is followed once per desktop; a theme that is not
+  installed is drawn as `hicolor`.
 
 Shell side: [SHELL-DESKTOP-EVENTS.md](SHELL-DESKTOP-EVENTS.md#theme).
 
