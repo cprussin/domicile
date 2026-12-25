@@ -353,6 +353,13 @@ export const useScanSession = ({
           pages += 1;
           take(page, sheet);
         },
+        onUnturned: (error) => {
+          fail(
+            error,
+            "Can't turn every page by its text",
+            "No page is lost. Turn the ones that need it yourself.",
+          );
+        },
         service,
         settings: wanted,
       });
