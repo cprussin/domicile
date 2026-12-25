@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { SANDBOX_UNIT } from "../attribution";
 import { unit } from "./unit.fixture";
 import type { Site } from "./who";
-import { runningUnit } from "./who";
+import { callingUnit, runningUnit } from "./who";
 
 const BASE = "domicile://shell/";
 const UNITS = [unit("a"), unit("b")];
@@ -24,10 +24,12 @@ const at = (
   isAsync: () => isAsync,
 });
 
+const ATTRIBUTION = { commonJs: {}, files: FILES, units: UNITS };
+
 const NATIVE = at(null, { file: null });
 
 const running = (...sites: readonly Site[]) =>
-  runningUnit(sites, { files: FILES, units: UNITS }, BASE).name;
+  runningUnit(sites, ATTRIBUTION, BASE).name;
 
 describe(runningUnit, () => {
   it("is the innermost package's", () => {
@@ -58,5 +60,20 @@ describe(runningUnit, () => {
     ]) {
       expect(running(at(2, { file }), at(3))).toBe("code no package owns");
     }
+  });
+});
+
+describe(callingUnit, () => {
+  const calling = (...sites: readonly Site[]) =>
+    callingUnit(sites, ATTRIBUTION, BASE).name;
+
+  it("is the unit whose code calls the sandbox's", () => {
+    expect(calling(at(1), at(1), at(2), at(3))).toBe("a");
+  });
+
+  // As `Reflect.set` does for whoever was handed it.
+  it("is nobody's where the language's own code does", () => {
+    expect(calling(at(1), NATIVE, at(2))).toBe("code no package owns");
+    expect(calling(at(1))).toBe("code no package owns");
   });
 });

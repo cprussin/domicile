@@ -5,12 +5,14 @@
 import "ses";
 
 import type { Attribution, Unit } from "../attribution";
+import { fileOf } from "../attribution";
 import { refusing } from "./check";
 import { checkedDesktop } from "./desktop";
+import { keepExports } from "./exports";
 import type { Asked } from "./frames";
 import { askInJsx, guardFrames } from "./frames";
 import { givePowers } from "./globals";
-import { runningUnit, sitesOnStack } from "./who";
+import { callingUnit, runningUnit, sitesOnStack } from "./who";
 import {
   freezePage,
   giveOnWindow,
@@ -67,6 +69,17 @@ export const entering = (main: unknown): unknown =>
     ? (root: unknown, desktop: object) =>
         main(root, checkedDesktop(desktop, who, check))
     : main;
+
+const { commonJs, units } = __DOMICILE_ATTRIBUTION__;
+
+/** Fixes what the CommonJS module `name` exports, once it has run. */
+export const keepModule = (exports: unknown, name: string) => {
+  const file = fileOf(name);
+  const owner = Object.hasOwn(commonJs, file) ? commonJs[file] : undefined;
+  keepExports(exports, owner === undefined ? undefined : units[owner], () =>
+    callingUnit(sitesOnStack(), __DOMICILE_ATTRIBUTION__, base),
+  );
+};
 
 /** A JSX factory that asks, for its caller, for each frame it makes. */
 export const askingJsx =

@@ -156,6 +156,43 @@ export const metadata = () => {
 };\n`,
   );
   await write("node_modules/library/package.json", '{ "type": "module" }');
+  // Changes its own exports once it has run, as dayjs, highlight.js and
+  // decimal.js-light do, and has each way another could borrow that.
+  await write(
+    "node_modules/changing/index.js",
+    `const made = () => "made";
+made.count = 0;
+made.names = [];
+made.options = { label: () => "label" };
+made.enable = (name) => { made.names = []; made.names.push(name); };
+made.extend = (plugin) => plugin(made);
+made.lend = (value, call) => call(value);
+made.set = (name, value) => { made[name] = value; };
+made.step = () => { made.count += 1; };
+module.exports = made;\n`,
+  );
+  await write(
+    "node_modules/changing/plugin.js",
+    `module.exports = (made) => {
+  module.exports.installed = true;
+  made.added = () => "added";
+};\n`,
+  );
+  await write(
+    "node_modules/changing/named.js",
+    `exports.state = "off";
+exports.turnOn = () => { exports.state = "on"; };\n`,
+  );
+  await write("node_modules/changing/package.json", '{ "version": "1.0.0" }');
+  // Reads another's as code built for a bundler does.
+  await write(
+    "node_modules/reader/index.js",
+    `module.exports = () => {
+  const read = require("changing");
+  return (read.__esModule ? read : { default: read }).default.step();
+};\n`,
+  );
+  await write("node_modules/reader/package.json", '{ "version": "1.0.0" }');
   const packageAt = (name: string, from: string) =>
     path.dirname(Bun.resolveSync(`${name}/package.json`, from));
   const dom = packageAt("react-dom", import.meta.dir);
@@ -265,6 +302,7 @@ const OWN: Readonly<Record<string, string | undefined>> = {
   "a call on the desktop": "read /a",
   "a class made the old way": "true",
   "a decorator's metadata": "symbol",
+  "a dependency's change to its own exports": "1 true added on named",
   "a dependency's parts loaded later": "one two",
   "a frame from createElement": "https://granted.test/made",
   "a granted address": "granted",

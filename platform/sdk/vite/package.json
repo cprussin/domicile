@@ -34,6 +34,12 @@
   },
   "policy": {
     "eval": {
+      "Function.prototype": {
+        "files": {
+          "src/sandbox/runtime/exports.ts": 1
+        },
+        "why": "Only compared with: whether an exported function extends another class, whose prototype chain it leaves alone. Reaches no constructor and runs no code."
+      },
       "import \"ses\";": {
         "files": {
           "src/sandbox/runtime/page.ts": 1
@@ -115,6 +121,7 @@
     "network": {
       "files": {
         "src/sandbox/runtime/desktop.ts": 2,
+        "src/sandbox/runtime/exports.ts": 6,
         "src/sandbox/runtime/globals.ts": 1,
         "src/sandbox/runtime/host-window.ts": 2,
         "src/sandbox/runtime/page.ts": 1,
@@ -130,6 +137,18 @@
           "src/sandbox/runtime/who.ts": 2
         },
         "why": "Set for one read and put back: which package's code is running, from V8's call sites."
+      },
+      "membersAdded(exports, parent, keeping)": {
+        "files": {
+          "src/sandbox/runtime/exports.ts": 1
+        },
+        "why": "As Object.create(parent) above: Function.prototype is only inherited from."
+      },
+      "Object.create(parent)": {
+        "files": {
+          "src/sandbox/runtime/exports.ts": 1
+        },
+        "why": "An empty object past one exported function, for the members that function's own package adds. Changes nothing of Function.prototype, which it inherits from."
       },
       "Object.defineProperty(owner.prototype, \"contentWindow\", { get: () => null, })": {
         "files": {
@@ -155,6 +174,12 @@
         },
         "why": "Reads names only, to guard every member that sets HTML or a frame's address, new ones too."
       },
+      "Object.setPrototypeOf": {
+        "files": {
+          "src/sandbox/runtime/exports.ts": 1
+        },
+        "why": "Puts that object past an exported function as its module ends, before another package has it. Every package that imports the module then sees the members its own package adds. Another package can add one only by asking that package to, and never in place of a function."
+      },
       "Reflect.setPrototypeOf": {
         "files": {
           "src/sandbox/runtime/desktop.test.ts": 1
@@ -170,6 +195,7 @@
       "setPrototypeOf: () => false": {
         "files": {
           "src/sandbox/runtime/desktop.ts": 1,
+          "src/sandbox/runtime/exports.ts": 1,
           "src/sandbox/runtime/globals.ts": 1
         },
         "why": "The trap of a checked view that refuses the change. Changes nothing."

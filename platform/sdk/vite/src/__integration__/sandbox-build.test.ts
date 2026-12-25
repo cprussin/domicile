@@ -129,6 +129,22 @@ const runs = (scripts: Readonly<Record<string, string>>): string[] => {
   return [...order];
 };
 
+/**
+ * The file with the sandbox in it, which only the bundler's own code runs
+ * before.
+ */
+const sandboxFile = (scripts: Readonly<Record<string, string>>): string => {
+  const order = runs(scripts);
+  const at = order.findIndex((name) => scripts[name]?.startsWith(HEAD));
+  const { files } = attributionIn(scripts[order[at] ?? ""] ?? "");
+  for (const name of order.slice(0, at)) {
+    expect(files[name]?.filter((_field, field) => field % 3 === 2)).toEqual([
+      SANDBOX_UNIT,
+    ]);
+  }
+  return order[at] ?? "";
+};
+
 const project: Files = {
   "node_modules/dep/index.js": 'export const dep = () => log("in-dep");\n',
   "node_modules/dep/package.json": JSON.stringify({
@@ -232,8 +248,7 @@ describe("a shell build's sandbox", () => {
     });
 
     // The bundler's helpers get a file of their own, with no source in it.
-    const [first = ""] = runs(scripts);
-    const { files } = attributionIn(scripts[first] ?? "");
+    const { files } = attributionIn(scripts[sandboxFile(scripts)] ?? "");
     const [helper = ""] = Object.keys(files).filter((file) =>
       /^assets\/preload-helper-/u.test(file),
     );
@@ -253,11 +268,9 @@ describe("a shell build's sandbox", () => {
     });
 
     const order = runs(scripts);
-    const [first = ""] = order;
-    expect(scripts[first]).toStartWith(HEAD);
     expect(
       order.findIndex((name) => scripts[name]?.includes("in-shared")),
-    ).toBeGreaterThan(0);
+    ).toBeGreaterThan(order.indexOf(sandboxFile(scripts)));
   });
 
   it("gives nothing to code a plugin writes with no source map", async () => {
@@ -290,9 +303,10 @@ describe("a shell build's sandbox", () => {
       "node_modules/dep/index.js": `import "${address}";\nexport const dep = () => log("in-dep");\n`,
     });
 
-    const [first = "", ...rest] = runs(scripts);
-    expect(scripts[first]).toStartWith(HEAD);
-    expect(rest).toContain(address);
+    const order = runs(scripts);
+    expect(order.indexOf(address)).toBeGreaterThan(
+      order.indexOf(sandboxFile(scripts)),
+    );
   });
 
   it("writes no map when the build asks for none", async () => {
@@ -370,6 +384,53 @@ describe("a shell build's sandbox", () => {
     expect(indexWith(module, "in-data")).toBe(NO_UNIT);
   });
 
+  it("says whose each CommonJS module is", async () => {
+    const { module } = await built({
+      ...project,
+      "node_modules/dep/index.js": 'exports.dep = () => log("in-dep");\n',
+    });
+
+    const { commonJs, units } = attributionIn(module);
+    const [[name, owner] = [], ...others] = Object.entries(commonJs);
+    expect(others).toEqual([]);
+    expect(units[owner ?? 0]?.name).toBe("dep@1.0.0");
+    // As the module says it to the page.
+    expect(module).toContain(`{${JSON.stringify(name)}:`);
+  });
+
+  it("names a CommonJS module by its file, whatever its query", async () => {
+    const { module } = await built({
+      ...project,
+      "node_modules/dep/index.js":
+        'exports.dep = () => log("in-dep", require("./part.js?copy"));\n',
+      "node_modules/dep/part.js": "exports.part = 1;\n",
+    });
+
+    const { commonJs, units } = attributionIn(module);
+    expect(
+      Object.entries(commonJs).map(([name, owner]) => [
+        path.basename(name),
+        units[owner]?.name,
+      ]),
+    ).toEqual([
+      ["part.js", "dep@1.0.0"],
+      ["index.js", "dep@1.0.0"],
+    ]);
+  });
+
+  it("fails when a query gives a module another's name", async () => {
+    const other = built({
+      ...project,
+      "node_modules/dep/index.js":
+        'exports.dep = [require("victim"), require("./part.js?/../../victim/index.js")];\n',
+      "node_modules/dep/part.js": "exports.part = 1;\n",
+      "node_modules/victim/index.js": "exports.state = 1;\n",
+      "node_modules/victim/package.json": JSON.stringify({ version: "1.0.0" }),
+    });
+
+    await expect(other).rejects.toThrow("share the name");
+  });
+
   it("lets a package named react import only what checks its elements", async () => {
     const window = path.join(
       import.meta.dirname,
@@ -400,6 +461,8 @@ describe("a shell build's sandbox", () => {
       importing(`/@fs${window}`, "EngineError"),
       importing(`file://${window}`, "EngineError"),
       importing("\0domicile-sandbox:entry:/x", "Shell"),
+      importing("\0domicile-sandbox:keep", "keep"),
+      importing("\0rolldown/runtime.js", "__keepWith"),
       `export const dep = () => import(${JSON.stringify(`/proc/self/root${window}`)});\n`,
       importing(
         `data:text/javascript,${encodeURIComponent(importing(window, "EngineError"))}`,

@@ -39,28 +39,56 @@ const NOBODY: Unit = {
  */
 export const runningUnit = (
   sites: readonly Site[],
-  { files, units }: Attribution,
+  attribution: Attribution,
   base: string,
 ): Unit => {
   for (const site of sites) {
-    const file = site.isAsync() ? undefined : site.getFileName();
-    if (file !== undefined && file !== null) {
-      const name = file.startsWith(base) ? file.slice(base.length) : "";
-      const stretches = Object.hasOwn(files, name) ? files[name] : undefined;
-      const index =
-        stretches === undefined
-          ? NO_UNIT
-          : unitAt(
-              stretches,
-              site.getLineNumber() ?? 0,
-              site.getColumnNumber() ?? 0,
-            );
-      if (index !== SANDBOX_UNIT) {
-        return units[index] ?? NOBODY;
-      }
+    const index = indexAt(site, attribution, base);
+    if (index !== undefined && index !== SANDBOX_UNIT) {
+      return attribution.units[index] ?? NOBODY;
     }
   }
   return NOBODY;
+};
+
+/** The index of the unit whose code `site` runs, if it is a file's. */
+const indexAt = (
+  site: Site,
+  { files }: Attribution,
+  base: string,
+): number | undefined => {
+  const file = site.isAsync() ? undefined : site.getFileName();
+  if (file === undefined || file === null) {
+    return undefined;
+  } else {
+    const name = file.startsWith(base) ? file.slice(base.length) : "";
+    const stretches = Object.hasOwn(files, name) ? files[name] : undefined;
+    return stretches === undefined
+      ? NO_UNIT
+      : unitAt(
+          stretches,
+          site.getLineNumber() ?? 0,
+          site.getColumnNumber() ?? 0,
+        );
+  }
+};
+
+/**
+ * The unit whose own code calls the sandbox: the innermost frame past the
+ * sandbox's. Nobody's where that is the language's (`Reflect.set`), which any
+ * package may have handed the one below it to call.
+ */
+export const callingUnit = (
+  sites: readonly Site[],
+  attribution: Attribution,
+  base: string,
+): Unit => {
+  const at = sites.findIndex(
+    (site) => indexAt(site, attribution, base) !== SANDBOX_UNIT,
+  );
+  return at === -1
+    ? NOBODY
+    : runningUnit(sites.slice(at, at + 1), attribution, base);
 };
 
 /**

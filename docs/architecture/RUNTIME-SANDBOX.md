@@ -460,8 +460,9 @@ puts its own code ahead of every package's instead, in shells and app modules
 alike:
 
 - **Shared things are frozen.** SES's `lockdown` freezes the language's
-  built-ins, and the sandbox the page's classes and the window's members. A
-  CommonJS module's exports are frozen once it has run.
+  built-ins, and the sandbox the page's classes and the window's members. What a
+  CommonJS module exports is fixed for every package but its own once it has
+  run ([below](#what-a-module-exports)).
 - **Powers are checked.** The desktop, `fetch`, sockets, workers, storage and
   the like are replaced by views that ask who is calling. `powers.ts` lists the
   window's.
@@ -507,6 +508,54 @@ Not covered here:
 The security gate reads what the tree's packages use before they merge, so for
 them this is a second check. For a dependency, whose code no review reads, it
 is the only one.
+
+### What a module exports
+
+Every package that imports a CommonJS module shares the object it exports.
+Many packages change theirs after they load: `dayjs.extend` adds members,
+`Decimal.set` sets a precision. So once a module has run, `exports.ts` fixes
+that object, in place, for all but the package the module is part of:
+
+| To the exports | Its own package | Another package |
+|---|---|---|
+| Change a member that holds a number, text or `true`, to another of those | Yes | No |
+| Swap a list for another list | Yes | No |
+| Empty one of either, and fill it again with the same kind | Yes | No |
+| Give anything to a member that has held nothing yet | Yes | No |
+| Add a member to an exported function | Yes, by assignment | No |
+| Change a function or an object, even one added later | No | No |
+| Set `__esModule`, `default`, `then`, `toJSON` or a symbol | No | No |
+| Add a member to an exported object, or delete one | No | No |
+
+Its own package may also set any member to what it already is, as highlight.js
+does.
+
+- The object is the module's own, not a copy or a view, as packages hand out
+  their own (`dayjs.extend` passes it to the plugin). So `===`, `instanceof`,
+  private fields and classes made from it work as ever.
+- Each member is an accessor, whose setter asks who writes. What a package adds
+  to a function is on a proxy just past it on its prototype chain, so it isn't
+  the function's own: `Object.keys` leaves it out.
+- The writer is the frame that makes the assignment. Native code
+  (`Reflect.set`, `Object.assign`) may run for anyone, so it adds nothing.
+- A module is named by its file, without the query its importer chose. The build
+  fails when two share a name.
+- A module no package owns, and a list, are frozen for all.
+- When modules export the same object, it belongs to the first of them to run.
+
+**What another package can still do.** It can ask a package to change itself: by
+`Decimal.set`, by a `_.set(_, name, value)` that sets what it's told to, or by a
+setter read off the exports and handed back as a callback. By those it can:
+
+- Change a number, text or `true`, such as a precision.
+- Give its own function or object to a new member, or to one that has held
+  nothing. Whoever calls that member runs its code, with its own grants. React
+  reads names such as `defaultProps` off a component.
+- Swap a list for its own.
+
+It needs no such help to change what the exports hold, since only the exports
+themselves are fixed: a list's or an object's members, `dayjs.prototype`, or a
+function an ES module exports.
 
 ### Whose code is whose
 

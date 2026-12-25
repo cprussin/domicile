@@ -279,6 +279,9 @@ Grant a dependency the network by name, in your `package.json`:
   [it](PACKAGE-POLICY.md) too.
 - The page's built-ins are frozen: a polyfill that writes to
   `Array.prototype` throws.
+- A CommonJS package can change what it exports, as `dayjs.extend` does, but
+  not replace a function or an object there: `moment.tz` throws. Your own code
+  and other packages can't change it: `moment.defaultFormat = …` throws.
 - `domicile dev` doesn't sandbox, so try the built shell before you ship it.
 
 How it works:

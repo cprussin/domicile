@@ -1,6 +1,9 @@
 // The shell's own code: uses what its policy grants, and what it doesn't, then
 // hands the dependency all it asks for.
 
+import changing from "changing";
+import { state, turnOn } from "changing/named.js";
+import plugin from "changing/plugin.js";
 import "./first.js";
 import { probes } from "evil";
 import { load } from "granted";
@@ -28,6 +31,19 @@ export const Shell = async (root, desktop) => {
     "a call on the desktop": await tried(() => desktop.files.read("/a")),
     "a class made the old way": await tried(oldClass),
     "a decorator's metadata": await tried(metadata),
+    "a dependency's change to its own exports": await tried(() => {
+      changing.step();
+      changing.extend(plugin);
+      changing.enable("named");
+      turnOn();
+      return [
+        changing.count,
+        plugin.installed,
+        changing.added(),
+        state,
+        ...changing.names,
+      ].join(" ");
+    }),
     "a dependency's parts loaded later": await tried(later),
     "a frame from createElement": await tried(() => {
       const holder = document.createElement("div");

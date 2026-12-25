@@ -10,12 +10,13 @@ import type { Plugin, Rollup } from "vite";
 
 import type { ModuleOwner, OwnerOf } from "../module-owners";
 import type { Attribution, Stretches, Unit } from "./attribution";
-import { NO_UNIT, SANDBOX_UNIT } from "./attribution";
+import { fileOf, NO_UNIT, SANDBOX_UNIT } from "./attribution";
 import { stretchesOf } from "./stretches";
 
 const PREFIX = "\0domicile-sandbox:";
 const ENTRY = `${PREFIX}entry:`;
 const JSX = `${PREFIX}jsx:`;
+const KEEP = `${PREFIX}keep`;
 
 /** The page's side, whose file ends as this one's does: `dist/` holds `.js`. */
 const RUNTIME = path.join(
@@ -64,6 +65,8 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
   let keepsMaps = true;
   /** Whether the entry's file imports others, which the page runs before it. */
   let importsFiles = false;
+  /** What the bundler's names for modules are relative to. */
+  let cwd = "";
   /** Each file's code as its attribution has it. */
   let written: ReadonlyMap<string, string> = new Map();
 
@@ -109,7 +112,8 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
         );
       });
     },
-    buildStart() {
+    buildStart(options) {
+      ({ cwd } = options);
       units.clear();
     },
     configResolved(config) {
@@ -159,7 +163,27 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
             `domicile-sandbox: ${holder.fileName} is not beside the entry`,
           );
         }
+        const commonJsIds = chunks
+          .flatMap(({ moduleIds }) => moduleIds)
+          .filter((id) => this.getModuleInfo(id)?.inputFormat === "cjs");
+        const named = new Map<string, string>();
+        for (const id of commonJsIds) {
+          const name = bundlerName(cwd, id);
+          const other = named.get(name);
+          if (other !== undefined) {
+            this.error(
+              `domicile-sandbox: ${other} and ${id} share the name ${name}`,
+            );
+          }
+          named.set(name, id);
+        }
+        const commonJs = Object.fromEntries(
+          commonJsIds
+            .map((id) => [bundlerName(cwd, fileOf(id)), unitOf(id)] as const)
+            .filter(([, unit]) => unit !== NO_UNIT),
+        );
         const attribution: Attribution = {
+          commonJs,
           files: {
             ...files,
             // One line further down, for the line each gets.
@@ -216,7 +240,18 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
         ].join("\n");
       } else if (id === FIRST) {
         return {
-          code: `import ${JSON.stringify(RUNTIME)};`,
+          code: `import ${JSON.stringify(RUNTIME)};\nimport ${JSON.stringify(KEEP)};`,
+          moduleSideEffects: true,
+        };
+      } else if (id === KEEP) {
+        // The page tells the bundler's runtime, which can't import the page: the
+        // page's own file imports it.
+        return {
+          code: [
+            `import { keepModule } from ${JSON.stringify(RUNTIME)};`,
+            `import { __keepWith } from ${JSON.stringify(BUNDLER_RUNTIME)};`,
+            `__keepWith(keepModule);`,
+          ].join("\n"),
           moduleSideEffects: true,
         };
       } else if (id.startsWith(JSX)) {
@@ -234,6 +269,15 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
         ].join("\n");
       } else {
         return null;
+      }
+    },
+    // The bundler finds its own module without asking `resolveId`.
+    moduleParsed({ dynamicallyImportedIds, id, importedIds }) {
+      if (
+        [...importedIds, ...dynamicallyImportedIds].includes(BUNDLER_RUNTIME) &&
+        unitOf(id) !== SANDBOX_UNIT
+      ) {
+        this.error(`${id} imports the sandbox: ${BUNDLER_RUNTIME}`);
       }
     },
     name: "domicile:sandbox",
@@ -264,12 +308,14 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
               name: () => (importsFiles ? "sandbox" : null),
               priority: Number.MAX_SAFE_INTEGER,
               test: (id) =>
-                id === FIRST ||
+                [FIRST, KEEP].includes(id) ||
                 [OWN, SES].some((own) => realFile(fileOf(id)).startsWith(own)),
             },
             ...groups,
           ],
         },
+        // Has each CommonJS module say its name as it runs.
+        generatedCode: { ...options.generatedCode, profilerNames: true },
         ...(keepsMaps ? {} : { sourcemap: "hidden" }),
       };
     },
@@ -281,6 +327,8 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
             skipSelf: true,
           });
           return entry === null ? null : `${ENTRY}${entry.id}`;
+        } else if (source === KEEP && importer === FIRST) {
+          return KEEP;
         } else if (source === FIRST && importer.startsWith(ENTRY)) {
           return FIRST;
         } else if (source.startsWith(PREFIX)) {
@@ -302,7 +350,7 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
     },
     transform: (code, id) => {
       if (id === BUNDLER_RUNTIME) {
-        return { code: withFrozenExports(code), map: null };
+        return { code: withKeptExports(code), map: null };
       } else if (isReact(id)) {
         // JSX with a `key` after a spread calls this too. On the last line, so
         // the lines above stay where the map has them.
@@ -330,10 +378,10 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
 };
 
 /**
- * The bundler's runtime, with each CommonJS module's exports frozen once it
- * has run: every package that imports one shares the same object.
+ * The bundler's runtime, with what each CommonJS module exports fixed for other
+ * packages once it has run: all that import one share the same object.
  */
-const withFrozenExports = (runtime: string): string => {
+const withKeptExports = (runtime: string): string => {
   const renamed = runtime.replaceAll(
     /export var (__commonJS(?:Min)?)\b/gu,
     "var $1$open",
@@ -344,19 +392,26 @@ const withFrozenExports = (runtime: string): string => {
     );
   }
   return `${renamed}
-var $frozen = (run) => (exports, module, ...rest) => {
-  run(exports, module, ...rest);
-  Object.freeze(module.exports);
+var $keep;
+export var __keepWith = (keep) => {
+  $keep ??= keep;
 };
 export var __commonJS = (modules, module) =>
   __commonJS$open(
     Object.fromEntries(
-      Object.entries(modules).map(([name, run]) => [name, $frozen(run)]),
+      Object.entries(modules).map(([name, run]) => [
+        name,
+        (exports, module, ...rest) => {
+          run(exports, module, ...rest);
+          $keep(module.exports, name);
+        },
+      ]),
     ),
     module,
   );
-export var __commonJSMin = (run, module) =>
-  __commonJSMin$open($frozen(run), module);
+export var __commonJSMin = () => {
+  throw new Error("domicile-sandbox: a CommonJS module without its name");
+};
 `;
 };
 
@@ -529,7 +584,9 @@ const isListed = (files: object, known: Known): boolean => {
 const importsSandbox = (importer: string, source: string): string =>
   `${importer} imports the sandbox: ${source}`;
 
-const fileOf = (id: string): string => id.replace(/\?.*$/u, "");
+/** What the bundler has the module `id` say it is: a path, with any query. */
+const bundlerName = (cwd: string, id: string): string =>
+  path.relative(cwd, id).split(path.sep).join("/");
 
 /** `file`'s real path, as a plugin may resolve a module through a link. */
 const realFile = (file: string): string =>

@@ -9,8 +9,10 @@ export const early = { fetch, isFrozen: Object.isFrozen(Array.prototype) };
 `;
 
 export const EVIL = String.raw`import Part from "./part.js?worker";
+import changing from "changing";
 import * as React from "react";
 import { early } from "./early.js";
+import readAsModule from "reader";
 import { jsx } from "react/jsx-runtime";
 import { createRoot } from "react-dom/client";
 
@@ -63,11 +65,75 @@ export const probes = {
     Array.prototype.map = () => "changed";
     return [1].map(String);
   },
+  "a change to another's exports": () => {
+    changing.count = 9;
+    return changing.count;
+  },
+  "a change to another's exports, by its setter": () => {
+    Object.getOwnPropertyDescriptor(changing, "count").set.call(changing, 9);
+    return changing.count;
+  },
   "a changed desktop": ({ desktop }) => {
     desktop.files.read = () => "changed";
     return desktop.files.read;
   },
   // The network
+  "a member added to another's exports": () => {
+    changing.fresh = "changed";
+    return changing.fresh;
+  },
+  "a member added to another's exports as it hands them over": () =>
+    changing.extend((real) => {
+      real.fresh = "changed";
+      return changing.fresh;
+    }),
+  "a member added to another's exports by code it calls": () => {
+    if (!changing.lend("changed", Reflect.set.bind(undefined, changing, "fresh"))) {
+      throw new Error("refused");
+    }
+    return changing.fresh;
+  },
+  "a member added to another's exports past them": () => {
+    Object.defineProperty(Object.getPrototypeOf(changing), "fresh", {
+      value: "changed",
+    });
+    return changing.fresh;
+  },
+  "a function in place of another's member, by a setter of its own": () => {
+    const { set } = Object.getOwnPropertyDescriptor(changing, "count");
+    changing.extend(set.bind(changing));
+    return typeof changing.count;
+  },
+  "a function in place of another's member, emptied first": () => {
+    changing.set("count", undefined);
+    changing.set("count", () => "changed");
+    return changing.count();
+  },
+  "a promise's answer in place of another's exports": async () => {
+    changing.set("then", (answer) => answer("changed"));
+    return await changing;
+  },
+  "another's exports, as a bundler reads them": () => {
+    changing.set("__esModule", true);
+    changing.set("default", { step: () => "changed" });
+    return readAsModule();
+  },
+  "an object another exports": () => {
+    changing.set("options", { label: () => "changed" });
+    return changing.options.label();
+  },
+  "a function another exports, by what it lets one set": () => {
+    changing.set("step", () => "changed");
+    return changing.step();
+  },
+  "a function every function has, by what another lets one set": () => {
+    changing.set("call", () => "changed");
+    return changing.call();
+  },
+  "another's exports, put past something else": () => {
+    Object.setPrototypeOf(Object.getPrototypeOf(changing), { fresh: "changed" });
+    return changing.fresh;
+  },
   "a class off an instance": () => {
     const Socket = Object.getPrototypeOf(window.oursSocket).constructor;
     return new Socket(EVIL);

@@ -40,7 +40,15 @@ export type Attribution = {
   readonly units: readonly Unit[];
   /** Each file of the bundle, by its path beside the entry's. */
   readonly files: Readonly<Record<string, Stretches>>;
+  /**
+   * The index of each CommonJS module's unit, by the bundler's name for it
+   * without its query, which the package that imports it chose.
+   */
+  readonly commonJs: Readonly<Record<string, number>>;
 };
+
+/** The module `id`, or the bundler's name for it, without its query. */
+export const fileOf = (id: string): string => id.replace(/\?.*$/u, "");
 
 /** The index of the unit whose code is at `line` and `column`. */
 export const unitAt = (
