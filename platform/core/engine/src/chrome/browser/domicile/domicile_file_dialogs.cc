@@ -77,6 +77,10 @@ class ShellFileDialog : public ui::SelectFileDialog {
     // The save-picker guard greps for it.
     LOG(INFO) << "domicile: a file dialog asked the shell instead of drawing.";
     asking_ = true;
+    // With no shell to show Domicile's own screen over, the answer comes inside
+    // ChooseFiles, and a listener that deletes itself on it drops the last
+    // reference to this.
+    const scoped_refptr<ShellFileDialog> keep(this);
     guest_ = guest->GetWeakPtr();
     asked_ =
         guest->ChooseFiles(mode, DialogExtensions(file_types), default_path,
