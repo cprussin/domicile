@@ -7,7 +7,7 @@
 //! does, and grants nothing here.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
@@ -126,13 +126,17 @@ impl ShellAnswers {
 
     /// Apply `change` to what is saved, and save it.
     fn change(&mut self, change: impl FnOnce(&mut Saved)) -> io::Result<()> {
+        // Held until this is saved, so no other desktop saves in between.
+        let lock = self.file.as_deref().map(locked).transpose();
         // Another desktop may have saved since this one read the file.
         let latest = self.file.as_deref().map(read).transpose();
         if let Ok(Some(latest)) = &latest {
             self.saved.clone_from(latest);
         }
         change(&mut self.saved);
-        latest.and_then(|_| self.save())
+        let _lock = lock?;
+        latest?;
+        self.save()
     }
 
     /// Write every answer, through a temporary file so a reader never sees
@@ -141,9 +145,6 @@ impl ShellAnswers {
         let Some(file) = &self.file else {
             return Err(io::Error::other("there is nowhere to keep them"));
         };
-        if let Some(directory) = file.parent() {
-            fs::create_dir_all(directory)?;
-        }
         let temporary = file.with_extension("tmp");
         let mut writing = OpenOptions::new()
             .write(true)
@@ -155,6 +156,22 @@ impl ShellAnswers {
         writing.sync_all()?;
         fs::rename(&temporary, file)
     }
+}
+
+/// Waits until no other desktop changes `file`. None does until the answer is
+/// dropped. Some network drives have no locks: answers are saved there without.
+fn locked(file: &Path) -> io::Result<File> {
+    if let Some(directory) = file.parent() {
+        fs::create_dir_all(directory)?;
+    }
+    let lock = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(file.with_extension("lock"))?;
+    lock.lock().ok();
+    Ok(lock)
 }
 
 fn read(file: &Path) -> io::Result<Saved> {
@@ -278,6 +295,24 @@ mod tests {
             again.answer("github:tide/pool", "files"),
             Some(Answer::Allowed)
         );
+    }
+
+    #[test]
+    fn desktops_that_save_at_once_lose_no_answer() {
+        let (_directory, file) = desk();
+        std::thread::scope(|desktops| {
+            for desktop in 0..4 {
+                let mut kept = ShellAnswers::load(file.clone()).expect("no file yet");
+                desktops.spawn(move || {
+                    for shell in 0..10 {
+                        kept.record(&format!("{desktop}/{shell}"), Answers::new())
+                            .expect("saved");
+                    }
+                });
+            }
+        });
+        let again = ShellAnswers::load(file).expect("read");
+        assert_eq!(again.shells().len(), 40);
     }
 
     #[test]
