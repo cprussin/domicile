@@ -9,9 +9,11 @@
 #include <vector>
 
 #include "base/functional/bind.h"
+#include "base/location.h"
 #include "base/strings/utf_offset_string_conversions.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/bind_post_task.h"
+#include "base/task/sequenced_task_runner.h"
 #include "ui/base/ime/composition_text.h"
 #include "ui/base/ime/ime_text_span.h"
 #include "ui/base/ime/linux/linux_input_method_context.h"
@@ -145,9 +147,11 @@ class DrmInputMethod::Context : public LinuxInputMethodContext {
           Utf16Length(text, cursor - before, before),
           Utf16Length(text, cursor, after));
     }
+    // The preedit has ended before its text or its end is handed on: a page
+    // can reset the field from either, which must not drop it again.
     if (composition.commit) {
-      delegate_->OnCommit(base::UTF8ToUTF16(*composition.commit));
       preediting_ = false;
+      delegate_->OnCommit(base::UTF8ToUTF16(*composition.commit));
     }
     if (composition.preedit && !composition.preedit->text.empty()) {
       if (!preediting_) {
@@ -156,8 +160,8 @@ class DrmInputMethod::Context : public LinuxInputMethodContext {
       }
       delegate_->OnPreeditChanged(CompositionOf(*composition.preedit));
     } else if (preediting_) {
-      delegate_->OnPreeditEnd();
       preediting_ = false;
+      delegate_->OnPreeditEnd();
     }
   }
 
@@ -203,14 +207,14 @@ class DrmInputMethod::Context : public LinuxInputMethodContext {
     Changed();
   }
 
-  void Reset() override { preediting_ = false; }
+  void Reset() override { DropPreedit(); }
 
   void UpdateFocus(bool has_client,
                    TextInputType old_type,
                    const TextInputClientAttributes& new_client_attributes,
                    TextInputClient::FocusReason reason) override {
+    DropPreedit();
     focused_ = has_client;
-    preediting_ = false;
     field_ = DeskTextField();
     field_.enabled =
         has_client && new_client_attributes.input_type != TEXT_INPUT_TYPE_NONE;
@@ -226,6 +230,21 @@ class DrmInputMethod::Context : public LinuxInputMethodContext {
   }
 
  private:
+  // The field ended its preedit itself, as at a click in it or in another
+  // field. The input method has to drop it too.
+  void DropPreedit() {
+    if (!preediting_) {
+      return;
+    }
+    preediting_ = false;
+    // From before the preedit's text joined the field's. The field sends its
+    // text again afterwards.
+    field_.surrounding.reset();
+    if (owner_) {
+      owner_->DropComposition(this);
+    }
+  }
+
   void Changed() {
     if (owner_) {
       owner_->Changed(this);
@@ -362,6 +381,23 @@ void DrmInputMethod::Changed(Context* context) {
   } else if (focused_ == context) {
     focused_ = nullptr;
     field_sent_.Run(DeskTextField());
+  }
+}
+
+void DrmInputMethod::DropComposition(Context* context) {
+  if (focused_ != context) {
+    return;
+  }
+  field_sent_.Run(DeskTextField());
+  // Posted, so that a change of focus right after sends only the new field.
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(&DrmInputMethod::SendFocusedField,
+                                weak_factory_.GetWeakPtr()));
+}
+
+void DrmInputMethod::SendFocusedField() {
+  if (focused_) {
+    field_sent_.Run(focused_->field());
   }
 }
 
