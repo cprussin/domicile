@@ -51,6 +51,11 @@ export type OtherAnswer = { label: string; run: (values: Values) => void };
 
 export type Question = {
   title: string;
+  /**
+   * Tells it from another with its `title`, such as a sign-in to another part
+   * of the same site. Left out where the title is enough.
+   */
+  key?: string | undefined;
   message: string;
   /** Lines to show under it, such as a file's path or a list of permissions. */
   details: readonly string[];

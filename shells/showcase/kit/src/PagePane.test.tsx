@@ -6,6 +6,8 @@ import {
   WEBVIEW_GUEST_KEYDOWN_EVENT,
   WEBVIEW_PAGE_CHANGE_EVENT,
   WEBVIEW_PERMISSION_REQUEST_EVENT,
+  WEBVIEW_SIGN_IN_EVENT,
+  WEBVIEW_SIGN_IN_WITHDRAWN_EVENT,
 } from "@domicile-desktop/sdk/webview-element";
 import { FakeDomicile } from "@domicile-desktop/sdk-react/fake-domicile";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -212,6 +214,35 @@ describe("PagePane", () => {
   it("hides nothing of any other page", () => {
     page();
     expect(document.querySelector("[data-domicile-private]")).toBeNull();
+  });
+
+  it("asks for another sign-in at the same site with an empty form", () => {
+    const { view } = page();
+    const asks = (realm: string) => {
+      view.dispatchEvent(
+        Object.assign(new Event(WEBVIEW_SIGN_IN_EVENT, { cancelable: true }), {
+          dismiss: () => undefined,
+          proxy: false,
+          realm,
+          secure: true,
+          signIn: () => undefined,
+          url: "https://files.example/",
+        }),
+      );
+    };
+    act(() => {
+      asks("Ada's files");
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "hunter2" },
+    });
+    // The engine withdraws one for a newer one in one go.
+    act(() => {
+      view.dispatchEvent(new Event(WEBVIEW_SIGN_IN_WITHDRAWN_EVENT));
+      asks("Ben's files");
+    });
+
+    expect(screen.getByLabelText("Password")).toHaveProperty("value", "");
   });
 });
 
