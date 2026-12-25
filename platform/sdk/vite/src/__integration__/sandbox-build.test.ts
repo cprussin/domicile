@@ -15,7 +15,7 @@ import type { Plugin } from "vite";
 import { build } from "vite";
 
 import type { Attribution } from "../sandbox/attribution";
-import { unitAt } from "../sandbox/attribution";
+import { NO_UNIT, SANDBOX_UNIT, unitAt } from "../sandbox/attribution";
 import { shellBuild } from "../vite-shell";
 
 const WHY = { why: "Tests." };
@@ -79,15 +79,19 @@ const attributionIn = (module: string): Attribution => {
 };
 
 /** The unit whose code has the string `marker` in it. */
-const unitWith = (module: string, marker: string) => {
-  const { files, units } = attributionIn(module);
+const unitWith = (module: string, marker: string) =>
+  attributionIn(module).units[indexWith(module, marker)];
+
+/** The index of {@link unitWith}'s, or what stands for no package's. */
+const indexWith = (module: string, marker: string): number => {
+  const { files } = attributionIn(module);
   const lines = module.split("\n");
   const line = lines.findIndex(
     (text, at) => at > 0 && text.includes(`\`${marker}\``),
   );
   expect(line).toBeGreaterThan(0);
   const column = lines[line]?.indexOf(`\`${marker}\``) ?? 0;
-  return units[unitAt(files["shell.js"] ?? [], line + 1, column + 1)];
+  return unitAt(files["shell.js"] ?? [], line + 1, column + 1);
 };
 
 const project: Files = {
@@ -227,17 +231,55 @@ describe("a shell build's sandbox", () => {
     });
   });
 
-  it("fails on a package that imports the sandbox", async () => {
-    const runtime = path.join(
-      import.meta.dirname,
-      "../sandbox/runtime/page.ts",
-    );
-    for (const source of [runtime, "\0domicile-sandbox:entry:/x"]) {
+  it("gives a package nothing for the name it imports its own file by", async () => {
+    // A name with a zero byte in it is how the bundler names its own modules.
+    for (const query of ["", "?\0", "?\0rolldown/runtime.js"]) {
+      const { module } = await built({
+        ...project,
+        "node_modules/dep/index.js": `export { dep } from ${JSON.stringify(`./part.js${query}`)};\n`,
+        "node_modules/dep/part.js":
+          'export const dep = () => log("in-part");\n',
+      });
+
+      expect([query, indexWith(module, "in-part")]).not.toEqual([
+        query,
+        SANDBOX_UNIT,
+      ]);
+    }
+  });
+
+  it("gives nothing to code a package holds in an address", async () => {
+    const { module } = await built({
+      ...project,
+      "node_modules/dep/index.js":
+        'export { dep } from "data:text/javascript,export const dep = () => log(`in-data`);";\n',
+    });
+
+    expect(indexWith(module, "in-data")).toBe(NO_UNIT);
+  });
+
+  it("fails on a package that imports the sandbox, by any path", async () => {
+    const inSandbox = path.join(import.meta.dirname, "../sandbox/runtime");
+    const page = path.join(inSandbox, "page.ts");
+    const window = path.join(inSandbox, "host-window.ts");
+    const importing = (source: string, name: string) =>
+      `export { ${name} as dep } from ${JSON.stringify(source)};\n`;
+    for (const code of [
+      importing(page, "entering"),
+      importing(window, "EngineError"),
+      importing(`${window}?copy`, "EngineError"),
+      importing(`/proc/self/root${window}`, "EngineError"),
+      importing(`/@fs${window}`, "EngineError"),
+      importing(`file://${window}`, "EngineError"),
+      importing("\0domicile-sandbox:entry:/x", "Shell"),
+      `export const dep = () => import(${JSON.stringify(`/proc/self/root${window}`)});\n`,
+      importing(
+        `data:text/javascript,${encodeURIComponent(importing(window, "EngineError"))}`,
+        "dep",
+      ),
+    ]) {
       await expect(
-        built({
-          ...project,
-          "node_modules/dep/index.js": `export { entering as dep } from ${JSON.stringify(source)};\n`,
-        }),
+        built({ ...project, "node_modules/dep/index.js": code }),
       ).rejects.toThrow("imports the sandbox");
     }
   });

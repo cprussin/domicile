@@ -33,6 +33,17 @@ const SES = `${path.dirname(
 /** The bundler's own module, with how it runs a CommonJS one. */
 const BUNDLER_RUNTIME = "\0rolldown/runtime.js";
 
+/**
+ * Whether `id` is a module the build itself wrote: this plugin's, or a helper
+ * of the bundler's or Vite's. A package may name others in the same way, with
+ * a zero byte, such as code in a `data:` address.
+ */
+const isBuilds = (id: string): boolean =>
+  id === BUNDLER_RUNTIME ||
+  [PREFIX, "\0vite/", "\0@oxc-project+runtime@"].some((start) =>
+    id.startsWith(start),
+  );
+
 const JSX_MODULES: ReadonlySet<string> = new Set([
   "react/jsx-dev-runtime",
   "react/jsx-runtime",
@@ -51,7 +62,7 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
   /** The index of the unit `id`'s code runs as. */
   const unitOf = (id: string): number => {
     const file = realFile(fileOf(id));
-    if (id.startsWith("\0") || file.startsWith(OWN) || file.startsWith(SES)) {
+    if (isBuilds(id) || file.startsWith(OWN) || file.startsWith(SES)) {
       return SANDBOX_UNIT;
     } else if (!(path.isAbsolute(file) && existsSync(file))) {
       // One a plugin makes up.
@@ -78,6 +89,18 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
     enforce: "post",
     generateBundle: {
       handler({ dir }, bundle) {
+        // By where each import led, as any path to a file can name it.
+        for (const id of this.getModuleIds()) {
+          if (realFile(fileOf(id)).startsWith(OWN)) {
+            const { dynamicImporters = [], importers = [] } =
+              this.getModuleInfo(id) ?? {};
+            for (const importer of [...importers, ...dynamicImporters]) {
+              if (unitOf(importer) !== SANDBOX_UNIT) {
+                this.error(importsSandbox(importer, id));
+              }
+            }
+          }
+        }
         const chunks = Object.values(bundle).flatMap((output) =>
           output.type === "chunk" ? [output] : [],
         );
@@ -172,14 +195,8 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
             skipSelf: true,
           });
           return entry === null ? null : `${ENTRY}${entry.id}`;
-        } else if (
-          source.startsWith(PREFIX) ||
-          (fileOf(
-            path.resolve(path.dirname(fileOf(importer)), source),
-          ).startsWith(OWN) &&
-            unitOf(importer) !== SANDBOX_UNIT)
-        ) {
-          return this.error(`${importer} imports the sandbox: ${source}`);
+        } else if (source.startsWith(PREFIX)) {
+          return this.error(importsSandbox(importer, source));
         } else if (JSX_MODULES.has(source) && !importer.startsWith(JSX)) {
           const real = await this.resolve(source, importer, {
             ...options,
@@ -287,10 +304,9 @@ const sourceUnits = (
   return (map?.sources ?? []).map((source) => {
     if (source === null) {
       return NO_UNIT;
-    } else if (source.includes("\0")) {
-      return SANDBOX_UNIT;
     }
-    // Only a module of the chunk: a map a dependency ships names what it likes.
+    // Only a module of the chunk: a map a dependency ships names what it likes,
+    // and so does a package that imports its own file.
     const id = modules.get(path.resolve(at, source));
     return id === undefined ? NO_UNIT : unitOf(id);
   });
@@ -372,6 +388,9 @@ const isListed = (files: object, known: Known): boolean => {
     Object.hasOwn(files, name),
   );
 };
+
+const importsSandbox = (importer: string, source: string): string =>
+  `${importer} imports the sandbox: ${source}`;
 
 const fileOf = (id: string): string => id.replace(/\?.*$/u, "");
 
