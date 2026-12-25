@@ -523,7 +523,9 @@ The package installs what [the NixOS module](#the-machines-half) provides:
   ([thread priorities](#thread-priorities)), hwdata (monitor makers), `pactl`
   (the volume readout), curl, `xdg-desktop-portal`.
 
-Upgrade a `stable` package by downloading and installing it again.
+Upgrade a `stable` package by downloading and installing it again. Its version
+is `<release>+<date>.<time>`: with the package repository added too, your
+package manager keeps it until a later release than `<release>`.
 
 ### Nix on another distribution
 

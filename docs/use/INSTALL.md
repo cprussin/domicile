@@ -168,7 +168,8 @@ sha256sum --check --ignore-missing SHA256SUMS
 | openSUSE Tumbleweed | `sudo zypper install --allow-unsigned-rpm ./domicile-opensuse.x86_64.rpm` |
 | Arch | `sudo pacman -U ./domicile-x86_64.pkg.tar.zst` |
 
-Download and install it again to upgrade.
+Download and install it again to upgrade. With the package repository added
+too, your package manager keeps this build until a newer release.
 
 More detail, including Nix on another distribution:
 [RUNNING-A-DESKTOP.md](../RUNNING-A-DESKTOP.md).

@@ -344,6 +344,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Caps Lock works in browser windows when the desktop runs without another one underneath, and its light comes on.
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl) & [yanbab](https://github.com/yanbab)
+- A `stable` package you downloaded stays until a newer release comes. A routine upgrade replaced it with the older release, which empties the databases websites saved. If you already run one, download it again before you upgrade. [The newest build](INSTALL.md#the-newest-build)
 
 ## 1.3.0
 
