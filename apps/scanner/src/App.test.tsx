@@ -351,7 +351,9 @@ describe(App, () => {
       await user.keyboard("/hand-scanner");
       await user.click(screen.getByRole("switch", { name: "hand-scanner" }));
       expect(screen.queryByText("Brightness")).toBeNull();
-      await user.clear(screen.getByRole("textbox", { name: "Find an option" }));
+      await user.clear(
+        screen.getByRole("searchbox", { name: "Find an option" }),
+      );
       expect(screen.getByText("Brightness")).toBeInTheDocument();
     });
 

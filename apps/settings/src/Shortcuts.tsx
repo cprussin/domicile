@@ -1,8 +1,8 @@
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { EmptyState } from "@domicile-desktop/sdk-component-library/EmptyState";
-import { Input } from "@domicile-desktop/sdk-component-library/Input";
 import { Kbd } from "@domicile-desktop/sdk-component-library/Kbd";
 import { RowGroup } from "@domicile-desktop/sdk-component-library/RowGroup";
+import { SearchField } from "@domicile-desktop/sdk-component-library/SearchField";
 import { KeyboardIcon } from "@phosphor-icons/react/dist/ssr/Keyboard";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
 import { WarningIcon } from "@phosphor-icons/react/dist/ssr/Warning";
@@ -55,15 +55,11 @@ export const Shortcuts = ({ extensions, host, onChangeExtensions }: Props) => {
       )}
       {shown !== undefined && (
         <>
-          <Input
-            aria-label="Search shortcuts"
-            onChange={(event) => {
-              setSearch(event.target.value);
-            }}
+          <SearchField
+            label="Search shortcuts"
+            onSearch={setSearch}
             placeholder="Search by what it does, or by keys such as Meta+Shift"
-            prefixIcon={<MagnifyingGlassIcon />}
-            type="search"
-            value={search}
+            search={search}
           />
           {clashing.length > 0 && (
             <Notice>
