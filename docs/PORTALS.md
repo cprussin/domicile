@@ -561,8 +561,11 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   it starts: webrtc closes the session restoring the pick before its `Start`
   answers, and opens another with the same token. The frontend deletes a
   token when it is used and saves it again only from an answer, so this
-  backend gets none for the second. A connection's next ask without a token, within 2 seconds
-  of closing a session while its `Start` restored, restores the same pick.
+  backend gets none for the second. A connection's next ask for the same cursor
+  without a token, within 2 seconds of closing a session while its `Start`
+  restored, restores the same pick. The engine's picker asks for a metadata
+  cursor and its captures for an embedded one, so a page's picker never takes
+  the pick another page's capture was restoring.
 - **A region is dragged on the desk shot or selected on screen.** As in the
   screenshot picker, the user drags over the picker's desk preview, and the
   area is turned into the desktop's logical pixels, grown to whole ones.

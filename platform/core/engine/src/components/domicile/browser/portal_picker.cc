@@ -102,9 +102,11 @@ std::unique_ptr<PortalPicker> MakePortalPicker() {
   KeepTheSharedSessionBus();
   webrtc::DesktopCaptureOptions options =
       content::desktop_capture::CreateDesktopCaptureOptions();
-  // As content::desktop_capture::CreateScreenCapturer, whose capture restores
-  // the pick.
-  options.set_prefer_cursor_embedded(true);
+  // Unlike content::desktop_capture::CreateScreenCapturer (patch 0128), whose
+  // capture restores the pick: the backend resumes a capture that was cut short
+  // for the next ask with the same cursor, which must not be another page's
+  // picker. Nothing reads the picker's frames.
+  options.set_prefer_cursor_embedded(false);
   return std::make_unique<PipeWirePicker>(options);
 }
 
