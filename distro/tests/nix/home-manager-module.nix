@@ -66,6 +66,28 @@ let
     specialArgs = { inherit pkgs; };
   };
 
+  # Settings that say nothing of the keyboard, leave two monitors to be placed
+  # and turn the scriptlets off.
+  sparse = pkgs.lib.evalModules {
+    modules = [
+      stub
+      self.homeManagerModules.domicile
+      {
+        programs.domicile = {
+          enable = true;
+          settings = {
+            browser.scriptlet_resources = null;
+            output.profiles = [{
+              name = "desk";
+              displays = [ { display = "DP-1"; } { display = "DP-2"; } ];
+            }];
+          };
+        };
+      }
+    ];
+    specialArgs = { inherit pkgs; };
+  };
+
   # A removed setting fails an assertion that says where it went.
   removedSettingSaysWhere = pkgs.lib.any
     (each: !each.assertion && pkgs.lib.hasInfix "manganese" each.message)
@@ -268,6 +290,14 @@ pkgs.runCommand "home-manager-module-evaluates" { nativeBuildInputs = [ pkgs.jq 
     exit 1
   }
   test -e ${appFile}/share/applications/Music.desktop
+
+  # What `domicile` reads into a missing key stays missing: the computer's own
+  # keyboard layout, and a monitor placed beside the others.
+  cp -f ${sparse.config.xdg.configFile."domicile/domicile.json".source} config.json
+  expect '.input.keyboard | keys == ["repeat"]'
+  expect '[.output.profiles[0].displays[] | has("position")] == [false, false]'
+  # The one key whose null means something.
+  expect '.browser | has("scriptlet_resources") and .scriptlet_resources == null'
 
   # A TS config's exports are written over `settings`, so the
   # module's defaults do not replace them. Its `Shell` is built
