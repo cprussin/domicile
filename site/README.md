@@ -18,6 +18,9 @@ Without a checkout, build any ref and serve it on http://localhost:3000
 nix run github:cprussin/domicile/main#site-preview
 ```
 
+GitHub's source archives leave out `docs/media`'s captures, so it downloads
+them itself.
+
 - **Styling:** Panda CSS on the component library's preset, like every
   package. `Accent` sets `accent` to the product's color: violet for
   Domicile, the preset's cyan for manganese.
