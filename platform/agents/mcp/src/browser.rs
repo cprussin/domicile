@@ -54,6 +54,10 @@ const MOST_FOUND: usize = 20;
 /// window to be listed.
 const LOADS_WITHIN: Duration = Duration::from_secs(10);
 
+/// How long `open` waits for the shell to give its window a size. Short, since
+/// a shell may give a window it doesn't show none.
+const SIZED_WITHIN: Duration = Duration::from_secs(2);
+
 /// How often a read asks whether the page still loads.
 const ASKS_EVERY: Duration = Duration::from_millis(50);
 
@@ -556,6 +560,24 @@ fn loaded<D: FnMut(&[String]) -> io::Result<Ran>>(
     }
 }
 
+/// Once the shell gives the page a size, or [`SIZED_WITHIN`] passes: whether
+/// it has one, or why that can't be read. Until then its elements are not where
+/// they will be, so a click sent there misses.
+fn sized<D: FnMut(&[String]) -> io::Result<Ran>>(
+    page: &mut Page<'_, D>,
+) -> io::Result<Result<bool, String>> {
+    let started = Instant::now();
+    loop {
+        let metrics = sent!(page, "Page.getLayoutMetrics", json!({}));
+        if scale_of(&metrics).is_ok() {
+            return Ok(Ok(true));
+        } else if started.elapsed() >= SIZED_WITHIN {
+            return Ok(Ok(false));
+        }
+        std::thread::sleep(ASKS_EVERY);
+    }
+}
+
 /// `lines`, after `note` on a line of its own if there is one.
 fn noted(note: Option<String>, lines: String) -> String {
     match note {
@@ -1038,7 +1060,7 @@ pub(super) fn showed(
 }
 
 /// [`showed`] for the browser window `open` opened on a page, answering its
-/// title once the page loads.
+/// title once the page loads and has a size.
 pub(super) fn opened(
     seat: u32,
     before: &[String],
@@ -1061,6 +1083,11 @@ pub(super) fn opened(
         Ok(Some(note)) => note,
         Err(why) => format!("Whether it loaded could not be read: {why}"),
     };
+    let size = match sized(&mut page)? {
+        Ok(true) => String::new(),
+        Ok(false) => " The shell has not drawn it, so a click may miss.".to_string(),
+        Err(why) => format!(" Its size could not be read: {why}"),
+    };
     let title = match listed(page.domicile)? {
         Ok(windows) => windows
             .into_iter()
@@ -1072,7 +1099,7 @@ pub(super) fn opened(
         Err(why) => format!("its title could not be read: {why}"),
     };
     Ok(Opened {
-        said: format!("Opened browser window {id}, {title}. {note}"),
+        said: format!("Opened browser window {id}, {title}. {note}{size}"),
         ..opened
     })
 }

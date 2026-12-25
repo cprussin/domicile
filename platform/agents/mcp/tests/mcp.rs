@@ -476,7 +476,7 @@ fn a_page_shown_to_the_user_is_the_only_window_that_opens_beside_theirs() {
             "open",
             json!({"target": "https://example.com/", "show_to_user": true}),
         )],
-        opening(&mut ran),
+        opening(&mut ran, 1),
     );
     assert_eq!(ran.first().map(String::as_str), Some(WITH_USER));
     assert_eq!(ran.last().map(String::as_str), Some(OWN));
@@ -640,9 +640,13 @@ fn open_takes_an_app_flag_and_a_profile_for_the_agents_seat() {
 
 /// Stands in for `domicile` as `open` opens browser window `w2` for the
 /// agent's seat: listed once asked for after the open, at first with no
-/// title, and its page loads on the second ask. Records every run in `ran`.
-fn opening<'a>(ran: &'a mut Vec<String>) -> impl FnMut(&[String]) -> io::Result<Ran> + 'a {
-    let (mut opened, mut listed, mut loading) = (false, 0, 0);
+/// title. Its page loads on the second ask, and has a size on the `sized`th.
+/// Records every run in `ran`.
+fn opening<'a>(
+    ran: &'a mut Vec<String>,
+    sized: usize,
+) -> impl FnMut(&[String]) -> io::Result<Ran> + 'a {
+    let (mut opened, mut listed, mut loading, mut measured) = (false, 0, 0, 0);
     move |args| {
         ran.push(args.join(" "));
         match args[0].as_str() {
@@ -662,9 +666,18 @@ fn opening<'a>(ran: &'a mut Vec<String>) -> impl FnMut(&[String]) -> io::Result<
                     "[{{\"id\": \"w2\", \"kind\": \"browser\", \"title\": \"{title}\", \"app\": null, \"pid\": null, \"size\": null, \"focused\": false, \"urgent\": false, \"held_by\": \"agent-7\", \"focused_by\": \"agent-7\", \"url\": \"https://example.com/\", \"private\": false, \"engine_id\": \"2\"}}]\n"
                 ))
             }
-            "agent-pipe" => {
+            "agent-pipe" if args[3] == "Domicile.loading" => {
                 loading += 1;
                 printed(&format!("{}\n", json!({"loading": loading < 2})))
+            }
+            "agent-pipe" => {
+                measured += 1;
+                let width = if measured < sized { 0 } else { 800 };
+                let viewport = json!({"clientWidth": width});
+                printed(&format!(
+                    "{}\n",
+                    json!({"cssVisualViewport": viewport, "visualViewport": viewport})
+                ))
             }
             _ => panic!("ran domicile {args:?}"),
         }
@@ -676,13 +689,15 @@ fn opening_an_address_answers_once_its_window_loads_with_its_id_and_title() {
     let mut ran = Vec::new();
     let replies = served(
         &[call("open", json!({"target": "https://example.com/"}))],
-        opening(&mut ran),
+        opening(&mut ran, 2),
     );
     assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
     assert_eq!(
         replies[0]["result"]["content"][0]["text"],
         "Opened browser window w2, \"Example Domain\". It loaded."
     );
+    // A page the shell has not given a size yet has its elements elsewhere, so
+    // a click sent now would miss.
     assert_eq!(
         ran,
         [
@@ -692,8 +707,24 @@ fn opening_an_address_answers_once_its_window_loads_with_its_id_and_title() {
             "list-windows --json",
             "agent-pipe --window w2 Domicile.loading {}",
             "agent-pipe --window w2 Domicile.loading {}",
+            "agent-pipe --window w2 Page.getLayoutMetrics {}",
+            "agent-pipe --window w2 Page.getLayoutMetrics {}",
             "list-windows --json",
         ]
+    );
+}
+
+#[test]
+fn opening_an_address_says_when_the_shell_gives_its_window_no_size() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[call("open", json!({"target": "https://example.com/"}))],
+        opening(&mut ran, usize::MAX),
+    );
+    assert_eq!(
+        replies[0]["result"]["content"][0]["text"],
+        "Opened browser window w2, \"Example Domain\". It loaded. The shell has not drawn it, \
+         so a click may miss."
     );
 }
 
