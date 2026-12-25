@@ -5351,6 +5351,11 @@
           "description": "Its text, with Electron's & before an access key.",
           "type": "string"
         },
+        "register_accelerator": {
+          "default": true,
+          "description": "Whether its accelerator's keys press it. When false, they are only shown.",
+          "type": "boolean"
+        },
         "submenu": {
           "description": "A submenu entry's entries, at most 16 submenus deep. Left out for none.",
           "items": {

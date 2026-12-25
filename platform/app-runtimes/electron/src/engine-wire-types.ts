@@ -1074,6 +1074,8 @@ export type MenuEntry = {
   id: number;
   /** Its text, with Electron's & before an access key. */
   label: string;
+  /** Whether its accelerator's keys press it. When false, they are only shown. */
+  register_accelerator?: boolean | undefined;
   /** A submenu entry's entries, at most 16 submenus deep. Left out for none. */
   submenu?: readonly MenuEntry[] | undefined;
   type: MenuItemType;

@@ -891,7 +891,9 @@ TEST(ElectronProtocolTest, ASetMenuBarKeepsTheMenusEntries) {
           R"("sublabel":"dropped","submenu":[{"id":2,"type":"normal",)"
           R"("label":"Quit","enabled":true,"visible":true,"checked":false,)"
           R"("accelerator":"CmdOrCtrl+Q",)"
-          R"("icon":"data:image/png;base64,AA=="}]}]})");
+          R"("icon":"data:image/png;base64,AA=="},{"id":3,"type":"normal",)"
+          R"("label":"Bold","enabled":true,"visible":true,"checked":false,)"
+          R"("accelerator":"CmdOrCtrl+B","register_accelerator":false}]}]})");
 
   ASSERT_TRUE(request.has_value()) << request.error().why;
   const auto& bar = std::get<ElectronSetMenuBar>(*request);
@@ -902,7 +904,10 @@ TEST(ElectronProtocolTest, ASetMenuBarKeepsTheMenusEntries) {
             R"([{"checked":false,"enabled":true,"id":1,"label":"&File",)"
             R"("submenu":[{"accelerator":"CmdOrCtrl+Q","checked":false,)"
             R"("enabled":true,"icon":"data:image/png;base64,AA==","id":2,)"
-            R"("label":"Quit","type":"normal","visible":true}],)"
+            R"("label":"Quit","registerAccelerator":true,"type":"normal",)"
+            R"("visible":true},{"accelerator":"CmdOrCtrl+B","checked":false,)"
+            R"("enabled":true,"id":3,"label":"Bold",)"
+            R"("registerAccelerator":false,"type":"normal","visible":true}],)"
             R"("type":"submenu","visible":true}])");
   EXPECT_EQ(std::get<ElectronSetMenuBar>(
                 *ParseElectronRequest(

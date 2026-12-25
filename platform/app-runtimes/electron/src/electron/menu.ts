@@ -638,6 +638,7 @@ export const createMenu = <Window>(dependencies: MenuDependencies<Window>) => {
       ...(typeof item.accelerator === "string"
         ? { accelerator: withShiftNamed(item.accelerator) }
         : {}),
+      ...(item.registerAccelerator ? {} : { register_accelerator: false }),
       ...(item.icon === undefined || item.icon.isEmpty()
         ? {}
         : { icon: item.icon.toDataURL() }),

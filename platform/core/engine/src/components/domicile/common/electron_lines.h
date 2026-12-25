@@ -549,6 +549,8 @@ struct MenuEntry {
   int32_t id = 0;
   // Its text, with Electron's & before an access key.
   std::string label;
+  // Whether its accelerator's keys press it. When false, they are only shown.
+  bool register_accelerator = true;
   // A submenu entry's entries, at most 16 submenus deep. Left out for none.
   std::optional<std::vector<MenuEntry>> submenu;
   MenuItemType type;

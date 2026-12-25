@@ -41,6 +41,8 @@ export type AppMenuItem = {
   icon: string | undefined;
   toggle: Toggle | undefined;
   accelerator: Accelerator | undefined;
+  /** Whether those keys run it. Where they don't, the app shows them only. */
+  keysRunIt: boolean;
   /** Its entries, for an item that opens a submenu. */
   submenu: readonly AppMenuEntry[] | undefined;
 };
@@ -58,6 +60,7 @@ export type Written = {
   checked: boolean;
   accelerator?: string | undefined;
   icon?: string | undefined;
+  registerAccelerator?: boolean | undefined;
   submenu?: Written[] | undefined;
 };
 
@@ -69,6 +72,7 @@ export const writtenSchema: z.ZodType<Written> = z.lazy(() =>
     icon: z.string().optional(),
     id: z.number().int().min(1),
     label: z.string(),
+    registerAccelerator: z.boolean().optional(),
     submenu: z.array(writtenSchema).optional(),
     type: z.enum(["normal", "separator", "submenu", "checkbox", "radio"]),
     visible: z.boolean(),
@@ -135,6 +139,7 @@ export const itemOf = (entry: Written): AppMenuItem => ({
   enabled: entry.enabled,
   icon: entry.icon,
   id: entry.id,
+  keysRunIt: entry.registerAccelerator !== false,
   ...withoutMnemonic(entry.label),
   submenu:
     entry.type === "submenu" || entry.submenu !== undefined
@@ -354,7 +359,8 @@ const typesPlus = ({ key, shift }: Accelerator, event: KeyLike): boolean =>
 
 /**
  * The enabled entry in `entries`, or in the submenus of enabled ones, whose
- * accelerator `event` presses: what Electron runs for it.
+ * accelerator `event` presses: what Electron runs for it. One whose keys are
+ * only shown is left to the app.
  */
 export const acceleratedBy = (
   entries: readonly AppMenuEntry[],
@@ -364,6 +370,7 @@ export const acceleratedBy = (
     if (entry.kind === MenuEntryKind.Item && entry.enabled) {
       if (
         entry.accelerator !== undefined &&
+        entry.keysRunIt &&
         entry.submenu === undefined &&
         pressesAccelerator(entry.accelerator, event)
       ) {

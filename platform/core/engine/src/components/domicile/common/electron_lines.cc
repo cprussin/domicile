@@ -930,6 +930,7 @@ bool ReadFields(const base::DictValue& dict, MenuEntry& out, Path& at) {
          Optional(dict, "icon", out.icon, at) &&
          Required(dict, "id", out.id, at) &&
          Required(dict, "label", out.label, at) &&
+         Defaulted(dict, "register_accelerator", out.register_accelerator, at) &&
          Optional(dict, "submenu", out.submenu, at) &&
          Required(dict, "type", out.type, at) &&
          Required(dict, "visible", out.visible, at);

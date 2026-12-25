@@ -602,6 +602,7 @@ base::expected<base::DictValue, std::string> MenuEntryOf(
   kept.Set("checked", entry.checked);
   if (entry.accelerator.has_value()) {
     kept.Set("accelerator", *entry.accelerator);
+    kept.Set("registerAccelerator", entry.register_accelerator);
   }
   if (entry.icon.has_value()) {
     kept.Set("icon", *entry.icon);
