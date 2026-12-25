@@ -312,7 +312,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - An app's print, account or shortcuts dialog no longer appears or stays up after the app gave up on it.
 - An app can change your wallpaper after the last picture's copy was deleted.
 - Settings keeps every change when you make several quickly, and puts back a field whose change the desktop refused.
-- The desktop and Settings pick up edits to a config that is a link, as in a dotfiles folder. Settings also keeps working while its folder picker is open or logs are being saved.
+- The desktop and Settings pick up edits to a config that is a link, as in a dotfiles folder, whether it is JSON or a module such as `domicile.tsx`. Settings also keeps working while its folder picker is open or logs are being saved.
 - Adding `localhost:3000` in Settings, under Site permissions, adds it as http.
 - Settings names a site served over `http` by its whole address, under Site permissions, so it reads apart from the `https` one.
 - Settings lists the sites you allowed and the cameras you plugged in since you opened it, once you come back to its window.
