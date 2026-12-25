@@ -2148,8 +2148,8 @@ const usualCpu = (night: Baseline, stretch: string): number | undefined => {
   }
   // A step at the services' steady rate over the windows is no burst: the
   // steps' median runs lower (most are launches of a few seconds), and a
-  // 20 s step at the windows' rate passed it (the 12-25 1-run's key test,
-  // on every desktop that ran one that long).
+  // 20 s step at the windows' rate passed it (the 12-25 1-run's key test:
+  // 3.9-4.2 s in 19-21 s on four desktops, Domicile's 3.6 s just under).
   return night.cpuSteps === undefined || night.cpu === undefined
     ? night.cpuSteps
     : Math.max(night.cpuSteps, night.cpu);
@@ -2229,7 +2229,7 @@ const otherLoad = (run: Run, night: Baseline): string[] =>
           otherFixed(stretch) +
             ((usualCpu(night, stretch) ?? 0) + ALWAYS_ON_EXTRA) * load.seconds
           ? [
-              `run ${String(run.run)}, ${stretch}: crux's always-on services used ${load.alwaysOnCpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s, against ${((usualCpu(night, stretch) ?? 0) * 100).toFixed(1)}% of a core over the night's ${stretch === "the window" || stretch === WHOLE_RUN ? "windows" : "timed steps"}`,
+              `run ${String(run.run)}, ${stretch}: crux's always-on services used ${load.alwaysOnCpuSeconds.toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s, against ${((usualCpu(night, stretch) ?? 0) * 100).toFixed(1)}% of a core over the night's ${stretch === "the window" || stretch === WHOLE_RUN || (night.cpu ?? 0) > (night.cpuSteps ?? 0) ? "windows" : "timed steps"}`,
             ]
           : []),
         ...(
