@@ -99,11 +99,14 @@ export const mailHeaders = (
   ask(
     domicile,
     accessToken,
-    `${MESSAGES}/${encodeURIComponent(id)}?${new URLSearchParams([
-      ["format", "metadata"],
-      ["metadataHeaders", "From"],
-      ["metadataHeaders", "Subject"],
-    ]).toString()}`,
+    // Whole, as the policy names each address asked, up to its last part.
+    `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(id)}?${new URLSearchParams(
+      [
+        ["format", "metadata"],
+        ["metadataHeaders", "From"],
+        ["metadataHeaders", "Subject"],
+      ],
+    ).toString()}`,
     headersSchema,
   );
 
