@@ -4,17 +4,14 @@ import { join } from "node:path";
 
 export type PathName =
   | "appData"
-  | "crashDumps"
   | "desktop"
   | "documents"
   | "downloads"
   | "exe"
   | "home"
-  | "logs"
   | "module"
   | "music"
   | "pictures"
-  | "sessionData"
   | "temp"
   | "userData"
   | "videos";
@@ -29,7 +26,10 @@ export type PathsInput = {
   readonly userDirs: string | undefined;
 };
 
-/** Each path `app.getPath()` answers before the app sets any. */
+/**
+ * Each path `app.getPath()` answers before the app sets any, but those under
+ * `userData`.
+ */
 export const electronPaths = (
   input: PathsInput,
 ): Readonly<Record<PathName, string>> => {
@@ -38,22 +38,27 @@ export const electronPaths = (
   const folders = userFolders(input.userDirs, input.home);
   return {
     appData,
-    crashDumps: join(userData, "Crashpad"),
     desktop: folders.DESKTOP ?? join(input.home, "Desktop"),
     documents: folders.DOCUMENTS ?? join(input.home, "Documents"),
     downloads: folders.DOWNLOAD ?? join(input.home, "Downloads"),
     exe: input.execPath,
     home: input.home,
-    logs: join(userData, "logs"),
     module: input.execPath,
     music: folders.MUSIC ?? join(input.home, "Music"),
     pictures: folders.PICTURES ?? join(input.home, "Pictures"),
-    sessionData: userData,
     temp: input.temp,
     userData,
     videos: folders.VIDEOS ?? join(input.home, "Videos"),
   };
 };
+
+/** The paths that follow `userData` until the app sets them, by name. */
+export const pathsUnder = (userData: string): ReadonlyMap<string, string> =>
+  new Map([
+    ["crashDumps", join(userData, "Crashpad")],
+    ["logs", join(userData, "logs")],
+    ["sessionData", userData],
+  ]);
 
 /** `XDG_<NAME>_DIR="…"` lines of user-dirs.dirs, `$HOME` expanded. */
 const userFolders = (
