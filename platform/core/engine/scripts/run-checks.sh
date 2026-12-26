@@ -170,6 +170,7 @@ TOGETHER=(
   guard-electron-spellcheck
   guard-webview-will-navigate
   guard-locked-keys-stay-on-the-page
+  guard-locked-keys-stay-off-a-webview
   guard-extension-menu
   guard-extension-commands
   guard-webview-partition
@@ -226,6 +227,7 @@ TOGETHER=(
   guard-browser-brand
   guard-engine-flags
   guard-mobile-user-agent
+  guard-app-box-keeps-its-size
 )
 
 # Run one at a time, after the rest. Latency measures time, so it runs alone.
