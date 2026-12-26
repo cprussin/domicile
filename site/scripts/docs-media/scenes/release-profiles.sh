@@ -16,6 +16,6 @@ desktop @domicile-desktop/manganese
 "$DOMICILE_BIN" open https://github.com/cprussin/domicile
 settle 10
 shot release-profiles-closed
-click 130 88
+press shell button "Browser profile: Work"
 settle 2
 shot release-profiles

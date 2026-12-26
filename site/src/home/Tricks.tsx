@@ -15,7 +15,7 @@ const TRICKS: readonly {
     title: "Shaders on any window",
   },
   {
-    alt: "A game, a video, a terminal and Wikipedia in a grid, restyled by one CSS rule after another",
+    alt: "A game, a video, a terminal and a wiki in a grid, restyled by one CSS rule after another",
     body: "Restyle the whole desktop with CSS, websites and native apps alike.",
     media: "possible-css",
     title: "CSS on everything",

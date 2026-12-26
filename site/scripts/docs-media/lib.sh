@@ -10,6 +10,8 @@
 #   caption <text>        name the key about to be pressed, in the recording
 #   keys <wtype args...>  type into the desktop
 #   click <x> <y>         click the left button at a point on the output
+#   drag <x1> <y1> <x2> <y2>  hold it from one point to another
+#   press <window> <role> <name>  wait for an element, and click it
 #   config <json>         the desktop's config, before `desktop`
 #   game [WxH]            SuperTuxKart, racing on its own
 #   movie                 Big Buck Bunny, playing in mpv
@@ -27,7 +29,7 @@
 
 # Tools the scenes use, fetched once so a scene's timing does not include a
 # download.
-TOOLS="$(nix build --no-link --print-out-paths \
+TOOLS="$(nix build --inputs-from "$ROOT" --no-link --print-out-paths \
   nixpkgs#foot nixpkgs#neovim nixpkgs#wtype nixpkgs#wl-clipboard nixpkgs#grim \
   nixpkgs#libnotify nixpkgs#wf-recorder nixpkgs#ffmpeg nixpkgs#jq nixpkgs#jetbrains-mono \
   nixpkgs#supertuxkart nixpkgs#blender nixpkgs#gimp3 nixpkgs#libreoffice-fresh |
@@ -104,6 +106,12 @@ desktop() { # shell module or package
   # guard-shell.sh passes: without it manganese's window drew at 945x1180 in
   # the corner of a 1920x1200 output.
   local size="${OUTPUT_MODE%@*}"
+  # Always a config, since Settings says its changes don't last without one,
+  # and with a password check crux has: without one the desk doesn't lock, and
+  # says so in a notification.
+  [ -f "$SCENE_TMP/config/domicile/domicile.json" ] || config '{}'
+  jq '.lock.pam_service = "login"' "$SCENE_TMP/config/domicile/domicile.json" >"$SCENE_TMP/domicile.json"
+  mv "$SCENE_TMP/domicile.json" "$SCENE_TMP/config/domicile/domicile.json"
   # A made-up home, since the launcher lists the files in it.
   mkdir -p "$SCENE_TMP/home"/{Documents,Downloads,Music,Pictures,Projects/my-shell/src}
   echo "# Notes" >"$SCENE_TMP/home/Documents/notes.md"
@@ -135,11 +143,18 @@ FOOT_EOF
   # engine by this, as one the desktop started would.
   export DOMICILE_ELECTRON_SOCK="$XDG_RUNTIME_DIR/domicile-$!/electron.sock"
 
+  local pages
   for _ in $(seq 1 240); do
     # `|| true`: no match yet is not an error, and `set -e` would end the
     # scene.
     APPS_DISPLAY="$(grep -a "apps connect here" "$log" | grep -aoE "wayland-[0-9]+" | head -1 || true)"
-    [ -n "$APPS_DISPLAY" ] && grep -aq "chrome agreed the protocol" "$log" && return 0
+    # A shell built from source comes up behind the splash, which hears no
+    # commands: then the shell is the second page to join.
+    pages=1
+    grep -aqE "^domicile is up\..* shell [^ ]*/splash/shell\.js" "$log" && pages=2
+    grep -aq "the desk stays on the splash" "$log" && break
+    [ -n "$APPS_DISPLAY" ] &&
+      [ "$(grep -ac "chrome agreed the protocol" "$log" || true)" -ge "$pages" ] && return 0
     kill -0 "${STARTED[-1]}" 2>/dev/null || break
     sleep 0.5
   done
@@ -167,6 +182,17 @@ app() { # command...
 
 settle() { # seconds
   sleep "$1"
+}
+
+# Waits for the website in the scene's own shell, which logs when its page has
+# loaded: a slow site once left its window blank in the picture.
+site_loaded() {
+  for _ in $(seq 1 60); do
+    grep -aq "the site loaded" "$SCENE_TMP/domicile.log" && return 0
+    sleep 1
+  done
+  echo "the shell's website did not load" >&2
+  exit 1
 }
 
 # Fails the scene if the engine has exited since the desktop started.
@@ -340,6 +366,19 @@ click() { # x, y
   engine_alive "the end of click $1 $2"
 }
 
+# Drags the left button from one point to another over half a second.
+drag() { # x1 y1 x2 y2
+  engine_alive "drag $*"
+  [ -p "$SCENE_TMP/pointer.in" ] || pointer_start
+  local size="${OUTPUT_MODE%@*}"
+  echo "move $1 $2 ${size/x/ }" >&7
+  pointer_wait done
+  echo "drag $3 $4 ${size/x/ }" >&7
+  pointer_wait done
+  sleep 0.5
+  engine_alive "the end of drag $*"
+}
+
 # The config `desktop` starts on, in place of an empty one.
 config() { # json
   mkdir -p "$SCENE_TMP/config/domicile"
@@ -460,14 +499,16 @@ agent_glide() { # x1 y1 x2 y2
   done
 }
 
-# The middle of the first element of role `$2`, named `$3` if given, in `$1`'s
-# accessibility tree, as "x y" in that page's CSS pixels. `$1` is a window id
-# or `shell`.
+# The middle of the first element of role `$2` in `$1`'s accessibility tree,
+# as "x y" in that page's CSS pixels: the one named `$3` if given, else one
+# whose name starts so, as "Notifications, 2 unread". `$1` is a window id or
+# `shell`.
 ax_spot() { # window role [name]
   local node
   node="$("$DOMICILE_BIN" agent-pipe --window "$1" Accessibility.getFullAXTree '{}' |
-    jq --arg role "$2" --arg name "${3-}" 'first(.nodes[] | select(.ignored != true) |
-      select(.role.value == $role and ($name == "" or .name.value == $name)) | .backendDOMNodeId)')"
+    jq --arg role "$2" --arg name "${3-}" '[.nodes[] | select(.ignored != true and .role.value == $role)] |
+      first(first(.[] | select($name == "" or .name.value == $name)),
+        first(.[] | select(.name.value // "" | startswith($name)))) | .backendDOMNodeId')"
   if [ -z "$node" ] || [ "$node" = null ]; then
     echo "no $2 named \"${3-}\" in $1" >&2
     exit 1
@@ -487,9 +528,47 @@ shell_spot() { # role name
 # draws the page.
 page_spot() { # window role [name]
   local at origin
-  at="$(ax_spot "$1" "$2" "${3-}")"
-  origin="$(page_origin "$1")"
+  # `|| return`: `press` calls this where `set -e` is off, and with no element
+  # it answered with the page's corner.
+  at="$(ax_spot "$1" "$2" "${3-}")" || return 1
+  origin="$(page_origin "$1")" || return 1
   echo "$((${at% *} + ${origin% *})) $((${at#* } + ${origin#* }))"
+}
+
+# Waits up to a minute for the element of role `$2` named `$3` in `$1`, a
+# window id or `shell`, and clicks it.
+press() { # window role name
+  local spot=""
+  for _ in $(seq 1 60); do
+    if [ "$1" = shell ]; then
+      spot="$(shell_spot "$2" "$3" 2>/dev/null)" && break
+    else
+      spot="$(page_spot "$1" "$2" "$3" 2>/dev/null)" && break
+    fi
+    spot=""
+    sleep 1
+  done
+  if [ -z "$spot" ]; then
+    echo "no $2 named \"$3\" came up in $1" >&2
+    exit 1
+  fi
+  click "${spot% *}" "${spot#* }"
+}
+
+# The id of the first window titled `$1`, once it has one.
+window_titled() { # title
+  local id
+  for _ in $(seq 1 60); do
+    id="$("$DOMICILE_BIN" list-windows --json |
+      jq -r --arg title "$1" 'first(.[] | select(.title == $title) | .id)')"
+    if [ -n "$id" ]; then
+      echo "$id"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "no window titled \"$1\"" >&2
+  exit 1
 }
 
 # Where the shell draws browser window `$1`'s page, as "x y" on the desk: the
@@ -499,7 +578,7 @@ page_origin() { # window
   local size title frames
   size="$("$DOMICILE_BIN" list-windows --json | jq -c --arg id "$1" '.[] | select(.id == $id) | .size | map(round)')"
   title="$("$DOMICILE_BIN" list-windows --json | jq -r --arg id "$1" '.[] | select(.id == $id) | .title')"
-  title="$(ax_spot shell StaticText "$title")"
+  title="$(ax_spot shell StaticText "$title")" || return 1
   frames="$("$DOMICILE_BIN" agent-pipe --window shell Accessibility.getFullAXTree '{}' |
     jq -r '.nodes[] | select(.role.value == "Iframe") | .backendDOMNodeId' |
     while read -r frame; do

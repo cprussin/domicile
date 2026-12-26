@@ -18,7 +18,7 @@ settle 0.8
 caption "Meta+Space, then a web address"
 "$DOMICILE_BIN" send-shell launcher
 settle 0.4
-keys -d 50 en.wikipedia.org/wiki/Wayland
+keys -d 50 wiki.nixos.org/wiki/Sway
 settle 0.3
 keys -k Return
 settle 3

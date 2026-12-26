@@ -5,6 +5,8 @@ in apps.
 
 ## Fill in a login
 
+![The login panel over an app](../media/tour-passwords.png)
+
 Click a login field and press your password manager's own keys, such as
 Ctrl+Shift+L for Bitwarden. They do the same in apps as in web pages.
 

@@ -40,7 +40,14 @@ export const Shell = (root, domicile) => {
 
   const main = document.createElement("main");
   const page = document.createElement("webview");
-  page.setAttribute("src", "https://en.wikipedia.org/wiki/Wayland_(protocol)");
+  // `site_loaded` waits for this.
+  page.addEventListener("domicile-loading-change", () => {
+    if (!page.loading) {
+      // biome-ignore lint/suspicious/noConsole: the scene reads it in the log
+      console.error("the site loaded");
+    }
+  });
+  page.setAttribute("src", "https://wiki.nixos.org/wiki/Sway");
   main.append(page);
   const footer = document.createElement("footer");
   const label = document.createElement("span");
