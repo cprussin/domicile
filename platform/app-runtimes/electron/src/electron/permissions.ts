@@ -185,24 +185,32 @@ export const createPermissions = (
    * the engine what it granted. The engine keeps the answers for the origins
    * and asks again on its next check, so a handler that changes its mind is
    * heard one check late. Electron's details name the checking frame's URL;
-   * the engine keeps answers by origin, so the URL is the origin's root.
+   * the engine keeps answers by origin, so the URL is the origin's root, and
+   * `isMainFrame` means the two origins match.
    */
   const heardCheck = (incoming: IncomingPermissionCheck) => {
     const handler = checkHandlers.get(incoming.session);
     // The app cleared its handler after the engine asked; the engine forgot
     // its answers then.
-    if (handler === undefined) {
+    // The engine asks only about origins a page can name; "null" it would
+    // refuse.
+    if (
+      handler === undefined ||
+      incoming.requesting_origin === "null" ||
+      incoming.embedding_origin === "null"
+    ) {
       return;
     }
     const webContents =
       incoming.window === undefined
         ? undefined
         : webContentsOf(incoming.window);
-    const requesting = incoming.requesting_origin;
+    // Origins as Electron gives them: as URLs, "https://a.test/".
+    const requesting = `${incoming.requesting_origin}/`;
     const details = {
-      embeddingOrigin: incoming.embedding_origin,
-      isMainFrame: requesting === incoming.embedding_origin,
-      requestingUrl: `${requesting}/`,
+      embeddingOrigin: `${incoming.embedding_origin}/`,
+      isMainFrame: incoming.requesting_origin === incoming.embedding_origin,
+      requestingUrl: requesting,
     };
     const granted: string[] = [];
     let thrown: { error: unknown } | undefined;
@@ -231,7 +239,7 @@ export const createPermissions = (
     send({
       embedding_origin: incoming.embedding_origin,
       granted,
-      requesting_origin: requesting,
+      requesting_origin: incoming.requesting_origin,
       session: incoming.session,
       type: "permission_check_answers",
     });

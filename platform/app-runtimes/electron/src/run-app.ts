@@ -4,6 +4,7 @@
 // the hand-offs (host-hand-offs.ts) between these steps; nothing here gets
 // host power, so the security gate reads this file as any other.
 // First: before any module makes a schema.
+import { apart, throwApart } from "./apart.ts";
 import "./zod-without-eval.ts";
 
 import { spawn } from "node:child_process";
@@ -265,7 +266,11 @@ export const prepareApp = async (
         event.main_frame &&
         !event.same_document
       ) {
-        permissions.navigating(event.window, event.url);
+        // Before the page hears it: a handler's throw is the app's, and
+        // must not keep the page from its navigation_started.
+        apart(() => {
+          permissions.navigating(event.window, event.url);
+        }, throwApart);
       }
     });
     // Each session's storage path, which getStoragePath gives at once. The

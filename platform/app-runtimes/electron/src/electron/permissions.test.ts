@@ -212,24 +212,36 @@ describe(createPermissions, () => {
         type: "permission_check_answers",
       },
     ]);
+    // Origins as URLs, as Electron gives them.
     const details = {
-      embeddingOrigin: "https://a.test",
+      embeddingOrigin: "https://a.test/",
       isMainFrame: false,
       requestingUrl: "https://b.test/",
     };
     expect(heard).toContainEqual([
       { id: 1 },
       "notifications",
-      "https://b.test",
+      "https://b.test/",
       details,
     ]);
     expect(heard).toContainEqual([
       { id: 1 },
       "media",
-      "https://b.test",
-      { ...details, mediaType: "video", securityOrigin: "https://b.test" },
+      "https://b.test/",
+      { ...details, mediaType: "video", securityOrigin: "https://b.test/" },
     ]);
     expect(heard).toHaveLength(12);
+  });
+
+  it("answers nothing for an opaque origin, which the engine would refuse", () => {
+    const { permissions, sent } = setUp();
+    permissions.forSession("persist:a").setPermissionCheckHandler(() => true);
+    sent.length = 0;
+
+    permissions.heardCheck(check({ requesting_origin: "null" }));
+    permissions.heardCheck(check({ embedding_origin: "null" }));
+
+    expect(sent).toEqual([]);
   });
 
   it("answers nothing for a session whose check handler went", () => {

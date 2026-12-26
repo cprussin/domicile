@@ -724,9 +724,11 @@ the host with no part of the engine's own.
   granted}` and sends `permission_check` to refresh, one at a time per
   origin pair: a changed answer is seen one check late. The host asks the
   handler about every check name at once, and also when a window's page
-  starts loading, so its first checks usually hit. Before any answer, Chrome
-  answers. The handler's `requestingUrl` is the origin's root, and
-  `isMainFrame` means the two origins match.
+  starts loading, so its first checks usually hit. Before any answer, and
+  for an opaque origin, Chrome answers. Camera and microphone status stays
+  Chrome's (getUserMedia reads it before asking the request handler); only
+  device labels ask the check handler. The handler's `requestingUrl` is the
+  origin's root, and `isMainFrame` means the two origins match.
 - **Downloads** go where the session's `will-download` says. The engine
   marks each download an app's page starts as the app's, so it reaches the
   app after its page closes (Slack downloads from a hidden window it closes at
