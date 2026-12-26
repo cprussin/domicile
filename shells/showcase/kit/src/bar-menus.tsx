@@ -48,6 +48,7 @@ export const BarMenuButtons = ({
         <button
           aria-expanded={name === open?.name}
           aria-haspopup="menu"
+          data-bar-menu=""
           key={name}
           onClick={(event) => {
             // A press opens it on pointer down; this is Enter or Space.
@@ -67,6 +68,7 @@ export const BarMenuButtons = ({
           type="button"
         >
           {name}
+          <span aria-hidden="true"> ▾</span>
         </button>
       ))}
       {down === undefined ? undefined : (
