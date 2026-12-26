@@ -705,10 +705,11 @@ void ElectronApp::PageWindowOpening(ElectronWindow number,
     return;
   }
   const int ask = next_window_open_ask_++;
+  const bool keeps_opener = held != nullptr;
   window_open_asks_.emplace(
       ask, WindowOpenAsk{
                .opener = number, .url = details.url, .held = std::move(held)});
-  send_.Run(ElectronWindowOpen(ask, number, details));
+  send_.Run(ElectronWindowOpen(ask, number, details, keeps_opener));
 }
 
 void ElectronApp::AnswerWindowOpen(ElectronWindowOpenAnswer answer) {

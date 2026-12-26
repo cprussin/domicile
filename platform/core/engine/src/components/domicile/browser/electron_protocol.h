@@ -1491,10 +1491,12 @@ std::string ElectronWebRequest(ElectronWebRequestEvent event,
                                std::string_view session,
                                const ElectronWebRequestDetails& details);
 // Window `window`'s page asked for a window, `details`: ask `ask` waits for
-// window_open_answer.
+// window_open_answer. `keeps_opener` is false for a window its opener keeps
+// no handle on (noopener, a target="_blank" link, a middle click).
 std::string ElectronWindowOpen(int ask,
                                ElectronWindow window,
-                               const ElectronWindowOpenDetails& details);
+                               const ElectronWindowOpenDetails& details,
+                               bool keeps_opener);
 // A navigation started in a frame of `window`'s page: did-start-navigation.
 std::string ElectronNavigationStarted(ElectronWindow window,
                                       const ElectronNavigation& navigation);

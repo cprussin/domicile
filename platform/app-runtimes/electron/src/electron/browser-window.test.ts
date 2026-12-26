@@ -1684,6 +1684,7 @@ describe("a page's new windows", () => {
     disposition: "foreground-tab",
     features: "width=500,height=600",
     frame_name: "",
+    keeps_opener: true,
     referrer: "https://notes.test/",
     type: "window_open",
     url: "https://sign-in.test/",
@@ -1767,6 +1768,45 @@ describe("a page's new windows", () => {
     expect(BrowserWindow.fromId(2)?.webContents.opener).toBe(
       window.webContents.mainFrame,
     );
+  });
+
+  it("gives a window its opener keeps no handle on no opener", () => {
+    const { BrowserWindow, say } = setUp();
+    const window = new BrowserWindow();
+    void window.loadURL("https://notes.test/");
+    window.webContents.setWindowOpenHandler(() => ({ action: "allow" }));
+
+    say({ ...asked, keeps_opener: false });
+
+    expect(BrowserWindow.fromId(2)?.webContents.opener).toBeNull();
+  });
+
+  it("gives the window a handler's createWindow made its opener", () => {
+    const { BrowserWindow, say } = setUp();
+    const window = new BrowserWindow();
+    void window.loadURL("https://notes.test/");
+    const made = new BrowserWindow({ show: false });
+    window.webContents.setWindowOpenHandler(() => ({
+      action: "allow",
+      createWindow: () => made.webContents,
+    }));
+
+    say(asked);
+
+    expect(made.webContents.opener).toBe(window.webContents.mainFrame);
+  });
+
+  it("forgets an opener once its window closes", () => {
+    const { BrowserWindow, say } = setUp();
+    const window = new BrowserWindow();
+    // It closes before it loads.
+    window.loadURL("https://notes.test/").catch(() => undefined);
+    window.webContents.setWindowOpenHandler(() => ({ action: "allow" }));
+    say(asked);
+    const child = BrowserWindow.fromId(2);
+
+    say({ type: "window_closed", window: 1 });
+    expect(child?.webContents.opener).toBeNull();
   });
 
   /** What an opened window's answer holds, of an opener with everything set. */
