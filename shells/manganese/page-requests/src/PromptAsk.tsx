@@ -96,6 +96,15 @@ const wordsFor = (request: PromptRequest): Words => {
         yes: "Save anyway",
       };
     }
+    case "file-insecure": {
+      return {
+        message:
+          "It came over a connection that isn't private, so someone could have changed it on the way.",
+        no: "Cancel",
+        title: `Save ${subject} anyway?`,
+        yes: "Save anyway",
+      };
+    }
     case "client-certificate": {
       return {
         message: `${site} asks for a certificate to sign you in.`,
@@ -189,7 +198,8 @@ const detailsFor = (
   switch (request.kind) {
     case "file-view":
     case "file-edit":
-    case "file-dangerous": {
+    case "file-dangerous":
+    case "file-insecure": {
       return request.details.map((path) => (
         <p className={pathStyles} key={path}>
           {path}

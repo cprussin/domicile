@@ -6119,7 +6119,7 @@
       ]
     },
     "KeyModifiers": {
-      "description": "The modifiers held as a key went down or came up, and whether Caps Lock is\non.",
+      "description": "The modifiers held as a key went down or came up, and which lock keys are\non.",
       "type": "object",
       "properties": {
         "alt": {
@@ -6136,6 +6136,13 @@
         },
         "logo": {
           "type": "boolean"
+        },
+        "num_lock": {
+          "description": "Unset by an engine that keeps no Num Lock.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "shift": {
           "type": "boolean"

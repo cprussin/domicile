@@ -7,19 +7,20 @@ Subject: [PATCH] domicile: a webview's names come from the SDK's lists
 in platform/sdk/core/src/webview-element.ts do, through the codecs in
 components/domicile/common/web_view_names.h, which the SDK's
 codegen/generate-webview-names.ts writes. Blink's core links that
-header-only target.
+header-only target, and the one <app> reads a pointer event's mouse button
+with.
 
 Verified: not built. This repository cannot build Chromium; the engine
 job builds it on `crux`.
 ---
- third_party/blink/renderer/core/BUILD.gn | 5 +++++
- 1 file changed, 5 insertions(+)
+ third_party/blink/renderer/core/BUILD.gn | 9 +++++++++
+ 1 file changed, 9 insertions(+)
 
 diff --git a/third_party/blink/renderer/core/BUILD.gn b/third_party/blink/renderer/core/BUILD.gn
 index 784c25b..aa33837 100644
 --- a/third_party/blink/renderer/core/BUILD.gn
 +++ b/third_party/blink/renderer/core/BUILD.gn
-@@ -416,6 +416,11 @@ component("core") {
+@@ -416,6 +416,15 @@ component("core") {
      # reads of it. See frame/domicile_device_details.h.
      "//components/domicile:device_details",
  
@@ -27,6 +28,10 @@ index 784c25b..aa33837 100644
 +    # generated from the SDK's lists. See
 +    # components/domicile/common/web_view_names.h.
 +    "//components/domicile:web_view_names",
++
++    # Domicile's engine fork: which mouse button an event over <app> says went
++    # down or up. See components/domicile/common/pointer_buttons.h.
++    "//components/domicile:pointer_buttons",
 +
      "//components/paint_preview/common",
      "//components/performance_manager/public/mojom:mojom_blink",

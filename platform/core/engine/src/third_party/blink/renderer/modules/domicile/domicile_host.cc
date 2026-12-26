@@ -112,6 +112,7 @@ domicile::mojom::blink::KeyModifiersPtr ModifiersOf(const KeyboardEvent& key) {
       /*caps_lock=*/(held & WebInputEvent::kCapsLockOn) != 0,
       /*ctrl=*/(held & WebInputEvent::kControlKey) != 0,
       /*logo=*/(held & WebInputEvent::kMetaKey) != 0,
+      /*num_lock=*/(held & WebInputEvent::kNumLockOn) != 0,
       /*shift=*/(held & WebInputEvent::kShiftKey) != 0);
 }
 
