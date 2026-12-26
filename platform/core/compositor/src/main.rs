@@ -23,6 +23,7 @@ use smithay::input::{
     keyboard::{Keycode, Keysym, XkbConfig},
     Seat, SeatState,
 };
+use smithay::output::Output;
 use smithay::reexports::{
     calloop::{
         channel::{channel, Event as ChannelEvent},
@@ -32,8 +33,8 @@ use smithay::reexports::{
     },
     wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration_manager::Mode as KdeDefaultMode,
     wayland_server::{
-        protocol::{wl_callback::WlCallback, wl_surface::WlSurface},
-        Display, DisplayHandle,
+        protocol::{wl_callback::WlCallback, wl_output::WlOutput, wl_surface::WlSurface},
+        Display, DisplayHandle, Weak,
     },
 };
 use smithay::utils::{Clock, Monotonic, Serial};
@@ -265,6 +266,10 @@ mod grepped {
     ///
     /// Read this first when a chrome is laid out for the wrong screen.
     pub const ADVERTISING: &str = "advertising output scale";
+    /// A display that went away can no longer be bound.
+    ///
+    /// Waited on by `tests/outputs.rs`.
+    pub const RETIRED: &str = "removed a retired display's global";
     /// `spawn_client` forked a program. With [`ARRIVED`], it times a launch.
     ///
     /// Waited on by `tests/apps.rs`.
@@ -358,6 +363,8 @@ struct DomicileCompositor {
     /// See
     /// [`enter_the_displays_each_window_is_on`](DomicileCompositor::enter_the_displays_each_window_is_on).
     outputs: Vec<LiveOutput>,
+    /// Each `wl_output` a client bound, with its `Output`. See `output_bound`.
+    bound_outputs: Vec<(Weak<WlOutput>, Output)>,
     /// The live config, and the last edit that failed to parse.
     ///
     /// A [`ConfigStore`] keeps the live config when an edit fails to parse. A
@@ -1394,6 +1401,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         display_handle: dh.clone(),
         seat,
         outputs,
+        bound_outputs: Vec::new(),
         config: ConfigStore::new(written),
         keymaps,
         engine_displays: Vec::new(),

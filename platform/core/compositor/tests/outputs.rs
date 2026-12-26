@@ -422,6 +422,26 @@ fn a_bind_that_crosses_a_displays_removal_does_not_kill_the_client() {
         .expect("binding a display as it went away disconnected the client");
 }
 
+/// A client may ask where a display is after it has gone: it keeps its
+/// `wl_output` until it reads the removal.
+#[test]
+fn a_client_may_ask_about_a_display_that_went_away() {
+    let compositor = Compositor::started_with(TWO_DISPLAYS);
+    let mut client = Raw::connected(&compositor);
+    let displays = client.bind_the_first_displays();
+    client.roundtrip();
+
+    compositor.reconfigure(ONE_DISPLAY);
+    compositor.wait_for_log("removed a retired display's global");
+    for display in &displays {
+        client.ask_where(display);
+    }
+
+    client
+        .try_roundtrip()
+        .expect("the compositor did not survive a question about a display that went away");
+}
+
 /// A window is not put on a display that is gone, even for a client that binds
 /// the display late.
 ///

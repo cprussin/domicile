@@ -5,7 +5,10 @@ use std::time::Duration;
 
 use smithay::output::{Mode as OutputMode, Output, PhysicalProperties, Scale, Subpixel};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-use smithay::reexports::wayland_server::{protocol::wl_surface::WlSurface, DisplayHandle};
+use smithay::reexports::wayland_server::{
+    protocol::{wl_output::WlOutput, wl_surface::WlSurface},
+    DisplayHandle, Resource as _,
+};
 use smithay::utils::Transform;
 use smithay::wayland::{
     compositor::with_states,
@@ -127,7 +130,16 @@ pub(crate) fn as_wl_transform(transform: domicile_protocol::DisplayTransform) ->
     }
 }
 
-impl OutputHandler for DomicileCompositor {}
+impl OutputHandler for DomicileCompositor {
+    /// Keep `output` for as long as the client keeps its `wl_output`. A client
+    /// may ask `zxdg_output_manager_v1` about a display that has gone, and
+    /// Smithay expects the `Output` to be there.
+    fn output_bound(&mut self, output: Output, wl_output: WlOutput) {
+        self.bound_outputs
+            .retain(|(bound, _)| bound.upgrade().is_ok());
+        self.bound_outputs.push((wl_output.downgrade(), output));
+    }
+}
 
 delegate_output!(DomicileCompositor);
 
@@ -419,6 +431,7 @@ impl DomicileCompositor {
                     data.display
                         .handle()
                         .remove_global::<DomicileCompositor>(live.global.clone());
+                    debug!("{}", grepped::RETIRED);
                     TimeoutAction::Drop
                 },
             )
