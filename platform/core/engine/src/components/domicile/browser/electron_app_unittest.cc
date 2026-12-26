@@ -2089,11 +2089,11 @@ TEST_F(ElectronAppTest, AnAppMayAnswerPermissionChecksBeforeTheyAreAsked) {
       std::nullopt);
 }
 
-TEST_F(ElectronAppTest, APermissionCheckHandlerOfAnotherAppsSessionIsRefused) {
+TEST_F(ElectronAppTest, APermissionCheckHandlerOfNoPartitionIsRefused) {
   Hello();
   sent_.clear();
 
-  app_->Take(R"({"type":"permission_check_handler","session":"persist:other",)"
+  app_->Take(R"({"type":"permission_check_handler","session":"persist:",)"
              R"("handle":true})");
 
   ASSERT_EQ(sent_.size(), 1u);
