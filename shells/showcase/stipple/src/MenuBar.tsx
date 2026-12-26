@@ -10,6 +10,8 @@ import { batterySprite, LOGO } from "./sprites";
 
 export type Menu = {
   name: string;
+  /** Whether the page added it, to be seen at a glance. */
+  added?: boolean | undefined;
   groups: readonly (readonly MenuItem[])[];
 };
 
@@ -28,10 +30,11 @@ export const MenuBar = ({ menus, onOpen, open, twentyFourHours }: Props) => {
   return (
     <>
       <nav aria-label="Menus" className="bar" ref={bar}>
-        {menus.map(({ name }, index) => (
+        {menus.map(({ added, name }, index) => (
           <button
             aria-expanded={name === open}
             aria-label={name}
+            data-added={added}
             data-title={name}
             key={name}
             onClick={(event) => {

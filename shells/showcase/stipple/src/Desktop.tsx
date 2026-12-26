@@ -299,7 +299,7 @@ const PlacedDesk = ({ desk, first, screens }: PlacedDeskProps) => {
       },
       windows,
     }),
-    ...barMenus,
+    ...barMenus.map((menu) => ({ ...menu, added: true })),
   ];
 
   const drawn = drawnOrder(windows, recent);

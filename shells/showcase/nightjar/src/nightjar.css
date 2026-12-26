@@ -500,6 +500,18 @@ body {
 
 /* A menu the page adds to the status line, which rises from it */
 
+.status button[data-bar-menu] {
+  background: var(--background);
+  box-shadow: inset 0 0 0 2px var(--bright);
+  color: var(--bright);
+  font-weight: 700;
+}
+
+.desk .status button[data-bar-menu]:is(:hover, :focus-visible) {
+  background: var(--bright);
+  color: var(--background);
+}
+
 .status [data-menu] {
   color: var(--text);
 }

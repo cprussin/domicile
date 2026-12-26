@@ -49,6 +49,7 @@ export const DesktopMenu = ({ current }: { current: Desktop }) => {
       <button
         aria-expanded={open !== undefined}
         aria-haspopup="menu"
+        className={buttonStyles}
         onClick={(event) => {
           setOpen(
             open === undefined
@@ -67,6 +68,7 @@ export const DesktopMenu = ({ current }: { current: Desktop }) => {
         type="button"
       >
         {LABEL}
+        <span aria-hidden="true"> ▾</span>
       </button>
       {open === undefined
         ? undefined
@@ -119,6 +121,15 @@ export const DesktopMenu = ({ current }: { current: Desktop }) => {
   );
 };
 
+// Seen at a glance among the bar's plain links.
+const buttonStyles = css({
+  backgroundColor: "accent",
+  borderRadius: "full",
+  color: "background",
+  fontWeight: "semibold",
+  paddingBlock: 0.5,
+  paddingInline: 3,
+});
 const listStyles = css({
   backgroundColor: "card",
   borderRadius: "lg",

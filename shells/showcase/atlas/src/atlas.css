@@ -463,6 +463,24 @@ body {
   outline: 0;
 }
 
+/* A menu the page added, such as the website's choice of desktop */
+.band button[data-bar-menu] {
+  background: #fbf8ec;
+  border: 0;
+  border-radius: 999px;
+  color: #1d1b16;
+  padding: 6px 14px;
+}
+
+.band button[data-bar-menu]:is(:hover, :focus-visible) {
+  background: #fff;
+}
+
+.band button[data-bar-menu]:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
 .band time {
   font-size: 21px;
   font-weight: 700;

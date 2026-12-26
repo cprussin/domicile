@@ -494,6 +494,23 @@ body {
   display: block;
 }
 
+/* A menu the page added, such as the website's choice of desktop */
+.bar button[data-added="true"] {
+  background: #000;
+  color: #fff;
+  margin: 4px 0 4px 12px;
+}
+
+.bar button[data-added="true"]::after {
+  content: " ▾";
+}
+
+.bar button[data-added="true"]:is([aria-expanded="true"], :focus-visible) {
+  background: #fff;
+  box-shadow: inset 0 0 0 2px #000;
+  color: #000;
+}
+
 .readouts {
   align-items: center;
   display: flex;
