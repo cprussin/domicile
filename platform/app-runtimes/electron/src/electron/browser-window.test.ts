@@ -1755,6 +1755,20 @@ describe("a page's new windows", () => {
     expect(child?.getSize()).toEqual([500, 600]);
   });
 
+  it("gives an opened window's page its opener, and a window the app made none", () => {
+    const { BrowserWindow, say } = setUp();
+    const window = new BrowserWindow();
+    void window.loadURL("https://notes.test/");
+    window.webContents.setWindowOpenHandler(() => ({ action: "allow" }));
+
+    say(asked);
+
+    expect(window.webContents.opener).toBeNull();
+    expect(BrowserWindow.fromId(2)?.webContents.opener).toBe(
+      window.webContents.mainFrame,
+    );
+  });
+
   /** What an opened window's answer holds, of an opener with everything set. */
   const answerTo = (url: string, preferences: WebPreferences) => {
     const { BrowserWindow, say, sent } = setUp();

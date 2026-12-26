@@ -731,6 +731,20 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       }
     };
 
+    /**
+     * The frame whose window.open made this page, or null for a page the app
+     * made itself, as in Electron. The engine names only the opener's window,
+     * so it is that window's main frame.
+     */
+    get opener(): WebFrameMain | null {
+      return this.#opener;
+    }
+    #opener: WebFrameMain | null = null;
+    /** Records the frame whose window.open made this page. */
+    readonly openedBy = (frame: WebFrameMain) => {
+      this.#opener = frame;
+    };
+
     /** Its page's main frame, the one frame the app reaches. */
     get mainFrame() {
       this.#mainFrame ??= new WebFrameMain(this.owner);
@@ -1509,7 +1523,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
      * Opens the page as the window another page asked for at `url`, which
      * window open ask `ask` allowed, instead of with a load of its own.
      */
-    readonly openAsAsked = (ask: number, url: string) => {
+    readonly openAsAsked = (ask: number, url: string, opener: WebFrameMain) => {
       this.assertAlive();
       if (this.opened) {
         throw new Error(
@@ -1519,6 +1533,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       this.url = url;
       this.#loading = true;
       this.opened = true;
+      this.webContents.openedBy(opener);
       toEngine({
         action: "allow",
         ask,
@@ -1574,7 +1589,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       );
       if (answer.createWindow === undefined) {
         const child = new BrowserWindow(options);
-        child.openAsAsked(event.ask, event.url);
+        child.openAsAsked(event.ask, event.url, this.webContents.mainFrame);
         this.webContents.emit("did-create-window", child, {
           disposition: event.disposition,
           frameName: event.frame_name,
@@ -1596,7 +1611,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
           "a window open handler's createWindow returns the new window's webContents",
         );
       }
-      made.owner.openAsAsked(event.ask, event.url);
+      made.owner.openAsAsked(event.ask, event.url, this.webContents.mainFrame);
     };
 
     /** Shows a file of the app, by its path from the app's root. */
