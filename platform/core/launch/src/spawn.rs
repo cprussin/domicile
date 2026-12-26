@@ -240,6 +240,13 @@ pub fn engine(
     }
 }
 
+/// Pins `libglvnd` to the EGL vendor manifest `vendor` for `process`.
+pub fn use_egl_vendor(process: &mut Spawn, vendor: &Path) {
+    process
+        .env
+        .push((crate::egl_vendor::VARIABLE.to_string(), vendor.into()));
+}
+
 /// Makes an [`engine`] on drm composite on the CPU, for a card with no 3D.
 /// See [`crate::software_compositing`].
 pub fn composite_on_the_cpu(engine: &mut Spawn) {

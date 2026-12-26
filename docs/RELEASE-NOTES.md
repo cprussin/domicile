@@ -74,6 +74,8 @@ Every pull request passes a security gate that refuses code using more than its 
 
 ### Also new
 
+- On hybrid Intel or AMD + NVIDIA systems running on a tty, Domicile selects Mesa's EGL vendor manifest when the display sits on the non-NVIDIA GPU and `__EGL_VENDOR_LIBRARY_FILENAMES` is unset, and `domicile-compositor` tries every enumerated EGL device instead of stopping at the first refused hardware device.
+
 #### Browser windows and extensions
 
 - Reopen a closed browser window, with its history, using `browser.restoreClosed(id)`.

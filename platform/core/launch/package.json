@@ -185,6 +185,18 @@
           "src/environment.rs": 1
         },
         "why": "Tells which virtual terminal it starts the desktop on."
+      },
+      "__EGL_VENDOR_LIBRARY_DIRS": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Honors libglvnd vendor directory overrides when selecting Mesa EGL on hybrid DRM systems (egl_vendor.rs)."
+      },
+      "__EGL_VENDOR_LIBRARY_FILENAMES": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Checks whether the user already picked an EGL vendor before selecting Mesa on hybrid DRM systems (egl_vendor.rs)."
       }
     },
     "layer": "platform",

@@ -61,17 +61,23 @@ pub fn headless_renderer() -> Result<(GlesRenderer, DmabufImporter), ImportError
     unsafe { libloading::Library::new("libEGL.so.1") }?;
     let (display, node, main_device) = match EGLDevice::enumerate() {
         Ok(devices) => {
-            let device =
-                preferred_device(devices, EGLDevice::is_software).ok_or(ImportError::NoDevice)?;
-            let main_device = drm_node(&device);
-            let node = device
-                .render_device_path()
-                .or_else(|_| device.drm_device_path())
-                .ok();
-            tracing::debug!(device = ?node, main_device, "dmabuf import device");
-            // SAFETY: the device comes from EGL's own enumeration, and the
-            // display takes ownership of it.
-            (unsafe { EGLDisplay::new(device) }?, node, main_device)
+            let (display, node, main_device) =
+                open_preferred_device(devices, EGLDevice::is_software, |device| {
+                    let main_device = drm_node(&device);
+                    let node = device
+                        .render_device_path()
+                        .or_else(|_| device.drm_device_path())
+                        .ok();
+                    // SAFETY: the device comes from EGL's own enumeration, and
+                    // the display takes ownership of it.
+                    let display = unsafe { EGLDisplay::new(device) }.inspect_err(|err| {
+                        tracing::warn!(device = ?node, %err, "EGL refused this device");
+                    })?;
+                    tracing::debug!(device = ?node, main_device, "dmabuf import device");
+                    Ok::<_, smithay::backend::egl::Error>((display, node, main_device))
+                })?
+                .ok_or(ImportError::NoDevice)?;
+            (display, node, main_device)
         }
         // NVIDIA's EGL offers the GBM platform but not
         // `EGL_EXT_device_enumeration`.
@@ -269,19 +275,29 @@ fn advertisable(imported: impl IntoIterator<Item = Format>) -> FormatSet {
         .collect()
 }
 
-/// Picks the first hardware device, or else a software rasterizer.
+/// Opens the first hardware device whose display initializes, or else a
+/// software rasterizer.
 ///
-/// The software fallback keeps the dmabuf path working, and testable, on
-/// machines without a GPU.
-fn preferred_device<D>(
+/// A hybrid system under Mesa can list a card Mesa has no driver for ahead
+/// of the integrated GPU. Trying each device in preference order lets the
+/// working hardware card win before falling back to software.
+fn open_preferred_device<D, Out, E>(
     devices: impl Iterator<Item = D>,
     is_software: impl Fn(&D) -> bool,
-) -> Option<D> {
+    mut open: impl FnMut(D) -> Result<Out, E>,
+) -> Result<Option<Out>, E> {
     let (hardware, software): (Vec<D>, Vec<D>) = devices.partition(|device| !is_software(device));
-    hardware
-        .into_iter()
-        .next()
-        .or_else(|| software.into_iter().next())
+    let mut last_err = None;
+    for device in hardware.into_iter().chain(software) {
+        match open(device) {
+            Ok(opened) => return Ok(Some(opened)),
+            Err(err) => last_err = Some(err),
+        }
+    }
+    match last_err {
+        Some(err) => Err(err),
+        None => Ok(None),
+    }
 }
 
 #[cfg(test)]
@@ -302,8 +318,8 @@ mod tests {
     use smithay::backend::egl::{EGLDevice, EGLDisplay};
 
     use super::{
-        advertisable, gbm_or_surfaceless_display, keep_display_open, render_nodes, test_renderer,
-        DmabufImporter,
+        advertisable, gbm_or_surfaceless_display, keep_display_open, open_preferred_device,
+        render_nodes, test_renderer, DmabufImporter,
     };
     use crate::casting::test_memfd::{holds_on, named_memfd};
 
@@ -405,6 +421,49 @@ mod tests {
         ));
 
         assert_eq!(holds_on("domicile-destroyed-buffer"), 0);
+    }
+
+    #[test]
+    fn open_preferred_device_skips_refused_hardware_for_the_next_one() {
+        let devices = [("nvidia", false), ("intel", false), ("llvmpipe", true)];
+        let opened = open_preferred_device(
+            devices.into_iter(),
+            |(_, sw)| *sw,
+            |(name, _)| match name {
+                "nvidia" => Err("no driver"),
+                other => Ok(other),
+            },
+        );
+        assert_eq!(opened, Ok(Some("intel")));
+    }
+
+    #[test]
+    fn open_preferred_device_falls_back_to_software_when_hardware_fails() {
+        let devices = [("nvidia", false), ("llvmpipe", true)];
+        let opened = open_preferred_device(
+            devices.into_iter(),
+            |(_, sw)| *sw,
+            |(name, _)| match name {
+                "nvidia" => Err("no driver"),
+                other => Ok(other),
+            },
+        );
+        assert_eq!(opened, Ok(Some("llvmpipe")));
+    }
+
+    #[test]
+    fn open_preferred_device_returns_last_error_when_all_fail() {
+        let devices = [("card0", false), ("llvmpipe", true)];
+        let opened: Result<Option<&str>, &str> =
+            open_preferred_device(devices.into_iter(), |(_, sw)| *sw, |(name, _)| Err(name));
+        assert_eq!(opened, Err("llvmpipe"));
+    }
+
+    #[test]
+    fn open_preferred_device_returns_none_for_no_devices() {
+        let opened: Result<Option<(&str, bool)>, &str> =
+            open_preferred_device(std::iter::empty(), |(_, sw)| *sw, Ok);
+        assert_eq!(opened, Ok(None));
     }
 
     #[test]

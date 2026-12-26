@@ -7,7 +7,7 @@ use domicile_launch::shell_path::{Shell, ShellFiles};
 use domicile_launch::spawn::{
     composite_on_the_cpu, compositor, engine, give_agents_full_control, let_the_config_come_later,
     let_the_config_not_load, let_the_engine_open_links, let_the_engine_take_input,
-    send_frames_in_memory, the_engine_takes_input, Runtime,
+    send_frames_in_memory, the_engine_takes_input, use_egl_vendor, Runtime,
 };
 
 /// A built shell, split as `shell_path` returns it: the directory the engine
@@ -1153,5 +1153,21 @@ fn the_engine_takes_emulated_input_on_a_desk_it_drives() {
     assert!(
         !the_engine_takes_input("wayland"),
         "nested, the host session's seat delivers it"
+    );
+}
+
+#[test]
+fn use_egl_vendor_sets_libglvnd_manifest_filename() {
+    let mut spawned = engine(Path::new("/l/engine"), &shell(), "drm", &runtime(), None);
+    let vendor = Path::new("/run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json");
+    use_egl_vendor(&mut spawned, vendor);
+
+    assert_eq!(
+        spawned
+            .env
+            .iter()
+            .find(|(key, _)| key == "__EGL_VENDOR_LIBRARY_FILENAMES")
+            .map(|(_, value)| value.as_os_str()),
+        Some(vendor.as_os_str())
     );
 }
