@@ -286,8 +286,6 @@ std::optional<std::string_view> ElectronCheckName(ContentSettingsType type) {
       return "idle-detection";
     case ContentSettingsType::STORAGE_ACCESS:
       return "storage-access";
-    case ContentSettingsType::TOP_LEVEL_STORAGE_ACCESS:
-      return "top-level-storage-access";
     case ContentSettingsType::WINDOW_MANAGEMENT:
       return "window-management";
     default:
