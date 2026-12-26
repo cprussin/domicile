@@ -2410,10 +2410,11 @@ TEST_F(ElectronAppTest, ABadSessionCallIsAnsweredWithWhy) {
              "names no partition to keep\",\"type\":\"session_result\"}\n"}));
 }
 
-// window.open in window 1's page, which keeps a handle on it.
+// window.open in window 1's page, with noopener: no handle on it.
 constexpr char kAskedLine[] =
     R"({"ask":1,"disposition":"new-window","features":"width=500",)"
-    R"("frame_name":"popup","referrer":"https://a.test/",)"
+    R"("frame_name":"popup","keeps_opener":false,)"
+    R"("referrer":"https://a.test/",)"
     R"("type":"window_open","url":"https://b.test/","window":1})"
     "\n";
 
@@ -2433,6 +2434,22 @@ TEST_F(ElectronAppTest, APagesNewWindowAsksTheApp) {
   desk_.pages.at("10").window_opening.Run(AskedDetails(), nullptr);
 
   EXPECT_EQ(sent_, Lines{kAskedLine});
+}
+
+TEST_F(ElectronAppTest, ANewWindowItsOpenerHoldsSaysSo) {
+  Hello();
+  app_->Take(kOpenOwn);
+  sent_.clear();
+
+  desk_.pages.at("10").window_opening.Run(
+      AskedDetails(), std::make_unique<FakeHeldPage>("popup", desk_.calls));
+
+  EXPECT_EQ(sent_,
+            Lines{R"({"ask":1,"disposition":"new-window","features":"width=500",)"
+                  R"("frame_name":"popup","keeps_opener":true,)"
+                  R"("referrer":"https://a.test/",)"
+                  R"("type":"window_open","url":"https://b.test/","window":1})"
+                  "\n"});
 }
 
 TEST_F(ElectronAppTest, ADeniedWindowClosesAndNothingOpens) {

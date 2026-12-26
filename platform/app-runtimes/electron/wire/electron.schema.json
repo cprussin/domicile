@@ -349,6 +349,10 @@
             "frame_name": {
               "type": "string"
             },
+            "keeps_opener": {
+              "description": "The new window's page keeps a handle on its opener (window.opener): false for noopener, noreferrer, a target=\"_blank\" link and a middle click.",
+              "type": "boolean"
+            },
             "referrer": {
               "type": "string"
             },
@@ -373,6 +377,7 @@
             "frame_name",
             "features",
             "disposition",
+            "keeps_opener",
             "referrer"
           ],
           "type": "object"

@@ -254,6 +254,7 @@ export const electronEventSchema = z.union([
     disposition: z.string(),
     features: z.string(),
     frame_name: z.string(),
+    keeps_opener: z.boolean(),
     referrer: z.string(),
     type: z.literal("window_open"),
     url: z.string(),

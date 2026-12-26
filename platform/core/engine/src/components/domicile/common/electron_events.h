@@ -81,6 +81,9 @@ struct EventWindowOpen {
   std::string disposition;
   std::string features;
   std::string frame_name;
+  // The new window's page keeps a handle on its opener (window.opener): false
+  // for noopener, noreferrer, a target="_blank" link and a middle click.
+  bool keeps_opener = false;
   std::string referrer;
   std::string url;
   // The window, numbered by the host from 1.

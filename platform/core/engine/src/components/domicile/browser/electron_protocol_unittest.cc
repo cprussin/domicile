@@ -1410,10 +1410,12 @@ TEST(ElectronProtocolTest, AWindowOpenIsOneLine) {
                                           .frame_name = "",
                                           .features = "width=500,height=600",
                                           .disposition = "foreground-tab",
-                                          .referrer = GURL()}),
+                                          .referrer = GURL()},
+                /*keeps_opener=*/true),
             R"({"ask":7,"disposition":"foreground-tab",)"
             R"("features":"width=500,height=600","frame_name":"",)"
-            R"("referrer":"","type":"window_open","url":"https://b.test/",)"
+            R"("keeps_opener":true,"referrer":"","type":"window_open",)"
+            R"("url":"https://b.test/",)"
             R"("window":1})"
             "\n");
 }

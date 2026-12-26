@@ -260,6 +260,7 @@ base::DictValue FieldsOf(const EventWindowOpen& value) {
   dict.Set("disposition", ValueOf(value.disposition));
   dict.Set("features", ValueOf(value.features));
   dict.Set("frame_name", ValueOf(value.frame_name));
+  dict.Set("keeps_opener", ValueOf(value.keeps_opener));
   dict.Set("referrer", ValueOf(value.referrer));
   dict.Set("url", ValueOf(value.url));
   dict.Set("window", ValueOf(value.window));

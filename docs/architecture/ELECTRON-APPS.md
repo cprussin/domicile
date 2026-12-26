@@ -492,13 +492,16 @@ The host carries out the webContents members that act on the page with
   changes while a document shows can reset them until the next one.
 - **Captures** of a page that doesn't show (a hidden window, or a view no
   showing window holds) are empty, as such a page draws no frame.
+- **Opener:** a page window.open made has `opener`, its opener window's main
+  frame (`window_open`'s `keeps_opener`; the engine names no subframe), until
+  that window closes. A noopener window, a link's and a middle click's have
+  `null`, as do the app's own.
 - **Offscreen:** a window with `webPreferences.offscreen` is
   [unsupported](#unsupported-apps), as the engine draws a page only while the
   shell shows it. Every page is on screen, so `isOffscreen`, `isPainting`
   and the frame rate answer as Electron's do for one that is.
 - **Not yet:** `print` (Chrome says nothing when its dialog is done),
-  `savePage` as HTML (a download), `clone`, `startDrag`, `opener` (the engine
-  doesn't say which new windows keep theirs), the synchronous
+  `savePage` as HTML (a download), `clone`, `startDrag`, the synchronous
   `isBeingCaptured`, `getAllSharedWorkers` and DevTools target ids, which
   the engine doesn't report to the host, and `webContents.getMediaSourceId`,
   which names a page rather than its window (`win.getMediaSourceId` does

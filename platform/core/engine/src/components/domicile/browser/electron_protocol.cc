@@ -1223,12 +1223,14 @@ std::string ElectronWebRequest(ElectronWebRequestEvent event,
 
 std::string ElectronWindowOpen(int ask,
                                ElectronWindow window,
-                               const ElectronWindowOpenDetails& details) {
+                               const ElectronWindowOpenDetails& details,
+                               bool keeps_opener) {
   return LineOf(electron_wire::EventWindowOpen{
       .ask = ask,
       .disposition = details.disposition,
       .features = details.features,
       .frame_name = details.frame_name,
+      .keeps_opener = keeps_opener,
       .referrer = details.referrer.possibly_invalid_spec(),
       .url = details.url.possibly_invalid_spec(),
       .window = window});
