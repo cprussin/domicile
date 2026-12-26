@@ -1,5 +1,112 @@
 # @domicile-desktop/manganese-bar-module-notifications
 
+## 2.0.2
+
+### Patch Changes
+
+- e33f628: The bar's buttons share one `barButton` Panda pattern, from `@domicile-desktop/manganese-bar/panda-preset`. A package whose CSS a shell emits can take its Panda config from `packagePandaConfig` in `@domicile-desktop/sdk-component-library/panda-package-config`.
+- 56c09d7: The repository's packages are grouped by purpose (`platform/`, `shells/`,
+  `apps/`, `tools/`, `examples/`) instead of all sitting in `packages/`.
+  Package names are unchanged; each manifest's `repository.directory` follows.
+- 71aa7cc: `@domicile-desktop/react` is `@domicile-desktop/sdk-react` and
+  `@domicile-desktop/component-library` is
+  `@domicile-desktop/sdk-component-library`: import and depend on them by those
+  names. The SDK's directory is `platform/sdk/core`, and `electron-host`'s package is
+  `@domicile-desktop/app-host-electron`.
+- Updated dependencies [894d8e4]
+- Updated dependencies [8635664]
+- Updated dependencies [f934fff]
+- Updated dependencies [20fe2b7]
+- Updated dependencies [1521970]
+- Updated dependencies [8530c04]
+- Updated dependencies [0ba7b37]
+- Updated dependencies [99a0851]
+- Updated dependencies [0f3235c]
+- Updated dependencies [50db8f5]
+- Updated dependencies [6f8fea2]
+- Updated dependencies [aef2cec]
+- Updated dependencies [7a54c77]
+- Updated dependencies [0034f1d]
+- Updated dependencies [a2bf607]
+- Updated dependencies [64647b2]
+- Updated dependencies [0bd9078]
+- Updated dependencies [4521f7e]
+- Updated dependencies [9045d2a]
+- Updated dependencies [aee310e]
+- Updated dependencies [2285afe]
+- Updated dependencies [8231489]
+- Updated dependencies [b9abd20]
+- Updated dependencies [6980188]
+- Updated dependencies [e33f628]
+- Updated dependencies [dde534b]
+- Updated dependencies [77ad5ec]
+- Updated dependencies [b877231]
+- Updated dependencies [e6e624b]
+- Updated dependencies [96b06ae]
+- Updated dependencies [87eba5d]
+- Updated dependencies [ec55770]
+- Updated dependencies [56c09d7]
+- Updated dependencies [cc64389]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [7244252]
+- Updated dependencies [71aa7cc]
+- Updated dependencies [9b98109]
+- Updated dependencies [a404ca8]
+- Updated dependencies [a64fb76]
+- Updated dependencies [50b429c]
+- Updated dependencies [7ec5e72]
+- Updated dependencies [88a71a0]
+- Updated dependencies [f934fff]
+- Updated dependencies [02e8509]
+- Updated dependencies [d529513]
+- Updated dependencies [dd18fa8]
+- Updated dependencies [33bb81c]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [9d95c3f]
+- Updated dependencies [525150c]
+- Updated dependencies [fb2d9c3]
+- Updated dependencies [b24d698]
+- Updated dependencies [db55f37]
+- Updated dependencies [4521f7e]
+- Updated dependencies [fc08728]
+- Updated dependencies [0966517]
+- Updated dependencies [4d479d1]
+- Updated dependencies [f934fff]
+- Updated dependencies [d9a6e1e]
+- Updated dependencies [7710982]
+- Updated dependencies [f934fff]
+- Updated dependencies [1fce39d]
+- Updated dependencies [4c5811c]
+- Updated dependencies [dc1279f]
+- Updated dependencies [68fe399]
+- Updated dependencies [8ab0523]
+- Updated dependencies [8b4741d]
+- Updated dependencies [0e036c0]
+- Updated dependencies [cf5415d]
+- Updated dependencies [bb1ebae]
+- Updated dependencies [e53c8f2]
+- Updated dependencies [d529513]
+- Updated dependencies [6eaa778]
+- Updated dependencies [bf4e447]
+- Updated dependencies [c8c803b]
+- Updated dependencies [9032149]
+- Updated dependencies [8fa0909]
+- Updated dependencies [492ef41]
+- Updated dependencies [0bf1cdc]
+- Updated dependencies [2ac436e]
+- Updated dependencies [3cc9d3d]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [aef2cec]
+- Updated dependencies [ab01163]
+- Updated dependencies [35faa36]
+- Updated dependencies [6a51ea9]
+- Updated dependencies [9c59e57]
+- Updated dependencies [c7b527c]
+- Updated dependencies [27db304]
+  - @domicile-desktop/sdk-component-library@3.0.0
+  - @domicile-desktop/manganese-notifications@3.0.0
+  - @domicile-desktop/manganese-bar@1.2.0
+
 ## 2.0.1
 
 ### Patch Changes

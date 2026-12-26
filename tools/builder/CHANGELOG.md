@@ -1,5 +1,77 @@
 # @domicile-desktop/builder
 
+## 0.2.1
+
+### Patch Changes
+
+- e5ebfbe: An edit in a shell's `public/` builds it again.
+- 8084ae9: A shell with a `postcss.config` an installed Domicile refuses says to move it to `css.postcss` in a `vite.config`.
+- a2bf607: `domicile dev` keeps updating a page left open past 30 seconds, after an edit
+  to its `.env`, and once an edit that broke its entry is fixed. A built shell finds
+  the images and fonts its CSS names, loads modules with their own CSS late, and
+  has a source map with the right lines. The builder takes packages from every
+  dependency group, follows the imports Vite does, and rebuilds when a file a
+  stylesheet or worker URL names changes.
+  
+  `Field`'s error no longer takes focus from its control, a disabled or
+  read-only `Input` and `Textarea` can't be cleared, `Menu` takes mnemonics,
+  `Switch` labels the `id` it is given, and `Autocomplete` takes a
+  `defaultValue`.
+- 72548d7: A config module that doesn't build says why, with the file and line, instead of only "Bundle failed". So does a shell with a syntax error.
+- 9045d2a: `shellBuild` moved from `@domicile-desktop/component-library/vite-shell` to the
+  new `@domicile-desktop/sdk-vite` package, so the component library holds only
+  UI. The shells, apps and builder import it from there, and `shell-simple` uses
+  it instead of its own copy of the CSS plugin.
+- 003f7a8: A shell package that names a module it was published without, or names none, says so and how to fix it.
+- 205fac7: An installed Domicile builds a shell that has a `vite.config`, and `domicile dev` serves one, with the runtime sandbox on.
+- b948428: The error screen of a shell that doesn't build shows plain text, also when Domicile was started from a terminal.
+- cfc4c78: Build a shell whose entry is in a subdirectory, such as `src/`, from its project's root, as `domicile dev` serves it: `/src/…` and `/public` paths and `.env` files work. A change to `.env`, `tsconfig.json` or a tool's config now rebuilds the shell.
+- d340890: A config module that exports `shell`, which was ignored, is refused with an error that says to export `Shell`.
+- 71aa7cc: `@domicile-desktop/react` is `@domicile-desktop/sdk-react` and
+  `@domicile-desktop/component-library` is
+  `@domicile-desktop/sdk-component-library`: import and depend on them by those
+  names. The SDK's directory is `platform/sdk/core`, and `electron-host`'s package is
+  `@domicile-desktop/app-host-electron`.
+- 8834d78: A shell can import Sass and Less again, with `sass-embedded` or `less` in its project. Stylus and the `sass` package don't work, and an error says what to use.
+- 1953af8: `domicile dev` with a mistake in the shell, such as a typo in its entry file, says what is wrong and loads the shell once you fix it. It used to quit.
+- a1ac5d9: `shellBuild` writes `policies.json` beside the module: each bundled module's
+  package and what that package may use. A module no package owns fails the
+  build. `@domicile-desktop/sdk/policy-schema` builds the schema of a package's `policy` from the caller's zod.
+- 2bbccf4: Stopping the dev server while Vite is prebundling waits for the prebundle to finish, so it no longer fails with "Failed to write file".
+- cc7a7f1: The Electron app host and the builder run each package's code in its own SES compartment, with JavaScript's built-ins frozen, from a module graph compiled when the distro is built. The security gate reads `ses` and `Compartment` as `eval`.
+- b61deb5: The runtime sandbox gives each file of Domicile's packages, and each dependency, its own compartment, and reports each use (environment variable, program, network, code from a string or native code) its policy doesn't grant. A policy's `dependencies` grants a dependency what it may use; the security gate reads it as a policy change.
+- 9dda4ae: An edit to a file a config module reaches by a `tsconfig` path, a `package.json` `imports` name or `import "."` applies, instead of leaving the last values cached.
+- 4143d3c: The dev server reloads a shell once a module that was broken when it started is fixed.
+- 014cd90: A shell's page and its workers load only from the shell's own files, the user's files and the origins its `package.json` names in `domicile.origins`. A `<webview>`'s `favicon` is the icon as a `data:` URL.
+- 91fdd54: A program started without an environment of its own counts as reading every variable (`env` `{}`), as the runtime sandbox will count it. The Electron runtime starts its desktop programs from one file, and the policies list each start that inherits the environment.
+- 3e5e3ff: `domicile` builds a project whose `vite.config` uses `shellBuild`, and a shell
+  that has both a path alias and `options`. An edit to a file reached by an alias,
+  an `import.meta.glob` or a `.vue` or `.svelte` file builds the shell again.
+- a2bf607: Editing a file a shell's or config's CSS names with `@import` or `url()` builds it again, a build that failed partway is never loaded from the cache, and builds leave no `domicile-config-*` directories in the temporary directory.
+- ffe9c77: A shell or config that exports `options` builds when it imports a CSS module's classes by name.
+- d1cd0a1: `mount` throws what its component throws while first drawn, so `domicile load-shell` prints it and goes back to the shell before.
+- 5a7ecfa: - Saving a config module no longer replaces the shell you put on with `domicile dev` or `domicile load-shell`.
+  - A `domicile.ts` config with settings and no `Shell` starts on manganese, instead of on an error page.
+- 0f3235c: A shell or config is built again after Domicile is upgraded in place, as the deb, rpm and Arch packages do, instead of loading the module built against the old version.
+- c7b527c: `PortalDialogs` moved from `@domicile-desktop/component-library/PortalDialogs`
+  to the new `@domicile-desktop/manganese-portal-dialogs` package. Each portal's dialog is
+  its own `@domicile-desktop/manganese-portal-dialog-<name>` package, on the shared pieces
+  in `@domicile-desktop/manganese-portal-dialog`, which has `shown-windows` and
+  `source-name`. The component library exports `useSpringFrom` for the modal file
+  picker.
+- 2a89fb2: Settings no longer writes a second config beside a config module that replaced `domicile.json`, and a login with more than one config starts on the last config that worked. A mistake saved into a JSON config raises a notification, and notifications about config mistakes lead with the reason.
+- Updated dependencies [2f9b6cf]
+- Updated dependencies [a2bf607]
+- Updated dependencies [9045d2a]
+- Updated dependencies [cec6c62]
+- Updated dependencies [0a21903]
+- Updated dependencies [56c09d7]
+- Updated dependencies [7ec5e72]
+- Updated dependencies [a1ac5d9]
+- Updated dependencies [014cd90]
+- Updated dependencies [40359a6]
+  - @domicile-desktop/sdk-vite@1.0.0
+
 ## 0.2.0
 
 ### Minor Changes
