@@ -63,7 +63,11 @@ import { createSafeStorage, selectBackend } from "./electron/safe-storage.ts";
 import { createSchemeRegistration } from "./electron/schemes.ts";
 import type { ListedDisplay } from "./electron/screen.ts";
 import { createScreen } from "./electron/screen.ts";
-import { createSessions, learnStoragePath } from "./electron/session.ts";
+import {
+  createSessions,
+  learnStoragePath,
+  sessionPartition,
+} from "./electron/session.ts";
 import { createSessionCalls } from "./electron/session-calls.ts";
 import { createShell } from "./electron/shell.ts";
 import { createSignIns } from "./electron/sign-ins.ts";
@@ -248,11 +252,22 @@ export const prepareApp = async (
     const permissions = createPermissions(
       engine.send,
       (window) => webContentsOf(window),
-      (warning) => {
-        say(Priority.Warning, `electron-host: ${warning}`);
+      (window) => {
+        const page = webContentsOf(window);
+        return page === undefined ? undefined : sessionPartition(page.session);
       },
     );
     engine.events.on("permissionRequest", permissions.hear);
+    engine.events.on("permissionCheck", permissions.heardCheck);
+    engine.events.on("window", (event) => {
+      if (
+        event.type === "navigation_started" &&
+        event.main_frame &&
+        !event.same_document
+      ) {
+        permissions.navigating(event.window, event.url);
+      }
+    });
     // Each session's storage path, which getStoragePath gives at once. The
     // app's own is known before its main runs.
     const storagePathsLearned: Promise<void>[] = [];

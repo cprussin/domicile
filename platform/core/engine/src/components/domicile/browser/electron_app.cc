@@ -101,6 +101,25 @@ void ElectronSession::AskPermission(
   app_->StartPermissionAsk(name_, window, details, std::move(answered));
 }
 
+std::optional<bool> ElectronSession::CheckPermission(
+    const std::string& window,
+    std::string_view name,
+    const std::string& requesting_origin,
+    const std::string& embedding_origin) {
+  CHECK(handles_permission_checks_);
+  CheckOrigins origins(requesting_origin, embedding_origin);
+  std::optional<bool> granted;
+  if (auto found = check_answers_.find(origins);
+      found != check_answers_.end()) {
+    granted = found->second.contains(std::string(name));
+  }
+  if (checks_asked_.insert(origins).second) {
+    app_->send_.Run(ElectronPermissionCheck(
+        app_->NumberOf(window), name_, requesting_origin, embedding_origin));
+  }
+  return granted;
+}
+
 int ElectronSession::AskDownload(
     const std::string& window,
     const ElectronDownloadDetails& details,
@@ -395,6 +414,12 @@ void ElectronApp::Take(std::string_view line) {
   } else if (auto* permission =
                  std::get_if<ElectronPermissionAnswer>(&*request)) {
     AnswerPermission(*permission);
+  } else if (auto* check_handler =
+                 std::get_if<ElectronPermissionCheckHandler>(&*request)) {
+    HandlePermissionChecks(*check_handler);
+  } else if (auto* checks =
+                 std::get_if<ElectronPermissionCheckAnswers>(&*request)) {
+    AnswerPermissionChecks(std::move(*checks));
   } else if (auto* download = std::get_if<ElectronDownloadAnswer>(&*request)) {
     AnswerDownload(std::move(*download));
   } else if (auto* control =
@@ -1332,6 +1357,43 @@ void ElectronApp::HandlePermissions(const ElectronPermissionHandler& handler) {
   }
   // A request already asked still waits for its answer.
   SessionNamed(handler.session).handles_permissions_ = handler.handle;
+}
+
+void ElectronApp::HandlePermissionChecks(
+    const ElectronPermissionCheckHandler& handler) {
+  // Checked as handle_protocol's session is.
+  base::expected<WebViewPartition, std::string> partition =
+      ElectronSessionPartition(hello_->partition, handler.session);
+  if (!partition.has_value()) {
+    send_.Run(ElectronRefused(partition.error()));
+    return;
+  }
+  // A new handler starts afresh. An answer the old one gave may still come,
+  // and stands until the next check asks again.
+  ElectronSession& session = SessionNamed(handler.session);
+  session.handles_permission_checks_ = handler.handle;
+  session.check_answers_.clear();
+  session.checks_asked_.clear();
+}
+
+void ElectronApp::AnswerPermissionChecks(
+    ElectronPermissionCheckAnswers answers) {
+  base::expected<WebViewPartition, std::string> partition =
+      ElectronSessionPartition(hello_->partition, answers.session);
+  if (!partition.has_value()) {
+    send_.Run(ElectronRefused(partition.error()));
+    return;
+  }
+  ElectronSession& session = SessionNamed(answers.session);
+  // Answers for a handler since cleared count for nothing.
+  if (!session.handles_permission_checks_) {
+    return;
+  }
+  // The app may answer before it is asked, for a page about to load.
+  ElectronSession::CheckOrigins origins(std::move(answers.requesting_origin),
+                                        std::move(answers.embedding_origin));
+  session.checks_asked_.erase(origins);
+  session.check_answers_[std::move(origins)] = std::move(answers.granted);
 }
 
 std::optional<ElectronWindow> ElectronApp::NumberOf(

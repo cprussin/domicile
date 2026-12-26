@@ -715,8 +715,18 @@ the host with no part of the engine's own.
   handler as each one shows. A service worker's are still refused.
   An app that goes while a request waits denies it
   ([`domicile_permissions.h`](../../platform/core/engine/src/chrome/browser/domicile/domicile_permissions.h)).
-  Not yet: `setPermissionCheckHandler`, which Electron calls synchronously;
-  checks answer from what Chrome kept.
+- **Permission checks** (`permission_check_handler`): while a session has a
+  `setPermissionCheckHandler`, its pages' checks (`navigator.permissions`,
+  `Notification.permission`, device labels) read the handler's answers
+  instead of Chrome's settings, by (requesting, embedding) origin (patch
+  0416). Electron calls the handler synchronously; the engine can't wait, so
+  it answers from the last `permission_check_answers {session, origins,
+  granted}` and sends `permission_check` to refresh, one at a time per
+  origin pair: a changed answer is seen one check late. The host asks the
+  handler about every check name at once, and also when a window's page
+  starts loading, so its first checks usually hit. Before any answer, Chrome
+  answers. The handler's `requestingUrl` is the origin's root, and
+  `isMainFrame` means the two origins match.
 - **Downloads** go where the session's `will-download` says. The engine
   marks each download an app's page starts as the app's, so it reaches the
   app after its page closes (Slack downloads from a hidden window it closes at

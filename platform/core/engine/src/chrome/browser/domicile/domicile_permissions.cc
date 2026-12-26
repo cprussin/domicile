@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -24,6 +25,7 @@
 #include "chrome/browser/domicile/domicile_media_devices.h"
 #include "chrome/browser/media/webrtc/media_capture_devices_dispatcher.h"
 #include "chrome/browser/profiles/profile.h"
+#include "components/content_settings/core/common/content_settings_types.h"
 #include "components/domicile/browser/command_protocol.h"
 #include "components/domicile/browser/electron_app.h"
 #include "components/domicile/browser/site_permissions.h"
@@ -260,6 +262,64 @@ bool IsElectronPage(content::WebContents* contents) {
   return ElectronPage::SessionOf(*contents) != nullptr;
 }
 
+// Electron's name for `type`, as a check handler is asked about it, or
+// nothing when Electron doesn't ask it about `type`.
+std::optional<std::string_view> ElectronCheckName(ContentSettingsType type) {
+  switch (type) {
+    case ContentSettingsType::NOTIFICATIONS:
+      return "notifications";
+    case ContentSettingsType::GEOLOCATION:
+      return "geolocation";
+    case ContentSettingsType::MEDIASTREAM_MIC:
+      return "media:audio";
+    case ContentSettingsType::MEDIASTREAM_CAMERA:
+      return "media:video";
+    case ContentSettingsType::CLIPBOARD_READ_WRITE:
+      return "clipboard-read";
+    case ContentSettingsType::CLIPBOARD_SANITIZED_WRITE:
+      return "clipboard-sanitized-write";
+    case ContentSettingsType::MIDI:
+      return "midi";
+    case ContentSettingsType::MIDI_SYSEX:
+      return "midiSysex";
+    case ContentSettingsType::IDLE_DETECTION:
+      return "idle-detection";
+    case ContentSettingsType::STORAGE_ACCESS:
+      return "storage-access";
+    case ContentSettingsType::TOP_LEVEL_STORAGE_ACCESS:
+      return "top-level-storage-access";
+    case ContentSettingsType::WINDOW_MANAGEMENT:
+      return "window-management";
+    default:
+      return std::nullopt;
+  }
+}
+
+// What `frame`'s app's check handler said of `name`, when `frame` is in an
+// Electron window's page whose session has one and it has answered for the
+// frame's origins; else nothing, for Chrome to answer.
+std::optional<bool> CheckedByApp(content::RenderFrameHost& frame,
+                                 std::string_view name) {
+  content::WebContents* contents =
+      content::WebContents::FromRenderFrameHost(&frame);
+  WebViewGuest* guest = WebViewGuest::FromWebContents(contents);
+  const base::WeakPtr<ElectronSession> session =
+      ElectronPage::SessionOf(*contents);
+  if (!guest || !session || !session->HandlesPermissionChecks()) {
+    return std::nullopt;
+  }
+  return session->CheckPermission(
+      guest->window_id(), name, frame.GetLastCommittedOrigin().Serialize(),
+      frame.GetMainFrame()->GetLastCommittedOrigin().Serialize());
+}
+
+// Patch 0416's check: `type`, checked by `frame`, as the app answers it.
+std::optional<bool> CheckedByAppFor(ContentSettingsType type,
+                                    content::RenderFrameHost& frame) {
+  const std::optional<std::string_view> name = ElectronCheckName(type);
+  return name.has_value() ? CheckedByApp(frame, *name) : std::nullopt;
+}
+
 class ChromeMediaAccess : public MediaAccess {
  public:
   // No extension: a guest's page is a site, and an extension popup's
@@ -274,6 +334,19 @@ class ChromeMediaAccess : public MediaAccess {
   bool Check(content::RenderFrameHost& frame,
              const url::Origin& origin,
              blink::mojom::MediaStreamType type) override {
+    // An Electron app's check handler answers its pages, as for other
+    // checks.
+    const std::optional<std::string_view> name =
+        type == blink::mojom::MediaStreamType::DEVICE_AUDIO_CAPTURE
+            ? std::optional<std::string_view>("media:audio")
+        : type == blink::mojom::MediaStreamType::DEVICE_VIDEO_CAPTURE
+            ? std::optional<std::string_view>("media:video")
+            : std::nullopt;
+    if (name.has_value()) {
+      if (const std::optional<bool> granted = CheckedByApp(frame, *name)) {
+        return *granted;
+      }
+    }
     return MediaCaptureDevicesDispatcher::GetInstance()
         ->CheckMediaAccessPermission(&frame, origin, type);
   }
@@ -336,6 +409,8 @@ void AttachPermissionPrompts(content::WebContents& guest) {
   // Patch 0400 adds this one. `guest` owns the manager, so outlives it.
   manager->set_may_notify(
       base::BindRepeating(&IsElectronPage, base::Unretained(&guest)));
+  // And patch 0416 this one.
+  manager->set_app_check(base::BindRepeating(&CheckedByAppFor));
 }
 
 void UseChromeForGuestMedia() {

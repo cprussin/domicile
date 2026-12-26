@@ -666,6 +666,25 @@ struct EventPermissionRequest {
                          const EventPermissionRequest&) = default;
 };
 
+// A page checked a permission (navigator.permissions.query,
+// Notification.permission, a device list's labels) in a session with a
+// permission check handler: the app's answers for these origins,
+// permission_check_answers, are what the next check reads. The engine answered
+// this one from what it had.
+struct EventPermissionCheck {
+  // The origin of the page's main frame.
+  std::string embedding_origin;
+  // The origin of the frame that checked.
+  std::string requesting_origin;
+  // The session, by its Electron partition: "" for the app's own.
+  std::string session;
+  // The window whose page checked.
+  std::optional<int32_t> window;
+
+  friend bool operator==(const EventPermissionCheck&,
+                         const EventPermissionCheck&) = default;
+};
+
 // A download a page started, as will-download's DownloadItem first reads it. It
 // waits for a download_answer.
 struct EventWillDownload {
@@ -1411,6 +1430,7 @@ base::DictValue WriteLine(const EventProtocolCanceled& line);
 base::DictValue WriteLine(const EventProtocolTaken& line);
 base::DictValue WriteLine(const EventWebRequest& line);
 base::DictValue WriteLine(const EventPermissionRequest& line);
+base::DictValue WriteLine(const EventPermissionCheck& line);
 base::DictValue WriteLine(const EventWillDownload& line);
 base::DictValue WriteLine(const EventDownloadUpdated& line);
 base::DictValue WriteLine(const EventPageResult& line);

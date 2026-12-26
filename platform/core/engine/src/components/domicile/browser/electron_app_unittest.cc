@@ -2018,6 +2018,88 @@ TEST_F(ElectronAppTest, APermissionRequestIsAnsweredByTheAppsHandler) {
   EXPECT_EQ(denied, false);
 }
 
+TEST_F(ElectronAppTest, APermissionCheckReadsTheHandlersLastAnswer) {
+  Hello();
+  app_->Take(kOpenOwn);
+  ElectronSession& own = *desk_.sessions.at("10");
+  EXPECT_FALSE(own.HandlesPermissionChecks());
+  app_->Take(
+      R"({"type":"permission_check_handler","session":"","handle":true})");
+  ASSERT_TRUE(own.HandlesPermissionChecks());
+  sent_.clear();
+
+  // Not answered yet: Chrome answers, and the app is asked once.
+  EXPECT_EQ(own.CheckPermission("10", "notifications", "https://a.test",
+                                "https://a.test"),
+            std::nullopt);
+  EXPECT_EQ(own.CheckPermission("10", "geolocation", "https://a.test",
+                                "https://a.test"),
+            std::nullopt);
+  EXPECT_EQ(sent_, (Lines{R"({"embedding_origin":"https://a.test",)"
+                          R"("requesting_origin":"https://a.test",)"
+                          R"("session":"","type":"permission_check",)"
+                          R"("window":1})"
+                          "\n"}));
+  app_->Take(R"({"type":"permission_check_answers","session":"",)"
+             R"("requesting_origin":"https://a.test",)"
+             R"("embedding_origin":"https://a.test",)"
+             R"("granted":["notifications"]})");
+  sent_.clear();
+
+  EXPECT_EQ(own.CheckPermission("10", "notifications", "https://a.test",
+                                "https://a.test"),
+            true);
+  EXPECT_EQ(own.CheckPermission("10", "geolocation", "https://a.test",
+                                "https://a.test"),
+            false);
+  // Another frame's origin is its own question.
+  EXPECT_EQ(own.CheckPermission("10", "notifications", "https://b.test",
+                                "https://a.test"),
+            std::nullopt);
+  // Answered, the app is asked again, for the next check.
+  EXPECT_EQ(sent_.size(), 2u);
+}
+
+TEST_F(ElectronAppTest, AnAppMayAnswerPermissionChecksBeforeTheyAreAsked) {
+  Hello();
+  app_->Take(kOpenOwn);
+  ElectronSession& own = *desk_.sessions.at("10");
+
+  // No handler, no answers.
+  app_->Take(R"({"type":"permission_check_answers","session":"",)"
+             R"("requesting_origin":"https://a.test",)"
+             R"("embedding_origin":"https://a.test","granted":["midi"]})");
+  app_->Take(
+      R"({"type":"permission_check_handler","session":"","handle":true})");
+  EXPECT_EQ(
+      own.CheckPermission("10", "midi", "https://a.test", "https://a.test"),
+      std::nullopt);
+  app_->Take(R"({"type":"permission_check_answers","session":"",)"
+             R"("requesting_origin":"https://a.test",)"
+             R"("embedding_origin":"https://a.test","granted":["midi"]})");
+  EXPECT_EQ(
+      own.CheckPermission("10", "midi", "https://a.test", "https://a.test"),
+      true);
+
+  // A new handler forgets the old one's answers.
+  app_->Take(
+      R"({"type":"permission_check_handler","session":"","handle":true})");
+  EXPECT_EQ(
+      own.CheckPermission("10", "midi", "https://a.test", "https://a.test"),
+      std::nullopt);
+}
+
+TEST_F(ElectronAppTest, APermissionCheckHandlerOfAnotherAppsSessionIsRefused) {
+  Hello();
+  sent_.clear();
+
+  app_->Take(R"({"type":"permission_check_handler","session":"persist:other",)"
+             R"("handle":true})");
+
+  ASSERT_EQ(sent_.size(), 1u);
+  EXPECT_TRUE(sent_[0].starts_with(R"({"type":"refused")")) << sent_[0];
+}
+
 TEST_F(ElectronAppTest, APermissionAnswerNobodyWaitsForIsRefused) {
   Hello();
   sent_.clear();
