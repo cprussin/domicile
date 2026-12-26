@@ -1,5 +1,144 @@
 # @domicile-desktop/manganese-quick-settings
 
+## 1.0.4
+
+### Patch Changes
+
+- 0ba7b37: Accessibility fixes. A `Popover` is named by its `title`, its new `label` or its first `Panel`'s heading, and `PanelHeader` no longer takes `titleId`. `Drilldown` moves focus into the detail it opens and back out. Level meters are named, `TabRail`'s tabs and a notification's summary show keyboard focus, and Shift+Tab leaves the file picker's box. Title bars are groups named after their window, and the buttons on downloads and notifications say which one they act on.
+- e33f628: The bar's buttons share one `barButton` Panda pattern, from `@domicile-desktop/manganese-bar/panda-preset`. A package whose CSS a shell emits can take its Panda config from `packagePandaConfig` in `@domicile-desktop/sdk-component-library/panda-package-config`.
+- 56c09d7: The repository's packages are grouped by purpose (`platform/`, `shells/`,
+  `apps/`, `tools/`, `examples/`) instead of all sitting in `packages/`.
+  Package names are unchanged; each manifest's `repository.directory` follows.
+- 71aa7cc: `@domicile-desktop/react` is `@domicile-desktop/sdk-react` and
+  `@domicile-desktop/component-library` is
+  `@domicile-desktop/sdk-component-library`: import and depend on them by those
+  names. The SDK's directory is `platform/sdk/core`, and `electron-host`'s package is
+  `@domicile-desktop/app-host-electron`.
+- 9b98109: Escape in a panel's details, such as Wi-Fi in Quick settings, goes back to the panel. A second one closes it.
+- Updated dependencies [894d8e4]
+- Updated dependencies [8635664]
+- Updated dependencies [f934fff]
+- Updated dependencies [20fe2b7]
+- Updated dependencies [7ae736c]
+- Updated dependencies [8530c04]
+- Updated dependencies [0ba7b37]
+- Updated dependencies [3d00b21]
+- Updated dependencies [99a0851]
+- Updated dependencies [0f3235c]
+- Updated dependencies [50db8f5]
+- Updated dependencies [6f8fea2]
+- Updated dependencies [7a54c77]
+- Updated dependencies [0034f1d]
+- Updated dependencies [a2bf607]
+- Updated dependencies [f10bcbf]
+- Updated dependencies [64647b2]
+- Updated dependencies [0317ce5]
+- Updated dependencies [0bd9078]
+- Updated dependencies [4521f7e]
+- Updated dependencies [9045d2a]
+- Updated dependencies [aee310e]
+- Updated dependencies [0a21903]
+- Updated dependencies [8231489]
+- Updated dependencies [b9abd20]
+- Updated dependencies [6980188]
+- Updated dependencies [e33f628]
+- Updated dependencies [b2984a2]
+- Updated dependencies [dde534b]
+- Updated dependencies [0e17f91]
+- Updated dependencies [77ad5ec]
+- Updated dependencies [7ae736c]
+- Updated dependencies [b877231]
+- Updated dependencies [4809bee]
+- Updated dependencies [e6e624b]
+- Updated dependencies [96b06ae]
+- Updated dependencies [6c0f9be]
+- Updated dependencies [7ae736c]
+- Updated dependencies [87eba5d]
+- Updated dependencies [ab01163]
+- Updated dependencies [ec55770]
+- Updated dependencies [56c09d7]
+- Updated dependencies [cc64389]
+- Updated dependencies [9e97085]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [7244252]
+- Updated dependencies [71aa7cc]
+- Updated dependencies [fc2c072]
+- Updated dependencies [9b98109]
+- Updated dependencies [0227ff2]
+- Updated dependencies [a64fb76]
+- Updated dependencies [50b429c]
+- Updated dependencies [7ec5e72]
+- Updated dependencies [9e97085]
+- Updated dependencies [88a71a0]
+- Updated dependencies [f934fff]
+- Updated dependencies [02e8509]
+- Updated dependencies [d529513]
+- Updated dependencies [9e7b2b6]
+- Updated dependencies [dd18fa8]
+- Updated dependencies [33bb81c]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [e9f60a5]
+- Updated dependencies [9d95c3f]
+- Updated dependencies [525150c]
+- Updated dependencies [fb2d9c3]
+- Updated dependencies [b24d698]
+- Updated dependencies [db55f37]
+- Updated dependencies [4521f7e]
+- Updated dependencies [fc08728]
+- Updated dependencies [0966517]
+- Updated dependencies [4d479d1]
+- Updated dependencies [f934fff]
+- Updated dependencies [d9a6e1e]
+- Updated dependencies [7710982]
+- Updated dependencies [c7b527c]
+- Updated dependencies [59fc4d9]
+- Updated dependencies [f934fff]
+- Updated dependencies [ab01163]
+- Updated dependencies [1fce39d]
+- Updated dependencies [4c5811c]
+- Updated dependencies [0227ff2]
+- Updated dependencies [dc1279f]
+- Updated dependencies [68fe399]
+- Updated dependencies [dfd68de]
+- Updated dependencies [b24883a]
+- Updated dependencies [8ab0523]
+- Updated dependencies [8b4741d]
+- Updated dependencies [0e036c0]
+- Updated dependencies [cf5415d]
+- Updated dependencies [bb1ebae]
+- Updated dependencies [e53c8f2]
+- Updated dependencies [d529513]
+- Updated dependencies [6eaa778]
+- Updated dependencies [bf4e447]
+- Updated dependencies [d1cd0a1]
+- Updated dependencies [c8c803b]
+- Updated dependencies [afdb44a]
+- Updated dependencies [9032149]
+- Updated dependencies [8fa0909]
+- Updated dependencies [492ef41]
+- Updated dependencies [0bf1cdc]
+- Updated dependencies [e5bdc59]
+- Updated dependencies [2ac436e]
+- Updated dependencies [3cc9d3d]
+- Updated dependencies [d4ee781]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [aef2cec]
+- Updated dependencies [35faa36]
+- Updated dependencies [6a51ea9]
+- Updated dependencies [9c59e57]
+- Updated dependencies [c7b527c]
+- Updated dependencies [27db304]
+  - @domicile-desktop/sdk-component-library@3.0.0
+  - @domicile-desktop/manganese-bar-module-bluetooth@1.1.4
+  - @domicile-desktop/manganese-bar-module-brightness@2.0.4
+  - @domicile-desktop/sdk-react@1.0.0
+  - @domicile-desktop/manganese-bar-module-network@1.2.1
+  - @domicile-desktop/manganese-bar@1.2.0
+  - @domicile-desktop/manganese-bar-module-idle-inhibitor@1.1.4
+  - @domicile-desktop/manganese-bar-module-volume@2.0.4
+  - @domicile-desktop/manganese-bar-module-battery@1.1.4
+  - @domicile-desktop/manganese-bar-module-theme-switch@1.1.4
+
 ## 1.0.3
 
 ### Patch Changes

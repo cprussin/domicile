@@ -1,5 +1,419 @@
 # @domicile-desktop/engine
 
+## 1.0.0
+
+### Major Changes
+
+- cb357cb: `domicile.pointer.warp(x, y, onlyOver, unlessOver)` moves the pointer only while it is over one of the `onlyOver` boxes and not over `unlessOver`; the engine checks. `onlyOver` is required. Manganese passes every other shown window's frame, so switching tabs or moving focus with the pointer over the top bar no longer warps it.
+- e8f1f41: Extensions are switched on per profile. The Settings app's Extensions page has no switch: it shows the profiles each extension is on in, with **Choose profiles**, shows its settings while it is off, and asks which profiles a folder just loaded goes on in. The tray's menu switches an extension the config lists by a temporary change of the profile's list, until the desktop restarts. The Profiles page does the same on a read-only config, and on one it writes changes the file's list in one click; either way it shows "Changed from your config" with Reset. The SDK drops `extensions.setEnabled`; `browser.setExtensionEnabled` switches through the config where the config sets it, and `browser.changedExtensions` and `browser.resetExtension` show and end those changes.
+
+### Minor Changes
+
+- 8fa0909: A shell can cast silently: `casting(domicile).start(backend, target, mode, { silent: true })` sends the picture alone, for a room that hears the desk on a speaker of its own. The engine's Google Cast then mirrors the desktop without its sound (`startCasting(id, silent)`), and the ScreenCast portal names no sound node for the picture's stream (`PortalAnswer.ScreenCast`'s third argument). A silent cast's share picker answers silently too. A Miracast backend refuses a silent cast: its service always sends the speakers' monitor.
+- 630af2d: The engine hides what the filter lists name by a page's elements (`##.ad`,
+  `example.com##.promo`), with their exceptions and `$generichide`, in
+  Standard and Strict alike: the browser sends each website frame its site's
+  rules and the generic ones before it commits, and the renderer asks about the
+  page's classes and ids as they appear.
+- c0d8052: A `<webview>` reports how its page blocks ads and trackers and how many of its requests were blocked (`privacySite`, `blockAdsAndTrackers`, `blockAdsAndTrackersSetFor`, `blockedCount`, `domicile-site-privacy-change`), and `setBlockAdsAndTrackers(mode, "site" | "window")` changes it for the page's site, kept in its profile, or for its window until it closes.
+- 014cd90: Extensions can move a tab into a window of its own (`windows.create({tabId})`, as Vimium's `W` and Detach Tab do) and between windows (`tabs.move` with a `windowId`), without reloading its page. `chrome.windows` and `chrome.tabs` events fire as in Chrome. A browser window's `extensionWindow` is the window an extension made for it, or `null`.
+- 2285afe: The engine's `chrome` runs as Node.js when `ELECTRON_RUN_AS_NODE` is set, as Electron's program does: Electron's Node, on the engine's V8, which Electron apps' main processes will run on.
+- e1b32d7: `browser.block_lists` is, unless set, every list uBlock Origin turns on by default: EasyList, EasyPrivacy and uBlock Origin's filters as before, plus uBlock Origin's Privacy, Badware risks, Quick fixes and Unbreak, and Peter Lowe's list. More ad networks' popups and ads are blocked, and scam and malware sites with them.
+  
+  A block list's address can end in `#hosts-only`, for a list trusted only to name hosts to block: the engine reads its `||host^` rules and nothing else, not its exceptions, element rules, scriptlets, `$redirect` or `$csp`. Peter Lowe's list, a hosts list, is read that way.
+  
+  The engine no longer crashes on a list rule that names a uBlock Origin entity, such as `$to=amazon.*`, which uBlock Origin's Privacy and Badware risks lists hold: it asked Chromium's registry about `amazon.*` as though it were a host. Nor does it crash on one that names an IP address, as `$to=1.2.3.4` does.
+- 1726356: A shell can register SkSL shader effects, which `filter: domicile-shader(name, …)` and `backdrop-filter` draw over any element. viz compiles and runs them for the shell only, and drops one that hangs the GPU.
+- 0fce31c: The engine is built with Widevine: the component updater fetches Google's CDM into the profile, as Chrome's does, so DRM-protected media such as Spotify and Netflix plays.
+- c18b1a0: An agent seat's pointer and keyboard reach browser windows at desk positions. The compositor sends each step to the browser as `agent_input`, which hit tests the desk point to the page under it, refuses the shell's own page, carries drags between pages, and answers `agent_input_reached`. The user's own press or key in a browser window an agent holds takes it. Manganese draws an agent's ring, name and pointer on browser windows too, and its agent pill lists the browser windows an agent uses.
+- 014cd90: A shell can fill an app's login from the user's password manager:
+  
+  - `windows.loginForm(appId)` and `windows.fillLogin(appId, login)` find and fill the login form of a GTK or Qt app.
+  - A `<webview>`'s `loginForm()` and `fillLogin(login)` do the same for an Electron app or a page.
+  - A `<webview>`'s `askForLogin(request)` shows a login form for the password manager's extension to fill, and answers what it filled.
+- 014cd90: A shell can hide a part of a site for good: `view.hideElement(selector, name)` hides what a CSS selector matches on every page of the site, `hiddenElements()` lists what is hidden and `showElement(selector)` shows it again. The engine's `site_privacy` lists each site's hidden parts and `set_site_privacy` takes `show`.
+- 2285afe: A `<webview>`'s `nextMatchCount(selector, count)` and
+  `browser.nextMatchCount(id, selector, count)` answer how many elements match
+  once that is no longer `count`, heard by a MutationObserver in the page rather
+  than read on a timer.
+  The Google Messages item and inbox follow their unread count with it instead
+  of reading it every 5 seconds, and `Inbox.Window`'s `countUnread` gets
+  `nextMatchCount`.
+- 014cd90: A window shared on a call has a red outline and a "Shared" tag whose **Stop** ends the share. Its tab and its workspace in the bar are marked while it is out of sight, and the bar's sharing pill lists browser windows web pages share. The tag on a window an agent uses has **Take over** and **Stop**.
+  
+  - `BrowserWindow.isShared` and `browser.stopSharing(id)` list and end a page's share of a browser window.
+  - `WorkspacesContext` takes `shared`, from `useSharedWorkspaces`.
+- e8f1f41: A shell makes temporary changes to the config with `domicile.config` (`setOverride`, `resetOverrides`, `overrides`), over the engine's new `changeConfig` and `configoverrides`. Each change says what the file has under it (`written`). An extension's site and file access are set in every browser profile, and one the user installs starts off in every profile, for the shell to ask where it goes on.
+- 343876f: The engine blocks ads and trackers in every website's page, with adblock-rust and the config's `browser.block_lists` (EasyList, EasyPrivacy and uBlock Origin's filters unless set) plus the user's `browser.block_rules`. Each profile's `protections.block_ads_and_trackers` is `standard`, which blocks other sites' ads and trackers, `strict`, which blocks a site's own too and is a private profile's default, or `off`. Settings › Privacy chooses it per profile.
+- 286de9e: Settings › Privacy lists the sites whose protections the shield changed in the chosen profile, with **Turn back on** or **Remove** for each. The engine's command socket lists and sets them with `site_privacy` and `set_site_privacy`.
+- 0e17f91: An agent asks the user for a window they are using with `ask_for_window`, and the shell hands it over or says not now.
+- 8b27261: `domicile open --app <module>#<fragment>` opens an app module's window at that fragment, which the app reads as `location.hash`, and `domicile-settings <page>` opens Settings on that page. The shield's Privacy settings opens Settings on the Privacy page.
+- 79d8d48: `idle.ignore_pointer_motion` blanks and locks whether or not the pointer moves: its motion holds off neither timeout and lights no dark screen. Keys, touches, clicks and scrolling still do. For a mouse that reports motion by itself. The engine says whether each input was a key, a touch, pointer motion or another use of the pointer, and reports the rest however much the pointer moves.
+- aecbd9d: `domicile completions` asks the shell for placeholders only it knows: `bindKeys` takes `onComplete(args)`, which returns the words that can follow. Manganese completes its workspace names after `workspace` and `move container to workspace`.
+- c9c4826: The engine reads a scriptlet's `permission` from the `browser.scriptlet_resources` file and runs one that needs a trusted list only for rules from uBlock Origin's own lists, those it keys `ublock-`, such as `https://ublockorigin.github.io/uAssets/filters/filters.txt`. Other lists and `browser.block_rules` never run one.
+- fc566f5: The engine hides cookie banners and blocks the scripts that show them, with the config's new `browser.cookie_banner_lists` (the EasyList Cookie List and uBlock Origin's cookie notices unless set), in each profile whose new `protections.hide_cookie_banners` is on, which it is unless set. A shield turns it on or off for a site or a window as `hideCookieBanners`, and Settings › Privacy has a switch for it.
+- 8fa0909: A shell can be the desk's on-screen keyboard. `keyboard.screen()` makes the page the seat's input method and tells it the focused editor's purpose and text; `keyboard.typeOnScreen()` commits text into it, and `keyboard.tapOnScreen()` taps a named key.
+- 962d6ae: The engine acts on the lists' `$redirect`, `$removeparam` and `$csp` rules, blocks a server's redirect to a blocked address, finds a tracker behind a CNAME by its canonical name, as Brave does, and keeps each list as long as its `! Expires:` says. The config's new `browser.block_in_electron_apps` blocks in Electron apps' pages too, in Standard. Carried from #2662 by lillecarl.
+- 55d3d53: Each protection beside a page's ad blocking, hiding device details and removing tracking from links, turns on or off for the page's site or its window with a `<webview>`'s `setPrivacyProtection(name, on, "site" | "window")`, and reads back with `privacyProtections()` and `privacyProtectionsSetFor()`; every protection is off where ad blocking is. The engine's `site_privacy` lists a site's protections beside its mode and `set_site_privacy` takes `protections`, and Settings' Sites you changed lists and clears them.
+- bd6ceb4: The engine hides the device's details from pages, as Brave farbles them: a
+  canvas's exported pixels, what an `OfflineAudioContext` renders and
+  `navigator.hardwareConcurrency` come out a little off, the same way for one
+  site all session and differently for each site and each start. Off reads the
+  truth. Each profile's new `protections.hide_device_details`, on unless set
+  `false`, turns it off, and Settings › Privacy has its switch, "Hide your
+  device's details".
+- 8f7cffb: Extensions can group tabs (`tabs.group`, `tabs.ungroup`, `tabGroups.get`, `query`, `update`, `tabs.query({groupId})`), so Claude in Chrome runs on a desk.
+- 082ddd7: The engine runs the scriptlets filter lists name with `##+js(...)`, in the page's own world before any of its scripts, from the config's new `browser.scriptlet_resources`: uBlock Origin's scriptlets unless set, built and published by CI and pinned by their sha256, and `null` runs none.
+- 90e1c93: A window says where it came from: `launchedFrom` names where the launch it answered started, as `launch(argv, from)` named it, and a browser window's `opener` is the window whose page opened it. A closed window's last frame stays while its `<app>` is in the page, up to 10 seconds.
+- 2af23a9: Shells can follow the pointer: `domicile.pointer.follow(onMove)` calls `onMove` with the pointer's place, at most once per frame, until the function it returns runs. The engine sends nothing while no one follows, and only the shell can follow.
+- 014cd90: A shell can label a page's links and controls for the keyboard, as Vimium
+  does. `browser.hintTargets(id)` lists those a press would reach, in the page's
+  iframes and shadow trees too, and `browser.pressTarget(id, ref, { newWindow })`
+  presses one as the user's own click does.
+- 8fa0909: An Extend cast streams its own virtual monitor through viz instead of the ScreenCast portal, so its frames stay on the GPU. `engineCast` passes the monitor's output to `startCasting(id, silent, output)`, and a cast that names its output makes no portal claim. The engine waits up to 10 seconds for a new monitor to reach its screen, and a monitor that does not show in that time fails the cast with a reason.
+- c62c1b2: Meta+Shift+T (`reopen`) brings back the window closed last, where it was: a browser window with its history and profile (`browser.restoreClosed`, `domicile.restoreClosedBrowserWindow`), an app's window by relaunching the app. Meta+T opens the launcher.
+- 8fa0909: `domicile devtools` opens Chrome DevTools, console included, on the shell's page or a browser window's, in a browser window of its own. The agents' command is renamed `domicile agent-pipe`, and agents can't drive a DevTools window.
+- a1ce3af: A file chooser an agent's press or key opens waits for the agent (`Domicile.fileChooser`, `Domicile.chooseFiles`), not the shell; the MCP server's `browser_choose_files` answers it.
+- 68fe399: `domicile open --agent <session> <url>` opens a new browser window held by the agent's seat, listed with `agent` so the shell opens it without the user's focus; the engine's `open_url` answers with the window's id. Manganese opens a window an agent holds in a group of its own beside the user's. `domicile list-windows` gives browser windows `focused` and `size` from the engine's new `browser_windows` command.
+- 34f4903: A shell lists and runs extensions' commands and menu items: `extensions.commands`, `on("commandPressed")` and `runCommand()` for `chrome.commands`, `extensions.menu()` and `runMenuItem()` for the items an extension adds to its action's menu, and `extensionItems` and `runExtensionItem()` on a page's context menu event.
+- 28ccc38: The lists' procedural filters (`:has-text()`, `:upward()`, `:remove()`, `:style()`) apply in a website's page, with Brave's own script in an isolated world, in Standard and Strict.
+- 90e1c93: A shell's shader effect can draw an element through a mesh, a grid or instances placed by a vertex program; sample images; read array uniforms set per element; and draw as far as the screen. One whose outset holds through an animation animates on the compositor.
+- c76af17: The engine takes the tracking out of a link from one site to another: in
+  Standard, click ids such as `fbclid`, `gclid` and `msclkid` (Brave's list);
+  in Strict, the `utm_` campaign parameters too. Off keeps everything. Each
+  profile's new `protections.remove_tracking_from_links`, on unless set
+  `false`, turns it off, and Settings › Privacy has its switch.
+- 014cd90: Change the keys of an extension's commands, or clear them, in Settings › Extensions or with the config's `extensions.settings.<id>.commands`: keys by command name, in Chrome's spelling such as `Ctrl+Shift+K`, or `""` for none. Keys the desktop or another command holds are refused, and the command says who has them.
+- 2af23a9: The shell's page can no longer navigate away from `domicile://shell/`, or open a window. Show a site in a `<webview>`.
+- 014cd90: Settings lists Chromium's flags, with a search, and changes the ones that are
+  safe to change here. A locked flag says why, and the engine refuses to set it.
+  
+  - **Restart browser** restarts only the engine, so apps stay open.
+  - An engine that keeps failing with flags chosen starts without them.
+  - The control socket takes `engine_flags`, `set_engine_flag`,
+    `reset_engine_flags` and `restart_engine`.
+- 786360e: Browser windows no `<webview>` shows, or whose `<webview>` is not rendered, have their pages unloaded while the computer is short of memory, much as Chrome unloads tabs, and load again when they are shown. Shells get `isDiscarded` on a window, `browser.discard(id)` to unload one by hand, and `browser.on("memoryShort", …)` to decide themselves which go.
+- d984e8c: The engine blocks a website page's popups in each profile whose new `protections.block_popups` is on, which it is unless set: a window opened without a click, one the lists' `$popup` rules name, an opener leaving for an ad the lists' `$popunder` rules name, and a hidden page leaving for another site right after it opened a window. A `<webview>` lists them with `blockedPopups()` and opens one after all with `openBlockedPopup(id)`, and a shield turns it on or off for a site or a window as `blockPopups`. Manganese shows "Popup blocked" beside the shield, with each one to open and "Always allow on this site", and Settings › Privacy has a switch for it.
+- 014cd90: The engine's command socket takes `debug_pipe`: a connection that carries Chrome DevTools Protocol messages for the desk's browser windows, so a script such as Playwright can drive them. Private windows are left out, and the shell's page unless asked for.
+- 7839ab1: Shells can ask where the pointer is: `domicile.pointer.position()` resolves to the pointer's place in the shell page's CSS pixels, or `undefined` when it is off the desk. The answer is right over a browser window's page too.
+
+### Patch Changes
+
+- 737aee0: The sandbox finds a program on the startup PATH itself, skipping relative folders, from the file's own mode and `fs.constants` as they were at start, and the console spy for tests needs no handle on `console`, so neither hands a host object on. The Electron host's hand-offs of host power to the app (the `node:module` copy with `registerHooks`, `original-fs`, `process`'s members and its uncaught-error listeners) each live in `host-hand-offs.ts` and do nothing else, the sandbox reads the host's globals in `host-globals.ts` alone, the procedural cosmetic filters read the page's window as `window`, and test support adds `onElement` for a patched element method that hands on no `this`.
+- 9ad1ed8: A window that keeps moving its subsurfaces while the display sleeps no longer piles up frames.
+- aaea8da: An Electron app's `win.focus()` or `webContents.focus()` asked before it heard
+  it lost the keyboard is refused, so Claude Desktop stops taking its window back
+  from a tab the user just picked in its group.
+- 9ad1ed8: An extension allowed on a site such as an IPv6 address no longer crashes the desktop when a browser profile loads.
+- 014cd90: Changing a monitor's scale no longer restarts the desktop on an engine with checks on.
+- 8635664: The compositor names and draws the desk's applications for a shell: `domicile.apps.names(ids)` names app IDs by their desktop entries, as notifications do, `domicile.apps.icons(names, { contexts, size, theme })` finds icons by name as `data:` URLs with the lookup the tray and notifications use, and `domicile.apps.terminal()` names the terminal the desk's config sets.
+  
+  `@domicile-desktop/system-apps` no longer reads icon themes or the desk's environment: `data-dirs` and `terminal` are gone, `appIcons` and `themedIcons` take no data directories and ask for the names wanted together in one call, and `describeApps` names apps by `domicile.apps.names`, so an app with no entry is drawn by the icon its id names. A shell's `DialogDesktop` now needs `apps.names`, `apps.icons` and `apps.terminal`. A tray item whose icon has no plain version falls back to its `-symbolic` one.
+- 9e97085: Sound and video start at once while a cast to a TV captures the desk's sound. The engine's audio thread waited for PulseAudio to wake it after listing the sinks to mute, which could take minutes, and every page's playback waited behind it.
+- 014cd90: The shell hears a page's title, icon and description at most every 50 ms, and always the last ones. An app's window title and an extension's action are sent the same way. Descriptions and tooltips are cut to 4096 bytes.
+- 9ad1ed8: A compromised website can no longer read the files in your home directory through the desktop's own URLs.
+- 34cb77e: Agents' browser tools wait for pages to load: `open` answers once its page
+  loads, with the window's id and title, and `browser_navigate`,
+  `browser_snapshot` and the read after an act, in a `batch` too, wait for the
+  page. `close_window` and `domicile close-window` close browser windows,
+  `browser_type` fills date and time fields, and `browser_snapshot` reads on past
+  its 1,500-element cut with `from`, or one part with `ref`. The engine's
+  `devtools` adds `Domicile.loading` and `Domicile.close`.
+- 014cd90: A touchpad turned off in the middle of a scroll scrolls again on the first try when it is turned back on.
+- 36cfecc: An Electron app that starts with the desktop waits for the shell's page instead of having its first window refused.
+- 014cd90: An app that makes calls faster than the compositor reads them no longer grows the engine's memory without limit; past 64 MiB waiting, its calls fail.
+- 8fa0909: With `--video-capture-use-gpu-memory-buffer`, a camera's MJPEG decodes on the GPU straight into the frame's NV12 GPU buffer, instead of with libyuv into its mapping.
+- 8fa0909: On Ozone-DRM the browser answers whether a CPU-mappable NV12 buffer can be allocated, from GBM on the card's render node, and the GPU process skips its own probe. `--enable-native-gpu-memory-buffers` no longer hangs the GPU process at start-up.
+- 014cd90: When an Electron app's page or window goes, its unanswered `invoke` and `sendSync` calls end with it instead of staying in memory until the app exits. A window that closes also takes its permission, sign-in and certificate questions with it.
+- 8fa0909: The engine no longer logs as errors a page sized to nothing, a site's failed TLS handshake, or speech recognition that can't download.
+- 0c34070: Undocking no longer logs `Failed to commit properties for page flip` as an error (now a Displays debug line): it was the GPU turning off an unplugged monitor's planes, which the kernel refuses and the next step does anyway.
+- 89f0f95: The engine tests each modeset before committing it, which gives its scanout
+  buffers the display plane's preferred tiled modifier instead of linear ones:
+  compositing into them takes a fraction of the GPU time.
+- 40fec90: A site that asks to read and write a file or folder asks once, and gets both when the user allows it.
+- 2243710: An Electron app's IPC with its pages, its message ports and `executeJavaScript` go both ways as lines the wire's schema names: the engine reads and writes them with the generated reader and writer, and electron-host's types and parsers for them are generated too. The schema generators now write the schema `true`, any JSON value, as `unknown`.
+- 8fa0909: A VA-API encoder takes shared-memory frames where the GPU cannot allocate the mappable NV12 frames the encoder asks for, as on Haswell with stock Mesa crocus, and uploads NV12 from shared memory. A Cast to a TV from such a machine sends video.
+- 014cd90: An image, a link or text dragged from a page drops into native windows, such as ChatGPT's own app.
+- d64da20: A browser window that slides, as in a workspace switch, keeps its page's place until the slide ends, so the page does not redraw every frame of the slide.
+- 59ced81: A window a page opens starts in the page's browser profile, whatever its site.
+- 014cd90: A screen capture that leaves a window out shows the other windows with their mesh effects.
+- 9ad1ed8: The desktop keeps running when the session bus goes away. Site notifications, file dialogs and screen sharing work again once the engine restarts.
+- 3838b39: `pressesAccelerator` and `acceleratedBy` match a letter, digit or punctuation
+  key by what the keyboard layout types, as Chromium does, so Dvorak's Ctrl+F is
+  the key marked F. A non-Latin layout's key still matches by its place on a US
+  keyboard.
+- 34f4903: An extension gets any key its manifest suggests, Chrome's own shortcuts included, such as Bitwarden's Ctrl+Shift+L, except those the shell names with `extensions.reserveKeys()`.
+- 014cd90: On a system that lets a program open few files, the graphics buffers the browser keeps for windows can no longer use them all up. They take at most a quarter.
+- 014cd90: A browser window never opens the shell's own page, whatever app it was opened for.
+- 014cd90: A page no longer lists a cast's sound as a microphone, "Screen cast sound", which a call could switch to when a share started, muting the person sharing.
+- ef29639: When viz finds no image to draw for a window, the engine logs which image it was, whether viz waited for it, and when the GPU process made or destroyed it.
+- cf06eb3: The engine downloads only the components a page needs (Widevine, certificate revocation and transparency, origin trials, the autoplay list, hyphenation, Screen AI), never downloads Chrome's on-device AI models, never asks Google for the time or whether AI Mode is offered, and opens no connection to the search engine before a search.
+- 773d9a8: Clicking on the overview, a dialog or a screenshot's markup over an agent's window no longer pauses the agent.
+- 27356f5: A native module's work queued on libuv (NAN's AsyncWorker, for one) no longer crashes the official engine's program run as Node. Nor does `process.report.getReport()`, which detect-libc calls to pick a native module's build.
+- 9e97085: A finished download leaves the desk's downloads as soon as its file is moved or deleted, not once the browser is idle.
+- dbe7447: An image dragged from a page into another page, such as another browser window or an Electron app's window, drops as an image file, not only its link.
+- ec69bfd: An agent's keys in a browser window are the page's alone: the shell no longer hears them as the user's, so they no longer move the user's keyboard into the agent's window, and they run no desk, browser or extension shortcut.
+- 014cd90: An input method always knows the text field that has focus, not the one before it.
+- 9ad1ed8: Closing a window after the GPU crashed its way into software drawing no longer crashes the browser.
+- 014cd90: A page that changes site as its window moves to another monitor, or as the shell reloads, no longer ends the desktop.
+- 014cd90: Pages get `pagehide` and `unload` at a poweroff or reboot, as they do at logout.
+- 2af23a9: An Electron page with Node.js compiles WebAssembly whatever its Content Security Policy says, and requires `electron/main`, as in Electron. Session's page needs both.
+- 0390600: The engine's desktop event names and their `on<name>` handlers are written out rather than generated by a macro, so the security gate reads each one as it is. Nothing changes for pages.
+- e66610b: A private browser profile loads with its first private page, not at startup, so a desk that opens none saves the memory a loaded profile holds.
+- 9ad1ed8: The screens light again after a GPU process crash or a console switch that logind first refused.
+- 8fa0909: A page an agent typed in is the extensions' active tab as soon as you click into it, so Bitwarden offers its logins there too.
+- abaae39: The engine reads the compositor's lines with a reader generated from the compositor's protocol, so the two cannot disagree on a line's shape. A malformed line is now dropped whole and logged, where one bad entry in a list used to be skipped quietly.
+- 4521f7e: The security gate counts a store onto an object another file can reach as the network when what it stores could be a method taken off an element, since that file can call it there. The code it flagged now keeps that state in private fields, closures or fresh copies instead, with no change in behavior, and the SDK's `WatchState` holds a watch's listening and whether it stopped.
+- 2af23a9: Extensions no longer see Electron apps' downloads or navigate an app's window, and `tabs.create` answers when the site opens in another browser profile. An agent can read a page whose text ends in half an emoji.
+- 8fa0909: The service sandbox allows `DMA_BUF_IOCTL_SYNC`, so the Cast mirroring service survives encoding from CPU-writable NV12 GPU buffers instead of being killed by seccomp on its first frame.
+- 014cd90: An Electron app that sends or reads thousands of messages without a pause no longer holds the browser's network thread, or risks overflowing its stack.
+- 9ad1ed8: A monitor on a dock redraws all of its screen after it skips frames, and a night light change is not lost with them.
+- bf2bb87: What the engine says of an Electron app's sessions (session call results, cookie changes, preconnects, service worker changes, loaded dictionaries and GPU updates) are lines the wire's schema names, so every line the engine sends an Electron app now is. A service worker's changes come as `service_worker_running_status`, `service_worker_registration_completed` and `service_worker_console_message` rather than one `service_worker` line. electron-host checks the cookies `cookies.get` gives against the schema. The zod generator reads an `int64` integer.
+- c9c4826: A page you click into is the extensions' active tab before its own focus handlers run, so a password manager such as Bitwarden offers its logins as soon as you click a login field.
+- cd7e775: An iframe from another site flashes white less often as it navigates or goes away. Its renderer now stays for a second after its frame, so the images its last frame shows are there if the engine draws that frame again.
+- 2af23a9: A shell's fetch with the user's cookies no longer stops an engine built with checks. An answer may be 5 MiB, down from 8.
+- c9c4826: Input from every device reaches the desktop in the order it happened: Meta pressed just before a mouse button comes first, so Meta+drag reaches the shell.
+- 9ad1ed8: A page that changes scale across monitors of different densities no longer crashes.
+- c2231ca: A picker's anchor is in its `<webview>`'s coordinates, wherever the `<webview>` is on the desktop.
+- 9ad1ed8: Native windows that were open when the GPU process restarts draw again instead of staying blank.
+- 9e97085: The desk shows on Intel Haswell graphics, such as a Surface Pro 3, instead of a black screen. Their display planes take no tiled ARGB8888, so the engine now scans such a buffer out as XRGB8888, as it already did for 10-bit formats on Gen 9.5.
+- ebfa98f: A shell command an agent sends names the agent's seat (`onCommand(args, window, agent)`), and `ShellCommandHelp.agent` marks a command an agent runs on its own desk. In manganese, an agent's `workspace <name>` makes that workspace the agent's own: every window it opens opens there, and no screen changes.
+- 2af23a9: A native window's keys carry the modifiers held and Caps Lock as the page saw them, so one pressed before the window had the keyboard still counts. A key typed after the page moves the keyboard twice goes to the last window it asked for.
+- bec6046: A container query that was unknown while its container had no size is evaluated again when the root font size or the viewport changes. Before, its cached result could go stale, and engine builds with expensive DCHECKs stopped on `container_query_evaluator.cc`'s unit flags check.
+- 014cd90: An async `Shell` that rejects says why, on the screen if it has drawn nothing.
+  Listening for an event a namespace doesn't have names those it has.
+- b2984a2: A window's own listeners pass on what their callbacks need rather than the event, the history app listens for keys on the document, and a timer is given a written arrow rather than a callback passed in, so the security gate can follow each.
+- 9ad1ed8: A window whose graphics buffer the GPU cannot import no longer blanks the browser and every other window.
+- 2af23a9: On a console, Caps Lock works in pages and browser windows, and lights its key.
+- 8fa0909: A page that is not a site, such as an app module's `domicile://` page, sees the id and name of each camera and microphone the shell let it capture.
+- 8fa0909: A USB camera's MJPEG decodes in the GPU process with VA-API on desktop Linux, through ChromeOS's MjpegDecodeAccelerator path, instead of with libyuv in the video capture service. `--disable-features=AcceleratedMjpegDecodeLinux` turns it off.
+- 2712268: An agent's `screenshot` blacks out all a `data-domicile-private` mark draws,
+  its descendants, shadows and outlines included, so a private tab's profile dot
+  no longer peeks out, and no longer blacks out a mark that isn't drawn, such as
+  a tooltip mounted unseen in the corner.
+- fdf293c: An agent's desktop `screenshot` blacks out private windows, labeled "Contents
+  hidden: private window": every private page, and what the shell marks
+  `data-domicile-private`, such as manganese's private window titles and
+  address bars and Back and Forward menus. A private page's popups, such as a
+  `<select>`'s list, are blacked out with it. `domicile screenshot --fit` takes
+  `--hide-private` for the same, and the engine's command socket answers
+  `private_areas`. Reading the shell, `browser_snapshot` hides what it marks
+  and any name holding a private window's title or address, and the engine
+  refuses `browser_screenshot` of the shell while it shows a private window.
+- 9ad1ed8: A window that moves a subsurface under another one, or a page that embeds a window as it reloads, no longer crashes the browser.
+- 9ad1ed8: A page that locks the keyboard in a nested desktop no longer ends the desktop.
+- 2af23a9: A window gets only the key events the browser dispatches.
+- 014cd90: With Web Bluetooth switched on, a page that asks for a device is offered those in range while the adapter is on.
+- 9ad1ed8: A camera with odd-sized frames, or an unusual Mesa driver path, no longer crashes the GPU process.
+- 0fce31c: `--use-mobile-user-agent` works on Linux: sites get "Mobile" in the user agent and `Sec-CH-UA-Mobile: ?1`, so a phone gets their mobile pages.
+- 9e97085: A copy's probe for a memory backing and a page's metrics order checks no longer log errors.
+- 05b7917: An Electron app's `webContents.setZoomLevel` and `setZoomFactor` zoom its page,
+  `WebContentsView.setBackgroundColor` colors its page's background, and a
+  frame's `origin` is the one the engine committed, `file://` for a file.
+- 555d582: Clicking the shell after a page had focus leaves the focus in the shell: the page no longer takes it back a moment later, which shut a bar panel the click opened.
+- ec55770: The compositor reads the desk's applications for a shell: `domicile.apps.installed()` lists every desktop entry with the argv that starts it, `domicile.apps.openers(path)` names what opens a file with the argv each opens it with, the application `domicile open` runs first, and `domicile.apps.defaults(type)` names `mimeapps.list`'s defaults. They are the readers `domicile open` uses, so the launcher's "Open with" and what Enter opens agree by construction rather than by two parsers kept alike.
+  
+  `@domicile-desktop/system-apps` no longer parses desktop entries, `Exec` lines, `mimeapps.list` or shared MIME info: `desktop-entry`, `mime-apps` and `openers` are gone, `installedApps` takes only the desktop, and `findApps` searches the SDK's `InstalledApp`. A shell's `DialogDesktop` now needs `apps`. "Open with" now offers a text file of no known type the apps for text, as opening it does, and a `Terminal` application started from a notification on a desk with no terminal starts nothing rather than running with no terminal.
+- 56c09d7: The repository's packages are grouped by purpose (`platform/`, `shells/`,
+  `apps/`, `tools/`, `examples/`) instead of all sitting in `packages/`.
+  Package names are unchanged; each manifest's `repository.directory` follows.
+- 9ad1ed8: A window whose graphics buffer starts partway into its memory is drawn.
+- 2af23a9: A crashed page drawn in another `<webview>` still says it crashed, instead of coming back blank.
+- 3e5a295: An Electron app's session calls (cookies, storage, caches, the user agent, DNS and shared dictionaries) go to the engine as lines the wire's schema names, read with the generated reader, and electron-host's type for them is generated. The C++ wire generator reads and writes a tagged union flattened into a line, as a session call's `method` is.
+- f1c2b2d: An installed extension takes each key its manifest suggests that is free at its next start, such as Bitwarden's Ctrl+Shift+L, unless the person cleared it.
+- 9e97085: A menu an agent opens in a window you can't see, such as a dropdown on another workspace, no longer shows on your screen. Shells mark such a page `<webview unseen>`, and the engine draws none of its popups.
+- 9e97085: A desk that wakes after every screen went off (a lid shut, a monitor switched) takes keys at once again: the lock screen's passphrase field no longer needs a click first.
+- 8444ede: Loading an unpacked extension again, as the Settings app's **Load unpacked folder** does, reloads it in every browser profile that has it.
+- d3dcb84: A browser window an agent works in runs as shown on a hidden workspace, a screenshot of it is refused at once rather than timing out, the MCP server hints agents to work on a workspace the user isn't on, its batch results read a line a step, and manganese's workspace switcher dots workspaces an agent is working on.
+- 014cd90: An HDR display keeps its colors when another monitor is plugged in or the displays are read again, and turning HDR off puts the monitor back in SDR.
+- 8fa0909: Agents run JavaScript in the pages they reach: `domicile devtools` sends
+  `Runtime.evaluate`, and `domicile mcp` has a `browser_eval` tool. With only
+  some windows, an agent reaches only those; with the whole desktop, any page
+  and the shell's own.
+- e0eea8b: An extension switched back on while it reloads comes back on, and a hidden page draws its new colors however long a busy page takes. A `<webview>` logs whether each new surface it embeds waits for its page, and how long its tooltip waited. A keystroke-to-pixel run starts once the engine takes the window's frame, even with no commit after it.
+- 71a8f67: Meta pressed an instant before a mouse button reaches the desktop first even when libinput reads the two in separate dispatches, so Meta+drag reaches the shell every time.
+- 014cd90: Browser extensions don't see or reach Electron apps' windows, as on Electron.
+- 71aa7cc: `@domicile-desktop/react` is `@domicile-desktop/sdk-react` and
+  `@domicile-desktop/component-library` is
+  `@domicile-desktop/sdk-component-library`: import and depend on them by those
+  names. The SDK's directory is `platform/sdk/core`, and `electron-host`'s package is
+  `@domicile-desktop/app-host-electron`.
+- aaea8da: The user takes a window from an agent only by using it: a click, a touch, or a key the window gets. Focus passing over it, as Alt-Tab's does, the shell's own shortcuts, and the pointer moving or scrolling over it leave it with the agent.
+- 014cd90: Touch works in a page after dragging something out of it with a finger.
+- 9ad1ed8: A window drawn away from its monitor's corner can use a display plane of its own.
+- aaea8da: Meta+drag moves a window and Meta+right-drag resizes it even when the button is pressed together with Meta or just after it. A press made with Meta held, and its drag and release, now reach the shell's page over a `<webview>` instead of the page in it.
+- cd7e775: The engine no longer logs errors for an rtkit request on a thread that already ended, or a page's WebRTC TCP socket dropped by the network after a resume, and logs hiding the pointer once per change.
+- e468fdb: A page that shares an Electron app's window it picked shares the window with its views, as the desktop casts it, rather than its page alone as a tab.
+- 014cd90: When an agent leaves a page's file chooser unanswered, your own press in the page or the agent going cancels it, so the page's upload button works again.
+- 9ad1ed8: An agent's clipboard goes with it, even when a page it used stays open.
+- 014cd90: Unplugging or resizing a monitor less dense than another no longer restarts the desktop.
+- cd7e775: Bitwarden offers a page's logins as soon as it loads, not only after focus leaves the window and comes back. Extensions no longer see the shell's own window take focus.
+- 05ec2b0: An Electron app's `session.setCodeCachePath` moves its session's code cache instead of crashing the engine.
+- 8acbb65: Edits go to a named frame rather than the focused one, so they land while a menu the shell draws has focus: an Electron app's `replaceMisspelling`, `replace` and Edit commands go to its page's last focused frame, and a `<webview>` context menu's edits to the frame it was over. A spelling suggestion chosen from an app's own context menu replaces the word, and its menu bar's Edit commands edit the page.
+- 9ad1ed8: Closing a page while its popup is resizing no longer risks a crash.
+- 13dbd28: A browser window's page runs `pagehide` and `unload` when the user logs out, for two seconds at most. Element no longer says it is open in another window after a quick log out and in.
+- ee26dd2: The engine's and the SDK's lists of cursor shapes, display rotations and themes are generated from the compositor's protocol, so none can drift from the others.
+- 014cd90: The desktop starts up to a second sooner on machines whose graphics driver keeps a thread of its own, such as AMD's. The GPU process waited that second for the thread to leave.
+- 014cd90: A GPU process that crashes while the desktop comes back from another console no longer leaves the screens dark until the next switch.
+- 8fa0909: `domicile devtools` sends `Input.synthesizeTapGesture` and `Input.synthesizeScrollGesture`, so an agent or a test can tap and swipe a page made for fingers.
+- 014cd90: An Electron app's protocol handler that streams faster than its page reads no longer fills the desktop's memory: the load fails once more than 1 GiB waits, and the log says why.
+- 014cd90: A shell may move an `<app>` out of its page while it answers `domicile-focus-requested`. The press is dropped.
+- 9e97085: A desktop whose browser died before its broker answered stays black no more. Such a browser never said `disconnected`, and the compositor knew an engine's pid only from its first page, so the restarted engine's page read as the dead one's and was never joined. The engine library now names the browser it dialed (`domicile_engine_browser_pid`, from `SO_PEERCRED` on the broker socket), and the compositor compares against it from the start.
+- be671b8: The engine reads `domicile`'s commands and writes its replies with code generated from the command socket's schema, which domicile-launch derives from its own types. A refusal for a malformed command names the field that is wrong.
+- 5360822: A download that comes unencrypted, such as from a router's page, asks whether to save it and finishes. The `domicile-prompt` is `file-insecure`.
+- 8fa0909: File reads and writes, process streams, tray menu icons and audio cover art
+  encode and decode base64 natively instead of one byte at a time.
+- 014cd90: A program that connects to the engine's command socket and then sends nothing, or never reads its reply, no longer keeps every later `domicile` command waiting.
+- 2bbf3ad: The engine is built on Chromium 162.0.8230.0.
+- 7e55522: An Electron app's page input, sound, menu-shortcut and user-agent requests, and what the engine says of its page (console messages, preload errors, cursors, held keys and mouse events, input events and the rest), go both ways as lines the wire's schema names. The engine reads and writes them with the generated reader and writer, and electron-host's types and parsers for them are generated too. The C++ wire generator gives each struct a member-by-member `==`.
+- 28da570: The engine reads the compositor's agent input, input method, extensions and browser profiles lines with the reader generated from the protocol too, rather than with readers of their own.
+- 9ad1ed8: A website that removes or hides a date or color input as it hears the picked value no longer crashes, and a page that goes away with its `<datalist>` list open is freed.
+- 0ad340d: A tab an extension opens with `tabs.create` opens in its profile's own storage, not the focused app's partition, so its content scripts run there.
+- ff8cb3b: Num Lock works in web pages and the desktop's own text fields when you log in to Domicile directly, so the number pad types digits.
+- 014cd90: A second finger or another mouse button no longer moves or drops what is being dragged.
+- 8fa0909: A `<webview>`'s `frozen` stops its page drawing while the view keeps drawing the page's last frame, scaled with the element.
+- 2af23a9: Filling an app's login is safer:
+  
+  - `<webview>`'s `fillLogin()` types only in the page `loginForm()` found the form in. After the page goes to another site it resolves `false`.
+  - The login form `askForLogin()` shows waits for the user's own edits to be submitted: a click on another field, a drop, a cut or an undo no longer sends it half done.
+- 2af23a9: An Electron app's sandboxed window with `contextIsolation: false` opens, as Figma for Linux's does. Its preload runs in its page's own world, as Electron runs it.
+- 0c61d96: The Electron socket's window and navigation lines come from one schema in app-host-electron: its request types and event parsers, and the engine's reader and writer of the same lines, are generated from it rather than each side keeping its own copy. A request with a missing field is refused with the path of what is missing.
+- aaea8da: A `<select>` an agent opens in a browser window no longer grabs the user's pointer and keyboard: the user's next click goes where they clicked, instead of only closing the agent's list and focusing its window, and the agent's list stays open for it.
+- 9ad1ed8: A `<webview>` that is moved, removed or given a new page while a menu, setting or question about its old page is open throws or rejects with `InvalidStateError` instead of ending the desktop or never answering, and keeps its page through `moveBefore()`.
+- 014cd90: A shell can find the element at a point of a window's page, let the user pick one with the mouse, and outline elements as the page moves.
+- 1006976: A window frame held for its fence or while viz is behind draws the subsurfaces committed with it, not ones set for a later commit.
+- 8fa0909: Under low memory the kernel kills pages before the shell: the shell's renderer takes the browser's own `oom_score_adj`, and pages keep Chrome's 300.
+- 8be666d: `Page.reload` from `chrome.debugger` on a desk tab reloads the tab. Chrome's
+  reloads a guest's embedder, which for a desk tab is the shell.
+- 9e97085: Ad blocking no longer holds its filter lists' text in memory once the blocker is built: about 5 MiB less in the engine's browser process with EasyList and uBlock Origin's lists.
+- 014cd90: When the compositor restarts, an agent's held keys, buttons and clipboard in browser windows end with it.
+- 014cd90: `domicile focus-window <id>` focuses browser windows, and `domicile key|type --window <id>` types into them once the keyboard is there. Both took only native windows.
+- 39ab528: An Electron app's sign-in and certificate questions, and its answers, go both ways as lines the wire's schema names. A certificate travels as its chain, leaf first, and electron-host nests it into Electron's `issuerCert` for the app.
+- 014cd90: An Electron window with Node.js in its page can reload, go to another page and close without its page crashing.
+- 53ced25: A hidden page draws its new colors when the desktop's theme turns, so it is not shown in the old theme first.
+- 9e97085: Clicking or typing in a browser window an agent used by ref or earlier takes it back, as it does in a native window: the agent's mark goes.
+- d90ad77: The engine logs what it gets past as warnings, not errors: GCM failing to reach its MCS endpoint while the network is down or changing, a page's WebRTC host lookup failing, and libinput's reports of a kernel's or device's fault, such as a touchpad's touch jump. libinput's client bugs stay errors.
+  
+  An Electron app's session finds its storage while the shell's first page is still opening, so an app started at login no longer logs "the engine named no storage path for a session: there is no shell".
+- 95fe4fe: `tabs.group` on a desk answers group ids from 1, as Chrome does: Claude in
+  Chrome took the first group's id, 0, as a failure.
+- 28da570: The engine writes its own lines to the compositor with a writer generated from the compositor's protocol, and a check fails a line read or written by hand where the generated code has it.
+- 9ad1ed8: An Electron app keeps running when a message holds half an emoji or its preload's `loaded` listener throws, its preload runs on plain `http:` pages, and what its `protocol.handle` streams reaches the page intact.
+- 014cd90: A busy shell that gives a browser window the focus right after a click can still focus its own fields. The engine no longer follows a focus change older than the shell's own.
+- 014cd90: Electron apps that use what Node 25 and 26 removed (`buffer.SlowBuffer`, `fs.R_OK` and the like, and the `_stream_*` modules) no longer stop as they start.
+- c69ff2c: An app module may show pages in a `<webview>`, as the shell does, in storage of its own, but never use `<app>` or `canvas.embedExternalSurface()`, which stay the shell's. A site in a `<webview>`, the shell's or an app's, can't nest a `<webview>`. Guards say so.
+- aaea8da: A window drawn in shared memory reaches the screen only once the compositor's
+  copy of it is done, and its buffer goes back for the next copy only once the
+  screen was drawn from it, so it never shows parts of two frames at once.
+- 9ad1ed8: An extension you uninstall and install again starts off in each profile until you say where to turn it on.
+- 9e97085: A link to another host of a page's own site that no site routes, such as a pinned site's sign-in page, keeps the page in its browser profile.
+- 2af23a9: `browser.pressTarget` presses nothing once the page or iframe its `ref` came from shows another document, and `view.loginForm()` finds no form in another site's frame that has no https address. A script connected through `domicile debug-pipe` can no longer turn off certificate checks.
+- 40a7dab: A `<webview>`'s `favicon` off the web, such as an extension page's, is a PNG `data:` URL, so the shell can draw it.
+- 63f17e3: The engine tells the compositor a buffer is free only once viz's GPU is done reading it, so a copy into it no longer tears the frame viz is drawing.
+- 987c8af: The engine's checks run it on flake.lock's glibc: `.#full` sets `NIX_LD`, and Chromium's nix-shell takes flake.lock's nixpkgs, not the host's flake registry.
+- 9ad1ed8: Looking for a shell's private areas no longer waits forever on a shell that does not answer.
+- 89f0f95: The shell's page stops drawing while every screen is off: its animation frames
+  no longer run, and the engine no longer flips frames to sleeping monitors.
+- 014cd90: An extension you uninstall and install again starts off in your private profile too, even if no private window was open meanwhile. It kept its old switch there.
+- 2af23a9: A page can be dark, go fullscreen or start WebXR in a window another page opened before the shell draws it. Each crashed the engine.
+- 014cd90: A `<webview>` whose own frame a page navigates as it opens stays without its page, and the browser keeps running.
+- e3387a0: The engine no longer loads Chrome's Gemini in Chrome and Contextual Tasks extensions. Each one started a background process of about 30 MiB in every browser profile whenever a page opened, and a desk has neither feature.
+- a77e445: Fingerprinting protection now always changes a canvas a page reads back, however little of it is drawn. Before, it picked pixels from the whole canvas and skipped clear ones, so a mostly clear canvas came back unchanged for about one site in thirty.
+- 2af23a9: An extension's `tabs.captureVisibleTab` fails when the page closes first, instead of never answering. Filling an app's login no longer looks up its made-up address on the network.
+- 82c4a80: A window opening while a DevTools client is auto-attached to new pages no longer stops the engine on `Check failed: zoom`.
+- 9ad1ed8: `domicile open --profile private <url>` right after the desktop starts opens its window once the profile has loaded, instead of freezing the desktop while it loads.
+- 9ad1ed8: An Electron app or its page can no longer crash the desktop with a deeply nested message, an empty cursor, `clearData` of only its cookies or downloads, `setCodeCachePath` on a session in memory, a DevTools answer from a deeply nested page, or a DevTools `Browser` method other than `Browser.getVersion`.
+- 8fa0909: A headless desk's injected pointer lands where the display layout puts it, so a click reaches the right screen when a profile places or scales virtual monitors.
+- 8fa0909: A desk presenter's compositor takes its display's refresh as its vsync interval. A display without presentation feedback, such as a cast's virtual monitor, draws at its own refresh instead of viz's 60 Hz default.
+- 188ac8e: The flake builds `.#domicile` with the scripts the distribution packages use (`distro/binaries.sh`, `distro/build-workspace.sh`, `distro/stage.sh`), and each package's Nix recipe lives beside it. `tools/security-gate/scripts/approve.sh` runs from a checkout without Nix.
+- f9449f1: A keybinding fires from every key that types its keysym, not only the lowest one, so `XF86AudioPlay` also answers a headset's play button, such as AirPods'. `shell_config`'s `keys` maps each keysym to every key it is on, lowest first.
+- adf32ec: Text you copy from a web page keeps its links, tables and formatting when you paste it into another page.
+- a600e5f: An agent's press on a fullscreen button in a window the user is not in is refused instead of crashing the engine.
+- ca4f635: An Electron app's native modules load and run on the engine's program run as Node: it exports Node's API, as Electron's does, and Node's calls into a module pass the official build's cfi-icall.
+- e011b27: An Electron app's page calls, and the results and DevTools events that answer them, go both ways as lines the wire's schema names: the engine reads and writes them with the generated reader and writer, and electron-host's types and parsers for them are generated too. The C++ wire generator carries a JSON object open to any key as a `base::DictValue`.
+- 2af23a9: Pressing the mouse on an app window that goes away at that moment no longer ends the desktop.
+- c441cdf: Bytes an Electron app sends over IPC, or a page sends it, arrive as bytes, so VSCodium's window gets past its splash.
+- 014cd90: A double click on an Electron app's message box answers that box alone. A box lists an `id`, which `browser.answerMessageBox` takes as its last argument.
+- 057f23c: `chrome.debugger` attaches to a desk tab as to a Chrome tab. Chrome's checks
+  walked up into the shell that embeds the tab and refused every one, so Claude
+  in Chrome could not take screenshots, click, type or run script.
+- 0fce31c: A touchscreen that reports only multitouch position axes, as the Fairphone 4's does, is read as a touchscreen, so its touches reach the desk.
+- 014cd90: A shell's page and its workers load only from the shell's own files, the user's files and the origins its `package.json` names in `domicile.origins`. A `<webview>`'s `favicon` is the icon as a `data:` URL.
+- c9c4826: A finished download leaves the desk's downloads once its file is moved, renamed or deleted.
+- 37c5c95: A compositor restarted right after a crash waits for the engine to listen on its broker socket again, instead of sometimes failing to start because it dialed first.
+- 014cd90: The browser keeps running when it cannot listen for a restarted compositor, and tries again each second.
+- 34f4903: An extension's item in a page's context menu runs only while that page is shown, so it never gives the extension access to a page opened after.
+- 2af23a9: An Electron window with Node.js in its page no longer crashes as its preload uses `import()` or `import.meta`, as Signal's does, or as it closes with a file watch open, as Joplin's does.
+- 9ad1ed8: A virtual machine's pointer that is unplugged while a button is held lets go of it.
+- 014cd90: A cast or recording of a browser window goes on when its page goes to another site, and one of a monitor goes on when the monitor wakes or is plugged back in. Both froze on their last picture.
+- 014cd90: A shell focusing one browser window, then another, keeps focus on the second. The engine no longer tells the shell back about the first, late.
+- 1aa43b9: Pages animate at the display's full refresh rate on a GPU without vblank interrupts, such as virtio-gpu or simpledrm.
+- 34f4903: An extension's key pressed in a page runs its command in that page's browser profile, as in Chrome, and the page does not get it. A shell that listens for `extensioncommandpressed` runs it instead.
+- 014cd90: The GPU process keeps its seccomp filter when the graphics driver has threads of its own, as AMD's does.
+- 31a7f8a: A `<webview>`'s tooltip comes only from the frame under the pointer, as in Chrome. Entering a frame no longer shows the iframe element's `title` at a point in the frame's coordinates.
+- f221ee9: Setting a site's permission, to "ask" too, clears Chrome's count of requests left unanswered, so a site that Chrome stopped from asking asks again.
+- 014cd90: An Electron app that hangs no longer fills the desktop's memory with its pages' events: the engine closes its connection, which ends the app, once more than 1 GiB waits for it, and logs why.
+- e8b1947: The latency run counts a commit that came within an eighth of a frame of the key as its answer when the probe pixel changes after it with no commit since. kitty 0.51 answers that fast, and every such round was dropped as moved before the answer.
+- 5788eb0: A frame never begins for a vsync that has not happened yet.
+- 9ad1ed8: A touchpad gesture and an edge swipe at the same time no longer crash the desktop: the second one takes over.
+- 014cd90: A page's favicon that is not a web address is read at up to 128 pixels a side.
+- 24f66a6: Domicile's D-Bus names are under `com.domicile_desktop`: Miracast is `com.domicile_desktop.Miracast1` (was `net.domicile.Miracast1`) and the screen-cast picker is `com.domicile_desktop.ScreenCast` (was `org.domicile.ScreenCast`).
+- 014cd90: `getUserMedia()` with `chromeMediaSource: "desktop"` opens the screen picker only for an Electron app, or for a source the user picked through an extension, as in Chrome. `getDisplayMedia()` is unchanged.
+- 40a7dab: A frame sink not yet under a display no longer logs a begin frame stall at startup. A starved frame sink says when it recovers, and viz says when its begin frame timer ran a second or more late.
+- e687b71: `tabs.detectLanguage`, which Ghostery calls, fails with `not supported on a Domicile desk`.
+- 9ad1ed8: Removing a browser profile from the config closes its windows, extension popups and private pages instead of crashing the desktop, and its private browsing data goes at once.
+- 089b085: Each browser profile has `protections`, all on unless the config turns one off: it blocks third-party cookies, sends Global Privacy Control, and hides the local IP address from WebRTC. Settings › Privacy switches them per profile.
+- d8e9843: The engine is built on Chromium 161.0.8206.0.
+- cc62284: The engine's `presented_timed` callback adds when viz started the draw that showed a window's frame and when its swap ended. `guard-latency` asserts the commit-to-draw time, which leaves out the nested host's own frame.
+- 8c88950: An agent's keys in a browser window type what the desk's keymap says, so its text shows up on a nested desk too.
+- 9e97085: A page's visits and input count toward its site's engagement, as in Chrome's tabs, so Chrome no longer revokes the notification permission of a site you use that notifies often.
+- 014cd90: "Page isn't responding" goes away when you navigate away from the page or its process ends.
+- 9ad1ed8: An extension you uninstall while no private window is open no longer comes back into every profile with the next one.
+- 05b7917: `chrome.debugger` stays attached to a desk tab as the tab navigates. Chrome
+  checks the attach again for the new page before it is the tab's primary one,
+  and that check walked up into the shell and detached the debugger.
+- 7774893: A STUN server that refuses a binding request is logged as a warning, not an error. The engine can now patch deps Chromium checks out on its own, such as WebRTC, from `platform/core/engine/deps/`.
+- 014cd90: You can drag from a page right after an agent clicked in it.
+- 75e8028: The engine's names for what a `<webview>` reports and takes (security levels,
+  crash reasons, page failures, file chooser modes, context menu actions,
+  permissions, prompts, pickers, sign-in steps, dialogs and more) are generated
+  from the SDK's lists, so the two can no longer disagree.
+- 652c81c: An agent's copy in a browser window goes to its own clipboard, so the user's paste never gets it.
+- 2af23a9: An Electron app that asks for a zoom, search, preconnect, input event or
+  partition out of range no longer crashes the engine, and a slow list of cameras
+  is waited on for 2 seconds rather than 10.
+- 8fa0909: A monitor unplugged on a tty leaves the display list before new or changed monitors are added, so the compositor never advertises an output with no name.
+- f1f12a6: An Electron app's permission request handler and downloads go both ways as lines the wire's schema names: the engine reads and writes them with the generated reader and writer, and electron-host's types and parsers for them are generated too.
+- 014cd90: Coming back from another console redraws the whole screen on panels and docks that update only what changed.
+- 014cd90: Browser and app windows say which renderer process their page is in: `pid` on each of `domicile.browser.windows`, and `PID` in `domicile list-windows`.
+- c0ef8aa: An Electron app's menu bar, popup menus and message boxes go to the engine as lines its schema names, so the engine reads them with the generated reader rather than a parser of its own. The wire's C++ generator now declares ahead a struct that a list in it holds, as a menu entry holds its submenu.
+- 2af23a9: A process's `exited` and a watch's `ended` settle after the shell cancels their stream. They stayed pending, and an uncaught error was logged.
+- c9c4826: A download an Electron app places, such as one Claude stages in its own folder, no longer becomes the folder the download picker opens in next.
+- 9ad1ed8: A system call, a portal answer or an extension's menu that nests too deep no longer crashes the desktop, and a call whose text holds half an emoji gets its answer.
+- 2af23a9: Workspace switches take a third of the drawing work on a computer with no GPU.
+- 9ad1ed8: A window that draws faster than the screen no longer keeps stale pixels where a skipped frame changed it.
+- 014cd90: A logout that signals every process at once ends the engine cleanly, so the next login does not count a crash or lose the last page data.
+- 89f0f95: A window whose client declares it opaque (`wl_surface.set_opaque_region`), as
+  terminals do, is drawn opaque though its buffer has alpha, so the page under it
+  is not drawn again each time it changes.
+- 5f2ae3a: `tabs.remove` on a desk resolves once the tab is gone, `tabs.captureVisibleTab` answers for an idle desk tab, and an extension's download with `saveAs: false` saves without asking.
+- a600e5f: Escape takes the shell's page out of fullscreen.
+- 9ad1ed8: A website, a filter list or an extension can no longer crash or stall the desktop with malformed requests, repeated sign-in prompts, endless popups or deeply nested input.
+- 9ad1ed8: A shell survives framing an SVG or XML file of its own and replacing a shader effect the GPU just lost, and an `<app>` given a new `app-id` shows that window even when the one before never connected.
+- 014cd90: An extension from the Web Store that you uninstall while your other browser profiles are still installing it no longer comes back into every profile.
+- 6aff2e6: Clicking while you compose Japanese, Chinese or Korean no longer types the same text again.
+- 014cd90: More popular Electron apps run on the desktop's engine. Preloads get the modules and globals Electron gives them, `webUtils.getPathForFile` and `webFrame.executeJavaScript`; a page with Node gets `shell`, `clipboard` and its session's preloads; `webSecurity: false` and a page's reads from files work as in Electron; IPC carries what a structured clone does; a message box can show before any window; a page's web notifications show; and known apps' schemes register from the first start.
+- 33ff97a: Screenshots and screen casts of a browser window on another workspace work. Manganese lays a captured window on a workspace no screen shows out under the wallpaper, as it lays a captured tab out under the tab in front of it, so its page keeps drawing. An agent's `devtools` `Page.captureScreenshot` lists its window as captured until it answers, in place of being refused for a window nobody draws, and the MCP server's `browser_screenshot` takes a window on another workspace.
+- 190abc2: A two-finger scroll on a tty moves a page, and flicks it, as far and as fast as Chrome on Wayland.
+- ed82ea5: A shader effect's arrays reach it while its filter animates on the compositor. The engine kept each `update` made during such an animation from the compositor until something else changed, so the example shell's cloth close effect only faded.
+- c7fa4cb: Apps and games hear every mouse button, so you can aim with one and fire with another, and a button no longer sticks.
+- 5bd6da6: A page the shell loads before the compositor's browser profiles reach the engine is blocked as any other: its requests wait for the config's block lists.
+- 014cd90: A screen cast or recording goes on when the desktop falls back to drawing without the GPU, instead of stopping dead or taking the desktop down with it.
+- 04e0e64: An Electron app's protocol handlers and `session.webRequest` listeners go both ways as lines the wire's schema names: the engine reads and writes them with the generated reader and writer, and electron-host's types and parsers for them are generated too. A protocol answer the schema refuses still fails the page's request it names.
+- 0fce31c: An Electron app hears when its page takes or loses the keyboard, so `BrowserWindow.isFocused()` holds, `focus` and `blur` fire, and Claude Desktop no longer takes its tab back after the user picks another.
+- 24a90e5: A window the page does not draw, such as a background tab, keeps its frame rate while a cast shows it. Viz throttled its undrawn frames to a second apart.
+- 014cd90: An Electron app that streams a file or video to its page through its own protocol sends it as fast as the page reads it, and stops when the page leaves. It used to send everything at once, which the engine kept in memory, and went on after the page left.
+
 ## 0.4.0
 
 ### Minor Changes

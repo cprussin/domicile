@@ -1,5 +1,372 @@
 # @domicile-desktop/app-settings
 
+## 0.3.0
+
+### Minor Changes
+
+- 87c2610: A new person's first login opens setup, which asks for the keyboard, the look,
+  another browser's history and when to lock, a question at a time.
+  `domicile://settings/setup` opens it again. A shell that lists a `tour` command
+  gets it sent at the end.
+- 37e5470: Settings, under **Privacy**, lists the parts of sites you hid, each with **Show again**.
+- 9f34661: Settings changes a config it cannot write until the desktop restarts or the file changes that setting, marking each change with Reset. The compositor holds the changes: `set_config_override`, `reset_config_overrides` and `config_overrides` on the control socket.
+- e3d7275: `onPage("displays", …)` in a shell's options shows an option or a group on that
+  page of Settings. Manganese's are now on Appearance, Displays and Keyboard;
+  options that name no page stay on Desktop options.
+- 343876f: The engine blocks ads and trackers in every website's page, with adblock-rust and the config's `browser.block_lists` (EasyList, EasyPrivacy and uBlock Origin's filters unless set) plus the user's `browser.block_rules`. Each profile's `protections.block_ads_and_trackers` is `standard`, which blocks other sites' ads and trackers, `strict`, which blocks a site's own too and is a private profile's default, or `off`. Settings › Privacy chooses it per profile.
+- 286de9e: Settings › Privacy lists the sites whose protections the shield changed in the chosen profile, with **Turn back on** or **Remove** for each. The engine's command socket lists and sets them with `site_privacy` and `set_site_privacy`.
+- ac8e8ca: Settings lists the installed icon and pointer themes, and sets
+  `theme.font_name` and `theme.monospace_font_name`. `domicile-app-host` answers
+  `themes` with what is installed.
+- fc566f5: The engine hides cookie banners and blocks the scripts that show them, with the config's new `browser.cookie_banner_lists` (the EasyList Cookie List and uBlock Origin's cookie notices unless set), in each profile whose new `protections.hide_cookie_banners` is on, which it is unless set. A shield turns it on or off for a site or a window as `hideCookieBanners`, and Settings › Privacy has a switch for it.
+- 55d3d53: Each protection beside a page's ad blocking, hiding device details and removing tracking from links, turns on or off for the page's site or its window with a `<webview>`'s `setPrivacyProtection(name, on, "site" | "window")`, and reads back with `privacyProtections()` and `privacyProtectionsSetFor()`; every protection is off where ad blocking is. The engine's `site_privacy` lists a site's protections beside its mode and `set_site_privacy` takes `protections`, and Settings' Sites you changed lists and clears them.
+- bd6ceb4: The engine hides the device's details from pages, as Brave farbles them: a
+  canvas's exported pixels, what an `OfflineAudioContext` renders and
+  `navigator.hardwareConcurrency` come out a little off, the same way for one
+  site all session and differently for each site and each start. Off reads the
+  truth. Each profile's new `protections.hide_device_details`, on unless set
+  `false`, turns it off, and Settings › Privacy has its switch, "Hide your
+  device's details".
+- cf03845: A config that sets no keyboard layout types on the one the computer was set up with (`localectl`), on the lock screen too, instead of `us`. Settings › Keyboard shows it.
+- b24d698: Settings lists its pages in groups and searches them: `/` or Ctrl+F finds a
+  page, a setting or an option the shell declares, and opens it with its row
+  marked.
+  
+  - Apps holds startup commands, what the launcher's search leaves out, and what
+    apps may do. Advanced holds logs, the config and the shell as code. Site
+    permissions and Site data open from Privacy, and the shell's options from
+    Appearance. The old pages' addresses, such as `domicile-settings startup`,
+    open the page that holds them.
+  - In a narrow window the list and the page take turns.
+  - The component library adds `RowGroup`, a raised group of rows under a
+    heading, and the color tokens `page` and `raised`.
+  - Focus stays in the window as pages open and close, and Escape then Tab
+    leaves the code editor. `Tabs` takes a `label`, its tab bar's name.
+- 714f710: Settings draws each display profile's monitors as they sit on the desktop, to
+  drag into place or move with the arrow keys. A new profile starts with the
+  monitors plugged in. `which_monitors` answers each monitor's `mode`.
+- 2f57127: Settings › Keyboard lists every shortcut on the desktop: the shell's in every mode with what each does, extensions' commands and the ones apps bind through the GlobalShortcuts portal. Search by words or keys. Keys two things want are flagged on both.
+- e8f1f41: Extensions are switched on per profile. The Settings app's Extensions page has no switch: it shows the profiles each extension is on in, with **Choose profiles**, shows its settings while it is off, and asks which profiles a folder just loaded goes on in. The tray's menu switches an extension the config lists by a temporary change of the profile's list, until the desktop restarts. The Profiles page does the same on a read-only config, and on one it writes changes the file's list in one click; either way it shows "Changed from your config" with Reset. The SDK drops `extensions.setEnabled`; `browser.setExtensionEnabled` switches through the config where the config sets it, and `browser.changedExtensions` and `browser.resetExtension` show and end those changes.
+- bb1ebae: Settings and History follow the token overrides in the config's
+  `shell_options.theme`, live. The compositor serves them to apps as
+  `com.domicile_desktop.appearance`'s `theme-overrides` in its Settings portal.
+  An app module applies them with `followPortalTheme` from
+  `@domicile-desktop/sdk-component-library/portal-theme`, or reads them with
+  `watchPortalTheme` from `@domicile-desktop/sdk/portal-theme`.
+- c76af17: The engine takes the tracking out of a link from one site to another: in
+  Standard, click ids such as `fbclid`, `gclid` and `msclkid` (Brave's list);
+  in Strict, the `utm_` campaign parameters too. Off keeps everything. Each
+  profile's new `protections.remove_tracking_from_links`, on unless set
+  `false`, turns it off, and Settings › Privacy has its switch.
+- 014cd90: Change the keys of an extension's commands, or clear them, in Settings › Extensions or with the config's `extensions.settings.<id>.commands`: keys by command name, in Chrome's spelling such as `Ctrl+Shift+K`, or `""` for none. Keys the desktop or another command holds are refused, and the command says who has them.
+- c6b991f: Settings has a Touchpad & mouse page for `input.touchpad`, `input.mouse`,
+  `theme.cursor_size` and `theme.cursor_hide_when_typing`.
+- 014cd90: Settings lists Chromium's flags, with a search, and changes the ones that are
+  safe to change here. A locked flag says why, and the engine refuses to set it.
+  
+  - **Restart browser** restarts only the engine, so apps stay open.
+  - An engine that keeps failing with flags chosen starts without them.
+  - The control socket takes `engine_flags`, `set_engine_flag`,
+    `reset_engine_flags` and `restart_engine`.
+- d984e8c: The engine blocks a website page's popups in each profile whose new `protections.block_popups` is on, which it is unless set: a window opened without a click, one the lists' `$popup` rules name, an opener leaving for an ad the lists' `$popunder` rules name, and a hidden page leaving for another site right after it opened a window. A `<webview>` lists them with `blockedPopups()` and opens one after all with `openBlockedPopup(id)`, and a shield turns it on or off for a site or a window as `blockPopups`. Manganese shows "Popup blocked" beside the shield, with each one to open and "Always allow on this site", and Settings › Privacy has a switch for it.
+
+### Patch Changes
+
+- 894d8e4: `SearchField` searches the page or list it heads: full size, with `/` and Ctrl+F when it is the window's own. Settings, History and Scanner use it, so their searches are full height instead of cramped.
+- 20fe2b7: Settings and History follow the desktop's accent color, contrast and reduced motion, live. An app module does the same with `followPortalAppearance` from `@domicile-desktop/sdk-component-library/portal-appearance`, which replaces `followReducedMotion`, or reads the values with `watchPortalAppearance` from `@domicile-desktop/sdk/portal-appearance`.
+- fc2c072: After renaming a display profile or keymap in Settings, Tab goes on to the next
+  field, and a click on another control takes the first time.
+- a9c7418: A site added on the Profiles page keeps its path's capitals, which the browser matches, and goes to a profile it can open in after the default one changes.
+- f5eb2a5: The agent dialog's "Entire desktop" is now **Full control**. While it is
+  picked, a red warning says it hands the agent the computer, and the button
+  reads **Give full control**. The bar, the capturing list and Settings › Agents
+  say "full control" too.
+- 564c964: Settings:
+  
+  - A change on Profiles or Privacy writes only what it changes, so scriptlets a config turned off stay off, and the default filter lists stay the desktop's.
+  - A temporary change to the pointer theme of one mode is marked on its row, with **Reset**.
+  - Appearance leaves the pointer's temporary changes to Touchpad & mouse.
+  - The code editor shows the file's new text after an edit that was undone.
+  - A monitor plugged in while Displays is open is in the next new profile.
+- 7a54c77: Ctrl and a letter in browser windows, History, Settings, Scanner, lists and the screenshot dialog works on a keyboard layout without Latin letters, by the key's place on a US keyboard. `shortcutKey` in `@domicile-desktop/sdk/shortcut-key` does the same for a shell's own shortcuts.
+- 1bc9a96: An extension's lines on the Extensions page are spaced apart rather than ruled, so its profiles no longer sit against a line. `SettingRow` takes `divided={false}` for a row in a list that spaces its rows itself.
+- 9045d2a: `shellBuild` moved from `@domicile-desktop/component-library/vite-shell` to the
+  new `@domicile-desktop/sdk-vite` package, so the component library holds only
+  UI. The shells, apps and builder import it from there, and `shell-simple` uses
+  it instead of its own copy of the CSS plugin.
+- 0f3235c: Settings can remove a monitor, display, profile or keymap when it can't change the config file.
+- 014cd90: A shell can hide a part of a site for good: `view.hideElement(selector, name)` hides what a CSS selector matches on every page of the site, `hiddenElements()` lists what is hidden and `showElement(selector)` shows it again. The engine's `site_privacy` lists each site's hidden parts and `set_site_privacy` takes `show`.
+- a05d614: - A change to the config builds on the one before it, saved or not, so two quick changes both reach the file. A change the desktop refuses goes back to what the file has.
+  - The app stays up while the desktop has yet to end a temporary change that no longer fits the file.
+  - **Remove site** removes the settings the site has when it is pressed, and lists what is left if the desktop refuses some.
+  - Rows on the Shell and Keyboard pages say when a temporary change differs from the config, with **Reset**.
+  - The code editor keeps what is typed during a save, and its warning of an edit made elsewhere across tabs.
+- 55763ff: In Settings, a second display you describe yourself lands beside the first, instead of being refused.
+- 6142881: Site permissions names a site served over `http` by its whole address, apart from the `https` one.
+- e6e624b: Easier to read and to press. A new `dangerFill` token colors `danger` buttons, the same red in both themes and dark enough for white text, and `warning` is a step darker in light mode. The default browser profile is a darker teal, `#0f766e`. A tab strip's buttons are 24px square instead of 20px.
+- 79d8d48: `idle.ignore_pointer_motion` blanks and locks whether or not the pointer moves: its motion holds off neither timeout and lights no dark screen. Keys, touches, clicks and scrolling still do. For a mouse that reports motion by itself. The engine says whether each input was a key, a touch, pointer motion or another use of the pointer, and reports the rest however much the pointer moves.
+- 71aa7cc: `@domicile-desktop/react` is `@domicile-desktop/sdk-react` and
+  `@domicile-desktop/component-library` is
+  `@domicile-desktop/sdk-component-library`: import and depend on them by those
+  names. The SDK's directory is `platform/sdk/core`, and `electron-host`'s package is
+  `@domicile-desktop/app-host-electron`.
+- 88a71a0: A disabled `Switch` fades, flattens its knob and grays its label, so it can't pass for a live one. Settings marks a page locked by a read-only config with a lock and plainer copy.
+- 2b62924: Settings' hints say what each setting does in plainer words.
+- d529513: A `theme` option overrides a shell's Panda tokens at run time:
+  `option.theme` in the SDK, `applyThemeOverrides` in the component library,
+  and `runManganese({ theme })` and `shell_options.theme` in manganese. The host
+  checks `theme` values the Settings app writes, and the Settings app shows a
+  `theme` option as set in the config file.
+- 71f49be: Settings' sites, site data, cameras and microphones follow what changes in other windows, once you come back to it.
+- 8393b21: Settings opens on a config module that did not evaluate, and says it has a mistake.
+- a584760: The config reads its theme and display rotations as the wire's own `Theme` and `DisplayTransform`, so the two cannot drift. In `@domicile-desktop/sdk/config`, `ThemeMode` is now `Theme` and `Transform` is now `DisplayTransform`, and `@domicile-desktop/sdk/config-schema`'s `themeModeSchema` and `transformSchema` are now `themeSchema` and `displayTransformSchema`.
+- fc2c072: Settings names two monitors of a model that report no serial number by their display names in a profile. It wrote the same panel name for both, which the desktop refuses.
+- a05d614: - An edit to the file a linked config or shell leads to shows in Settings, also after the link changes.
+  - The desktop reloads its config when the file a linked config leads to is edited.
+  - An open folder picker or a log export holds up no other request to `domicile-app-host`.
+  - Two quick temporary changes to one list both stay, and a field whose change is refused goes back to its value.
+  - The code editor in Advanced keeps unsaved text while another page is shown.
+  - **Add a site** takes http for `localhost` and other loopback addresses that name no scheme.
+  - An extension that one profile refuses to turn on shows the profiles it did go on in.
+  - A failure to read agents on the web is said once until it works again.
+- f7fad63: Setup at a first login closes once another browser's history has come over, instead of ending the import.
+- fc2c072: A layout typed on Settings' Keyboard page leaves out the last layout's variant,
+  which kept the desktop on the old layout.
+- 55763ff: Search in Settings finds every setting, such as Print, Play sound and Remove tracking from links.
+- 217f82f: A temporary change of ad blocking on the Privacy page says so on its row, with Reset.
+- 089b085: Each browser profile has `protections`, all on unless the config turns one off: it blocks third-party cookies, sends Global Privacy Control, and hides the local IP address from WebRTC. Settings › Privacy switches them per profile.
+- fc2c072: Scaling, rotating or switching a monitor on or off in Settings keeps a profile's monitors touching. The others stayed where they were, which left a gap the pointer couldn't cross, or laid one monitor over another.
+- 75a1ab0: - A startup command keeps a backslash in double quotes that escapes nothing, as a shell does.
+  - A color is saved as its picker closes, not once the focus leaves it.
+  - Changing a setting leaves the config file's keys in order.
+- 3d00b21: `domicile-settings <page>` and `domicile open domicile://settings/<page>` take every page's title in kebab case, such as `touchpad-and-mouse` and `power-and-lock`.
+- 35faa36: Settings and Scanner line up: even gaps around rows in a card, fields as wide as their row, no cut off night light schedule, seconds named beside their fields, and quieter secondary text where it wasn't.
+- f07fb2d: Settings no longer loads a built shell, such as Manganese's 7 MB bundle, on every change. It took seconds and hundreds of MB.
+- Updated dependencies [894d8e4]
+- Updated dependencies [90e1c93]
+- Updated dependencies [8fa0909]
+- Updated dependencies [785ce77]
+- Updated dependencies [cc0a855]
+- Updated dependencies [8635664]
+- Updated dependencies [f934fff]
+- Updated dependencies [20fe2b7]
+- Updated dependencies [395b9ed]
+- Updated dependencies [83d6c24]
+- Updated dependencies [8530c04]
+- Updated dependencies [0ba7b37]
+- Updated dependencies [c281842]
+- Updated dependencies [3d00b21]
+- Updated dependencies [99a0851]
+- Updated dependencies [c0d8052]
+- Updated dependencies [2243710]
+- Updated dependencies [014cd90]
+- Updated dependencies [0f3235c]
+- Updated dependencies [50db8f5]
+- Updated dependencies [3838b39]
+- Updated dependencies [6f8fea2]
+- Updated dependencies [8de878a]
+- Updated dependencies [e1b32d7]
+- Updated dependencies [2a2328a]
+- Updated dependencies [3415e55]
+- Updated dependencies [7a54c77]
+- Updated dependencies [3e5e3ff]
+- Updated dependencies [0034f1d]
+- Updated dependencies [a2bf607]
+- Updated dependencies [f10bcbf]
+- Updated dependencies [64647b2]
+- Updated dependencies [0317ce5]
+- Updated dependencies [abaae39]
+- Updated dependencies [0bd9078]
+- Updated dependencies [4521f7e]
+- Updated dependencies [a600e5f]
+- Updated dependencies [9045d2a]
+- Updated dependencies [bf2bb87]
+- Updated dependencies [aee310e]
+- Updated dependencies [0a21903]
+- Updated dependencies [836230d]
+- Updated dependencies [014cd90]
+- Updated dependencies [014cd90]
+- Updated dependencies [2285afe]
+- Updated dependencies [014cd90]
+- Updated dependencies [8231489]
+- Updated dependencies [3cc9d3d]
+- Updated dependencies [ebfa98f]
+- Updated dependencies [b9abd20]
+- Updated dependencies [e3d7275]
+- Updated dependencies [6980188]
+- Updated dependencies [014cd90]
+- Updated dependencies [e8f1f41]
+- Updated dependencies [e33f628]
+- Updated dependencies [343876f]
+- Updated dependencies [b2984a2]
+- Updated dependencies [dde534b]
+- Updated dependencies [b34ed91]
+- Updated dependencies [0e17f91]
+- Updated dependencies [e17a093]
+- Updated dependencies [77ad5ec]
+- Updated dependencies [330a48e]
+- Updated dependencies [f9a241c]
+- Updated dependencies [b877231]
+- Updated dependencies [4809bee]
+- Updated dependencies [e6e624b]
+- Updated dependencies [96b06ae]
+- Updated dependencies [0f3235c]
+- Updated dependencies [2af23a9]
+- Updated dependencies [c9c4826]
+- Updated dependencies [79d8d48]
+- Updated dependencies [87eba5d]
+- Updated dependencies [2c43780]
+- Updated dependencies [aecbd9d]
+- Updated dependencies [7867395]
+- Updated dependencies [965e277]
+- Updated dependencies [ec55770]
+- Updated dependencies [56c09d7]
+- Updated dependencies [3e5a295]
+- Updated dependencies [cc64389]
+- Updated dependencies [9e97085]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [7244252]
+- Updated dependencies [71aa7cc]
+- Updated dependencies [cb357cb]
+- Updated dependencies [0e521a4]
+- Updated dependencies [2759ed8]
+- Updated dependencies [9b98109]
+- Updated dependencies [2af23a9]
+- Updated dependencies [ac8e8ca]
+- Updated dependencies [1726356]
+- Updated dependencies [aaea8da]
+- Updated dependencies [a64fb76]
+- Updated dependencies [50b429c]
+- Updated dependencies [fc566f5]
+- Updated dependencies [7ec5e72]
+- Updated dependencies [a1ac5d9]
+- Updated dependencies [9e97085]
+- Updated dependencies [88a71a0]
+- Updated dependencies [ee26dd2]
+- Updated dependencies [f934fff]
+- Updated dependencies [02e8509]
+- Updated dependencies [d529513]
+- Updated dependencies [b166eff]
+- Updated dependencies [564c964]
+- Updated dependencies [be671b8]
+- Updated dependencies [5360822]
+- Updated dependencies [432551b]
+- Updated dependencies [8fa0909]
+- Updated dependencies [9e7b2b6]
+- Updated dependencies [dd18fa8]
+- Updated dependencies [8fa0909]
+- Updated dependencies [33bb81c]
+- Updated dependencies [d1cd0a1]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [7e55522]
+- Updated dependencies [28da570]
+- Updated dependencies [962d6ae]
+- Updated dependencies [8fa0909]
+- Updated dependencies [9d95c3f]
+- Updated dependencies [55d3d53]
+- Updated dependencies [525150c]
+- Updated dependencies [2af23a9]
+- Updated dependencies [bd6ceb4]
+- Updated dependencies [a584760]
+- Updated dependencies [7a54c77]
+- Updated dependencies [fb2d9c3]
+- Updated dependencies [014cd90]
+- Updated dependencies [dfd68de]
+- Updated dependencies [0dce021]
+- Updated dependencies [b24d698]
+- Updated dependencies [714f710]
+- Updated dependencies [b61deb5]
+- Updated dependencies [851be50]
+- Updated dependencies [28da570]
+- Updated dependencies [db55f37]
+- Updated dependencies [cd7e775]
+- Updated dependencies [2af23a9]
+- Updated dependencies [40a7dab]
+- Updated dependencies [082ddd7]
+- Updated dependencies [4521f7e]
+- Updated dependencies [90e1c93]
+- Updated dependencies [fc08728]
+- Updated dependencies [2af23a9]
+- Updated dependencies [b204582]
+- Updated dependencies [0966517]
+- Updated dependencies [4d479d1]
+- Updated dependencies [014cd90]
+- Updated dependencies [8fa0909]
+- Updated dependencies [f934fff]
+- Updated dependencies [c62c1b2]
+- Updated dependencies [e8f1f41]
+- Updated dependencies [d9a6e1e]
+- Updated dependencies [7710982]
+- Updated dependencies [b977b8a]
+- Updated dependencies [c7b527c]
+- Updated dependencies [59fc4d9]
+- Updated dependencies [f934fff]
+- Updated dependencies [1fce39d]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [4c5811c]
+- Updated dependencies [e011b27]
+- Updated dependencies [12b97e0]
+- Updated dependencies [dc1279f]
+- Updated dependencies [68fe399]
+- Updated dependencies [014cd90]
+- Updated dependencies [014cd90]
+- Updated dependencies [34f4903]
+- Updated dependencies [d1859af]
+- Updated dependencies [014cd90]
+- Updated dependencies [dfd68de]
+- Updated dependencies [a5ed5c5]
+- Updated dependencies [44f5935]
+- Updated dependencies [8ab0523]
+- Updated dependencies [91fdd54]
+- Updated dependencies [8b4741d]
+- Updated dependencies [86b0209]
+- Updated dependencies [00a880a]
+- Updated dependencies [0e036c0]
+- Updated dependencies [80db3ab]
+- Updated dependencies [cf5415d]
+- Updated dependencies [014cd90]
+- Updated dependencies [bb1ebae]
+- Updated dependencies [e53c8f2]
+- Updated dependencies [c76af17]
+- Updated dependencies [014cd90]
+- Updated dependencies [78733ca]
+- Updated dependencies [24f66a6]
+- Updated dependencies [6eaa778]
+- Updated dependencies [bf4e447]
+- Updated dependencies [089b085]
+- Updated dependencies [d1cd0a1]
+- Updated dependencies [afdb44a]
+- Updated dependencies [76a52f9]
+- Updated dependencies [a2ee0c9]
+- Updated dependencies [9032149]
+- Updated dependencies [8fa0909]
+- Updated dependencies [75e8028]
+- Updated dependencies [492ef41]
+- Updated dependencies [0bf1cdc]
+- Updated dependencies [014cd90]
+- Updated dependencies [ada1d03]
+- Updated dependencies [2ac436e]
+- Updated dependencies [5aa6c72]
+- Updated dependencies [014cd90]
+- Updated dependencies [786360e]
+- Updated dependencies [c0ef8aa]
+- Updated dependencies [2af23a9]
+- Updated dependencies [3cc9d3d]
+- Updated dependencies [d984e8c]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [aef2cec]
+- Updated dependencies [35faa36]
+- Updated dependencies [6a51ea9]
+- Updated dependencies [737071c]
+- Updated dependencies [9c59e57]
+- Updated dependencies [c7b527c]
+- Updated dependencies [27db304]
+- Updated dependencies [7839ab1]
+  - @domicile-desktop/sdk-component-library@3.0.0
+  - @domicile-desktop/sdk@4.0.0
+  - @domicile-desktop/sdk-react@1.0.0
+  - @domicile-desktop/app-host-client@0.1.0
+
 ## 0.2.0
 
 ### Minor Changes

@@ -1,5 +1,15 @@
 # @domicile-desktop/dev-shell
 
+## 0.0.4
+
+### Patch Changes
+
+- 1df1e0c: A release run again after a stopped upload lists the new version in the pacman repository, and a package that could not be copied stops it. `distro/binaries.sh` and `dev-shell` use the programs they just built when Cargo's configuration names another target directory, and `dev-shell` told to stop during its build starts no desktop.
+- 9045d2a: `shellBuild` moved from `@domicile-desktop/component-library/vite-shell` to the
+  new `@domicile-desktop/sdk-vite` package, so the component library holds only
+  UI. The shells, apps and builder import it from there, and `shell-simple` uses
+  it instead of its own copy of the CSS plugin.
+
 ## 0.0.3
 
 ### Patch Changes

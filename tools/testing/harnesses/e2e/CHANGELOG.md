@@ -1,5 +1,187 @@
 # @domicile-desktop/test-harness-e2e
 
+## 0.1.1
+
+### Patch Changes
+
+- 014cd90: A page no longer lists a cast's sound as a microphone, "Screen cast sound", which a call could switch to when a share started, muting the person sharing.
+- 2a2328a: A shell command that acts on a window takes `--window <id>` after its first word (`domicile send-shell move --window <id> right`) and runs on that window, not the user's focus, and an agent's `send_shell` takes one for a window its seat holds, so an agent can move its own window to another workspace. A shell marks such commands `window: true` in `bindKeys`' `commands`, and `onCommand` gets the window as its second argument.
+- 9f34661: Settings changes a config it cannot write until the desktop restarts or the file changes that setting, marking each change with Reset. The compositor holds the changes: `set_config_override`, `reset_config_overrides` and `config_overrides` on the control socket.
+- ebfa98f: A shell command an agent sends names the agent's seat (`onCommand(args, window, agent)`), and `ShellCommandHelp.agent` marks a command an agent runs on its own desk. In manganese, an agent's `workspace <name>` makes that workspace the agent's own: every window it opens opens there, and no screen changes.
+- 0e17f91: An agent asks the user for a window they are using with `ask_for_window`, and the shell hands it over or says not now.
+- aecbd9d: `domicile completions` asks the shell for placeholders only it knows: `bindKeys` takes `onComplete(args)`, which returns the words that can follow. Manganese completes its workspace names after `workspace` and `move container to workspace`.
+- 71aa7cc: `@domicile-desktop/react` is `@domicile-desktop/sdk-react` and
+  `@domicile-desktop/component-library` is
+  `@domicile-desktop/sdk-component-library`: import and depend on them by those
+  names. The SDK's directory is `platform/sdk/core`, and `electron-host`'s package is
+  `@domicile-desktop/app-host-electron`.
+- 8fa0909: A shell can be the desk's on-screen keyboard. `keyboard.screen()` makes the page the seat's input method and tells it the focused editor's purpose and text; `keyboard.typeOnScreen()` commits text into it, and `keyboard.tapOnScreen()` taps a named key.
+- ff8cb3b: Num Lock works in web pages and the desktop's own text fields when you log in to Domicile directly, so the number pad types digits.
+- bd6ceb4: The engine hides the device's details from pages, as Brave farbles them: a
+  canvas's exported pixels, what an `OfflineAudioContext` renders and
+  `navigator.hardwareConcurrency` come out a little off, the same way for one
+  site all session and differently for each site and each start. Off reads the
+  truth. Each profile's new `protections.hide_device_details`, on unless set
+  `false`, turns it off, and Settings › Privacy has its switch, "Hide your
+  device's details".
+- 0f3235c: An engine or compositor that exits or stalls while replacing one that crashed is stopped and replaced in turn, under the part still running. Its exit no longer fails every later attempt, which ended the whole desktop.
+- f9449f1: A keybinding fires from every key that types its keysym, not only the lowest one, so `XF86AudioPlay` also answers a headset's play button, such as AirPods'. `shell_config`'s `keys` maps each keysym to every key it is on, lowest first.
+- 6dd0c95: `@domicile-desktop/sdk/system-message` exports the schemas of the compositor's answers to system calls (`systemReplySchema`, `systemEventSchema`, `systemEndSchema`). The e2e harness takes them from there instead of keeping its own copy, which had fallen behind: it now reads `real_path`, a cast's `preview` frame, `sent` output and the `agents` reply.
+- c76af17: The engine takes the tracking out of a link from one site to another: in
+  Standard, click ids such as `fbclid`, `gclid` and `msclkid` (Brave's list);
+  in Strict, the `utm_` campaign parameters too. Off keeps everything. Each
+  profile's new `protections.remove_tracking_from_links`, on unless set
+  `false`, turns it off, and Settings › Privacy has its switch.
+- 5a7ecfa: - Saving a config module no longer replaces the shell you put on with `domicile dev` or `domicile load-shell`.
+  - A `domicile.ts` config with settings and no `Shell` starts on manganese, instead of on an error page.
+- d984e8c: The engine blocks a website page's popups in each profile whose new `protections.block_popups` is on, which it is unless set: a window opened without a click, one the lists' `$popup` rules name, an opener leaving for an ad the lists' `$popunder` rules name, and a hidden page leaving for another site right after it opened a window. A `<webview>` lists them with `blockedPopups()` and opens one after all with `openBlockedPopup(id)`, and a shield turns it on or off for a site or a window as `blockPopups`. Manganese shows "Popup blocked" beside the shield, with each one to open and "Always allow on this site", and Settings › Privacy has a switch for it.
+- e1b32d7: An e2e check that finds a compositor it started gone says how it ended, by its exit status or the signal that killed it, and shows the last lines of the log a script names in `COMPOSITOR_LOG`.
+- Updated dependencies [90e1c93]
+- Updated dependencies [8fa0909]
+- Updated dependencies [785ce77]
+- Updated dependencies [cc0a855]
+- Updated dependencies [8635664]
+- Updated dependencies [20fe2b7]
+- Updated dependencies [395b9ed]
+- Updated dependencies [83d6c24]
+- Updated dependencies [c281842]
+- Updated dependencies [3d00b21]
+- Updated dependencies [c0d8052]
+- Updated dependencies [2243710]
+- Updated dependencies [014cd90]
+- Updated dependencies [3838b39]
+- Updated dependencies [8de878a]
+- Updated dependencies [e1b32d7]
+- Updated dependencies [2a2328a]
+- Updated dependencies [3415e55]
+- Updated dependencies [7a54c77]
+- Updated dependencies [3e5e3ff]
+- Updated dependencies [f10bcbf]
+- Updated dependencies [0317ce5]
+- Updated dependencies [abaae39]
+- Updated dependencies [4521f7e]
+- Updated dependencies [a600e5f]
+- Updated dependencies [bf2bb87]
+- Updated dependencies [0a21903]
+- Updated dependencies [836230d]
+- Updated dependencies [014cd90]
+- Updated dependencies [014cd90]
+- Updated dependencies [2285afe]
+- Updated dependencies [014cd90]
+- Updated dependencies [3cc9d3d]
+- Updated dependencies [ebfa98f]
+- Updated dependencies [e3d7275]
+- Updated dependencies [014cd90]
+- Updated dependencies [e8f1f41]
+- Updated dependencies [343876f]
+- Updated dependencies [b34ed91]
+- Updated dependencies [0e17f91]
+- Updated dependencies [330a48e]
+- Updated dependencies [f9a241c]
+- Updated dependencies [4809bee]
+- Updated dependencies [e6e624b]
+- Updated dependencies [96b06ae]
+- Updated dependencies [0f3235c]
+- Updated dependencies [2af23a9]
+- Updated dependencies [c9c4826]
+- Updated dependencies [79d8d48]
+- Updated dependencies [2c43780]
+- Updated dependencies [aecbd9d]
+- Updated dependencies [7867395]
+- Updated dependencies [965e277]
+- Updated dependencies [ec55770]
+- Updated dependencies [56c09d7]
+- Updated dependencies [3e5a295]
+- Updated dependencies [71aa7cc]
+- Updated dependencies [cb357cb]
+- Updated dependencies [0e521a4]
+- Updated dependencies [2759ed8]
+- Updated dependencies [2af23a9]
+- Updated dependencies [1726356]
+- Updated dependencies [aaea8da]
+- Updated dependencies [fc566f5]
+- Updated dependencies [a1ac5d9]
+- Updated dependencies [9e97085]
+- Updated dependencies [ee26dd2]
+- Updated dependencies [d529513]
+- Updated dependencies [b166eff]
+- Updated dependencies [be671b8]
+- Updated dependencies [5360822]
+- Updated dependencies [432551b]
+- Updated dependencies [8fa0909]
+- Updated dependencies [9e7b2b6]
+- Updated dependencies [8fa0909]
+- Updated dependencies [d1cd0a1]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [7e55522]
+- Updated dependencies [28da570]
+- Updated dependencies [962d6ae]
+- Updated dependencies [8fa0909]
+- Updated dependencies [55d3d53]
+- Updated dependencies [2af23a9]
+- Updated dependencies [bd6ceb4]
+- Updated dependencies [a584760]
+- Updated dependencies [7a54c77]
+- Updated dependencies [014cd90]
+- Updated dependencies [dfd68de]
+- Updated dependencies [0dce021]
+- Updated dependencies [b61deb5]
+- Updated dependencies [851be50]
+- Updated dependencies [28da570]
+- Updated dependencies [cd7e775]
+- Updated dependencies [2af23a9]
+- Updated dependencies [40a7dab]
+- Updated dependencies [082ddd7]
+- Updated dependencies [90e1c93]
+- Updated dependencies [2af23a9]
+- Updated dependencies [b204582]
+- Updated dependencies [014cd90]
+- Updated dependencies [8fa0909]
+- Updated dependencies [c62c1b2]
+- Updated dependencies [e8f1f41]
+- Updated dependencies [b977b8a]
+- Updated dependencies [59fc4d9]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [4c5811c]
+- Updated dependencies [e011b27]
+- Updated dependencies [12b97e0]
+- Updated dependencies [68fe399]
+- Updated dependencies [014cd90]
+- Updated dependencies [014cd90]
+- Updated dependencies [34f4903]
+- Updated dependencies [d1859af]
+- Updated dependencies [014cd90]
+- Updated dependencies [dfd68de]
+- Updated dependencies [a5ed5c5]
+- Updated dependencies [44f5935]
+- Updated dependencies [91fdd54]
+- Updated dependencies [86b0209]
+- Updated dependencies [00a880a]
+- Updated dependencies [0e036c0]
+- Updated dependencies [80db3ab]
+- Updated dependencies [bb1ebae]
+- Updated dependencies [c76af17]
+- Updated dependencies [014cd90]
+- Updated dependencies [78733ca]
+- Updated dependencies [24f66a6]
+- Updated dependencies [089b085]
+- Updated dependencies [76a52f9]
+- Updated dependencies [a2ee0c9]
+- Updated dependencies [8fa0909]
+- Updated dependencies [75e8028]
+- Updated dependencies [ada1d03]
+- Updated dependencies [5aa6c72]
+- Updated dependencies [014cd90]
+- Updated dependencies [786360e]
+- Updated dependencies [c0ef8aa]
+- Updated dependencies [2af23a9]
+- Updated dependencies [d984e8c]
+- Updated dependencies [6dd0c95]
+- Updated dependencies [737071c]
+- Updated dependencies [c7b527c]
+- Updated dependencies [7839ab1]
+  - @domicile-desktop/sdk@4.0.0
+
 ## 0.1.0
 
 ### Minor Changes
