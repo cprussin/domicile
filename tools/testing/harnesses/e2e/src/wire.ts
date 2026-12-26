@@ -477,7 +477,7 @@ export const pointerAxisSourceSchema = z.enum([
 ]);
 
 /**
- * The modifiers held as a key went down or came up, and whether Caps Lock is
+ * The modifiers held as a key went down or came up, and which lock keys are
  * on.
  */
 export const keyModifiersSchema = z.object({
@@ -486,6 +486,10 @@ export const keyModifiersSchema = z.object({
   caps_lock: z.boolean(),
   ctrl: z.boolean(),
   logo: z.boolean(),
+  num_lock: z
+    .boolean()
+    .nullish()
+    .transform((value) => value ?? undefined),
   shift: z.boolean(),
 });
 

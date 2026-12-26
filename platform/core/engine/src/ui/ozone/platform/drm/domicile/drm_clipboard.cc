@@ -91,6 +91,13 @@ void DrmClipboard::OfferClipboardData(ClipboardBuffer buffer,
   if (copied_) {
     copied_.Run(buffer, contents);
   }
+  // The rest, such as HTML or a page's own formats, stays here for pages.
+  for (const auto& [mime_type, data] : data_map) {
+    if (data && !IsDomicileTextMimeType(mime_type) &&
+        !contents.contains(mime_type)) {
+      contents.emplace(mime_type, data->as_vector());
+    }
+  }
   Take(buffer, std::move(contents));
 }
 
@@ -113,7 +120,7 @@ void DrmClipboard::RequestClipboardData(ClipboardBuffer buffer,
 
 void DrmClipboard::GetAvailableMimeTypes(ClipboardBuffer buffer,
                                          GetMimeTypesClosure callback) {
-  // Text is offered under every text type, each image under its own. An empty
+  // Text is offered under every text type, the rest under their own. An empty
   // clipboard offers none, so `IsFormatAvailable` grays out the paste menu
   // instead of enabling an empty paste.
   std::vector<std::string> mime_types;

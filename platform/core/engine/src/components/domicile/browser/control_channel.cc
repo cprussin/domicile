@@ -845,6 +845,7 @@ void ControlChannel::Key(const std::string& app_id,
                                  .Set("caps_lock", modifiers->caps_lock)
                                  .Set("ctrl", modifiers->ctrl)
                                  .Set("logo", modifiers->logo)
+                                 .Set("num_lock", modifiers->num_lock)
                                  .Set("shift", modifiers->shift));
   }
   SendMessage(std::move(message));

@@ -1161,6 +1161,9 @@ sees the same one.
 
 - **Listed** once the shell picks where it goes. A download canceled in the
   picker is never listed.
+- **An unencrypted download** asks as a `domicile-prompt`, `file-insecure`,
+  once it has a place to go. It finishes when accepted, and is canceled when
+  dismissed or unanswered.
 - **Each download:** `id`, `state` (a `DownloadState` from
   `@domicile-desktop/sdk/desktop/downloads`: `InProgress`, `Complete` or
   `Failed`),
@@ -1561,10 +1564,10 @@ Manganese asks over the page (`shells/manganese/page-requests/src/SignInAsk.tsx`
 ## Other prompts
 
 Questions Chrome would ask with dialogs of its own fire `domicile-prompt`:
-letting a site view or edit a file or folder, picking a certificate to sign
-in with, pairing a Bluetooth device, adding an extension or granting it
-permissions, sending a form again on reload, and ending a page that stopped
-responding.
+letting a site view or edit a file or folder, saving a download that came
+unencrypted, picking a certificate to sign in with, pairing a Bluetooth
+device, adding an extension or granting it permissions, sending a form again
+on reload, and ending a page that stopped responding.
 
 <!-- tab: React -->
 

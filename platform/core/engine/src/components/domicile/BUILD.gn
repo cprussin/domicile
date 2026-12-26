@@ -422,6 +422,12 @@ source_set("held_chords") {
   sources = [ "common/held_chords.h" ]
 }
 
+# Which mouse button a page's pointer event says went down or up. Header only,
+# for :held_chords' reason.
+source_set("pointer_buttons") {
+  sources = [ "common/pointer_buttons.h" ]
+}
+
 # Which pointer move is the shell's own warp landing. Header only, for
 # :held_chords' reason.
 source_set("warp_landing") {
@@ -858,6 +864,7 @@ source_set("desk_downloads") {
 
   deps = [
     ":download_list",
+    "//mojo/public/cpp/bindings",
     "//url",
   ]
 }
@@ -1137,6 +1144,21 @@ source_set("given_captures") {
     ":common",
     "//third_party/blink/public/common",
     "//third_party/blink/public/mojom:mojom_platform",
+    "//url",
+  ]
+}
+
+# A page's requests for a file or folder, made into questions for the user. Its
+# own target so its tests need no browser.
+source_set("file_access_asks") {
+  sources = [
+    "browser/file_access_asks.cc",
+    "browser/file_access_asks.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//components/permissions",
     "//url",
   ]
 }
@@ -2608,6 +2630,7 @@ source_set("unit_tests") {
     "browser/display_capture_target_unittest.cc",
     "browser/display_capture_unittest.cc",
     "browser/display_list_unittest.cc",
+    "browser/desk_downloads_unittest.cc",
     "browser/download_file_watch_unittest.cc",
     "browser/download_list_unittest.cc",
     "browser/electron_app_unittest.cc",
@@ -2617,6 +2640,7 @@ source_set("unit_tests") {
     "browser/electron_page_reports_unittest.cc",
     "browser/electron_protocol_unittest.cc",
     "browser/electron_session_events_unittest.cc",
+    "browser/file_access_asks_unittest.cc",
     "common/electron_schemes_unittest.cc",
     "renderer/context_bridge_unittest.cc",
     "renderer/cosmetic_stylesheet_unittest.cc",
@@ -2706,6 +2730,7 @@ source_set("unit_tests") {
     "common/login_fields_unittest.cc",
     "common/native_gesture_sequence_unittest.cc",
     "common/pinch_metadata_unittest.cc",
+    "common/pointer_buttons_unittest.cc",
     "common/scroll_metadata_unittest.cc",
     "common/synced_frame_unittest.cc",
     "common/theme_unittest.cc",
@@ -2758,6 +2783,7 @@ source_set("unit_tests") {
     ":site_privacy",
     ":device_choices",
     ":display_capture_target",
+    ":desk_downloads",
     ":display_transform",
     ":download_file_watch",
     ":download_list",
@@ -2767,6 +2793,7 @@ source_set("unit_tests") {
     ":electron_line_socket",
     ":electron_protocol",
     ":electron_schemes",
+    ":file_access_asks",
     ":context_bridge",
     ":cosmetic_stylesheet",
     ":css_selectors",
@@ -2838,6 +2865,7 @@ source_set("unit_tests") {
     ":theme",
     ":unfocused_web_views",
     ":waiting_bytes",
+    ":pointer_buttons",
     ":warp_landing",
     ":web_view_names",
     ":web_view_partition",

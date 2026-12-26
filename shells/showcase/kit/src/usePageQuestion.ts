@@ -215,6 +215,7 @@ const promptFields = (prompt: PromptRequest): readonly Field[] => {
     case "file-edit":
     case "file-restricted":
     case "file-dangerous":
+    case "file-insecure":
     case "bluetooth-confirm":
     case "extension-install":
     case "extension-permissions":

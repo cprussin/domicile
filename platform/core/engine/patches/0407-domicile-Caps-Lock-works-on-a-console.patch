@@ -11,15 +11,19 @@ only ChromeOS has.
   or off, and `EventFactoryEvdev` sets the keyboards' light to match.
 - The key events' Caps Lock flag is then right, which the shell's page sends
   on with the keys of a native window.
-- `EvdevCapsLockTest` in `ozone_unittests`.
+- Num Lock did nothing there either, and the number pad never typed a digit:
+  ChromeOS has it always on. Each press turns it on or off for the layout and
+  the key events. Its light stays dark.
+- `EvdevCapsLockTest` and `EvdevNumLockTest` in `ozone_unittests`.
 
 Verified: not built. This repository cannot build Chromium; the engine job
 builds it on `crux`.
 ---
- ui/events/ozone/evdev/event_factory_evdev.cc | 5 +++++
- ui/events/ozone/evdev/keyboard_evdev.cc      | 7 +++++++
- ui/ozone/platform/drm/BUILD.gn               | 1 +
- 3 files changed, 13 insertions(+)
+ ui/events/ozone/evdev/event_factory_evdev.cc |  5 +++++
+ ui/events/ozone/evdev/keyboard_evdev.cc      | 16 ++++++++++++++--
+ ui/events/ozone/evdev/keyboard_evdev.h       |  3 +++
+ ui/ozone/platform/drm/BUILD.gn               |  1 +
+ 4 files changed, 23 insertions(+), 2 deletions(-)
 
 diff --git a/ui/events/ozone/evdev/event_factory_evdev.cc b/ui/events/ozone/evdev/event_factory_evdev.cc
 index ca377e2..af87049 100644
@@ -45,7 +49,7 @@ index ca377e2..af87049 100644
  
  void EventFactoryEvdev::DispatchMouseMoveEvent(
 diff --git a/ui/events/ozone/evdev/keyboard_evdev.cc b/ui/events/ozone/evdev/keyboard_evdev.cc
-index 83bede7..ca783da 100644
+index 83bede7..5b1a385 100644
 --- a/ui/events/ozone/evdev/keyboard_evdev.cc
 +++ b/ui/events/ozone/evdev/keyboard_evdev.cc
 @@ -8,6 +8,7 @@
@@ -56,7 +60,16 @@ index 83bede7..ca783da 100644
  #include "ui/events/event.h"
  #include "ui/events/event_constants.h"
  #include "ui/events/event_modifiers.h"
-@@ -223,6 +224,12 @@ void KeyboardEvdev::DispatchKey(unsigned int key,
+@@ -215,7 +216,7 @@ void KeyboardEvdev::DispatchKey(unsigned int key,
+     if (dom_code == DomCode::NONE) {
+       return;
+     }
+-    int modifier_flags = modifiers_->GetModifierFlags();
++    int modifier_flags = modifiers_->GetModifierFlags() | num_lock_flag_;
+     if (!keyboard_layout_engine_->Lookup(dom_code, modifier_flags, &dom_key,
+                                          &key_code)) {
+       return;
+@@ -223,13 +224,24 @@ void KeyboardEvdev::DispatchKey(unsigned int key,
      if (!repeat) {
        int flag = ModifierDomKeyToEventFlag(dom_key);
        UpdateModifier(flag, down);
@@ -65,9 +78,36 @@ index 83bede7..ca783da 100644
 +      if (flag == EF_CAPS_LOCK_ON) {
 +        modifiers_->UpdateModifierLock(MODIFIER_CAPS_LOCK, down);
 +      }
++      // ChromeOS has it always on, and `EventModifiers` has no such modifier.
++      if (dom_key == DomKey::NUM_LOCK && down) {
++        num_lock_flag_ ^= EF_NUM_LOCK_ON;
++      }
 +#endif
      }
    }
+ 
+   KeyEvent event(
+       down ? EventType::kKeyPressed : EventType::kKeyReleased, key_code,
+       dom_code,
+-      flags | modifiers_->GetModifierFlags() | (repeat ? ui::EF_IS_REPEAT : 0),
++      flags | modifiers_->GetModifierFlags() | num_lock_flag_ |
++          (repeat ? ui::EF_IS_REPEAT : 0),
+       dom_key, timestamp);
+   event.set_scan_code(scan_code);
+   event.set_source_device_id(device_id);
+diff --git a/ui/events/ozone/evdev/keyboard_evdev.h b/ui/events/ozone/evdev/keyboard_evdev.h
+index fba480f..083c19c 100644
+--- a/ui/events/ozone/evdev/keyboard_evdev.h
++++ b/ui/events/ozone/evdev/keyboard_evdev.h
+@@ -123,6 +123,9 @@ class COMPONENT_EXPORT(EVDEV) KeyboardEvdev
+   // Shared modifier state.
+   const raw_ptr<EventModifiers> modifiers_;
+ 
++  // `EF_NUM_LOCK_ON` while Num Lock is on, else 0. Always 0 on ChromeOS.
++  int num_lock_flag_ = 0;
++
+   // Shared layout engine.
+   const raw_ptr<KeyboardLayoutEngine> keyboard_layout_engine_;
  
 diff --git a/ui/ozone/platform/drm/BUILD.gn b/ui/ozone/platform/drm/BUILD.gn
 index 651498b..e70e01e 100644

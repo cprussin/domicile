@@ -485,7 +485,7 @@ impl DomicileCompositor {
         keyboard.input_forward(self, key, state, serial, time, modifiers_changed);
     }
 
-    /// Hold the modifiers `said` names on the seat, and set Caps Lock as it
+    /// Hold the modifiers `said` names on the seat, and set the lock keys as it
     /// says.
     ///
     /// A key pressed while a page or a browser window had the keyboard never
@@ -493,11 +493,18 @@ impl DomicileCompositor {
     /// its next key.
     pub fn follow_the_modifiers(&mut self, said: KeyModifiers) {
         let keyboard = self.seat.get_keyboard().unwrap();
-        // Caps Lock first: a modifier can change what its key does.
-        if keyboard.modifier_state().caps_lock != said.caps_lock {
-            // A Caps Lock still down turns off as it comes up.
+        // The lock keys first: a modifier can change what their keys do.
+        let now = keyboard.modifier_state();
+        for (keysym, on, already) in [
+            (Keysym::Caps_Lock, Some(said.caps_lock), now.caps_lock),
+            (Keysym::Num_Lock, said.num_lock, now.num_lock),
+        ] {
+            if on.is_none_or(|on| on == already) {
+                continue;
+            }
+            // A lock key still down turns off as it comes up.
             if let Some(key) = self
-                .key_for(Keysym::Caps_Lock)
+                .key_for(keysym)
                 .filter(|key| !keyboard.pressed_keys().contains(&(key + 8).into()))
             {
                 self.inject_key(key, true);

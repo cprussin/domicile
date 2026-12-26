@@ -51,7 +51,7 @@ SUITES=(
   DrmCursorFactoryTest:5
   DrmCursorFactoryThemeTest:9
   DrmCursorTintTest:4
-  DrmClipboardTest:12
+  DrmClipboardTest:13
   DrmEdidSerialTest:18
   DrmConnectorNameTest:6
   DrmPointerCrossingTest:20
@@ -75,6 +75,7 @@ SUITES=(
   TypingGuardTest:15
   EvdevWarpTest:2
   EvdevCapsLockTest:2
+  EvdevNumLockTest:1
   WheelTicksTest:3
   AbsoluteMouseDeviceTest:2
   AbsoluteMouseConverterTest:8
@@ -82,14 +83,14 @@ SUITES=(
   WaylandPointerGesturesTest:2
   WaylandKeyboardWithoutKeymapTest:1
   HeadlessDeskTest:10
-  HeadlessDeskInputTest:10
+  HeadlessDeskInputTest:11
   HeadlessDeskCursorsTest:4
   DrmColorCommitTest:5
   DrmDisplayColorTest:4
   DrmCursorHotspotTest:2
   DrmPageFlipTimeoutTest:12
   DrmDamageClipsTest:5
-  DrmInputMethodTest:13
+  DrmInputMethodTest:16
   DeskInputMethodTest:5
 )
 
