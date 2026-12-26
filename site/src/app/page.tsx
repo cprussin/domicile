@@ -31,7 +31,7 @@ const DomicilePage = () => (
       action={{ href: "#quickstart", label: "Quickstart" }}
       brand={<DomicileMark />}
       links={[
-        { href: "#try", label: "Benchmarks" },
+        { href: "/benchmarks", label: "Benchmarks" },
         { href: "/docs/how-it-works", label: "How it works" },
         { href: "#docs", label: "Docs" },
         { href: "/manganese", label: "Manganese" },
