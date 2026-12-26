@@ -442,7 +442,6 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A crashed page still says so when you come back to its workspace, instead of turning blank.
 - If the browser crashes as the desktop starts, the desktop comes back instead of staying black.
 - If the desktop freezes for about 30 seconds, it restarts the part that froze by itself, instead of staying frozen.
-- With a mistake in your config, the desktop starts on the last settings that worked instead of not starting, at login and after a crash. If its shell or `domicile.tsx` does not build, the desktop starts on its own shell. At login, a notification says what to fix. [Configure](CONFIGURE.md#the-config-file)
 - A `domicile.ts` config with settings and no `Shell` starts on manganese, instead of on an error page.
 - Logging back in right after logging out no longer leaves the desktop without file dialogs, screen sharing and the apps you start at login.
 - With a mistake in your config, the desktop starts on the last settings that worked instead of not starting, at login and after a crash. If its shell or `domicile.tsx` does not build, the desktop starts on its own shell. A notification says what to fix. [Configure](CONFIGURE.md#the-config-file)
