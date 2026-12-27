@@ -288,7 +288,11 @@ fn waiting(
     };
     let point = |name: &str| pair(arguments, name).ok();
     let step = match tool {
-        Tool::Exec => Some(spelled_out(format!("Run {}", as_typed(&words("argv"))))),
+        Tool::Exec => {
+            let argv = words("argv");
+            // One that names no program is refused, so there is nothing to ask.
+            (!argv.is_empty()).then(|| spelled_out(format!("Run {}", as_typed(&argv))))
+        }
         Tool::SendShell => {
             let words = words("words");
             // The shell takes a window's flag from anywhere among the words,

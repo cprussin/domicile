@@ -717,6 +717,15 @@ fn a_button_that_commits_asks_whatever_word_it_uses() {
 }
 
 #[test]
+fn a_program_with_no_name_is_refused_unasked() {
+    for arguments in [json!({"argv": []}), json!({"command": "ls"})] {
+        let (said, ran) = called(&mail(), "exec", arguments, "accept");
+        assert_eq!(said[0]["result"]["isError"], true, "{said:?}");
+        assert!(!acted(&ran), "{ran:?}");
+    }
+}
+
+#[test]
 fn programs_and_scripts_ask_as_steps_nothing_read() {
     assert_eq!(
         asked(
