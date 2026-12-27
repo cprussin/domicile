@@ -500,7 +500,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       return this.page.webContents.ipc;
     }
     get url() {
-      return this.page.url;
+      return this.page.shownUrl;
     }
     get origin() {
       return this.page.origin;
@@ -632,7 +632,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         contents: this,
         eventObject,
         isOpen: () => owner.isOpen(),
-        preloadPath: () => owner.preferences.preload,
+        preloadPath: () => owner.runsWith.preload,
         send: (action) => toEngine({ ...action, window: owner.id }),
         sessionUserAgent: () => owner.session.getUserAgent(),
         window: () => (owner instanceof BrowserWindow ? owner : undefined),
@@ -1209,7 +1209,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     /** Sends Electron's input event `event` to the page, as though the user did. */
     readonly sendInputEvent = (event: unknown) =>
       this.pageEvents.sendInputEvent(event);
-    readonly getURL = () => this.owner.url;
+    readonly getURL = () => this.owner.shownUrl;
     readonly isDestroyed = () => this.owner.isDestroyed();
     readonly loadFile = (path: string, options?: LoadFileOptions) =>
       this.owner.loadFile(path, options);
@@ -1279,6 +1279,11 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     readonly webContents = new WebContents(this);
     url = "";
     /**
+     * Its document's address, as the engine committed it. An app checks a
+     * message's sender by it, so a load still to come changes only `url`.
+     */
+    shownUrl = "";
+    /**
      * Its document's origin, as the engine committed it. `null`, an opaque
      * origin's, until a document commits.
      */
@@ -1323,9 +1328,10 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     /** Node.js in its page, for a window that isn't sandboxed. */
     readonly #node: PageNode | undefined;
     readonly #view: boolean;
-    /** Its webPreferences, which the windows its page opens start from. */
-    readonly preferences: WebPreferences;
-    /** Its webPreferences with the defaults its page runs with filled in. */
+    /**
+     * Its webPreferences with the defaults its page runs with filled in, which
+     * the windows its page opens start from.
+     */
     readonly runsWith: WebPreferences;
     /**
      * Whether its page is one of the app's webContents: not a BaseWindow's
@@ -1344,7 +1350,6 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     ) {
       super();
       this.embedder = embedder;
-      this.preferences = preferences;
       this.listed = listed;
       const sandboxed = isSandboxed(preferences);
       const isolated = preferences.contextIsolation !== false;
@@ -1596,6 +1601,8 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         );
       }
       this.url = url;
+      // It may have committed before the app answered, which nothing says.
+      this.shownUrl = url;
       this.#loading = true;
       this.opened = true;
       if (opener !== null) {
@@ -1650,7 +1657,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       }
       const opener = event.keeps_opener ? this.webContents.mainFrame : null;
       const options = childWindowOptions(
-        this.preferences,
+        this.runsWith,
         event.features,
         answer.overrideBrowserWindowOptions,
       );
@@ -1861,6 +1868,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
               committed: (frame, main, url, origin, sameDocument) => {
                 if (main) {
                   this.url = url;
+                  this.shownUrl = url;
                   this.origin = origin;
                   if (sameDocument) {
                     this.#moved();

@@ -35,6 +35,25 @@ describe(createShell, () => {
     expect(ran).toEqual([["domicile", "open", "https://claude.ai/"]]);
   });
 
+  it.each(["/home/me/report.pdf", "org.gnome.Files.desktop", "--electron"])(
+    "refuses %s, which is no address",
+    async (url) => {
+      const { ran, shell } = setUp();
+
+      await expect(shell.openExternal(url)).rejects.toThrow("Invalid URL");
+
+      expect(ran).toEqual([]);
+    },
+  );
+
+  it("opens a link as its address is written out, as Electron does", async () => {
+    const { ran, shell } = setUp();
+
+    await shell.openExternal(" https:claude.ai");
+
+    expect(ran).toEqual([["domicile", "open", "https://claude.ai/"]]);
+  });
+
   it("fails to open a link domicile open could not, with why", () => {
     const { shell } = setUp(1, "no app opens zzz: links\n");
 

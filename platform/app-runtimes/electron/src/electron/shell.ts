@@ -43,9 +43,17 @@ export const createShell = (run: Run, desktop: ShellDesktop) => {
         );
       });
     },
-    /** Opens `url` in the app the user opens its kind of link with. */
+    /**
+     * Opens `url` in the app the user opens its kind of link with. Only an
+     * address: `domicile open` also takes paths and flags, and an app may hand
+     * on a page's link having checked only its scheme.
+     */
     openExternal: async (url: string, _options?: { activate?: boolean }) => {
-      const why = await open(url);
+      const parsed = URL.parse(url);
+      if (parsed === null) {
+        throw new Error(`Invalid URL: ${url}`);
+      }
+      const why = await open(parsed.href);
       if (why !== undefined) {
         throw new Error(why);
       }

@@ -1999,6 +1999,24 @@ describe("a page's new windows", () => {
     },
   );
 
+  it("holds the window to its opener's sandbox, one by default too, as Electron does", () => {
+    const { BrowserWindow, say } = setUp();
+    const window = new BrowserWindow();
+    void window.loadURL("https://notes.test/");
+    window.webContents.setWindowOpenHandler(() => ({
+      action: "allow",
+      overrideBrowserWindowOptions: {
+        webPreferences: { nodeIntegration: true },
+      },
+    }));
+
+    say(asked);
+
+    expect(
+      BrowserWindow.fromId(2)?.webContents.getLastWebPreferences(),
+    ).toMatchObject({ contextIsolation: true, sandbox: true });
+  });
+
   it("opens the window with no handler, as Electron does", () => {
     const { BrowserWindow, say, sent } = setUp();
     const window = new BrowserWindow();
