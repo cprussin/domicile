@@ -41,6 +41,10 @@ std::u16string NextCountScript(std::string_view selector, int32_t count);
 // went before it ran: either way the result is not a number.
 std::optional<int32_t> CountFrom(const base::Value& result);
 
+// The script that answers whether ClickMatchScript would find an element to
+// click. Quoted as in CountMatchesScript.
+std::u16string ClickableScript(std::string_view selector);
+
 // The script that clicks the first shown element in the page's document
 // matching `selector` (what checkVisibility() says shows), as a press of the
 // mouse's main button on its middle does: it scrolls the element into view,
@@ -49,8 +53,8 @@ std::optional<int32_t> CountFrom(const base::Value& result);
 // in CountMatchesScript.
 std::u16string ClickMatchScript(std::string_view selector);
 
-// Whether the click script found an element to click, or nothing when it
-// threw or the page went before it ran.
+// Whether ClickableScript or ClickMatchScript found an element to click, or
+// nothing when it threw or the page went before it ran.
 std::optional<bool> ClickedFrom(const base::Value& result);
 
 }  // namespace domicile

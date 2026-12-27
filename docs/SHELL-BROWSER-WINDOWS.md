@@ -441,7 +441,8 @@ user's and every other partition, like a separate browser profile:
   main document that matches a CSS selector, as a press of the mouse's main
   button on it does: scrolled into view, it gets `pointerdown`, `mousedown`,
   `pointerup`, `mouseup` and `click`, which the page hears as untrusted events.
-  A hidden page is clicked too. It resolves whether an element matched, throws
+  It counts as the user's own press, so Back returns from a link it follows and
+  a link to a new window opens. A hidden page is clicked too. It resolves whether an element matched, throws
   and rejects as `countMatches` does.
 
 ### Logins

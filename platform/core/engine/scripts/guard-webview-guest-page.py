@@ -29,6 +29,9 @@ button of a form that posts to the page's own address, which answers with the
 page again. Each press the page hears pushes a history entry at that address
 first, a navigation within the document, and says `GUARD guest-pushed`.
 
+At /link it serves the same page with a link to /page, for
+guard-webview-click-match.sh to follow and go back from.
+
 At /login it serves a login form, with fields a password manager must leave
 alone, that says what each field hears and holds, for guard-webview-login.sh.
 At /login-framed it is the same, with a password field in a focused frame that
@@ -48,6 +51,8 @@ PATH = "/page"
 GROWS = "/grows"
 # The same page, with a button that moves when it is clicked.
 PICK = "/pick"
+# The same page, with a link to PATH.
+LINK = "/link"
 
 # A login form. Its search field, its hidden field and the one below its
 # password are not the login's.
@@ -186,6 +191,14 @@ PAGE = """<!doctype html>
         });
       }
 
+      // At /link, a link for the shell to follow.
+      if (location.pathname === "/link") {
+        const link = document.createElement("a");
+        link.href = "/page";
+        link.textContent = "the next page";
+        document.body.append(link);
+      }
+
       say("guest-loaded");
     </script>
   </body>
@@ -194,12 +207,12 @@ PAGE = """<!doctype html>
 
 
 class ShowsWhatItWasGiven(BaseHTTPRequestHandler):
-    """Answers PATH, GROWS and PICK with the page, LOGIN with the login form,
+    """Answers PATH, GROWS, PICK and LINK with the page, LOGIN with the login form,
     LOGIN_FRAMED with it and its frame, a form posted to PICK with the page
     again, and everything else with a 404."""
 
     def do_GET(self):  # noqa: N802 - the name is BaseHTTPRequestHandler's
-        served = (PATH, GROWS, PICK, LOGIN, LOGIN_FRAMED)
+        served = (PATH, GROWS, PICK, LINK, LOGIN, LOGIN_FRAMED)
         if self.path not in served:
             self.send_error(404, "this server has " + ", ".join(served))
             return

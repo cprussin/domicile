@@ -123,6 +123,7 @@
 #include "third_party/blink/public/mojom/frame/find_in_page.mojom.h"
 #include "third_party/blink/public/mojom/frame/fullscreen.mojom.h"
 #include "third_party/blink/public/mojom/frame/media_player_action.mojom.h"
+#include "third_party/blink/public/mojom/frame/user_activation_notification_type.mojom.h"
 #include "third_party/blink/public/mojom/media/capture_handle_config.mojom.h"
 #include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
 #include "third_party/skia/include/core/SkBitmap.h"
@@ -3526,18 +3527,48 @@ void WebViewGuest::MatchCountAnswered(int id, std::optional<int32_t> next) {
   std::move(callback).Run(next);
 }
 
+namespace {
+
+// Clicks in `document`, if ClickableScript answered that there is something to
+// click. The page is told the user acted, as a press tells it: without that,
+// Back skips the page a clicked link leaves, and a link to a new window is
+// blocked as a popup.
+void ClickIfThere(content::WeakDocumentPtr document,
+                  const std::string& selector,
+                  WebViewGuest::ClickMatchCallback callback,
+                  base::Value there) {
+  content::RenderFrameHost* frame = document.AsRenderFrameHostIfValid();
+  const std::optional<bool> found = ClickedFrom(there);
+  if (frame == nullptr || !found.value_or(false)) {
+    std::move(callback).Run(frame == nullptr ? std::nullopt : found);
+    return;
+  }
+  // On the same pipe as the script, so the page hears it first.
+  frame->NotifyUserActivation(
+      blink::mojom::UserActivationNotificationType::kInteraction);
+  frame->ExecuteJavaScriptInIsolatedWorld(
+      ClickMatchScript(selector),
+      base::BindOnce(
+          [](WebViewGuest::ClickMatchCallback callback, base::Value result) {
+            std::move(callback).Run(ClickedFrom(result));
+          },
+          std::move(callback)),
+      kChromeInternalWorld);
+}
+
+}  // namespace
+
 void WebViewGuest::ClickMatch(const std::string& selector,
                               ClickMatchCallback callback) {
   CHECK(guest_contents_);
-  guest_contents_->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
-      ClickMatchScript(selector),
-      // A frame that goes before the click runs drops the callback unrun.
-      base::BindOnce(
-          [](ClickMatchCallback callback, base::Value result) {
-            std::move(callback).Run(ClickedFrom(result));
-          },
-          mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(callback),
-                                                      std::nullopt)),
+  content::RenderFrameHost* frame = guest_contents_->GetPrimaryMainFrame();
+  // Asked first, so a page with nothing to click is not told the user acted.
+  // A frame that goes before either script runs drops the callback unrun.
+  frame->ExecuteJavaScriptInIsolatedWorld(
+      ClickableScript(selector),
+      base::BindOnce(&ClickIfThere, frame->GetWeakDocumentPtr(), selector,
+                     mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+                         std::move(callback), std::nullopt)),
       kChromeInternalWorld);
 }
 

@@ -59,6 +59,16 @@ TEST(PageMatchesTest, NoSelectorEndsTheClick) {
                   .ends_with(u"})(\"a\\\"), alert(1), (\\\"\")"));
 }
 
+TEST(PageMatchesTest, WhatIsThereToClickIsWhatTheClickPresses) {
+  // Both find the element the same way, up to where the click presses it.
+  const std::u16string there = ClickableScript("a\"), alert(1), (\"");
+  EXPECT_TRUE(there.ends_with(u"})(\"a\\\"), alert(1), (\\\"\")"));
+  const std::u16string found = there.substr(0, there.find(u"return "));
+  EXPECT_NE(found.find(u"checkVisibility()"), std::u16string::npos);
+  EXPECT_TRUE(ClickMatchScript("a").starts_with(found));
+  EXPECT_EQ(there.find(u"dispatchEvent"), std::u16string::npos);
+}
+
 TEST(PageMatchesTest, ABooleanSaysWhetherItClicked) {
   EXPECT_EQ(ClickedFrom(base::Value(true)), std::make_optional(true));
   EXPECT_EQ(ClickedFrom(base::Value(false)), std::make_optional(false));

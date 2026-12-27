@@ -10,6 +10,22 @@
 
 namespace domicile {
 
+namespace {
+
+// A call of a function whose `element` is `selector`'s first shown match in
+// the page's document, or undefined, and whose rest is `then`.
+std::u16string WithFirstShown(std::string_view selector,
+                              std::string_view then) {
+  return base::UTF8ToUTF16(
+      base::StrCat({"((selector) => {"
+                    "const element = [...Document.prototype.querySelectorAll"
+                    ".call(document, selector)]"
+                    ".find((each) => each.checkVisibility());",
+                    then, "})(", base::GetQuotedJSONString(selector), ")"}));
+}
+
+}  // namespace
+
 std::u16string CountMatchesScript(std::string_view selector) {
   // Document.prototype's, as the page can clobber `document`'s own name with
   // an element named querySelectorAll, which every world sees.
@@ -56,30 +72,29 @@ std::optional<int32_t> CountFrom(const base::Value& result) {
   return result.is_int() ? std::make_optional(result.GetInt()) : std::nullopt;
 }
 
+std::u16string ClickableScript(std::string_view selector) {
+  return WithFirstShown(selector, "return element !== undefined;");
+}
+
 std::u16string ClickMatchScript(std::string_view selector) {
-  return base::UTF8ToUTF16(base::StrCat(
-      {"((selector) => {"
-       "const element = [...Document.prototype.querySelectorAll"
-       ".call(document, selector)]"
-       ".find((each) => each.checkVisibility());"
-       "if (element === undefined) { return false; }"
-       "element.scrollIntoView({ block: 'nearest', inline: 'nearest' });"
-       "const box = element.getBoundingClientRect();"
-       "const at = { bubbles: true, cancelable: true, composed: true,"
-       " button: 0, clientX: box.left + box.width / 2,"
-       " clientY: box.top + box.height / 2 };"
-       "const pointer = { ...at, isPrimary: true, pointerId: 1,"
-       " pointerType: 'mouse' };"
-       "element.dispatchEvent(new PointerEvent('pointerdown',"
-       " { ...pointer, buttons: 1 }));"
-       "element.dispatchEvent(new MouseEvent('mousedown',"
-       " { ...at, buttons: 1 }));"
-       "element.dispatchEvent(new PointerEvent('pointerup', pointer));"
-       "element.dispatchEvent(new MouseEvent('mouseup', at));"
-       "element.dispatchEvent(new MouseEvent('click', at));"
-       "return true;"
-       "})(",
-       base::GetQuotedJSONString(selector), ")"}));
+  return WithFirstShown(
+      selector,
+      "if (element === undefined) { return false; }"
+      "element.scrollIntoView({ block: 'nearest', inline: 'nearest' });"
+      "const box = element.getBoundingClientRect();"
+      "const at = { bubbles: true, cancelable: true, composed: true,"
+      " button: 0, clientX: box.left + box.width / 2,"
+      " clientY: box.top + box.height / 2 };"
+      "const pointer = { ...at, isPrimary: true, pointerId: 1,"
+      " pointerType: 'mouse' };"
+      "element.dispatchEvent(new PointerEvent('pointerdown',"
+      " { ...pointer, buttons: 1 }));"
+      "element.dispatchEvent(new MouseEvent('mousedown',"
+      " { ...at, buttons: 1 }));"
+      "element.dispatchEvent(new PointerEvent('pointerup', pointer));"
+      "element.dispatchEvent(new MouseEvent('mouseup', at));"
+      "element.dispatchEvent(new MouseEvent('click', at));"
+      "return true;");
 }
 
 std::optional<bool> ClickedFrom(const base::Value& result) {
