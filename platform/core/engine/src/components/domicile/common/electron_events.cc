@@ -171,6 +171,7 @@ base::Value ValueOf(const CertificatePrincipal& value);
 base::DictValue FieldsOf(const Certificate& value);
 base::Value ValueOf(const Certificate& value);
 base::DictValue FieldsOf(const EventCertificateError& value);
+base::DictValue FieldsOf(const EventCertificateCheck& value);
 base::DictValue FieldsOf(const EventSelectClientCertificate& value);
 base::DictValue FieldsOf(const EventSessionResult& value);
 base::DictValue FieldsOf(const Cookie& value);
@@ -1103,6 +1104,19 @@ base::DictValue FieldsOf(const EventCertificateError& value) {
   return dict;
 }
 
+base::DictValue FieldsOf(const EventCertificateCheck& value) {
+  base::DictValue dict;
+  dict.Set("ask", ValueOf(value.ask));
+  dict.Set("chain", ValueOf(value.chain));
+  dict.Set("error", ValueOf(value.error));
+  dict.Set("error_code", ValueOf(value.error_code));
+  dict.Set("hostname", ValueOf(value.hostname));
+  dict.Set("known_root", ValueOf(value.known_root));
+  dict.Set("session", ValueOf(value.session));
+  dict.Set("validated_chain", ValueOf(value.validated_chain));
+  return dict;
+}
+
 base::DictValue FieldsOf(const EventSelectClientCertificate& value) {
   base::DictValue dict;
   dict.Set("ask", ValueOf(value.ask));
@@ -1603,6 +1617,12 @@ base::DictValue WriteLine(const EventLogin& line) {
 base::DictValue WriteLine(const EventCertificateError& line) {
   base::DictValue dict = FieldsOf(line);
   dict.Set("type", "certificate_error");
+  return dict;
+}
+
+base::DictValue WriteLine(const EventCertificateCheck& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "certificate_check");
   return dict;
 }
 

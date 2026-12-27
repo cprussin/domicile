@@ -270,6 +270,48 @@ describe(connectEngine, () => {
     expect(await heard).toEqual(event);
   });
 
+  it("passes on each certificate a session's check is asked about", async () => {
+    fake = await startFakeEngine();
+    const engine = await connected(fake);
+    const heard = new Promise((resolve) =>
+      engine.events.on("certificateCheck", resolve),
+    );
+    const principal = {
+      commonName: "a.test",
+      country: "",
+      locality: "",
+      organizations: [],
+      organizationUnits: [],
+      state: "",
+    };
+    const certificate = {
+      data: "-----BEGIN CERTIFICATE-----",
+      fingerprint: "sha256/a",
+      issuer: principal,
+      issuerName: "a.test",
+      serialNumber: "02",
+      subject: principal,
+      subjectName: "a.test",
+      validExpiry: 2,
+      validStart: 1,
+    };
+    const event = {
+      ask: 4,
+      chain: [certificate],
+      error: "net::OK",
+      error_code: 0,
+      hostname: "a.test",
+      known_root: true,
+      session: "",
+      type: "certificate_check",
+      validated_chain: [certificate],
+    };
+
+    fake.say(event);
+
+    expect(await heard).toEqual(event);
+  });
+
   it("passes on each service worker report", async () => {
     fake = await startFakeEngine();
     const engine = await connected(fake);

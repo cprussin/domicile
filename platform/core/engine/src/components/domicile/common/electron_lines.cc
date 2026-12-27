@@ -274,6 +274,8 @@ bool Named(std::string_view name, LoginAction& out);
 bool Read(const base::Value& value, LoginAction& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestLoginAnswer& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestCertificateAnswer& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestCertificateCheckHandler& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestCertificateCheckAnswer& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestClientCertificateAnswer& out, Path& at);
 bool ReadFields(const base::DictValue& dict, Request& out, Path& at);
 
@@ -2026,6 +2028,16 @@ bool ReadFields(const base::DictValue& dict, RequestCertificateAnswer& out, Path
          Required(dict, "ask", out.ask, at);
 }
 
+bool ReadFields(const base::DictValue& dict, RequestCertificateCheckHandler& out, Path& at) {
+  return Required(dict, "handle", out.handle, at) &&
+         Required(dict, "session", out.session, at);
+}
+
+bool ReadFields(const base::DictValue& dict, RequestCertificateCheckAnswer& out, Path& at) {
+  return Required(dict, "ask", out.ask, at) &&
+         Required(dict, "result", out.result, at);
+}
+
 bool ReadFields(const base::DictValue& dict, RequestClientCertificateAnswer& out, Path& at) {
   return Required(dict, "ask", out.ask, at) &&
          Optional(dict, "certificate", out.certificate, at);
@@ -2227,6 +2239,12 @@ bool ReadFields(const base::DictValue& dict, Request& out, Path& at) {
   }
   if (*tag == "certificate_answer") {
     return ReadFields(dict, out.emplace<RequestCertificateAnswer>(), at);
+  }
+  if (*tag == "certificate_check_handler") {
+    return ReadFields(dict, out.emplace<RequestCertificateCheckHandler>(), at);
+  }
+  if (*tag == "certificate_check_answer") {
+    return ReadFields(dict, out.emplace<RequestCertificateCheckAnswer>(), at);
   }
   if (*tag == "client_certificate_answer") {
     return ReadFields(dict, out.emplace<RequestClientCertificateAnswer>(), at);
@@ -2596,6 +2614,8 @@ bool ReadsRequest(std::string_view type) {
          type == "set_page_user_agent" ||
          type == "login_answer" ||
          type == "certificate_answer" ||
+         type == "certificate_check_handler" ||
+         type == "certificate_check_answer" ||
          type == "client_certificate_answer";
 }
 

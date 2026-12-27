@@ -5,24 +5,25 @@
 #define CHROME_BROWSER_DOMICILE_DOMICILE_ELECTRON_CERTIFICATES_H_
 
 #include <memory>
-#include <vector>
 
 #include "base/functional/callback.h"
-#include "components/domicile/common/electron_events.h"
+#include "components/domicile/browser/web_view_partition.h"
 #include "content/public/browser/certificate_request_result_type.h"
 #include "net/ssl/client_cert_identity.h"
+#include "services/network/public/mojom/network_context.mojom-forward.h"
 
 class GURL;
 
 namespace content {
+class BrowserContext;
 class ClientCertificateDelegate;
+class StoragePartitionConfig;
 class WebContents;
 }  // namespace content
 
 namespace net {
 class SSLCertRequestInfo;
 class SSLInfo;
-class X509Certificate;
 }  // namespace net
 
 namespace domicile {
@@ -33,11 +34,6 @@ namespace domicile {
 // ChromeContentBrowserClient's AllowCertificateError and
 // SelectClientCertificate (patch 0268); a page that is no Electron app's
 // goes on to Chrome, as before.
-
-// `certificate` as Electron's Certificates: itself, then each intermediate in
-// its chain up to the first net could not parse, as Electron leaves those out.
-std::vector<electron_wire::Certificate> ElectronCertificateChainOf(
-    const net::X509Certificate& certificate);
 
 // Whether `contents` is an Electron app's page, whose app was asked: then
 // `callback` is taken, and run with the app's answer, or with a refusal
@@ -59,6 +55,19 @@ bool AskElectronForClientCertificate(
     const net::SSLCertRequestInfo& request,
     net::ClientCertIdentityList& certificates,
     std::unique_ptr<content::ClientCertificateDelegate>& delegate);
+
+// Has the app's setCertificateVerifyProc check the certificates of `config`'s
+// network, about to start in `context` with `params`, when it is an Electron
+// app's storage. ChromeContentBrowserClient's DomicileWillStartNetwork (patch
+// 0433).
+void FrontElectronCertificates(
+    content::BrowserContext& context,
+    const content::StoragePartitionConfig& config,
+    network::mojom::CertVerifierServiceRemoteParams& params);
+
+// The app's check of `partition`'s certificates changed: its network forgets
+// the results it kept.
+void ForgetElectronCertificateResults(const WebViewPartition& partition);
 
 }  // namespace domicile
 

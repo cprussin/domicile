@@ -801,6 +801,19 @@ the host with no part of the engine's own.
   certificates and chooses no certificate
   ([`electron_sign_ins.h`](../../platform/core/engine/src/components/domicile/browser/electron_sign_ins.h),
   [`domicile_electron_certificates.h`](../../platform/core/engine/src/chrome/browser/domicile/domicile_electron_certificates.h)).
+  While a session has a `setCertificateVerifyProc` (`certificate_check_handler`),
+  every certificate its pages' connections meet, trusted or not, asks it as
+  `certificate_check`, with the engine's own result; `certificate_check_answer`
+  accepts it (0), leaves it to the engine (-3) or fails the connection, with
+  a certificate's net error as itself and any other as `ERR_FAILED`. The
+  engine puts this in front of the verifier of each Electron session's network
+  (patch 0433), and forgets earlier answers when a check is set or taken away.
+  A check that throws, answers with no integer or whose app goes before it
+  answers refuses the certificate. With two of an app running, the first one's
+  check is the one asked
+  ([`electron_cert_verifier.h`](../../platform/core/engine/src/components/domicile/browser/electron_cert_verifier.h),
+  `src/electron/certificate-checks.ts`). Not yet: the app's own requests
+  (`net`, `session.fetch`, `WebSocket`) keep Node's check and don't ask it.
   A `ClientRequest`'s `login` is the host's own: a 401 its listeners answer
   is sent again with Basic credentials.
 - **The session's network and storage** (more session calls):

@@ -27,6 +27,7 @@ import { followDesktopUpdates } from "./desktop-updates.ts";
 import { createApp } from "./electron/app.ts";
 import { createAutoUpdater } from "./electron/auto-updater.ts";
 import { createBrowserWindow } from "./electron/browser-window.ts";
+import { createCertificateChecks } from "./electron/certificate-checks.ts";
 import { ClipboardItem, createClipboard } from "./electron/clipboard.ts";
 import type { InstanceType } from "./electron/complete.ts";
 import { completeElectron, completeInstances } from "./electron/complete.ts";
@@ -247,6 +248,8 @@ export const prepareApp = async (
       webContentsOf(window),
     );
     engine.events.on("webRequest", webRequests.hear);
+    const certificateChecks = createCertificateChecks(engine.send);
+    engine.events.on("certificateCheck", certificateChecks.hear);
     const userAgentFallback = createUserAgentFallback(engine, () =>
       electronUserAgent(engine.browser, app.getName(), app.getVersion()),
     );
@@ -298,6 +301,7 @@ export const prepareApp = async (
         );
       },
       network,
+      certificateChecks,
     );
     const downloads = createDownloads(
       engine.send,

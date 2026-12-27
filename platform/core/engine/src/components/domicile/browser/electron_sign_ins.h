@@ -107,6 +107,10 @@ std::string ElectronClientCertificateAsked(
     std::string_view session,
     const ElectronClientCertificateAsk& select);
 
+// The line that asks the app's setCertificateVerifyProc about `check`.
+std::string ElectronCertificateCheckAsked(
+    const electron_wire::EventCertificateCheck& check);
+
 // The questions waiting on an app's answers, by ask. Each is answered once:
 // by the app, or as it goes, when its sign-in is canceled, its certificate
 // refused and no client certificate chosen. One whose window closes first is

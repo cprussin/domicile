@@ -1227,6 +1227,14 @@ Read Convert(electron_wire::RequestCertificateAnswer line) {
       ElectronCertificateReply{.ask = line.ask, .allow = line.allow});
 }
 
+Read Convert(electron_wire::RequestCertificateCheckHandler line) {
+  return line;
+}
+
+Read Convert(electron_wire::RequestCertificateCheckAnswer line) {
+  return line;
+}
+
 Read Convert(electron_wire::RequestClientCertificateAnswer line) {
   if (line.ask < 1) {
     return Refuse("\"ask\" must be a whole number from 1");

@@ -205,6 +205,7 @@ TOGETHER=(
   guard-pdf-scaled-text
   guard-pdf-zoom
   guard-electron-socket
+  guard-electron-certificates
   guard-electron-protocol
   guard-electron-web-request
   guard-agent-devtools-shell
@@ -275,6 +276,7 @@ ONCE=(
   guard-electron-permissions
   guard-electron-schemes
   guard-electron-session
+  guard-electron-certificates
   guard-electron-debugged
   guard-electron-socket
   guard-electron-views

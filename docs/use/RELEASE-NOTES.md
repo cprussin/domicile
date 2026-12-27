@@ -10,6 +10,7 @@ building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 - T3 Code from nixpkgs finds its server and opens. Other apps that nixpkgs runs on a shared Electron behave as they do on other desktops.
 - Every Electron app opens the first time you run it, with no need to log in again. [Electron apps](ELECTRON-APPS.md)
 - Electron apps that block requests now also block their workers' requests and their pages' WebSockets.
+- Electron apps that check certificates themselves, such as to pin their server's, are asked about their pages' connections.
 ### Privacy
 - An extension that searches the web can no longer take over the window of an app such as Settings or History.
 - Websites no longer find Domicile's own interfaces, which told them you use it.

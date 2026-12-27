@@ -62,7 +62,9 @@ type WireCertificate = Extract<
 >["chain"][number];
 
 /** A chain the engine sends, leaf first, as Electron's nested Certificate. */
-const certificateOf = (chain: readonly WireCertificate[]): Certificate => {
+export const certificateOf = (
+  chain: readonly WireCertificate[],
+): Certificate => {
   const [leaf, ...issuers] = chain;
   if (leaf === undefined) {
     throw new Error("the engine sent a certificate chain with no certificate");

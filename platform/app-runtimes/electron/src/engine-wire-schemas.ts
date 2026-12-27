@@ -728,6 +728,17 @@ export const electronEventSchema = z.union([
   }),
   z.object({
     ask: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    chain: z.array(certificateSchema).min(1),
+    error: z.string(),
+    error_code: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    hostname: z.string(),
+    known_root: z.boolean(),
+    session: z.string(),
+    type: z.literal("certificate_check"),
+    validated_chain: z.array(certificateSchema).min(1),
+  }),
+  z.object({
+    ask: z.number().int().min(-2_147_483_648).max(2_147_483_647),
     chains: z.array(z.array(certificateSchema).min(1)).min(1),
     session: z.string(),
     type: z.literal("select_client_certificate"),

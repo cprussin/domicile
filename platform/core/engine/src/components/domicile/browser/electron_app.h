@@ -313,6 +313,15 @@ class ElectronSession {
       const ElectronClientCertificateAsk& select,
       ElectronSignInAsks::ClientCertificateAnswered answered);
 
+  // Whether the app checks this session's certificates itself, as
+  // setCertificateVerifyProc.
+  bool ChecksCertificates() const { return checks_certificates_; }
+  // Asks it about `check`, whose ask and session this fills in. `answered`
+  // runs once, with a certificate_check_answer's result or, when the app goes
+  // first, with a failure.
+  void AskToCheckCertificate(electron_wire::EventCertificateCheck check,
+                             base::OnceCallback<void(int result)> answered);
+
   // Tells the app's `preconnect` listeners that a page's resource hint
   // opened a connection to `url`.
   void TellPreconnect(const GURL& url, bool allow_credentials);
@@ -337,6 +346,7 @@ class ElectronSession {
   std::set<ElectronWebRequestEvent> web_request_events_;
   bool handles_permissions_ = false;
   bool handles_permission_checks_ = false;
+  bool checks_certificates_ = false;
   // The check handler's answers, by (requesting, embedding) origin: the
   // permissions it granted.
   using CheckOrigins = std::pair<std::string, std::string>;
@@ -576,6 +586,9 @@ class ElectronDesk {
       const WebViewPartition& partition,
       base::RepeatingCallback<void(const ElectronServiceWorkerChange& change)>
           changed) = 0;
+  // The app checks the partition's certificates itself from now on, or anew,
+  // or no more: a check's answer from before counts for nothing.
+  virtual void CertificateChecksChanged(const WebViewPartition& partition) = 0;
 };
 
 // One connection to the Electron socket: one running app. Turns its request
@@ -679,6 +692,10 @@ class ElectronApp {
   void AnswerPermission(const ElectronPermissionAnswer& answer);
   void HandlePermissionChecks(const ElectronPermissionCheckHandler& handler);
   void AnswerPermissionChecks(ElectronPermissionCheckAnswers answers);
+  void HandleCertificateChecks(
+      const electron_wire::RequestCertificateCheckHandler& handler);
+  void AnswerCertificateCheck(
+      const electron_wire::RequestCertificateCheckAnswer& answer);
   int StartDownloadAsk(
       const std::string& session,
       const std::string& window,
@@ -897,6 +914,9 @@ class ElectronApp {
       service_worker_watches_;
   // The pages' sign-in and certificate questions waiting on the app.
   ElectronSignInAsks sign_ins_;
+  // The certificates waiting on its checks, by ask.
+  std::map<int, base::OnceCallback<void(int result)>> certificate_checks_;
+  int next_certificate_check_ = 1;
   base::WeakPtrFactory<ElectronApp> weak_factory_{this};
 };
 

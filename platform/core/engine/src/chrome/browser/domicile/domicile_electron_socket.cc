@@ -1,6 +1,7 @@
 // Copyright 2026 Connor Prussin
 // SPDX-License-Identifier: MIT
 
+#include "chrome/browser/domicile/domicile_electron_certificates.h"
 #include "chrome/browser/domicile/domicile_electron_socket.h"
 
 #include <unistd.h>
@@ -348,6 +349,9 @@ class ChromeElectronDesk final : public ElectronDesk {
       base::RepeatingCallback<void(const ElectronServiceWorkerChange&)> changed)
       override {
     return WatchElectronServiceWorkers(partition, std::move(changed));
+  }
+  void CertificateChecksChanged(const WebViewPartition& partition) override {
+    ForgetElectronCertificateResults(partition);
   }
 };
 

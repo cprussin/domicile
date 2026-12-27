@@ -1449,7 +1449,9 @@ using ElectronRequest = std::variant<ElectronHello,
                                      ElectronSetUserAgentFallback,
                                      ElectronPageCall,
                                      ElectronPageRequest,
-                                     ElectronSignInReply>;
+                                     ElectronSignInReply,
+                                     electron_wire::RequestCertificateCheckHandler,
+                                     electron_wire::RequestCertificateCheckAnswer>;
 
 // Why a line is not a request, and which window or protocol request it was
 // for when it names one, so the app hears of it as that window's and the

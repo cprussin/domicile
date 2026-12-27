@@ -1696,6 +1696,31 @@ struct RequestCertificateAnswer {
                          const RequestCertificateAnswer&) = default;
 };
 
+// Whether the app checks each certificate the session's connections are given:
+// setCertificateVerifyProc.
+struct RequestCertificateCheckHandler {
+  // Whether it does.
+  bool handle = false;
+  // The session, by its Electron partition: "" for the app's own.
+  std::string session;
+
+  friend bool operator==(const RequestCertificateCheckHandler&,
+                         const RequestCertificateCheckHandler&) = default;
+};
+
+// The app's answer to a certificate_check.
+struct RequestCertificateCheckAnswer {
+  // Its ask, from 1, which its answer names.
+  int32_t ask = 0;
+  // 0 to accept the certificate, -3 for the engine's own result, a
+  // certificate's net error to fail the connection with it, and anything else
+  // for a plain failure, -2.
+  int32_t result = 0;
+
+  friend bool operator==(const RequestCertificateCheckAnswer&,
+                         const RequestCertificateCheckAnswer&) = default;
+};
+
 // The app's answer to a select_client_certificate.
 struct RequestClientCertificateAnswer {
   // Its ask, from 1, which its answer names.
@@ -1774,6 +1799,8 @@ using Request = std::variant<
     RequestSetPageUserAgent,
     RequestLoginAnswer,
     RequestCertificateAnswer,
+    RequestCertificateCheckHandler,
+    RequestCertificateCheckAnswer,
     RequestClientCertificateAnswer>;
 
 // Each enum's value by its name on the wire.
@@ -2001,6 +2028,12 @@ inline constexpr std::string_view kTypeOf<RequestLoginAnswer> =
 template <>
 inline constexpr std::string_view kTypeOf<RequestCertificateAnswer> =
     "certificate_answer";
+template <>
+inline constexpr std::string_view kTypeOf<RequestCertificateCheckHandler> =
+    "certificate_check_handler";
+template <>
+inline constexpr std::string_view kTypeOf<RequestCertificateCheckAnswer> =
+    "certificate_check_answer";
 template <>
 inline constexpr std::string_view kTypeOf<RequestClientCertificateAnswer> =
     "client_certificate_answer";

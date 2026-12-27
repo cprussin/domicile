@@ -1193,6 +1193,32 @@ struct EventCertificateError {
                          const EventCertificateError&) = default;
 };
 
+// A certificate a connection of the session was given, which waits for the
+// app's check.
+struct EventCertificateCheck {
+  // Its ask, from 1, which its answer names.
+  int32_t ask = 0;
+  // The certificate, then each issuer's it came with that the engine could
+  // parse, in order.
+  std::vector<Certificate> chain;
+  // net's name for the engine's own result, "net::OK" when it trusts the
+  // certificate.
+  std::string error;
+  // That result as a number, 0 for a certificate it trusts.
+  int32_t error_code = 0;
+  // The host the connection is to.
+  std::string hostname;
+  // Whether its root is one the engine knows, and not one this machine added.
+  bool known_root = false;
+  // The session's partition, "" for the default one.
+  std::string session;
+  // The chain the engine built to check it.
+  std::vector<Certificate> validated_chain;
+
+  friend bool operator==(const EventCertificateCheck&,
+                         const EventCertificateCheck&) = default;
+};
+
 // A client certificate a site asks for, from the ones the system has:
 // select-client-certificate.
 struct EventSelectClientCertificate {
@@ -1457,6 +1483,7 @@ base::DictValue WriteLine(const EventBeforeMouse& line);
 base::DictValue WriteLine(const EventInputEvent& line);
 base::DictValue WriteLine(const EventLogin& line);
 base::DictValue WriteLine(const EventCertificateError& line);
+base::DictValue WriteLine(const EventCertificateCheck& line);
 base::DictValue WriteLine(const EventSelectClientCertificate& line);
 base::DictValue WriteLine(const EventSessionResult& line);
 base::DictValue WriteLine(const EventCookieChanged& line);

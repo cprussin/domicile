@@ -1005,6 +1005,20 @@ export type ElectronRequest =
       type: "certificate_answer";
     }
   | {
+      /** Whether it does. */
+      handle: boolean;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "certificate_check_handler";
+    }
+  | {
+      /** Its ask, from 1, which its answer names. */
+      ask: number;
+      /** 0 to accept the certificate, -3 for the engine's own result, a certificate's net error to fail the connection with it, and anything else for a plain failure, -2. */
+      result: number;
+      type: "certificate_check_answer";
+    }
+  | {
       /** Its ask, from 1, which its answer names. */
       ask: number;
       /** The index of the one chosen in what the engine offered. Left out for none. */

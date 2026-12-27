@@ -2344,6 +2344,69 @@
           "type": "object"
         },
         {
+          "description": "A certificate a connection of the session was given, which waits for the app's check.",
+          "properties": {
+            "ask": {
+              "description": "Its ask, from 1, which its answer names.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "chain": {
+              "description": "The certificate, then each issuer's it came with that the engine could parse, in order.",
+              "items": {
+                "$ref": "#/$defs/Certificate"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "error": {
+              "description": "net's name for the engine's own result, \"net::OK\" when it trusts the certificate.",
+              "type": "string"
+            },
+            "error_code": {
+              "description": "That result as a number, 0 for a certificate it trusts.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "hostname": {
+              "description": "The host the connection is to.",
+              "type": "string"
+            },
+            "known_root": {
+              "description": "Whether its root is one the engine knows, and not one this machine added.",
+              "type": "boolean"
+            },
+            "session": {
+              "description": "The session's partition, \"\" for the default one.",
+              "type": "string"
+            },
+            "type": {
+              "const": "certificate_check",
+              "type": "string"
+            },
+            "validated_chain": {
+              "description": "The chain the engine built to check it.",
+              "items": {
+                "$ref": "#/$defs/Certificate"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "ask",
+            "session",
+            "hostname",
+            "chain",
+            "validated_chain",
+            "error",
+            "error_code",
+            "known_root"
+          ],
+          "type": "object"
+        },
+        {
           "description": "A client certificate a site asks for, from the ones the system has: select-client-certificate.",
           "properties": {
             "ask": {
@@ -4976,6 +5039,46 @@
             }
           },
           "required": ["type", "ask", "allow"],
+          "type": "object"
+        },
+        {
+          "description": "Whether the app checks each certificate the session's connections are given: setCertificateVerifyProc.",
+          "properties": {
+            "handle": {
+              "description": "Whether it does.",
+              "type": "boolean"
+            },
+            "session": {
+              "description": "The session, by its Electron partition: \"\" for the app's own.",
+              "type": "string"
+            },
+            "type": {
+              "const": "certificate_check_handler",
+              "type": "string"
+            }
+          },
+          "required": ["type", "session", "handle"],
+          "type": "object"
+        },
+        {
+          "description": "The app's answer to a certificate_check.",
+          "properties": {
+            "ask": {
+              "description": "Its ask, from 1, which its answer names.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "result": {
+              "description": "0 to accept the certificate, -3 for the engine's own result, a certificate's net error to fail the connection with it, and anything else for a plain failure, -2.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": {
+              "const": "certificate_check_answer",
+              "type": "string"
+            }
+          },
+          "required": ["type", "ask", "result"],
           "type": "object"
         },
         {

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import type { CertificateCheckMessage } from "./certificate-checks.ts";
+import { createCertificateChecks } from "./certificate-checks.ts";
 import { siteCookie } from "./cookies.fixture.ts";
 import { NETWORK } from "./network.fixture.ts";
 import type { PermissionMessage } from "./permissions.ts";
@@ -23,6 +25,7 @@ const setUp = (given?: ReturnType<typeof createSessionCalls>) => {
     | WebRequestMessage
     | SessionCallMessage
     | PermissionMessage
+    | CertificateCheckMessage
   )[] = [];
   const calls =
     given ??
@@ -49,6 +52,7 @@ const setUp = (given?: ReturnType<typeof createSessionCalls>) => {
     ),
     (session) => created.push(session),
     NETWORK,
+    createCertificateChecks((m) => sent.push(m)),
   );
   return { calls, created, sent, sessions };
 };
@@ -220,6 +224,7 @@ describe(createSessions, () => {
       ),
       (session) => seen.push(sessionPartition(session)),
       NETWORK,
+      createCertificateChecks(() => undefined),
     );
 
     sessions.fromPartition("persist:a");

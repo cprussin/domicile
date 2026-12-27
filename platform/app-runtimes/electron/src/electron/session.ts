@@ -10,6 +10,11 @@ import { isAbsolute } from "node:path";
 
 import type { IncomingPreconnect } from "../engine.ts";
 import { Priority, say } from "../journal.ts";
+import type {
+  CertificateVerifyProc,
+  createCertificateChecks,
+  SetCertificateVerifyProc,
+} from "./certificate-checks.ts";
 import type { DisplayMediaRequestHandler } from "./desktop-capturer.ts";
 import { setDisplayMediaRequestHandler } from "./desktop-capturer.ts";
 import { EXTENSIONS } from "./extensions.ts";
@@ -110,6 +115,7 @@ export class Session extends EventEmitter {
   readonly #calls: SessionCalls;
   readonly #network: Network;
   readonly #permissions: Permissions;
+  readonly #setCertificateVerifyProc: SetCertificateVerifyProc;
 
   readonly protocol: Protocol;
   readonly webRequest: WebRequest;
@@ -121,6 +127,7 @@ export class Session extends EventEmitter {
     calls: SessionCalls,
     permissions: Permissions,
     network: Network,
+    setCertificateVerifyProc: SetCertificateVerifyProc,
   ) {
     super();
     this.protocol = protocol;
@@ -138,6 +145,7 @@ export class Session extends EventEmitter {
     this.#calls = calls;
     this.#network = network;
     this.#permissions = permissions;
+    this.#setCertificateVerifyProc = setCertificateVerifyProc;
     emulations.set(this, this.#emulation);
     sessionPages.set(this, this.#pages);
   }
@@ -517,11 +525,17 @@ export class Session extends EventEmitter {
     );
   }
 
-  // The engine's own checks stand: an app's handlers for certificates and
-  // devices aren't asked, so nothing is let through that wouldn't be.
-  setCertificateVerifyProc(_proc: unknown): void {
-    // Nothing to do on Domicile: see above.
+  /**
+   * Asks `proc` about each certificate of the session's pages' connections;
+   * `null` goes back to the engine's own check. The app's own requests
+   * (`net`, `fetch`, `WebSocket`) keep Node's check and don't ask it.
+   */
+  setCertificateVerifyProc(proc: CertificateVerifyProc | null): void {
+    this.#setCertificateVerifyProc(proc);
   }
+
+  // The engine's own checks stand: an app's handlers for devices aren't
+  // asked, so nothing is let through that wouldn't be.
   setDevicePermissionHandler(_handler: unknown): void {
     // Nothing to do on Domicile: see above.
   }
@@ -613,8 +627,9 @@ export const sessionPartition = (session: Session) => {
 /**
  * Electron's `session` module for an app whose protocols are `protocols`,
  * whose webRequest listeners are `webRequests`, whose session calls go
- * through `calls` and whose permission handlers are `permissions`. `created`
- * hears each session as it is made, for `app`'s `session-created`.
+ * through `calls`, whose permission handlers are `permissions` and whose
+ * certificates the app checks through `certificateChecks`. `created` hears
+ * each session as it is made, for `app`'s `session-created`.
  */
 export const createSessions = (
   protocols: ReturnType<typeof createProtocols>,
@@ -623,6 +638,7 @@ export const createSessions = (
   permissions: ReturnType<typeof createPermissions>,
   created: (session: Session) => void,
   network: Network,
+  certificateChecks: ReturnType<typeof createCertificateChecks>,
 ) => {
   const made = new Map<string, Session>();
   /** The engine's dictionaries loaded so far, which every session checks with. */
@@ -637,6 +653,7 @@ export const createSessions = (
         calls.forSession(partition),
         permissions.forSession(partition),
         network,
+        certificateChecks.forSession(partition),
       );
       made.set(partition, session);
       created(session);

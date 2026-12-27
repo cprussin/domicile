@@ -216,6 +216,8 @@ source_set("domicile") {
     "//components/domicile:electron_app_schemes",
     # Marks the downloads an Electron app's pages start as the app's.
     "//components/domicile:electron_downloads",
+    # Asks an Electron app about its connections' certificates.
+    "//components/domicile:electron_cert_verifier",
     # An Electron app's page's input, as its webContents hears it.
     "//components/domicile:electron_input",
     # An Electron app's connection.

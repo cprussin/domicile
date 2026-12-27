@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: an Electron app checks its pages' certificates
+
+An app's `session.setCertificateVerifyProc` was ignored. As in Electron, the
+app now has the last word on each certificate its session's network meets.
+
+- A new `DomicileWillStartNetwork` hook hands over a storage partition's
+  certificate verifier just before its network context starts, or starts again
+  after the network process is gone.
+- `FrontElectronCertificates` puts the app's check in front of the verifier of
+  an Electron app's partition, and leaves every other one as it is.
+
+Verified: not built. This repository cannot build Chromium; the engine
+job builds it on `crux`.
+---
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 4d6f5d4..2e5e26e 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -6861,6 +6861,15 @@ base::FilePath DomicileShellRoot() {
+ 
+ }  // namespace
+ 
++void ChromeContentBrowserClient::DomicileWillStartNetwork(
++    content::BrowserContext& context,
++    const content::StoragePartitionConfig& config,
++    network::mojom::CertVerifierServiceRemoteParams& cert_verifier) {
++  // Domicile's engine fork. See
++  // chrome/browser/domicile/domicile_electron_certificates.h.
++  domicile::FrontElectronCertificates(context, config, cert_verifier);
++}
++
+ void ChromeContentBrowserClient::DomicileWillFetchServiceWorker(
+     content::StoragePartition& storage,
+     network::URLLoaderFactoryBuilder& factory_builder) {
+diff --git a/chrome/browser/chrome_content_browser_client.h b/chrome/browser/chrome_content_browser_client.h
+index 27fcf8b..9ef2fd1 100644
+--- a/chrome/browser/chrome_content_browser_client.h
++++ b/chrome/browser/chrome_content_browser_client.h
+@@ -720,6 +720,10 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
+   CreateURLLoaderThrottlesForKeepAlive(
+       content::BrowserContext* browser_context,
+       content::FrameTreeNodeId frame_tree_node_id) override;
++  void DomicileWillStartNetwork(
++      content::BrowserContext& context,
++      const content::StoragePartitionConfig& config,
++      network::mojom::CertVerifierServiceRemoteParams& cert_verifier) override;
+   void DomicileWillFetchServiceWorker(
+       content::StoragePartition& storage,
+       network::URLLoaderFactoryBuilder& factory_builder) override;
+diff --git a/content/browser/storage_partition_impl.cc b/content/browser/storage_partition_impl.cc
+index 079b29f..9f70668 100644
+--- a/content/browser/storage_partition_impl.cc
++++ b/content/browser/storage_partition_impl.cc
+@@ -3758,6 +3758,9 @@ void StoragePartitionImpl::InitNetworkContext() {
+   context_params->cert_verifier_params = GetCertVerifierParamsWithUpdater(
+       std::move(cert_verifier_creation_params),
+       cert_verifier_service_updater_.BindNewPipeAndPassReceiver());
++  // Domicile's engine fork: an Electron app may check certificates itself.
++  GetContentClient()->browser()->DomicileWillStartNetwork(
++      *browser_context_, GetConfig(), *context_params->cert_verifier_params);
+ 
+   // This mechanisms should be used only for legacy internal headers. You can
+   // find a recommended alternative approach on URLRequest::cors_exempt_headers
+diff --git a/content/public/browser/content_browser_client.cc b/content/public/browser/content_browser_client.cc
+index 07ffc06..229d633 100644
+--- a/content/public/browser/content_browser_client.cc
++++ b/content/public/browser/content_browser_client.cc
+@@ -1818,6 +1818,11 @@ bool ContentBrowserClient::IsFileSystemURLNavigationAllowed(
+   return false;
+ }
+ 
++void ContentBrowserClient::DomicileWillStartNetwork(
++    BrowserContext& context,
++    const StoragePartitionConfig& config,
++    network::mojom::CertVerifierServiceRemoteParams& cert_verifier) {}
++
+ void ContentBrowserClient::DomicileWillFetchServiceWorker(
+     StoragePartition& storage,
+     network::URLLoaderFactoryBuilder& factory_builder) {}
+diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
+index 2d25190..b7a8f77 100644
+--- a/content/public/browser/content_browser_client.h
++++ b/content/public/browser/content_browser_client.h
+@@ -3084,6 +3084,14 @@ class CONTENT_EXPORT ContentBrowserClient {
+       content::BrowserContext* browser_context,
+       const GURL& url);
+ 
++  // Domicile's engine fork. The network of `config`'s storage in `context` is
++  // about to start, or to start again, with `cert_verifier`, which this may put
++  // its own in front of. By default, does nothing.
++  virtual void DomicileWillStartNetwork(
++      BrowserContext& context,
++      const StoragePartitionConfig& config,
++      network::mojom::CertVerifierServiceRemoteParams& cert_verifier);
++
+   // Domicile's engine fork. The browser is about to fetch a service worker's
+   // script for `storage`, to register the worker or to check it for an update,
+   // through `factory_builder`. WillCreateURLLoaderFactory, called next, has no
+-- 
+2.51.0
+

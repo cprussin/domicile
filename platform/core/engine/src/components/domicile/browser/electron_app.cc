@@ -22,6 +22,7 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/types/expected.h"
 #include "components/domicile/browser/electron_session_events.h"
+#include "net/base/net_errors.h"
 #include "url/url_constants.h"
 
 namespace domicile {
@@ -220,6 +221,17 @@ ElectronApp::~ElectronApp() {
   // Nor is a permission the handler never answered granted.
   for (auto& [number, ask] : std::exchange(permission_asks_, {})) {
     std::move(ask.answered).Run(false);
+  }
+  // Nor is a certificate it never judged accepted.
+  for (auto& [number, answered] : std::exchange(certificate_checks_, {})) {
+    std::move(answered).Run(net::ERR_FAILED);
+  }
+  // What it said of others counts no more: its storage outlives it.
+  for (const auto& [name, session] : sessions_) {
+    if (session->ChecksCertificates()) {
+      desk_->CertificateChecksChanged(
+          *ElectronSessionPartition(hello_->partition, name));
+    }
   }
   // Nor is a download the app never placed saved anywhere.
   for (auto& [number, download] : std::exchange(downloads_, {})) {
@@ -456,6 +468,14 @@ void ElectronApp::AnswerLine(std::string_view line) {
   } else if (auto* checks =
                  std::get_if<ElectronPermissionCheckAnswers>(&*request)) {
     AnswerPermissionChecks(std::move(*checks));
+  } else if (const auto* certificates =
+                 std::get_if<electron_wire::RequestCertificateCheckHandler>(
+                     &*request)) {
+    HandleCertificateChecks(*certificates);
+  } else if (const auto* certificate =
+                 std::get_if<electron_wire::RequestCertificateCheckAnswer>(
+                     &*request)) {
+    AnswerCertificateCheck(*certificate);
   } else if (auto* download = std::get_if<ElectronDownloadAnswer>(&*request)) {
     AnswerDownload(std::move(*download));
   } else if (auto* control =

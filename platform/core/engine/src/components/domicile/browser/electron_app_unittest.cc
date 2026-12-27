@@ -3,6 +3,7 @@
 
 #include "components/domicile/browser/electron_app.h"
 
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -11,6 +12,7 @@
 #include <variant>
 #include <vector>
 
+#include "base/containers/span.h"
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
 #include "base/json/json_writer.h"
@@ -21,18 +23,28 @@
 #include "base/strings/string_util.h"
 #include "base/test/bind.h"
 #include "base/test/task_environment.h"
+#include "base/time/time.h"
 #include "base/types/expected.h"
 #include "base/values.h"
+#include "components/domicile/browser/electron_cert_verifier.h"
 #include "components/domicile/browser/electron_downloads.h"
 #include "components/domicile/browser/electron_web_socket.h"
 #include "components/download/public/common/mock_download_item.h"
+#include "crypto/keypair.h"
 #include "mojo/public/cpp/bindings/pending_receiver.h"
 #include "mojo/public/cpp/bindings/pending_remote.h"
 #include "mojo/public/cpp/bindings/receiver.h"
 #include "mojo/public/cpp/bindings/remote.h"
 #include "mojo/public/cpp/system/data_pipe.h"
 #include "net/base/net_errors.h"
+#include "net/cert/cert_status_flags.h"
+#include "net/cert/cert_verifier.h"
+#include "net/cert/cert_verify_result.h"
+#include "net/cert/x509_certificate.h"
+#include "net/cert/x509_util.h"
 #include "net/http/http_version.h"
+#include "net/log/net_log_source.h"
+#include "services/network/public/mojom/cert_verifier_service.mojom.h"
 #include "services/network/public/mojom/network_context.mojom.h"
 #include "services/network/public/mojom/websocket.mojom.h"
 #include "testing/gmock/include/gmock/gmock.h"
@@ -367,6 +379,9 @@ class FakeDesk final : public ElectronDesk {
     calls.push_back("watch service workers in " + partition.name);
     service_worker_changed = std::move(changed);
     return std::make_unique<FakeServiceWorkerWatch>(running_workers);
+  }
+  void CertificateChecksChanged(const WebViewPartition& partition) override {
+    calls.push_back("forget certificate results in " + partition.name);
   }
 
   bool has_shell = true;
@@ -3379,6 +3394,283 @@ TEST_F(ElectronWebSocketTest, ForgetsAPageThatWentWhileTheAppDecides) {
   Answer(R"({"type":"web_request_answer","ask":1})");
 
   EXPECT_THAT(connected_, IsEmpty());
+}
+
+// The engine's certificate verifier, which gives each certificate `result` and
+// `error`.
+class FakeCertVerifier final
+    : public cert_verifier::mojom::CertVerifierService {
+ public:
+  mojo::PendingRemote<cert_verifier::mojom::CertVerifierService> Bind() {
+    return receiver_.BindNewPipeAndPassRemote();
+  }
+
+  // cert_verifier::mojom::CertVerifierService:
+  void EnableNetworkAccess(
+      mojo::PendingRemote<network::mojom::URLLoaderFactory>,
+      mojo::PendingRemote<cert_verifier::mojom::URLLoaderFactoryConnector>)
+      override {}
+  void Verify(const net::CertVerifier::RequestParams& params,
+              const net::NetLogSource&,
+              mojo::PendingRemote<cert_verifier::mojom::CertVerifierRequest>
+                  request) override {
+    if (goes) {
+      return;
+    }
+    net::CertVerifyResult result;
+    result.verified_cert = params.certificate();
+    result.is_issued_by_known_root = true;
+    result.cert_status = status;
+    mojo::Remote<cert_verifier::mojom::CertVerifierRequest>(std::move(request))
+        ->Complete(result, error);
+  }
+  void Verify2QwacBinding(const std::string&,
+                          const std::string&,
+                          const scoped_refptr<net::X509Certificate>&,
+                          const net::NetLogSource&,
+                          Verify2QwacBindingCallback callback) override {
+    std::move(callback).Run(nullptr);
+  }
+  void SetConfig(const net::CertVerifier::Config&) override {}
+
+  int error = net::OK;
+  net::CertStatus status = 0;
+  // Lets go of a certificate without a result.
+  bool goes = false;
+
+ private:
+  mojo::Receiver<cert_verifier::mojom::CertVerifierService> receiver_{this};
+};
+
+// The network's end: what it was told of one certificate, and whether to forget
+// what it kept.
+class FakeCertNetwork final
+    : public cert_verifier::mojom::CertVerifierRequest,
+      public cert_verifier::mojom::CertVerifierServiceClient {
+ public:
+  explicit FakeCertNetwork(
+      network::mojom::CertVerifierServiceRemoteParams& params)
+      : service_(std::move(params.cert_verifier_service)),
+        changes_(this,
+                 std::move(params.cert_verifier_service_client_receiver)) {}
+
+  void Verify(const scoped_refptr<net::X509Certificate>& certificate) {
+    receiver_.reset();
+    service_->Verify(
+        net::CertVerifier::RequestParams(certificate, "a.test", /*flags=*/0,
+                                         /*ocsp_response=*/"",
+                                         /*sct_list=*/""),
+        net::NetLogSource(), receiver_.BindNewPipeAndPassRemote());
+    receiver_.set_disconnect_handler(
+        base::BindLambdaForTesting([this] { dropped = true; }));
+  }
+  void StopWaiting() { receiver_.reset(); }
+
+  // cert_verifier::mojom::CertVerifierRequest:
+  void Complete(const net::CertVerifyResult& given, int32_t net_error) override {
+    result = given;
+    error = net_error;
+  }
+  // cert_verifier::mojom::CertVerifierServiceClient:
+  void OnCertVerifierChanged() override { ++forgets; }
+
+  std::optional<int> error;
+  net::CertVerifyResult result;
+  bool dropped = false;
+  int forgets = 0;
+
+ private:
+  mojo::Remote<cert_verifier::mojom::CertVerifierService> service_;
+  mojo::Receiver<cert_verifier::mojom::CertVerifierServiceClient> changes_;
+  mojo::Receiver<cert_verifier::mojom::CertVerifierRequest> receiver_{this};
+};
+
+scoped_refptr<net::X509Certificate> SelfSigned() {
+  crypto::keypair::PrivateKey key =
+      crypto::keypair::PrivateKey::GenerateEcP256();
+  std::string der;
+  CHECK(net::x509_util::CreateSelfSignedCert(
+      key.key(), net::x509_util::DIGEST_SHA256, "CN=a.test", /*serial_number=*/7,
+      base::Time::UnixEpoch(), base::Time::UnixEpoch() + base::Days(1),
+      /*extension_specs=*/{}, &der));
+  return net::X509Certificate::CreateFromBytes(base::as_byte_span(der));
+}
+
+// An Electron app's certificates, checked by the app after the engine.
+class ElectronCertVerifierTest : public ElectronAppTest {
+ public:
+  ElectronCertVerifierTest() {
+    Hello();
+    auto params = network::mojom::CertVerifierServiceRemoteParams::New();
+    params->cert_verifier_service = engine_.Bind();
+    params->cert_verifier_service_client_receiver =
+        engine_changes_.BindNewPipeAndPassReceiver();
+    verifier_ = ElectronCertVerifier::Front(
+        *params, base::BindLambdaForTesting([this] {
+          return app_.has_value() ? app_->SessionIn(kOwn) : nullptr;
+        }));
+    network_.emplace(*params);
+  }
+  ~ElectronCertVerifierTest() override {
+    // The verifier goes once it hears its network did.
+    network_.reset();
+    Settle();
+  }
+
+  void Check(bool handle) {
+    app_->Take(base::StrCat(
+        {R"({"type":"certificate_check_handler","session":"","handle":)",
+         handle ? "true" : "false", "}"}));
+    sent_.clear();
+  }
+  void Answer(int ask, int result) {
+    app_->Take(base::StrCat({R"({"type":"certificate_check_answer","ask":)",
+                             base::NumberToString(ask), R"(,"result":)",
+                             base::NumberToString(result), "}"}));
+    Settle();
+  }
+  void Verify() {
+    network_->Verify(certificate_);
+    Settle();
+  }
+  void Settle() { environment_.RunUntilIdle(); }
+
+  base::test::TaskEnvironment environment_;
+  inline static const WebViewPartition kOwn = {.name = "electron-claude",
+                                               .persist = true};
+  const scoped_refptr<net::X509Certificate> certificate_ = SelfSigned();
+  FakeCertVerifier engine_;
+  mojo::Remote<cert_verifier::mojom::CertVerifierServiceClient> engine_changes_;
+  base::WeakPtr<ElectronCertVerifier> verifier_;
+  std::optional<FakeCertNetwork> network_;
+};
+
+TEST_F(ElectronCertVerifierTest, TheEnginesResultStandsWithNoCheck) {
+  Check(false);
+  Verify();
+  EXPECT_EQ(network_->error, net::OK);
+  EXPECT_TRUE(network_->result.is_issued_by_known_root);
+  EXPECT_THAT(sent_, IsEmpty());
+}
+
+TEST_F(ElectronCertVerifierTest, TheAppRefusesACertificateTheEngineTrusts) {
+  Check(true);
+  Verify();
+  EXPECT_EQ(network_->error, std::nullopt);
+  EXPECT_THAT(sent_, ElementsAre(AllOf(
+                         HasSubstr(R"("type":"certificate_check")"),
+                         HasSubstr(R"("hostname":"a.test")"),
+                         HasSubstr(R"("error":"net::OK")"),
+                         HasSubstr(R"("error_code":0)"),
+                         HasSubstr(R"("known_root":true)"),
+                         HasSubstr(R"("subjectName":"a.test")"),
+                         HasSubstr("BEGIN CERTIFICATE"))));
+
+  Answer(1, net::ERR_FAILED);
+  EXPECT_EQ(network_->error, net::ERR_FAILED);
+}
+
+TEST_F(ElectronCertVerifierTest, TheAppAcceptsACertificateTheEngineDoesNot) {
+  engine_.error = net::ERR_CERT_AUTHORITY_INVALID;
+  engine_.status = net::CERT_STATUS_AUTHORITY_INVALID;
+  Check(true);
+  Verify();
+  Answer(1, net::OK);
+  EXPECT_EQ(network_->error, net::OK);
+  EXPECT_EQ(network_->result.cert_status, 0u);
+  EXPECT_FALSE(network_->result.is_issued_by_known_root);
+  EXPECT_TRUE(network_->result.verified_cert);
+}
+
+TEST_F(ElectronCertVerifierTest, TheAppLeavesItToTheEngine) {
+  engine_.error = net::ERR_CERT_AUTHORITY_INVALID;
+  engine_.status = net::CERT_STATUS_AUTHORITY_INVALID;
+  Check(true);
+  Verify();
+  Answer(1, -3);
+  EXPECT_EQ(network_->error, net::ERR_CERT_AUTHORITY_INVALID);
+  EXPECT_EQ(network_->result.cert_status, net::CERT_STATUS_AUTHORITY_INVALID);
+}
+
+TEST_F(ElectronCertVerifierTest, TheAppRefusesWithACertificatesError) {
+  Check(true);
+  Verify();
+  Answer(1, net::ERR_CERT_REVOKED);
+  EXPECT_EQ(network_->error, net::ERR_CERT_REVOKED);
+  EXPECT_EQ(network_->result.cert_status, net::CERT_STATUS_INVALID);
+}
+
+TEST_F(ElectronCertVerifierTest, AnyOtherAnswerIsAPlainRefusal) {
+  Check(true);
+  int ask = 0;
+  for (int answer : {1, std::numeric_limits<int>::max(),
+                     static_cast<int>(net::ERR_IO_PENDING),
+                     static_cast<int>(net::ERR_SSL_CLIENT_AUTH_CERT_NEEDED),
+                     static_cast<int>(net::ERR_ECH_NOT_NEGOTIATED), -209, -215,
+                     -216, -218, static_cast<int>(net::ERR_CERT_END), -5000,
+                     std::numeric_limits<int>::min()}) {
+    SCOPED_TRACE(answer);
+    Verify();
+    Answer(++ask, answer);
+    EXPECT_EQ(network_->error, net::ERR_FAILED);
+  }
+}
+
+TEST_F(ElectronCertVerifierTest, AnAppThatGoesFirstRefuses) {
+  Check(true);
+  Verify();
+  desk_.calls.clear();
+  app_.reset();
+  Settle();
+  EXPECT_EQ(network_->error, net::ERR_FAILED);
+  EXPECT_THAT(desk_.calls,
+              ElementsAre("forget certificate results in electron-claude"));
+}
+
+TEST_F(ElectronCertVerifierTest, ACheckIsForgottenWithItsConnection) {
+  Check(true);
+  Verify();
+  network_->StopWaiting();
+  Settle();
+  Answer(1, net::OK);
+  EXPECT_EQ(network_->error, std::nullopt);
+}
+
+TEST_F(ElectronCertVerifierTest, ACertificateTheEngineLetsGoOfIsLetGoOf) {
+  engine_.goes = true;
+  Check(true);
+  Verify();
+  EXPECT_TRUE(network_->dropped);
+  EXPECT_THAT(sent_, IsEmpty());
+}
+
+TEST_F(ElectronCertVerifierTest, TheNetworkForgetsWhenEitherChanges) {
+  engine_changes_->OnCertVerifierChanged();
+  Settle();
+  EXPECT_EQ(network_->forgets, 1);
+  verifier_->ForgetResults();
+  Settle();
+  EXPECT_EQ(network_->forgets, 2);
+
+  // It goes with its network.
+  network_.reset();
+  Settle();
+  EXPECT_FALSE(verifier_);
+}
+
+TEST_F(ElectronCertVerifierTest, OnlyAWaitingCertificateIsAnswered) {
+  Check(true);
+  Answer(1, net::OK);
+  EXPECT_THAT(sent_, ElementsAre(HasSubstr("no certificate is waiting for")));
+}
+
+TEST_F(ElectronAppTest, ANewCertificateCheckStartsAfresh) {
+  Hello();
+  app_->Take(R"({"type":"certificate_check_handler",)"
+             R"("session":"persist:cowork","handle":true})");
+  EXPECT_THAT(desk_.calls,
+              ElementsAre(
+                  "forget certificate results in electron-claude:cowork"));
 }
 
 }  // namespace

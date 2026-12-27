@@ -5,6 +5,7 @@ import type { Engine, EngineRequest, WindowEvent } from "../engine.ts";
 import { electronPaths } from "../paths.ts";
 import { createApp } from "./app.ts";
 import { createBrowserWindow } from "./browser-window.ts";
+import { createCertificateChecks } from "./certificate-checks.ts";
 import type { ContextMenuAsked } from "./context-menu.ts";
 import { createIpcMain } from "./ipc-main.ts";
 import { createMenu } from "./menu.ts";
@@ -75,6 +76,7 @@ export const setUp = ({
     ),
     sessionCreated,
     network,
+    createCertificateChecks((message) => sent.push(message)),
   );
   // The default session's file: handler, which every test would start with.
   sent.length = 0;

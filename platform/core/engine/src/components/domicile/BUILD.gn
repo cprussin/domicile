@@ -1874,6 +1874,30 @@ source_set("electron_app") {
     "//components/domicile/mojom",
     "//url",
   ]
+
+  deps = [ "//net" ]
+}
+
+# What checks an Electron app's certificates, in front of the engine's own
+# verifier. Its own target so it is tested without a browser.
+source_set("electron_cert_verifier") {
+  sources = [
+    "browser/electron_cert_verifier.cc",
+    "browser/electron_cert_verifier.h",
+  ]
+
+  public_deps = [
+    ":electron_events",
+    "//base",
+    "//mojo/public/cpp/bindings",
+    "//net",
+    "//services/network/public/mojom",
+  ]
+
+  deps = [
+    ":electron_app",
+    "//third_party/boringssl",
+  ]
 }
 
 # An Electron app's pages' WebSockets, through its session's webRequest
@@ -2914,6 +2938,7 @@ source_set("unit_tests") {
     ":download_file_watch",
     ":download_list",
     ":electron_app",
+    ":electron_cert_verifier",
     ":electron_downloads",
     ":electron_input",
     ":electron_line_socket",
@@ -3041,6 +3066,7 @@ source_set("unit_tests") {
     "//components/domicile/spike:window_diff",
     "//components/viz/service",
     "//components/viz/test:test_support",
+    "//crypto",
     # The compositor's reply to a portal pick, read by :screen_capture, and its
     # print dialogs.
     "//dbus",
