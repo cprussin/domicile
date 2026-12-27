@@ -10,6 +10,10 @@
   "name": "@domicile-desktop/engine",
   "policy": {
     "endpoints": {
+      "http://www.w3.org/2000/svg": {
+        "kind": "not-fetched",
+        "why": "The SVG namespace of the images the SVG limits guard draws. Never fetched."
+      },
       "https://github.com/cprussin/domicile/issues": {
         "kind": "opened",
         "why": "A link in the notifications that report an engine or desktop crash, opened only when the user presses it."
@@ -416,6 +420,7 @@
         "scripts/guard-shell-web-apis-worker.js": 1,
         "scripts/guard-shell-web-apis.js": 1,
         "scripts/guard-site-privacy.js": 2,
+        "scripts/guard-svg-image-limits.js": 2,
         "scripts/guard-webview-activate.js": 1,
         "scripts/guard-webview-active-tab.js": 1,
         "scripts/guard-webview-app-window-extension/background.js": 1,

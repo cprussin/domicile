@@ -192,6 +192,7 @@ TOGETHER=(
   guard-webview-page-failure
   guard-webview-resend-form
   guard-animation-main-frames
+  guard-svg-image-limits
   guard-extension-open-popup
   guard-extension-side-panel
   guard-webview-untrusted-cert
@@ -337,6 +338,7 @@ ONCE=(
   guard-shader-effects-off-without-gpu
   guard-shadow-color-mix
   guard-shortcut-chords
+  guard-svg-image-limits
   guard-video-codecs
   guard-webview-survives-another-shell
   guard-widevine
