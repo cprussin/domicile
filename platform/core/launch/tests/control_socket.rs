@@ -330,7 +330,7 @@ fn a_command_reaches_the_desktop_and_the_answer_comes_back() {
                     ask_for_window: &|_, _, _| {
                         panic!("a question about this desktop reaches no compositor")
                     },
-                    devtools: &|_, _, _, _| {
+                    devtools: &|_, _, _, _, _| {
                         panic!("a question about this desktop reaches no engine")
                     },
                     open_devtools: &|_| panic!("a question about this desktop reaches no engine"),

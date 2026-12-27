@@ -717,16 +717,17 @@ fn devtools_sends_a_method_to_a_browser_window() {
         devtools_line(
             "w7",
             None,
+            None,
             "DOM.getBoxModel",
             &serde_json::json!({"backendNodeId": 4})
         ),
         "{\"type\":\"devtools\",\"version\":1,\"window\":\"w7\",\"method\":\"DOM.getBoxModel\",\"params\":{\"backendNodeId\":4}}\n"
     );
     // For an agent session, its seat: the page it drives copies to the seat's
-    // clipboard.
+    // clipboard. With a site, the one the page is kept on.
     assert_eq!(
-        devtools_line("w7", Some(3), "Page.reload", &serde_json::json!({})),
-        "{\"type\":\"devtools\",\"version\":1,\"window\":\"w7\",\"agent\":\"agent-3\",\"method\":\"Page.reload\",\"params\":{}}\n"
+        devtools_line("w7", Some(3), Some("https://example.com"), "Page.reload", &serde_json::json!({})),
+        "{\"type\":\"devtools\",\"version\":1,\"window\":\"w7\",\"agent\":\"agent-3\",\"site\":\"https://example.com\",\"method\":\"Page.reload\",\"params\":{}}\n"
     );
     assert_eq!(
         reply("{\"type\":\"devtools\",\"result\":{\"nodes\":[]}}").unwrap(),

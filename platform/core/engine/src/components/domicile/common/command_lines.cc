@@ -758,6 +758,7 @@ bool ReadFields(const base::DictValue& dict, CommandDevtools& out, Path& at) {
   return Optional(dict, "agent", out.agent, at) &&
          Required(dict, "method", out.method, at) &&
          Optional(dict, "params", out.params, at) &&
+         Optional(dict, "site", out.site, at) &&
          Required(dict, "version", out.version, at) &&
          Required(dict, "window", out.window, at);
 }

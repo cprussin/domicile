@@ -525,10 +525,12 @@ pub fn set_log_levels_line(min_level: i32, vmodule: &str) -> String {
 
 /// The request to send DevTools Protocol `method` with `params` to browser
 /// window `window`, by its id in the engine, for agent session `agent` when
-/// given: the page it drives copies to that seat's clipboard.
+/// given: the page it drives copies to that seat's clipboard. With `site`, the
+/// engine keeps the page on that origin; see its `command_protocol.h`.
 pub fn devtools_line(
     window: &str,
     agent: Option<u32>,
+    site: Option<&str>,
     method: &str,
     params: &serde_json::Value,
 ) -> String {
@@ -536,6 +538,7 @@ pub fn devtools_line(
         version: VERSION,
         window,
         agent: agent.map(|session| format!("agent-{session}")),
+        site,
         method,
         params,
     })
@@ -784,6 +787,9 @@ enum Command<'a> {
         // The agent seat, `agent-<session>`; left out for none.
         #[serde(skip_serializing_if = "Option::is_none")]
         agent: Option<String>,
+        // The origin the page has to be on and is kept on; left out for any.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        site: Option<&'a str>,
         method: &'a str,
         // Left out for none: the engine sends an empty object.
         #[serde(skip_serializing_if = "serde_json::Value::is_null")]

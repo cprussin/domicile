@@ -252,7 +252,7 @@ the keyboard focus, or replace its text. Clicking runs the element's own
 click, press or activate action, so it works on a window the desk hides. A
 ref of another process is refused.
 
-## `domicile agent-pipe [--agent <session>] [--window <id>] [--view <view>] <method> [params]`
+## `domicile agent-pipe [--agent <session>] [--window <id>] [--view <view>] [--site <origin>] <method> [params]`
 
 Send one [DevTools Protocol](https://chromedevtools.github.io/devtools-protocol/)
 method to a browser window's page, with its params as a JSON object, and print
@@ -262,6 +262,12 @@ it to one of the window's views instead, by the id `list-windows --json`
 lists. `--agent` sends it for that agent session: a press or key it sends
 makes the page copy to and paste from that agent's own clipboard, never the
 user's. `domicile mcp` drives browser windows with it.
+
+`--site` names the one origin the page may be on, such as
+`https://example.com`. Off it, or to go off it, the method is refused. A press,
+key or navigation sent with it also keeps the page there: the engine cancels
+any navigation the page starts to another origin and lets it open no window,
+until you press or type in the page, or go somewhere with its bar.
 
 ```
 $ domicile agent-pipe --window Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE DOM.getContentQuads '{"backendNodeId":42}'

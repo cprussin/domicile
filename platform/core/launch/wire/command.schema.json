@@ -966,6 +966,12 @@
               "type": "string"
             },
             "params": true,
+            "site": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "type": {
               "type": "string",
               "const": "devtools"

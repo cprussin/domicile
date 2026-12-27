@@ -215,7 +215,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - `domicile.pointer.warp` requires an `onlyOver` list of boxes. [Writing a shell](WRITING-A-SHELL.md#focus-follows-the-mouse)
 - D-Bus names moved to `com.domicile_desktop.*`. [Casting to TVs](CASTING-TO-TVS.md)
 - `@domicile-desktop/system-audio`'s `Timing` requires `reopenMaxMs`.
-- `domicile devtools <window> <method>` is now `domicile agent-pipe --window <id> <method>`; `domicile devtools` opens the user's DevTools. [`domicile agent-pipe`](CLI.md#domicile-agent-pipe---agent-session---window-id---view-view-method-params)
+- `domicile devtools <window> <method>` is now `domicile agent-pipe --window <id> <method>`; `domicile devtools` opens the user's DevTools. [`domicile agent-pipe`](CLI.md#domicile-agent-pipe---agent-session---window-id---view-view---site-origin-method-params)
 - Package repositories and the Nix cache are signed with a new key: get it before you update. [How](use/RELEASE-NOTES.md#before-you-update)
 - `@domicile-desktop/sdk-react`'s `watchPresence` is gone: use `followDevices`, which rereads only when the kernel reports a change.
 - `FakeDomicileHost` (`@domicile-desktop/sdk/fake-host`) is gone: test with `FakeDesktop`, whose names and values are `domicile`'s own; `<FakeDomicile fake>` takes one too. `@domicile-desktop/system-backlight`'s `answerSystemCalls` is `answerBacklight`. [Tests](WRITING-A-SHELL.md#tests)

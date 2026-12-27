@@ -2058,6 +2058,7 @@ fn agent_pipe_sends_a_method_and_its_params_to_a_window() {
                 window: Some("Xy7p".to_string()),
                 agent: None,
                 view: None,
+                site: None,
                 method: "DOM.getBoxModel".to_string(),
                 params,
             },
@@ -2091,6 +2092,7 @@ fn agent_pipe_sends_a_method_and_its_params_to_a_window() {
                 window: Some("Xy7p".to_string()),
                 agent: None,
                 view: Some("9".to_string()),
+                site: None,
                 method: "Page.reload".to_string(),
                 params: serde_json::json!({}),
             },
@@ -2112,6 +2114,7 @@ fn agent_pipe_sends_a_method_and_its_params_to_a_window() {
                 window: Some("Xy7p".to_string()),
                 agent: Some(3),
                 view: Some("9".to_string()),
+                site: None,
                 method: "Page.reload".to_string(),
                 params: serde_json::json!({}),
             },
@@ -2125,11 +2128,34 @@ fn agent_pipe_sends_a_method_and_its_params_to_a_window() {
                 window: None,
                 agent: Some(3),
                 view: None,
+                site: None,
                 method: "Page.reload".to_string(),
                 params: serde_json::json!({}),
             },
         })
     );
+    // Kept on a site.
+    assert_eq!(
+        run(&[
+            "agent-pipe",
+            "--window",
+            "Xy7p",
+            "--site",
+            "https://example.com",
+            "Page.reload"
+        ]),
+        Ok(Invocation::Ask {
+            request: Request::DevTools {
+                window: Some("Xy7p".to_string()),
+                agent: None,
+                view: None,
+                site: Some("https://example.com".to_string()),
+                method: "Page.reload".to_string(),
+                params: serde_json::json!({}),
+            },
+        })
+    );
+    assert!(run(&["agent-pipe", "--site"]).is_err());
     assert!(run(&["agent-pipe", "--agent", "three", "Page.reload"]).is_err());
     assert!(run(&["agent-pipe", "--view"]).is_err());
     assert!(run(&["agent-pipe", "--window", "Xy7p"]).is_err());

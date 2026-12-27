@@ -20,7 +20,7 @@ mod said;
 mod validity;
 pub mod web;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::OnceLock;
@@ -114,12 +114,44 @@ struct Session {
     /// Each window's outline, by id, as the agent last read it, to answer
     /// an act with what it changed.
     read: HashMap<String, String>,
-    /// For a window-limited agent, the origin each shared browser window
-    /// showed when the agent first reached it, read live from `list-windows`:
-    /// `Some(origin)` pins the window to that site, `None` marks one that
-    /// showed no `scheme://host` then (an unheld window). Captured once per
-    /// window so the pin can't drift as the agent navigates.
-    sites: HashMap<String, Option<String>>,
+    /// The sites the grant's shared windows were on.
+    sites: Sites,
+}
+
+/// For a window-limited agent, the origin each page it reached showed the
+/// first time, and is held to. Read once per page, so the pin can't drift as
+/// the agent navigates. A page with no origin is held too, as an app's own file
+/// is: see [`kept_on_site`].
+#[derive(Default)]
+struct Sites {
+    /// Each shared browser window's own page, by window, from `list-windows`.
+    pages: HashMap<String, Option<String>>,
+    /// The shared browser windows that are the user's tabs, not an app's.
+    tabs: HashSet<String>,
+    /// Each view those windows hold, by window and view, and each page with no
+    /// site in `pages`: from its history.
+    held: HashMap<(String, Option<String>), Site>,
+}
+
+/// Where a page or view is held.
+#[derive(Clone)]
+enum Site {
+    On(String),
+    /// Its address has no origin, as an app's own `file:` one.
+    Nameless(String),
+    /// A blank tab the user shared, which goes anywhere.
+    Anywhere,
+}
+
+impl Sites {
+    /// Forgets windows not among `windows`, so one shared again later is held
+    /// to the site it is on then.
+    fn keep(&mut self, windows: &[domicile_protocol::AgentWindow]) {
+        let shared = |id: &str| windows.iter().any(|window| window.id == id);
+        self.pages.retain(|window, _| shared(window));
+        self.tabs.retain(|window| shared(window));
+        self.held.retain(|(window, _), _| shared(window));
+    }
 }
 
 impl Session {
@@ -129,6 +161,13 @@ impl Session {
             Some(Ok(grant)) if !(grant.stopped)() && !(grant.gone)() => Some(grant),
             _ => None,
         }
+    }
+
+    /// Drops the grant, and the sites its windows were shared on: the next
+    /// one shares them anew.
+    fn end_grant(&mut self) {
+        self.grant = None;
+        self.sites = Sites::default();
     }
 }
 
@@ -190,7 +229,7 @@ impl<'a> Agent<'a> {
                 titles: HashMap::new(),
                 view: None,
                 read: HashMap::new(),
-                sites: HashMap::new(),
+                sites: Sites::default(),
             },
             domicile: Box::new(domicile),
             admit: Box::new(admit),
@@ -224,7 +263,7 @@ impl<'a> Agent<'a> {
     fn let_go_idle(&mut self) {
         if let Some(Ok(grant)) = &self.session.grant {
             if !(grant.stopped)() {
-                self.session.grant = None;
+                self.session.end_grant();
             }
         }
     }
@@ -378,11 +417,10 @@ fn moved(
 /// restarted: the grant, which ends its `domicile agent` there, and what it
 /// saw and read.
 fn forget(session: &mut Session) {
-    session.grant = None;
+    session.end_grant();
     session.view = None;
     session.read.clear();
     session.titles.clear();
-    session.sites.clear();
 }
 
 /// `initialize`'s result: the client's protocol version when this server
@@ -899,7 +937,13 @@ fn guarded(
         }
         Err(why) => return alone(said(false, why)),
     };
-    if let AgentReach::Windows { windows } = &reach {
+    let shared = match &reach {
+        AgentReach::Desk => None,
+        AgentReach::Windows { windows } => Some(windows),
+    };
+    // With the whole desk, no page is held to a site.
+    session.sites.keep(shared.map_or(&[], Vec::as_slice));
+    if let Some(windows) = shared {
         if let Err(why) = within(tool, arguments, windows, &name) {
             return alone(said(false, why));
         }
@@ -920,17 +964,15 @@ fn guarded(
         arguments,
         grant.session,
         reach == AgentReach::Desk,
-        domicile,
+        &mut kept_on_site(shared.map(|_| &mut session.sites), domicile),
         &mut session.view,
         &mut session.read,
         &mut session.titles,
         quiet,
     )?;
-    if answered["isError"] == json!(false) {
-        if let AgentReach::Windows { .. } = &reach {
-            if let Err(why) = still_on_the_shared_site(tool, arguments, &session.sites, domicile)? {
-                answered = said(false, why);
-            }
+    if shared.is_some() && answered["isError"] == json!(false) {
+        if let Err(why) = still_on_the_shared_site(tool, arguments, &session.sites, domicile)? {
+            answered = said(false, why);
         }
     }
     if answered["isError"] == json!(false) {
@@ -1063,19 +1105,25 @@ fn batched(
     if !acted.is_empty() {
         std::thread::sleep(changes::SETTLE);
     }
+    let mut sites = match &reach {
+        Some(AgentReach::Windows { .. }) => Some(&mut session.sites),
+        Some(AgentReach::Desk) | None => None,
+    };
     for (window, browser, pressed) in acted {
         // A browser window a window-limited agent pinned may have left its
         // site since the step's own check — the act set off a navigation that
         // the settle above let finish. Withhold the whole consolidated read,
         // so off-site content can't come back through the batch.
         if browser {
-            if let Some(pinned) = session.sites.get(&window).cloned().flatten() {
+            let pinned = sites.as_ref().and_then(|sites| sites.pages.get(&window));
+            if let Some(pinned) = pinned.cloned().flatten() {
                 if let Err(note) = off_the_shared_site(&window, &pinned, domicile)? {
                     content.push(json!({"type": "text", "text": format!("In {window}: {note}")}));
                     continue;
                 }
             }
         }
+        let domicile = &mut kept_on_site(sites.as_deref_mut(), domicile);
         let mut notes = String::new();
         for view in pressed {
             let place = view.as_ref().map(|view| format!("In view {view}: "));
@@ -1206,7 +1254,7 @@ fn asked_again(
             format!("The user already lets {name} use this desktop."),
         );
     }
-    session.grant = None;
+    session.end_grant();
     match admitted(admit, &name, &mut session.grant) {
         Ok(_) => said(true, format!("The user let {name} use this desktop.")),
         Err(why) => said(false, why),
@@ -1232,7 +1280,7 @@ fn let_go(session: &mut Session) -> Value {
         None => false,
     };
     if !refused {
-        session.grant = None;
+        session.end_grant();
     }
     said
 }
@@ -1287,6 +1335,19 @@ fn window_origin(
     id: &str,
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
 ) -> io::Result<Option<String>> {
+    Ok(listed_window(id, domicile)?.and_then(origin))
+}
+
+fn origin(window: domicile_protocol::ListedWindow) -> Option<String> {
+    domicile_protocol::pinned_origin(&window.url?)
+}
+
+/// Window `id` as `list-windows` lists it, or `None` when it is gone or the
+/// list can't be read.
+fn listed_window(
+    id: &str,
+    domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
+) -> io::Result<Option<domicile_protocol::ListedWindow>> {
     let ran = domicile(&["list-windows".to_string(), "--json".to_string()])?;
     if !ran.success {
         return Ok(None);
@@ -1295,11 +1356,7 @@ fn window_origin(
     else {
         return Ok(None);
     };
-    Ok(windows
-        .into_iter()
-        .find(|window| window.id == id)
-        .and_then(|window| window.url)
-        .and_then(|url| domicile_protocol::pinned_origin(&url)))
+    Ok(windows.into_iter().find(|window| window.id == id))
 }
 
 /// Why a browser tool a window-limited agent names can't run, or `Ok` when
@@ -1316,7 +1373,7 @@ fn on_the_shared_site(
     tool: Tool,
     arguments: &Map<String, Value>,
     windows: &[domicile_protocol::AgentWindow],
-    sites: &mut HashMap<String, Option<String>>,
+    sites: &mut Sites,
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
 ) -> io::Result<Result<(), String>> {
     let Tool::Browser(browser) = tool else {
@@ -1336,14 +1393,21 @@ fn on_the_shared_site(
     if !windows.iter().any(|shared| shared.id == id) {
         return Ok(Ok(()));
     }
-    if !sites.contains_key(id) {
-        let origin = window_origin(id, domicile)?;
-        sites.insert(id.to_string(), origin);
+    if !sites.pages.contains_key(id) {
+        let window = listed_window(id, domicile)?;
+        if window
+            .as_ref()
+            .is_some_and(|window| window.app.is_none() && window.views.is_empty())
+        {
+            sites.tabs.insert(id.to_string());
+        }
+        sites.pages.insert(id.to_string(), window.and_then(origin));
     }
-    let Some(pinned) = sites[id].clone() else {
+    let Some(pinned) = sites.pages[id].clone() else {
         return Ok(Ok(()));
     };
-    if browser == Browser::Navigate {
+    // A view goes only within its own site: see kept_on_site.
+    if browser == Browser::Navigate && !arguments.contains_key("view") {
         let target = arguments
             .get("url")
             .and_then(Value::as_str)
@@ -1369,6 +1433,119 @@ fn off_the_shared_site(
     })
 }
 
+/// A new tab's address, before it shows anything.
+const BLANK: &str = "about:blank";
+
+/// `domicile`, telling the engine which of `sites` each page and view has to
+/// be on, so the engine refuses one that is elsewhere and stops what a call
+/// sets off before it loads another site. With no `sites`, for an agent with
+/// the whole desk, it tells none.
+///
+/// The engine can't hold a page with no origin, such as an app's `file:` one,
+/// so this refuses to navigate it, and refuses it once it shows a site. Only a
+/// blank tab goes anywhere: an app's blank page or view is still loading, and
+/// is held to what it loads.
+fn kept_on_site<'a>(
+    mut sites: Option<&'a mut Sites>,
+    domicile: &'a mut impl FnMut(&[String]) -> io::Result<Ran>,
+) -> impl FnMut(&[String]) -> io::Result<Ran> + 'a {
+    move |args| {
+        let window = args.iter().position(|arg| arg == "--window");
+        let (Some(sites), Some(at), "agent-pipe") =
+            (sites.as_deref_mut(), window, args[0].as_str())
+        else {
+            return domicile(args);
+        };
+        let (window, after) = (&args[at + 1], at + 2);
+        let (view, after) = match args[after].as_str() {
+            "--view" => (Some(&args[after + 1]), after + 2),
+            _ => (None, after),
+        };
+        let page = match view {
+            Some(_) => None,
+            None => sites.pages.get(window).cloned().flatten(),
+        };
+        let key = (window.clone(), view.cloned());
+        let site = match page.map(Site::On).or_else(|| sites.held.get(&key).cloned()) {
+            Some(site) => site,
+            None => {
+                let now = match address(window, view, domicile)? {
+                    Ok(now) => now,
+                    Err(refused) => return Ok(refused),
+                };
+                let tab = view.is_none() && sites.tabs.contains(window);
+                let loading = !tab && now == BLANK;
+                let site = match domicile_protocol::pinned_origin(&now) {
+                    Some(origin) => Site::On(origin),
+                    None if tab && now == BLANK => Site::Anywhere,
+                    None => Site::Nameless(now),
+                };
+                if !loading {
+                    sites.held.insert(key, site.clone());
+                }
+                site
+            }
+        };
+        match site {
+            Site::Anywhere => domicile(args),
+            Site::On(site) => {
+                let mut kept = args.to_vec();
+                kept.splice(after..after, ["--site".to_string(), site]);
+                domicile(&kept)
+            }
+            Site::Nameless(first) => {
+                let goes = ["Page.navigate", "Page.navigateToHistoryEntry"]
+                    .contains(&args[after].as_str());
+                if !goes {
+                    match address(window, view, domicile)? {
+                        Ok(now) if domicile_protocol::pinned_origin(&now).is_none() => {
+                            return domicile(args)
+                        }
+                        Ok(_) => {}
+                        Err(refused) => return Ok(refused),
+                    }
+                }
+                Ok(Ran {
+                    success: false,
+                    stdout: String::new(),
+                    stderr: went_off_site(window, &first),
+                })
+            }
+        }
+    }
+}
+
+/// The address the page of `window`, or its view `view`, shows now, or how the
+/// engine refused to say.
+fn address(
+    window: &str,
+    view: Option<&String>,
+    domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
+) -> io::Result<Result<String, Ran>> {
+    let mut args = ["agent-pipe", "--window", window]
+        .map(String::from)
+        .to_vec();
+    args.extend(
+        view.iter()
+            .flat_map(|view| ["--view".to_string(), view.to_string()]),
+    );
+    args.extend(["Page.getNavigationHistory", "{}"].map(String::from));
+    let ran = domicile(&args)?;
+    if !ran.success {
+        return Ok(Err(ran));
+    }
+    let history: Value = serde_json::from_str(&ran.stdout)?;
+    history["currentIndex"]
+        .as_u64()
+        .and_then(|current| history["entries"][usize::try_from(current).ok()?]["url"].as_str())
+        .map(|url| Ok(url.to_string()))
+        .ok_or_else(|| {
+            io::Error::other(format!(
+                "window {window} answered {history}, which is no history"
+            ))
+        })
+}
+
 /// Why a browser tool's result is withheld because the window it read or
 /// acted on is no longer on the origin it was pinned to — a navigation that
 /// finished between the check and the result — or `Ok` when it stayed. Reads
@@ -1377,7 +1554,7 @@ fn off_the_shared_site(
 fn still_on_the_shared_site(
     tool: Tool,
     arguments: &Map<String, Value>,
-    sites: &HashMap<String, Option<String>>,
+    sites: &Sites,
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
 ) -> io::Result<Result<(), String>> {
     let Tool::Browser(_) = tool else {
@@ -1386,7 +1563,7 @@ fn still_on_the_shared_site(
     let Some(id) = arguments.get("window").and_then(Value::as_str) else {
         return Ok(Ok(()));
     };
-    let Some(Some(pinned)) = sites.get(id) else {
+    let Some(Some(pinned)) = sites.pages.get(id) else {
         return Ok(Ok(()));
     };
     off_the_shared_site(id, pinned, domicile)

@@ -33,6 +33,7 @@
 #include "chrome/browser/domicile/domicile_agent_input.h"
 #include "chrome/browser/domicile/domicile_browser_windows.h"
 #include "chrome/browser/domicile/domicile_devtools.h"
+#include "components/domicile/browser/agent_site.h"
 #include "components/domicile/browser/file_choice.h"
 #include "components/domicile/browser/web_view_guest.h"
 #include "components/domicile/common/web_view_names.h"
@@ -40,9 +41,12 @@
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/devtools_agent_host_client.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/web_contents.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
+#include "url/origin.h"
 
 namespace domicile {
 namespace {
@@ -485,9 +489,58 @@ void ChooseFiles(const std::string& window,
           window, std::move(paths), std::move(answered)));
 }
 
+// Why `method` with `params` can't be sent to `page` for an agent kept on
+// `site`, or nothing if it can: the page left the site, or is about to for the
+// user, or the method would take it off.
+std::optional<std::string> WhyOffSite(content::WebContents& page,
+                                      const url::Origin& site,
+                                      const std::string& method,
+                                      const base::DictValue& params) {
+  if (!IsOnAgentSite(site, page.GetLastCommittedURL())) {
+    return base::StrCat(
+        {"it left ", site.Serialize(), ", the site the user shared it on"});
+  }
+  content::NavigationController& history = page.GetController();
+  if (const content::NavigationEntry* pending = history.GetPendingEntry();
+      CanNavigate(method) && pending != nullptr &&
+      !IsOnAgentSite(site, pending->GetURL())) {
+    return base::StrCat({"it is leaving ", site.Serialize(),
+                         ", the site the user shared it on"});
+  }
+  bool stays = true;
+  if (method == "Page.navigate") {
+    const std::string* url = params.FindString("url");
+    stays = url != nullptr && IsOnAgentSite(site, GURL(*url));
+  } else if (method == "Page.navigateToHistoryEntry") {
+    const std::optional<int> id = params.FindInt("entryId");
+    stays = false;
+    for (int at = 0; at < history.GetEntryCount(); ++at) {
+      const content::NavigationEntry& entry = *history.GetEntryAtIndex(at);
+      stays = stays || (entry.GetUniqueID() == id &&
+                        IsOnAgentSite(site, entry.GetURL()));
+    }
+  }
+  if (stays) {
+    return std::nullopt;
+  }
+  return base::StrCat({method, " would take it off ", site.Serialize(),
+                       ", the site the user shared it on"});
+}
+
+// Keeps what an agent's method sets off in `guest`'s page on `site`, or lets it
+// go anywhere for an agent that has none.
+void HoldToSite(WebViewGuest& guest, const std::optional<url::Origin>& site) {
+  if (site.has_value()) {
+    guest.KeepAgentOn(*site);
+  } else {
+    guest.LetAgentLeave();
+  }
+}
+
 // SendDevToolsToBrowserWindow, past asking where private windows are drawn.
 void SendDevToolsNow(const std::string& window,
                      const std::optional<std::string>& agent,
+                     const std::optional<url::Origin>& site,
                      const std::string& method,
                      base::DictValue params,
                      DevToolsAnswered answered) {
@@ -541,6 +594,14 @@ void SendDevToolsNow(const std::string& window,
          " is the user's DevTools, and agents do not drive DevTools"})));
     return;
   }
+  if (site.has_value()) {
+    if (const std::optional<std::string> why =
+            WhyOffSite(*page, *site, method, params)) {
+      std::move(answered).Run(base::unexpected(base::StrCat(
+          {"browser window ", window, " can't be driven: ", *why})));
+      return;
+    }
+  }
   // Domicile's own methods: a page's file request, held for the agent whose
   // input set it off. See WebViewGuest::AskForFiles.
   if (method == kFileChooserMethod || method == kChooseFilesMethod) {
@@ -569,6 +630,9 @@ void SendDevToolsNow(const std::string& window,
           {method, " is for a browser window's page; the shell's own opens "
                    "no dialogs"})));
       return;
+    }
+    if (CanNavigate(method)) {
+      HoldToSite(*guest, site);
     }
     std::move(answered).Run(method == kDialogMethod
                                 ? base::ok(DialogOf(*guest))
@@ -607,6 +671,9 @@ void SendDevToolsNow(const std::string& window,
     // pastes it makes. Upstream's DevTools has the first for its own clients:
     // Page.setInterceptFileChooserDialog.
     NoteAgentDrove(*guest, agent);
+  }
+  if (guest != nullptr && CanNavigate(method)) {
+    HoldToSite(*guest, site);
   }
   // A window on a workspace nobody is looking at is hidden, and a hidden page
   // runs no frames for what an act sets off. Agents drive windows nobody
@@ -659,6 +726,7 @@ void AnswerShellPicture(
 void PictureShellUnlessPrivate(
     std::string window,
     std::optional<std::string> agent,
+    std::optional<url::Origin> site,
     std::string method,
     base::DictValue params,
     DevToolsAnswered answered,
@@ -669,7 +737,7 @@ void PictureShellUnlessPrivate(
     return;
   }
   SendDevToolsNow(
-      window, agent, method, std::move(params),
+      window, agent, site, method, std::move(params),
       base::BindOnce(
           [](DevToolsAnswered answered,
              base::expected<base::DictValue, std::string> answer) {
@@ -683,19 +751,20 @@ void PictureShellUnlessPrivate(
 
 void SendDevToolsToBrowserWindow(const std::string& window,
                                  const std::optional<std::string>& agent,
+                                 const std::optional<url::Origin>& site,
                                  const std::string& method,
                                  base::DictValue params,
                                  DevToolsAnswered answered) {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
   if (window != kShellWindow || method != kCaptureScreenshot) {
-    SendDevToolsNow(window, agent, method, std::move(params),
+    SendDevToolsNow(window, agent, site, method, std::move(params),
                     std::move(answered));
     return;
   }
   // The shell's page draws a private window's tabs and address bar, and the
   // window's page with them, so its picture is refused while one is shown.
   FindShellPrivateAreas(base::BindOnce(&PictureShellUnlessPrivate, window,
-                                       agent, method, std::move(params),
+                                       agent, site, method, std::move(params),
                                        std::move(answered)));
 }
 

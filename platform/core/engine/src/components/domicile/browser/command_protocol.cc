@@ -1145,6 +1145,16 @@ void Answer(const command_wire::CommandDevtools& command,
         "\"agent-3\", or left out"));
     return;
   }
+  std::optional<url::Origin> site;
+  if (command.site.has_value()) {
+    site = url::Origin::Create(GURL(*command.site));
+    if (site->opaque()) {
+      std::move(reply).Run(RefusedCommand(
+          "devtools's \"site\" is the origin the page is kept on, such as "
+          "\"https://example.com\", or left out"));
+      return;
+    }
+  }
   if (!std::ranges::contains(kDevToolsMethods, command.method)) {
     std::move(reply).Run(RefusedCommand(base::StrCat(
         {"\"", command.method, "\" is not a method agents get; devtools sends ",
@@ -1177,7 +1187,7 @@ void Answer(const command_wire::CommandDevtools& command,
     return;
   }
   actions.send_devtools(
-      command.window, command.agent, command.method, std::move(params),
+      command.window, command.agent, site, command.method, std::move(params),
       base::BindOnce(
           [](CommandReply reply,
              base::expected<base::DictValue, std::string> answered) {
@@ -1230,6 +1240,15 @@ void Answer(const command_wire::CommandOpenDevtools& command,
 }
 
 }  // namespace
+
+bool CanNavigate(std::string_view method) {
+  // A page goes on with its script once its dialog is answered.
+  return method == kAnswerDialogMethod || method.starts_with("Input.") ||
+         method == "DOM.focus" ||
+         method == "DOM.scrollIntoViewIfNeeded" || method == "Page.navigate" ||
+         method == "Page.navigateToHistoryEntry" || method == "Page.reload" ||
+         method == "Runtime.evaluate";
+}
 
 bool GivesUserActivation(std::string_view method,
                          const base::DictValue& params) {

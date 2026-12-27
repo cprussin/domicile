@@ -381,6 +381,7 @@ struct CommandDevtools {
   std::optional<std::string> agent;
   std::string method;
   std::optional<base::Value> params;
+  std::optional<std::string> site;
   uint32_t version = 0;
   std::string window;
 

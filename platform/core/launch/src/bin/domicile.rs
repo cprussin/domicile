@@ -3615,8 +3615,8 @@ fn answer_a_command(
                         )
                         .map_err(|why| why.to_string())?
                     },
-                    devtools: &|window, agent, method, params| {
-                        devtools(engine, window, agent, method, params, DEVTOOLS_WITHIN)
+                    devtools: &|window, agent, site, method, params| {
+                        devtools(engine, window, agent, site, method, params, DEVTOOLS_WITHIN)
                             .map_err(|why| why.to_string())
                     },
                     open_devtools: &|window| {

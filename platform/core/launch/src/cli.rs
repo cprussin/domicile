@@ -1013,6 +1013,10 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                     Some(_) => Some(args.next().ok_or(CliError::NotDevTools)?),
                     None => None,
                 };
+                let site = match args.next_if(|said| said == "--site") {
+                    Some(_) => Some(args.next().ok_or(CliError::NotDevTools)?),
+                    None => None,
+                };
                 match (args.next(), args.next(), args.next()) {
                     (Some(method), params, None) => {
                         let params = match params {
@@ -1027,6 +1031,7 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                                 window,
                                 agent,
                                 view,
+                                site,
                                 method,
                                 params,
                             },

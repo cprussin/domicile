@@ -483,18 +483,20 @@ pub fn disable_while_typing(
 
 /// Sends DevTools Protocol `method` with `params` to browser window `window`
 /// of the engine at `socket`, by its id there, for agent session `agent` when
-/// given, and returns the method's result.
+/// given, keeping the page on the origin `site` when given, and returns the
+/// method's result.
 pub fn devtools(
     socket: &Path,
     window: &str,
     agent: Option<u32>,
+    site: Option<&str>,
     method: &str,
     params: &serde_json::Value,
     patience: Duration,
 ) -> Result<serde_json::Value, CommandError> {
     match answered(
         socket,
-        &devtools_line(window, agent, method, params),
+        &devtools_line(window, agent, site, method, params),
         patience,
     )? {
         Reply::DevTools { result } => Ok(result),

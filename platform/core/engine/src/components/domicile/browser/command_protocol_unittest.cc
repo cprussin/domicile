@@ -103,6 +103,7 @@ struct Told {
   std::string devtools_window;
   std::string inspected_window;
   std::optional<std::string> devtools_agent;
+  std::optional<url::Origin> devtools_site;
   std::string devtools_method;
   std::optional<base::DictValue> devtools_params;
   std::optional<DebugPipe> debug_pipe;
@@ -516,10 +517,12 @@ std::string Answer(std::string_view line,
   auto send_devtools = [told, has_window](
                            const std::string& window,
                            const std::optional<std::string>& agent,
+                           const std::optional<url::Origin>& site,
                            const std::string& method, base::DictValue params,
                            DevToolsAnswered answered) {
     told->devtools_window = window;
     told->devtools_agent = agent;
+    told->devtools_site = site;
     told->devtools_method = method;
     told->devtools_params = std::move(params);
     if (!has_window) {
@@ -2140,6 +2143,63 @@ TEST(CommandProtocolTest, SendsATapAndASwipe) {
               "devtools")
         << method;
     EXPECT_EQ(told.devtools_method, method);
+  }
+}
+
+TEST(CommandProtocolTest, KeepsADevToolsMethodOnItsSite) {
+  Told told;
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"devtools","version":1,"window":"w1",)"
+                          R"("site":"https://example.com",)"
+                          R"("method":"Page.reload"})",
+                          &told)),
+            "devtools");
+  EXPECT_EQ(told.devtools_site,
+            url::Origin::Create(GURL("https://example.com")));
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"devtools","version":1,"window":"w1",)"
+                          R"("method":"Page.reload"})",
+                          &told)),
+            "devtools");
+  EXPECT_EQ(told.devtools_site, std::nullopt);
+}
+
+// A site that is no origin would keep the page nowhere, so nothing is sent.
+TEST(CommandProtocolTest, RefusesADevToolsMethodOnNoSite) {
+  for (const char* site : {"", "example.com", "about:blank", "data:,hi"}) {
+    Told told;
+    EXPECT_EQ(
+        TypeOf(Answer(
+            base::StrCat({R"({"type":"devtools","version":1,"window":"w1",)",
+                          R"("site":")", site, R"(","method":"Page.reload"})"}),
+            &told)),
+        "refused")
+        << site;
+    EXPECT_TRUE(told.devtools_method.empty()) << site;
+  }
+}
+
+TEST(CommandProtocolTest, WhatAPageHearsCanNavigateAndReadsCannot) {
+  constexpr std::string_view kReads[] = {
+      kChooseFilesMethod,
+      kCloseMethod,
+      kDialogMethod,
+      kFileChooserMethod,
+      kFocusMethod,
+      kLoadingMethod,
+      // Only the shell's page takes it, and no agent is kept on a site there.
+      kPressMethod,
+      "Accessibility.getFullAXTree",
+      "Accessibility.getPartialAXTree",
+      "Accessibility.queryAXTree",
+      "DOM.getBoxModel",
+      "DOM.getContentQuads",
+      "DOMSnapshot.captureSnapshot",
+      "Page.captureScreenshot",
+      "Page.getLayoutMetrics",
+      "Page.getNavigationHistory",
+  };
+  for (std::string_view method : kDevToolsMethods) {
+    EXPECT_EQ(CanNavigate(method), !std::ranges::contains(kReads, method))
+        << method;
   }
 }
 

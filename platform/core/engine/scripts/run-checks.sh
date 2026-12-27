@@ -151,6 +151,7 @@ TOGETHER=(
   guard-agent-file-chooser
   guard-agent-dialog
   guard-agent-load-and-close
+  guard-agent-stays-on-site
   guard-extension-reload
   guard-extension-listed
   guard-webview-browser-page

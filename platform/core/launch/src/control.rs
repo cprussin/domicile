@@ -319,10 +319,16 @@ pub type AskingForAWindow<'a> = &'a dyn Fn(u32, &str, &str) -> Result<(), String
 /// Sends a DevTools Protocol method to a browser window, by its id in the
 /// engine, and returns its result. The second argument is the agent session
 /// it is sent for, if any: a page it drives copies to that seat's clipboard.
+/// The third is the origin the page is kept on, if any.
 ///
 /// [`crate::command_socket::devtools`] in a desktop; a closure in tests.
-pub type SendDevTools<'a> =
-    &'a dyn Fn(&str, Option<u32>, &str, &serde_json::Value) -> Result<serde_json::Value, String>;
+pub type SendDevTools<'a> = &'a dyn Fn(
+    &str,
+    Option<u32>,
+    Option<&str>,
+    &str,
+    &serde_json::Value,
+) -> Result<serde_json::Value, String>;
 
 /// Opens Chrome DevTools for the user on a browser window's page, by its id in
 /// the engine, or the shell's page.
@@ -944,6 +950,7 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
             window,
             agent,
             view,
+            site,
             method,
             params,
         }) => to_line(&match driven(
@@ -951,6 +958,7 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
             window.as_deref(),
             agent,
             view.as_deref(),
+            site.as_deref(),
             &method,
             &params,
         ) {
@@ -1163,7 +1171,7 @@ fn told_of_a_browser_window(
     method: &str,
 ) -> Result<(), String> {
     unlocked(desktop)?;
-    (desktop.devtools)(engine_id, None, method, &serde_json::json!({})).map(|_| ())
+    (desktop.devtools)(engine_id, None, None, method, &serde_json::json!({})).map(|_| ())
 }
 
 /// Refuses while the desktop is locked.
@@ -1385,6 +1393,7 @@ fn driven(
     window: Option<&str>,
     agent: Option<u32>,
     view: Option<&str>,
+    site: Option<&str>,
     method: &str,
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
@@ -1395,7 +1404,7 @@ fn driven(
             page.window
         ));
     }
-    (desktop.devtools)(&page.id, agent, method, params)
+    (desktop.devtools)(&page.id, agent, site, method, params)
 }
 
 /// Opens Chrome DevTools for the user on the page [`engine_page`] finds for

@@ -84,6 +84,11 @@ constexpr char kGroupInPopupError[] =
 constexpr char kNoWindowToAskError[] =
     "No browser window on this Domicile desk to ask the shell through.";
 
+// Returned when the page's agent is kept on a site. See
+// WebViewGuest::KeepAgentOn.
+constexpr char kKeptOnSiteError[] =
+    "An agent the user shared this page with uses it, so it can't go there.";
+
 // Returned when there is no shell to show a new tab.
 constexpr char kNoShellError[] = "No shell on this Domicile desk to open a tab.";
 
@@ -278,6 +283,14 @@ base::expected<content::WebContents*, std::string> OpenTab(
     return base::unexpected(kOpenedInAnotherProfileError);
   }
   return &tab;
+}
+
+// Whether `function`'s caller may take no other window to `url`: it is in a
+// page whose agent is kept on a site, as the PDF viewer following a link is.
+bool KeptOnSite(ExtensionFunction& function, const GURL& url) {
+  const WebViewGuest* guest =
+      WebViewGuest::Around(function.GetSenderWebContents());
+  return guest != nullptr && guest->KeepsWindowsShut(url);
 }
 
 // Why no extension may move `tab`, in `window`, to another window, in Chrome's
@@ -522,13 +535,17 @@ class DeskTabsUpdateFunction : public ExtensionFunction {
       if (std::optional<std::string> refusal = WhyTabKeepsItsPage(*tab)) {
         return RespondNow(Error(*std::move(refusal)));
       }
+      if (WebViewGuest::Around(GetSenderWebContents()) != &GuestOf(*tab) &&
+          KeptOnSite(*this, *url)) {
+        return RespondNow(Error(kKeptOnSiteError));
+      }
     }
 
     if (update.muted) {
       tab->SetAudioMuted(*update.muted);
     }
-    if (url.has_value()) {
-      GuestOf(*tab).Navigate(*url);
+    if (url.has_value() && !GuestOf(*tab).NavigateForExtension(*url)) {
+      return RespondNow(Error(kKeptOnSiteError));
     }
     // The shell decides focus. The reply reflects the current state; the tab
     // becomes active once the shell focuses it.
@@ -576,6 +593,9 @@ class DeskTabsCreateFunction : public ExtensionFunction {
                                                   browser_context());
     if (!url.has_value()) {
       return RespondNow(Error(std::move(url.error())));
+    }
+    if (KeptOnSite(*this, *url)) {
+      return RespondNow(Error(kKeptOnSiteError));
     }
 
     // An extension's own page opens on the profile's desk, as Chrome opens a
@@ -650,11 +670,20 @@ class DeskSearchQueryFunction : public ExtensionFunction {
         if (std::optional<std::string> refusal = WhyTabKeepsItsPage(*tab)) {
           return RespondNow(Error(*std::move(refusal)));
         }
-        GuestOf(*tab).Navigate(url);
+        if (WebViewGuest::Around(GetSenderWebContents()) != &GuestOf(*tab) &&
+            KeptOnSite(*this, url)) {
+          return RespondNow(Error(kKeptOnSiteError));
+        }
+        if (!GuestOf(*tab).NavigateForExtension(url)) {
+          return RespondNow(Error(kKeptOnSiteError));
+        }
         return RespondNow(NoArguments());
       }
       case search::Disposition::kNewTab:
       case search::Disposition::kNewWindow: {
+        if (KeptOnSite(*this, url)) {
+          return RespondNow(Error(kKeptOnSiteError));
+        }
         DomicileWindowController* window = CurrentWindowOf(*this);
         if (window != nullptr && window->IsPopup()) {
           window = &CurrentDeskOf(*this)->CurrentWindow();
@@ -1337,6 +1366,9 @@ class DeskWindowsCreateFunction : public DeskWindowReadFunction {
                                                   browser_context());
     if (!url.has_value()) {
       return RespondNow(Error(std::move(url.error())));
+    }
+    if (KeptOnSite(*this, *url)) {
+      return RespondNow(Error(kKeptOnSiteError));
     }
 
     DomicileWindowController* desk = DeskOf(*this);

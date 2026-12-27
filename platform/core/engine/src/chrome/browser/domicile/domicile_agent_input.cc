@@ -212,16 +212,6 @@ struct Landed {
   std::string window;
 };
 
-// The guest `page` is in, walking out of inner pages such as the PDF viewer.
-WebViewGuest* GuestAround(content::WebContents* page) {
-  WebViewGuest* guest = nullptr;
-  for (content::WebContents* at = page; at != nullptr && guest == nullptr;
-       at = at->GetOuterWebContents()) {
-    guest = WebViewGuest::FromWebContents(at);
-  }
-  return guest;
-}
-
 // Notes who last pressed or keyed in `page`, which is null for input that
 // reached none: agent seat `agent`, or a person for nullopt. A file request the
 // page makes next goes to the agent only if an agent did, and its copies and
@@ -229,7 +219,7 @@ WebViewGuest* GuestAround(content::WebContents* page) {
 // view has its own guest but its window's id (BrowserWindowOfPage). See
 // WebViewGuest::NoteAgentInput.
 void NoteInputIn(content::WebContents* page, std::optional<std::string> agent) {
-  WebViewGuest* guest = GuestAround(page);
+  WebViewGuest* guest = WebViewGuest::Around(page);
   if (guest == nullptr) {
     return;
   }
@@ -278,7 +268,7 @@ class AgentSeatsInPages : public ui::EventObserver {
   // agent seat last drove copies to and pastes from that seat's clipboard.
   ui::Clipboard* ClipboardFor(content::RenderFrameHost& frame) {
     WebViewGuest* guest =
-        GuestAround(content::WebContents::FromRenderFrameHost(&frame));
+        WebViewGuest::Around(content::WebContents::FromRenderFrameHost(&frame));
     return guest == nullptr
                ? nullptr
                : clipboards_.ForPage(guest->agent_seat_driving());

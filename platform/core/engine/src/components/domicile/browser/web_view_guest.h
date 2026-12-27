@@ -596,6 +596,10 @@ class WebViewGuest : public mojom::WebViewGuest,
   // own page).
   static WebViewGuest* FromWebContents(content::WebContents* contents);
 
+  // The guest `contents` is in, walking out of inner pages such as the PDF
+  // viewer, or null. `contents` may be null.
+  static WebViewGuest* Around(content::WebContents* contents);
+
   // Asks the shell where to save a download from this page, as a `kSave` file
   // chooser. The shell draws the dialog, not Chrome (see RunFileChooser).
   //
@@ -642,6 +646,25 @@ class WebViewGuest : public mojom::WebViewGuest,
   // docs/architecture/AGENT-SEATS.md. `seat` is the agent's seat ("agent-3"),
   // or nullopt for DevTools sent with none (`domicile devtools` by hand).
   void NoteAgentInput(std::optional<std::string> seat);
+
+  // An agent the user let reach only some windows drives this page, on `site`.
+  // Until a person or an agent without that limit drives it, or the shell
+  // navigates it, the page can't leave `site` or open a window: see
+  // AgentSiteThrottle. After NoteAgentInput, which ends it.
+  void KeepAgentOn(url::Origin site);
+  // An agent without that limit drives this page now.
+  void LetAgentLeave();
+  const std::optional<url::Origin>& agent_site() const { return agent_site_; }
+
+  // Goes to `url` for an extension, or for the PDF viewer following a link in
+  // its document: unlike Navigate, not as the user. Returns false and goes
+  // nowhere if that leaves the site the page's agent is kept on.
+  bool NavigateForExtension(const GURL& url);
+
+  // Whether the page may open no window now, at `target_url` or anywhere: its
+  // agent is kept on a site, and can neither see a window nor follow where it
+  // goes. See KeepAgentOn.
+  bool KeepsWindowsShut(const GURL& target_url) const;
 
   // Whether an agent's input, not a person's, last pressed or keyed in this
   // page. A popup the page opens then is the agent's, and grabs none of the
@@ -1140,7 +1163,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Makes the page's new window as a browser window. See MakeOpenedWindow.
   std::unique_ptr<content::WebContents> CreateNewGuestWindow(
       const content::WebContents::CreateParams& create_params) override;
-  // Takes the page's noopener window when DecideWindowsWith says who decides.
+  // Takes the page's noopener window when DecideWindowsWith says who decides,
+  // or when it may open none (KeepsWindowsShut).
   bool TakeNoopenerWindow(const GURL& target_url,
                           const std::string& frame_name,
                           ui::mojom::WindowOpenDisposition disposition,
@@ -1670,6 +1694,10 @@ class WebViewGuest : public mojom::WebViewGuest,
   // from a frame that could not run the read, says nothing.
   void FullscreenChecked(content::WeakDocumentPtr document, base::Value held);
 
+  // Shows `url` as `options` say, or why it may not be shown. See
+  // NavigateWith, NavigateForExtension.
+  void Load(const GURL& url, const GuestLoadOptions& options);
+
   // Opens a browser window at `target_url`, with no opener, for a middle click
   // or an extension. Never opens an empty window. Returns its page, or null
   // when none opened.
@@ -1808,6 +1836,9 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Whether an agent's input, not a person's, last pressed or keyed in this
   // page. See NoteAgentInput.
   bool agent_drove_last_ = false;
+
+  // See KeepAgentOn.
+  std::optional<url::Origin> agent_site_;
 
   // The element's `unseen`. See unseen().
   bool unseen_ = false;

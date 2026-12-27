@@ -1965,7 +1965,9 @@ pub struct AgentWindow {
 /// A browser address's origin — `scheme://host[:port]`, lowercased, with a
 /// default port (`80` for `http`, `443` for `https`) dropped — or `None`
 /// when it names no `scheme://host`, as `about:blank` and `data:` URLs do
-/// not. A window-limited agent is held to the origin its shared window
+/// not. `None` too for a host a browser may read as another: one holding a
+/// backslash, which a browser reads as `/`, or whitespace or a control
+/// character, which it may drop. A window-limited agent is held to the origin its shared window
 /// showed when the agent first reached it, and reaches the window only while
 /// it stays on that origin.
 #[must_use]
@@ -1977,7 +1979,8 @@ pub fn pinned_origin(url: &str) -> Option<String> {
         .next()
         .expect("split always yields one part");
     let host_port = authority.rsplit('@').next().expect("rsplit yields one");
-    if host_port.is_empty() {
+    let misread = |c: char| c == '\\' || c.is_whitespace() || c.is_control();
+    if host_port.is_empty() || authority.contains(misread) {
         return None;
     }
     let (host, port) = match host_port.rsplit_once(':') {
@@ -4718,6 +4721,19 @@ mod pinned_origins {
             pinned_origin("https://example.com.evil.test/").as_deref(),
             Some("https://example.com.evil.test")
         );
+    }
+
+    /// A browser goes to `evil.test` for each of these.
+    #[test]
+    fn a_host_a_browser_reads_otherwise_has_none() {
+        for url in [
+            "https://evil.test\\@example.com/",
+            "https://evil.test\t\\@example.com/",
+            "https://example.com\n.evil.test/",
+            "https:// example.com/",
+        ] {
+            assert_eq!(pinned_origin(url), None, "{url:?}");
+        }
     }
 
     #[test]

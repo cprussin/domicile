@@ -39,6 +39,7 @@
 #include "base/task/thread_pool.h"
 #include "base/time/time.h"
 #include "base/types/expected.h"
+#include "components/domicile/browser/agent_site.h"
 #include "components/domicile/browser/browser_window_listing.h"
 #include "components/domicile/browser/context_menu.h"
 #include "components/domicile/browser/desk_downloads.h"
@@ -1306,6 +1307,16 @@ WebViewGuest* WebViewGuest::FromWebContents(content::WebContents* contents) {
   return link == nullptr ? nullptr : link->guest();
 }
 
+// static
+WebViewGuest* WebViewGuest::Around(content::WebContents* contents) {
+  WebViewGuest* guest = nullptr;
+  for (content::WebContents* at = contents; at != nullptr && guest == nullptr;
+       at = at->GetOuterWebContents()) {
+    guest = FromWebContents(at);
+  }
+  return guest;
+}
+
 void WebViewGuest::ChooseDownloadPath(
     const base::FilePath& suggested_path,
     base::OnceCallback<void(std::optional<base::FilePath>)> chosen) {
@@ -1337,11 +1348,21 @@ void WebViewGuest::ChooseFiles(
 
 void WebViewGuest::NoteAgentInput(std::optional<std::string> seat) {
   agent_drove_last_ = true;
+  agent_site_.reset();
   agent_seat_driving_ = std::move(seat);
+}
+
+void WebViewGuest::KeepAgentOn(url::Origin site) {
+  agent_site_ = std::move(site);
+}
+
+void WebViewGuest::LetAgentLeave() {
+  agent_site_.reset();
 }
 
 void WebViewGuest::NotePersonInput() {
   agent_drove_last_ = false;
+  agent_site_.reset();
   agent_seat_driving_.reset();
   DropAgentFileRequest();
 }
@@ -1761,7 +1782,24 @@ void WebViewGuest::NavigateWith(const GURL& url,
   // Navigating before the attach finishes is safe: content brings the guest
   // up during the attach.
   CHECK(guest_contents_);
+  // The user's, who may go anywhere, as may its redirects.
+  agent_site_.reset();
+  Load(url, options);
+}
 
+bool WebViewGuest::NavigateForExtension(const GURL& url) {
+  CHECK(guest_contents_);
+  if (agent_site_.has_value() && !IsOnAgentSite(*agent_site_, url)) {
+    LOG(INFO) << "domicile: an agent is kept on " << agent_site_->Serialize()
+              << "; an extension did not take its page to "
+              << url.possibly_invalid_spec() << ".";
+    return false;
+  }
+  Load(url, GuestLoadOptions());
+  return true;
+}
+
+void WebViewGuest::Load(const GURL& url, const GuestLoadOptions& options) {
   // The URL often comes from a page (`target="_blank"`) or an extension
   // (`tabs.update`), and a guest on domicile:// would give it shell access,
   // as would a data: page with that origin.
@@ -1850,6 +1888,7 @@ void WebViewGuest::PinToApp(const std::string& app_host) {
 void WebViewGuest::GoBack() {
   CHECK(guest_contents_);
 
+  agent_site_.reset();
   // GoBack does nothing with no history, which is a normal case, not a bad
   // message.
   guest_contents_->GetController().GoBack();
@@ -1925,6 +1964,7 @@ void WebViewGuest::GoToHistoryEntry(int32_t id) {
   // after the shell listed it, as when the page navigated with the menu open.
   const std::optional<int> index = IndexOfEntry(history, id);
   if (index.has_value()) {
+    agent_site_.reset();
     history.GoToIndex(*index);
   }
 }
@@ -2077,6 +2117,7 @@ void WebViewGuest::MoveToProfile(const std::string& profile,
 
 void WebViewGuest::GoForward() {
   CHECK(guest_contents_);
+  agent_site_.reset();
   guest_contents_->GetController().GoForward();
 }
 
@@ -2088,6 +2129,7 @@ void WebViewGuest::Stop() {
 
 void WebViewGuest::Reload() {
   CHECK(guest_contents_);
+  agent_site_.reset();
   // With `check_for_repost`, reloading a POST result asks first, through
   // ShowRepostFormWarningDialog, instead of reposting without asking.
   guest_contents_->GetController().Reload(content::ReloadType::NORMAL,
@@ -2844,6 +2886,8 @@ void WebViewGuest::OpenBlockedPopup(int32_t id) {
   LOG(INFO) << "domicile: the shell opened what popup blocking stopped: "
             << popup->url.possibly_invalid_spec();
   if (popup->page_went()) {
+    // The user's, as Navigate.
+    agent_site_.reset();
     // Where the page itself was going, as a click on a link would take it.
     content::NavigationController::LoadURLParams params(popup->url);
     params.referrer = popup->referrer;
@@ -3414,6 +3458,14 @@ void WebViewGuest::DidFinishNavigation(
       !navigation_handle->HasCommitted() ||
       navigation_handle->IsSameDocument()) {
     return;
+  }
+  // The user took the page elsewhere, which ends the hold: their next page may
+  // send them on. An about:blank with the site's origin is still on it.
+  if (agent_site_.has_value() &&
+      !IsOnAgentSite(*agent_site_, navigation_handle->GetURL()) &&
+      !agent_site_->IsSameOriginWith(
+          navigation_handle->GetRenderFrameHost()->GetLastCommittedOrigin())) {
+    agent_site_.reset();
   }
   if (!navigation_handle->IsErrorPage()) {
     ReportPageFailure(nullptr);
@@ -4380,6 +4432,10 @@ bool WebViewGuest::TakeNoopenerWindow(
     ui::mojom::WindowOpenDisposition disposition,
     const blink::mojom::WindowFeatures& features,
     const GURL& referrer) {
+  // Before an app is asked, which could open the window itself.
+  if (KeepsWindowsShut(target_url)) {
+    return true;
+  }
   if (window_opening_.is_null()) {
     return false;
   }
@@ -4392,6 +4448,17 @@ bool WebViewGuest::TakeNoopenerWindow(
   return true;
 }
 
+bool WebViewGuest::KeepsWindowsShut(const GURL& target_url) const {
+  if (!agent_site_.has_value()) {
+    return false;
+  }
+  // The agent site guard greps for this.
+  LOG(INFO) << "domicile: an agent is kept on " << agent_site_->Serialize()
+            << "; its page opened no window at "
+            << target_url.possibly_invalid_spec() << ".";
+  return true;
+}
+
 content::WebContents* WebViewGuest::AddNewContents(
     content::WebContents* source,
     std::unique_ptr<content::WebContents> new_contents,
@@ -4400,6 +4467,9 @@ content::WebContents* WebViewGuest::AddNewContents(
     const blink::mojom::WindowFeatures& window_features,
     bool user_gesture,
     bool* was_blocked) {
+  if (KeepsWindowsShut(target_url)) {
+    return nullptr;
+  }
   // A page in an app's <webview> keeps no opener: its window would be in the
   // app's storage. It opens as an ordinary browser window, as a link a native
   // program opens does. See WebViewEmbedder::kApp.
@@ -4482,6 +4552,9 @@ content::WebContents* WebViewGuest::OpenURLFromTab(
     case ui::mojom::WindowOpenDisposition::kNewBackgroundTab:
     case ui::mojom::WindowOpenDisposition::kNewPopup:
     case ui::mojom::WindowOpenDisposition::kNewWindow: {
+      if (KeepsWindowsShut(params.url)) {
+        return nullptr;
+      }
       // Same as CreateCustomWebContents; middle and Ctrl clicks arrive here
       // instead.
       //

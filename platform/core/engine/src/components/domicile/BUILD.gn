@@ -1062,6 +1062,7 @@ source_set("web_view_guest") {
   ]
 
   public_deps = [
+    ":agent_site",
     # Which profile a page's new window opens in (NewWindowFrom).
     ":browser_profiles",
     # Whether a picked browser window shows views (ShowsViews).
@@ -1320,6 +1321,7 @@ source_set("browser_page_throttle") {
   public_deps = [ "//content/public/browser" ]
 
   deps = [
+    ":agent_site_throttle",
     ":app_navigation_throttle",
     ":browser_pages",
     ":link_tracking_throttle",
@@ -2026,6 +2028,38 @@ source_set("will_navigate") {
   ]
 
   public_deps = [ "//ui/base" ]
+}
+
+# Which navigations take a page off the site its agent is kept on. Its own
+# target for the reason :will_navigate is one.
+source_set("agent_site") {
+  sources = [
+    "browser/agent_site.cc",
+    "browser/agent_site.h",
+  ]
+
+  public_deps = [ "//url" ]
+}
+
+# The throttle that keeps an agent's page on its site. :browser_page_throttle
+# adds it.
+source_set("agent_site_throttle") {
+  sources = [
+    "browser/agent_site_throttle.cc",
+    "browser/agent_site_throttle.h",
+  ]
+
+  public_deps = [
+    "//content/public/browser",
+    "//url",
+  ]
+
+  deps = [
+    ":agent_site",
+    ":web_view_guest",
+    "//base",
+    "//third_party/blink/public/common",
+  ]
 }
 
 # The throttle that holds an app's page's navigation for the app's answer,
@@ -2881,6 +2915,7 @@ source_set("unit_tests") {
     "browser/web_view_partition_unittest.cc",
     "browser/web_view_url_unittest.cc",
     "browser/will_navigate_unittest.cc",
+    "browser/agent_site_unittest.cc",
     "common/cursor_shape_unittest.cc",
     "common/desk_scroll_unittest.cc",
     "common/display_transform_unittest.cc",
@@ -3044,6 +3079,7 @@ source_set("unit_tests") {
     ":web_view_partition",
     ":web_view_url",
     ":will_navigate",
+    ":agent_site",
     ":window_frame",
     "//cc/domicile:display_regions",
     "//cc/domicile:unit_tests",

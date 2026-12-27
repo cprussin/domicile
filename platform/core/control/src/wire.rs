@@ -322,7 +322,8 @@ pub enum Request {
     /// `window`, as `domicile list-windows` prints it, or to its view
     /// `view`, for agent session `agent` when given. Without `window`, to
     /// the window `agent`'s keyboard is in, or the user's. See `domicile
-    /// agent-pipe`.
+    /// agent-pipe`. With `site`, only while the page is on that origin, and
+    /// what it sets off can't take the page to another.
     #[serde(rename = "devtools")]
     DevTools {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -331,6 +332,8 @@ pub enum Request {
         agent: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         view: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        site: Option<String>,
         method: String,
         params: serde_json::Value,
     },

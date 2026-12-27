@@ -18,7 +18,9 @@ The user guide's [Agents](use/AGENTS.md) page is the short version of this.
    - **Only these windows**: the windows you check. The agent reads and drives
      them through their accessibility trees and their own screenshots, and
      never moves your pointer or types elsewhere. Private browser windows are
-     never offered.
+     never offered. A browser window stays on the site you shared it on: a
+     link, form or script the agent sets off loads nothing from another site
+     and opens no window, until you use the page yourself.
    - Either way, an agent never sees a private window: its desktop
      `screenshot` blacks each one out, labeled "Contents hidden: private
      window", and `list_windows` lists it without its title or address. With

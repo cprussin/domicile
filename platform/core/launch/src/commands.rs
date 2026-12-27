@@ -1153,6 +1153,12 @@ pub const COMMANDS: &[Command] = &[
                     "--view <view>",
                     "Send it to one of the window's views, by its `list-windows --json` id",
                 ),
+                (
+                    "--site <origin>",
+                    "Send it only while the page is on that site, such as \
+                     `https://example.com`. A link, form or redirect it sets off then \
+                     can't take the page to another site, until someone uses the page",
+                ),
             ],
         }],
         examples: &["domicile agent-pipe --window shell Accessibility.getFullAXTree"],

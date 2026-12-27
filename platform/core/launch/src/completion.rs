@@ -562,6 +562,10 @@ fn takes(verb: &str) -> Option<Takes> {
                     name: "--view",
                     value: Some(Value::View),
                 },
+                Flag {
+                    name: "--site",
+                    value: Some(Value::Free),
+                },
             ],
             args: &[Value::Free, Value::Free],
             rest: None,

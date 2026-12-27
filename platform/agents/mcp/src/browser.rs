@@ -836,13 +836,22 @@ fn outline_of<D: FnMut(&[String]) -> io::Result<Ran>>(
     };
     for view in views {
         page.view = Some(view.id.clone());
-        let tree = read_tree!(page);
+        let tree = whole_tree(page)?;
         let [x, y] = view.position;
         let [width, height] = view.size;
         lines.push_str(&format!(
             "- view {}, at {x},{y}, {width}x{height}\n",
             view.id
         ));
+        // The page and the other views still read, as when an app took this
+        // one to another site.
+        let tree = match tree {
+            Ok(tree) => tree,
+            Err(why) => {
+                lines.push_str(&format!("  - can't be read: {}\n", why.trim()));
+                continue;
+            }
+        };
         lines.push_str(&outline(
             &tree,
             listing,

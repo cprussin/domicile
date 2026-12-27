@@ -46,7 +46,10 @@ namespace domicile {
 // Domicile's own methods for the file choosers an agent opens. A private
 // window is never driven. `params` defaults to {}. `agent` names the agent
 // seat it is sent for: a page it presses or keys in copies to and pastes from
-// that seat's own clipboard.
+// that seat's own clipboard. `site` is an origin, such as
+// "https://example.com", for an agent the user let reach only some windows: the
+// method is refused once the page is off it, and what the method sets off
+// can't take the page to another.
 // `set_log_levels` is `domicile set-log-level`: `min_level` is Chromium's
 // minimum severity (0 INFO to 3 FATAL) and `vmodule` its `--vmodule`, in every
 // engine process until the engine exits.
@@ -626,17 +629,23 @@ inline constexpr std::string_view kDevToolsMethods[] = {
 bool GivesUserActivation(std::string_view method,
                          const base::DictValue& params);
 
+// Whether `devtools` sending `method` can set off a navigation: input, a
+// script, what a page's own script hears (a focus, a scroll), or a navigation
+// itself. A read can't.
+bool CanNavigate(std::string_view method);
+
 // Runs once with a `devtools` method's result, or why there is none: no such
 // window, a private one, or the method's own error.
 using DevToolsAnswered =
     base::OnceCallback<void(base::expected<base::DictValue, std::string>)>;
 
 // Carries out `devtools`: sends `method` with `params` to browser window
-// `window`'s page, for agent seat `agent` when one is named. Runs `answered`
-// once, possibly after returning.
+// `window`'s page, for agent seat `agent` when one is named, kept on `site`
+// when one is. Runs `answered` once, possibly after returning.
 using SendDevTools =
     base::FunctionRef<void(const std::string& window,
                            const std::optional<std::string>& agent,
+                           const std::optional<url::Origin>& site,
                            const std::string& method,
                            base::DictValue params,
                            DevToolsAnswered answered)>;

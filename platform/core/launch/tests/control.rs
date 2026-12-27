@@ -1918,7 +1918,7 @@ fn nothing_dialed() -> Desktop<'static> {
         private_areas: &|| panic!("only shoot_desk hiding private windows asks where they are"),
         emulate: &|_, _| panic!("only emulate sends input"),
         ask_for_window: &|_, _, _| panic!("only ask_for_window asks for a window"),
-        devtools: &|_, _, _, _| panic!("only devtools sends DevTools methods"),
+        devtools: &|_, _, _, _, _| panic!("only devtools sends DevTools methods"),
         open_devtools: &|_| panic!("only open_devtools opens DevTools"),
         configure_display: &|_, _| panic!("only configure_display configures a display"),
         log_levels: &|| panic!("only the log level requests read the log levels"),
@@ -2377,7 +2377,7 @@ fn devtools_sends_to_a_browser_window_by_its_listed_id() {
             &Desktop {
                 windows: &three_windows,
                 status: &|| status(false),
-                devtools: &|window, agent, method, params| {
+                devtools: &|window, agent, _, method, params| {
                     assert_eq!(
                         (window, agent, method, params),
                         ("3", None, "DOM.getBoxModel", &serde_json::json!({"backendNodeId": 4}))
@@ -2394,17 +2394,17 @@ fn devtools_sends_to_a_browser_window_by_its_listed_id() {
 }
 
 /// An agent session's method names its seat, so the page it drives copies to
-/// that seat's clipboard.
+/// that seat's clipboard, and the site the page is kept on.
 #[test]
 fn devtools_sends_for_the_agent_session_it_names() {
     assert_eq!(
         reply_to(
-            "{\"type\":\"devtools\",\"window\":\"Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE\",\"agent\":7,\"method\":\"Page.reload\",\"params\":{}}",
+            "{\"type\":\"devtools\",\"window\":\"Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE\",\"agent\":7,\"site\":\"https://example.com\",\"method\":\"Page.reload\",\"params\":{}}",
             &Desktop {
                 windows: &three_windows,
                 status: &|| status(false),
-                devtools: &|_, agent, _, _| {
-                    assert_eq!(agent, Some(7));
+                devtools: &|_, agent, site, _, _| {
+                    assert_eq!((agent, site), (Some(7), Some("https://example.com")));
                     Ok(serde_json::json!({}))
                 },
                 ..nothing_dialed()
@@ -2424,7 +2424,7 @@ fn devtools_sends_to_a_view_the_window_holds() {
             &Desktop {
                 windows: &three_windows,
                 status: &|| status(false),
-                devtools: &|window, _, _, _| {
+                devtools: &|window, _, _, _, _| {
                     assert_eq!(window, "9");
                     Ok(serde_json::json!({}))
                 },
@@ -2538,7 +2538,7 @@ fn devtools_sends_window_shell_to_the_shells_own_page() {
             &Desktop {
                 windows: &three_windows,
                 status: &|| status(false),
-                devtools: &|window, _, method, _| {
+                devtools: &|window, _, _, method, _| {
                     assert_eq!((window, method), ("shell", "Accessibility.getFullAXTree"));
                     Ok(serde_json::json!({"nodes": []}))
                 },
@@ -2920,7 +2920,7 @@ fn closing_a_browser_window_asks_the_engine() {
         browser_layouts: &|| Ok(Vec::new()),
         status: &|| status(false),
         act_on_window: &|_, _| panic!("the compositor closes only native windows"),
-        devtools: &|window, agent, method, params| {
+        devtools: &|window, agent, _, method, params| {
             asked.borrow_mut().push((
                 window.to_string(),
                 agent,
@@ -2983,7 +2983,7 @@ fn focusing_a_browser_window_asks_the_engine() {
         windows: &three_windows,
         status: &|| status(false),
         act_on_window: &|_, _| panic!("the compositor focuses only native windows"),
-        devtools: &|window, agent, method, _| {
+        devtools: &|window, agent, _, method, _| {
             asked
                 .borrow_mut()
                 .push(format!("{method} {window} {agent:?}"));
@@ -3077,7 +3077,7 @@ fn input_into_a_named_browser_window_waits_for_the_keyboard() {
             }])
         },
         status: &|| status(false),
-        devtools: &|window, _, method, _| {
+        devtools: &|window, _, _, method, _| {
             done.borrow_mut().push(format!("{method} {window}"));
             Ok(serde_json::json!({}))
         },
@@ -3104,7 +3104,7 @@ fn input_into_a_browser_window_the_shell_does_not_focus_is_refused() {
         windows: &three_windows,
         browser_layouts: &|| Ok(Vec::new()),
         status: &|| status(false),
-        devtools: &|_, _, _, _| Ok(serde_json::json!({})),
+        devtools: &|_, _, _, _, _| Ok(serde_json::json!({})),
         focus_within: Duration::ZERO,
         ..nothing_dialed()
     };

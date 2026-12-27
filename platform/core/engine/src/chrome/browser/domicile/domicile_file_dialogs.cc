@@ -26,19 +26,6 @@
 namespace domicile {
 namespace {
 
-// Returns the <webview> guest that is or contains `contents`.
-//
-// Walks outer WebContents because an inner one, such as the PDF viewer's
-// MimeHandlerViewGuest, is attached to the guest rather than part of it.
-WebViewGuest* GuestAround(content::WebContents* contents) {
-  for (; contents != nullptr; contents = contents->GetOuterWebContents()) {
-    if (WebViewGuest* guest = WebViewGuest::FromWebContents(contents)) {
-      return guest;
-    }
-  }
-  return nullptr;
-}
-
 // A file dialog answered by the shell. See UseTheShellForFileDialogs.
 class ShellFileDialog : public ui::SelectFileDialog {
  public:
@@ -66,9 +53,9 @@ class ShellFileDialog : public ui::SelectFileDialog {
     // Without a policy there is no source page, so treat it as in no
     // <webview>.
     WebViewGuest* guest =
-        GuestAround(select_file_policy() == nullptr
-                        ? nullptr
-                        : select_file_policy()->GetSourceContents());
+        WebViewGuest::Around(select_file_policy() == nullptr
+                                 ? nullptr
+                                 : select_file_policy()->GetSourceContents());
     if (guest == nullptr) {
       // The shell's own page: no element to ask, so the desktop's file
       // picker is. It answers after SelectFile returns, as a dialog must.
