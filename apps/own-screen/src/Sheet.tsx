@@ -44,6 +44,10 @@ const sheetStyles = cva({
 });
 
 const askedStyles = css({
+  // A glow at the foot says there is more below. The end of what is asked
+  // covers it, once it is in sight.
+  background:
+    "linear-gradient({colors.card}, {colors.card}) bottom / 100% {spacing.8} no-repeat local, linear-gradient(transparent, {colors.borderStrong}) bottom / 100% {spacing.8} no-repeat scroll",
   flexShrink: 1,
   minBlockSize: 0,
   overflowY: "auto",

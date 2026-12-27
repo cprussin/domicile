@@ -130,7 +130,7 @@ const headingStyles = css({
   overflowWrap: "anywhere",
 });
 
-const everydayStyles = flex({ gap: 3.5, marginBlockStart: 3.5 });
+const everydayStyles = flex({ gap: 3.5, marginBlock: 3.5 });
 
 const iconStyles = css({
   color: "muted",
@@ -141,5 +141,5 @@ const iconStyles = css({
 const alsoStyles = css({
   fontSize: "md",
   fontWeight: "semibold",
-  marginBlockStart: 4.5,
+  marginBlockStart: 1,
 });
