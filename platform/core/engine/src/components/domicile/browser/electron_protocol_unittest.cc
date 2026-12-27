@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -45,36 +46,45 @@ TEST(ElectronProtocolTest, HelloNamesTheAppAndItsPartition) {
 }
 
 TEST(ElectronProtocolTest, HelloNamesTheElectronAndResourcesItsPagesAreTold) {
-  EXPECT_EQ(WhyRefused(R"({"type":"hello","version":1,"app_id":"a",)"
-                       R"("partition":"persist:a","resources_path":"/r"})"),
-            "hello: has no `electron_version`");
-  EXPECT_EQ(WhyRefused(R"({"type":"hello","version":1,"app_id":"a",)"
-                       R"("partition":"persist:a","electron_version":"",)"
-                       R"("resources_path":"/r"})"),
-            "\"electron_version\" must be a string that is not empty: the "
-            "Electron the app's pages are told they run on");
   EXPECT_EQ(
       WhyRefused(R"({"type":"hello","version":1,"app_id":"a",)"
-                 R"("partition":"persist:a","electron_version":"45.2.1"})"),
+                 R"("partition":"persist:electron-a","resources_path":"/r"})"),
+      "hello: has no `electron_version`");
+  EXPECT_EQ(
+      WhyRefused(R"({"type":"hello","version":1,"app_id":"a",)"
+                 R"("partition":"persist:electron-a","electron_version":"",)"
+                 R"("resources_path":"/r"})"),
+      "\"electron_version\" must be a string that is not empty: the "
+      "Electron the app's pages are told they run on");
+  EXPECT_EQ(
+      WhyRefused(
+          R"({"type":"hello","version":1,"app_id":"a",)"
+          R"("partition":"persist:electron-a","electron_version":"45.2.1"})"),
       "hello: has no `resources_path`");
-  EXPECT_EQ(WhyRefused(R"({"type":"hello","version":1,"app_id":"a",)"
-                       R"("partition":"persist:a","electron_version":"45.2.1",)"
-                       R"("resources_path":"resources"})"),
-            "\"resources_path\" must be an absolute path");
+  EXPECT_EQ(
+      WhyRefused(
+          R"({"type":"hello","version":1,"app_id":"a",)"
+          R"("partition":"persist:electron-a","electron_version":"45.2.1",)"
+          R"("resources_path":"resources"})"),
+      "\"resources_path\" must be an absolute path");
 }
 
 TEST(ElectronProtocolTest, HelloFromAnotherVersionIsRefusedWithOurs) {
-  EXPECT_EQ(WhyRefused(R"({"type":"hello","version":2,"app_id":"a",)"
-                       R"("partition":"persist:a","electron_version":"45.2.1",)"
-                       R"("resources_path":"/r"})"),
-            "this engine speaks version 1");
+  EXPECT_EQ(
+      WhyRefused(
+          R"({"type":"hello","version":2,"app_id":"a",)"
+          R"("partition":"persist:electron-a","electron_version":"45.2.1",)"
+          R"("resources_path":"/r"})"),
+      "this engine speaks version 1");
 }
 
 TEST(ElectronProtocolTest, HelloNeedsAnAppId) {
-  EXPECT_EQ(WhyRefused(R"({"type":"hello","version":1,"app_id":"",)"
-                       R"("partition":"persist:a","electron_version":"45.2.1",)"
-                       R"("resources_path":"/r"})"),
-            "\"app_id\" must be a string that is not empty");
+  EXPECT_EQ(
+      WhyRefused(
+          R"({"type":"hello","version":1,"app_id":"",)"
+          R"("partition":"persist:electron-a","electron_version":"45.2.1",)"
+          R"("resources_path":"/r"})"),
+      "\"app_id\" must be a string that is not empty");
 }
 
 TEST(ElectronProtocolTest, AnAppNeverSharesTheProfilesPartition) {
@@ -83,6 +93,15 @@ TEST(ElectronProtocolTest, AnAppNeverSharesTheProfilesPartition) {
                        R"("partition":"","electron_version":"45.2.1",)"
                        R"("resources_path":"/r"})"),
             "an app cannot use the profile's own partition");
+  // Another page's, and one an app's session has.
+  for (const std::string_view taken :
+       {"persist:bank", "persist:electron-a:persist"}) {
+    EXPECT_EQ(
+        WhyRefused(base::StrCat(
+            {R"({"type":"hello","version":1,"app_id":"a","partition":")", taken,
+             R"(","electron_version":"45.2.1","resources_path":"/r"})"})),
+        R"(an app's partition is "electron-" and its name, no ":")");
+  }
 }
 
 TEST(ElectronProtocolTest, OpenWindowCarriesTheHostsNumberAndUrl) {

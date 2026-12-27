@@ -715,8 +715,12 @@ the host with no part of the engine's own.
   request waits, cancels the request. Not yet: the headers the network
   service adds (cookies among them) are not in `requestHeaders`, a
   redirect `onHeadersReceived` writes is not followed, a redirect to a
-  scheme the web cannot reach is refused, and WebSockets and workers' requests
-  pass by the listeners.
+  scheme the web cannot reach is refused, and `onHeadersReceived` cannot
+  replace a WebSocket's response headers.
+  Workers' requests meet the listeners too, a service worker's own script
+  among them, and so do the WebSockets of pages and dedicated workers
+  ([`electron_web_socket.h`](../../platform/core/engine/src/components/domicile/browser/electron_web_socket.h)).
+  As in Electron, a shared or service worker's WebSockets don't.
 - **Session calls** (`session_call`, answered by `session_result` under
   the same `call`): `cookies.get`, `set`, `remove` and `flushStore`,
   `clearStorageData`, `clearCache` and `setUserAgent`, each on one of the

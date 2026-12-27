@@ -20,9 +20,11 @@ struct WebViewPartition;
 void StartElectronSocket();
 
 // The session of a running app whose storage is `partition`, or nothing. Two
-// connections of one app share its storage: ElectronSessionServing picks.
+// connections of one app share its storage: ElectronSessionServing picks, by
+// which `listens`.
 base::WeakPtr<ElectronSession> ElectronSessionIn(
-    const WebViewPartition& partition);
+    const WebViewPartition& partition,
+    bool (ElectronSession::*listens)() const);
 
 }  // namespace domicile
 

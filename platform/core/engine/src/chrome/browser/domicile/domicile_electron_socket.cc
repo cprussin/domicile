@@ -548,7 +548,8 @@ void StartElectronSocket() {
 }
 
 base::WeakPtr<ElectronSession> ElectronSessionIn(
-    const WebViewPartition& partition) {
+    const WebViewPartition& partition,
+    bool (ElectronSession::*listens)() const) {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
   std::vector<base::WeakPtr<ElectronSession>> sessions;
   for (const AppOnUIThread* app : AppOnUIThread::Running()) {
@@ -556,7 +557,7 @@ base::WeakPtr<ElectronSession> ElectronSessionIn(
       sessions.push_back(std::move(session));
     }
   }
-  return ElectronSessionServing(sessions);
+  return ElectronSessionServing(sessions, listens);
 }
 
 }  // namespace domicile

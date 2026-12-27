@@ -3,9 +3,39 @@
 <!-- Served by the guard's own server at http://127.0.0.1/. The app's
      webRequest listeners add a header to /echo's request, cancel /blocked,
      redirect /moved to /landed and add a header to /plain's response. /framed
-     fetches /from-frame in a frame of its own, and says when it has. The
+     fetches /from-frame in a frame of its own, and says when it has. They
+     cancel /worker.js?blocked and the WebSocket to /blocked too. The
      title says everything at once, as the desk may report only its last. -->
 <script>
+  const answerOn = (port) =>
+    new Promise((resolve) => {
+      port.addEventListener("message", (event) => resolve(event.data));
+      port.start();
+    });
+  const askWorker = (worker) => {
+    const { port1, port2 } = new MessageChannel();
+    worker.postMessage("", [port2]);
+    return answerOn(port1);
+  };
+  const fromWorker = askWorker(new Worker("worker.js"));
+  const fromSharedWorker = answerOn(new SharedWorker("worker.js").port);
+  const fromServiceWorker = navigator.serviceWorker
+    .register("worker.js")
+    .then(() => navigator.serviceWorker.ready)
+    .then(({ active }) => askWorker(active));
+  const canceledServiceWorker = () =>
+    navigator.serviceWorker
+      .register("worker.js?blocked", { scope: "/elsewhere/" })
+      .then(
+        () => "loaded",
+        () => "blocked",
+      );
+  const webSocket = (path) =>
+    new Promise((resolve) => {
+      const socket = new WebSocket(path);
+      socket.addEventListener("open", () => resolve("opened"));
+      socket.addEventListener("error", () => resolve("blocked"));
+    });
   const text = (path) =>
     fetch(path).then(
       (response) => response.text(),
@@ -25,6 +55,17 @@
       (response) => response.headers.get("x-from-app") ?? "none",
       () => "failed",
     ),
+    Promise.all([
+      fromWorker.then(({ fetched }) => fetched),
+      fromSharedWorker.then(({ fetched }) => fetched),
+      fromServiceWorker.then(({ fetched }) => fetched),
+      canceledServiceWorker(),
+    ]).then((words) => words.join(" ")),
+    Promise.all([
+      webSocket("/blocked"),
+      webSocket("/open"),
+      fromWorker.then(({ socket }) => socket),
+    ]).then((words) => words.join(" ")),
   ]).then(async (words) => {
     await framed;
     document.title = ["done", ...words].join("|");

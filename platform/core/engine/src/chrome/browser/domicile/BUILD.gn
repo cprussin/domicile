@@ -220,6 +220,8 @@ source_set("domicile") {
     "//components/domicile:electron_input",
     # An Electron app's connection.
     "//components/domicile:electron_line_socket",
+    # Its pages' WebSockets, as its webRequest listeners hear them.
+    "//components/domicile:electron_web_socket",
     # The engine's user agent and version, which Electron's user agent names.
     "//components/embedder_support:user_agent",
     # Scores a page's visits and input, as Chrome's tabs do.

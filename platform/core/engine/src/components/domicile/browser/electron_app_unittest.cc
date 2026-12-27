@@ -20,10 +20,21 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/test/bind.h"
+#include "base/test/task_environment.h"
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "components/domicile/browser/electron_downloads.h"
+#include "components/domicile/browser/electron_web_socket.h"
 #include "components/download/public/common/mock_download_item.h"
+#include "mojo/public/cpp/bindings/pending_receiver.h"
+#include "mojo/public/cpp/bindings/pending_remote.h"
+#include "mojo/public/cpp/bindings/receiver.h"
+#include "mojo/public/cpp/bindings/remote.h"
+#include "mojo/public/cpp/system/data_pipe.h"
+#include "net/base/net_errors.h"
+#include "net/http/http_version.h"
+#include "services/network/public/mojom/network_context.mojom.h"
+#include "services/network/public/mojom/websocket.mojom.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "url/gurl.h"
@@ -2007,19 +2018,21 @@ TEST_F(ElectronAppTest, ASessionIsFoundByItsStorage) {
   EXPECT_FALSE(app_->SessionIn({.name = "electron-other", .persist = true}));
 }
 
-TEST_F(ElectronAppTest, AWorkersLoadMeetsTheSessionThatHandlesSchemes) {
+TEST_F(ElectronAppTest, AWorkersLoadMeetsTheSessionThatListens) {
   Hello();
   app_->Take(kOpenOwn);
-  app_->Take(
-      R"({"type":"handle_protocol","session":"persist:cowork","scheme":"app"})");
+  app_->Take(R"({"type":"web_request_listen","session":"persist:cowork",)"
+             R"("events":["before_request"]})");
   const base::WeakPtr<ElectronSession> silent = desk_.sessions.at("10");
-  const base::WeakPtr<ElectronSession> handling =
+  const base::WeakPtr<ElectronSession> listening =
       app_->SessionIn(*ElectronSessionPartition(
           {.name = "electron-claude", .persist = true}, "persist:cowork"));
+  const auto listens = &ElectronSession::ListensForWebRequests;
 
-  EXPECT_EQ(ElectronSessionServing({silent, handling}).get(), handling.get());
-  EXPECT_EQ(ElectronSessionServing({silent}).get(), silent.get());
-  EXPECT_FALSE(ElectronSessionServing({}));
+  EXPECT_EQ(ElectronSessionServing({silent, listening}, listens).get(),
+            listening.get());
+  EXPECT_EQ(ElectronSessionServing({silent}, listens).get(), silent.get());
+  EXPECT_FALSE(ElectronSessionServing({}, listens));
 }
 
 TEST_F(ElectronAppTest, AWaitingRequestIsAnsweredByTheApp) {
@@ -2482,6 +2495,8 @@ TEST_F(ElectronAppTest, ADownloadThatIsGoneIgnoresTheApp) {
   app_->Take(R"({"type":"download_control","download":1,"action":"cancel"})");
 
   EXPECT_EQ(sent_, Lines{});
+  // Its going answers the download, into `answer`.
+  app_.reset();
 }
 
 TEST_F(ElectronAppTest, ADownloadAnswerOrControlForNoDownloadIsRefused) {
@@ -3150,5 +3165,222 @@ TEST_F(ElectronAppTest, APagesDevToolsEventsReachTheApp) {
 
   EXPECT_TRUE(sent_.empty());
 }
+
+namespace {
+
+using ::testing::AllOf;
+using ::testing::ElementsAre;
+using ::testing::HasSubstr;
+using ::testing::IsEmpty;
+
+// The page's end of a WebSocket: writes down how its handshake went.
+class FakePage final : public network::mojom::WebSocketHandshakeClient {
+ public:
+  mojo::PendingRemote<network::mojom::WebSocketHandshakeClient> Remote() {
+    return receiver_.BindNewPipeAndPassRemote();
+  }
+  void Close() { receiver_.reset(); }
+
+  // network::mojom::WebSocketHandshakeClient:
+  void OnOpeningHandshakeStarted(
+      network::mojom::WebSocketHandshakeRequestPtr request) override {}
+  void OnFailure(const std::string& message,
+                 int net_error,
+                 int response_code) override {
+    went.push_back(message + net::ErrorToString(net_error));
+  }
+  void OnConnectionEstablished(
+      mojo::PendingRemote<network::mojom::WebSocket> socket,
+      mojo::PendingReceiver<network::mojom::WebSocketClient> client_receiver,
+      network::mojom::WebSocketHandshakeResponsePtr response,
+      mojo::ScopedDataPipeConsumerHandle readable,
+      mojo::ScopedDataPipeProducerHandle writable) override {
+    went.push_back("open");
+  }
+
+  Lines went;
+
+ private:
+  mojo::Receiver<network::mojom::WebSocketHandshakeClient> receiver_{this};
+};
+
+class ElectronWebSocketTest : public ElectronAppTest {
+ protected:
+  void Listen(const std::string& events) {
+    Hello();
+    app_->Take(R"({"type":"web_request_listen","session":"","events":[)" +
+               events + "]}");
+    sent_.clear();
+  }
+
+  void Open() {
+    StartElectronWebSocket(
+        app_->SessionIn({.name = "electron-claude", .persist = true}),
+        std::nullopt, {.process = 4, .routing = 2}, /*main_frame=*/true,
+        base::BindOnce(&ElectronWebSocketTest::Connect, base::Unretained(this)),
+        GURL("wss://a.test/live"), "Claude/1.0", page_.Remote(),
+        mojo::NullRemote());
+    environment_.RunUntilIdle();
+  }
+
+  void Answer(const std::string& line) {
+    app_->Take(line);
+    environment_.RunUntilIdle();
+  }
+
+  // The network's answer to the handshake.
+  void Accept() {
+    auto response = network::mojom::WebSocketHandshakeResponse::New();
+    response->url = GURL("wss://a.test/live");
+    response->http_version = net::HttpVersion(1, 1);
+    response->status_code = 101;
+    response->status_text = "Switching Protocols";
+    response->headers.push_back(
+        network::mojom::HttpHeader::New("x-server", "b"));
+    mojo::ScopedDataPipeProducerHandle producer;
+    mojo::ScopedDataPipeConsumerHandle consumer;
+    ASSERT_EQ(mojo::CreateDataPipe(nullptr, producer, consumer),
+              MOJO_RESULT_OK);
+    mojo::PendingRemote<network::mojom::WebSocket> socket;
+    socket_ = socket.InitWithNewPipeAndPassReceiver();
+    mojo::PendingReceiver<network::mojom::WebSocketClient> client =
+        client_.InitWithNewPipeAndPassReceiver();
+    network_->OnConnectionEstablished(std::move(socket), std::move(client),
+                                      std::move(response), std::move(consumer),
+                                      std::move(producer));
+    // As the network service does.
+    network_.reset();
+    environment_.RunUntilIdle();
+  }
+
+  base::test::TaskEnvironment environment_;
+  // The handshakes that reached the network, each its headers.
+  Lines connected_;
+  mojo::Remote<network::mojom::WebSocketHandshakeClient> network_;
+  mojo::PendingReceiver<network::mojom::WebSocket> socket_;
+  mojo::PendingRemote<network::mojom::WebSocketClient> client_;
+  FakePage page_;
+
+ private:
+  void Connect(
+      const GURL& url,
+      std::vector<network::mojom::HttpHeaderPtr> additional_headers,
+      mojo::PendingRemote<network::mojom::WebSocketHandshakeClient> network,
+      mojo::PendingRemote<network::mojom::WebSocketAuthenticationHandler>,
+      mojo::PendingRemote<network::mojom::TrustedHeaderClient>) {
+    std::string headers;
+    for (const network::mojom::HttpHeaderPtr& header : additional_headers) {
+      headers += header->name + "=" + header->value + ";";
+    }
+    connected_.push_back(headers);
+    network_.Bind(std::move(network));
+  }
+};
+
+TEST_F(ElectronWebSocketTest, OpensWhenTheAppLetsIt) {
+  Listen(R"("before_request","before_send_headers","headers_received")");
+
+  Open();
+  ASSERT_THAT(
+      sent_, ElementsAre(AllOf(HasSubstr(R"("ask":1,"event":"before_request")"),
+                               HasSubstr(R"("frame":{"process":4,"routing":2})"),
+                               HasSubstr(R"("main_frame":true)"),
+                               HasSubstr(R"("resource_type":"webSocket")"),
+                               HasSubstr(R"("url":"wss://a.test/live")"))));
+  EXPECT_THAT(connected_, IsEmpty());
+
+  Answer(R"({"type":"web_request_answer","ask":1})");
+  ASSERT_THAT(sent_.back(),
+              AllOf(HasSubstr(R"("ask":2,"event":"before_send_headers")"),
+                    HasSubstr(R"(["User-Agent","Claude/1.0"])")));
+  EXPECT_THAT(connected_, IsEmpty());
+
+  // All of its headers, as Electron's are.
+  Answer(R"({"type":"web_request_answer","ask":2,)"
+         R"("request_headers":[["x-app","a"]]})");
+  EXPECT_THAT(connected_, ElementsAre("x-app=a;"));
+
+  Accept();
+  ASSERT_THAT(
+      sent_.back(),
+      AllOf(HasSubstr(R"("ask":3,"event":"headers_received")"),
+            HasSubstr(R"(["x-server","b"])"), HasSubstr(R"("status_code":101)"),
+            HasSubstr("HTTP/1.1 101 Switching Protocols")));
+  // The network let go of the handshake, which is no failure.
+  EXPECT_THAT(page_.went, IsEmpty());
+
+  Answer(R"({"type":"web_request_answer","ask":3})");
+  EXPECT_THAT(page_.went, ElementsAre("open"));
+}
+
+TEST_F(ElectronWebSocketTest, FailsWhenTheAppCancelsIt) {
+  Listen(R"("before_request","error_occurred")");
+
+  Open();
+  Answer(R"({"type":"web_request_answer","ask":1,"cancel":true})");
+
+  EXPECT_THAT(connected_, IsEmpty());
+  EXPECT_THAT(page_.went, ElementsAre("net::ERR_BLOCKED_BY_CLIENT"));
+  EXPECT_THAT(sent_.back(),
+              AllOf(HasSubstr(R"("event":"error_occurred")"),
+                    HasSubstr(R"("error":"net::ERR_BLOCKED_BY_CLIENT")")));
+}
+
+TEST_F(ElectronWebSocketTest, FailsWhenTheAppCancelsItsHeaders) {
+  Listen(R"("before_send_headers")");
+
+  Open();
+  Answer(R"({"type":"web_request_answer","ask":1,"cancel":true})");
+
+  EXPECT_THAT(connected_, IsEmpty());
+  EXPECT_THAT(page_.went, ElementsAre("net::ERR_BLOCKED_BY_CLIENT"));
+}
+
+TEST_F(ElectronWebSocketTest, FailsWhenTheAppCancelsTheServersAnswer) {
+  Listen(R"("headers_received")");
+
+  Open();
+  EXPECT_THAT(connected_, ElementsAre("User-Agent=Claude/1.0;"));
+  Accept();
+  Answer(R"({"type":"web_request_answer","ask":1,"cancel":true})");
+
+  EXPECT_THAT(page_.went, ElementsAre("net::ERR_BLOCKED_BY_CLIENT"));
+}
+
+TEST_F(ElectronWebSocketTest, FailsWhenTheAppGoesBeforeItAnswers) {
+  Listen(R"("before_request")");
+
+  Open();
+  app_.reset();
+  environment_.RunUntilIdle();
+
+  EXPECT_THAT(connected_, IsEmpty());
+  EXPECT_THAT(page_.went, ElementsAre("net::ERR_BLOCKED_BY_CLIENT"));
+}
+
+TEST_F(ElectronWebSocketTest, TellsThePageWhyTheNetworkFailedIt) {
+  Listen(R"("completed","error_occurred")");
+
+  Open();
+  network_->OnFailure("refused: ", net::ERR_CONNECTION_REFUSED, -1);
+  network_.reset();
+  environment_.RunUntilIdle();
+
+  EXPECT_THAT(page_.went, ElementsAre("refused: net::ERR_CONNECTION_REFUSED"));
+  EXPECT_THAT(sent_, ElementsAre(HasSubstr("net::ERR_CONNECTION_REFUSED")));
+}
+
+TEST_F(ElectronWebSocketTest, ForgetsAPageThatWentWhileTheAppDecides) {
+  Listen(R"("before_request")");
+
+  Open();
+  page_.Close();
+  environment_.RunUntilIdle();
+  Answer(R"({"type":"web_request_answer","ask":1})");
+
+  EXPECT_THAT(connected_, IsEmpty());
+}
+
+}  // namespace
 
 }  // namespace domicile

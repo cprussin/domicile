@@ -4,16 +4,20 @@
 #ifndef CHROME_BROWSER_DOMICILE_DOMICILE_ELECTRON_LOADER_H_
 #define CHROME_BROWSER_DOMICILE_DOMICILE_ELECTRON_LOADER_H_
 
+#include <optional>
 #include <string>
 
 #include "content/public/browser/content_browser_client.h"
 #include "content/public/browser/frame_tree_node_id.h"
 #include "mojo/public/cpp/bindings/pending_remote.h"
+#include "services/network/public/mojom/network_context.mojom-forward.h"
 #include "services/network/public/mojom/url_loader_factory.mojom-forward.h"
+#include "services/network/public/mojom/websocket.mojom-forward.h"
 #include "url/gurl.h"
 
 namespace content {
 class RenderFrameHost;
+class StoragePartition;
 class WebContents;
 }  // namespace content
 
@@ -62,8 +66,31 @@ void AddElectronWorkerLoaderFactories(
 // Puts the app in front of `frame`'s network loads: an http or https
 // request its session handles goes to the app, and any other to the
 // network as before.
+//
+// A shared or a service worker's loads have no `frame`: its session is the
+// one whose storage renderer process `render_process_id` has.
 void ProxyElectronNetworkLoads(content::RenderFrameHost* frame,
+                               int render_process_id,
                                network::URLLoaderFactoryBuilder& builder);
+
+// The same for loads of a worker in `storage`, when that is an app's
+// session's. A service worker's script, first fetched or checked for an
+// update, has no process either.
+void ProxyElectronWorkerLoads(content::StoragePartition& storage,
+                              network::URLLoaderFactoryBuilder& builder);
+
+// Whether a WebSocket of `frame`, or of a dedicated worker it started, meets
+// its session's webRequest listeners: OpenElectronWebSocket then opens it.
+// `frame` is null for a shared or a service worker's, which none meets, as in
+// Electron.
+bool ListensForElectronWebSockets(content::RenderFrameHost* frame);
+void OpenElectronWebSocket(
+    content::RenderFrameHost& frame,
+    content::ContentBrowserClient::WebSocketFactory factory,
+    const GURL& url,
+    const std::optional<std::string>& user_agent,
+    mojo::PendingRemote<network::mojom::WebSocketHandshakeClient> page,
+    mojo::PendingRemote<network::mojom::TrustedHeaderClient> header_client);
 
 // Whether `guest`, an Electron app window's page, may load `url`, whose
 // scheme content keeps out of guests: its session handles the scheme.

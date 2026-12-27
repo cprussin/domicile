@@ -1703,14 +1703,15 @@ std::optional<std::string> ElectronApp::IdOf(ElectronWindow number) {
 }
 
 base::WeakPtr<ElectronSession> ElectronSessionServing(
-    const std::vector<base::WeakPtr<ElectronSession>>& sessions) {
-  const auto serving = std::ranges::find_if(
-      sessions, &ElectronSession::HandlesProtocols,
+    const std::vector<base::WeakPtr<ElectronSession>>& sessions,
+    bool (ElectronSession::*listens)() const) {
+  const auto listening = std::ranges::find_if(
+      sessions, listens,
       [](const base::WeakPtr<ElectronSession>& session) -> const auto& {
         return *session;
       });
-  if (serving != sessions.end()) {
-    return *serving;
+  if (listening != sessions.end()) {
+    return *listening;
   }
   return sessions.empty() ? nullptr : sessions.front();
 }

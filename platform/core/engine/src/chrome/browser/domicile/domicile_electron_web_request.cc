@@ -13,10 +13,9 @@
 #include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/strings/strcat.h"
-#include "base/strings/string_util.h"
-#include "base/strings/utf_string_conversions.h"
 #include "components/domicile/browser/electron_app.h"
 #include "components/domicile/browser/electron_protocol.h"
+#include "components/domicile/browser/electron_web_socket.h"
 #include "content/public/browser/network_service_instance.h"
 #include "mojo/public/cpp/bindings/receiver.h"
 #include "mojo/public/cpp/bindings/remote.h"
@@ -43,35 +42,13 @@ namespace {
 
 using Event = ElectronWebRequestEvent;
 
-// A header value as JavaScript reads it: bytes that are not UTF-8 become
-// the characters with their codes, as fetch's Headers shows them.
-std::string AsCharacters(std::string_view value) {
-  if (base::IsStringUTF8(value)) {
-    return std::string(value);
-  }
-  std::u16string characters;
-  for (char byte : value) {
-    characters.push_back(static_cast<unsigned char>(byte));
-  }
-  return base::UTF16ToUTF8(characters);
-}
-
-ElectronHeaders RequestHeadersOf(const net::HttpRequestHeaders& headers) {
-  ElectronHeaders pairs;
-  for (const net::HttpRequestHeaders::HeaderKeyValuePair& header :
-       headers.GetHeaderVector()) {
-    pairs.emplace_back(header.key, AsCharacters(header.value));
-  }
-  return pairs;
-}
-
 ElectronHeaders ResponseHeadersOf(const net::HttpResponseHeaders& headers) {
   ElectronHeaders pairs;
   size_t iterator = 0;
   std::string name;
   std::string value;
   while (headers.EnumerateHeaderLines(&iterator, &name, &value)) {
-    pairs.emplace_back(name, AsCharacters(value));
+    pairs.emplace_back(name, ElectronHeaderValue(value));
   }
   return pairs;
 }
@@ -165,9 +142,6 @@ class ElectronWebRequestLoader final : public network::mojom::URLLoader,
         traffic_annotation_(traffic_annotation),
         loader_receiver_(this, std::move(loader)),
         client_(std::move(client)) {
-    // Each request keeps one id through its redirects, as in Electron.
-    static int next_id = 1;
-    id_ = next_id++;
     loader_receiver_.set_disconnect_handler(
         base::BindOnce(&ElectronWebRequestLoader::Fail, base::Unretained(this),
                        net::ERR_ABORTED));
@@ -279,7 +253,8 @@ class ElectronWebRequestLoader final : public network::mojom::URLLoader,
     if (response_ && response_->headers) {
       details.response_headers = ResponseHeadersOf(*response_->headers);
       details.status_code = response_->headers->response_code();
-      details.status_line = AsCharacters(response_->headers->GetStatusLine());
+      details.status_line =
+          ElectronHeaderValue(response_->headers->GetStatusLine());
       details.from_cache = response_->was_fetched_via_cache;
       if (response_->remote_endpoint.address().IsValid()) {
         details.ip = response_->remote_endpoint.ToStringWithoutPort();
@@ -318,7 +293,7 @@ class ElectronWebRequestLoader final : public network::mojom::URLLoader,
       RedirectFromTheApp(*answer.redirect_url);
     } else {
       ElectronWebRequestDetails details = Details();
-      details.request_headers = RequestHeadersOf(request_.headers);
+      details.request_headers = ElectronRequestHeadersOf(request_.headers);
       Ask(Event::kBeforeSendHeaders, std::move(details),
           base::BindOnce(&ElectronWebRequestLoader::AfterBeforeSendHeaders,
                          weak_factory_.GetWeakPtr()));
@@ -338,7 +313,7 @@ class ElectronWebRequestLoader final : public network::mojom::URLLoader,
       }
     }
     ElectronWebRequestDetails details = Details();
-    details.request_headers = RequestHeadersOf(request_.headers);
+    details.request_headers = ElectronRequestHeadersOf(request_.headers);
     Tell(Event::kSendHeaders, std::move(details));
     if (target_) {
       // A redirect the network gave: it goes on with the headers as the
@@ -462,7 +437,7 @@ class ElectronWebRequestLoader final : public network::mojom::URLLoader,
   const uint32_t options_;
   network::ResourceRequest request_;
   const net::MutableNetworkTrafficAnnotationTag traffic_annotation_;
-  int id_ = 0;
+  const int id_ = NextElectronWebRequestId();
 
   // The page's end: what it asks of the load, and where its answer goes.
   mojo::Receiver<network::mojom::URLLoader> loader_receiver_;

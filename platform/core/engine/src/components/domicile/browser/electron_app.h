@@ -615,8 +615,9 @@ class ElectronApp {
   // hello.
   void GpuInfoUpdated();
 
-  // The app's session whose storage is `partition`: what its workers load
-  // through. Nothing when the app has none there.
+  // The app's session whose storage is `partition`: what its workers with no
+  // page of their own, shared and service ones, load through. Nothing when
+  // the app has none there.
   base::WeakPtr<ElectronSession> SessionIn(
       const WebViewPartition& partition) const;
 
@@ -899,11 +900,12 @@ class ElectronApp {
   base::WeakPtrFactory<ElectronApp> weak_factory_{this};
 };
 
-// Which of `sessions`, one storage's in each of an app's connections, answers a
-// worker's load there: the first whose app handles schemes, so a connection that
-// doesn't never hides one that does, or else the first.
+// Which of `sessions`, one storage's in each of an app's connections, answers
+// for a load there: the first that `listens`, so a connection that doesn't
+// never hides one that does, or else the first.
 base::WeakPtr<ElectronSession> ElectronSessionServing(
-    const std::vector<base::WeakPtr<ElectronSession>>& sessions);
+    const std::vector<base::WeakPtr<ElectronSession>>& sessions,
+    bool (ElectronSession::*listens)() const);
 
 }  // namespace domicile
 

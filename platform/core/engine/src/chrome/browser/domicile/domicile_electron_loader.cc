@@ -34,6 +34,7 @@
 #include "chrome/browser/domicile/domicile_electron_web_request.h"
 #include "components/domicile/browser/electron_app.h"
 #include "components/domicile/browser/electron_protocol.h"
+#include "components/domicile/browser/electron_web_socket.h"
 #include "components/domicile/browser/waiting_bytes.h"
 #include "components/domicile/browser/web_view_guest.h"
 #include "components/domicile/browser/web_view_partition.h"
@@ -64,10 +65,12 @@
 #include "services/network/public/cpp/url_loader_completion_status.h"
 #include "services/network/public/cpp/url_loader_factory_builder.h"
 #include "services/network/public/mojom/data_pipe_getter.mojom.h"
+#include "services/network/public/mojom/network_context.mojom.h"
 #include "services/network/public/mojom/referrer_policy.mojom.h"
 #include "services/network/public/mojom/url_loader.mojom.h"
 #include "services/network/public/mojom/url_loader_factory.mojom.h"
 #include "services/network/public/mojom/url_response_head.mojom.h"
+#include "services/network/public/mojom/websocket.mojom.h"
 #include "third_party/blink/public/common/web_preferences/web_preferences.h"
 #include "url/url_constants.h"
 
@@ -615,6 +618,18 @@ mojo::PendingRemote<network::mojom::URLLoaderFactory> MakeFactory(
   return remote;
 }
 
+// `frame`, as webRequest's listeners hear of it.
+ElectronFrame FrameOf(content::RenderFrameHost& frame) {
+  return {.process = frame.GetProcess()->GetDeprecatedID(),
+          .routing = frame.GetRoutingID()};
+}
+
+// A frame just made for a navigation is a main frame too, before it has the
+// page.
+bool IsMainFrame(content::RenderFrameHost& frame) {
+  return frame.GetParentOrOuterDocument() == nullptr;
+}
+
 base::WeakPtr<ElectronSession> SessionOf(content::WebContents* contents) {
   if (contents == nullptr) {
     return nullptr;
@@ -740,8 +755,8 @@ void AddElectronWorkerLoaderFactories(
   const bool reads_files = factories->erase(url::kFileScheme) > 0;
   // Found again for each request: a service worker may start before its app or
   // outlive it.
-  const SessionNow session_now =
-      base::BindRepeating(&ElectronSessionIn, *partition);
+  const SessionNow session_now = base::BindRepeating(
+      &ElectronSessionIn, *partition, &ElectronSession::HandlesProtocols);
   const base::WeakPtr<ElectronSession> session = session_now.Run();
   if (!session) {
     return;
@@ -752,10 +767,16 @@ void AddElectronWorkerLoaderFactories(
 }
 
 void ProxyElectronNetworkLoads(content::RenderFrameHost* frame,
+                               int render_process_id,
                                network::URLLoaderFactoryBuilder& builder) {
-  // A worker's loads have no frame. An Electron page's workers load from
-  // the network for now: see "Requests" in ELECTRON-APPS.md.
   if (frame == nullptr) {
+    // A worker's. A service worker's script, fetched before its process
+    // starts, comes through ProxyElectronWorkerLoads instead.
+    content::RenderProcessHost* process =
+        content::RenderProcessHost::FromID(render_process_id);
+    if (process != nullptr) {
+      ProxyElectronWorkerLoads(*process->GetStoragePartition(), builder);
+    }
     return;
   }
   base::WeakPtr<ElectronSession> session =
@@ -770,12 +791,49 @@ void ProxyElectronNetworkLoads(content::RenderFrameHost* frame,
   auto [receiver, network] = builder.Append();
   base::MakeSelfDeleting<ElectronURLLoaderFactory>(
       std::move(receiver), Always(std::move(session)), std::move(network),
-      guest ? std::optional(guest->window_id()) : std::nullopt,
-      ElectronFrame{.process = frame->GetProcess()->GetDeprecatedID(),
-                    .routing = frame->GetRoutingID()},
-      // A frame just made for a navigation is a main frame too, before it has
-      // the page.
-      frame->GetParentOrOuterDocument() == nullptr);
+      guest ? std::optional(guest->window_id()) : std::nullopt, FrameOf(*frame),
+      IsMainFrame(*frame));
+}
+
+void ProxyElectronWorkerLoads(content::StoragePartition& storage,
+                              network::URLLoaderFactoryBuilder& builder) {
+  const std::optional<WebViewPartition> partition =
+      ElectronPartitionOf(storage);
+  if (!partition) {
+    return;
+  }
+  // Found again for each request: a service worker may start before its app or
+  // outlive it, and serve the next run's pages.
+  auto [receiver, network] = builder.Append();
+  base::MakeSelfDeleting<ElectronURLLoaderFactory>(
+      std::move(receiver),
+      base::BindRepeating(&ElectronSessionIn, *partition,
+                          &ElectronSession::ListensForWebRequests),
+      std::move(network),
+      /*window=*/std::nullopt, ElectronFrame(), /*main_frame=*/false);
+}
+
+bool ListensForElectronWebSockets(content::RenderFrameHost* frame) {
+  base::WeakPtr<ElectronSession> session =
+      SessionOf(content::WebContents::FromRenderFrameHost(frame));
+  return session && session->ListensForWebRequests();
+}
+
+void OpenElectronWebSocket(
+    content::RenderFrameHost& frame,
+    content::ContentBrowserClient::WebSocketFactory factory,
+    const GURL& url,
+    const std::optional<std::string>& user_agent,
+    mojo::PendingRemote<network::mojom::WebSocketHandshakeClient> page,
+    mojo::PendingRemote<network::mojom::TrustedHeaderClient> header_client) {
+  content::WebContents* contents =
+      content::WebContents::FromRenderFrameHost(&frame);
+  const WebViewGuest* guest = WebViewGuest::FromWebContents(contents);
+  StartElectronWebSocket(
+      SessionOf(contents),
+      guest ? std::optional(guest->window_id()) : std::nullopt, FrameOf(frame),
+      IsMainFrame(frame), std::move(factory), url, user_agent, std::move(page),
+      std::move(header_client));
 }
 
 bool MayElectronPageLoad(content::WebContents* guest, const GURL& url) {

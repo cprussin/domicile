@@ -1467,6 +1467,10 @@ struct ElectronRefusal {
                          const ElectronRefusal&) = default;
 };
 
+// Whether `partition` is an Electron app's: its own, which a hello has to name
+// "electron-" and the app, or one of its sessions'.
+bool IsElectronPartition(const WebViewPartition& partition);
+
 // The partition of session `session` of an app whose own is `app`: the app's
 // for "", otherwise one inside it, kept on disk for "persist:" as Electron
 // does. Or why `session` names none.

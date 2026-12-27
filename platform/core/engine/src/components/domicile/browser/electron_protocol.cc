@@ -145,6 +145,10 @@ constexpr std::string_view kElectronStorages[] = {
 
 }  // namespace
 
+bool IsElectronPartition(const WebViewPartition& partition) {
+  return partition.name.starts_with("electron-");
+}
+
 base::expected<WebViewPartition, std::string> ElectronSessionPartition(
     const WebViewPartition& app,
     std::string_view session) {
@@ -156,7 +160,7 @@ base::expected<WebViewPartition, std::string> ElectronSessionPartition(
     return app;
   }
   // ":" keeps a session's name apart from the app's own and from any other
-  // app's, whose names never hold one.
+  // app's: a hello's partition never holds one.
   return WebViewPartition{
       .name = base::StrCat({app.name, ":", (*parsed)->name}),
       .persist = (*parsed)->persist};
@@ -206,6 +210,9 @@ Read Convert(electron_wire::RequestHello hello) {
     return Refuse(std::move(partition.error()));
   } else if (!partition->has_value()) {
     return Refuse("an app cannot use the profile's own partition");
+  } else if (!IsElectronPartition(**partition) ||
+             (*partition)->name.contains(':')) {
+    return Refuse("an app's partition is \"electron-\" and its name, no \":\"");
   } else if (hello.electron_version.empty()) {
     return Refuse(
         "\"electron_version\" must be a string that is not empty: the "
