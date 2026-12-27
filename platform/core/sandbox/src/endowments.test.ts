@@ -8,6 +8,7 @@ import {
   fileModules,
   guarded,
   nativeMembers,
+  sealClasses,
   view,
   which,
 } from "./endowments";
@@ -1005,6 +1006,38 @@ describe("fileModules", () => {
     const stream = new Own("/a", { fd: null });
     expect(stream).toBeInstanceOf(Own);
     expect(stream.made).toEqual(["/a", { fd: null, fs: files.fs }]);
+  });
+});
+
+describe("sealClasses", () => {
+  it("throws when not allowed outside, and delegates to the real class when allowed", () => {
+    class Sample {
+      constructor(readonly value: number) {}
+    }
+    function Plain(value: number) {
+      return value * 2;
+    }
+    let outside = false;
+    sealClasses([Sample, Plain], () => outside);
+    const ctorOf = <T>(instance: object): T => {
+      const { constructor: made } = instance as { constructor: unknown };
+      return made as T;
+    };
+    const made = ctorOf<new (value: number) => Sample>(new Sample(1));
+    const plain = ctorOf<(value: number) => number>(
+      new (Plain as unknown as new (value: number) => object)(1),
+    );
+    expect(() => new made(2)).toThrow(
+      "sandbox: use the class itself, not an instance's constructor",
+    );
+    expect(() => plain(2)).toThrow(
+      "sandbox: use the class itself, not an instance's constructor",
+    );
+    outside = true;
+    const built = new made(3);
+    expect(built).toBeInstanceOf(Sample);
+    expect(built.value).toBe(3);
+    expect(plain(4)).toBe(8);
   });
 });
 

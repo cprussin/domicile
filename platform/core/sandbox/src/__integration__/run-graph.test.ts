@@ -484,6 +484,90 @@ Module._extensions[".js"](new Module(file), file);
     );
   });
 
+  it("allows http.get with agent: false from code outside the graph while keeping sealed constructors refused to compartments", async () => {
+    const root = await tree({
+      "app/main.ts": `
+import http from "node:http";
+const outside = String(process.argv[2]);
+const run = async () => {
+  const { callBound, probe } = await import(outside);
+  let direct = "allowed";
+  try {
+    new (http.globalAgent.constructor as new () => object)();
+  } catch (error) {
+    direct = error instanceof Error ? error.message : String(error);
+  }
+  const bound = (http.globalAgent.constructor as () => object).bind(null);
+  const viaBound = callBound(bound);
+  const status = await probe();
+  console.log(JSON.stringify({ direct, status, viaBound }));
+};
+run().catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
+});
+`,
+      "app/package.json": JSON.stringify({
+        name: "app",
+        policy: {
+          loadsCode: {
+            "import(outside)": { files: { "main.ts": 1 }, why: "" },
+          },
+          network: { files: { "main.ts": 1 }, why: "" },
+        },
+        type: "module",
+      }),
+      "outside.mjs": `
+import http from "node:http";
+export const callBound = (fn) => {
+  try {
+    fn();
+    return "allowed";
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+};
+export const probe = () =>
+  new Promise((resolve, reject) => {
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200);
+      res.end("ok");
+    });
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const url = \`http://127.0.0.1:\${address.port}/healthz\`;
+      try {
+        const req = http.get(url, { agent: false }, (res) => {
+          res.resume();
+          const code = res.statusCode;
+          server.close(() => resolve(code));
+        });
+        req.on("error", (error) => {
+          server.close(() => reject(error));
+        });
+      } catch (error) {
+        server.close(() => reject(error));
+      }
+    });
+  });
+`,
+    });
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [join(root, "outside.mjs")],
+      true,
+      { DOMICILE_SANDBOX_REPORT_ONLY: "0" },
+    );
+    expect(code).toBe(0);
+    expect(stderr).toBe("");
+    expect(JSON.parse(stdout)).toEqual({
+      direct: "sandbox: use the class itself, not an instance's constructor",
+      status: 200,
+      viaBound: "sandbox: use the class itself, not an instance's constructor",
+    });
+  });
+
   it("checks what a Reflect handed to the host writes once an Electron app's realm has a Reflect of its own", async () => {
     const root = await tree({
       "app/main.ts": `

@@ -100,7 +100,10 @@ export const runSandboxed = (
     compileWebAssemblyFromBytes();
     // Node 26 warns as its `localStorage` is read without a file.
     const hostGlobals = quietly(captureHostGlobals);
-    sealConstructors(hostGlobals);
+    // Checked, once the sandbox is made, for whether code outside the graph is calling.
+    let isOutsideCall: (() => boolean) | undefined;
+    const allowOutside = () => isOutsideCall?.() === true;
+    sealConstructors(hostGlobals, allowOutside);
     const agents = captureAgents();
     startOnce(
       (
@@ -111,7 +114,7 @@ export const runSandboxed = (
       clonesArguments,
     );
     cloneArguments();
-    sealBuiltinClasses();
+    sealBuiltinClasses(allowOutside);
     // Checked, once the sandbox is made, for the compartment subscribing.
     let onSubscribe: ((name: string) => void) | undefined;
     guardSubscriptions(
@@ -124,9 +127,10 @@ export const runSandboxed = (
     );
     // A channel's class, checked where a compartment names it, reached
     // through a channel too (`new channel.constructor(name)`).
-    sealClasses([
-      (nativeRequire("diagnostics_channel") as { Channel: unknown }).Channel,
-    ]);
+    sealClasses(
+      [(nativeRequire("diagnostics_channel") as { Channel: unknown }).Channel],
+      allowOutside,
+    );
     // biome-ignore lint/style/noProcessEnv: read once, before any package runs, so a PATH one sets can't swap the programs another starts
     const hostPath = process.env.PATH;
     // Refuses unless whoever started the process asked only for reports (a
@@ -175,6 +179,7 @@ export const runSandboxed = (
       asItIs,
     );
     attributeBinds(() => sandbox.placeOnStack(), isNative);
+    isOutsideCall = () => sandbox.isOutsideCall();
     onSubscribe = (name) => {
       sandbox.checkOnStack({ kind: "eval", name });
     };
@@ -673,13 +678,16 @@ const captureAgents = (): Record<string, HttpAgents> =>
  * `child_process.ChildProcess`, `net.Socket`), before any package runs, so an
  * instance or a prototype can't lead back to one unchecked.
  */
-const sealBuiltinClasses = () => {
+const sealBuiltinClasses = (allowOutside: () => boolean) => {
   // Node warns as an experimental one (`wasi`) loads.
-  quietly(() => sealEachBuiltin(new Set(HARMLESS_BUILTINS)));
+  quietly(() => sealEachBuiltin(new Set(HARMLESS_BUILTINS), allowOutside));
 };
 
 /** Seals the classes of each built-in module that isn't `harmless`. */
-const sealEachBuiltin = (harmless: ReadonlySet<string>) => {
+const sealEachBuiltin = (
+  harmless: ReadonlySet<string>,
+  allowOutside: () => boolean,
+) => {
   for (const name of builtinModules) {
     // The `_` ones (`_tls_wrap`) are deprecated, and export the classes of
     // the modules they belong to (`tls`), sealed there.
@@ -702,7 +710,7 @@ const sealEachBuiltin = (harmless: ReadonlySet<string>) => {
         continue;
       }
       if (isObjectLike(exported)) {
-        sealClasses(Object.values(exported));
+        sealClasses(Object.values(exported), allowOutside);
       }
     }
   }
@@ -822,6 +830,14 @@ class Sandbox {
   }
 
   /**
+   * Whether code the sandbox ran outside the graph is calling directly,
+   * with no compartment or bound native function closer on the stack.
+   */
+  isOutsideCall(): boolean {
+    return this.#outsideOnStack();
+  }
+
+  /**
    * Whether a file the sandbox ran outside the graph makes the use itself:
    * the innermost frame past the sandbox's own. Its loading was checked as
    * `loadsCode`, so it holds whole authority, as VSCodium's main, setting
@@ -831,6 +847,9 @@ class Sandbox {
    */
   #outsideOnStack(): boolean {
     for (const frame of framesOnStack(Number.POSITIVE_INFINITY)) {
+      if (frame.awaits || isBoundFrame(frame)) {
+        return false;
+      }
       // The runtime's own modules (`node:diagnostics_channel`'s `subscribe`)
       // act for their caller, as the sandbox's do.
       if (

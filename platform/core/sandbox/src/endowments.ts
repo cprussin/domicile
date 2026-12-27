@@ -7,7 +7,7 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import { fileURLToPath, urlToHttpOptions } from "node:url";
-import { fixedTraps, listOf } from "./bound.ts";
+import { addFrameless, fixedTraps, listOf } from "./bound.ts";
 import {
   builtinCodeList,
   bunMemberCodeList,
@@ -583,25 +583,36 @@ export const globalsAsTheyAre = (
  * `constructor` would otherwise be the real class, unchecked. Runs before
  * any package does.
  */
-export const sealConstructors = (globals: Record<string, unknown>) => {
+export const sealConstructors = (
+  globals: Record<string, unknown>,
+  allowOutside: () => boolean = () => false,
+) => {
   const bun = globals.Bun as Record<string, unknown> | undefined;
-  sealClasses([
-    ...Object.entries(globals)
-      .filter(([name]) => !HARMLESS_GLOBALS.has(name))
-      .map(([, value]) => value),
-    ...(bun === undefined
-      ? []
-      : Object.getOwnPropertyNames(bun)
-          .filter((name) => !BUN_HARMLESS.has(name))
-          .map((name) => Reflect.get(bun, name) as unknown)),
-  ]);
+  sealClasses(
+    [
+      ...Object.entries(globals)
+        .filter(([name]) => !HARMLESS_GLOBALS.has(name))
+        .map(([, value]) => value),
+      ...(bun === undefined
+        ? []
+        : Object.getOwnPropertyNames(bun)
+            .filter((name) => !BUN_HARMLESS.has(name))
+            .map((name) => Reflect.get(bun, name) as unknown)),
+    ],
+    allowOutside,
+  );
 };
 
 /**
  * Seals each class among `values`: its prototype's `constructor` becomes a
- * function that throws, so an instance can't lead back to it unchecked.
+ * function that throws, so an instance can't lead back to it unchecked,
+ * while still constructing the class when `allowOutside` says code outside
+ * the graph is calling (such as Node's `http.get(..., { agent: false })`).
  */
-export const sealClasses = (values: Iterable<unknown>) => {
+export const sealClasses = (
+  values: Iterable<unknown>,
+  allowOutside: () => boolean = () => false,
+) => {
   for (const value of values) {
     const prototype = (value as { prototype?: unknown } | undefined)?.prototype;
     if (
@@ -612,7 +623,7 @@ export const sealClasses = (values: Iterable<unknown>) => {
       sealedPrototype(prototype, value);
       Object.defineProperty(prototype, "constructor", {
         configurable: false,
-        value: withBrands(sealedAs(value.name), value),
+        value: withBrands(sealedAs(value as AnyFunction, allowOutside), value),
         writable: false,
       });
     }
@@ -839,19 +850,29 @@ export const guardSubscriptions = (
 
 /**
  * What a sealed prototype's `constructor` is: named as the class, so an
- * instance shows as one.
+ * instance shows as one, throwing to compartments while delegating to `real`
+ * when `allowOutside` reports code outside the graph is calling.
  */
-const sealedAs = (name: string) =>
-  Object.defineProperty(
-    // A function, not an arrow, so `new` throws this too.
-    function sealed(): never {
-      throw new TypeError(
-        "sandbox: use the class itself, not an instance's constructor",
-      );
+const sealedAs = (real: AnyFunction, allowOutside: () => boolean) => {
+  const sealed = Object.defineProperty(
+    // A function, not an arrow, so `new` works when allowed and throws otherwise.
+    function sealed(...args: unknown[]): unknown {
+      if (!allowOutside()) {
+        throw new TypeError(
+          "sandbox: use the class itself, not an instance's constructor",
+        );
+      } else if (new.target === undefined) {
+        return real(...args);
+      } else {
+        const target = new.target === sealed ? real : new.target;
+        return Reflect.construct(real, args, target);
+      }
     },
     "name",
-    { value: name },
+    { value: real.name },
   );
+  return addFrameless(sealed);
+};
 
 /**
  * `sealed`, with the symbol-keyed flags `real` has, its own or its parent

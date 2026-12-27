@@ -4,6 +4,12 @@ What's new for shells and apps built on Domicile, in each release. What's new
 in the manganese desktop is in
 [manganese's release notes](use/RELEASE-NOTES.md).
 
+## 1.4.1
+
+_Unreleased_
+
+- Code loaded outside the runtime sandbox's module graph, such as an Electron app calling Node's `http.get(..., { agent: false })`, can construct sealed built-in classes through `instance.constructor` while compartments stay refused. [Runtime sandbox](architecture/RUNTIME-SANDBOX.md)
+
 ## 1.4.0
 
 _December 28, 2026_
