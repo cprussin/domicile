@@ -114,7 +114,10 @@ export const userGround = (
           : [local];
       }),
     ],
-    variables: variablesIn(own.map(([, text]) => text)),
+    variables:
+      manifest?.domicile?.outside === false
+        ? []
+        : variablesIn(own.map(([, text]) => text)),
   };
 };
 

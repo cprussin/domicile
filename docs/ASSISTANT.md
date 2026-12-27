@@ -180,7 +180,8 @@ see it, and shows it to them. Its tools for that, beside the desk's:
   them.
 - Its [permissions](SHELL-PERMISSIONS.md) are the ones a bar, a launcher and
   windows need, never one that reads the user's own things. Its build installs
-  nothing (`"installs": false`).
+  nothing (`"installs": false`), and opens no other file of the user's
+  (`"outside": false`).
 - Once the user edits its `package.json`, the assistant leaves that desktop
   alone, since they may have let it do more.
 - **The hidden desk** has an empty home, no session bus and no network: what it

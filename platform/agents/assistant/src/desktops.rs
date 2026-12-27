@@ -2,7 +2,8 @@
 //! `$XDG_DATA_HOME/domicile/desktops/`.
 //!
 //! What it writes builds and runs, so it can write only sources. The
-//! `package.json`, which says what the desktop may do, is this module's.
+//! `package.json`, which says what the desktop may do and keeps its build in
+//! its own directory, is this module's.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -289,7 +290,7 @@ fn package(name: &str, permissions: &[String]) -> Value {
         "name": name,
         "private": true,
         "type": "module",
-        "domicile": {"permissions": permissions, "installs": false},
+        "domicile": {"permissions": permissions, "installs": false, "outside": false},
     })
 }
 

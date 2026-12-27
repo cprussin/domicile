@@ -54,7 +54,7 @@ Reading the clipboard's history, recording the screen or starting any program no
 [Commands](CLI.md) · [Design](architecture/TRYING-A-SHELL.md)
 ### Describe a desktop, and get it
 Tell the assistant what you want your desktop to look like. It writes one, tests it out of sight, and shows it to you with your windows still open. Then type what to change on its card. Settings lists the ones you made, to go back to later. [Making a desktop](ASSISTANT.md#making-a-desktop)
-- `"installs": false` under `domicile` in a shell's `package.json` stops its build from installing anything. [Packaging](SHELL-PACKAGING.md#distributing)
+- `"installs": false` under `domicile` in a shell's `package.json` stops its build from installing anything, and `"outside": false` from opening files outside its directory. [Packaging](SHELL-PACKAGING.md#distributing)
 ### A shell's dependencies run with only what you grant
 An npm dependency in your shell can no longer use the desktop, the network or what your shell stored, so a bad update of one can't either. Your own code still can.
 - Grant a dependency the network by name in your `package.json`'s `policy`.

@@ -190,15 +190,19 @@ const prepared = async (
     );
   }
   const config = viteConfigOf(root, existsSync);
+  const manifest = manifestOf(root, readShell);
+  const read: ReadFile =
+    manifest?.domicile?.outside === false
+      ? (file) => (isInside(root, file) ? readShell(file) : undefined)
+      : readShell;
   const outputs = toolOutput(root);
   const isOutput = (file: string): boolean =>
     outputs.some((output) => isInside(output, realpathSync(file)));
   const { files, packages } = mergedGraph(
     [entry, ...(config === undefined ? [] : [config])].map((file) =>
-      importGraph(file, readShell, isOutput, root, find),
+      importGraph(file, read, isOutput, root, find),
     ),
   );
-  const manifest = manifestOf(root, readShell);
   const missing =
     installed === undefined
       ? missingPackages(packages, manifest)
@@ -212,15 +216,15 @@ const prepared = async (
       manifestIn: manifestOf,
       real: realpathSync,
     });
-    const read = { entry, files, ground, packages, project: root, root };
-    await add(read, install, missing);
-    return read;
+    const shell = { entry, files, ground, packages, project: root, root };
+    await add(shell, install, missing);
+    return shell;
   } else {
     const ground = packageGround(installed, existsSync);
-    const read = { entry, files, ground, packages, project: installed, root };
+    const shell = { entry, files, ground, packages, project: installed, root };
     // Beside the package, whose own project is its author's to configure.
-    await add(read, install, missing, ["--dev"]);
-    return read;
+    await add(shell, install, missing, ["--dev"]);
+    return shell;
   }
 };
 

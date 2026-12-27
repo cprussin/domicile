@@ -50,7 +50,7 @@ fn a_written_desktop_is_listed_and_read_back() {
 }
 
 #[test]
-fn its_package_lists_what_it_may_use_and_installs_nothing() {
+fn its_package_lists_what_it_may_use_and_reaches_nothing_else() {
     let (home, desktops) = desktops();
     let sound = ["sound".to_string()];
     desktops.write("harbor", Some(&sound), &one_file()).unwrap();
@@ -62,7 +62,7 @@ fn its_package_lists_what_it_may_use_and_installs_nothing() {
     let package = read();
     assert_eq!(
         package["domicile"],
-        serde_json::json!({"permissions": ["sound"], "installs": false})
+        serde_json::json!({"permissions": ["sound"], "installs": false, "outside": false})
     );
 
     desktops.write("harbor", None, &one_file()).unwrap();

@@ -380,7 +380,8 @@ domicile @domicile-desktop/manganese     # Domicile's own, prebuilt
 - An entry's packages go in the nearest `package.json` and `bun.lock` above
   it, created next to it if there are none.
   `"installs": false` under `domicile` in that `package.json` refuses to add
-  any, for a shell whose code you didn't write.
+  any, for a shell whose code you didn't write. `"outside": false` keeps its
+  build to that directory, and gives it none of your variables.
 - `@domicile-desktop/*` and React always come from the running Domicile.
 - The build transpiles and bundles only. For other tools (Tailwind, Panda,
   PostCSS), add a `vite.config` to the project: see

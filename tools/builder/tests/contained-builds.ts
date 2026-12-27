@@ -219,6 +219,31 @@ describe("a shell's build", () => {
     expect(why).not.toContain("secret");
   }, 60_000);
 
+  it("opens nothing outside a project that says so, whatever its files name", async () => {
+    // The assistant writes these, and a page may have talked it into one.
+    const home = homeWith({
+      "desk/package.json": '{ "domicile": { "outside": false } }',
+      "desk/src/names.tsx": `export const options = {
+        one: { default: process.env.TOKEN ?? "none", kind: "text" },
+      };
+      export const Shell = () => {};`,
+      "desk/src/reads.tsx": `import key from "../../secret?raw";
+        export const Shell = () => key;`,
+      "desk/src/urls.css": "a { background: url(../../secret) }",
+      "desk/src/urls.tsx": `import "./urls.css";
+        export const Shell = () => new URL("../../secret", import.meta.url);`,
+      secret: "s3cret",
+    });
+
+    expect(await failure(home, "desk/src/reads.tsx")).toContain(
+      '"../../secret?raw"',
+    );
+    expect(await failure(home, "desk/src/urls.tsx")).not.toContain("s3cret");
+    expect(
+      await optionsOf(home, "desk/src/names.tsx", { TOKEN: "s3cret" }),
+    ).toMatchObject({ one: { default: "none" } });
+  });
+
   it("doesn't read a home directory that has a package.json", async () => {
     const home = homeWith({
       ".ssh/id": "secret",

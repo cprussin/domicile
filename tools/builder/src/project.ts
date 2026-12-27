@@ -24,6 +24,11 @@ const manifestSchema = z.looseObject({
     .looseObject({
       /** `false` when an unlisted package is an error, not installed. */
       installs: z.boolean().optional(),
+      /**
+       * `false` when the build opens no other file and is given no variable,
+       * whatever the project's own files name: its user didn't write them.
+       */
+      outside: z.boolean().optional(),
     })
     .optional(),
   optionalDependencies: packagesSchema,
