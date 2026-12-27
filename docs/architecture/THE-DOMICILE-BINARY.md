@@ -122,6 +122,9 @@ becomes JSON before the compositor sees it:
 The compositor only parses JSON (`domicile-config`). It never runs
 JavaScript. `config_watch` re-runs these steps on an edit.
 
+`<runtime>/config.json` is a link to a JSON config that `--config` doesn't
+name, so a module that replaces it is written over the link.
+
 A shell build imports the entry the same way and writes its `options` export
 to `options.json` beside `shell.js`. `settings_files` reports it
 ([WRITING-A-SHELL.md](/docs/WRITING-A-SHELL.md#options)).

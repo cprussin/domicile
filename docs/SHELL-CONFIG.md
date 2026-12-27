@@ -192,6 +192,8 @@ An edit applies to the running desktop, and windows stay open:
   shell you put on with `domicile dev` or `domicile load-shell` stays, and only
   the settings apply. A reload during an engine restart waits for the engine. A
   failure is logged, posted as a notification, and leaves the desktop as it was.
+- A module that takes a JSON config's place loads the same way, with no new
+  login. With both files there, neither replaces the one in use.
 - `startup` is read only at startup. Rerunning it would duplicate its
   commands.
 - A file that fails to parse is rejected and logged. The last good config

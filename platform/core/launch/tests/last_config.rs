@@ -220,8 +220,9 @@ fn a_login_with_a_mistake_starts_on_the_last_config() {
         let said = login.compositor_said().expect("the compositor starts");
 
         // It is given the config too, which it watches for the fix.
-        let config = login.at("config/domicile/domicile.json");
-        assert_eq!(given(&said, "--config"), config.to_str());
+        let config = given(&said, "--config").expect("it is given a config");
+        let watched = std::fs::read_link(config).expect("a link to the config");
+        assert_eq!(watched, login.at("config/domicile/domicile.json"));
         let kept = login.at("state/domicile/last-config.json");
         assert_eq!(given(&said, "--kept-config"), kept.to_str());
         assert_eq!(given(&said, "--config-may-not-load"), Some("yes"));
@@ -300,6 +301,42 @@ fn a_config_module_with_no_shell_starts_domiciles_own() {
         engine.contains(&format!("--domicile-shell-root={own}\n")),
         "{engine}"
     );
+}
+
+#[test]
+fn a_config_module_that_appears_is_taken_up() {
+    let configs: [&[(&str, &str)]; 3] = [
+        &[],
+        &[("domicile.json", DARK)],
+        &[("domicile.json", DARK), ("domicile.ts", "export {}")],
+    ];
+    for files in configs {
+        let mut login = Login::with_files(files, EVALUATES_SETTINGS, Some(LIGHT), &[]);
+        let said = login.compositor_said().expect("the compositor starts");
+        let config = given(&said, "--config").expect("it is given a config");
+
+        for (name, _) in files {
+            std::fs::remove_file(login.at("config/domicile").join(name)).expect("it was there");
+        }
+        std::fs::write(login.at("config/domicile/domicile.tsx"), "export {}").expect("a config");
+
+        assert!(
+            holds(Path::new(config), "{}\n", Duration::from_secs(20)),
+            "{files:?}"
+        );
+    }
+}
+
+/// Whether `file` comes to hold `text` `within` that long.
+fn holds(file: &Path, text: &str, within: Duration) -> bool {
+    let asked = Instant::now();
+    while asked.elapsed() < within {
+        if std::fs::read_to_string(file).is_ok_and(|held| held == text) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
 }
 
 /// The engine's stand-in has no command socket, so this answers on it.

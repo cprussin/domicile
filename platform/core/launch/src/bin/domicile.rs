@@ -64,7 +64,7 @@ use domicile_launch::compositor_socket::{
 };
 use domicile_launch::config_check::check;
 use domicile_launch::config_notice::{ConfigNotice, DID_NOT_BUILD};
-use domicile_launch::config_path::{config_file, ConfigFile};
+use domicile_launch::config_path::{config_file, module_to_load, ConfigFile};
 use domicile_launch::config_shell::shell_in;
 use domicile_launch::config_watch;
 use domicile_launch::console_lock::GuardedConsole;
@@ -2617,9 +2617,12 @@ fn desktop(
         );
     }
 
-    // Watch a module config's directory. On an edit, re-evaluate it into the
-    // JSON the compositor watches, and if the config is also the shell,
-    // rebuild and load it. A failure is reported and changes nothing.
+    // Watch the config's directory. On an edit to a module config, re-evaluate
+    // it into the JSON the compositor watches, and if the config is also the
+    // shell, rebuild and load it. A failure is reported and changes nothing.
+    //
+    // A JSON config is given to the compositor as a link, which a module that
+    // takes its place while the desktop runs is evaluated over.
     //
     // The last config is copied too, as the compositor writes the original and
     // would take that for an edit.
@@ -2634,19 +2637,46 @@ fn desktop(
             }
             Some(stable)
         }
+        (_, Some(json)) if looked_up => Some(linked_at(&json, runtime.join("config.json"))?),
+        (_, None) if looked_up => to_create
+            .as_deref()
+            .map(|json| linked_at(json, runtime.join("config.json")))
+            .transpose()?,
         (_, other) => other,
     };
-    let _watching = match config.path() {
-        Some(module_config) if is_module(module_config) => Some(watching_the_config(
-            &binary,
-            module_config,
-            compositor_config
-                .clone()
-                .expect("a module config was evaluated"),
-            shell
-                .is_none()
-                .then(|| (Arc::clone(&serving), places.command.clone())),
-        )?),
+    let started_module = config.path().filter(|path| is_module(path));
+    let folder = config
+        .path()
+        .or(several.as_deref())
+        .or(to_create.as_deref())
+        .map(beside);
+    let _watching = match (folder, &compositor_config) {
+        (Some(folder), Some(read)) if looked_up || started_module.is_some() => {
+            let started = started_module.map(Path::to_path_buf);
+            let watching = watching_the_config(
+                &binary,
+                &folder,
+                move || match looked_up {
+                    true => module_to_load(
+                        started.as_deref(),
+                        &config_file(None, &process_env, &|path| path.exists()),
+                    ),
+                    false => started.clone(),
+                },
+                read.clone(),
+                shell
+                    .is_none()
+                    .then(|| (Arc::clone(&serving), places.command.clone())),
+            );
+            match (watching, started_module) {
+                (Ok(watching), _) => Some(watching),
+                (Err(why), Some(_)) => return Err(why),
+                (Err(why), None) => {
+                    launcher_log::error(&format!("a new config module goes unheard: {why}"));
+                    None
+                }
+            }
+        }
         _ => None,
     };
 
@@ -3727,20 +3757,31 @@ fn answer_a_command(
     }
 }
 
-/// Watches the module config's directory and reloads on edits.
+/// A link at `link` to the JSON config `json`, for the compositor to read.
+fn linked_at(json: &Path, link: PathBuf) -> Result<PathBuf, String> {
+    std::os::unix::fs::symlink(json, &link)
+        .map(|()| link)
+        .map_err(|why| format!("cannot link to {}: {why}", json.display()))
+}
+
+/// Watches `folder`, the config's, and on edits reloads the module `to_load`
+/// names, if any.
 ///
 /// Re-evaluates into `evaluated`, which the compositor watches. With `shell`
 /// (the served module and the engine socket), also rebuilds the config as the
 /// shell and loads it, or Domicile's own when it exports none, unless a shell loaded by hand is served.
 fn watching_the_config(
     binary: &Path,
-    config: &Path,
+    folder: &Path,
+    to_load: impl Fn() -> Option<PathBuf> + Send + 'static,
     evaluated: PathBuf,
     shell: Option<(Arc<Serving>, PathBuf)>,
 ) -> Result<config_watch::Watching, String> {
     let binary = binary.to_path_buf();
-    let module_config = config.to_path_buf();
-    config_watch::watch(&beside(config), Duration::from_millis(250), move || {
+    config_watch::watch(folder, Duration::from_millis(250), move || {
+        let Some(module_config) = to_load() else {
+            return;
+        };
         let reloaded = reevaluated(&binary, &module_config, &evaluated).and_then(|exports_shell| {
             let Some((serving, engine)) = &shell else {
                 return Ok(Replaced::Yes);

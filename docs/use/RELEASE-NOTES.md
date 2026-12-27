@@ -30,6 +30,8 @@ building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 - Domicile takes about 80 MiB less disk space: its spelling dictionaries are compressed until you use one.
 - Turkish text is spell-checked.
 - A download, or a link for another app, that opens in a new window no longer gets lost, and leaves no empty window behind.
+### Settings
+- A `domicile.json` you rename to `domicile.tsx` loads right away, without logging out. [A config module](CONFIGURE.md#a-config-module)
 ## 1.4.0
 
 _December 28, 2026_

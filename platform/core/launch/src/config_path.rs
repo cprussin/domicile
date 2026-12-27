@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use domicile_config::MODULE_EXTENSIONS;
+use domicile_config::{is_module, MODULE_EXTENSIONS};
 
 /// The config file for a run, and how it was chosen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,6 +100,15 @@ pub fn config_file(
                 }
             }
         },
+    }
+}
+
+/// The config module a running desktop loads after an edit, with `there` in the
+/// config directory: the one there now, or else the one it `started` on.
+pub fn module_to_load(started: Option<&Path>, there: &ConfigFile) -> Option<PathBuf> {
+    match there {
+        ConfigFile::Found(path) if is_module(path) => Some(path.clone()),
+        _ => started.map(Path::to_path_buf),
     }
 }
 

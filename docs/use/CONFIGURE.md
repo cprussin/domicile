@@ -71,8 +71,7 @@ export const Shell = runManganese({
 });
 ```
 
-- Log out and in once after you rename it. The desktop then reloads it when you
-  save.
+- The desktop loads it when you rename it, and again whenever you save.
 - Keep one config. With two, the desktop starts on the last settings that
   worked, and a notification names the files.
 - Each export other than `Shell` is a section of the JSON.
