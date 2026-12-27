@@ -8,9 +8,9 @@
 // `journalctl --user -t domicile-shell DOMICILE_SUBSYSTEM=notifications`
 // reads one part of a shell. See docs/LOGGING.md.
 //
-// The engine logs a console message as text, where an object is only
-// `[object Object]`, so each object is written out first: an error as its
-// stack and its causes', anything else as its JSON.
+// The engine logs a console message as text, where an app's object is only
+// `[object Object]` and an error has no stack. So each object is written out
+// first: an error as its stack and its causes', anything else as its JSON.
 
 /** Logs for one part of a shell. */
 export type Logger = {

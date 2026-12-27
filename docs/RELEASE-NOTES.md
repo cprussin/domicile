@@ -20,6 +20,7 @@ in the manganese desktop is in
 ### Finding your mistakes
 - An error names your own file and line, not the built shell's, in `domicile logs` and in `domicile load-shell`'s answer. [A shell's logs](LOGGING.md#a-shells-logs)
 - A misspelled import of one of Domicile's packages says which file has it. [Packaging](SHELL-PACKAGING.md)
+- `console.log` of an object in a shell prints what is in it, not `[object Object]`. [A shell's logs](LOGGING.md#a-shells-logs)
 - Electron apps that add to JavaScript's built-in objects open, such as Standard Notes, Logseq and Delta Chat. [Design](architecture/ELECTRON-APPS.md)
 ## 1.4.0
 

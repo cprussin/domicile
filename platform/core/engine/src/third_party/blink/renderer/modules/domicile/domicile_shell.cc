@@ -23,6 +23,7 @@
 #include "third_party/blink/renderer/core/loader/render_blocking_resource_manager.h"
 #include "third_party/blink/renderer/core/origin_trials/origin_trial_context.h"
 #include "third_party/blink/renderer/core/script/classic_script.h"
+#include "third_party/blink/renderer/modules/domicile/domicile_console.h"
 #include "third_party/blink/renderer/modules/domicile/domicile_host.h"
 #include "third_party/blink/renderer/modules/domicile/domicile_layer_script.h"
 #include "third_party/blink/renderer/platform/bindings/script_state.h"
@@ -284,6 +285,7 @@ void DomicileShell::Run() {
   }
   ScriptState::Scope scope(script_state);
   v8::Isolate* isolate = script_state->GetIsolate();
+  WriteObjectsToTheLog(script_state);
 
   // The document's own URL as the script's, so `import()` resolves and is
   // fetched as the shell document's own request -- which is what

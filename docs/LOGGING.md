@@ -192,8 +192,9 @@ An error names the file and line you wrote, here and in what `domicile
 load-shell` answers, when the build has a source map beside its module, such as
 `shell.js.map`. `shellBuild` makes one.
 
-An object prints as `[object Object]`: log `JSON.stringify(value)`, or read it in
-`domicile devtools --window shell`.
+An object prints with its contents, `placed {"x":1,"y":2}`. A getter prints as
+`[Getter]` without running, and a long or deep value is cut short with `…`. To
+read all of it, use `domicile devtools --window shell`.
 
 The SDK's `logger` names the part of the shell that said each line:
 
