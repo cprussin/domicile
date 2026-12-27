@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/callback_list.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/functional/callback.h"
 #include "base/memory/weak_ptr.h"
@@ -35,6 +36,7 @@
 #include "components/domicile/browser/system_call.h"
 #include "components/domicile/browser/window_drag.h"
 #include "components/domicile/common/host_lines.h"
+#include "components/domicile/common/renewals.h"
 #include "components/domicile/common/written_lines.h"
 #include "components/domicile/mojom/control_channel.mojom.h"
 #include "mojo/public/cpp/bindings/message.h"
@@ -525,9 +527,10 @@ class ControlChannel : public mojom::ControlChannel {
   // compositor is connected, like SomebodyIsHere.
   void DeskPointerMoved(const DeskPointerAt& at);
   // The pointer on screen changed; see ui::DeskCursorImageSource. Dropped
-  // while no compositor is connected: the next one is sent the pointer as it
-  // is then, after `hello`.
+  // while no compositor is connected: TellTheCursor() tells the next one.
   void DeskCursorChanged(const ui::DeskCursorImage& image);
+  // Queues the pointer on screen as it is, if any has been drawn.
+  void TellTheCursor();
   // The focused field changed, or a key goes to the input method first; see
   // ui::DeskInputMethod. Sent by the one channel it picked. Dropped while no
   // compositor is connected: with none there is no input method either.
@@ -613,6 +616,10 @@ class ControlChannel : public mojom::ControlChannel {
   bool connected_ = false;
   // Whether a compositor has ever answered, so the next one is a replacement.
   bool ever_connected_ = false;
+  // What each compositor is told right after `hello`. A hold only queues its
+  // line; OnConnect sends them.
+  Renewals compositor_;
+  base::CallbackListSubscription cursor_held_;
 
   // What OnHungUp ends: the compositor's windows the page has heard of, and
   // the page's system calls.

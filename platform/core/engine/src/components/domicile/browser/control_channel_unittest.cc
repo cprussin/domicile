@@ -1520,6 +1520,27 @@ TEST_F(ControlChannelTest, ThePointerOnScreenReachesTheCompositor) {
   ui::DeskCursorImageSource::Get().ResetForTesting();
 }
 
+// What the page says while there is no compositor can lean on what each one is
+// told first.
+TEST_F(ControlChannelTest, TheNextCompositorHearsThePointerBeforeThePage) {
+  control_->SetClient(client_.BindRemote());
+  control_.FlushForTesting();
+  EXPECT_EQ(Heard(), kHello);
+  ui::DeskCursorImageSource::Get().Set(ui::DeskCursorImage());
+  EXPECT_EQ(Heard(), R"({"type":"desk_cursor"})");
+
+  compositor_.HangUp();
+  control_->FocusChrome(0);
+  control_.FlushForTesting();
+  compositor_.Accept(server_);
+
+  EXPECT_EQ(Heard(), kHello);
+  EXPECT_EQ(Heard(), R"({"type":"desk_cursor"})");
+  EXPECT_EQ(Heard(), R"({"type":"focus_chrome"})");
+
+  ui::DeskCursorImageSource::Get().ResetForTesting();
+}
+
 TEST_F(ControlChannelTest, ScrollSourcesAndAxisStopsReachTheCompositor) {
   control_->SetClient(client_.BindRemote());
   control_.FlushForTesting();

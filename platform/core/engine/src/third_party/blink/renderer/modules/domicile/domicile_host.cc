@@ -332,6 +332,7 @@ bool DomicileHost::EnsureBound() {
   // inbound message would be dropped in the browser with no way to tell.
   channel_->SetClient(
       client_receiver_.BindNewPipeAndPassRemote(task_runner));
+  compositor_.ServiceUp();
 
   // AND THE TRAY, IN THE SAME BREATH, for the same reason: listening is what
   // binds, and a page listening for `extensions` is told the tray as soon as
@@ -382,8 +383,10 @@ void DomicileHost::ReportGeometry() {
   density_listener_ = MakeGarbageCollected<DensityChanged>(BindRepeating(
       &DomicileHost::ReportDevicePixelRatio, WrapWeakPersistent(this)));
   window_->addEventListener(event_type_names::kResize, resize_listener_.Get());
-  ReportDevicePixelRatio();
-  ReportDesktopSize();
+  density_held_ = compositor_.Hold(BindRepeating(
+      &DomicileHost::ReportDevicePixelRatio, WrapWeakPersistent(this)));
+  desktop_size_held_ = compositor_.Hold(BindRepeating(
+      &DomicileHost::ReportDesktopSize, WrapWeakPersistent(this)));
 }
 
 void DomicileHost::ReportDesktopSize() {
@@ -645,8 +648,15 @@ ScriptPromise<DomicileFileSearch> DomicileHost::searchFiles(
   auto* resolver = Supersede(file_search_, script_state, exception_state);
   file_search_query_ = query;
   auto promise = resolver->Promise();
-  channel_->SearchFiles(query);
+  // A search asked while there is no compositor is asked twice, and the second
+  // answer settles nothing.
+  file_search_held_ = compositor_.Hold(
+      BindRepeating(&DomicileHost::SearchForFiles, WrapWeakPersistent(this)));
   return promise;
+}
+
+void DomicileHost::SearchForFiles() {
+  channel_->SearchFiles(file_search_query_);
 }
 
 void DomicileHost::callSystem(ScriptState*,
@@ -2366,6 +2376,9 @@ void DomicileHost::Files(const String& query,
   answer->setMatched(matched);
   answer->setIndexing(indexing);
   Settle(file_search_, file_search_query_, query, answer);
+  if (!file_search_) {
+    file_search_held_ = {};
+  }
 }
 
 // Pushed, unlike Files: the compositor hears a copy without
@@ -3700,17 +3713,11 @@ void DomicileHost::System(const String& message) {
 }
 
 // The page has heard the old compositor's windows close and its calls end by
-// now. The new compositor knows nothing of this page, so its size and density
-// go again, as on load. See "A compositor restart" in
+// now. The new compositor knows nothing of this page, so it is told what the
+// page holds before the page hears of it. See "A compositor restart" in
 // docs/architecture/ENGINE-FORK.md.
 void DomicileHost::CompositorReplaced() {
-  ReportDevicePixelRatio();
-  ReportDesktopSize();
-  // The last compositor may have gone with the question. One asked while there
-  // was none is asked twice, and the second answer settles nothing.
-  if (file_search_) {
-    channel_->SearchFiles(file_search_query_);
-  }
+  compositor_.ServiceUp();
   DispatchEvent(*Event::Create(domicile_event_names::Compositorreplaced()));
 }
 

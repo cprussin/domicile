@@ -6,8 +6,10 @@
 
 #include <optional>
 
+#include "base/callback_list.h"
 #include "base/time/time.h"
 #include "components/domicile/common/held_chords.h"
+#include "components/domicile/common/renewals.h"
 #include "components/domicile/common/warp_landing.h"
 #include "components/domicile/mojom/browser_windows.mojom-blink.h"
 #include "components/domicile/mojom/cast_sinks.mojom-blink.h"
@@ -963,10 +965,13 @@ class MODULES_EXPORT DomicileHost final
   // rather than by the page: the shell's window IS the desktop, the compositor
   // never sees it, and a shell that forgot to say would leave every client laid
   // out against the compositor's startup placeholder. Sent as the channel
-  // binds and again on every `resize` and every change of `devicePixelRatio`.
+  // binds, to each new compositor, and on every `resize` and every change of
+  // `devicePixelRatio`.
   // See platform/sdk/core/README.md.
   void ReportGeometry();
   void ReportDesktopSize();
+  // Asks the compositor `file_search_query_`.
+  void SearchForFiles();
   // Re-arms `density_query_` at the new ratio: a `(resolution: Ndppx)` query
   // matches one ratio, so hearing the next change means asking a new one.
   void ReportDevicePixelRatio();
@@ -1075,6 +1080,13 @@ class MODULES_EXPORT DomicileHost final
   // in the IDL.
   Member<ScriptPromiseResolver<DomicileFileSearch>> file_search_;
   String file_search_query_;
+  // What each compositor is told again. Up while the channel is bound: the
+  // browser queues what is said while there is no compositor.
+  domicile::Renewals compositor_;
+  base::CallbackListSubscription density_held_;
+  base::CallbackListSubscription desktop_size_held_;
+  // Held until the search is answered.
+  base::CallbackListSubscription file_search_held_;
   // The desk's state, which its attributes read: what the compositor -- or,
   // for `extensions_`, the browser -- last said, and null or nullopt until it
   // has said anything. Each list replaced wholesale, for `displays_`'s reason.

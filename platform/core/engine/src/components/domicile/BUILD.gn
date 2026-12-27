@@ -428,6 +428,32 @@ source_set("window_frame") {
   ]
 }
 
+# What is held with a service that can restart, made again with the next one.
+# Only //base, so Blink can include it.
+source_set("renewals") {
+  sources = [
+    "common/renewals.cc",
+    "common/renewals.h",
+  ]
+
+  public_deps = [ "//base" ]
+}
+
+# :renewals with whichever service has a name on D-Bus. A target of its own
+# because //chrome's notifications hold with one too.
+source_set("bus_service_renewals") {
+  sources = [
+    "browser/bus_service_renewals.cc",
+    "browser/bus_service_renewals.h",
+  ]
+
+  public_deps = [
+    ":renewals",
+    "//base",
+    "//dbus",
+  ]
+}
+
 # Where each forwarded key's release goes, and which presses were taken as
 # chords. Header only and templated over the window id, for :held_chords'
 # reason.
@@ -3152,6 +3178,7 @@ source_set("control_channel") {
     ":line_framer",
     ":page_drag",
     ":portal_request",
+    ":renewals",
     ":shell_package",
     ":shell_swap",
     ":shortcut_registry",
@@ -3183,6 +3210,7 @@ source_set("unit_tests") {
     "browser/browser_pages_unittest.cc",
     "browser/browser_window_capture_target_unittest.cc",
     "browser/browser_window_listing_unittest.cc",
+    "browser/bus_service_renewals_unittest.cc",
     "browser/color_scheme_unittest.cc",
     "browser/command_protocol_unittest.cc",
     "browser/command_server_unittest.cc",
@@ -3335,6 +3363,7 @@ source_set("unit_tests") {
     "common/pinch_metadata_unittest.cc",
     "common/pointer_buttons_unittest.cc",
     "common/playhead_unittest.cc",
+    "common/renewals_unittest.cc",
     "common/scroll_metadata_unittest.cc",
     "common/synced_frame_unittest.cc",
     "common/theme_unittest.cc",
@@ -3362,6 +3391,7 @@ source_set("unit_tests") {
     ":browser_profiles",
     ":browser_window_capture_target",
     ":browser_window_listing",
+    ":bus_service_renewals",
     ":color_scheme",
     ":command_protocol",
     ":command_server",
@@ -3467,6 +3497,7 @@ source_set("unit_tests") {
     ":print_portal",
     ":private_pages",
     ":render_process",
+    ":renewals",
     ":screen_capture",
     ":shell_fetch",
     ":dragged_files",
@@ -3544,6 +3575,7 @@ source_set("unit_tests") {
     # The compositor's reply to a portal pick, read by :screen_capture, and its
     # print dialogs.
     "//dbus",
+    # MockBus, a service's name changing hands.
     "//dbus:test_support",
     # What Chrome's printing makes of :print_portal's settings.
     "//printing",

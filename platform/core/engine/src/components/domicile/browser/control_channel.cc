@@ -410,6 +410,8 @@ ControlChannel::ControlChannel(
       base::BindPostTaskToCurrentDefault(base::BindRepeating(
           &ControlChannel::SendKeyForInputMethod,
           weak_factory_.GetWeakPtr())));
+  cursor_held_ = compositor_.Hold(base::BindRepeating(
+      &ControlChannel::TellTheCursor, base::Unretained(this)));
   give_up_at_ = base::TimeTicks::Now() + kReachFor;
   Connect();
   // What the owner sent while the page reloaded.
@@ -453,21 +455,20 @@ void ControlChannel::OnConnect(int result) {
   const bool replacing = ever_connected_;
   ever_connected_ = true;
 
+  // `hello`, then what each compositor is told, then what the page said while
+  // there was none.
+  std::vector<std::string> waiting;
+  waiting.swap(pending_);
   // The handshake, which the page used to send and the browser now owns. A
   // compositor that disagrees about the version says so in `welcome`, and that
   // is the check this exists for.
   // A checked build is much slower; the compositor tells the person.
-  std::vector<std::string> greeting = {Line(wire::WriteLine(
+  pending_.push_back(Line(wire::WriteLine(
       wire::ChromeLineHello{.checked = DCHECK_IS_ON(),
                             .protocol_version = kProtocolVersion,
-                            .shell = shell_}))};
-  // Then the pointer as it is, which the compositor otherwise hears only
-  // when it next changes.
-  if (const std::optional<ui::DeskCursorImage> cursor =
-          ui::DeskCursorImageSource::Get().current()) {
-    greeting.push_back(Line(DeskCursorMessage(*cursor)));
-  }
-  pending_.insert(pending_.begin(), greeting.begin(), greeting.end());
+                            .shell = shell_})));
+  compositor_.ServiceUp();
+  pending_.insert(pending_.end(), waiting.begin(), waiting.end());
 
   // A config change made while no compositor was there was asked of the one
   // that hung up, so the new compositor must not answer it: the page hears it
@@ -495,6 +496,7 @@ void ControlChannel::OnConnect(int result) {
 
 void ControlChannel::OnHungUp() {
   connected_ = false;
+  compositor_.ServiceGone();
   // The input method went with the compositor. A key held for it is never
   // passed back, so the window's next key is no longer held behind it.
   ui::DeskInputMethod::Get().SetComposing(false);
@@ -1401,6 +1403,13 @@ void ControlChannel::DeskPointerMoved(const DeskPointerAt& at) {
 void ControlChannel::DeskCursorChanged(const ui::DeskCursorImage& image) {
   if (connected_) {
     SendMessage(DeskCursorMessage(image));
+  }
+}
+
+void ControlChannel::TellTheCursor() {
+  if (const std::optional<ui::DeskCursorImage> cursor =
+          ui::DeskCursorImageSource::Get().current()) {
+    pending_.push_back(Line(DeskCursorMessage(*cursor)));
   }
 }
 

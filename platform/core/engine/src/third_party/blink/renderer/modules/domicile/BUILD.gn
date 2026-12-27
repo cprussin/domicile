@@ -88,6 +88,8 @@ blink_modules_sources("domicile") {
     # The chords fired and not yet released. See DomicileHost::ReleaseChords.
     "//components/domicile:held_chords",
     "//components/domicile:playhead",
+    # What each compositor is told again. See DomicileHost::CompositorReplaced.
+    "//components/domicile:renewals",
     "//components/domicile:warp_landing",
     # And the wire names of the themes, for the same reason and in both
     # directions: `DomicileHost.theme` is a `DomicileTheme` where the
