@@ -166,7 +166,7 @@ impl<W: Works, T: Tries> Maker<W, T> {
             true => Step {
                 what: format!("Change your desktop, “{name}”"),
                 kind: Kind::Unread,
-                again: Some(format!("Change “{name}”")),
+                again: Some(format!("changes to “{name}”")),
             },
             false => Step {
                 what: format!(
@@ -252,7 +252,7 @@ impl<W: Works, T: Tries> Maker<W, T> {
         let step = Step {
             what: format!("Switch to your new desktop, “{name}”"),
             kind: Kind::Unread,
-            again: Some(format!("Show changes to “{name}”")),
+            again: Some(format!("showing changes to “{name}”")),
         };
         let agreed = match &self.job {
             Job::Any(_) => allows(&step),

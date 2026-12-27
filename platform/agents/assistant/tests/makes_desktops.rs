@@ -345,7 +345,7 @@ fn changing_a_desktop_the_user_was_shown_asks() {
     let changes = Step {
         what: "Change your desktop, “harbor”".into(),
         kind: Kind::Unread,
-        again: Some("Change “harbor”".into()),
+        again: Some("changes to “harbor”".into()),
     };
     let widens = Step {
         what: "Change your desktop, “harbor”, and let it use: apps, browser".into(),
