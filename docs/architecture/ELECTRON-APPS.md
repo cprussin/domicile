@@ -52,9 +52,13 @@ domicile open --electron claude-desktop.desktop [-- <its Exec>]
   launcher, as VS Code's `sh` one is, and the app gets what it was given. A compiled wrapper is followed by running its `makeCWrapper`
   command as bash, which sets what the wrapper sets, adds its flags and
   execs the same way. The app gets that
-  environment (`LD_PRELOAD`, `PATH`) and those arguments, less the app's own
-  path a generic Electron is given, as its `process.argv`
+  environment (`LD_PRELOAD`, `PATH`) and those arguments as its `process.argv`
   ([`electron_wrapper.rs`](../../platform/core/launch/src/electron_wrapper.rs)).
+  An app nixpkgs runs as `electron <folder>` gets what Electron says there:
+  `app.isPackaged` is false, `process.defaultApp` is true and `process.argv`
+  has the folder. T3 Code finds its server by it. With
+  `ELECTRON_FORCE_IS_PACKAGED` set, as Signal's wrapper does, the app is
+  packaged and its arguments have no folder.
   A command that is neither a bash script nor a compiled wrapper, or that never reaches the app's program
   within 10 seconds, gives its arguments alone, and the latter is logged.
   Whatever following the wrappers started is killed after, found by the

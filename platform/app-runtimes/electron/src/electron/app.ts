@@ -141,7 +141,7 @@ export const createApp = ({
  */
 export class ElectronApp extends EventEmitter {
   readonly commandLine: ReturnType<typeof commandLine>;
-  readonly isPackaged = true;
+  readonly isPackaged: boolean;
   #name: string;
   #version: string;
   #paths: Map<string, string>;
@@ -182,6 +182,8 @@ export class ElectronApp extends EventEmitter {
     this.exitWith = exitWith;
     this.pkg = pkg;
     this.env = env;
+    const { DOMICILE_ELECTRON_UNPACKAGED: unpackaged } = env;
+    this.isPackaged = unpackaged === undefined;
     this.runSync = runSync;
     this.relaunchWith = relaunchWith;
     this.hooks = hooks;

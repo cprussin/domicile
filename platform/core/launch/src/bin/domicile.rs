@@ -75,7 +75,9 @@ use domicile_launch::dev::{dev_socket, going_back, loaded, loading};
 use domicile_launch::egl_vendor;
 use domicile_launch::electron_app::{app_icon, app_name, electron_app, journal_name};
 use domicile_launch::electron_host_run::{self, failure};
-use domicile_launch::electron_wrapper::{record, through_wrappers, WrapperError, RECORD};
+use domicile_launch::electron_wrapper::{
+    record, through_wrappers, WrapperError, RECORD, UNPACKAGED,
+};
 use domicile_launch::engine_log::{self, EngineLog};
 use domicile_launch::engine_log_levels::{engine_levels, starting_switches};
 use domicile_launch::engine_starts::{flags_chosen, EngineStarts, Verdict, WITHOUT_FLAGS};
@@ -739,6 +741,8 @@ fn electron_opened(target: &str, command: &[String]) -> Result<ExitCode, String>
     let recorder = myself().map_err(couldnt_open)?;
     let mut run = Command::new(&host);
     run.arg(&app.resources);
+    // Set when another Electron app's terminal typed this.
+    run.env_remove(UNPACKAGED);
     // The host's Bun reads the login name and shell from these, where Node
     // reads the passwd entry: see `domicile_launch::login_variables`.
     let login = login_variables::missing_here().unwrap_or_else(|why| {
@@ -760,6 +764,9 @@ fn electron_opened(target: &str, command: &[String]) -> Result<ExitCode, String>
                 .env_clear()
                 .envs(login)
                 .envs(launch.env);
+            if launch.unpackaged {
+                run.env(UNPACKAGED, "1");
+            }
         }
         Some(Err(WrapperError::NotBash { .. })) | None => {
             run.args(&app.args).envs(login);

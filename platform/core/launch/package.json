@@ -278,7 +278,7 @@
         "files": {
           "src/bin/domicile-xdg-email.rs": 1,
           "src/bin/domicile-xdg-open.rs": 1,
-          "src/bin/domicile.rs": 24,
+          "src/bin/domicile.rs": 26,
           "src/cli.rs": 1,
           "src/components.rs": 1,
           "src/compositor_socket.rs": 1,

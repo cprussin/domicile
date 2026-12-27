@@ -77,6 +77,12 @@
         },
         "why": "The engine's Electron socket, which the desktop names to its apps."
       },
+      "DOMICILE_ELECTRON_UNPACKAGED": {
+        "files": {
+          "src/environment.ts": 1
+        },
+        "why": "Whether a generic Electron would run the app, as `electron <folder>`, for app.isPackaged and process.defaultApp."
+      },
       "JOURNAL_STREAM": {
         "files": {
           "src/environment.ts": 1

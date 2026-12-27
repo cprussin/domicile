@@ -9,6 +9,11 @@ const schema = z.object({
   DBUS_SYSTEM_BUS_ADDRESS: z.string().optional(),
   /** The engine's Electron socket, which the desktop names to its apps. */
   DOMICILE_ELECTRON_SOCK: z.string().optional(),
+  /**
+   * Set when a generic Electron would run the app, as `electron <folder>`:
+   * `app.isPackaged` is false then, and `process.argv` has the folder.
+   */
+  DOMICILE_ELECTRON_UNPACKAGED: z.string().optional(),
   /** systemd's `<device>:<inode>` of the journal stream stderr may be. */
   JOURNAL_STREAM: z.string().optional(),
   /** The compositor's socket, where `shell.beep` rings the bell. */
@@ -31,6 +36,7 @@ const processEnvironment = () => {
     DBUS_SESSION_BUS_ADDRESS,
     DBUS_SYSTEM_BUS_ADDRESS,
     DOMICILE_ELECTRON_SOCK,
+    DOMICILE_ELECTRON_UNPACKAGED,
     JOURNAL_STREAM,
     WAYLAND_DISPLAY,
     XDG_CACHE_HOME,
@@ -44,6 +50,7 @@ const processEnvironment = () => {
     DBUS_SESSION_BUS_ADDRESS,
     DBUS_SYSTEM_BUS_ADDRESS,
     DOMICILE_ELECTRON_SOCK,
+    DOMICILE_ELECTRON_UNPACKAGED,
     JOURNAL_STREAM,
     WAYLAND_DISPLAY,
     XDG_CACHE_HOME,

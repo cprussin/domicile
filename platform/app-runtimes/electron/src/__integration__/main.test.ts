@@ -188,6 +188,8 @@ const run = async (
   engine: FakeEngine | undefined,
   /** A directory of programs the host finds before the system's. */
   programs?: string,
+  /** What the launcher sets for this app. */
+  launched: Readonly<Record<string, string>> = {},
 ) => {
   const {
     DBUS_SESSION_BUS_ADDRESS: _theirBus,
@@ -211,6 +213,7 @@ const run = async (
         }),
         XDG_CACHE_HOME: join(home, ".cache"),
         XDG_CONFIG_HOME: join(home, ".config"),
+        ...launched,
       },
       stderr: "pipe",
       stdout: "pipe",
@@ -316,6 +319,43 @@ app.quit();
       appPath: app,
       argv: ["-m"],
       name: "webcord",
+    });
+    expect(code).toBe(0);
+  });
+
+  it("tells an app a generic Electron would run that it isn't packaged", async () => {
+    const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
+    const app = join(home, "lib/t3code");
+    await mkdir(app, { recursive: true });
+    await writeFile(
+      join(app, "package.json"),
+      `{"main":"main.js","name":"t3code","version":"1.0.0"}`,
+    );
+    await writeFile(
+      join(app, "main.js"),
+      `const { app } = require("electron");
+console.log(JSON.stringify({ argv: process.argv.slice(1), defaultApp: process.defaultApp, isPackaged: app.isPackaged }));
+app.quit();
+`,
+    );
+
+    engine = await startFakeEngine();
+    desktopBus = await startFakeDesktopBus({ colorScheme: 1, contrast: 0 });
+    const { code, stdout } = await run(
+      app,
+      home,
+      [app, "-m"],
+      engine,
+      undefined,
+      {
+        DOMICILE_ELECTRON_UNPACKAGED: "1",
+      },
+    );
+
+    expect(JSON.parse(stdout)).toEqual({
+      argv: [app, "-m"],
+      defaultApp: true,
+      isPackaged: false,
     });
     expect(code).toBe(0);
   });

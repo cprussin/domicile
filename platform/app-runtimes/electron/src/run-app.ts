@@ -58,6 +58,7 @@ import {
   createPowerMonitor,
   createPowerSaveBlocker,
 } from "./electron/power.ts";
+import { sayUnpackaged } from "./electron/process.ts";
 import { createProtocols } from "./electron/protocol.ts";
 import { createRendererModules } from "./electron/renderer-modules.ts";
 import { createSafeStorage, selectBackend } from "./electron/safe-storage.ts";
@@ -202,6 +203,9 @@ export const prepareApp = async (
         }
       },
     });
+    if (!app.isPackaged) {
+      sayUnpackaged();
+    }
     const socket =
       env.DOMICILE_ELECTRON_SOCK ??
       fail(

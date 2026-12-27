@@ -49,6 +49,14 @@ describe(createApp, () => {
       expect(app.isPackaged).toBe(true);
     });
 
+    it("isn't packaged when a generic Electron would run it", () => {
+      const { app } = make(undefined, undefined, {
+        env: { DOMICILE_ELECTRON_UNPACKAGED: "1" },
+      });
+
+      expect(app.isPackaged).toBe(false);
+    });
+
     it("takes a new name", () => {
       const { app } = make();
       app.setName("Claude Dev");

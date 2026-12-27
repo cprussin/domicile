@@ -24,12 +24,17 @@ use std::time::{Duration, Instant};
 
 /// The variables this module sets to follow the wrappers, which the app
 /// doesn't get.
-const OURS: [&str; 4] = [
+const OURS: [&str; 5] = [
     "BASH_ENV",
     "DOMICILE_ELECTRON_BASH",
     "DOMICILE_ELECTRON_LAUNCH",
     "DOMICILE_ELECTRON_RECORDER",
+    UNPACKAGED,
 ];
+
+/// Set for `electron-host` when a generic Electron would run the app, which
+/// tells it `app.isPackaged` is false: see [`Launch::unpackaged`].
+pub const UNPACKAGED: &str = "DOMICILE_ELECTRON_UNPACKAGED";
 
 /// The first argument that makes `domicile` record a launch, which only the
 /// wrappers' `exec` passes.
@@ -123,11 +128,15 @@ pub fn compiled_wrapper_command(program: &Path) -> Option<String> {
 /// How the app's own command would have started it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
-    /// The arguments the program would have had, less the path to the app
-    /// a generic Electron is given: the app's `process.argv`.
+    /// The arguments the program would have had: the app's `process.argv`.
+    /// They have the path to the app only when it is unpackaged.
     pub args: Vec<String>,
     /// The environment it would have run in.
     pub env: Vec<(String, String)>,
+    /// Whether a program named `electron` was given the app's path, as nixpkgs
+    /// runs T3 Code: `app.isPackaged` is then false, unless its wrappers say
+    /// otherwise with `ELECTRON_FORCE_IS_PACKAGED`.
+    pub unpackaged: bool,
 }
 
 /// Why the wrappers' launch isn't known.
@@ -321,6 +330,15 @@ pub fn through_wrappers(
         .and_then(|path| path.parent().map(|dir| dir.join("resources")))
         .and_then(|dir| canonical(&dir))
         .is_some_and(|dir| dir == resources);
+    let env: Vec<(String, String)> = read("env")?
+        .into_iter()
+        .filter_map(|pair| {
+            let (key, value) = pair.split_once('=')?;
+            Some((key.to_string(), value.to_string()))
+        })
+        .filter(|(key, _)| !OURS.contains(&key.as_str()))
+        .collect();
+    let mut unpackaged = false;
     // A script in another shell is the app's own launcher, as VS Code's
     // `sh` one is, which starts the app in ways no wrapper can follow.
     if !beside {
@@ -329,7 +347,13 @@ pub fn through_wrappers(
             is_script(Path::new(&ran)),
         ) {
             (Some(app), _) => {
-                args.remove(app);
+                unpackaged = Path::new(&ran).file_name() == Some("electron".as_ref())
+                    && !env
+                        .iter()
+                        .any(|(key, _)| key == "ELECTRON_FORCE_IS_PACKAGED");
+                if !unpackaged {
+                    args.remove(app);
+                }
             }
             (None, true) => {}
             (None, false) => {
@@ -341,15 +365,11 @@ pub fn through_wrappers(
             }
         }
     }
-    let env = read("env")?
-        .into_iter()
-        .filter_map(|pair| {
-            let (key, value) = pair.split_once('=')?;
-            Some((key.to_string(), value.to_string()))
-        })
-        .filter(|(key, _)| !OURS.contains(&key.as_str()))
-        .collect();
-    Ok(Launch { args, env })
+    Ok(Launch {
+        args,
+        env,
+        unpackaged,
+    })
 }
 
 /// Kills every process still running that following the wrappers started,
