@@ -47,6 +47,7 @@ impl Keyring for SecretService {
     }
 
     fn write(&self, text: &str) -> Result<(), Failure> {
+        self.has_default()?;
         self.unlocked(&[path(DEFAULT)])?;
         let secret = Secret(
             self.session()?,
@@ -72,6 +73,27 @@ impl Keyring for SecretService {
 }
 
 impl SecretService {
+    /// Makes the default keyring where there is none, as for a user who logs in
+    /// without a password. The user picks its password.
+    fn has_default(&self) -> Result<(), Failure> {
+        let default: OwnedObjectPath =
+            self.call(&path(SERVICE), "Service", "ReadAlias", &("default",))?;
+        if default.as_str() != "/" {
+            return Ok(());
+        }
+        let properties = HashMap::from([(
+            "org.freedesktop.Secret.Collection.Label",
+            Variant::from("Default"),
+        )]);
+        let (_, prompt): (OwnedObjectPath, OwnedObjectPath) = self.call(
+            &path(SERVICE),
+            "Service",
+            "CreateCollection",
+            &(properties, "default"),
+        )?;
+        self.prompted(&prompt)
+    }
+
     /// The item, unlocked, if it was ever written.
     fn item(&self) -> Result<Option<OwnedObjectPath>, Failure> {
         let (unlocked, locked): (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) = self.call(

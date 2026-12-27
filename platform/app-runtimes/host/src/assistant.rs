@@ -8,6 +8,8 @@ use zbus::Connection;
 const SERVICE: &str = "com.domicile_desktop.Assistant";
 const PATH: &str = "/com/domicile_desktop/Assistant";
 const INTERFACE: &str = "com.domicile_desktop.Assistant1";
+/// The error it answers with when the keyring can't be used.
+const NO_KEYRING: &str = "com.domicile_desktop.Assistant1.Error.Keyring";
 
 /// Who is signed in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -73,7 +75,12 @@ pub fn set_key(
     let name = name.as_str().ok_or("a provider has a name")?;
     called(bus, "SetKey", &(name, key.unwrap_or_default()))
         .map(|_| ())
-        .map_err(|why| format!("the assistant did not change its key: {why}"))
+        .map_err(|why| match why {
+            zbus::Error::MethodError(name, ..) if name == NO_KEYRING => {
+                "Your keyring can't be used. Unlock it, then try again.".to_string()
+            }
+            why => format!("the assistant did not change its key: {why}"),
+        })
 }
 
 fn called(

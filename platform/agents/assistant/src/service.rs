@@ -34,6 +34,16 @@ const DESKTOP: &str = "org.freedesktop.impl.portal.desktop.domicile";
 /// itself, too. The rest is the desktop's alone.
 pub struct Assistant<K, W>(pub Arc<Talk<K, W>>);
 
+/// Why an API key was not kept or forgotten.
+#[derive(Debug, zbus::DBusError)]
+#[zbus(prefix = "com.domicile_desktop.Assistant1.Error")]
+pub enum KeyRefusal {
+    #[zbus(error)]
+    Bus(zbus::Error),
+    /// The keyring can't be used.
+    Keyring(String),
+}
+
 #[zbus::interface(name = "com.domicile_desktop.Assistant1")]
 impl<K: Keyring + 'static, W: Works + 'static> Assistant<K, W> {
     /// What to show, in JSON ([`crate::state::State`]). Read again after each
@@ -62,15 +72,16 @@ impl<K: Keyring + 'static, W: Works + 'static> Assistant<K, W> {
 
     /// Keeps the user's `key` for `provider`, or forgets the one it has when
     /// `key` is empty.
-    async fn set_key(&self, provider: String, key: String) -> Result<()> {
+    async fn set_key(&self, provider: String, key: String) -> std::result::Result<(), KeyRefusal> {
         let provider = serde_json::from_value(provider.into())
-            .map_err(|why| Error::InvalidArgs(why.to_string()))?;
+            .map_err(|why| zbus::Error::from(Error::InvalidArgs(why.to_string())))?;
         self.aside(move |talk| {
             let key = key.trim();
             talk.set_key(provider, (!key.is_empty()).then_some(key))
         })
-        .await?
-        .map_err(|why: Failure| Error::Failed(why.to_string()))
+        .await
+        .map_err(zbus::Error::from)?
+        .map_err(|why: Failure| KeyRefusal::Keyring(why.to_string()))
     }
 
     /// Starts signing in, answering the page to open.

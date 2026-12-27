@@ -1659,6 +1659,16 @@ fn manganese_takes_over_from_any_shell_and_stays() {
 
 /// Each may build a shell, and wait for the user to agree to it.
 #[test]
+fn changing_what_the_keyring_keeps_takes_long() {
+    for request in [
+        json!({"id": 1, "type": "sign_out_assistant"}),
+        json!({"id": 2, "type": "set_assistant_key", "provider": "claude", "key": "k"}),
+    ] {
+        assert!(takes_long(&request), "{request}");
+    }
+}
+
+#[test]
 fn switching_shells_takes_long() {
     for request in [
         json!({"id": 1, "type": "try_shell", "package": "harbor-shell", "version": "2.4.0"}),

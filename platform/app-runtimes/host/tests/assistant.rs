@@ -27,6 +27,12 @@ enum Refusal {
     ServiceUnknown,
 }
 
+#[derive(Debug, zbus::DBusError)]
+#[zbus(prefix = "com.domicile_desktop.Assistant1.Error")]
+enum KeyRefusal {
+    Keyring(String),
+}
+
 #[zbus::interface(name = "com.domicile_desktop.Assistant1")]
 impl Assistant {
     fn account(&self) -> Result<String, Refusal> {
@@ -43,8 +49,12 @@ impl Assistant {
         r#"["openai","openrouter"]"#.to_string()
     }
 
-    fn set_key(&self, provider: String, key: String) {
+    fn set_key(&self, provider: String, key: String) -> Result<(), KeyRefusal> {
+        if key == "refused" {
+            return Err(KeyRefusal::Keyring("it is locked".to_string()));
+        }
         self.noted.lock().unwrap().keys.push((provider, key));
+        Ok(())
     }
 }
 
@@ -120,4 +130,8 @@ fn it_says_whose_keys_it_has_and_takes_one() {
     assert_eq!(set_key(&client, claude, None), Ok(()));
     let kept = |key: &str| ("claude".to_string(), key.to_string());
     assert_eq!(noted.lock().unwrap().keys, [kept("a key"), kept("")]);
+    assert_eq!(
+        set_key(&client, claude, Some("refused")).unwrap_err(),
+        "Your keyring can't be used. Unlock it, then try again."
+    );
 }

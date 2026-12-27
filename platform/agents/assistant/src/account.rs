@@ -164,7 +164,9 @@ impl<K: Keyring> Accounts<K> {
             Some(key) => next.keys.insert(provider, key.to_string()),
             None => next.keys.remove(&provider),
         };
-        self.keep(&mut kept, next)
+        self.keyring.write(&written(&next))?;
+        *kept = Some(next);
+        Ok(())
     }
 
     /// This computer, for a sign-in.
@@ -262,11 +264,15 @@ impl<K: Keyring> Accounts<K> {
     }
 
     fn keep(&self, kept: &mut Option<Kept>, next: Kept) -> Result<(), Failure> {
-        let text = serde_json::to_string(&next).expect("it is plain data");
+        let text = written(&next);
         // Even when the keyring refuses it: a used refresh token is no good.
         *kept = Some(next);
         self.keyring.write(&text)
     }
+}
+
+fn written(kept: &Kept) -> String {
+    serde_json::to_string(kept).expect("it is plain data")
 }
 
 fn now() -> u64 {

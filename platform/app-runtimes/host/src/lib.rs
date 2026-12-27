@@ -178,8 +178,9 @@ pub fn answer(message: &Value, host: &Host) -> Value {
 /// Whether `message` asks for what may take minutes, which the host answers
 /// beside the requests after it: the folder picker, open until the user
 /// chooses, a log export, an import of a history, its removal, clearing
-/// browsing data, and a switch of shells, which may build one and ask the user
-/// about it.
+/// browsing data, a switch of shells, which may build one and ask the user
+/// about it, and a change to what the keyring keeps, which may ask the user to
+/// unlock it.
 pub fn takes_long(message: &Value) -> bool {
     matches!(
         serde_json::from_value(message.clone()),
@@ -191,7 +192,9 @@ pub fn takes_long(message: &Value) -> bool {
             | AppRequest::TryShell { .. }
             | AppRequest::LeaveShell
             | AppRequest::TryMadeDesktop { .. }
-            | AppRequest::UseManganese)
+            | AppRequest::UseManganese
+            | AppRequest::SignOutAssistant
+            | AppRequest::SetAssistantKey { .. })
     )
 }
 

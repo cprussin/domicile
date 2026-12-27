@@ -101,15 +101,20 @@ fn run() -> Result<(), String> {
         connected(zbus::connection::Builder::session())
             .map_err(|why| format!("cannot reach the session bus: {why}"))
     };
+    // The user may have a keyring to unlock first, however long that takes.
+    let patient_bus = || {
+        zbus::block_on(zbus::Connection::session())
+            .map_err(|why| format!("cannot reach the session bus: {why}"))
+    };
     let answering = move |message: &serde_json::Value| {
         let host = Host {
             ask: &asking,
             home: home.as_deref(),
             choose_folder: &|| choose_folder(&session_bus()?, "Load an unpacked extension"),
             assistant_account: &|| assistant::account(&session_bus()?),
-            sign_out_assistant: &|| assistant::sign_out(&session_bus()?),
+            sign_out_assistant: &|| assistant::sign_out(&patient_bus()?),
             assistant_keys: &|| assistant::keys(&session_bus()?),
-            set_assistant_key: &|provider, key| assistant::set_key(&session_bus()?, provider, key),
+            set_assistant_key: &|provider, key| assistant::set_key(&patient_bus()?, provider, key),
             read: &|path| std::fs::read_to_string(path),
             read_bytes: &|path| std::fs::read(path),
             writable: &writable,

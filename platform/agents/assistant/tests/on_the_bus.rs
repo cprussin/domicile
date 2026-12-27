@@ -12,7 +12,9 @@ use zbus::export::ordered_stream::OrderedStreamExt;
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, Variant};
 
 use domicile_assistant::account::Accounts;
+use domicile_assistant::http::Endpoints;
 use domicile_assistant::keyring::{Keyring, SecretService};
+use domicile_assistant::provider::Provider;
 use domicile_assistant::service::{self, Assistant};
 use domicile_assistant::talk::{End, Talk};
 use domicile_assistant::Failure;
@@ -215,10 +217,13 @@ fn the_desktop_alone_may_ask_it() {
 #[derive(Clone)]
 struct Secrets {
     unlocks: bool,
+    /// Whether there is a default keyring.
+    made: Arc<Mutex<bool>>,
     kept: Arc<Mutex<Option<Vec<u8>>>>,
     locked: Arc<Mutex<bool>>,
 }
 
+const COLLECTION: &str = "/org/freedesktop/secrets/collection/login";
 const ITEM: &str = "/org/freedesktop/secrets/collection/login/1";
 const PROMPT: &str = "/org/freedesktop/secrets/prompt/1";
 
@@ -253,6 +258,25 @@ impl Secrets {
             true => (Vec::new(), found),
             false => (found, Vec::new()),
         }
+    }
+
+    fn read_alias(&self, name: String) -> OwnedObjectPath {
+        assert_eq!(name, "default");
+        path(match *self.made.lock().unwrap() {
+            true => COLLECTION,
+            false => "/",
+        })
+    }
+
+    fn create_collection(
+        &self,
+        properties: HashMap<String, OwnedVariant>,
+        alias: String,
+    ) -> (OwnedObjectPath, OwnedObjectPath) {
+        assert!(properties.contains_key("org.freedesktop.Secret.Collection.Label"));
+        assert_eq!(alias, "default");
+        *self.made.lock().unwrap() = true;
+        (path("/"), path(PROMPT))
     }
 
     fn unlock(&self, objects: Vec<OwnedObjectPath>) -> (Vec<OwnedObjectPath>, OwnedObjectPath) {
@@ -293,6 +317,7 @@ impl Collection {
         secret: Secret,
         replace: bool,
     ) -> (OwnedObjectPath, OwnedObjectPath) {
+        assert!(*self.0.made.lock().unwrap(), "there is no default keyring");
         assert!(!*self.0.locked.lock().unwrap(), "it was not unlocked");
         assert!(replace && properties.contains_key("org.freedesktop.Secret.Item.Attributes"));
         *self.0.kept.lock().unwrap() = Some(secret.2);
@@ -342,6 +367,7 @@ fn the_keyring_keeps_the_sign_in_asking_the_user_to_unlock_it() {
     let bus = Bus::started();
     let secrets = Secrets {
         unlocks: true,
+        made: Arc::new(Mutex::new(true)),
         kept: Arc::default(),
         locked: Arc::new(Mutex::new(true)),
     };
@@ -354,10 +380,27 @@ fn the_keyring_keeps_the_sign_in_asking_the_user_to_unlock_it() {
 }
 
 #[test]
+fn a_computer_with_no_keyring_gets_one() {
+    let bus = Bus::started();
+    let secrets = Secrets {
+        unlocks: true,
+        made: Arc::default(),
+        kept: Arc::default(),
+        locked: Arc::default(),
+    };
+    let keyring = keyring(&bus, &secrets);
+    assert_eq!(keyring.read(), Ok(None));
+    keyring.write("one").unwrap();
+    assert!(*secrets.made.lock().unwrap());
+    assert_eq!(keyring.read(), Ok(Some("one".into())));
+}
+
+#[test]
 fn a_keyring_the_user_leaves_locked_is_an_error() {
     let bus = Bus::started();
     let secrets = Secrets {
         unlocks: false,
+        made: Arc::new(Mutex::new(true)),
         kept: Arc::new(Mutex::new(Some(b"one".to_vec()))),
         locked: Arc::new(Mutex::new(true)),
     };
@@ -365,4 +408,18 @@ fn a_keyring_the_user_leaves_locked_is_an_error() {
     let locked = Err(Failure::Keyring("it is locked".into()));
     assert_eq!(keyring.read(), locked);
     assert_eq!(keyring.write("two"), locked.map(|_: Option<String>| ()));
+}
+
+#[test]
+fn a_key_the_keyring_refuses_is_not_kept() {
+    let bus = Bus::started();
+    let secrets = Secrets {
+        unlocks: false,
+        made: Arc::new(Mutex::new(true)),
+        kept: Arc::default(),
+        locked: Arc::new(Mutex::new(true)),
+    };
+    let accounts = Accounts::new(keyring(&bus, &secrets), Endpoints::real());
+    assert!(accounts.set_key(Provider::Claude, Some("a key")).is_err());
+    assert_eq!(accounts.keys(), Ok(Vec::new()));
 }
