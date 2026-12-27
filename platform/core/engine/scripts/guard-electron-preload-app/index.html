@@ -41,7 +41,12 @@
           // A Blob arrives as this world's own.
           blob: blob instanceof Blob && (await blob.text()) === "crossed",
           heard: window.guard.heard(),
-          // executeJavaScript runs in the page's world, not the preload's.
+          // executeJavaScript runs in the page's world, not the preload's, and
+          // awaits a returned Promise before settling.
+          awaited: await window.guard.run("Promise.resolve('awaited')"),
+          awaitedUndefined: await window.guard.run(
+            "Promise.resolve(undefined)",
+          ),
           ran: await window.guard.run("typeof window.guard + window.secret"),
           styled,
           unstyled,

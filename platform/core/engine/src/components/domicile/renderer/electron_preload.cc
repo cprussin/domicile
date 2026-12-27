@@ -55,9 +55,11 @@
 #include "v8/include/v8-function-callback.h"
 #include "v8/include/v8-function.h"
 #include "v8/include/v8-isolate.h"
+#include "v8/include/v8-json.h"
 #include "v8/include/v8-local-handle.h"
 #include "v8/include/v8-object.h"
 #include "v8/include/v8-primitive.h"
+#include "v8/include/v8-promise.h"
 #include "v8/include/v8-statistics.h"
 
 namespace domicile {
@@ -1780,6 +1782,64 @@ void ElectronPreload::SetPageScaleLimits(
 }
 
 // static
+void ElectronPreload::SettlePromise(
+    const v8::FunctionCallbackInfo<v8::Value>& info,
+    bool fulfilled) {
+  v8::Isolate* isolate = info.GetIsolate();
+  ElectronPreload* self = Of(isolate);
+  if (self == nullptr || !info.Data()->IsValue() ||
+      !info.Data().As<v8::Value>()->IsArray()) {
+    return;
+  }
+  v8::Local<v8::Context> context = isolate->GetCurrentContext();
+  // Packed in [id, document] when the promise was attached.
+  v8::Local<v8::Array> meta = info.Data().As<v8::Value>().As<v8::Array>();
+  double id = 0;
+  double doc = 0;
+  if (!meta->Get(context, 0).ToLocalChecked()->NumberValue(context).To(&id) ||
+      !meta->Get(context, 1).ToLocalChecked()->NumberValue(context).To(&doc)) {
+    return;
+  }
+  const uint64_t document = static_cast<uint64_t>(doc);
+  if (fulfilled) {
+    v8::Local<v8::Value> value = info[0];
+    std::string json;
+    if (value->IsUndefined()) {
+      json = "null";
+    } else {
+      v8::TryCatch try_catch(isolate);
+      v8::Local<v8::String> stringified;
+      if (!v8::JSON::Stringify(context, value).ToLocal(&stringified)) {
+        self->Answered(document, id, false,
+                       "the script gave what can't be carried back; the page's "
+                       "console says which");
+        return;
+      }
+      json = gin::V8ToString(isolate, stringified);
+    }
+    self->Answered(document, id, true, json);
+  } else {
+    v8::Local<v8::String> text;
+    std::string reason = info[0]->ToString(context).ToLocal(&text)
+                             ? gin::V8ToString(isolate, text)
+                             : "the script's promise rejected";
+    self->Answered(document, id, false, reason);
+  }
+}
+
+// static
+void ElectronPreload::PromiseFulfilled(
+    const v8::FunctionCallbackInfo<v8::Value>& info) {
+  SettlePromise(info, true);
+}
+
+// static
+void ElectronPreload::PromiseRejected(
+    const v8::FunctionCallbackInfo<v8::Value>& info) {
+  SettlePromise(info, false);
+}
+
+// static
 void ElectronPreload::RunPreloadScripts(
     const v8::FunctionCallbackInfo<v8::Value>& info) {
   v8::Isolate* isolate = info.GetIsolate();
@@ -1799,34 +1859,84 @@ void ElectronPreload::RunPreloadScripts(
         isolate, "this window's page is gone, so no script runs in it")));
     return;
   }
-  std::vector<blink::WebScriptSource> sources;
-  for (size_t i = 0; i < codes.size(); ++i) {
-    sources.emplace_back(blink::WebString::FromUtf8(codes[i]), GURL(urls[i]));
+  blink::WebLocalFrame& frame = *self->render_frame()->GetWebFrame();
+  if (info[4].As<v8::Boolean>()->Value()) {
+    frame.NotifyUserActivation(
+        blink::mojom::UserActivationNotificationType::kWebScriptExec);
   }
-  // Run preload scripts synchronously so chained `await
-  // webFrame.executeJavaScript(...)` calls at document_start finish before the
-  // page's own inline scripts parse (matches Electron). Defer only empty
-  // results, which also arrive during document teardown when no JS may run.
-  self->RunScripts(
-      world, sources, info[4].As<v8::Boolean>()->Value(),
-      blink::mojom::EvaluationTiming::kSynchronous,
-      blink::mojom::PromiseResultOption::kDoNotWait,
-      base::BindOnce(
-          [](base::WeakPtr<ElectronPreload> preload, uint64_t doc, double req,
-             std::optional<base::Value> result) {
-            if (!preload) {
-              return;
-            }
-            if (result.has_value()) {
-              preload->ScriptsRan(doc, req, std::move(result));
-              return;
-            }
-            base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
-                FROM_HERE,
-                base::BindOnce(&ElectronPreload::ScriptsRan, preload, doc, req,
-                               std::move(result)));
-          },
-          self->weak_factory_.GetWeakPtr(), self->document_, id));
+  const int32_t blink_world = BlinkWorldOf(world);
+  const uint64_t document = self->document_;
+  v8::Local<v8::Value> last;
+  // Execute synchronously so chained `await webFrame.executeJavaScript(...)`
+  // calls at document_start finish before the page's inline scripts parse
+  // (matches Electron).
+  for (size_t i = 0; i < codes.size(); ++i) {
+    const blink::WebScriptSource source(blink::WebString::FromUtf8(codes[i]),
+                                        GURL(urls[i]));
+    last = blink_world == blink::kMainDOMWorldId
+               ? frame.ExecuteScriptAndReturnValue(source)
+               : frame.ExecuteScriptInIsolatedWorldAndReturnValue(
+                     blink_world, source,
+                     blink::BackForwardCacheAware::kAllow);
+  }
+  if (last.IsEmpty()) {
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE,
+        base::BindOnce(&ElectronPreload::ScriptsRan,
+                       self->weak_factory_.GetWeakPtr(), document, id,
+                       std::optional<base::Value>()));
+    return;
+  }
+  v8::Local<v8::Context> target_context =
+      blink_world == blink::kMainDOMWorldId
+          ? frame.MainWorldScriptContext()
+          : frame.GetScriptContextFromWorldId(isolate, blink_world);
+  if (target_context.IsEmpty()) {
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE,
+        base::BindOnce(&ElectronPreload::ScriptsRan,
+                       self->weak_factory_.GetWeakPtr(), document, id,
+                       std::optional<base::Value>()));
+    return;
+  }
+  v8::Context::Scope target_scope(target_context);
+  if (last->IsPromise()) {
+    v8::Local<v8::Array> meta = v8::Array::New(isolate, 2);
+    meta->Set(target_context, 0, v8::Number::New(isolate, id)).Check();
+    meta->Set(target_context, 1,
+              v8::Number::New(isolate, static_cast<double>(document)))
+        .Check();
+    v8::Local<v8::Function> on_fulfilled;
+    v8::Local<v8::Function> on_rejected;
+    if (v8::Function::New(target_context, &ElectronPreload::PromiseFulfilled,
+                          meta)
+            .ToLocal(&on_fulfilled) &&
+        v8::Function::New(target_context, &ElectronPreload::PromiseRejected,
+                          meta)
+            .ToLocal(&on_rejected)) {
+      std::ignore = last.As<v8::Promise>()->Then(target_context, on_fulfilled,
+                                                 on_rejected);
+      return;
+    }
+    self->Answered(document, id, false,
+                   "the script's promise could not be awaited");
+    return;
+  }
+  std::string json;
+  if (last->IsUndefined()) {
+    json = "null";
+  } else {
+    v8::TryCatch try_catch(isolate);
+    v8::Local<v8::String> stringified;
+    if (!v8::JSON::Stringify(target_context, last).ToLocal(&stringified)) {
+      self->Answered(document, id, false,
+                     "the script gave what can't be carried back; the page's "
+                     "console says which");
+      return;
+    }
+    json = gin::V8ToString(isolate, stringified);
+  }
+  self->Answered(document, id, true, json);
 }
 
 // static

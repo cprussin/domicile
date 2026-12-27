@@ -2,4 +2,4 @@
 "@domicile-desktop/engine": patch
 ---
 
-Run `webFrame.executeJavaScript` in Electron preloads synchronously with `PromiseResultOption::kDoNotWait` and register the bootstrap's `settle` callback before invoking the preload script, so chained `await webFrame.executeJavaScript(...)` calls at `document_start` finish before the page's inline scripts parse (fixes Vesktop losing `window.localStorage` to Discord's startup script).
+Execute `webFrame.executeJavaScript` in Electron preloads synchronously, settle non-Promise results immediately (with the bootstrap's `settle` callback registered before invoking the preload script), and await returned Promises with `v8::Promise::Then`, so chained `await webFrame.executeJavaScript(...)` calls at `document_start` finish before the page's inline scripts parse without breaking Promise-returning calls (fixes Vesktop).

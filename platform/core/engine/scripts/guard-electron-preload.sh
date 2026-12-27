@@ -302,7 +302,8 @@ print("measured: %d %d %d %d %d %d %d %d %d %d %d %d" % (
     from_theirs is not None and from_theirs.get("data") == 50,
     control is not None,
     shaped is not None and shaped.get("args") == [{
-        "argv": True, "blob": True, "crash": "kept",
+        "argv": True, "awaited": "awaited", "awaitedUndefined": None,
+        "blob": True, "crash": "kept",
         "electron": "45.2.1", "kinds": True, "modules": True,
         "pathless": True, "ran": "objectundefined",
         "mainFrame": True, "resources": "/opt/guard/resources",
