@@ -8,6 +8,7 @@ import { popupStyles, positionerStyles } from "../ContextMenu/menu-popup";
 import type { ExtendProps } from "../extend-props";
 import { WithinBoundary } from "../PopupBoundary/PopupBoundary";
 import { useClosedWithScene } from "../PopupScene/PopupScene";
+import { STYLED_ROOT } from "../styled-root";
 import "../stylesheet";
 
 type Props = ExtendProps<
@@ -79,7 +80,7 @@ const Menu = ({
           </>
         )}
       </BaseMenu.Trigger>
-      <BaseMenu.Portal>
+      <BaseMenu.Portal {...STYLED_ROOT}>
         <WithinBoundary>
           {(boundary) => (
             <BaseMenu.Positioner

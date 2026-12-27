@@ -17,6 +17,7 @@ import {
   WithinBoundary,
 } from "../PopupBoundary/PopupBoundary";
 import { useClosedWithScene } from "../PopupScene/PopupScene";
+import { STYLED_ROOT } from "../styled-root";
 import "../stylesheet";
 
 export { SIZES, type Size } from "../control-sizes";
@@ -152,7 +153,7 @@ export const Autocomplete = <V,>({
           <span className={affixStyles}>{suffixButtons}</span>
         )}
       </div>
-      <BaseAutocomplete.Portal>
+      <BaseAutocomplete.Portal {...STYLED_ROOT}>
         <WithinBoundary screen={screen}>
           {(boundary) => (
             <BaseAutocomplete.Positioner

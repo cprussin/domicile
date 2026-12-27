@@ -5,6 +5,7 @@ import {
   DialogOrigin,
   useDialogPin,
 } from "@domicile-desktop/sdk-component-library/ModalDialog";
+import { STYLED_ROOT } from "@domicile-desktop/sdk-component-library/styled-root";
 import { useSpringFrom } from "@domicile-desktop/sdk-component-library/useSpringFrom";
 import { useContext, useRef } from "react";
 import { css } from "../styled-system/css";
@@ -33,7 +34,7 @@ export const ModalFilePicker = ({ presence, request, screen }: Props) => {
   const springFrom = useSpringFrom(origin);
   return (
     <BaseDialog.Root onOpenChange={stayOpen} {...modality} {...presence}>
-      <BaseDialog.Portal>
+      <BaseDialog.Portal {...STYLED_ROOT}>
         {/* The picker is the dialog; this box only places it. */}
         <BaseDialog.Popup
           className={regionStyles}

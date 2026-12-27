@@ -69,6 +69,7 @@ import {
   SPRINGS,
   springEasing,
 } from "@domicile-desktop/sdk-component-library/springs";
+import { STYLED } from "@domicile-desktop/sdk-component-library/styled-root";
 import type {
   FakeDesktop as DialogsFakeDesktop,
   Node,
@@ -3729,6 +3730,44 @@ describe("screen recording", () => {
         screen.queryByRole("combobox", { name: "Stop recording" }),
       ).not.toBeInTheDocument();
     });
+  });
+
+  // The library's stylesheet reaches only what is marked, so a shell's own page
+  // keeps its look.
+  it("marks each thing it draws as styled, not the page", async () => {
+    const isStyled = (element: Element): boolean =>
+      element.closest(`[${STYLED}]`) !== null;
+    const host = new FakeHost();
+    render(<PortalDialogs domicile={host.domicile} />);
+    host.push(
+      [screenCast(false, MONITORS, true)],
+      [
+        recording(7, { runningSinceMs: 95_000 }),
+        Capturing.Unknown({ appId: "", id: 8 }, "screenshot"),
+      ],
+    );
+
+    // The dialog hides the rest from assistive technology.
+    expect(
+      [
+        screen.getByRole("dialog"),
+        screen.getByRole("toolbar", { hidden: true, name: "Screen recording" }),
+        screen.getByRole("list", {
+          hidden: true,
+          name: "Sharing and remote control",
+        }),
+      ].map(isStyled),
+    ).toEqual([true, true, true]);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Select on screen" }),
+    );
+    expect(
+      isStyled(
+        screen.getByRole("application", { name: "Drag to select an area" }),
+      ),
+    ).toBe(true);
+    expect(isStyled(document.body)).toBe(false);
   });
 
   it("shows a toolbar timing the recording, not an indicator row", () => {

@@ -11,6 +11,7 @@ import {
   WithinBoundary,
 } from "../PopupBoundary/PopupBoundary";
 import { useClosedWithScene } from "../PopupScene/PopupScene";
+import { STYLED_ROOT } from "../styled-root";
 import "../stylesheet";
 
 type Props = ExtendProps<
@@ -59,7 +60,7 @@ export const Tooltip = ({
   return (
     <BaseTooltip.Root {...rootProps} actionsRef={actions} onOpenChange={heard}>
       <BaseTooltip.Trigger delay={delay} ref={attach} render={trigger} />
-      <BaseTooltip.Portal container={container}>
+      <BaseTooltip.Portal {...STYLED_ROOT} container={container}>
         <WithinBoundary screen={screen} spansWindows={spansWindows}>
           {(boundary) => (
             <BaseTooltip.Positioner

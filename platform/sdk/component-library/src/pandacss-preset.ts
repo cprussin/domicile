@@ -8,6 +8,7 @@ import { CONTROL_HEIGHT, CONTROL_PADDING_INLINE } from "./control-sizes";
 import { MAX_SPACING_STEP, SPACING_STEPS_PER_UNIT, spacing } from "./spacing";
 import { spacingTokens } from "./spacing-tokens";
 import { SPRINGS, springEasing } from "./springs";
+import { STYLED } from "./styled-root";
 
 // The two packages' Preset types differ but are compatible at runtime. The
 // ts-expect-error fails once the types agree, so it can then be removed.
@@ -79,6 +80,54 @@ const darkOverPhoto = <Colors extends Record<string, ColorToken>>(
         : [name, token];
     }),
   ) as Colors;
+
+/** How the page looks by default, less its background. */
+const WITHIN = {
+  "::selection": {
+    backgroundColor: "accent",
+    color: "background",
+  },
+  "*": {
+    "&::-webkit-scrollbar": {
+      blockSize: 2,
+      inlineSize: 2,
+    },
+    "&::-webkit-scrollbar-corner": {
+      backgroundColor: "transparent",
+    },
+    "&::-webkit-scrollbar-thumb": {
+      backgroundColor: "border",
+      borderRadius: "full",
+      transition: "background-color {durations.fast} {easings.out}",
+    },
+    "&::-webkit-scrollbar-thumb:active": {
+      backgroundColor: "foreground",
+    },
+    "&::-webkit-scrollbar-thumb:hover": {
+      backgroundColor: "muted",
+    },
+    "&::-webkit-scrollbar-track": {
+      backgroundColor: "transparent",
+    },
+    outlineColor: {
+      _focusVisible: "accent",
+      base: "transparent",
+    },
+    outlineOffset: 0.5,
+    // Only where it can show: Blink repaints an element with an outline,
+    // even a transparent one, every time it moves.
+    outlineStyle: {
+      _focusVisible: "solid",
+      base: "none",
+    },
+    outlineWidth: 2,
+    scrollbarColor: "{colors.border} transparent",
+    scrollbarWidth: "thin",
+  },
+  color: "foreground",
+  colorScheme: "dark",
+  fontFamily: "body",
+} as const;
 
 export const domicilePreset = definePreset({
   conditions: {
@@ -188,52 +237,9 @@ export const domicilePreset = definePreset({
         animationDuration: "{durations.fastest} !important",
       },
     html: {
-      "::selection": {
-        backgroundColor: "accent",
-        color: "background",
-      },
-      "*": {
-        "&::-webkit-scrollbar": {
-          blockSize: 2,
-          inlineSize: 2,
-        },
-        "&::-webkit-scrollbar-corner": {
-          backgroundColor: "transparent",
-        },
-        "&::-webkit-scrollbar-thumb": {
-          backgroundColor: "border",
-          borderRadius: "full",
-          transition: "background-color {durations.fast} {easings.out}",
-        },
-        "&::-webkit-scrollbar-thumb:active": {
-          backgroundColor: "foreground",
-        },
-        "&::-webkit-scrollbar-thumb:hover": {
-          backgroundColor: "muted",
-        },
-        "&::-webkit-scrollbar-track": {
-          backgroundColor: "transparent",
-        },
-        outlineColor: {
-          _focusVisible: "accent",
-          base: "transparent",
-        },
-        outlineOffset: 0.5,
-        // Only where it can show: Blink repaints an element with an outline,
-        // even a transparent one, every time it moves.
-        outlineStyle: {
-          _focusVisible: "solid",
-          base: "none",
-        },
-        outlineWidth: 2,
-        scrollbarColor: "{colors.border} transparent",
-        scrollbarWidth: "thin",
-      },
+      ...WITHIN,
       "&[data-theme=light]": { colorScheme: "light" },
       backgroundColor: "background",
-      color: "foreground",
-      colorScheme: "dark",
-      fontFamily: "body",
     },
   },
   name: "domicile",
@@ -753,5 +759,23 @@ export const domicilePreset = definePreset({
         },
       },
     },
+  },
+});
+
+/**
+ * {@link domicilePreset} for the prebuilt stylesheet, whose page rules reach
+ * only what is marked as styled: the page in a `Provider`, and each popup and
+ * dialog. A shell that emits its own CSS from the preset styles its whole page.
+ */
+const { html: _page, ...KEYED } = domicilePreset.globalCss;
+export const prebuiltPreset = definePreset({
+  ...domicilePreset,
+  globalCss: {
+    ...KEYED,
+    [`[${STYLED}]`]: {
+      ...WITHIN,
+      "&[data-theme=light], [data-theme=light] &": { colorScheme: "light" },
+    },
+    [`html[${STYLED}]`]: { backgroundColor: "background" },
   },
 });

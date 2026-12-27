@@ -3,6 +3,7 @@ import type { Capturing, CapturingKind } from "@domicile-desktop/sdk/portal";
 import { hideFromCaptures } from "@domicile-desktop/sdk/portal";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { useScreenRegion } from "@domicile-desktop/sdk-component-library/DisplayProvider";
+import { STYLED_ROOT } from "@domicile-desktop/sdk-component-library/styled-root";
 import { PauseIcon } from "@phosphor-icons/react/dist/ssr/Pause";
 import { PlayIcon } from "@phosphor-icons/react/dist/ssr/Play";
 import { StopIcon } from "@phosphor-icons/react/dist/ssr/Stop";
@@ -54,7 +55,7 @@ export const RecordingToolbar = ({
   }, []);
 
   return (
-    <div className={regionStyles} style={region}>
+    <div {...STYLED_ROOT} className={regionStyles} style={region}>
       <div
         aria-label="Screen recording"
         className={toolbarStyles}

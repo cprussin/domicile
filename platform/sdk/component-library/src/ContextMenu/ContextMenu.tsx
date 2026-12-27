@@ -11,6 +11,7 @@ import type { ExtendProps } from "../extend-props";
 import { PopoverReturnsFocus } from "../Popover/Popover";
 import { WithinBoundary } from "../PopupBoundary/PopupBoundary";
 import { useClosedWithScene } from "../PopupScene/PopupScene";
+import { STYLED_ROOT } from "../styled-root";
 import { popupStyles, positionerStyles } from "./menu-popup";
 import "../stylesheet";
 
@@ -67,7 +68,7 @@ const ContextMenuComponent = ({ at, children, label, ...rootProps }: Props) => {
       actionsRef={actions}
       onOpenChange={heard}
     >
-      <BaseMenu.Portal>
+      <BaseMenu.Portal {...STYLED_ROOT}>
         <WithinBoundary>
           {(boundary) => (
             <BaseMenu.Positioner
@@ -230,7 +231,7 @@ const Submenu = ({
         </Label>
         <CaretRightIcon className={caretStyles} />
       </BaseMenu.SubmenuTrigger>
-      <BaseMenu.Portal>
+      <BaseMenu.Portal {...STYLED_ROOT}>
         <WithinBoundary>
           {(boundary) => (
             <BaseMenu.Positioner

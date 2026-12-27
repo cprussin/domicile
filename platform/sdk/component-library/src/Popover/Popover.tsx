@@ -26,6 +26,7 @@ import {
   WithinBoundary,
 } from "../PopupBoundary/PopupBoundary";
 import { useClosedWithScene } from "../PopupScene/PopupScene";
+import { STYLED_ROOT } from "../styled-root";
 import { Tooltip } from "../Tooltip/Tooltip";
 import "../stylesheet";
 
@@ -210,7 +211,11 @@ const PopoverComponent = ({
           trigger={trigger}
         />
       )}
-      <BasePopover.Portal container={container} keepMounted={keepMounted}>
+      <BasePopover.Portal
+        {...STYLED_ROOT}
+        container={container}
+        keepMounted={keepMounted}
+      >
         <WithinBoundary screen={screen} spansWindows={spansWindows}>
           {(boundary) => (
             <BasePopover.Positioner

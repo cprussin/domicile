@@ -7,8 +7,9 @@ the other packages extend.
   primitive. base-ui handles focus, keyboard navigation, portals and
   validation. This package adds styling and a simpler API.
 - Each component loads the prebuilt stylesheet (`styled-system/styles.css`,
-  from `panda cssgen`), so a shell that renders one needs no Panda step. It
-  resets and styles the whole page.
+  from `panda cssgen`), so a shell that renders one needs no Panda step.
+- The sheet's reset and page colors reach only popups, dialogs and what is in a
+  `Provider`, so a shell that mounts one dialog keeps its page's look.
 - Root your tree in `Provider`, with the desktop's theme:
   [in a shell](/docs/SHELL-DESKTOP-EVENTS.md#with-the-component-library),
   [in an app](/docs/BUILD-AN-APP.md#with-the-component-library).
@@ -89,6 +90,7 @@ Each export is `@domicile-desktop/sdk-component-library/<name>`.
 | `appearance`, `font` | Apply the config's token overrides and font to a page. `fonts/inter.css` ships Inter. |
 | `new-tab-click` | Click handlers that tell a click from a middle or Ctrl+click. |
 | `control-sizes` | `Size` type and `SIZES` array for sized controls. |
+| `styled-root` | `STYLED_ROOT`: props that let the prebuilt stylesheet reach what a component draws outside its parent. |
 | `spacing` | rem value of one spacing step, for runtime math. |
 | `pandacss-preset` | `domicilePreset`, extended by every package's `panda.config.ts`. |
 

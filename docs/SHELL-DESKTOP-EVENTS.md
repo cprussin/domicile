@@ -104,7 +104,8 @@ update callback is too early:
 ### With the component library
 
 Its components and `PortalDialogs` draw dark until a `Provider` around your
-shell gives them the desktop's theme. The `Provider` also runs the view
+shell gives them the desktop's theme. The `Provider` also resets and colors
+your whole page, which the library's other components need, and runs the view
 transition:
 
 <!-- tab: React -->
@@ -267,9 +268,7 @@ is its backend. The shell draws each one. See
 
 A shell must answer each request. One that ignores them leaves the app waiting
 for an answer: a file picker that never opens, a call that never shares.
-Either draw them or refuse them. `PortalDialogs` brings the component library's
-stylesheet, which restyles your whole page: put your shell in a `Provider` first
-([With the component library](#with-the-component-library)).
+Either draw them or refuse them. `PortalDialogs` styles only what it draws.
 
 <!-- tab: React -->
 

@@ -25,6 +25,7 @@ import {
   WithinBoundary,
 } from "../PopupBoundary/PopupBoundary";
 import { useClosedWithScene } from "../PopupScene/PopupScene";
+import { STYLED_ROOT } from "../styled-root";
 import "../stylesheet";
 
 export { SIZES, type Size } from "../control-sizes";
@@ -209,7 +210,7 @@ export const Select = <V,>({
           />
         </BaseSelect.Trigger>
       </div>
-      <BaseSelect.Portal>
+      <BaseSelect.Portal {...STYLED_ROOT}>
         <BaseSelect.Backdrop className={backdropStyles} />
         <WithinBoundary screen={screen}>
           {(around) => (

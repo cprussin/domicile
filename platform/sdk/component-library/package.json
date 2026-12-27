@@ -128,6 +128,7 @@
     "./spacing": "./src/spacing.ts",
     "./springs": "./src/springs.ts",
     "./standalone-theme-source": "./src/ThemeSwitch/standalone-theme-source.ts",
+    "./styled-root": "./src/styled-root.ts",
     "./TabRail": "./src/TabRail/TabRail.tsx",
     "./Tabs": "./src/Tabs/Tabs.tsx",
     "./Textarea": "./src/Textarea/Textarea.tsx",

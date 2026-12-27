@@ -27,6 +27,12 @@ in the manganese desktop is in
 - `console.log` of an object in a shell prints what is in it, not `[object Object]`. [A shell's logs](LOGGING.md#a-shells-logs)
 - Sharing or recording a large monitor with an app that can't take frames on the GPU no longer holds up the desktop: the compositor reads and copies those frames beside its main thread.
 - Electron apps that add to JavaScript's built-in objects open, such as Standard Notes, Logseq and Delta Chat. [Design](architecture/ELECTRON-APPS.md)
+## 1.5.0
+_Unreleased_
+### Application dialogs
+- `<PortalDialogs />` styles only its dialogs. It used to reset your whole page. [Application dialogs](SHELL-DESKTOP-EVENTS.md#application-dialogs)
+### Other changes
+- The component library styles your page only inside its `Provider`. If you use its components without one, add it. [With the component library](SHELL-DESKTOP-EVENTS.md#with-the-component-library)
 ## 1.4.0
 
 _December 28, 2026_

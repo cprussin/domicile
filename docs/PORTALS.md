@@ -35,8 +35,8 @@ export const Shell = mount(Desktop);
 
 - `useDomicile()` reads the desktop from the `DomicileProvider` that `mount`
   puts around `Desktop`. Outside it, it throws.
-- It loads the component library's stylesheet, which restyles your whole page,
-  and its dialogs are dark until a `Provider` gives them the desktop's theme:
+- It styles only its dialogs, not your page. They are dark until a `Provider`,
+  which does style your whole page, gives them the desktop's theme:
   [With the component library](SHELL-DESKTOP-EVENTS.md#with-the-component-library).
 - It shows one dialog at a time, oldest first, over the app that asked.
 - Pass `holdKeyboard` to take the keyboard off your windows while a dialog is

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { css } from "../../styled-system/css";
 import { WithinBoundary } from "../PopupBoundary/PopupBoundary";
+import { STYLED_ROOT } from "../styled-root";
 
 type Props = {
   anchor: HTMLElement | undefined;
@@ -26,7 +27,7 @@ export const FieldErrorPopover = ({ anchor, error }: Props) => {
   }, [error]);
   return (
     <BasePopover.Root open={error !== undefined}>
-      <BasePopover.Portal>
+      <BasePopover.Portal {...STYLED_ROOT}>
         <WithinBoundary>
           {(boundary) => (
             <BasePopover.Positioner
