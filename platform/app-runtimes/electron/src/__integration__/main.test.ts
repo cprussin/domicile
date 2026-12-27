@@ -116,6 +116,27 @@ app.whenReady().then(async () => {
 });
 `;
 
+// What an app does with what a page sent: tells its kinds apart, keeps it, and
+// hands it to a worker, which clones it.
+const MESSAGE_JS = `
+const { app, BrowserWindow, ipcMain } = require("electron");
+const { isDeepStrictEqual, types } = require("node:util");
+app.whenReady().then(() => {
+  ipcMain.handle("keep", (_event, sent) => {
+    const kept = structuredClone(sent);
+    console.log(JSON.stringify({
+      buffer: Buffer.isBuffer(sent.bytes) && Buffer.isBuffer([...sent.set][0]) && Buffer.isBuffer(sent.map.get("a")),
+      date: kept.at.getTime(),
+      map: types.isMap(sent.map) && sent.map.constructor === Map,
+      proxies: [sent, sent.map, sent.list, sent.list[0]].filter(types.isProxy).length,
+      same: isDeepStrictEqual(sent.list, [{ b: 1 }]),
+    }));
+    app.quit();
+  });
+  new BrowserWindow().loadURL("https://page.test/").catch(() => undefined);
+});
+`;
+
 // Slack's way: a hidden window at the file, and will-download says where.
 const DOWNLOAD_JS = `
 const { app, BrowserWindow, session } = require("electron");
@@ -732,6 +753,50 @@ app.on("ready", () => { throw new Error("the listener failed"); });
       request: 1,
       status: 200,
       type: "protocol_response",
+    });
+  });
+
+  it("gives the app what a page sent as its own values, never proxies", async () => {
+    const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
+    const resources = join(home, "install/resources");
+    await writeAsar(join(resources, "app.asar"), {
+      "main.js": { content: MESSAGE_JS },
+      "package.json": { content: `{"main":"main.js","name":"notes","version":"1.2.3"}` },
+    });
+    const bytes = { $domicileBytes: "AAE=" };
+    engine = await startFakeEngine((request) =>
+      request.type === "open_window"
+        ? [
+            { type: "window_opened", window: 1 },
+            {
+              args: [
+                {
+                  at: { $domicileValue: ["date", 5] },
+                  bytes,
+                  list: [{ b: 1 }],
+                  map: { $domicileValue: ["map", [["a", bytes]]] },
+                  set: { $domicileValue: ["set", [bytes]] },
+                },
+              ],
+              channel: "keep",
+              invoke: 1,
+              type: "ipc_invoke",
+              window: 1,
+            },
+          ]
+        : answerAsDefault(request),
+    );
+    desktopBus = await startFakeDesktopBus({ colorScheme: 2, contrast: 0 });
+
+    const { code, stderr, stdout } = await run(resources, home, [], engine);
+
+    expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+    expect(JSON.parse(stdout)).toEqual({
+      buffer: true,
+      date: 5,
+      map: true,
+      proxies: 0,
+      same: true,
     });
   });
 

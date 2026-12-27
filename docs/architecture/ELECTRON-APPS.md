@@ -603,6 +603,9 @@ The host carries out the webContents members that act on the page with
   `Set`, `BigInt`, error, `undefined` or number JSON lacks is
   `$domicileValue`, its kind and its parts
   ([`wire-values.ts`](../../platform/app-runtimes/electron/src/electron/wire-values.ts)).
+  The host has its own `structuredClone` make what the app gets, bytes as
+  Buffers: an object the sandbox makes would reach the app as a proxy, which
+  `util.types` and a worker's `postMessage` refuse.
 - **Message ports:** each port the main process holds an end of is a relay.
   The preload's world keeps the page-side end of a pipe and forwards what
   arrives on it over the socket as `port_message`; the host's `port_post`
