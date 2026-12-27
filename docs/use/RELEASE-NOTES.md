@@ -338,6 +338,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Every email, phone or Zoom link you click opens its app. After the first, the rest did nothing until you clicked something of the desktop's.
 - Extensions that block pop-ups or group tabs by where they came from hear which page opened a window.
 - A link to a file on a site that opens in another browser profile no longer blanks the page you were on. The page loads again once the download starts.
+- A download, or a link for another app, that opens in a new window asks where to save or whether to open it, and leaves no empty window behind. From a fast site it was lost.
 - A site whose best icon is missing or broken shows its next best one instead of none.
 - A web call shows the right zoom for a browser window you share zoomed.
 - After the desktop recovers from a crash, sites know their old notifications are gone.
