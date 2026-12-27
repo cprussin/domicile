@@ -14,6 +14,8 @@ in the manganese desktop is in
 - `pointer.warp()` moves the pointer on `OZONE=headless`.
 - `domicile key` and `domicile pointer` wake a blanked `OZONE=headless` desktop.
 - `domicile-permission-request` fires on `OZONE=headless`, so you can test your shell's prompt in CI. A site's request used to be blocked without asking.
+### Interfaces
+- **Breaking:** `DomicileHost`, `DomicileWindow` and Domicile's other interfaces are on your shell's window only. An app module has `DomicileAppHost` alone, and a page in a `<webview>` has none.
 - Electron apps that add to JavaScript's built-in objects open, such as Standard Notes, Logseq and Delta Chat. [Design](architecture/ELECTRON-APPS.md)
 ## 1.4.0
 

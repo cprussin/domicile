@@ -12,7 +12,9 @@ The engine has two channels to the rest of Domicile:
   `DomicileShell` runs the module the shell document names, builds the
   SDK's `Domicile` over the host with the bundled layer (`domicile_layer.js`)
   and passes it into `Shell(root, domicile)`. There is no
-  `navigator.domicile` or `window.domicile`. A guard exports `HostShell` to
+  `navigator.domicile` or `window.domicile`. Its interfaces are on the
+  shell's window only (`DomicileControlChannel`, patch `0439`), so a site
+  can't tell from them that it runs in Domicile. A guard exports `HostShell` to
   be handed the host itself ([GUARDS.md](GUARDS.md)).
 - The browser process speaks the wire protocol (JSON lines to the
   compositor). The page sees typed WebIDL values, so it cannot send a

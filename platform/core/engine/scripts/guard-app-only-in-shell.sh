@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks that <app> exists in the shell and nowhere else, and that a site in a
-# <webview> cannot nest a <webview>.
+# Checks that <app> and the shell's own interfaces exist in the shell and
+# nowhere else, and that a site in a <webview> cannot nest a <webview>.
 #
 #   nix develop .#full --command \
 #     ./platform/core/engine/scripts/guard-app-only-in-shell.sh /build/chromium/src
@@ -9,8 +9,10 @@
 # <app>, its interface, canvas.embedExternalSurface(), <webview> and its
 # interface. The page must have none of them: an <app> there could embed any
 # window and take its pixels from the shell, and a nested <webview> is a page
-# no framing header applies to. The shell having all five is the control, so a
-# page reporting none means the features are gated rather than broken.
+# no framing header applies to. The page also names every `Domicile*` interface
+# on its window, which must be none: a site that finds one knows its visitor
+# uses Domicile. The shell having all five, and DomicileHost, is the control, so
+# a page reporting none means the features are gated rather than broken.
 #
 # The page then puts a <webview> of its own at the server's /nested, which must
 # never be asked for: the element is unknown there, and the browser binds a
@@ -143,12 +145,12 @@ MEASURED="$MODE $SHELL_SAID $GUEST_SAID nested=$NESTED refused=$REFUSED"
 # runs this block directly.
 FAILURE=""
 PASSED=""
-SHELL_HAS='"GUARD shell element=app interface=defined embed=defined webview=webview webview-interface=defined"'
-GUEST_LACKS='"GUARD guest element=unknown interface=undefined embed=undefined webview=unknown webview-interface=undefined"'
-GUEST_FLAGGED='"GUARD guest element=unknown interface=undefined embed=undefined webview=webview webview-interface=defined"'
+SHELL_HAS='"GUARD shell element=app interface=defined embed=defined webview=webview webview-interface=defined host=defined"'
+GUEST_LACKS='"GUARD guest element=unknown interface=undefined embed=undefined webview=unknown webview-interface=undefined domicile-names=none"'
+GUEST_FLAGGED='"GUARD guest element=unknown interface=undefined embed=undefined webview=webview webview-interface=defined domicile-names=none"'
 case "$MEASURED" in
 "gated $SHELL_HAS $GUEST_LACKS nested=unloaded "*)
-  PASSED="the shell has <app> and <webview>, and a web page in a <webview> has neither and cannot nest one"
+  PASSED="the shell has <app>, <webview> and its interfaces, and a web page in a <webview> has none of them and cannot nest one"
   ;;
 "open $SHELL_HAS $GUEST_FLAGGED nested=unloaded refused=yes")
   PASSED="the control is sharp: a web page given <webview> by a flag asked for a guest, and the browser refused it"
@@ -162,6 +164,9 @@ case "$MEASURED" in
 "open $SHELL_HAS \"GUARD guest "*)
   FAILURE="the control is blunt: --enable-blink-features=DomicileWebView did not give the page <webview>, or it gave it part of <app> ($GUEST_SAID)"
   ;;
+"gated $SHELL_HAS \"GUARD guest "*" domicile-names=Domicile"*)
+  FAILURE="a web page in a <webview> has Domicile's own interfaces ($GUEST_SAID), so any site can tell a visitor uses Domicile: DomicileControlChannel or DomicileAppChannel is on outside domicile://shell/ and app modules"
+  ;;
 "gated $SHELL_HAS \"GUARD guest "*)
   FAILURE="a web page in a <webview> has part of <app> or <webview> ($GUEST_SAID): DomicileExternalSurface or DomicileWebView is on outside domicile://shell/ and app modules"
   ;;
@@ -169,7 +174,7 @@ case "$MEASURED" in
   FAILURE="the <webview>'s page never reported: the guest was not created, or the page did not load"
   ;;
 *' "GUARD shell '*)
-  FAILURE="the shell lacks part of <app> or <webview> ($SHELL_SAID), so DomicileShell did not turn DomicileExternalSurface and DomicileWebView on"
+  FAILURE="the shell lacks part of <app> or <webview>, or DomicileHost ($SHELL_SAID), so DomicileShell did not turn DomicileExternalSurface, DomicileWebView and DomicileControlChannel on"
   ;;
 *)
   FAILURE="the shell never ran, or ran and never said so: DomicileShell did not run the module, or the module was refused"

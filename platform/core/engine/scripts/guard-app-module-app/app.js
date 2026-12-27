@@ -15,10 +15,14 @@
 //   GUARD app-elements element=<app|unknown> interface=<defined|undefined>
 //                      embed=<defined|undefined> webview=<webview|unknown>
 //                      webview-interface=<defined|undefined>
+//                      app-host=<defined|undefined>
+//                      host=<defined|undefined>
 //                                  whether <app>, its interface,
 //                                  canvas.embedExternalSurface(), <webview>
 //                                  and its interface exist here: <webview>'s
-//                                  must, and none of <app>'s
+//                                  must, and none of <app>'s. And whether
+//                                  DomicileAppHost, which must, and the
+//                                  shell's DomicileHost, which must not
 //
 // Then it shows the page the window's fragment names, the guard's page
 // server's, in a <webview>, and asks for a browser window, an extension's popup
@@ -38,7 +42,9 @@ export const main = (root, domicile) => {
       ` interface=${"HTMLAppElement" in window ? "defined" : "undefined"}` +
       ` embed=${typeof document.createElement("canvas").embedExternalSurface === "function" ? "defined" : "undefined"}` +
       ` webview=${view instanceof HTMLUnknownElement ? "unknown" : "webview"}` +
-      ` webview-interface=${"HTMLWebViewElement" in window ? "defined" : "undefined"}`,
+      ` webview-interface=${"HTMLWebViewElement" in window ? "defined" : "undefined"}` +
+      ` app-host=${"DomicileAppHost" in window ? "defined" : "undefined"}` +
+      ` host=${"DomicileHost" in window ? "defined" : "undefined"}`,
   );
   const page = location.hash.slice(1);
   if (page === "") {

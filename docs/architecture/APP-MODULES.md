@@ -115,7 +115,8 @@ Domicile's own apps have fixed addresses, as Chrome's pages have
 `main` gets an `AppDomicile`: the shell's `files`, `processes` and `dbus`
 ([SHELL-SYSTEM-ACCESS.md](/docs/SHELL-SYSTEM-ACCESS.md)) and nothing else.
 The engine builds it with the SDK's layer over a `DomicileAppHost`, which has
-`callSystem()` and the `system` event only.
+`callSystem()` and the `system` event only, and is the one interface of
+Domicile's on an app's window (`DomicileAppChannel`).
 
 | An app may | An app may not |
 |---|---|

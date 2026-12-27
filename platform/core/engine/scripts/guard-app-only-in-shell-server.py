@@ -2,11 +2,13 @@
 """Serves the page guard-app-only-in-shell.sh and guard-app-module.sh show in a
 <webview>.
 
-The page reports whether <app> and <webview> exist in it, as the shell does:
+The page reports whether <app>, <webview> and any interface of Domicile's
+exist in it:
 
   GUARD guest element=<app|unknown> interface=<defined|undefined>
               embed=<defined|undefined> webview=<webview|unknown>
               webview-interface=<defined|undefined>
+              domicile-names=<none|the Domicile* names on its window>
 
 Then it puts a <webview> of its own at NESTED, and says so:
 
@@ -45,7 +47,8 @@ PAGE = """<!doctype html>
           ` interface=${"HTMLAppElement" in window ? "defined" : "undefined"}` +
           ` embed=${typeof document.createElement("canvas").embedExternalSurface === "function" ? "defined" : "undefined"}` +
           ` webview=${view instanceof HTMLUnknownElement ? "unknown" : "webview"}` +
-          ` webview-interface=${"HTMLWebViewElement" in window ? "defined" : "undefined"}`,
+          ` webview-interface=${"HTMLWebViewElement" in window ? "defined" : "undefined"}` +
+          ` domicile-names=${Object.getOwnPropertyNames(window).filter((name) => name.startsWith("Domicile")).join(",") || "none"}`,
       );
       // As the shell puts this page in its <webview>: `src` after attaching.
       // A second later, so the line above reaches the browser first: where
