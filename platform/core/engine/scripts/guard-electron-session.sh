@@ -5,7 +5,8 @@
 # clearStorageData leaves the page's next load with no cookies and no
 # localStorage; setCodeCachePath moves its code cache, and pages load on; and
 # setProxy sends its page through the proxy the app names, until it gives none.
-# Another run of the app that goes leaves this one's sessions as they were.
+# Another run of the app that goes leaves this one's sessions as they were, and
+# the last to go takes the session cookies.
 # A load's options go with it: its referrer, headers and body reach the server,
 # and a data: page has the base address it was given. See "Sessions" and
 # `loadURL` in docs/architecture/ELECTRON-APPS.md.
@@ -32,6 +33,7 @@
 #            that host's page never reached the proxy again
 #   kept     a second run of the app went, and this one's session cookies were
 #            still there, on disk and in memory
+#   ended    once every run of the app had gone, the next one found none
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -215,7 +217,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 reader = connection.makefile("r", encoding="utf-8")
 
@@ -322,9 +324,41 @@ def has_cookie(result):
     return any(cookie.get("name") == "stays"
                for cookie in (result or {}).get("result") or [])
 
+# The last run to go ends the session. The cookie is set again, for an engine
+# that lost it above. The next run stays while it looks, as one that goes would
+# end the session itself.
+send({"type": "session_call", "call": 40, "session": "",
+      "method": "cookies_set",
+      "details": {"url": origin + "/", "name": "stays", "value": "1"}})
+hear_until(lambda e: e.get("type") == "session_result" and e.get("call") == 40)
+in_again = has_cookie(call(41, "cookies_get", filter={"url": origin + "/"}))
+reader.close()
+connection.close()
+time.sleep(1)
+ended = False
+with socket.socket(socket.AF_UNIX) as next_run:
+    next_run.settimeout(10)
+    next_run.connect(path)
+    next_run.sendall((json.dumps(hello) + "\n").encode())
+    with next_run.makefile("r", encoding="utf-8") as answers:
+        for number in range(1, 21):
+            next_run.sendall((json.dumps(
+                {"type": "session_call", "call": number, "session": "",
+                 "method": "cookies_get",
+                 "filter": {"url": origin + "/"}}) + "\n").encode())
+            left = next((event for event in map(json.loads, answers)
+                         if event.get("type") == "session_result" and
+                         event.get("call") == number), None)
+            if left is None:
+                break
+            if "error" not in left and not has_cookie(left):
+                ended = True
+                break
+            time.sleep(0.25)
+
 names = sorted(cookie.get("name") for cookie in
                ((got or {}).get("result") or []))
-print("measured: %d %d %d %d %d %d %d %d %d %d" % (
+print("measured: %d %d %d %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     agent_set is not None and "error" not in agent_set and
     first[0] == "GuardAgent/1" and len(seen) > 0 and
@@ -348,7 +382,8 @@ print("measured: %d %d %d %d %d %d %d %d %d %d" % (
     (unnamed or {}).get("result") == engines.get("result") and
     failed is not None and elsewhere + "?unproxied" not in asked,
     len(other_run) == len(shared) and
-    all(has_cookie(each) for each in [*other_run.values(), *kept])),
+    all(has_cookie(each) for each in [*other_run.values(), *kept]),
+    in_again and ended),
     flush=True)
 server.shutdown()
 PY
@@ -356,19 +391,19 @@ PY
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (ready agent cookie got cleared moved posted based proxied kept)"
+echo "  (ready agent cookie got cleared moved posted based proxied kept ended)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-session-guard.sh`
 # runs this block directly. MEASURED is "<ready> <agent> <cookie> <got>
-# <cleared> <moved> <posted> <based> <proxied> <kept>".
+# <cleared> <moved> <posted> <based> <proxied> <kept> <ended>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1 1 1 1 1")
+"1 1 1 1 1 1 1 1 1 1 1")
   PASSED="the app's session gave its page a user agent and a cookie, found \\
 the page's own cookie, cleared what the page kept, moved its code cache and \
 gave its page a proxy, its page's loads carried their options, and a second run \
-of the app left its sessions as they were"
+of the app left its sessions as they were, which ended with the last"
   ;;
 "0 "*)
   FAILURE="the Electron socket did not take the app's hello -- \\
@@ -414,10 +449,14 @@ DomicileWillStartNetwork (patch 0467) must put ElectronProxy in front of the \
 engine's settings (FrontElectronProxy), and set_proxy must reach it \
 (UseElectronProxy)"
   ;;
-"1 1 1 1 1 1 1 1 1 0")
+"1 1 1 1 1 1 1 1 1 0 "*)
   FAILURE="A SECOND RUN OF THE APP TOOK THIS ONE'S SESSION COOKIES as it went, \
 or never saw them: EndSession must leave a partition another run is in \
 (ElectronSessionIn)"
+  ;;
+"1 1 1 1 1 1 1 1 1 1 0")
+  FAILURE="the session cookies outlived the app's last run: ~ElectronApp must \
+end each session it used, and EndElectronSession delete its session cookies"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"
