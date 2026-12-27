@@ -155,7 +155,10 @@ fn rounds<W: Works>(
     let listed = works.tools()?;
     let instructions = format!("{INSTRUCTIONS}{}", works.guide());
     let mut wrote = Wrote::default();
+    // Whether an answer stands that the next words must not run into.
+    let mut answered = false;
     for _ in 0..LONGEST_TURN {
+        let mut spoke = false;
         let thought = thinks.think(
             &Question {
                 role: Role::Works,
@@ -165,6 +168,10 @@ fn rounds<W: Works>(
                 tools: &offered(&listed, request.programs),
             },
             &mut |words| {
+                if answered && !spoke {
+                    person.hears("\n\n");
+                }
+                spoke = true;
                 person.hears(words);
                 !person.stopped()
             },
@@ -198,6 +205,7 @@ fn rounds<W: Works>(
         if calls.is_empty() && more.is_empty() {
             return Ok(());
         }
+        answered = calls.is_empty() && (spoke || answered);
         for next in more {
             conversation.asks(&next);
             let withheld = [request.withheld, next.withheld].concat();

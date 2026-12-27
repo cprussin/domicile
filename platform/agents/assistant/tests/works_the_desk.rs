@@ -514,6 +514,24 @@ fn what_the_user_says_meanwhile_changes_course() {
 }
 
 #[test]
+fn an_answer_to_what_the_user_adds_starts_its_own_paragraph() {
+    let openai = OpenAi::started();
+    let (talk, _) = talk(&openai, &Tools::default());
+    talk.ask(request("What day is it?"));
+    until("it thinks", || (openai.asked().len() == 1).then_some(()));
+    talk.ask(request("And the time?"));
+    openai.thinks(&[says("Sunday.")]);
+    openai.thinks(&[says("Noon.")]);
+    idle(&talk);
+    assert_eq!(
+        talk.state().entries.last(),
+        Some(&Entry::Said {
+            text: "Sunday.\n\nNoon.".to_string()
+        })
+    );
+}
+
+#[test]
 fn stopping_is_right_away_and_the_next_ask_goes_on_from_there() {
     let openai = OpenAi::started();
     let tools = Tools {
