@@ -54,6 +54,9 @@ device and no logind seat.
     click lands on the right screen when a profile or a scale moves the desk
     off the pixel row.
   - `pointer.warp()` moves the same emulated pointer (patch `0436`).
+  - It goes through a platform event source (`HeadlessDeskEventSource`,
+    patch `0437`), where Chromium listens for the user's activity, so it
+    wakes a blanked desk and holds off idling.
   - Keys go through xkb with the compositor's keymap.
   - No key repeat. A touch is the left button, one finger at a time.
   - Nested keeps the seat path: the host session delivers input.

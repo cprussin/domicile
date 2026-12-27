@@ -10,9 +10,9 @@
 # `EvdevWarpTest`, patch 0195; `InTimeOrderTest`, patch 0331), the native
 # input lifecycle suites, `WaylandPointerTest` and
 # `WaylandKeyboardWithoutKeymapTest` (see
-# platform/core/engine/tests/test-modifiers-wait-for-a-keymap.sh), and three
-# headless suites, `HeadlessDeskTest`, `HeadlessDeskInputTest` and
-# `HeadlessDeskCursorsTest` (see
+# platform/core/engine/tests/test-modifiers-wait-for-a-keymap.sh), and four
+# headless suites, `HeadlessDeskTest`, `HeadlessDeskInputTest`,
+# `HeadlessDeskCursorsTest` and `HeadlessDeskEventSourceTest` (see
 # docs/architecture/A-HEADLESS-DESKTOP.md).
 #
 #   ./platform/core/engine/scripts/drm-unit-tests.sh        # the suites this fork wrote
@@ -85,6 +85,7 @@ SUITES=(
   HeadlessDeskTest:14
   HeadlessDeskInputTest:12
   HeadlessDeskCursorsTest:4
+  HeadlessDeskEventSourceTest:1
   DrmColorCommitTest:5
   DrmDisplayColorTest:4
   DrmCursorHotspotTest:2

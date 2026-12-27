@@ -12,6 +12,7 @@ in the manganese desktop is in
 - An agent can press the dialogs and menus your shell draws in a window on a workspace nobody sees.
 ### Desktops without a screen
 - `pointer.warp()` moves the pointer on `OZONE=headless`.
+- `domicile key` and `domicile pointer` wake a blanked `OZONE=headless` desktop.
 - Electron apps that add to JavaScript's built-in objects open, such as Standard Notes, Logseq and Delta Chat. [Design](architecture/ELECTRON-APPS.md)
 ## 1.4.0
 
