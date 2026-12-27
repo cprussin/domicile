@@ -27,6 +27,9 @@
 #               worker's fetch, and a service worker's own script
 #   sockets     onBeforeRequest canceled a WebSocket of the page's and one of
 #               its dedicated worker's, and one it let through opened
+#   headers     onBeforeSendHeaders heard a request's cookie; onHeadersReceived
+#               let the page read another origin's answer, the preflight's too,
+#               and redirected a response
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -148,7 +151,8 @@ class Server(http.server.BaseHTTPRequestHandler):
                         b"parent.postMessage('framed', '*'))</script>",
                         "text/html")
         elif self.path in ("/landed", "/plain", "/blocked", "/moved",
-                           "/from-frame"):
+                           "/from-frame", "/cookied", "/other",
+                           "/rerouted"):
             self.answer(self.path[1:].encode(), "text/plain")
         else:
             self.send_error(404)
@@ -172,6 +176,7 @@ class Server(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("content-type", content_type)
         self.send_header("content-length", str(len(body)))
+        self.send_header("set-cookie", "guard=yes")
         self.end_headers()
         self.wfile.write(body)
 
@@ -181,6 +186,7 @@ class Server(http.server.BaseHTTPRequestHandler):
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Server)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 origin = "http://127.0.0.1:%d" % server.server_address[1]
+other = origin.replace("127.0.0.1", "localhost")
 
 # What the app's onBeforeRequest cancels.
 canceled = (origin + "/blocked", origin + "/worker.js?blocked",
@@ -203,6 +209,16 @@ def answer(event):
     elif event["event"] == "headers_received" and url == origin + "/plain":
         reply["response_headers"] = (event["response_headers"] +
                                      [["x-from-app", "yes"]])
+    elif event["event"] == "headers_received" and url == other + "/other":
+        # The server refuses the preflight, and says nothing of CORS.
+        reply["status_line"] = "HTTP/1.1 200 OK"
+        reply["response_headers"] = (event["response_headers"] +
+                                     [["access-control-allow-origin", "*"],
+                                      ["access-control-allow-headers",
+                                       "x-page"]])
+    elif event["event"] == "headers_received" and url == origin + "/rerouted":
+        reply["status_line"] = "HTTP/1.1 302 Found"
+        reply["response_headers"] = [["location", origin + "/landed"]]
     send(reply)
 
 def hear_until(wanted):
@@ -235,7 +251,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 reader = connection.makefile("r", encoding="utf-8")
 
@@ -251,10 +267,16 @@ done = hear_until(lambda e: e.get("type") == "title_changed" and
                   e.get("window") == 1 and
                   e.get("title", "").startswith("done|"))
 
-# "done|<echo>|<blocked>|<moved>|<plain's x-from-app>|<workers>|<sockets>"
-words = (done or {}).get("title", "").split("|") + [""] * 6
+# "done|<echo>|<blocked>|<moved>|<plain's x-from-app>|<workers>|<sockets>|
+# <other> <rerouted>"
+words = (done or {}).get("title", "").split("|") + [""] * 7
 print("the workers' requests: %s" % words[5], flush=True)
 print("the WebSockets: %s" % words[6], flush=True)
+print("another origin's answer, and a redirect: %s" % words[7], flush=True)
+cookied = any(e.get("event") == "before_send_headers" and
+              e.get("url") == origin + "/cookied" and
+              "guard=yes" in [value for name, value in e["request_headers"]
+                              if name.lower() == "cookie"] for e in heard)
 def event_of(name, url, resource_type, main_frame=True):
     return any(e.get("type") == "web_request" and e.get("event") == name and
                e.get("url") == origin + url and e.get("window") == 1 and
@@ -263,7 +285,7 @@ def event_of(name, url, resource_type, main_frame=True):
 def frame_of(url):
     return next((e["frame"] for e in heard if e.get("type") == "web_request"
                  and e.get("url") == origin + url), None)
-print("measured: %d %d %d %d %d %d %d %d" % (
+print("measured: %d %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     words[2] == "blocked",
     words[3] == "landed",
@@ -275,7 +297,8 @@ print("measured: %d %d %d %d %d %d %d %d" % (
     event_of("before_request", "/from-frame", "xhr", main_frame=False) and
     frame_of("/from-frame") != frame_of("/echo"),
     words[5] == "blocked blocked blocked blocked",
-    words[6] == "blocked opened blocked"),
+    words[6] == "blocked opened blocked",
+    cookied and words[7] == "other landed"),
     flush=True)
 server.shutdown()
 PY
@@ -283,20 +306,21 @@ PY
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (ready canceled redirected sent received told workers sockets)"
+echo "  (ready canceled redirected sent received told workers sockets headers)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-web-request-guard.sh`
 # runs this block directly. MEASURED is "<ready> <canceled> <redirected>
-# <sent> <received> <told> <workers> <sockets>".
+# <sent> <received> <told> <workers> <sockets> <headers>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1 1 1")
+"1 1 1 1 1 1 1 1 1")
   PASSED="the app's webRequest listeners canceled one request, redirected \
 another, added a header the server saw and one the page read, and heard \
 each request's events, the page's own as its mainFrame and an embedded \
 frame's as that frame's; and it canceled the workers' requests and the \
-WebSockets it meant to"
+WebSockets it meant to, saw a cookie, let the page read another origin's \
+answer, and redirected a response"
   ;;
 "0 "*)
   FAILURE="the Electron socket did not take the app's hello -- \
@@ -345,12 +369,19 @@ ProxyElectronNetworkLoads finds the session by the worker's process, and \
 ProxyElectronWorkerLoads must be in front of a service worker's script \
 (patch 0432)"
   ;;
-"1 1 1 1 1 1 1 0")
+"1 1 1 1 1 1 1 0 "*)
   FAILURE="A WEBSOCKET THE APP CANCELED OPENED, or one it let through didn't \
 (the app's log says which: the page's canceled one, the page's other one, \
 its dedicated worker's canceled one): WillInterceptWebSocket must send an \
 Electron page's WebSockets to OpenElectronWebSocket (patch 0432), and \
 ElectronWebSocket must ask the app"
+  ;;
+"1 1 1 1 1 1 1 1 0")
+  FAILURE="the app didn't see or change what only the network sees (the app's \
+log says which: a cookie, another origin's CORS headers and its preflight, a \
+redirect from onHeadersReceived): WillCreateURLLoaderFactory must give \
+ProxyElectronNetworkLoads the header client (patch 0466), and \
+ElectronRequestHeaders must answer it"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"

@@ -91,8 +91,6 @@ source_set("domicile") {
     "domicile_electron_preconnect.h",
     "domicile_electron_storage.cc",
     "domicile_electron_storage.h",
-    "domicile_electron_web_request.cc",
-    "domicile_electron_web_request.h",
     "domicile_electron_socket.cc",
     "domicile_electron_socket.h",
     "domicile_extension_installer.cc",
@@ -248,6 +246,7 @@ source_set("domicile") {
     # An Electron app's connection.
     "//components/domicile:electron_line_socket",
     # Its pages' WebSockets, as its webRequest listeners hear them.
+    "//components/domicile:electron_web_request",
     "//components/domicile:electron_web_socket",
     # The engine's user agent and version, which Electron's user agent names.
     "//components/embedder_support:user_agent",

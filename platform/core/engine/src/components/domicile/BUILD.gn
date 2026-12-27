@@ -2058,6 +2058,30 @@ source_set("electron_web_socket") {
   ]
 }
 
+# An Electron app's pages' requests, through its session's webRequest
+# listeners. Its own target so it is tested without a browser.
+source_set("electron_web_request") {
+  sources = [
+    "browser/electron_web_request.cc",
+    "browser/electron_web_request.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//mojo/public/cpp/bindings",
+    "//net",
+    "//services/network/public/mojom",
+  ]
+
+  deps = [
+    ":electron_app",
+    ":electron_protocol",
+    ":electron_web_socket",
+    "//services/network/public/cpp",
+    "//url",
+  ]
+}
+
 # The message boxes an Electron app asks over a window. Its own target because
 # the windows are //chrome's, which its tests can't reach.
 source_set("message_boxes") {
@@ -3341,6 +3365,7 @@ source_set("unit_tests") {
     ":electron_protocol",
     ":electron_app_schemes",
     ":electron_schemes",
+    ":electron_web_request",
     ":electron_web_socket",
     ":file_access_asks",
     ":context_bridge",

@@ -744,13 +744,18 @@ over it, in a shadow root too, and in no other page.
   headers. The request waits for each of those three
   (`web_request_answer`). `onSendHeaders`, `onResponseStarted`,
   `onBeforeRedirect`, `onCompleted` and `onErrorOccurred` only tell the app
-  ([`domicile_electron_web_request.h`](../../platform/core/engine/src/chrome/browser/domicile/domicile_electron_web_request.h)).
+  ([`electron_web_request.h`](../../platform/core/engine/src/components/domicile/browser/electron_web_request.h)).
   An answer that changes what its event cannot, or an app that goes while a
-  request waits, cancels the request. Not yet: the headers the network
-  service adds (cookies among them) are not in `requestHeaders`, a
-  redirect `onHeadersReceived` writes is not followed, a redirect to a
-  scheme the web cannot reach is refused, and `onHeadersReceived` cannot
-  replace a WebSocket's response headers.
+  request waits, cancels the request.
+  - As in Electron, the listeners see and change the headers as the network
+    sends and gets them (`ElectronRequestHeaders`, patch 0466): cookies, CORS
+    headers, a redirect's own response and a CORS preflight, which is a request
+    of its own. A download's are only what the page sent and may read.
+  - `onHeadersReceived` may redirect with a status line and a `location`. No
+    redirect may go to a `file:`, `data:`, `blob:` or `about:` URL, as in
+    Electron.
+  - Not yet: `onHeadersReceived` can't replace a WebSocket's response headers.
+
   Workers' requests meet the listeners too, a service worker's own script
   among them, and so do the WebSockets of pages and dedicated workers
   ([`electron_web_socket.h`](../../platform/core/engine/src/components/domicile/browser/electron_web_socket.h)).

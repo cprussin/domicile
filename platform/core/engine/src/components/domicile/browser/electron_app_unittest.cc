@@ -17,6 +17,7 @@
 #include "base/functional/bind.h"
 #include "base/json/json_writer.h"
 #include "base/memory/raw_ref.h"
+#include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
@@ -28,6 +29,7 @@
 #include "base/values.h"
 #include "components/domicile/browser/electron_cert_verifier.h"
 #include "components/domicile/browser/electron_downloads.h"
+#include "components/domicile/browser/electron_web_request.h"
 #include "components/domicile/browser/electron_web_socket.h"
 #include "components/download/public/common/mock_download_item.h"
 #include "crypto/keypair.h"
@@ -36,16 +38,30 @@
 #include "mojo/public/cpp/bindings/receiver.h"
 #include "mojo/public/cpp/bindings/remote.h"
 #include "mojo/public/cpp/system/data_pipe.h"
+#include "net/base/ip_endpoint.h"
 #include "net/base/net_errors.h"
 #include "net/cert/cert_status_flags.h"
 #include "net/cert/cert_verifier.h"
 #include "net/cert/cert_verify_result.h"
 #include "net/cert/x509_certificate.h"
 #include "net/cert/x509_util.h"
+#include "net/http/http_request_headers.h"
+#include "net/http/http_response_headers.h"
+#include "net/http/http_util.h"
 #include "net/http/http_version.h"
 #include "net/log/net_log_source.h"
+#include "net/traffic_annotation/network_traffic_annotation_test_helper.h"
+#include "net/url_request/redirect_info.h"
+#include "services/network/public/cpp/http_request_headers_update_params.h"
+#include "services/network/public/cpp/resource_request.h"
+#include "services/network/public/cpp/resource_request_body.h"
+#include "services/network/public/cpp/url_loader_completion_status.h"
 #include "services/network/public/mojom/cert_verifier_service.mojom.h"
+#include "services/network/public/mojom/early_hints.mojom.h"
 #include "services/network/public/mojom/network_context.mojom.h"
+#include "services/network/public/mojom/url_loader.mojom.h"
+#include "services/network/public/mojom/url_loader_factory.mojom.h"
+#include "services/network/public/mojom/url_response_head.mojom.h"
 #include "services/network/public/mojom/websocket.mojom.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
@@ -3761,6 +3777,365 @@ TEST_F(ElectronWebSocketTest, ForgetsAPageThatWentWhileTheAppDecides) {
   Answer(R"({"type":"web_request_answer","ask":1})");
 
   EXPECT_THAT(connected_, IsEmpty());
+}
+
+// The page's end of a request: writes down how it went.
+class FakeRequester final : public network::mojom::URLLoaderClient {
+ public:
+  mojo::PendingRemote<network::mojom::URLLoaderClient> Remote() {
+    return receiver_.BindNewPipeAndPassRemote();
+  }
+
+  // network::mojom::URLLoaderClient:
+  void OnReceiveEarlyHints(network::mojom::EarlyHintsPtr) override {}
+  void OnReceiveResponse(network::mojom::URLResponseHeadPtr head,
+                         mojo::ScopedDataPipeConsumerHandle,
+                         std::optional<mojo_base::BigBuffer>) override {
+    went.push_back(
+        "response " + head->headers->GetStatusLine() + " x-app=" +
+        head->headers->GetNormalizedHeader("x-app").value_or("none"));
+  }
+  void OnReceiveRedirect(const net::RedirectInfo& redirect_info,
+                         network::mojom::URLResponseHeadPtr) override {
+    went.push_back(
+        "redirect " + base::NumberToString(redirect_info.status_code) + " " +
+        redirect_info.new_method + " " + redirect_info.new_url.spec());
+  }
+  void OnUploadProgress(int64_t, int64_t, OnUploadProgressCallback) override {}
+  void OnTransferSizeUpdated(int32_t) override {}
+  void OnComplete(const network::URLLoaderCompletionStatus& status) override {
+    went.push_back(net::ErrorToString(status.error_code));
+  }
+
+  Lines went;
+
+ private:
+  mojo::Receiver<network::mojom::URLLoaderClient> receiver_{this};
+};
+
+// The network service: writes down each load it starts or has follow a
+// redirect, and holds the last one's client.
+class FakeNetwork final : public network::mojom::URLLoaderFactory,
+                          public network::mojom::URLLoader {
+ public:
+  mojo::PendingRemote<network::mojom::URLLoaderFactory> Remote() {
+    return factory_.BindNewPipeAndPassRemote();
+  }
+
+  // network::mojom::URLLoaderFactory:
+  void CreateLoaderAndStart(
+      mojo::PendingReceiver<network::mojom::URLLoader> loader,
+      int32_t request_id,
+      uint32_t options,
+      const network::ResourceRequest& request,
+      mojo::PendingRemote<network::mojom::URLLoaderClient> to_client,
+      const net::MutableNetworkTrafficAnnotationTag&) override {
+    loads.push_back(
+        base::StrCat({base::NumberToString(request_id), " ", request.method,
+                      " ", request.url.spec(),
+                      options & network::mojom::kURLLoadOptionUseHeaderClient
+                          ? " asking about headers"
+                          : "",
+                      request.request_body ? " with a body" : "", " ",
+                      request.headers.ToString()}));
+    loader_.reset();
+    loader_.Bind(std::move(loader));
+    client.reset();
+    client.Bind(std::move(to_client));
+  }
+  void Clone(mojo::PendingReceiver<network::mojom::URLLoaderFactory>) override {
+  }
+
+  // network::mojom::URLLoader:
+  void FollowRedirect(network::HttpRequestHeadersUpdateParams,
+                      const std::optional<GURL>&) override {
+    loads.push_back("follow");
+  }
+  void SetPriority(net::RequestPriority, int32_t) override {}
+
+  Lines loads;
+  mojo::Remote<network::mojom::URLLoaderClient> client;
+
+ private:
+  mojo::Receiver<network::mojom::URLLoaderFactory> factory_{this};
+  mojo::Receiver<network::mojom::URLLoader> loader_{this};
+};
+
+class ElectronWebRequestTest : public ElectronAppTest {
+ protected:
+  void TearDown() override {
+    // The page goes, and its request with it.
+    loader_.reset();
+    environment_.RunUntilIdle();
+  }
+
+  void Listen(const std::string& events) {
+    Hello();
+    app_->Take(R"({"type":"web_request_listen","session":"","events":[)" +
+               events + "]}");
+    sent_.clear();
+    headers_ = base::MakeRefCounted<ElectronRequestHeaders>(
+        asks_about_headers_.BindNewPipeAndPassReceiver(),
+        base::BindRepeating(&ElectronWebRequestTest::Session,
+                            base::Unretained(this)),
+        "10", ElectronFrame{.process = 3, .routing = 4},
+        /*main_frame=*/true);
+  }
+
+  base::WeakPtr<ElectronSession> Session() {
+    return app_->SessionIn({.name = "electron-claude", .persist = true});
+  }
+
+  void Start(int32_t request_id = 7) {
+    network::ResourceRequest request;
+    request.url = GURL("https://api.test/data");
+    request.method = "POST";
+    request.headers.SetHeader("x-page", "p");
+    request.request_body =
+        network::ResourceRequestBody::CreateFromCopyOfBytes({});
+    StartElectronWebRequest(
+        Session(), "10", ElectronFrame{.process = 3, .routing = 4},
+        /*main_frame=*/true, network_.Remote(), headers_, request_id,
+        network::mojom::kURLLoadOptionNone, request,
+        loader_.BindNewPipeAndPassReceiver(), page_.Remote(),
+        net::MutableNetworkTrafficAnnotationTag(TRAFFIC_ANNOTATION_FOR_TESTS));
+    // As a page that starts its last load and goes elsewhere.
+    headers_.reset();
+    environment_.RunUntilIdle();
+  }
+
+  void Answer(const std::string& line) {
+    app_->Take(line);
+    environment_.RunUntilIdle();
+  }
+
+  // The network asks about the headers it is about to send. What it is told is
+  // in `told_`.
+  void AskToSend(const std::string& cookie) {
+    net::HttpRequestHeaders headers;
+    headers.SetHeader("Cookie", cookie);
+    network_headers_->OnBeforeSendHeaders(
+        GURL("https://api.test/data"), headers,
+        base::BindLambdaForTesting(
+            [this](int32_t error,
+                   const std::optional<net::HttpRequestHeaders>& changed,
+                   std::optional<base::DictValue>) {
+              EXPECT_EQ(error, net::OK);
+              told_.push_back(changed->ToString());
+            }));
+    environment_.RunUntilIdle();
+  }
+
+  // The same for the headers it got, `lines`.
+  void AskAboutReceived(const std::string& lines) {
+    network_headers_->OnHeadersReceived(
+        net::HttpUtil::AssembleRawHeaders(lines), net::IPEndPoint(),
+        std::nullopt,
+        base::BindLambdaForTesting(
+            [this](int32_t error, const std::optional<std::string>& changed,
+                   const std::optional<GURL>&) {
+              EXPECT_EQ(error, net::OK);
+              told_.push_back(
+                  changed.has_value()
+                      ? base::MakeRefCounted<net::HttpResponseHeaders>(*changed)
+                            ->GetNormalizedHeader("access-control-allow-origin")
+                            .value_or("changed")
+                      : "unchanged");
+            }));
+    environment_.RunUntilIdle();
+  }
+
+  void Respond(const std::string& lines) {
+    auto head = network::mojom::URLResponseHead::New();
+    head->headers = base::MakeRefCounted<net::HttpResponseHeaders>(
+        net::HttpUtil::AssembleRawHeaders(lines));
+    network_.client->OnReceiveResponse(
+        std::move(head), mojo::ScopedDataPipeConsumerHandle(), std::nullopt);
+    environment_.RunUntilIdle();
+  }
+
+  void AskAsLoaded(int32_t request_id = 7) {
+    asks_about_headers_->OnLoaderCreated(
+        request_id, network_headers_.BindNewPipeAndPassReceiver());
+    environment_.RunUntilIdle();
+  }
+
+  void AskAsPreflight() {
+    network::ResourceRequest request;
+    request.url = GURL("https://api.test/data");
+    request.method = "OPTIONS";
+    asks_about_headers_->OnLoaderForCorsPreflightCreated(
+        request, network_headers_.BindNewPipeAndPassReceiver());
+    environment_.RunUntilIdle();
+  }
+
+  base::test::TaskEnvironment environment_;
+  scoped_refptr<ElectronRequestHeaders> headers_;
+  mojo::Remote<network::mojom::TrustedURLLoaderHeaderClient>
+      asks_about_headers_;
+  mojo::Remote<network::mojom::TrustedHeaderClient> network_headers_;
+  mojo::Remote<network::mojom::URLLoader> loader_;
+  FakeNetwork network_;
+  FakeRequester page_;
+  Lines told_;
+};
+
+TEST_F(ElectronWebRequestTest, TheAppChangesWhatTheNetworkSendsAndGets) {
+  Listen(R"("before_send_headers","headers_received","response_started")");
+
+  Start();
+  // Started before the app is asked: only the network has all the headers.
+  EXPECT_THAT(network_.loads,
+              ElementsAre("7 POST https://api.test/data asking about headers "
+                          "with a body x-page: p\r\n\r\n"));
+  EXPECT_THAT(sent_, IsEmpty());
+
+  AskAsLoaded();
+  AskToSend("a=b");
+  EXPECT_THAT(sent_.back(),
+              AllOf(HasSubstr(R"("ask":1,"event":"before_send_headers")"),
+                    HasSubstr(R"(["Cookie","a=b"])")));
+  Answer(R"({"type":"web_request_answer","ask":1,)"
+         R"("request_headers":[["Origin","https://app.test"]]})");
+  EXPECT_THAT(told_, ElementsAre("Origin: https://app.test\r\n\r\n"));
+
+  AskAboutReceived("HTTP/1.1 200 OK\nSet-Cookie: c=d\n\n");
+  EXPECT_THAT(sent_.back(),
+              AllOf(HasSubstr(R"("ask":2,"event":"headers_received")"),
+                    HasSubstr(R"(["Set-Cookie","c=d"])")));
+  Answer(R"({"type":"web_request_answer","ask":2,"response_headers":)"
+         R"([["access-control-allow-origin","*"],["x-app","a"]]})");
+  EXPECT_EQ(told_.back(), "*");
+
+  // The app's word stands, and it isn't asked twice.
+  Respond("HTTP/1.1 200 OK\n\n");
+  EXPECT_THAT(page_.went, ElementsAre("response HTTP/1.1 200 OK x-app=a"));
+  EXPECT_THAT(sent_.back(), HasSubstr(R"("event":"response_started")"));
+}
+
+TEST_F(ElectronWebRequestTest, FailsWhenTheAppCancelsWhatTheNetworkAsks) {
+  Listen(R"("before_send_headers")");
+
+  Start();
+  AskAsLoaded();
+  AskToSend("a=b");
+  Answer(R"({"type":"web_request_answer","ask":1,"cancel":true})");
+
+  EXPECT_THAT(told_, IsEmpty());
+  EXPECT_THAT(page_.went, ElementsAre("net::ERR_BLOCKED_BY_CLIENT"));
+  EXPECT_FALSE(network_headers_.is_connected());
+}
+
+TEST_F(ElectronWebRequestTest, AsksAgainAfterTheNetworksRedirect) {
+  Listen(R"("before_request","before_redirect")");
+
+  Start();
+  Answer(R"({"type":"web_request_answer","ask":1})");
+  AskAsLoaded();
+  AskToSend("a=b");
+  AskAboutReceived("HTTP/1.1 302 Found\nLocation: /next\n\n");
+  net::RedirectInfo redirect;
+  redirect.status_code = 302;
+  redirect.new_method = "GET";
+  redirect.new_url = GURL("https://api.test/next");
+  network_.client->OnReceiveRedirect(redirect,
+                                     network::mojom::URLResponseHead::New());
+  environment_.RunUntilIdle();
+  EXPECT_THAT(page_.went,
+              ElementsAre("redirect 302 GET https://api.test/next"));
+  EXPECT_THAT(sent_.back(),
+              AllOf(HasSubstr(R"("event":"before_redirect")"),
+                    HasSubstr(R"("redirect_url":"https://api.test/next")"),
+                    HasSubstr(R"("status_code":302)")));
+
+  loader_->FollowRedirect({}, std::nullopt);
+  environment_.RunUntilIdle();
+  EXPECT_THAT(sent_.back(), HasSubstr("https://api.test/next"));
+  EXPECT_EQ(network_.loads.size(), 1u);
+  Answer(R"({"type":"web_request_answer","ask":2})");
+  EXPECT_EQ(network_.loads.back(), "follow");
+}
+
+TEST_F(ElectronWebRequestTest, ARequestTheAppRedirectsStartsAgain) {
+  Listen(R"("before_request")");
+
+  Start();
+  Answer(R"({"type":"web_request_answer","ask":1,)"
+         R"("redirect_url":"https://b.test/"})");
+  EXPECT_THAT(page_.went, ElementsAre("redirect 307 POST https://b.test/"));
+  EXPECT_THAT(network_.loads, IsEmpty());
+
+  loader_->FollowRedirect({}, std::nullopt);
+  environment_.RunUntilIdle();
+  Answer(R"({"type":"web_request_answer","ask":2})");
+  EXPECT_THAT(network_.loads,
+              ElementsAre("7 POST https://b.test/ asking about headers "
+                          "with a body x-page: p\r\n\r\n"));
+}
+
+// Numbered 0, as a download is, it can't be asked about its headers.
+TEST_F(ElectronWebRequestTest, TheAppRedirectsAResponse) {
+  Listen(R"("before_send_headers","headers_received")");
+
+  Start(/*request_id=*/0);
+  EXPECT_THAT(sent_.back(), HasSubstr(R"(["x-page","p"])"));
+  Answer(R"({"type":"web_request_answer","ask":1,)"
+         R"("request_headers":[["x-app","a"]]})");
+  EXPECT_THAT(network_.loads,
+              ElementsAre("0 POST https://api.test/data with a body "
+                          "x-app: a\r\n\r\n"));
+
+  Respond("HTTP/1.1 200 OK\n\n");
+  Answer(R"({"type":"web_request_answer","ask":2,)"
+         R"("status_line":"HTTP/1.1 303 See Other",)"
+         R"("response_headers":[["location","/elsewhere"]]})");
+  EXPECT_THAT(page_.went,
+              ElementsAre("redirect 303 GET https://api.test/elsewhere"));
+
+  loader_->FollowRedirect({}, std::nullopt);
+  environment_.RunUntilIdle();
+  Answer(R"({"type":"web_request_answer","ask":3})");
+  // Without the body, as it is a GET now.
+  EXPECT_THAT(network_.loads.back(),
+              HasSubstr("0 GET https://api.test/elsewhere x-app: a"));
+}
+
+TEST_F(ElectronWebRequestTest, TheAppAnswersAPreflight) {
+  Listen(R"("before_request","headers_received","completed")");
+
+  AskAsPreflight();
+  AskToSend("");
+  EXPECT_THAT(
+      sent_, ElementsAre(AllOf(HasSubstr(R"("ask":1,"event":"before_request")"),
+                               HasSubstr(R"("method":"OPTIONS")"))));
+  // Its headers wait for the app's first word.
+  EXPECT_THAT(told_, IsEmpty());
+  Answer(R"({"type":"web_request_answer","ask":1})");
+  EXPECT_EQ(told_.size(), 1u);
+
+  AskAboutReceived("HTTP/1.1 404 Not Found\n\n");
+  Answer(R"({"type":"web_request_answer","ask":2,)"
+         R"("status_line":"HTTP/1.1 200 OK","response_headers":)"
+         R"([["access-control-allow-origin","*"]]})");
+  EXPECT_EQ(told_.back(), "*");
+  EXPECT_THAT(sent_.back(), AllOf(HasSubstr(R"("event":"completed")"),
+                                  HasSubstr(R"("status_code":200)")));
+
+  sent_.clear();
+  network_headers_.reset();
+  environment_.RunUntilIdle();
+  EXPECT_THAT(sent_, IsEmpty());
+}
+
+TEST_F(ElectronWebRequestTest, APreflightTheAppRedirectsFails) {
+  Listen(R"("before_request","error_occurred")");
+
+  AskAsPreflight();
+  Answer(R"({"type":"web_request_answer","ask":1,)"
+         R"("redirect_url":"https://b.test/"})");
+
+  EXPECT_FALSE(network_headers_.is_connected());
+  EXPECT_THAT(sent_.back(), HasSubstr("net::ERR_FAILED"));
 }
 
 // The engine's certificate verifier, which gives each certificate `result` and

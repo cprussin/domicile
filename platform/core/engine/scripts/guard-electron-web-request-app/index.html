@@ -4,7 +4,8 @@
      webRequest listeners add a header to /echo's request, cancel /blocked,
      redirect /moved to /landed and add a header to /plain's response. /framed
      fetches /from-frame in a frame of its own, and says when it has. They
-     cancel /worker.js?blocked and the WebSocket to /blocked too. The
+     cancel /worker.js?blocked and the WebSocket to /blocked too, let the page
+     read /other at http://localhost/ and redirect /rerouted to /landed. The
      title says everything at once, as the desk may report only its last. -->
 <script>
   const answerOn = (port) =>
@@ -44,6 +45,14 @@
   const framed = new Promise((resolve) => {
     addEventListener("message", resolve, { once: true });
   });
+  const otherSite = new URL("/other", location.href);
+  otherSite.hostname = "localhost";
+  const other = fetch(otherSite, {
+    headers: { "x-page": "yes" },
+  }).then(
+    (response) => response.text(),
+    () => "failed",
+  );
   Promise.all([
     text("/echo"),
     fetch("/blocked").then(
@@ -66,6 +75,9 @@
       webSocket("/open"),
       fromWorker.then(({ socket }) => socket),
     ]).then((words) => words.join(" ")),
+    Promise.all([other, text("/rerouted"), text("/cookied")]).then((words) =>
+      words.slice(0, 2).join(" "),
+    ),
   ]).then(async (words) => {
     await framed;
     document.title = ["done", ...words].join("|");

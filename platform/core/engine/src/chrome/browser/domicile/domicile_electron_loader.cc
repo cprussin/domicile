@@ -31,9 +31,9 @@
 #include "chrome/browser/domicile/domicile_electron_page.h"
 #include "chrome/browser/domicile/domicile_electron_socket.h"
 #include "chrome/browser/domicile/domicile_electron_storage.h"
-#include "chrome/browser/domicile/domicile_electron_web_request.h"
 #include "components/domicile/browser/electron_app.h"
 #include "components/domicile/browser/electron_protocol.h"
+#include "components/domicile/browser/electron_web_request.h"
 #include "components/domicile/browser/electron_web_socket.h"
 #include "components/domicile/browser/waiting_bytes.h"
 #include "components/domicile/browser/web_view_guest.h"
@@ -548,6 +548,8 @@ class ElectronURLLoaderFactory final
       mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver,
       SessionNow session_now,
       mojo::PendingRemote<network::mojom::URLLoaderFactory> network,
+      mojo::PendingReceiver<network::mojom::TrustedURLLoaderHeaderClient>
+          headers,
       std::optional<std::string> window,
       ElectronFrame frame,
       bool main_frame,
@@ -559,6 +561,10 @@ class ElectronURLLoaderFactory final
         main_frame_(main_frame) {
     if (network) {
       network_.Bind(std::move(network));
+    }
+    if (headers) {
+      headers_ = base::MakeRefCounted<ElectronRequestHeaders>(
+          std::move(headers), session_now_, window_, frame_, main_frame_);
     }
   }
 
@@ -580,8 +586,8 @@ class ElectronURLLoaderFactory final
       mojo::PendingRemote<network::mojom::URLLoaderFactory> network;
       network_->Clone(network.InitWithNewPipeAndPassReceiver());
       StartElectronWebRequest(session, window_, frame_, main_frame_,
-                              std::move(network), request_id, options, request,
-                              std::move(loader), std::move(client),
+                              std::move(network), headers_, request_id, options,
+                              request, std::move(loader), std::move(client),
                               traffic_annotation);
     } else if (network_) {
       network_->CreateLoaderAndStart(std::move(loader), request_id, options,
@@ -601,6 +607,9 @@ class ElectronURLLoaderFactory final
 
   const SessionNow session_now_;
   mojo::Remote<network::mojom::URLLoaderFactory> network_;
+  // What `network_` asks about the headers of the requests webRequest's
+  // listeners hear. None in front of a download's loader.
+  scoped_refptr<ElectronRequestHeaders> headers_;
   // The desk window whose page loads through this, and its frame that does,
   // for webRequest's listeners: only what fronts the network has them.
   const std::optional<std::string> window_;
@@ -613,8 +622,9 @@ mojo::PendingRemote<network::mojom::URLLoaderFactory> MakeFactory(
   mojo::PendingRemote<network::mojom::URLLoaderFactory> remote;
   base::MakeSelfDeleting<ElectronURLLoaderFactory>(
       remote.InitWithNewPipeAndPassReceiver(), std::move(session_now),
-      mojo::PendingRemote<network::mojom::URLLoaderFactory>(), std::nullopt,
-      ElectronFrame(), /*main_frame=*/false);
+      mojo::PendingRemote<network::mojom::URLLoaderFactory>(),
+      mojo::PendingReceiver<network::mojom::TrustedURLLoaderHeaderClient>(),
+      std::nullopt, ElectronFrame(), /*main_frame=*/false);
   return remote;
 }
 
@@ -628,6 +638,15 @@ ElectronFrame FrameOf(content::RenderFrameHost& frame) {
 // page.
 bool IsMainFrame(content::RenderFrameHost& frame) {
   return frame.GetParentOrOuterDocument() == nullptr;
+}
+
+// The receiver for a new `*header_client`, when there may be one.
+mojo::PendingReceiver<network::mojom::TrustedURLLoaderHeaderClient> HeadersFor(
+    mojo::PendingRemote<network::mojom::TrustedURLLoaderHeaderClient>*
+        header_client) {
+  return header_client ? header_client->InitWithNewPipeAndPassReceiver()
+                       : mojo::PendingReceiver<
+                             network::mojom::TrustedURLLoaderHeaderClient>();
 }
 
 base::WeakPtr<ElectronSession> SessionOf(content::WebContents* contents) {
@@ -766,16 +785,20 @@ void AddElectronWorkerLoaderFactories(
   }
 }
 
-void ProxyElectronNetworkLoads(content::RenderFrameHost* frame,
-                               int render_process_id,
-                               network::URLLoaderFactoryBuilder& builder) {
+void ProxyElectronNetworkLoads(
+    content::RenderFrameHost* frame,
+    int render_process_id,
+    network::URLLoaderFactoryBuilder& builder,
+    mojo::PendingRemote<network::mojom::TrustedURLLoaderHeaderClient>*
+        header_client) {
   if (frame == nullptr) {
     // A worker's. A service worker's script, fetched before its process
     // starts, comes through ProxyElectronWorkerLoads instead.
     content::RenderProcessHost* process =
         content::RenderProcessHost::FromID(render_process_id);
     if (process != nullptr) {
-      ProxyElectronWorkerLoads(*process->GetStoragePartition(), builder);
+      ProxyElectronWorkerLoads(*process->GetStoragePartition(), builder,
+                               header_client);
     }
     return;
   }
@@ -791,12 +814,16 @@ void ProxyElectronNetworkLoads(content::RenderFrameHost* frame,
   auto [receiver, network] = builder.Append();
   base::MakeSelfDeleting<ElectronURLLoaderFactory>(
       std::move(receiver), Always(std::move(session)), std::move(network),
+      HeadersFor(header_client),
       guest ? std::optional(guest->window_id()) : std::nullopt, FrameOf(*frame),
       IsMainFrame(*frame));
 }
 
-void ProxyElectronWorkerLoads(content::StoragePartition& storage,
-                              network::URLLoaderFactoryBuilder& builder) {
+void ProxyElectronWorkerLoads(
+    content::StoragePartition& storage,
+    network::URLLoaderFactoryBuilder& builder,
+    mojo::PendingRemote<network::mojom::TrustedURLLoaderHeaderClient>*
+        header_client) {
   const std::optional<WebViewPartition> partition =
       ElectronPartitionOf(storage);
   if (!partition) {
@@ -809,7 +836,7 @@ void ProxyElectronWorkerLoads(content::StoragePartition& storage,
       std::move(receiver),
       base::BindRepeating(&ElectronSessionIn, *partition,
                           &ElectronSession::ListensForWebRequests),
-      std::move(network),
+      std::move(network), HeadersFor(header_client),
       /*window=*/std::nullopt, ElectronFrame(), /*main_frame=*/false);
 }
 

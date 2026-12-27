@@ -69,15 +69,24 @@ void AddElectronWorkerLoaderFactories(
 //
 // A shared or a service worker's loads have no `frame`: its session is the
 // one whose storage renderer process `render_process_id` has.
-void ProxyElectronNetworkLoads(content::RenderFrameHost* frame,
-                               int render_process_id,
-                               network::URLLoaderFactoryBuilder& builder);
+//
+// Binds `header_client`, WillCreateURLLoaderFactory's, when there is one: the
+// network then asks the app's webRequest listeners about its loads' headers.
+void ProxyElectronNetworkLoads(
+    content::RenderFrameHost* frame,
+    int render_process_id,
+    network::URLLoaderFactoryBuilder& builder,
+    mojo::PendingRemote<network::mojom::TrustedURLLoaderHeaderClient>*
+        header_client);
 
 // The same for loads of a worker in `storage`, when that is an app's
 // session's. A service worker's script, first fetched or checked for an
 // update, has no process either.
-void ProxyElectronWorkerLoads(content::StoragePartition& storage,
-                              network::URLLoaderFactoryBuilder& builder);
+void ProxyElectronWorkerLoads(
+    content::StoragePartition& storage,
+    network::URLLoaderFactoryBuilder& builder,
+    mojo::PendingRemote<network::mojom::TrustedURLLoaderHeaderClient>*
+        header_client);
 
 // Whether a WebSocket of `frame`, or of a dedicated worker it started, meets
 // its session's webRequest listeners: OpenElectronWebSocket then opens it.
