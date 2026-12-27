@@ -21,6 +21,8 @@
 #            to give, both come after a grant)
 #   denied   the app heard localhost's request, and localhost was denied
 #   notifies both pages may show notifications without asking, as in Electron
+#   captures the app was asked before each page captured one of its windows by
+#            name, which no picker shows: 127.0.0.1 got it, localhost didn't
 #
 # Geolocation, as the one kind a page here asks for without a click. No
 # control run: the grant and the denial are each other's control.
@@ -181,7 +183,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 reader = connection.makefile("r", encoding="utf-8")
 
@@ -194,35 +196,39 @@ other = "http://localhost:%d" % server.server_address[1]
 send({"type": "open_window", "window": 1, "url": origin + "/index.html"})
 
 def page_says():
-    """How the page ended its request ("error 1" when denied), and its
-    Notification.permission."""
+    """How the page ended its request ("error 1" when denied), its
+    Notification.permission, and how its window's capture ended."""
     done = hear_until(lambda e: e.get("type") == "title_changed" and
                       e.get("window") == 1 and
                       e.get("title", "").startswith("done|"))
     if done is None:
-        return "", ""
+        return "", "", ""
     # So the next page's title is not this one's.
     heard.remove(done)
-    _, ended, notifies = done["title"].split("|")
-    return ended, notifies
+    return done["title"].split("|")[1:]
 
-first, first_notifies = page_says()
+first, first_notifies, first_capture = page_says()
 send({"type": "load_url", "window": 1, "url": other + "/index.html"})
-second, second_notifies = page_says()
+second, second_notifies, second_capture = page_says()
 
-def asked(url):
+print("captures: %s, %s" % (first_capture, second_capture), flush=True)
+
+def asked(url, permission="geolocation"):
     return any(e.get("type") == "permission_request" and
-               e.get("permission") == "geolocation" and
+               e.get("permission") == permission and
+               "media_types" not in e and
                e.get("window") == 1 and e.get("session") == "" and
                e.get("requesting_url") == url + "/"
                for e in heard)
 
-print("measured: %d %d %d %d %d" % (
+print("measured: %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     asked(origin),
     first not in ("", "error 1"),
     asked(other) and second == "error 1",
-    first_notifies == "granted" and second_notifies == "granted"),
+    first_notifies == "granted" and second_notifies == "granted",
+    asked(origin, "media") and first_capture == "captured" and
+    asked(other, "media") and second_capture == "NotAllowedError"),
     flush=True)
 server.shutdown()
 PY
@@ -230,17 +236,18 @@ PY
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (ready asked granted denied notifies)"
+echo "  (ready asked granted denied notifies captures)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-permissions-guard.sh`
 # runs this block directly. MEASURED is "<ready> <asked> <granted>
-# <denied> <notifies>".
+# <denied> <notifies> <captures>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1")
+"1 1 1 1 1 1")
   PASSED="the app's permission request handler answered its page's \\
-requests, granting one and denying the other, and its pages may notify"
+requests, granting one and denying the other, its pages may notify, and \
+they capture one of its windows only as it says"
   ;;
 "0 "*)
   FAILURE="the Electron socket did not take the app's hello -- \\
@@ -261,10 +268,16 @@ ElectronPermissionPrompt::Decide must Accept"
 HEARD IT: ElectronPermissionPrompt::Decide \\
 must Deny, and ElectronPermissionFor must name geolocation"
   ;;
-"1 1 1 1 0")
+"1 1 1 1 0 "*)
   FAILURE="an Electron page may not notify: AttachPermissionPrompts must \\
 set_may_notify, and PermissionManager must ask MayNotify before \\
 IsPermissionBlockedInPartition (patch 0400)"
+  ;;
+"1 1 1 1 1 0")
+  FAILURE="A PAGE CAPTURED ONE OF THE APP'S WINDOWS WITHOUT THE APP'S WORD, or \
+not with it (the app's log says how each ended): \
+WebViewGuest::RequestMediaAccessPermission must ask MediaAccess::MayCaptureScreen \
+before any screen capture"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"

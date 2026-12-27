@@ -331,6 +331,14 @@ class MediaAccess {
                      const url::Origin& origin,
                      blink::mojom::MediaStreamType type) = 0;
 
+  // Whether `origin`, a page of `contents`, may capture a screen or a window,
+  // before the user is asked which. An Electron app's permission request
+  // handler says, as in Electron; any other page may.
+  virtual void MayCaptureScreen(
+      content::WebContents& contents,
+      const url::Origin& origin,
+      base::OnceCallback<void(bool allowed)> answered) = 0;
+
   // Runs `listed` once the cameras and microphones are listed, at once if
   // they are. Nothing lists them before the first ask, as listing starts an
   // audio service that then stays up.
@@ -1348,8 +1356,9 @@ class WebViewGuest : public mojom::WebViewGuest,
   // `preferCurrentTab`, asks the desktop's ScreenCast portal, in a picker the
   // shell draws, and is answered once the user picks or cancels (see
   // ScreenChoice). Chrome's own screen picker is a dialog the shell cannot
-  // place. Other capture, such as an extension's `chrome.tabCapture`, is
-  // refused as content's default does.
+  // place. An Electron app's permission request handler is asked first. Other
+  // capture, such as an extension's `chrome.tabCapture`, is refused as
+  // content's default does.
   void RequestMediaAccessPermission(
       content::WebContents* web_contents,
       const content::MediaStreamRequest& request,
@@ -1693,6 +1702,10 @@ class WebViewGuest : public mojom::WebViewGuest,
   // same host changes it (HostZoomMap is per host), or on navigation to a
   // differently zoomed site.
   void ReportZoom();
+  // Answers a page's screen or window capture its app, if it has one, allows.
+  void CaptureScreen(content::WebContents& web_contents,
+                     const content::MediaStreamRequest& request,
+                     content::MediaResponseCallback callback);
   // The browser window a desktop getUserMedia() `request` names for
   // capture without the picker, if it names one (see FindWindowSourcesWith).
   std::optional<std::string> NamedWindowSource(

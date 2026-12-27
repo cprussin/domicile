@@ -169,9 +169,10 @@ export const createPermissions = (
       // Electron gives a request no page made a null webContents.
       handler(webContents ?? null, incoming.permission, callback, {
         requestingUrl: incoming.requesting_url,
-        ...(incoming.media_types === undefined
-          ? {}
-          : { mediaTypes: incoming.media_types }),
+        // A screen or window capture has none of media's kinds.
+        ...(incoming.permission === "media"
+          ? { mediaTypes: incoming.media_types ?? [] }
+          : {}),
       });
     } catch (error) {
       // As in Electron, the throw is the app's to see; nothing is granted.

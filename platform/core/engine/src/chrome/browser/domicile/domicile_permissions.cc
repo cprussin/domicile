@@ -358,6 +358,26 @@ class ChromeMediaAccess : public MediaAccess {
         ->CheckMediaAccessPermission(&frame, origin, type);
   }
 
+  void MayCaptureScreen(
+      content::WebContents& contents,
+      const url::Origin& origin,
+      base::OnceCallback<void(bool allowed)> answered) override {
+    const base::WeakPtr<ElectronSession> session =
+        ElectronPage::SessionOf(contents);
+    WebViewGuest* guest = WebViewGuest::FromWebContents(&contents);
+    if (!session || !session->HandlesPermissions() || !guest) {
+      std::move(answered).Run(true);
+      return;
+    }
+    // As Electron names it: "media" with no kinds.
+    session->AskPermission(guest->window_id(),
+                           ElectronPermissionDetails{
+                               .permission = "media",
+                               .requesting_url = origin.GetURL(),
+                           },
+                           std::move(answered));
+  }
+
   void WhenDevicesListed(base::OnceClosure listed) override {
     WhenMediaDevicesListed(std::move(listed));
   }

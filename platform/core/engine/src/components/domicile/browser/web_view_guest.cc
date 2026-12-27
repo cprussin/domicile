@@ -3837,66 +3837,44 @@ bool PickedByExtension(content::WebContents& page,
 
 }  // namespace
 
+namespace {
+
+// Whether the page that asked for `request`'s capture is still there.
+bool StillAsks(const content::MediaStreamRequest& request) {
+  const content::RenderFrameHost* frame = content::RenderFrameHost::FromID(
+      request.render_process_id, request.render_frame_id);
+  return frame && frame->IsActive() &&
+         frame->GetLastCommittedOrigin() == request.url_origin;
+}
+
+}  // namespace
+
 void WebViewGuest::RequestMediaAccessPermission(
     content::WebContents* web_contents,
     const content::MediaStreamRequest& request,
     content::MediaResponseCallback callback) {
-  if (const std::optional<std::string> named = NamedWindowSource(request)) {
-    // The page's app named one of its own windows: it is captured as a tab,
-    // as a browser window picked in the desktop's picker is.
-    const bool audio = WantsScreenSound(request.audio_type);
-    blink::mojom::StreamDevicesSetPtr tab = BrowserWindowTab(
-        web_contents->GetWeakPtr(), request.url_origin, audio,
-        request.suppress_local_audio_playback, *named);
-    if (tab) {
-      std::unique_ptr<content::MediaStreamUI> share = ShareOf(*tab);
-      std::move(callback).Run(
-          *AsRequested(request.video_type, request.audio_type, std::move(tab)),
-          blink::mojom::MediaStreamRequestResult::OK, std::move(share));
-    } else {
-      std::move(callback).Run(
-          blink::mojom::StreamDevicesSet(),
-          blink::mojom::MediaStreamRequestResult::INVALID_STATE,
-          /*ui=*/nullptr);
-    }
-    return;
-  }
   if (IsScreenCapture(request.video_type)) {
-    if (!MayAskForScreen(
-            request.video_type,
-            /*is_electron_app=*/!window_source_finding_.is_null(),
-            [&] { return PickedByExtension(*web_contents, request); })) {
-      LOG(WARNING) << "domicile: a <webview>'s page asked to capture the "
-                      "screen as only an Electron app may; it is refused.";
-      std::move(callback).Run(
-          blink::mojom::StreamDevicesSet(),
-          blink::mojom::MediaStreamRequestResult::PERMISSION_DENIED,
-          /*ui=*/nullptr);
-      return;
-    }
-    const int choice = next_screen_choice_++;
-    const bool audio = WantsScreenSound(request.audio_type);
-    // Unretained: the guest owns the choice, which answers only while alive.
-    screen_choices_[choice] = std::make_unique<ScreenChoice>(
-        MakePortalPicker(), audio, base::BindOnce(&AskWhatThePortalPicked),
-        base::BindOnce(&PickedBrowserWindowTab, web_contents->GetWeakPtr(),
-                       request.url_origin, audio,
-                       request.suppress_local_audio_playback),
+    Media().MayCaptureScreen(
+        *web_contents, request.url_origin,
         base::BindOnce(
-            [](WebViewGuest* guest, int choice,
-               blink::mojom::MediaStreamType video,
-               blink::mojom::MediaStreamType audio,
-               content::MediaResponseCallback callback,
-               blink::mojom::StreamDevicesSetPtr devices,
-               blink::mojom::MediaStreamRequestResult result) {
-              guest->screen_choices_.erase(choice);
-              std::unique_ptr<content::MediaStreamUI> share = ShareOf(*devices);
+            [](base::WeakPtr<WebViewGuest> guest,
+               base::WeakPtr<content::WebContents> web_contents,
+               const content::MediaStreamRequest& request,
+               content::MediaResponseCallback callback, bool allowed) {
+              // The app may take its time: a page that left meanwhile has no
+              // capture to be asked about.
+              if (allowed && guest && web_contents && StillAsks(request)) {
+                guest->CaptureScreen(*web_contents, request,
+                                     std::move(callback));
+                return;
+              }
               std::move(callback).Run(
-                  *AsRequested(video, audio, std::move(devices)), result,
-                  std::move(share));
+                  blink::mojom::StreamDevicesSet(),
+                  blink::mojom::MediaStreamRequestResult::PERMISSION_DENIED,
+                  /*ui=*/nullptr);
             },
-            base::Unretained(this), choice, request.video_type,
-            request.audio_type, std::move(callback)));
+            GetWeakPtr(), web_contents->GetWeakPtr(), request,
+            std::move(callback)));
     return;
   }
   if (!IsDeviceCapture(request.audio_type, request.video_type)) {
@@ -3923,6 +3901,66 @@ void WebViewGuest::RequestMediaAccessPermission(
           },
           GetWeakPtr(), given_captures_.page(), request.url_origin,
           std::move(callback)));
+}
+
+void WebViewGuest::CaptureScreen(content::WebContents& web_contents,
+                                 const content::MediaStreamRequest& request,
+                                 content::MediaResponseCallback callback) {
+  if (const std::optional<std::string> named = NamedWindowSource(request)) {
+    // The page's app named one of its own windows: it is captured as a tab,
+    // as a browser window picked in the desktop's picker is.
+    const bool audio = WantsScreenSound(request.audio_type);
+    blink::mojom::StreamDevicesSetPtr tab =
+        BrowserWindowTab(web_contents.GetWeakPtr(), request.url_origin, audio,
+                         request.suppress_local_audio_playback, *named);
+    if (tab) {
+      std::unique_ptr<content::MediaStreamUI> share = ShareOf(*tab);
+      std::move(callback).Run(
+          *AsRequested(request.video_type, request.audio_type, std::move(tab)),
+          blink::mojom::MediaStreamRequestResult::OK, std::move(share));
+    } else {
+      std::move(callback).Run(
+          blink::mojom::StreamDevicesSet(),
+          blink::mojom::MediaStreamRequestResult::INVALID_STATE,
+          /*ui=*/nullptr);
+    }
+    return;
+  }
+  if (!MayAskForScreen(
+          request.video_type,
+          /*is_electron_app=*/!window_source_finding_.is_null(),
+          [&] { return PickedByExtension(web_contents, request); })) {
+    LOG(WARNING) << "domicile: a <webview>'s page asked to capture the "
+                    "screen as only an Electron app may; it is refused.";
+    std::move(callback).Run(
+        blink::mojom::StreamDevicesSet(),
+        blink::mojom::MediaStreamRequestResult::PERMISSION_DENIED,
+        /*ui=*/nullptr);
+    return;
+  }
+  const int choice = next_screen_choice_++;
+  const bool audio = WantsScreenSound(request.audio_type);
+  // Unretained: the guest owns the choice, which answers only while alive.
+  screen_choices_[choice] = std::make_unique<ScreenChoice>(
+      MakePortalPicker(), audio, base::BindOnce(&AskWhatThePortalPicked),
+      base::BindOnce(&PickedBrowserWindowTab, web_contents.GetWeakPtr(),
+                     request.url_origin, audio,
+                     request.suppress_local_audio_playback),
+      base::BindOnce(
+          [](WebViewGuest* guest, int choice,
+             blink::mojom::MediaStreamType video,
+             blink::mojom::MediaStreamType audio,
+             content::MediaResponseCallback callback,
+             blink::mojom::StreamDevicesSetPtr devices,
+             blink::mojom::MediaStreamRequestResult result) {
+            guest->screen_choices_.erase(choice);
+            std::unique_ptr<content::MediaStreamUI> share = ShareOf(*devices);
+            std::move(callback).Run(
+                *AsRequested(video, audio, std::move(devices)), result,
+                std::move(share));
+          },
+          base::Unretained(this), choice, request.video_type,
+          request.audio_type, std::move(callback)));
 }
 
 std::optional<std::string> WebViewGuest::NamedWindowSource(

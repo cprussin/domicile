@@ -74,6 +74,9 @@ describe(createPermissions, () => {
       }),
     );
 
+    // A screen or window capture, which Electron names so.
+    permissions.hear(incoming({ ask: 5, permission: "media" }));
+
     expect(heard).toEqual([
       [{ id: 1 }, "notifications", { requestingUrl: "https://a.test/" }],
       [
@@ -81,10 +84,16 @@ describe(createPermissions, () => {
         "media",
         { mediaTypes: ["video", "audio"], requestingUrl: "https://a.test/" },
       ],
+      [
+        { id: 1 },
+        "media",
+        { mediaTypes: [], requestingUrl: "https://a.test/" },
+      ],
     ]);
     expect(sent).toEqual([
       { ask: 3, granted: false, type: "permission_answer" },
       { ask: 4, granted: true, type: "permission_answer" },
+      { ask: 5, granted: true, type: "permission_answer" },
     ]);
   });
 

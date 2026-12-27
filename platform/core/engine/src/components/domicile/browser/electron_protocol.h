@@ -1261,7 +1261,7 @@ struct ElectronPermissionDetails {
   std::string permission;
   // The origin that asked.
   GURL requesting_url;
-  // "media"'s kinds: "video", "audio".
+  // "media"'s kinds: "video", "audio". None for a screen or window capture.
   std::vector<std::string> media_types;
 
   friend bool operator==(const ElectronPermissionDetails&,

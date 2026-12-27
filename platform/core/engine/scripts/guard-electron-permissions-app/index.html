@@ -4,16 +4,29 @@
      http://localhost/: two origins, so each asks for its location anew.
      Says how the request ended: "error 1" is PERMISSION_DENIED; anything
      else (a position, or no position to give) came after a grant. Then
-     whether it may notify. The title says everything at once, as the desk may
+     whether it may notify, and how a capture of its own window ended:
+     "captured", or the error's name. The title says everything at once, as the desk may
      report only its last. -->
 <script>
+  const finish = async (ended) => {
+    let capture = "captured";
+    try {
+      await navigator.mediaDevices.getUserMedia({
+        video: {
+          mandatory: {
+            chromeMediaSource: "desktop",
+            chromeMediaSourceId: "window:1:0",
+          },
+        },
+      });
+    } catch (error) {
+      capture = error.name;
+    }
+    document.title = `done|${ended}|${Notification.permission}|${capture}`;
+  };
   navigator.geolocation.getCurrentPosition(
-    () => {
-      document.title = `done|position|${Notification.permission}`;
-    },
-    (error) => {
-      document.title = `done|error ${error.code}|${Notification.permission}`;
-    },
+    () => finish("position"),
+    (error) => finish(`error ${error.code}`),
     { timeout: 5000 },
   );
 </script>

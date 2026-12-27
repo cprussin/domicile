@@ -56,25 +56,29 @@ says() { # $1 MEASURED, $2 what the sentence must contain
   esac
 }
 
-# MEASURED is "<ready> <asked> <granted> <denied> <notifies>".
+# MEASURED is "<ready> <asked> <granted> <denied> <notifies> <captures>".
 echo "the claim — an app's permission request handler answers its pages"
 expect "the handler answering both requests is the pass" "pass" \
-  "$(verdict "1 1 1 1 1")"
-expect "no hello is a failure" "fail" "$(verdict "0 0 0 0 0")"
+  "$(verdict "1 1 1 1 1 1")"
+expect "no hello is a failure" "fail" "$(verdict "0 0 0 0 0 0")"
 expect "and points at the socket's guard" "yes" \
-  "$(says "0 0 0 0 0" "guard-electron-socket.sh")"
-expect "an app never asked is a failure" "fail" "$(verdict "1 0 0 0 1")"
+  "$(says "0 0 0 0 0 0" "guard-electron-socket.sh")"
+expect "an app never asked is a failure" "fail" "$(verdict "1 0 0 0 1 0")"
 expect "and names where the prompt is chosen" "yes" \
-  "$(says "1 0 0 0 1" "MakePrompt")"
+  "$(says "1 0 0 0 1 0" "MakePrompt")"
 expect "a grant the page never got is a failure" "fail" \
-  "$(verdict "1 1 0 1 1")"
-expect "and names the accept" "yes" "$(says "1 1 0 1 1" "Accept")"
+  "$(verdict "1 1 0 1 1 1")"
+expect "and names the accept" "yes" "$(says "1 1 0 1 1 1" "Accept")"
 expect "a page that got what the app denied is a failure" "fail" \
-  "$(verdict "1 1 1 0 1")"
-expect "and names the deny" "yes" "$(says "1 1 1 0 1" "Deny")"
+  "$(verdict "1 1 1 0 1 1")"
+expect "and names the deny" "yes" "$(says "1 1 1 0 1 1" "Deny")"
 expect "a page that may not notify is a failure" "fail" \
-  "$(verdict "1 1 1 1 0")"
-expect "and names what grants it" "yes" "$(says "1 1 1 1 0" "MayNotify")"
+  "$(verdict "1 1 1 1 0 1")"
+expect "and names what grants it" "yes" "$(says "1 1 1 1 0 1" "MayNotify")"
+expect "a window captured without the app's word is a failure" "fail" \
+  "$(verdict "1 1 1 1 1 0")"
+expect "and names what asks first" "yes" \
+  "$(says "1 1 1 1 1 0" "MayCaptureScreen")"
 expect "an empty measurement is a failure" "fail" "$(verdict "")"
 
 [ "$FAILED" -eq 0 ] && echo "all ok"
