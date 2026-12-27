@@ -8,6 +8,7 @@ import { apart, throwApart } from "./apart.ts";
 import "./zod-without-eval.ts";
 
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
 import { access, mkdir, readFile, stat } from "node:fs/promises";
 import { homedir, tmpdir, userInfo } from "node:os";
@@ -27,7 +28,7 @@ import { followDesktopUpdates } from "./desktop-updates.ts";
 import { createApp } from "./electron/app.ts";
 import { createAutoUpdater } from "./electron/auto-updater.ts";
 import { createBrowserWindow } from "./electron/browser-window.ts";
-import { createCertificateChecks } from "./electron/certificate-checks.ts";
+import { answerCertificateCheck } from "./electron/certificates.ts";
 import { ClipboardItem, createClipboard } from "./electron/clipboard.ts";
 import type { InstanceType } from "./electron/complete.ts";
 import { completeElectron, completeInstances } from "./electron/complete.ts";
@@ -54,7 +55,8 @@ import { nativeImage } from "./electron/native-image.ts";
 import type { Appearance } from "./electron/native-theme.ts";
 import { createNativeTheme } from "./electron/native-theme.ts";
 import { createNet } from "./electron/net.ts";
-import type { Network } from "./electron/network.ts";
+import type { AppNetwork } from "./electron/network.ts";
+import { createSessionNetworks } from "./electron/network.ts";
 import { createNotification, readOnLook } from "./electron/notification.ts";
 import { createPermissions } from "./electron/permissions.ts";
 import type { DesktopStatus } from "./electron/power.ts";
@@ -72,6 +74,7 @@ import { createScreen } from "./electron/screen.ts";
 import {
   createSessions,
   learnStoragePath,
+  networkOf,
   sessionPartition,
 } from "./electron/session.ts";
 import { createSessionCalls } from "./electron/session-calls.ts";
@@ -142,7 +145,7 @@ export type PreparedApp = {
  */
 export const prepareApp = async (
   [resources, ...args]: string[],
-  network: Network,
+  network: AppNetwork,
 ): Promise<PreparedApp> => {
   if (resources === undefined) {
     throw new Error("usage: electron-host <resources directory> [arguments…]");
@@ -234,7 +237,18 @@ export const prepareApp = async (
       }),
     });
     const { ipcMain, ...ipc } = createIpcMain();
-    const protocols = createProtocols(engine.send, network, warn);
+    const networkFor = createSessionNetworks(
+      network,
+      (partition, url) => sessionCalls.resolveProxy(partition, url),
+      (session) => {
+        engine.send({
+          handle: true,
+          session,
+          type: "certificate_check_handler",
+        });
+      },
+    );
+    const protocols = createProtocols(engine.send, networkFor, warn);
     engine.events.on("protocol", (request) => {
       void protocols.answer(request);
     });
@@ -244,8 +258,6 @@ export const prepareApp = async (
       webContentsOf(window),
     );
     engine.events.on("webRequest", webRequests.hear);
-    const certificateChecks = createCertificateChecks(engine.send);
-    engine.events.on("certificateCheck", certificateChecks.hear);
     /** The frame of a page the engine names, or null once the page is gone. */
     const frameOf = ({
       frame,
@@ -271,6 +283,16 @@ export const prepareApp = async (
     hooks.userAgentFallback = { ...userAgentFallback };
     const sessionCalls = createSessionCalls(engine.send, userAgentFallback.get);
     engine.events.on("sessionResult", sessionCalls.hear);
+    // A session of the engine's with no pages, which no app can name, keeps
+    // the proxy of the requests no session makes.
+    hooks.proxied = sessionCalls.forSession(`app-proxy ${randomUUID()}`);
+    engine.events.on("certificateCheck", (check) => {
+      answerCertificateCheck(
+        networkFor(check.session).checks,
+        check,
+        engine.send,
+      );
+    });
     engine.events.on("cookieChanged", sessionCalls.heardCookie);
     const permissions = createPermissions(
       engine.send,
@@ -315,8 +337,7 @@ export const prepareApp = async (
           }),
         );
       },
-      network,
-      certificateChecks,
+      networkFor,
       displayMedia,
       devicePermissions,
     );
@@ -446,7 +467,7 @@ export const prepareApp = async (
           menu as Parameters<typeof Menu.setApplicationMenu>[0],
         ),
     };
-    const WebSocket = createWebSocket(session, network);
+    const WebSocket = createWebSocket(session, networkOf);
     const electron: Record<string, unknown> = {
       app,
       autoUpdater: createAutoUpdater(),
@@ -494,7 +515,7 @@ export const prepareApp = async (
       }),
       nativeImage,
       nativeTheme,
-      net: createNet(network, WebSocket, session),
+      net: createNet(networkOf, WebSocket, session),
       netLog: createNetLog(),
       powerMonitor: createPowerMonitor(
         desktopState.statuses,
@@ -539,7 +560,11 @@ export const prepareApp = async (
         menus: { click, model },
         name: app.getName,
       }),
-      utilityProcess: createUtilityProcess(mirror, appEvents.childProcessGone),
+      utilityProcess: createUtilityProcess(
+        mirror,
+        appEvents.childProcessGone,
+        (url) => app.resolveProxy(url),
+      ),
       View,
       WebContentsView,
       WebSocket,

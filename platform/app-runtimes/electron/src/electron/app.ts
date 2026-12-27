@@ -12,7 +12,8 @@ import type { AboutPanel } from "./about.ts";
 import { aboutBox } from "./about.ts";
 import type { MessageBoxOptions } from "./message-boxes.ts";
 import { nativeImage } from "./native-image.ts";
-import { setAppProxy } from "./proxy.ts";
+import type { ProxyConfig } from "./proxy.ts";
+import type { SessionCalls } from "./session-calls.ts";
 import type { SecondInstance } from "./single-instance.ts";
 import { createSingleInstanceLock } from "./single-instance.ts";
 import { uiLocale } from "./ui-locale.ts";
@@ -56,6 +57,8 @@ export type AppHooks = {
     renamed: () => void;
     set: (agent: string) => void;
   };
+  /** What keeps `app.setProxy`'s proxies. */
+  proxied?: Pick<SessionCalls, "resolveProxy" | "setProxy">;
 };
 
 /** The folders Electron makes as an app asks for them: Signal lists the first. */
@@ -412,10 +415,28 @@ export class ElectronApp extends EventEmitter {
     this.#relaunchWith = options.args ?? process.argv.slice(1);
   };
 
-  /** Every connection goes direct: the engine doesn't take a proxy from the app. */
-  readonly resolveProxy = async (_url: string) => "DIRECT";
+  /** The proxies a request no session makes goes by: a utility process's. */
+  readonly resolveProxy = async (url = "") =>
+    await this.#proxied().resolveProxy(url);
 
-  readonly setProxy = setAppProxy;
+  readonly setProxy = async (config?: ProxyConfig) => {
+    if (this.#isReady) {
+      await this.#proxied().setProxy(config);
+    } else {
+      // Electron's words.
+      throw new Error("app.setProxy() can only be called after app is ready.");
+    }
+  };
+
+  readonly #proxied = () => {
+    if (this.hooks.proxied === undefined) {
+      throw new Error(
+        "the app's main hasn't started, so it has no proxies yet",
+      );
+    } else {
+      return this.hooks.proxied;
+    }
+  };
 
   readonly setAboutPanelOptions = (options: AboutPanel) => {
     this.#aboutPanel = { ...options };

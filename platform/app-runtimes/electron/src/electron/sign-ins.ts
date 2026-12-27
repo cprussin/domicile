@@ -9,6 +9,7 @@ import type { EventEmitter } from "node:events";
 import type { z } from "zod";
 import type { electronEventSchema } from "../engine-wire-schemas.ts";
 import type { ElectronRequest } from "../engine-wire-types.ts";
+import { nested } from "./certificates.ts";
 
 /** Electron's `CertificatePrincipal`. */
 export type CertificatePrincipal = {
@@ -55,25 +56,6 @@ export type SignInMessage = Extract<
       | "client_certificate_answer";
   }
 >;
-
-type WireCertificate = Extract<
-  IncomingSignIn,
-  { type: "certificate_error" }
->["chain"][number];
-
-/** A chain the engine sends, leaf first, as Electron's nested Certificate. */
-export const certificateOf = (
-  chain: readonly WireCertificate[],
-): Certificate => {
-  const [leaf, ...issuers] = chain;
-  if (leaf === undefined) {
-    throw new Error("the engine sent a certificate chain with no certificate");
-  } else {
-    return issuers.length === 0
-      ? leaf
-      : { ...leaf, issuerCert: certificateOf(issuers) };
-  }
-};
 
 /**
  * The questions of an app's pages' connections. `send` answers the engine,
@@ -167,7 +149,7 @@ export const createSignIns = (
           [
             incoming.url,
             incoming.error,
-            certificateOf(incoming.chain),
+            nested(incoming.chain),
             (isTrusted: boolean) => {
               // Any value an app's JavaScript gives, as Electron reads it.
               answer(Boolean(isTrusted));
@@ -182,7 +164,7 @@ export const createSignIns = (
         break;
       }
       case "select_client_certificate": {
-        const offered = incoming.chains.map(certificateOf);
+        const offered = incoming.chains.map(nested);
         const answer = (certificate: number | undefined) => {
           once.answer({
             ask: incoming.ask,

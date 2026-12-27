@@ -10,7 +10,7 @@ import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 import type { z } from "zod";
 import { apart, throwApart } from "./apart.ts";
-import type { IncomingCertificateCheck } from "./electron/certificate-checks.ts";
+import type { IncomingCertificateCheck } from "./electron/certificates.ts";
 import type {
   IncomingDeviceChange,
   IncomingDeviceRequest,

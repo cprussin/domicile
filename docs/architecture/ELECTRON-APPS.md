@@ -881,13 +881,15 @@ over it, in a shadow root too, and in no other page.
   accepts it (0), leaves it to the engine (-3) or fails the connection, with
   a certificate's net error as itself and any other as `ERR_FAILED`. The
   engine puts this in front of the verifier of each Electron session's network
-  (patch 0433), and forgets earlier answers when a check is set or taken away.
-  A check that throws, answers with no integer or whose app goes before it
-  answers refuses the certificate. With two of an app running, the first one's
-  check is the one asked
-  ([`electron_cert_verifier.h`](../../platform/core/engine/src/components/domicile/browser/electron_cert_verifier.h),
-  `src/electron/certificate-checks.ts`). Not yet: the app's own requests
-  (`net`, `session.fetch`, `WebSocket`) keep Node's check and don't ask it.
+  (patch 0433). With two of an app running, the first one's check is the one
+  asked
+  ([`electron_cert_verifier.h`](../../platform/core/engine/src/components/domicile/browser/electron_cert_verifier.h)).
+  The app's own requests (`net`, `session.fetch`, `WebSocket`) ask it too:
+  they connect by themselves once it is set, and send nothing until it has
+  answered (`through` in `host-hand-offs.ts`). The host keeps each answer for
+  its certificate and host for half an hour, whatever check is set next, as
+  Chromium does (`src/electron/certificates.ts`). One that throws or never
+  answers leaves its connection waiting, as in Electron.
   A `ClientRequest`'s `login` is the host's own: a 401 its listeners answer
   is sent again with Basic credentials.
 - **The session's network and storage** (more session calls):
@@ -928,6 +930,13 @@ over it, in a shadow root too, and in no other page.
   protocol's answer) reach any address, so they go out with the `fetch` and
   `WebSocket` of the app's realm, which `host-hand-offs.ts` hands the host as
   it starts. The host's own reach only its policy's `fetched` endpoints.
+- **The proxies they go by**: the engine resolves each URL for the session, or
+  for `app` in a utility process, and the host picks from its list and
+  connects itself (`src/electron/proxy-servers.ts`, `through` in `host-hand-offs.ts`):
+  HTTP and HTTPS proxies, SOCKS 4 and 5. As in Electron, plain HTTP is sent to
+  an HTTP proxy whole and the rest through a tunnel, one that can't be reached
+  is left for five minutes for the next, and one that asks who it is asks the
+  `ClientRequest`'s `login`, once for the session. Only Basic sign-ins.
 - **`WebSocket`** (and `net.WebSocket`) is the app's, with Electron's options:
   the handshake's headers and origin and, with `useSessionCookies`, the
   session's cookies (`src/electron/web-socket.ts`). Cookies the handshake's
@@ -940,9 +949,9 @@ over it, in a shadow root too, and in no other page.
   restarts with no app running starts on the engine's own. `ElectronProxy`
   ([`electron_proxy.h`](../../platform/core/engine/src/components/domicile/browser/electron_proxy.h))
   stands between the engine's settings and the partition's network, so no other
-  app or browser window sees it. The app's own requests go out through Node.js
-  and don't use it yet, and `app.setProxy`, for a utility process's `net`,
-  rejects for a config that names a proxy.
+  app or browser window sees it. `app.setProxy`, for a utility process's `net`,
+  sets that of a session with no pages, whose name the host makes up as it
+  starts, and `app.resolveProxy` asks it.
 - **`setSSLConfig`** takes what the engine already does, TLS 1.2 and up with
   its own ciphers, and throws on a narrower choice: the profile's SSL settings
   reach each partition's network.

@@ -55,6 +55,11 @@ export const answerAsDefault = (request: {
         type: "session_result",
       },
     ];
+  } else if (
+    request.type === "session_call" &&
+    request.method === "resolve_proxy"
+  ) {
+    return [{ call: request.call, result: "DIRECT", type: "session_result" }];
   } else if (request.type === "close_window") {
     return [{ type: "window_closed", window: request.window }];
   } else {

@@ -306,6 +306,10 @@ export const createSessionCalls = (
     return emitter;
   };
 
+  /** The proxies a request of `session` to `url` goes by, first to last. */
+  const resolveProxy = async (session: string, url: string) =>
+    z.string().parse(await call(session, { method: "resolve_proxy", url }));
+
   const forSession = (session: string): SessionCalls => {
     let userAgent: string | undefined;
     return {
@@ -437,8 +441,7 @@ export const createSessionCalls = (
             method: "resolve_host",
           }),
         ),
-      resolveProxy: async (url) =>
-        z.string().parse(await call(session, { method: "resolve_proxy", url })),
+      resolveProxy: (url) => resolveProxy(session, url),
       setCodeCachePath: (path) => {
         if (!isAbsolute(path)) {
           // Electron's own words.
@@ -501,7 +504,7 @@ export const createSessionCalls = (
     emitter.emit("changed", {}, change.cookie, change.cause, change.removed);
   };
 
-  return { forSession, hear, heardCookie };
+  return { forSession, hear, heardCookie, resolveProxy };
 };
 
 /**

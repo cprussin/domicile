@@ -84,12 +84,26 @@ describe(createApp, () => {
     expect(renamed).toBe(1);
   });
 
-  it("refuses a proxy it would not use", async () => {
-    const { app } = make();
+  it("sets the proxy of its utility processes once ready, and resolves it", async () => {
+    const { app, hooks, markReady } = make();
+    const set: unknown[] = [];
+    hooks.proxied = {
+      resolveProxy: (url) => Promise.resolve(`PROXY for ${url}`),
+      setProxy: (config) => {
+        set.push(config);
+        return Promise.resolve();
+      },
+    };
 
-    await expect(app.setProxy({ mode: "direct" })).resolves.toBeUndefined();
-    await expect(app.setProxy({ proxyRules: "a.test:8080" })).rejects.toThrow(
-      "takes no proxy",
+    await expect(app.setProxy({ mode: "direct" })).rejects.toThrow(
+      "app.setProxy() can only be called after app is ready.",
+    );
+    markReady();
+    await app.setProxy({ proxyRules: "a.test:8080" });
+
+    expect(set).toEqual([{ proxyRules: "a.test:8080" }]);
+    expect(await app.resolveProxy("http://b.test/")).toBe(
+      "PROXY for http://b.test/",
     );
   });
 

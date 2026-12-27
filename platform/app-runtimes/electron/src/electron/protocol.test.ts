@@ -12,7 +12,7 @@ const setUp = () => {
   const warned: string[] = [];
   const protocols = createProtocols(
     (request) => sent.push(request),
-    NETWORK,
+    () => NETWORK,
     (why) => warned.push(why),
   );
   return { protocols, sent, warned };
@@ -209,7 +209,10 @@ describe(createProtocols, () => {
     const folder = await mkdtemp(`${tmpdir()}/protocol-`);
     await Bun.write(`${folder}/main.js`, "export {};");
     protocols.forSession("").handle("app", async () => {
-      const fetched = await fetchWithFiles(NETWORK, `file://${folder}/main.js`);
+      const fetched = await fetchWithFiles(
+        NETWORK,
+        new Request(`file://${folder}/main.js`),
+      );
       fetched.headers.set("cross-origin-opener-policy", "same-origin");
       return fetched;
     });

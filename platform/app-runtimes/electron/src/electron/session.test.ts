@@ -1,12 +1,13 @@
 import { describe, expect, it } from "bun:test";
-import type { CertificateCheckMessage } from "./certificate-checks.ts";
-import { createCertificateChecks } from "./certificate-checks.ts";
+
 import { siteCookie } from "./cookies.fixture.ts";
 import type { DevicePermissionMessage } from "./device-permissions.ts";
 import { createDevicePermissions } from "./device-permissions.ts";
 import type { DisplayMediaMessage } from "./display-media.ts";
 import { createDisplayMedia } from "./display-media.ts";
-import { NETWORK } from "./network.fixture.ts";
+import { APP_NETWORK } from "./network.fixture.ts";
+import { createSessionNetworks } from "./network.ts";
+
 import type { PermissionMessage } from "./permissions.ts";
 import { createPermissions } from "./permissions.ts";
 import type { ProtocolRequest } from "./protocol.ts";
@@ -23,13 +24,18 @@ import { createSessionCalls } from "./session-calls.ts";
 import type { WebRequestMessage } from "./web-request.ts";
 import { createWebRequests } from "./web-request.ts";
 
+const NETWORKS = createSessionNetworks(
+  APP_NETWORK,
+  () => Promise.resolve("DIRECT"),
+  () => undefined,
+);
+
 const setUp = (given?: ReturnType<typeof createSessionCalls>) => {
   const sent: (
     | ProtocolRequest
     | WebRequestMessage
     | SessionCallMessage
     | PermissionMessage
-    | CertificateCheckMessage
     | DevicePermissionMessage
     | DisplayMediaMessage
   )[] = [];
@@ -43,7 +49,7 @@ const setUp = (given?: ReturnType<typeof createSessionCalls>) => {
   const sessions = createSessions(
     createProtocols(
       (r) => sent.push(r),
-      NETWORK,
+      NETWORKS,
       () => undefined,
     ),
     createWebRequests(
@@ -57,8 +63,7 @@ const setUp = (given?: ReturnType<typeof createSessionCalls>) => {
       () => undefined,
     ),
     (session) => created.push(session),
-    NETWORK,
-    createCertificateChecks((m) => sent.push(m)),
+    NETWORKS,
     createDisplayMedia((m) => sent.push(m), {
       frameOf: () => null,
       windowOf: () => undefined,
@@ -220,7 +225,7 @@ describe(createSessions, () => {
     const sessions = createSessions(
       createProtocols(
         () => undefined,
-        NETWORK,
+        NETWORKS,
         () => undefined,
       ),
       createWebRequests(
@@ -234,8 +239,7 @@ describe(createSessions, () => {
         () => undefined,
       ),
       (session) => seen.push(sessionPartition(session)),
-      NETWORK,
-      createCertificateChecks(() => undefined),
+      NETWORKS,
       createDisplayMedia(() => undefined, {
         frameOf: () => null,
         windowOf: () => undefined,
@@ -548,6 +552,16 @@ describe(createSessions, () => {
     expect(sessions.defaultSession.getUserAgent()).toBe("Claude/1");
     expect(await cleared).toBeUndefined();
     expect(await cookies).toEqual([]);
+  });
+
+  it("takes a certificate check, or null, and nothing else", () => {
+    const session = setUp().sessions.fromPartition("persist:b");
+
+    session.setCertificateVerifyProc(() => undefined);
+    session.setCertificateVerifyProc(null);
+    expect(() => {
+      session.setCertificateVerifyProc("x" as unknown as null);
+    }).toThrow(new TypeError("Must pass null or function"));
   });
 
   describe("fetch", () => {

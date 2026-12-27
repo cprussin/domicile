@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
@@ -17,10 +19,23 @@ const directory = await realpath(
   await mkdtemp(join(tmpdir(), "electron-host-utility-")),
 );
 // Run by Node, as the host is: Node's IPC carries what the ports send.
-const utilityProcess = createUtilityProcess("/app/resources", (details) =>
-  gone.push(details),
+const utilityProcess = createUtilityProcess(
+  "/app/resources",
+  (details) => gone.push(details),
+  (url) =>
+    url === "http://unknown.test/"
+      ? Promise.reject(new Error("no proxy is known"))
+      : Promise.resolve(`PROXY 127.0.0.1:${proxyPort}`),
 );
 after(() => rm(directory, { force: true, recursive: true }));
+
+/** The app's proxy: says what it was asked for. */
+const proxy = createServer((request, response) => {
+  response.end(request.url);
+});
+await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+const { port: proxyPort } = proxy.address() as AddressInfo;
+after(() => proxy.close());
 
 /** Writes a utility process's module, as an app ships one. */
 const worker = async (name: string, source: string) => {
@@ -41,6 +56,27 @@ const nextMessage = (port: MessagePortMain) =>
   });
 
 describe("utilityProcess.fork", () => {
+  it("sends the module's own requests through the app's proxy", async () => {
+    const child = utilityProcess.fork(
+      await worker(
+        "fetches.js",
+        `const { net } = require("electron");
+        const get = (url) =>
+          net.fetch(url).then((response) => response.text(), String);
+        Promise.all([get("http://a.test/x"), get("http://unknown.test/")])
+          .then((said) => process.parentPort.postMessage(said));`,
+      ),
+    );
+
+    const [said] = await next<[unknown]>(child, "message");
+    child.kill();
+
+    assert.deepEqual(said, [
+      "http://a.test/x",
+      "Error: Error: no proxy is known",
+    ]);
+  });
+
   it("runs the module as a utility process, with its arguments and parentPort", async () => {
     const child = utilityProcess.fork(
       await worker(

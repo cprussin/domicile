@@ -10,11 +10,7 @@ import { isAbsolute } from "node:path";
 
 import type { IncomingPreconnect } from "../engine.ts";
 import { Priority, say } from "../journal.ts";
-import type {
-  CertificateVerifyProc,
-  createCertificateChecks,
-  SetCertificateVerifyProc,
-} from "./certificate-checks.ts";
+import type { CertificateVerifyProc } from "./certificates.ts";
 import type {
   createDevicePermissions,
   DeviceHandlers,
@@ -28,7 +24,8 @@ import type {
 } from "./display-media.ts";
 import { EXTENSIONS } from "./extensions.ts";
 import { fetchWithFiles } from "./file-fetch.ts";
-import type { Network } from "./network.ts";
+
+import type { SessionNetwork } from "./network.ts";
 import type { NetworkEmulationOptions } from "./network-emulation.ts";
 import { createNetworkEmulation } from "./network-emulation.ts";
 import type { PageMethod } from "./page-control.ts";
@@ -40,7 +37,6 @@ import type {
 } from "./permissions.ts";
 import type { createProtocols, Protocol } from "./protocol.ts";
 import type { ProxyConfig } from "./proxy.ts";
-import { headersToDrop, MAX_REDIRECTS, redirectOf } from "./redirects.ts";
 import type { ServiceWorkerEvent } from "./service-workers.ts";
 import { createServiceWorkers } from "./service-workers.ts";
 import type {
@@ -66,6 +62,20 @@ const watchedWorkers = new WeakMap<
   Session,
   ReturnType<typeof createServiceWorkers>
 >();
+
+/** Each session's network, which the app's own requests go out with. */
+const networks = new WeakMap<Session, SessionNetwork>();
+
+/** The network `session`'s requests go out with. */
+export const networkOf = (session: object | undefined): SessionNetwork => {
+  const network = networks.get(session as Session);
+  if (network === undefined) {
+    // Electron's words.
+    throw new TypeError("`session` should be an instance of the Session class");
+  } else {
+    return network;
+  }
+};
 
 /** Each session's network emulation, which its pages follow. */
 const emulations = new WeakMap<
@@ -121,9 +131,8 @@ type TLSVersion = "tls1" | "tls1.1" | "tls1.2" | "tls1.3";
 export class Session extends EventEmitter {
   readonly cookies: Cookies;
   readonly #calls: SessionCalls;
-  readonly #network: Network;
+  readonly #network: SessionNetwork;
   readonly #permissions: Permissions;
-  readonly #setCertificateVerifyProc: SetCertificateVerifyProc;
   readonly #devices: DeviceHandlers;
   readonly #setDisplayMediaRequestHandler: SetDisplayMediaRequestHandler;
 
@@ -136,8 +145,7 @@ export class Session extends EventEmitter {
     webRequest: WebRequest,
     calls: SessionCalls,
     permissions: Permissions,
-    network: Network,
-    setCertificateVerifyProc: SetCertificateVerifyProc,
+    network: SessionNetwork,
     setDisplayMediaRequestHandler: SetDisplayMediaRequestHandler,
     devices: DeviceHandlers,
   ) {
@@ -156,8 +164,8 @@ export class Session extends EventEmitter {
     });
     this.#calls = calls;
     this.#network = network;
+    networks.set(this, network);
     this.#permissions = permissions;
-    this.#setCertificateVerifyProc = setCertificateVerifyProc;
     this.#devices = devices;
     this.#setDisplayMediaRequestHandler = setDisplayMediaRequestHandler;
     emulations.set(this, this.#emulation);
@@ -286,74 +294,24 @@ export class Session extends EventEmitter {
   }
 
   async #send(input: string | Request, init?: RequestInit) {
-    const request =
-      typeof input === "string"
-        ? new Request(input, init)
-        : new Request(input, init);
-    const origin = request.headers.get("origin") ?? undefined;
-    return await this.#fetch(request, bodyKept(request, init), {
-      // As Electron's, which has no origin to compare without the header.
-      credentials:
-        request.credentials === "same-origin" && origin === undefined
-          ? "include"
-          : request.credentials,
-      from: [],
-      origin,
-      url: request.url,
+    return await fetchWithFiles(this.#network, input, init, (request) => {
+      const origin = request.headers.get("origin") ?? undefined;
+      const asked = (url: string, from: readonly string[]): CookieRequest => ({
+        // As Electron's, which has no origin to compare without the header.
+        credentials:
+          request.credentials === "same-origin" && origin === undefined
+            ? "include"
+            : request.credentials,
+        from,
+        origin,
+        url,
+      });
+      return {
+        header: (url, from) => cookieHeader(this, asked(url, from)),
+        keep: (url, from, response) =>
+          keepCookies(this, asked(url, from), response),
+      };
     });
-  }
-
-  /**
-   * Sends `request`, whose cookies go as `asked` says, then where it
-   * redirects, each with the cookies the last one set. `kept` is its body, for
-   * a redirect that sends it again.
-   */
-  async #fetch(
-    request: Request,
-    kept: KeptBody | undefined,
-    asked: CookieRequest,
-  ): Promise<Response> {
-    const follows = request.redirect === "follow";
-    // The app's own, for the next: each reads the session's cookies again.
-    const headers = new Headers(request.headers);
-    if (!headers.has("cookie")) {
-      const cookie = await cookieHeader(this, asked);
-      if (cookie !== undefined) {
-        request.headers.set("cookie", cookie);
-      }
-    }
-    const response = await fetchWithFiles(
-      this.#network,
-      request,
-      follows ? { redirect: "manual" } : undefined,
-    );
-    await keepCookies(this, asked, response);
-    const hop = { body: kept, method: request.method, url: asked.url };
-    const next = follows ? redirectOf(hop, response) : undefined;
-    if (next === undefined) {
-      return response;
-    } else if (asked.from.length === MAX_REDIRECTS) {
-      throw new Error("net::ERR_TOO_MANY_REDIRECTS");
-    } else if (next.body === "streamed") {
-      throw new Error(
-        `${asked.url} redirects a streamed body, which can't be sent again`,
-      );
-    } else {
-      await response.body?.cancel();
-      for (const name of headersToDrop(hop, next)) {
-        headers.delete(name);
-      }
-      return await this.#fetch(
-        new Request(next.url, {
-          body: await next.body?.clone().arrayBuffer(),
-          headers,
-          method: next.method,
-          signal: request.signal,
-        }),
-        next.body,
-        { ...asked, from: [...asked.from, asked.url], url: next.url },
-      );
-    }
   }
 
   resolveProxy(url = "") {
@@ -538,12 +496,11 @@ export class Session extends EventEmitter {
   }
 
   /**
-   * Asks `proc` about each certificate of the session's pages' connections;
-   * `null` goes back to the engine's own check. The app's own requests
-   * (`net`, `fetch`, `WebSocket`) keep Node's check and don't ask it.
+   * Has `proc` check the certificate of each server the session connects to,
+   * in place of the engine's word on it; `null` goes back to that.
    */
   setCertificateVerifyProc(proc: CertificateVerifyProc | null): void {
-    this.#setCertificateVerifyProc(proc);
+    this.#network.setCertificateVerifyProc(proc);
   }
 
   /**
@@ -619,23 +576,6 @@ export class Session extends EventEmitter {
   }
 }
 
-/** A request's body, as a copy of the request, or one that is sent only once. */
-type KeptBody = ReturnType<Request["clone"]> | "streamed";
-
-/** `request`'s body, to send again. Node takes a stream's only with a `duplex`. */
-const bodyKept = (
-  request: Request,
-  init: RequestInit | undefined,
-): KeptBody | undefined => {
-  if (request.body === null) {
-    return undefined;
-  } else {
-    return init !== undefined && "duplex" in init
-      ? "streamed"
-      : request.clone();
-  }
-};
-
 /** The Electron partition `session` was made for, "" the app's own. */
 export const sessionPartition = (session: Session) => {
   const partition = partitions.get(session);
@@ -650,7 +590,7 @@ export const sessionPartition = (session: Session) => {
  * Electron's `session` module for an app whose protocols are `protocols`,
  * whose webRequest listeners are `webRequests`, whose session calls go
  * through `calls`, whose permission handlers are `permissions`, whose
- * certificates the app checks through `certificateChecks` and whose
+ * networks `networkFor` gives, whose
  * getDisplayMedia() it answers through `displayMedia` and whose devices it
  * allows through `devicePermissions`. `created` hears
  * each session as it is made, for `app`'s `session-created`.
@@ -661,8 +601,7 @@ export const createSessions = (
   calls: ReturnType<typeof createSessionCalls>,
   permissions: ReturnType<typeof createPermissions>,
   created: (session: Session) => void,
-  network: Network,
-  certificateChecks: ReturnType<typeof createCertificateChecks>,
+  networkFor: (partition: string) => SessionNetwork,
   displayMedia: ReturnType<typeof createDisplayMedia>,
   devicePermissions: ReturnType<typeof createDevicePermissions>,
 ) => {
@@ -678,8 +617,7 @@ export const createSessions = (
         webRequests.forSession(partition),
         calls.forSession(partition),
         permissions.forSession(partition),
-        network,
-        certificateChecks.forSession(partition),
+        networkFor(partition),
         displayMedia.forSession(partition),
         devicePermissions.forSession(partition),
       );

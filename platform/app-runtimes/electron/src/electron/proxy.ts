@@ -53,23 +53,3 @@ export const engineProxyOf = (config: ProxyConfig = {}): EngineProxy => {
     return { mode: named };
   }
 };
-
-/**
- * app.setProxy, for the requests no session makes: a utility process's `net`.
- * Those go out through Node.js, which takes no proxy from the app yet, so one
- * it names is refused rather than dropped: an app would show itself as proxied
- * while they go out directly.
- */
-export const setAppProxy = (config?: ProxyConfig): Promise<void> =>
-  new Promise((resolve) => {
-    if (namesProxy(engineProxyOf(config))) {
-      throw new Error(
-        "Domicile takes no proxy for an app's utility processes yet, so their requests would go out without this one",
-      );
-    } else {
-      resolve();
-    }
-  });
-
-const namesProxy = ({ pac_script = "", proxy_rules = "" }: EngineProxy) =>
-  pac_script !== "" || !["", "direct://"].includes(proxy_rules.trim());

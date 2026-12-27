@@ -106,6 +106,393 @@ it("gives the app Electron's own v8_util and features bindings, which @electron/
   });
 });
 
+it("gives the host the app's network, which asks about each server's certificate before it sends anything", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "app-network-"));
+  const script = join(folder, "app.mjs");
+  await writeFile(
+    script,
+    `const { appNetwork } = await import(${JSON.stringify(join(import.meta.dirname, "host-hand-offs.ts"))});
+    const { selfSigned } = await import(${JSON.stringify(join(import.meta.dirname, "self-signed.fixture.ts"))});
+    const { createHash } = await import("node:crypto");
+    const http = await import("node:http");
+    const https = await import("node:https");
+    const net = await import("node:net");
+    const heard = [];
+    const answer = (request, response) => {
+      heard.push(request.method + " " + request.url);
+      response.end("hello");
+    };
+    const secured = https.createServer(selfSigned("here"), answer);
+    secured.on("upgrade", (request, socket) => {
+      heard.push("upgrade " + request.url + " " + request.headers["x-app"]);
+      const accept = createHash("sha1")
+        .update(request.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+        .digest("base64");
+      socket.end(["HTTP/1.1 101 Switching Protocols", "Upgrade: websocket", "Connection: Upgrade", "Sec-WebSocket-Accept: " + accept, "", ""].join("\\r\\n"));
+    });
+    const plain = http.createServer(answer);
+    const at = async (server, scheme, host) => {
+      if (!server.listening) await new Promise((listening) => server.listen(0, "127.0.0.1", listening));
+      return new URL("/a", scheme + "//" + host + ":" + server.address().port).href;
+    };
+    /** What a request to "url" gave, or why it failed. */
+    const fetched = async (network, url, init) => {
+      try {
+        return await (await network.fetch(url, init)).text();
+      } catch (error) {
+        return error.cause.code ?? error.cause.message;
+      }
+    };
+    /** The first a socket to "url" says. */
+    const socketSays = (network, url) => new Promise((says) => {
+      const socket = network.connect(url, { headers: { "x-app": "notes" }, protocols: undefined });
+      for (const type of ["open", "error"]) socket.addEventListener(type, () => says(type));
+    });
+    const asked = [];
+    const checking = (decided) => appNetwork().through({ ask: (peer, decide) => {
+      asked.push([peer.chain.map(({ subject }) => subject.CN), peer.error, peer.hostname, peer.isKnownRoot]);
+      decide(decided);
+    } });
+    const taking = checking(undefined);
+    const refusing = checking("net::ERR_FAILED");
+    const secure = await at(secured, "https:", "127.0.0.1");
+    const taken = [
+      await fetched(taking, secure, { body: "me", method: "POST" }),
+      await socketSays(taking, await at(secured, "wss:", "localhost")),
+    ];
+    const askedOfTaken = asked.splice(0);
+    const heardOfTaken = heard.splice(0);
+    const refused = [
+      await fetched(refusing, secure),
+      await socketSays(refusing, await at(secured, "wss:", "127.0.0.1")),
+    ];
+    const heardOfRefused = heard.splice(0);
+    asked.length = 0;
+    const plainUrl = await at(plain, "http:", "127.0.0.1");
+    const unasked = [await fetched(refusing, plainUrl)];
+    plain.close();
+    plain.closeAllConnections();
+    unasked.push(await fetched(refusing, plainUrl.replace("http:", "https:")), asked.length);
+    // The server hangs up while the app still thinks.
+    secured.once("secureConnection", () => secured.closeAllConnections());
+    const late = appNetwork().through({ ask: (peer, decide) => {
+      setTimeout(() => decide(undefined), 200);
+    } });
+    const hungUp = await fetched(late, secure);
+    // An app's check that throws: its own error, and no answer.
+    const thrown = [];
+    process.on("uncaughtException", ({ message }) => thrown.push(message));
+    const throwing = appNetwork().through({ ask: () => { throw new Error("the app's"); } });
+    thrown.unshift(await Promise.race([
+      fetched(throwing, secure),
+      new Promise((waits) => setTimeout(() => waits("waits"), 200)),
+    ]));
+    // A server that never starts TLS: Node's ten seconds, made short.
+    const wait = globalThis.setTimeout;
+    globalThis.setTimeout = (run, ms, ...given) => wait(run, ms === 10_000 ? 50 : ms, ...given);
+    const silent = await fetched(taking, await at(net.createServer(() => {}), "https:", "127.0.0.1"));
+    console.log(JSON.stringify({ askedOfTaken, heardOfRefused, heardOfTaken, hungUp, refused, silent, taken, thrown, unasked }));
+    process.exit();`,
+  );
+  const ran = runAsNode(script);
+  await rm(folder, { force: true, recursive: true });
+
+  assert.equal(ran.stderr, "");
+  assert.deepEqual(JSON.parse(ran.stdout), {
+    askedOfTaken: [
+      [["here"], "DEPTH_ZERO_SELF_SIGNED_CERT", "127.0.0.1", false],
+      [["here"], "DEPTH_ZERO_SELF_SIGNED_CERT", "localhost", false],
+    ],
+    heardOfRefused: [],
+    heardOfTaken: ["POST /a", "upgrade /a notes"],
+    hungUp: "net::ERR_CONNECTION_CLOSED",
+    refused: ["net::ERR_FAILED", "error"],
+    silent: "UND_ERR_CONNECT_TIMEOUT",
+    taken: ["hello", "open"],
+    thrown: ["waits", "the app's"],
+    unasked: ["hello", "ECONNREFUSED", 0],
+  });
+});
+
+it("sends the app's requests through each kind of proxy, as Electron does", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "app-proxy-"));
+  const script = join(folder, "app.mjs");
+  await writeFile(
+    script,
+    `const { appNetwork } = await import(${JSON.stringify(join(import.meta.dirname, "host-hand-offs.ts"))});
+    const { selfSigned } = await import(${JSON.stringify(join(import.meta.dirname, "self-signed.fixture.ts"))});
+    const { createHash } = await import("node:crypto");
+    const http = await import("node:http");
+    const https = await import("node:https");
+    const net = await import("node:net");
+    const heard = [];
+    const answer = (request, response) => {
+      heard.push("site: " + request.method + " " + request.url + " for " + request.headers.host);
+      response.end("hello");
+    };
+    const upgrade = (request, socket) => {
+      const accept = createHash("sha1")
+        .update(request.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+        .digest("base64");
+      socket.write(["HTTP/1.1 101 Switching Protocols", "Upgrade: websocket", "Connection: Upgrade", "Sec-WebSocket-Accept: " + accept, "", ""].join("\\r\\n"));
+    };
+    const listening = (server) => new Promise((done) => server.listen(0, "127.0.0.1", () => done(server.address().port)));
+    const secured = https.createServer(selfSigned("site"), answer).on("upgrade", upgrade);
+    const plain = http.createServer(answer).on("upgrade", upgrade);
+    const ports = { http: await listening(plain), https: await listening(secured) };
+    /** Connects on to the site a proxy is asked for: no name here is real. */
+    const onward = (port, socket, reply) => {
+      const site = net.connect(port === 443 ? ports.https : ports.http, "127.0.0.1", () => {
+        socket.write(reply);
+        socket.pipe(site).pipe(socket);
+      });
+    };
+    const signedIn = (request) => request.headers["proxy-authorization"] === "Basic bWU6cHc=";
+    const proxying = (server, asks) => server
+      .on("request", (request, response) => {
+        heard.push("proxy: " + request.method + " " + request.url + " for " + request.headers.host);
+        if (asks && !signedIn(request)) {
+          response.writeHead(407, { "proxy-authenticate": "Basic realm=office" });
+          response.end("who?");
+        } else {
+          const { pathname } = new URL(request.url);
+          http.get({ headers: { host: request.headers.host }, host: "127.0.0.1", path: pathname, port: ports.http }, (from) => from.pipe(response));
+        }
+      })
+      .on("connect", (request, socket) => {
+        heard.push("proxy: CONNECT " + request.url + " for " + request.headers.host);
+        socket.on("error", () => {});
+        if (asks && !signedIn(request)) {
+          socket.end("HTTP/1.1 407 Who\\r\\nProxy-Authenticate: Basic realm=office\\r\\n\\r\\n");
+        } else if (request.url.startsWith("no.test")) {
+          socket.end("HTTP/1.1 403 No\\r\\n\\r\\n");
+        } else {
+          onward(Number(request.url.split(":")[1]), socket, "HTTP/1.1 200 OK\\r\\n\\r\\n");
+        }
+      });
+    const socks = net.createServer((socket) => {
+      socket.on("error", () => {});
+      let greeted = false;
+      const hear = (data) => {
+        if (data[0] === 5 && !greeted) {
+          greeted = true;
+          socket.write(Uint8Array.of(5, 0));
+        } else if (data[0] === 5) {
+          const name = data.subarray(5, 5 + data[4]).toString();
+          heard.push("socks5: " + name);
+          socket.off("data", hear);
+          if (name === "no.test") socket.end(Uint8Array.of(5, 2, 0, 1, 0, 0, 0, 0, 0, 0));
+          else onward(data.readUInt16BE(5 + data[4]), socket, Uint8Array.of(5, 0, 0, 1, 0, 0, 0, 0, 0, 0));
+        } else {
+          heard.push("socks4: " + data.subarray(4, 8).join("."));
+          socket.off("data", hear);
+          onward(data.readUInt16BE(2), socket, Uint8Array.of(0, 90, 0, 0, 0, 0, 0, 0));
+        }
+      };
+      socket.on("data", hear);
+    });
+    const at = async (kind, server) => ({ host: "127.0.0.1", kind, port: await listening(server) });
+    const proxies = {
+      asking: await at("http", proxying(http.createServer(), true)),
+      http: await at("http", proxying(http.createServer())),
+      https: await at("https", proxying(https.createServer(selfSigned("proxy")))),
+      socks5: await at("socks5", socks),
+    };
+    proxies.socks4 = { ...proxies.socks5, kind: "socks4" };
+    proxies.signedIn = { ...proxies.asking, authorization: "Basic bWU6cHc=" };
+    const closed = net.createServer();
+    proxies.dead = await at("http", closed);
+    closed.close();
+    const asked = [];
+    const network = appNetwork();
+    const fetched = async (kind, url) => {
+      const way = network.through({
+        ask: (peer, decide) => {
+          asked.push(kind + ": " + peer.hostname);
+          decide(undefined);
+        },
+        proxy: proxies[kind],
+      });
+      try {
+        const response = await way.fetch(url);
+        return [response.status, await response.text()];
+      } catch (error) {
+        return [error.cause.message, ...(error.cause.challenge ? [error.cause.challenge] : [])];
+      }
+    };
+    const connected = (kind, url) => new Promise((says) => {
+      const socket = network
+        .through({ ask: (peer, decide) => decide(undefined), proxy: proxies[kind] })
+        .connect(url, { headers: {}, protocols: undefined });
+      for (const type of ["open", "error"]) socket.addEventListener(type, () => says(type));
+    });
+    const said = {};
+    const saying = async (name, what) => {
+      heard.length = 0;
+      said[name] = [await what, ...heard];
+    };
+    for (const kind of ["http", "https", "socks5"]) {
+      await saying(kind, fetched(kind, "http://a.test/x?y"));
+      await saying(kind + " to https", fetched(kind, "https://a.test/x"));
+    }
+    await saying("socks4", fetched("socks4", "http://localhost/x"));
+    await saying("ws", connected("http", "ws://a.test/w"));
+    await saying("wss", connected("http", "wss://a.test/w"));
+    await saying("asking", fetched("asking", "http://a.test/x"));
+    await saying("asking to https", fetched("asking", "https://a.test/x"));
+    await saying("signed in", fetched("signedIn", "http://a.test/x"));
+    await saying("signed in to https", fetched("signedIn", "https://a.test/x"));
+    await saying("refused", fetched("http", "https://no.test/x"));
+    await saying("refused by socks5", fetched("socks5", "http://no.test/x"));
+    await saying("dead", fetched("dead", "http://a.test/x"));
+    await saying("dead to https", fetched("dead", "https://a.test/x"));
+    const reaches = [await network.reaches(proxies.http), await network.reaches(proxies.dead)];
+    console.log(JSON.stringify({ asked, reaches, said }));
+    process.exit();`,
+  );
+  const ran = runAsNode(script);
+  await rm(folder, { force: true, recursive: true });
+
+  assert.equal(ran.stderr, "");
+  const hello = [200, "hello"];
+  assert.deepEqual(JSON.parse(ran.stdout), {
+    // An HTTPS proxy's own certificate, then each site's behind any of them.
+    asked: [
+      "http: a.test",
+      "https: 127.0.0.1",
+      "https: 127.0.0.1",
+      "https: a.test",
+      "socks5: a.test",
+      "signedIn: a.test",
+    ],
+    reaches: [true, false],
+    said: {
+      asking: [[407, "who?"], "proxy: GET http://a.test/x for a.test"],
+      "asking to https": [
+        ["net::ERR_TUNNEL_CONNECTION_FAILED", "Basic realm=office"],
+        "proxy: CONNECT a.test:443 for a.test:443",
+      ],
+      dead: [["net::ERR_PROXY_CONNECTION_FAILED"]],
+      "dead to https": [["net::ERR_PROXY_CONNECTION_FAILED"]],
+      http: [
+        hello,
+        "proxy: GET http://a.test/x?y for a.test",
+        "site: GET /x for a.test",
+      ],
+      "http to https": [
+        hello,
+        "proxy: CONNECT a.test:443 for a.test:443",
+        "site: GET /x for a.test",
+      ],
+      https: [
+        hello,
+        "proxy: GET http://a.test/x?y for a.test",
+        "site: GET /x for a.test",
+      ],
+      "https to https": [
+        hello,
+        "proxy: CONNECT a.test:443 for a.test:443",
+        "site: GET /x for a.test",
+      ],
+      refused: [
+        ["net::ERR_TUNNEL_CONNECTION_FAILED"],
+        "proxy: CONNECT no.test:443 for no.test:443",
+      ],
+      "refused by socks5": [
+        ["net::ERR_SOCKS_CONNECTION_FAILED"],
+        "socks5: no.test",
+      ],
+      "signed in": [
+        hello,
+        "proxy: GET http://a.test/x for a.test",
+        "site: GET /x for a.test",
+      ],
+      "signed in to https": [
+        hello,
+        "proxy: CONNECT a.test:443 for a.test:443",
+        "site: GET /x for a.test",
+      ],
+      socks4: [hello, "socks4: 127.0.0.1", "site: GET /x for localhost"],
+      socks5: [hello, "socks5: a.test", "site: GET /x?y for a.test"],
+      "socks5 to https": [hello, "socks5: a.test", "site: GET /x for a.test"],
+      ws: ["open", "proxy: CONNECT a.test:80 for a.test:80"],
+      wss: ["open", "proxy: CONNECT a.test:443 for a.test:443"],
+    },
+  });
+});
+
+it("holds each site to its own name behind a proxy, whatever the proxy does", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "app-proxy-names-"));
+  const script = join(folder, "app.mjs");
+  await writeFile(
+    script,
+    `const { default: dns } = await import("node:dns/promises");
+    // A name that takes longer to find than a proxy takes to go.
+    const { lookup } = dns;
+    dns.lookup = async (...asked) => {
+      await new Promise((later) => setTimeout(later, 200));
+      return lookup(...asked);
+    };
+    const { appNetwork } = await import(${JSON.stringify(join(import.meta.dirname, "host-hand-offs.ts"))});
+    const { selfSigned } = await import(${JSON.stringify(join(import.meta.dirname, "self-signed.fixture.ts"))});
+    const http = await import("node:http");
+    const https = await import("node:https");
+    const net = await import("node:net");
+    const tls = await import("node:tls");
+    const heard = [];
+    const listening = (server) => new Promise((done) => server.listen(0, "127.0.0.1", () => done(server.address().port)));
+    // The proxy's own certificate, which Node trusts, on the site it passes as.
+    const certificate = selfSigned("localhost");
+    tls.setDefaultCACertificates([certificate.cert]);
+    const site = await listening(https.createServer(certificate, (request, response) => response.end("hello")));
+    const proxy = http.createServer((request, response) => {
+      heard.push(request.url + " for " + request.headers.host);
+      response.end("hello");
+    }).on("connect", (request, socket) => {
+      const passing = net.connect(site, "127.0.0.1", () => {
+        socket.write("HTTP/1.1 200 OK\\r\\n\\r\\n");
+        socket.pipe(passing).pipe(socket);
+      });
+    });
+    const going = net.createServer((socket) => setTimeout(() => socket.resetAndDestroy(), 50));
+    const network = appNetwork();
+    const fetched = async (kind, server, url) => {
+      const way = network.through({
+        ask: ({ error, hostname }, decide) => {
+          heard.push(hostname + ": " + error);
+          decide(error);
+        },
+        proxy: { host: "localhost", kind, port: server.address().port },
+      });
+      try {
+        return await (await way.fetch(url)).text();
+      } catch (error) {
+        return error.cause.code ?? error.cause.message;
+      }
+    };
+    await listening(proxy);
+    await listening(going);
+    const said = [
+      await fetched("http", proxy, Object.assign(new URL("https://a.test/"), { hostname: "203.0.113.9" }).href),
+      await fetched("http", proxy, "http://a.test//b.test/x"),
+      await fetched("socks4", going, "http://localhost/"),
+    ];
+    console.log(JSON.stringify({ heard, said }));
+    process.exit();`,
+  );
+  const ran = runAsNode(script);
+  await rm(folder, { force: true, recursive: true });
+
+  assert.equal(ran.stderr, "");
+  assert.deepEqual(JSON.parse(ran.stdout), {
+    heard: [
+      "203.0.113.9: ERR_TLS_CERT_ALTNAME_INVALID",
+      "http://a.test//b.test/x for a.test",
+    ],
+    said: ["ERR_TLS_CERT_ALTNAME_INVALID", "hello", "ECONNRESET"],
+  });
+});
+
 it("serves the app Node's own buffer with Electron's SlowBuffer, to require and import alike", async () => {
   const folder = await mkdtemp(join(tmpdir(), "served-buffer-"));
   const script = join(folder, "app.mjs");

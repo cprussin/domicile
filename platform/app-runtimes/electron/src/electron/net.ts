@@ -7,6 +7,7 @@ import { Readable } from "node:stream";
 
 import { fetchWithFiles } from "./file-fetch.ts";
 import type { Network } from "./network.ts";
+import { proxyChallengeOf } from "./network.ts";
 import { isOnline } from "./online.ts";
 import type { Hop } from "./redirects.ts";
 import { headersToDrop, MAX_REDIRECTS, redirectOf } from "./redirects.ts";
@@ -18,6 +19,9 @@ type Sessions = {
   readonly defaultSession: object;
   readonly fromPartition: (partition: string) => object;
 };
+
+/** What the requests of `session` go out with: a utility process has none. */
+type NetworkOf = (session: object | undefined) => Network;
 
 type RequestOptions = {
   readonly method?: string;
@@ -99,7 +103,7 @@ type Heard = (response: ReturnType<typeof incomingMessage>) => void;
  * which `heard`, as Node's `http.request` takes it, hears too.
  */
 export const clientRequest = (
-  network: Network,
+  networkOf: NetworkOf,
   options: string | RequestOptions,
   heard?: Heard,
   sessions?: Sessions,
@@ -109,7 +113,8 @@ export const clientRequest = (
     request.once("response", heard);
   }
   const url = urlOf(options);
-  const opts = typeof options === "string" ? {} : options;
+  const opts: RequestOptions = typeof options === "string" ? {} : options;
+  const session = opts.session ?? sessions?.fromPartition(opts.partition ?? "");
   const headers = new Headers();
   for (const [name, value] of Object.entries(opts.headers ?? {})) {
     for (const each of [value].flat()) {
@@ -143,8 +148,6 @@ export const clientRequest = (
       url,
     };
     const go = async () => {
-      const session =
-        opts.session ?? sessions?.fromPartition(opts.partition ?? "");
       const sent = new Headers(headers);
       const cookie =
         session === undefined || sent.has("cookie")
@@ -153,20 +156,22 @@ export const clientRequest = (
       if (cookie !== undefined) {
         sent.set("cookie", cookie);
       }
-      const response = await network.fetch(url, {
-        body,
-        headers: sent,
-        method,
-        redirect: opts.redirect === "error" ? "error" : "manual",
-        signal: abort.signal,
-      });
+      const response = await pastProxy(request, () =>
+        networkOf(session).fetch(url, {
+          body,
+          headers: sent,
+          method,
+          redirect: opts.redirect === "error" ? "error" : "manual",
+          signal: abort.signal,
+        }),
+      );
       if (session !== undefined) {
         await keepCookies(session, asked, response);
       }
       return response;
     };
     const first = await go();
-    const signIn = await askToSignIn(request, url, first);
+    const signIn = await signInToSite(request, url, first);
     if (signIn !== undefined) {
       headers.set("authorization", signIn);
     }
@@ -306,34 +311,81 @@ const valuesByName = (headers: Headers): Record<string, string[]> =>
   );
 
 /**
- * The `Authorization` a `login` listener's callback signs in with, for a
- * response that asks for one; nothing when it doesn't ask, nothing listens
- * or the callback gives no user name, and the response stands, as in
- * Electron.
+ * What `go` gives past a proxy that asks who it is: each time it does, a
+ * `login` listener signs the session in to it. Without one, or a user name,
+ * the proxy's own answer or failure stands, as in Electron.
  */
-const askToSignIn = async (
+const pastProxy = async (
+  request: EventEmitter,
+  go: () => Promise<Response>,
+): Promise<Response> => {
+  let failure: Error | undefined;
+  const response = await go().catch((error: Error) => {
+    failure = error;
+    return undefined;
+  });
+  const asked = proxyChallengeOf((response ?? failure) as Response | Error);
+  const signIn =
+    asked === undefined
+      ? undefined
+      : await askToSignIn(request, asked.challenge, {
+          host: asked.proxy.host,
+          isProxy: true,
+          port: asked.proxy.port,
+        });
+  if (asked !== undefined && signIn !== undefined) {
+    await response?.body?.cancel();
+    asked.signIn(signIn);
+    return pastProxy(request, go);
+  } else if (response === undefined) {
+    throw failure;
+  } else {
+    return response;
+  }
+};
+
+/** The `Authorization` for the site at `url`, when `response` asks for one. */
+const signInToSite = async (
   request: EventEmitter,
   url: string,
   response: Response,
 ): Promise<string | undefined> => {
   const challenge = response.headers.get("www-authenticate");
-  if (
-    response.status !== 401 ||
-    challenge === null ||
-    request.listenerCount("login") === 0
-  ) {
+  if (response.status !== 401 || challenge === null) {
+    return undefined;
+  }
+  const { hostname, port, protocol } = new URL(url);
+  return await askToSignIn(request, challenge, {
+    host: hostname,
+    isProxy: false,
+    port: port === "" ? defaultPort(protocol) : Number(port),
+  });
+};
+
+/**
+ * The credentials a `login` listener's callback signs in to `server` with,
+ * which sent `challenge`; nothing when nothing listens or the callback gives no
+ * user name, and the response stands, as in Electron.
+ */
+const askToSignIn = async (
+  request: EventEmitter,
+  challenge: string,
+  server: {
+    readonly host: string;
+    readonly isProxy: boolean;
+    readonly port: number;
+  },
+): Promise<string | undefined> => {
+  if (request.listenerCount("login") === 0) {
     return undefined;
   }
   const scheme = (challenge.split(/\s/, 1)[0] ?? "").toLowerCase();
-  const { hostname, port, protocol } = new URL(url);
   const credentials = await new Promise<[string, string] | undefined>(
     (resolve) => {
       request.emit(
         "login",
         {
-          host: hostname,
-          isProxy: false,
-          port: port === "" ? defaultPort(protocol) : Number(port),
+          ...server,
           realm: /realm="([^"]*)"/i.exec(challenge)?.[1] ?? "",
           scheme,
         },
@@ -351,7 +403,7 @@ const askToSignIn = async (
     return `Basic ${Buffer.from(credentials.join(":")).toString("base64")}`;
   } else {
     throw new Error(
-      `net.request signs in with Basic only on Domicile, and ${url} asks for ${scheme}`,
+      `net.request signs in with Basic only on Domicile, and ${server.host} asks for ${scheme}`,
     );
   }
 };
@@ -363,24 +415,22 @@ const defaultPort = (protocol: string) => (protocol === "https:" ? 443 : 80);
  * utility process has no `sessions`.
  */
 export const createNet = <W>(
-  network: Network,
+  networkOf: NetworkOf,
   WebSocket: W,
   sessions?: Sessions,
 ) => ({
-  fetch: async (input: string | URL | Request, init?: RequestInit) =>
-    sessions === undefined
-      ? await fetchWithFiles(network, input, init)
-      : await sendAs(
-          sessions.defaultSession,
-          input instanceof URL ? input.href : input,
-          init,
-        ),
+  fetch: async (input: string | URL | Request, init?: RequestInit) => {
+    const asked = input instanceof URL ? input.href : input;
+    return sessions === undefined
+      ? await fetchWithFiles(networkOf(undefined), asked, init)
+      : await sendAs(sessions.defaultSession, asked, init);
+  },
   isOnline: () => isOnline(),
   get online() {
     return isOnline();
   },
   request: (options: string | RequestOptions, heard?: Heard) =>
-    clientRequest(network, options, heard, sessions),
+    clientRequest(networkOf, options, heard, sessions),
   resolveHost: async (host: string, _options?: unknown) => {
     const addresses = await lookup(host, { all: true });
     return {
