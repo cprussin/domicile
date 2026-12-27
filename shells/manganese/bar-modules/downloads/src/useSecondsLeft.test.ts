@@ -14,6 +14,7 @@ const at = (
 ): readonly Download[] => [
   {
     id: ID,
+    offTheRecord: false,
     page: "https://example.com/",
     path: "/home/me/Downloads/dataset.zip",
     receivedBytes,

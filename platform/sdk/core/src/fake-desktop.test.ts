@@ -474,6 +474,7 @@ describe("FakeDesktop", () => {
     const fake = new FakeDesktop();
     const download = (id: string, state: DownloadState) => ({
       id,
+      offTheRecord: false,
       page: "https://example.com/",
       path: `/tmp/${id}`,
       receivedBytes: 0,

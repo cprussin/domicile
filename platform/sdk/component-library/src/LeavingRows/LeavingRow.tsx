@@ -22,6 +22,12 @@ export type RowMotion = {
 
 type Props = {
   children: ReactNode;
+  /**
+   * Marks the row `data-domicile-private`, so an agent's screenshot blacks it
+   * out and its snapshot leaves it out, as a `ListRow` of that name. See
+   * `ListRow`.
+   */
+  isPrivate?: boolean | undefined;
   motion: RowMotion;
   /** `filled` puts it on its own tile, as a `ListRow` of that surface. */
   surface?: "plain" | "filled" | undefined;
@@ -40,6 +46,7 @@ type Props = {
  */
 export const LeavingRow = ({
   children,
+  isPrivate = false,
   motion: { arriving, leaving, onArrived, onClosed, onSlid, rise },
   surface = "plain",
 }: Props) => (
@@ -48,6 +55,7 @@ export const LeavingRow = ({
     className={rowStyles}
     data-arriving={arriving ? "" : undefined}
     data-closing={leaving?.room === undefined ? undefined : ""}
+    data-domicile-private={isPrivate ? "" : undefined}
     data-leaving={leaving === undefined ? undefined : ""}
     // A closing row is out of sight, and rising would take the transition
     // its collapse needs.

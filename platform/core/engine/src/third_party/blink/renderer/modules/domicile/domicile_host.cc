@@ -3683,7 +3683,7 @@ void DomicileHost::DownloadsChanged(
     listed.push_back(MakeGarbageCollected<DomicileDownload>(
         download->id, DownloadStateOf(download->state), download->path,
         download->received_bytes, download->total_bytes, download->window,
-        download->page.GetString()));
+        download->page.GetString(), download->off_the_record));
   }
   downloads_ =
       MakeGarbageCollected<FrozenArray<DomicileDownload>>(std::move(listed));

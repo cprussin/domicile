@@ -11,14 +11,16 @@ DomicileDownload::DomicileDownload(const String& id,
                                    int64_t received_bytes,
                                    int64_t total_bytes,
                                    const String& window,
-                                   const String& page)
+                                   const String& page,
+                                   bool off_the_record)
     : id_(id),
       state_(state),
       path_(path),
       received_bytes_(received_bytes),
       total_bytes_(total_bytes),
       window_(window),
-      page_(page) {}
+      page_(page),
+      off_the_record_(off_the_record) {}
 
 DomicileDownload::~DomicileDownload() = default;
 

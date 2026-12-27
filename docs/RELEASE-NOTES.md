@@ -7,6 +7,7 @@ in the manganese desktop is in
 ### Browser windows
 - A `<webview>`'s `domicile-document-change` event says when its page loads a new document, even at the same address, so a shell drops what it picked. [Page elements](SHELL-BROWSER-WINDOWS.md#page-elements)
 - Back returns from a link that `clickMatch()` followed. [Browser windows](SHELL-BROWSER-WINDOWS.md)
+- `offTheRecord` on a download says whether a private page started it. [Browser windows](SHELL-BROWSER-WINDOWS.md)
 - Show a document before it prints: a print request says how in `preview`, `portals.drawPrint` draws it, `portals.printPage` gives each page's picture, and `PortalAnswer.PreviewPrint` asks an app for its document first. [Portals](PORTALS.md#key-decisions)
 ### Agents
 - An agent that opens a page's `alert()`, `confirm()`, `prompt()` or "leave this page?" question hears what it says, and answers it with the new MCP tool `browser_answer_dialog`. The page used to stop answering it. [Agents](AGENTS.md)

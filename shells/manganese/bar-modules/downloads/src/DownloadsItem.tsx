@@ -338,6 +338,10 @@ const DownloadsPanel = ({
                   <FileKindIcon kind={fileKind(download.path)} />
                 )
               }
+              // Marks a private download `data-domicile-private`, so an
+              // agent's screenshot and snapshot leave out its file name and
+              // site, as they do a private window's title.
+              isPrivate={download.offTheRecord}
               key={download.id}
               label={name}
               motion={motion}

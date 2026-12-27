@@ -45,6 +45,11 @@ struct Download {
   string window;
   // The address of the page that started it.
   url.mojom.Url page;
+  // True when a private (off-the-record) page started it. The shell marks a
+  // private download so an agent's screenshot and snapshot leave out its file
+  // name and site, as they do a private window's, even one from a <webview>
+  // with no window id.
+  bool off_the_record;
 };
 
 // Renderer -> browser, bound per document.

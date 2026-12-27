@@ -4009,9 +4009,11 @@ void WebViewGuest::OnDownloadCreated(content::DownloadManager* manager,
   if (content::DownloadItemUtils::GetWebContents(item) != guest_contents_) {
     return;
   }
-  DeskDownloads::Get().Add(item, window_id_,
-                           base::BindRepeating(&WebViewGuest::AskToKeep,
-                                               weak_factory_.GetWeakPtr()));
+  DeskDownloads::Get().Add(
+      item, window_id_,
+      guest_contents_->GetBrowserContext()->IsOffTheRecord(),
+      base::BindRepeating(&WebViewGuest::AskToKeep,
+                          weak_factory_.GetWeakPtr()));
 }
 
 void WebViewGuest::AskToKeep(const download::DownloadItem& item,

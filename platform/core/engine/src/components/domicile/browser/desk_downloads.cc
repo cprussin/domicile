@@ -79,9 +79,11 @@ void DeskDownloads::Drop(Predicate drop) {
 
 void DeskDownloads::Add(download::DownloadItem* item,
                         const std::string& window,
+                        bool off_the_record,
                         AskToKeep ask_to_keep) {
   entries_.push_back({.item = item,
                       .window = window,
+                      .off_the_record = off_the_record,
                       .ask_to_keep = std::move(ask_to_keep)});
   observations_.AddObservation(item);
   // Logged for guard-webview-download.sh.
@@ -102,7 +104,7 @@ std::vector<mojom::DownloadPtr> DeskDownloads::List() const {
     listed.push_back(mojom::Download::New(
         item.GetGuid(), StateOf(stage), item.GetTargetFilePath().AsUTF8Unsafe(),
         item.GetReceivedBytes(), item.GetTotalBytes(), entry.window,
-        item.GetTabUrl()));
+        item.GetTabUrl(), entry.off_the_record));
   }
   return listed;
 }

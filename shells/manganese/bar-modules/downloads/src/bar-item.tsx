@@ -2,6 +2,7 @@ import { useBar } from "@domicile-desktop/manganese-bar/bar-context";
 import { useDomicile } from "@domicile-desktop/sdk-react/domicile-provider";
 import { useWatch } from "@domicile-desktop/sdk-react/use-watch";
 import { opens } from "@domicile-desktop/system-apps/opens";
+
 import { DownloadsItem, OpenResult } from "./DownloadsItem";
 
 /**

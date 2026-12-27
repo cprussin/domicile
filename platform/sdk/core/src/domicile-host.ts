@@ -736,6 +736,11 @@ export type DomicileDownload = {
   readonly window: string;
   /** The address of the page that started it. */
   readonly page: string;
+  /**
+   * True when a private (off-the-record) page started it. The shell marks a
+   * private download so agents can't see it, even one with no window.
+   */
+  readonly offTheRecord: boolean;
 };
 
 /**

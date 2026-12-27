@@ -46,12 +46,15 @@ class DeskDownloads final : public download::DownloadItem::Observer {
                                    base::OnceCallback<void(bool)> answered)>;
 
   // Lists `item`, which the page of browser window `window` started. `window`
-  // is empty for a <webview> that is not a browser window.
+  // is empty for a <webview> that is not a browser window. `off_the_record` is
+  // true when a private page started it, so the shell can hide it from agents
+  // even when it has no window.
   //
   // Chrome holds an insecure download at its end until the user keeps it.
   // `ask_to_keep` runs once for one, as soon as it has a place to go.
   void Add(download::DownloadItem* item,
            const std::string& window,
+           bool off_the_record,
            AskToKeep ask_to_keep);
 
   // The listed downloads, oldest first. See IsListed in download_list.h.
@@ -69,6 +72,7 @@ class DeskDownloads final : public download::DownloadItem::Observer {
   struct Entry {
     raw_ptr<download::DownloadItem> item;
     std::string window;
+    bool off_the_record;
     // Null once it ran.
     AskToKeep ask_to_keep;
     // Its file, once it finished.

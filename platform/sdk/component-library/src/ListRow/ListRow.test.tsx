@@ -59,6 +59,28 @@ describe(ListRow, () => {
       expect(screen.getByRole("listitem")).toHaveAttribute("data-muted");
     });
 
+    it("marks itself private, so an agent's screenshot blacks it out", () => {
+      render(
+        <List>
+          <ListRow isPrivate label="statement.pdf" />
+        </List>,
+      );
+      expect(screen.getByRole("listitem")).toHaveAttribute(
+        "data-domicile-private",
+      );
+    });
+
+    it("leaves an ordinary row unmarked", () => {
+      render(
+        <List>
+          <ListRow label="invoice.pdf" />
+        </List>,
+      );
+      expect(screen.getByRole("listitem")).not.toHaveAttribute(
+        "data-domicile-private",
+      );
+    });
+
     it("draws what goes under it, such as a field, in the item", () => {
       render(
         <List>

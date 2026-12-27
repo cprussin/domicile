@@ -5,11 +5,14 @@
 
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
+#include "base/functional/callback_helpers.h"
 #include "base/test/task_environment.h"
+#include "components/domicile/mojom/downloads.mojom.h"
 #include "components/download/public/common/download_item.h"
 #include "components/download/public/common/mock_download_item.h"
 #include "testing/gmock/include/gmock/gmock.h"
@@ -32,7 +35,7 @@ class DeskDownloadsTest : public testing::Test {
     ON_CALL(item_, GetTargetFilePath()).WillByDefault(ReturnRef(path_));
     ON_CALL(item_, GetTabUrl()).WillByDefault(ReturnRef(page_));
     Is(DownloadItem::IN_PROGRESS);
-    downloads_.Add(&item_, "1",
+    downloads_.Add(&item_, "1", /*off_the_record=*/false,
                    base::BindRepeating(
                        [](DeskDownloadsTest* test, const DownloadItem&,
                           base::OnceCallback<void(bool)> answered) {
@@ -83,6 +86,29 @@ TEST_F(DeskDownloadsTest, AnInsecureDownloadNotKeptIsCanceled) {
   // Unanswered, as when its window closes.
   answer_.Reset();
   task_environment_.RunUntilIdle();
+}
+
+TEST_F(DeskDownloadsTest, ListCarriesTheWindowAndWhetherItIsPrivate) {
+  // A second download from a private window.
+  NiceMock<download::MockDownloadItem> private_item;
+  const std::string private_id = "a private download";
+  const base::FilePath private_path{"/home/me/secret.pdf"};
+  const GURL private_page{"http://private.test/"};
+  ON_CALL(private_item, GetGuid()).WillByDefault(ReturnRef(private_id));
+  ON_CALL(private_item, GetTargetFilePath())
+      .WillByDefault(ReturnRef(private_path));
+  ON_CALL(private_item, GetTabUrl()).WillByDefault(ReturnRef(private_page));
+  ON_CALL(private_item, GetState())
+      .WillByDefault(Return(DownloadItem::IN_PROGRESS));
+  downloads_.Add(&private_item, "2", /*off_the_record=*/true,
+                 base::DoNothing());
+
+  std::vector<mojom::DownloadPtr> listed = downloads_.List();
+  ASSERT_EQ(listed.size(), 2u);
+  EXPECT_EQ(listed[0]->window, "1");
+  EXPECT_FALSE(listed[0]->off_the_record);
+  EXPECT_EQ(listed[1]->window, "2");
+  EXPECT_TRUE(listed[1]->off_the_record);
 }
 
 TEST_F(DeskDownloadsTest, AnAnswerAfterTheDownloadFailedDoesNothing) {
