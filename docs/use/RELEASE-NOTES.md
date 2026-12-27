@@ -213,6 +213,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Claude no longer shows "This page crashed" over its window about a minute after it opens.
 - Claude still fits its window when you resize it more than a minute after it opens.
 - VS Code and VSCodium show their Markdown preview and their extensions' panels. Restart the desktop once after you first open VS Code.
+- Apps that show a site from the web and talk to a server on your computer, such as Stremio Enhanced, reach it.
 - An app's background workers run in more apps, such as those that ship packed in one file.
 - An app hears why one of its pages stopped, such as running out of memory, and `domicile logs` says so too.
 
