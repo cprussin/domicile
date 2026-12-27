@@ -19,6 +19,7 @@ building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 - **Night light on DisplayLink and HDR monitors:** the launcher, dialogs and the volume pop-up are as warm as the rest of the screen, not orange.
 - **Sharper apps on a second monitor:** an app's text is as sharp on a monitor with a lower scale than the one beside it as on its own.
 - After the desktop falls back to drawing without your graphics card and its browser then restarts, app windows come back instead of staying blank until they draw again.
+- A shadow that takes the text's color fades smoothly, and no longer stops the desktop.
 ## 1.4.0
 
 _December 28, 2026_

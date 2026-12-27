@@ -1,0 +1,210 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a shadow that mixes in currentcolor animates
+
+`box-shadow`, `text-shadow` and `drop-shadow()` held their color as an
+InterpolableColor, which cannot hold a color-mix() with currentcolor. A
+transition from one stopped an engine with checks (StyleColor::
+GetColorKeyword) and started from transparent in one without. A shadow now
+holds either kind of color, as `background-color` does.
+
+A shadow also scales and adds its color, so InterpolableStyleColor does
+both with its own Composite, and a clone keeps how it blends.
+
+Upstream: crbug.com/498954025.
+
+Verified: type-checked with Chromium's own compiler and plugins, not
+built; the engine job builds it on `crux`, where
+guard-shadow-color-mix.sh fails without it.
+---
+ .../renderer/core/animation/interpolable_shadow.cc | 42 ++++++++++++++--------
+ .../renderer/core/animation/interpolable_shadow.h  |  7 ++--
+ .../core/animation/interpolable_style_color.cc     |  7 ++--
+ .../core/animation/interpolable_style_color.h      |  4 ++-
+ 4 files changed, 39 insertions(+), 21 deletions(-)
+
+diff --git a/third_party/blink/renderer/core/animation/interpolable_shadow.cc b/third_party/blink/renderer/core/animation/interpolable_shadow.cc
+index d841e29..8be0d46 100644
+--- a/third_party/blink/renderer/core/animation/interpolable_shadow.cc
++++ b/third_party/blink/renderer/core/animation/interpolable_shadow.cc
+@@ -8,6 +8,7 @@
+ 
+ #include "third_party/blink/renderer/core/animation/css_color_interpolation_type.h"
+ #include "third_party/blink/renderer/core/animation/interpolable_color.h"
++#include "third_party/blink/renderer/core/animation/interpolable_style_color.h"
+ #include "third_party/blink/renderer/core/animation/interpolable_value.h"
+ #include "third_party/blink/renderer/core/animation/length_units_checker.h"
+ #include "third_party/blink/renderer/core/animation/tree_counting_checker.h"
+@@ -27,16 +28,13 @@ InterpolableLength* MaybeConvertLength(const CSSPrimitiveValue* value) {
+   return InterpolableLength::CreatePixels(0);
+ }
+ 
+-InterpolableColor* MaybeConvertColor(
++BaseInterpolableColor* MaybeConvertColor(
+     const CSSValue* value,
+     const StyleResolverState* state,
+     InterpolationType::ConversionCheckers& conversion_checkers) {
+   if (value) {
+-    // TODO(crbug.com/498954025): Support unresolved color-mix in shadow
+-    // animations.
+-    return DynamicTo<InterpolableColor>(
+-        CSSColorInterpolationType::MaybeCreateInterpolableColor(
+-            *value, state, conversion_checkers));
++    return CSSColorInterpolationType::MaybeCreateInterpolableColor(
++        *value, state, conversion_checkers);
+   }
+   const ColorThemeInfo theme_info =
+       state ? state->GetColorThemeInfo() : ColorThemeInfo{};
+@@ -49,7 +47,7 @@ InterpolableShadow::InterpolableShadow(InterpolableLength* x,
+                                        InterpolableLength* y,
+                                        InterpolableLength* blur,
+                                        InterpolableLength* spread,
+-                                       InterpolableColor* color,
++                                       BaseInterpolableColor* color,
+                                        ShadowStyle shadow_style)
+     : x_(x),
+       y_(y),
+@@ -74,8 +72,8 @@ InterpolableShadow* InterpolableShadow::Create(
+       InterpolableLength::CreatePixels(shadow_data.Y() / zoom),
+       InterpolableLength::CreatePixels(shadow_data.BlurValue() / zoom),
+       InterpolableLength::CreatePixels(shadow_data.Spread() / zoom),
+-      CSSColorInterpolationType::CreateInterpolableColor(shadow_data.GetColor(),
+-                                                         theme_info),
++      CSSColorInterpolationType::CreateBaseInterpolableColor(
++          shadow_data.GetColor(), theme_info),
+       shadow_data.Style());
+ }
+ 
+@@ -108,7 +106,7 @@ InterpolableShadow* InterpolableShadow::MaybeConvertCSSValue(
+   InterpolableLength* y = MaybeConvertLength(shadow->y.Get());
+   InterpolableLength* blur = MaybeConvertLength(shadow->blur.Get());
+   InterpolableLength* spread = MaybeConvertLength(shadow->spread.Get());
+-  InterpolableColor* color =
++  BaseInterpolableColor* color =
+       MaybeConvertColor(shadow->color, &state, conversion_checkers);
+ 
+   // If any of the conversations failed, we can't represent this CSSValue.
+@@ -155,8 +153,19 @@ PairwiseInterpolationValue InterpolableShadow::MaybeMergeSingles(
+ 
+   // Confirm that both colors are in the same colorspace and adjust if
+   // necessary.
+-  InterpolableColor::SetupColorInterpolationSpaces(*start_shadow->color_,
+-                                                   *end_shadow->color_);
++  //
++  // DOMICILE: a color that mixes in currentcolor is an InterpolableStyleColor,
++  // and only interpolates with another.
++  InterpolableValue* start_color = start_shadow->color_;
++  InterpolableValue* end_color = end_shadow->color_;
++  CSSColorInterpolationType::EnsureCompatibleInterpolableColorTypes(start_color,
++                                                                    end_color);
++  start_shadow->color_ = To<BaseInterpolableColor>(start_color);
++  end_shadow->color_ = To<BaseInterpolableColor>(end_color);
++  if (start_color->IsColor()) {
++    InterpolableColor::SetupColorInterpolationSpaces(
++        To<InterpolableColor>(*start_color), To<InterpolableColor>(*end_color));
++  }
+ 
+   return PairwiseInterpolationValue(start, end);
+ }
+@@ -198,13 +207,14 @@ ShadowData InterpolableShadow::CreateShadowData(
+ InterpolableShadow* InterpolableShadow::RawClone() const {
+   return MakeGarbageCollected<InterpolableShadow>(
+       x_->Clone(), y_->Clone(), blur_->Clone(), spread_->Clone(),
+-      color_->Clone(), shadow_style_);
++      To<BaseInterpolableColor>(color_->Clone()), shadow_style_);
+ }
+ 
+ InterpolableShadow* InterpolableShadow::RawCloneAndZero() const {
+   return MakeGarbageCollected<InterpolableShadow>(
+       x_->CloneAndZero(), y_->CloneAndZero(), blur_->CloneAndZero(),
+-      spread_->CloneAndZero(), color_->CloneAndZero(), shadow_style_);
++      spread_->CloneAndZero(),
++      To<BaseInterpolableColor>(color_->CloneAndZero()), shadow_style_);
+ }
+ 
+ void InterpolableShadow::Scale(double scale) {
+@@ -221,6 +231,10 @@ void InterpolableShadow::Add(const InterpolableValue& other) {
+   y_->Add(*other_shadow.y_);
+   blur_->Add(*other_shadow.blur_);
+   spread_->Add(*other_shadow.spread_);
++  // DOMICILE: see MaybeMergeSingles.
++  if (other_shadow.color_->IsStyleColor() && !color_->IsStyleColor()) {
++    color_ = InterpolableStyleColor::Create(color_);
++  }
+   color_->Add(*other_shadow.color_);
+ }
+ 
+diff --git a/third_party/blink/renderer/core/animation/interpolable_shadow.h b/third_party/blink/renderer/core/animation/interpolable_shadow.h
+index 8f132fb..4b4ef86 100644
+--- a/third_party/blink/renderer/core/animation/interpolable_shadow.h
++++ b/third_party/blink/renderer/core/animation/interpolable_shadow.h
+@@ -6,7 +6,7 @@
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_ANIMATION_INTERPOLABLE_SHADOW_H_
+ 
+ #include "base/notreached.h"
+-#include "third_party/blink/renderer/core/animation/interpolable_color.h"
++#include "third_party/blink/renderer/core/animation/base_interpolable_color.h"
+ #include "third_party/blink/renderer/core/animation/interpolable_length.h"
+ #include "third_party/blink/renderer/core/animation/interpolable_value.h"
+ #include "third_party/blink/renderer/core/animation/interpolation_type.h"
+@@ -33,7 +33,7 @@ class InterpolableShadow : public InterpolableValue {
+                      InterpolableLength* y,
+                      InterpolableLength* blur,
+                      InterpolableLength* spread,
+-                     InterpolableColor* color,
++                     BaseInterpolableColor* color,
+                      ShadowStyle);
+ 
+   static InterpolableShadow* Create(const ShadowData&,
+@@ -86,8 +86,7 @@ class InterpolableShadow : public InterpolableValue {
+   Member<InterpolableLength> y_;
+   Member<InterpolableLength> blur_;
+   Member<InterpolableLength> spread_;
+-  // TODO(crbug.com/1500708): Handle unresolved-color-mix.
+-  Member<InterpolableColor> color_;
++  Member<BaseInterpolableColor> color_;
+ 
+   ShadowStyle shadow_style_;
+ };
+diff --git a/third_party/blink/renderer/core/animation/interpolable_style_color.cc b/third_party/blink/renderer/core/animation/interpolable_style_color.cc
+index 3c27334..8394997 100644
+--- a/third_party/blink/renderer/core/animation/interpolable_style_color.cc
++++ b/third_party/blink/renderer/core/animation/interpolable_style_color.cc
+@@ -60,12 +60,15 @@ void InterpolableStyleColor::Composite(const BaseInterpolableColor& other,
+   blend_op_ = BlendOp::kComposite;
+ }
+ 
++// DOMICILE: a shadow scales and adds its color, as for `composite: add`.
+ void InterpolableStyleColor::Scale(double scale) {
+-  NOTREACHED();
++  Composite(*Create(StyleColor(Color::kTransparent)), scale);
+ }
+ 
+ void InterpolableStyleColor::Add(const InterpolableValue& other) {
+-  NOTREACHED();
++  Composite(
++      other.IsStyleColor() ? To<InterpolableStyleColor>(other) : *Create(other),
++      1);
+ }
+ 
+ Color InterpolableStyleColor::Resolve(
+diff --git a/third_party/blink/renderer/core/animation/interpolable_style_color.h b/third_party/blink/renderer/core/animation/interpolable_style_color.h
+index cf5632a..60b2ce8 100644
+--- a/third_party/blink/renderer/core/animation/interpolable_style_color.h
++++ b/third_party/blink/renderer/core/animation/interpolable_style_color.h
+@@ -79,11 +79,13 @@ class CORE_EXPORT InterpolableStyleColor : public BaseInterpolableColor {
+     clone->from_color_ = from_color_;
+     clone->to_color_ = to_color_;
+     clone->fraction_ = fraction_;
++    clone->blend_op_ = blend_op_;
+     return clone;
+   }
+ 
+   InterpolableValue* RawCloneAndZero() const override {
+-    return MakeGarbageCollected<InterpolableStyleColor>();
++    // DOMICILE: a default StyleColor is currentcolor, not zero.
++    return Create(StyleColor(Color::kTransparent));
+   }
+   void AssertCanInterpolateWith(const InterpolableValue& other) const override {
+     DCHECK(other.IsStyleColor());

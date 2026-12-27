@@ -107,6 +107,7 @@ TOGETHER=(
   guard-webview-focus-crossing
   guard-notification-server-late
   guard-notification-server-restart
+  guard-shadow-color-mix
   guard-webview-fullscreen
   guard-webview-moved
   guard-webview-changes-site
@@ -301,6 +302,7 @@ ONCE=(
   guard-shell-stays
   guard-shell-workers
   guard-shader-effects-off-without-gpu
+  guard-shadow-color-mix
   guard-shortcut-chords
   guard-video-codecs
   guard-widevine
