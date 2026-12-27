@@ -4,6 +4,12 @@ What's new for shells and apps built on Domicile, in each release. What's new
 in the manganese desktop is in
 [manganese's release notes](use/RELEASE-NOTES.md).
 
+## 1.4.1
+
+_Unreleased_
+
+- Electron windows with `webSecurity: false` allow Local Network Access requests so apps loading an HTTPS UI can reach local servers (for example `http://127.0.0.1`) without hitting a silent `LoopbackNetwork` embargo.
+
 ## 1.4.0
 
 _December 28, 2026_
