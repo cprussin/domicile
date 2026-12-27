@@ -66,7 +66,8 @@ const FILE_ERRORS: ReadonlyMap<string, readonly [number, string]> = new Map([
 /**
  * What the engine is told of a load of `url` with `options`: `load`, or no
  * key when they ask for nothing. Fails as the load does for a file it can't
- * read to upload.
+ * read to upload, and for a `url` that is no address, which the engine would
+ * refuse the window for.
  *
  * As Electron, a referrer or base that is no address, and a line that is no
  * header, are left out, and a base makes the load a GET. Electron says
@@ -77,6 +78,9 @@ export const loadOptionsFor = (
   options: LoadURLOptions,
   leftOut: (why: string) => void,
 ): Result<{ load?: LoadOptions }, LoadError> => {
+  if (!URL.canParse(url)) {
+    return Err(loadError(-300, "ERR_INVALID_URL", ""));
+  }
   const postData = options.postData ?? undefined;
   const referrer = referrerOf(options.httpReferrer ?? "", leftOut);
   const headers = headersOf(options.extraHeaders ?? "", leftOut);

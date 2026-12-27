@@ -36,6 +36,19 @@ const withFile = (text: string, use: (filePath: string) => void) => {
 };
 
 describe(loadOptionsFor, () => {
+  it("fails for what is no address, as Electron's load does", () => {
+    for (const url of ["/?ts=1", "", "notes"]) {
+      expect(() => loaded(url, {})).toThrow(
+        expect.objectContaining({
+          code: "ERR_INVALID_URL",
+          errno: -300,
+          message: "ERR_INVALID_URL (-300) loading ''",
+          url: "",
+        }),
+      );
+    }
+  });
+
   it("is nothing for options that change no load", () => {
     expect(loaded(PAGE, {})).toBeUndefined();
     expect(loaded(PAGE, { userAgent: "Notes/1" })).toBeUndefined();
