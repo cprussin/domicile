@@ -137,8 +137,9 @@ The engine has two channels to the rest of Domicile:
 - **`spellcheck`** stops in the browser process. It is the desk's
   `spellcheck`: whether pages check spelling, and in which languages. Every
   profile takes it (`chrome/browser/domicile/domicile_spellcheck.h`). The
-  dictionaries ship in the engine's `dictionaries/` folder and are never
-  downloaded (patch 0246).
+  dictionaries ship packed in the engine's `dictionaries/` folder, are unpacked
+  into the user data folder as languages are used, and are never downloaded
+  (patch 0246).
 - **`grab_shortcut`**: the browser holds the grabbed set and matches it in
   `WebViewGuest::PreHandleKeyboardEvent`. The compositor cannot do this: keys
   typed into a `<webview>` guest never reach it. A match comes back as a

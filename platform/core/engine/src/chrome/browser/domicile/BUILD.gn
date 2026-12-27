@@ -11,16 +11,23 @@
 # and it keeps the fork to one added dependency in a Chromium-owned file.
 # It lives in //chrome because it needs browser windows, profiles and aura
 # hosts. Code that does not is in //components/domicile, with the tests.
-# The Hunspell dictionaries Chrome checks spelling with, in `dictionaries/`
-# beside the engine, which patch 0246 makes Chrome's DIR_APP_DICTIONARIES. The
-# release tarball carries the folder. See domicile_spellcheck.h.
+# The Hunspell dictionaries Chrome checks spelling with, packed in
+# `dictionaries/` beside the engine, which unpacks one the first time its
+# language is used (patch 0246). The release tarball carries the folder. See
+# domicile_spellcheck.h.
 action("domicile_dictionaries") {
-  script = "copy_dictionaries.py"
+  script = "pack_dictionaries.py"
+  deps = [ "//third_party/zstd:zstd($host_toolchain)" ]
   outputs = [ "$root_out_dir/dictionaries.stamp" ]
+  depfile = "$root_out_dir/dictionaries.d"
   args = [
+    rebase_path(get_label_info("//third_party/zstd:zstd($host_toolchain)",
+                               "root_out_dir") + "/zstd",
+                root_build_dir),
     rebase_path("//third_party/hunspell_dictionaries", root_build_dir),
     rebase_path("$root_out_dir/dictionaries", root_build_dir),
     rebase_path(outputs[0], root_build_dir),
+    rebase_path(depfile, root_build_dir),
   ]
 }
 

@@ -108,17 +108,17 @@
         },
         "why": "The alloc-token allocation functions the engine library's link wraps (__alloc_token_* only), each sent to the process's allocator by process_allocator.c."
       },
-      "args = [ rebase_path(\"//third_party/hunspell_dictionaries\", root_build_dir), rebase_path(\"$root_out_dir/dictionaries\", root_build_dir), rebase_path(outputs[0], root_build_dir), ]": {
-        "files": {
-          "src/chrome/browser/domicile/BUILD.gn": 1
-        },
-        "why": "What an action's build-time script is run with: paths in the build tree it reads and writes (rebase_path of its inputs, outputs and Chromium directories), and for js2c Node's own js2c tool built for the host."
-      },
       "args = [ rebase_path(\"$js2c_dir/node_js2c\"), rebase_path(\"//electron\"), ] + rebase_path(outputs, \"//electron\") + rebase_path(sources, \"//electron\")": {
         "files": {
           "src/electron/BUILD.gn": 1
         },
         "why": "What an action's build-time script is run with: paths in the build tree it reads and writes (rebase_path of its inputs, outputs and Chromium directories), and for js2c Node's own js2c tool built for the host."
+      },
+      "args = [ rebase_path(get_label_info(\"//third_party/zstd:zstd($host_toolchain)\", \"root_out_dir\") + \"/zstd\", root_build_dir), rebase_path(\"//third_party/hunspell_dictionaries\", root_build_dir), rebase_path(\"$root_out_dir/dictionaries\", root_build_dir), rebase_path(outputs[0], root_build_dir), rebase_path(depfile, root_build_dir), ]": {
+        "files": {
+          "src/chrome/browser/domicile/BUILD.gn": 1
+        },
+        "why": "What an action's build-time script is run with: Chromium's own zstd, built for the host, and paths in the build tree it reads and writes (rebase_path of its inputs, outputs and Chromium directories)."
       },
       "args = [ rebase_path(inputs[0], root_build_dir), rebase_path(outputs[0], root_build_dir), ]": {
         "files": {
@@ -155,6 +155,12 @@
           "src/ui/base/ime/domicile/BUILD.gn": 1
         },
         "why": "The component's own export macro (IS_*_IMPL), which marks the symbols the component exports; it renames nothing."
+      },
+      "depfile = \"$root_out_dir/dictionaries.d\"": {
+        "files": {
+          "src/chrome/browser/domicile/BUILD.gn": 1
+        },
+        "why": "Where the build-time script lists the spelling dictionaries it packed, in the build folder, so ninja runs it again when one changes."
       },
       "enable_webui_generate_code_cache = false": {
         "files": {
@@ -306,17 +312,17 @@
         },
         "why": "An action's build-time script, one of the engine's own Python scripts beside its BUILD.gn (copying spellcheck dictionaries, embedding a script or Electron's JS into a header)."
       },
-      "script = \"copy_dictionaries.py\"": {
-        "files": {
-          "src/chrome/browser/domicile/BUILD.gn": 1
-        },
-        "why": "An action's build-time script, one of the engine's own Python scripts beside its BUILD.gn (copying spellcheck dictionaries, embedding a script or Electron's JS into a header)."
-      },
       "script = \"make_domicile_layer.py\"": {
         "files": {
           "src/third_party/blink/renderer/modules/domicile/BUILD.gn": 1
         },
         "why": "An action's build-time script, one of the engine's own Python scripts beside its BUILD.gn (copying spellcheck dictionaries, embedding a script or Electron's JS into a header)."
+      },
+      "script = \"pack_dictionaries.py\"": {
+        "files": {
+          "src/chrome/browser/domicile/BUILD.gn": 1
+        },
+        "why": "An action's build-time script, one of the engine's own Python scripts beside its BUILD.gn (packing spellcheck dictionaries, embedding a script or Electron's JS into a header)."
       },
       "script = \"renderer/procedural_filters/embed_script.py\"": {
         "files": {

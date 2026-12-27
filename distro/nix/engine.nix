@@ -162,7 +162,7 @@ pkgs.stdenv.mkDerivation {
       }
     done
     # The spelling dictionaries, which the engine never downloads.
-    ls "$out"/dictionaries/*.bdic >/dev/null 2>&1 || {
+    ls "$out"/dictionaries/*.bdic* >/dev/null 2>&1 || {
       echo "the published engine has no spelling dictionaries" >&2
       exit 1
     }
