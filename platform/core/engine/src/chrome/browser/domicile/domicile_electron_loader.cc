@@ -852,15 +852,16 @@ void OpenElectronWebSocket(
     const GURL& url,
     const std::optional<std::string>& user_agent,
     mojo::PendingRemote<network::mojom::WebSocketHandshakeClient> page,
-    mojo::PendingRemote<network::mojom::TrustedHeaderClient> header_client) {
+    mojo::PendingRemote<network::mojom::TrustedHeaderClient>) {
+  // Chrome's own header client gives way: the network asks one, and the app's
+  // listeners are to hear it.
   content::WebContents* contents =
       content::WebContents::FromRenderFrameHost(&frame);
   const WebViewGuest* guest = WebViewGuest::FromWebContents(contents);
   StartElectronWebSocket(
       SessionOf(contents),
       guest ? std::optional(guest->window_id()) : std::nullopt, FrameOf(frame),
-      IsMainFrame(frame), std::move(factory), url, user_agent, std::move(page),
-      std::move(header_client));
+      IsMainFrame(frame), std::move(factory), url, user_agent, std::move(page));
 }
 
 bool MayElectronPageLoad(content::WebContents* guest, const GURL& url) {

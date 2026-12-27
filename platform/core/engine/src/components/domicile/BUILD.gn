@@ -2057,6 +2057,27 @@ source_set("electron_proxy") {
   ]
 }
 
+# An Electron app's page's request, walked through its session's webRequest
+# listeners: what electron_web_request and electron_web_socket share.
+source_set("electron_listened_request") {
+  sources = [
+    "browser/electron_listened_request.cc",
+    "browser/electron_listened_request.h",
+  ]
+
+  public_deps = [
+    ":electron_app",
+    ":electron_protocol",
+    "//base",
+    "//mojo/public/cpp/bindings",
+    "//net",
+    "//services/network/public/cpp",
+    "//services/network/public/mojom",
+  ]
+
+  deps = [ "//url" ]
+}
+
 # An Electron app's pages' WebSockets, through its session's webRequest
 # listeners. Its own target so it is tested without a browser.
 source_set("electron_web_socket") {
@@ -2066,8 +2087,6 @@ source_set("electron_web_socket") {
   ]
 
   public_deps = [
-    ":electron_app",
-    ":electron_protocol",
     "//base",
     "//mojo/public/cpp/bindings",
     "//services/network/public/mojom",
@@ -2075,8 +2094,12 @@ source_set("electron_web_socket") {
   ]
 
   deps = [
+    ":electron_app",
+    ":electron_listened_request",
+    ":electron_protocol",
     "//mojo/public/cpp/system",
     "//net",
+    "//services/network/public/cpp",
   ]
 }
 
@@ -2097,8 +2120,8 @@ source_set("electron_web_request") {
 
   deps = [
     ":electron_app",
+    ":electron_listened_request",
     ":electron_protocol",
-    ":electron_web_socket",
     "//services/network/public/cpp",
     "//url",
   ]

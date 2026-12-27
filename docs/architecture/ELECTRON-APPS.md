@@ -754,10 +754,10 @@ over it, in a shadow root too, and in no other page.
   - `onHeadersReceived` may redirect with a status line and a `location`. No
     redirect may go to a `file:`, `data:`, `blob:` or `about:` URL, as in
     Electron.
-  - Not yet: `onHeadersReceived` can't replace a WebSocket's response headers.
 
   Workers' requests meet the listeners too, a service worker's own script
-  among them, and so do the WebSockets of pages and dedicated workers
+  among them, and so do the WebSockets of pages and dedicated workers, with the
+  headers the network sends and gets
   ([`electron_web_socket.h`](../../platform/core/engine/src/components/domicile/browser/electron_web_socket.h)).
   As in Electron, a shared or service worker's WebSockets don't.
 - **Session calls** (`session_call`, answered by `session_result` under

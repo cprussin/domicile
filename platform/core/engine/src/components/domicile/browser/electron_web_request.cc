@@ -5,7 +5,6 @@
 
 #include <optional>
 #include <string>
-#include <string_view>
 #include <utility>
 
 #include "base/functional/bind.h"
@@ -13,8 +12,8 @@
 #include "base/memory/weak_ptr.h"
 #include "base/strings/strcat.h"
 #include "components/domicile/browser/electron_app.h"
+#include "components/domicile/browser/electron_listened_request.h"
 #include "components/domicile/browser/electron_protocol.h"
-#include "components/domicile/browser/electron_web_socket.h"
 #include "mojo/public/cpp/bindings/receiver.h"
 #include "mojo/public/cpp/bindings/remote.h"
 #include "net/base/ip_endpoint.h"
@@ -41,17 +40,6 @@ namespace domicile {
 namespace {
 
 using Event = ElectronWebRequestEvent;
-
-ElectronHeaders ResponseHeadersOf(const net::HttpResponseHeaders& headers) {
-  ElectronHeaders pairs;
-  size_t iterator = 0;
-  std::string name;
-  std::string value;
-  while (headers.EnumerateHeaderLines(&iterator, &name, &value)) {
-    pairs.emplace_back(name, ElectronHeaderValue(value));
-  }
-  return pairs;
-}
 
 // Electron's resourceType for what `request` loads.
 std::string ResourceTypeOf(const network::ResourceRequest& request) {
@@ -113,207 +101,9 @@ network::HttpRequestHeadersUpdateParams UpdateBetween(
   return update;
 }
 
-// `headers` as an answer to onHeadersReceived changes them, or null when it
-// doesn't.
-scoped_refptr<net::HttpResponseHeaders> ChangedHeaders(
-    const net::HttpResponseHeaders& headers,
-    const ElectronWebRequestAnswer& answer) {
-  if (!answer.response_headers.has_value() && !answer.status_line.has_value()) {
-    return nullptr;
-  }
-  std::string raw = answer.status_line.value_or(headers.GetStatusLine());
-  raw.push_back('\n');
-  for (const auto& [name, value] :
-       answer.response_headers.value_or(ResponseHeadersOf(headers))) {
-    base::StrAppend(&raw, {name, ": ", value, "\n"});
-  }
-  raw.push_back('\n');
-  return base::MakeRefCounted<net::HttpResponseHeaders>(
-      net::HttpUtil::AssembleRawHeaders(raw));
-}
-
-// A request walked through its session's webRequest listeners, and what the
-// network asks about its headers. Owns itself.
-class ListenedRequest : public network::mojom::TrustedHeaderClient {
- public:
-  ListenedRequest(const ListenedRequest&) = delete;
-  ListenedRequest& operator=(const ListenedRequest&) = delete;
-
-  // network::mojom::TrustedHeaderClient:
-  void OnBeforeSendHeaders(const GURL& request_url,
-                           const net::HttpRequestHeaders& headers,
-                           OnBeforeSendHeadersCallback callback) override {
-    sending_ = headers;
-    send_ = std::move(callback);
-    AskAboutSending(base::BindOnce(&ListenedRequest::Send,
-                                   // Ask drops it once this goes.
-                                   base::Unretained(this)));
-  }
-  void OnHeadersReceived(const std::string& headers,
-                         const net::IPEndPoint& remote_endpoint,
-                         const std::optional<net::SSLInfo>& ssl_info,
-                         OnHeadersReceivedCallback callback) override {
-    response_ = network::mojom::URLResponseHead::New();
-    response_->headers =
-        base::MakeRefCounted<net::HttpResponseHeaders>(headers);
-    response_->remote_endpoint = remote_endpoint;
-    receive_ = std::move(callback);
-    Ask(Event::kHeadersReceived, Details(),
-        base::BindOnce(&ListenedRequest::Receive, base::Unretained(this)));
-  }
-
- protected:
-  ListenedRequest(base::WeakPtr<ElectronSession> session,
-                  std::optional<std::string> window,
-                  ElectronFrame frame,
-                  bool main_frame,
-                  const network::ResourceRequest& request)
-      : session_(std::move(session)),
-        window_(std::move(window)),
-        frame_(frame),
-        main_frame_(main_frame),
-        request_(request) {}
-  ~ListenedRequest() override = default;
-
-  // Ends the request with `error`, and deletes this.
-  virtual void Fail(int error) = 0;
-
-  // The network has the listener's word on the response's headers.
-  virtual void Received() {}
-
-  ElectronWebRequestDetails Details() const {
-    ElectronWebRequestDetails details{.id = id_,
-                                      .url = request_.url,
-                                      .method = request_.method,
-                                      .resource_type = ResourceTypeOf(request_),
-                                      .referrer = request_.referrer.is_valid()
-                                                      ? request_.referrer.spec()
-                                                      : std::string(),
-                                      .frame = frame_,
-                                      .main_frame = main_frame_};
-    if (response_ && response_->headers) {
-      details.response_headers = ResponseHeadersOf(*response_->headers);
-      details.status_code = response_->headers->response_code();
-      details.status_line =
-          ElectronHeaderValue(response_->headers->GetStatusLine());
-      details.from_cache = response_->was_fetched_via_cache;
-      if (response_->remote_endpoint.address().IsValid()) {
-        details.ip = response_->remote_endpoint.ToStringWithoutPort();
-      }
-    }
-    return details;
-  }
-
-  // Asks the session's listener for `event`, or goes straight on when there
-  // is none, to `next` unless it cancels. Once this has gone, `next` never
-  // runs.
-  void Ask(Event event,
-           ElectronWebRequestDetails details,
-           ElectronWebRequestAnswered next) {
-    if (!session_) {
-      // The app went: its pages close with it.
-      Fail(net::ERR_ABORTED);
-      return;
-    } else if (!session_->ListensFor(event)) {
-      std::move(next).Run(ElectronWebRequestAnswer());
-      return;
-    }
-    session_->AskWebRequest(event, window_, std::move(details),
-                            base::BindOnce(
-                                [](base::WeakPtr<ListenedRequest> request,
-                                   ElectronWebRequestAnswered next,
-                                   ElectronWebRequestAnswer answer) {
-                                  if (!request) {
-                                    return;
-                                  } else if (answer.cancel) {
-                                    request->Fail(net::ERR_BLOCKED_BY_CLIENT);
-                                  } else {
-                                    std::move(next).Run(std::move(answer));
-                                  }
-                                },
-                                weak_factory_.GetWeakPtr(), std::move(next)));
-  }
-
-  void Tell(Event event, ElectronWebRequestDetails details) {
-    if (session_ && session_->ListensFor(event)) {
-      session_->TellWebRequest(event, window_, std::move(details));
-    }
-  }
-
-  void TellFailed(int error) {
-    ElectronWebRequestDetails details = Details();
-    details.error = net::ErrorToString(error);
-    Tell(Event::kErrorOccurred, std::move(details));
-  }
-
-  // onBeforeSendHeaders and onSendHeaders, about `sending_`, then `next`.
-  void AskAboutSending(base::OnceClosure next) {
-    ElectronWebRequestDetails details = Details();
-    details.request_headers = ElectronRequestHeadersOf(sending_);
-    Ask(Event::kBeforeSendHeaders, std::move(details),
-        base::BindOnce(&ListenedRequest::AboutToSend, base::Unretained(this),
-                       std::move(next)));
-  }
-
- private:
-  void AboutToSend(base::OnceClosure next, ElectronWebRequestAnswer answer) {
-    if (answer.request_headers.has_value()) {
-      // All of them, as Electron's requestHeaders are.
-      sending_.Clear();
-      for (const auto& [name, value] : *answer.request_headers) {
-        sending_.SetHeader(name, value);
-      }
-    }
-    ElectronWebRequestDetails details = Details();
-    details.request_headers = ElectronRequestHeadersOf(sending_);
-    Tell(Event::kSendHeaders, std::move(details));
-    std::move(next).Run();
-  }
-
-  void Send() {
-    std::move(send_).Run(net::OK, sending_,
-                         /*extended_net_log_events=*/std::nullopt);
-  }
-
-  void Receive(ElectronWebRequestAnswer answer) {
-    std::optional<std::string> changed;
-    if (scoped_refptr<net::HttpResponseHeaders> headers =
-            ChangedHeaders(*response_->headers, answer)) {
-      changed = headers->raw_headers();
-      response_->headers = std::move(headers);
-    }
-    std::move(receive_).Run(net::OK, changed,
-                            /*preserve_fragment_on_redirect_url=*/std::nullopt);
-    Received();
-  }
-
-  const base::WeakPtr<ElectronSession> session_;
-  const std::optional<std::string> window_;
-  const ElectronFrame frame_;
-  const bool main_frame_;
-  const int id_ = NextElectronWebRequestId();
-
-  // What the network waits for.
-  OnBeforeSendHeadersCallback send_;
-  OnHeadersReceivedCallback receive_;
-
- protected:
-  network::ResourceRequest request_;
-  // The request's headers as they are about to be sent.
-  net::HttpRequestHeaders sending_;
-  // The response, once its headers are here.
-  network::mojom::URLResponseHeadPtr response_;
-  // The network's questions about the headers. Goes before what they wait
-  // for, which may not be dropped while it still can answer.
-  mojo::Receiver<network::mojom::TrustedHeaderClient> network_headers_{this};
-
- private:
-  base::WeakPtrFactory<ListenedRequest> weak_factory_{this};
-};
-
 // The OPTIONS request the network service makes before a page's cross-origin
 // one. Only what it asks about the headers is known of it.
-class Preflight final : public ListenedRequest {
+class Preflight final : public ElectronListenedRequest {
  public:
   static void Start(
       base::WeakPtr<ElectronSession> session,
@@ -335,11 +125,12 @@ class Preflight final : public ListenedRequest {
             bool main_frame,
             const network::ResourceRequest& request,
             mojo::PendingReceiver<network::mojom::TrustedHeaderClient> headers)
-      : ListenedRequest(std::move(session),
-                        std::move(window),
-                        frame,
-                        main_frame,
-                        request) {
+      : ElectronListenedRequest(std::move(session),
+                                std::move(window),
+                                frame,
+                                main_frame,
+                                ResourceTypeOf(request),
+                                request) {
     network_headers_.Bind(std::move(headers));
     network_headers_.set_disconnect_handler(
         base::BindOnce(&Preflight::NetworkWent, base::Unretained(this)));
@@ -362,7 +153,7 @@ class Preflight final : public ListenedRequest {
     network_headers_.Resume();
   }
 
-  // ListenedRequest:
+  // ElectronListenedRequest:
   void Received() override {
     if (response_->headers->response_code() ==
         net::HTTP_PROXY_AUTHENTICATION_REQUIRED) {
@@ -393,7 +184,7 @@ class Preflight final : public ListenedRequest {
 
 // One request of an Electron page that goes to the network. Goes once the page
 // has its answer, or stops listening.
-class ElectronWebRequestLoader final : public ListenedRequest,
+class ElectronWebRequestLoader final : public ElectronListenedRequest,
                                        public network::mojom::URLLoader,
                                        public network::mojom::URLLoaderClient {
  public:
@@ -410,11 +201,12 @@ class ElectronWebRequestLoader final : public ListenedRequest,
       mojo::PendingReceiver<network::mojom::URLLoader> loader,
       mojo::PendingRemote<network::mojom::URLLoaderClient> client,
       const net::MutableNetworkTrafficAnnotationTag& traffic_annotation)
-      : ListenedRequest(std::move(session),
-                        std::move(window),
-                        frame,
-                        main_frame,
-                        request),
+      : ElectronListenedRequest(std::move(session),
+                                std::move(window),
+                                frame,
+                                main_frame,
+                                ResourceTypeOf(request),
+                                request),
         network_(std::move(network)),
         headers_(std::move(headers)),
         request_id_(request_id),
@@ -659,7 +451,7 @@ class ElectronWebRequestLoader final : public ListenedRequest,
     client_->OnReceiveRedirect(redirect, std::exchange(response_, nullptr));
   }
 
-  // ListenedRequest:
+  // ElectronListenedRequest:
   void Fail(int error) override {
     TellFailed(error);
     if (client_.is_connected()) {

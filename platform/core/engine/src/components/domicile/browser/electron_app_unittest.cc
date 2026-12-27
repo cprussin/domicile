@@ -3579,6 +3579,7 @@ using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Not;
 
 // The page's end of a WebSocket: writes down how its handshake went.
 class FakePage final : public network::mojom::WebSocketHandshakeClient {
@@ -3625,13 +3626,47 @@ class ElectronWebSocketTest : public ElectronAppTest {
         app_->SessionIn({.name = "electron-claude", .persist = true}),
         std::nullopt, {.process = 4, .routing = 2}, /*main_frame=*/true,
         base::BindOnce(&ElectronWebSocketTest::Connect, base::Unretained(this)),
-        GURL("wss://a.test/live"), "Claude/1.0", page_.Remote(),
-        mojo::NullRemote());
+        GURL("wss://a.test/live"), "Claude/1.0", page_.Remote());
     environment_.RunUntilIdle();
   }
 
   void Answer(const std::string& line) {
     app_->Take(line);
+    environment_.RunUntilIdle();
+  }
+
+  // The network asks about the headers it is about to send.
+  void AskAboutSending() {
+    net::HttpRequestHeaders headers;
+    headers.SetHeader("Cookie", "id=1");
+    network_headers_->OnBeforeSendHeaders(
+        GURL("wss://a.test/live"), headers,
+        base::BindLambdaForTesting(
+            [this](int32_t error,
+                   const std::optional<net::HttpRequestHeaders>& changed,
+                   std::optional<base::DictValue>) {
+              EXPECT_EQ(error, net::OK);
+              told_.push_back(changed->ToString());
+            }));
+    environment_.RunUntilIdle();
+  }
+
+  // The same for the headers it got.
+  void AskAboutReceived() {
+    network_headers_->OnHeadersReceived(
+        net::HttpUtil::AssembleRawHeaders(
+            "HTTP/1.1 101 Switching Protocols\nx-server: b\n\n"),
+        net::IPEndPoint(), std::nullopt,
+        base::BindLambdaForTesting(
+            [this](int32_t error, const std::optional<std::string>& changed,
+                   const std::optional<GURL>&) {
+              EXPECT_EQ(error, net::OK);
+              told_.push_back(
+                  changed.has_value()
+                      ? net::HttpUtil::ConvertHeadersBackToHTTPResponse(
+                            *changed)
+                      : "as they were");
+            }));
     environment_.RunUntilIdle();
   }
 
@@ -3657,10 +3692,14 @@ class ElectronWebSocketTest : public ElectronAppTest {
                                       std::move(producer));
     // As the network service does.
     network_.reset();
+    network_headers_.reset();
     environment_.RunUntilIdle();
   }
 
   base::test::TaskEnvironment environment_;
+  // What the network was told of the headers it asked about.
+  Lines told_;
+  mojo::Remote<network::mojom::TrustedHeaderClient> network_headers_;
   // The handshakes that reached the network, each its headers.
   Lines connected_;
   mojo::Remote<network::mojom::WebSocketHandshakeClient> network_;
@@ -3674,7 +3713,8 @@ class ElectronWebSocketTest : public ElectronAppTest {
       std::vector<network::mojom::HttpHeaderPtr> additional_headers,
       mojo::PendingRemote<network::mojom::WebSocketHandshakeClient> network,
       mojo::PendingRemote<network::mojom::WebSocketAuthenticationHandler>,
-      mojo::PendingRemote<network::mojom::TrustedHeaderClient>) {
+      mojo::PendingRemote<network::mojom::TrustedHeaderClient> asked) {
+    network_headers_.Bind(std::move(asked));
     std::string headers;
     for (const network::mojom::HttpHeaderPtr& header : additional_headers) {
       headers += header->name + "=" + header->value + ";";
@@ -3684,7 +3724,7 @@ class ElectronWebSocketTest : public ElectronAppTest {
   }
 };
 
-TEST_F(ElectronWebSocketTest, OpensWhenTheAppLetsIt) {
+TEST_F(ElectronWebSocketTest, OpensWithTheHeadersTheAppGivesIt) {
   Listen(R"("before_request","before_send_headers","headers_received")");
 
   Open();
@@ -3695,29 +3735,47 @@ TEST_F(ElectronWebSocketTest, OpensWhenTheAppLetsIt) {
                                HasSubstr(R"("resource_type":"webSocket")"),
                                HasSubstr(R"("url":"wss://a.test/live")"))));
   EXPECT_THAT(connected_, IsEmpty());
-
   Answer(R"({"type":"web_request_answer","ask":1})");
+  EXPECT_THAT(connected_, ElementsAre("User-Agent=Claude/1.0;"));
+
+  // The network's own headers, all of which the app replaces.
+  AskAboutSending();
   ASSERT_THAT(sent_.back(),
               AllOf(HasSubstr(R"("ask":2,"event":"before_send_headers")"),
-                    HasSubstr(R"(["User-Agent","Claude/1.0"])")));
-  EXPECT_THAT(connected_, IsEmpty());
-
-  // All of its headers, as Electron's are.
+                    HasSubstr(R"(["Cookie","id=1"])")));
+  EXPECT_THAT(told_, IsEmpty());
   Answer(R"({"type":"web_request_answer","ask":2,)"
          R"("request_headers":[["x-app","a"]]})");
-  EXPECT_THAT(connected_, ElementsAre("x-app=a;"));
+  EXPECT_THAT(told_, ElementsAre("x-app: a\r\n\r\n"));
 
-  Accept();
+  AskAboutReceived();
   ASSERT_THAT(
       sent_.back(),
       AllOf(HasSubstr(R"("ask":3,"event":"headers_received")"),
             HasSubstr(R"(["x-server","b"])"), HasSubstr(R"("status_code":101)"),
             HasSubstr("HTTP/1.1 101 Switching Protocols")));
-  // The network let go of the handshake, which is no failure.
+  Answer(R"({"type":"web_request_answer","ask":3,)"
+         R"("response_headers":[["x-app","c"]]})");
+  EXPECT_THAT(told_.back(),
+              AllOf(HasSubstr("x-app: c"), Not(HasSubstr("x-server"))));
   EXPECT_THAT(page_.went, IsEmpty());
 
-  Answer(R"({"type":"web_request_answer","ask":3})");
+  Accept();
   EXPECT_THAT(page_.went, ElementsAre("open"));
+}
+
+TEST_F(ElectronWebSocketTest, TellsTheListenersThatOnlyHear) {
+  Listen(R"("send_headers","response_started","completed")");
+
+  Open();
+  AskAboutSending();
+  AskAboutReceived();
+  EXPECT_THAT(told_, ElementsAre("Cookie: id=1\r\n\r\n", "as they were"));
+  Accept();
+
+  EXPECT_THAT(sent_, ElementsAre(HasSubstr(R"("event":"send_headers")"),
+                                 HasSubstr(R"("event":"response_started")"),
+                                 HasSubstr(R"("event":"completed")")));
 }
 
 TEST_F(ElectronWebSocketTest, FailsWhenTheAppCancelsIt) {
@@ -3737,9 +3795,10 @@ TEST_F(ElectronWebSocketTest, FailsWhenTheAppCancelsItsHeaders) {
   Listen(R"("before_send_headers")");
 
   Open();
+  AskAboutSending();
   Answer(R"({"type":"web_request_answer","ask":1,"cancel":true})");
 
-  EXPECT_THAT(connected_, IsEmpty());
+  EXPECT_THAT(told_, IsEmpty());
   EXPECT_THAT(page_.went, ElementsAre("net::ERR_BLOCKED_BY_CLIENT"));
 }
 
@@ -3747,8 +3806,7 @@ TEST_F(ElectronWebSocketTest, FailsWhenTheAppCancelsTheServersAnswer) {
   Listen(R"("headers_received")");
 
   Open();
-  EXPECT_THAT(connected_, ElementsAre("User-Agent=Claude/1.0;"));
-  Accept();
+  AskAboutReceived();
   Answer(R"({"type":"web_request_answer","ask":1,"cancel":true})");
 
   EXPECT_THAT(page_.went, ElementsAre("net::ERR_BLOCKED_BY_CLIENT"));
