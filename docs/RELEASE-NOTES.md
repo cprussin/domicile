@@ -10,6 +10,8 @@ in the manganese desktop is in
 ### Agents
 - An agent that opens a page's `alert()`, `confirm()`, `prompt()` or "leave this page?" question hears what it says, and answers it with the new MCP tool `browser_answer_dialog`. The page used to stop answering it. [Agents](AGENTS.md)
 - An agent can press the dialogs and menus your shell draws in a window on a workspace nobody sees.
+### Desktops without a screen
+- `pointer.warp()` moves the pointer on `OZONE=headless`.
 - Electron apps that add to JavaScript's built-in objects open, such as Standard Notes, Logseq and Delta Chat. [Design](architecture/ELECTRON-APPS.md)
 ## 1.4.0
 

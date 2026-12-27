@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <optional>
 #include <vector>
 
 #include "base/logging.h"
@@ -38,6 +39,37 @@ int PlacedRightEdge(const std::vector<DomicileVirtualDisplay>& virtuals,
     }
   }
   return right;
+}
+
+// `PointerInWindow` and `PointerCrossingFor` tell windows apart by widget. A
+// headless desk's own are not at hand here, so each display gets a stand-in.
+struct StandIns {
+  std::vector<PointerScreen> screens;
+  // The one for the display the shell's window is on, or null before the
+  // first desk, when no display holds it. The pixel row is the desk then.
+  gfx::AcceleratedWidget host = gfx::kNullAcceleratedWidget;
+};
+
+StandIns StandInsFor(const std::vector<display::Display>& displays,
+                     const gfx::Rect& host) {
+  StandIns stand_ins;
+  for (const display::Display& one : displays) {
+    const gfx::AcceleratedWidget stand_in =
+        static_cast<gfx::AcceleratedWidget>(stand_ins.screens.size() + 1);
+    stand_ins.screens.push_back(
+        PointerScreen{.window = stand_in,
+                      .bounds_in_screen = one.bounds(),
+                      .rotation = one.rotation()});
+    if (one.bounds().origin() == host.origin()) {
+      stand_ins.host = stand_in;
+    }
+  }
+  if (stand_ins.host == gfx::kNullAcceleratedWidget) {
+    VLOG(1) << "domicile: the shell's window at " << host.origin().ToString()
+            << " is on no display of " << displays.size()
+            << "; its pointer keeps to the pixel row";
+  }
+  return stand_ins;
 }
 
 }  // namespace
@@ -83,29 +115,31 @@ gfx::PointF DeskHostPointOf(const std::vector<display::Display>& displays,
                             const std::vector<DomicileDisplayLayout>& layout,
                             const gfx::Rect& host,
                             const gfx::PointF& location) {
-  // `PointerInWindow` tells windows apart by widget; a headless desk's own
-  // are not at hand here, so each display gets a stand-in.
-  std::vector<PointerScreen> screens;
-  gfx::AcceleratedWidget to = gfx::kNullAcceleratedWidget;
-  for (const display::Display& one : displays) {
-    const gfx::AcceleratedWidget stand_in =
-        static_cast<gfx::AcceleratedWidget>(screens.size() + 1);
-    screens.push_back(PointerScreen{.window = stand_in,
-                                    .bounds_in_screen = one.bounds(),
-                                    .rotation = one.rotation()});
-    if (one.bounds().origin() == host.origin()) {
-      to = stand_in;
-    }
-  }
-  if (to == gfx::kNullAcceleratedWidget) {
-    // Before the first desk, no display holds the shell's window yet. The
-    // pixel row is the desk then.
-    VLOG(1) << "domicile: the shell's window at " << host.origin().ToString()
-            << " is on no display of " << displays.size()
-            << "; its pointer keeps to the pixel row";
+  const StandIns stand_ins = StandInsFor(displays, host);
+  if (stand_ins.host == gfx::kNullAcceleratedWidget) {
     return location - host.OffsetFromOrigin();
   }
-  return PointerInWindow(screens, layout, location, to);
+  return PointerInWindow(stand_ins.screens, layout, location, stand_ins.host);
+}
+
+gfx::PointF DeskPixelOf(const std::vector<display::Display>& displays,
+                        const std::vector<DomicileDisplayLayout>& layout,
+                        const gfx::Rect& host,
+                        const gfx::PointF& location) {
+  const StandIns stand_ins = StandInsFor(displays, host);
+  if (stand_ins.host == gfx::kNullAcceleratedWidget) {
+    return location + host.OffsetFromOrigin();
+  }
+  const std::optional<PointerCrossing> crossing = PointerCrossingFor(
+      stand_ins.screens, layout, stand_ins.host, location);
+  const PointerCrossing at =
+      crossing.value_or(PointerCrossing{stand_ins.host, location});
+  const gfx::Rect& on =
+      std::ranges::find(stand_ins.screens, at.window, &PointerScreen::window)
+          ->bounds_in_screen;
+  return gfx::PointF(
+      on.x() + std::clamp(at.location.x(), 0.f, on.width() - 1.f),
+      on.y() + std::clamp(at.location.y(), 0.f, on.height() - 1.f));
 }
 
 }  // namespace ui

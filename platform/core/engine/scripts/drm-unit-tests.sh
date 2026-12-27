@@ -82,8 +82,8 @@ SUITES=(
   WaylandPointerTest:19
   WaylandPointerGesturesTest:2
   WaylandKeyboardWithoutKeymapTest:1
-  HeadlessDeskTest:10
-  HeadlessDeskInputTest:11
+  HeadlessDeskTest:14
+  HeadlessDeskInputTest:12
   HeadlessDeskCursorsTest:4
   DrmColorCommitTest:5
   DrmDisplayColorTest:4

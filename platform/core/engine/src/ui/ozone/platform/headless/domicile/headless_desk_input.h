@@ -42,6 +42,13 @@ class HeadlessDeskInput {
 
   void Inject(const DomicileDeskInput& input);
 
+  // Puts the pointer at `to`, in desk pixels, as a shell's warp does. Sends no
+  // event: aura synthesizes the move once the pointer is there.
+  void WarpPointer(const gfx::PointF& to);
+
+  // Where the pointer is, in desk pixels.
+  const gfx::PointF& pointer() const { return pointer_; }
+
  private:
   void MovePointer(const gfx::PointF& to);
   void PressButton(uint32_t code, bool pressed);
