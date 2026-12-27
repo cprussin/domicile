@@ -3866,6 +3866,7 @@ describe(App, () => {
       expect(add).toBeDisabled();
       const key = dialog.getByLabelText("API key");
       expect(key).toHaveAttribute("type", "password");
+      expect(key).toHaveFocus();
       await user.type(key, " sk-1 ");
       await user.click(add);
       await user.click(

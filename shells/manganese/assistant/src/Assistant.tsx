@@ -237,7 +237,7 @@ const Shown = ({
               Open Settings
             </Button>
           )}
-          {again === "ask" && composer("Ask again, or something else")}
+          {again !== "sign-in" && composer("Ask again, or something else")}
         </AssistantCard>
       );
     }

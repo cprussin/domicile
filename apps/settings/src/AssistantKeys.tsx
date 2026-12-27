@@ -4,7 +4,7 @@ import { Input } from "@domicile-desktop/sdk-component-library/Input";
 import { ModalDialog } from "@domicile-desktop/sdk-component-library/ModalDialog";
 import { Select } from "@domicile-desktop/sdk-component-library/Select";
 import type { FormEvent } from "react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { css } from "../styled-system/css";
 import { flex } from "../styled-system/patterns";
@@ -130,6 +130,7 @@ const AddKey = ({
 }: AddKeyProps) => {
   const [key, setKey] = useState("");
   const form = useId();
+  const input = useRef<HTMLInputElement>(null);
 
   // A key typed and not added is not kept for the next time.
   const change = (opened: boolean) => {
@@ -156,6 +157,7 @@ const AddKey = ({
           </Button>
         </>
       }
+      initialFocus={input}
       onOpenChange={change}
       open={open}
       title="Add an API key"
@@ -185,6 +187,7 @@ const AddKey = ({
             onChange={(event) => {
               setKey(event.target.value);
             }}
+            ref={input}
             type="password"
             value={key}
           />

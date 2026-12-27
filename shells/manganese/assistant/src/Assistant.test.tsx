@@ -192,6 +192,7 @@ describe(Assistant, () => {
       }),
     });
     expect(screen.getByText("Claude refused your API key")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Message" })).toBeVisible();
     await press("Open Settings");
     expect(asked).toEqual(["open settings", "open settings"]);
   });
