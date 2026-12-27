@@ -89,7 +89,7 @@ describe(createApp, () => {
 
     await expect(app.setProxy({ mode: "direct" })).resolves.toBeUndefined();
     await expect(app.setProxy({ proxyRules: "a.test:8080" })).rejects.toThrow(
-      "no proxy",
+      "takes no proxy",
     );
   });
 

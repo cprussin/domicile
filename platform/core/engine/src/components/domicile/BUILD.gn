@@ -2035,6 +2035,28 @@ source_set("electron_cert_verifier") {
   ]
 }
 
+# What tells an Electron app's network the proxy the app gave it, in front of
+# the engine's own settings. Its own target so it is tested without a browser.
+source_set("electron_proxy") {
+  sources = [
+    "browser/electron_proxy.cc",
+    "browser/electron_proxy.h",
+  ]
+
+  public_deps = [
+    ":electron_protocol",
+    "//base",
+    "//mojo/public/cpp/bindings",
+    "//net",
+    "//services/network/public/mojom",
+  ]
+
+  deps = [
+    ":electron_events",
+    "//components/proxy_config",
+  ]
+}
+
 # An Electron app's pages' WebSockets, through its session's webRequest
 # listeners. Its own target so it is tested without a browser.
 source_set("electron_web_socket") {
@@ -3364,6 +3386,7 @@ source_set("unit_tests") {
     ":electron_permissions",
     ":electron_protocol",
     ":electron_app_schemes",
+    ":electron_proxy",
     ":electron_schemes",
     ":electron_web_request",
     ":electron_web_socket",

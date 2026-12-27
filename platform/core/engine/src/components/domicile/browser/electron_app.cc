@@ -16,6 +16,7 @@
 
 #include "base/check.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/json/json_writer.h"
 #include "base/logging.h"
 #include "base/strings/strcat.h"
@@ -265,6 +266,10 @@ ElectronApp::~ElectronApp() {
     if (session->ChecksCertificates()) {
       desk_->CertificateChecksChanged(
           *ElectronSessionPartition(hello_->partition, name));
+    }
+    if (session->proxy_.has_value()) {
+      desk_->ProxyChanged(*ElectronSessionPartition(hello_->partition, name),
+                          base::DoNothing());
     }
   }
   // Nor is a download the app never placed saved anywhere.
@@ -1029,8 +1034,13 @@ void ElectronApp::RunSessionCall(ElectronSessionCall call) {
     desk_->ClearCache(*partition, done_with_nothing(std::move(done)));
   } else if (auto* network = std::get_if<ElectronNetworkCall>(&call.method)) {
     desk_->RunNetworkCall(*partition, *network, std::move(done));
-  } else if (std::holds_alternative<ElectronWatchServiceWorkers>(
-                 call.method)) {
+  } else if (auto* proxy = std::get_if<ElectronSetProxy>(&call.method)) {
+    SessionNamed(call.session).proxy_ =
+        proxy->mode == electron_wire::ProxyMode::kSystem
+            ? std::nullopt
+            : std::optional(*proxy);
+    desk_->ProxyChanged(*partition, done_with_nothing(std::move(done)));
+  } else if (std::holds_alternative<ElectronWatchServiceWorkers>(call.method)) {
     WatchServiceWorkers(call.session, *partition, std::move(done));
   } else {
     const std::string& user_agent =

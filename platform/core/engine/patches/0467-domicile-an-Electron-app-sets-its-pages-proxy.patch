@@ -1,0 +1,119 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: an Electron app sets its pages' proxy
+
+An app's `session.setProxy` was refused, as its pages would have gone out
+without the proxy. As in Electron, its session's network now uses it.
+
+- `DomicileWillStartNetwork` hands over all of a storage partition's network
+  parameters, not only its certificate verifier.
+- `FrontElectronProxy` puts the app's proxy in front of the engine's own
+  settings for an Electron app's partition, and leaves every other one as it
+  is. See //components/domicile/browser/electron_proxy.h.
+
+Verified: not built. Type-checked against the pinned source;
+guard-electron-session.sh asserts it at the next engine build.
+---
+ chrome/browser/chrome_content_browser_client.cc  | 10 +++++++---
+ chrome/browser/chrome_content_browser_client.h   |  2 +-
+ content/browser/storage_partition_impl.cc        |  5 +++--
+ content/public/browser/content_browser_client.cc |  2 +-
+ content/public/browser/content_browser_client.h  |  7 ++++---
+ 5 files changed, 16 insertions(+), 10 deletions(-)
+
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index d34ba6c..d9bfcf0 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -8,6 +8,7 @@
+ #include "chrome/browser/domicile/domicile_electron_certificates.h"
+ #include "chrome/browser/domicile/domicile_electron_loader.h"
+ #include "chrome/browser/domicile/domicile_electron_page.h"
++#include "chrome/browser/domicile/domicile_electron_proxy.h"
+ #include "chrome/browser/domicile/domicile_identity_dialog.h"
+ #include "chrome/browser/domicile/domicile_picture_in_picture.h"
+ #include "chrome/browser/domicile/domicile_shell_package.h"
+@@ -6872,10 +6873,13 @@ base::FilePath DomicileShellRoot() {
+ void ChromeContentBrowserClient::DomicileWillStartNetwork(
+     content::BrowserContext& context,
+     const content::StoragePartitionConfig& config,
+-    network::mojom::CertVerifierServiceRemoteParams& cert_verifier) {
++    network::mojom::NetworkContextParams& params) {
+   // Domicile's engine fork. See
+-  // chrome/browser/domicile/domicile_electron_certificates.h.
+-  domicile::FrontElectronCertificates(context, config, cert_verifier);
++  // chrome/browser/domicile/domicile_electron_certificates.h and
++  // domicile_electron_proxy.h.
++  domicile::FrontElectronCertificates(context, config,
++                                      *params.cert_verifier_params);
++  domicile::FrontElectronProxy(context, config, params);
+ }
+ 
+ bool ChromeContentBrowserClient::DomicileRemembersAllowedCertificates(
+diff --git a/chrome/browser/chrome_content_browser_client.h b/chrome/browser/chrome_content_browser_client.h
+index af6ea16..3b912d3 100644
+--- a/chrome/browser/chrome_content_browser_client.h
++++ b/chrome/browser/chrome_content_browser_client.h
+@@ -723,7 +723,7 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
+   void DomicileWillStartNetwork(
+       content::BrowserContext& context,
+       const content::StoragePartitionConfig& config,
+-      network::mojom::CertVerifierServiceRemoteParams& cert_verifier) override;
++      network::mojom::NetworkContextParams& params) override;
+   bool DomicileRemembersAllowedCertificates(
+       content::WebContents* web_contents) override;
+   void DomicileWillFetchServiceWorker(
+diff --git a/content/browser/storage_partition_impl.cc b/content/browser/storage_partition_impl.cc
+index 9f70668..99ab372 100644
+--- a/content/browser/storage_partition_impl.cc
++++ b/content/browser/storage_partition_impl.cc
+@@ -3759,9 +3759,10 @@ void StoragePartitionImpl::InitNetworkContext() {
+   context_params->cert_verifier_params = GetCertVerifierParamsWithUpdater(
+       std::move(cert_verifier_creation_params),
+       cert_verifier_service_updater_.BindNewPipeAndPassReceiver());
+-  // Domicile's engine fork: an Electron app may check certificates itself.
++  // Domicile's engine fork: an Electron app may check certificates itself, and
++  // choose its proxy.
+   GetContentClient()->browser()->DomicileWillStartNetwork(
+-      *browser_context_, GetConfig(), *context_params->cert_verifier_params);
++      *browser_context_, GetConfig(), *context_params);
+ 
+   // This mechanisms should be used only for legacy internal headers. You can
+   // find a recommended alternative approach on URLRequest::cors_exempt_headers
+diff --git a/content/public/browser/content_browser_client.cc b/content/public/browser/content_browser_client.cc
+index 2d4b78b..1dc9369 100644
+--- a/content/public/browser/content_browser_client.cc
++++ b/content/public/browser/content_browser_client.cc
+@@ -1821,7 +1821,7 @@ bool ContentBrowserClient::IsFileSystemURLNavigationAllowed(
+ void ContentBrowserClient::DomicileWillStartNetwork(
+     BrowserContext& context,
+     const StoragePartitionConfig& config,
+-    network::mojom::CertVerifierServiceRemoteParams& cert_verifier) {}
++    network::mojom::NetworkContextParams& params) {}
+ 
+ bool ContentBrowserClient::DomicileRemembersAllowedCertificates(
+     WebContents* web_contents) {
+diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
+index 242edc7..0a9fe12 100644
+--- a/content/public/browser/content_browser_client.h
++++ b/content/public/browser/content_browser_client.h
+@@ -3085,12 +3085,13 @@ class CONTENT_EXPORT ContentBrowserClient {
+       const GURL& url);
+ 
+   // Domicile's engine fork. The network of `config`'s storage in `context` is
+-  // about to start, or to start again, with `cert_verifier`, which this may put
+-  // its own in front of. By default, does nothing.
++  // about to start, or to start again, with `params`, whose certificate
++  // verifier and proxy settings this may put its own in front of. By default,
++  // does nothing.
+   virtual void DomicileWillStartNetwork(
+       BrowserContext& context,
+       const StoragePartitionConfig& config,
+-      network::mojom::CertVerifierServiceRemoteParams& cert_verifier);
++      network::mojom::NetworkContextParams& params);
+ 
+   // Domicile's engine fork. Whether a certificate error AllowCertificateError
+   // lets `web_contents` go on with is let through again without asking, as
+-- 
+2.51.0

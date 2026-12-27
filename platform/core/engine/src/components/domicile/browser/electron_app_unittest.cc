@@ -29,6 +29,7 @@
 #include "base/values.h"
 #include "components/domicile/browser/electron_cert_verifier.h"
 #include "components/domicile/browser/electron_downloads.h"
+#include "components/domicile/browser/electron_proxy.h"
 #include "components/domicile/browser/electron_web_request.h"
 #include "components/domicile/browser/electron_web_socket.h"
 #include "components/download/public/common/mock_download_item.h"
@@ -50,6 +51,8 @@
 #include "net/http/http_util.h"
 #include "net/http/http_version.h"
 #include "net/log/net_log_source.h"
+#include "net/proxy_resolution/proxy_config.h"
+#include "net/proxy_resolution/proxy_config_with_annotation.h"
 #include "net/traffic_annotation/network_traffic_annotation_test_helper.h"
 #include "net/url_request/redirect_info.h"
 #include "services/network/public/cpp/http_request_headers_update_params.h"
@@ -59,6 +62,7 @@
 #include "services/network/public/mojom/cert_verifier_service.mojom.h"
 #include "services/network/public/mojom/early_hints.mojom.h"
 #include "services/network/public/mojom/network_context.mojom.h"
+#include "services/network/public/mojom/proxy_config_with_annotation.mojom.h"
 #include "services/network/public/mojom/url_loader.mojom.h"
 #include "services/network/public/mojom/url_loader_factory.mojom.h"
 #include "services/network/public/mojom/url_response_head.mojom.h"
@@ -412,6 +416,11 @@ class FakeDesk final : public ElectronDesk {
   }
   void CertificateChecksChanged(const WebViewPartition& partition) override {
     calls.push_back("forget certificate results in " + partition.name);
+  }
+  void ProxyChanged(const WebViewPartition& partition,
+                    base::OnceClosure done) override {
+    calls.push_back("change the proxy in " + partition.name);
+    std::move(done).Run();
   }
 
   bool has_shell = true;
@@ -4413,6 +4422,166 @@ TEST_F(ElectronAppTest, ANewCertificateCheckStartsAfresh) {
   EXPECT_THAT(desk_.calls,
               ElementsAre(
                   "forget certificate results in electron-claude:cowork"));
+}
+
+TEST_F(ElectronAppTest, ASessionsProxyIsTheAppsUntilItGoes) {
+  Hello();
+  const WebViewPartition own = {.name = "electron-claude", .persist = true};
+  app_->Take(R"({"type":"session_call","call":1,"session":"",)"
+             R"("method":"set_proxy","mode":"fixed_servers",)"
+             R"("proxy_rules":"a.test:8080"})");
+  base::WeakPtr<ElectronSession> session = app_->SessionIn(own);
+  ASSERT_TRUE(session);
+  ASSERT_TRUE(session->HasProxy());
+  EXPECT_EQ(session->proxy()->proxy_rules, "a.test:8080");
+  EXPECT_THAT(sent_, ElementsAre(HasSubstr(R"("call":1)")));
+
+  app_->Take(R"({"type":"session_call","call":2,"session":"",)"
+             R"("method":"set_proxy","mode":"system"})");
+  EXPECT_FALSE(session->HasProxy());
+  app_->Take(R"({"type":"session_call","call":3,"session":"",)"
+             R"("method":"set_proxy","mode":"direct"})");
+  EXPECT_TRUE(session->HasProxy());
+
+  // Its storage outlives it, and the next run starts without one.
+  desk_.calls.clear();
+  app_.reset();
+  EXPECT_THAT(desk_.calls, ElementsAre("change the proxy in electron-claude"));
+}
+
+net::ProxyConfig ConfigOf(const ElectronSetProxy& proxy) {
+  const std::optional<net::ProxyConfigWithAnnotation> config =
+      ElectronProxyConfigOf(proxy);
+  EXPECT_TRUE(config.has_value());
+  return config.value_or(net::ProxyConfigWithAnnotation()).value();
+}
+
+TEST(ElectronProxyConfigTest, EachModeIsReadAsElectronReadsIt) {
+  using Mode = electron_wire::ProxyMode;
+  EXPECT_FALSE(ElectronProxyConfigOf({.mode = Mode::kSystem}).has_value());
+  EXPECT_TRUE(ConfigOf({.mode = Mode::kDirect})
+                  .Equals(net::ProxyConfig::CreateDirect()));
+  EXPECT_TRUE(ConfigOf({.mode = Mode::kAutoDetect}).auto_detect());
+
+  const net::ProxyConfig script = ConfigOf(
+      {.mode = Mode::kPacScript, .pac_script = "https://a.test/a.pac"});
+  EXPECT_EQ(script.pac_url(), GURL("https://a.test/a.pac"));
+  EXPECT_TRUE(script.pac_mandatory());
+
+  const net::ProxyConfig servers = ConfigOf({.mode = Mode::kFixedServers,
+                                             .proxy_rules = "socks5://a.test:1",
+                                             .bypass_rules = "b.test"});
+  EXPECT_EQ(servers.proxy_rules().single_proxies.ToDebugString(),
+            "SOCKS5 a.test:1");
+  EXPECT_TRUE(
+      servers.proxy_rules().bypass_rules.Matches(GURL("https://b.test/")));
+  EXPECT_FALSE(
+      servers.proxy_rules().bypass_rules.Matches(GURL("https://c.test/")));
+
+  // Neither names a proxy, and Electron then uses none.
+  EXPECT_TRUE(ConfigOf({.mode = Mode::kFixedServers})
+                  .Equals(net::ProxyConfig::CreateDirect()));
+  EXPECT_TRUE(ConfigOf({.mode = Mode::kPacScript})
+                  .Equals(net::ProxyConfig::CreateDirect()));
+}
+
+// An Electron app session's network, told its proxy.
+class ElectronProxyTest : public testing::Test {
+ public:
+  class Network final : public network::mojom::ProxyConfigClient {
+   public:
+    explicit Network(network::mojom::NetworkContextParams& params)
+        : receiver_(this, std::move(params.proxy_config_client_receiver)) {
+      if (params.initial_proxy_config.has_value()) {
+        OnProxyConfigUpdated(*params.initial_proxy_config);
+      }
+    }
+    void OnProxyConfigUpdated(
+        const net::ProxyConfigWithAnnotation& config) override {
+      told.push_back(
+          config.value().proxy_rules().single_proxies.ToDebugString());
+    }
+    void FlushProxyConfig(FlushProxyConfigCallback callback) override {
+      std::move(callback).Run();
+    }
+
+    // The servers it was told, "" for none, oldest first.
+    std::vector<std::string> told;
+
+   private:
+    mojo::Receiver<network::mojom::ProxyConfigClient> receiver_;
+  };
+
+  static net::ProxyConfigWithAnnotation Server(const std::string& server) {
+    return *ElectronProxyConfigOf(
+        {.mode = electron_wire::ProxyMode::kFixedServers,
+         .proxy_rules = server});
+  }
+
+  void Start(ElectronProxy::Config engine, ElectronProxy::Config app) {
+    auto params = network::mojom::NetworkContextParams::New();
+    params->initial_proxy_config = std::move(engine);
+    params->proxy_config_client_receiver = engine_.BindNewPipeAndPassReceiver();
+    proxy_ = ElectronProxy::Front(*params, std::move(app));
+    network_.emplace(*params);
+  }
+  bool Use(ElectronProxy::Config app) {
+    bool used = false;
+    proxy_->Use(std::move(app),
+                base::BindLambdaForTesting([&used] { used = true; }));
+    environment_.RunUntilIdle();
+    return used;
+  }
+  void TearDown() override {
+    // It goes once it hears its network did.
+    network_.reset();
+    environment_.RunUntilIdle();
+    EXPECT_FALSE(proxy_);
+  }
+
+  base::test::TaskEnvironment environment_;
+  mojo::Remote<network::mojom::ProxyConfigClient> engine_;
+  base::WeakPtr<ElectronProxy> proxy_;
+  std::optional<Network> network_;
+};
+
+TEST_F(ElectronProxyTest, TheAppsProxyReplacesTheEnginesUntilItGivesItBack) {
+  Start(Server("engine.test:1"), std::nullopt);
+  EXPECT_TRUE(Use(Server("app.test:1")));
+  // Kept for later: the app's still stands.
+  engine_->OnProxyConfigUpdated(Server("engine.test:2"));
+  environment_.RunUntilIdle();
+  EXPECT_TRUE(Use(std::nullopt));
+  engine_->OnProxyConfigUpdated(Server("engine.test:3"));
+  environment_.RunUntilIdle();
+  EXPECT_THAT(network_->told,
+              ElementsAre("PROXY engine.test:1", "PROXY app.test:1",
+                          "PROXY engine.test:2", "PROXY engine.test:3"));
+}
+
+TEST_F(ElectronProxyTest, ANetworkThatStartsAgainKeepsTheAppsProxy) {
+  Start(Server("engine.test:1"), Server("app.test:1"));
+  EXPECT_THAT(network_->told, ElementsAre("PROXY app.test:1"));
+}
+
+TEST_F(ElectronProxyTest, ANetworkWaitsForAnEngineThatHasNotSaidIts) {
+  Start(std::nullopt, std::nullopt);
+  EXPECT_TRUE(network_->told.empty());
+  EXPECT_TRUE(Use(std::nullopt));
+  EXPECT_TRUE(network_->told.empty());
+  engine_->OnProxyConfigUpdated(Server("engine.test:1"));
+  environment_.RunUntilIdle();
+  EXPECT_THAT(network_->told, ElementsAre("PROXY engine.test:1"));
+}
+
+TEST_F(ElectronProxyTest, AChangeIsDoneWhenItsNetworkGoesFirst) {
+  Start(Server("engine.test:1"), std::nullopt);
+  bool used = false;
+  proxy_->Use(Server("app.test:1"),
+              base::BindLambdaForTesting([&used] { used = true; }));
+  network_.reset();
+  environment_.RunUntilIdle();
+  EXPECT_TRUE(used);
 }
 
 }  // namespace

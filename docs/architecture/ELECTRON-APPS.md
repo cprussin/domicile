@@ -932,9 +932,15 @@ over it, in a shadow root too, and in no other page.
   the handshake's headers and origin and, with `useSessionCookies`, the
   session's cookies (`src/electron/web-socket.ts`). Cookies the handshake's
   answer sets are not kept.
-- **`setProxy`** (a session's and app's) rejects for a config that names a
-  proxy, which the engine doesn't take from an app yet, so an app never shows
-  itself as proxied when it isn't.
+- **`setProxy`** gives the session's pages and workers a proxy, as Electron
+  reads its config (`src/electron/proxy.ts`), and `resolveProxy` asks the
+  engine which one a URL gets. Until then, after `mode: "system"` and once the
+  app is gone, its storage uses the engine's own. `ElectronProxy`
+  ([`electron_proxy.h`](../../platform/core/engine/src/components/domicile/browser/electron_proxy.h))
+  stands between the engine's settings and the partition's network, so no other
+  app or browser window sees it. The app's own requests go out through Node.js
+  and don't use it yet, and `app.setProxy`, for a utility process's `net`,
+  rejects for a config that names a proxy.
 - **`setSSLConfig`** takes what the engine already does, TLS 1.2 and up with
   its own ciphers, and throws on a narrower choice: the profile's SSL settings
   reach each partition's network.

@@ -89,6 +89,8 @@ source_set("domicile") {
     "domicile_electron_page_events.h",
     "domicile_electron_preconnect.cc",
     "domicile_electron_preconnect.h",
+    "domicile_electron_proxy.cc",
+    "domicile_electron_proxy.h",
     "domicile_electron_storage.cc",
     "domicile_electron_storage.h",
     "domicile_electron_socket.cc",
@@ -241,6 +243,8 @@ source_set("domicile") {
     "//components/domicile:electron_downloads",
     # Asks an Electron app about its connections' certificates.
     "//components/domicile:electron_cert_verifier",
+    # Tells an Electron app's connections the proxy it gave them.
+    "//components/domicile:electron_proxy",
     # An Electron app's page's input, as its webContents hears it.
     "//components/domicile:electron_input",
     # An Electron app's connection.

@@ -656,6 +656,55 @@ export type ElectronRequest =
       /** The session, by its Electron partition: "" for the app's own. */
       session: string;
       type: "session_call";
+      /** The hosts that skip the servers, as Electron's proxyBypassRules. With "fixed_servers". */
+      bypass_rules?: string | undefined;
+      method: "set_proxy";
+      mode: ProxyMode;
+      /** The PAC script's URL. With "pac_script". */
+      pac_script?: string | undefined;
+      /** The servers, as Electron's proxyRules. With "fixed_servers". */
+      proxy_rules?: string | undefined;
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "resolve_proxy";
+      /** The URL. */
+      url: string;
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "force_reload_proxy_config";
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "close_all_connections";
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "clear_host_resolver_cache";
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
       cache_usage?: HostCacheUsage | undefined;
       /** The host name. */
       host: string;
@@ -1197,6 +1246,10 @@ export type Node = {
 /** clearData's originMatchingMode. */
 export type OriginMatchingMode =
   "third-parties-included" | "origin-in-all-contexts";
+
+/** Where a session's proxy comes from, by Electron's names. */
+export type ProxyMode =
+  "direct" | "auto_detect" | "pac_script" | "fixed_servers" | "system";
 
 /** A rectangle of a window's page, in its CSS pixels from its top left. */
 export type Rect = {

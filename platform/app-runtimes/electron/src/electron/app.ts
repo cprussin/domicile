@@ -12,7 +12,7 @@ import type { AboutPanel } from "./about.ts";
 import { aboutBox } from "./about.ts";
 import type { MessageBoxOptions } from "./message-boxes.ts";
 import { nativeImage } from "./native-image.ts";
-import { setProxy } from "./proxy.ts";
+import { setAppProxy } from "./proxy.ts";
 import type { SecondInstance } from "./single-instance.ts";
 import { createSingleInstanceLock } from "./single-instance.ts";
 import { uiLocale } from "./ui-locale.ts";
@@ -415,7 +415,7 @@ export class ElectronApp extends EventEmitter {
   /** Every connection goes direct: the engine doesn't take a proxy from the app. */
   readonly resolveProxy = async (_url: string) => "DIRECT";
 
-  readonly setProxy = setProxy;
+  readonly setProxy = setAppProxy;
 
   readonly setAboutPanelOptions = (options: AboutPanel) => {
     this.#aboutPanel = { ...options };

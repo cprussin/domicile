@@ -1407,6 +1407,17 @@ struct ElectronSetUserAgent {
                          const ElectronSetUserAgent&) = default;
 };
 
+// session.setProxy, for the session's requests from now on. `pac_script` with
+// "pac_script", the rules with "fixed_servers".
+struct ElectronSetProxy {
+  electron_wire::ProxyMode mode = electron_wire::ProxyMode::kDirect;
+  std::string pac_script;
+  std::string proxy_rules;
+  std::string bypass_rules;
+  friend bool operator==(const ElectronSetProxy&,
+                         const ElectronSetProxy&) = default;
+};
+
 using ElectronSessionMethod = std::variant<ElectronGetCookies,
                                            ElectronSetCookie,
                                            ElectronRemoveCookie,
@@ -1415,6 +1426,7 @@ using ElectronSessionMethod = std::variant<ElectronGetCookies,
                                            ElectronClearStorage,
                                            ElectronClearCache,
                                            ElectronSetUserAgent,
+                                           ElectronSetProxy,
                                            ElectronNetworkCall,
                                            ElectronWatchServiceWorkers>;
 

@@ -331,6 +331,11 @@ class ElectronSession {
   void AskToCheckCertificate(electron_wire::EventCertificateCheck check,
                              base::OnceCallback<void(int result)> answered);
 
+  // The proxy the app gave this session's requests, as setProxy; none while
+  // they use the engine's own.
+  const std::optional<ElectronSetProxy>& proxy() const { return proxy_; }
+  bool HasProxy() const { return proxy_.has_value(); }
+
   // Whether the app says what its pages' getDisplayMedia() share, as
   // setDisplayMediaRequestHandler.
   bool HandlesDisplayMedia() const { return handles_display_media_; }
@@ -394,6 +399,7 @@ class ElectronSession {
   bool handles_permissions_ = false;
   bool handles_permission_checks_ = false;
   bool checks_certificates_ = false;
+  std::optional<ElectronSetProxy> proxy_;
   bool handles_display_media_ = false;
   ElectronDevicePicks device_picks_;
   // The check handler's answers, by (requesting, embedding) origin: the
@@ -644,6 +650,10 @@ class ElectronDesk {
   // The app checks the partition's certificates itself from now on, or anew,
   // or no more: a check's answer from before counts for nothing.
   virtual void CertificateChecksChanged(const WebViewPartition& partition) = 0;
+  // The app gave the partition a proxy, or another, or gives it none any more.
+  // `done` runs once its network uses what it has now.
+  virtual void ProxyChanged(const WebViewPartition& partition,
+                            base::OnceClosure done) = 0;
 };
 
 // One connection to the Electron socket: one running app. Turns its request

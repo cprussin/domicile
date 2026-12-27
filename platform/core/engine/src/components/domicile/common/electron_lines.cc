@@ -212,6 +212,23 @@ bool Read(const base::Value& value, OriginMatchingMode& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestSessionCallClearData& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestSessionCallClearAuthCache& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestSessionCallClearCodeCaches& out, Path& at);
+bool Named(std::string_view name, ProxyMode& out);
+bool Read(const base::Value& value, ProxyMode& out, Path& at);
+bool ReadFields(const base::DictValue& dict,
+                RequestSessionCallSetProxy& out,
+                Path& at);
+bool ReadFields(const base::DictValue& dict,
+                RequestSessionCallResolveProxy& out,
+                Path& at);
+bool ReadFields(const base::DictValue& dict,
+                RequestSessionCallForceReloadProxyConfig& out,
+                Path& at);
+bool ReadFields(const base::DictValue& dict,
+                RequestSessionCallCloseAllConnections& out,
+                Path& at);
+bool ReadFields(const base::DictValue& dict,
+                RequestSessionCallClearHostResolverCache& out,
+                Path& at);
 bool Named(std::string_view name, HostCacheUsage& out);
 bool Read(const base::Value& value, HostCacheUsage& out, Path& at);
 bool Named(std::string_view name, DnsQueryType& out);
@@ -1408,6 +1425,81 @@ bool ReadFields(const base::DictValue& dict, RequestSessionCallClearCodeCaches& 
   return Optional(dict, "urls", out.urls, at);
 }
 
+bool Named(std::string_view name, ProxyMode& out) {
+  if (name == "direct") {
+    out = ProxyMode::kDirect;
+    return true;
+  }
+  if (name == "auto_detect") {
+    out = ProxyMode::kAutoDetect;
+    return true;
+  }
+  if (name == "pac_script") {
+    out = ProxyMode::kPacScript;
+    return true;
+  }
+  if (name == "fixed_servers") {
+    out = ProxyMode::kFixedServers;
+    return true;
+  }
+  if (name == "system") {
+    out = ProxyMode::kSystem;
+    return true;
+  }
+  return false;
+}
+
+bool Read(const base::Value& value, ProxyMode& out, Path& at) {
+  const std::string* name = value.GetIfString();
+  if (!name) {
+    return at.Fail("is not a string");
+  }
+  return Named(*name, out) ||
+         at.Fail(base::StrCat({"is `", *name, "`, which names no ProxyMode"}));
+}
+
+bool ReadFields(const base::DictValue& dict,
+                RequestSessionCallSetProxy& out,
+                Path& at) {
+  return Optional(dict, "bypass_rules", out.bypass_rules, at) &&
+         Required(dict, "mode", out.mode, at) &&
+         Optional(dict, "pac_script", out.pac_script, at) &&
+         Optional(dict, "proxy_rules", out.proxy_rules, at);
+}
+
+bool ReadFields(const base::DictValue& dict,
+                RequestSessionCallResolveProxy& out,
+                Path& at) {
+  return Required(dict, "url", out.url, at);
+}
+
+bool ReadFields(const base::DictValue& dict,
+                RequestSessionCallForceReloadProxyConfig& out,
+                Path& at) {
+  (void)dict;
+  (void)out;
+  (void)at;
+  return true;
+}
+
+bool ReadFields(const base::DictValue& dict,
+                RequestSessionCallCloseAllConnections& out,
+                Path& at) {
+  (void)dict;
+  (void)out;
+  (void)at;
+  return true;
+}
+
+bool ReadFields(const base::DictValue& dict,
+                RequestSessionCallClearHostResolverCache& out,
+                Path& at) {
+  (void)dict;
+  (void)out;
+  (void)at;
+  return true;
+}
+
 bool Named(std::string_view name, HostCacheUsage& out) {
   if (name == "allowed") {
     out = HostCacheUsage::kAllowed;
@@ -1604,6 +1696,24 @@ bool ReadFields(const base::DictValue& dict, RequestSessionCallMethod& out, Path
   }
   if (*tag == "clear_code_caches") {
     return ReadFields(dict, out.emplace<RequestSessionCallClearCodeCaches>(), at);
+  }
+  if (*tag == "set_proxy") {
+    return ReadFields(dict, out.emplace<RequestSessionCallSetProxy>(), at);
+  }
+  if (*tag == "resolve_proxy") {
+    return ReadFields(dict, out.emplace<RequestSessionCallResolveProxy>(), at);
+  }
+  if (*tag == "force_reload_proxy_config") {
+    return ReadFields(
+        dict, out.emplace<RequestSessionCallForceReloadProxyConfig>(), at);
+  }
+  if (*tag == "close_all_connections") {
+    return ReadFields(dict,
+                      out.emplace<RequestSessionCallCloseAllConnections>(), at);
+  }
+  if (*tag == "clear_host_resolver_cache") {
+    return ReadFields(
+        dict, out.emplace<RequestSessionCallClearHostResolverCache>(), at);
   }
   if (*tag == "resolve_host") {
     return ReadFields(dict, out.emplace<RequestSessionCallResolveHost>(), at);
@@ -2548,6 +2658,22 @@ std::string_view NameOf(OriginMatchingMode value) {
       return "third-parties-included";
     case OriginMatchingMode::kOriginInAllContexts:
       return "origin-in-all-contexts";
+  }
+  NOTREACHED();
+}
+
+std::string_view NameOf(ProxyMode value) {
+  switch (value) {
+    case ProxyMode::kDirect:
+      return "direct";
+    case ProxyMode::kAutoDetect:
+      return "auto_detect";
+    case ProxyMode::kPacScript:
+      return "pac_script";
+    case ProxyMode::kFixedServers:
+      return "fixed_servers";
+    case ProxyMode::kSystem:
+      return "system";
   }
   NOTREACHED();
 }

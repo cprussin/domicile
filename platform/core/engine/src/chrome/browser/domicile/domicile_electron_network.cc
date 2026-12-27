@@ -53,6 +53,7 @@
 #include "net/dns/public/host_resolver_results.h"
 #include "net/dns/public/resolve_error_info.h"
 #include "net/extras/shared_dictionary/shared_dictionary_usage_info.h"
+#include "net/proxy_resolution/proxy_info.h"
 #include "net/shared_dictionary/shared_dictionary_isolation_key.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "services/network/public/cpp/request_destination.h"
@@ -61,6 +62,7 @@
 #include "services/network/public/mojom/cookie_manager.mojom.h"
 #include "services/network/public/mojom/host_resolver.mojom.h"
 #include "services/network/public/mojom/network_context.mojom.h"
+#include "services/network/public/mojom/proxy_lookup_client.mojom.h"
 #include "url/gurl.h"
 #include "url/origin.h"
 
@@ -361,6 +363,38 @@ class HostResolution final : public network::ResolveHostClientBase {
   mojo::Receiver<network::mojom::ResolveHostClient> receiver_{this};
 };
 
+// The proxies one request would use. Deletes itself once answered.
+class ProxyResolution final : public network::mojom::ProxyLookupClient {
+ public:
+  ProxyResolution(network::mojom::NetworkContext& network,
+                  const GURL& url,
+                  Done done)
+      : done_(std::move(done)) {
+    network.LookUpProxyForURL(url, net::NetworkAnonymizationKey(),
+                              receiver_.BindNewPipeAndPassRemote());
+    receiver_.set_disconnect_handler(
+        base::BindOnce(&ProxyResolution::OnProxyLookupComplete,
+                       base::Unretained(this), net::ERR_ABORTED, std::nullopt));
+  }
+
+  ProxyResolution(const ProxyResolution&) = delete;
+  ProxyResolution& operator=(const ProxyResolution&) = delete;
+
+  // network::mojom::ProxyLookupClient:
+  void OnProxyLookupComplete(
+      int32_t net_error,
+      const std::optional<net::ProxyInfo>& proxy_info) override {
+    // Empty for a failure, as Electron's.
+    std::move(done_).Run(
+        base::Value(proxy_info ? proxy_info->ToPacString() : std::string()));
+    delete this;
+  }
+
+ private:
+  Done done_;
+  mojo::Receiver<network::mojom::ProxyLookupClient> receiver_{this};
+};
+
 void Preconnect(network::mojom::NetworkContext& network,
                 const ElectronPreconnect& preconnect) {
   network.PreconnectSockets(
@@ -571,6 +605,9 @@ void RunElectronNetworkCall(const WebViewPartition& partition,
   if (storage == nullptr) {
     // Nothing to clear, and nothing to ask.
     if (std::holds_alternative<ElectronClearAuthCache>(call) ||
+        std::holds_alternative<ElectronClearHostResolverCache>(call) ||
+        std::holds_alternative<ElectronCloseAllConnections>(call) ||
+        std::holds_alternative<ElectronForceReloadProxyConfig>(call) ||
         std::holds_alternative<ElectronPreconnect>(call) ||
         std::holds_alternative<ElectronClearSharedDictionaries>(call)) {
       Cleared(std::move(done));
@@ -585,6 +622,16 @@ void RunElectronNetworkCall(const WebViewPartition& partition,
     network.ClearHttpAuthCache(base::Time(), base::Time::Max(),
                                /*filter=*/nullptr,
                                base::BindOnce(&Cleared, std::move(done)));
+  } else if (std::holds_alternative<ElectronClearHostResolverCache>(call)) {
+    network.ClearHostCache(/*filter=*/nullptr,
+                           base::BindOnce(&Cleared, std::move(done)));
+  } else if (std::holds_alternative<ElectronCloseAllConnections>(call)) {
+    network.CloseAllConnections(base::BindOnce(&Cleared, std::move(done)));
+  } else if (std::holds_alternative<ElectronForceReloadProxyConfig>(call)) {
+    network.ForceReloadProxyConfig(base::BindOnce(&Cleared, std::move(done)));
+  } else if (const auto* proxy = std::get_if<ElectronResolveProxy>(&call)) {
+    // Deletes itself once answered.
+    new ProxyResolution(network, proxy->url, std::move(done));
   } else if (const auto* resolve = std::get_if<ElectronResolveHost>(&call)) {
     // Deletes itself once answered.
     new HostResolution(network, *resolve, std::move(done));

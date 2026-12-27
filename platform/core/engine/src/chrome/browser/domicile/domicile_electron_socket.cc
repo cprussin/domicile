@@ -37,6 +37,7 @@
 #include "chrome/browser/domicile/domicile_electron_page.h"
 #include "chrome/browser/domicile/domicile_electron_page_control.h"
 #include "chrome/browser/domicile/domicile_electron_page_events.h"
+#include "chrome/browser/domicile/domicile_electron_proxy.h"
 #include "chrome/browser/domicile/domicile_electron_storage.h"
 #include "chrome/browser/domicile/domicile_spellcheck.h"
 #include "components/domicile/browser/browser_window_listing.h"
@@ -353,6 +354,10 @@ class ChromeElectronDesk final : public ElectronDesk {
   }
   void CertificateChecksChanged(const WebViewPartition& partition) override {
     ForgetElectronCertificateResults(partition);
+  }
+  void ProxyChanged(const WebViewPartition& partition,
+                    base::OnceClosure done) override {
+    UseElectronProxy(partition, std::move(done));
   }
 };
 

@@ -13,6 +13,8 @@ import {
 } from "../engine-wire-schemas.ts";
 import type { ElectronRequest } from "../engine-wire-types.ts";
 import { Priority, say } from "../journal.ts";
+import type { ProxyConfig } from "./proxy.ts";
+import { engineProxyOf } from "./proxy.ts";
 
 /** The storages clearStorageData clears, as the engine names them. */
 const STORAGES = new Set([
@@ -169,6 +171,16 @@ export type SessionCalls = {
   readonly clearCodeCaches: (options: {
     readonly urls?: readonly string[];
   }) => Promise<void>;
+  readonly clearHostResolverCache: () => Promise<void>;
+  readonly closeAllConnections: () => Promise<void>;
+  readonly forceReloadProxyConfig: () => Promise<void>;
+  /** Until the app gives another, or "system", the engine's own. */
+  readonly setProxy: (config?: ProxyConfig) => Promise<void>;
+  /**
+   * The proxies a request to `url` would use, as a PAC script names them:
+   * "PROXY a.test:8080;DIRECT". "" when it can't be told.
+   */
+  readonly resolveProxy: (url: string) => Promise<string>;
   readonly resolveHost: (
     host: string,
     options?: ResolveHostOptions,
@@ -320,6 +332,8 @@ export const createSessionCalls = (
             method: "clear_data",
           }),
         ),
+      clearHostResolverCache: () =>
+        nothing(call(session, { method: "clear_host_resolver_cache" })),
       clearSharedDictionaryCache: () =>
         nothing(call(session, { method: "clear_shared_dictionary_cache" })),
       clearSharedDictionaryCacheForIsolationKey: (key) =>
@@ -339,6 +353,8 @@ export const createSessionCalls = (
           });
         }
       },
+      closeAllConnections: () =>
+        nothing(call(session, { method: "close_all_connections" })),
       cookies: Object.assign<EventEmitter, Cookies>(cookiesEmitter(session), {
         flushStore: () => nothing(call(session, { method: "cookies_flush" })),
         get: async (filter) =>
@@ -376,6 +392,8 @@ export const createSessionCalls = (
             }),
           ),
       }),
+      forceReloadProxyConfig: () =>
+        nothing(call(session, { method: "force_reload_proxy_config" })),
       getSharedDictionaryInfo: async (key) =>
         wireDictionaries.parse(
           await call(session, {
@@ -419,6 +437,8 @@ export const createSessionCalls = (
             method: "resolve_host",
           }),
         ),
+      resolveProxy: async (url) =>
+        z.string().parse(await call(session, { method: "resolve_proxy", url })),
       setCodeCachePath: (path) => {
         if (!isAbsolute(path)) {
           // Electron's own words.
@@ -435,6 +455,9 @@ export const createSessionCalls = (
             );
           },
         );
+      },
+      setProxy: async (config) => {
+        await call(session, { ...engineProxyOf(config), method: "set_proxy" });
       },
       setUserAgent: (agent) => {
         userAgent = agent;

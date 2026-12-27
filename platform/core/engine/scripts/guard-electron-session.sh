@@ -3,8 +3,9 @@
 # and a cookie before its window opens, and the page loads as that agent
 # with that cookie; cookies.get then finds the cookie the page set too, and
 # clearStorageData leaves the page's next load with no cookies and no
-# localStorage; setCodeCachePath moves its code cache, and pages load on. A
-# load's options go with it: its referrer, headers and body reach the server,
+# localStorage; setCodeCachePath moves its code cache, and pages load on; and
+# setProxy sends its page through the proxy the app names, until it gives none.
+# A load's options go with it: its referrer, headers and body reach the server,
 # and a data: page has the base address it was given. See "Sessions" and
 # `loadURL` in docs/architecture/ELECTRON-APPS.md.
 #
@@ -25,6 +26,8 @@
 #   posted   the server was sent a load's body, header and referrer
 #   based    a data: page loaded over a base address had that address and
 #            its origin
+#   proxied  after setProxy, resolveProxy named the proxy and the page came
+#            through it, from a host with no address; after "system", neither
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -126,11 +129,15 @@ path, seconds, root = sys.argv[1], float(sys.argv[2]), sys.argv[3]
 heard = []
 seen = []
 posts = []
+asked = []
+# Has no address: only a proxy, which is given the whole URL, can load it.
+elsewhere = "http://proxied.guard.invalid/index.html"
 
 class Server(http.server.BaseHTTPRequestHandler):
     """The network: the page, and the headers each of its loads came with."""
     def do_GET(self):
-        if self.path.startswith("/index.html"):
+        if self.path.startswith((elsewhere, "/index.html")):
+            asked.append(self.path)
             seen.append((self.headers.get("user-agent", ""),
                          self.headers.get("cookie", "")))
             with open(root + "/index.html", "rb") as page_file:
@@ -204,7 +211,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 reader = connection.makefile("r", encoding="utf-8")
 
@@ -255,9 +262,19 @@ send({"type": "load_url", "window": 1,
       "load": {"base_url_for_data_url": origin + "/base/"}})
 based = page_says("?based")
 
+# The server is the proxy too.
+proxy = origin.removeprefix("http://")
+engines = call(12, "resolve_proxy", url=elsewhere)
+proxy_set = call(8, "set_proxy", mode="fixed_servers", proxy_rules=proxy)
+named = call(9, "resolve_proxy", url=elsewhere)
+send({"type": "load_url", "window": 1, "url": elsewhere + "?proxied"})
+through = page_says("?proxied")
+proxy_unset = call(10, "set_proxy", mode="system")
+unnamed = call(11, "resolve_proxy", url=elsewhere)
+
 names = sorted(cookie.get("name") for cookie in
                ((got or {}).get("result") or []))
-print("measured: %d %d %d %d %d %d %d %d" % (
+print("measured: %d %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     agent_set is not None and "error" not in agent_set and
     first[0] == "GuardAgent/1" and len(seen) > 0 and
@@ -272,7 +289,13 @@ print("measured: %d %d %d %d %d %d %d %d" % (
     moved is not None and "error" not in moved and after_move[0] != "",
     posts == [("/index.html?posted", b"guard body", "text/plain", "1",
                origin + "/from")],
-    based[0] == origin + "/base/" and based[1] == origin),
+    based[0] == origin + "/base/" and based[1] == origin,
+    proxy_set is not None and "error" not in proxy_set and
+    (named or {}).get("result") == "PROXY " + proxy and through[0] != "" and
+    elsewhere + "?proxied" in asked and
+    proxy_unset is not None and "error" not in proxy_unset and
+    engines is not None and "error" not in engines and
+    (unnamed or {}).get("result") == engines.get("result")),
     flush=True)
 server.shutdown()
 PY
@@ -280,18 +303,18 @@ PY
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (ready agent cookie got cleared moved posted based)"
+echo "  (ready agent cookie got cleared moved posted based proxied)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-session-guard.sh`
 # runs this block directly. MEASURED is "<ready> <agent> <cookie> <got>
-# <cleared> <moved> <posted> <based>".
+# <cleared> <moved> <posted> <based> <proxied>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1 1 1")
+"1 1 1 1 1 1 1 1 1")
   PASSED="the app's session gave its page a user agent and a cookie, found \\
-the page's own cookie, cleared what the page kept, and moved its code cache, \\
-and its page's loads carried their options"
+the page's own cookie, cleared what the page kept, moved its code cache and \
+gave its page a proxy, and its page's loads carried their options"
   ;;
 "0 "*)
   FAILURE="the Electron socket did not take the app's hello -- \\
@@ -326,10 +349,16 @@ a partition in memory, which has none, as it is"
   FAILURE="A LOAD LOST ITS BODY, HEADERS OR REFERRER: ElectronGuestLoad and \\
 WebViewGuest::NavigateWith must put each on the navigation"
   ;;
-"1 1 1 1 1 1 1 0")
+"1 1 1 1 1 1 1 0 "*)
   FAILURE="a data: page did not have the base address its load gave it: \\
 WebViewGuest::NavigateWith must load it as LOAD_TYPE_DATA with \\
 base_url_for_data_url"
+  ;;
+"1 1 1 1 1 1 1 1 0")
+  FAILURE="THE PAGE DID NOT USE THE APP'S PROXY, or kept it once taken back: \
+DomicileWillStartNetwork (patch 0467) must put ElectronProxy in front of the \
+engine's settings (FrontElectronProxy), and set_proxy must reach it \
+(UseElectronProxy)"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"

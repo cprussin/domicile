@@ -1143,6 +1143,62 @@ struct RequestSessionCallClearCodeCaches {
                          const RequestSessionCallClearCodeCaches&) = default;
 };
 
+// Where a session's proxy comes from, by Electron's names.
+enum class ProxyMode {
+  kDirect,
+  kAutoDetect,
+  kPacScript,
+  kFixedServers,
+  kSystem,
+};
+
+// setProxy: the proxy the session's pages use, until the app says otherwise or
+// goes.
+struct RequestSessionCallSetProxy {
+  // The hosts that skip the servers, as Electron's proxyBypassRules. With
+  // "fixed_servers".
+  std::optional<std::string> bypass_rules;
+  ProxyMode mode;
+  // The PAC script's URL. With "pac_script".
+  std::optional<std::string> pac_script;
+  // The servers, as Electron's proxyRules. With "fixed_servers".
+  std::optional<std::string> proxy_rules;
+
+  friend bool operator==(const RequestSessionCallSetProxy&,
+                         const RequestSessionCallSetProxy&) = default;
+};
+
+// resolveProxy: the proxies a request to "url" would use, as a PAC script names
+// them.
+struct RequestSessionCallResolveProxy {
+  // The URL.
+  std::string url;
+
+  friend bool operator==(const RequestSessionCallResolveProxy&,
+                         const RequestSessionCallResolveProxy&) = default;
+};
+
+// forceReloadProxyConfig.
+struct RequestSessionCallForceReloadProxyConfig {
+  friend bool operator==(const RequestSessionCallForceReloadProxyConfig&,
+                         const RequestSessionCallForceReloadProxyConfig&) =
+      default;
+};
+
+// closeAllConnections.
+struct RequestSessionCallCloseAllConnections {
+  friend bool operator==(const RequestSessionCallCloseAllConnections&,
+                         const RequestSessionCallCloseAllConnections&) =
+      default;
+};
+
+// clearHostResolverCache.
+struct RequestSessionCallClearHostResolverCache {
+  friend bool operator==(const RequestSessionCallClearHostResolverCache&,
+                         const RequestSessionCallClearHostResolverCache&) =
+      default;
+};
+
 // resolveHost's cacheUsage.
 enum class HostCacheUsage {
   kAllowed,
@@ -1256,27 +1312,32 @@ struct RequestSessionCallServiceWorkersWatch {
 };
 
 // Which one its `method` names.
-using RequestSessionCallMethod = std::variant<
-    RequestSessionCallCookiesGet,
-    RequestSessionCallCookiesSet,
-    RequestSessionCallCookiesRemove,
-    RequestSessionCallCookiesFlush,
-    RequestSessionCallCookiesWatch,
-    RequestSessionCallClearStorageData,
-    RequestSessionCallClearCache,
-    RequestSessionCallSetUserAgent,
-    RequestSessionCallClearData,
-    RequestSessionCallClearAuthCache,
-    RequestSessionCallClearCodeCaches,
-    RequestSessionCallResolveHost,
-    RequestSessionCallPreconnectSockets,
-    RequestSessionCallStoragePath,
-    RequestSessionCallSetCodeCachePath,
-    RequestSessionCallClearSharedDictionaryCache,
-    RequestSessionCallClearSharedDictionaryCacheForIsolationKey,
-    RequestSessionCallGetSharedDictionaryInfo,
-    RequestSessionCallGetSharedDictionaryUsageInfo,
-    RequestSessionCallServiceWorkersWatch>;
+using RequestSessionCallMethod =
+    std::variant<RequestSessionCallCookiesGet,
+                 RequestSessionCallCookiesSet,
+                 RequestSessionCallCookiesRemove,
+                 RequestSessionCallCookiesFlush,
+                 RequestSessionCallCookiesWatch,
+                 RequestSessionCallClearStorageData,
+                 RequestSessionCallClearCache,
+                 RequestSessionCallSetUserAgent,
+                 RequestSessionCallClearData,
+                 RequestSessionCallClearAuthCache,
+                 RequestSessionCallClearCodeCaches,
+                 RequestSessionCallSetProxy,
+                 RequestSessionCallResolveProxy,
+                 RequestSessionCallForceReloadProxyConfig,
+                 RequestSessionCallCloseAllConnections,
+                 RequestSessionCallClearHostResolverCache,
+                 RequestSessionCallResolveHost,
+                 RequestSessionCallPreconnectSockets,
+                 RequestSessionCallStoragePath,
+                 RequestSessionCallSetCodeCachePath,
+                 RequestSessionCallClearSharedDictionaryCache,
+                 RequestSessionCallClearSharedDictionaryCacheForIsolationKey,
+                 RequestSessionCallGetSharedDictionaryInfo,
+                 RequestSessionCallGetSharedDictionaryUsageInfo,
+                 RequestSessionCallServiceWorkersWatch>;
 
 // A call on a session, which the engine answers with a session_result under its
 // `call`. Its `method` names which.
@@ -1938,6 +1999,7 @@ std::string_view NameOf(WebRequestEvent value);
 std::string_view NameOf(DownloadAction value);
 std::string_view NameOf(CookieSameSite value);
 std::string_view NameOf(OriginMatchingMode value);
+std::string_view NameOf(ProxyMode value);
 std::string_view NameOf(HostCacheUsage value);
 std::string_view NameOf(DnsQueryType value);
 std::string_view NameOf(SecureDnsPolicy value);

@@ -39,7 +39,6 @@ import type {
 } from "./permissions.ts";
 import type { createProtocols, Protocol } from "./protocol.ts";
 import type { ProxyConfig } from "./proxy.ts";
-import { setProxy } from "./proxy.ts";
 import { headersToDrop, MAX_REDIRECTS, redirectOf } from "./redirects.ts";
 import type { ServiceWorkerEvent } from "./service-workers.ts";
 import { createServiceWorkers } from "./service-workers.ts";
@@ -356,26 +355,24 @@ export class Session extends EventEmitter {
     }
   }
 
-  // The engine connects directly, with no proxy from the app, and keeps its
-  // own connection pools and caches.
-  resolveProxy(_url: string) {
-    return Promise.resolve("DIRECT");
+  resolveProxy(url = "") {
+    return this.#calls.resolveProxy(url);
   }
 
-  setProxy(config: ProxyConfig) {
-    return setProxy(config);
+  setProxy(config?: ProxyConfig) {
+    return this.#calls.setProxy(config);
   }
 
   forceReloadProxyConfig() {
-    return Promise.resolve();
+    return this.#calls.forceReloadProxyConfig();
   }
 
   closeAllConnections() {
-    return Promise.resolve();
+    return this.#calls.closeAllConnections();
   }
 
   clearHostResolverCache() {
-    return Promise.resolve();
+    return this.#calls.clearHostResolverCache();
   }
 
   /**

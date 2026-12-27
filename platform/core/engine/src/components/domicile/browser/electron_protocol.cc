@@ -1131,6 +1131,14 @@ Method MethodOf(electron_wire::RequestSessionCallCookiesWatch) {
   return ElectronWatchCookies{};
 }
 
+Method MethodOf(electron_wire::RequestSessionCallSetProxy line) {
+  return ElectronSetProxy{
+      .mode = line.mode,
+      .pac_script = std::move(line.pac_script).value_or(""),
+      .proxy_rules = std::move(line.proxy_rules).value_or(""),
+      .bypass_rules = std::move(line.bypass_rules).value_or("")};
+}
+
 Method MethodOf(electron_wire::RequestSessionCallClearStorageData line) {
   ElectronClearStorage clear;
   ASSIGN_OR_RETURN(clear.origin, OptionalUrlOf("origin", line.origin));

@@ -4632,6 +4632,80 @@
               "type": "object"
             },
             {
+              "description": "setProxy: the proxy the session's pages use, until the app says otherwise or goes.",
+              "properties": {
+                "bypass_rules": {
+                  "description": "The hosts that skip the servers, as Electron's proxyBypassRules. With \"fixed_servers\".",
+                  "type": "string"
+                },
+                "method": {
+                  "const": "set_proxy",
+                  "type": "string"
+                },
+                "mode": {
+                  "$ref": "#/$defs/ProxyMode"
+                },
+                "pac_script": {
+                  "description": "The PAC script's URL. With \"pac_script\".",
+                  "type": "string"
+                },
+                "proxy_rules": {
+                  "description": "The servers, as Electron's proxyRules. With \"fixed_servers\".",
+                  "type": "string"
+                }
+              },
+              "required": ["method", "mode"],
+              "type": "object"
+            },
+            {
+              "description": "resolveProxy: the proxies a request to \"url\" would use, as a PAC script names them.",
+              "properties": {
+                "method": {
+                  "const": "resolve_proxy",
+                  "type": "string"
+                },
+                "url": {
+                  "description": "The URL.",
+                  "type": "string"
+                }
+              },
+              "required": ["method", "url"],
+              "type": "object"
+            },
+            {
+              "description": "forceReloadProxyConfig.",
+              "properties": {
+                "method": {
+                  "const": "force_reload_proxy_config",
+                  "type": "string"
+                }
+              },
+              "required": ["method"],
+              "type": "object"
+            },
+            {
+              "description": "closeAllConnections.",
+              "properties": {
+                "method": {
+                  "const": "close_all_connections",
+                  "type": "string"
+                }
+              },
+              "required": ["method"],
+              "type": "object"
+            },
+            {
+              "description": "clearHostResolverCache.",
+              "properties": {
+                "method": {
+                  "const": "clear_host_resolver_cache",
+                  "type": "string"
+                }
+              },
+              "required": ["method"],
+              "type": "object"
+            },
+            {
               "description": "resolveHost.",
               "properties": {
                 "cache_usage": {
@@ -6240,6 +6314,17 @@
       },
       "required": ["reason", "exit_code"],
       "type": "object"
+    },
+    "ProxyMode": {
+      "description": "Where a session's proxy comes from, by Electron's names.",
+      "enum": [
+        "direct",
+        "auto_detect",
+        "pac_script",
+        "fixed_servers",
+        "system"
+      ],
+      "type": "string"
     },
     "Rect": {
       "description": "A rectangle of a window's page, in its CSS pixels from its top left.",

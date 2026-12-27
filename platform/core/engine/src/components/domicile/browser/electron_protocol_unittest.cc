@@ -2324,6 +2324,44 @@ TEST(ElectronProtocolTest, ANetworkSessionCallCarriesElectronsOptions) {
                 .path = base::FilePath("/home/a/code")})));
 }
 
+TEST(ElectronProtocolTest, AProxyCallCarriesElectronsSettings) {
+  const auto method =
+      [](std::string_view arguments) -> std::optional<ElectronSessionMethod> {
+    auto call = ParseElectronRequest(base::StrCat(
+        {R"({"type":"session_call","call":1,"session":"",)", arguments, "}"}));
+    EXPECT_TRUE(call.has_value()) << call.error().why;
+    return call.has_value()
+               ? std::optional(std::get<ElectronSessionCall>(*call).method)
+               : std::nullopt;
+  };
+  EXPECT_EQ(method(R"("method":"set_proxy","mode":"fixed_servers",)"
+                   R"("proxy_rules":"a.test:8080","bypass_rules":"b.test")"),
+            ElectronSessionMethod(ElectronSetProxy{
+                .mode = electron_wire::ProxyMode::kFixedServers,
+                .proxy_rules = "a.test:8080",
+                .bypass_rules = "b.test"}));
+  EXPECT_EQ(method(R"("method":"set_proxy","mode":"pac_script",)"
+                   R"("pac_script":"https://a.test/a.pac")"),
+            ElectronSessionMethod(
+                ElectronSetProxy{.mode = electron_wire::ProxyMode::kPacScript,
+                                 .pac_script = "https://a.test/a.pac"}));
+  EXPECT_EQ(method(R"("method":"resolve_proxy","url":"https://a.test/")"),
+            ElectronSessionMethod(ElectronNetworkCall(
+                ElectronResolveProxy{.url = GURL("https://a.test/")})));
+  EXPECT_EQ(method(R"("method":"resolve_proxy","url":"a.test")"),
+            ElectronSessionMethod(ElectronNetworkCall(
+                ElectronResolveProxy{.url = GURL("a.test")})));
+  EXPECT_EQ(method(R"("method":"force_reload_proxy_config")"),
+            ElectronSessionMethod(
+                ElectronNetworkCall(ElectronForceReloadProxyConfig{})));
+  EXPECT_EQ(method(R"("method":"close_all_connections")"),
+            ElectronSessionMethod(
+                ElectronNetworkCall(ElectronCloseAllConnections{})));
+  EXPECT_EQ(method(R"("method":"clear_host_resolver_cache")"),
+            ElectronSessionMethod(
+                ElectronNetworkCall(ElectronClearHostResolverCache{})));
+}
+
 TEST(ElectronProtocolTest, ABadNetworkSessionCallIsRefusedAsTheCalls) {
   const auto both = ParseElectronRequest(
       R"({"type":"session_call","call":1,"session":"","method":"clear_data",)"
