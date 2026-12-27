@@ -256,6 +256,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - A "Sign in with" popup, or another window a page opens, no longer crashes the browser when it is dark or goes fullscreen right away. [#4250](https://github.com/cprussin/domicile/issues/4250)
 - After the desktop recovers from a crash, sites know their old notifications are gone.
 - History keeps the pages from the last seconds before you log out or shut down.
+- Websites take a file or text you drop on them even if you stop moving first.
 
 #### Windows
 
