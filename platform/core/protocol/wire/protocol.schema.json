@@ -2787,6 +2787,25 @@
           ]
         },
         {
+          "description": "Lock the desktop now, and say how that went.\n\nAnswered with [`HostMessage::LockAnswered`]. The engine sends it for\nCtrl+Alt+Delete, and keeps what is typed from every page until the\nanswer.",
+          "type": "object",
+          "properties": {
+            "ask": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "lock_and_answer"
+            }
+          },
+          "required": [
+            "type",
+            "ask"
+          ]
+        },
+        {
           "description": "Somebody used the keyboard, pointer or touchpad, wherever it went.\n\nThe browser sends it for its own input: keys, touches and the pointer's\nown at most every 200 ms, and pointer motion at most every 200 ms. Input\nto a browser window or the shell's page reaches the compositor no other\nway, and the idle clock must hear it.",
           "type": "object",
           "properties": {
@@ -5725,7 +5744,7 @@
           ]
         },
         {
-          "description": "Whether the desktop is locked.\n\nWhile `true`, the compositor drops all forwarded input instead of\ninjecting it (see `crate::lock` in `domicile-compositor`), so a page\nreload, an engine crash or an edited shell cannot unlock it. The page\nstill receives its own keys, which is how it collects the passphrase\nfor [`ChromeMessage::Unlock`]. Sent on each change and on connect.",
+          "description": "Whether the desktop is locked.\n\nWhile `true`, the compositor drops all forwarded input instead of\ninjecting it (see `crate::lock` in `domicile-compositor`), so a page\nreload, an engine crash or an edited shell cannot unlock it. The engine\nkeeps what is typed from the page, for [`ChromeMessage::Unlock`]. Sent\non each change and on connect.",
           "type": "object",
           "properties": {
             "locked": {
@@ -5738,6 +5757,29 @@
           },
           "required": [
             "type",
+            "locked"
+          ]
+        },
+        {
+          "description": "The answer to [`ChromeMessage::LockAndAnswer`], with its `ask`.\n\nSent to every chrome, after the [`HostMessage::Locked`] it may cause.\n`false` when the desktop cannot lock: nothing could unlock it.",
+          "type": "object",
+          "properties": {
+            "ask": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "locked": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "lock_answered"
+            }
+          },
+          "required": [
+            "type",
+            "ask",
             "locked"
           ]
         },

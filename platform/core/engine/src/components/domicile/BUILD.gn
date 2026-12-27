@@ -2563,6 +2563,22 @@ source_set("window_left_page") {
   ]
 }
 
+# The passphrase typed at a locked desk, from the browser's own keys to the
+# compositor. Its own target for :desk_activity's reason.
+source_set("desk_passphrase") {
+  sources = [
+    "browser/desk_passphrase.cc",
+    "browser/desk_passphrase.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//ui/base/ime:ime_types",
+    "//ui/events:dom_keycode_converter",
+  ]
+  deps = [ "//ui/events" ]
+}
+
 # Somebody at the desk, from the browser's own input to every control channel.
 # Its own target for :shortcut_registry's reason: the control channel listens
 # and //chrome/browser/domicile reports, and neither should depend on the
@@ -2817,6 +2833,7 @@ source_set("control_channel") {
     ":desk_gestures",
     ":desk_lock",
     ":desk_modifier_taps",
+    ":desk_passphrase",
     ":desk_pointer",
     ":desk_pointer_hiding",
     ":desk_serial",
@@ -2870,6 +2887,7 @@ source_set("unit_tests") {
     "browser/desk_faults_unittest.cc",
     "browser/desk_gestures_unittest.cc",
     "browser/desk_modifier_taps_unittest.cc",
+    "browser/desk_passphrase_unittest.cc",
     "browser/desk_pointer_hiding_unittest.cc",
     "browser/desk_pointer_unittest.cc",
     "browser/desk_focus_owner_unittest.cc",
@@ -3040,6 +3058,7 @@ source_set("unit_tests") {
     ":desk_geometry",
     ":desk_gestures",
     ":desk_modifier_taps",
+    ":desk_passphrase",
     ":desk_pointer",
     ":desk_pointer_hiding",
     ":desk_tabs",

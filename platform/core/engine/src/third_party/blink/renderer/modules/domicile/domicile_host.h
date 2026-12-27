@@ -244,6 +244,8 @@ class MODULES_EXPORT DomicileHost final
   // pointer where the value is smaller. `DomicileWindowState` holds its
   // `V8DomicileCursorShape` the same way.
   void setTheme(ScriptState*, V8DomicileTheme theme, ExceptionState&);
+  // Offer what is typed at a locked desk, which only the browser process has.
+  void unlockTyped(ScriptState*, ExceptionState&);
   // Offer a passphrase at a locked desk. Answered with `lockedchanged` to
   // every chrome, and only when the desk actually opened -- see the IDL,
   // where that is written down as the property it is rather than as a
@@ -477,6 +479,13 @@ class MODULES_EXPORT DomicileHost final
   }
   void setOnwatchedpointerchanged(EventListener* listener) {
     SetAttributeEventListener(domicile_event_names::Watchedpointerchanged(),
+                              listener);
+  }
+  EventListener* onpassphrasechanged() {
+    return GetAttributeEventListener(domicile_event_names::Passphrasechanged());
+  }
+  void setOnpassphrasechanged(EventListener* listener) {
+    SetAttributeEventListener(domicile_event_names::Passphrasechanged(),
                               listener);
   }
   EventListener* onthemechanged() {
@@ -755,6 +764,8 @@ class MODULES_EXPORT DomicileHost final
   DOMPointReadOnly* watchedPointer() const {
     return pointer_watched_ ? watched_pointer_.Get() : nullptr;
   }
+  uint32_t passphraseLength() const { return passphrase_length_; }
+  bool checkingPassphrase() const { return checking_passphrase_; }
   std::optional<V8DomicileTheme> theme() const;
   std::optional<V8DomicileTheme> windowsTheme() const;
   std::optional<bool> altKey() const;
@@ -838,6 +849,7 @@ class MODULES_EXPORT DomicileHost final
   void Idle(bool idle) override;
   void Locked(bool locked) override;
   void PointerMoved(const std::optional<gfx::PointF>& at) override;
+  void PassphraseTyped(uint32_t length, bool checking) override;
   void WindowsThemeChanged(domicile::mojom::blink::Theme theme) override;
   void AppearanceChanged(const String& accent_color,
                          bool high_contrast,
@@ -1080,6 +1092,8 @@ class MODULES_EXPORT DomicileHost final
   std::optional<bool> locked_;
   bool pointer_watched_ = false;
   Member<DOMPointReadOnly> watched_pointer_;
+  uint32_t passphrase_length_ = 0;
+  bool checking_passphrase_ = false;
   std::optional<V8DomicileTheme> theme_;
   std::optional<V8DomicileTheme> windows_theme_;
   std::optional<bool> alt_key_;

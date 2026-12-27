@@ -8,6 +8,8 @@ import type { System } from "./system-calls";
 export type SessionListeners = {
   idlechange: () => void;
   lockchange: () => void;
+  /** After a refusal it fires after `lockchange`. */
+  passphrasechange: () => void;
 };
 
 export type Session = {
@@ -15,14 +17,24 @@ export type Session = {
   readonly idle: boolean | undefined;
   /** `undefined` until the compositor says. */
   readonly locked: boolean | undefined;
+  /**
+   * How many characters are typed at a locked desk. Domicile takes the keys
+   * that type and keeps the characters to itself.
+   */
+  readonly passphraseLength: number;
+  /** Whether a passphrase is being checked. Keys typed meanwhile are dropped. */
+  readonly checkingPassphrase: boolean;
   /** Lock the desk now; answered with `lockchange` once it shut. */
   lock: () => void;
   /**
-   * Offer a passphrase at a locked desk; answered with `lockchange`, and
-   * `locked` still true when it was refused. Clear a lock screen only once
-   * `locked` is false, never on its own check.
+   * Offer what is typed at a locked desk, as Enter does; answered with
+   * `lockchange`, `locked` still `true` when it was refused. Clear a lock
+   * screen when `locked` is `false`, never on its own check.
+   *
+   * Pass `passphrase` only from an on-screen keyboard the shell draws: it is
+   * offered in place of what is typed.
    */
-  unlock: (passphrase: string) => void;
+  unlock: (passphrase?: string) => void;
   /**
    * Hear `true` once nobody has been at the desk for `seconds`, at least 1, and
    * `false` on the next input. Idle inhibitors hold it off as they hold off
@@ -52,11 +64,14 @@ export type Session = {
 export type SessionHost = Pick<
   DomicileHost,
   | "addEventListener"
+  | "checkingPassphrase"
   | "idle"
   | "lock"
   | "locked"
+  | "passphraseLength"
   | "removeEventListener"
   | "unlock"
+  | "unlockTyped"
 >;
 
 export const session = (
@@ -66,6 +81,9 @@ export const session = (
     "idleAfter" | "idleBeforeBlanking" | "idleHolds" | "unlockRefusals"
   >,
 ): Session => ({
+  get checkingPassphrase() {
+    return host.checkingPassphrase;
+  },
   get idle() {
     return host.idle ?? undefined;
   },
@@ -82,9 +100,18 @@ export const session = (
     idlechange: (listener) => hostEvent(host, "idlechanged", () => listener()),
     lockchange: (listener) =>
       hostEvent(host, "lockedchanged", () => listener()),
+    passphrasechange: (listener) =>
+      hostEvent(host, "passphrasechanged", () => listener()),
   }),
+  get passphraseLength() {
+    return host.passphraseLength;
+  },
   unlock: (passphrase) => {
-    host.unlock(passphrase);
+    if (passphrase === undefined) {
+      host.unlockTyped();
+    } else {
+      host.unlock(passphrase);
+    }
   },
   unlockRefusals: () => calls.unlockRefusals(),
 });

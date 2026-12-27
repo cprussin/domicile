@@ -186,6 +186,18 @@ struct ChromeLineKeyForInputMethod {
                          const ChromeLineKeyForInputMethod&) = default;
 };
 
+// Lock the desktop now, and say how that went.
+//
+// Answered with [`HostMessage::LockAnswered`]. The engine sends it for
+// Ctrl+Alt+Delete, and keeps what is typed from every page until the
+// answer.
+struct ChromeLineLockAndAnswer {
+  uint32_t ask = 0;
+
+  friend bool operator==(const ChromeLineLockAndAnswer&,
+                         const ChromeLineLockAndAnswer&) = default;
+};
+
 // Each line as its reader reads it, tag and all.
 base::DictValue WriteLine(const ChromeLineHello& line);
 base::DictValue WriteLine(const ChromeLineAppHello& line);
@@ -196,6 +208,7 @@ base::DictValue WriteLine(const ChromeLinePersonInAgentsWindow& line);
 base::DictValue WriteLine(const ChromeLineAnswerAgent& line);
 base::DictValue WriteLine(const ChromeLineTextInput& line);
 base::DictValue WriteLine(const ChromeLineKeyForInputMethod& line);
+base::DictValue WriteLine(const ChromeLineLockAndAnswer& line);
 base::DictValue WriteLine(const HostLineAppClosed& line);
 
 }  // namespace domicile::wire

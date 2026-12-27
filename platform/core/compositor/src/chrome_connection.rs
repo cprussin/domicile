@@ -986,6 +986,10 @@ fn read_chrome_messages(
                 hub.send_request(ClientRequest::Lock);
                 Vec::new()
             }
+            Ok(ChromeMessage::LockAndAnswer { ask }) => {
+                hub.send_request(ClientRequest::LockAndAnswer { ask });
+                Vec::new()
+            }
             // The chrome's density sets the output scale, which is Wayland
             // state, not something `Host` models.
             Ok(ChromeMessage::SetDevicePixelRatio { ratio }) => {

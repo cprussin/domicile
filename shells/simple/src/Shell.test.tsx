@@ -343,11 +343,19 @@ describe("Shell", () => {
       act(() => {
         host.fake.set({ session: { locked: true } });
       });
-      fireEvent.change(screen.getByLabelText("Passphrase"), {
-        target: { value: "hunter2" },
-      });
       fireEvent.submit(screen.getByLabelText("Passphrase"));
-      expect(host.fake.calls).toContainEqual(["session.unlock", "hunter2"]);
+      expect(host.fake.calls).toContainEqual(["session.unlock"]);
+    });
+
+    it("draws a dot for each character typed at the locked desktop", () => {
+      const host = shell();
+      act(() => {
+        host.fake.set({ session: { locked: true } });
+      });
+      act(() => {
+        host.fake.set({ session: { passphraseLength: 7 } });
+      });
+      expect(screen.getByLabelText("Passphrase")).toHaveValue("•".repeat(7));
     });
 
     it("asks for nothing while the desktop is unlocked", () => {

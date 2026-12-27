@@ -585,6 +585,47 @@ fn a_shell_can_lock_the_desk_on_purpose() {
     compositor.wait_for_log("this desktop is locked");
 }
 
+/// Ctrl+Alt+Delete is answered after the desk says it locked, and again at a
+/// desk already locked. The engine keeps what is typed until the answer.
+#[test]
+fn a_lock_that_wants_an_answer_gets_one() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut chrome = compositor.chrome();
+    chrome
+        .wait_for(|message| matches!(message, HostMessage::Locked { locked: false }))
+        .expect("a desk that can lock tells a page that says hello it is open");
+
+    for ask in [1, 2] {
+        chrome
+            .say(&ChromeMessage::LockAndAnswer { ask })
+            .expect("the chrome socket takes a lock");
+        let first = chrome
+            .wait_for(|message| {
+                matches!(
+                    message,
+                    HostMessage::Locked { .. } | HostMessage::LockAnswered { .. }
+                )
+            })
+            .expect("the desk answers");
+        if ask == 1 {
+            assert_eq!(first, HostMessage::Locked { locked: true });
+            chrome
+                .wait_for(|message| {
+                    matches!(
+                        message,
+                        HostMessage::LockAnswered {
+                            ask: 1,
+                            locked: true
+                        }
+                    )
+                })
+                .expect("the answer follows the lock");
+        } else {
+            assert_eq!(first, HostMessage::LockAnswered { ask, locked: true });
+        }
+    }
+}
+
 /// A locked desk takes the theme toggle's temporary change, and refuses any
 /// other with a reason rather than leaving the caller to time out.
 #[test]
@@ -646,6 +687,21 @@ fn a_desk_whose_pam_service_the_machine_lacks_warns_and_does_not_lock() {
         .expect("the chrome socket takes a lock");
 
     compositor.wait_for_log("this desktop does not lock");
+
+    chrome
+        .say(&ChromeMessage::LockAndAnswer { ask: 3 })
+        .expect("the chrome socket takes a lock");
+    chrome
+        .wait_for(|message| {
+            matches!(
+                message,
+                HostMessage::LockAnswered {
+                    ask: 3,
+                    locked: false
+                }
+            )
+        })
+        .expect("the engine hears that the desk did not lock");
     compositor
         .chrome()
         .wait_for(|message| matches!(message, HostMessage::Locked { locked: false }))

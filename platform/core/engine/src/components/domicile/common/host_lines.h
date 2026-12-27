@@ -1202,14 +1202,26 @@ struct HostLineIdle {
 //
 // While `true`, the compositor drops all forwarded input instead of
 // injecting it (see `crate::lock` in `domicile-compositor`), so a page
-// reload, an engine crash or an edited shell cannot unlock it. The page
-// still receives its own keys, which is how it collects the passphrase
-// for [`ChromeMessage::Unlock`]. Sent on each change and on connect.
+// reload, an engine crash or an edited shell cannot unlock it. The engine
+// keeps what is typed from the page, for [`ChromeMessage::Unlock`]. Sent
+// on each change and on connect.
 struct HostLineLocked {
   bool locked = false;
 
   friend bool operator==(const HostLineLocked&,
                          const HostLineLocked&) = default;
+};
+
+// The answer to [`ChromeMessage::LockAndAnswer`], with its `ask`.
+//
+// Sent to every chrome, after the [`HostMessage::Locked`] it may cause.
+// `false` when the desktop cannot lock: nothing could unlock it.
+struct HostLineLockAnswered {
+  uint32_t ask = 0;
+  bool locked = false;
+
+  friend bool operator==(const HostLineLockAnswered&,
+                         const HostLineLockAnswered&) = default;
 };
 
 // Who holds the keyboard: an app, or the chrome (`None`).
@@ -1281,6 +1293,7 @@ using HostLine = std::variant<
     HostLineNotifications,
     HostLineIdle,
     HostLineLocked,
+    HostLineLockAnswered,
     HostLineFocusChanged,
     HostLineFocusRequested>;
 
@@ -1427,6 +1440,9 @@ inline constexpr std::string_view kTypeOf<HostLineIdle> =
 template <>
 inline constexpr std::string_view kTypeOf<HostLineLocked> =
     "locked";
+template <>
+inline constexpr std::string_view kTypeOf<HostLineLockAnswered> =
+    "lock_answered";
 template <>
 inline constexpr std::string_view kTypeOf<HostLineFocusChanged> =
     "focus_changed";

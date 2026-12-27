@@ -1467,6 +1467,7 @@ export const Desktop = ({
           refusals={lock.refusals}
           refused={lock.refused}
           screen={windows.focused}
+          typed={lock.typed}
         />
         <NoScreens />
       </BarProviders>

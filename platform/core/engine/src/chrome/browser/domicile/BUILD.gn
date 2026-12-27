@@ -125,6 +125,8 @@ source_set("domicile") {
     "domicile_page_print.h",
     "domicile_page_unloading.cc",
     "domicile_page_unloading.h",
+    "domicile_passphrase_keys.cc",
+    "domicile_passphrase_keys.h",
     "domicile_permissions.cc",
     "domicile_permissions.h",
     "domicile_picture_in_picture.cc",
@@ -256,6 +258,8 @@ source_set("domicile") {
     "//components/domicile:window_left_page",
     # Whose keys the engine's own input method composes.
     "//ui/base/ime/domicile:desk_input_method",
+    # Takes what is typed at a locked desk, before any page hears it.
+    "//components/domicile:desk_passphrase",
     # Picture-in-picture videos, which the shell lists, shows and controls.
     "//components/domicile:picture_in_picture_videos",
     "//services/media_session/public/cpp",

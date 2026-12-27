@@ -16,7 +16,8 @@ the page.
 - A lock in the page would fall to a reload, an engine restart or devtools.
 - A lock at the chrome socket would block the shell's own keys, so nobody could
   type a passphrase.
-- The page keeps all its keys while locked so it can draw the lock screen.
+- The page draws the lock screen, and never has the passphrase. See
+  [Who has the passphrase](#who-has-the-passphrase).
   A shell answers only the bindings that suit a lock screen; manganese's are in
   `useKeybindings.ts`.
 
@@ -41,7 +42,7 @@ Why some requests are allowed:
   `set_color_temperature`: nothing replays them after unlock.
 - `KeyboardFocus`: refusing it would leave the shell and the compositor disagreeing
   about focus after unlock. No key reaches the window while locked anyway: the
-  engine keeps every key on the page.
+  engine sends none.
 - `ClipboardCopied`: it is a client's copy, and the history must match pastes.
 - `SetTheme`: it opens and reads nothing.
 - System reads under `/sys`: the user can change nothing there. Only an
@@ -120,10 +121,57 @@ library sends; the libraries' tests and the allowlist's both check it.
   sent (`hand_the_keyboard_to_the_lock_screen`). Every chrome hears
   `focus_changed` with no window, so the engine stops sending keys to the
   window that had it. The shell gives it back after unlocking.
-- **The engine keeps every key on the page while locked**, even if a window
-  has the keyboard, and logs an error naming the window. A key sent for a
-  client is dropped, so taking it from the lock screen would lose the
-  passphrase. `guard-locked-keys-stay-on-the-page.sh` checks it.
+- **The engine sends no window a key while locked**, even if one has the
+  keyboard: a key it did not take for the passphrase stays on the page, and it
+  logs an error naming the window. `guard-locked-keys-stay-on-the-page.sh` checks it.
+
+## Who has the passphrase
+
+A shell draws the lock screen any way it likes, but its page never gets what is
+typed. The engine's browser process takes each key while the desktop is locked,
+before an input method or a page sees it, and sends the passphrase to the
+compositor itself.
+
+Which keys the page may have goes by their place on the keyboard, not by the
+layout: a shell can change the layout.
+
+| Key while locked | Goes to |
+|---|---|
+| Letters, digits and symbols, the number pad included | The engine. Each press counts as one, whatever the layout makes of it |
+| Every modifier (Shift, Ctrl, Alt, Meta, Caps Lock and so on), so every shortcut with a key above | The engine |
+| Backspace, and Enter or Escape with something typed | The engine: erase one, offer, erase all. Ctrl+U and Ctrl+Backspace erase all too |
+| Enter or Escape with nothing typed | The page |
+| Arrows, Tab, Delete, Home, End, Page Up, Page Down, function, media and brightness keys | The page, unless the layout has them type |
+| Every key during a check | The engine, which drops it, except those that are always the page's |
+| Ctrl+Alt+Delete, locked or not | The engine |
+
+- The page hears how many keys are typed and whether they are being
+  checked (`passphraseLength`, `checkingPassphrase`), so it can draw them.
+- What is typed is forgotten after 30 seconds without another key.
+- A key's release goes where its press went. A key held since before the lock
+  types nothing.
+- **Ctrl+Alt+Delete** locks the desktop and erases what is typed. No page hears
+  it, so pressing it first means what is typed next goes to a real lock, not to
+  a page drawn to look like one.
+  - A page can also draw a refusal after the desktop opened, so press it before
+    every attempt.
+  - The engine keeps keys as if locked from then on, before the compositor has. It
+    sends `lock_and_answer` and stops when `lock_answered` says the desktop
+    cannot lock.
+  - It goes by the keys marked Ctrl, Alt and Delete, whatever the layout.
+- `chrome/browser/domicile/domicile_passphrase_keys.h` takes the keys, and
+  `components/domicile/browser/desk_passphrase.h` keeps what they type.
+  `platform/core/engine/tests/vm/locked-passphrase-on-a-tty.nix` checks both
+  with a real keyboard.
+
+What it does not cover:
+
+- An on-screen keyboard the shell draws. The shell knows which keys it drew, so
+  it offers their text with `session.unlock(passphrase)`.
+- A desktop in a window of another desktop. The other desktop has the keys, and
+  its input method's text.
+- A desktop that cannot lock ([Verifiers](#verifiers)). Ctrl+Alt+Delete does
+  nothing there.
 
 ## Sleep and logind
 

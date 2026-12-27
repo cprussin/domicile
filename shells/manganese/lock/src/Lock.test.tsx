@@ -8,7 +8,7 @@ import { DisplayProvider } from "@domicile-desktop/sdk-component-library/Display
 import type { Display } from "@domicile-desktop/sdk-component-library/display-source";
 import { Popover } from "@domicile-desktop/sdk-component-library/Popover";
 import { Slider } from "@domicile-desktop/sdk-component-library/Slider";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { PropsWithChildren } from "react";
 import { css } from "../styled-system/css";
@@ -21,33 +21,41 @@ type Standing = {
   locked: boolean;
   refusals: number;
   refused?: Refused | undefined;
+  typed: number;
 };
 
 /** The monotonic clock the lock reads, frozen, in milliseconds. */
 const NOW = 86_400_000;
 
-/** Renders the lock, recording every passphrase it submits. */
+/** Renders the lock, counting the passphrases it submits. */
 const lock = (locked = true) => {
-  const offered: string[] = [];
+  let offered = 0;
   const drawn = (standing: Standing) => (
     <Lock
       {...standing}
       now={() => NOW}
-      onUnlock={(passphrase) => {
-        offered.push(passphrase);
+      onUnlock={() => {
+        offered += 1;
       }}
       screen={SCREEN}
     />
   );
-  const { rerender } = render(drawn({ checking: false, locked, refusals: 0 }), {
-    wrapper: OnOneScreen,
-  });
+  const { rerender } = render(
+    drawn({ checking: false, locked, refusals: 0, typed: 0 }),
+    { wrapper: OnOneScreen },
+  );
   return {
     field: () => screen.getByLabelText("Passphrase") as HTMLInputElement,
-    offered,
+    offered: () => offered,
     says: (standing: Partial<Standing>) => {
       rerender(
-        drawn({ checking: false, locked: true, refusals: 0, ...standing }),
+        drawn({
+          checking: false,
+          locked: true,
+          refusals: 0,
+          typed: 0,
+          ...standing,
+        }),
       );
     },
     user: userEvent.setup(),
@@ -96,6 +104,7 @@ describe("Lock", () => {
         picture="blob:moon"
         refusals={0}
         screen={SCREEN}
+        typed={0}
       />,
       { wrapper: OnOneScreen },
     );
@@ -177,6 +186,7 @@ describe("Lock", () => {
           onUnlock={() => undefined}
           refusals={0}
           screen="left"
+          typed={0}
         />
       </DisplayProvider>
     );
@@ -203,6 +213,7 @@ describe("Lock", () => {
         onUnlock={() => undefined}
         refusals={0}
         screen="left"
+        typed={0}
       />,
       { wrapper: OnTwoScreens },
     );
@@ -232,6 +243,7 @@ describe("Lock", () => {
         onUnlock={() => undefined}
         refusals={0}
         screen="right"
+        typed={0}
       />,
       { wrapper: OnTwoScreens },
     );
@@ -257,6 +269,7 @@ describe("Lock", () => {
         onUnlock={() => undefined}
         refusals={0}
         screen={SCREEN}
+        typed={0}
       />,
       {
         wrapper: ({ children }) => (
@@ -284,6 +297,7 @@ describe("Lock", () => {
           onUnlock={() => undefined}
           refusals={0}
           screen="left"
+          typed={0}
         />,
         { wrapper: OnTwoScreens },
       );
@@ -311,6 +325,7 @@ describe("Lock", () => {
           onUnlock={() => undefined}
           refusals={0}
           screen={SCREEN}
+          typed={0}
         />,
         { wrapper: OnOneScreen },
       );
@@ -332,6 +347,7 @@ describe("Lock", () => {
           onUnlock={() => undefined}
           refusals={0}
           screen={SCREEN}
+          typed={0}
         />,
         { wrapper: OnOneScreen },
       );
@@ -376,6 +392,7 @@ describe("Lock", () => {
             onUnlock={() => undefined}
             refusals={0}
             screen={SCREEN}
+            typed={0}
           />
         </>,
         { wrapper: OnOneScreen },
@@ -400,6 +417,7 @@ describe("Lock", () => {
             onUnlock={() => undefined}
             refusals={0}
             screen={SCREEN}
+            typed={0}
           />
         </>,
         { wrapper: OnOneScreen },
@@ -410,14 +428,14 @@ describe("Lock", () => {
       expect(document.activeElement).toBe(screen.getByLabelText("Elsewhere"));
     });
 
-    it("types into the field when focus has gone nowhere", async () => {
+    it("answers Enter when focus has gone nowhere", async () => {
       // Focus falls to the page's body when what held it goes away.
-      const { field, user } = lock();
+      const { field, offered, user } = lock();
 
       field().blur();
-      await user.keyboard("hunter2");
+      await user.keyboard("{Enter}");
 
-      expect(field().value).toBe("hunter2");
+      expect(offered()).toBe(1);
     });
 
     it("comes back to the field after the bar is used", async () => {
@@ -430,6 +448,7 @@ describe("Lock", () => {
           onUnlock={() => undefined}
           refusals={0}
           screen={SCREEN}
+          typed={0}
         />,
         { wrapper: OnOneScreen },
       );
@@ -454,6 +473,7 @@ describe("Lock", () => {
           onUnlock={() => undefined}
           refusals={0}
           screen={SCREEN}
+          typed={0}
         />,
         { wrapper: OnOneScreen },
       );
@@ -554,6 +574,7 @@ describe("Lock", () => {
             onUnlock={() => undefined}
             refusals={0}
             screen={SCREEN}
+            typed={0}
           />
         </>
       );
@@ -581,6 +602,7 @@ describe("Lock", () => {
           onUnlock={() => undefined}
           refusals={0}
           screen={SCREEN}
+          typed={0}
         />,
         { wrapper: OnOneScreen },
       );
@@ -597,56 +619,71 @@ describe("Lock", () => {
   });
 
   it("offers what was typed and never decides anything itself", async () => {
-    // The component only submits the passphrase. The compositor's unlock clears
-    // it; clearing on submit would let Enter alone appear to unlock.
-    const { offered, user } = lock();
+    // The component only submits. The compositor's unlock clears the lock;
+    // clearing it on submit would let the button alone appear to unlock.
+    const { offered, says, user } = lock();
+    says({ typed: 11 });
 
-    await user.type(screen.getByLabelText("Passphrase"), "open sesame{Enter}");
+    await user.click(screen.getByRole("button", { name: "Unlock" }));
 
-    expect(offered).toStrictEqual(["open sesame"]);
+    expect(offered()).toBe(1);
     expect(screen.getByLabelText("Passphrase")).toBeTruthy();
   });
 
-  it("keeps the passphrase out of the document", () => {
-    // The passphrase must not be readable on screen.
-    lock();
+  it("draws one dot for each character typed", () => {
+    // The page knows only how many there are, so none can be read.
+    const { field, says } = lock();
 
-    expect(screen.getByLabelText("Passphrase").getAttribute("type")).toBe(
-      "password",
-    );
+    says({ typed: 3 });
+
+    expect(field().value).toBe("•••");
+  });
+
+  it("takes no typing of its own", async () => {
+    // A key Domicile did not take would be drawn as if it were typed.
+    const { field, user } = lock();
+
+    await user.type(field(), "x");
+
+    expect(field().value).toBe("");
   });
 
   describe("a passphrase being checked", () => {
     it("stays in the field, and is not offered twice", async () => {
       // Kept until the compositor answers, so the user can see what they sent.
       const { field, offered, says, user } = lock();
-      await user.type(field(), "open sesame{Enter}");
+      says({ checking: true, typed: 11 });
 
-      says({ checking: true });
       await user.type(field(), "{Enter}");
 
-      expect(field().value).toBe("open sesame");
-      expect(offered).toStrictEqual(["open sesame"]);
+      expect(field().value).toHaveLength(11);
+      expect(offered()).toBe(0);
     });
 
-    it("is cleared once it is refused, and the refusal said", async () => {
-      // Only a refusal clears the field, so a wrong guess is not left on
-      // screen.
-      const { field, says, user } = lock();
-      await user.type(field(), "wrong{Enter}");
-      says({ checking: true });
+    it("is said to be refused", () => {
+      const { says } = lock();
+      says({ checking: true, typed: 5 });
 
       says({ refusals: 1 });
 
-      expect(field().value).toBe("");
       expect(screen.getByRole("alert").textContent).toBe("Wrong passphrase");
     });
 
-    it("stops saying it was wrong once somebody types again", async () => {
-      const { field, says, user } = lock();
+    it("stops saying it was wrong once somebody types again", () => {
+      const { says } = lock();
       says({ refusals: 1 });
 
-      await user.type(field(), "x");
+      says({ refusals: 1, typed: 1 });
+
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("stops saying it was wrong while the next is checked", () => {
+      // An empty one, for an account with no password, has nothing typed.
+      const { says } = lock();
+      says({ refusals: 1 });
+
+      says({ checking: true, refusals: 1 });
 
       expect(screen.queryByRole("alert")).toBeNull();
     });
@@ -668,18 +705,18 @@ describe("Lock", () => {
       );
     });
 
-    it("counts down the wait after too many wrong ones", async () => {
+    it("counts down the wait after too many wrong ones", () => {
       // Shown while typing too, since a passphrase sent now is not checked.
-      const { field, says, user } = lock();
+      const { says } = lock();
+
       says({
         refusals: 4,
         refused: {
           refusal: UnlockRefusal.WrongPassphrase,
           retryAt: NOW + 4500,
         },
+        typed: 1,
       });
-
-      await user.type(field(), "x");
 
       expect(screen.getByRole("alert").textContent).toBe(
         "Wrong passphrase. Try again in 5 s",
@@ -698,6 +735,7 @@ describe("Lock", () => {
             refusals={refusals}
             refused={{ refusal: UnlockRefusal.WrongPassphrase, retryAt }}
             screen={SCREEN}
+            typed={0}
           />
         );
         const { rerender } = render(drawn(4, NOW + 5000), {
@@ -735,103 +773,12 @@ describe("Lock", () => {
         },
       });
 
-      await user.type(field(), "open sesame{Enter}");
+      await user.type(field(), "{Enter}");
 
       expect(screen.getByRole("alert").textContent).toBe(
         "Too many tries. Try again in 20 s",
       );
-      expect(offered).toStrictEqual([]);
-    });
-
-    it("is cleared once the desk opens", async () => {
-      // The sheet stays mounted to fade out, so the passphrase must not stay in
-      // it.
-      const { field, says, user } = lock();
-      await user.type(field(), "open sesame{Enter}");
-
-      says({ locked: false });
-
-      expect(field().value).toBe("");
-    });
-  });
-
-  describe("the field", () => {
-    it("is a new one after the desk opens", async () => {
-      const { field, says, user } = lock();
-      const first = field();
-      await user.type(first, "open sesame{Enter}");
-
-      says({ locked: false });
-
-      expect(field()).not.toBe(first);
-      expect(first.isConnected).toBe(false);
-    });
-
-    it("is a new one after a refusal, and has the keyboard", async () => {
-      const { field, says, user } = lock();
-      const first = field();
-      await user.type(first, "wrong{Enter}");
-      says({ checking: true });
-
-      says({ refusals: 1 });
-
-      expect(field()).not.toBe(first);
-      expect(document.activeElement).toBe(field());
-    });
-
-    it("is a new, empty one once typing stops for half a minute", () => {
-      onFakeTimers(() => {
-        const { field } = lock();
-        const first = field();
-        fireEvent.change(first, { target: { value: "open" } });
-        act(() => {
-          jest.advanceTimersByTime(29_000);
-        });
-        fireEvent.change(first, { target: { value: "open s" } });
-        act(() => {
-          jest.advanceTimersByTime(29_000);
-        });
-
-        expect(field()).toBe(first);
-        expect(field().value).toBe("open s");
-
-        act(() => {
-          jest.advanceTimersByTime(1000);
-        });
-
-        expect(field()).not.toBe(first);
-        expect(field().value).toBe("");
-        expect(document.activeElement).toBe(field());
-      });
-    });
-
-    it("is a new one half a minute after it was emptied by hand", () => {
-      onFakeTimers(() => {
-        const { field } = lock();
-        const first = field();
-        fireEvent.change(first, { target: { value: "open" } });
-        fireEvent.change(first, { target: { value: "" } });
-
-        act(() => {
-          jest.advanceTimersByTime(30_000);
-        });
-
-        expect(field()).not.toBe(first);
-      });
-    });
-
-    it("keeps what is being checked, however long that takes", () => {
-      onFakeTimers(() => {
-        const { field, says } = lock();
-        fireEvent.change(field(), { target: { value: "open sesame" } });
-        says({ checking: true });
-
-        act(() => {
-          jest.advanceTimersByTime(60_000);
-        });
-
-        expect(field().value).toBe("open sesame");
-      });
+      expect(offered()).toBe(0);
     });
   });
 });

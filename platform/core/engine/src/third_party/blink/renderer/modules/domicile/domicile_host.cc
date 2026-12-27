@@ -674,6 +674,12 @@ void DomicileHost::unlock(ScriptState*,
   }
 }
 
+void DomicileHost::unlockTyped(ScriptState*, ExceptionState& exception_state) {
+  if (Ready(exception_state)) {
+    channel_->UnlockTyped();
+  }
+}
+
 // The other way, and just as much a request: what this page hears is the
 // `lockedchanged` every chrome on the desk hears.
 void DomicileHost::lock(ScriptState*, ExceptionState& exception_state) {
@@ -2499,6 +2505,14 @@ void DomicileHost::PointerMoved(const std::optional<gfx::PointF>& at) {
   Event* event = Event::Create(domicile_event_names::Watchedpointerchanged());
   event->SetTarget(this);
   document->EnqueueUniqueAnimationFrameEvent(event);
+}
+
+// How much is typed at the locked desk, never what. See `DeskPassphrase` in
+// //components/domicile/browser.
+void DomicileHost::PassphraseTyped(uint32_t length, bool checking) {
+  passphrase_length_ = length;
+  checking_passphrase_ = checking;
+  DispatchEvent(*Event::Create(domicile_event_names::Passphrasechanged()));
 }
 
 // Pushed like ThemeChanged. Its keys resolve the chords grabbed by name and

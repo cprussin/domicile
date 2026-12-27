@@ -102,6 +102,7 @@ base::DictValue FieldsOf(const TextField& value);
 base::Value ValueOf(const TextField& value);
 base::DictValue FieldsOf(const ChromeLineTextInput& value);
 base::DictValue FieldsOf(const ChromeLineKeyForInputMethod& value);
+base::DictValue FieldsOf(const ChromeLineLockAndAnswer& value);
 base::DictValue FieldsOf(const HostLineAppClosed& value);
 
 template <typename T>
@@ -250,6 +251,12 @@ base::DictValue FieldsOf(const ChromeLineKeyForInputMethod& value) {
   return dict;
 }
 
+base::DictValue FieldsOf(const ChromeLineLockAndAnswer& value) {
+  base::DictValue dict;
+  dict.Set("ask", ValueOf(value.ask));
+  return dict;
+}
+
 base::DictValue FieldsOf(const HostLineAppClosed& value) {
   base::DictValue dict;
   dict.Set("app_id", ValueOf(value.app_id));
@@ -309,6 +316,12 @@ base::DictValue WriteLine(const ChromeLineTextInput& line) {
 base::DictValue WriteLine(const ChromeLineKeyForInputMethod& line) {
   base::DictValue dict = FieldsOf(line);
   dict.Set("type", "key_for_input_method");
+  return dict;
+}
+
+base::DictValue WriteLine(const ChromeLineLockAndAnswer& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "lock_and_answer");
   return dict;
 }
 

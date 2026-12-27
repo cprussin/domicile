@@ -17,8 +17,8 @@ use domicile_host::system::DisplayPower;
 use domicile_host::theme_turnover::{Turnover, CAPTURE_WITHIN};
 use domicile_host::white_point::WhitePoint;
 use domicile_protocol::{
-    InhibitorAction, KeyModifiers, KeymapChoice, Passphrase, PointerAxisSource, PortalAnswer,
-    Scale, Theme, TrayAction, WindowState,
+    HostMessage, InhibitorAction, KeyModifiers, KeymapChoice, Passphrase, PointerAxisSource,
+    PortalAnswer, Scale, Theme, TrayAction, WindowState,
 };
 
 use crate::activation;
@@ -410,6 +410,10 @@ pub enum ClientRequest {
     },
     /// The shell asked to lock now. See [`DomicileCompositor::shut_the_desk`].
     Lock,
+    /// Ctrl+Alt+Delete: lock now, and say how that went.
+    LockAndAnswer {
+        ask: u32,
+    },
     /// A page started an idle watch. See
     /// [`DomicileCompositor::settle_the_idle_watches`].
     IdleWatched,
@@ -867,6 +871,13 @@ impl DomicileCompositor {
             ClientRequest::DeskCursor { image } => self.cast_desk_cursor(image),
             ClientRequest::Lock => {
                 self.shut_the_desk("the shell asked for this desktop to be locked")
+            }
+            ClientRequest::LockAndAnswer { ask } => {
+                self.shut_the_desk("Ctrl+Alt+Delete locked this desktop");
+                self.hub.broadcast(HostMessage::LockAnswered {
+                    ask,
+                    locked: self.the_desk_is_locked(),
+                });
             }
             ClientRequest::IdleWatched => self.settle_the_idle_watches(),
             ClientRequest::TurnTheWindows { theme, chromes } => {

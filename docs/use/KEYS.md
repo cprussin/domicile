@@ -55,6 +55,7 @@ your extensions' and apps' too, and says when two things want the same keys.
 | Meta+Shift+Space | Open the copied address, or search for the copied text |
 | Your password manager's own, such as Ctrl+Shift+L for Bitwarden | [Fill in a login](PASSWORDS.md), in an app or a web page |
 | Meta+Shift+Return | Lock |
+| Ctrl+Alt+Delete | Lock, or start your password over. [Check that a lock screen is real](LOCK-AND-IDLE.md#check-that-a-lock-screen-is-real) |
 | Print | [Screenshot](SCREENSHOTS.md) |
 | Volume, mute and brightness keys | Step the level, shown in a small notice |
 | Meta+pinch, Meta+two-finger scroll | Magnify the whole screen around the pointer |

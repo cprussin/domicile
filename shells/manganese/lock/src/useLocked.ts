@@ -23,8 +23,10 @@ export type Refused = {
 type LockState = {
   /** Whether the desktop is locked. */
   locked: boolean;
-  /** Whether a submitted passphrase is awaiting the compositor's answer. */
+  /** Whether a passphrase is awaiting the compositor's answer. */
   checking: boolean;
+  /** How many characters are typed. What they are stays in Domicile. */
+  typed: number;
   /**
    * How many passphrases the compositor has refused since the desk locked. A
    * count, not a flag, so repeated refusals each register as a change.
@@ -35,7 +37,8 @@ type LockState = {
 };
 
 /**
- * Whether the desktop is locked, and a way to submit a passphrase.
+ * Whether the desktop is locked, how much of a passphrase is typed, and a way to
+ * submit it.
  *
  * The compositor owns the lock and pushes its state; this hook only mirrors it.
  * There is no local setter, so a page reload or engine restart cannot unlock
@@ -52,7 +55,7 @@ type LockState = {
 export const useLocked = (
   domicile: Pick<Domicile, "session">,
   now: typeof uptime = uptime,
-): LockState & { unlock: (passphrase: string) => void } => {
+): LockState & { unlock: () => void } => {
   // Read now rather than in the effect below, which runs after a first frame
   // that would show a locked desk's windows.
   const [state, setState] = useState<LockState>(() => ({
@@ -60,6 +63,7 @@ export const useLocked = (
     locked: domicile.session.locked ?? false,
     refusals: 0,
     refused: undefined,
+    typed: 0,
   }));
 
   // The engine sends `lockedchanged` on every answer, not only on a change: a
@@ -71,11 +75,27 @@ export const useLocked = (
       () => session.locked,
       (locked) => {
         setState((was) => ({
+          ...was,
           checking: false,
           locked,
           refusals: refusalsAfter(was, locked),
           refused: locked ? was.refused : undefined,
         }));
+      },
+    );
+  }, [domicile]);
+
+  // After `lockchange`, so a refusal finds the check still under way.
+  useEffect(() => {
+    const { session } = domicile;
+    return watchHost(
+      (changed) => session.on("passphrasechange", changed),
+      () => ({
+        checking: session.checkingPassphrase,
+        typed: session.passphraseLength,
+      }),
+      (passphrase) => {
+        setState((was) => ({ ...was, ...passphrase }));
       },
     );
   }, [domicile]);
@@ -91,13 +111,9 @@ export const useLocked = (
     [domicile, now],
   );
 
-  const unlock = useCallback(
-    (passphrase: string) => {
-      domicile.session.unlock(passphrase);
-      setState((was) => ({ ...was, checking: true }));
-    },
-    [domicile],
-  );
+  const unlock = useCallback(() => {
+    domicile.session.unlock();
+  }, [domicile]);
 
   return { ...state, unlock };
 };

@@ -559,6 +559,7 @@ pub fn somebody_is_here(
         // The lock chord landed on the shell, and locking must not light the
         // screens.
         | ClientRequest::Lock
+        | ClientRequest::LockAndAnswer { .. }
         // A page, not a hand.
         | ClientRequest::IdleWatched => None,
         // The browser restates a still pointer after a window changes, and

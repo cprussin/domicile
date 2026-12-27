@@ -61,6 +61,11 @@ The engine has two channels to the rest of Domicile:
   `ShellRan`/`ShellFailed`, which
   `DomicileShell` sends once the shell's module ran or did not, for
   `load_shell` (below).
+- **Kept from the page:** what is typed at a locked desk. `UnlockTyped` has the
+  browser send it as `unlock`, and `PassphraseTyped` tells the page its length
+  and whether it is being checked. Ctrl+Alt+Delete goes as `lock_and_answer`,
+  and its `lock_answered` stops there. See
+  [LOCK.md](/docs/LOCK.md#who-has-the-passphrase).
 - **Not from the compositor:** `browserwindowschanged`, the desk's browser
   windows, which the browser owns
   (`components/domicile/mojom/browser_windows.mojom`),

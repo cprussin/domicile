@@ -44,6 +44,7 @@ Browse your folders with a preview beside them, search what is in your files, an
 - A site that asks for a folder is named in the picker, which asks again before it sends everything in the folder.
 - A window a site opened and wrote into is listed with no address, not with a site that wrote none of it.
 ### Privacy
+- Your password goes straight to Domicile, not through the shell that draws the lock screen. Press Ctrl+Alt+Delete before you type it, every time, to be sure the lock screen is real. [Locking and sleep](LOCK-AND-IDLE.md#check-that-a-lock-screen-is-real)
 - An extension that searches the web can no longer take over the window of an app such as Settings or History.
 - Websites no longer find Domicile's own interfaces, which told them you use it.
 - The downloads panel marks what you download in a private window, so an agent's screenshots leave out its name.

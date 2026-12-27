@@ -212,6 +212,7 @@ bool Read(const base::Value& value, Notification& out, Path& at);
 bool ReadFields(const base::DictValue& dict, HostLineNotifications& out, Path& at);
 bool ReadFields(const base::DictValue& dict, HostLineIdle& out, Path& at);
 bool ReadFields(const base::DictValue& dict, HostLineLocked& out, Path& at);
+bool ReadFields(const base::DictValue& dict, HostLineLockAnswered& out, Path& at);
 bool ReadFields(const base::DictValue& dict, HostLineFocusChanged& out, Path& at);
 bool ReadFields(const base::DictValue& dict, HostLineFocusRequested& out, Path& at);
 bool ReadFields(const base::DictValue& dict, HostLine& out, Path& at);
@@ -1345,6 +1346,11 @@ bool ReadFields(const base::DictValue& dict, HostLineLocked& out, Path& at) {
   return Required(dict, "locked", out.locked, at);
 }
 
+bool ReadFields(const base::DictValue& dict, HostLineLockAnswered& out, Path& at) {
+  return Required(dict, "ask", out.ask, at) &&
+         Required(dict, "locked", out.locked, at);
+}
+
 bool ReadFields(const base::DictValue& dict, HostLineFocusChanged& out, Path& at) {
   return Optional(dict, "app_id", out.app_id, at);
 }
@@ -1477,6 +1483,9 @@ bool ReadFields(const base::DictValue& dict, HostLine& out, Path& at) {
   }
   if (*tag == "locked") {
     return ReadFields(dict, out.emplace<HostLineLocked>(), at);
+  }
+  if (*tag == "lock_answered") {
+    return ReadFields(dict, out.emplace<HostLineLockAnswered>(), at);
   }
   if (*tag == "focus_changed") {
     return ReadFields(dict, out.emplace<HostLineFocusChanged>(), at);
@@ -1709,6 +1718,7 @@ bool ReadsHostLine(std::string_view type) {
          type == "notifications" ||
          type == "idle" ||
          type == "locked" ||
+         type == "lock_answered" ||
          type == "focus_changed" ||
          type == "focus_requested";
 }

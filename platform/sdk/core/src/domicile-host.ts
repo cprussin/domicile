@@ -900,6 +900,11 @@ export type DomicileHostEventMap = {
   idlechanged: Event;
   lockedchanged: Event;
   watchedpointerchanged: Event;
+  /**
+   * `passphraseLength` or `checkingPassphrase` changed. After a refusal it
+   * fires after `lockedchanged`.
+   */
+  passphrasechanged: Event;
   themechanged: Event;
   windowsthemechanged: Event;
   modifierschanged: Event;
@@ -1201,11 +1206,16 @@ export type DomicileHost = {
    */
   setTheme(theme: DomicileTheme): void;
   /**
-   * Offer a passphrase at a locked desk.
+   * Offer what is typed at the locked desk, as Enter does.
    *
-   * While the desk is locked, the compositor passes no input to the Wayland
-   * seat, and this call is the only way to unlock it. The page gets every key,
-   * so a lock screen can take a passphrase.
+   * While the desk is locked, this page hears no key that types: the browser
+   * keeps them, and `passphraseLength` says how many characters it has.
+   * Answered like unlock().
+   */
+  unlockTyped(): void;
+  /**
+   * Offer a passphrase of the page's own at a locked desk, from an on-screen
+   * keyboard it draws. One typed on a real keyboard goes by unlockTyped().
    *
    * Answered with `lockedchanged` to every chrome, and only when the desk
    * unlocked. A wrong passphrase produces no event; the compositor logs it,
@@ -1767,6 +1777,16 @@ export type DomicileHost = {
    * watches it (`watchPointer`). Null off the desk, and while not watching.
    */
   readonly watchedPointer: DOMPointReadOnly | null;
+  /**
+   * How many characters are typed at the locked desk, for the lock screen to
+   * draw. What they are is never told. Kept while they are checked.
+   */
+  readonly passphraseLength: number;
+  /**
+   * Whether the compositor is checking a passphrase. Keys typed meanwhile are
+   * dropped.
+   */
+  readonly checkingPassphrase: boolean;
   readonly theme: DomicileTheme | null;
   readonly windowsTheme: DomicileTheme | null;
   /**

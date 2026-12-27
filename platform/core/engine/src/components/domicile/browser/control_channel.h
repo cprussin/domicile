@@ -25,6 +25,7 @@
 #include "components/domicile/browser/desk_faults.h"
 #include "components/domicile/browser/desk_gestures.h"
 #include "components/domicile/browser/desk_modifier_taps.h"
+#include "components/domicile/browser/desk_passphrase.h"
 #include "components/domicile/browser/desk_pointer.h"
 #include "components/domicile/browser/extension_installer.h"
 #include "components/domicile/browser/line_framer.h"
@@ -282,6 +283,7 @@ class ControlChannel : public mojom::ControlChannel {
   void SetDevicePixelRatio(double ratio) override;
   void SetTheme(mojom::Theme theme) override;
   void Unlock(const std::string& passphrase) override;
+  void UnlockTyped() override;
   void Lock() override;
   void ThemeCaptured(mojom::Theme theme) override;
   void ShellRan(const std::string& serial) override;
@@ -457,6 +459,12 @@ class ControlChannel : public mojom::ControlChannel {
   void DeliverModifierTap(TapModifier modifier,
                           base::TimeDelta held,
                           uint64_t serial);
+  // What is typed at a locked desk; see DeskPassphrase. Posted here for
+  // DeliverShortcut's reason.
+  void OfferPassphrase(const std::string& passphrase);
+  void DeliverPassphrase(DeskPassphrase::Typed typed);
+  // Ctrl+Alt+Delete was pressed, as DeskPassphrase's ask number `ask`.
+  void LockAndAnswer(uint32_t ask);
   // Somebody used the desk; see DeskActivity. Dropped while no compositor is
   // connected: the next one starts its idle clock fresh.
   void SomebodyIsHere(const std::string& input, ActivityKind kind);
@@ -527,6 +535,8 @@ class ControlChannel : public mojom::ControlChannel {
   DeskGestures::ChannelId gestures_;
   // And with the process's DeskModifierTaps, likewise.
   DeskModifierTaps::ChannelId taps_;
+  // And with the process's DeskPassphrase, likewise.
+  DeskPassphrase::ChannelId passphrase_;
   // And with the process's ui::DeskCursorImageSource.
   ui::DeskCursorImageSource::ListenerId cursor_;
   // And with the process's ui::DeskInputMethod.

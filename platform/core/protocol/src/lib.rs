@@ -702,6 +702,13 @@ pub enum ChromeMessage {
     /// verifier configured this only logs.
     Lock,
 
+    /// Lock the desktop now, and say how that went.
+    ///
+    /// Answered with [`HostMessage::LockAnswered`]. The engine sends it for
+    /// Ctrl+Alt+Delete, and keeps what is typed from every page until the
+    /// answer.
+    LockAndAnswer { ask: u32 },
+
     /// Somebody used the keyboard, pointer or touchpad, wherever it went.
     ///
     /// The browser sends it for its own input: keys, touches and the pointer's
@@ -1470,10 +1477,16 @@ pub enum HostMessage {
     ///
     /// While `true`, the compositor drops all forwarded input instead of
     /// injecting it (see `crate::lock` in `domicile-compositor`), so a page
-    /// reload, an engine crash or an edited shell cannot unlock it. The page
-    /// still receives its own keys, which is how it collects the passphrase
-    /// for [`ChromeMessage::Unlock`]. Sent on each change and on connect.
+    /// reload, an engine crash or an edited shell cannot unlock it. The engine
+    /// keeps what is typed from the page, for [`ChromeMessage::Unlock`]. Sent
+    /// on each change and on connect.
     Locked { locked: bool },
+
+    /// The answer to [`ChromeMessage::LockAndAnswer`], with its `ask`.
+    ///
+    /// Sent to every chrome, after the [`HostMessage::Locked`] it may cause.
+    /// `false` when the desktop cannot lock: nothing could unlock it.
+    LockAnswered { ask: u32, locked: bool },
 
     /// The theme the windows now use.
     ///

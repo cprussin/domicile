@@ -493,7 +493,17 @@ interface ControlChannel {
   // that cleared its own lock screen because it believed its own keystrokes
   // would be a lock anybody with the devtools could open. A wrong passphrase is
   // answered with nothing at all.
+  //
+  // Only for a passphrase the page's own on-screen keyboard typed. One typed on
+  // a real keyboard stays in the browser process: see UnlockTyped.
   Unlock(string passphrase);
+
+  // Offer what is typed at the locked desk, as Enter does.
+  //
+  // The page never has it. The browser takes every key that types while the
+  // desk is locked (DeskPassphrase) and tells the page only how much is typed,
+  // with ControlChannelClient::PassphraseTyped. Answered like Unlock.
+  UnlockTyped();
 
   // Lock the desk now, whoever is at it.
   //
@@ -870,9 +880,8 @@ interface ControlChannelClient {
   // does not open the desk, an engine that died and came back does not, and a
   // page edited in the devtools of the browser drawing it does not either.
   //
-  // The renderer keeps its own keys throughout, which reads like a hole and is
-  // the opposite: the page is the thing forwarding, so it can draw a lock
-  // screen and take a passphrase while nothing it forwards arrives anywhere.
+  // The renderer draws the lock screen and hears the keys that type nothing.
+  // Those that do stop in the browser process: see PassphraseTyped below.
   //
   // Pushed like Idle, and a state rather than an edge for its reason with the
   // stakes the other way up: the edge a reloaded page missed is the one that
@@ -885,6 +894,11 @@ interface ControlChannelClient {
   // once when the page starts to watch it, then on each move. Sent only while
   // the page watches (WatchPointer).
   PointerMoved(gfx.mojom.PointF? at);
+
+  // How many characters are typed at the locked desk, for the lock screen to
+  // draw, and whether the compositor is checking them. The characters
+  // themselves are never sent. After a check, the length is 0 again.
+  PassphraseTyped(uint32 length, bool checking);
 
   // Which way round the desk's windows are drawn now: ThemeChanged's other
   // half. It arrives once every chrome has called ThemeCaptured -- or the

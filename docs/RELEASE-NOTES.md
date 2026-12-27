@@ -39,6 +39,8 @@ Reach one part of the system instead of running a program for it, so a shell can
 - **Breaking:** your page hears no `keydown` for a native window's keys. A chord you grab still comes first, as `shortcut`. Listen for `modifierschange` on `domicile.keyboard` to know which modifiers are held, wherever the keys go.
 - A key typed right after a click or a chord goes to the window it focused, however busy your shell is.
 - `DomicileWindow.alreadyOpen` says a window was open before your page loaded, as after a reload.
+### Lock screens
+- **Breaking:** a lock screen no longer gets the keys that type the passphrase; Domicile takes them. Draw it from `session.passphraseLength` and `session.checkingPassphrase`, or `usePassphrase()` in React, and call `session.unlock()` to offer it. [Drawing the lock screen](SHELL-IDLE-AND-LOCK.md#drawing-the-lock-screen)
 ### The `domicile` command
 - `domicile pointer` clicks the side buttons: `back-click` and `forward-click`.
 - Sharing or recording a large monitor with an app that can't take frames on the GPU no longer holds up the desktop: the compositor reads and copies those frames beside its main thread.

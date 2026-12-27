@@ -6,9 +6,8 @@
 //!
 //! The compositor enforces the lock because it injects all input into the
 //! Wayland seat. A lock held by the page would open on a reload or an engine
-//! restart. The page keeps receiving keys while locked so the shell can draw a
-//! lock screen and read the passphrase; [`refused`] drops what it forwards to
-//! clients.
+//! restart. The page draws the lock screen and the engine takes the passphrase;
+//! [`refused`] drops what the page forwards to clients.
 //!
 //! The launcher keeps the state through a compositor crash; see
 //! `domicile_launch::kept_lock`.
@@ -474,6 +473,7 @@ pub fn refused(asked: Asked) -> Option<Refusal> {
             | ClientRequest::ClipboardCopied { .. }
             | ClientRequest::Unlock { .. }
             | ClientRequest::Lock
+            | ClientRequest::LockAndAnswer { .. }
             // A lock screen may dim too.
             | ClientRequest::IdleWatched
             // Part of a theme change; allowed like `SetTheme`.
@@ -1271,6 +1271,10 @@ mod tests {
             (
                 "the shell locking a desk already locked",
                 ClientRequest::Lock,
+            ),
+            (
+                "Ctrl+Alt+Delete at a desk already locked",
+                ClientRequest::LockAndAnswer { ask: 1 },
             ),
             (
                 "a key on the lock screen",

@@ -740,6 +740,7 @@ impl Windows {
             | ChromeMessage::Key { .. }
             | ChromeMessage::Unlock { .. }
             | ChromeMessage::Lock
+            | ChromeMessage::LockAndAnswer { .. }
             | ChromeMessage::Activity { .. }
             | ChromeMessage::EngineFault { .. }
             | ChromeMessage::DeskPointer { .. }

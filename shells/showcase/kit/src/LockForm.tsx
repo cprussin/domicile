@@ -1,6 +1,7 @@
 // The passphrase form of a locked desk in plain elements, for a shell's
 // stylesheet to dress. The compositor holds the lock and checks the
-// passphrase; a shell only asks for it.
+// passphrase. Domicile takes what is typed, and a shell hears only how much
+// there is.
 
 import { useLocked } from "@domicile-desktop/manganese-lock/useLocked";
 import { UnlockRefusal } from "@domicile-desktop/sdk/system";
@@ -9,7 +10,7 @@ import { useEffect, useRef } from "react";
 
 /** The form while the desk is locked, and nothing otherwise. */
 export const LockForm = () => {
-  const { checking, locked, refusals, refused, unlock } = useLocked(
+  const { checking, locked, refusals, refused, typed, unlock } = useLocked(
     useDomicile(),
   );
   const field = useRef<HTMLInputElement>(null);
@@ -23,8 +24,8 @@ export const LockForm = () => {
       data-lock=""
       onSubmit={(event) => {
         event.preventDefault();
-        if (!checking && field.current !== null) {
-          unlock(field.current.value);
+        if (!checking) {
+          unlock();
         }
       }}
     >
@@ -32,18 +33,15 @@ export const LockForm = () => {
         Passphrase
         <input
           autoComplete="off"
-          // A new field for each refusal, so a wrong one is not left there.
-          key={refusals}
           // Nothing else on a locked desk takes keys.
           onBlur={(event) => {
             event.target.focus();
           }}
-          readOnly={checking}
-          ref={(element) => {
-            field.current = element;
-            element?.focus();
-          }}
+          // Domicile takes the keys.
+          readOnly
+          ref={field}
           type="password"
+          value={"•".repeat(typed)}
         />
       </label>
       <p role="status">{statusText(checking, refusals, refused?.refusal)}</p>

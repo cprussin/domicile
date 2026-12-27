@@ -199,6 +199,7 @@ fn chrome_messages_round_trip() {
         passphrase: Passphrase::from("open sesame"),
     });
     chrome_round_trip(&ChromeMessage::Lock);
+    chrome_round_trip(&ChromeMessage::LockAndAnswer { ask: 7 });
 }
 
 /// A file search carries a query and no path, so a page cannot choose which

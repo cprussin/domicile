@@ -16,7 +16,7 @@ import type { ShellCommandHelp } from "@domicile-desktop/sdk/shell-command";
 import { useDomicile } from "@domicile-desktop/sdk-react/domicile-provider";
 import { usePointerConfinement } from "@domicile-desktop/sdk-react/pointer-confinement";
 import { usePointerLock } from "@domicile-desktop/sdk-react/pointer-lock";
-import { useLocked } from "@domicile-desktop/sdk-react/session";
+import { useLocked, usePassphrase } from "@domicile-desktop/sdk-react/session";
 import type { CSSProperties, PointerEvent } from "react";
 import {
   Fragment,
@@ -286,25 +286,26 @@ const Window = ({ window }: { window: ShellWindow }) => {
 };
 
 /**
- * The lock screen: a passphrase field over every window. The compositor
- * unlocks only for a passphrase PAM takes, and clears `locked` then.
+ * The lock screen: a passphrase field over every window. Domicile takes what is
+ * typed and says only how much there is, so the field draws a dot for each
+ * character. The compositor unlocks only for a passphrase PAM takes, and clears
+ * `locked` then.
  */
 const Lock = () => {
   const { session } = useDomicile();
+  const { length } = usePassphrase();
   return (
     <form
       className="lock"
       onSubmit={(event) => {
         event.preventDefault();
-        session.unlock(
-          String(new FormData(event.currentTarget).get("passphrase")),
-        );
+        session.unlock();
       }}
     >
       <label>
         Passphrase
         {/* biome-ignore lint/a11y/noAutofocus: the field is all there is on a locked desktop */}
-        <input autoFocus name="passphrase" type="password" />
+        <input autoFocus readOnly type="password" value={"•".repeat(length)} />
       </label>
     </form>
   );

@@ -210,11 +210,15 @@
   [CallWith=ScriptState, RaisesException] undefined setTheme(
       DomicileTheme theme);
 
-  // Offer a passphrase at a locked desk.
+  // Offer what is typed at the locked desk, as Enter does.
   //
-  // While the desk is locked, the compositor passes no input to the Wayland
-  // seat, and this call is the only way to unlock it. The page gets every key,
-  // so a lock screen can take a passphrase.
+  // While the desk is locked, this page hears no key that types: the browser
+  // keeps them, and `passphraseLength` says how many characters it has.
+  // Answered like unlock().
+  [CallWith=ScriptState, RaisesException] undefined unlockTyped();
+
+  // Offer a passphrase of the page's own at a locked desk, from an on-screen
+  // keyboard it draws. One typed on a real keyboard goes by unlockTyped().
   //
   // Answered with `lockedchanged` to every chrome, and only when the desk
   // unlocked. A wrong passphrase produces no event; the compositor logs it,
@@ -473,6 +477,15 @@
   // watches it (`watchPointer`). Null off the desk, and while not watching.
   readonly attribute DOMPointReadOnly? watchedPointer;
   attribute EventHandler onwatchedpointerchanged;
+  // How many characters are typed at the locked desk, for the lock screen to
+  // draw. What they are is never told. Kept while they are checked.
+  readonly attribute unsigned long passphraseLength;
+  // Whether the compositor is checking a passphrase. Keys typed meanwhile are
+  // dropped.
+  readonly attribute boolean checkingPassphrase;
+  // `passphraseLength` or `checkingPassphrase` changed. After a refusal it
+  // fires after `lockedchanged`.
+  attribute EventHandler onpassphrasechanged;
   readonly attribute DomicileTheme? theme;
   attribute EventHandler onthemechanged;
   readonly attribute DomicileTheme? windowsTheme;

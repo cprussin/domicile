@@ -3,9 +3,11 @@
 
 #include "components/domicile/browser/control_channel.h"
 
+#include <array>
 #include <map>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -22,10 +24,12 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/stringprintf.h"
 #include "base/test/bind.h"
+#include "base/test/run_until.h"
 #include "base/test/task_environment.h"
 #include "base/test/test_future.h"
 #include "base/time/time.h"
 #include "components/domicile/browser/desk_faults.h"
+#include "components/domicile/browser/desk_passphrase.h"
 #include "components/domicile/browser/desk_pointer_hiding.h"
 #include "components/domicile/browser/desk_serial.h"
 #include "components/domicile/browser/page_drag.h"
@@ -40,6 +44,12 @@
 #include "testing/gtest/include/gtest/gtest.h"
 #include "ui/base/cursor/domicile/desk_cursor_image.h"
 #include "ui/base/cursor/domicile/desk_cursor_theme.h"
+#include "ui/events/event.h"
+#include "ui/events/event_constants.h"
+#include "ui/events/keycodes/dom/dom_code.h"
+#include "ui/events/keycodes/dom/dom_key.h"
+#include "ui/events/keycodes/keyboard_codes.h"
+#include "ui/events/types/event_type.h"
 #include "ui/gfx/geometry/point.h"
 #include "ui/gfx/geometry/size.h"
 
@@ -62,6 +72,9 @@ class FakeClient : public mojom::ControlChannelClient {
 
   void Idle(bool idle) override {
     heard_.push_back(idle ? "idle true" : "idle false");
+  }
+  void PassphraseTyped(uint32_t length, bool checking) override {
+    typed_.SetValue(length, checking);
   }
   void Locked(bool locked) override {
     heard_.push_back(locked ? "locked true" : "locked false");
@@ -284,6 +297,7 @@ class FakeClient : public mojom::ControlChannelClient {
   std::vector<uint64_t> serials_;
   base::test::TestFuture<void> locked_;
   base::test::TestFuture<void> pointer_moved_;
+  base::test::TestFuture<uint32_t, bool> typed_;
   base::test::TestFuture<void> replaced_;
 
  private:
@@ -1599,6 +1613,76 @@ TEST_F(ControlChannelTest, AnsweringAnAgentReachesTheCompositor) {
   EXPECT_EQ(
       Heard(),
       R"({"hand_over":true,"seat":"agent-3","type":"answer_agent","window":"app-2"})");
+}
+
+// Asks the process's DeskPassphrase about a key that types `character`.
+bool TakeKey(ui::EventType type, ui::DomCode code, char16_t character) {
+  return DeskPassphrase::Get().Take(ui::KeyEvent(
+      type, ui::VKEY_UNKNOWN, code, ui::EF_NONE,
+      ui::DomKey::FromCharacter(character), base::TimeTicks()));
+}
+
+// What is typed at a locked desk reaches the compositor from the browser
+// process, and the page hears only how long it is. The page's own passphrase
+// goes as it came.
+TEST_F(ControlChannelTest, ThePassphraseGoesPastThePage) {
+  control_->SetClient(client_.BindRemote());
+  control_.FlushForTesting();
+  EXPECT_EQ(Heard(), kHello);
+  Say("{\"type\":\"locked\",\"locked\":true}\n");
+  EXPECT_TRUE(client_.locked_.Wait());
+  client_.locked_.Clear();
+
+  EXPECT_TRUE(
+      TakeKey(ui::EventType::kKeyPressed, ui::DomCode::US_H, 'h'));
+  EXPECT_EQ(client_.typed_.Take(), std::make_tuple(1u, false));
+  control_->UnlockTyped();
+  EXPECT_EQ(Heard(), R"({"passphrase":"h","type":"unlock"})");
+  EXPECT_EQ(client_.typed_.Take(), std::make_tuple(1u, true));
+
+  Say("{\"type\":\"locked\",\"locked\":true}\n");
+  EXPECT_EQ(client_.typed_.Take(), std::make_tuple(0u, false));
+  client_.locked_.Clear();
+  control_->Unlock("drawn");
+  EXPECT_EQ(Heard(), R"({"passphrase":"drawn","type":"unlock"})");
+  EXPECT_EQ(client_.typed_.Take(), std::make_tuple(0u, true));
+
+  // The process's lock outlives this test.
+  Say("{\"type\":\"locked\",\"locked\":false}\n");
+  EXPECT_EQ(client_.typed_.Take(), std::make_tuple(0u, false));
+}
+
+// Ctrl+Alt+Delete asks for a lock, and keys are kept from then until the
+// compositor says it could not. A page that has not taken its end yet holds up
+// neither that nor a lock.
+TEST_F(ControlChannelTest, KeysAreKeptBeforeThePageTakesItsEnd) {
+  EXPECT_EQ(Heard(), kHello);
+  const std::array<ui::DomCode, 3> chord = {
+      ui::DomCode::CONTROL_LEFT, ui::DomCode::ALT_LEFT, ui::DomCode::DEL};
+  for (const ui::DomCode code : chord) {
+    TakeKey(ui::EventType::kKeyPressed, code, 0);
+  }
+  for (const ui::DomCode code : chord) {
+    TakeKey(ui::EventType::kKeyReleased, code, 0);
+  }
+  const std::optional<base::DictValue> asked =
+      base::JSONReader::ReadDict(Heard(), base::JSON_PARSE_RFC);
+  ASSERT_TRUE(asked);
+  EXPECT_EQ(*asked->FindString("type"), "lock_and_answer");
+  EXPECT_TRUE(DeskPassphrase::Get().Taking());
+
+  Say(base::StringPrintf(
+      "{\"type\":\"lock_answered\",\"ask\":%d,\"locked\":false}\n",
+      asked->FindInt("ask").value()));
+  EXPECT_TRUE(base::test::RunUntil(
+      [] { return !DeskPassphrase::Get().Taking(); }));
+
+  Say("{\"type\":\"locked\",\"locked\":true}\n");
+  EXPECT_TRUE(
+      base::test::RunUntil([] { return DeskPassphrase::Get().Taking(); }));
+  Say("{\"type\":\"locked\",\"locked\":false}\n");
+  EXPECT_TRUE(base::test::RunUntil(
+      [] { return !DeskPassphrase::Get().Taking(); }));
 }
 
 // Removing a clipboard row reaches the compositor as its id.

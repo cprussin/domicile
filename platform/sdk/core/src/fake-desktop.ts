@@ -287,6 +287,7 @@ const EVENTS: { readonly [E in EventName]: true } = {
   "seats.change": true,
   "session.idlechange": true,
   "session.lockchange": true,
+  "session.passphrasechange": true,
   "shell.optionschange": true,
   "theme.change": true,
   "theme.windowschange": true,
@@ -342,7 +343,12 @@ const CHANGED: {
   },
   processes: {},
   seats: { list: "seats.change" },
-  session: { idle: "session.idlechange", locked: "session.lockchange" },
+  session: {
+    checkingPassphrase: "session.passphrasechange",
+    idle: "session.idlechange",
+    locked: "session.lockchange",
+    passphraseLength: "session.passphrasechange",
+  },
   shell: { options: "shell.optionschange" },
   sound: {},
   theme: { current: "theme.change", windows: "theme.windowschange" },
@@ -367,6 +373,8 @@ const INITIAL: AllOf<
   "appearance.reducedMotion": false,
   "googleCast.receivers": [],
   "pictureInPicture.videos": [],
+  "session.checkingPassphrase": false,
+  "session.passphraseLength": 0,
   "windows.list": [],
 };
 

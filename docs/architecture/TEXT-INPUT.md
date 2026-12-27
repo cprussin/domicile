@@ -95,8 +95,8 @@ shell page ── `screen_keyboard_key` ───────────▶ a k
   `pointerdown` on its keys, so the field keeps the keyboard focus
   (shell presses that take no focus already leave keys where they are).
 - **The lock.** An input method's text reaches no editor while the desk is
-  locked, the lock's passphrase field included, and emulated keys are
-  refused while locked. How the keyboard types the passphrase is open.
+  locked, and emulated keys are refused. A lock screen that draws a keyboard
+  offers its text with `session.unlock(passphrase)`.
 
 ## Plan
 

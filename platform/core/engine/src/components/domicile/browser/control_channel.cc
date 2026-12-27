@@ -34,6 +34,7 @@
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "components/domicile/browser/desk_lock.h"
+#include "components/domicile/browser/desk_passphrase.h"
 #include "components/domicile/browser/desk_pointer_hiding.h"
 #include "components/domicile/browser/desk_serial.h"
 #include "components/domicile/browser/extension_settings.h"
@@ -356,6 +357,15 @@ ControlChannel::ControlChannel(
   taps_ = DeskModifierTaps::Get().AddChannel(
       PostWithSerial<TapModifier, base::TimeDelta>(base::BindRepeating(
           &ControlChannel::DeliverModifierTap, weak_factory_.GetWeakPtr())));
+  DeskPassphrase::Channel passphrase;
+  passphrase.offer = base::BindPostTaskToCurrentDefault(base::BindRepeating(
+      &ControlChannel::OfferPassphrase, weak_factory_.GetWeakPtr()));
+  passphrase.lock = base::BindPostTaskToCurrentDefault(
+      base::BindRepeating(&ControlChannel::LockAndAnswer,
+                          weak_factory_.GetWeakPtr()));
+  passphrase.changed = base::BindPostTaskToCurrentDefault(base::BindRepeating(
+      &ControlChannel::DeliverPassphrase, weak_factory_.GetWeakPtr()));
+  passphrase_ = DeskPassphrase::Get().AddChannel(std::move(passphrase));
   pointer_ = DeskPointer::Get().AddListener(
       base::BindPostTaskToCurrentDefault(base::BindRepeating(
           &ControlChannel::DeskPointerMoved, weak_factory_.GetWeakPtr())));
@@ -382,6 +392,7 @@ ControlChannel::~ControlChannel() {
   ui::DeskInputMethod::Get().RemoveChannel(input_method_);
   ui::DeskCursorImageSource::Get().RemoveListener(cursor_);
   DeskPointer::Get().RemoveListener(pointer_);
+  DeskPassphrase::Get().RemoveChannel(passphrase_);
   DeskModifierTaps::Get().RemoveChannel(taps_);
   DeskGestures::Get().RemoveChannel(gestures_);
   DeskFaults::Get().RemoveListener(faults_);
@@ -435,6 +446,7 @@ void ControlChannel::OnConnect(int result) {
       return ConfigChangeLine(line).has_value();
     });
     RefuseTheUnansweredConfigChanges();
+    DeskPassphrase::Get().AskAgain(passphrase_);
   }
   // Before anything the new compositor says, so the page resubscribes against
   // the desk state that follows. A page with no client yet has nothing to
@@ -523,6 +535,11 @@ void ControlChannel::SetClient(
   held.swap(held_);
   for (const std::string& line : held) {
     DispatchLine(line, /*from_compositor=*/false);
+  }
+  // A page that reloaded while a passphrase was being typed.
+  if (const DeskPassphrase::Typed typed = DeskPassphrase::Get().Now();
+      typed != DeskPassphrase::Typed()) {
+    DeliverPassphrase(typed);
   }
 }
 
@@ -615,6 +632,7 @@ bool ForThisProcess(const wire::HostLine& line) {
          std::holds_alternative<wire::HostLineAgentInput>(line) ||
          std::holds_alternative<wire::HostLineComposition>(line) ||
          std::holds_alternative<wire::HostLineKeyPassed>(line) ||
+         std::holds_alternative<wire::HostLineLockAnswered>(line) ||
          std::holds_alternative<wire::HostLineExtensions>(line) ||
          std::holds_alternative<wire::HostLineBrowserProfiles>(line);
 }
@@ -885,7 +903,20 @@ void ControlChannel::SetTheme(mojom::Theme theme) {
 // desk, and it must not: the lock is the compositor refusing to inject input
 // into the seat, so the verdict belongs where the seat is. What comes back up is
 // `locked` to every chrome.
+//
+// From an on-screen keyboard a page draws: one typed on a real keyboard never
+// reaches the page (see DeskPassphrase).
 void ControlChannel::Unlock(const std::string& passphrase) {
+  DeskPassphrase::Get().PageOffered();
+  OfferPassphrase(passphrase);
+}
+
+// Comes back through OfferPassphrase on whichever channel DeskPassphrase picks.
+void ControlChannel::UnlockTyped() {
+  DeskPassphrase::Get().Offer();
+}
+
+void ControlChannel::OfferPassphrase(const std::string& passphrase) {
   base::DictValue message = Typed("unlock");
   message.Set("passphrase", passphrase);
   SendMessage(std::move(message));
@@ -895,6 +926,15 @@ void ControlChannel::Unlock(const std::string& passphrase) {
 // `locked` to every chrome.
 void ControlChannel::Lock() {
   SendMessage(Typed("lock"));
+}
+
+// Ahead of anything waiting to go, so a page that keeps the channel busy cannot
+// hold the lock up.
+void ControlChannel::LockAndAnswer(uint32_t ask) {
+  pending_.insert(
+      pending_.begin(),
+      Line(wire::WriteLine(wire::ChromeLineLockAndAnswer{.ask = ask})));
+  FlushQueue();
 }
 
 void ControlChannel::ThemeCaptured(mojom::Theme theme) {
@@ -1255,6 +1295,13 @@ void ControlChannel::DeliverModifiers(Modifiers modifiers) {
   }
 }
 
+void ControlChannel::DeliverPassphrase(DeskPassphrase::Typed typed) {
+  if (client_) {
+    client_->PassphraseTyped(static_cast<uint32_t>(typed.length),
+                             typed.checking);
+  }
+}
+
 void ControlChannel::SomebodyIsHere(const std::string& input,
                                     ActivityKind kind) {
   if (connected_) {
@@ -1360,6 +1407,12 @@ void ControlChannel::Track(const wire::HostLine& line) {
   } else if (const auto* closed =
                  std::get_if<wire::HostLineAppClosed>(&line)) {
     open_apps_.erase(closed->app_id);
+  } else if (const auto* locked = std::get_if<wire::HostLineLocked>(&line)) {
+    // Before the page hears it, which may wait for SetClient: the home is shut
+    // to domicile://home/, and what is typed is kept, no later than the desk
+    // locks.
+    DeskLock::Set(locked->locked);
+    DeskPassphrase::Get().SetLocked(passphrase_, locked->locked);
   }
 }
 
@@ -1849,15 +1902,17 @@ void ControlChannel::Handle(wire::HostLineIdle line) {
 
 template <>
 void ControlChannel::Handle(wire::HostLineLocked line) {
-  // Written down before the page hears it, so the home is shut to
-  // domicile://home/ no later than the page learns the desk is locked.
-  DeskLock::Set(line.locked);
-  // And the shell page's focus owner hears it before the page does, so no
-  // browser window's page keeps the keys at a locked desk.
+  // The shell page's focus owner hears it before the page does, so no browser
+  // window's page keeps the keys at a locked desk. `Track` wrote it down.
   if (!DeskLockedSlot().is_null()) {
     DeskLockedSlot().Run(page_, line.locked);
   }
   client_->Locked(line.locked);
+}
+
+template <>
+void ControlChannel::Handle(wire::HostLineLockAnswered line) {
+  DeskPassphrase::Get().Answered(passphrase_, line.ask, line.locked);
 }
 
 // No app means the chrome itself has focus, which is a state rather than a

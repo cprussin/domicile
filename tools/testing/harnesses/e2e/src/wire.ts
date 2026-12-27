@@ -1821,6 +1821,10 @@ export const chromeMessageSchema = z.union([
     type: z.literal("lock"),
   }),
   z.object({
+    ask: z.number().int().min(0).max(4_294_967_295),
+    type: z.literal("lock_and_answer"),
+  }),
+  z.object({
     input: z
       .string()
       .nullish()
@@ -3521,6 +3525,11 @@ export const hostMessageSchema = z.union([
   z.object({
     locked: z.boolean(),
     type: z.literal("locked"),
+  }),
+  z.object({
+    ask: z.number().int().min(0).max(4_294_967_295),
+    locked: z.boolean(),
+    type: z.literal("lock_answered"),
   }),
   z.object({
     theme: themeSchema,
