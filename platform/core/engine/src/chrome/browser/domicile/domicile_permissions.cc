@@ -456,6 +456,11 @@ class ChromeMediaAccess : public MediaAccess {
     const base::WeakPtr<ElectronSession> session =
         ElectronPage::SessionOf(contents);
     WebViewGuest* guest = WebViewGuest::FromWebContents(&contents);
+    if (!session && IsAppPage(&contents)) {
+      std::move(answered).Run(base::unexpected(
+          blink::mojom::MediaStreamRequestResult::PERMISSION_DENIED));
+      return;
+    }
     if (!session || !guest) {
       std::move(answered).Run(ScreenGrant());
       return;

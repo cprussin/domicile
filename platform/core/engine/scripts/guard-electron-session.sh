@@ -5,6 +5,7 @@
 # clearStorageData leaves the page's next load with no cookies and no
 # localStorage; setCodeCachePath moves its code cache, and pages load on; and
 # setProxy sends its page through the proxy the app names, until it gives none.
+# Another run of the app that goes leaves this one's sessions as they were.
 # A load's options go with it: its referrer, headers and body reach the server,
 # and a data: page has the base address it was given. See "Sessions" and
 # `loadURL` in docs/architecture/ELECTRON-APPS.md.
@@ -29,6 +30,8 @@
 #   proxied  after setProxy, resolveProxy named the proxy and the page came
 #            through it, from a host with no address; after "system", neither:
 #            that host's page never reached the proxy again
+#   kept     a second run of the app went, and this one's session cookies were
+#            still there, on disk and in memory
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -212,13 +215,14 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 reader = connection.makefile("r", encoding="utf-8")
 
-send({"type": "hello", "version": 1, "app_id": "guard.electron.session",
-      "partition": "persist:electron-guard-session",
-      "electron_version": "45.2.1", "resources_path": "/opt/guard/resources"})
+hello = {"type": "hello", "version": 1, "app_id": "guard.electron.session",
+         "partition": "persist:electron-guard-session",
+         "electron_version": "45.2.1", "resources_path": "/opt/guard/resources"}
+send(hello)
 ready = hear_until(lambda e: e["type"] in ("ready", "refused"))
 agent_set = call(1, "set_user_agent", user_agent="GuardAgent/1")
 cookie_set = call(2, "cookies_set",
@@ -276,9 +280,51 @@ send({"type": "load_url", "window": 1, "url": elsewhere + "?unproxied"})
 failed = hear_until(lambda e: e.get("type") == "load_failed" and
                     "?unproxied" in json.dumps(e))
 
+# Cookies with no expiry go with their session, in memory with all of it.
+shared = ["", "guard-memory"]
+for number, session in enumerate(shared, 20):
+    send({"type": "session_call", "call": number, "session": session,
+          "method": "cookies_set",
+          "details": {"url": origin + "/", "name": "stays", "value": "1"}})
+    hear_until(lambda e: e.get("type") == "session_result" and
+               e.get("call") == number)
+# Its session starts once it is called on.
+other_run = {}
+with socket.socket(socket.AF_UNIX) as other:
+    other.settimeout(10)
+    other.connect(path)
+    requests = [hello] + [
+        {"type": "session_call", "call": number, "session": session,
+         "method": "cookies_get", "filter": {"url": origin + "/"}}
+        for number, session in enumerate(shared, 1)]
+    other.sendall("".join(json.dumps(each) + "\n"
+                          for each in requests).encode())
+    with other.makefile("r", encoding="utf-8") as answers:
+        try:
+            while len(other_run) < len(shared):
+                event = json.loads(answers.readline() or "null")
+                if event is None:
+                    break
+                if event.get("type") == "session_result":
+                    other_run[event["call"]] = event
+        except OSError as failure:
+            print("the second run heard no more: %s" % failure, flush=True)
+# Nothing says when it is gone.
+time.sleep(1)
+kept = []
+for number, session in enumerate(shared, 30):
+    send({"type": "session_call", "call": number, "session": session,
+          "method": "cookies_get", "filter": {"url": origin + "/"}})
+    kept.append(hear_until(lambda e: e.get("type") == "session_result" and
+                           e.get("call") == number))
+
+def has_cookie(result):
+    return any(cookie.get("name") == "stays"
+               for cookie in (result or {}).get("result") or [])
+
 names = sorted(cookie.get("name") for cookie in
                ((got or {}).get("result") or []))
-print("measured: %d %d %d %d %d %d %d %d %d" % (
+print("measured: %d %d %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     agent_set is not None and "error" not in agent_set and
     first[0] == "GuardAgent/1" and len(seen) > 0 and
@@ -300,7 +346,9 @@ print("measured: %d %d %d %d %d %d %d %d %d" % (
     proxy_unset is not None and "error" not in proxy_unset and
     engines is not None and "error" not in engines and
     (unnamed or {}).get("result") == engines.get("result") and
-    failed is not None and elsewhere + "?unproxied" not in asked),
+    failed is not None and elsewhere + "?unproxied" not in asked,
+    len(other_run) == len(shared) and
+    all(has_cookie(each) for each in [*other_run.values(), *kept])),
     flush=True)
 server.shutdown()
 PY
@@ -308,18 +356,19 @@ PY
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (ready agent cookie got cleared moved posted based proxied)"
+echo "  (ready agent cookie got cleared moved posted based proxied kept)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-session-guard.sh`
 # runs this block directly. MEASURED is "<ready> <agent> <cookie> <got>
-# <cleared> <moved> <posted> <based> <proxied>".
+# <cleared> <moved> <posted> <based> <proxied> <kept>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1 1 1 1")
+"1 1 1 1 1 1 1 1 1 1")
   PASSED="the app's session gave its page a user agent and a cookie, found \\
 the page's own cookie, cleared what the page kept, moved its code cache and \
-gave its page a proxy, and its page's loads carried their options"
+gave its page a proxy, its page's loads carried their options, and a second run \
+of the app left its sessions as they were"
   ;;
 "0 "*)
   FAILURE="the Electron socket did not take the app's hello -- \\
@@ -359,11 +408,16 @@ WebViewGuest::NavigateWith must put each on the navigation"
 WebViewGuest::NavigateWith must load it as LOAD_TYPE_DATA with \\
 base_url_for_data_url"
   ;;
-"1 1 1 1 1 1 1 1 0")
+"1 1 1 1 1 1 1 1 0 "*)
   FAILURE="THE PAGE DID NOT USE THE APP'S PROXY, or kept it once taken back: \
 DomicileWillStartNetwork (patch 0467) must put ElectronProxy in front of the \
 engine's settings (FrontElectronProxy), and set_proxy must reach it \
 (UseElectronProxy)"
+  ;;
+"1 1 1 1 1 1 1 1 1 0")
+  FAILURE="A SECOND RUN OF THE APP TOOK THIS ONE'S SESSION COOKIES as it went, \
+or never saw them: EndSession must leave a partition another run is in \
+(ElectronSessionIn)"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"

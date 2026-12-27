@@ -639,8 +639,8 @@ class ElectronDesk {
   virtual void ClearCache(const WebViewPartition& partition,
                           base::OnceClosure done) = 0;
   // Ends the session as its app goes: one in memory keeps nothing, and one on
-  // disk loses its session cookies. Another run of the app there has its own
-  // proxy from then on.
+  // disk loses its session cookies. Another run of the app there keeps both,
+  // and has its own proxy from then on.
   virtual void EndSession(const WebViewPartition& partition) = 0;
   // A call on the session's network or the rest of its storage
   // (electron_network_calls.h): its result, or why it failed.

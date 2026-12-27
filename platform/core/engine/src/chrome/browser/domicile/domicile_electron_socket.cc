@@ -337,11 +337,13 @@ class ChromeElectronDesk final : public ElectronDesk {
     ClearElectronCache(partition, std::move(done));
   }
   void EndSession(const WebViewPartition& partition) override {
-    EndElectronSession(partition);
-    // Another run of the app there has its own proxy or none. With no other,
-    // the pages and workers that are left keep this one's.
     if (ElectronSessionIn(partition, &ElectronSession::HasProxy)) {
+      // Another run of the app is there: it keeps what the session holds, and
+      // has its own proxy or none.
       UseElectronProxy(partition, base::DoNothing());
+    } else {
+      // The pages and workers that are left keep this one's proxy.
+      EndElectronSession(partition);
     }
   }
   void RunNetworkCall(

@@ -4578,7 +4578,9 @@ net::ProxyConfig ConfigOf(const ElectronSetProxy& proxy) {
 
 TEST(ElectronProxyConfigTest, EachModeIsReadAsElectronReadsIt) {
   using Mode = electron_wire::ProxyMode;
-  EXPECT_FALSE(ElectronProxyConfigOf({.mode = Mode::kSystem}).has_value());
+  EXPECT_FALSE(ElectronProxyConfigOf(std::nullopt).has_value());
+  EXPECT_FALSE(ElectronProxyConfigOf(ElectronSetProxy{.mode = Mode::kSystem})
+                   .has_value());
   EXPECT_TRUE(ConfigOf({.mode = Mode::kDirect})
                   .Equals(net::ProxyConfig::CreateDirect()));
   EXPECT_TRUE(ConfigOf({.mode = Mode::kAutoDetect}).auto_detect());
@@ -4634,8 +4636,8 @@ class ElectronProxyTest : public testing::Test {
 
   static net::ProxyConfigWithAnnotation Server(const std::string& server) {
     return *ElectronProxyConfigOf(
-        {.mode = electron_wire::ProxyMode::kFixedServers,
-         .proxy_rules = server});
+        ElectronSetProxy{.mode = electron_wire::ProxyMode::kFixedServers,
+                         .proxy_rules = server});
   }
 
   void Start(ElectronProxy::Config engine, ElectronProxy::Config app) {
