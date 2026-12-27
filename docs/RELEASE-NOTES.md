@@ -4,6 +4,12 @@ What's new for shells and apps built on Domicile, in each release. What's new
 in the manganese desktop is in
 [manganese's release notes](use/RELEASE-NOTES.md).
 
+## 1.4.1
+
+_Unreleased_
+
+- Electron preloads' `webFrame.executeJavaScript` calls now run synchronously and settle before the page's inline scripts parse (matching Electron), so chained `await webFrame.executeJavaScript(...)` calls at `document_start` (such as Vesktop loading Vencord and then reading `window.localStorage` before Discord deletes it) finish in time.
+
 ## 1.4.0
 
 _December 28, 2026_

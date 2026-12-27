@@ -22,7 +22,7 @@
 #include "base/strings/strcat.h"
 #include "base/strings/string_util.h"
 #include "base/system/sys_info.h"
-#include "base/task/bind_post_task.h"
+#include "base/task/single_thread_task_runner.h"
 #include "base/time/time.h"
 #include "base/uuid.h"
 #include "base/values.h"
@@ -1063,24 +1063,10 @@ constexpr char kBootstrap[] = R"JS(
     setFdLimit: unsupported('process.setFdLimit'),
     takeHeapSnapshot: unsupported('process.takeHeapSnapshot'),
   });
-  const module = { exports: {} };
-  if (preload !== null) {
-    try {
-      preload.call(globalThis, require, process, module, module.exports,
-                   globalThis, setImmediate, clearImmediate, Bytes);
-    } catch (error) {
-      preloadFailed(error);
-      report(error);
-    }
-  }
-  // Electron says loaded once its preloads ran, and document-start as the
-  // document starts, which is when this runs.
-  process.emit('loaded');
-  process.emit('document-start');
   const emit = (channel, event, args) => {
     ipcRenderer.emit(channel, event, ...args);
   };
-  return {
+  const calls = {
     electron,
     // For Node's require of the preload, which runs it after this.
     preloadFailed,
@@ -1123,6 +1109,24 @@ constexpr char kBootstrap[] = R"JS(
       }
     },
   };
+  // Register settle before running the preload so synchronous
+  // webFrame.executeJavaScript calls made during preload startup can settle.
+  native.ready(calls);
+  const module = { exports: {} };
+  if (preload !== null) {
+    try {
+      preload.call(globalThis, require, process, module, module.exports,
+                   globalThis, setImmediate, clearImmediate, Bytes);
+    } catch (error) {
+      preloadFailed(error);
+      report(error);
+    }
+  }
+  // Electron says loaded once its preloads ran, and document-start as the
+  // document starts, which is when this runs.
+  process.emit('loaded');
+  process.emit('document-start');
+  return calls;
 })
 )JS";
 
@@ -1290,7 +1294,8 @@ void ElectronPreload::ExecuteJavaScript(const std::string& code,
   // no result then, rather than waiting forever.
   const blink::WebScriptSource source(blink::WebString::FromUtf8(code));
   RunScripts(kElectronMainWorldNumber, base::span_from_ref(source),
-             user_gesture, std::move(callback));
+             user_gesture, blink::mojom::EvaluationTiming::kAsynchronous,
+             blink::mojom::PromiseResultOption::kAwait, std::move(callback));
 }
 
 void ElectronPreload::InsertCSS(const std::string& css,
@@ -1318,20 +1323,23 @@ void ElectronPreload::ExecuteJavaScriptInWorld(
                          GURL(script->url));
   }
   // As ExecuteJavaScript, in the world the app numbered.
-  RunScripts(world, sources, user_gesture, std::move(callback));
+  RunScripts(world, sources, user_gesture,
+             blink::mojom::EvaluationTiming::kAsynchronous,
+             blink::mojom::PromiseResultOption::kAwait, std::move(callback));
 }
 
 void ElectronPreload::RunScripts(
     int32_t world,
     base::span<const blink::WebScriptSource> sources,
     bool user_gesture,
+    blink::mojom::EvaluationTiming timing,
+    blink::mojom::PromiseResultOption promise_option,
     base::OnceCallback<void(std::optional<base::Value>)> done) {
   render_frame()->GetWebFrame()->RequestExecuteScript(
       BlinkWorldOf(world), sources,
       user_gesture ? blink::mojom::UserActivationOption::kActivate
                    : blink::mojom::UserActivationOption::kDoNotActivate,
-      blink::mojom::EvaluationTiming::kAsynchronous,
-      blink::mojom::LoadEventBlockingOption::kDoNotBlock,
+      timing, blink::mojom::LoadEventBlockingOption::kDoNotBlock,
       base::BindOnce(
           [](base::OnceCallback<void(std::optional<base::Value>)> done,
              std::optional<base::Value> result,
@@ -1339,8 +1347,8 @@ void ElectronPreload::RunScripts(
           mojo::WrapCallbackWithDefaultInvokeIfNotRun(
               std::move(done), std::optional<base::Value>())),
       blink::BackForwardCacheAware::kAllow,
-      blink::mojom::WantResultOption::kWantResult,
-      blink::mojom::PromiseResultOption::kAwait, blink::WebString());
+      blink::mojom::WantResultOption::kWantResult, promise_option,
+      blink::WebString());
 }
 
 v8::Local<v8::Context> ElectronPreload::WorldContext(v8::Isolate* isolate) {
@@ -1417,6 +1425,7 @@ bool ElectronPreload::Run(ToRun to_run) {
   add("portPost", &ElectronPreload::PortPost);
   add("portClose", &ElectronPreload::PortClose);
   add("preloadFailed", &ElectronPreload::PreloadFailed);
+  add("ready", &ElectronPreload::Ready);
   add("insertCSS", &ElectronPreload::InsertCss);
   add("removeInsertedCSS", &ElectronPreload::RemoveInsertedCss);
   add("deviceScale", &ElectronPreload::DeviceScale);
@@ -1688,6 +1697,16 @@ void ElectronPreload::PreloadFailed(
 }
 
 // static
+void ElectronPreload::Ready(const v8::FunctionCallbackInfo<v8::Value>& info) {
+  v8::Isolate* isolate = info.GetIsolate();
+  ElectronPreload* self = Of(isolate);
+  CHECK(info[0]->IsObject());
+  if (self != nullptr) {
+    self->bootstrap_.Reset(isolate, info[0].As<v8::Object>());
+  }
+}
+
+// static
 void ElectronPreload::InsertCss(
     const v8::FunctionCallbackInfo<v8::Value>& info) {
   v8::Isolate* isolate = info.GetIsolate();
@@ -1784,13 +1803,30 @@ void ElectronPreload::RunPreloadScripts(
   for (size_t i = 0; i < codes.size(); ++i) {
     sources.emplace_back(blink::WebString::FromUtf8(codes[i]), GURL(urls[i]));
   }
+  // Run preload scripts synchronously so chained `await
+  // webFrame.executeJavaScript(...)` calls at document_start finish before the
+  // page's own inline scripts parse (matches Electron). Defer only empty
+  // results, which also arrive during document teardown when no JS may run.
   self->RunScripts(
       world, sources, info[4].As<v8::Boolean>()->Value(),
-      // As a task: a document that goes answers its scripts as it is torn
-      // down, when none may run.
-      base::BindPostTaskToCurrentDefault(base::BindOnce(
-          &ElectronPreload::ScriptsRan, self->weak_factory_.GetWeakPtr(),
-          self->document_, id)));
+      blink::mojom::EvaluationTiming::kSynchronous,
+      blink::mojom::PromiseResultOption::kDoNotWait,
+      base::BindOnce(
+          [](base::WeakPtr<ElectronPreload> preload, uint64_t doc, double req,
+             std::optional<base::Value> result) {
+            if (!preload) {
+              return;
+            }
+            if (result.has_value()) {
+              preload->ScriptsRan(doc, req, std::move(result));
+              return;
+            }
+            base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+                FROM_HERE,
+                base::BindOnce(&ElectronPreload::ScriptsRan, preload, doc, req,
+                               std::move(result)));
+          },
+          self->weak_factory_.GetWeakPtr(), self->document_, id));
 }
 
 // static

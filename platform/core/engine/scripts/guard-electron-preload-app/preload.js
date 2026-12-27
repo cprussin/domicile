@@ -118,4 +118,14 @@
     );
   });
   ipcRenderer.send("bytes", new Uint8Array([1, 2, 255]));
+
+  // Chained executeJavaScript calls at document_start finish before the
+  // page's inline script runs, as Vesktop relies on before Discord deletes
+  // window.localStorage.
+  void (async () => {
+    await webFrame.executeJavaScript("window.earlyFirst = true");
+    await webFrame.executeJavaScript(
+      "window.earlySecond = window.earlyFirst === true",
+    );
+  })();
 }

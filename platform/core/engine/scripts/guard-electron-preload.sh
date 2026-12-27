@@ -292,8 +292,8 @@ print("shared: %s, %s" % (here, shared), flush=True)
 print("measured: %d %d %d %d %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     said is not None,
-    seen == {"require": "undefined", "secret": "undefined", "kept": True,
-             "emitted": 7},
+    seen == {"earlySecond": True, "require": "undefined",
+             "secret": "undefined", "kept": True, "emitted": 7},
     answered is not None and answered.get("args") == [4],
     synced is not None and synced.get("args") == [9],
     pinged is not None,

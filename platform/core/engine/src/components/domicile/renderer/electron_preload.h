@@ -20,6 +20,7 @@
 #include "mojo/public/cpp/bindings/associated_receiver.h"
 #include "mojo/public/cpp/bindings/associated_remote.h"
 #include "mojo/public/cpp/bindings/pending_associated_remote.h"
+#include "third_party/blink/public/mojom/script/script_evaluation_params.mojom-shared.h"
 #include "v8/include/v8-forward.h"
 #include "v8/include/v8-persistent-handle.h"
 
@@ -135,12 +136,14 @@ class ElectronPreload final
                 double id,
                 bool ok,
                 const std::string& answer);
-  // Runs `sources` in Electron's world `world`. `done` gets what the last
-  // one gave, a promise awaited, or nothing when it threw or the document
-  // went.
+  // Runs `sources` in Electron's world `world` with `timing`. `done` gets what
+  // the last one gave, a promise awaited, or nothing when it threw or the
+  // document went.
   void RunScripts(int32_t world,
                   base::span<const blink::WebScriptSource> sources,
                   bool user_gesture,
+                  blink::mojom::EvaluationTiming timing,
+                  blink::mojom::PromiseResultOption promise_option,
                   base::OnceCallback<void(std::optional<base::Value>)> done);
   // Answers webFrame's executeJavaScript `id`, unless its document went.
   void ScriptsRan(uint64_t document,
@@ -157,6 +160,7 @@ class ElectronPreload final
   static void PortPost(const v8::FunctionCallbackInfo<v8::Value>& info);
   static void PortClose(const v8::FunctionCallbackInfo<v8::Value>& info);
   static void PreloadFailed(const v8::FunctionCallbackInfo<v8::Value>& info);
+  static void Ready(const v8::FunctionCallbackInfo<v8::Value>& info);
   static void InsertCss(const v8::FunctionCallbackInfo<v8::Value>& info);
   static void RemoveInsertedCss(
       const v8::FunctionCallbackInfo<v8::Value>& info);
