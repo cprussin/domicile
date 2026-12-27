@@ -3144,6 +3144,9 @@ source_set("unit_tests") {
     # What the shell hides from captures of the desk and its shader effects,
     # beside the viz code that runs them.
     "//components/viz/service/display/domicile:unit_tests",
+    # How many screen buffers a still monitor keeps, beside the BufferQueue
+    # that frees them.
+    "//components/viz/service/display_embedder/domicile:unit_tests",
     # The browser's end of the shader effects, beside //components/viz/host.
     "//components/viz/host/domicile:unit_tests",
     # Patch 0304's begin frames, which never name a vsync ahead of them.
