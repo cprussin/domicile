@@ -58,11 +58,21 @@ constexpr char kNodeInit[] = R"JS(
   // is each of its other names, as in Electron.
   const electronIds = new Set(['electron', 'electron/common', 'electron/main',
                                'electron/renderer', 'electron/utility']);
+  // A copy: the bootstrap's is frozen, and pages set members on Electron's, as
+  // Obsidian sets `electron.remote`.
+  const pageElectron = { ...electron };
   const load = Module._load;
   Module._load = function (request, parent, isMain) {
-    if (electronIds.has(request)) return electron;
+    if (electronIds.has(request)) return pageElectron;
     return Reflect.apply(load, this, [request, parent, isMain]);
   };
+  // Node's module loader answers an import of them with this one, whose names
+  // it exports (fix_expose_the_built-in_electron_module_via_the_esm_loader).
+  const electronModule = new Module('electron', null);
+  electronModule.filename = 'electron';
+  electronModule.loaded = true;
+  electronModule.exports = pageElectron;
+  Module._cache.electron = electronModule;
 
   // A preload keeps process, global and Buffer after the page's world loses
   // them, as Electron wraps every module (Electron's
@@ -267,8 +277,20 @@ void StartNodeOnce() {
       {.initialize_import_meta = &node::InitializeImportMetaIfNodeModule,
        .import_dynamically = &node::ImportModuleDynamicallyIfNodeCode,
        .compiles_wasm_past_csp = [](v8::Local<v8::Context> context) {
-         return node::GetCurrentEnvironment(context) != nullptr;
-       }});
+         // Node's own answer is no only for a `vm` context told so.
+         return node::GetCurrentEnvironment(context) != nullptr &&
+                node::AllowWasmCodeGenerationCallback(context, {});
+       },
+       .compile_strings_outside_documents =
+           [](v8::Local<v8::Context> context, v8::Local<v8::Value> source,
+              bool is_code_like) {
+             // Any other context is a page's that has gone, whose policy went
+             // with it.
+             return node::GetCurrentEnvironment(context) != nullptr
+                        ? node::ModifyCodeGenerationFromStrings(
+                              context, source, is_code_like)
+                        : v8::ModifyCodeGenerationFromStringsResult();
+           }});
 }
 
 std::string Describe(v8::Isolate* isolate, const v8::TryCatch& try_catch) {

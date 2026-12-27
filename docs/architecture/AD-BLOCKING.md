@@ -112,7 +112,9 @@ profile's cookies, and kept in the user data directory's
 `domicile-block-lists`, by the sha256 of its address. A start builds from
 what it kept, so blocking is up before the network is, then fetches any list
 kept longer than its `! Expires:` says (`AdBlocker::ListExpiry`; EasyList's
-is 4 days), or a day when it names none; a timer checks every hour. No
+is 4 days), or a day when it names none; a timer checks every hour, and so does
+each change of the network that leaves one. A list with no kept copy that can't
+be fetched is tried again after a minute, then two, four and so on. No
 list's text stays in memory between builds: each build, at a change of the
 config or after a fetch, reads the paths and the kept copies again, so the
 engine holds only the built blocker. A fetched list that can't be written
@@ -146,7 +148,8 @@ one is up.
 ## What is checked
 
 Every request a frame of a website's page makes: subresources, frames,
-fetches and WebSockets, whose page is the frame's tab's main page. Not:
+fetches and WebSockets, whose page is the frame's own top document: what a page
+sends as it is left is checked as its own, not as the next page's. Not:
 
 - a navigation of the page itself (`document`), which the user asked for,
   though its response gets the lists' `$csp`;
@@ -156,7 +159,8 @@ fetches and WebSockets, whose page is the frame's tab's main page. Not:
 - a request that isn't `http(s)` or `ws(s)`.
 
 A blocked request fails with `ERR_BLOCKED_BY_CLIENT`, which a page sees as a
-network error. `--vmodule=domicile_ad_blocking=1` logs each one.
+network error. A blocked picture or frame takes no room on the page, as with
+`declarativeNetRequest`. `--vmodule=domicile_ad_blocking=1` logs each one.
 
 Each checked request goes through an `AdBlockingLoader`, which acts on
 `AdBlocker::Decide`:

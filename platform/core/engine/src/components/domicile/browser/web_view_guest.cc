@@ -28,6 +28,7 @@
 #include "base/memory/self_deleting.h"
 #include "base/no_destructor.h"
 #include "base/notreached.h"
+#include "base/numerics/safe_conversions.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
@@ -45,6 +46,7 @@
 #include "components/domicile/browser/desk_lock.h"
 #include "components/domicile/browser/extension_tray_entry.h"
 #include "components/domicile/browser/favicon_bitmap.h"
+#include "components/domicile/browser/favicon_candidates.h"
 #include "components/domicile/browser/file_choice.h"
 #include "components/domicile/browser/frame_edits.h"
 #include "components/domicile/browser/history_menu.h"
@@ -77,6 +79,7 @@
 #include "content/public/browser/document_service.h"
 #include "components/download/public/common/download_item.h"
 #include "content/public/browser/domicile_agent_input.h"
+#include "content/public/browser/domicile_clipboard.h"
 #include "content/public/browser/download_item_utils.h"
 #include "content/public/browser/favicon_status.h"
 #include "content/public/browser/host_zoom_map.h"
@@ -123,8 +126,6 @@
 #include "third_party/blink/public/mojom/media/capture_handle_config.mojom.h"
 #include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
 #include "third_party/skia/include/core/SkBitmap.h"
-#include "ui/base/clipboard/clipboard_buffer.h"
-#include "ui/base/clipboard/scoped_clipboard_writer.h"
 #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/gfx/geometry/point_conversions.h"
@@ -219,7 +220,12 @@ blink::mojom::StreamDevicesSetPtr BrowserWindowTab(
   const content::WebContentsMediaCaptureId tab(
       page.GetProcess()->GetDeprecatedID(), page.GetRoutingID(),
       /*disable_local_echo=*/mute);
-  return TabCapture(tab, CaptureHandleFor(*capturer, origin, captured), audio);
+  // As Chrome's own tab capture (desktop_capture_devices_util.cc).
+  const int zoom_percent = base::ClampRound(
+      100 * blink::ZoomLevelToZoomFactor(
+                content::HostZoomMap::GetZoomLevel(&captured)));
+  return TabCapture(tab, CaptureHandleFor(*capturer, origin, captured),
+                    zoom_percent, audio);
 }
 
 // The answer for `capturer`'s `getDisplayMedia()` of browser window `window`
@@ -1292,7 +1298,7 @@ void WebViewGuest::ChooseDownloadPath(
   // Wrapped so a pipe closing unanswered still answers //chrome, which holds
   // the download until then.
   AskForFiles(mojom::WebViewFileChooserMode::kSave, {},
-              suggested_path.BaseName().AsUTF8Unsafe(),
+              SuggestedName(suggested_path),
               StartFolder(suggested_path),
               base::BindOnce(&DownloadPathChosen, std::move(chosen)));
 }
@@ -1303,7 +1309,7 @@ void WebViewGuest::ChooseFiles(
     const base::FilePath& suggested_path,
     base::OnceCallback<void(std::optional<std::vector<base::FilePath>>)>
         chosen) {
-  AskForFiles(mode, accept, suggested_path.BaseName().AsUTF8Unsafe(),
+  AskForFiles(mode, accept, SuggestedName(suggested_path),
               StartFolder(suggested_path),
               base::BindOnce(&DialogFilesChosen, mode, std::move(chosen)));
 }
@@ -1905,6 +1911,7 @@ void WebViewGuest::MoveHistoryFrom(WebViewGuest& source,
             ? std::clamp(current + move.offset, 0, count - 1)
             : current;
     history.Restore(selected, content::RestoreType::kRestored, &entries);
+    moved_page_unloaded_ = move.kind == PageMove::Kind::kNavigate;
   }
 
   if (move.kind == PageMove::Kind::kNavigate) {
@@ -1920,6 +1927,20 @@ void WebViewGuest::MoveHistoryFrom(WebViewGuest& source,
   }
   LOG(INFO) << "domicile: browser window " << window_id_
             << " took its old page's history.";
+}
+
+void WebViewGuest::LoadMovedPage() {
+  content::NavigationController& history = guest_contents_->GetController();
+  // Another navigation is on its way, and comes here too if it shows no page.
+  if (!moved_page_unloaded_ || history.GetPendingEntry() != nullptr) {
+    return;
+  }
+  moved_page_unloaded_ = false;
+  LOG(INFO) << "domicile: browser window " << window_id_
+            << " loads its old page again, as what it moved for is no page.";
+  // The move's own load cleared what Restore set.
+  history.SetNeedsReload();
+  history.LoadIfNecessary();
 }
 
 void WebViewGuest::Replaced(bool unloaded) {
@@ -2363,7 +2384,7 @@ void WebViewGuest::RunContextMenuAction(
       return;
     // Chrome also copies the unfiltered URL.
     case mojom::WebViewContextMenuAction::kCopyLinkAddress:
-      CopyAddress(params.unfiltered_link_url);
+      CopyAddress(*frame, params.unfiltered_link_url);
       return;
     case mojom::WebViewContextMenuAction::kSaveLinkAs:
       SaveFrom(*frame, params.link_url, params, /*is_subresource=*/true);
@@ -2374,7 +2395,7 @@ void WebViewGuest::RunContextMenuAction(
       frame->CopyImageAt(params.x, params.y);
       return;
     case mojom::WebViewContextMenuAction::kCopyMediaAddress:
-      CopyAddress(params.src_url);
+      CopyAddress(*frame, params.src_url);
       return;
     // As in Chrome's ExecSaveAs: the renderer saves a canvas, or an image whose
     // URL was too large to send. Anything else is downloaded again.
@@ -2760,9 +2781,9 @@ void WebViewGuest::SetMediaDevice(mojom::WebViewMediaDeviceKind kind,
       weak_factory_.GetWeakPtr(), kind, id, std::move(callback)));
 }
 
-void WebViewGuest::CopyAddress(const GURL& url) {
-  ui::ScopedClipboardWriter writer(ui::ClipboardBuffer::kCopyPaste);
-  writer.WriteText(base::UTF8ToUTF16(url.spec()));
+void WebViewGuest::CopyAddress(content::RenderFrameHost& frame,
+                               const GURL& url) {
+  content::DomicileCopyTextFrom(frame, base::UTF8ToUTF16(url.spec()));
 }
 
 void WebViewGuest::SaveFrom(content::RenderFrameHost& frame,
@@ -2797,7 +2818,7 @@ void WebViewGuest::RunFileChooser(
   // chooser instead of leaving the page waiting.
   AskForFiles(AsWebViewFileChooserMode(params.mode),
               AcceptedExtensions(params.accept_types),
-              params.default_file_name.BaseName().AsUTF8Unsafe(),
+              SuggestedName(params.default_file_name),
               StartFolder(params.default_file_name),
               base::BindOnce(&FilesChosen, std::move(listener), params.mode));
 }
@@ -3143,85 +3164,50 @@ void WebViewGuest::ReportLoadProgress(double progress) {
   }
 }
 
-namespace {
-
-// The assumed size of an icon whose link gives none: 180 px for a touch icon,
-// 16 px otherwise.
-int AssumedSize(const blink::mojom::FaviconURL& icon) {
-  return icon.icon_type == blink::mojom::FaviconIconType::kFavicon ? 16 : 180;
-}
-
-// Picks the best icon for a launcher: SVG first, then the largest, then the
-// first. Matches the compositor's ranking in `domicile_host::favicons`.
-GURL BestFavicon(const std::vector<blink::mojom::FaviconURLPtr>& candidates) {
-  const blink::mojom::FaviconURL* best = nullptr;
-  bool best_drawn = false;
-  int best_size = 0;
-  for (const blink::mojom::FaviconURLPtr& icon : candidates) {
-    if (icon->icon_type == blink::mojom::FaviconIconType::kInvalid ||
-        !icon->icon_url.is_valid()) {
-      continue;
-    }
-    const bool drawn =
-        base::EndsWith(icon->icon_url.path(), ".svg",
-                       base::CompareCase::INSENSITIVE_ASCII);
-    int size = 0;
-    for (const gfx::Size& stated : icon->icon_sizes) {
-      size = std::max(size, std::max(stated.width(), stated.height()));
-    }
-    if (size == 0) {
-      size = AssumedSize(*icon);
-    }
-    if (!best || drawn > best_drawn ||
-        (drawn == best_drawn && size > best_size)) {
-      best = icon.get();
-      best_drawn = drawn;
-      best_size = size;
-    }
-  }
-  return best ? best->icon_url : GURL();
-}
-
-}  // namespace
-
 void WebViewGuest::DidUpdateFaviconURL(
     content::RenderFrameHost* render_frame_host,
     const std::vector<blink::mojom::FaviconURLPtr>& candidates,
     blink::mojom::FaviconUpdateReason reason) {
   // Report only changes; scripts touching any head link trigger this.
-  const GURL icon = BestFavicon(candidates);
-  if (icon != linked_favicon_) {
-    linked_favicon_ = icon;
+  std::vector<GURL> icons = FaviconsBestFirst(candidates);
+  if (icons != linked_favicons_) {
+    linked_favicons_ = std::move(icons);
     favicon_reports_.Changed();
   }
 }
 
 void WebViewGuest::ReportLinkedFavicon() {
-  CHECK(guest_contents_);
-  const GURL& icon = linked_favicon_;
   favicon_reads_.InvalidateWeakPtrs();
-  if (icon.is_empty()) {
-    ReportFavicon(icon);
+  ReadFavicon(linked_favicons_);
+}
+
+void WebViewGuest::ReadFavicon(std::vector<GURL> icons) {
+  CHECK(guest_contents_);
+  if (icons.empty()) {
+    ReportFavicon(GURL());
   } else {
     // The guest's page may load it. The shell loads only from the origins it
     // names, and an extension's resources only when they are web accessible.
+    const GURL best = icons.front();
+    icons.erase(icons.begin());
     guest_contents_->DownloadImage(
-        icon, /*is_favicon=*/true,
+        best, /*is_favicon=*/true,
         /*preferred_size=*/gfx::Size(kFaviconPixels, kFaviconPixels),
         /*max_bitmap_size=*/kFaviconPixels, /*bypass_cache=*/false,
         base::BindOnce(&WebViewGuest::FaviconRead,
-                       favicon_reads_.GetWeakPtr()));
+                       favicon_reads_.GetWeakPtr(), std::move(icons)));
   }
 }
 
-void WebViewGuest::FaviconRead(int id,
+void WebViewGuest::FaviconRead(std::vector<GURL> others,
+                               int id,
                                int http_status_code,
                                const GURL& image_url,
                                const std::vector<SkBitmap>& bitmaps,
                                const std::vector<gfx::Size>& sizes) {
   const SkBitmap* largest = LargestFavicon(bitmaps);
   if (largest == nullptr) {
-    ReportFavicon(GURL());
+    ReadFavicon(std::move(others));
   } else {
     scoped_refptr<base::RefCountedMemory> png =
         gfx::Image::CreateFrom1xBitmap(*largest).As1xPNGBytes();
@@ -3256,6 +3242,18 @@ void WebViewGuest::DOMContentLoaded(
   }
 }
 
+void WebViewGuest::DidStopLoading() {
+  // The load was stopped, or never reached the form's page.
+  if (!login_page_frame_.is_bound()) {
+    AnswerLogin(nullptr);
+  }
+}
+
+void WebViewGuest::PrimaryMainFrameRenderProcessGone(
+    base::TerminationStatus status) {
+  AnswerLogin(nullptr);
+}
+
 void WebViewGuest::TitleWasSetForMainFrame(
     content::RenderFrameHost* render_frame_host) {
   if (render_frame_host == guest_contents_->GetPrimaryMainFrame()) {
@@ -3281,6 +3279,16 @@ security_interstitials::SecurityInterstitialPage* WarningOf(
 
 void WebViewGuest::DidFinishNavigation(
     content::NavigationHandle* navigation_handle) {
+  if (navigation_handle->IsInPrimaryMainFrame() && moved_page_unloaded_) {
+    if (navigation_handle->HasCommitted()) {
+      moved_page_unloaded_ = false;
+    } else {
+      // Posted: the navigation lets go of its pending entry after this.
+      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE, base::BindOnce(&WebViewGuest::LoadMovedPage,
+                                    weak_factory_.GetWeakPtr()));
+    }
+  }
   if (!navigation_handle->IsInPrimaryMainFrame() ||
       !navigation_handle->HasCommitted() ||
       navigation_handle->IsSameDocument()) {
@@ -3380,7 +3388,7 @@ void WebViewGuest::PrimaryPageChanged(content::Page& page) {
   login_frame_.reset();
   // A login form's page was replaced: its ask, if one waits, is over.
   login_page_frame_.reset();
-  linked_favicon_ = GURL();
+  linked_favicons_.clear();
   ReportFavicon(GURL());
   ReportDescription(std::string());
   ReportSitePermissions();
@@ -4285,10 +4293,16 @@ content::WebContents* WebViewGuest::OpenURLFromTab(
             RequestFor(params.url, std::string(), params.disposition,
                        blink::mojom::WindowFeatures(), params.referrer.url),
             nullptr);
-      } else {
-        ReportNewWindow(params.url);
+        return nullptr;
       }
-      return nullptr;
+      // Returned so extensions hear which page opened it
+      // (webNavigation.onCreatedNavigationTarget), unless its site is another
+      // browser profile's, whose extensions know nothing of this page.
+      WebViewGuest* opened = ReportNewWindow(params.url);
+      return opened != nullptr && opened->contents().GetBrowserContext() ==
+                                      guest_contents_->GetBrowserContext()
+                 ? &opened->contents()
+                 : nullptr;
     }
 
     default: {
@@ -4308,19 +4322,19 @@ content::WebContents* WebViewGuest::OpenURLFromTab(
   }
 }
 
-void WebViewGuest::ReportNewWindow(const GURL& target_url) {
+WebViewGuest* WebViewGuest::ReportNewWindow(const GURL& target_url) {
   // Nothing could write into a blank window with no opener, so refuse it
   // instead of opening one.
   if (!target_url.is_valid()) {
     LOG(WARNING) << "domicile: a <webview>'s page asked for a window with no "
                     "address to open; refused, and no window is opened.";
-    return;
+    return nullptr;
   }
 
   LOG(INFO) << "domicile: opened a browser window at "
             << target_url.possibly_invalid_spec() << " with no opener.";
 
-  OpenWindowAt(target_url);
+  return OpenWindowAt(target_url);
 }
 
 void WebViewGuest::CloseContents(content::WebContents* source) {

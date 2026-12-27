@@ -1401,6 +1401,9 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Reads the page's description once its head is parsed. See
   // DescriptionChanged in the mojom.
   void DOMContentLoaded(content::RenderFrameHost* render_frame_host) override;
+  void DidStopLoading() override;
+  void PrimaryMainFrameRenderProcessGone(
+      base::TerminationStatus status) override;
 
   // Reads the page's description again: a single-page app changes it with the
   // title.
@@ -1485,7 +1488,7 @@ class WebViewGuest : public mojom::WebViewGuest,
                    FilesAnswered answered);
 
   // Copies `url` as text, like Chrome's "copy link address".
-  void CopyAddress(const GURL& url);
+  void CopyAddress(content::RenderFrameHost& frame, const GURL& url);
 
   // Downloads `url` from `frame`'s page; the shell picks the location.
   void SaveFrom(content::RenderFrameHost& frame,
@@ -1553,16 +1556,26 @@ class WebViewGuest : public mojom::WebViewGuest,
   void DescriptionRead(content::WeakDocumentPtr document,
                        base::Value description);
 
+  // Loads the page MoveHistoryFrom left unloaded, once the address the window
+  // moved for turned out to be a download or no page at all.
+  void LoadMovedPage();
+
   // Sends the page's description to the element if it changed.
   void ReportDescription(const std::string& description);
 
-  // Reads the page's best linked icon in the guest, whose page may load it, at
-  // most kFaviconPixels a side, and sends it as a PNG `data:` URL.
+  // Sends the best of `linked_favicons_` that loads, as a PNG `data:` URL, or
+  // no icon when none does.
   void ReportLinkedFavicon();
 
-  // Sends the largest of `bitmaps`, the icon ReportLinkedFavicon read, as a
-  // PNG `data:` URL, or no icon when the guest could not read one.
-  void FaviconRead(int id,
+  // Reads the first of `icons` in the guest, whose page may load it, at most
+  // kFaviconPixels a side.
+  void ReadFavicon(std::vector<GURL> icons);
+
+  // Sends the largest of `bitmaps`, the icon ReadFavicon read, or reads the
+  // first of `others` when the guest could not read it. `others` is a copy: the
+  // page can change its links meanwhile.
+  void FaviconRead(std::vector<GURL> others,
+                   int id,
                    int http_status_code,
                    const GURL& image_url,
                    const std::vector<SkBitmap>& bitmaps,
@@ -1586,8 +1599,9 @@ class WebViewGuest : public mojom::WebViewGuest,
   void FullscreenChecked(content::WeakDocumentPtr document, base::Value held);
 
   // Opens a browser window at `target_url`, with no opener, for a middle click
-  // or an extension. Never opens an empty window.
-  void ReportNewWindow(const GURL& target_url);
+  // or an extension. Never opens an empty window. Returns its page, or null
+  // when none opened.
+  WebViewGuest* ReportNewWindow(const GURL& target_url);
 
   // Reports back/forward availability to the element if it changed.
   // Opens a browser window that takes `step` through a copy of this guest's
@@ -1741,10 +1755,13 @@ class WebViewGuest : public mojom::WebViewGuest,
   GURL reported_url_;
   mojom::WebViewSecurity reported_security_ = mojom::WebViewSecurity::kNeutral;
   double reported_zoom_ = 1.0;
+  // Whether MoveHistoryFrom put the old page in the history without loading it,
+  // and no page has loaded since. See LoadMovedPage.
+  bool moved_page_unloaded_ = false;
   GURL reported_favicon_;
-  // The icon the page links, which `reported_favicon_` holds as a `data:` URL.
-  // See ReportLinkedFavicon.
-  GURL linked_favicon_;
+  // The icons the page links, best first. `reported_favicon_` holds one of them
+  // as a `data:` URL. See ReportLinkedFavicon.
+  std::vector<GURL> linked_favicons_;
   std::string reported_description_;
   // Unretained: both are members, so neither runs after this is gone.
   PacedReport favicon_reports_{

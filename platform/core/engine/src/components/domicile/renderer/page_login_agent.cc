@@ -3,6 +3,7 @@
 
 #include "components/domicile/renderer/page_login_agent.h"
 
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include "components/domicile/browser/login_page.h"
 #include "components/domicile/browser/page_matches.h"
 #include "components/domicile/common/login_fields.h"
+#include "components/domicile/renderer/shadow_tree_matches.h"
 #include "content/public/renderer/render_frame.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_registry.h"
@@ -21,6 +23,7 @@
 #include "third_party/blink/public/platform/web_string.h"
 #include "third_party/blink/public/web/web_document.h"
 #include "third_party/blink/public/web/web_element.h"
+#include "third_party/blink/public/web/web_form_element.h"
 #include "third_party/blink/public/web/web_input_element.h"
 #include "third_party/blink/public/web/web_local_frame.h"
 #include "third_party/blink/public/web/web_script_execution_callback.h"
@@ -42,7 +45,7 @@ std::optional<LoginInputs> FindInputs(content::RenderFrame& frame) {
   std::vector<blink::WebInputElement> inputs;
   std::vector<ShownField> fields;
   for (const blink::WebElement& element :
-       document.QuerySelectorAll(blink::WebString::FromUtf8("input"))) {
+       MatchesInShadowTrees(document, blink::WebString::FromUtf8("input"))) {
     // Null for an element that is no HTML input, such as an SVG's.
     const auto input = element.DynamicTo<blink::WebInputElement>();
     // Focusable leaves out the hidden, which hold a page's other steps.
@@ -50,14 +53,22 @@ std::optional<LoginInputs> FindInputs(content::RenderFrame& frame) {
         input.IsReadOnly() || !input.IsFocusable()) {
       continue;
     }
+    // A page's search box is no part of its login.
+    if (input.FormControlType() ==
+        blink::mojom::FormControlType::kInputSearch) {
+      continue;
+    }
     const gfx::Rect bounds = input.BoundsInWidget();
     if (bounds.IsEmpty()) {
       continue;
     }
+    const blink::WebFormElement form = input.Form();
     inputs.push_back(input);
     fields.push_back({
         .x = bounds.x(),
         .y = bounds.y(),
+        .form = form.IsNull() ? std::nullopt
+                              : std::make_optional(form.GetDomNodeId()),
         .password = input.FormControlType() ==
                     blink::mojom::FormControlType::kInputPassword,
         .focused = document.FocusedElement() == input,

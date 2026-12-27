@@ -22,7 +22,7 @@
 #include "base/strings/strcat.h"
 #include "base/strings/string_util.h"
 #include "base/system/sys_info.h"
-#include "base/task/bind_post_task.h"
+#include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
 #include "base/uuid.h"
 #include "base/values.h"
@@ -129,10 +129,9 @@ constexpr char kBootstrap[] = R"JS(
   const report = (error) => queueMicrotask(() => { throw error; });
   // IPC's values as the browser carries them: JSON, with what Electron's
   // structured clone carries and JSON doesn't as an object of one key, as
-  // electron-host's wire-values.ts has it. Each run of bytes (an ArrayBuffer,
-  // a typed array, a Buffer) is BYTES, holding it in base64, and arrives as a
-  // Uint8Array: VS Code's whole IPC is bytes. Every other kind is VALUE,
-  // holding its name and its parts.
+  // electron-host's wire-values.ts has it. A Uint8Array, a Buffer too, is
+  // BYTES, holding it in base64: VS Code's whole IPC is bytes. Every other kind
+  // is VALUE, holding its name and its parts.
   const BYTES = '$domicileBytes';
   const VALUE = '$domicileValue';
   const toBase64 = (bytes) => {
@@ -151,16 +150,25 @@ constexpr char kBootstrap[] = R"JS(
     }
     return bytes;
   };
-  const toWire = (value) => JSON.stringify(value, function (key, each) {
+  // A port sent with the value, one of `sent`, is VALUE too, holding its place
+  // among them.
+  const toWire = (value, sent = []) => JSON.stringify(value, function (
+      key, each) {
     // As it was before any toJSON of its own.
     const raw = this[key];
     if (raw instanceof ArrayBuffer) {
-      return { [BYTES]: toBase64(new Uint8Array(raw)) };
+      return { [VALUE]: ['buffer', new Uint8Array(raw)] };
+    } else if (raw instanceof Uint8Array) {
+      return { [BYTES]: toBase64(raw) };
     } else if (ArrayBuffer.isView(raw)) {
       return {
-        [BYTES]: toBase64(
-            new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)),
+        [VALUE]: ['view', [
+          raw[Symbol.toStringTag],
+          new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength),
+        ]],
       };
+    } else if (raw instanceof RegExp) {
+      return { [VALUE]: ['regexp', [raw.source, raw.flags]] };
     } else if (raw === undefined) {
       // JSON leaves an object's out, and has no other place for one.
       return key === '' || Array.isArray(this)
@@ -179,6 +187,8 @@ constexpr char kBootstrap[] = R"JS(
     } else if (raw instanceof Error) {
       const { message, name, stack } = raw;
       return { [VALUE]: ['error', { message, name, stack }] };
+    } else if (sent.includes(raw)) {
+      return { [VALUE]: ['port', sent.indexOf(raw)] };
     } else {
       return each;
     }
@@ -194,8 +204,14 @@ constexpr char kBootstrap[] = R"JS(
   const errors = new Map([
     EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError,
   ].map((kind) => [kind.name, kind]));
+  const views = new Map([
+    BigInt64Array, BigUint64Array, DataView, Float16Array, Float32Array,
+    Float64Array, Int16Array, Int32Array, Int8Array, Uint16Array, Uint32Array,
+    Uint8ClampedArray,
+  ].map((View) => [View.name, View]));
   const untagged = new Map([
     ['bigint', BigInt],
+    ['buffer', (bytes) => bytes.buffer],
     ['date', (time) => new Date(time ?? NaN)],
     ['error', ({ message, name, stack }) => {
       const error = new (errors.get(name) ?? Error)(message);
@@ -204,13 +220,16 @@ constexpr char kBootstrap[] = R"JS(
     }],
     ['map', (entries) => new Map(entries)],
     ['number', Number],
+    ['regexp', ([source, flags]) => new RegExp(source, flags)],
     ['set', (values) => new Set(values)],
     ['undefined', () => UNDEFINED],
+    ['view', ([name, bytes]) => new (views.get(name))(bytes.buffer)],
   ]);
-  const fromTag = (each) => {
+  const fromTag = (each, given) => {
     if (typeof each[BYTES] === 'string') return fromBase64(each[BYTES]);
     if (!Array.isArray(each[VALUE])) return each;
     const [kind, parts] = each[VALUE];
+    if (kind === 'port') return given[parts] ?? each;
     try {
       return untagged.get(kind)(parts);
     } catch {
@@ -221,7 +240,7 @@ constexpr char kBootstrap[] = R"JS(
   // JSON.parse drops what its reviver gives undefined for, so an undefined is
   // this until its holder is whole.
   const UNDEFINED = {};
-  const fromWire = (json) => {
+  const fromWire = (json, given = []) => {
     const read = JSON.parse(json, (key, each) => {
       if (each === null || typeof each !== 'object') return each;
       if (Array.isArray(each)) {
@@ -230,7 +249,7 @@ constexpr char kBootstrap[] = R"JS(
         }
         return each;
       }
-      return Object.keys(each).length === 1 ? fromTag(each) : each;
+      return Object.keys(each).length === 1 ? fromTag(each, given) : each;
     });
     return read === UNDEFINED ? undefined : read;
   };
@@ -371,10 +390,31 @@ constexpr char kBootstrap[] = R"JS(
   // pipe to it: what arrives there goes to the app, and the app's to it.
   const ports = new Map();
   let nextPort = 1;
+  // The names of `sent`, ports going to the app, each relayed from here on.
+  const give = (sent) => sent.map((port) => {
+    const name = `r${nextPort++}`;
+    relay(name, port);
+    return name;
+  });
+  // The ports the app gave under `names`.
+  const take = (names) => names.map((name) => {
+    const pipe = new MessageChannel();
+    relay(name, pipe.port1);
+    return pipe.port2;
+  });
+  // A message with ports of its own is VALUE, holding its data and their
+  // names, as electron-host's wire-values.ts has it.
+  const WITH_PORTS = /^\s*\{\s*"\$domicileValue"\s*:\s*\[\s*"message"/;
   const relay = (name, port) => {
     ports.set(name, port);
-    port.onmessage = (event) => {
-      native.portPost(name, toWire(event.data) ?? 'null');
+    port.onmessage = ({ data, ports: sent }) => {
+      const json = toWire(data, sent) ?? 'null';
+      native.portPost(
+          name,
+          sent.length === 0
+              ? json
+              : `{"${VALUE}":["message",[${json},` +
+                `${JSON.stringify(give(sent))}]]}`);
     };
     port.addEventListener('close', () => {
       if (ports.get(name) === port) {
@@ -414,32 +454,44 @@ constexpr char kBootstrap[] = R"JS(
           native.sendSync(channelOf(channel), argsToWire(args)));
     },
     postMessage(channel, message, transfer = []) {
-      const names = [];
       for (const port of transfer) {
         if (!(port instanceof MessagePort)) {
           throw new TypeError('ipcRenderer.postMessage transfers only ' +
                               'MessagePorts');
         }
       }
-      for (const port of transfer) {
-        const name = `r${nextPort++}`;
-        relay(name, port);
-        names.push(name);
-      }
+      const names = give([...transfer]);
       native.post(String(channel), toWire(message) ?? 'null', names);
     },
     sendToHost: unsupported('ipcRenderer.sendToHost'),
   });
+  const checkIsolated = () => {
+    if (!contextIsolated) {
+      throw new Error('contextBridge API can only be used when ' +
+                      'contextIsolation is enabled');
+    }
+  };
   const contextBridge = {
     exposeInMainWorld(key, api) {
-      if (!contextIsolated) {
-        throw new Error('contextBridge API can only be used when ' +
-                        'contextIsolation is enabled');
-      }
+      checkIsolated();
       native.expose(String(key), api);
     },
     exposeInIsolatedWorld: unsupported('contextBridge.exposeInIsolatedWorld'),
-    executeInMainWorld: unsupported('contextBridge.executeInMainWorld'),
+    // Runs `func`'s own text in the page's world, on copies of `args`, and
+    // answers with a copy of what it gives.
+    executeInMainWorld({ func, args = [] }) {
+      checkIsolated();
+      if (typeof func !== 'function') {
+        throw new TypeError(
+            "contextBridge.executeInMainWorld's func must be a function");
+      }
+      if (!Array.isArray(args)) {
+        throw new TypeError(
+            "contextBridge.executeInMainWorld's args must be an array");
+      }
+      return native.functionOfPage(
+          `(${Function.prototype.toString.call(func)})`)(...args);
+    },
   };
   // Runs `scripts` in Electron's world `world`, answering with what the last
   // gives, on `callback` too when the app passed one.
@@ -1063,24 +1115,10 @@ constexpr char kBootstrap[] = R"JS(
     setFdLimit: unsupported('process.setFdLimit'),
     takeHeapSnapshot: unsupported('process.takeHeapSnapshot'),
   });
-  const module = { exports: {} };
-  if (preload !== null) {
-    try {
-      preload.call(globalThis, require, process, module, module.exports,
-                   globalThis, setImmediate, clearImmediate, Bytes);
-    } catch (error) {
-      preloadFailed(error);
-      report(error);
-    }
-  }
-  // Electron says loaded once its preloads ran, and document-start as the
-  // document starts, which is when this runs.
-  process.emit('loaded');
-  process.emit('document-start');
   const emit = (channel, event, args) => {
     ipcRenderer.emit(channel, event, ...args);
   };
-  return {
+  const calls = {
     electron,
     // For Node's require of the preload, which runs it after this.
     preloadFailed,
@@ -1093,17 +1131,20 @@ constexpr char kBootstrap[] = R"JS(
            fromWire(json));
     },
     deliverPost(channel, json, joined) {
-      const names = joined === '' ? [] : joined.split(',');
-      const given = names.map((name) => {
-        const pipe = new MessageChannel();
-        relay(name, pipe.port1);
-        return pipe.port2;
-      });
+      const given = take(joined === '' ? [] : joined.split(','));
       emit(channel, { sender: ipcRenderer, senderId: 0, ports: given },
            [fromWire(json)]);
     },
     toPort(name, json) {
-      ports.get(name)?.postMessage(fromWire(json));
+      const port = ports.get(name);
+      if (!port) return;
+      if (WITH_PORTS.test(json)) {
+        const [, [data, names]] = JSON.parse(json)[VALUE];
+        const given = take(names);
+        port.postMessage(fromWire(JSON.stringify(data), given), given);
+      } else {
+        port.postMessage(fromWire(json));
+      }
     },
     closePort(name) {
       const port = ports.get(name);
@@ -1123,6 +1164,23 @@ constexpr char kBootstrap[] = R"JS(
       }
     },
   };
+  // Before the preload, whose first scripts are answered while it runs.
+  native.ready(calls);
+  const module = { exports: {} };
+  if (preload !== null) {
+    try {
+      preload.call(globalThis, require, process, module, module.exports,
+                   globalThis, setImmediate, clearImmediate, Bytes);
+    } catch (error) {
+      preloadFailed(error);
+      report(error);
+    }
+  }
+  // Electron says loaded once its preloads ran, and document-start as the
+  // document starts, which is when this runs.
+  process.emit('loaded');
+  process.emit('document-start');
+  return calls;
 })
 )JS";
 
@@ -1137,6 +1195,16 @@ std::string Wrapped(const std::string& source) {
 
 v8::Isolate* IsolateOf(blink::WebLocalFrame& frame) {
   return frame.GetAgentGroupScheduler()->Isolate();
+}
+
+// `done` for a caller that wants only what the scripts gave.
+base::OnceCallback<void(std::optional<base::Value>, base::TimeTicks)>
+ResultOnly(base::OnceCallback<void(std::optional<base::Value>)> done) {
+  return base::BindOnce(
+      [](base::OnceCallback<void(std::optional<base::Value>)> done,
+         std::optional<base::Value> result,
+         base::TimeTicks) { std::move(done).Run(std::move(result)); },
+      std::move(done));
 }
 
 }  // namespace
@@ -1290,7 +1358,8 @@ void ElectronPreload::ExecuteJavaScript(const std::string& code,
   // no result then, rather than waiting forever.
   const blink::WebScriptSource source(blink::WebString::FromUtf8(code));
   RunScripts(kElectronMainWorldNumber, base::span_from_ref(source),
-             user_gesture, std::move(callback));
+             user_gesture, blink::mojom::EvaluationTiming::kAsynchronous,
+             ResultOnly(std::move(callback)));
 }
 
 void ElectronPreload::InsertCSS(const std::string& css,
@@ -1318,28 +1387,26 @@ void ElectronPreload::ExecuteJavaScriptInWorld(
                          GURL(script->url));
   }
   // As ExecuteJavaScript, in the world the app numbered.
-  RunScripts(world, sources, user_gesture, std::move(callback));
+  RunScripts(world, sources, user_gesture,
+             blink::mojom::EvaluationTiming::kAsynchronous,
+             ResultOnly(std::move(callback)));
 }
 
 void ElectronPreload::RunScripts(
     int32_t world,
     base::span<const blink::WebScriptSource> sources,
     bool user_gesture,
-    base::OnceCallback<void(std::optional<base::Value>)> done) {
+    blink::mojom::EvaluationTiming timing,
+    ScriptsDone done) {
   render_frame()->GetWebFrame()->RequestExecuteScript(
       BlinkWorldOf(world), sources,
       user_gesture ? blink::mojom::UserActivationOption::kActivate
                    : blink::mojom::UserActivationOption::kDoNotActivate,
-      blink::mojom::EvaluationTiming::kAsynchronous,
-      blink::mojom::LoadEventBlockingOption::kDoNotBlock,
-      base::BindOnce(
-          [](base::OnceCallback<void(std::optional<base::Value>)> done,
-             std::optional<base::Value> result,
-             base::TimeTicks) { std::move(done).Run(std::move(result)); },
-          mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-              std::move(done), std::optional<base::Value>())),
+      timing, blink::mojom::LoadEventBlockingOption::kDoNotBlock,
+      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+          std::move(done), std::optional<base::Value>(), base::TimeTicks()),
       blink::BackForwardCacheAware::kAllow,
-      blink::mojom::WantResultOption::kWantResult,
+      blink::mojom::WantResultOption::kWantResultUndefinedIsNone,
       blink::mojom::PromiseResultOption::kAwait, blink::WebString());
 }
 
@@ -1412,11 +1479,13 @@ bool ElectronPreload::Run(ToRun to_run) {
   add("send", &ElectronPreload::Send);
   add("invoke", &ElectronPreload::Invoke);
   add("expose", &ElectronPreload::Expose);
+  add("functionOfPage", &ElectronPreload::FunctionOfPage);
   add("sendSync", &ElectronPreload::SendSync);
   add("post", &ElectronPreload::Post);
   add("portPost", &ElectronPreload::PortPost);
   add("portClose", &ElectronPreload::PortClose);
   add("preloadFailed", &ElectronPreload::PreloadFailed);
+  add("ready", &ElectronPreload::Ready);
   add("insertCSS", &ElectronPreload::InsertCss);
   add("removeInsertedCSS", &ElectronPreload::RemoveInsertedCss);
   add("deviceScale", &ElectronPreload::DeviceScale);
@@ -1473,16 +1542,6 @@ bool ElectronPreload::Run(ToRun to_run) {
     return true;
   }
   v8::Local<v8::Object> calls = made.As<v8::Object>();
-  // The bootstrap is ours, so a call missing from it is the engine's bug.
-  for (const char* name : {"deliver", "deliverPost", "toPort", "closePort",
-                           "settle", "documentEnd", "preloadFailed"}) {
-    v8::Local<v8::Value> call;
-    CHECK(
-        calls->Get(world, gin::StringToSymbol(isolate, name)).ToLocal(&call) &&
-        call->IsFunction())
-        << "domicile: the Electron preload's bootstrap has no " << name;
-  }
-  bootstrap_.Reset(isolate, calls);
   if (to_run.node) {
     v8::Local<v8::Value> electron;
     CHECK(calls->Get(world, gin::StringToSymbol(isolate, "electron"))
@@ -1540,7 +1599,19 @@ void ElectronPreload::Answered(uint64_t document,
 
 void ElectronPreload::ScriptsRan(uint64_t document,
                                  double id,
-                                 std::optional<base::Value> result) {
+                                 std::optional<base::Value> result,
+                                 base::TimeTicks started) {
+  if (started.is_null()) {
+    // As a task: a document that goes answers its scripts as it is torn down,
+    // when none may run.
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE,
+        base::BindOnce(&ElectronPreload::Answered, weak_factory_.GetWeakPtr(),
+                       document, id, false,
+                       "the page went before the script gave anything"));
+    return;
+  }
+  // At once, so what the preload awaits runs before the page's own scripts.
   std::optional<std::string> json;
   if (result.has_value()) {
     // Undefined comes as a none value, which JSON writes as null.
@@ -1688,6 +1759,27 @@ void ElectronPreload::PreloadFailed(
 }
 
 // static
+void ElectronPreload::Ready(const v8::FunctionCallbackInfo<v8::Value>& info) {
+  v8::Isolate* isolate = info.GetIsolate();
+  // The bootstrap is ours, so a call missing from it is the engine's bug.
+  CHECK(info[0]->IsObject());
+  v8::Local<v8::Object> calls = info[0].As<v8::Object>();
+  for (const char* name : {"deliver", "deliverPost", "toPort", "closePort",
+                           "settle", "documentEnd", "preloadFailed"}) {
+    v8::Local<v8::Value> call;
+    CHECK(calls
+              ->Get(isolate->GetCurrentContext(),
+                    gin::StringToSymbol(isolate, name))
+              .ToLocal(&call) &&
+          call->IsFunction())
+        << "domicile: the Electron preload's bootstrap has no " << name;
+  }
+  if (ElectronPreload* self = Of(isolate)) {
+    self->bootstrap_.Reset(isolate, calls);
+  }
+}
+
+// static
 void ElectronPreload::InsertCss(
     const v8::FunctionCallbackInfo<v8::Value>& info) {
   v8::Isolate* isolate = info.GetIsolate();
@@ -1784,13 +1876,12 @@ void ElectronPreload::RunPreloadScripts(
   for (size_t i = 0; i < codes.size(); ++i) {
     sources.emplace_back(blink::WebString::FromUtf8(codes[i]), GURL(urls[i]));
   }
+  // At once, as Electron does. A script may end the frame, `self` with it.
   self->RunScripts(
       world, sources, info[4].As<v8::Boolean>()->Value(),
-      // As a task: a document that goes answers its scripts as it is torn
-      // down, when none may run.
-      base::BindPostTaskToCurrentDefault(base::BindOnce(
-          &ElectronPreload::ScriptsRan, self->weak_factory_.GetWeakPtr(),
-          self->document_, id)));
+      blink::mojom::EvaluationTiming::kSynchronous,
+      base::BindOnce(&ElectronPreload::ScriptsRan,
+                     self->weak_factory_.GetWeakPtr(), self->document_, id));
 }
 
 // static
@@ -1860,6 +1951,28 @@ void ElectronPreload::Expose(const v8::FunctionCallbackInfo<v8::Value>& info) {
       self->render_frame()->GetWebFrame()->MainWorldScriptContext();
   // On failure the exception is pending, for the preload to see.
   std::ignore = ExposeAcrossWorlds(isolate, world, page, key, info[1]);
+}
+
+// static
+void ElectronPreload::FunctionOfPage(
+    const v8::FunctionCallbackInfo<v8::Value>& info) {
+  v8::Isolate* isolate = info.GetIsolate();
+  ElectronPreload* self = Of(isolate);
+  std::string source;
+  CHECK(gin::ConvertFromV8(isolate, info[0], &source));
+  if (self == nullptr) {
+    isolate->ThrowException(v8::Exception::Error(gin::StringToV8(
+        isolate, "this window's page is gone, so no function runs in it")));
+    return;
+  }
+  v8::Local<v8::Context> world = isolate->GetCurrentContext();
+  v8::Local<v8::Context> page =
+      self->render_frame()->GetWebFrame()->MainWorldScriptContext();
+  // On failure the exception is pending, for the preload to see.
+  v8::Local<v8::Function> function;
+  if (FunctionOfWorld(isolate, world, page, source).ToLocal(&function)) {
+    info.GetReturnValue().Set(function);
+  }
 }
 
 }  // namespace domicile

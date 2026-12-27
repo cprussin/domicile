@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -42,6 +43,7 @@
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/global_routing_id.h"
 #include "content/public/browser/navigation_handle.h"
+#include "content/public/browser/network_service_instance.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/web_contents.h"
@@ -85,6 +87,7 @@
 #include "services/network/public/mojom/url_loader_factory.mojom.h"
 #include "services/network/public/mojom/url_response_head.mojom.h"
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
+#include "third_party/blink/public/mojom/loader/resource_load_info.mojom-shared.h"
 #include "url/gurl.h"
 #include "url/origin.h"
 
@@ -118,6 +121,9 @@ constexpr net::NetworkTrafficAnnotationTag kTrafficAnnotation =
 // `! Expires:` says nothing, and how often that is checked.
 constexpr base::TimeDelta kKeepFor = base::Days(1);
 constexpr base::TimeDelta kCheckEvery = base::Hours(1);
+
+// How soon a list with no copy to block with is first tried again.
+constexpr base::TimeDelta kRetryUnkeptAfter = base::Minutes(1);
 // The most `DownloadToString` takes (5 MB): it CHECKs the bound. EasyList,
 // EasyPrivacy and uBlock Origin's filters are each 1 to 2 MB. A larger list
 // fails its fetch, which `Fetched` logs.
@@ -200,7 +206,8 @@ AdBlocking::AdBlocking()
     // compositor's `browser_profiles` name, and its shell can load a page
     // before they arrive: that page's requests wait for them.
     : ready_(!base::CommandLine::ForCurrentProcess()->HasSwitch(
-          kDomicileControlSocketSwitch)) {
+          kDomicileControlSocketSwitch)),
+      retry_after_(kRetryUnkeptAfter) {
   base::FilePath user_data;
   CHECK(base::PathService::Get(chrome::DIR_USER_DATA, &user_data));
   kept_dir_ = user_data.AppendASCII("domicile-block-lists");
@@ -263,6 +270,9 @@ void AdBlocking::Configure(std::vector<std::string> lists,
     refresh_.Start(FROM_HERE, kCheckEvery,
                    base::BindRepeating(&AdBlocking::FetchStale,
                                        base::Unretained(this)));
+    // Leaky, as this is never destroyed.
+    content::GetNetworkConnectionTracker()->AddLeakyNetworkConnectionObserver(
+        this);
   }
 }
 
@@ -502,6 +512,28 @@ void AdBlocking::FetchStale() {
   }
 }
 
+void AdBlocking::OnConnectionChanged(
+    net::NetworkChangeNotifier::ConnectionType type) {
+  // A desktop starts before its network does.
+  if (type != net::NetworkChangeNotifier::CONNECTION_NONE) {
+    retry_.Stop();
+    retry_after_ = kRetryUnkeptAfter;
+    FetchStale();
+  }
+}
+
+void AdBlocking::FetchFailed(const std::string& list) {
+  // With no network, OnConnectionChanged fetches it once there is one.
+  if (Names(list) && !kept_.contains(list) && !retry_.IsRunning() &&
+      !content::GetNetworkConnectionTracker()->IsOffline()) {
+    // Unretained: this is never destroyed.
+    retry_.Start(FROM_HERE, retry_after_,
+                 base::BindOnce(&AdBlocking::FetchStale,
+                                base::Unretained(this)));
+    retry_after_ = std::min(retry_after_ * 2, kCheckEvery);
+  }
+}
+
 void AdBlocking::StartFetch(const GURL& url, FetchDone done) {
   auto request = std::make_unique<network::ResourceRequest>();
   request->url = url;
@@ -528,6 +560,7 @@ void AdBlocking::Fetched(const std::string& list,
     LOG(WARNING) << "domicile: block list " << list << " could not be fetched ("
                  << net::ErrorToShortString(loader->NetError())
                  << "); trying again within " << kCheckEvery;
+    FetchFailed(list);
     return;
   }
   if (list == scriptlets_ && !MatchesPin(*body, scriptlets_pin_)) {
@@ -608,6 +641,7 @@ void AdBlocking::Included(const std::string& list) {
                  << " is not updated, as a list it includes could not be "
                     "fetched; trying again within "
                  << kCheckEvery;
+    FetchFailed(list);
     return;
   }
   if (!Names(list)) {
@@ -665,11 +699,18 @@ struct CheckedIn {
   bool cookie_banners = false;
 };
 
+// The committed address of the page `frame` is in. That is the frame's own top
+// document, not its window's: a page runs `pagehide`, where many send their
+// last beacon, after the window shows the page that replaced it. A <webview>'s
+// embedder is the shell, which GetOutermostMainFrame doesn't reach.
+const GURL& PageOfFrame(content::RenderFrameHost& frame) {
+  return frame.GetOutermostMainFrame()->GetLastCommittedURL();
+}
+
 // What `request`, from the frame `frame_id`, is checked in: nothing when it
 // is not checked, as when no blocker is up, the page is not a website's or
 // its mode is Off. A frame tree's own navigation (kDocument) is checked in
-// the mode of the page it goes to; any other request in the committed
-// page's.
+// the mode of the page it goes to; any other request in its frame's page's.
 std::optional<CheckedIn> CheckedInFor(content::GlobalRenderFrameHostId frame_id,
                                       const network::ResourceRequest& request) {
   if (AdBlocking::Get().blocker() == nullptr ||
@@ -684,11 +725,7 @@ std::optional<CheckedIn> CheckedInFor(content::GlobalRenderFrameHostId frame_id,
       content::WebContents::FromRenderFrameHost(frame);
   const bool navigation =
       request.destination == network::mojom::RequestDestination::kDocument;
-  // The page is the guest's own top document: a <webview>'s embedder is the
-  // shell, not the site.
-  const GURL page =
-      navigation ? request.url
-                 : contents->GetPrimaryMainFrame()->GetLastCommittedURL();
+  const GURL page = navigation ? request.url : PageOfFrame(*frame);
   // Checked when its loader starts, as an app may take a window over later.
   if (ElectronPage::SessionOf(*contents)) {
     // An app's page is in no profile, so has no mode of its own.
@@ -702,10 +739,9 @@ std::optional<CheckedIn> CheckedInFor(content::GlobalRenderFrameHostId frame_id,
   const PagePrivacy& privacy = *PagePrivacy::FromWebContents(contents);
   CheckedIn checked = {
       .page = page,
-      .mode = navigation ? privacy.ModeFor(page) : privacy.mode(),
+      .mode = privacy.ModeFor(page),
       .cookie_banners =
-          navigation ? privacy.IsOnFor(PageProtection::kHideCookieBanners, page)
-                     : privacy.IsOn(PageProtection::kHideCookieBanners)};
+          privacy.IsOnFor(PageProtection::kHideCookieBanners, page)};
   if (!checked.page.SchemeIsHTTPOrHTTPS() ||
       checked.mode == AdBlockingMode::kOff) {
     return std::nullopt;
@@ -729,10 +765,16 @@ bool MayBeChecked(content::GlobalRenderFrameHostId frame_id,
   const GURL page =
       request.destination == network::mojom::RequestDestination::kDocument
           ? request.url
-          : content::WebContents::FromRenderFrameHost(frame)
-                ->GetPrimaryMainFrame()
-                ->GetLastCommittedURL();
+          : PageOfFrame(*frame);
   return page.SchemeIsHTTPOrHTTPS();
+}
+
+// `request`'s type, as filter options name it.
+std::string_view TypeOf(const network::ResourceRequest& request) {
+  return AdBlockRequestType(
+      request.destination,
+      request.resource_type ==
+          static_cast<int>(blink::mojom::ResourceType::kPing));
 }
 
 bool IsDocument(const network::ResourceRequest& request) {
@@ -862,8 +904,8 @@ class AdBlockingLoader final : public network::mojom::URLLoader,
     if (blocker != nullptr && IsDocument(request_) && head->headers) {
       const std::string directives =
           blocker->CspDirectives(request_.url, PageOf(request_),
-                                 AdBlockRequestType(request_.destination),
-                                 request_.method, checked_.cookie_banners);
+                                 TypeOf(request_), request_.method,
+                                 checked_.cookie_banners);
       if (!directives.empty()) {
         VLOG(1) << "domicile: ad blocking: adding the policy " << directives
                 << " to " << request_.url.possibly_invalid_spec();
@@ -926,7 +968,7 @@ class AdBlockingLoader final : public network::mojom::URLLoader,
         !(request.url.SchemeIsHTTPOrHTTPS() || request.url.SchemeIsWSOrWSS())) {
       return {};
     }
-    const std::string_view type = AdBlockRequestType(request.destination);
+    const std::string_view type = TypeOf(request);
     AdBlocker::Decision decision = blocker->Decide(
         request.url, checked_.page, type, request.method,
         checked_.mode == AdBlockingMode::kStrict, checked_.cookie_banners);
@@ -1079,15 +1121,19 @@ class AdBlockingLoader final : public network::mojom::URLLoader,
   }
 
   void Fail(int error) {
+    network::URLLoaderCompletionStatus status(error);
     if (error == net::ERR_BLOCKED_BY_CLIENT) {
       Counted();
+      status.should_collapse_initiator =
+          CollapsesWhenBlocked(request_.destination);
     }
-    client_->OnComplete(network::URLLoaderCompletionStatus(error));
+    client_->OnComplete(status);
     Done();
   }
 
-  // One more blocked on the page, for its shell's count. An Electron app's
-  // page has no shield to count for.
+  // One more blocked on the page, for its shell's count, which a page the
+  // window left is no part of. An Electron app's page has no shield to count
+  // for.
   void Counted() {
     content::RenderFrameHost* frame = content::RenderFrameHost::FromID(frame_);
     if (frame == nullptr) {
@@ -1095,7 +1141,8 @@ class AdBlockingLoader final : public network::mojom::URLLoader,
     }
     content::WebContents* contents =
         content::WebContents::FromRenderFrameHost(frame);
-    if (ElectronPage::SessionOf(*contents)) {
+    if (ElectronPage::SessionOf(*contents) ||
+        frame->GetOutermostMainFrame() != contents->GetPrimaryMainFrame()) {
       return;
     }
     PagePrivacy::CreateForWebContents(contents);

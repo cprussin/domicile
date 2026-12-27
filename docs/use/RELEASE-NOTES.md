@@ -206,12 +206,16 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Editors that ask before they close, such as draw.io, get their answer, so closing one no longer loses your work.
 - More apps open, such as VSCodium, Signal, Joplin, Teams for Linux, Zulip, Wire, Session, WebCord, Headlamp, WebTorrent and r2modman.
 - Signal, Joplin, Ente, Legcord and other popular apps open on their first run, without a restart of the desktop.
-- Known problem: Obsidian opens an empty window. A fix comes in the next release.
+- Obsidian, AFFiNE, Rambox and OpenCode open.
 - More apps open, such as Joplin, Teams for Linux, Zulip, Wire, Session, WebCord and Headlamp.
 - Pages some older apps build themselves show as pages, with their accents, instead of as their source.
 - After a download from Claude, the next Save dialog opens in the folder you last saved to.
 - Claude no longer shows "This page crashed" over its window about a minute after it opens.
 - Claude still fits its window when you resize it more than a minute after it opens.
+- VS Code and VSCodium show their Markdown preview and their extensions' panels. Restart the desktop once after you first open VS Code.
+- Apps that show a site from the web and talk to a server on your computer, such as Stremio Enhanced, reach it.
+- An app's background workers run in more apps, such as those that ship packed in one file.
+- An app hears why one of its pages stopped, such as running out of memory, and `domicile logs` says so too.
 
 #### Browser
 
@@ -253,6 +257,30 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - IP addresses, such as `192.168.1.1`, open from the launcher and the address bar.
 - A window another page opens shows `about:blank` in its address bar until its own page loads.
 - A "Sign in with" popup, or another window a page opens, no longer crashes the browser when it is dark or goes fullscreen right away. [#4250](https://github.com/cprussin/domicile/issues/4250)
+- A site's Open and Save pickers start in your home folder, not the one above it.
+- Fill in a login on sites that build their sign-in form from web components.
+- Filling in a login on a page that asks only for your password no longer types your username in the site's search box.
+- An agent that copies a link from a page's menu leaves your clipboard alone.
+- Switching off, removing or reloading an extension closes its windows, which stayed open and did nothing.
+- Extensions that block pop-ups or group tabs by where they came from hear which page opened a window.
+- A link to a file on a site that opens in another browser profile no longer blanks the page you were on. The page loads again once the download starts.
+- A site whose best icon is missing or broken shows its next best one instead of none.
+- A web call shows the right zoom for a browser window you share zoomed.
+- After the desktop recovers from a crash, sites know their old notifications are gone.
+- History keeps the pages from the last seconds before you log out or shut down.
+- Websites take a file or text you drop on them even if you stop moving first.
+- Picking an address from the suggestions of an email field that takes several adds it, instead of replacing the ones there.
+- An extension that closes tabs no longer hangs when there are none to close.
+- An extension allowed in private windows can close the ones it opened, and open its popup over a private page.
+- Extensions that follow which window you are in, such as time trackers, hear you change windows.
+- Extensions that list your tabs show each page's icon and which are playing sound as they change.
+- Trackers a page reports to in the background, as you click or leave, are blocked as the lists say.
+- What a site sends as you leave it follows that site's ad blocking setting, not the next site's.
+- Ads are blocked as soon as a new computer gets online. If you joined Wi-Fi after you logged in, blocking could stay off for an hour.
+- A blocked ad's picture or frame no longer leaves an empty box on the page.
+- A site you give a browser profile in your configuration opens there even if you write it with capitals (`GitHub.com`) or accents (`example.com/café`).
+- A floating video shows the right time after you unlock, instead of the time it was locked at.
+- A site you let see your monitors no longer counts the one it is on twice, so "present on another screen" is offered only when there is another.
 
 #### Windows
 
@@ -506,6 +534,11 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Right-clicking a tray icon whose app names a menu it doesn't have, such as Steam under Wine, opens the app's own menu instead of "Menu unavailable".
 - With Input Leap or Deskflow, what you type while the pointer is on the other computer goes there, instead of into the window here.
 - After the shell reloads or the browser restarts, a game holds the pointer again, the window under the pointer gets its own cursor back, and a mouse button you held doesn't stay down.
+- The desktop goes on working while the screens sleep, so `domicile` commands are still answered then. [Locking and sleep](LOCK-AND-IDLE.md)
+- Adaptive sync stays on after the computer sleeps while you are on another console.
+- A Playwright script driving your browser windows can copy and paste.
+- A page an agent worked in knows it is out of focus once the agent leaves, so a chat no longer marks new messages read.
+- A search you were typing in the launcher as the desktop recovered from a crash still finds files.
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl) & [yanbab](https://github.com/yanbab)
 

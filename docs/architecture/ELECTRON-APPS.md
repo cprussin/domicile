@@ -295,7 +295,7 @@ names it to apps in `DOMICILE_ELECTRON_SOCK`.
     An app that closes to its tray, as Slack and Element do, prevents it and
     hides the window.
   - **Page state:** the engine sends `page_state {window, entries, index,
-    loading, focused, pid, crashed, process_id, routing_id, frame_token,
+    loading, focused, pid, gone, process_id, routing_id, frame_token,
     waiting}` whenever any of it changes
     (`ElectronPage::ReportState`). The host answers `navigationHistory` (and
     `canGoBack` and the rest), `isLoading`, `isFocused`, `isCrashed`,
@@ -303,7 +303,8 @@ names it to apps in `DOMICILE_ELECTRON_SOCK`.
     frame's ids, `BrowserWindow.getFocusedWindow` and
     `webContents.getFocusedWebContents` from it, and emits
     `did-start-loading`, `did-stop-loading`, `focus`, `blur` and
-    `render-process-gone`. `goBack`, `goForward` and `goToIndex` send
+    `render-process-gone`, with `gone`'s `{reason, exit_code}`, on the app
+    and the page. `goBack`, `goForward` and `goToIndex` send
     `go_to_index {window, index}` for an index the history has;
     `navigationHistory.clear` sends `clear_history {window}` and
     `removeEntryAtIndex` sends `remove_history_entry {window, index}` for an
@@ -568,6 +569,8 @@ The host carries out the webContents members that act on the page with
   objects, arrays, dates, errors and bytes are copied, functions and promises
   are wrapped so they run and settle in their own world
   ([`context_bridge.h`](../../platform/core/engine/src/components/domicile/renderer/context_bridge.h)).
+  `executeInMainWorld` runs a function's own text in the page, on copies of its
+  arguments.
 - **IPC** runs page ─▶ engine ─▶ Electron socket ─▶ host and back: `send`,
   `invoke`/`handle`, `postMessage` with ports, and `sendSync`. `sendSync`
   blocks only the calling page, on a sync Mojo call that the browser process
@@ -588,6 +591,9 @@ The host carries out the webContents members that act on the page with
   channel away (VSCodium gives one to its extension host and the other to
   its window), the host relays between the two. What a port's other end
   sent before it went follows the message that names the port there.
+  A port sent through a port, as AFFiNE's window sends its worker one, is
+  relayed the same way: the message carries the names of the ports sent with
+  it, and marks where its data holds them.
 
 ### `<webview>`
 
@@ -611,6 +617,12 @@ the host with no part of the engine's own.
   and `webPreferences.partition` name one, `persist:` keeps it on disk as in
   Electron, and none reaches another app's storage or the profile's.
   `open_window` names the window's session.
+  As the app goes, those it used end: one in memory loses all it holds, and
+  one on disk its session cookies.
+- **`webRequest`'s `details.frame`** is the frame that asked, which the engine
+  names with each event: the page's main frame, or a stand-in for another,
+  so an app can keep what it adds to its own page's requests from an
+  embedded one's.
 - **`protocol.handle`** (and the older `register*Protocol`) sends a session's
   requests for a scheme to the app: `handle_protocol` names the session and
   scheme, the engine sends each request as `protocol_request`, and the app
@@ -623,9 +635,11 @@ the host with no part of the engine's own.
   most about 1 MiB ahead) and stops when the page leaves
   (`protocol_canceled`), ending the answer with `protocol_end` all the same.
   A page from a file reads the app's other files and any origin's answers,
-  and starts workers from them, as Electron lets it. A window with
+  and starts workers from them, as Electron lets it. A worker loads what its
+  page does: any worker the app's own schemes, and only a `file:` page's
+  worker files (patch 0427). A window with
   `webSecurity: false` (`open_window`'s `web_security`) does so from any
-  address (patch 0399).
+  address (patch 0399), and passes Local Network Access.
   A window opens a URL in a scheme its session handles; content keeps other
   schemes out of guests.
 - **`loadFile`** is a `file:` URL that the host's own `file:` handler serves,
@@ -654,9 +668,11 @@ the host with no part of the engine's own.
   for the privileges, two apps' copies of a scheme getting what either asked
   for ([`electron_schemes.rs`](../../platform/core/launch/src/electron_schemes.rs)).
   The browser hands the switch to every child process. `standard`,
-  `secure`, `bypassCSP`, `corsEnabled` and `supportFetchAPI` are granted;
-  `stream`, `codeCache` and `allowServiceWorkers` are not yet, and don't
-  hold an app back. A scheme the engine keeps for itself is refused without
+  `secure`, `bypassCSP`, `corsEnabled`, `supportFetchAPI` and
+  `allowServiceWorkers` are granted; `stream` and `codeCache` are not yet, and
+  don't hold an app back. Nor does `allowServiceWorkers`, which the engine
+  grants from its next start. The browser fetches a service worker's script
+  from the app each time (patch 0428). A scheme the engine keeps for itself is refused without
   being kept ([`electron_schemes.h`](../../platform/core/engine/src/components/domicile/common/electron_schemes.h)).
   Local Network Access classes a page in one as loopback, as it does the
   shell: the app is installed on this machine, not a site. Left public, every
@@ -668,8 +684,8 @@ the host with no part of the engine's own.
 - **A streamed body** has no back-pressure: what the page has not read waits
   in the browser process, and past 1 GiB the load fails.
 - **Not yet:** a handler's redirect (the load fails loudly), a request body
-  that is a file, a stream or over 256 MB, and requests from an Electron
-  page's workers, which go to the network.
+  that is a file, a stream or over 256 MB, and a service worker in a `file:`
+  page.
 - **`session.webRequest`**: `web_request_listen` names the events a
   session has listeners for. Each of its pages' network requests then meets
   them in Electron's order. `onBeforeRequest` may cancel or redirect,

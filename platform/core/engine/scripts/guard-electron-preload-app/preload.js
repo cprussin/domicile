@@ -48,6 +48,11 @@
     argv: process.argv.includes("--guard-argument=1"),
     crash: crashReporter.getParameters().guard,
     electron: process.versions.electron,
+    // In the page's world, on a copy of its argument.
+    executed: contextBridge.executeInMainWorld({
+      args: [{ n: 1 }],
+      func: ({ n }) => `${n + 1} ${typeof window.secret} ${typeof require}`,
+    }),
     kinds:
       echoed.at instanceof Date &&
       echoed.at.getTime() === 5 &&
@@ -88,6 +93,7 @@
     ask: (n) => ipcRenderer.invoke("double", n),
     askNow: (n) => ipcRenderer.sendSync("triple", n),
     blob: () => new Blob(["crossed"]),
+    body: () => document.body,
     emitted,
     heard: () => [...heard],
     onPing: (callback) =>
@@ -98,10 +104,19 @@
     unstyle: () => webFrame.removeInsertedCSS(styled),
   });
 
-  // A port the app hands over: each number on it comes back one more.
+  // A port the app hands over: each number on it comes back one more, and a
+  // port sent through it goes back through it, still what the data holds.
   ipcRenderer.on("port", (event) => {
     const [port] = event.ports;
-    port.onmessage = (message) => port.postMessage(message.data + 1);
+    port.onmessage = ({ data, ports: [through] }) => {
+      if (through === undefined) {
+        port.postMessage(data + 1);
+      } else {
+        port.postMessage({ back: data.port, same: data.port === through }, [
+          through,
+        ]);
+      }
+    };
   });
 
   // A port handed to the app: each number on it comes back ten times over.
@@ -118,4 +133,13 @@
     );
   });
   ipcRenderer.send("bytes", new Uint8Array([1, 2, 255]));
+
+  // Chained executeJavaScript calls run before the page's inline script, as
+  // Vesktop needs: Discord deletes window.localStorage as it starts.
+  void (async () => {
+    await webFrame.executeJavaScript("window.earlyFirst = true");
+    await webFrame.executeJavaScript(
+      "window.earlySecond = window.earlyFirst === true",
+    );
+  })();
 }

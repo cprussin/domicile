@@ -19,8 +19,14 @@
 namespace domicile {
 
 // adblock-rust's name for a request's type, as filter options such as
-// `$script` and `$image` name it, from what the request fetches.
-std::string_view AdBlockRequestType(network::mojom::RequestDestination);
+// `$script` and `$image` name it, from what the request fetches. `is_ping` for
+// sendBeacon's and an `<a ping>`'s, which have the destination of a fetch().
+std::string_view AdBlockRequestType(network::mojom::RequestDestination,
+                                    bool is_ping);
+
+// Whether an element whose blocked request fetched this leaves the page's
+// layout: a picture or a frame, as Chrome's declarativeNetRequest has it.
+bool CollapsesWhenBlocked(network::mojom::RequestDestination);
 
 // Blocks ads and trackers as Brave does, with Brave's filter engine
 // (adblock-rust) over filter lists in Adblock Plus and uBlock Origin syntax.

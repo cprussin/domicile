@@ -7,6 +7,7 @@
   const { clipboard, contextBridge, ipcRenderer, shell } = require("electron");
   const { readFile, watch } = require("node:fs");
   const { setImmediate, setTimeout } = require("node:timers");
+  const { runInNewContext } = require("node:vm");
   const { answer } = require("./helper.js");
 
   // What @electron/remote reads of Electron's own Node as it loads.
@@ -15,8 +16,12 @@
   const marked = {};
   v8Util.setHiddenValue(marked, "guard", "hidden");
 
+  // An app's page sets members on `electron`, as Obsidian sets `remote`.
+  require("electron").remote = "the app's";
+
   // What Node in this page is, for the app to check.
   ipcRenderer.send("preload", {
+    added: require("electron/renderer").remote,
     chrome: typeof process.versions.chrome,
     electron: process.versions.electron,
     // biome-ignore lint/style/noProcessEnv: the app's environment, which the guard gave the page
@@ -32,6 +37,8 @@
     node: typeof process.versions.node,
     session: globalThis.guardSession === true,
     type: process.type,
+    // A context of Node's own, which has no page to ask.
+    vm: runInNewContext("eval('6 * 7')"),
   });
 
   // The page goes on, as after any uncaught exception.
@@ -57,7 +64,7 @@
 
   // Node's module loader answers import(), not the page's.
   import("./module.mjs").then(
-    ({ here }) => ipcRenderer.send("imported", here),
+    ({ here, names }) => ipcRenderer.send("imported", { here, names }),
     (error) => ipcRenderer.send("imported", String(error)),
   );
 

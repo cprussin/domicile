@@ -60,11 +60,13 @@ bool ElectronSession::Handles(std::string_view scheme) const {
   return schemes_.contains(std::string(scheme));
 }
 
-std::vector<std::string> ElectronSession::LocalSchemes() const {
+std::vector<std::string> ElectronSession::LocalSchemes(bool reads_files) const {
   std::vector<std::string> local;
-  std::ranges::copy_if(
-      schemes_, std::back_inserter(local),
-      [](const std::string& scheme) { return !IsNetworkScheme(scheme); });
+  std::ranges::copy_if(schemes_, std::back_inserter(local),
+                       [&](const std::string& scheme) {
+                         return !IsNetworkScheme(scheme) &&
+                                (reads_files || scheme != url::kFileScheme);
+                       });
   return local;
 }
 
@@ -239,6 +241,13 @@ ElectronApp::~ElectronApp() {
   }
   for (auto& [number, answered] : std::exchange(unload_asks_, {})) {
     std::move(answered).Run(true);
+  }
+  // Last, once no window is left to use one.
+  for (const auto& [name, session] : sessions_) {
+    base::expected<WebViewPartition, std::string> partition =
+        ElectronSessionPartition(hello_->partition, name);
+    CHECK(partition.has_value()) << partition.error();
+    desk_->EndSession(*partition);
   }
 }
 
@@ -812,6 +821,8 @@ void ElectronApp::RunSessionCall(ElectronSessionCall call) {
         ElectronSessionResult(call.call, base::unexpected(partition.error())));
     return;
   }
+  // The call may be all that uses the session, which ends with the app.
+  SessionNamed(call.session);
   const int number = call.call;
   auto done = base::BindOnce(&ElectronApp::SessionCallDone,
                              weak_factory_.GetWeakPtr(), number);
@@ -1278,6 +1289,17 @@ ElectronSession& ElectronApp::SessionNamed(const std::string& name) {
   return *session;
 }
 
+base::WeakPtr<ElectronSession> ElectronApp::SessionIn(
+    const WebViewPartition& partition) const {
+  for (const auto& [name, session] : sessions_) {
+    // Sessions are made after the hello, each once its name was checked.
+    if (ElectronSessionPartition(hello_->partition, name) == partition) {
+      return session->GetWeakPtr();
+    }
+  }
+  return nullptr;
+}
+
 void ElectronApp::ListenForWebRequests(ElectronWebRequestListen listen) {
   // Checked as handle_protocol's session is.
   base::expected<WebViewPartition, std::string> partition =
@@ -1631,6 +1653,19 @@ std::optional<std::string> ElectronApp::IdOf(ElectronWindow number) {
   } else {
     return found->second.id;
   }
+}
+
+base::WeakPtr<ElectronSession> ElectronSessionServing(
+    const std::vector<base::WeakPtr<ElectronSession>>& sessions) {
+  const auto serving = std::ranges::find_if(
+      sessions, &ElectronSession::HandlesProtocols,
+      [](const base::WeakPtr<ElectronSession>& session) -> const auto& {
+        return *session;
+      });
+  if (serving != sessions.end()) {
+    return *serving;
+  }
+  return sessions.empty() ? nullptr : sessions.front();
 }
 
 }  // namespace domicile
