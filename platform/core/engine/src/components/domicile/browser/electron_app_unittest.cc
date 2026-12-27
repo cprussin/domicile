@@ -307,6 +307,10 @@ class FakeDesk final : public ElectronDesk {
     calls.push_back("clear cache in " + partition.name);
     std::move(done).Run();
   }
+  void EndSession(const WebViewPartition& partition) override {
+    calls.push_back("end session " + partition.name +
+                    (partition.persist ? "" : " in memory"));
+  }
   void RunNetworkCall(
       const WebViewPartition& partition,
       const ElectronNetworkCall& call,
@@ -629,7 +633,23 @@ TEST_F(ElectronAppTest, AnAppThatGoesClosesItsWindows) {
 
   app_.reset();
 
-  EXPECT_EQ(desk_.calls, (Lines{"close 10", "close 11"}));
+  EXPECT_EQ(desk_.calls,
+            (Lines{"close 10", "close 11", "end session electron-claude"}));
+}
+
+TEST_F(ElectronAppTest, AnAppThatGoesEndsItsSessions) {
+  Hello();
+  app_->Take(R"({"type":"open_window","window":1,"url":"https://a.test/",)"
+             R"("session":"private"})");
+  app_->Take(R"({"type":"session_call","call":1,"session":"persist:kept",)"
+             R"("method":"clear_cache"})");
+  desk_.calls.clear();
+
+  app_.reset();
+
+  EXPECT_EQ(desk_.calls,
+            (Lines{"close 10", "end session electron-claude:kept",
+                   "end session electron-claude:private in memory"}));
 }
 
 TEST_F(ElectronAppTest, AWindowsPreloadReachesTheDesk) {
@@ -827,7 +847,7 @@ TEST_F(ElectronAppTest, APagesStateReachesTheAppAndItsHistoryMoves) {
                         .focused = true,
                         .pid = 5});
   EXPECT_EQ(sent_,
-            Lines{"{\"crashed\":false,\"entries\":[{\"title\":"
+            Lines{"{\"entries\":[{\"title\":"
                   "\"A\",\"url\":\"https://a.test/\"}],\"focused\":"
                   "true,\"frame_token\":\"\",\"index\":0,"
                   "\"loading\":false,\"pid\":5,\"process_id\":0,"
@@ -1655,9 +1675,25 @@ TEST_F(ElectronAppTest, ASessionHandlesWhatTheAppHandlesThere) {
   EXPECT_TRUE(own.Handles("file"));
   EXPECT_FALSE(own.Handles("app"));
   EXPECT_FALSE(own.Handles("http"));
-  EXPECT_EQ(own.LocalSchemes(), std::vector<std::string>{"file"});
+  EXPECT_TRUE(own.HandlesProtocols());
+  EXPECT_EQ(own.LocalSchemes(/*reads_files=*/true),
+            std::vector<std::string>{"file"});
   EXPECT_FALSE(other.Handles("https"));
-  EXPECT_TRUE(other.LocalSchemes().empty());
+  EXPECT_FALSE(other.HandlesProtocols());
+  EXPECT_TRUE(other.LocalSchemes(/*reads_files=*/true).empty());
+}
+
+TEST_F(ElectronAppTest, OnlyADocumentThatReadsFilesLoadsThem) {
+  Hello();
+  app_->Take(kOpenOwn);
+  app_->Take(R"({"type":"handle_protocol","session":"","scheme":"file"})");
+  app_->Take(R"({"type":"handle_protocol","session":"","scheme":"app"})");
+
+  const ElectronSession& session = *desk_.sessions.at("10");
+  EXPECT_THAT(session.LocalSchemes(/*reads_files=*/true),
+              testing::UnorderedElementsAre("app", "file"));
+  EXPECT_THAT(session.LocalSchemes(/*reads_files=*/false),
+              testing::ElementsAre("app"));
 }
 
 TEST_F(ElectronAppTest, AFetchIsAnsweredByTheAppsResponse) {
@@ -1848,6 +1884,42 @@ TEST_F(ElectronAppTest, ASessionListensForTheEventsTheAppNames) {
   EXPECT_TRUE(own.ListensFor(ElectronWebRequestEvent::kHeadersReceived));
 }
 
+TEST_F(ElectronAppTest, ASessionIsFoundByItsStorage) {
+  Hello();
+  const auto in = [&](std::string_view session) {
+    return *ElectronSessionPartition(
+        {.name = "electron-claude", .persist = true}, session);
+  };
+  EXPECT_FALSE(app_->SessionIn(in("")));
+
+  app_->Take(kOpenOwn);
+  app_->Take(R"({"type":"web_request_listen","session":"persist:cowork",)"
+             R"("events":["before_request"]})");
+
+  EXPECT_EQ(app_->SessionIn(in("")).get(), desk_.sessions.at("10").get());
+  ASSERT_TRUE(app_->SessionIn(in("persist:cowork")));
+  EXPECT_EQ(app_->SessionIn(in("persist:cowork"))->name(), "persist:cowork");
+  // The same name in memory is another session, and one the app never named,
+  // or another app's, is none.
+  EXPECT_FALSE(app_->SessionIn(in("cowork")));
+  EXPECT_FALSE(app_->SessionIn({.name = "electron-other", .persist = true}));
+}
+
+TEST_F(ElectronAppTest, AWorkersLoadMeetsTheSessionThatHandlesSchemes) {
+  Hello();
+  app_->Take(kOpenOwn);
+  app_->Take(
+      R"({"type":"handle_protocol","session":"persist:cowork","scheme":"app"})");
+  const base::WeakPtr<ElectronSession> silent = desk_.sessions.at("10");
+  const base::WeakPtr<ElectronSession> handling =
+      app_->SessionIn(*ElectronSessionPartition(
+          {.name = "electron-claude", .persist = true}, "persist:cowork"));
+
+  EXPECT_EQ(ElectronSessionServing({silent, handling}).get(), handling.get());
+  EXPECT_EQ(ElectronSessionServing({silent}).get(), silent.get());
+  EXPECT_FALSE(ElectronSessionServing({}));
+}
+
 TEST_F(ElectronAppTest, AWaitingRequestIsAnsweredByTheApp) {
   Hello();
   app_->Take(kOpenOwn);
@@ -1861,8 +1933,9 @@ TEST_F(ElectronAppTest, AWaitingRequestIsAnsweredByTheApp) {
   app_->Take(R"({"type":"web_request_answer","ask":1,)"
              R"("redirect_url":"https://b.test/"})");
 
-  EXPECT_EQ(sent_, Lines{R"({"ask":1,"event":"before_request","id":4,)"
-                         R"("method":"GET","referrer":"",)"
+  EXPECT_EQ(sent_, Lines{R"({"ask":1,"event":"before_request",)"
+                         R"("frame":{"process":0,"routing":0},"id":4,)"
+                         R"("main_frame":false,"method":"GET","referrer":"",)"
                          R"("resource_type":"mainFrame","session":"",)"
                          R"("type":"web_request","url":"https://a.test/",)"
                          R"("window":1})"
@@ -1880,7 +1953,9 @@ TEST_F(ElectronAppTest, ARequestNoWindowMadeNamesNone) {
                                           std::nullopt,
                                           Details("https://a.test/"));
 
-  EXPECT_EQ(sent_, Lines{R"({"event":"completed","id":4,"method":"GET",)"
+  EXPECT_EQ(sent_, Lines{R"({"event":"completed",)"
+                         R"("frame":{"process":0,"routing":0},"id":4,)"
+                         R"("main_frame":false,"method":"GET",)"
                          R"("referrer":"","resource_type":"mainFrame",)"
                          R"("session":"","type":"web_request",)"
                          R"("url":"https://a.test/"})"
@@ -2622,9 +2697,9 @@ TEST_F(ElectronAppTest, AnAppThatGoesClosesTheWindowsItWasAskedAbout) {
 
   app_.reset();
 
-  EXPECT_EQ(desk_.calls, (Lines{"close 10", "destroy held popup"}));
+  EXPECT_EQ(desk_.calls, (Lines{"close 10", "destroy held popup",
+                                "end session electron-claude"}));
 }
-
 
 TEST_F(ElectronAppTest, APageRequestReachesItsWindowsPage) {
   Hello();

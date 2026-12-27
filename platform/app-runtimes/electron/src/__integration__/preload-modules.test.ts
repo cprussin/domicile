@@ -288,6 +288,37 @@ describe("a page's own scripts and files", () => {
     expect(() => getPathForFile("a.txt")).toThrow("File");
   });
 
+  it("answers a script while the preload still runs", async () => {
+    let settle: ((id: number, ok: boolean, answer: string) => void) | undefined;
+    const told: string[] = [];
+    await runBootstrap(
+      (require) => {
+        const { webFrame } = z
+          .object({
+            webFrame: z.object({
+              executeJavaScript: z.custom<(code: string) => Promise<unknown>>(
+                (value) => typeof value === "function",
+              ),
+            }),
+          })
+          .parse(require("electron"));
+        void webFrame
+          .executeJavaScript("1 + 1")
+          .then((answer) => told.push(`answered ${String(answer)}`));
+      },
+      {
+        // As the engine does: it runs the script and answers at once.
+        executeJavaScript: (id: number) => {
+          settle?.(id, true, "2");
+        },
+        ready: (calls: { settle: typeof settle }) => {
+          settle = calls.settle;
+        },
+      },
+    );
+    expect(told).toEqual(["answered 2"]);
+  });
+
   it("runs script in the page's world, and in the app's own", async () => {
     const ran: unknown[][] = [];
     const { calls, module: webFrame } = await module(
@@ -318,6 +349,30 @@ describe("a page's own scripts and files", () => {
     expect(heard).toEqual([[2, undefined]]);
     calls.settle(second, false, "The script threw");
     await expect(own).rejects.toThrow("The script threw");
+  });
+});
+
+describe("what a preload sends and gets", () => {
+  it("keeps the kinds of bytes and regular expressions a structured clone does", async () => {
+    // The app's process, answering with what it got.
+    const { electron } = await runBootstrap(null, {
+      sendSync: (_channel: unknown, args: string) => {
+        const [first] = allFromWire(JSON.parse(args) as unknown[]);
+        return JSON.stringify(toWire(first));
+      },
+    });
+    const { sendSync } = electron.ipcRenderer as {
+      sendSync: (channel: string, value: unknown) => unknown;
+    };
+    const values = [
+      new Uint8Array([1, 255]),
+      new Float32Array([1.5, -2]),
+      new Uint16Array([1, 256]).buffer,
+      new DataView(new ArrayBuffer(3), 1),
+      /no+pe/gi,
+    ];
+
+    expect(sendSync("echo", values)).toEqual(values);
   });
 });
 

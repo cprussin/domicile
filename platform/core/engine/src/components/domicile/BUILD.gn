@@ -428,6 +428,24 @@ source_set("pointer_buttons") {
   sources = [ "common/pointer_buttons.h" ]
 }
 
+# The screens getScreenDetails() lists. Header only, for :held_chords' reason.
+source_set("page_screens") {
+  sources = [ "common/page_screens.h" ]
+
+  public_deps = [
+    "//cc/domicile:display_regions",
+    "//ui/display",
+  ]
+}
+
+# Where a video in picture-in-picture is as it plays on. Header only, so Blink
+# reads it and its tests need no Blink.
+source_set("playhead") {
+  sources = [ "common/playhead.h" ]
+
+  public_deps = [ "//base" ]
+}
+
 # Which pointer move is the shell's own warp landing. Header only, for
 # :held_chords' reason.
 source_set("warp_landing") {
@@ -993,6 +1011,24 @@ source_set("favicon_bitmap") {
   ]
 }
 
+# Which of the icons a page links to try, in order. Its own target for the
+# reason :favicon_bitmap is one.
+source_set("favicon_candidates") {
+  sources = [
+    "browser/favicon_candidates.cc",
+    "browser/favicon_candidates.h",
+  ]
+
+  public_deps = [
+    "//third_party/blink/public/mojom:mojom_platform",
+    "//url",
+  ]
+  deps = [
+    "//base",
+    "//ui/gfx/geometry",
+  ]
+}
+
 source_set("web_view_guest") {
   sources = [
     "browser/page_element_picker.cc",
@@ -1017,6 +1053,7 @@ source_set("web_view_guest") {
     # Favicons as data: URLs, for the history menus.
     ":extension_tray_entry",
     ":favicon_bitmap",
+    ":favicon_candidates",
     ":file_choice",
     ":frame_edits",
     # What the shell let the page capture (CheckMediaAccessPermission).
@@ -1403,6 +1440,7 @@ source_set("page_login_agent") {
     ":login_fields",
     ":login_page",
     ":page_matches",
+    ":shadow_tree_matches",
     "//base",
     "//third_party/blink/public:blink",
     "//third_party/blink/public/common",
@@ -1547,6 +1585,18 @@ source_set("page_targets") {
   ]
 }
 
+# What a selector matches in a document and its shadow trees, in the renderer.
+source_set("shadow_tree_matches") {
+  sources = [
+    "renderer/shadow_tree_matches.cc",
+    "renderer/shadow_tree_matches.h",
+  ]
+
+  public_deps = [ "//third_party/blink/public:blink" ]
+
+  deps = [ "//ui/gfx/geometry" ]
+}
+
 # A frame's own share of them, in the renderer. See
 # renderer/page_targets_agent.h.
 source_set("page_targets_agent") {
@@ -1562,6 +1612,7 @@ source_set("page_targets_agent") {
   ]
 
   deps = [
+    ":shadow_tree_matches",
     "//base",
     "//third_party/blink/public:blink",
     "//third_party/blink/public/common",
@@ -2658,6 +2709,7 @@ source_set("unit_tests") {
     "browser/socket_peer_unittest_util.h",
     "browser/spellcheck_settings_unittest.cc",
     "browser/favicon_bitmap_unittest.cc",
+    "browser/favicon_candidates_unittest.cc",
     "browser/file_choice_unittest.cc",
     "browser/frame_sink_broker_unittest.cc",
     "browser/given_captures_unittest.cc",
@@ -2730,8 +2782,10 @@ source_set("unit_tests") {
     "common/locale_fallback_unittest.cc",
     "common/login_fields_unittest.cc",
     "common/native_gesture_sequence_unittest.cc",
+    "common/page_screens_unittest.cc",
     "common/pinch_metadata_unittest.cc",
     "common/pointer_buttons_unittest.cc",
+    "common/playhead_unittest.cc",
     "common/scroll_metadata_unittest.cc",
     "common/synced_frame_unittest.cc",
     "common/theme_unittest.cc",
@@ -2805,6 +2859,7 @@ source_set("unit_tests") {
     ":extension_settings",
     ":extension_tray_entry",
     ":favicon_bitmap",
+    ":favicon_candidates",
     ":file_choice",
     ":force_dark",
     ":host_lines",
@@ -2867,6 +2922,8 @@ source_set("unit_tests") {
     ":unfocused_web_views",
     ":waiting_bytes",
     ":pointer_buttons",
+    ":page_screens",
+    ":playhead",
     ":warp_landing",
     ":web_view_names",
     ":web_view_partition",

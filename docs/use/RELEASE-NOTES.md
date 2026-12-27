@@ -208,7 +208,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Electron apps that request a page with `agent: false`, as some do to see whether their own server has started, no longer fail.
 - More apps open, such as VSCodium, Signal, Joplin, Teams for Linux, Zulip, Wire, Session, WebCord, Headlamp, WebTorrent and r2modman.
 - Signal, Joplin, Ente, Legcord and other popular apps open on their first run, without a restart of the desktop.
-- Known problem: Obsidian opens an empty window. A fix comes in the next release.
+- Obsidian, AFFiNE, Rambox and OpenCode open.
 - More apps open, such as Joplin, Teams for Linux, Zulip, Wire, Session, WebCord and Headlamp.
 - Pages some older apps build themselves show as pages, with their accents, instead of as their source.
 - After a download from Claude, the next Save dialog opens in the folder you last saved to.
@@ -219,6 +219,10 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - KopiaUI and other Electron apps open though a script of theirs is missing, and Camunda Modeler opens.
 - Electron apps that make their own kind of window, such as Aonsoku, open.
 - An Electron app whose icon can't be read, such as Antares, opens without it, as on other desktops.
+- VS Code and VSCodium show their Markdown preview and their extensions' panels. Restart the desktop once after you first open VS Code.
+- Apps that show a site from the web and talk to a server on your computer, such as Stremio Enhanced, reach it.
+- An app's background workers run in more apps, such as those that ship packed in one file.
+- An app hears why one of its pages stopped, such as running out of memory, and `domicile logs` says so too.
 
 #### Browser
 
@@ -263,6 +267,30 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Typing in a site's prompt replaces the text it starts with.
 - The time picker counts hours the way the site's field does, and no longer scrolls sideways.
 - Your password manager's own keys fill in the login of a Flatpak app too. [Passwords](PASSWORDS.md)
+- A site's Open and Save pickers start in your home folder, not the one above it.
+- Fill in a login on sites that build their sign-in form from web components.
+- Filling in a login on a page that asks only for your password no longer types your username in the site's search box.
+- An agent that copies a link from a page's menu leaves your clipboard alone.
+- Switching off, removing or reloading an extension closes its windows, which stayed open and did nothing.
+- Extensions that block pop-ups or group tabs by where they came from hear which page opened a window.
+- A link to a file on a site that opens in another browser profile no longer blanks the page you were on. The page loads again once the download starts.
+- A site whose best icon is missing or broken shows its next best one instead of none.
+- A web call shows the right zoom for a browser window you share zoomed.
+- After the desktop recovers from a crash, sites know their old notifications are gone.
+- History keeps the pages from the last seconds before you log out or shut down.
+- Websites take a file or text you drop on them even if you stop moving first.
+- Picking an address from the suggestions of an email field that takes several adds it, instead of replacing the ones there.
+- An extension that closes tabs no longer hangs when there are none to close.
+- An extension allowed in private windows can close the ones it opened, and open its popup over a private page.
+- Extensions that follow which window you are in, such as time trackers, hear you change windows.
+- Extensions that list your tabs show each page's icon and which are playing sound as they change.
+- Trackers a page reports to in the background, as you click or leave, are blocked as the lists say.
+- What a site sends as you leave it follows that site's ad blocking setting, not the next site's.
+- Ads are blocked as soon as a new computer gets online. If you joined Wi-Fi after you logged in, blocking could stay off for an hour.
+- A blocked ad's picture or frame no longer leaves an empty box on the page.
+- A site you give a browser profile in your configuration opens there even if you write it with capitals (`GitHub.com`) or accents (`example.com/café`).
+- A floating video shows the right time after you unlock, instead of the time it was locked at.
+- A site you let see your monitors no longer counts the one it is on twice, so "present on another screen" is offered only when there is another.
 
 #### Windows
 
@@ -543,6 +571,11 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - `domicile inhibit-idle`, and Electron apps that keep the screens on, still do after the desktop recovers from a crash.
 - A Gmail notification still opens its mail, and still clears once you read it, after the desktop's shell reloads. [Inboxes](NOTIFICATIONS.md#inboxes)
 - The network icon works when iwd or wpa_supplicant starts after you log in, instead of saying the network is unavailable until you lock the screen.
+- The desktop goes on working while the screens sleep, so `domicile` commands are still answered then. [Locking and sleep](LOCK-AND-IDLE.md)
+- Adaptive sync stays on after the computer sleeps while you are on another console.
+- A Playwright script driving your browser windows can copy and paste.
+- A page an agent worked in knows it is out of focus once the agent leaves, so a chat no longer marks new messages read.
+- A search you were typing in the launcher as the desktop recovered from a crash still finds files.
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl) & [yanbab](https://github.com/yanbab)
 - Clicks work while the theme changes. They used to do nothing until the change finished, about a second and a half.

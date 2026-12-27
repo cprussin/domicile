@@ -15,6 +15,7 @@
 #include "base/memory/ptr_util.h"
 #include "base/memory/raw_ref.h"
 #include "base/memory/scoped_refptr.h"
+#include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/values.h"
 #include "chrome/browser/extensions/api/tabs/tabs_api.h"
@@ -27,19 +28,31 @@
 #include "chrome/common/extensions/api/windows.h"
 #include "components/domicile/browser/desk_tabs.h"
 #include "components/domicile/browser/web_view_guest.h"
+#include "components/favicon/content/content_favicon_driver.h"
+#include "components/favicon/core/favicon_driver.h"
+#include "components/favicon/core/favicon_driver_observer.h"
 #include "components/sessions/content/session_tab_helper.h"
+#include "content/public/browser/favicon_status.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
+#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "extensions/browser/event_router.h"
 #include "extensions/browser/extension_event_histogram_value.h"
+#include "extensions/browser/extension_registry.h"
+#include "extensions/browser/extension_util.h"
+#include "extensions/browser/unloaded_extension_reason.h"
 #include "extensions/common/constants.h"
 #include "extensions/common/event_args.h"
+#include "extensions/common/extension.h"
 #include "extensions/common/mojom/context_type.mojom.h"
 #include "ui/base/mojom/window_show_state.mojom.h"
 #include "ui/gfx/geometry/rect.h"
+#include "ui/gfx/image/image.h"
 #include "url/gurl.h"
+#include "url/origin.h"
+#include "url/scheme_host_port.h"
 
 namespace domicile {
 namespace {
@@ -51,6 +64,7 @@ constexpr char kDeskUserDataKey[] = "domicile_desk";
 
 // chrome.tabs keys missing from tabs_constants. TabsEventRouter also defines
 // them locally.
+constexpr char kAudibleKey[] = "audible";
 constexpr char kMutedInfoKey[] = "mutedInfo";
 constexpr char kTabIdKey[] = "tabId";
 constexpr char kGroupIdKey[] = "groupId";
@@ -121,6 +135,31 @@ bool WillDispatchWindowEvent(
   } else {
     filtering->window_exposed_by_default = true;
   }
+  return true;
+}
+
+// Builds windows.onFocusChanged's argument as WindowsEventRouter's
+// WillDispatchWindowFocusedEvent does, for window `window_id`: an
+// extension that can't see a private window hears that focus left the browser.
+bool WillDispatchFocusChanged(
+    int window_id,
+    const std::string& window_type,
+    bool in_private,
+    content::BrowserContext* context,
+    extensions::mojom::ContextType target_context,
+    const extensions::Extension* extension,
+    const base::DictValue* listener_filter,
+    std::optional<base::ListValue>& event_args_out,
+    extensions::mojom::EventFilteringInfoPtr& filtering,
+    bool* dispatch_separate_event_out) {
+  WillDispatchWindowEvent(window_type, context, target_context, extension,
+                          listener_filter, event_args_out, filtering,
+                          dispatch_separate_event_out);
+  const bool hidden =
+      context->IsOffTheRecord() != in_private &&
+      !extensions::util::CanCrossIncognito(extension, context);
+  event_args_out.emplace();
+  event_args_out->Append(hidden ? extension_misc::kUnknownWindowId : window_id);
   return true;
 }
 
@@ -214,7 +253,8 @@ void BroadcastTabMove(Profile* profile,
 
 // Observes one guest as a tab, like TabsEventRouter::TabEntry, plus focus and
 // zoom from its element.
-class DomicileWindowController::Tab : public content::WebContentsObserver {
+class DomicileWindowController::Tab : public content::WebContentsObserver,
+                                      public favicon::FaviconDriverObserver {
  public:
   Tab(DomicileWindowController& window, content::WebContents& guest, int tab_id)
       : content::WebContentsObserver(&guest), window_(window), tab_id_(tab_id) {
@@ -225,6 +265,11 @@ class DomicileWindowController::Tab : public content::WebContentsObserver {
         base::BindRepeating(&Tab::OnFocused, base::Unretained(this)));
     zoomed_ = web_view->AddZoomChangedCallback(
         base::BindRepeating(&Tab::OnZoomed, base::Unretained(this)));
+    // A private page has none: it keeps no icons.
+    if (auto* icons =
+            favicon::ContentFaviconDriver::FromWebContents(&guest)) {
+      icons_.Observe(icons);
+    }
   }
 
   // The tab moved to `window`.
@@ -253,6 +298,24 @@ class DomicileWindowController::Tab : public content::WebContentsObserver {
 
   void DidUpdateAudioMutingState(bool muted) override {
     window_->Updated(tab_id_, {kMutedInfoKey});
+  }
+
+  void OnAudioStateChanged(bool audible) override {
+    window_->Updated(tab_id_, {kAudibleKey});
+  }
+
+  // favicon::FaviconDriverObserver, as TabsEventRouter's:
+  void OnFaviconUpdated(favicon::FaviconDriver* icons,
+                        NotificationIconType type,
+                        const GURL& icon_url,
+                        bool icon_url_changed,
+                        const gfx::Image& image) override {
+    content::NavigationEntry* entry =
+        web_contents()->GetController().GetVisibleEntry();
+    if (type == NON_TOUCH_16_DIP && icon_url_changed && entry != nullptr &&
+        entry->GetFavicon().valid) {
+      window_->Updated(tab_id_, {extensions::tabs_constants::kFaviconUrlKey});
+    }
   }
 
   // The browser gave the page the user's focus (patch 0315 tells a guest's
@@ -299,6 +362,9 @@ class DomicileWindowController::Tab : public content::WebContentsObserver {
   bool complete_waiting_on_load_ = false;
   base::CallbackListSubscription focused_;
   base::CallbackListSubscription zoomed_;
+  base::ScopedObservation<favicon::FaviconDriver,
+                          favicon::FaviconDriverObserver>
+      icons_{this};
 };
 
 extensions::api::tabs::ZoomSettings DeskZoomSettings(
@@ -319,6 +385,8 @@ DomicileWindowController& DomicileWindowController::For(Profile* profile) {
   DomicileWindowController& desk = *made;
   if (profile->IsOffTheRecord()) {
     desk.private_profile_.Observe(profile);
+  } else {
+    desk.extensions_.Observe(extensions::ExtensionRegistry::Get(profile));
   }
   profile->SetUserData(kDeskUserDataKey, std::move(made));
   return desk;
@@ -328,6 +396,46 @@ void DomicileWindowController::OnProfileWillBeDestroyed(Profile* profile) {
   private_profile_.Reset();
   // Deletes this.
   profile->RemoveUserData(kDeskUserDataKey);
+}
+
+// As ExtensionBrowserWindowHelper does for a browser's tabs: a page left open
+// would fail every chrome.* call. A crashed extension's stay, to be reloaded.
+void DomicileWindowController::OnExtensionUnloaded(
+    content::BrowserContext* context,
+    const extensions::Extension* extension,
+    extensions::UnloadedExtensionReason reason) {
+  if (reason == extensions::UnloadedExtensionReason::TERMINATE ||
+      reason == extensions::UnloadedExtensionReason::PROFILE_SHUTDOWN) {
+    return;
+  }
+  // Collected first: a window goes with its last tab.
+  std::vector<base::WeakPtr<content::WebContents>> pages;
+  for (DomicileWindowController* desk :
+       Visible(profile(), /*include_private=*/true)) {
+    for (DomicileWindowController* window : desk->Windows()) {
+      for (const auto& [tab_id, tab] : window->by_id_) {
+        // The precursor's too, for a sandboxed page the extension opened.
+        const url::SchemeHostPort& from = tab->web_contents()
+                                              ->GetPrimaryMainFrame()
+                                              ->GetLastCommittedOrigin()
+                                              .GetTupleOrPrecursorTupleIfOpaque();
+        if (from.scheme() == extensions::kExtensionScheme &&
+            from.host() == extension->id()) {
+          pages.push_back(tab->web_contents()->GetWeakPtr());
+        }
+      }
+    }
+  }
+  for (const base::WeakPtr<content::WebContents>& page : pages) {
+    if (page) {
+      WebViewGuest::FromWebContents(page.get())->RequestClose();
+    }
+  }
+}
+
+void DomicileWindowController::OnShutdown(
+    extensions::ExtensionRegistry* registry) {
+  extensions_.Reset();
 }
 
 // static
@@ -509,13 +617,18 @@ void DomicileWindowController::MoveTab(int tab_id,
   if (focused) {
     last_focused_normal_ = to_id;
   }
-  if (active && last_focused_ == from_id) {
+  const bool last = active && last_focused_ == from_id;
+  if (last) {
     last_focused_ = to_id;
   }
   {
     base::AutoReset<bool> moving(&moving_tab_, true);
     std::unique_ptr<Tab> tab = from->Detach(tab_id);
     to.Attach(tab_id, std::move(tab), index, focused);
+  }
+  // The focus came along, so no page takes it again.
+  if (last && focused_at_ != 0 && focused_at_ == FocusCount()) {
+    For(profile()->GetOriginalProfile()).BroadcastFocus(to);
   }
   NotifyActiveTabChanged();
   if (!from->IsDesk() && from->GetTabCount() == 0) {
@@ -649,11 +762,30 @@ void DomicileWindowController::TookFocus(DomicileWindowController& window) {
   }
   VLOG(1) << "domicile: extension window " << GetWindowId()
           << " took focus, last focused " << last_focused_;
+  For(profile()->GetOriginalProfile()).BroadcastFocus(window);
   // From another desk: a profile's desk and its private profile's take turns
   // as the active tab's, as this desk's normal windows do.
   if (!was_last || current != &CurrentWindow()) {
     NotifyActiveTabChanged();
   }
+}
+
+void DomicileWindowController::BroadcastFocus(
+    DomicileWindowController& window) {
+  CHECK(IsDesk());
+  if (told_focused_ == window.GetWindowId()) {
+    return;
+  }
+  told_focused_ = window.GetWindowId();
+  // No profile to keep it to, as in WindowsEventRouter: a private window's
+  // focus is news to an extension that can't see it too.
+  auto event = std::make_unique<extensions::Event>(
+      extensions::events::WINDOWS_ON_FOCUS_CHANGED,
+      extensions::api::windows::OnFocusChanged::kEventName, nullptr);
+  event->will_dispatch_callback = base::BindRepeating(
+      &WillDispatchFocusChanged, window.GetWindowId(),
+      window.GetWindowTypeText(), window.profile()->IsOffTheRecord());
+  Broadcast(profile(), std::move(event));
 }
 
 void DomicileWindowController::NotifyActiveTabChanged() {

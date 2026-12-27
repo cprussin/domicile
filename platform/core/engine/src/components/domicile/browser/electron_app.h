@@ -225,9 +225,12 @@ class ElectronSession {
 
   // Whether the app handles `scheme`'s requests in this session.
   bool Handles(std::string_view scheme) const;
+  // Whether it handles any.
+  bool HandlesProtocols() const { return !schemes_.empty(); }
   // The schemes it handles that the network does not: file: and the app's
-  // own, which a document needs a loader for before it asks.
-  std::vector<std::string> LocalSchemes() const;
+  // own, which a document needs a loader for before it asks. file: only for a
+  // document that `reads_files`.
+  std::vector<std::string> LocalSchemes(bool reads_files) const;
   // Asks the app's handler for `fetch`, a request in a scheme it handles.
   // Returns the request's number.
   int Fetch(ElectronFetch fetch, std::unique_ptr<ElectronResponder> responder);
@@ -539,6 +542,9 @@ class ElectronDesk {
   // The HTTP cache.
   virtual void ClearCache(const WebViewPartition& partition,
                           base::OnceClosure done) = 0;
+  // Ends the session as its app goes: one in memory keeps nothing, and one on
+  // disk loses its session cookies.
+  virtual void EndSession(const WebViewPartition& partition) = 0;
   // A call on the session's network or the rest of its storage
   // (electron_network_calls.h): its result, or why it failed.
   virtual void RunNetworkCall(
@@ -593,6 +599,11 @@ class ElectronApp {
   // Reports that the engine learned more of its GPU, once the app has said
   // hello.
   void GpuInfoUpdated();
+
+  // The app's session whose storage is `partition`: what its workers load
+  // through. Nothing when the app has none there.
+  base::WeakPtr<ElectronSession> SessionIn(
+      const WebViewPartition& partition) const;
 
  private:
   friend class ElectronSession;
@@ -810,7 +821,8 @@ class ElectronApp {
   };
   std::map<int, Invoke> invokes_;
   int next_invoke_ = 1;
-  // The app's sessions, by Electron partition, "" its own.
+  // The sessions the app has used, by Electron partition, "" its own. Each
+  // ends with the app.
   std::map<std::string, std::unique_ptr<ElectronSession>> sessions_;
   // The sessions whose cookies the app watches (cookies_watch), by partition.
   std::map<std::string, std::unique_ptr<ElectronCookieWatch>> cookie_watches_;
@@ -860,6 +872,12 @@ class ElectronApp {
   ElectronSignInAsks sign_ins_;
   base::WeakPtrFactory<ElectronApp> weak_factory_{this};
 };
+
+// Which of `sessions`, one storage's in each of an app's connections, answers a
+// worker's load there: the first whose app handles schemes, so a connection that
+// doesn't never hides one that does, or else the first.
+base::WeakPtr<ElectronSession> ElectronSessionServing(
+    const std::vector<base::WeakPtr<ElectronSession>>& sessions);
 
 }  // namespace domicile
 

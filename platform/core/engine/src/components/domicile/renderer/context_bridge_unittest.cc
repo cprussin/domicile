@@ -6,10 +6,12 @@
 #include <string>
 #include <string_view>
 
+#include "gin/converter.h"
 #include "gin/test/v8_test.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "v8/include/v8-context.h"
 #include "v8/include/v8-exception.h"
+#include "v8/include/v8-function.h"
 #include "v8/include/v8-isolate.h"
 #include "v8/include/v8-local-handle.h"
 #include "v8/include/v8-object.h"
@@ -128,6 +130,16 @@ TEST_F(ContextBridgeTest, FunctionsRunInThePreload) {
             "true");
 }
 
+TEST_F(ContextBridgeTest, AMethodKeepsItsObject) {
+  v8::HandleScope handle_scope(isolate());
+  Expose(
+      "({data: [1, 2, 3], size() { return this.data.length; }, "
+      "nested: {n: 7, get() { 'use strict'; return this.n; }}})");
+  EXPECT_EQ(InPage("const size = api.size; "
+                   "[api.size(), size(), api.nested.get()].join()"),
+            "3,3,7");
+}
+
 TEST_F(ContextBridgeTest, CallbacksRunInThePage) {
   v8::HandleScope handle_scope(isolate());
   Expose("({call: (callback) => callback(world)})");
@@ -163,11 +175,37 @@ TEST_F(ContextBridgeTest, PromisesSettleInThePage) {
 TEST_F(ContextBridgeTest, CopiesBytes) {
   v8::HandleScope handle_scope(isolate());
   Expose("({bytes: new Uint16Array([1, 256]), buffer: new ArrayBuffer(3)})");
-  EXPECT_EQ(InPage("api.bytes instanceof Uint8Array && api.bytes.join()"),
-            "1,0,0,1");
+  EXPECT_EQ(InPage("api.bytes instanceof Uint16Array && api.bytes.join()"),
+            "1,256");
   EXPECT_EQ(InPage("api.buffer instanceof ArrayBuffer && "
                    "api.buffer.byteLength"),
             "3");
+}
+
+TEST_F(ContextBridgeTest, CopiesEveryKindOfView) {
+  v8::HandleScope handle_scope(isolate());
+  Expose(
+      "[Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, "
+      "Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array, "
+      "BigUint64Array, DataView].map((View) => "
+      "new View(new Uint8Array([9, 9, 9, 9, 9, 9, 9, 9, 1, 0, 0, 0, 0, 0, 0, "
+      "0]).buffer, 8))");
+  EXPECT_EQ(InPage("api.every((view) => view instanceof globalThis["
+                   "view[Symbol.toStringTag]] && view.byteLength === 8 && "
+                   "new Uint8Array(view.buffer)[0] === 1)"),
+            "true");
+}
+
+TEST_F(ContextBridgeTest, CopiesMapsSetsAndRegularExpressions) {
+  v8::HandleScope handle_scope(isolate());
+  Expose("({map: new Map([['a', {n: 1}]]), set: new Set([1, 2]), "
+         "pattern: /a+/gi})");
+  EXPECT_EQ(InPage("api.map instanceof Map && "
+                   "api.map.get('a') instanceof Object && api.map.get('a').n"),
+            "1");
+  EXPECT_EQ(InPage("api.set instanceof Set && [...api.set].join()"), "1,2");
+  EXPECT_EQ(InPage("api.pattern instanceof RegExp && String(api.pattern)"),
+            "/a+/gi");
 }
 
 TEST_F(ContextBridgeTest, RefusesACycle) {
@@ -202,6 +240,44 @@ TEST_F(ContextBridgeTest, AFunctionIsNotAConstructor) {
   Expose("({make: function () { return 1; }})");
   EXPECT_EQ(InPage("try { new api.make(); 'made' } catch (e) { e.name }"),
             "TypeError");
+}
+
+TEST_F(ContextBridgeTest, AFunctionsTextRunsInThePage) {
+  v8::HandleScope handle_scope(isolate());
+  v8::Local<v8::Function> function;
+  ASSERT_TRUE(FunctionOfWorld(isolate(), preload(), page(),
+                              "((given) => { globalThis.left = given.n + "
+                              "world; return { world, given }; })")
+                  .ToLocal(&function));
+  v8::Context::Scope scope(preload());
+  ASSERT_TRUE(preload()
+                  ->Global()
+                  ->Set(preload(), gin::StringToV8(isolate(), "run"), function)
+                  .FromJust());
+  EXPECT_EQ(*v8::String::Utf8Value(
+                isolate(),
+                Run(preload(),
+                    "const { world: ran, given } = run({ n: 1 }); ran + ' ' + "
+                    "given.n + ' ' + (Object.getPrototypeOf(given) === "
+                    "Object.prototype)")),
+            std::string("page 1 true"));
+  EXPECT_EQ(InPage("left"), "1page");
+}
+
+TEST_F(ContextBridgeTest, TextThatIsNoFunctionThrowsThePreloadsError) {
+  v8::HandleScope handle_scope(isolate());
+  for (std::string_view source : {"(method() {})", "(7)"}) {
+    v8::TryCatch try_catch(isolate());
+    EXPECT_TRUE(
+        FunctionOfWorld(isolate(), preload(), page(), source).IsEmpty());
+    ASSERT_TRUE(try_catch.HasCaught());
+    v8::Local<v8::Context> made_in;
+    ASSERT_TRUE(try_catch.Exception()
+                    .As<v8::Object>()
+                    ->GetCreationContext(isolate())
+                    .ToLocal(&made_in));
+    EXPECT_EQ(made_in, preload());
+  }
 }
 
 }  // namespace

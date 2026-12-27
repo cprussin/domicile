@@ -14,10 +14,10 @@ namespace domicile {
 // page's main world. Neither world ever holds the other's objects:
 //
 // - Primitives pass as they are.
-// - Arrays, plain objects, dates, errors and bytes are copied. A Blob or File
-//   becomes the receiving world's object for the same bytes. Any other object
-//   is copied as a plain object of its own enumerable properties.
-//   Bytes arrive as a Uint8Array.
+// - Arrays, plain objects, dates, regular expressions, maps, sets, errors and
+//   bytes are copied. A Blob or File becomes the receiving world's object for
+//   the same bytes. Any other object is copied as a plain object of its own
+//   enumerable properties.
 // - A function becomes a function of the receiving world that copies its
 //   arguments over, calls the original in the original's own world, and
 //   copies back its result or what it threw. Functions passed back as
@@ -43,6 +43,16 @@ bool ExposeAcrossWorlds(v8::Isolate* isolate,
                         v8::Local<v8::Context> to,
                         std::string_view key,
                         v8::Local<v8::Value> value);
+
+// contextBridge.executeInMainWorld: `source`, a function's own text, made a
+// function of `to`, as a function of `from` that calls it there. Its text is
+// a script of the preload's, not a string the page evaluates, so the page's
+// Content Security Policy doesn't apply, as in Electron. Empty with an
+// exception of `from` pending when `source` isn't a function's text.
+v8::MaybeLocal<v8::Function> FunctionOfWorld(v8::Isolate* isolate,
+                                             v8::Local<v8::Context> from,
+                                             v8::Local<v8::Context> to,
+                                             std::string_view source);
 
 }  // namespace domicile
 

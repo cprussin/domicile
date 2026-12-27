@@ -140,15 +140,25 @@ struct EventCloseAsked {
                          const EventCloseAsked&) = default;
 };
 
+// How a page's renderer ended, as render-process-gone tells it.
+struct ProcessGone {
+  // The process's exit code.
+  int32_t exit_code = 0;
+  // Why, by Electron's name: "crashed".
+  std::string reason;
+
+  friend bool operator==(const ProcessGone&, const ProcessGone&) = default;
+};
+
 // What the page is now, each time any of it changes.
 struct EventPageState {
-  // Whether its renderer is gone.
-  bool crashed = false;
   std::vector<HistoryEntry> entries;
   // Whether it has the keyboard focus.
   bool focused = false;
   // The main frame's token, as webFrameMain.fromFrameToken takes it.
   std::string frame_token;
+  // How its renderer ended. Left out while it runs.
+  std::optional<ProcessGone> gone;
   // The entry shown.
   int32_t index = 0;
   bool loading = false;
@@ -614,12 +624,16 @@ struct EventWebRequest {
   // onErrorOccurred's error, as Electron names it: net::ERR_ABORTED.
   std::optional<std::string> error;
   WebRequestEvent event;
+  // The frame that asked.
+  Frame frame;
   // Whether the response came from the cache. Left out when not.
   std::optional<bool> from_cache;
   // The same for each of one request's events, redirects included.
   int32_t id = 0;
   // The server's address, when the engine knows it.
   std::optional<std::string> ip;
+  // Whether that is the page's main frame.
+  bool main_frame = false;
   // Its method.
   std::string method;
   // onBeforeRedirect's redirectURL.
