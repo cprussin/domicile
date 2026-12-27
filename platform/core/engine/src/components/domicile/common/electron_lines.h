@@ -1913,6 +1913,29 @@ struct RequestDevicePermissionAnswer {
                          const RequestDevicePermissionAnswer&) = default;
 };
 
+// A USB interface class that WebUSB keeps from pages, by Electron's name.
+enum class UsbProtectedClass {
+  kAudio,
+  kHid,
+  kMassStorage,
+  kSmartCard,
+  kVideo,
+  kAudioVideo,
+  kWireless,
+};
+
+// The USB interface classes the session's pages may not claim, by its USB
+// protected classes handler.
+struct RequestUsbProtectedClasses {
+  // Absent for WebUSB's own list: the app has no handler.
+  std::optional<std::vector<UsbProtectedClass>> classes;
+  // The session, by its Electron partition: "" for the app's own.
+  std::string session;
+
+  friend bool operator==(const RequestUsbProtectedClasses&,
+                         const RequestUsbProtectedClasses&) = default;
+};
+
 // A line electron-host writes and the engine reads.
 // Which one its `type` names.
 using Request = std::variant<RequestHello,
@@ -1986,7 +2009,8 @@ using Request = std::variant<RequestHello,
                              RequestDeviceAnswer,
                              RequestClientCertificateAnswer,
                              RequestDevicePermissionHandler,
-                             RequestDevicePermissionAnswer>;
+                             RequestDevicePermissionAnswer,
+                             RequestUsbProtectedClasses>;
 
 // Each enum's value by its name on the wire.
 std::string_view NameOf(ReferrerPolicy value);
@@ -2010,6 +2034,7 @@ std::string_view NameOf(MouseButton value);
 std::string_view NameOf(InputType value);
 std::string_view NameOf(LoginAction value);
 std::string_view NameOf(RequestDisplayMediaAnswerShare value);
+std::string_view NameOf(UsbProtectedClass value);
 
 // `line` as the Request its `type` names, or where and why it is not
 // one. A `type` this engine does not read is an error too: ask
@@ -2239,6 +2264,9 @@ inline constexpr std::string_view kTypeOf<RequestDevicePermissionHandler> =
 template <>
 inline constexpr std::string_view kTypeOf<RequestDevicePermissionAnswer> =
     "device_permission_answer";
+template <>
+inline constexpr std::string_view kTypeOf<RequestUsbProtectedClasses> =
+    "usb_protected_classes";
 
 }  // namespace domicile::electron_wire
 

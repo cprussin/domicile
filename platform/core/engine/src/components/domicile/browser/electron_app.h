@@ -373,6 +373,11 @@ class ElectronSession {
   void AfterDevicePermissions(base::OnceClosure next);
   // The devices this session's pages may use.
   ElectronDevicePicks& device_picks() { return device_picks_; }
+  // The USB interface classes its pages may not claim, as the app's handler
+  // said; none for WebUSB's own.
+  const std::optional<std::vector<uint8_t>>& usb_protected_classes() const {
+    return usb_protected_classes_;
+  }
 
   // Tells the app's `preconnect` listeners that a page's resource hint
   // opened a connection to `url`.
@@ -402,6 +407,7 @@ class ElectronSession {
   std::optional<ElectronSetProxy> proxy_;
   bool handles_display_media_ = false;
   ElectronDevicePicks device_picks_;
+  std::optional<std::vector<uint8_t>> usb_protected_classes_;
   // The check handler's answers, by (requesting, embedding) origin: the
   // permissions it granted.
   using CheckOrigins = std::pair<std::string, std::string>;
@@ -772,6 +778,8 @@ class ElectronApp {
       const electron_wire::RequestDevicePermissionHandler& handler);
   void AnswerDevicePermission(
       const electron_wire::RequestDevicePermissionAnswer& answer);
+  void ProtectUsbClasses(
+      const electron_wire::RequestUsbProtectedClasses& protect);
   int StartDownloadAsk(
       const std::string& session,
       const std::string& window,

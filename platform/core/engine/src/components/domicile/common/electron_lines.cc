@@ -315,6 +315,11 @@ bool ReadFields(const base::DictValue& dict,
 bool ReadFields(const base::DictValue& dict,
                 RequestDevicePermissionAnswer& out,
                 Path& at);
+bool Named(std::string_view name, UsbProtectedClass& out);
+bool Read(const base::Value& value, UsbProtectedClass& out, Path& at);
+bool ReadFields(const base::DictValue& dict,
+                RequestUsbProtectedClasses& out,
+                Path& at);
 bool ReadFields(const base::DictValue& dict, Request& out, Path& at);
 
 template <typename T>
@@ -2265,6 +2270,55 @@ bool ReadFields(const base::DictValue& dict,
          Required(dict, "granted", out.granted, at);
 }
 
+bool Named(std::string_view name, UsbProtectedClass& out) {
+  if (name == "audio") {
+    out = UsbProtectedClass::kAudio;
+    return true;
+  }
+  if (name == "hid") {
+    out = UsbProtectedClass::kHid;
+    return true;
+  }
+  if (name == "mass-storage") {
+    out = UsbProtectedClass::kMassStorage;
+    return true;
+  }
+  if (name == "smart-card") {
+    out = UsbProtectedClass::kSmartCard;
+    return true;
+  }
+  if (name == "video") {
+    out = UsbProtectedClass::kVideo;
+    return true;
+  }
+  if (name == "audio-video") {
+    out = UsbProtectedClass::kAudioVideo;
+    return true;
+  }
+  if (name == "wireless") {
+    out = UsbProtectedClass::kWireless;
+    return true;
+  }
+  return false;
+}
+
+bool Read(const base::Value& value, UsbProtectedClass& out, Path& at) {
+  const std::string* name = value.GetIfString();
+  if (!name) {
+    return at.Fail("is not a string");
+  }
+  return Named(*name, out) ||
+         at.Fail(base::StrCat(
+             {"is `", *name, "`, which names no UsbProtectedClass"}));
+}
+
+bool ReadFields(const base::DictValue& dict,
+                RequestUsbProtectedClasses& out,
+                Path& at) {
+  return Optional(dict, "classes", out.classes, at) &&
+         Required(dict, "session", out.session, at);
+}
+
 bool ReadFields(const base::DictValue& dict, Request& out, Path& at) {
   const std::string* tag = dict.FindString("type");
   if (!tag) {
@@ -2485,6 +2539,9 @@ bool ReadFields(const base::DictValue& dict, Request& out, Path& at) {
   }
   if (*tag == "device_permission_answer") {
     return ReadFields(dict, out.emplace<RequestDevicePermissionAnswer>(), at);
+  }
+  if (*tag == "usb_protected_classes") {
+    return ReadFields(dict, out.emplace<RequestUsbProtectedClasses>(), at);
   }
   return at.Fail(base::StrCat(
       {"has a `type` of `", *tag, "`, which this engine does not read"}));
@@ -2814,6 +2871,26 @@ std::string_view NameOf(RequestDisplayMediaAnswerShare value) {
   NOTREACHED();
 }
 
+std::string_view NameOf(UsbProtectedClass value) {
+  switch (value) {
+    case UsbProtectedClass::kAudio:
+      return "audio";
+    case UsbProtectedClass::kHid:
+      return "hid";
+    case UsbProtectedClass::kMassStorage:
+      return "mass-storage";
+    case UsbProtectedClass::kSmartCard:
+      return "smart-card";
+    case UsbProtectedClass::kVideo:
+      return "video";
+    case UsbProtectedClass::kAudioVideo:
+      return "audio-video";
+    case UsbProtectedClass::kWireless:
+      return "wireless";
+  }
+  NOTREACHED();
+}
+
 bool ReadsRequest(std::string_view type) {
   return type == "hello" || type == "open_window" ||
          type == "window_open_answer" || type == "set_views" ||
@@ -2851,7 +2928,7 @@ bool ReadsRequest(std::string_view type) {
          type == "display_media_handler" || type == "display_media_answer" ||
          type == "device_answer" || type == "client_certificate_answer" ||
          type == "device_permission_handler" ||
-         type == "device_permission_answer";
+         type == "device_permission_answer" || type == "usb_protected_classes";
 }
 
 }  // namespace domicile::electron_wire

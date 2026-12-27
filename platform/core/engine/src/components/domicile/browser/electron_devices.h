@@ -91,6 +91,10 @@ electron_wire::SerialPort DescribeSerialPort(
 electron_wire::UsbDevice DescribeUsbDevice(
     const device::mojom::UsbDeviceInfo& device);
 
+// The USB interface classes `names` are.
+std::vector<uint8_t> UsbClassesOf(
+    const std::vector<electron_wire::UsbProtectedClass>& names);
+
 }  // namespace domicile
 
 #endif  // COMPONENTS_DOMICILE_BROWSER_ELECTRON_DEVICES_H_

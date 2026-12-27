@@ -3,7 +3,9 @@
 
 #include "components/domicile/browser/electron_devices.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -11,6 +13,7 @@
 #include <vector>
 
 #include "base/files/file_path.h"
+#include "base/notreached.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
@@ -155,6 +158,26 @@ electron_wire::UsbInterface DescribeInterface(
     }
   }
   return described;
+}
+
+uint8_t UsbClassOf(electron_wire::UsbProtectedClass name) {
+  switch (name) {
+    case electron_wire::UsbProtectedClass::kAudio:
+      return device::mojom::kUsbAudioClass;
+    case electron_wire::UsbProtectedClass::kHid:
+      return device::mojom::kUsbHidClass;
+    case electron_wire::UsbProtectedClass::kMassStorage:
+      return device::mojom::kUsbMassStorageClass;
+    case electron_wire::UsbProtectedClass::kSmartCard:
+      return device::mojom::kUsbSmartCardClass;
+    case electron_wire::UsbProtectedClass::kVideo:
+      return device::mojom::kUsbVideoClass;
+    case electron_wire::UsbProtectedClass::kAudioVideo:
+      return device::mojom::kUsbAudioVideoClass;
+    case electron_wire::UsbProtectedClass::kWireless:
+      return device::mojom::kUsbWirelessClass;
+  }
+  NOTREACHED();
 }
 
 }  // namespace
@@ -315,6 +338,13 @@ electron_wire::UsbDevice DescribeUsbDevice(
           .usb_version_minor = device.usb_version_minor,
           .usb_version_subminor = device.usb_version_subminor,
           .vendor_id = device.vendor_id};
+}
+
+std::vector<uint8_t> UsbClassesOf(
+    const std::vector<electron_wire::UsbProtectedClass>& names) {
+  std::vector<uint8_t> classes;
+  std::ranges::transform(names, std::back_inserter(classes), &UsbClassOf);
+  return classes;
 }
 
 }  // namespace domicile

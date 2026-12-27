@@ -539,6 +539,12 @@ void AskApp(content::RenderFrameHost& frame,
   }
 }
 
+std::optional<std::vector<uint8_t>> AppProtectedUsbClasses(
+    content::RenderFrameHost& frame) {
+  const base::WeakPtr<ElectronSession> session = SessionOf(frame);
+  return session ? session->usb_protected_classes() : std::nullopt;
+}
+
 void ForgetAppPick(content::RenderFrameHost& frame,
                    const url::Origin& origin,
                    permissions::AppDevice device) {
@@ -566,7 +572,8 @@ void UseTheShellForDeviceChoosers() {
   permissions::SetAppPicks({.is_app_page = &IsAppPage,
                             .has = &HasAppPick,
                             .ask = &AskApp,
-                            .forget = &ForgetAppPick});
+                            .forget = &ForgetAppPick,
+                            .protected_usb = &AppProtectedUsbClasses});
 }
 
 }  // namespace domicile

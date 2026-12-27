@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: an Electron app names its protected USB classes
+
+WebUSB keeps some kinds of interface from every page. As in Electron, an app's
+`session.setUSBProtectedClassesHandler` says which its own pages may not claim,
+through `permissions::AppPicks` as for the devices they get.
+
+Verified: not built. Type-checked against the pinned source.
+---
+ chrome/browser/usb/chrome_usb_delegate.cc    | 6 ++++++
+ components/permissions/chooser_controller.cc | 5 +++++
+ components/permissions/chooser_controller.h  | 7 +++++++
+ 3 files changed, 18 insertions(+)
+
+diff --git a/chrome/browser/usb/chrome_usb_delegate.cc b/chrome/browser/usb/chrome_usb_delegate.cc
+index b0c2ea3..6cf95eb 100644
+--- a/chrome/browser/usb/chrome_usb_delegate.cc
++++ b/chrome/browser/usb/chrome_usb_delegate.cc
+@@ -187,6 +187,12 @@ void ChromeUsbDelegate::AdjustProtectedInterfaceClasses(
+     const url::Origin& origin,
+     content::RenderFrameHost* frame,
+     std::vector<uint8_t>& classes) {
++  // DOMICILE: see permissions::AppPicks.
++  if (std::optional<std::vector<uint8_t>> app =
++          permissions::AppProtectedUsbClasses(frame)) {
++    classes = *std::move(app);
++    return;
++  }
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+   // We only adjust interfaces for extensions here.
+   if (origin.scheme() != extensions::kExtensionScheme) {
+diff --git a/components/permissions/chooser_controller.cc b/components/permissions/chooser_controller.cc
+index 9e0fb80..8d8f190 100644
+--- a/components/permissions/chooser_controller.cc
++++ b/components/permissions/chooser_controller.cc
+@@ -53,6 +53,11 @@ void ForgetAppPick(content::RenderFrameHost* frame,
+   g_app_picks->forget(*frame, origin, device);
+ }
+ 
++std::optional<std::vector<uint8_t>> AppProtectedUsbClasses(
++    content::RenderFrameHost* frame) {
++  return IsAppPage(frame) ? g_app_picks->protected_usb(*frame) : std::nullopt;
++}
++
+ ChooserController::ChooserController(std::u16string title) : title_(title) {}
+ 
+ ChooserController::~ChooserController() = default;
+diff --git a/components/permissions/chooser_controller.h b/components/permissions/chooser_controller.h
+index 77a8066..1b06aec 100644
+--- a/components/permissions/chooser_controller.h
++++ b/components/permissions/chooser_controller.h
+@@ -256,6 +256,9 @@ struct AppPicks {
+   void (*forget)(content::RenderFrameHost& frame,
+                  const url::Origin& origin,
+                  AppDevice device);
++  // As AppProtectedUsbClasses, for an app's page.
++  std::optional<std::vector<uint8_t>> (*protected_usb)(
++      content::RenderFrameHost& frame);
+ };
+ void SetAppPicks(AppPicks picks);
+ bool IsAppPage(content::RenderFrameHost* frame);
+@@ -273,6 +276,10 @@ void AskApp(content::RenderFrameHost* frame,
+ void ForgetAppPick(content::RenderFrameHost* frame,
+                    const url::Origin& origin,
+                    AppDevice device);
++// The USB interface classes `frame`'s app keeps from it; unset for WebUSB's
++// own, also when it is no app's page.
++std::optional<std::vector<uint8_t>> AppProtectedUsbClasses(
++    content::RenderFrameHost* frame);
+ 
+ }  // namespace permissions
+ 
+-- 
+2.51.0

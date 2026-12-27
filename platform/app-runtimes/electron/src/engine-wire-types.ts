@@ -1136,6 +1136,13 @@ export type ElectronRequest =
       /** Whether the page may use the device. */
       granted: boolean;
       type: "device_permission_answer";
+    }
+  | {
+      /** Absent for WebUSB's own list: the app has no handler. */
+      classes?: readonly UsbProtectedClass[] | undefined;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "usb_protected_classes";
     };
 
 /** A frame of a page, by Chromium's ids for it. */
@@ -1327,6 +1334,16 @@ export type SyntheticInput = {
   /** Where in the page. */
   y?: number | undefined;
 };
+
+/** A USB interface class that WebUSB keeps from pages, by Electron's name. */
+export type UsbProtectedClass =
+  | "audio"
+  | "hid"
+  | "mass-storage"
+  | "smart-card"
+  | "video"
+  | "audio-video"
+  | "wireless";
 
 /** Where a window holds one of its views, in CSS pixels from the top left of the window's page, as the app asked: the shell lays the view out there or elsewhere. */
 export type ViewPlacement = {

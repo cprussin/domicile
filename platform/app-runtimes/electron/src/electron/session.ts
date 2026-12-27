@@ -17,8 +17,9 @@ import type {
 } from "./certificate-checks.ts";
 import type {
   createDevicePermissions,
+  DeviceHandlers,
   DevicePermissionHandler,
-  SetDevicePermissionHandler,
+  USBProtectedClassesHandler,
 } from "./device-permissions.ts";
 import type {
   createDisplayMedia,
@@ -123,7 +124,7 @@ export class Session extends EventEmitter {
   readonly #network: Network;
   readonly #permissions: Permissions;
   readonly #setCertificateVerifyProc: SetCertificateVerifyProc;
-  readonly #setDevicePermissionHandler: SetDevicePermissionHandler;
+  readonly #devices: DeviceHandlers;
   readonly #setDisplayMediaRequestHandler: SetDisplayMediaRequestHandler;
 
   readonly protocol: Protocol;
@@ -138,7 +139,7 @@ export class Session extends EventEmitter {
     network: Network,
     setCertificateVerifyProc: SetCertificateVerifyProc,
     setDisplayMediaRequestHandler: SetDisplayMediaRequestHandler,
-    setDevicePermissionHandler: SetDevicePermissionHandler,
+    devices: DeviceHandlers,
   ) {
     super();
     this.protocol = protocol;
@@ -157,7 +158,7 @@ export class Session extends EventEmitter {
     this.#network = network;
     this.#permissions = permissions;
     this.#setCertificateVerifyProc = setCertificateVerifyProc;
-    this.#setDevicePermissionHandler = setDevicePermissionHandler;
+    this.#devices = devices;
     this.#setDisplayMediaRequestHandler = setDisplayMediaRequestHandler;
     emulations.set(this, this.#emulation);
     sessionPages.set(this, this.#pages);
@@ -550,15 +551,21 @@ export class Session extends EventEmitter {
    * picked before; `null` goes back to that.
    */
   setDevicePermissionHandler(handler: DevicePermissionHandler | null): void {
-    this.#setDevicePermissionHandler(handler);
+    this.#devices.setDevicePermissionHandler(handler);
   }
 
-  // The engine's own checks stand: these two handlers aren't asked, so nothing
-  // is let through that wouldn't be.
-  setBluetoothPairingHandler(_handler: unknown): void {
-    // Nothing to do on Domicile: see above.
+  /**
+   * Asks `handler`, once, which kinds of USB interface pages may not claim;
+   * `null` goes back to WebUSB's own list.
+   */
+  setUSBProtectedClassesHandler(
+    handler: USBProtectedClassesHandler | null,
+  ): void {
+    this.#devices.setUSBProtectedClassesHandler(handler);
   }
-  setUSBProtectedClassesHandler(_handler: unknown): void {
+
+  // A page has no `navigator.bluetooth` in Electron on Linux, so nothing pairs.
+  setBluetoothPairingHandler(_handler: unknown): void {
     // Nothing to do on Domicile: see above.
   }
 

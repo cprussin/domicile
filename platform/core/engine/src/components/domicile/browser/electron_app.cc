@@ -534,6 +534,10 @@ void ElectronApp::AnswerLine(std::string_view line) {
                  std::get_if<electron_wire::RequestDevicePermissionAnswer>(
                      &*request)) {
     AnswerDevicePermission(*allowed);
+  } else if (const auto* usb =
+                 std::get_if<electron_wire::RequestUsbProtectedClasses>(
+                     &*request)) {
+    ProtectUsbClasses(*usb);
   } else if (auto* download = std::get_if<ElectronDownloadAnswer>(&*request)) {
     AnswerDownload(std::move(*download));
   } else if (auto* control =
@@ -1612,6 +1616,20 @@ void ElectronApp::HandleDevicePermissions(
     return;
   }
   SessionNamed(handler.session).device_picks_.SetHandled(handler.handle);
+}
+
+void ElectronApp::ProtectUsbClasses(
+    const electron_wire::RequestUsbProtectedClasses& protect) {
+  // Checked as handle_protocol's session is.
+  base::expected<WebViewPartition, std::string> partition =
+      ElectronSessionPartition(hello_->partition, protect.session);
+  if (!partition.has_value()) {
+    send_.Run(ElectronRefused(partition.error()));
+    return;
+  }
+  SessionNamed(protect.session).usb_protected_classes_ =
+      protect.classes ? std::optional(UsbClassesOf(*protect.classes))
+                      : std::nullopt;
 }
 
 void ElectronApp::AnswerDevicePermission(

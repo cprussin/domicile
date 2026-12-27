@@ -5628,6 +5628,26 @@
           },
           "required": ["type", "ask", "granted"],
           "type": "object"
+        },
+        {
+          "description": "The USB interface classes the session's pages may not claim, by its USB protected classes handler.",
+          "properties": {
+            "classes": {
+              "description": "Absent for WebUSB's own list: the app has no handler.",
+              "items": { "$ref": "#/$defs/UsbProtectedClass" },
+              "type": "array"
+            },
+            "session": {
+              "description": "The session, by its Electron partition: \"\" for the app's own.",
+              "type": "string"
+            },
+            "type": {
+              "const": "usb_protected_classes",
+              "type": "string"
+            }
+          },
+          "required": ["type", "session"],
+          "type": "object"
         }
       ]
     },
@@ -6767,6 +6787,19 @@
       },
       "required": ["alternates", "number"],
       "type": "object"
+    },
+    "UsbProtectedClass": {
+      "description": "A USB interface class that WebUSB keeps from pages, by Electron's name.",
+      "enum": [
+        "audio",
+        "hid",
+        "mass-storage",
+        "smart-card",
+        "video",
+        "audio-video",
+        "wireless"
+      ],
+      "type": "string"
     },
     "ViewPlacement": {
       "description": "Where a window holds one of its views, in CSS pixels from the top left of the window's page, as the app asked: the shell lays the view out there or elsewhere.",

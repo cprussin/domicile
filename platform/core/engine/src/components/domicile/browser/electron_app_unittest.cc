@@ -2514,6 +2514,25 @@ TEST_F(ElectronDeviceTest, TheAppHearsOfADeviceAPageGaveUp) {
                    "\n"}));
 }
 
+TEST_F(ElectronDeviceTest, TheAppSaysWhichUsbClassesItsPagesMayNotClaim) {
+  Hello();
+  app_->Take(kOpenOwn);
+  const ElectronSession& session = *desk_.sessions.at("10");
+  EXPECT_EQ(session.usb_protected_classes(), std::nullopt);
+
+  app_->Take(R"({"type":"usb_protected_classes","session":"",)"
+             R"("classes":["hid","mass-storage"]})");
+  EXPECT_THAT(session.usb_protected_classes(),
+              testing::Optional(testing::ElementsAre(0x03, 0x08)));
+
+  app_->Take(R"({"type":"usb_protected_classes","session":"","classes":[]})");
+  EXPECT_THAT(session.usb_protected_classes(),
+              testing::Optional(testing::IsEmpty()));
+
+  app_->Take(R"({"type":"usb_protected_classes","session":""})");
+  EXPECT_EQ(session.usb_protected_classes(), std::nullopt);
+}
+
 TEST_F(ElectronDeviceTest, TheAppsHandlerSaysWhetherAPageMayUseADevice) {
   Hello();
   app_->Take(kOpenOwn);

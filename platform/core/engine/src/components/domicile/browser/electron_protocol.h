@@ -1505,7 +1505,8 @@ using ElectronRequest =
                  electron_wire::RequestDisplayMediaAnswer,
                  electron_wire::RequestDeviceAnswer,
                  electron_wire::RequestDevicePermissionHandler,
-                 electron_wire::RequestDevicePermissionAnswer>;
+                 electron_wire::RequestDevicePermissionAnswer,
+                 electron_wire::RequestUsbProtectedClasses>;
 
 // Why a line is not a request, and which window or protocol request it was
 // for when it names one, so the app hears of it as that window's and the

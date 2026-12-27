@@ -836,9 +836,10 @@ over it, in a shadow root too, and in no other page.
     hears that one came (patch 0464). Chrome's blocklists come first.
   - A page's `forget()` fires the `-revoked` events (`device_revoked`). An
     open connection outlives it, as in Electron.
-  - Not yet: `setUSBProtectedClassesHandler` isn't asked, so Chrome's protected
-    USB interface classes stay refused. A Bluetooth device is the user's pick,
-    in the shell's chooser.
+  - `setUSBProtectedClassesHandler` is asked once, as it is set, where Electron
+    asks each time a page uses WebUSB, always about the same classes. The
+    engine is told what it keeps (`usb_protected_classes`, patch 0468).
+  - A Bluetooth device is the user's pick, in the shell's chooser.
 - **Downloads** go where the session's `will-download` says. The engine
   marks each download an app's page starts as the app's, so it reaches the
   app after its page closes (Slack downloads from a hidden window it closes at
