@@ -69,7 +69,10 @@ describe("searching", () => {
     });
     await user.type(searchBox(), "coffee");
     await listed("a");
-    within(await option("a")).getByText("Coffee", { selector: "mark" });
+    const line = within(await option("a")).getByText("Coffee", {
+      selector: "mark",
+    });
+    expect(line.parentElement).toHaveTextContent("Home · Bring Coffee");
     screen.getByText("1+ results");
   });
 

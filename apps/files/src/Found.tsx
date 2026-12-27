@@ -28,7 +28,7 @@ export const Marked = ({
     ),
   );
 
-/** Why a file was found: the line with a word in it, or where the file is. */
+/** Where a file is, and the line with a word in it if that is why it was found. */
 export const Reason = ({
   entry: { line, path },
   search: { roots, words },
@@ -42,7 +42,10 @@ export const Reason = ({
         .map(({ name }) => name)
         .join(" › ")
     ) : (
-      <Marked text={line} words={words} />
+      <>
+        {folderNameOf(parentOf(path) ?? "/", roots)} ·{" "}
+        <Marked text={line} words={words} />
+      </>
     )}
   </span>
 );
