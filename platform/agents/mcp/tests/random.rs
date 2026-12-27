@@ -173,6 +173,7 @@ fn answered(random: &mut Random, words: &[String], args: &[String]) -> Value {
         (_, Some("Domicile.loading")) => json!({"loading": false}),
         (_, Some("Domicile.fileChooser")) => match random.chance(20) {
             true => json!({"chooser": {
+                "origin": text(random, words),
                 "mode": random.of(&["open", "openMultiple", "save", "uploadFolder"]),
                 "accept": ["image/*", text(random, words)],
                 "suggestedName": text(random, words),

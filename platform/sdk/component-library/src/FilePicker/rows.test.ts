@@ -88,6 +88,7 @@ describe("rowsIn", () => {
 
   it("offers no files to choose a folder", () => {
     expect(listed(ChooserMode.OpenFolder)).not.toContain("notes.txt");
+    expect(listed(ChooserMode.UploadFolder)).not.toContain("notes.txt");
   });
 
   // A save shows existing files regardless of `accept`.

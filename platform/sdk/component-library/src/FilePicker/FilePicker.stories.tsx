@@ -112,6 +112,17 @@ export const OpenFolder: Story = {
   args: { ref: undefined, request: request({ mode: ChooserMode.OpenFolder }) },
 };
 
+export const UploadFolder: Story = {
+  args: {
+    ref: undefined,
+    request: request({
+      currentFolder: `${HOME}/Pictures`,
+      mode: ChooserMode.UploadFolder,
+      site: "photos.example.com",
+    }),
+  },
+};
+
 export const Save: Story = {
   args: {
     ref: undefined,

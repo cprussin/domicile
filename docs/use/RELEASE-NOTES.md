@@ -13,6 +13,7 @@ building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 - Electron apps that check certificates themselves, such as to pin their server's, are asked about their pages' connections.
 - A page an Electron app refused for its certificate no longer offers "Continue anyway", as in Electron.
 - An Electron app that denies screen capture to a page is now obeyed when the page captures one of the app's own windows.
+- A site that asks for a folder is named in the picker, which asks again before it sends everything in the folder.
 ### Privacy
 - An extension that searches the web can no longer take over the window of an app such as Settings or History.
 - Websites no longer find Domicile's own interfaces, which told them you use it.

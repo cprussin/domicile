@@ -89,6 +89,8 @@ TEST(FileChoiceTest, EachModeTakesItsOwnCount) {
   EXPECT_FALSE(IsAnswerFor(mojom::WebViewFileChooserMode::kOpenMultiple, 0));
   EXPECT_TRUE(IsAnswerFor(mojom::WebViewFileChooserMode::kOpenFolder, 1));
   EXPECT_FALSE(IsAnswerFor(mojom::WebViewFileChooserMode::kOpenFolder, 0));
+  EXPECT_TRUE(IsAnswerFor(mojom::WebViewFileChooserMode::kUploadFolder, 1));
+  EXPECT_FALSE(IsAnswerFor(mojom::WebViewFileChooserMode::kUploadFolder, 2));
   EXPECT_TRUE(IsAnswerFor(mojom::WebViewFileChooserMode::kSave, 1));
   EXPECT_FALSE(IsAnswerFor(mojom::WebViewFileChooserMode::kSave, 2));
 }
@@ -119,7 +121,7 @@ TEST(FileChoiceTest, EachDialogIsThePickerThatAnswersIt) {
   EXPECT_EQ(ModeForDialog(ui::SelectFileDialog::SELECT_FOLDER),
             mojom::WebViewFileChooserMode::kOpenFolder);
   EXPECT_EQ(ModeForDialog(ui::SelectFileDialog::SELECT_UPLOAD_FOLDER),
-            mojom::WebViewFileChooserMode::kOpenFolder);
+            mojom::WebViewFileChooserMode::kUploadFolder);
   EXPECT_EQ(ModeForDialog(ui::SelectFileDialog::SELECT_EXISTING_FOLDER),
             mojom::WebViewFileChooserMode::kOpenFolder);
 }

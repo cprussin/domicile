@@ -39,6 +39,8 @@ run_block() { # $1 NEGATIVE, then NAME=value overrides
   SAW_GUEST=1
   SAW_BROWSER=1
   SAW_ASKED=1
+  SAW_SITE=1
+  ASKS=open
   SAW_ANSWERED=1
   SAW_PICKED=1
   SAW_ANY_PICK=1
@@ -94,6 +96,10 @@ expect "a browser never asked says so" "yes" \
   "$(blames "NEVER ASKED" 0 SAW_BROWSER=0 SAW_ASKED=0)"
 expect "a browser asked and a shell not told says so" "yes" \
   "$(blames "SHELL WAS NOT" 0 SAW_ASKED=0)"
+expect "a shell told no site says so" "yes" \
+  "$(blames "NO SITE" 0 SAW_SITE=0)"
+expect "a folder asked for as another mode names the mode" "yes" \
+  "$(blames "in upload-folder mode" 0 ASKS=upload-folder SAW_ASKED=0)"
 expect "an answer that threw blames this guard's page" "yes" \
   "$(blames "threw" 0 SAW_ANSWERED=0)"
 

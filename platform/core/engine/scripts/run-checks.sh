@@ -82,6 +82,7 @@ TOGETHER=(
   guard-webview-empty-window
   guard-webview-file-access
   guard-webview-upload
+  guard-webview-upload-folder
   guard-webview-download
   guard-extension-download
   guard-extension-tab-partition
@@ -385,6 +386,9 @@ one() { # name, args...
     guard-agent-popup-covered)
       # No control: guard-agent-popup's shows a click in the page is heard.
       COVERED=1 engine_guard guard-agent-popup.sh ;;
+    guard-webview-upload-folder)
+      # No control: guard-webview-upload's shows the page hears the shell.
+      FOLDER=1 engine_guard guard-webview-upload.sh ;;
     guard-agent-popup-unseen)
       UNSEEN=1 engine_guard_and_control guard-agent-popup.sh ;;
     guard-agent-clipboard-in-view-seat)

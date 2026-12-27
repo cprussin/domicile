@@ -342,13 +342,16 @@ export const WEBVIEW_FILE_CHOOSER_EVENT = "domicile-file-chooser";
  *
  * - `open`: one existing file.
  * - `open-multiple`: one or more existing files.
- * - `open-folder`: one existing directory, whose contents the browser reads.
+ * - `open-folder`: one existing directory.
+ * - `upload-folder`: one existing directory, whose every file, in folders too,
+ *   goes to the site that asked.
  * - `save`: one path to write, which need not exist yet.
  */
 export const WEBVIEW_FILE_CHOOSER_MODES = [
   "open",
   "open-multiple",
   "open-folder",
+  "upload-folder",
   "save",
 ] as const;
 
@@ -1468,6 +1471,12 @@ declare global {
    * containing `..` throws a `TypeError`.
    */
   interface DomicileFileChooserEvent extends Event {
+    /**
+     * The site that asked, such as `https://example.com`: the one of the frame
+     * with the input, which may not be the page's. For a download, the page's.
+     * `""` for none. `undefined` from an engine without it.
+     */
+    readonly origin: string | undefined;
     /**
      * One of {@link WEBVIEW_FILE_CHOOSER_MODES}. A `string` because it is
      * external data; parse it at the boundary.

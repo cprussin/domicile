@@ -550,7 +550,8 @@ using DisableWhileTyping =
 // DevTools answers only as events; and closing a browser window as the shell's
 // close does.
 //
-//   Domicile.fileChooser -> {"chooser":{"mode":"open-multiple",
+//   Domicile.fileChooser -> {"chooser":{"origin":"https://example.com",
+//                            "mode":"open-multiple",
 //                            "accept":["mp4"],"suggestedName":"",
 //                            "folder":""}}, or {} when none waits
 //   Domicile.chooseFiles {"files":["/abs/path"]} or {"cancel":true} -> {}

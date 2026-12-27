@@ -480,6 +480,9 @@ interface WebViewGuestClient {
   //
   // The shell draws the picker, because the shell owns all desktop UI.
   //
+  // `origin` is the site that asked, the one of the frame with the input, or the
+  // page's for a download, or an empty URL for none: a picker names it before it
+  // sends that site a folder.
   // `accept` is lower-case extensions without the dot; the browser expands
   // MIME types like `image/*`. Empty accepts anything. `suggested_name` is set
   // only for saves. `home` is the absolute home directory, which the renderer
@@ -489,7 +492,8 @@ interface WebViewGuestClient {
   // `paths` are absolute or home-relative. See
   // components/domicile/browser/file_choice.h. Null cancels, as does an
   // unhandled event or a closed pipe.
-  FileChooserRequested(WebViewFileChooserMode mode,
+  FileChooserRequested(url.mojom.Url origin,
+                       WebViewFileChooserMode mode,
                        array<string> accept,
                        string suggested_name,
                        string home,

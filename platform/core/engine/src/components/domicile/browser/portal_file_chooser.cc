@@ -119,6 +119,7 @@ std::unique_ptr<dbus::MethodCall> PortalFileChooserCall(
       AppendBool(options, "multiple", true);
       break;
     case mojom::WebViewFileChooserMode::kOpenFolder:
+    case mojom::WebViewFileChooserMode::kUploadFolder:
       AppendBool(options, "directory", true);
       break;
     case mojom::WebViewFileChooserMode::kSave:
@@ -133,7 +134,8 @@ std::unique_ptr<dbus::MethodCall> PortalFileChooserCall(
                save ? suggested.DirName() : suggested);
   }
   if (!extensions.empty() &&
-      mode != mojom::WebViewFileChooserMode::kOpenFolder) {
+      mode != mojom::WebViewFileChooserMode::kOpenFolder &&
+      mode != mojom::WebViewFileChooserMode::kUploadFolder) {
     AppendFilter(options, extensions);
   }
   writer.CloseContainer(&options);

@@ -7,6 +7,13 @@ guard-webview-page-picker.sh and guard-agent-file-chooser.sh.
              text=<contents>` for a chosen file; reading the contents proves the
              renderer was granted it. Logs `GUARD picked-nothing` on cancel.
 
+  /upload-folder
+             /upload, asking for a folder.
+
+  /upload-folder-framed
+             /upload-folder from 127.0.0.1, filling a page from localhost: a
+             frame of another site's.
+
   /download  a full-page link to /file with `download`.
 
   /file      a few bytes as an attachment named `guard-download.txt`, the
@@ -36,6 +43,8 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 UPLOAD = "/upload"
+UPLOAD_FOLDER = "/upload-folder"
+UPLOAD_FOLDER_FRAMED = "/upload-folder-framed"
 DOWNLOAD = "/download"
 FILE = "/file"
 SAVE = "/save"
@@ -76,6 +85,7 @@ PAGE = """<!doctype html>
 """
 
 UPLOAD_TARGET = '<input id="target" type="file" />'
+UPLOAD_FOLDER_TARGET = '<input id="target" type="file" webkitdirectory />'
 UPLOAD_SCRIPT = """
       const input = document.getElementById("target");
       input.addEventListener("change", () => {
@@ -162,13 +172,34 @@ COLOR_SCRIPT = """
 
 
 class PagesToPickFor(BaseHTTPRequestHandler):
-    """Serves the six paths above; anything else is a 404."""
+    """Serves the paths above; anything else is a 404."""
 
     def do_GET(self):  # noqa: N802 - the name is BaseHTTPRequestHandler's
         if self.path == UPLOAD:
             self.answer(
                 "text/html; charset=utf-8",
                 PAGE % {"which": "upload", "target": UPLOAD_TARGET, "script": UPLOAD_SCRIPT},
+            )
+        elif self.path == UPLOAD_FOLDER:
+            self.answer(
+                "text/html; charset=utf-8",
+                PAGE
+                % {
+                    "which": "upload",
+                    "target": UPLOAD_FOLDER_TARGET,
+                    "script": UPLOAD_SCRIPT,
+                },
+            )
+        elif self.path == UPLOAD_FOLDER_FRAMED:
+            self.answer(
+                "text/html; charset=utf-8",
+                PAGE
+                % {
+                    "which": "framed",
+                    "target": '<iframe id="target" style="border: 0" src="http://127.0.0.1:%d%s">'
+                    "</iframe>" % (self.server.server_port, UPLOAD_FOLDER),
+                    "script": "",
+                },
             )
         elif self.path == DOWNLOAD:
             self.answer(
@@ -197,7 +228,7 @@ class PagesToPickFor(BaseHTTPRequestHandler):
                 disposition='attachment; filename="%s"' % FILE_NAME,
             )
         else:
-            self.send_error(404, "this server has six pages and that is none of them")
+            self.send_error(404, "this server has no such page")
 
     def answer(self, content_type, body, disposition=None):
         encoded = body.encode("utf-8")

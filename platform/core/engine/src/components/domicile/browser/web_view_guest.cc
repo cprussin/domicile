@@ -744,8 +744,8 @@ class GuestLink : public base::SupportsUserData::Data {
   base::WeakPtr<WebViewGuest> guest_;
 };
 
-// Maps Blink's five modes to the picker's four. See WebViewFileChooserMode in
-// the mojom. No default, so a new Blink mode breaks the build.
+// Maps Blink's modes to the picker's. No default, so a new Blink mode breaks
+// the build.
 mojom::WebViewFileChooserMode AsWebViewFileChooserMode(
     blink::mojom::FileChooserParams::Mode mode) {
   switch (mode) {
@@ -754,6 +754,7 @@ mojom::WebViewFileChooserMode AsWebViewFileChooserMode(
     case blink::mojom::FileChooserParams::Mode::kOpenMultiple:
       return mojom::WebViewFileChooserMode::kOpenMultiple;
     case blink::mojom::FileChooserParams::Mode::kUploadFolder:
+      return mojom::WebViewFileChooserMode::kUploadFolder;
     case blink::mojom::FileChooserParams::Mode::kOpenDirectory:
       return mojom::WebViewFileChooserMode::kOpenFolder;
     case blink::mojom::FileChooserParams::Mode::kSave:
@@ -1315,7 +1316,8 @@ void WebViewGuest::ChooseDownloadPath(
   //
   // Wrapped so a pipe closing unanswered still answers //chrome, which holds
   // the download until then.
-  AskForFiles(mojom::WebViewFileChooserMode::kSave, {},
+  AskForFiles(guest_contents_->GetPrimaryMainFrame()->GetLastCommittedOrigin(),
+              mojom::WebViewFileChooserMode::kSave, {},
               SuggestedName(suggested_path),
               StartFolder(suggested_path),
               base::BindOnce(&DownloadPathChosen, std::move(chosen)));
@@ -1327,7 +1329,8 @@ void WebViewGuest::ChooseFiles(
     const base::FilePath& suggested_path,
     base::OnceCallback<void(std::optional<std::vector<base::FilePath>>)>
         chosen) {
-  AskForFiles(mode, accept, SuggestedName(suggested_path),
+  AskForFiles(guest_contents_->GetPrimaryMainFrame()->GetLastCommittedOrigin(),
+              mode, accept, SuggestedName(suggested_path),
               StartFolder(suggested_path),
               base::BindOnce(&DialogFilesChosen, mode, std::move(chosen)));
 }
@@ -1412,7 +1415,8 @@ base::expected<void, std::string> WebViewGuest::AnswerDialogForAgent(
   return base::ok();
 }
 
-void WebViewGuest::AskForFiles(mojom::WebViewFileChooserMode mode,
+void WebViewGuest::AskForFiles(const url::Origin& origin,
+                               mojom::WebViewFileChooserMode mode,
                                std::vector<std::string> accept,
                                std::string suggested_name,
                                std::string folder,
@@ -1422,18 +1426,21 @@ void WebViewGuest::AskForFiles(mojom::WebViewFileChooserMode mode,
   // download, waits for it.
   FilesAnswered once = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
       std::move(answered), std::nullopt);
+  // A sandboxed frame's origin is opaque: named for the site it came from.
+  const url::SchemeHostPort& site = origin.GetTupleOrPrecursorTupleIfOpaque();
   if (!agent_drove_last_) {
     // Unretained, here and below: this owns what AskOnceShown holds.
     AskOnceShown(base::BindOnce(
-        [](WebViewGuest* guest, mojom::WebViewFileChooserMode mode,
+        [](WebViewGuest* guest, const GURL& origin,
+           mojom::WebViewFileChooserMode mode,
            const std::vector<std::string>& accept,
            const std::string& suggested_name, const std::string& folder,
            FilesAnswered answered) {
           guest->client_->FileChooserRequested(
-              mode, accept, suggested_name, base::GetHomeDir().AsUTF8Unsafe(),
-              folder, std::move(answered));
+              origin, mode, accept, suggested_name,
+              base::GetHomeDir().AsUTF8Unsafe(), folder, std::move(answered));
         },
-        base::Unretained(this), mode, std::move(accept),
+        base::Unretained(this), site.GetURL(), mode, std::move(accept),
         std::move(suggested_name), std::move(folder), std::move(once)));
     return;
   }
@@ -1444,6 +1451,7 @@ void WebViewGuest::AskForFiles(mojom::WebViewFileChooserMode mode,
   // picker does.
   FilesAnswered replaced = std::move(agent_files_answered_);
   agent_file_request_ = AgentFileRequest{
+      .origin = site.Serialize(),
       .mode = mode,
       .accept = std::move(accept),
       .suggested_name = std::move(suggested_name),
@@ -2917,7 +2925,8 @@ void WebViewGuest::RunFileChooser(
   //
   // Wrapped, as in ChooseDownloadPath, so an unanswered pipe cancels the
   // chooser instead of leaving the page waiting.
-  AskForFiles(AsWebViewFileChooserMode(params.mode),
+  AskForFiles(render_frame_host->GetLastCommittedOrigin(),
+              AsWebViewFileChooserMode(params.mode),
               AcceptedExtensions(params.accept_types),
               SuggestedName(params.default_file_name),
               StartFolder(params.default_file_name),

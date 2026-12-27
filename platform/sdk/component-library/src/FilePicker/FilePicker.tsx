@@ -121,8 +121,8 @@ type NewFolder = { failure: string | undefined; name: string };
  * path like a shell (see `walked`).
  * Opening, a click or arrow key selects a file; Enter, a double click or the
  * button chooses it. Saving, the arrows pick a folder to enter and Enter
- * saves, asking first before replacing a file. Clicking a directory enters
- * it.
+ * saves, asking first before replacing a file. Uploading a folder asks first
+ * too. Clicking a directory enters it.
  *
  * Keys: arrows move, Enter opens, Backspace in an empty box goes up,
  * Ctrl+Enter confirms, Ctrl+H shows hidden files, Escape cancels, and Tab marks a file in multi-select, as in fzf.
@@ -132,8 +132,8 @@ export const FilePicker = ({ ref, request }: Props) => {
   const listId = useId();
   const results = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const replaceTitleId = useId();
-  const replaceNoteId = useId();
+  const questionTitleId = useId();
+  const questionNoteId = useId();
   const failureId = useId();
   const [box, setBox] = useStableRef(ref);
   const [directory, setDirectory] = useState(
@@ -147,10 +147,10 @@ export const FilePicker = ({ ref, request }: Props) => {
   // Marked file paths for multi-select, in marking order.
   const [marks, setMarks] = useState<readonly string[]>([]);
   const [name, setName] = useState(request.suggestedName);
-  // Whether the user is asked to confirm replacing a file. A new name or
-  // folder ends the question, or it could come back with Replace focused under
-  // the user's typing.
-  const [replacing, setReplacing] = useState(false);
+  // Whether the user is asked to confirm replacing a file or uploading a
+  // folder. Typing or a new folder ends the question, or it could come back with
+  // Replace focused under the user's typing.
+  const [confirming, setConfirming] = useState(false);
   // Whether dotfiles show without a dot typed.
   const [hidden, setHidden] = useState(false);
   const [newFolder, setNewFolder] = useState<NewFolder | undefined>(undefined);
@@ -190,7 +190,9 @@ export const FilePicker = ({ ref, request }: Props) => {
     mode: request.mode,
     name,
   });
-  const asking = replacing && clash === Clash.File;
+  const asksFirst =
+    clash === Clash.File || request.mode === ChooserMode.UploadFolder;
+  const asking = confirming && asksFirst;
 
   const stepTo = (at: number) => {
     setStepped(rows[at]?.path);
@@ -200,23 +202,23 @@ export const FilePicker = ({ ref, request }: Props) => {
     setDirectory(to);
     setQuery("");
     setStepped(undefined);
-    setReplacing(false);
+    setConfirming(false);
   };
 
-  // Chooses the answer, asking first if it replaces a file.
+  // Chooses the answer, asking first if it replaces a file or uploads a folder.
   const confirm = () => {
     if (answer !== undefined) {
-      if (clash === Clash.File) {
-        setReplacing(true);
+      if (asksFirst) {
+        setConfirming(true);
       } else {
         choose(answer);
       }
     }
   };
 
-  // Back from the replace question to the name.
+  // Back from the question to the box.
   const reconsider = () => {
-    setReplacing(false);
+    setConfirming(false);
     box.current?.focus();
   };
 
@@ -276,7 +278,7 @@ export const FilePicker = ({ ref, request }: Props) => {
       case ChooserMode.Save: {
         setName(row.name);
         setStepped(undefined);
-        setReplacing(false);
+        setConfirming(false);
         break;
       }
     }
@@ -335,7 +337,7 @@ export const FilePicker = ({ ref, request }: Props) => {
             <ModeGlyph mode={request.mode} />
           </span>
           <h2 className={titleStyles} id={titleId}>
-            {request.title ?? titleOf(request.mode)}
+            {request.title ?? titleOf(request)}
           </h2>
         </header>
         <aside className={sidebarStyles}>
@@ -443,7 +445,6 @@ export const FilePicker = ({ ref, request }: Props) => {
             onChange={(event) => {
               if (saving) {
                 setName(event.target.value);
-                setReplacing(false);
               } else {
                 const to = walked({
                   directory,
@@ -453,6 +454,7 @@ export const FilePicker = ({ ref, request }: Props) => {
                 setDirectory(to.directory);
                 setQuery(to.filter);
               }
+              setConfirming(false);
               setStepped(undefined);
             }}
             onFocus={saving ? selectStem : undefined}
@@ -624,38 +626,15 @@ export const FilePicker = ({ ref, request }: Props) => {
           </div>
         </section>
         {asking && answer !== undefined ? (
-          <footer
-            aria-describedby={replaceNoteId}
-            aria-labelledby={replaceTitleId}
-            className={replaceStyles}
-            role="alertdialog"
-          >
-            <span className={replaceGlyphStyles}>
-              <WarningIcon size={20} weight="fill" />
-            </span>
-            <div className={replaceTextStyles}>
-              <strong className={replaceTitleStyles} id={replaceTitleId}>
-                {`Replace “${name}”?`}
-              </strong>
-              <span className={replaceNoteStyles} id={replaceNoteId}>
-                {`It is already in ${shownPath(directory, request.home)}. Its contents will be lost.`}
-              </span>
-            </div>
-            <div className={actionsStyles}>
-              <Button onClick={reconsider} variant="ghost">
-                Go back
-              </Button>
-              <Button
-                onClick={() => {
-                  choose(answer);
-                }}
-                ref={focusOnAttach}
-                variant="danger"
-              >
-                Replace
-              </Button>
-            </div>
-          </footer>
+          <Question
+            noteId={questionNoteId}
+            onBack={reconsider}
+            onYes={() => {
+              choose(answer);
+            }}
+            titleId={questionTitleId}
+            {...questionOf(request, directory, name)}
+          />
         ) : (
           <footer className={footerStyles}>
             {saving ? (
@@ -796,6 +775,9 @@ const titleStyles = css({
   fontWeight: "semibold",
   lineHeight: "tight",
   margin: 0,
+  minInlineSize: 0,
+  // A long site's end, which says whose it is, stays in view.
+  overflowWrap: "anywhere",
 });
 
 const sidebarStyles = flex({
@@ -1028,8 +1010,8 @@ const footerStyles = hstack({
   paddingInline: 4,
 });
 
-// The footer while asking whether to replace a file.
-const replaceStyles = hstack({
+// The footer while asking whether to go ahead.
+const questionStyles = hstack({
   backgroundColor: "color-mix(in oklab, {colors.warning} 12%, transparent)",
   borderBlockStart:
     "1px solid color-mix(in oklab, {colors.warning} 40%, transparent)",
@@ -1040,27 +1022,26 @@ const replaceStyles = hstack({
   paddingInline: 4,
 });
 
-const replaceGlyphStyles = css({
+const questionGlyphStyles = css({
   color: "warning",
   display: "inline-flex",
   flexShrink: 0,
 });
 
-const replaceTextStyles = flex({
+const questionTextStyles = flex({
   direction: "column",
   flex: "1 1 auto",
   minInlineSize: 0,
 });
 
-const replaceTitleStyles = css({
+// Wraps, so a long name never hides the end of a site's.
+const questionTitleStyles = css({
   fontSize: "sm",
   fontWeight: "semibold",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
+  overflowWrap: "anywhere",
 });
 
-const replaceNoteStyles = css({
+const questionNoteStyles = css({
   color: "muted",
   fontSize: "xs",
 });
@@ -1147,7 +1128,8 @@ const ModeGlyph = ({ mode }: { mode: ChooserMode }) => {
     case ChooserMode.OpenMultiple: {
       return <FilesIcon size={20} weight="fill" />;
     }
-    case ChooserMode.OpenFolder: {
+    case ChooserMode.OpenFolder:
+    case ChooserMode.UploadFolder: {
       return <FolderOpenIcon size={20} weight="fill" />;
     }
     case ChooserMode.Save: {
@@ -1168,6 +1150,103 @@ const CrumbGlyph = ({ label }: { label: string }) =>
 const NameGlyph = ({ name }: { name: string }) => {
   const Glyph = glyphOf(fileKindOf(name));
   return <Glyph size={ICON_SIZE} weight="duotone" />;
+};
+
+type Asked = {
+  note: string;
+  /** Whether Enter says yes at once. If not, it goes back, and yes waits. */
+  startsOnYes: boolean;
+  title: string;
+  /** The label of the button that goes ahead. */
+  yes: string;
+};
+
+/**
+ * How long yes waits, in milliseconds, from the question or the last press of
+ * it. Longer than the steady clicking a page can ask for, as a game does.
+ */
+const YES_WAITS_MS = 1000;
+
+/** The footer that asks before it goes ahead. */
+const Question = ({
+  note,
+  noteId,
+  onBack,
+  onYes,
+  startsOnYes,
+  title,
+  titleId,
+  yes,
+}: Asked & {
+  noteId: string;
+  onBack: () => void;
+  onYes: () => void;
+  titleId: string;
+}) => {
+  const [askedAt] = useState(() => performance.now());
+  const pressedAt = useRef(askedAt);
+  // Neither button takes the second half of a double click on the one that
+  // asked, whose place the last of them has.
+  const back = (
+    <Button
+      onClick={({ detail }) => {
+        if (detail < 2) {
+          onBack();
+        }
+      }}
+      ref={startsOnYes ? undefined : focusOnAttach}
+      variant="ghost"
+    >
+      Go back
+    </Button>
+  );
+  const goAhead = (
+    <Button
+      onClick={({ detail }) => {
+        const now = performance.now();
+        const waited = now - pressedAt.current >= YES_WAITS_MS;
+        pressedAt.current = now;
+        if (detail < 2 && (startsOnYes || waited)) {
+          onYes();
+        }
+      }}
+      ref={startsOnYes ? focusOnAttach : undefined}
+      variant="danger"
+    >
+      {yes}
+    </Button>
+  );
+  return (
+    <footer
+      aria-describedby={noteId}
+      aria-labelledby={titleId}
+      className={questionStyles}
+      role="alertdialog"
+    >
+      <span className={questionGlyphStyles}>
+        <WarningIcon size={20} weight="fill" />
+      </span>
+      <div className={questionTextStyles}>
+        <strong className={questionTitleStyles} id={titleId}>
+          {title}
+        </strong>
+        <span className={questionNoteStyles} id={noteId}>
+          {note}
+        </span>
+      </div>
+      {startsOnYes ? (
+        <div className={actionsStyles}>
+          {back}
+          {goAhead}
+        </div>
+      ) : (
+        <div className={actionsStyles}>
+          {goAhead}
+          {back}
+        </div>
+      )}
+    </footer>
+  );
 };
 
 /** What is wrong with the name, if anything. Holds its place when empty. */
@@ -1350,7 +1429,8 @@ const Selection = ({
     return (
       <>
         <span className={selectionGlyphStyles}>
-          {mode === ChooserMode.OpenFolder ? (
+          {mode === ChooserMode.OpenFolder ||
+          mode === ChooserMode.UploadFolder ? (
             <FolderIcon size={ICON_SIZE} weight="fill" />
           ) : (
             <CheckIcon size={ICON_SIZE} weight="bold" />
@@ -1452,7 +1532,8 @@ const answerOf = ({
     case ChooserMode.OpenMultiple: {
       return marks.length > 0 ? marks : file;
     }
-    case ChooserMode.OpenFolder: {
+    case ChooserMode.OpenFolder:
+    case ChooserMode.UploadFolder: {
       return [directory];
     }
     case ChooserMode.Save: {
@@ -1562,7 +1643,7 @@ const fileToneOf = (kind: FileKind): string => {
   }
 };
 
-const titleOf = (mode: ChooserMode): string => {
+const titleOf = ({ mode, site }: FileRequest): string => {
   switch (mode) {
     case ChooserMode.Open: {
       return "Open a file";
@@ -1572,6 +1653,9 @@ const titleOf = (mode: ChooserMode): string => {
     }
     case ChooserMode.OpenFolder: {
       return "Choose a folder";
+    }
+    case ChooserMode.UploadFolder: {
+      return `Upload a folder to ${site ?? UNKNOWN_SITE}`;
     }
     case ChooserMode.Save: {
       return "Save as";
@@ -1588,9 +1672,46 @@ const confirmOf = (mode: ChooserMode): string => {
     case ChooserMode.OpenFolder: {
       return "Choose";
     }
+    case ChooserMode.UploadFolder: {
+      return "Upload";
+    }
     case ChooserMode.Save: {
       return "Save";
     }
+  }
+};
+
+/** What is asked before an answer that replaces a file or uploads a folder. */
+const questionOf = (
+  { home, mode, site }: FileRequest,
+  directory: string,
+  name: string,
+): Asked =>
+  mode === ChooserMode.UploadFolder
+    ? {
+        note: "The site gets a copy of every file in it, and in the folders inside it.",
+        // Enter goes back, so a held or repeated one uploads nothing.
+        startsOnYes: false,
+        title: `Upload everything in ${folderCalled(directory, home)} to ${site ?? UNKNOWN_SITE}?`,
+        yes: "Upload everything",
+      }
+    : {
+        note: `It is already in ${shownPath(directory, home)}. Its contents will be lost.`,
+        startsOnYes: true,
+        title: `Replace “${name}”?`,
+        yes: "Replace",
+      };
+
+const UNKNOWN_SITE = "this site";
+
+/** `directory` as a sentence names it. */
+const folderCalled = (directory: string, home: string): string => {
+  if (directory === home) {
+    return "your home folder";
+  } else if (directory === "/") {
+    return "the whole computer";
+  } else {
+    return `“${directory.slice(directory.lastIndexOf("/") + 1)}”`;
   }
 };
 

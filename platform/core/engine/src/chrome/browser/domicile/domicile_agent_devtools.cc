@@ -369,6 +369,7 @@ base::DictValue FileChooserOf(const WebViewGuest& guest) {
     accept.Append(extension);
   }
   base::DictValue chooser;
+  chooser.Set("origin", request->origin);
   chooser.Set("mode", WebViewFileChooserModeName(request->mode));
   chooser.Set("accept", std::move(accept));
   chooser.Set("suggestedName", request->suggested_name);
@@ -397,6 +398,7 @@ std::optional<std::string> MissingFrom(mojom::WebViewFileChooserMode mode,
         }
         break;
       case mojom::WebViewFileChooserMode::kOpenFolder:
+      case mojom::WebViewFileChooserMode::kUploadFolder:
         if (!base::DirectoryExists(*path)) {
           return base::StrCat({"there is no folder ", path->value()});
         }

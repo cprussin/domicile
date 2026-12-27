@@ -1493,6 +1493,7 @@ void HTMLWebViewElement::ZoomRequested(bool zoom_in) {
 // Held in `waiting_choosers_` until answered. If no listener calls
 // `preventDefault()`, the shell has no picker, so cancel immediately.
 void HTMLWebViewElement::FileChooserRequested(
+    const KURL& origin,
     domicile::mojom::blink::WebViewFileChooserMode mode,
     const Vector<String>& accept,
     const String& suggested_name,
@@ -1500,8 +1501,10 @@ void HTMLWebViewElement::FileChooserRequested(
     const String& folder,
     FileChooserRequestedCallback callback) {
   auto* event = MakeGarbageCollected<DomicileFileChooserEvent>(
-      AtomicString(kFileChooserEvent), mode, accept, suggested_name, home,
-      folder, std::move(callback), *this);
+      AtomicString(kFileChooserEvent),
+      origin.IsValid() ? SecurityOrigin::Create(origin)->ToString()
+                       : g_empty_string,
+      mode, accept, suggested_name, home, folder, std::move(callback), *this);
   waiting_choosers_.insert(event);
   DispatchEvent(*event);
   if (!event->defaultPrevented()) {

@@ -673,6 +673,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   // dialog or download's save, as FileChooserRequested would have asked the
   // shell. Nothing when none waits.
   struct AgentFileRequest {
+    // The site that asked, such as https://example.com, or empty for none.
+    std::string origin;
     mojom::WebViewFileChooserMode mode;
     // As FileChooserRequested's.
     std::vector<std::string> accept;
@@ -1529,12 +1531,14 @@ class WebViewGuest : public mojom::WebViewGuest,
   // PreHandleKeyboardEvent.
   content::GlobalRenderFrameHostId ShellPageFrame() const;
 
-  // Asks for files as FileChooserRequested does: the shell, or the agent when
-  // its input set the request off (NoteAgentInput). `answered` runs once, with
-  // nothing if the request is canceled, replaced or never answered.
+  // Asks for files for `origin`'s page as FileChooserRequested does: the shell,
+  // or the agent when its input set the request off (NoteAgentInput).
+  // `answered` runs once, with nothing if the request is canceled, replaced or
+  // never answered.
   using FilesAnswered =
       base::OnceCallback<void(const std::optional<std::vector<std::string>>&)>;
-  void AskForFiles(mojom::WebViewFileChooserMode mode,
+  void AskForFiles(const url::Origin& origin,
+                   mojom::WebViewFileChooserMode mode,
                    std::vector<std::string> accept,
                    std::string suggested_name,
                    std::string folder,

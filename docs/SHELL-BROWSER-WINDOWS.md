@@ -1146,9 +1146,14 @@ frame.addEventListener(WEBVIEW_FILE_CHOOSER_EVENT, (event) => {
   They are refused while the desktop is locked.
 - **Paths** are absolute or relative to home (`""` is home). `..` throws a
   `TypeError`.
-- **`mode`** is `open`, `open-multiple`, `open-folder` or `save`. `accept`
-  lists extensions without the dot (empty means any). `suggestedName` is for
-  saves.
+- **`mode`** is `open`, `open-multiple`, `open-folder`, `upload-folder` or
+  `save`. `accept` lists extensions without the dot (empty means any).
+  `suggestedName` is for saves.
+- **`upload-folder`** hands the site every file in the folder, in folders
+  inside it too. Say so, and name the site, before you answer.
+- **`event.origin`** is the site that asked, such as `https://example.com`: the
+  frame's with the input, which may not be the page's. For a download, the
+  page's. `""` for none.
 - **Downloads:** every download asks, in `save` mode, except an
   extension's with `saveAs: false`, which saves to the download folder.
   Canceling saves nothing. The download is then listed in `domicile.downloads`; see

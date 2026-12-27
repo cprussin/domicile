@@ -1248,8 +1248,7 @@ fn a_snapshot_in_a_batch_reads_the_page_once_it_loads() {
 #[test]
 fn a_batch_that_opens_a_file_chooser_says_the_page_waits_on_it() {
     let mut ran = Vec::new();
-    let chooser =
-        json!({"chooser": {"mode": "open", "accept": [], "suggestedName": "", "folder": ""}});
+    let chooser = json!({"chooser": {"origin": "", "mode": "open", "accept": [], "suggestedName": "", "folder": ""}});
     let replies = served(
         &[call(
             "batch",
@@ -1272,8 +1271,7 @@ fn a_batch_that_opens_a_file_chooser_says_the_page_waits_on_it() {
 #[test]
 fn a_batch_that_opens_a_views_file_chooser_says_which_view_waits_on_it() {
     let mut ran = Vec::new();
-    let chooser =
-        json!({"chooser": {"mode": "open", "accept": [], "suggestedName": "", "folder": ""}});
+    let chooser = json!({"chooser": {"origin": "", "mode": "open", "accept": [], "suggestedName": "", "folder": ""}});
     let replies = served(
         &[call(
             "batch",
@@ -2164,7 +2162,7 @@ fn browser_key_refuses_a_key_or_modifier_it_does_not_know() {
 #[test]
 fn a_press_that_opens_a_file_chooser_says_the_page_waits_on_it() {
     let mut ran = Vec::new();
-    let chooser = json!({"chooser": {"mode": "open-multiple", "accept": ["mp4", "mov"], "suggestedName": "", "folder": ""}});
+    let chooser = json!({"chooser": {"origin": "", "mode": "open-multiple", "accept": ["mp4", "mov"], "suggestedName": "", "folder": ""}});
     let replies = served(
         &[call("browser_key", json!({"window": "w1", "key": "Enter"}))],
         page(&[("Domicile.fileChooser", chooser)], &mut ran),
@@ -2174,6 +2172,24 @@ fn a_press_that_opens_a_file_chooser_says_the_page_waits_on_it() {
         said.contains(
             "The page waits on a file chooser for one or more files, accepting .mp4, .mov: \
              answer it with browser_choose_files."
+        ),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_folder_upload_says_everything_in_it_goes() {
+    let mut ran = Vec::new();
+    let chooser = json!({"chooser": {"origin": "https://photos.example.com", "mode": "upload-folder", "accept": [], "suggestedName": "", "folder": ""}});
+    let replies = served(
+        &[call("browser_key", json!({"window": "w1", "key": "Enter"}))],
+        page(&[("Domicile.fileChooser", chooser)], &mut ran),
+    );
+    let said = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        said.contains(
+            "The page waits on a file chooser for a folder to upload everything in, \
+             asked by https://photos.example.com: answer it"
         ),
         "{said}"
     );

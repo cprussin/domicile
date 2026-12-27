@@ -9,6 +9,8 @@ export enum ChooserMode {
   Open,
   OpenMultiple,
   OpenFolder,
+  /** A folder whose every file, in folders too, goes to `site`. */
+  UploadFolder,
   Save,
 }
 
@@ -48,6 +50,8 @@ export type FileRequest = {
   /** The folders browsed, listed, watched and created in. */
   folders: Folders;
   mode: ChooserMode;
+  /** Who an `UploadFolder` goes to, such as `example.com`, if it is known. */
+  site?: string | undefined;
   /** The suggested file name for a save; `""` otherwise. */
   suggestedName: string;
   /** The dialog's title; one for `mode` if unset. */

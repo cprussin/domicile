@@ -642,6 +642,7 @@ fn waiting_chooser<D: FnMut(&[String]) -> io::Result<Ran>>(
         Some("open") => "a file",
         Some("open-multiple") => "one or more files",
         Some("open-folder") => "a folder",
+        Some("upload-folder") => "a folder to upload everything in",
         Some("save") => "where to save",
         _ => {
             return Ok(Err(format!(
@@ -660,6 +661,15 @@ fn waiting_chooser<D: FnMut(&[String]) -> io::Result<Ran>>(
         )));
     };
     let mut said = format!("The page waits on a file chooser for {asks}");
+    match chooser["origin"].as_str() {
+        Some("") => {}
+        Some(origin) => said.push_str(&format!(", asked by {origin}")),
+        None => {
+            return Ok(Err(format!(
+                "the engine described a chooser it can't: {chooser}"
+            )))
+        }
+    }
     if !accept.is_empty() {
         said.push_str(&format!(", accepting {}", accept.join(", ")));
     }

@@ -486,6 +486,7 @@ class CORE_EXPORT HTMLWebViewElement final
   // calls `preventDefault()`, the chooser is canceled after dispatch. See
   // domicile_file_chooser_event.h.
   void FileChooserRequested(
+      const KURL& origin,
       domicile::mojom::blink::WebViewFileChooserMode mode,
       const Vector<String>& accept,
       const String& suggested_name,
