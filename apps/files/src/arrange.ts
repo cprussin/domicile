@@ -1,6 +1,7 @@
 // Moves, copies, renames and trashes files, each with what undoes it.
 
 import { RefusedError } from "@domicile-desktop/app-host-client/framed-client";
+import type { SystemError } from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import type { Folders } from "@domicile-desktop/sdk-component-library/folders";
 import { pathIn } from "@domicile-desktop/sdk-component-library/path-in";
@@ -13,6 +14,7 @@ import type {
   OnProgress,
   Transfer,
   Transferring,
+  Trouble,
 } from "./files-service";
 import { troubleOf } from "./files-service";
 import { nameOf, parentOf } from "./place";
@@ -246,13 +248,25 @@ const create = async (
   path: string,
 ): Promise<string> =>
   (await folders.create(path)).match({
-    Err: ({ kind, message }) => {
-      throw kind === SystemErrorKind.AlreadyExists
-        ? new RefusedError({ trouble: "taken", type: "refused", why: message })
-        : new Error(`cannot create ${path}: ${message}`);
+    Err: (error) => {
+      throw notCreated(error);
     },
     Ok: () => path,
   });
+
+/** Why a folder was not created, as the files service would say it. */
+const notCreated = ({ kind, message }: SystemError) =>
+  new RefusedError({
+    trouble: CREATE_TROUBLES.get(kind) ?? "other",
+    type: "refused",
+    why: message,
+  });
+
+const CREATE_TROUBLES: ReadonlyMap<SystemErrorKind, Trouble> = new Map([
+  [SystemErrorKind.AlreadyExists, "taken"],
+  [SystemErrorKind.NotFound, "missing"],
+  [SystemErrorKind.PermissionDenied, "not_allowed"],
+]);
 
 /** Creates "New folder" in `folder`, or "New folder (2)" and so on. */
 const createFree = async (
@@ -265,11 +279,11 @@ const createFree = async (
     count === 1 ? "New folder" : `New folder (${count})`,
   );
   return (await folders.create(path)).match({
-    Err: ({ kind, message }) => {
-      if (kind === SystemErrorKind.AlreadyExists) {
+    Err: (error) => {
+      if (error.kind === SystemErrorKind.AlreadyExists) {
         return createFree(folders, folder, count + 1);
       } else {
-        throw new Error(`cannot create ${path}: ${message}`);
+        throw notCreated(error);
       }
     },
     Ok: () => Promise.resolve(path),

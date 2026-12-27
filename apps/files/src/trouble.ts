@@ -21,7 +21,7 @@ export const unreadable = (error: unknown): Words => {
 export const reasonOf = (trouble: Trouble | undefined): string | undefined => {
   switch (trouble) {
     case "bad_name": {
-      return "The drive takes no such name.";
+      return "A name can't have a slash, or be too long. Some drives take fewer characters.";
     }
     case "damaged": {
       return "It's damaged, or packed in a way Files can't read.";

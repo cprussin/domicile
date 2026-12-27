@@ -5,6 +5,7 @@ import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import { arranger, localTime } from "./arrange";
 import { fakeFolders } from "./fake-files";
 import type { Move, Transfer, Transferred } from "./files-service";
+import { troubleOf } from "./files-service";
 import { nameOf } from "./place";
 
 const NOW = new Date(2026, 11, 22, 21, 5, 9).getTime();
@@ -13,6 +14,7 @@ const NOW = new Date(2026, 11, 22, 21, 5, 9).getTime();
 const arranging = (
   taken: readonly string[] = [],
   end?: Partial<Transferred>,
+  refused?: SystemErrorKind,
 ) => {
   const asked: unknown[] = [];
   let started = false;
@@ -31,10 +33,11 @@ const arranging = (
     folders: fakeFolders({
       create: (path) => {
         asked.push(["create", path]);
+        const kind = taken.includes(path)
+          ? SystemErrorKind.AlreadyExists
+          : refused;
         return Promise.resolve(
-          taken.includes(path)
-            ? Err({ kind: SystemErrorKind.AlreadyExists, message: "taken" })
-            : Ok("created"),
+          kind === undefined ? Ok("created") : Err({ kind, message: "taken" }),
         );
       },
     }),
@@ -92,6 +95,20 @@ const move = (paths: readonly string[], type: "copy" | "move" = "move") => ({
 });
 
 describe(arranger, () => {
+  it("says why it can't make a folder", async () => {
+    const { arrange } = arranging(
+      [],
+      undefined,
+      SystemErrorKind.PermissionDenied,
+    );
+    for (const name of [undefined, "b"]) {
+      const why: unknown = await arrange
+        .newFolder("/etc", name)
+        .catch((error: unknown) => error);
+      expect(troubleOf(why)).toBe("not_allowed");
+    }
+  });
+
   it("trashes at the local time, and undoes it by putting back", async () => {
     const { arrange, asked, undone } = arranging();
     const { paths, undo } = await arrange.trash(["/f/a"]);

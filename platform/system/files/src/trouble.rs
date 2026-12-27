@@ -64,6 +64,10 @@ impl FilesError {
             Self::Locked => Trouble::Locked,
             Self::IntoItself => Trouble::IntoItself,
             Self::Canceled => Trouble::Canceled,
+            // Nothing on it can be deleted without a trash either.
+            Self::NoTrash(why) if why.kind() == ErrorKind::ReadOnlyFilesystem => {
+                Trouble::NotAllowed
+            }
             Self::NoTrash(_) => Trouble::NoTrash,
             Self::InUse => Trouble::InUse,
             Self::NotTrashed => Trouble::Missing,
@@ -103,6 +107,13 @@ mod tests {
         assert_eq!(told(rustix::io::Errno::DQUOT), Trouble::NoRoom);
         assert_eq!(told(rustix::io::Errno::FBIG), Trouble::TooBig);
         assert_eq!(told(rustix::io::Errno::IO), Trouble::Other);
+        assert_eq!(
+            FilesError::NoTrash(Error::from_raw_os_error(
+                rustix::io::Errno::ROFS.raw_os_error()
+            ))
+            .trouble(),
+            Trouble::NotAllowed
+        );
         assert_eq!(FilesError::BadName("..".into()).trouble(), Trouble::BadName);
         assert_eq!(FilesError::Unread("no".into()).trouble(), Trouble::Other);
     }

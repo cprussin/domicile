@@ -2811,7 +2811,9 @@ fn rejoined(
 fn error_of(err: io::Error) -> SystemError {
     let kind = match err.kind() {
         io::ErrorKind::NotFound => SystemErrorKind::NotFound,
-        io::ErrorKind::PermissionDenied => SystemErrorKind::PermissionDenied,
+        io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
+            SystemErrorKind::PermissionDenied
+        }
         io::ErrorKind::AlreadyExists => SystemErrorKind::AlreadyExists,
         io::ErrorKind::NotADirectory => SystemErrorKind::NotADirectory,
         io::ErrorKind::IsADirectory => SystemErrorKind::IsADirectory,
