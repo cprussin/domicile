@@ -7,6 +7,14 @@
 
 namespace domicile {
 
+namespace {
+
+// The most viz moves a pixel, 3.5 of a monitor's, on one a third as dense as
+// the page.
+constexpr int kMostMoved = 11;
+
+}  // namespace
+
 viz::CompositorFrameMetadata WindowFrameMetadata(float device_scale_factor,
                                                  uint32_t frame_token) {
   viz::CompositorFrameMetadata metadata;
@@ -16,6 +24,13 @@ viz::CompositorFrameMetadata WindowFrameMetadata(float device_scale_factor,
   metadata.frame_token = frame_token;
   metadata.may_throttle_if_undrawn_frames = false;
   return metadata;
+}
+
+gfx::Rect WindowDamage(const gfx::Rect& damage, const gfx::Rect& box) {
+  gfx::Rect redrawn = damage;
+  redrawn.Outset(kMostMoved);
+  redrawn.Intersect(box);
+  return redrawn;
 }
 
 }  // namespace domicile

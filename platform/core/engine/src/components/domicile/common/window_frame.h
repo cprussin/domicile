@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "components/viz/common/quads/compositor_frame_metadata.h"
+#include "ui/gfx/geometry/rect.h"
 
 namespace domicile {
 
@@ -23,6 +24,12 @@ namespace domicile {
 // throttle: the frames may not be.
 viz::CompositorFrameMetadata WindowFrameMetadata(float device_scale_factor,
                                                  uint32_t frame_token);
+
+// What of a window's `box` a frame redraws, for a client that changed
+// `damage` of it. Viz moves a window's pixels by a few to sharpen it
+// (//components/viz/service/display/domicile/pixel_for_pixel.h), so what is
+// around the change is redrawn too.
+gfx::Rect WindowDamage(const gfx::Rect& damage, const gfx::Rect& box);
 
 }  // namespace domicile
 

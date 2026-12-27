@@ -415,7 +415,10 @@ source_set("window_frame") {
     "common/window_frame.h",
   ]
 
-  public_deps = [ "//components/viz/common" ]
+  public_deps = [
+    "//components/viz/common",
+    "//ui/gfx/geometry",
+  ]
 }
 
 # Which of a page's focus asks the compositor has answered. Header-only and
