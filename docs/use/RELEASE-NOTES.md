@@ -3,20 +3,32 @@
 What's new in manganese, the desktop, in each release. What's new for people
 building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 
+## 1.5.0
+
+_Unreleased_
+
 ### Typing goes where you click
+
 - Keys typed right after a click or a shortcut go to the window it brought you to.
 - Clicking a window while a browser window has the focus always focuses it.
 - Reload, Back and buttons in the bar leave the focus in the page you were in.
 - Clicking the lock screen's background keeps your typing in the password field.
 - Keys you type into an app while manganese reloads reach the app.
 - Dead keys make accented letters in browser windows without an input method installed.
+
 ### A Files app
+
 Browse your folders with a preview beside them, search what is in your files, and drag to move or copy, with Undo for each change. Drag a file onto a web page or another app to hand it over, drag one back in to copy it, or a picture off a page to save it. USB sticks show up with their free space and an Eject button, and ones locked with a password ask for it. "Show in folder" in any app picks the file there, and a right click opens a terminal in a folder, pins it to the sidebar, or makes and unpacks zips. It has vim-style keys too, down to `3dd`, marks and `:%s/old/new/` renames: press `?` for the list.
+
 [Files](../FILES.md)
+
 ### Electron apps
+
 - Sites inside an app, such as Zulip's servers and Wire's accounts, show as part of its window: the app's menus and dialogs open over them, and they no longer blink out under one.
 - What an app adds to the pages embedded in its windows works.
+
 ### Other desktops, safely
+
 - Domicile asks before a desktop you installed first runs, with a switch for each private thing it wants.
 - A desktop can ask for one website, such as your mail, instead of all of them.
 - Change those answers in Settings › Privacy › What shells can do. [What shells can do](CONFIGURE.md#what-shells-can-do)
@@ -25,18 +37,30 @@ Browse your folders with a preview beside them, search what is in your files, an
 - If one you use turns out to do harm, Domicile tells you why and offers to switch you to Manganese.
 - An installed desktop stays at its version until you update it, and shows what an update changes first. [Shells from npm](CONFIGURE.md#shells-from-npm)
 - Domicile says who published a desktop from npm, and warns you when an update comes from someone else. [Shells from npm](CONFIGURE.md#shells-from-npm)
+
 ### An assistant that uses your apps
+
 Press Meta+I and say what you want done, or hold it and talk. The assistant does it with your apps, in windows of its own, on your ChatGPT plan. It asks before it sends, pays, deletes or publishes. [The assistant](ASSISTANT.md)
+
 - Ask aloud, and it answers aloud, with a voice that runs on your own computer.
 - Press Meta+Shift+I to talk back and forth, hands-free. [Hands-free](ASSISTANT.md#hands-free)
 - Speak over it to interrupt it.
 - Use Claude, Gemini, OpenAI's API or OpenRouter instead, with an API key of your own. [Use another model](ASSISTANT.md#use-another-model)
 - With an OpenAI API key, hands-free can be a live call. [Live voice](ASSISTANT.md#live-voice)
+
+### Settings
+
+- A `domicile.json` you rename to `domicile.tsx` loads right away, without logging out. [A config module](CONFIGURE.md#a-config-module)
+
 ### Browser
+
 - What an extension downloads shows in the downloads list.
 - See a page before you print it: the print dialog shows its pages beside the options and redraws them as you change the paper or layout. Other apps' print dialogs get a Preview button.
 - Clicking the icon of an extension that lives in a side panel opens it. Click again to close it.
 - An extension you loaded from a folder or the Chrome Web Store turns on when you list it in your config. [Extensions](BROWSER.md#extensions)
+
+### Apps
+
 - Files, links, text and images drag from native apps into pages, and from one native app to another.
 - Pages an app opens with form data, extra headers or a referrer load as it asked, and a question it takes back closes.
 - Electron apps that hand what their windows send them to a background worker work, instead of failing on it.
@@ -52,7 +76,9 @@ Press Meta+I and say what you want done, or hold it and talk. The assistant does
 - An Electron app that denies screen capture to a page is now obeyed when the page captures one of the app's own windows.
 - A site that asks for a folder is named in the picker, which asks again before it sends everything in the folder.
 - A window a site opened and wrote into is listed with no address, not with a site that wrote none of it.
+
 ### Privacy
+
 - Your password goes straight to Domicile, not through the shell that draws the lock screen. Press Ctrl+Alt+Delete before you type it, every time, to be sure the lock screen is real. [Locking and sleep](LOCK-AND-IDLE.md#check-that-a-lock-screen-is-real)
 - An extension that searches the web can no longer take over the window of an app such as Settings or History.
 - Ads and trackers that load over a WebSocket are blocked too.
@@ -60,23 +86,11 @@ Press Meta+I and say what you want done, or hold it and talk. The assistant does
 - Websites no longer find Domicile's own interfaces, which told them you use it.
 - The downloads panel marks what you download in a private window, so an agent's screenshots leave out its name.
 - An agent you share only some windows with can't take a page to another site, or open a window from it. [Agents](../AGENTS.md)
+
+### Fixes
+
 - **Night light on DisplayLink and HDR monitors:** the launcher, dialogs and the volume pop-up are as warm as the rest of the screen, not orange.
 - **Sharper apps on a second monitor:** an app's text is as sharp on a monitor with a lower scale than the one beside it as on its own.
-- A floating window you reopen floats again when it closed on another workspace.
-- The tray menu's warning about an extension is gone the next time you open the menu.
-- With `keymap.hideDefault`, the keymap list no longer opens by itself when you switch keymaps.
-- Asking for another file's apps from the launcher shows that file's apps, not the last one's.
-- Escape in the launcher stops a file that was about to open.
-- The brightness keys work on screens with ten steps or fewer.
-- A dialog bigger than your screen opens small enough to fit it, so its buttons are in reach.
-- Dialogs are sharp: they open at the size their app drew, not two pixels narrower.
-- Dialogs have an even edge and round corners on every side.
-- The launcher's hint no longer has its letters cut off at the bottom.
-- Notifications show over the overview, and you can press them there.
-- A long label on a notification's button is cut short instead of running over the next one.
-- Typing in a site's prompt replaces the text it starts with.
-- The time picker counts hours the way the site's field does, and no longer scrolls sideways.
-- Settings says so when you open a page it doesn't have, such as `domicile-settings nope`. [Settings](../SETTINGS.md)
 - Taking a failed download off the list deletes the part of it left in your folder.
 - A site's question whether to open an app closes when the page goes to another site.
 - After the desktop falls back to drawing without your graphics card and its browser then restarts, app windows come back instead of staying blank until they draw again.
@@ -90,8 +104,7 @@ Press Meta+I and say what you want done, or hold it and talk. The assistant does
 - Domicile takes about 80 MiB less disk space: its spelling dictionaries are compressed until you use one.
 - Turkish text is spell-checked.
 - A download, or a link for another app, that opens in a new window no longer gets lost, and leaves no empty window behind.
-### Settings
-- A `domicile.json` you rename to `domicile.tsx` loads right away, without logging out. [A config module](CONFIGURE.md#a-config-module)
+
 ## 1.4.0
 
 _December 28, 2026_
@@ -264,6 +277,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 ### Fixes
 
+- Electron apps that add to JavaScript's built-in objects open, such as Standard Notes, Logseq and Delta Chat. [Design](architecture/ELECTRON-APPS.md)
 #### Electron apps
 
 For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):

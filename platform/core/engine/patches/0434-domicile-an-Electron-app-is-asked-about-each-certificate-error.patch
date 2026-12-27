@@ -14,7 +14,7 @@ Verified: not built. This repository cannot build Chromium; the engine
 job builds it on `crux`.
 ---
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 2e5e26e..75cc7a2 100644
+index 34ed0c6..e7eaa51 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -6870,6 +6870,13 @@ void ChromeContentBrowserClient::DomicileWillStartNetwork(
@@ -32,7 +32,7 @@ index 2e5e26e..75cc7a2 100644
      content::StoragePartition& storage,
      network::URLLoaderFactoryBuilder& factory_builder) {
 diff --git a/chrome/browser/chrome_content_browser_client.h b/chrome/browser/chrome_content_browser_client.h
-index 9ef2fd1..bc3fe5c 100644
+index 0f5e14f..793e95b 100644
 --- a/chrome/browser/chrome_content_browser_client.h
 +++ b/chrome/browser/chrome_content_browser_client.h
 @@ -724,6 +724,8 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
@@ -76,7 +76,7 @@ index 5da2591..9bf48d3 100644
  
  bool SSLManager::UpdateEntry(NavigationEntryImpl* entry,
 diff --git a/content/public/browser/content_browser_client.cc b/content/public/browser/content_browser_client.cc
-index 229d633..30409b9 100644
+index 12eb118..00c2b7d 100644
 --- a/content/public/browser/content_browser_client.cc
 +++ b/content/public/browser/content_browser_client.cc
 @@ -1823,6 +1823,11 @@ void ContentBrowserClient::DomicileWillStartNetwork(
@@ -92,7 +92,7 @@ index 229d633..30409b9 100644
      StoragePartition& storage,
      network::URLLoaderFactoryBuilder& factory_builder) {}
 diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
-index b7a8f77..a1ce6a9 100644
+index 683f71a..8b942c8 100644
 --- a/content/public/browser/content_browser_client.h
 +++ b/content/public/browser/content_browser_client.h
 @@ -3092,6 +3092,11 @@ class CONTENT_EXPORT ContentBrowserClient {

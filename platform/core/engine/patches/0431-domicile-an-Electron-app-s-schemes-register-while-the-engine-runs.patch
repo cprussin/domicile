@@ -10,26 +10,31 @@ url::AddAppSchemes adds one to the locked lists: it copies them, adds to the
 copy and swaps it in, so a thread reading the old ones is left alone. The
 browser calls it as an app registers its schemes, and has the network and
 storage services, which run already, do the same: the storage service refuses an
-origin it can't read, so the app would keep no localStorage. Each later child gets the schemes so far in
-the switch of patch 0222. A child forked off the zygote has the zygote's older
-lists, so it adds its own command line's.
+origin it can't read, so the app would keep no localStorage. Each later child
+gets the schemes so far in the switch of patch 0222. A child forked off the
+zygote has the zygote's older lists, so it adds its own command line's.
+
+Content fills its list of the schemes whose origins may have service workers
+once, as a process starts, so it asks url::GetAppServiceWorkerSchemes too.
 ---
- chrome/BUILD.gn                                    |    3 +
- chrome/app/chrome_main_delegate.cc                 |    7 ++
- chrome/browser/BUILD.gn                            |    1 
- chrome/browser/chrome_content_browser_client.cc    |   21 +++----
- components/services/storage/public/mojom/BUILD.gn  |    3 +
- .../storage/public/mojom/storage_service.mojom     |    6 ++
- .../services/storage/storage_service_impl.cc       |   17 ++++++
- components/services/storage/storage_service_impl.h |    4 +
- content/browser/storage_partition_impl.cc          |   11 ++++
- content/public/browser/storage_partition.h         |    9 +++
- services/network/network_service.cc                |   15 +++++
- services/network/network_service.h                 |    2 +
- .../network/public/mojom/network_service.mojom     |   13 ++++
- url/url_util.cc                                    |   58 ++++++++++++++++++++
- url/url_util.h                                     |   20 +++++++
- 15 files changed, 178 insertions(+), 12 deletions(-)
+ chrome/BUILD.gn                                   |  3 +
+ chrome/app/chrome_main_delegate.cc                |  7 +++
+ chrome/browser/BUILD.gn                           |  1 +
+ chrome/browser/chrome_content_browser_client.cc   | 21 +++----
+ components/services/storage/public/mojom/BUILD.gn |  3 +
+ .../storage/public/mojom/storage_service.mojom    |  6 ++
+ .../services/storage/storage_service_impl.cc      | 17 ++++++
+ .../services/storage/storage_service_impl.h       |  4 ++
+ .../service_worker/embedded_worker_instance.cc    |  5 +-
+ content/browser/storage_partition_impl.cc         | 11 ++++
+ content/common/origin_util.cc                     |  7 +++
+ content/public/browser/storage_partition.h        |  9 +++
+ services/network/network_service.cc               | 15 +++++
+ services/network/network_service.h                |  2 +
+ .../network/public/mojom/network_service.mojom    | 13 ++++
+ url/url_util.cc                                   | 68 ++++++++++++++++++++-
+ url/url_util.h                                    | 28 +++++++++
+ 17 files changed, 207 insertions(+), 13 deletions(-)
 
 diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
 index 4eff810..e837d18 100644
@@ -74,7 +79,7 @@ diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
 index 8233747..d260f2f 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -2770,6 +2770,7 @@ source_set("browser") {
+@@ -2773,6 +2773,7 @@ source_set("browser") {
      "//components/domicile:color_scheme",
      "//components/domicile:control_channel",
      "//components/domicile:desktop_prefs",
@@ -83,7 +88,7 @@ index 8233747..d260f2f 100644
      "//components/domicile:force_dark",
      "//components/domicile:keyboard_layout",
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 8a22399..bd4c9e6 100644
+index c15272d..eb51ad3 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -11,6 +11,7 @@
@@ -94,7 +99,7 @@ index 8a22399..bd4c9e6 100644
  #include "components/domicile/browser/force_dark.h"
  #include "components/domicile/browser/login_page_interceptor.h"
  #include "components/domicile/browser/popup_blocking.h"
-@@ -2506,10 +2507,7 @@ ChromeContentBrowserClient::DetermineAddressSpaceFromURL(const GURL& url) {
+@@ -2505,10 +2506,7 @@ ChromeContentBrowserClient::DetermineAddressSpaceFromURL(const GURL& url) {
    // chrome-extension:// is. Left kUnknown they read as public, and every
    // request the app makes into the LAN or a VPN asks for local network access
    // no one answers.
@@ -106,7 +111,7 @@ index 8a22399..bd4c9e6 100644
                              &domicile::ElectronScheme::scheme)) {
      return network::mojom::IPAddressSpace::kLoopback;
    }
-@@ -3387,13 +3385,14 @@ void ChromeContentBrowserClient::AppendExtraCommandLineSwitches(
+@@ -3395,13 +3393,14 @@ void ChromeContentBrowserClient::AppendExtraCommandLineSwitches(
  
    // Domicile's engine fork. Every process registers Electron apps' own
    // schemes as it starts, the zygote and the network service as much as a
@@ -233,6 +238,29 @@ index 4cb8338..0d91f15 100644
  #if !BUILDFLAG(IS_ANDROID)
    void SetDataDirectory(
        const base::FilePath& path,
+diff --git a/content/browser/service_worker/embedded_worker_instance.cc b/content/browser/service_worker/embedded_worker_instance.cc
+index 1ac0e9f..e7f20df 100644
+--- a/content/browser/service_worker/embedded_worker_instance.cc
++++ b/content/browser/service_worker/embedded_worker_instance.cc
+@@ -64,6 +64,7 @@
+ #include "third_party/blink/public/mojom/renderer_preference_watcher.mojom.h"
+ #include "third_party/blink/public/mojom/service_worker/service_worker_object.mojom.h"
+ #include "url/gurl.h"
++#include "url/url_util.h"
+ 
+ // TODO(crbug.com/40568315): Much of this file, which dealt with thread hops
+ // between UI and IO, can likely be simplified when the service worker core
+@@ -951,7 +952,9 @@ EmbeddedWorkerInstance::CreateFactoryBundle(
+     // redirects to data: URLs in ServiceWorkerGlobalScope
+     // (https://crbug.com/1334249).
+     if (scheme != url::kDataScheme &&
+-        !std::ranges::contains(GetServiceWorkerSchemes(), scheme)) {
++        !std::ranges::contains(GetServiceWorkerSchemes(), scheme) &&
++        // Domicile's engine fork: an Electron app's own.
++        !std::ranges::contains(url::GetAppServiceWorkerSchemes(), scheme)) {
+       continue;
+     }
+ 
 diff --git a/content/browser/storage_partition_impl.cc b/content/browser/storage_partition_impl.cc
 index fc9afa4..079b29f 100644
 --- a/content/browser/storage_partition_impl.cc
@@ -245,7 +273,7 @@ index fc9afa4..079b29f 100644
  #include "services/network/public/mojom/shared_dictionary_access_observer.mojom.h"
  #include "services/network/public/mojom/trust_tokens.mojom.h"
  #include "services/network/public/mojom/url_loader_network_service_observer.mojom.h"
-@@ -3876,6 +3877,16 @@ void StoragePartition::SetDefaultQuotaSettingsForTesting(
+@@ -3878,6 +3879,16 @@ void StoragePartition::SetDefaultQuotaSettingsForTesting(
    g_test_quota_settings = settings;
  }
  
@@ -262,6 +290,24 @@ index fc9afa4..079b29f 100644
  mojo::PendingRemote<network::mojom::CookieAccessObserver>
  StoragePartitionImpl::CreateCookieAccessObserverForServiceWorker() {
    mojo::PendingRemote<network::mojom::CookieAccessObserver> remote;
+diff --git a/content/common/origin_util.cc b/content/common/origin_util.cc
+index 44d4728..673d3ad 100644
+--- a/content/common/origin_util.cc
++++ b/content/common/origin_util.cc
+@@ -28,6 +28,13 @@ bool OriginCanAccessServiceWorkers(const GURL& url) {
+     return true;
+   }
+ 
++  // Domicile's engine fork. An Electron app's own scheme, which it may register
++  // while this process runs.
++  if (std::ranges::contains(url::GetAppServiceWorkerSchemes(),
++                            url.GetScheme())) {
++    return true;
++  }
++
+   return false;
+ }
+ 
 diff --git a/content/public/browser/storage_partition.h b/content/public/browser/storage_partition.h
 index 244685d..4b00e61 100644
 --- a/content/public/browser/storage_partition.h
@@ -374,7 +420,7 @@ index 7235cfe..e375f6e 100644
    // This call originates from the browser process. Used for navigations when
    // the URLLoader didn't provide ParsedHeader in the first place. This happens
 diff --git a/url/url_util.cc b/url/url_util.cc
-index cedfbaf..5ee045d 100644
+index cedfbaf..7bdb081 100644
 --- a/url/url_util.cc
 +++ b/url/url_util.cc
 @@ -9,14 +9,17 @@
@@ -395,7 +441,17 @@ index cedfbaf..5ee045d 100644
  #include "url/url_canon_internal.h"
  #include "url/url_constants.h"
  #include "url/url_features.h"
-@@ -151,10 +154,19 @@ SchemeRegistry* GetSchemeRegistryWithoutLocking() {
+@@ -112,6 +115,9 @@ struct SchemeRegistry {
+   // Schemes that can bypass the Content-Security-Policy (CSP) checks.
+   std::vector<std::string> csp_bypassing_schemes = {};
+ 
++  // Domicile's engine fork. See GetAppServiceWorkerSchemes.
++  std::vector<std::string> app_service_worker_schemes = {};
++
+   // Schemes that are strictly empty documents, allowing them to commit
+   // synchronously.
+   std::vector<std::string> empty_document_schemes = {
+@@ -151,10 +157,19 @@ SchemeRegistry* GetSchemeRegistryWithoutLocking() {
    return registry.get();
  }
  
@@ -415,7 +471,7 @@ index cedfbaf..5ee045d 100644
    return *GetSchemeRegistryWithoutLocking();
  }
  
-@@ -559,18 +571,22 @@ class ScopedSchemeRegistryInternal {
+@@ -559,18 +574,22 @@ class ScopedSchemeRegistryInternal {
   public:
    ScopedSchemeRegistryInternal()
        : registry_(std::make_unique<SchemeRegistry>(
@@ -439,7 +495,7 @@ index cedfbaf..5ee045d 100644
  };
  
  ScopedSchemeRegistryForTests::ScopedSchemeRegistryForTests()
-@@ -688,6 +704,46 @@ void LockSchemeRegistries() {
+@@ -688,6 +707,53 @@ void LockSchemeRegistries() {
    scheme_registries_locked = true;
  }
  
@@ -474,6 +530,9 @@ index cedfbaf..5ee045d 100644
 +    if (app.cors_enabled) {
 +      add(app.scheme, next->cors_enabled_schemes);
 +    }
++    if (app.service_workers) {
++      add(app.scheme, next->app_service_worker_schemes);
++    }
 +  }
 +  if (changed) {
 +    // The one before is never freed, since a thread may be reading it: a few
@@ -483,14 +542,18 @@ index cedfbaf..5ee045d 100644
 +  }
 +}
 +
++const std::vector<std::string>& GetAppServiceWorkerSchemes() {
++  return GetSchemeRegistry().app_service_worker_schemes;
++}
++
  bool IsStandard(std::optional<std::string_view> scheme) {
    SchemeType unused_scheme_type;
    return DoIsStandard(scheme, &unused_scheme_type);
 diff --git a/url/url_util.h b/url/url_util.h
-index e407034..3297970 100644
+index e407034..bb01030 100644
 --- a/url/url_util.h
 +++ b/url/url_util.h
-@@ -140,6 +140,26 @@ std::vector<std::pair<std::string, std::string>> GetPredefinedHandlerSchemes();
+@@ -140,6 +140,34 @@ std::vector<std::pair<std::string, std::string>> GetPredefinedHandlerSchemes();
  // overkill considering the normal usage is so simple.
  COMPONENT_EXPORT(URL) void LockSchemeRegistries();
  
@@ -506,6 +569,8 @@ index e407034..3297970 100644
 +  bool bypasses_csp = false;
 +  // As AddCorsEnabledScheme.
 +  bool cors_enabled = false;
++  // Its origins may have service workers. See GetAppServiceWorkerSchemes.
++  bool service_workers = false;
 +};
 +
 +// Domicile's engine fork. Adds `schemes`, lowercase, to the lists each names,
@@ -514,8 +579,15 @@ index e407034..3297970 100644
 +// holds stays as it was.
 +COMPONENT_EXPORT(URL) void AddAppSchemes(const std::vector<AppScheme>& schemes);
 +
++// Domicile's engine fork. The schemes AddAppSchemes added whose origins may
++// have service workers. Content adds them to its own list, which it fills once,
++// as a process starts.
++COMPONENT_EXPORT(URL)
++const std::vector<std::string>& GetAppServiceWorkerSchemes();
++
  // Locates the scheme in the given string and places it into |found_scheme|,
  // which may be NULL to indicate the caller does not care about the range.
  //
 -- 
-2.43.0
+2.51.0
+

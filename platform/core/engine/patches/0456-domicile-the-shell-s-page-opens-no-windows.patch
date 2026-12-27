@@ -15,7 +15,7 @@ OpenURLFromTab instead, from a frame in the page too.
  3 files changed, 23 insertions(+)
 
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 6d978d3..62e5807 100644
+index e99e710..28df2a3 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -4860,6 +4860,14 @@ bool ChromeContentBrowserClient::CanCreateWindow(

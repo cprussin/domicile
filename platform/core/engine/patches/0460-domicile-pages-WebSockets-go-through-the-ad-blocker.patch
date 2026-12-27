@@ -12,7 +12,7 @@ network as content does. See chrome/browser/domicile/domicile_ad_blocking.h.
  1 file changed, 74 insertions(+), 17 deletions(-)
 
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 62e5807..1450fba 100644
+index 28df2a3..b7f5c04 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -7693,14 +7693,9 @@ ChromeContentBrowserClient::

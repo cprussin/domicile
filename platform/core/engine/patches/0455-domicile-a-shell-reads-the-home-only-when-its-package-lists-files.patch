@@ -13,7 +13,7 @@ ask about, so it gets none.
  1 file changed, 9 insertions(+), 3 deletions(-)
 
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 75cc7a2..6d978d3 100644
+index e7eaa51..e99e710 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -10,6 +10,7 @@

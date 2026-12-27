@@ -26,7 +26,7 @@ guard-electron-web-request.sh asserts it at the next engine build.
  5 files changed, 23 insertions(+), 12 deletions(-)
 
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 1450fba..d34ba6c 100644
+index b7f5c04..402109e 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -6887,10 +6887,12 @@ bool ChromeContentBrowserClient::DomicileRemembersAllowedCertificates(
@@ -69,7 +69,7 @@ index 1450fba..d34ba6c 100644
          web_request_api->MaybeProxyURLLoaderFactory(
              browser_context, frame, render_process_id, type,
 diff --git a/chrome/browser/chrome_content_browser_client.h b/chrome/browser/chrome_content_browser_client.h
-index bc3fe5c..af6ea16 100644
+index 793e95b..1903e6b 100644
 --- a/chrome/browser/chrome_content_browser_client.h
 +++ b/chrome/browser/chrome_content_browser_client.h
 @@ -728,7 +728,9 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
@@ -84,7 +84,7 @@ index bc3fe5c..af6ea16 100644
                                   const GURL& url) override;
    bool IsCrossOriginIsolatedByEmbedder(content::BrowserContext* browser_context,
 diff --git a/content/browser/service_worker/service_worker_context_wrapper.cc b/content/browser/service_worker/service_worker_context_wrapper.cc
-index df5b4d3..df13e4e 100644
+index fe0bd63..fa6f2e2 100644
 --- a/content/browser/service_worker/service_worker_context_wrapper.cc
 +++ b/content/browser/service_worker/service_worker_context_wrapper.cc
 @@ -2011,7 +2011,7 @@ ServiceWorkerContextWrapper::GetLoaderFactoryForBrowserInitiatedRequest(
@@ -97,7 +97,7 @@ index df5b4d3..df13e4e 100644
        storage_partition_->browser_context(), /*frame=*/nullptr,
        ChildProcessHost::kInvalidUniqueID,
 diff --git a/content/public/browser/content_browser_client.cc b/content/public/browser/content_browser_client.cc
-index 30409b9..2d4b78b 100644
+index 00c2b7d..e889fce 100644
 --- a/content/public/browser/content_browser_client.cc
 +++ b/content/public/browser/content_browser_client.cc
 @@ -1830,7 +1830,9 @@ bool ContentBrowserClient::DomicileRemembersAllowedCertificates(
@@ -112,7 +112,7 @@ index 30409b9..2d4b78b 100644
  bool ContentBrowserClient::MayGuestLoadUnsafeScheme(WebContents* guest,
                                                      const GURL& url) {
 diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
-index a1ce6a9..242edc7 100644
+index 8b942c8..c09eec5 100644
 --- a/content/public/browser/content_browser_client.h
 +++ b/content/public/browser/content_browser_client.h
 @@ -3099,11 +3099,14 @@ class CONTENT_EXPORT ContentBrowserClient {

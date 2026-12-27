@@ -46,6 +46,7 @@ void AddElectronAppSchemes(const std::vector<ElectronScheme>& schemes) {
       found->bypass_csp |= scheme.bypass_csp;
       found->cors_enabled |= scheme.cors_enabled;
       found->supports_fetch |= scheme.supports_fetch;
+      found->allows_service_workers |= scheme.allows_service_workers;
     }
   }
   AddElectronSchemes(registered.schemes);

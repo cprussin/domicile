@@ -722,9 +722,8 @@ over it, in a shadow root too, and in no other page.
   copies of a scheme get what either asked for. `standard`,
   `secure`, `bypassCSP`, `corsEnabled`, `supportFetchAPI` and
   `allowServiceWorkers` are granted; `stream` and `codeCache` are not yet, and
-  don't hold an app back. Nor does `allowServiceWorkers`, which the engine
-  grants from its next start. The browser fetches a service worker's script
-  from the app each time (patch 0428). A scheme the engine keeps for itself is refused
+  don't hold an app back. The browser fetches a service worker's script from
+  the app each time (patch 0428). A scheme the engine keeps for itself is refused
   ([`electron_schemes.h`](../../platform/core/engine/src/components/domicile/common/electron_schemes.h)).
   Local Network Access classes a page in one as loopback, as it does the
   shell: the app is installed on this machine, not a site. Left public, every

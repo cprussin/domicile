@@ -662,24 +662,6 @@ base::WeakPtr<ElectronSession> SessionOf(content::WebContents* contents) {
   return ElectronPage::SessionOf(*contents);
 }
 
-// The Electron partition whose storage `storage` is, if it is one's:
-// electron-host names an app's own "electron-" and the app, and its sessions'
-// are inside it.
-std::optional<WebViewPartition> ElectronPartitionOf(
-    content::StoragePartition& storage) {
-  const content::StoragePartitionConfig& config = storage.GetConfig();
-  WebViewPartition partition{.name = config.partition_name(),
-                             .persist = !config.in_memory()};
-  // Apps' storage is the shell's profile's: another profile may have a
-  // partition of the same name.
-  if (config.partition_domain() != kWebViewPartitionDomain ||
-      !partition.name.starts_with("electron-") ||
-      StorageOf(partition) != &storage) {
-    return std::nullopt;
-  }
-  return partition;
-}
-
 network::mojom::ReferrerPolicy ReferrerPolicyOf(
     electron_wire::ReferrerPolicy policy) {
   switch (policy) {

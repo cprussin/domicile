@@ -26,12 +26,12 @@ job builds it on `crux`.
  5 files changed, 40 insertions(+), 1 deletion(-)
 
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index bd4c9e6..4d6f5d4 100644
+index eb51ad3..e76a527 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
-@@ -6861,6 +6861,14 @@ base::FilePath DomicileShellRoot() {
- 
- }  // namespace
+@@ -6868,6 +6868,14 @@ void ChromeContentBrowserClient::DomicileWillFetchWorkerScript(
+   domicile::AddElectronWorkerLoaderFactories(storage, factories);
+ }
  
 +void ChromeContentBrowserClient::DomicileWillFetchServiceWorker(
 +    content::StoragePartition& storage,
@@ -44,7 +44,7 @@ index bd4c9e6..4d6f5d4 100644
  bool ChromeContentBrowserClient::MayGuestLoadUnsafeScheme(
      content::WebContents* guest,
      const GURL& url) {
-@@ -7468,7 +7476,8 @@ void ChromeContentBrowserClient::WillCreateURLLoaderFactory(
+@@ -7475,7 +7483,8 @@ void ChromeContentBrowserClient::WillCreateURLLoaderFactory(
    // Domicile's engine fork. First, so an Electron app's protocol.handle
    // for http or https answers its page's request before anything else sees
    // it, as in Electron.
@@ -54,7 +54,7 @@ index bd4c9e6..4d6f5d4 100644
    // Then ad blocking, so a request it blocks reaches no extension's
    // webRequest, as in Brave. An Electron app's only as the config asks.
    domicile::ProxyAdBlocking(frame, factory_builder);
-@@ -7658,6 +7667,11 @@ ChromeContentBrowserClient::
+@@ -7665,6 +7674,11 @@ ChromeContentBrowserClient::
  bool ChromeContentBrowserClient::WillInterceptWebSocket(
      content::RenderFrameHost* frame,
      content::BrowserContext* browser_context) {
@@ -66,7 +66,7 @@ index bd4c9e6..4d6f5d4 100644
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
    // Domicile's engine fork: extensions don't see an Electron app's requests.
    if (!frame || domicile::IsHiddenFromExtensions(frame)) {
-@@ -7701,6 +7715,13 @@ void ChromeContentBrowserClient::CreateWebSocket(
+@@ -7708,6 +7722,13 @@ void ChromeContentBrowserClient::CreateWebSocket(
      mojo::PendingRemote<network::mojom::WebSocketHandshakeClient>
          handshake_client,
      content::ContentBrowserClient::WebSocketOptions options) {
@@ -81,13 +81,13 @@ index bd4c9e6..4d6f5d4 100644
    // TODO(crbug.com/40195467): Request w/o a frame also should be proxied.
    if (!frame) {
 diff --git a/chrome/browser/chrome_content_browser_client.h b/chrome/browser/chrome_content_browser_client.h
-index 63e930d..27fcf8b 100644
+index 2a02d73..6eb7951 100644
 --- a/chrome/browser/chrome_content_browser_client.h
 +++ b/chrome/browser/chrome_content_browser_client.h
-@@ -720,6 +720,9 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
-   CreateURLLoaderThrottlesForKeepAlive(
-       content::BrowserContext* browser_context,
-       content::FrameTreeNodeId frame_tree_node_id) override;
+@@ -723,6 +723,9 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
+   void DomicileWillFetchWorkerScript(
+       content::StoragePartition& storage,
+       NonNetworkURLLoaderFactoryMap* factories) override;
 +  void DomicileWillFetchServiceWorker(
 +      content::StoragePartition& storage,
 +      network::URLLoaderFactoryBuilder& factory_builder) override;
@@ -95,7 +95,7 @@ index 63e930d..27fcf8b 100644
                                   const GURL& url) override;
    bool IsCrossOriginIsolatedByEmbedder(content::BrowserContext* browser_context,
 diff --git a/content/browser/service_worker/service_worker_context_wrapper.cc b/content/browser/service_worker/service_worker_context_wrapper.cc
-index ac0873f..df5b4d3 100644
+index a47df8c..fe0bd63 100644
 --- a/content/browser/service_worker/service_worker_context_wrapper.cc
 +++ b/content/browser/service_worker/service_worker_context_wrapper.cc
 @@ -2009,6 +2009,9 @@ ServiceWorkerContextWrapper::GetLoaderFactoryForBrowserInitiatedRequest(
@@ -109,12 +109,12 @@ index ac0873f..df5b4d3 100644
        storage_partition_->browser_context(), /*frame=*/nullptr,
        ChildProcessHost::kInvalidUniqueID,
 diff --git a/content/public/browser/content_browser_client.cc b/content/public/browser/content_browser_client.cc
-index e17d5e4..07ffc06 100644
+index 40fb451..b7fe6e6 100644
 --- a/content/public/browser/content_browser_client.cc
 +++ b/content/public/browser/content_browser_client.cc
-@@ -1818,6 +1818,10 @@ bool ContentBrowserClient::IsFileSystemURLNavigationAllowed(
-   return false;
- }
+@@ -1822,6 +1822,10 @@ void ContentBrowserClient::DomicileWillFetchWorkerScript(
+     StoragePartition& storage,
+     NonNetworkURLLoaderFactoryMap* factories) {}
  
 +void ContentBrowserClient::DomicileWillFetchServiceWorker(
 +    StoragePartition& storage,
@@ -124,12 +124,12 @@ index e17d5e4..07ffc06 100644
                                                      const GURL& url) {
    return false;
 diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
-index 382e654..2d25190 100644
+index dee6e0e..0a8c4c9 100644
 --- a/content/public/browser/content_browser_client.h
 +++ b/content/public/browser/content_browser_client.h
-@@ -3084,6 +3084,14 @@ class CONTENT_EXPORT ContentBrowserClient {
-       content::BrowserContext* browser_context,
-       const GURL& url);
+@@ -3092,6 +3092,14 @@ class CONTENT_EXPORT ContentBrowserClient {
+       StoragePartition& storage,
+       NonNetworkURLLoaderFactoryMap* factories);
  
 +  // Domicile's engine fork. The browser is about to fetch a service worker's
 +  // script for `storage`, to register the worker or to check it for an update,

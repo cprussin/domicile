@@ -16,12 +16,12 @@ Verified: not built. This repository cannot build Chromium; the engine
 job builds it on `crux`.
 ---
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 4d6f5d4..2e5e26e 100644
+index e76a527..34ed0c6 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
-@@ -6861,6 +6861,15 @@ base::FilePath DomicileShellRoot() {
- 
- }  // namespace
+@@ -6868,6 +6868,15 @@ void ChromeContentBrowserClient::DomicileWillFetchWorkerScript(
+   domicile::AddElectronWorkerLoaderFactories(storage, factories);
+ }
  
 +void ChromeContentBrowserClient::DomicileWillStartNetwork(
 +    content::BrowserContext& context,
@@ -36,13 +36,13 @@ index 4d6f5d4..2e5e26e 100644
      content::StoragePartition& storage,
      network::URLLoaderFactoryBuilder& factory_builder) {
 diff --git a/chrome/browser/chrome_content_browser_client.h b/chrome/browser/chrome_content_browser_client.h
-index 27fcf8b..9ef2fd1 100644
+index 6eb7951..0f5e14f 100644
 --- a/chrome/browser/chrome_content_browser_client.h
 +++ b/chrome/browser/chrome_content_browser_client.h
-@@ -720,6 +720,10 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
-   CreateURLLoaderThrottlesForKeepAlive(
-       content::BrowserContext* browser_context,
-       content::FrameTreeNodeId frame_tree_node_id) override;
+@@ -723,6 +723,10 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
+   void DomicileWillFetchWorkerScript(
+       content::StoragePartition& storage,
+       NonNetworkURLLoaderFactoryMap* factories) override;
 +  void DomicileWillStartNetwork(
 +      content::BrowserContext& context,
 +      const content::StoragePartitionConfig& config,
@@ -65,12 +65,12 @@ index 079b29f..9f70668 100644
    // This mechanisms should be used only for legacy internal headers. You can
    // find a recommended alternative approach on URLRequest::cors_exempt_headers
 diff --git a/content/public/browser/content_browser_client.cc b/content/public/browser/content_browser_client.cc
-index 07ffc06..229d633 100644
+index b7fe6e6..12eb118 100644
 --- a/content/public/browser/content_browser_client.cc
 +++ b/content/public/browser/content_browser_client.cc
-@@ -1818,6 +1818,11 @@ bool ContentBrowserClient::IsFileSystemURLNavigationAllowed(
-   return false;
- }
+@@ -1822,6 +1822,11 @@ void ContentBrowserClient::DomicileWillFetchWorkerScript(
+     StoragePartition& storage,
+     NonNetworkURLLoaderFactoryMap* factories) {}
  
 +void ContentBrowserClient::DomicileWillStartNetwork(
 +    BrowserContext& context,
@@ -81,12 +81,12 @@ index 07ffc06..229d633 100644
      StoragePartition& storage,
      network::URLLoaderFactoryBuilder& factory_builder) {}
 diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
-index 2d25190..b7a8f77 100644
+index 0a8c4c9..683f71a 100644
 --- a/content/public/browser/content_browser_client.h
 +++ b/content/public/browser/content_browser_client.h
-@@ -3084,6 +3084,14 @@ class CONTENT_EXPORT ContentBrowserClient {
-       content::BrowserContext* browser_context,
-       const GURL& url);
+@@ -3092,6 +3092,14 @@ class CONTENT_EXPORT ContentBrowserClient {
+       StoragePartition& storage,
+       NonNetworkURLLoaderFactoryMap* factories);
  
 +  // Domicile's engine fork. The network of `config`'s storage in `context` is
 +  // about to start, or to start again, with `cert_verifier`, which this may put

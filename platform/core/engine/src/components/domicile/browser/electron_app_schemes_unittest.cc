@@ -29,7 +29,9 @@ TEST(ElectronAppSchemesTest, OneTwoAppsAddHasWhatEitherAskedFor) {
   url::ScopedSchemeRegistryForTests scoped_registry;
 
   AddElectronAppSchemes({{.scheme = "shared-media", .standard = true}});
-  AddElectronAppSchemes({{.scheme = "shared-media", .supports_fetch = true}});
+  AddElectronAppSchemes({{.scheme = "shared-media",
+                          .supports_fetch = true,
+                          .allows_service_workers = true}});
 
   const std::vector<ElectronScheme> schemes = ElectronAppSchemes();
   EXPECT_EQ(std::ranges::count(schemes, "shared-media",
@@ -38,7 +40,10 @@ TEST(ElectronAppSchemesTest, OneTwoAppsAddHasWhatEitherAskedFor) {
   EXPECT_TRUE(std::ranges::contains(
       schemes, ElectronScheme{.scheme = "shared-media",
                               .standard = true,
-                              .supports_fetch = true}));
+                              .supports_fetch = true,
+                              .allows_service_workers = true}));
+  EXPECT_TRUE(
+      std::ranges::contains(url::GetAppServiceWorkerSchemes(), "shared-media"));
 }
 
 }  // namespace

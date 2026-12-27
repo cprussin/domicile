@@ -23,7 +23,7 @@ guard-electron-session.sh asserts it at the next engine build.
  5 files changed, 16 insertions(+), 10 deletions(-)
 
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index d34ba6c..d9bfcf0 100644
+index 402109e..86a8c3f 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -8,6 +8,7 @@
@@ -52,7 +52,7 @@ index d34ba6c..d9bfcf0 100644
  
  bool ChromeContentBrowserClient::DomicileRemembersAllowedCertificates(
 diff --git a/chrome/browser/chrome_content_browser_client.h b/chrome/browser/chrome_content_browser_client.h
-index af6ea16..3b912d3 100644
+index 1903e6b..f1ecc26 100644
 --- a/chrome/browser/chrome_content_browser_client.h
 +++ b/chrome/browser/chrome_content_browser_client.h
 @@ -723,7 +723,7 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
@@ -82,7 +82,7 @@ index 9f70668..99ab372 100644
    // This mechanisms should be used only for legacy internal headers. You can
    // find a recommended alternative approach on URLRequest::cors_exempt_headers
 diff --git a/content/public/browser/content_browser_client.cc b/content/public/browser/content_browser_client.cc
-index 2d4b78b..1dc9369 100644
+index e889fce..425dc60 100644
 --- a/content/public/browser/content_browser_client.cc
 +++ b/content/public/browser/content_browser_client.cc
 @@ -1821,7 +1821,7 @@ bool ContentBrowserClient::IsFileSystemURLNavigationAllowed(
@@ -95,11 +95,11 @@ index 2d4b78b..1dc9369 100644
  bool ContentBrowserClient::DomicileRemembersAllowedCertificates(
      WebContents* web_contents) {
 diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
-index 242edc7..0a9fe12 100644
+index c09eec5..cbbf955 100644
 --- a/content/public/browser/content_browser_client.h
 +++ b/content/public/browser/content_browser_client.h
-@@ -3085,12 +3085,13 @@ class CONTENT_EXPORT ContentBrowserClient {
-       const GURL& url);
+@@ -3093,12 +3093,13 @@ class CONTENT_EXPORT ContentBrowserClient {
+       NonNetworkURLLoaderFactoryMap* factories);
  
    // Domicile's engine fork. The network of `config`'s storage in `context` is
 -  // about to start, or to start again, with `cert_verifier`, which this may put
