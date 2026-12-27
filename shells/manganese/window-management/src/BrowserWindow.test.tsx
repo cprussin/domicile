@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, jest } from "bun:test";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import type { DomicilePointedElement } from "@domicile-desktop/sdk/domicile-host";
 import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
@@ -5795,5 +5795,81 @@ describe("a request that replaces another before it is drawn", () => {
     expect(
       within(screen.getByRole("alertdialog")).getByRole("textbox"),
     ).toHaveValue("");
+  });
+});
+
+// The page fills the screen, with no address bar to say whose it is.
+describe("a page that goes fullscreen", () => {
+  const fills = (element: HTMLWebViewElement, on: boolean) => {
+    Object.defineProperty(element, "pageFullscreen", {
+      configurable: true,
+      value: on,
+    });
+    fireEvent(element, new Event(WEBVIEW_PAGE_FULLSCREEN_CHANGE_EVENT));
+  };
+  const pageWindow = (covered = false) => (
+    <BrowserWindow
+      behindPanel={false}
+      clickThrough={false}
+      covered={covered}
+      depth={0}
+      domicile={silentDomicile}
+      dragging={false}
+      focused
+      frame={FRAME}
+      fullscreen={false}
+      motion="resting"
+      onDescription={noDescription}
+      onFocusRequest={() => undefined}
+      onIcon={noIcon}
+      onMotionEnded={nothingEnded}
+      onPageFullscreen={noFullscreen}
+      onReach={() => undefined}
+      onSearchPages={() => undefined}
+      rect={ON_SCREEN}
+      resizing={false}
+      window="1"
+    />
+  );
+  const NOTICE = "video.example is full screen. Press Esc to exit.";
+
+  it("says whose page it is and how to leave, for a few seconds", () => {
+    jest.useFakeTimers();
+    try {
+      const { container } = render(pageWindow());
+      shows(view(container), "https://video.example/watch", "secure");
+      expect(screen.queryByText(NOTICE)).toBeNull();
+
+      fills(view(container), true);
+      expect(screen.getByText(NOTICE)).toBeInTheDocument();
+
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(screen.queryByText(NOTICE)).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("says so again each time, and stops once the page leaves", () => {
+    const { container } = render(pageWindow());
+    shows(view(container), "https://video.example/watch", "secure");
+
+    fills(view(container), true);
+    fills(view(container), false);
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    fills(view(container), true);
+    expect(screen.getByText(NOTICE)).toBeInTheDocument();
+  });
+
+  it("waits until nothing covers the window", () => {
+    const { container, rerender } = render(pageWindow(true));
+    shows(view(container), "https://video.example/watch", "secure");
+    fills(view(container), true);
+    expect(screen.queryByText(NOTICE)).toBeNull();
+
+    rerender(pageWindow());
+    expect(screen.getByText(NOTICE)).toBeInTheDocument();
   });
 });

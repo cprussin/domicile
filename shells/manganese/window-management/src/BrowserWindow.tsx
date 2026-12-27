@@ -16,6 +16,7 @@ import {
   browserCommandFor,
 } from "@domicile-desktop/manganese-browser/browser-command";
 import { FindBar } from "@domicile-desktop/manganese-browser/FindBar";
+import { FullscreenNotice } from "@domicile-desktop/manganese-browser/FullscreenNotice";
 import { LinkTarget } from "@domicile-desktop/manganese-browser/LinkTarget";
 import { mediaDeviceChoiceFor } from "@domicile-desktop/manganese-browser/media-devices";
 import {
@@ -1206,6 +1207,9 @@ export const BrowserWindow = ({
             }
             view={view}
           />
+          {pageFullscreen && !covered && !unseen && (
+            <FullscreenNotice site={siteOf(address)} />
+          )}
           <PagePopup
             closesAfter={ZOOM_POPUP_MS}
             cue={popupCue}
