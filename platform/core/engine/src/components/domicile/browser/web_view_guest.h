@@ -739,6 +739,11 @@ class WebViewGuest : public mojom::WebViewGuest,
                             bool may_remember,
                             ExternalAppAnswered answered);
 
+  // Closes a browser window whose page never loaded, once its address turned
+  // out to be a download or a link for an application. Chrome closes such a
+  // tab, but finds none for a guest. An Electron app closes its own windows.
+  void CloseIfNothingLoaded();
+
   // Asks the shell for a user name and password for `url`, the server or
   // proxy that asked. See SignInRequested in the mojom and
   // //chrome/browser/domicile/domicile_sign_in.h.
@@ -1558,6 +1563,12 @@ class WebViewGuest : public mojom::WebViewGuest,
   // page, like a background tab.
   void ElementGone();
 
+  // Sends the element a question with `ask`: at once, or, for a new browser
+  // window no element has shown yet, once one does. A new window's page loads
+  // before the shell shows it, and can ask first: an address that is a
+  // download asks where to save as soon as the site answers.
+  void AskOnceShown(base::OnceClosure ask);
+
   // Points `client_` at an unread pipe, since a window with no element still
   // reports. A reply it needs, such as a file chooser's, is dropped, and the
   // wrapped callbacks treat that as a cancel.
@@ -1765,6 +1776,10 @@ class WebViewGuest : public mojom::WebViewGuest,
   // True between AttachToElement and AttachWindowTo; a second element is
   // refused meanwhile.
   bool attaching_ = false;
+
+  // What a new browser window's page asked before an element first showed it,
+  // oldest first. Engaged only until then. See AskOnceShown.
+  std::optional<std::vector<base::OnceClosure>> asked_before_shown_;
 
   // The last reported content size, resent to a new element.
   std::optional<gfx::Size> content_size_;

@@ -83,6 +83,11 @@ Patch `0110`:
   `AddNewContents` lists it once the page shows it.
 - A middle click and an extension's window open at the address with no
   opener (`ReportNewWindow`).
+- What a new window's page asks before a `<webview>` shows it waits for one
+  (`AskOnceShown`): a download, a link for an application, a sign-in, a
+  permission.
+- A window whose address loads no page, a download or a link for an
+  application, closes once that is answered (`CloseIfNothingLoaded`).
 
 ## Navigations
 
@@ -317,6 +322,7 @@ The engine leaves out Chrome's own UI, which the shell replaces.
 - `guard-webview-partition.sh`: partitions.
 - `guard-webview-will-navigate.sh`: will-navigate.
 - `guard-webview-external-app.sh`: links for applications.
+- `guard-webview-empty-window.sh`: new windows that load no page.
 - `guard-webview-sign-in.sh`: sign-ins.
 - `guard-webview-file-access.sh`: file access prompts.
 - `guard-webview-page-failure.sh`: error pages.
