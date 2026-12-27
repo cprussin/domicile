@@ -117,6 +117,8 @@ expect() {
 
 expect "the shell's message of two lines is not one line from DOMICILE_CONSOLE" \
   -E '^\[[^]]*:DOMICILE_CONSOLE:[0-9]+\] "GUARD shell first␊GUARD shell second", source: domicile://shell/'
+expect "the shell's message does not name its line and column" \
+  -E '", source: domicile://shell/[^ :]+:4:[0-9]+ \(4\)$'
 expect "a page's message of two lines is not one line" \
   -E '^\[[^]]*:CONSOLE:[0-9]+\] "GUARD page lines␊.*GUARD page forged'
 expect "a script's name kept its quote, so it can write a source of its own" \

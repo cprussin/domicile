@@ -11,6 +11,7 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
+use crate::author_lines::AuthorLines;
 use crate::command::{
     browser_profiles_line, browser_windows_line, clear_browsing_data_line, clear_site_data_line,
     config_extensions_line, configure_extension_line, debug_pipe_line, delete_history_line,
@@ -87,9 +88,15 @@ impl CommandError {
     }
 }
 
-/// Tells the engine at `socket` to serve `shell`.
+/// Tells the engine at `socket` to serve `shell`. A refusal names the lines its
+/// author wrote.
 pub fn load_shell(socket: &Path, shell: &Shell, patience: Duration) -> Result<(), CommandError> {
-    carry_out(socket, &load_shell_line(shell), Reply::Loaded, patience)
+    carry_out(socket, &load_shell_line(shell), Reply::Loaded, patience).map_err(|why| match why {
+        CommandError::Refused { why } => CommandError::Refused {
+            why: AuthorLines::default().named(&why, &shell.root),
+        },
+        why => why,
+    })
 }
 
 /// Tells the engine at `socket` to open `url` in the shell, for agent session

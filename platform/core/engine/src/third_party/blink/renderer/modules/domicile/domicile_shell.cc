@@ -82,13 +82,17 @@ constexpr char kRunShell[] = R"js((async (module, host, layer, drawn) => {
       "background:#2b0b0b;color:#ffd7d7;z-index:2147483647");
     document.body.append(said);
   };
+  // An error's stack starts with what the error says, and names where: the
+  // launcher turns that into the author's own line (author_lines.rs).
+  const told = (failure) =>
+    failure instanceof Error ? failure.stack : String(failure);
   try {
     const shell = await import(module).catch((failure) => {
-      say("the shell module at " + module + " did not load: " + failure +
-        ". The engine serves it out of --domicile-shell-root under the name " +
+      say("the shell module at " + module + " did not load. The engine " +
+        "serves it out of --domicile-shell-root under the name " +
         "--domicile-shell-module gave; a module that imports a file which " +
         "is not there, will not parse, or throws while it loads fails here " +
-        "too.");
+        "too. " + told(failure));
     });
     if (shell === undefined) {
       return;
@@ -99,14 +103,14 @@ constexpr char kRunShell[] = R"js((async (module, host, layer, drawn) => {
         desktop = layer.desktop(host);
       } catch (failure) {
         say("the engine could not build the desktop to hand the shell: " +
-          failure);
+          told(failure));
         return;
       }
       try {
         const returned = shell.Shell(document.body, desktop);
         if (typeof returned?.then === "function") {
           returned.then(undefined, (failure) => {
-            const what = "the shell's Shell rejected: " + failure;
+            const what = "the shell's Shell rejected: " + told(failure);
             if (document.body.childElementCount === 0) {
               say(what);
             } else {
@@ -115,13 +119,13 @@ constexpr char kRunShell[] = R"js((async (module, host, layer, drawn) => {
           });
         }
       } catch (failure) {
-        say("the shell's Shell threw: " + failure);
+        say("the shell's Shell threw: " + told(failure));
       }
     } else if (typeof shell.HostShell === "function") {
       try {
         shell.HostShell(document.body, host);
       } catch (failure) {
-        say("the shell's HostShell threw: " + failure);
+        say("the shell's HostShell threw: " + told(failure));
       }
     } else {
       say("the shell module at " + module + " has no Shell export. A shell " +

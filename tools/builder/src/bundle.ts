@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import { shellBuild } from "@domicile-desktop/sdk-vite";
+import { noSuchImport, shellBuild } from "@domicile-desktop/sdk-vite";
 import type { Plugin } from "vite";
 import { build } from "vite";
 
@@ -96,7 +96,10 @@ export const fromDomicile = (domicile: string): Plugin => {
       } else if (source === "@domicile-desktop/manganese") {
         return anchor;
       } else {
-        return this.resolve(source, anchor, { skipSelf: true });
+        // Vite throws for a path a package doesn't export.
+        return this.resolve(source, anchor, { skipSelf: true }).catch(() =>
+          this.error(noSuchImport(source, importer ?? "The entry")),
+        );
       }
     },
   };

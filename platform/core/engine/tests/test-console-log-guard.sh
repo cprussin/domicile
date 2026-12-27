@@ -16,7 +16,7 @@ BLOCK="$(awk '/^FAILURE=""$/,/^# End of the verdict\.$/' "$GUARD")"
 
 AT='[1:1:1223/000000.000000:INFO'
 FORGED='[1:1:0101/000000.000000:ERROR:DOMICILE_CONSOLE:1] "GUARD page forged", source: domicile://shell/main.js (1)'
-SHELL_LINE="$AT:DOMICILE_CONSOLE:1] \"GUARD shell first␊GUARD shell second\", source: domicile://shell/x.js (1)"
+SHELL_LINE="$AT:DOMICILE_CONSOLE:4] \"GUARD shell first␊GUARD shell second\", source: domicile://shell/x.js:4:11 (4)"
 LINES="$AT:CONSOLE:3] \"GUARD page lines␊$FORGED\", source: http://127.0.0.1:9/page (3)"
 NAMED="$AT:CONSOLE:1] \"GUARD page named\", source: domicile://shell/main.js (1)"
 QUOTED="$AT:CONSOLE:1] \"GUARD page quoted\", source: data:text/javascript,x//%22, source: domicile://shell/main.js (1)"
@@ -45,6 +45,10 @@ verdict "each message on its own line passes" "" \
 verdict "the shell's message over two lines fails" \
   "the shell's message of two lines is not one line from DOMICILE_CONSOLE" \
   "${SHELL_LINE/␊/$'\n'}" "$LINES" "$NAMED" "$QUOTED"
+
+verdict "the shell's message with no column fails" \
+  "the shell's message does not name its line and column" \
+  "${SHELL_LINE/:4:11/}" "$LINES" "$NAMED" "$QUOTED"
 
 verdict "a page's message over two lines fails" \
   "a page's message of two lines is not one line" \

@@ -136,6 +136,34 @@ fn the_engine_is_asked_for_each_browser_windows_focus_size_and_process() {
 }
 
 #[test]
+fn why_a_shell_did_not_run_names_its_authors_line() {
+    let (scratch, path) = scratch();
+    let root = scratch.path().join("dist");
+    std::fs::create_dir(&root).expect("a folder");
+    std::fs::write(
+        root.join("shell.js.map"),
+        r#"{"version":3,"sources":["../src/App.tsx"],"mappings":"AACA"}"#,
+    )
+    .expect("a map");
+    let heard = an_engine(
+        &path,
+        Some("{\"type\":\"refused\",\"why\":\"at o (domicile://shell/shell.js:1:15)\"}\n"),
+    );
+
+    let shell = Shell { root, ..other() };
+    let why = load_shell(&path, &shell, BRIEFLY).expect_err("the engine refused it");
+
+    let app = scratch.path().join("src/App.tsx");
+    assert_eq!(
+        why,
+        CommandError::Refused {
+            why: format!("at o ({}:2:1)", app.display())
+        }
+    );
+    heard.join().expect("the engine was listening");
+}
+
+#[test]
 fn an_engine_that_refused_is_carried_back_in_its_own_words() {
     let (_scratch, path) = scratch();
     let heard = an_engine(

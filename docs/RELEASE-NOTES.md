@@ -17,6 +17,9 @@ in the manganese desktop is in
 - `domicile-permission-request` fires on `OZONE=headless`, so you can test your shell's prompt in CI. A site's request used to be blocked without asking.
 ### Interfaces
 - **Breaking:** `DomicileHost`, `DomicileWindow` and Domicile's other interfaces are on your shell's window only. An app module has `DomicileAppHost` alone, and a page in a `<webview>` has none.
+### Finding your mistakes
+- An error names your own file and line, not the built shell's, in `domicile logs` and in `domicile load-shell`'s answer. [A shell's logs](LOGGING.md#a-shells-logs)
+- A misspelled import of one of Domicile's packages says which file has it. [Packaging](SHELL-PACKAGING.md)
 - Electron apps that add to JavaScript's built-in objects open, such as Standard Notes, Logseq and Delta Chat. [Design](architecture/ELECTRON-APPS.md)
 ## 1.4.0
 

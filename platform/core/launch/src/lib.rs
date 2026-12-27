@@ -44,6 +44,7 @@ pub mod address;
 pub mod agent_lending;
 pub mod app_entry;
 pub mod arguments;
+pub mod author_lines;
 pub mod build_progress;
 pub mod cli;
 pub mod command;

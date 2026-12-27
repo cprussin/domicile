@@ -20,9 +20,12 @@ import type { Options } from "@domicile-desktop/sdk/options";
 import type { Plugin, Rollup } from "vite";
 import { z } from "zod";
 
+import { knownImports } from "./known-imports";
 import type { Link } from "./module-policies";
 import { policiesFile } from "./module-policies";
 import { sharedStyling } from "./shared-styling";
+
+export { noSuchImport } from "./known-imports";
 
 /** Vite's name for the one stylesheet it extracts from the whole build. */
 const EXTRACTED = "style.css";
@@ -202,6 +205,7 @@ export const shellBuild = ({
     sourcemap: true,
   },
   plugins: [
+    knownImports(),
     sharedStyling(),
     cssInTheModule(),
     policiesFile(readManifest, readLinks, workspaces),

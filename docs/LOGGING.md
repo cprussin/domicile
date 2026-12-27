@@ -188,6 +188,10 @@ shown by default, and `console.debug` is a debug line, shown once
 `domicile set-log-level debug shell` asks for it. They are filed as
 `domicile-shell`.
 
+An error names the file and line you wrote, here and in what `domicile
+load-shell` answers, when the build has a source map beside its module, such as
+`shell.js.map`. `shellBuild` makes one.
+
 An object prints as `[object Object]`: log `JSON.stringify(value)`, or read it in
 `domicile devtools --window shell`.
 

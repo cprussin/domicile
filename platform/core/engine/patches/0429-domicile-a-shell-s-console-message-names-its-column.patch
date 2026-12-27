@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a shell's console message names its column
+
+A console message named its script and line alone. A built shell is a few long
+lines, so its source map needs the column to name the author's line, which the
+launcher does (author_lines.rs). A domicile:// page's script is now named as a
+stack names it: domicile://shell/shell.js:8:1234.
+
+Verified: type-checked, not built.
+---
+ third_party/blink/renderer/core/frame/frame_console.cc | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/third_party/blink/renderer/core/frame/frame_console.cc b/third_party/blink/renderer/core/frame/frame_console.cc
+index ff62217..e708b9d 100644
+--- a/third_party/blink/renderer/core/frame/frame_console.cc
++++ b/third_party/blink/renderer/core/frame/frame_console.cc
+@@ -48,6 +48,7 @@
+ #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+ #include "third_party/blink/renderer/platform/loader/fetch/resource_error.h"
+ #include "third_party/blink/renderer/platform/loader/fetch/resource_response.h"
++#include "third_party/blink/renderer/platform/weborigin/security_origin.h"
+ #include "third_party/blink/renderer/platform/wtf/text/format.h"
+ #include "third_party/blink/renderer/platform/wtf/text/string_builder.h"
+ 
+@@ -97,6 +98,16 @@ void FrameConsole::ReportMessageToClient(
+     }
+   }
+ 
++  // Domicile: a domicile:// page's message names its line and column with its
++  // script, as a stack does. A built shell is a few long lines, so its source
++  // map needs both; see platform/core/launch/src/author_lines.rs.
++  const LocalDOMWindow* window = frame_->DomWindow();
++  if (window && window->GetSecurityOrigin()->Protocol() == "domicile" &&
++      !url.empty() && location->LineNumber() > 0) {
++    url = Format("{}:{}:{}", url, location->LineNumber(),
++                 location->ColumnNumber());
++  }
++
+   frame_->GetChromeClient().AddMessageToConsole(
+       frame_, source, level, message, location->LineNumber(), url, stack_trace);
+ }
+-- 
+2.43.0
+

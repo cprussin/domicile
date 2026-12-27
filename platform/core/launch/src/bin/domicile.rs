@@ -36,6 +36,7 @@ use domicile_control::{ExportTo, Request, Response, SettingsFiles, EXPORT_WITHIN
 use domicile_host::open_files;
 use domicile_launch::agent_lending::{admit, forward_actions, DECIDING_WITHIN, STOPPED};
 use domicile_launch::app_entry::{app_entry, at_a_kept_address, AppEntry};
+use domicile_launch::author_lines::AuthorLines;
 use domicile_launch::build_progress::{bar, heard, Heard as BuilderHeard, Step};
 use domicile_launch::cli::{invocation, CliError, Invocation, Listing, MonitorMode};
 use domicile_launch::command_socket::{
@@ -2787,7 +2788,7 @@ struct Desktop<'a> {
     /// The graphical session registration, renewed by each desktop.
     said: &'a SaidSession,
     /// The shell the engine serves, which a new engine starts on.
-    serving: &'a Serving,
+    serving: &'a Arc<Serving>,
     /// The log levels set this run, which a new engine or compositor starts
     /// at.
     levels: &'a Mutex<LogLevels>,
@@ -3316,15 +3317,21 @@ fn start_an_engine(desktop: &Desktop, running: &mut Running) -> Result<(), Down>
         false => engine_log::set(&levels),
     }
     let mut log = EngineLog::new();
+    let mut lines = AuthorLines::default();
+    let serving = Arc::clone(desktop.serving);
     running
         .start_heard(
             "engine",
             &spawn,
             Stdio::inherit(),
             Box::new(move |line| {
-                if let Some(entry) = log.heard(line) {
+                if let Some(mut entry) = log.heard(line) {
                     let line = match entry.identifier == engine_log::SHELL {
-                        true => Cow::Owned(engine_log::unfolded(line)),
+                        true => {
+                            let root = serving.running().root;
+                            entry.message = lines.named(&entry.message, &root);
+                            Cow::Owned(lines.named(&engine_log::unfolded(line), &root))
+                        }
                         false => Cow::Borrowed(line),
                     };
                     sink.say(&entry, &line, &mut std::io::stderr());

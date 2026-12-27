@@ -11,6 +11,8 @@ pub struct Serving {
     /// took last. Apart from `shell`, which is read while a load runs.
     loading: Mutex<()>,
     shell: Mutex<Shell>,
+    /// The shell the engine is being asked to serve, until it answers.
+    asked: Mutex<Option<Shell>>,
     /// The shells the desktop's config gave, newest last. A shell not among
     /// them was loaded by hand.
     configs: Mutex<Vec<Shell>>,
@@ -22,12 +24,41 @@ impl Serving {
             loading: Mutex::new(()),
             configs: Mutex::new(vec![shell.clone()]),
             shell: Mutex::new(shell),
+            asked: Mutex::new(None),
         }
     }
 
     /// The shell the engine took last.
     pub fn shell(&self) -> Shell {
         self.held().clone()
+    }
+
+    /// The shell whose files the page runs now: the one being loaded, which
+    /// may be refused for what it says, or else the one served.
+    pub fn running(&self) -> Shell {
+        self.held_asked().clone().unwrap_or_else(|| self.shell())
+    }
+
+    /// Asks for `page` with `load`, which [`Serving::running`] names until it
+    /// answers, and records it once the engine takes it.
+    fn ask(
+        &self,
+        page: &Shell,
+        load: &dyn Fn(&Shell) -> Result<(), CommandError>,
+    ) -> Result<(), CommandError> {
+        *self.held_asked() = Some(page.clone());
+        let answered = load(page);
+        if answered.is_ok() {
+            *self.held() = page.clone();
+        }
+        *self.held_asked() = None;
+        answered
+    }
+
+    fn held_asked(&self) -> MutexGuard<'_, Option<Shell>> {
+        self.asked
+            .lock()
+            .expect("nothing panics holding which shell is asked for")
     }
 
     fn held(&self) -> MutexGuard<'_, Shell> {
@@ -63,9 +94,7 @@ pub fn serve(
     when_the_engine_answers(
         &mut || {
             let _loading = serving.one_load_at_a_time();
-            load(page)?;
-            *serving.held() = page.clone();
-            Ok(())
+            serving.ask(page, load)
         },
         given_up,
         wait,
@@ -124,8 +153,7 @@ fn serve_while(
             if !replaceable() {
                 return Ok(Replaced::No);
             }
-            load(page)?;
-            *serving.held() = page.clone();
+            serving.ask(page, load)?;
             *serving.held_configs() = vec![page.clone()];
             Ok(Replaced::Yes)
         },
@@ -208,6 +236,28 @@ mod tests {
         assert_eq!(
             (loaded, serving.shell()),
             (Err(refused), shell("/desktops/old"))
+        );
+    }
+
+    #[test]
+    fn the_shell_being_loaded_is_the_one_running() {
+        let serving = Serving::new(shell("/desktops/old"));
+        let during = Cell::new(None);
+        let refused = CommandError::Refused { why: String::new() };
+        serve(
+            &shell("/desktops/new"),
+            &serving,
+            &|_| {
+                during.set(Some(serving.running()));
+                Err(refused.clone())
+            },
+            &|| false,
+            &mut || {},
+        )
+        .expect_err("it is refused");
+        assert_eq!(
+            (during.take(), serving.running()),
+            (Some(shell("/desktops/new")), shell("/desktops/old"))
         );
     }
 
