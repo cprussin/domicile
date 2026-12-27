@@ -30,6 +30,9 @@ TEST(ElectronPermissionsTest, AChecksNameTellsMediasKindsApart) {
             "media:audio");
   EXPECT_EQ(ElectronPermissionCheckName(blink::PermissionType::VIDEO_CAPTURE),
             "media:video");
+  EXPECT_EQ(
+      ElectronPermissionCheckName(blink::PermissionType::CAMERA_PAN_TILT_ZOOM),
+      "media:video");
   EXPECT_EQ(ElectronPermissionCheckName(blink::PermissionType::NOTIFICATIONS),
             "notifications");
   EXPECT_EQ(ElectronPermissionCheckName(blink::PermissionType::NFC),

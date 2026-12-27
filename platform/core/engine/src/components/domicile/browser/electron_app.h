@@ -284,11 +284,12 @@ class ElectronSession {
   bool HandlesPermissionChecks() const { return handles_permission_checks_; }
   // What the app's check handler said of `name`, a permission by Electron's
   // name, for a frame of `requesting_origin` in desk window `window`'s page
-  // of `embedding_origin`, both serialized: nothing when it has not answered
-  // for those origins yet. Electron asks its handler on every check, which
-  // the engine can't wait for, so this also asks the app again, once at a
-  // time for those origins, and a later check reads its newer answer.
-  std::optional<bool> CheckPermission(const std::string& window,
+  // (none for a worker's) of `embedding_origin`, both serialized: nothing when
+  // it has not answered for those origins yet. Electron asks its handler on
+  // every check, which the engine can't wait for, so this also asks the app
+  // again, once at a time for those origins, and a later check reads its newer
+  // answer.
+  std::optional<bool> CheckPermission(const std::optional<std::string>& window,
                                       std::string_view name,
                                       const std::string& requesting_origin,
                                       const std::string& embedding_origin);
@@ -638,7 +639,8 @@ class ElectronDesk {
   virtual void ClearCache(const WebViewPartition& partition,
                           base::OnceClosure done) = 0;
   // Ends the session as its app goes: one in memory keeps nothing, and one on
-  // disk loses its session cookies.
+  // disk loses its session cookies. Another run of the app there has its own
+  // proxy from then on.
   virtual void EndSession(const WebViewPartition& partition) = 0;
   // A call on the session's network or the rest of its storage
   // (electron_network_calls.h): its result, or why it failed.
@@ -656,6 +658,10 @@ class ElectronDesk {
   // The app checks the partition's certificates itself from now on, or anew,
   // or no more: a check's answer from before counts for nothing.
   virtual void CertificateChecksChanged(const WebViewPartition& partition) = 0;
+  // The app has its first word in the partition's session. Its storage may
+  // still use the proxy of the app's last run, which its pages and workers keep
+  // until they go: from now on it has none until the app gives it one.
+  virtual void SessionStarted(const WebViewPartition& partition) = 0;
   // The app gave the partition a proxy, or another, or gives it none any more.
   // `done` runs once its network uses what it has now.
   virtual void ProxyChanged(const WebViewPartition& partition,

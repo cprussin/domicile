@@ -27,6 +27,8 @@
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "chrome/browser/domicile/domicile_electron_page.h"
+#include "chrome/browser/domicile/domicile_electron_socket.h"
+#include "chrome/browser/domicile/domicile_electron_storage.h"
 #include "chrome/browser/domicile/domicile_media_devices.h"
 #include "chrome/browser/domicile/domicile_own_screen.h"
 #include "chrome/browser/media/webrtc/media_capture_devices_dispatcher.h"
@@ -40,6 +42,7 @@
 #include "components/domicile/browser/screen_grant.h"
 #include "components/domicile/browser/site_permissions.h"
 #include "components/domicile/browser/web_view_guest.h"
+#include "components/domicile/browser/web_view_partition.h"
 #include "components/domicile/common/electron_events.h"
 #include "components/domicile/common/host_lines.h"
 #include "components/domicile/common/web_view_names.h"
@@ -59,11 +62,14 @@
 #include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "third_party/blink/public/common/permissions/permission_utils.h"
 #include "third_party/blink/public/mojom/mediastream/media_stream.mojom.h"
+#include "third_party/blink/public/mojom/permissions/permission_status.mojom.h"
 #include "url/gurl.h"
 #include "url/origin.h"
 
 namespace domicile {
 namespace {
+
+using blink::mojom::PermissionStatus;
 
 // The user's answer on Domicile's own screen, as a shell would give it.
 std::optional<mojom::WebViewPermissionAnswer> AnswerFor(
@@ -270,40 +276,78 @@ void AskAppFor(const std::vector<blink::PermissionType>& types,
   }
 }
 
-// What `frame`'s app's check handler said of `name` for `requesting`, when
-// `frame` is in an Electron window's page whose session has one and it has
-// answered for those origins. Without one it is granted, as in Electron. Else
-// nothing, for Chrome to answer: an opaque origin can't be named to the app.
-std::optional<bool> CheckedByApp(content::RenderFrameHost& frame,
-                                 std::optional<std::string_view> name,
-                                 const url::Origin& requesting) {
+// What `session`'s app says of the check `name` by `requesting`, in a page of
+// `embedding` in desk window `window`: granted without a check handler, as in
+// Electron, and nothing once the app went. "Ask" stands for what the handler
+// hasn't answered yet, or can't be asked: never the profile's settings, which
+// are the user's own browser windows'.
+PermissionStatus CheckedBySession(const base::WeakPtr<ElectronSession>& session,
+                                  const std::optional<std::string>& window,
+                                  std::optional<std::string_view> name,
+                                  const url::Origin& requesting,
+                                  const url::Origin& embedding) {
+  if (!session) {
+    return PermissionStatus::DENIED;
+  } else if (!session->HandlesPermissionChecks()) {
+    return PermissionStatus::GRANTED;
+  } else if (!name.has_value() || requesting.opaque() || embedding.opaque()) {
+    return PermissionStatus::ASK;
+  }
+  const std::optional<bool> granted = session->CheckPermission(
+      window, *name, requesting.Serialize(), embedding.Serialize());
+  if (!granted.has_value()) {
+    return PermissionStatus::ASK;
+  }
+  return *granted ? PermissionStatus::GRANTED : PermissionStatus::DENIED;
+}
+
+// The same for `frame`, or nothing, for Chrome to answer, when it is in no
+// Electron app's page.
+std::optional<PermissionStatus> CheckedByApp(
+    content::RenderFrameHost& frame,
+    std::optional<std::string_view> name,
+    const url::Origin& requesting) {
   content::WebContents* contents =
       content::WebContents::FromRenderFrameHost(&frame);
-  WebViewGuest* guest = WebViewGuest::FromWebContents(contents);
-  const base::WeakPtr<ElectronSession> session =
-      ElectronPage::SessionOf(*contents);
-  if (!guest || !session) {
+  if (!IsAppPage(contents)) {
     return std::nullopt;
   }
-  if (!session->HandlesPermissionChecks()) {
-    return true;
+  const WebViewGuest* guest = WebViewGuest::FromWebContents(contents);
+  // Electron refuses a fenced frame before it asks.
+  if (!guest || frame.IsNestedWithinFencedFrame()) {
+    return PermissionStatus::DENIED;
   }
-  const url::Origin& embedding = frame.GetMainFrame()->GetLastCommittedOrigin();
-  if (!name.has_value() || requesting.opaque() || embedding.opaque()) {
-    return std::nullopt;
-  }
-  return session->CheckPermission(
-      guest->window_id(), *name, requesting.Serialize(), embedding.Serialize());
+  return CheckedBySession(ElectronPage::SessionOf(*contents),
+                          guest->window_id(), name, requesting,
+                          frame.GetMainFrame()->GetLastCommittedOrigin());
 }
 
 // Patch 0416's check: `type`, checked by `frame` for `requesting_origin`
 // (the frame's own, or the origin a storage access query names), as the app
 // answers it.
-std::optional<bool> CheckedByAppFor(blink::PermissionType type,
-                                    content::RenderFrameHost& frame,
-                                    const GURL& requesting_origin) {
+std::optional<PermissionStatus> CheckedByAppFor(blink::PermissionType type,
+                                                content::RenderFrameHost& frame,
+                                                const GURL& requesting_origin) {
   return CheckedByApp(frame, ElectronPermissionCheckName(type),
                       url::Origin::Create(requesting_origin));
+}
+
+// Patch 0469's check: `type`, checked by a worker of `origin` in `process`,
+// when its storage is an Electron app's.
+std::optional<PermissionStatus> CheckedByAppForWorker(
+    blink::PermissionType type,
+    content::RenderProcessHost& process,
+    const GURL& origin) {
+  const std::optional<WebViewPartition> partition =
+      ElectronPartitionOf(*process.GetStoragePartition());
+  if (!partition) {
+    return std::nullopt;
+  }
+  const url::Origin worker = url::Origin::Create(origin);
+  return CheckedBySession(
+      ElectronSessionIn(*partition, &ElectronSession::HandlesPermissionChecks),
+      /*window=*/std::nullopt, ElectronPermissionCheckName(type), worker,
+      worker);
 }
 
 // Gives `request`'s page the camera and microphone it asked for, once its app
@@ -394,13 +438,13 @@ class ChromeMediaAccess : public MediaAccess {
              blink::mojom::MediaStreamType type) override {
     // An Electron app's check handler answers its pages, as for other
     // checks.
-    if (const std::optional<bool> granted = CheckedByApp(
+    if (const std::optional<PermissionStatus> status = CheckedByApp(
             frame,
             type == blink::mojom::MediaStreamType::DEVICE_AUDIO_CAPTURE
                 ? "media:audio"
                 : "media:video",
             origin)) {
-      return *granted;
+      return *status == PermissionStatus::GRANTED;
     }
     return MediaCaptureDevicesDispatcher::GetInstance()
         ->CheckMediaAccessPermission(&frame, origin, type);
@@ -541,7 +585,8 @@ void AskElectronApp(content::RenderFrameHost& frame,
   const WebViewGuest* guest = WebViewGuest::FromWebContents(contents);
   const base::WeakPtr<ElectronSession> session =
       ElectronPage::SessionOf(*contents);
-  if (!guest || !session) {
+  // Electron refuses a fenced frame before it asks.
+  if (!guest || !session || frame.IsNestedWithinFencedFrame()) {
     std::move(answered).Run(false);
     return;
   }
@@ -572,6 +617,9 @@ void AttachPermissionPrompts(content::WebContents& guest) {
   manager->set_app_requests(
       {.is_app_page = base::BindRepeating(&IsAppPage, base::Unretained(&guest)),
        .ask = base::BindRepeating(&AskAppFor)});
+  // And patch 0469, this one, for workers, which have no page.
+  permissions::PermissionRequestManager::set_app_worker_check(
+      &CheckedByAppForWorker);
 }
 
 void UseChromeForGuestMedia() {

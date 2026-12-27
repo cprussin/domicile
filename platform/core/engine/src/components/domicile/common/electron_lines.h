@@ -1180,23 +1180,23 @@ struct RequestSessionCallResolveProxy {
 
 // forceReloadProxyConfig.
 struct RequestSessionCallForceReloadProxyConfig {
+
   friend bool operator==(const RequestSessionCallForceReloadProxyConfig&,
-                         const RequestSessionCallForceReloadProxyConfig&) =
-      default;
+                         const RequestSessionCallForceReloadProxyConfig&) = default;
 };
 
 // closeAllConnections.
 struct RequestSessionCallCloseAllConnections {
+
   friend bool operator==(const RequestSessionCallCloseAllConnections&,
-                         const RequestSessionCallCloseAllConnections&) =
-      default;
+                         const RequestSessionCallCloseAllConnections&) = default;
 };
 
 // clearHostResolverCache.
 struct RequestSessionCallClearHostResolverCache {
+
   friend bool operator==(const RequestSessionCallClearHostResolverCache&,
-                         const RequestSessionCallClearHostResolverCache&) =
-      default;
+                         const RequestSessionCallClearHostResolverCache&) = default;
 };
 
 // resolveHost's cacheUsage.
@@ -1312,32 +1312,32 @@ struct RequestSessionCallServiceWorkersWatch {
 };
 
 // Which one its `method` names.
-using RequestSessionCallMethod =
-    std::variant<RequestSessionCallCookiesGet,
-                 RequestSessionCallCookiesSet,
-                 RequestSessionCallCookiesRemove,
-                 RequestSessionCallCookiesFlush,
-                 RequestSessionCallCookiesWatch,
-                 RequestSessionCallClearStorageData,
-                 RequestSessionCallClearCache,
-                 RequestSessionCallSetUserAgent,
-                 RequestSessionCallClearData,
-                 RequestSessionCallClearAuthCache,
-                 RequestSessionCallClearCodeCaches,
-                 RequestSessionCallSetProxy,
-                 RequestSessionCallResolveProxy,
-                 RequestSessionCallForceReloadProxyConfig,
-                 RequestSessionCallCloseAllConnections,
-                 RequestSessionCallClearHostResolverCache,
-                 RequestSessionCallResolveHost,
-                 RequestSessionCallPreconnectSockets,
-                 RequestSessionCallStoragePath,
-                 RequestSessionCallSetCodeCachePath,
-                 RequestSessionCallClearSharedDictionaryCache,
-                 RequestSessionCallClearSharedDictionaryCacheForIsolationKey,
-                 RequestSessionCallGetSharedDictionaryInfo,
-                 RequestSessionCallGetSharedDictionaryUsageInfo,
-                 RequestSessionCallServiceWorkersWatch>;
+using RequestSessionCallMethod = std::variant<
+    RequestSessionCallCookiesGet,
+    RequestSessionCallCookiesSet,
+    RequestSessionCallCookiesRemove,
+    RequestSessionCallCookiesFlush,
+    RequestSessionCallCookiesWatch,
+    RequestSessionCallClearStorageData,
+    RequestSessionCallClearCache,
+    RequestSessionCallSetUserAgent,
+    RequestSessionCallClearData,
+    RequestSessionCallClearAuthCache,
+    RequestSessionCallClearCodeCaches,
+    RequestSessionCallSetProxy,
+    RequestSessionCallResolveProxy,
+    RequestSessionCallForceReloadProxyConfig,
+    RequestSessionCallCloseAllConnections,
+    RequestSessionCallClearHostResolverCache,
+    RequestSessionCallResolveHost,
+    RequestSessionCallPreconnectSockets,
+    RequestSessionCallStoragePath,
+    RequestSessionCallSetCodeCachePath,
+    RequestSessionCallClearSharedDictionaryCache,
+    RequestSessionCallClearSharedDictionaryCacheForIsolationKey,
+    RequestSessionCallGetSharedDictionaryInfo,
+    RequestSessionCallGetSharedDictionaryUsageInfo,
+    RequestSessionCallServiceWorkersWatch>;
 
 // A call on a session, which the engine answers with a session_result under its
 // `call`. Its `method` names which.
@@ -1938,79 +1938,80 @@ struct RequestUsbProtectedClasses {
 
 // A line electron-host writes and the engine reads.
 // Which one its `type` names.
-using Request = std::variant<RequestHello,
-                             RequestOpenWindow,
-                             RequestWindowOpenAnswer,
-                             RequestSetViews,
-                             RequestLoadUrl,
-                             RequestFocusWindow,
-                             RequestGoToIndex,
-                             RequestClearHistory,
-                             RequestRemoveHistoryEntry,
-                             RequestNavigationListen,
-                             RequestNavigationAnswer,
-                             RequestUnloadAnswer,
-                             RequestEdit,
-                             RequestReplace,
-                             RequestFindInPage,
-                             RequestStopFindInPage,
-                             RequestDownloadUrl,
-                             RequestSetTitle,
-                             RequestSetHidden,
-                             RequestSetUserAgentFallback,
-                             RequestSetWindowState,
-                             RequestFlashFrame,
-                             RequestSetIgnoreMouseEvents,
-                             RequestSetShape,
-                             RequestClosePopupMenu,
-                             RequestCloseWindow,
-                             RequestDestroyWindow,
-                             RequestSetMenuBar,
-                             RequestPopupMenu,
-                             RequestShowMessageBox,
-                             RequestCloseMessageBox,
-                             RequestIpcSend,
-                             RequestIpcPost,
-                             RequestPortPost,
-                             RequestPortClose,
-                             RequestExecuteJavascript,
-                             RequestIpcReply,
-                             RequestRegisterSchemes,
-                             RequestHandleProtocol,
-                             RequestUnhandleProtocol,
-                             RequestProtocolResponse,
-                             RequestProtocolData,
-                             RequestProtocolEnd,
-                             RequestWebRequestListen,
-                             RequestWebRequestAnswer,
-                             RequestPermissionHandler,
-                             RequestPermissionAnswer,
-                             RequestPermissionCheckHandler,
-                             RequestPermissionCheckAnswers,
-                             RequestDownloadAnswer,
-                             RequestDownloadControl,
-                             RequestSessionCall,
-                             RequestPageCall,
-                             RequestListenInput,
-                             RequestInputAnswer,
-                             RequestSendInputEvent,
-                             RequestSetAudioMuted,
-                             RequestSetIgnoreMenuShortcuts,
-                             RequestSetBackgroundColor,
-                             RequestSetZoomLevel,
-                             RequestEnablePreferredSizeMode,
-                             RequestSetPageUserAgent,
-                             RequestLoginAnswer,
-                             RequestCertificateAnswer,
-                             RequestCertificateCheckHandler,
-                             RequestCertificateCheckAnswer,
-                             RequestDisplayMediaHandler,
-                             RequestDisplayMediaAnswer,
-                             RequestDeviceAnswer,
-                             RequestClientCertificateAnswer,
-                             RequestDevicePermissionHandler,
-                             RequestDevicePermissionAnswer,
-                             RequestUsbProtectedClasses>;
+using Request = std::variant<
+    RequestHello,
+    RequestOpenWindow,
+    RequestWindowOpenAnswer,
+    RequestSetViews,
+    RequestLoadUrl,
+    RequestFocusWindow,
+    RequestGoToIndex,
+    RequestClearHistory,
+    RequestRemoveHistoryEntry,
+    RequestNavigationListen,
+    RequestNavigationAnswer,
+    RequestUnloadAnswer,
+    RequestEdit,
+    RequestReplace,
+    RequestFindInPage,
+    RequestStopFindInPage,
+    RequestDownloadUrl,
+    RequestSetTitle,
+    RequestSetHidden,
+    RequestSetUserAgentFallback,
+    RequestSetWindowState,
+    RequestFlashFrame,
+    RequestSetIgnoreMouseEvents,
+    RequestSetShape,
+    RequestClosePopupMenu,
+    RequestCloseWindow,
+    RequestDestroyWindow,
+    RequestSetMenuBar,
+    RequestPopupMenu,
+    RequestShowMessageBox,
+    RequestCloseMessageBox,
+    RequestIpcSend,
+    RequestIpcPost,
+    RequestPortPost,
+    RequestPortClose,
+    RequestExecuteJavascript,
+    RequestIpcReply,
+    RequestRegisterSchemes,
+    RequestHandleProtocol,
+    RequestUnhandleProtocol,
+    RequestProtocolResponse,
+    RequestProtocolData,
+    RequestProtocolEnd,
+    RequestWebRequestListen,
+    RequestWebRequestAnswer,
+    RequestPermissionHandler,
+    RequestPermissionAnswer,
+    RequestPermissionCheckHandler,
+    RequestPermissionCheckAnswers,
+    RequestDownloadAnswer,
+    RequestDownloadControl,
+    RequestSessionCall,
+    RequestPageCall,
+    RequestListenInput,
+    RequestInputAnswer,
+    RequestSendInputEvent,
+    RequestSetAudioMuted,
+    RequestSetIgnoreMenuShortcuts,
+    RequestSetBackgroundColor,
+    RequestSetZoomLevel,
+    RequestEnablePreferredSizeMode,
+    RequestSetPageUserAgent,
+    RequestLoginAnswer,
+    RequestCertificateAnswer,
+    RequestCertificateCheckHandler,
+    RequestCertificateCheckAnswer,
+    RequestDisplayMediaHandler,
+    RequestDisplayMediaAnswer,
+    RequestDeviceAnswer,
+    RequestClientCertificateAnswer,
+    RequestDevicePermissionHandler,
+    RequestDevicePermissionAnswer,
+    RequestUsbProtectedClasses>;
 
 // Each enum's value by its name on the wire.
 std::string_view NameOf(ReferrerPolicy value);

@@ -58,6 +58,9 @@ class ElectronListenedRequest : public network::mojom::TrustedHeaderClient {
   // Ends the request with `error`, and deletes this.
   virtual void Fail(int error) = 0;
 
+  // Whether the network waits for the app's word on headers.
+  bool NetworkWaits() const { return send_ || receive_; }
+
   // The network has the listener's word on the response's headers.
   virtual void Received() {}
 
@@ -83,7 +86,8 @@ class ElectronListenedRequest : public network::mojom::TrustedHeaderClient {
  private:
   void AboutToSend(base::OnceClosure next, ElectronWebRequestAnswer answer);
   void Send();
-  void Receive(ElectronWebRequestAnswer answer);
+  void Receive(scoped_refptr<net::HttpResponseHeaders> headers,
+               ElectronWebRequestAnswer answer);
 
   const base::WeakPtr<ElectronSession> session_;
   const std::optional<std::string> window_;

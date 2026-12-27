@@ -553,12 +553,14 @@ class ElectronURLLoaderFactory final
       std::optional<std::string> window,
       ElectronFrame frame,
       bool main_frame,
+      bool ends_with_its_app,
       base::SelfDeletingPassKey key)
       : network::SelfDeletingURLLoaderFactory(std::move(receiver), key),
         session_now_(std::move(session_now)),
         window_(std::move(window)),
         frame_(frame),
-        main_frame_(main_frame) {
+        main_frame_(main_frame),
+        ends_with_its_app_(ends_with_its_app) {
     if (network) {
       network_.Bind(std::move(network));
     }
@@ -589,7 +591,7 @@ class ElectronURLLoaderFactory final
                               std::move(network), headers_, request_id, options,
                               request, std::move(loader), std::move(client),
                               traffic_annotation);
-    } else if (network_) {
+    } else if (network_ && (session || !ends_with_its_app_)) {
       network_->CreateLoaderAndStart(std::move(loader), request_id, options,
                                      request, std::move(client),
                                      traffic_annotation);
@@ -615,6 +617,9 @@ class ElectronURLLoaderFactory final
   const std::optional<std::string> window_;
   const ElectronFrame frame_;
   const bool main_frame_;
+  // Whether nothing loads once the app went, a page's case: its listeners may
+  // have stopped a request. A worker may start before its app.
+  const bool ends_with_its_app_;
 };
 
 mojo::PendingRemote<network::mojom::URLLoaderFactory> MakeFactory(
@@ -624,7 +629,8 @@ mojo::PendingRemote<network::mojom::URLLoaderFactory> MakeFactory(
       remote.InitWithNewPipeAndPassReceiver(), std::move(session_now),
       mojo::PendingRemote<network::mojom::URLLoaderFactory>(),
       mojo::PendingReceiver<network::mojom::TrustedURLLoaderHeaderClient>(),
-      std::nullopt, ElectronFrame(), /*main_frame=*/false);
+      std::nullopt, ElectronFrame(), /*main_frame=*/false,
+      /*ends_with_its_app=*/true);
   return remote;
 }
 
@@ -802,21 +808,23 @@ void ProxyElectronNetworkLoads(
     }
     return;
   }
-  base::WeakPtr<ElectronSession> session =
-      SessionOf(content::WebContents::FromRenderFrameHost(frame));
-  if (!session) {
+  content::WebContents* contents =
+      content::WebContents::FromRenderFrameHost(frame);
+  if (contents == nullptr ||
+      ElectronPage::FromWebContents(contents) == nullptr) {
     return;
   }
   // Every load of the page, whether or not the app handles http or https
-  // or listens for its requests yet: it may start to.
-  const WebViewGuest* guest = WebViewGuest::FromWebContents(
-      content::WebContents::FromRenderFrameHost(frame));
+  // or listens for its requests yet: it may start to. Also when the app has
+  // gone, which ends them.
+  base::WeakPtr<ElectronSession> session = SessionOf(contents);
+  const WebViewGuest* guest = WebViewGuest::FromWebContents(contents);
   auto [receiver, network] = builder.Append();
   base::MakeSelfDeleting<ElectronURLLoaderFactory>(
       std::move(receiver), Always(std::move(session)), std::move(network),
       HeadersFor(header_client),
       guest ? std::optional(guest->window_id()) : std::nullopt, FrameOf(*frame),
-      IsMainFrame(*frame));
+      IsMainFrame(*frame), /*ends_with_its_app=*/true);
 }
 
 void ProxyElectronWorkerLoads(
@@ -837,13 +845,20 @@ void ProxyElectronWorkerLoads(
       base::BindRepeating(&ElectronSessionIn, *partition,
                           &ElectronSession::ListensForWebRequests),
       std::move(network), HeadersFor(header_client),
-      /*window=*/std::nullopt, ElectronFrame(), /*main_frame=*/false);
+      /*window=*/std::nullopt, ElectronFrame(), /*main_frame=*/false,
+      /*ends_with_its_app=*/false);
 }
 
 bool ListensForElectronWebSockets(content::RenderFrameHost* frame) {
-  base::WeakPtr<ElectronSession> session =
-      SessionOf(content::WebContents::FromRenderFrameHost(frame));
-  return session && session->ListensForWebRequests();
+  content::WebContents* contents =
+      content::WebContents::FromRenderFrameHost(frame);
+  if (contents == nullptr ||
+      ElectronPage::FromWebContents(contents) == nullptr) {
+    return false;
+  }
+  // Once its app went, the page's fail there.
+  const base::WeakPtr<ElectronSession> session = SessionOf(contents);
+  return !session || session->ListensForWebRequests();
 }
 
 void OpenElectronWebSocket(

@@ -39,7 +39,9 @@ struct ElectronPermissionDetails;
 //
 // An Electron app's page whose session has a permission check handler reads
 // the app's answers for its checks, and its media checks (patch 0416 and
-// ElectronSession::CheckPermission). With no handler they are granted.
+// ElectronSession::CheckPermission), and so do its workers' (patch 0469). With
+// no handler they are granted. No check of theirs reads the
+// profile's settings.
 //
 // Called from AttachTabHelpers, before the guest's first navigation.
 void AttachPermissionPrompts(content::WebContents& guest);

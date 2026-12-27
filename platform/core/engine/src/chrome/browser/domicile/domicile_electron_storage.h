@@ -25,6 +25,10 @@ namespace domicile {
 // or none before the shell has a window.
 content::StoragePartition* StorageOf(const WebViewPartition& partition);
 
+// The Electron partition whose storage `storage` is, if it is one's.
+std::optional<WebViewPartition> ElectronPartitionOf(
+    content::StoragePartition& storage);
+
 // An Electron app session's storage: its cookies (session.cookies), its
 // sites' data (clearStorageData) and its HTTP cache, in `partition` of the
 // shell's profile, where the app's windows keep theirs. Each runs `done`

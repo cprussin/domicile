@@ -417,6 +417,9 @@ class FakeDesk final : public ElectronDesk {
   void CertificateChecksChanged(const WebViewPartition& partition) override {
     calls.push_back("forget certificate results in " + partition.name);
   }
+  void SessionStarted(const WebViewPartition& partition) override {
+    started.push_back(partition.name);
+  }
   void ProxyChanged(const WebViewPartition& partition,
                     base::OnceClosure done) override {
     calls.push_back("change the proxy in " + partition.name);
@@ -424,6 +427,8 @@ class FakeDesk final : public ElectronDesk {
   }
 
   bool has_shell = true;
+  // The partition of each session as it started, oldest first.
+  std::vector<std::string> started;
   // What AskPage was asked, by window id, oldest first, and why it refuses.
   std::vector<std::pair<std::string, ElectronPageAction>> asked;
   std::optional<std::string> page_refusal;
@@ -2633,7 +2638,7 @@ TEST_F(ElectronAppTest, APermissionCheckReadsTheHandlersLastAnswer) {
   ASSERT_TRUE(own.HandlesPermissionChecks());
   sent_.clear();
 
-  // Not answered yet: Chrome answers, and the app is asked once.
+  // Not answered yet, and the app is asked once.
   EXPECT_EQ(own.CheckPermission("10", "notifications", "https://a.test",
                                 "https://a.test"),
             std::nullopt);
@@ -4112,6 +4117,41 @@ TEST_F(ElectronWebRequestTest, FailsWhenTheAppCancelsWhatTheNetworkAsks) {
   EXPECT_FALSE(network_headers_.is_connected());
 }
 
+TEST_F(ElectronWebRequestTest, ASecondLoadUnderOneNumberEndsAlone) {
+  Listen(R"("before_send_headers")");
+
+  Start();
+  AskAsLoaded();
+  AskToSend("a=b");
+  // Only a page that lies about its requests' numbers has two of one.
+  mojo::Remote<network::mojom::TrustedHeaderClient> second;
+  asks_about_headers_->OnLoaderCreated(7, second.BindNewPipeAndPassReceiver());
+  environment_.RunUntilIdle();
+  EXPECT_FALSE(second.is_connected());
+
+  Answer(R"({"type":"web_request_answer","ask":1})");
+  EXPECT_THAT(told_, ElementsAre("Cookie: a=b\r\n\r\n"));
+}
+
+TEST_F(ElectronWebRequestTest, ARedirectWhileTheAppAnswersIsHarmless) {
+  Listen(R"("headers_received")");
+
+  Start();
+  AskAsLoaded();
+  AskAboutReceived("HTTP/1.1 200 OK\n\n");
+  // Another load's, under this one's number.
+  net::RedirectInfo redirect;
+  redirect.status_code = 302;
+  redirect.new_url = GURL("https://api.test/next");
+  network_.client->OnReceiveRedirect(redirect,
+                                     network::mojom::URLResponseHead::New());
+  environment_.RunUntilIdle();
+  Answer(R"({"type":"web_request_answer","ask":1,"response_headers":)"
+         R"([["access-control-allow-origin","*"]]})");
+
+  EXPECT_THAT(told_, ElementsAre("*"));
+}
+
 TEST_F(ElectronWebRequestTest, AsksAgainAfterTheNetworksRedirect) {
   Listen(R"("before_request","before_redirect")");
 
@@ -4452,7 +4492,8 @@ TEST_F(ElectronCertVerifierTest, AnAppThatGoesFirstRefuses) {
   Settle();
   EXPECT_EQ(network_->error, net::ERR_FAILED);
   EXPECT_THAT(desk_.calls,
-              ElementsAre("forget certificate results in electron-claude"));
+              ElementsAre("forget certificate results in electron-claude",
+                          "end session electron-claude"));
 }
 
 TEST_F(ElectronCertVerifierTest, ACheckIsForgottenWithItsConnection) {
@@ -4501,7 +4542,7 @@ TEST_F(ElectronAppTest, ANewCertificateCheckStartsAfresh) {
                   "forget certificate results in electron-claude:cowork"));
 }
 
-TEST_F(ElectronAppTest, ASessionsProxyIsTheAppsUntilItGoes) {
+TEST_F(ElectronAppTest, ASessionsProxyIsTheAppsAndStaysWithItsPages) {
   Hello();
   const WebViewPartition own = {.name = "electron-claude", .persist = true};
   app_->Take(R"({"type":"session_call","call":1,"session":"",)"
@@ -4520,10 +4561,12 @@ TEST_F(ElectronAppTest, ASessionsProxyIsTheAppsUntilItGoes) {
              R"("method":"set_proxy","mode":"direct"})");
   EXPECT_TRUE(session->HasProxy());
 
-  // Its storage outlives it, and the next run starts without one.
+  // Its pages may outlive it a moment, and never go out without its proxy. The
+  // next run's session starts without one.
+  EXPECT_THAT(desk_.started, ElementsAre("electron-claude"));
   desk_.calls.clear();
   app_.reset();
-  EXPECT_THAT(desk_.calls, ElementsAre("change the proxy in electron-claude"));
+  EXPECT_THAT(desk_.calls, ElementsAre("end session electron-claude"));
 }
 
 net::ProxyConfig ConfigOf(const ElectronSetProxy& proxy) {

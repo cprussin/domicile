@@ -338,6 +338,11 @@ class ChromeElectronDesk final : public ElectronDesk {
   }
   void EndSession(const WebViewPartition& partition) override {
     EndElectronSession(partition);
+    // Another run of the app there has its own proxy or none. With no other,
+    // the pages and workers that are left keep this one's.
+    if (ElectronSessionIn(partition, &ElectronSession::HasProxy)) {
+      UseElectronProxy(partition, base::DoNothing());
+    }
   }
   void RunNetworkCall(
       const WebViewPartition& partition,
@@ -354,6 +359,9 @@ class ChromeElectronDesk final : public ElectronDesk {
   }
   void CertificateChecksChanged(const WebViewPartition& partition) override {
     ForgetElectronCertificateResults(partition);
+  }
+  void SessionStarted(const WebViewPartition& partition) override {
+    UseElectronProxy(partition, base::DoNothing());
   }
   void ProxyChanged(const WebViewPartition& partition,
                     base::OnceClosure done) override {

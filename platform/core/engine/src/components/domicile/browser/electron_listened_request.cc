@@ -90,8 +90,8 @@ void ElectronListenedRequest::OnHeadersReceived(
   response_->remote_endpoint = remote_endpoint;
   receive_ = std::move(callback);
   Ask(Event::kHeadersReceived, Details(),
-      base::BindOnce(&ElectronListenedRequest::Receive,
-                     base::Unretained(this)));
+      base::BindOnce(&ElectronListenedRequest::Receive, base::Unretained(this),
+                     response_->headers));
 }
 
 ElectronListenedRequest::ElectronListenedRequest(
@@ -219,12 +219,18 @@ void ElectronListenedRequest::Send() {
                        /*extended_net_log_events=*/std::nullopt);
 }
 
-void ElectronListenedRequest::Receive(ElectronWebRequestAnswer answer) {
+void ElectronListenedRequest::Receive(
+    scoped_refptr<net::HttpResponseHeaders> headers,
+    ElectronWebRequestAnswer answer) {
   std::optional<std::string> changed;
-  if (scoped_refptr<net::HttpResponseHeaders> headers =
-          ChangedHeaders(*response_->headers, answer)) {
-    changed = headers->raw_headers();
-    response_->headers = std::move(headers);
+  if (scoped_refptr<net::HttpResponseHeaders> others =
+          ChangedHeaders(*headers, answer)) {
+    changed = others->raw_headers();
+    // A page that gives two requests one number may have had this one
+    // redirected meanwhile.
+    if (response_) {
+      response_->headers = std::move(others);
+    }
   }
   std::move(receive_).Run(net::OK, changed,
                           /*preserve_fragment_on_redirect_url=*/std::nullopt);

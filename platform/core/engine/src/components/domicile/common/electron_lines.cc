@@ -214,21 +214,11 @@ bool ReadFields(const base::DictValue& dict, RequestSessionCallClearAuthCache& o
 bool ReadFields(const base::DictValue& dict, RequestSessionCallClearCodeCaches& out, Path& at);
 bool Named(std::string_view name, ProxyMode& out);
 bool Read(const base::Value& value, ProxyMode& out, Path& at);
-bool ReadFields(const base::DictValue& dict,
-                RequestSessionCallSetProxy& out,
-                Path& at);
-bool ReadFields(const base::DictValue& dict,
-                RequestSessionCallResolveProxy& out,
-                Path& at);
-bool ReadFields(const base::DictValue& dict,
-                RequestSessionCallForceReloadProxyConfig& out,
-                Path& at);
-bool ReadFields(const base::DictValue& dict,
-                RequestSessionCallCloseAllConnections& out,
-                Path& at);
-bool ReadFields(const base::DictValue& dict,
-                RequestSessionCallClearHostResolverCache& out,
-                Path& at);
+bool ReadFields(const base::DictValue& dict, RequestSessionCallSetProxy& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestSessionCallResolveProxy& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestSessionCallForceReloadProxyConfig& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestSessionCallCloseAllConnections& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestSessionCallClearHostResolverCache& out, Path& at);
 bool Named(std::string_view name, HostCacheUsage& out);
 bool Read(const base::Value& value, HostCacheUsage& out, Path& at);
 bool Named(std::string_view name, DnsQueryType& out);
@@ -295,31 +285,17 @@ bool ReadFields(const base::DictValue& dict, RequestLoginAnswer& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestCertificateAnswer& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestCertificateCheckHandler& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestCertificateCheckAnswer& out, Path& at);
-bool ReadFields(const base::DictValue& dict,
-                RequestDisplayMediaHandler& out,
-                Path& at);
+bool ReadFields(const base::DictValue& dict, RequestDisplayMediaHandler& out, Path& at);
 bool Named(std::string_view name, RequestDisplayMediaAnswerShare& out);
-bool Read(const base::Value& value,
-          RequestDisplayMediaAnswerShare& out,
-          Path& at);
-bool ReadFields(const base::DictValue& dict,
-                RequestDisplayMediaAnswer& out,
-                Path& at);
-bool ReadFields(const base::DictValue& dict,
-                RequestDeviceAnswer& out,
-                Path& at);
+bool Read(const base::Value& value, RequestDisplayMediaAnswerShare& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestDisplayMediaAnswer& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestDeviceAnswer& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestClientCertificateAnswer& out, Path& at);
-bool ReadFields(const base::DictValue& dict,
-                RequestDevicePermissionHandler& out,
-                Path& at);
-bool ReadFields(const base::DictValue& dict,
-                RequestDevicePermissionAnswer& out,
-                Path& at);
+bool ReadFields(const base::DictValue& dict, RequestDevicePermissionHandler& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestDevicePermissionAnswer& out, Path& at);
 bool Named(std::string_view name, UsbProtectedClass& out);
 bool Read(const base::Value& value, UsbProtectedClass& out, Path& at);
-bool ReadFields(const base::DictValue& dict,
-                RequestUsbProtectedClasses& out,
-                Path& at);
+bool ReadFields(const base::DictValue& dict, RequestUsbProtectedClasses& out, Path& at);
 bool ReadFields(const base::DictValue& dict, Request& out, Path& at);
 
 template <typename T>
@@ -1460,45 +1436,36 @@ bool Read(const base::Value& value, ProxyMode& out, Path& at) {
     return at.Fail("is not a string");
   }
   return Named(*name, out) ||
-         at.Fail(base::StrCat({"is `", *name, "`, which names no ProxyMode"}));
+         at.Fail(base::StrCat(
+             {"is `", *name, "`, which names no ProxyMode"}));
 }
 
-bool ReadFields(const base::DictValue& dict,
-                RequestSessionCallSetProxy& out,
-                Path& at) {
+bool ReadFields(const base::DictValue& dict, RequestSessionCallSetProxy& out, Path& at) {
   return Optional(dict, "bypass_rules", out.bypass_rules, at) &&
          Required(dict, "mode", out.mode, at) &&
          Optional(dict, "pac_script", out.pac_script, at) &&
          Optional(dict, "proxy_rules", out.proxy_rules, at);
 }
 
-bool ReadFields(const base::DictValue& dict,
-                RequestSessionCallResolveProxy& out,
-                Path& at) {
+bool ReadFields(const base::DictValue& dict, RequestSessionCallResolveProxy& out, Path& at) {
   return Required(dict, "url", out.url, at);
 }
 
-bool ReadFields(const base::DictValue& dict,
-                RequestSessionCallForceReloadProxyConfig& out,
-                Path& at) {
+bool ReadFields(const base::DictValue& dict, RequestSessionCallForceReloadProxyConfig& out, Path& at) {
   (void)dict;
   (void)out;
   (void)at;
   return true;
 }
 
-bool ReadFields(const base::DictValue& dict,
-                RequestSessionCallCloseAllConnections& out,
-                Path& at) {
+bool ReadFields(const base::DictValue& dict, RequestSessionCallCloseAllConnections& out, Path& at) {
   (void)dict;
   (void)out;
   (void)at;
   return true;
 }
 
-bool ReadFields(const base::DictValue& dict,
-                RequestSessionCallClearHostResolverCache& out,
-                Path& at) {
+bool ReadFields(const base::DictValue& dict, RequestSessionCallClearHostResolverCache& out, Path& at) {
   (void)dict;
   (void)out;
   (void)at;
@@ -1709,16 +1676,13 @@ bool ReadFields(const base::DictValue& dict, RequestSessionCallMethod& out, Path
     return ReadFields(dict, out.emplace<RequestSessionCallResolveProxy>(), at);
   }
   if (*tag == "force_reload_proxy_config") {
-    return ReadFields(
-        dict, out.emplace<RequestSessionCallForceReloadProxyConfig>(), at);
+    return ReadFields(dict, out.emplace<RequestSessionCallForceReloadProxyConfig>(), at);
   }
   if (*tag == "close_all_connections") {
-    return ReadFields(dict,
-                      out.emplace<RequestSessionCallCloseAllConnections>(), at);
+    return ReadFields(dict, out.emplace<RequestSessionCallCloseAllConnections>(), at);
   }
   if (*tag == "clear_host_resolver_cache") {
-    return ReadFields(
-        dict, out.emplace<RequestSessionCallClearHostResolverCache>(), at);
+    return ReadFields(dict, out.emplace<RequestSessionCallClearHostResolverCache>(), at);
   }
   if (*tag == "resolve_host") {
     return ReadFields(dict, out.emplace<RequestSessionCallResolveHost>(), at);
@@ -2197,9 +2161,7 @@ bool ReadFields(const base::DictValue& dict, RequestCertificateCheckAnswer& out,
          Required(dict, "result", out.result, at);
 }
 
-bool ReadFields(const base::DictValue& dict,
-                RequestDisplayMediaHandler& out,
-                Path& at) {
+bool ReadFields(const base::DictValue& dict, RequestDisplayMediaHandler& out, Path& at) {
   return Required(dict, "handle", out.handle, at) &&
          Required(dict, "session", out.session, at);
 }
@@ -2220,22 +2182,17 @@ bool Named(std::string_view name, RequestDisplayMediaAnswerShare& out) {
   return false;
 }
 
-bool Read(const base::Value& value,
-          RequestDisplayMediaAnswerShare& out,
-          Path& at) {
+bool Read(const base::Value& value, RequestDisplayMediaAnswerShare& out, Path& at) {
   const std::string* name = value.GetIfString();
   if (!name) {
     return at.Fail("is not a string");
   }
   return Named(*name, out) ||
          at.Fail(base::StrCat(
-             {"is `", *name,
-              "`, which names no RequestDisplayMediaAnswerShare"}));
+             {"is `", *name, "`, which names no RequestDisplayMediaAnswerShare"}));
 }
 
-bool ReadFields(const base::DictValue& dict,
-                RequestDisplayMediaAnswer& out,
-                Path& at) {
+bool ReadFields(const base::DictValue& dict, RequestDisplayMediaAnswer& out, Path& at) {
   return Required(dict, "ask", out.ask, at) &&
          Required(dict, "audio", out.audio, at) &&
          Optional(dict, "mute", out.mute, at) &&
@@ -2244,9 +2201,7 @@ bool ReadFields(const base::DictValue& dict,
          Optional(dict, "window", out.window, at);
 }
 
-bool ReadFields(const base::DictValue& dict,
-                RequestDeviceAnswer& out,
-                Path& at) {
+bool ReadFields(const base::DictValue& dict, RequestDeviceAnswer& out, Path& at) {
   return Required(dict, "ask", out.ask, at) &&
          Optional(dict, "device", out.device, at);
 }
@@ -2256,16 +2211,12 @@ bool ReadFields(const base::DictValue& dict, RequestClientCertificateAnswer& out
          Optional(dict, "certificate", out.certificate, at);
 }
 
-bool ReadFields(const base::DictValue& dict,
-                RequestDevicePermissionHandler& out,
-                Path& at) {
+bool ReadFields(const base::DictValue& dict, RequestDevicePermissionHandler& out, Path& at) {
   return Required(dict, "handle", out.handle, at) &&
          Required(dict, "session", out.session, at);
 }
 
-bool ReadFields(const base::DictValue& dict,
-                RequestDevicePermissionAnswer& out,
-                Path& at) {
+bool ReadFields(const base::DictValue& dict, RequestDevicePermissionAnswer& out, Path& at) {
   return Required(dict, "ask", out.ask, at) &&
          Required(dict, "granted", out.granted, at);
 }
@@ -2312,9 +2263,7 @@ bool Read(const base::Value& value, UsbProtectedClass& out, Path& at) {
              {"is `", *name, "`, which names no UsbProtectedClass"}));
 }
 
-bool ReadFields(const base::DictValue& dict,
-                RequestUsbProtectedClasses& out,
-                Path& at) {
+bool ReadFields(const base::DictValue& dict, RequestUsbProtectedClasses& out, Path& at) {
   return Optional(dict, "classes", out.classes, at) &&
          Required(dict, "session", out.session, at);
 }
@@ -2892,43 +2841,79 @@ std::string_view NameOf(UsbProtectedClass value) {
 }
 
 bool ReadsRequest(std::string_view type) {
-  return type == "hello" || type == "open_window" ||
-         type == "window_open_answer" || type == "set_views" ||
-         type == "load_url" || type == "focus_window" ||
-         type == "go_to_index" || type == "clear_history" ||
-         type == "remove_history_entry" || type == "navigation_listen" ||
-         type == "navigation_answer" || type == "unload_answer" ||
-         type == "edit" || type == "replace" || type == "find_in_page" ||
-         type == "stop_find_in_page" || type == "download_url" ||
-         type == "set_title" || type == "set_hidden" ||
-         type == "set_user_agent_fallback" || type == "set_window_state" ||
-         type == "flash_frame" || type == "set_ignore_mouse_events" ||
-         type == "set_shape" || type == "close_popup_menu" ||
-         type == "close_window" || type == "destroy_window" ||
-         type == "set_menu_bar" || type == "popup_menu" ||
-         type == "show_message_box" || type == "close_message_box" ||
-         type == "ipc_send" || type == "ipc_post" || type == "port_post" ||
-         type == "port_close" || type == "execute_javascript" ||
-         type == "ipc_reply" || type == "register_schemes" ||
-         type == "handle_protocol" || type == "unhandle_protocol" ||
-         type == "protocol_response" || type == "protocol_data" ||
-         type == "protocol_end" || type == "web_request_listen" ||
-         type == "web_request_answer" || type == "permission_handler" ||
-         type == "permission_answer" || type == "permission_check_handler" ||
-         type == "permission_check_answers" || type == "download_answer" ||
-         type == "download_control" || type == "session_call" ||
-         type == "page_call" || type == "listen_input" ||
-         type == "input_answer" || type == "send_input_event" ||
-         type == "set_audio_muted" || type == "set_ignore_menu_shortcuts" ||
-         type == "set_background_color" || type == "set_zoom_level" ||
+  return type == "hello" ||
+         type == "open_window" ||
+         type == "window_open_answer" ||
+         type == "set_views" ||
+         type == "load_url" ||
+         type == "focus_window" ||
+         type == "go_to_index" ||
+         type == "clear_history" ||
+         type == "remove_history_entry" ||
+         type == "navigation_listen" ||
+         type == "navigation_answer" ||
+         type == "unload_answer" ||
+         type == "edit" ||
+         type == "replace" ||
+         type == "find_in_page" ||
+         type == "stop_find_in_page" ||
+         type == "download_url" ||
+         type == "set_title" ||
+         type == "set_hidden" ||
+         type == "set_user_agent_fallback" ||
+         type == "set_window_state" ||
+         type == "flash_frame" ||
+         type == "set_ignore_mouse_events" ||
+         type == "set_shape" ||
+         type == "close_popup_menu" ||
+         type == "close_window" ||
+         type == "destroy_window" ||
+         type == "set_menu_bar" ||
+         type == "popup_menu" ||
+         type == "show_message_box" ||
+         type == "close_message_box" ||
+         type == "ipc_send" ||
+         type == "ipc_post" ||
+         type == "port_post" ||
+         type == "port_close" ||
+         type == "execute_javascript" ||
+         type == "ipc_reply" ||
+         type == "register_schemes" ||
+         type == "handle_protocol" ||
+         type == "unhandle_protocol" ||
+         type == "protocol_response" ||
+         type == "protocol_data" ||
+         type == "protocol_end" ||
+         type == "web_request_listen" ||
+         type == "web_request_answer" ||
+         type == "permission_handler" ||
+         type == "permission_answer" ||
+         type == "permission_check_handler" ||
+         type == "permission_check_answers" ||
+         type == "download_answer" ||
+         type == "download_control" ||
+         type == "session_call" ||
+         type == "page_call" ||
+         type == "listen_input" ||
+         type == "input_answer" ||
+         type == "send_input_event" ||
+         type == "set_audio_muted" ||
+         type == "set_ignore_menu_shortcuts" ||
+         type == "set_background_color" ||
+         type == "set_zoom_level" ||
          type == "enable_preferred_size_mode" ||
-         type == "set_page_user_agent" || type == "login_answer" ||
-         type == "certificate_answer" || type == "certificate_check_handler" ||
+         type == "set_page_user_agent" ||
+         type == "login_answer" ||
+         type == "certificate_answer" ||
+         type == "certificate_check_handler" ||
          type == "certificate_check_answer" ||
-         type == "display_media_handler" || type == "display_media_answer" ||
-         type == "device_answer" || type == "client_certificate_answer" ||
+         type == "display_media_handler" ||
+         type == "display_media_answer" ||
+         type == "device_answer" ||
+         type == "client_certificate_answer" ||
          type == "device_permission_handler" ||
-         type == "device_permission_answer" || type == "usb_protected_classes";
+         type == "device_permission_answer" ||
+         type == "usb_protected_classes";
 }
 
 }  // namespace domicile::electron_wire

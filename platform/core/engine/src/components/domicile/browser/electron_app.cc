@@ -182,7 +182,7 @@ void ElectronSession::AfterDevicePermissions(base::OnceClosure next) {
 }
 
 std::optional<bool> ElectronSession::CheckPermission(
-    const std::string& window,
+    const std::optional<std::string>& window,
     std::string_view name,
     const std::string& requesting_origin,
     const std::string& embedding_origin) {
@@ -195,7 +195,8 @@ std::optional<bool> ElectronSession::CheckPermission(
   }
   if (checks_asked_.insert(origins).second) {
     app_->send_.Run(ElectronPermissionCheck(
-        app_->NumberOf(window), name_, requesting_origin, embedding_origin));
+        window.has_value() ? app_->NumberOf(*window) : std::nullopt, name_,
+        requesting_origin, embedding_origin));
   }
   return granted;
 }
@@ -266,10 +267,6 @@ ElectronApp::~ElectronApp() {
     if (session->ChecksCertificates()) {
       desk_->CertificateChecksChanged(
           *ElectronSessionPartition(hello_->partition, name));
-    }
-    if (session->proxy_.has_value()) {
-      desk_->ProxyChanged(*ElectronSessionPartition(hello_->partition, name),
-                          base::DoNothing());
     }
   }
   // Nor is a download the app never placed saved anywhere.
@@ -1457,6 +1454,7 @@ ElectronSession& ElectronApp::SessionNamed(const std::string& name) {
   std::unique_ptr<ElectronSession>& session = sessions_[name];
   if (!session) {
     session = std::make_unique<ElectronSession>(*this, name);
+    desk_->SessionStarted(*ElectronSessionPartition(hello_->partition, name));
   }
   return *session;
 }

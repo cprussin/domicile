@@ -100,16 +100,33 @@ std::optional<std::string_view> ElectronPermissionCheckName(
   switch (type) {
     case blink::PermissionType::AUDIO_CAPTURE:
       return "media:audio";
+    case blink::PermissionType::CAMERA_PAN_TILT_ZOOM:
     case blink::PermissionType::VIDEO_CAPTURE:
       return "media:video";
+    case blink::PermissionType::BACKGROUND_FETCH:
+    case blink::PermissionType::BACKGROUND_SYNC:
     case blink::PermissionType::CLIPBOARD_READ_WRITE:
     case blink::PermissionType::CLIPBOARD_SANITIZED_WRITE:
+    case blink::PermissionType::DISPLAY_CAPTURE:
     case blink::PermissionType::GEOLOCATION:
     case blink::PermissionType::IDLE_DETECTION:
+    case blink::PermissionType::KEYBOARD_LOCK:
+    case blink::PermissionType::LOCAL_FONTS:
+    case blink::PermissionType::LOCAL_NETWORK:
+    case blink::PermissionType::LOCAL_NETWORK_ACCESS:
+    case blink::PermissionType::LOOPBACK_NETWORK:
     case blink::PermissionType::MIDI:
     case blink::PermissionType::MIDI_SYSEX:
     case blink::PermissionType::NOTIFICATIONS:
+    case blink::PermissionType::PAYMENT_HANDLER:
+    case blink::PermissionType::PERIODIC_BACKGROUND_SYNC:
+    case blink::PermissionType::PERSISTENT_STORAGE:
+    case blink::PermissionType::POINTER_LOCK:
+    case blink::PermissionType::PROTECTED_MEDIA_IDENTIFIER:
+    case blink::PermissionType::SENSORS:
+    case blink::PermissionType::SPEAKER_SELECTION:
     case blink::PermissionType::STORAGE_ACCESS_GRANT:
+    case blink::PermissionType::WAKE_LOCK_SCREEN:
     case blink::PermissionType::WINDOW_MANAGEMENT:
       return ElectronPermissionName(type);
     default:

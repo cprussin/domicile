@@ -995,11 +995,34 @@ Read Convert(electron_wire::RequestPermissionAnswer line) {
 // media's kinds apart, as electron-host's permissions.ts asks them.
 const std::set<std::string_view>& ElectronPermissionCheckNames() {
   static const base::NoDestructor<std::set<std::string_view>> names(
-      std::set<std::string_view>{
-          "clipboard-read", "clipboard-sanitized-write", "geolocation",
-          "idle-detection", "media:audio", "media:video", "midi", "midiSysex",
-          "notifications", "storage-access", "top-level-storage-access",
-          "window-management"});
+      std::set<std::string_view>{"background-fetch",
+                                 "background-sync",
+                                 "clipboard-read",
+                                 "clipboard-sanitized-write",
+                                 "display-capture",
+                                 "geolocation",
+                                 "idle-detection",
+                                 "keyboardLock",
+                                 "local-fonts",
+                                 "local-network",
+                                 "local-network-access",
+                                 "loopback-network",
+                                 "media:audio",
+                                 "media:video",
+                                 "mediaKeySystem",
+                                 "midi",
+                                 "midiSysex",
+                                 "notifications",
+                                 "payment-handler",
+                                 "periodic-background-sync",
+                                 "persistent-storage",
+                                 "pointerLock",
+                                 "screen-wake-lock",
+                                 "sensors",
+                                 "speaker-selection",
+                                 "storage-access",
+                                 "top-level-storage-access",
+                                 "window-management"});
   return *names;
 }
 

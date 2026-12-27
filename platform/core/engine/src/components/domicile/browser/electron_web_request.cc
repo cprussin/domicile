@@ -237,6 +237,11 @@ class ElectronWebRequestLoader final : public ElectronListenedRequest,
   // anew for some redirects, whose questions replace the last one's.
   void TakeHeaders(
       mojo::PendingReceiver<network::mojom::TrustedHeaderClient> receiver) {
+    if (NetworkWaits()) {
+      // Another request's, to which the page gave this one's number. Dropping
+      // its questions ends it.
+      return;
+    }
     network_headers_.reset();
     network_headers_.Bind(std::move(receiver));
   }

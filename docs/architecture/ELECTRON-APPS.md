@@ -801,17 +801,16 @@ over it, in a shadow root too, and in no other page.
 - **Permission checks** (`permission_check_handler`): with no
   `setPermissionCheckHandler` a page's checks are granted, as in Electron.
   While a session has one, its pages' checks (`navigator.permissions`,
-  `Notification.permission`, device labels) read the handler's answers
-  instead of Chrome's settings, by (requesting, embedding) origin (patch
-  0416). Electron calls the handler synchronously; the engine can't wait, so
+  `Notification.permission`, device labels), and its workers', read the
+  handler's answers, by (requesting, embedding) origin (patches 0416 and 0469),
+  and never Chrome's settings. Electron calls the handler synchronously; the engine can't wait, so
   it answers from the last `permission_check_answers {session, origins,
   granted}` and sends `permission_check` to refresh, one at a time per
   origin pair: a changed answer is seen one check late. The host asks the
   handler about every check name at once, and also when a window's page
-  starts loading, so its first checks usually hit. Before any answer, and
-  for an opaque origin, Chrome answers. Camera and microphone status stays
-  Chrome's (getUserMedia reads it before asking the request handler); only
-  device labels ask the check handler. The handler's `requestingUrl` is the
+  starts loading, so its first checks usually hit. Before any answer, and for
+  an opaque origin or a kind the handler isn't asked about, the page reads
+  "prompt". A fenced frame is refused, checks and requests alike. The handler's `requestingUrl` is the
   origin's root, and `isMainFrame` means the two origins match.
 - **Devices**: a page's WebHID, WebUSB or Web Serial request asks the app
   (`device_request`, answered by `device_answer`), whose
@@ -935,8 +934,10 @@ over it, in a shadow root too, and in no other page.
   answer sets are not kept.
 - **`setProxy`** gives the session's pages and workers a proxy, as Electron
   reads its config (`src/electron/proxy.ts`), and `resolveProxy` asks the
-  engine which one a URL gets. Until then, after `mode: "system"` and once the
-  app is gone, its storage uses the engine's own. `ElectronProxy`
+  engine which one a URL gets. Until then, and after `mode: "system"`, its
+  storage uses the engine's own. Pages that outlive their app a moment keep the
+  app's, and load nothing new, until its next run. A network service that
+  restarts with no app running starts on the engine's own. `ElectronProxy`
   ([`electron_proxy.h`](../../platform/core/engine/src/components/domicile/browser/electron_proxy.h))
   stands between the engine's settings and the partition's network, so no other
   app or browser window sees it. The app's own requests go out through Node.js

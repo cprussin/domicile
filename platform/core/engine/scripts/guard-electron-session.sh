@@ -27,7 +27,8 @@
 #   based    a data: page loaded over a base address had that address and
 #            its origin
 #   proxied  after setProxy, resolveProxy named the proxy and the page came
-#            through it, from a host with no address; after "system", neither
+#            through it, from a host with no address; after "system", neither:
+#            that host's page never reached the proxy again
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -271,6 +272,9 @@ send({"type": "load_url", "window": 1, "url": elsewhere + "?proxied"})
 through = page_says("?proxied")
 proxy_unset = call(10, "set_proxy", mode="system")
 unnamed = call(11, "resolve_proxy", url=elsewhere)
+send({"type": "load_url", "window": 1, "url": elsewhere + "?unproxied"})
+failed = hear_until(lambda e: e.get("type") == "load_failed" and
+                    "?unproxied" in json.dumps(e))
 
 names = sorted(cookie.get("name") for cookie in
                ((got or {}).get("result") or []))
@@ -295,7 +299,8 @@ print("measured: %d %d %d %d %d %d %d %d %d" % (
     elsewhere + "?proxied" in asked and
     proxy_unset is not None and "error" not in proxy_unset and
     engines is not None and "error" not in engines and
-    (unnamed or {}).get("result") == engines.get("result")),
+    (unnamed or {}).get("result") == engines.get("result") and
+    failed is not None and elsewhere + "?unproxied" not in asked),
     flush=True)
 server.shutdown()
 PY

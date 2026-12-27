@@ -302,7 +302,7 @@ describe(createPermissions, () => {
       "https://b.test/",
       { ...details, mediaType: "video", securityOrigin: "https://b.test/" },
     ]);
-    expect(heard).toHaveLength(12);
+    expect(heard).toHaveLength(28);
   });
 
   it("answers nothing for an opaque origin, which the engine would refuse", () => {
