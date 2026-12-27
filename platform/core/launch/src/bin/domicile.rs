@@ -114,7 +114,7 @@ use domicile_launch::listing::{
 use domicile_launch::login_variables;
 use domicile_launch::man;
 use domicile_launch::milestones::{reach, Milestone, Stalled};
-use domicile_launch::min_release_age::{wait_at_start, wait_in};
+use domicile_launch::min_release_age::{wait_at_start, wait_in, wait_while_running};
 use domicile_launch::monitor_lending::{forward_sizes, lend};
 use domicile_launch::notification;
 use domicile_launch::open::{
@@ -1177,7 +1177,7 @@ fn configured_wait() -> Result<Option<u32>, String> {
     };
     match config {
         Some(path) if is_module(&path) => wait_in(&evaluated_json(&myself()?, &path)?.0),
-        Some(path) => wait_in(&path),
+        Some(path) => wait_while_running(&path),
         None => Ok(None),
     }
 }

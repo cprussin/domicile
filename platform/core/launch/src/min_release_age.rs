@@ -26,6 +26,15 @@ pub fn wait_in(config: &Path) -> Result<Option<u32>, String> {
         .map_err(|why| format!("{}: {why}", config.display()))
 }
 
+/// [`wait_in`] for a desktop that runs. The `config` it names is missing until
+/// the user changes a setting, and sets no wait then.
+pub fn wait_while_running(config: &Path) -> Result<Option<u32>, String> {
+    match config.try_exists() {
+        Ok(false) => Ok(None),
+        Ok(true) | Err(_) => wait_in(config),
+    }
+}
+
 /// [`wait_in`] for a desktop that starts with `config`. One that may start on
 /// `last` while `config` has a mistake (`crate::last_config`) waits as `last`
 /// says, or not at all on the defaults, as the compositor does.
