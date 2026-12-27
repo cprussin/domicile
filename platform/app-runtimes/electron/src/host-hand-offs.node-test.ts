@@ -364,6 +364,79 @@ it("answers an ESM import of vscode as VS Code's interceptor does, without waiti
   });
 });
 
+/** VS Code's webview protocol handler, as compiled or minified, passing a pooled buffer's slab. */
+const VSCODE_WEBVIEW_HANDLERS = {
+  minified: `// validWebviewFilePaths
+exports.respond=(s)=>new Response(s.value.buffer.buffer,{headers:{"Content-Type":"application/javascript"}});`,
+  published: `// validWebviewFilePaths
+exports.respond = (data) =>
+  new Response(data.value.buffer.buffer, {
+    headers: { "Content-Type": "application/javascript" },
+  });`,
+  quotedHeaders: `// validWebviewFilePaths
+exports.respond = ($d) => new Response( $d.value.buffer.buffer , { "headers": { "Content-Type": "text/html" } });`,
+};
+
+it("has VS Code's webview protocol handler respond with the buffer view instead of its backing slab", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "served-webview-buffer-"));
+  await Promise.all(
+    Object.entries(VSCODE_WEBVIEW_HANDLERS).map(([name, source]) =>
+      writeFile(join(folder, `${name}.cjs`), source),
+    ),
+  );
+  // Another response in the same file passing `.buffer.buffer` directly: left as it is.
+  await writeFile(
+    join(folder, "mentioned.cjs"),
+    `// validWebviewFilePaths
+exports.respond = (other) => new Response(other.buffer.buffer, { headers: { "Content-Type": "text/plain" } });`,
+  );
+  // A run of text a pattern could be slow in, as a bundle's data is.
+  await writeFile(join(folder, "data.cjs"), "// validWebviewFilePaths ");
+  await appendFile(join(folder, "data.cjs"), Buffer.alloc(200_000, "a"));
+  const script = join(folder, "app.mjs");
+  await writeFile(
+    script,
+    `const { serveModules } = await import(${JSON.stringify(join(import.meta.dirname, "host-hand-offs.ts"))});
+    serveModules({}, {});
+    const { createRequire } = await import("node:module");
+    const require = createRequire(import.meta.url);
+    const slab = new Uint8Array(64);
+    slab.fill(0x2f);
+    const payload = Buffer.from("const ok = true;");
+    slab.set(payload, 8);
+    const view = slab.subarray(8, 8 + payload.byteLength);
+    const read = async (file, arg) => {
+      const response = require(file).respond(arg);
+      const body = Buffer.from(await response.arrayBuffer());
+      return { bytes: body.byteLength, text: body.toString("utf8") };
+    };
+    const results = {};
+    for (const name of ${JSON.stringify(Object.keys(VSCODE_WEBVIEW_HANDLERS))}) {
+      results[name] = await read("./" + name + ".cjs", { value: { buffer: view } });
+    }
+    const untouched = await read("./mentioned.cjs", { buffer: view });
+    console.log(JSON.stringify({
+      data: Object.keys(require("./data.cjs")),
+      results,
+      untouchedBytes: untouched.bytes,
+    }));`,
+  );
+  const ran = runAsNode(script);
+  await rm(folder, { force: true, recursive: true });
+
+  assert.equal(ran.stderr, "");
+  assert.deepEqual(JSON.parse(ran.stdout), {
+    data: [],
+    results: Object.fromEntries(
+      Object.keys(VSCODE_WEBVIEW_HANDLERS).map((name) => [
+        name,
+        { bytes: 16, text: "const ok = true;" },
+      ]),
+    ),
+    untouchedBytes: 64,
+  });
+});
+
 const runAsNode = (script: string) =>
   spawnSync(process.execPath, ["--no-warnings", script], {
     encoding: "utf8",

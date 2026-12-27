@@ -184,6 +184,21 @@ const channelTo = (port: string) => {
   );
 };
 
+/** What only a module that carries VS Code's webview protocol handler says. */
+const VSCODE_WEBVIEW = "validWebviewFilePaths";
+
+/**
+ * VS Code's webview protocol handler passes `data.value.buffer.buffer` to
+ * `new Response`, which sends the whole backing slab when Node pools the
+ * allocation (Node 26's `Buffer.poolSize` is 64 KiB, so `service-worker.js`
+ * and `fake.html` are pooled). Pass the typed-array view instead.
+ */
+const VSCODE_WEBVIEW_RESPONSE =
+  /(?<before>(?<![\w$.])new\s+Response\(\s*)(?<view>[\w$]+\.value\.buffer)\.buffer(?=\s*,\s*\{\s*["']?headers["']?\s*:)/g;
+
+const servingWebviewBufferView = (source: string) =>
+  source.replaceAll(VSCODE_WEBVIEW_RESPONSE, "$<before>$<view>");
+
 /**
  * `source` with what an app's module can't do on this host rewritten, or
  * undefined for the many with nothing to rewrite, searched as bytes.
@@ -192,6 +207,7 @@ const adapted = (source: Buffer) => {
   const rewrites = [
     ...(source.includes(REMOTE) ? [readingLockdown] : []),
     ...(source.includes(VSCODE_ESM) ? [answeringVscodeAtOnce] : []),
+    ...(source.includes(VSCODE_WEBVIEW) ? [servingWebviewBufferView] : []),
   ];
   return rewrites.length === 0
     ? undefined
