@@ -55,10 +55,15 @@ void InstallExtensionsInto(base::WeakPtr<Profile> shell,
 // `profile` and uninstalls ones it added earlier that `wanted` no longer
 // lists. Web Store ids install from the Store; directories load unpacked. Then
 // sets `wanted.settings` (ApplyConfigSettings). There is no prompt: the config
-// is the consent. Waits for the profile's extension system first. The diffs
-// are `ReconcileExtensions` and `ReconcileSettings`, which have the tests.
-void ReconcileConfigExtensions(base::WeakPtr<Profile> profile,
-                               ExtensionList wanted);
+// is the consent. Waits for the profile's extension system first, and unless
+// the profile goes meanwhile, runs `reconciled` with the ids `wanted` newly
+// lists of extensions the user had installed. The diffs are
+// `ReconcileExtensions` and `ReconcileSettings`, which have the tests.
+void ReconcileConfigExtensions(
+    base::WeakPtr<Profile> profile,
+    ExtensionList wanted,
+    base::OnceCallback<void(const std::vector<std::string>& listed)>
+        reconciled);
 
 // Loads the unpacked extension in `directory` into `profile` for the Settings
 // app. The config did not add it, so reconciling leaves it, and it stays until

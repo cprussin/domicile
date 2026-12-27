@@ -32,7 +32,8 @@ React samples leave out the imports of React's own hooks, `useDomicile`
 - `domicile load-extension <directory>` loads an unpacked extension, or
   reloads it after an edit, without a restart. A new one starts off in every
   browser profile: turn it on in Settings › Profiles
-  ([CLI.md](CLI.md#domicile-load-extension-directory)).
+  ([CLI.md](CLI.md#domicile-load-extension-directory)), or list it, which
+  turns it on in every profile that isn't private.
 - Extensions' media keys, and a key that opens a side panel, do nothing
   ([KNOWN-GAPS.md](KNOWN-GAPS.md#windows-and-clients)).
 

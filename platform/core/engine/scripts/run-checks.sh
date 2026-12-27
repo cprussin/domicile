@@ -148,6 +148,7 @@ TOGETHER=(
   guard-agent-dialog
   guard-agent-load-and-close
   guard-extension-reload
+  guard-extension-listed
   guard-webview-browser-page
   guard-webview-activate
   guard-webview-popup-window
@@ -279,6 +280,7 @@ ONCE=(
   guard-electron-views
   guard-electron-web-request
   guard-electron-window-open
+  guard-extension-listed
   guard-extension-move-tab
   guard-extension-search
   guard-held-moments

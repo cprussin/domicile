@@ -561,11 +561,9 @@ void BrowserProfileRegistry::InstallExtensionsOf(Profile& profile,
         CHECK(found != unpacked_ids_.end())
             << "no id for unpacked extension " << directory;
         return found->second;
-      }));
-  // The ones installed already. Each still installing is switched as it
-  // installs (OnExtensionInstalled).
-  extensions::ExtensionSystem::Get(&profile)->ready().Post(
-      FROM_HERE,
+      }),
+      // The ones installed already. Each still installing is switched as it
+      // installs (OnExtensionInstalled).
       base::BindOnce(&BrowserProfileRegistry::SwitchExtensions,
                      weak_factory_.GetWeakPtr(), profile.GetWeakPtr()));
 }
@@ -602,7 +600,9 @@ Profile* BrowserProfileRegistry::ExtensionsProfileOf(const std::string& id) {
   return loaded == loaded_.end() ? nullptr : loaded->second.profile.get();
 }
 
-void BrowserProfileRegistry::SwitchExtensions(base::WeakPtr<Profile> profile) {
+void BrowserProfileRegistry::SwitchExtensions(
+    base::WeakPtr<Profile> profile,
+    const std::vector<std::string>& listed) {
   if (!profile) {
     return;
   }
@@ -624,7 +624,7 @@ void BrowserProfileRegistry::SwitchExtensions(base::WeakPtr<Profile> profile) {
       if (HasSwitchFromBeforeReinstall(*profile->GetPrefs(), extension->id(),
                                        ReinstallsOf(extension->id()))) {
         SwitchExtension(*profile, *as, extension->id(),
-                        /*installed_now=*/true);
+                        SwitchCause::kInstalled);
       }
     }
   }
@@ -634,7 +634,9 @@ void BrowserProfileRegistry::SwitchExtensions(base::WeakPtr<Profile> profile) {
     if (extension != nullptr) {
       // Chrome switched it off as it loaded if it was never granted them.
       GrantPermissionsOf(*profile, *extension);
-      SwitchExtension(*profile, *as, id, /*installed_now=*/false);
+      SwitchExtension(*profile, *as, id,
+                      std::ranges::contains(listed, id) ? SwitchCause::kListed
+                                                        : SwitchCause::kKept);
     }
   }
   // Those switched while it loaded.
@@ -647,7 +649,7 @@ void BrowserProfileRegistry::SwitchExtensions(base::WeakPtr<Profile> profile) {
       }
     }
     for (const std::string& id : asked) {
-      SwitchExtension(*profile, *as, id, /*installed_now=*/false);
+      SwitchExtension(*profile, *as, id, SwitchCause::kKept);
     }
   }
 }
@@ -655,16 +657,17 @@ void BrowserProfileRegistry::SwitchExtensions(base::WeakPtr<Profile> profile) {
 void BrowserProfileRegistry::SwitchExtension(Profile& profile,
                                              const BrowserProfile& as,
                                              const std::string& id,
-                                             bool installed_now) {
-  // Switched once, by the config or by DefaultSwitch. From then on a switch
-  // the config does not set is the user's, which Chrome keeps; one the
-  // config stops setting stays where the config left it. One installed
-  // before switches existed keeps the switch the user gave it.
+                                             SwitchCause cause) {
+  // Switched once, by the config or by StartingSwitch, and once more if the
+  // config lists it later. From then on a switch the config does not set is
+  // the user's, which Chrome keeps; one the config stops setting stays where
+  // the config left it. One installed before switches existed keeps the
+  // switch the user gave it.
   const bool first =
       RecordSwitch(*profile.GetPrefs(), id, ReinstallsOf(id));
+  const bool from_config = std::ranges::contains(ConfigExtensionIds(), id);
   const std::optional<bool> configured =
-      std::ranges::contains(ConfigExtensionIds(), id) ? ConfigSwitch(as, id)
-                                                      : std::nullopt;
+      from_config ? ConfigSwitch(as, id) : std::nullopt;
   // The user's switch from before this profile had it.
   std::optional<bool> asked;
   if (auto pending = pending_switches_.find(as.id);
@@ -675,14 +678,15 @@ void BrowserProfileRegistry::SwitchExtension(Profile& profile,
       pending->second.erase(switched);
     }
   }
-  if (!configured.has_value() && !asked.has_value() &&
-      (!first || !installed_now)) {
+  const std::optional<bool> starting = StartingSwitch(
+      as, from_config,
+      cause == SwitchCause::kInstalled && !first ? SwitchCause::kKept : cause);
+  if (!configured.has_value() && !asked.has_value() && !starting.has_value()) {
     return;
   }
-  // One the user installed starts off: the shell asks which profiles it goes
-  // on in, and switches it on there.
-  const bool on = configured.value_or(asked.value_or(
-      std::ranges::contains(ConfigExtensionIds(), id) && DefaultSwitch(as)));
+  const bool on = configured.has_value() ? *configured
+                  : asked.has_value()    ? *asked
+                                         : *starting;
   extensions::ExtensionRegistry* registry =
       extensions::ExtensionRegistry::Get(&profile);
   if (on == registry->enabled_extensions().Contains(id)) {
@@ -1079,7 +1083,7 @@ void BrowserProfileRegistry::OnExtensionInstalled(
     GrantPermissionsOf(*profile, *extension);
   }
   if (!is_update && as != nullptr && (configured || user)) {
-    SwitchExtension(*profile, *as, extension->id(), /*installed_now=*/true);
+    SwitchExtension(*profile, *as, extension->id(), SwitchCause::kInstalled);
   }
   if (!is_update && shell_ != nullptr && profile != shell_) {
     // Posted: file access reloads the extension, which the registry is still

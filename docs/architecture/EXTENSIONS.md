@@ -83,7 +83,8 @@ which lasts until the desktop restarts or the config changes the list. One
 that names none starts each of the config's extensions on, or off in a
 private profile, the first time it is installed there. One the user installs
 starts off in every profile, for the shell to ask which profiles it goes on
-in. The user switches either from then on (`BrowserProfileRegistry` in
+in. Listing one the user installed turns it on where the config's start on
+(`StartingSwitch`). The user switches either from then on (`BrowserProfileRegistry` in
 `chrome/browser/domicile/domicile_browser_profiles.h`). See
 [BROWSER-PROFILES.md](BROWSER-PROFILES.md).
 

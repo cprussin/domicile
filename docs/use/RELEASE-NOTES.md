@@ -5,6 +5,7 @@ building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 
 ### Browser
 - See a page before you print it: the print dialog shows its pages beside the options and redraws them as you change the paper or layout. Other apps' print dialogs get a Preview button.
+- An extension you loaded from a folder or the Chrome Web Store turns on when you list it in your config. [Extensions](BROWSER.md#extensions)
 - Pages an app opens with form data, extra headers or a referrer load as it asked, and a question it takes back closes.
 - T3 Code from nixpkgs finds its server and opens. Other apps that nixpkgs runs on a shared Electron behave as they do on other desktops.
 - Every Electron app opens the first time you run it, with no need to log in again. [Electron apps](ELECTRON-APPS.md)

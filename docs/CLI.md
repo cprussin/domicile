@@ -735,7 +735,8 @@ abcdefghijklmnopabcdefghijklmnop
 ```
 
 - A new extension starts off in every profile. Turn it on in the profiles you
-  choose in Settings › Profiles.
+  choose in Settings › Profiles, or list its directory in the config's
+  `extensions.unpacked`, which turns it on in every profile that isn't private.
 - An extension already loaded from that directory reloads in place, keeps its
   id and stays on where it was. Run it again after each edit.
 - The id follows the directory, with symlinks resolved, unless the manifest has

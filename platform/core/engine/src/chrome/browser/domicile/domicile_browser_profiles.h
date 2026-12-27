@@ -68,10 +68,11 @@ class LateInstall;
 // and only a temporary change to the config switches them; any other of the
 // config's starts at DefaultSwitch the first time it is installed there, and
 // one the user installed starts off, for the shell to ask which profiles it
-// goes on in. The user switches either from there. One the user uninstalls
-// from a profile leaves every profile, one not loaded yet as it loads
-// (RememberUninstall), and their site and file access are the same in every
-// profile (ConfigureEverywhere).
+// goes on in, and goes on where the config's do if the config lists it later
+// (StartingSwitch). The user switches either from there. One the user
+// uninstalls from a profile leaves every profile, one not loaded yet as it
+// loads (RememberUninstall), and their site and file access are the same in
+// every profile (ConfigureEverywhere).
 //
 // One per process, as the desk is. UI thread only.
 class BrowserProfileRegistry final
@@ -276,8 +277,10 @@ class BrowserProfileRegistry final
   // Once `profile`'s extension system is ready: gives each of its extensions
   // the shell's profile's settings (TakeUpTheShellsSettings), switches each
   // the user installed again while it was not loaded as if just installed,
-  // and each of the config's as the config says (SwitchExtension).
-  void SwitchExtensions(base::WeakPtr<Profile> profile);
+  // and each of the config's as the config says (SwitchExtension). `listed`
+  // are the config's that the user had installed before it listed them.
+  void SwitchExtensions(base::WeakPtr<Profile> profile,
+                        const std::vector<std::string>& listed);
   // Gives `profile`'s copy of `extension`, just installed or just loaded, the
   // site and file access the shell's profile's copy has (ConfigureEverywhere),
   // changing only those that differ. Errors are logged.
@@ -288,12 +291,12 @@ class BrowserProfileRegistry final
   void TakeUpTheShellsSettingsIn(base::WeakPtr<Profile> profile,
                                  const std::string& id);
   // Switches extension `id` in `profile` as the config says, for one of the
-  // config's, or, when it was `installed_now` there and never switched
-  // before, to DefaultSwitch.
+  // config's, else as the user asked before it was there, else as it starts
+  // for `cause` (StartingSwitch).
   void SwitchExtension(Profile& profile,
                        const BrowserProfile& as,
                        const std::string& id,
-                       bool installed_now);
+                       SwitchCause cause);
   // How many times the user installed extension `id` again (Reinstalls).
   int ReinstallsOf(const std::string& id) const;
   // Tells the observers an extension changed in a profile.

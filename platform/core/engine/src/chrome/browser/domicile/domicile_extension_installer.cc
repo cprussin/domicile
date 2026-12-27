@@ -166,7 +166,10 @@ void OnUnpackedLoaded(base::WeakPtr<Profile> profile,
   }
 }
 
-void Reconcile(base::WeakPtr<Profile> profile, const ExtensionList& wanted) {
+void Reconcile(
+    base::WeakPtr<Profile> profile,
+    const ExtensionList& wanted,
+    base::OnceCallback<void(const std::vector<std::string>&)> reconciled) {
   if (!profile) {
     return;
   }
@@ -255,6 +258,7 @@ void Reconcile(base::WeakPtr<Profile> profile, const ExtensionList& wanted) {
   }
 
   ApplyConfigSettings(*profile, wanted.settings);
+  std::move(reconciled).Run(changes.claim);
 }
 
 // Hands the whole list, resolved, to the desk's browser profiles, which
@@ -272,15 +276,18 @@ void HandToBrowserProfiles(
 
 // Waits for the extension system to load; until then the registry is empty
 // and every installed extension would look missing.
-void ReconcileConfigExtensions(base::WeakPtr<Profile> profile,
-                               ExtensionList wanted) {
+void ReconcileConfigExtensions(
+    base::WeakPtr<Profile> profile,
+    ExtensionList wanted,
+    base::OnceCallback<void(const std::vector<std::string>&)> reconciled) {
   if (!profile) {
     return;
   }
   extensions::ExtensionSystem::Get(profile.get())
       ->ready()
       .Post(FROM_HERE,
-            base::BindOnce(&Reconcile, profile, std::move(wanted)));
+            base::BindOnce(&Reconcile, profile, std::move(wanted),
+                           std::move(reconciled)));
 }
 
 void LoadUnpackedInto(
