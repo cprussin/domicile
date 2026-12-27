@@ -114,7 +114,7 @@
         },
         "why": "What an action's build-time script is run with: paths in the build tree it reads and writes (rebase_path of its inputs, outputs and Chromium directories), and for js2c Node's own js2c tool built for the host."
       },
-      "args = [ rebase_path(get_label_info(\"//third_party/zstd:zstd($host_toolchain)\", \"root_out_dir\") + \"/zstd\", root_build_dir), rebase_path(\"//third_party/hunspell_dictionaries\", root_build_dir), rebase_path(\"$root_out_dir/dictionaries\", root_build_dir), rebase_path(outputs[0], root_build_dir), rebase_path(depfile, root_build_dir), ]": {
+      "args = [ rebase_path(get_label_info(\"//third_party/zstd:zstd($host_toolchain)\", \"root_out_dir\") + \"/zstd\", root_build_dir), rebase_path(inputs[0], root_build_dir), rebase_path(\"//third_party/hunspell_dictionaries\", root_build_dir), rebase_path(\"$root_out_dir/dictionaries\", root_build_dir), rebase_path(outputs[0], root_build_dir), rebase_path(depfile, root_build_dir), ]": {
         "files": {
           "src/chrome/browser/domicile/BUILD.gn": 1
         },
@@ -197,6 +197,12 @@
           "src/components/domicile/engine/BUILD.gn": 1
         },
         "why": "Adds one --wrap link flag per alloc-token allocation function listed in _alloc_token_functions."
+      },
+      "inputs = [ \"//components/spellcheck/common/spellcheck_common.cc\" ]": {
+        "files": {
+          "src/chrome/browser/domicile/BUILD.gn": 1
+        },
+        "why": "The table the build-time script beside this BUILD.gn reads: which spelling dictionaries Chromium asks for. Read as text, never run."
       },
       "inputs = [ \"domicile_layer.js\" ]": {
         "files": {

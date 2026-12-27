@@ -17,6 +17,7 @@
 # domicile_spellcheck.h.
 action("domicile_dictionaries") {
   script = "pack_dictionaries.py"
+  inputs = [ "//components/spellcheck/common/spellcheck_common.cc" ]
   deps = [ "//third_party/zstd:zstd($host_toolchain)" ]
   outputs = [ "$root_out_dir/dictionaries.stamp" ]
   depfile = "$root_out_dir/dictionaries.d"
@@ -24,6 +25,7 @@ action("domicile_dictionaries") {
     rebase_path(get_label_info("//third_party/zstd:zstd($host_toolchain)",
                                "root_out_dir") + "/zstd",
                 root_build_dir),
+    rebase_path(inputs[0], root_build_dir),
     rebase_path("//third_party/hunspell_dictionaries", root_build_dir),
     rebase_path("$root_out_dir/dictionaries", root_build_dir),
     rebase_path(outputs[0], root_build_dir),

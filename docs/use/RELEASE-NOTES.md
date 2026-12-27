@@ -21,6 +21,7 @@ building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 - After the desktop falls back to drawing without your graphics card and its browser then restarts, app windows come back instead of staying blank until they draw again.
 - A shadow that takes the text's color fades smoothly, and no longer stops the desktop.
 - Domicile takes about 80 MiB less disk space: its spelling dictionaries are compressed until you use one.
+- Turkish text is spell-checked.
 ## 1.4.0
 
 _December 28, 2026_

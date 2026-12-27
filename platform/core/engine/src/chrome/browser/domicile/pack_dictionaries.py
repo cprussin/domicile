@@ -3,29 +3,54 @@
 # SPDX-License-Identifier: MIT
 """Packs the Hunspell dictionaries into the folder beside the engine.
 
-    pack_dictionaries.py <zstd> <hunspell_dictionaries> <out>/dictionaries \
-        <stamp> <depfile>
+    pack_dictionaries.py <zstd> <spellcheck_common.cc> \
+        <hunspell_dictionaries> <out>/dictionaries <stamp> <depfile>
 
-Every `.bdic` in the checkout, as `<name>.bdic.zst`, so a language Chrome lists
-has its dictionary without listing each file here. The engine unpacks one the
+Every `.bdic` in the checkout, as `<name>.bdic.zst`. The engine unpacks one the
 first time its language is used (patch 0246).
 
-Fails when there are none: the engine would check no spelling, and only its
-log would say so.
+Fails when the checkout lacks a dictionary Chromium's tables name: Chrome would
+download it, and the engine would leave that language unchecked, which only its
+log would say.
 """
 
 import concurrent.futures
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
 
 
-def main(zstd, source, destination, stamp, depfile):
+def table(tables, code, name):
+    """The rows of `name`, a table of two strings each."""
+    rows = re.search(rf"{name}\[\] = {{(.*?)^\s*}};", code, re.DOTALL | re.M)
+    if not rows:
+        sys.exit(f"no {name} in {tables}")
+    return re.findall(r'^\s*{"([^"]+)", "([^"]+)"}', rows[1], re.M)
+
+
+def named(tables):
+    """The dictionaries spellcheck::GetVersionedFileName gives."""
+    code = pathlib.Path(tables).read_text()
+    languages = table(tables, code, "kSupportedSpellCheckerLanguages")
+    versions = dict(table(tables, code, "kSpecialVersionString"))
+    default = re.search(r'kDefaultVersionString\[\] = "([^"]+)"', code)
+    if not default:
+        sys.exit(f"no kDefaultVersionString in {tables}")
+    return {
+        f"{region}{versions.get(region, default[1])}.bdic"
+        for _, region in languages
+    }
+
+
+def main(zstd, tables, source, destination, stamp, depfile):
     dictionaries = sorted(pathlib.Path(source).glob("*.bdic"))
-    if not dictionaries:
-        sys.exit(f"no .bdic dictionaries in {source}")
+    missing = named(tables) - {dictionary.name for dictionary in dictionaries}
+    if missing:
+        sys.exit(f"{source} has no {', '.join(sorted(missing))}, "
+                 f"which {tables} names")
     out = pathlib.Path(destination)
     # Whole, so a dictionary an older checkout had doesn't ship.
     if out.exists():

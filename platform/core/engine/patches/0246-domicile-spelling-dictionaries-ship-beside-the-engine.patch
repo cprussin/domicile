@@ -16,6 +16,9 @@ packaged, and its pages should not reach Google to check a word.
   there is replaced.
 - A dictionary missing beside the engine is never downloaded: the engine logs
   it, and that language goes unchecked.
+- Turkish asks for the version the checkout has: Chromium names a newer one.
+  pack_dictionaries.py stops the build on such a name, so it says when the
+  checkout catches up.
 
 Which languages, and whether to check at all, is the config's `spellcheck`:
 see chrome/browser/domicile/domicile_spellcheck.h. Guarded by
@@ -27,7 +30,8 @@ job builds it on `crux`.
 ---
  chrome/browser/spellchecker/BUILD.gn              |  1 +
  .../spellcheck_hunspell_dictionary.cc             | 41 ++++++++++++++-------
- 2 files changed, 28 insertions(+), 14 deletions(-)
+ components/spellcheck/common/spellcheck_common.cc |  5 ++-
+ 3 files changed, 31 insertions(+), 16 deletions(-)
 
 diff --git a/chrome/browser/spellchecker/BUILD.gn b/chrome/browser/spellchecker/BUILD.gn
 index 8c3132b..9a88e28 100644
@@ -119,3 +123,19 @@ index c1dc5b0..bf2bdb4 100644
    }
  
    InformListenersOfInitialization();
+diff --git a/components/spellcheck/common/spellcheck_common.cc b/components/spellcheck/common/spellcheck_common.cc
+index ac60d94..7c49635 100644
+--- a/components/spellcheck/common/spellcheck_common.cc
++++ b/components/spellcheck/common/spellcheck_common.cc
+@@ -124,8 +124,9 @@ base::FilePath GetVersionedFileName(std::string_view input_language,
+   // version number if you're updating only dic_delta files.
+   static constexpr LanguageVersion kSpecialVersionString[] = {
+       // Jan 9, 2013: Add "FLAG num" to aff to avoid heapcheck crash.
+-      // Dec 2026: Update Turkish dictionary to Zemberek-based tr-TR-5-0.
+-      {"tr-TR", "-5-0"},
++      // Domicile's engine fork: not -5-0, which
++      // //third_party/hunspell_dictionaries doesn't have yet.
++      {"tr-TR", "-4-0"},
+ 
+       // Mar 4, 2014: Add Tajik dictionary.
+       {"tg-TG", "-5-0"},
