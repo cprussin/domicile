@@ -100,12 +100,24 @@ describe(createSchemeRegistration, () => {
     );
     expect(() =>
       register([
-        { privileges: { secure: true, standard: true }, scheme: "app" },
+        {
+          privileges: {
+            allowServiceWorkers: true,
+            secure: true,
+            standard: true,
+          },
+          scheme: "app",
+        },
       ]),
     ).toThrow(Refused);
 
     expect(kept()).toEqual({
-      claude: [{ privileges: ["standard", "secure"], scheme: "app" }],
+      claude: [
+        {
+          privileges: ["standard", "secure", "allowServiceWorkers"],
+          scheme: "app",
+        },
+      ],
     });
   });
 

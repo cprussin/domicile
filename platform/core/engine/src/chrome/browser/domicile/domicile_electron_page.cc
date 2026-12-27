@@ -23,6 +23,7 @@
 #include "base/supports_user_data.h"
 #include "base/types/expected.h"
 #include "base/values.h"
+#include "chrome/browser/domicile/domicile_electron_loader.h"
 #include "components/domicile/browser/electron_downloads.h"
 #include "components/domicile/browser/electron_protocol.h"
 #include "components/domicile/browser/frame_edits.h"
@@ -181,6 +182,11 @@ ElectronPage::ElectronPage(content::WebContents* contents,
       web_security_(web_security) {
   // The protocol keeps a Node page's preloads in node_->preloads.
   CHECK(!node_.has_value() || preload_.empty());
+  if (content::SiteInstance* site = contents->GetSiteInstance();
+      site != nullptr) {
+    RegisterElectronSessionPartition(
+        site->GetSecurityPrincipal().GetStoragePartitionConfig(), session_);
+  }
   download_manager_observation_.Observe(
       contents->GetBrowserContext()->GetDownloadManager());
 }

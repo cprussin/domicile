@@ -25,8 +25,8 @@ export type RegisteredScheme = {
 
 /**
  * The privileges the engine grants, by Electron's names. Electron's
- * `stream`, `codeCache` and `allowServiceWorkers` aren't granted yet, so an
- * app asking for them is not held back for them.
+ * `stream` and `codeCache` aren't granted yet, so an app asking for them is
+ * not held back for them.
  */
 const GRANTED = [
   "standard",
@@ -34,6 +34,7 @@ const GRANTED = [
   "bypassCSP",
   "corsEnabled",
   "supportFetchAPI",
+  "allowServiceWorkers",
 ] as const;
 
 /**

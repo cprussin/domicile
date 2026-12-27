@@ -4,6 +4,7 @@
 #include "chrome/browser/domicile/domicile_electron_loader.h"
 
 #include <cstddef>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -14,11 +15,13 @@
 #include <vector>
 
 #include "base/byte_size.h"
+#include "base/command_line.h"
 #include "base/containers/span.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
 #include "base/memory/self_deleting.h"
 #include "base/memory/weak_ptr.h"
+#include "base/no_destructor.h"
 #include "base/numerics/safe_conversions.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
@@ -30,8 +33,12 @@
 #include "components/domicile/browser/electron_protocol.h"
 #include "components/domicile/browser/waiting_bytes.h"
 #include "components/domicile/browser/web_view_guest.h"
+#include "components/domicile/common/electron_schemes.h"
+#include "content/public/browser/browser_thread.h"
 #include "content/public/browser/file_url_loader.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_process_host.h"
+#include "content/public/browser/storage_partition.h"
 #include "content/public/browser/web_contents.h"
 #include "mojo/public/cpp/bindings/receiver.h"
 #include "mojo/public/cpp/bindings/remote.h"
@@ -583,6 +590,77 @@ mojo::PendingRemote<network::mojom::URLLoaderFactory> MakeFactory(
   return remote;
 }
 
+std::map<content::StoragePartitionConfig, base::WeakPtr<ElectronSession>>&
+PartitionSessions() {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  static base::NoDestructor<
+      std::map<content::StoragePartitionConfig, base::WeakPtr<ElectronSession>>>
+      sessions;
+  return *sessions;
+}
+
+base::WeakPtr<ElectronSession> SessionForPartition(
+    const content::StoragePartitionConfig& partition) {
+  auto& sessions = PartitionSessions();
+  auto it = sessions.find(partition);
+  if (it == sessions.end()) {
+    return nullptr;
+  }
+  if (!it->second) {
+    sessions.erase(it);
+    return nullptr;
+  }
+  return it->second;
+}
+
+// Loader factory for a storage partition's service worker update checks,
+// resolving the live ElectronSession at request time because Chromium creates
+// the update-check bundle once when the StoragePartition initializes.
+class PartitionElectronURLLoaderFactory final
+    : public network::SelfDeletingURLLoaderFactory {
+ public:
+  PartitionElectronURLLoaderFactory(
+      mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver,
+      content::StoragePartitionConfig partition,
+      base::SelfDeletingPassKey key)
+      : network::SelfDeletingURLLoaderFactory(std::move(receiver), key),
+        partition_(std::move(partition)) {}
+
+  // network::mojom::URLLoaderFactory:
+  void CreateLoaderAndStart(
+      mojo::PendingReceiver<network::mojom::URLLoader> loader,
+      int32_t request_id,
+      uint32_t options,
+      const network::ResourceRequest& request,
+      mojo::PendingRemote<network::mojom::URLLoaderClient> client,
+      const net::MutableNetworkTrafficAnnotationTag& traffic_annotation)
+      override {
+    base::WeakPtr<ElectronSession> session = SessionForPartition(partition_);
+    if (session && session->Handles(request.url.scheme())) {
+      ElectronURLLoader::Start(std::move(session), request, std::move(loader),
+                               std::move(client));
+    } else {
+      mojo::Remote<network::mojom::URLLoaderClient>(std::move(client))
+          ->OnComplete(network::URLLoaderCompletionStatus(
+              session ? net::ERR_UNKNOWN_URL_SCHEME
+                      : net::ERR_CONNECTION_CLOSED));
+    }
+  }
+
+ private:
+  ~PartitionElectronURLLoaderFactory() override = default;
+
+  const content::StoragePartitionConfig partition_;
+};
+
+mojo::PendingRemote<network::mojom::URLLoaderFactory> MakePartitionFactory(
+    content::StoragePartitionConfig partition) {
+  mojo::PendingRemote<network::mojom::URLLoaderFactory> remote;
+  base::MakeSelfDeleting<PartitionElectronURLLoaderFactory>(
+      remote.InitWithNewPipeAndPassReceiver(), std::move(partition));
+  return remote;
+}
+
 base::WeakPtr<ElectronSession> SessionOf(content::WebContents* contents) {
   if (contents == nullptr) {
     return nullptr;
@@ -591,6 +669,16 @@ base::WeakPtr<ElectronSession> SessionOf(content::WebContents* contents) {
 }
 
 }  // namespace
+
+void RegisterElectronSessionPartition(
+    const content::StoragePartitionConfig& partition,
+    base::WeakPtr<ElectronSession> session) {
+  auto& sessions = PartitionSessions();
+  std::erase_if(sessions, [](const auto& entry) { return !entry.second; });
+  if (session) {
+    sessions[partition] = std::move(session);
+  }
+}
 
 mojo::PendingRemote<network::mojom::URLLoaderFactory>
 ElectronNavigationLoaderFactory(const std::string& scheme,
@@ -607,16 +695,39 @@ void AddElectronSubresourceLoaderFactories(
     int render_process_id,
     int render_frame_id,
     content::ContentBrowserClient::NonNetworkURLLoaderFactoryMap* factories) {
-  base::WeakPtr<ElectronSession> session =
-      SessionOf(content::WebContents::FromRenderFrameHost(
-          content::RenderFrameHost::FromID(render_process_id,
-                                           render_frame_id)));
+  base::WeakPtr<ElectronSession> session;
+  if (content::RenderFrameHost* frame =
+          content::RenderFrameHost::FromID(render_process_id, render_frame_id);
+      frame != nullptr) {
+    session = SessionOf(content::WebContents::FromRenderFrameHost(frame));
+  } else if (content::RenderProcessHost* rph =
+                 content::RenderProcessHost::FromID(render_process_id);
+             rph != nullptr && rph->GetStoragePartition() != nullptr) {
+    // Service workers and other workers have no frame (`kRoutingIdNone`), so
+    // reach the app's session through the process's storage partition.
+    session = SessionForPartition(rph->GetStoragePartition()->GetConfig());
+  }
   if (!session) {
     return;
   }
   for (const std::string& scheme : session->LocalSchemes()) {
     // Replaces content's file: loader, which reads any file.
     (*factories)[scheme] = MakeFactory(session);
+  }
+}
+
+void AddElectronServiceWorkerUpdateLoaderFactories(
+    content::StoragePartition* storage_partition,
+    content::ContentBrowserClient::NonNetworkURLLoaderFactoryMap* factories) {
+  if (storage_partition == nullptr) {
+    return;
+  }
+  const content::StoragePartitionConfig config = storage_partition->GetConfig();
+  for (const ElectronScheme& scheme :
+       ElectronSchemesIn(*base::CommandLine::ForCurrentProcess())) {
+    if (scheme.allow_service_workers) {
+      (*factories)[scheme.scheme] = MakePartitionFactory(config);
+    }
   }
 }
 

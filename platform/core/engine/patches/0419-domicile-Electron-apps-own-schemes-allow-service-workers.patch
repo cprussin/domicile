@@ -1,0 +1,160 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: gettbit <gettbitgirl@proton.me>
+Date: Sat, 26 Dec 2026 18:31:35 -0800
+Subject: [PATCH] domicile: Electron apps' own schemes allow service workers
+
+Electron apps such as VS Code and its forks register custom schemes (for
+example `vscode-webview:`) with `allowServiceWorkers: true` and register
+service workers on those origins to serve webview resources.
+
+- `ChromeContentClient::AddAdditionalSchemes` adds schemes with
+  `allow_service_workers` to `schemes->service_worker_schemes`.
+- `ChromeContentRendererClient::RenderThreadStarted` registers them with
+  `WebSecurityPolicy::RegisterURLSchemeAsAllowingServiceWorkers`.
+- `ServiceWorkerContextWrapper` calls
+  `ContentBrowserClient::RegisterDomicileServiceWorkerUpdateURLLoaderFactories`
+  with its `StoragePartition*`, so each Electron partition's service worker
+  update checks reach its app's `protocol.handle` handlers. Initial worker
+  script and subresource loads reach them through
+  `AddElectronSubresourceLoaderFactories` via `rph->GetStoragePartition()`.
+
+See components/domicile/common/electron_schemes.h and
+chrome/browser/domicile/domicile_electron_loader.h.
+
+Verified: not built. This repository cannot build Chromium; the engine
+job builds it on `crux`.
+---
+ chrome/browser/chrome_content_browser_client.cc       | 11 +++++++++++
+ chrome/browser/chrome_content_browser_client.h        |  3 +++
+ chrome/common/chrome_content_client.cc                |  3 +++
+ chrome/renderer/chrome_content_renderer_client.cc     |  9 +++++++--
+ .../service_worker/service_worker_context_wrapper.cc  |  4 ++++
+ content/public/browser/content_browser_client.cc      |  5 +++++
+ content/public/browser/content_browser_client.h       |  7 +++++++
+ 7 files changed, 40 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 8a22399..d4f4f62 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -7085,6 +7085,17 @@ void ChromeContentBrowserClient::
+ #endif  // BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+ }
+ 
++void ChromeContentBrowserClient::
++    RegisterDomicileServiceWorkerUpdateURLLoaderFactories(
++        content::StoragePartition* storage_partition,
++        NonNetworkURLLoaderFactoryMap* factories) {
++  // Domicile's engine fork. Electron apps' custom schemes registered with
++  // allowServiceWorkers serve service worker update checks from their
++  // partition's app session. See chrome/browser/domicile/domicile_electron_loader.h.
++  domicile::AddElectronServiceWorkerUpdateLoaderFactories(storage_partition,
++                                                          factories);
++}
++
+ namespace {
+ 
+ // The SpecialAccessFileURLLoaderFactory provided to the extension background
+diff --git a/chrome/browser/chrome_content_browser_client.h b/chrome/browser/chrome_content_browser_client.h
+index 63e930d..0726416 100644
+--- a/chrome/browser/chrome_content_browser_client.h
++++ b/chrome/browser/chrome_content_browser_client.h
+@@ -736,6 +736,9 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
+   void RegisterNonNetworkServiceWorkerUpdateURLLoaderFactories(
+       content::BrowserContext* browser_context,
+       NonNetworkURLLoaderFactoryMap* factories) override;
++  void RegisterDomicileServiceWorkerUpdateURLLoaderFactories(
++      content::StoragePartition* storage_partition,
++      NonNetworkURLLoaderFactoryMap* factories) override;
+   void RegisterNonNetworkSubresourceURLLoaderFactories(
+       int render_process_id,
+       int render_frame_id,
+diff --git a/chrome/common/chrome_content_client.cc b/chrome/common/chrome_content_client.cc
+index 3782712..6285740 100644
+--- a/chrome/common/chrome_content_client.cc
++++ b/chrome/common/chrome_content_client.cc
+@@ -241,6 +241,9 @@ void ChromeContentClient::AddAdditionalSchemes(Schemes* schemes) {
+     if (scheme.cors_enabled) {
+       schemes->cors_enabled_schemes.push_back(scheme.scheme);
+     }
++    if (scheme.allow_service_workers) {
++      schemes->service_worker_schemes.push_back(scheme.scheme);
++    }
+   }
+ 
+ #if BUILDFLAG(IS_ANDROID)
+diff --git a/chrome/renderer/chrome_content_renderer_client.cc b/chrome/renderer/chrome_content_renderer_client.cc
+index 1947555..a71724d 100644
+--- a/chrome/renderer/chrome_content_renderer_client.cc
++++ b/chrome/renderer/chrome_content_renderer_client.cc
+@@ -672,14 +672,19 @@ void ChromeContentRendererClient::RenderThreadStarted() {
+       WebString::FromAscii(domicile::kDomicileScheme));
+ 
+   // Domicile's engine fork. An Electron app's own scheme that it registered
+-  // with supportFetchAPI; ChromeContentClient::AddAdditionalSchemes grants
+-  // the rest. See components/domicile/common/electron_schemes.h.
++  // with supportFetchAPI or allowServiceWorkers;
++  // ChromeContentClient::AddAdditionalSchemes grants the rest. See
++  // components/domicile/common/electron_schemes.h.
+   for (const domicile::ElectronScheme& scheme : domicile::ElectronSchemesIn(
+            *base::CommandLine::ForCurrentProcess())) {
+     if (scheme.supports_fetch) {
+       WebSecurityPolicy::RegisterURLSchemeAsSupportingFetchAPI(
+           WebString::FromAscii(scheme.scheme));
+     }
++    if (scheme.allow_service_workers) {
++      WebSecurityPolicy::RegisterURLSchemeAsAllowingServiceWorkers(
++          WebString::FromAscii(scheme.scheme));
++    }
+   }
+ 
+   // This doesn't work in single-process mode.
+diff --git a/content/browser/service_worker/service_worker_context_wrapper.cc b/content/browser/service_worker/service_worker_context_wrapper.cc
+index ac0873f..a0bc009 100644
+--- a/content/browser/service_worker/service_worker_context_wrapper.cc
++++ b/content/browser/service_worker/service_worker_context_wrapper.cc
+@@ -1915,6 +1915,10 @@ ServiceWorkerContextWrapper::
+       ->browser()
+       ->RegisterNonNetworkServiceWorkerUpdateURLLoaderFactories(
+           browser_context, &non_network_factories);
++  GetContentClient()
++      ->browser()
++      ->RegisterDomicileServiceWorkerUpdateURLLoaderFactories(
++          storage_partition_, &non_network_factories);
+ 
+   auto factory_bundle =
+       std::make_unique<blink::PendingURLLoaderFactoryBundle>();
+diff --git a/content/public/browser/content_browser_client.cc b/content/public/browser/content_browser_client.cc
+index e17d5e4..c31fbda 100644
+--- a/content/public/browser/content_browser_client.cc
++++ b/content/public/browser/content_browser_client.cc
+@@ -1126,6 +1126,11 @@ void ContentBrowserClient::
+         BrowserContext* browser_context,
+         NonNetworkURLLoaderFactoryMap* factories) {}
+ 
++void ContentBrowserClient::
++    RegisterDomicileServiceWorkerUpdateURLLoaderFactories(
++        StoragePartition* storage_partition,
++        NonNetworkURLLoaderFactoryMap* factories) {}
++
+ void ContentBrowserClient::RegisterNonNetworkSubresourceURLLoaderFactories(
+     int render_process_id,
+     int render_frame_id,
+diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
+index 382e654..6f6dd51 100644
+--- a/content/public/browser/content_browser_client.h
++++ b/content/public/browser/content_browser_client.h
+@@ -1940,6 +1940,13 @@ class CONTENT_EXPORT ContentBrowserClient {
+       BrowserContext* browser_context,
+       NonNetworkURLLoaderFactoryMap* factories);
+ 
++  // Domicile's engine fork. Per-partition service worker update loaders for
++  // Electron apps' custom schemes, since all Electron apps share one
++  // BrowserContext and differ by StoragePartition.
++  virtual void RegisterDomicileServiceWorkerUpdateURLLoaderFactories(
++      StoragePartition* storage_partition,
++      NonNetworkURLLoaderFactoryMap* factories);
++
+   // Allows the embedder to register per-scheme URLLoaderFactory implementations
+   // to handle subresource URL requests for schemes not handled by the Network
+   // Service. This function can also be used to make a factory for other

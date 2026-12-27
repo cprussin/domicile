@@ -4,6 +4,12 @@ What's new for shells and apps built on Domicile, in each release. What's new
 in the manganese desktop is in
 [manganese's release notes](use/RELEASE-NOTES.md).
 
+## 1.4.1
+
+_Unreleased_
+
+- Electron apps' custom schemes can grant `allowServiceWorkers`, so webviews such as VS Code's register and load service workers on their own schemes. [Design](architecture/ELECTRON-APPS.md)
+
 ## 1.4.0
 
 _December 28, 2026_

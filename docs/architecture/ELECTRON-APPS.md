@@ -653,9 +653,11 @@ the host with no part of the engine's own.
   for the privileges, two apps' copies of a scheme getting what either asked
   for ([`electron_schemes.rs`](../../platform/core/launch/src/electron_schemes.rs)).
   The browser hands the switch to every child process. `standard`,
-  `secure`, `bypassCSP`, `corsEnabled` and `supportFetchAPI` are granted;
-  `stream`, `codeCache` and `allowServiceWorkers` are not yet, and don't
-  hold an app back. A scheme the engine keeps for itself is refused without
+  `secure`, `bypassCSP`, `corsEnabled`, `supportFetchAPI` and
+  `allowServiceWorkers` are granted; `stream` and `codeCache` are not yet,
+  and don't hold an app back. Service workers on an app's custom scheme load
+  their scripts, updates and subresources through the app's session for that
+  storage partition (patch 0419). A scheme the engine keeps for itself is refused without
   being kept ([`electron_schemes.h`](../../platform/core/engine/src/components/domicile/common/electron_schemes.h)).
   Local Network Access classes a page in one as loopback, as it does the
   shell: the app is installed on this machine, not a site. Left public, every

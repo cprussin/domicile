@@ -6,14 +6,17 @@
 
 #include <string>
 
+#include "base/memory/weak_ptr.h"
 #include "content/public/browser/content_browser_client.h"
 #include "content/public/browser/frame_tree_node_id.h"
+#include "content/public/browser/storage_partition_config.h"
 #include "mojo/public/cpp/bindings/pending_remote.h"
 #include "services/network/public/mojom/url_loader_factory.mojom-forward.h"
 #include "url/gurl.h"
 
 namespace content {
 class RenderFrameHost;
+class StoragePartition;
 class WebContents;
 }  // namespace content
 
@@ -22,6 +25,8 @@ class URLLoaderFactoryBuilder;
 }  // namespace network
 
 namespace domicile {
+
+class ElectronSession;
 
 // An Electron app window's page loads the schemes its session handles from
 // the app (protocol.handle), as components/domicile/browser/electron_app.h
@@ -49,6 +54,19 @@ void AddElectronSubresourceLoaderFactories(
 // network as before.
 void ProxyElectronNetworkLoads(content::RenderFrameHost* frame,
                                network::URLLoaderFactoryBuilder& builder);
+
+// Records `session` as the active Electron session for `partition`, so
+// service worker script and subresource requests without a frame can reach
+// the app's protocol handlers.
+void RegisterElectronSessionPartition(
+    const content::StoragePartitionConfig& partition,
+    base::WeakPtr<ElectronSession> session);
+
+// Adds loaders for schemes registered with `allowServiceWorkers` on
+// `storage_partition`, used by service worker update checks.
+void AddElectronServiceWorkerUpdateLoaderFactories(
+    content::StoragePartition* storage_partition,
+    content::ContentBrowserClient::NonNetworkURLLoaderFactoryMap* factories);
 
 // Whether `guest`, an Electron app window's page, may load `url`, whose
 // scheme content keeps out of guests: its session handles the scheme.
