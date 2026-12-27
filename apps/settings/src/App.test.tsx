@@ -2963,6 +2963,15 @@ describe(App, () => {
       expect(within(now).getByText("Your desktop now")).toBeInTheDocument();
     });
 
+    it("names a desktop the user made, and says where it is", async () => {
+      const spec = "/home/ada/.local/share/domicile/desktops/rainy-library";
+      await renderApp("What shells can do", {
+        shells: [{ ...TIDEPOOL, spec }],
+      });
+      expect(await screen.findByText("Rainy library")).toBeInTheDocument();
+      expect(screen.getByText(`Allowed 1 of 2 · ${spec}`)).toBeInTheDocument();
+    });
+
     it("takes back a folder a shell may see", async () => {
       const lake = "/home/ada/Pictures/Lake";
       const { host, user } = await renderApp("What shells can do", {

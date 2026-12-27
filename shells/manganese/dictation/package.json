@@ -53,12 +53,6 @@
         },
         "why": "Types what was said with `domicile type`, in a window whose editor takes no text input, such as a game or an X11 app."
       },
-      "domicile-speech": {
-        "files": {
-          "src/programs.ts": 1
-        },
-        "why": "Listens to the microphone while the dictation chord is held, and says what was said."
-      },
       "domicile-speech-model": {
         "files": {
           "src/programs.ts": 1

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { css } from "../../styled-system/css";
 import { flex } from "../../styled-system/patterns";
 import type { Report } from "../config-editor";
+import { desktopTitle } from "../desktop-title";
 import type { MadeDesktop, SettingsHost } from "../host";
 import { SettingRow } from "../SettingRow";
 import type { Trying } from "../useShellTrial";
@@ -55,7 +56,7 @@ const Made = ({
       )}
     </span>
     <div className={settingStyles}>
-      <SettingRow divided={false} title={asTitle(name)}>
+      <SettingRow divided={false} title={desktopTitle(name)}>
         <Button
           onClick={() => {
             host.openMadeDesktop(name).catch(report("Couldn't open its files"));
@@ -81,12 +82,6 @@ const Made = ({
   </div>
 );
 
-/** `name` as a person reads it: `rainy-library` is Rainy library. */
-const asTitle = (name: string): string => {
-  const words = name.replaceAll("-", " ");
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
-};
-
 const rowStyles = flex({
   "&:first-child": { borderBlockStart: "none", paddingBlockStart: 0 },
   "&:last-child": { paddingBlockEnd: 0 },
@@ -94,9 +89,11 @@ const rowStyles = flex({
   borderBlockStart: "1px solid {colors.divider}",
   gap: 4,
   paddingBlock: 3,
+  wrap: "wrap",
 });
 
-const settingStyles = css({ flex: 1, minInlineSize: 0 });
+// Under the picture where the two don't fit side by side.
+const settingStyles = css({ flex: "1 1 {spacing.56}", minInlineSize: 0 });
 
 const frameStyles = css({
   aspectRatio: "16 / 10",

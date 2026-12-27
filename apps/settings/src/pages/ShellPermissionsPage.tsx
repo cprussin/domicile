@@ -8,6 +8,7 @@ import { useState } from "react";
 import { css } from "../../styled-system/css";
 import { stack } from "../../styled-system/patterns";
 import type { Report } from "../config-editor";
+import { desktopTitle } from "../desktop-title";
 import type { KnownShell, SettingsHost, ShellPermissionChange } from "../host";
 import { Notice } from "../Notice";
 import { Page } from "../Page";
@@ -72,7 +73,7 @@ export const ShellPermissionsPage = ({
             <RowGroup title="Other shells you've used">
               {others.map((shell) => (
                 <SettingRow
-                  hint={summaryOf(shell)}
+                  hint={hintOf(shell)}
                   key={shell.spec}
                   title={nameOf(shell)}
                 >
@@ -168,7 +169,17 @@ const lastPart = (path: string): string =>
   path.slice(path.lastIndexOf("/") + 1);
 
 /** What `shell` calls itself, or where it came from if that isn't known. */
-const nameOf = ({ name, spec }: KnownShell): string => name ?? spec;
+const nameOf = ({ name, spec }: KnownShell): string =>
+  name ?? (isFolder(spec) ? desktopTitle(lastPart(spec)) : spec);
+
+/** Whether `spec` is a folder of the user's, as a desktop they made is. */
+const isFolder = (spec: string): boolean => spec.startsWith("/");
+
+/** `summaryOf`, and the folder that `nameOf` shortened. */
+const hintOf = (shell: KnownShell): string =>
+  isFolder(shell.spec)
+    ? `${summaryOf(shell)} · ${shell.spec}`
+    : summaryOf(shell);
 
 /** How much of what it asked for `shell` may do. */
 const summaryOf = (shell: KnownShell): string => {
@@ -193,7 +204,10 @@ const summaryOf = (shell: KnownShell): string => {
 const groupsStyles = stack({ gap: 7 });
 
 // The rows space themselves too.
-const switchesStyles = css({ marginBlock: -2 });
+const switchesStyles = css({
+  "&:last-child": { marginBlockEnd: -2 },
+  marginBlockStart: -2,
+});
 
 const nowStyles = css({ color: "muted", fontSize: "sm" });
 
