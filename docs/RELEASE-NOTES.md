@@ -4,6 +4,8 @@ What's new for shells and apps built on Domicile, in each release. What's new
 in the manganese desktop is in
 [manganese's release notes](use/RELEASE-NOTES.md).
 
+### Fixes
+- A window whose states your shell never sets fills its `<app>` box. A video player no longer stretches its film over it. [Window states](WRITING-A-SHELL.md#window-states)
 ### Browser windows
 - A `<webview>`'s `domicile-document-change` event says when its page loads a new document, even at the same address, so a shell drops what it picked. [Page elements](SHELL-BROWSER-WINDOWS.md#page-elements)
 - Back returns from a link that `clickMatch()` followed. [Browser windows](SHELL-BROWSER-WINDOWS.md)
