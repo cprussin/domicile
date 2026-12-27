@@ -1290,10 +1290,15 @@ struct ElectronUnloadAnswer {
 struct ElectronPermissionDetails {
   // Electron's name for it: "media", "geolocation", "notifications"...
   std::string permission;
-  // The origin that asked.
+  // The address of the frame that asked, and whether it is the main one.
   GURL requesting_url;
+  bool main_frame = false;
   // "media"'s kinds: "video", "audio". None for a screen or window capture.
   std::vector<std::string> media_types;
+  // For "media", the origin that asked.
+  std::optional<GURL> security_origin;
+  // For "openExternal", what to open.
+  std::optional<GURL> external_url;
 
   friend bool operator==(const ElectronPermissionDetails&,
                          const ElectronPermissionDetails&) = default;

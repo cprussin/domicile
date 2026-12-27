@@ -11,9 +11,13 @@
 #include "base/memory/weak_ptr.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/types/optional_util.h"
+#include "chrome/browser/domicile/domicile_electron_page.h"
+#include "chrome/browser/domicile/domicile_permissions.h"
 #include "chrome/browser/external_protocol/external_protocol_handler.h"
 #include "chrome/browser/profiles/profile.h"
+#include "components/domicile/browser/electron_protocol.h"
 #include "components/domicile/browser/web_view_guest.h"
+#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/weak_document_ptr.h"
 #include "content/public/browser/web_contents.h"
 #include "mojo/public/cpp/bindings/message.h"
@@ -94,11 +98,42 @@ void AskTheShell(const GURL& url,
                      std::move(initiator_document)));
 }
 
+// Chrome's ExternalProtocolHandler::AppOverride: an Electron app's permission
+// request handler decides about its pages' links, and one without a handler
+// opens them, as in Electron.
+bool AskTheApp(const GURL& url,
+               content::WebContents& web_contents,
+               content::WeakDocumentPtr initiator_document) {
+  if (!ElectronPage::FromWebContents(&web_contents)) {
+    return false;
+  }
+  // A link the page left by is its main frame's, as in Electron.
+  content::RenderFrameHost* frame =
+      initiator_document.AsRenderFrameHostIfValid();
+  AskElectronApp(
+      frame ? *frame : *web_contents.GetPrimaryMainFrame(),
+      {.permission = "openExternal", .external_url = url},
+      base::BindOnce(
+          [](const GURL& url, base::WeakPtr<content::WebContents> contents,
+             content::WeakDocumentPtr initiator_document, bool open) {
+            LOG(INFO) << "domicile: an Electron page's " << url.GetScheme()
+                      << ": link was answered: "
+                      << (open ? "open." : "not opened.");
+            if (open && contents) {
+              ExternalProtocolHandler::LaunchUrlWithoutSecurityCheck(
+                  url, contents.get(), std::move(initiator_document));
+            }
+          },
+          url, web_contents.GetWeakPtr(), initiator_document));
+  return true;
+}
+
 }  // namespace
 
 void UseTheShellForExternalApps() {
   ExternalProtocolHandler::SetDialogOverride(&AskTheShell);
   ExternalProtocolHandler::SetLaunched(&CloseIfOpenedForTheLink);
+  ExternalProtocolHandler::SetAppOverride(&AskTheApp);
 }
 
 }  // namespace domicile

@@ -897,7 +897,8 @@ struct RequestWebRequestAnswer {
 };
 
 // The session's permission request handler is set, or cleared when `handle` is
-// false: its pages' permission requests go to the app, or are the shell's.
+// false: its pages' permission requests go to the app, or are granted, as in
+// Electron.
 struct RequestPermissionHandler {
   // Whether the app answers the session's permission requests.
   bool handle = false;
@@ -920,8 +921,8 @@ struct RequestPermissionAnswer {
 };
 
 // The session's permission check handler is set, or cleared when `handle` is
-// false: its pages' permission checks read the app's answers, or Chrome's.
-// Either way the answers the engine kept for the session go.
+// false: its pages' permission checks read the app's answers, or are granted,
+// as in Electron. Either way the answers the engine kept for the session go.
 struct RequestPermissionCheckHandler {
   // Whether the app answers the session's permission checks.
   bool handle = false;

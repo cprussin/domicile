@@ -658,12 +658,18 @@ struct EventWebRequest {
 struct EventPermissionRequest {
   // Names the request in its answer, from 1.
   int32_t ask = 0;
+  // For openExternal, the address to open in another program.
+  std::optional<std::string> external_url;
+  // Whether the page's main frame asked.
+  bool main_frame = false;
   // media's kinds: video, audio. Left out when it has none.
   std::optional<std::vector<std::string>> media_types;
   // Electron's name for it: media, geolocation, notifications...
   std::string permission;
-  // The origin that asked.
+  // The address of the frame that asked.
   std::string requesting_url;
+  // For media, the origin that asked, as an address.
+  std::optional<std::string> security_origin;
   // The session, by its Electron partition: "" for the app's own.
   std::string session;
   // The window whose page asked, if a page did.

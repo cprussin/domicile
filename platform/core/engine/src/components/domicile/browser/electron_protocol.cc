@@ -1608,6 +1608,14 @@ std::string ElectronDeviceRevoked(
   return LineOf(revoked);
 }
 
+namespace {
+
+std::optional<std::string> SpecOf(const std::optional<GURL>& url) {
+  return url.has_value() ? std::optional(url->spec()) : std::nullopt;
+}
+
+}  // namespace
+
 std::string ElectronPermissionRequest(
     int ask,
     std::optional<ElectronWindow> window,
@@ -1615,11 +1623,14 @@ std::string ElectronPermissionRequest(
     const ElectronPermissionDetails& details) {
   return LineOf(electron_wire::EventPermissionRequest{
       .ask = ask,
+      .external_url = SpecOf(details.external_url),
+      .main_frame = details.main_frame,
       .media_types = details.media_types.empty()
                          ? std::nullopt
                          : std::optional(details.media_types),
       .permission = details.permission,
       .requesting_url = details.requesting_url.spec(),
+      .security_origin = SpecOf(details.security_origin),
       .session = std::string(session),
       .window = window});
 }

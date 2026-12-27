@@ -4605,17 +4605,20 @@ void WebViewGuest::RequestMediaAccessPermission(
                base::WeakPtr<content::WebContents> web_contents,
                const content::MediaStreamRequest& request,
                content::MediaResponseCallback callback,
-               std::optional<ScreenGrant> grant) {
+               base::expected<ScreenGrant,
+                              blink::mojom::MediaStreamRequestResult> grant) {
               // The app may take its time: a page that left meanwhile has no
               // capture to be asked about.
-              if (grant && guest && web_contents && StillAsks(request)) {
+              if (grant.has_value() && guest && web_contents &&
+                  StillAsks(request)) {
                 guest->CaptureScreen(*web_contents, request, *grant,
                                      std::move(callback));
                 return;
               }
               std::move(callback).Run(
                   blink::mojom::StreamDevicesSet(),
-                  blink::mojom::MediaStreamRequestResult::PERMISSION_DENIED,
+                  grant.error_or(blink::mojom::MediaStreamRequestResult::
+                                     PERMISSION_DENIED),
                   /*ui=*/nullptr);
             },
             GetWeakPtr(), web_contents->GetWeakPtr(), request,

@@ -772,26 +772,30 @@ over it, in a shadow root too, and in no other page.
   Electron/<version>` in Chrome's place) and sends it as
   `set_user_agent_fallback`, `app.userAgentFallback`, before the app's
   windows open. A session without its own user agent has it.
-- **Permission handlers** (`permission_handler`): while one of the app's
-  sessions has a `setPermissionRequestHandler`, its pages' permission
-  requests ask the app (`permission_request`, answered by
-  `permission_answer` under the same `ask`) instead of the shell, with
-  Electron's names: `media` (its `mediaTypes`), `geolocation`,
-  `notifications`, `clipboard-read`, `midiSysex`, `window-management`,
-  `idle-detection`, and `unknown` for local fonts. Chrome keeps the answer
-  for the origin as it keeps a user's, so the handler is asked when Chrome
-  would prompt, not on every request as in Electron. Every screen or window
-  capture asks it first, as `media` with no `mediaTypes`: one that names a
-  window of the app's own shows no picker. A request Electron has
-  no name for (several downloads at once) still asks the shell, as every
-  request does in a session with no handler, where Electron would grant it.
-  Notifications need no request: an Electron page's own origin has them
-  (patch 0400), whatever its request handler says, where Electron asks the
-  handler as each one shows. A service worker's are still refused.
-  An app that goes while a request waits denies it
-  ([`domicile_permissions.h`](../../platform/core/engine/src/chrome/browser/domicile/domicile_permissions.h)).
-- **Permission checks** (`permission_check_handler`): while a session has a
-  `setPermissionCheckHandler`, its pages' checks (`navigator.permissions`,
+- **Permission requests** (`permission_handler`): an app's page never asks the
+  shell, nor reads or writes Chrome's settings, which are the user's own browser
+  windows' too (patch 0465). Each request asks its session's
+  `setPermissionRequestHandler` (`permission_request`, answered by
+  `permission_answer` under the same `ask`), and is granted when it has none,
+  as in Electron.
+  - The names and details are Electron's: `media` with its `mediaTypes` and
+    `securityOrigin`, `openExternal` with its `externalURL`, and `unknown` for
+    what Electron has no name for.
+  - Clearing the handler denies what waits, as does the app going.
+  - A link to another program asks as `openExternal`, then opens without a
+    dialog. Chrome still refuses one from a sandboxed frame that may not
+    leave, where Electron asks.
+  - A screen or window capture asks as `media` with no `mediaTypes`: one that
+    names a window of the app's own shows no picker.
+  - Several downloads at once still ask the shell, as Chrome's answer is kept
+    for the whole profile.
+  - Notifications need no request: an Electron page's own origin has them
+    (patch 0400), where Electron asks the handler as each one shows. A service
+    worker's are still refused.
+  - Code: [`domicile_permissions.h`](../../platform/core/engine/src/chrome/browser/domicile/domicile_permissions.h).
+- **Permission checks** (`permission_check_handler`): with no
+  `setPermissionCheckHandler` a page's checks are granted, as in Electron.
+  While a session has one, its pages' checks (`navigator.permissions`,
   `Notification.permission`, device labels) read the handler's answers
   instead of Chrome's settings, by (requesting, embedding) origin (patch
   0416). Electron calls the handler synchronously; the engine can't wait, so
@@ -953,7 +957,7 @@ over it, in a shadow root too, and in no other page.
 | `shell.trashItem` | the freedesktop.org trash, as file managers keep it (`src/electron/trash.ts`): `$XDG_DATA_HOME/Trash` for an item on its device, else the trash at the top of the item's own device, with each item's `.trashinfo` |
 | `shell.beep` | the compositor's `xdg_system_bell_v1`, rung for no window, as Electron's beep names none; the shell decides how a bell sounds (`src/wayland-bell.ts`) |
 | `safeStorage` | Chromium's OSCrypt for Linux, byte for byte, built in the host (`src/electron/safe-storage.ts`), so what an app encrypted on its own Electron decrypts here and back: AES-128-CBC with the PBKDF2 key of a password the Secret Service keeps as "Chromium Safe Storage" with `application` set to the app's name (`src/secret-service.ts`), prefixed `v11`. The async calls answer the same; `decryptStringAsync`'s `shouldReEncrypt` is true for `v10` text once the keyring has a key. The password is read, or created, when the app first needs it, blocking on a child process (`src/safe-storage-password.ts`) as Electron blocks on libsecret, so a locked keyring asks to be unlocked then, both to read the password and to create it. The backend is chosen as Chromium chooses it, so an app finds its store where its own Electron left it: `--password-store` first (`basic` is `basic_text`; `gnome`, `gnome-keyring` and `gnome-libsecret` are the Secret Service; KWallet gives up on the app), then `XDG_CURRENT_DESKTOP` (GNOME, Cinnamon, Pantheon, XFCE, Unity, Deepin and UKUI use the Secret Service; KDE gives up on the app; any other desktop, Domicile included, is `basic_text`, as on Chromium). On `basic_text` the keyring is never read. With no Secret Service, an unlock refused, or a Secret Service that fails (said on stderr), the backend is `basic_text` too: encryption needs `setUsePlainTextEncryption(true)` and uses the hardcoded `v10` key, as in Electron |
-| `desktopCapturer`, `setDisplayMediaRequestHandler` | the desktop's share picker, as Electron's own under Wayland. `desktopCapturer.getSources` gives one source, "Screen or window" (`screen:0:0`, or `window:0:0` when only windows are asked for), with an empty thumbnail; a page's `getUserMedia()` with it as `chromeMediaSourceId` opens the picker, which says what is captured, sound included when asked. The permission request handler is asked first. A page's `getDisplayMedia()` then asks its session's display media handler (`src/electron/display-media.ts`, `display_media_request` and `display_media_answer`): `getSources`' source opens the picker, a window's `getMediaSourceId()` or a `WebFrameMain` shares that page as a tab, and nothing refuses. A `WebFrameMain` as `audio` shares that page's sound with any picture, and stops playing it aloud unless `enableLocalEcho` is set, as in Electron. `"loopback"` shares the sound of what is shared, where Electron shares the whole computer's: the user's pick says what is heard too. `useSystemPicker` changes nothing, as on Electron for Linux. With no handler, `getDisplayMedia()` opens the picker, where Electron refuses: the user still picks |
+| `desktopCapturer`, `setDisplayMediaRequestHandler` | the desktop's share picker, as Electron's own under Wayland. `desktopCapturer.getSources` gives one source, "Screen or window" (`screen:0:0`, or `window:0:0` when only windows are asked for), with an empty thumbnail; a page's `getUserMedia()` with it as `chromeMediaSourceId` opens the picker, which says what is captured, sound included when asked. The permission request handler is asked first. A page's `getDisplayMedia()` then asks its session's display media handler (`src/electron/display-media.ts`, `display_media_request` and `display_media_answer`): `getSources`' source opens the picker, a window's `getMediaSourceId()` or a `WebFrameMain` shares that page as a tab, and nothing refuses. A `WebFrameMain` as `audio` shares that page's sound with any picture, and stops playing it aloud unless `enableLocalEcho` is set, as in Electron. `"loopback"` shares the sound of what is shared, where Electron shares the whole computer's: the user's pick says what is heard too. `useSystemPicker` changes nothing, as on Electron for Linux. With no handler, `getDisplayMedia()` is refused, as in Electron |
 | `clipboard` | the desktop clipboard through `wl-paste` and `wl-copy`, which the compositor serves with data-control (docs/use/CLIPBOARD.md), built in the host (`src/electron/clipboard.ts`). Each call waits on its command, as Electron's clipboard is synchronous, and a read whose copy's owner doesn't answer within 2 s gives nothing; a `type` of `selection` is the primary selection. Electron 44's API is there too: `read()` with no format gives the clipboard as one `ClipboardItem` whose types are pasted when asked, `write` takes `ClipboardItem`s, and `clipboard.selection` is the primary selection's. `wl-copy` offers one type per copy, so a `write` of several formats throws, naming them, until the host can offer several. Rich copies in pages go through the engine's own clipboard, which has no such limit. Nix puts `wl-clipboard` on the host's `PATH`; distribution packages recommend it |
 | `nativeImage` | the image's PNG or JPEG bytes, in the host. PNGs are read and written without a library (`src/png.ts`) for `resize`, `crop` and bitmaps; a JPEG is kept as it came and can't be decoded, so those throw for one. `addRepresentation` keeps a picture per scale factor, and each call that takes a `scaleFactor` uses the closest |
 | `autoUpdater` | off; the app's package updates it |

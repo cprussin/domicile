@@ -1,7 +1,8 @@
 // The stand-in for Electron's `session.setPermissionRequestHandler` and
 // `setPermissionCheckHandler`: while a session has a request handler, the
-// engine asks it about its pages' permission requests instead of the shell;
-// while it has a check handler, its pages' checks read the handler's answers.
+// engine asks it about its pages' permission requests; while it has a check
+// handler, its pages' checks read the handler's answers. Without one, the engine
+// grants what its pages ask for, as Electron does.
 // See "Permission handlers" and "Permission checks" in
 // docs/architecture/ELECTRON-APPS.md.
 
@@ -35,8 +36,11 @@ export type IncomingPermissionCheck = Omit<
 
 /** What Electron hands a permission request handler as its details. */
 export type PermissionRequestDetails = {
-  requestingUrl: string;
+  externalURL?: string;
+  isMainFrame: boolean;
   mediaTypes?: string[];
+  requestingUrl: string;
+  securityOrigin?: string;
 };
 
 /** Electron's handler: it calls `callback` once with whether to grant. */
@@ -119,6 +123,8 @@ export const createPermissions = (
 ) => {
   const handlers = new Map<string, PermissionRequestHandler>();
   const checkHandlers = new Map<string, PermissionCheckHandler>();
+  // Denies each request that waits, by its session.
+  const waiting = new Map<() => void, string>();
 
   const forSession = (session: string): Permissions => ({
     setPermissionCheckHandler: (handler) => {
@@ -136,6 +142,12 @@ export const createPermissions = (
     setPermissionRequestHandler: (handler) => {
       if (handler === null) {
         handlers.delete(session);
+        // As in Electron, what waits is denied.
+        for (const [deny, waits] of waiting) {
+          if (waits === session) {
+            deny();
+          }
+        }
       } else {
         handlers.set(session, handler);
       }
@@ -151,14 +163,19 @@ export const createPermissions = (
     const callback = (granted: boolean) => {
       if (!answered) {
         answered = true;
+        waiting.delete(deny);
         // An app's JavaScript may give any value, which Electron reads as a
         // boolean.
         send({ ask, granted: Boolean(granted), type: "permission_answer" });
       }
     };
+    const deny = () => {
+      callback(false);
+    };
+    waiting.set(deny, incoming.session);
     if (handler === undefined) {
       // The app cleared its handler after the engine asked.
-      callback(false);
+      deny();
       return;
     }
     const webContents =
@@ -168,15 +185,22 @@ export const createPermissions = (
     try {
       // Electron gives a request no page made a null webContents.
       handler(webContents ?? null, incoming.permission, callback, {
+        isMainFrame: incoming.main_frame,
         requestingUrl: incoming.requesting_url,
         // A screen or window capture has none of media's kinds.
         ...(incoming.permission === "media"
           ? { mediaTypes: incoming.media_types ?? [] }
           : {}),
+        ...(incoming.security_origin === undefined
+          ? {}
+          : { securityOrigin: incoming.security_origin }),
+        ...(incoming.external_url === undefined
+          ? {}
+          : { externalURL: incoming.external_url }),
       });
     } catch (error) {
       // As in Electron, the throw is the app's to see; nothing is granted.
-      callback(false);
+      deny();
       throw error;
     }
   };

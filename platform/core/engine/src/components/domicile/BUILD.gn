@@ -1981,6 +1981,17 @@ source_set("electron_app") {
   deps = [ "//net" ]
 }
 
+# Electron's names for permissions. Its own target so it is tested without a
+# browser.
+source_set("electron_permissions") {
+  sources = [
+    "browser/electron_permissions.cc",
+    "browser/electron_permissions.h",
+  ]
+
+  public_deps = [ "//third_party/blink/public/common" ]
+}
+
 # The devices an Electron app picks for its pages. Its own target so it is
 # tested without a browser.
 source_set("electron_devices") {
@@ -3146,6 +3157,7 @@ source_set("unit_tests") {
     "browser/electron_page_call_unittest.cc",
     "browser/electron_input_unittest.cc",
     "browser/electron_page_reports_unittest.cc",
+    "browser/electron_permissions_unittest.cc",
     "browser/electron_protocol_unittest.cc",
     "browser/electron_session_events_unittest.cc",
     "browser/electron_app_schemes_unittest.cc",
@@ -3325,6 +3337,7 @@ source_set("unit_tests") {
     ":electron_downloads",
     ":electron_input",
     ":electron_line_socket",
+    ":electron_permissions",
     ":electron_protocol",
     ":electron_app_schemes",
     ":electron_schemes",

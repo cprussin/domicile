@@ -2239,42 +2239,6 @@ base::OnceCallback<void(bool)> Into(std::optional<bool>& got) {
       [](std::optional<bool>* got, bool granted) { *got = granted; }, &got);
 }
 
-TEST(ElectronPermissionForTest, NamesEachKindAsElectronDoes) {
-  const GURL origin("https://a.test/");
-  const auto name = [&](mojom::WebViewPermission permission) {
-    const std::optional<ElectronPermissionDetails> details =
-        ElectronPermissionFor({permission}, origin);
-    return details.has_value() ? details->permission : "(shell)";
-  };
-
-  EXPECT_EQ(name(mojom::WebViewPermission::kLocation), "geolocation");
-  EXPECT_EQ(name(mojom::WebViewPermission::kNotifications), "notifications");
-  EXPECT_EQ(name(mojom::WebViewPermission::kClipboard), "clipboard-read");
-  EXPECT_EQ(name(mojom::WebViewPermission::kMidi), "midiSysex");
-  EXPECT_EQ(name(mojom::WebViewPermission::kWindowManagement),
-            "window-management");
-  EXPECT_EQ(name(mojom::WebViewPermission::kIdleDetection), "idle-detection");
-  EXPECT_EQ(name(mojom::WebViewPermission::kLocalFonts), "unknown");
-  // Electron never asks about downloads.
-  EXPECT_EQ(name(mojom::WebViewPermission::kAutomaticDownloads), "(shell)");
-}
-
-TEST(ElectronPermissionForTest, CameraAndMicrophoneAreOneMediaRequest) {
-  EXPECT_EQ(
-      ElectronPermissionFor({mojom::WebViewPermission::kCamera,
-                             mojom::WebViewPermission::kMicrophone},
-                            GURL("https://a.test/")),
-      (ElectronPermissionDetails{.permission = "media",
-                                 .requesting_url = GURL("https://a.test/"),
-                                 .media_types = {"video", "audio"}}));
-  // Electron asks about each other kind on its own.
-  EXPECT_EQ(ElectronPermissionFor({mojom::WebViewPermission::kCamera,
-                                   mojom::WebViewPermission::kLocation},
-                                  GURL("https://a.test/")),
-            std::nullopt);
-  EXPECT_EQ(ElectronPermissionFor({}, GURL("https://a.test/")), std::nullopt);
-}
-
 TEST_F(ElectronAppTest, ASessionHandlesPermissionsWhileTheAppSaysSo) {
   Hello();
   app_->Take(kOpenOwn);
@@ -2308,14 +2272,16 @@ TEST_F(ElectronAppTest, APermissionRequestIsAnsweredByTheAppsHandler) {
   app_->Take(R"({"type":"permission_answer","ask":2,"granted":false})");
   app_->Take(R"({"type":"permission_answer","ask":1,"granted":true})");
 
-  EXPECT_EQ(sent_, (Lines{R"({"ask":1,"permission":"notifications",)"
-                          R"("requesting_url":"https://a.test/","session":"",)"
-                          R"("type":"permission_request","window":1})"
-                          "\n",
-                          R"({"ask":2,"permission":"geolocation",)"
-                          R"("requesting_url":"https://a.test/","session":"",)"
-                          R"("type":"permission_request","window":1})"
-                          "\n"}));
+  EXPECT_EQ(
+      sent_,
+      (Lines{R"({"ask":1,"main_frame":false,"permission":"notifications",)"
+             R"("requesting_url":"https://a.test/","session":"",)"
+             R"("type":"permission_request","window":1})"
+             "\n",
+             R"({"ask":2,"main_frame":false,"permission":"geolocation",)"
+             R"("requesting_url":"https://a.test/","session":"",)"
+             R"("type":"permission_request","window":1})"
+             "\n"}));
   EXPECT_EQ(granted, true);
   EXPECT_EQ(denied, false);
 }

@@ -31,6 +31,7 @@ const incoming = (
   more: Partial<IncomingPermissionRequest> = {},
 ): IncomingPermissionRequest => ({
   ask: 3,
+  main_frame: true,
   permission: "notifications",
   requesting_url: "https://a.test/",
   session: "",
@@ -69,8 +70,10 @@ describe(createPermissions, () => {
     permissions.hear(
       incoming({
         ask: 4,
+        main_frame: false,
         media_types: ["video", "audio"],
         permission: "media",
+        security_origin: "https://a.test/",
       }),
     );
 
@@ -78,16 +81,29 @@ describe(createPermissions, () => {
     permissions.hear(incoming({ ask: 5, permission: "media" }));
 
     expect(heard).toEqual([
-      [{ id: 1 }, "notifications", { requestingUrl: "https://a.test/" }],
       [
         { id: 1 },
-        "media",
-        { mediaTypes: ["video", "audio"], requestingUrl: "https://a.test/" },
+        "notifications",
+        { isMainFrame: true, requestingUrl: "https://a.test/" },
       ],
       [
         { id: 1 },
         "media",
-        { mediaTypes: [], requestingUrl: "https://a.test/" },
+        {
+          isMainFrame: false,
+          mediaTypes: ["video", "audio"],
+          requestingUrl: "https://a.test/",
+          securityOrigin: "https://a.test/",
+        },
+      ],
+      [
+        { id: 1 },
+        "media",
+        {
+          isMainFrame: true,
+          mediaTypes: [],
+          requestingUrl: "https://a.test/",
+        },
       ],
     ]);
     expect(sent).toEqual([
@@ -167,6 +183,53 @@ describe(createPermissions, () => {
 
     expect(sent).toEqual([
       { ask: 3, granted: false, type: "permission_answer" },
+    ]);
+  });
+
+  it("denies what waits when its session's handler goes", () => {
+    const { permissions, sent } = setUp();
+    const session = permissions.forSession("");
+    let later: ((granted: boolean) => void) | undefined;
+    session.setPermissionRequestHandler((_, __, callback) => {
+      later = callback;
+    });
+    const other = permissions.forSession("persist:a");
+    other.setPermissionRequestHandler(() => undefined);
+    permissions.hear(incoming());
+    permissions.hear(incoming({ ask: 4, session: "persist:a" }));
+    sent.length = 0;
+
+    session.setPermissionRequestHandler(null);
+    later?.(true);
+
+    expect(sent).toEqual([
+      { ask: 3, granted: false, type: "permission_answer" },
+      { handle: false, session: "", type: "permission_handler" },
+    ]);
+  });
+
+  it("names the link a page opens in another program", () => {
+    const { permissions } = setUp();
+    const heard: unknown[] = [];
+    permissions
+      .forSession("")
+      .setPermissionRequestHandler((_, permission, __, details) => {
+        heard.push([permission, details]);
+      });
+
+    permissions.hear(
+      incoming({ external_url: "mailto:a@b.test", permission: "openExternal" }),
+    );
+
+    expect(heard).toEqual([
+      [
+        "openExternal",
+        {
+          externalURL: "mailto:a@b.test",
+          isMainFrame: true,
+          requestingUrl: "https://a.test/",
+        },
+      ],
     ]);
   });
 

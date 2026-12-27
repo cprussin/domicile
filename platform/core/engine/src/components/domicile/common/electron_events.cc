@@ -757,11 +757,18 @@ base::DictValue FieldsOf(const EventWebRequest& value) {
 base::DictValue FieldsOf(const EventPermissionRequest& value) {
   base::DictValue dict;
   dict.Set("ask", ValueOf(value.ask));
+  if (value.external_url) {
+    dict.Set("external_url", ValueOf(*value.external_url));
+  }
+  dict.Set("main_frame", ValueOf(value.main_frame));
   if (value.media_types) {
     dict.Set("media_types", ValueOf(*value.media_types));
   }
   dict.Set("permission", ValueOf(value.permission));
   dict.Set("requesting_url", ValueOf(value.requesting_url));
+  if (value.security_origin) {
+    dict.Set("security_origin", ValueOf(*value.security_origin));
+  }
   dict.Set("session", ValueOf(value.session));
   if (value.window) {
     dict.Set("window", ValueOf(*value.window));

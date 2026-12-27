@@ -169,6 +169,7 @@ describe(connectEngine, () => {
     );
     const event = {
       ask: 3,
+      main_frame: true,
       media_types: ["video"],
       permission: "media",
       requesting_url: "https://a.test/",

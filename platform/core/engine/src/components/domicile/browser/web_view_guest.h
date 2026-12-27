@@ -421,13 +421,15 @@ class MediaAccess {
                      blink::mojom::MediaStreamType type) = 0;
 
   // What `request`, a page of `contents`'s for a screen or a window, may
-  // have, or nothing. An Electron app's permission request handler says
+  // have, or why nothing. An Electron app's permission request handler says
   // whether, and its display media handler what a getDisplayMedia() shares, as
   // in Electron; the user picks for any other page.
   virtual void MayCaptureScreen(
       content::WebContents& contents,
       const content::MediaStreamRequest& request,
-      base::OnceCallback<void(std::optional<ScreenGrant>)> answered) = 0;
+      base::OnceCallback<void(
+          base::expected<ScreenGrant, blink::mojom::MediaStreamRequestResult>)>
+          answered) = 0;
 
   // Runs `listed` once the cameras and microphones are listed, at once if
   // they are. Nothing lists them before the first ask, as listing starts an

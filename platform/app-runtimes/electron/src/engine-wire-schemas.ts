@@ -663,9 +663,12 @@ export const electronEventSchema = z.union([
   }),
   z.object({
     ask: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    external_url: z.string().optional(),
+    main_frame: z.boolean(),
     media_types: z.array(z.string()).optional(),
     permission: z.string(),
     requesting_url: z.string(),
+    security_origin: z.string().optional(),
     session: z.string(),
     type: z.literal("permission_request"),
     window: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),

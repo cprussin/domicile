@@ -405,6 +405,7 @@ source_set("domicile") {
     # Permission prompts the shell answers, and guests' cameras and
     # microphones through Chrome's dispatcher.
     "//chrome/browser/media/webrtc",
+    "//components/domicile:electron_permissions",
     "//components/domicile:site_permissions",
     "//components/permissions",
     # Device choosers the shell answers, in place of Chrome's bubble (patch

@@ -1564,6 +1564,14 @@
               "format": "int32",
               "type": "integer"
             },
+            "external_url": {
+              "description": "For openExternal, the address to open in another program.",
+              "type": "string"
+            },
+            "main_frame": {
+              "description": "Whether the page's main frame asked.",
+              "type": "boolean"
+            },
             "media_types": {
               "description": "media's kinds: video, audio. Left out when it has none.",
               "items": {
@@ -1576,7 +1584,11 @@
               "type": "string"
             },
             "requesting_url": {
-              "description": "The origin that asked.",
+              "description": "The address of the frame that asked.",
+              "type": "string"
+            },
+            "security_origin": {
+              "description": "For media, the origin that asked, as an address.",
               "type": "string"
             },
             "session": {
@@ -1598,7 +1610,8 @@
             "ask",
             "session",
             "permission",
-            "requesting_url"
+            "requesting_url",
+            "main_frame"
           ],
           "type": "object"
         },
@@ -4222,7 +4235,7 @@
           "type": "object"
         },
         {
-          "description": "The session's permission request handler is set, or cleared when `handle` is false: its pages' permission requests go to the app, or are the shell's.",
+          "description": "The session's permission request handler is set, or cleared when `handle` is false: its pages' permission requests go to the app, or are granted, as in Electron.",
           "properties": {
             "handle": {
               "description": "Whether the app answers the session's permission requests.",
@@ -4261,7 +4274,7 @@
           "type": "object"
         },
         {
-          "description": "The session's permission check handler is set, or cleared when `handle` is false: its pages' permission checks read the app's answers, or Chrome's. Either way the answers the engine kept for the session go.",
+          "description": "The session's permission check handler is set, or cleared when `handle` is false: its pages' permission checks read the app's answers, or are granted, as in Electron. Either way the answers the engine kept for the session go.",
           "properties": {
             "handle": {
               "description": "Whether the app answers the session's permission checks.",

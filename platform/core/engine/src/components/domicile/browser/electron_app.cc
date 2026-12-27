@@ -225,60 +225,6 @@ void ElectronSession::TellWebRequest(ElectronWebRequestEvent event,
   app_->SendWebRequest(name_, event, std::nullopt, window, details);
 }
 
-std::optional<ElectronPermissionDetails> ElectronPermissionFor(
-    const std::vector<mojom::WebViewPermission>& permissions,
-    const GURL& origin) {
-  ElectronPermissionDetails details{.requesting_url = origin};
-  for (mojom::WebViewPermission permission : permissions) {
-    std::string_view name;
-    // No default arm, so a new kind fails the build until it has a name or
-    // says why it has none.
-    switch (permission) {
-      case mojom::WebViewPermission::kCamera:
-        name = "media";
-        details.media_types.push_back("video");
-        break;
-      case mojom::WebViewPermission::kMicrophone:
-        name = "media";
-        details.media_types.push_back("audio");
-        break;
-      case mojom::WebViewPermission::kLocation:
-        name = "geolocation";
-        break;
-      case mojom::WebViewPermission::kNotifications:
-        name = "notifications";
-        break;
-      case mojom::WebViewPermission::kClipboard:
-        name = "clipboard-read";
-        break;
-      case mojom::WebViewPermission::kMidi:
-        name = "midiSysex";
-        break;
-      case mojom::WebViewPermission::kWindowManagement:
-        name = "window-management";
-        break;
-      case mojom::WebViewPermission::kIdleDetection:
-        name = "idle-detection";
-        break;
-      case mojom::WebViewPermission::kLocalFonts:
-        // Electron asks its handler about local fonts as "unknown".
-        name = "unknown";
-        break;
-      case mojom::WebViewPermission::kAutomaticDownloads:
-        // Electron never asks about downloads; the shell does.
-        return std::nullopt;
-    }
-    if (!details.permission.empty() && details.permission != name) {
-      return std::nullopt;
-    }
-    details.permission = std::string(name);
-  }
-  if (details.permission.empty()) {
-    return std::nullopt;
-  }
-  return details;
-}
-
 ElectronApp::ElectronApp(ElectronDesk& desk,
                          Send send,
                          ElectronEngineInfo engine)

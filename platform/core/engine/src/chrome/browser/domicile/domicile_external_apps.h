@@ -22,6 +22,7 @@ namespace domicile {
 // - A page outside any guest opens nothing.
 // - A window opened only for the link closes once it is answered, as Chrome's
 //   tab does. Patch 0444 says when a remembered link opened.
+// - An Electron app's page asks its app, never the shell (patch 0465).
 //
 // Called once from StartDesk, before any guest exists.
 void UseTheShellForExternalApps();

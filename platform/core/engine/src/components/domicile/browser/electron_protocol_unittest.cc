@@ -1830,22 +1830,27 @@ TEST(ElectronProtocolTest, NavigationEventsAreOneLineEach) {
 }
 
 TEST(ElectronProtocolTest, APermissionRequestIsOneLine) {
-  EXPECT_EQ(
-      ElectronPermissionRequest(
-          3, 1, "persist:x",
-          ElectronPermissionDetails{.permission = "media",
-                                    .requesting_url = GURL("https://a.test/"),
-                                    .media_types = {"video", "audio"}}),
-      R"({"ask":3,"media_types":["video","audio"],)"
-      R"("permission":"media","requesting_url":"https://a.test/",)"
-      R"("session":"persist:x","type":"permission_request","window":1})"
-      "\n");
+  EXPECT_EQ(ElectronPermissionRequest(
+                3, 1, "persist:x",
+                ElectronPermissionDetails{
+                    .permission = "media",
+                    .requesting_url = GURL("https://a.test/b"),
+                    .main_frame = true,
+                    .media_types = {"video", "audio"},
+                    .security_origin = GURL("https://a.test/")}),
+            R"({"ask":3,"main_frame":true,"media_types":["video","audio"],)"
+            R"("permission":"media","requesting_url":"https://a.test/b",)"
+            R"("security_origin":"https://a.test/",)"
+            R"("session":"persist:x","type":"permission_request","window":1})"
+            "\n");
   EXPECT_EQ(
       ElectronPermissionRequest(
           4, std::nullopt, "",
-          ElectronPermissionDetails{.permission = "notifications",
-                                    .requesting_url = GURL("https://a.test/")}),
-      R"({"ask":4,"permission":"notifications",)"
+          ElectronPermissionDetails{.permission = "openExternal",
+                                    .requesting_url = GURL("https://a.test/"),
+                                    .external_url = GURL("zoommtg:join")}),
+      R"({"ask":4,"external_url":"zoommtg:join","main_frame":false,)"
+      R"("permission":"openExternal",)"
       R"("requesting_url":"https://a.test/","session":"",)"
       R"("type":"permission_request"})"
       "\n");

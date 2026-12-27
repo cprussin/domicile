@@ -26,7 +26,6 @@
 #include "components/domicile/browser/electron_sign_ins.h"
 #include "components/domicile/browser/screen_grant.h"
 #include "components/domicile/browser/web_view_partition.h"
-#include "components/domicile/mojom/web_view_guest.mojom-shared.h"
 #include "components/domicile/mojom/web_view_names.mojom-shared.h"
 #include "url/gurl.h"
 
@@ -209,14 +208,6 @@ class ElectronResponder {
 
 class ElectronApp;
 
-// What setPermissionRequestHandler is asked for a page's request for
-// `permissions` from `origin`, which Chrome groups into one prompt: Electron's
-// name for them. Nothing when Electron has no name for one, or groups them
-// apart, and the shell is asked instead.
-std::optional<ElectronPermissionDetails> ElectronPermissionFor(
-    const std::vector<mojom::WebViewPermission>& permissions,
-    const GURL& origin);
-
 // What the app does to one of its pages' downloads, which
 // electron_downloads.h implements over the DownloadItem.
 class ElectronDownloadControl {
@@ -277,7 +268,8 @@ class ElectronSession {
                       const std::optional<std::string>& window,
                       ElectronWebRequestDetails details);
 
-  // Whether the app has a permission request handler in this session.
+  // Whether the app has a permission request handler in this session. Without
+  // one, what its pages ask for is granted, as in Electron.
   bool HandlesPermissions() const { return handles_permissions_; }
   // Asks the app's handler about `details`, a request desk window `window`'s
   // page made. `answered` runs once, with the handler's answer or, when the
@@ -287,7 +279,8 @@ class ElectronSession {
                      ElectronPermissionDetails details,
                      base::OnceCallback<void(bool granted)> answered);
 
-  // Whether the app has a permission check handler in this session.
+  // Whether the app has a permission check handler in this session. Without
+  // one, its pages' checks are granted.
   bool HandlesPermissionChecks() const { return handles_permission_checks_; }
   // What the app's check handler said of `name`, a permission by Electron's
   // name, for a frame of `requesting_origin` in desk window `window`'s page

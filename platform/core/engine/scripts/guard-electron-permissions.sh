@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # An Electron app's permission request handler: with a handler set on its
-# session, the page's permission requests ask the app, not the shell, and
-# the page gets the app's answer. See "Sessions" in
+# session, the page's permission requests ask the app, and the page gets the
+# app's answer; with none they are granted, as in Electron. See "Sessions" in
 # docs/architecture/ELECTRON-APPS.md.
 #
 #   nix develop .#full --command \
@@ -26,8 +26,11 @@
 #   shares   the app was asked what 127.0.0.1's getDisplayMedia() shares, and
 #            it got the window the app named, then nothing when the app
 #            refused; localhost's never reached the app's display handler
+#   links    the app was asked before a page's link opened another program
 #   devices  the app was asked which USB, HID and serial device 127.0.0.1
 #            gets, and the page got none, as the app answered
+#   open     once the app cleared its handlers, localhost was granted the
+#            location it had been denied, and getDisplayMedia() shared nothing
 #
 # Geolocation, as the one kind a page here asks for without a click. No
 # control run: the grant and the denial are each other's control.
@@ -177,7 +180,8 @@ def hear_until(wanted):
         heard.append(event)
         if event.get("type") == "permission_request":
             send({"type": "permission_answer", "ask": event["ask"],
-                  "granted": event.get("requesting_url") == origin + "/"})
+                  "granted": event.get("requesting_url") == origin + "/index.html"
+                  and event.get("permission") != "openExternal"})
         if event.get("type") == "display_media_request":
             # The first is given the window itself, and every later one
             # nothing.
@@ -198,7 +202,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 reader = connection.makefile("r", encoding="utf-8")
 
@@ -248,22 +252,34 @@ serial = runs(6, """navigator.serial.requestPort().then(
 send({"type": "load_url", "window": 1, "url": other + "/index.html"})
 second, second_notifies, second_capture = page_says()
 second_share = shares(3)
+runs(7, "location.href = 'guard-electron:a-link'")
+link = hear_until(lambda e: e.get("type") == "permission_request" and
+                  e.get("permission") == "openExternal")
+send({"type": "permission_handler", "session": "", "handle": False})
+send({"type": "display_media_handler", "session": "", "handle": False})
+open_location = runs(8, """new Promise((resolve) =>
+    navigator.geolocation.getCurrentPosition(
+        () => resolve("position"), (error) => resolve("error " + error.code),
+        {timeout: 5000}))""")
+open_share = shares(9)
 displays = [e for e in heard if e.get("type") == "display_media_request"]
 devices = [e for e in heard if e.get("type") == "device_request"]
 
 print("captures: %s, %s" % (first_capture, second_capture), flush=True)
 print("shares: %s, %s" % (first_shares, second_share), flush=True)
 print("devices: %s, %s, %s" % (usb, hid, serial), flush=True)
+print("without handlers: %s, %s" % (open_location, open_share), flush=True)
 
 def asked(url, permission="geolocation"):
     return any(e.get("type") == "permission_request" and
                e.get("permission") == permission and
                "media_types" not in e and
                e.get("window") == 1 and e.get("session") == "" and
-               e.get("requesting_url") == url + "/"
+               e.get("requesting_url") == url + "/index.html" and
+               e.get("main_frame")
                for e in heard)
 
-print("measured: %d %d %d %d %d %d %d %d" % (
+print("measured: %d %d %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     asked(origin),
     first not in ("", "error 1"),
@@ -274,14 +290,18 @@ print("measured: %d %d %d %d %d %d %d %d" % (
     len(displays) == 2 and
     all(e.get("window") == 1 and e.get("security_origin") == origin + "/" and
         e.get("main_frame") and e.get("user_gesture") for e in displays) and
-    "live" in first_shares[0] and "NotAllowedError" in first_shares[1] and
+    "live" in first_shares[0] and "AbortError" in first_shares[1] and
     "NotAllowedError" in second_share,
     [list(e.get("devices", {})) for e in devices] ==
     [["usb"], ["hid"], ["serial"]] and
     all(e.get("window") == 1 and e.get("security_origin") == origin + "/"
         for e in devices) and
     "NotFoundError" in usb and "0 devices" in hid and
-    "NotFoundError" in serial),
+    "NotFoundError" in serial,
+    link is not None and link.get("external_url") == "guard-electron:a-link" and
+    link.get("requesting_url") == other + "/index.html",
+    open_location not in ("", '"error 1"') and
+    "NotSupportedError" in open_share),
     flush=True)
 server.shutdown()
 PY
@@ -289,42 +309,41 @@ PY
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (ready asked granted denied notifies captures shares devices)"
+echo "  (ready asked granted denied notifies captures shares devices links open)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-permissions-guard.sh`
 # runs this block directly. MEASURED is "<ready> <asked> <granted>
-# <denied> <notifies> <captures> <shares> <devices>".
+# <denied> <notifies> <captures> <shares> <devices> <links> <open>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1 1 1")
-  PASSED="the app's permission request handler answered its page's \\
+"1 1 1 1 1 1 1 1 1 1")
+  PASSED="the app's permission request handler answered its page's \
 requests, granting one and denying the other, its pages may notify, and \
-they capture one of its windows, share with getDisplayMedia(), and get a \
-device, only as it says"
+they capture one of its windows, share with getDisplayMedia(), get a \
+device and open a link, only as it says; with no handler they may, as in \
+Electron"
   ;;
 "0 "*)
-  FAILURE="the Electron socket did not take the app's hello -- \\
+  FAILURE="the Electron socket did not take the app's hello -- \
 guard-electron-socket.sh is the guard for that"
   ;;
 "1 0 "*)
-  FAILURE="the app never heard its page's geolocation request as its \\
-window's: MakePrompt must hand an Electron page's prompt to \\
-ElectronPermissionPrompt while its session HandlesPermissions, and \\
-ElectronPermissionFor must name it"
+  FAILURE="the app never heard its page's geolocation request as its \
+window's: PermissionManager must hand an app page's request to AskAppFor \
+(patch 0465), and ElectronPermissionName must name it"
   ;;
 "1 1 0 "*)
-  FAILURE="the page was denied what the app's handler granted: \\
-ElectronPermissionPrompt::Decide must Accept"
+  FAILURE="the page was denied what the app's handler granted: \
+AskAppFor must give each kind the app's answer"
   ;;
 "1 1 1 0 "*)
-  FAILURE="THE SECOND ORIGIN GOT PAST THE APP'S DENIAL, OR THE APP NEVER \\
-HEARD IT: ElectronPermissionPrompt::Decide \\
-must Deny, and ElectronPermissionFor must name geolocation"
+  FAILURE="THE SECOND ORIGIN GOT PAST THE APP'S DENIAL, OR THE APP NEVER \
+HEARD IT: AskAppFor must deny what the app denies"
   ;;
 "1 1 1 1 0 "*)
-  FAILURE="an Electron page may not notify: AttachPermissionPrompts must \\
-set_may_notify, and PermissionManager must ask MayNotify before \\
+  FAILURE="an Electron page may not notify: AttachPermissionPrompts must \
+set_may_notify, and PermissionManager must ask MayNotify before \
 IsPermissionBlockedInPartition (patch 0400)"
   ;;
 "1 1 1 1 1 0 "*)
@@ -339,11 +358,22 @@ before any screen capture"
 ElectronSession::AskDisplayMedia, and WebViewGuest::CaptureScreen must share \
 only what it grants"
   ;;
-"1 1 1 1 1 1 1 0")
+"1 1 1 1 1 1 1 0 "*)
   FAILURE="THE APP WASN'T ASKED WHICH DEVICE ITS PAGE GETS, or its answer \
 didn't hold (the app's log says how each ended): \
 Chrome's delegates must let an app's page ask (patch 0464), and \
 domicile_device_chooser.cc must ask ElectronSession::AskDevice"
+  ;;
+"1 1 1 1 1 1 1 1 0 "*)
+  FAILURE="THE APP WASN'T ASKED ABOUT A LINK TO ANOTHER PROGRAM: \
+ExternalProtocolHandler must ask domicile_external_apps.cc's AskTheApp first \
+(patch 0465)"
+  ;;
+"1 1 1 1 1 1 1 1 1 0")
+  FAILURE="without handlers the page was not treated as in Electron (the app's \
+log says how each ended): AskElectronApp must grant what no handler answers, \
+an earlier denial must not be remembered, and MayCaptureScreen must refuse a \
+getDisplayMedia() no handler answers"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"

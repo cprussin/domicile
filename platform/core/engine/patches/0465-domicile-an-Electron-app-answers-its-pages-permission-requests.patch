@@ -1,0 +1,222 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: an Electron app answers its pages' permission
+ requests
+
+An Electron app's page runs in the shell's profile, whose permissions are the
+user's own browser windows' too. Chrome asked the app only when it would have
+prompted, and stored the app's answer in the profile.
+
+`PermissionManager` now hands an app page's whole request to `AskApp`, and
+neither reads nor stores a permission of the profile for it.
+//chrome/browser/domicile/domicile_permissions.cc asks the app's permission
+request handler there, or grants when it has none, as Electron does.
+
+`ExternalProtocolHandler::SetAppOverride` does the same for a page's link to
+another program, before Chrome's own settings and dialog.
+
+Every other page asks as before.
+
+Verified: not built. Type-checked against the pinned source;
+guard-electron-permissions.sh asserts both at the next engine build.
+---
+ .../external_protocol/external_protocol_handler.cc | 13 ++++++++
+ .../external_protocol/external_protocol_handler.h  | 10 ++++++
+ components/permissions/permission_manager.cc       | 37 +++++++++++++++++++---
+ .../permissions/permission_request_manager.h       | 35 +++++++++++++++++---
+ 4 files changed, 87 insertions(+), 8 deletions(-)
+
+diff --git a/chrome/browser/external_protocol/external_protocol_handler.cc b/chrome/browser/external_protocol/external_protocol_handler.cc
+index 4ac53ed..502318a 100644
+--- a/chrome/browser/external_protocol/external_protocol_handler.cc
++++ b/chrome/browser/external_protocol/external_protocol_handler.cc
+@@ -78,6 +78,9 @@ ExternalProtocolHandler::DialogOverride g_dialog_override = nullptr;
+ // DOMICILE: see ExternalProtocolHandler::SetLaunched.
+ ExternalProtocolHandler::Launched g_launched = nullptr;
+ 
++// DOMICILE: see ExternalProtocolHandler::SetAppOverride.
++ExternalProtocolHandler::AppOverride g_app_override = nullptr;
++
+ // Prefix for schemes that apps declare must not be launched by web content.
+ // See crbug.com/539667062.
+ constexpr std::string_view kLocalOnlySchemePrefix = "local+";
+@@ -487,6 +490,11 @@ void ExternalProtocolHandler::SetLaunched(Launched launched) {
+   g_launched = launched;
+ }
+ 
++// static
++void ExternalProtocolHandler::SetAppOverride(AppOverride ask) {
++  g_app_override = ask;
++}
++
+ bool ExternalProtocolHandler::MayRememberAllowDecisionsForThisOrigin(
+     const url::Origin* initiating_origin) {
+   return initiating_origin &&
+@@ -650,6 +658,11 @@ void ExternalProtocolHandler::LaunchUrl(
+   GURL escaped_url(escaped_url_string);
+ 
+   content::WebContents* web_contents = web_contents_getter.Run();
++  // DOMICILE: see ExternalProtocolHandler::SetAppOverride.
++  if (g_app_override && web_contents &&
++      g_app_override(url, *web_contents, initiator_document)) {
++    return;
++  }
+   Profile* profile = nullptr;
+   if (web_contents)  // Maybe NULL during testing.
+     profile = Profile::FromBrowserContext(web_contents->GetBrowserContext());
+diff --git a/chrome/browser/external_protocol/external_protocol_handler.h b/chrome/browser/external_protocol/external_protocol_handler.h
+index 75f6c8f..7515de5 100644
+--- a/chrome/browser/external_protocol/external_protocol_handler.h
++++ b/chrome/browser/external_protocol/external_protocol_handler.h
+@@ -117,6 +117,16 @@ class ExternalProtocolHandler {
+   using Launched = void (*)(content::WebContents* web_contents);
+   static void SetLaunched(Launched launched);
+ 
++  // DOMICILE: an Electron app decides about its own pages' links, before
++  // Chrome's lists, remembered choices and flood protection, which are the
++  // user's browser's. Whether `web_contents` is an app's page, and so
++  // decided. Set once, before any page asks. See
++  // //chrome/browser/domicile/domicile_external_apps.h.
++  using AppOverride = bool (*)(const GURL& url,
++                               content::WebContents& web_contents,
++                               content::WeakDocumentPtr initiator_document);
++  static void SetAppOverride(AppOverride ask);
++
+   // True if |initiating_origin| is not nullptr and is considered
+   // potentially trustworthy.
+   static bool MayRememberAllowDecisionsForThisOrigin(
+diff --git a/components/permissions/permission_manager.cc b/components/permissions/permission_manager.cc
+index 65d9abd..625f962 100644
+--- a/components/permissions/permission_manager.cc
++++ b/components/permissions/permission_manager.cc
+@@ -369,6 +369,34 @@ void PermissionManager::RequestPermissionsInternal(
+     return;
+   }
+ 
++  // DOMICILE: an Electron app's page asks its app, never the user or the
++  // profile's settings, and nothing is stored: Electron's permission manager.
++  // See //chrome/browser/domicile/domicile_permissions.cc.
++  if (const auto* manager = PermissionRequestManager::FromWebContents(
++          content::WebContents::FromRenderFrameHost(render_frame_host));
++      manager && manager->IsAppPage()) {
++    std::vector<PermissionType> types;
++    for (const auto& permission : permissions) {
++      types.push_back(blink::PermissionDescriptorToPermissionType(permission));
++    }
++    manager->AskApp(
++        types, *render_frame_host,
++        base::BindOnce(
++            [](base::OnceCallback<void(
++                   const std::vector<content::PermissionResult>&)> answered,
++               const std::vector<bool>& granted) {
++              std::vector<content::PermissionResult> results;
++              for (const bool each : granted) {
++                results.emplace_back(
++                    each ? PermissionStatus::GRANTED : PermissionStatus::DENIED,
++                    content::PermissionStatusSource::UNSPECIFIED);
++              }
++              std::move(answered).Run(results);
++            },
++            std::move(permission_status_callback)));
++    return;
++  }
++
+   auto request_local_id = request_local_id_generator_.GenerateNextId();
+   pending_requests_.AddWithID(std::make_unique<PendingRequest>(
+                                   render_frame_host, std::move(permissions),
+@@ -975,16 +1003,17 @@ content::PermissionResult PermissionManager::GetPermissionStatusInternal(
+           blink::PermissionDescriptorToPermissionType(permission_descriptor));
+ 
+   // DOMICILE: an Electron app's permission check handler answers its pages'
+-  // checks, as Electron's does. Requests read this too (getUserMedia checks
+-  // first), so the app answers only kinds no request reads; see
++  // checks, as Electron's does; see
+   // //chrome/browser/domicile/domicile_permissions.cc.
+   if (render_frame_host) {
+     const PermissionRequestManager* manager =
+         PermissionRequestManager::FromWebContents(
+             content::WebContents::FromRenderFrameHost(render_frame_host));
+     if (manager) {
+-      if (const std::optional<bool> granted = manager->CheckedByApp(
+-              content_settings_type, *render_frame_host, requesting_origin)) {
++      if (const std::optional<bool> granted =
++              manager->CheckedByApp(blink::PermissionDescriptorToPermissionType(
++                                        permission_descriptor),
++                                    *render_frame_host, requesting_origin)) {
+         return content::PermissionResult(
+             *granted ? PermissionStatus::GRANTED : PermissionStatus::DENIED,
+             content::PermissionStatusSource::UNSPECIFIED);
+diff --git a/components/permissions/permission_request_manager.h b/components/permissions/permission_request_manager.h
+index 7ae1b72..6fac90c 100644
+--- a/components/permissions/permission_request_manager.h
++++ b/components/permissions/permission_request_manager.h
+@@ -37,6 +37,7 @@
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_contents_observer.h"
+ #include "content/public/browser/web_contents_user_data.h"
++#include "third_party/blink/public/common/permissions/permission_utils.h"
+ #include "ui/gfx/geometry/rect.h"
+ 
+ class GURL;
+@@ -298,21 +299,45 @@ class PermissionRequestManager
+   bool MayNotify() const { return may_notify_ && may_notify_.Run(); }
+ 
+   // DOMICILE: what an Electron app's permission check handler answers for
+-  // `frame`'s check of `type` for `requesting_origin`, or nothing for Chrome
+-  // to answer: a page in a session without a handler, or one the handler
++  // `frame`'s check of `type` for `requesting_origin`, or yes without one.
++  // Nothing for Chrome to answer: a page of no app, or a check the handler
+   // hasn't answered yet. See //chrome/browser/domicile/domicile_permissions.h.
+   using AppCheck = base::RepeatingCallback<std::optional<bool>(
+-      ContentSettingsType type,
++      blink::PermissionType type,
+       content::RenderFrameHost& frame,
+       const GURL& requesting_origin)>;
+   void set_app_check(AppCheck app_check) { app_check_ = std::move(app_check); }
+-  std::optional<bool> CheckedByApp(ContentSettingsType type,
++  std::optional<bool> CheckedByApp(blink::PermissionType type,
+                                    content::RenderFrameHost& frame,
+                                    const GURL& requesting_origin) const {
+     return app_check_ ? app_check_.Run(type, frame, requesting_origin)
+                       : std::nullopt;
+   }
+ 
++  // DOMICILE: who answers the page's permission requests when it is an Electron
++  // app's page: `ask` runs its callback once, with whether each of `types` is
++  // granted. See //chrome/browser/domicile/domicile_permissions.h.
++  struct AppRequests {
++    base::RepeatingCallback<bool()> is_app_page;
++    base::RepeatingCallback<void(
++        const std::vector<blink::PermissionType>& types,
++        content::RenderFrameHost& frame,
++        base::OnceCallback<void(const std::vector<bool>&)> answered)>
++        ask;
++  };
++  void set_app_requests(AppRequests requests) {
++    app_requests_ = std::move(requests);
++  }
++  bool IsAppPage() const {
++    return app_requests_.is_app_page && app_requests_.is_app_page.Run();
++  }
++  void AskApp(
++      const std::vector<blink::PermissionType>& types,
++      content::RenderFrameHost& frame,
++      base::OnceCallback<void(const std::vector<bool>&)> answered) const {
++    app_requests_.ask.Run(types, frame, std::move(answered));
++  }
++
+   void set_current_request_first_display_time_for_testing(base::Time time) {
+     current_request_first_display_time_ = time;
+   }
+@@ -602,6 +627,8 @@ class PermissionRequestManager
+   base::RepeatingCallback<bool()> may_notify_;
+   // DOMICILE: see set_app_check().
+   AppCheck app_check_;
++  // DOMICILE: see set_app_requests().
++  AppRequests app_requests_;
+ 
+   // The UI surface for an active permission prompt if we're displaying one.
+   // On Desktop, we destroy this upon tab switching, while on Android we keep
+-- 
+2.51.0
