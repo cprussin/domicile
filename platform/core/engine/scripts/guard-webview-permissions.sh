@@ -6,9 +6,7 @@
 #     ./platform/core/engine/scripts/guard-webview-permissions.sh /build/chromium/src
 #
 # Runs under a nested Wayland compositor (under-wayland.sh), with Chromium's
-# fake camera. Not headless: PermissionRequestManager::AddRequest denies every
-# request on a headless screen before any prompt. The page calls getUserMedia
-# on load. The guest's prompt (//chrome/browser/domicile/domicile_permissions.h)
+# fake camera. The page calls getUserMedia on load. The guest's prompt (//chrome/browser/domicile/domicile_permissions.h)
 # dispatches `domicile-permission-request` on the element, and the shell
 # allows.
 #
@@ -25,6 +23,10 @@
 #
 # Unit tests cannot check this: happy-dom has no guest and no browser to grant
 # a camera.
+#
+# HEADLESS=1 runs it on a headless desk instead. PermissionRequestManager
+# denies every request on a headless screen before any prompt, and a desk's
+# must not count as one (patch 0438).
 #
 # NEGATIVE=1 runs the control: the shell denies, and the page must be refused
 # and the site's camera stored as "block". This shows the page gets the
@@ -50,10 +52,11 @@ if [ -z "$CHROMIUM" ]; then
 fi
 
 NEGATIVE="${NEGATIVE:-0}"
+HEADLESS="${HEADLESS:-0}"
 
 OUT="${OUT:-out/Domicile}"
-BROKER="${BROKER:-/tmp/domicile-webview-permissions-broker}"
-PROFILE="${PROFILE:-/tmp/domicile-webview-permissions-profile}"
+BROKER="${BROKER:-/tmp/domicile-webview-permissions-$HEADLESS-broker}"
+PROFILE="${PROFILE:-/tmp/domicile-webview-permissions-$HEADLESS-profile}"
 WIDTH="${WIDTH:-1024}"
 HEIGHT="${HEIGHT:-768}"
 
@@ -66,6 +69,11 @@ if [ "$NEGATIVE" = "1" ]; then
   WHICH="-negative"
   ANSWER="deny"
   STORED="block"
+fi
+PLATFORM=(--ozone-platform=wayland)
+if [ "$HEADLESS" = "1" ]; then
+  WHICH="$WHICH-headless"
+  PLATFORM=(--ozone-platform=headless --domicile-headless-desk)
 fi
 ENGINE_LOG="${ENGINE_LOG:-/tmp/domicile-webview-permissions$WHICH-engine.log}"
 HTTP_LOG="${HTTP_LOG:-/tmp/domicile-webview-permissions$WHICH-http.log}"
@@ -118,7 +126,7 @@ SITE="http://127.0.0.1:$PORT"
 #    prompt: `--use-fake-ui-for-media-stream` would answer for the shell.
 rm -f "$ENGINE_LOG"
 "$CHROMIUM/$OUT/chrome" \
-  --ozone-platform=wayland \
+  "${PLATFORM[@]}" \
   --disable-gpu \
   --use-fake-device-for-media-stream \
   --app="domicile://shell/?src=$SITE/camera&answer=$ANSWER" \

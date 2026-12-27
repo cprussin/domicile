@@ -41,6 +41,7 @@ FIRST=(
   guard-scrolling-bubble
   guard-resized-bubble
   guard-webview-permissions
+  guard-webview-permissions-on-headless
   guard-electron-permissions
   guard-app-survives-load-shell
   guard-app-survives-compositor-restart
@@ -305,7 +306,7 @@ ONCE=(
 # Guards that read a client's pixels, so they run under a headless wlroots
 # compositor: `--ozone-platform=headless` cannot import a dmabuf. And guards
 # whose page asks for a permission: PermissionRequestManager denies every
-# request on a headless screen before any prompt.
+# request on a headless screen that is no desk (patch 0438) before any prompt.
 UNDER_WAYLAND=(
   guard-app-survives-compositor-restart
   guard-electron-permissions
@@ -366,6 +367,8 @@ one() { # name, args...
       GPU_RESTART=1 engine_guard_under_wayland guard-client-window.sh ;;
     guard-client-window-in-memory-on-headless)
       SOFTWARE=1 HEADLESS=1 engine_guard_and_control guard-client-window.sh ;;
+    guard-webview-permissions-on-headless)
+      HEADLESS=1 engine_guard_and_control guard-webview-permissions.sh ;;
     guard-shell-manganese)
       engine_guard_and_control_under_wayland guard-shell.sh manganese ;;
     guard-shell-crash-loading)

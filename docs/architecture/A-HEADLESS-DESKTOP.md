@@ -60,6 +60,8 @@ device and no logind seat.
   - Keys go through xkb with the compositor's keymap.
   - No key repeat. A touch is the left button, one finger at a time.
   - Nested keeps the seat path: the host session delivers input.
+- **Permissions.** Chromium denies every permission request on a headless
+  screen. A desk's says it is not one (patch `0438`), so the shell is asked.
 - **`domicile monitor <name> <width>x<height> [scale]`** adds a monitor,
   prints its output name, resizes it for each `<width>x<height> [scale]` line
   on stdin and removes it when it exits.
