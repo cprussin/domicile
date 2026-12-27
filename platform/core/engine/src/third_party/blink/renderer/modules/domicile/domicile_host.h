@@ -970,6 +970,7 @@ class MODULES_EXPORT DomicileHost final
   // See platform/sdk/core/README.md.
   void ReportGeometry();
   void ReportDesktopSize();
+  void TellFramesAreSynced();
   // Asks the compositor `file_search_query_`.
   void SearchForFiles();
   // Re-arms `density_query_` at the new ratio: a `(resolution: Ndppx)` query
@@ -1085,6 +1086,8 @@ class MODULES_EXPORT DomicileHost final
   domicile::Renewals compositor_;
   base::CallbackListSubscription density_held_;
   base::CallbackListSubscription desktop_size_held_;
+  // Held once the page has said it renders `<app frame>`.
+  base::CallbackListSubscription synced_frames_held_;
   // Held until the search is answered.
   base::CallbackListSubscription file_search_held_;
   // The desk's state, which its attributes read: what the compositor -- or,

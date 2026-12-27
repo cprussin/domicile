@@ -124,6 +124,9 @@ class COMPONENT_EXPORT(DESK_INPUT_METHOD) DeskInputMethod {
   // stands goes to a channel that becomes the first.
   ChannelId AddChannel(FieldSent field, KeySent key);
   void RemoveChannel(ChannelId channel);
+  // The field as it stands, for a channel whose compositor is new. Unset
+  // before the first, and for a channel that does not send.
+  std::optional<DeskTextField> FieldSentBy(ChannelId channel);
 
   // From a compositor. A channel that loses its compositor says
   // `SetComposing(false)`, so keys are not sent to an input method that is

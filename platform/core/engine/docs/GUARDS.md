@@ -108,6 +108,7 @@ Under `under-wayland.sh` unless marked headless.
 | `guard-media-services-at-rest.sh` | no audio or video capture service runs until something lists or uses media devices (patch 0244). Control: the shell lists them, which starts the audio service. Headless |
 | `guard-held-moments.sh` | a `focusrequested` sent before the shell listens reaches its first listener, once. Headless |
 | `guard-asks-promise.sh` | `searchFiles()` resolves with its answer, and a newer search rejects the older with an `AbortError`. Headless |
+| `guard-next-compositor-is-told.sh` | when the compositor restarts, the engine tells the next one the desktop's size and density, that the page syncs frames, and the file search it never answered, with the page saying none of it again. Headless |
 | `guard-shortcut-chords.sh` | a chord grabbed by name is resolved against the compositor's keyboard, taken from the page and released by name, and given back once every grab is ungrabbed; a bad or untypable chord throws. Headless |
 | `guard-desktop-geometry.sh` | the engine reports desktop size and density to the compositor without the page's help, and the page has the whole window (patch 0095). Headless |
 | `guard-shortcuts-inhibitor.sh` | a nested engine sends `inhibit_shortcuts` to the host (patch 0038) |

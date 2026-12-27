@@ -750,8 +750,13 @@ void DomicileHost::focusChrome(ScriptState*, ExceptionState& exception_state) {
 
 void DomicileHost::syncFrames(ScriptState*, ExceptionState& exception_state) {
   if (Ready(exception_state)) {
-    channel_->SyncFrames();
+    synced_frames_held_ = compositor_.Hold(BindRepeating(
+        &DomicileHost::TellFramesAreSynced, WrapWeakPersistent(this)));
   }
+}
+
+void DomicileHost::TellFramesAreSynced() {
+  channel_->SyncFrames();
 }
 
 void DomicileHost::warpPointer(

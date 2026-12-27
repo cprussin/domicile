@@ -192,8 +192,9 @@ two frame sinks, so the page needs a new token for it.
   `compositorreplaced`, and the new compositor's state follows.
 - What the engine holds with a service that restarts is a hold in `Renewals`
   (`components/domicile/common/renewals.h`). It runs when it is made and with
-  each new service: the page's size, density and unanswered file search in
-  `DomicileHost`, the pointer's image in the control channel.
+  each new service: the page's size, density, `syncFrames()` and unanswered
+  file search in `DomicileHost`, the pointer's image and the focused text field
+  in the control channel.
   `BusServiceRenewals` is the same for a D-Bus name, told by its owner's
   changes: the notification bridge closes a server's notifications as it goes,
   and a screen wake lock is taken again from the next screen saver. The lock's

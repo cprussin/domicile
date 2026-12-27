@@ -202,6 +202,14 @@ base::DictValue DeskCursorMessage(const ui::DeskCursorImage& image) {
   return wire::WriteLine(line);
 }
 
+// Whether `line` is one of what TellTheCursor and TellTheTextField say.
+bool IsHeldWithTheCompositor(std::string_view line) {
+  const std::optional<base::DictValue> message =
+      base::JSONReader::ReadDict(line, base::JSON_PARSE_RFC);
+  const std::string* type = message ? message->FindString("type") : nullptr;
+  return type && (*type == "desk_cursor" || *type == "text_input");
+}
+
 ui::NativeGestureKind GestureKindFromMojo(mojom::GestureKind kind) {
   switch (kind) {
     case mojom::GestureKind::kSwipe:
@@ -412,6 +420,8 @@ ControlChannel::ControlChannel(
           weak_factory_.GetWeakPtr())));
   cursor_held_ = compositor_.Hold(base::BindRepeating(
       &ControlChannel::TellTheCursor, base::Unretained(this)));
+  text_field_held_ = compositor_.Hold(base::BindRepeating(
+      &ControlChannel::TellTheTextField, base::Unretained(this)));
   give_up_at_ = base::TimeTicks::Now() + kReachFor;
   Connect();
   // What the owner sent while the page reloaded.
@@ -510,8 +520,10 @@ void ControlChannel::OnHungUp() {
   // compositor must not answer either.
   // Everything else the page said still goes: a line about a window the next
   // compositor never had is one it ignores.
+  // Nor may it hear the pointer or the field as they were: OnConnect tells it
+  // both as they are, before this queue.
   std::erase_if(pending_, [](const std::string& line) {
-    return IsAskedOfOneCompositor(line);
+    return IsAskedOfOneCompositor(line) || IsHeldWithTheCompositor(line);
   });
 
   for (const std::string& line : calls_.EndAll()) {
@@ -1416,6 +1428,13 @@ void ControlChannel::TellTheCursor() {
 void ControlChannel::SendTextField(const ui::DeskTextField& field) {
   if (connected_) {
     SendMessage(TextInputMessage(field));
+  }
+}
+
+void ControlChannel::TellTheTextField() {
+  if (const std::optional<ui::DeskTextField> field =
+          ui::DeskInputMethod::Get().FieldSentBy(input_method_)) {
+    pending_.push_back(Line(TextInputMessage(*field)));
   }
 }
 

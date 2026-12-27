@@ -177,9 +177,10 @@ compositor names, and the page embeds that id in the same render as the move.
   a sink's newest surface is not marked, so an unembedded frame lives until a
   newer one activates.
 - **Opt-in:** `ChromeMessage::SyncFrames` (`domicile.windows.syncFrames()`), reset by
-  the page's next `hello`. The compositor syncs only while every connected
-  chrome has asked (`ChromeHub::syncs_frames`) and the engine has
-  `domicile_surface_sync`. Unsynced commits go up at the newest frame.
+  the page's next `hello`. The engine says it again to a new compositor. The
+  compositor syncs only while every connected chrome has asked
+  (`ChromeHub::syncs_frames`) and the engine has `domicile_surface_sync`.
+  Unsynced commits go up at the newest frame.
 - **A page that ignores frames:** an `<app>` with no `frame` attribute embeds
   the newest frame the control channel named for it (`domicile::KnownFrames`,
   fed by `AppAppeared.frame` and `PopupPlaced.frames`).

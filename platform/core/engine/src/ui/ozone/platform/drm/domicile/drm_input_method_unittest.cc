@@ -404,6 +404,23 @@ TEST_F(DeskInputMethodTest, AChannelHearsFieldsInTheOrderTheyWereSet) {
   EXPECT_EQ(heard, (std::vector<uint32_t>{1, 2}));
 }
 
+TEST_F(DeskInputMethodTest, OnlyTheChannelThatSendsIsGivenTheField) {
+  const DeskInputMethod::ChannelId first =
+      desk_.AddChannel(base::DoNothing(), base::DoNothing());
+  const DeskInputMethod::ChannelId second =
+      desk_.AddChannel(base::DoNothing(), base::DoNothing());
+  EXPECT_FALSE(desk_.FieldSentBy(first));
+  DeskTextField field;
+  field.enabled = true;
+  desk_.SendField(field);
+
+  EXPECT_EQ(desk_.FieldSentBy(first), field);
+  EXPECT_FALSE(desk_.FieldSentBy(second));
+
+  desk_.RemoveChannel(first);
+  EXPECT_EQ(desk_.FieldSentBy(second), field);
+}
+
 TEST_F(DeskInputMethodTest, NoChannelTakesNoKey) {
   EXPECT_FALSE(desk_.SendKey(kEvdevA, true));
 }

@@ -43,9 +43,11 @@
 #include "mojo/public/cpp/bindings/remote.h"
 #include "net/base/net_errors.h"
 #include "net/socket/unix_domain_server_socket_posix.h"
+#include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "ui/base/cursor/domicile/desk_cursor_image.h"
 #include "ui/base/cursor/domicile/desk_cursor_theme.h"
+#include "ui/base/ime/domicile/desk_input_method.h"
 #include "ui/events/event.h"
 #include "ui/events/event_constants.h"
 #include "ui/events/keycodes/dom/dom_code.h"
@@ -1518,6 +1520,56 @@ TEST_F(ControlChannelTest, ThePointerOnScreenReachesTheCompositor) {
   EXPECT_EQ(Heard(), R"({"type":"desk_cursor"})");
 
   ui::DeskCursorImageSource::Get().ResetForTesting();
+}
+
+// A field focused before the compositor came is one its input method composes
+// in, so each compositor hears it as it is.
+TEST_F(ControlChannelTest, TheFocusedFieldReachesTheNextCompositor) {
+  control_->SetClient(client_.BindRemote());
+  control_.FlushForTesting();
+  EXPECT_EQ(Heard(), kHello);
+  ui::DeskTextField field;
+  field.enabled = true;
+  ui::DeskInputMethod::Get().SendField(field);
+  const std::string focused = Heard();
+  EXPECT_THAT(focused, testing::HasSubstr(R"("type":"text_input")"));
+
+  compositor_.HangUp();
+  compositor_.Accept(server_);
+
+  EXPECT_EQ(Heard(), kHello);
+  EXPECT_EQ(Heard(), focused);
+
+  ui::DeskInputMethod::Get().ResetForTesting();
+}
+
+// The compositor hung up with its socket full, so the field it had yet to hear
+// was still queued.
+TEST_F(ControlChannelTest, TheNextCompositorNeverHearsTheFieldAsItWas) {
+  control_->SetClient(client_.BindRemote());
+  control_.FlushForTesting();
+  EXPECT_EQ(Heard(), kHello);
+  const std::string more_than_the_socket_holds(1 << 20, 'x');
+  control_->Spawn({more_than_the_socket_holds}, "");
+  control_.FlushForTesting();
+  ui::DeskTextField field;
+  field.enabled = true;
+  ui::DeskInputMethod::Get().SendField(field);
+  base::RunLoop().RunUntilIdle();
+
+  compositor_.HangUp();
+  field.enabled = false;
+  ui::DeskInputMethod::Get().SendField(field);
+  compositor_.Accept(server_);
+  control_->FocusChrome(0);
+  control_.FlushForTesting();
+
+  EXPECT_EQ(Heard(), kHello);
+  EXPECT_THAT(Heard(), testing::HasSubstr("text_input"));
+  EXPECT_THAT(Heard(), testing::HasSubstr("spawn"));
+  EXPECT_EQ(Heard(), R"({"type":"focus_chrome"})");
+
+  ui::DeskInputMethod::Get().ResetForTesting();
 }
 
 // What the page says while there is no compositor can lean on what each one is

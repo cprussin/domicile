@@ -215,6 +215,7 @@ TOGETHER=(
   guard-webview-app-window
   guard-windows-state
   guard-asks-promise
+  guard-next-compositor-is-told
   guard-electron-window-open
   guard-electron-node
   guard-electron-message-box
@@ -321,6 +322,7 @@ ONCE=(
   guard-held-moments
   guard-hidden-elements
   guard-mobile-user-agent
+  guard-next-compositor-is-told
   guard-notification-server-restart
   guard-pdf-scaled-text
   guard-pdf-after-hiding

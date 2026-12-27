@@ -32,7 +32,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # DeskGeometry 40, DomicileDisplayRegions 28, DomicileDeskTargeter 4,
 # PlaceholderStage 3, SystemCall 10, PortalRequest 5, FileChoice 17,
 # DisplayCapture 12, CapturedFourcc 1, DisplayCaptureTarget 4, HeldChords 6,
-# ForwardedKeys 5, SitePermissions 10, ControlChannel 77, DeviceChoices 10,
+# ForwardedKeys 5, SitePermissions 10, ControlChannel 79, DeviceChoices 10,
 # SurfaceFrames 11, SurfaceHolds 8, SinkRemakes 3, GuestDialogs 8,
 # SurfaceSubmits 5, SurfaceBacklog 7, PrivatePages 3, ShellOrigin 6,
 # AppRoots 4, AppChannel 6, AppDocument 3, WebViewUrl 12, ShellFetch 22,
@@ -86,6 +86,8 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # Renewals 7, BusServiceRenewals 4,
 # PowerSaveBlockerRenewals 9.
 #
+# 2292, and it was 2290 — the focused field told to the next compositor is two
+# ControlChannel cases. Before that
 # 2290, and it was 2273 — a screen wake lock taken again from the next screen
 # saver is the PowerSaveBlockerRenewals suite and a LostBus case. The other 7
 # are the ones the floor had not taken in since 1779. Before that
@@ -566,7 +568,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=2290
+FLOOR=2292
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.

@@ -92,7 +92,7 @@ SUITES=(
   DrmPageFlipTimeoutTest:12
   DrmDamageClipsTest:5
   DrmInputMethodTest:16
-  DeskInputMethodTest:5
+  DeskInputMethodTest:6
 )
 
 cd "$ENGINE_OUT"

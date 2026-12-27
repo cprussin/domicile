@@ -533,8 +533,11 @@ class ControlChannel : public mojom::ControlChannel {
   void TellTheCursor();
   // The focused field changed, or a key goes to the input method first; see
   // ui::DeskInputMethod. Sent by the one channel it picked. Dropped while no
-  // compositor is connected: with none there is no input method either.
+  // compositor is connected: with none there is no input method either, and
+  // TellTheTextField() tells the next one.
   void SendTextField(const ui::DeskTextField& field);
+  // Queues the focused field as it is, if this is the channel that sends it.
+  void TellTheTextField();
   void SendKeyForInputMethod(uint32_t evdev_code, bool pressed);
 
   void ReadLoop();
@@ -620,6 +623,7 @@ class ControlChannel : public mojom::ControlChannel {
   // line; OnConnect sends them.
   Renewals compositor_;
   base::CallbackListSubscription cursor_held_;
+  base::CallbackListSubscription text_field_held_;
 
   // What OnHungUp ends: the compositor's windows the page has heard of, and
   // the page's system calls.

@@ -59,7 +59,8 @@ input method ──────────┤ input-method-v2  ◀──relay�
 - **Every page's channel hears it, and the first serial wins.** The shell and
   each app page have a control channel, and all of them hear every
   `HostMessage`. The engine keeps one desk input method per process, sends on
-  its first channel, and drops a serial it already applied.
+  its first channel, and drops a serial it already applied. That channel sends
+  the field as it is to each new compositor.
 - **The lock drops text rather than moving focus.** A native window keeps the
   seat's focus while the lock page takes keys, as before. Releases from a
   virtual keyboard still pass, so a key pressed before the lock comes up.

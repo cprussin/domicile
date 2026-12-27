@@ -54,6 +54,14 @@ void DeskInputMethod::RemoveChannel(ChannelId channel) {
   }
 }
 
+std::optional<DeskTextField> DeskInputMethod::FieldSentBy(ChannelId channel) {
+  base::AutoLock hold(lock_);
+  if (channels_.empty() || channels_.front().id != channel) {
+    return std::nullopt;
+  }
+  return field_;
+}
+
 void DeskInputMethod::SetComposing(bool composing) {
   base::RepeatingCallback<void(bool)> tell;
   {
