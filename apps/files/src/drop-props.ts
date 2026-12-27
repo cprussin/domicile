@@ -37,15 +37,8 @@ export type Dropped = ReturnType<(typeof Dropped)[keyof typeof Dropped]>;
 export const dropProps = (
   onDrop: (dropped: Dropped) => void,
   contents = true,
-) => ({
-  onDragLeave: ({ currentTarget, relatedTarget }: DragEvent<HTMLElement>) => {
-    if (
-      !(relatedTarget instanceof Node && currentTarget.contains(relatedTarget))
-    ) {
-      delete currentTarget.dataset.dropping;
-    }
-  },
-  onDragOver: (event: DragEvent<HTMLElement>) => {
+) => {
+  const onDragOver = (event: DragEvent<HTMLElement>) => {
     const { ctrlKey, currentTarget, dataTransfer } = event;
     const held = carries(dataTransfer);
     if (held || (contents && dataTransfer.types.includes(CONTENTS))) {
@@ -61,17 +54,31 @@ export const dropProps = (
       }
       currentTarget.dataset.dropping = "";
     }
-  },
-  onDrop: (event: DragEvent<HTMLElement>) => {
-    delete event.currentTarget.dataset.dropping;
-    const dropped = droppedIn(event, contents);
-    if (dropped !== undefined) {
-      event.preventDefault();
-      event.stopPropagation();
-      onDrop(dropped);
-    }
-  },
-});
+  };
+  return {
+    // A drag let go of as soon as it gets here has no move over this.
+    onDragEnter: onDragOver,
+    onDragLeave: ({ currentTarget, relatedTarget }: DragEvent<HTMLElement>) => {
+      if (
+        !(
+          relatedTarget instanceof Node && currentTarget.contains(relatedTarget)
+        )
+      ) {
+        delete currentTarget.dataset.dropping;
+      }
+    },
+    onDragOver,
+    onDrop: (event: DragEvent<HTMLElement>) => {
+      delete event.currentTarget.dataset.dropping;
+      const dropped = droppedIn(event, contents);
+      if (dropped !== undefined) {
+        event.preventDefault();
+        event.stopPropagation();
+        onDrop(dropped);
+      }
+    },
+  };
+};
 
 /** The type a drag has that holds files themselves. */
 const CONTENTS = "Files";

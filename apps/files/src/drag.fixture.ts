@@ -43,8 +43,9 @@ export const dragThrough = (over: readonly Element[]) => {
 /** Drops `files` from another app on `to`, and says whether it took them. */
 export const dropFiles = (to: Element, files: readonly File[]): boolean => {
   const dataTransfer = { ...dragData(), files, types: ["Files"] };
-  fireEvent.dragOver(to, { dataTransfer });
-  const takes = to.hasAttribute("data-dropping");
+  // Let go of as soon as it gets there, a drag has no `dragover`.
+  const takes = !fireEvent.dragEnter(to, { dataTransfer });
+  expect(to.hasAttribute("data-dropping")).toBe(takes);
   fireEvent.drop(to, { dataTransfer });
   expect(to.hasAttribute("data-dropping")).toBe(false);
   return takes;
@@ -76,7 +77,7 @@ export const dropFromAnotherApp = (
 export const dragPin = (from: Element, to: Element) => {
   const dataTransfer = dragData();
   fireEvent.dragStart(from, { dataTransfer });
-  fireEvent.dragOver(to, { dataTransfer });
+  expect(fireEvent.dragEnter(to, { dataTransfer })).toBe(false);
   expect(to.closest("[data-moving]")).not.toBeNull();
   fireEvent.drop(to, { dataTransfer });
   expect(to.closest("[data-moving]")).toBeNull();

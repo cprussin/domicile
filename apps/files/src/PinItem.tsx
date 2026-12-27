@@ -1,6 +1,6 @@
 import type { Point } from "@domicile-desktop/sdk-component-library/ContextMenu";
 import { ContextMenu } from "@domicile-desktop/sdk-component-library/ContextMenu";
-import type { ReactNode } from "react";
+import type { DragEvent, ReactNode } from "react";
 import { useState } from "react";
 
 import { css } from "../styled-system/css";
@@ -48,6 +48,13 @@ export const PinItem = ({
       act.onMove(path, target);
     }
   };
+  const onDragOver = (event: DragEvent) => {
+    // Files dragged here go in the folder instead.
+    if (dragged !== undefined) {
+      event.preventDefault();
+      setOver(true);
+    }
+  };
   return (
     <>
       {/* biome-ignore lint/a11y/noNoninteractiveElementInteractions lint/a11y/noStaticElementInteractions: the button in it is what the keyboard reaches, and the menu moves it too */}
@@ -62,16 +69,11 @@ export const PinItem = ({
         onDragEnd={() => {
           onDragged(undefined);
         }}
+        onDragEnter={onDragOver}
         onDragLeave={() => {
           setOver(false);
         }}
-        onDragOver={(event) => {
-          // Files dragged here go in the folder instead.
-          if (dragged !== undefined) {
-            event.preventDefault();
-            setOver(true);
-          }
-        }}
+        onDragOver={onDragOver}
         onDragStart={({ dataTransfer }) => {
           dataTransfer.effectAllowed = "move";
           dataTransfer.setData(TYPE, path);
