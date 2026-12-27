@@ -148,6 +148,11 @@ own type stripping runs the host's sources as they are.
   bindings, and @electron/remote's server is told that an accessor lockdown
   made is the method it gives. Without that a page asks for a constructor's
   constructor forever.
+- VS Code's worker-thread `module.register` interceptor for ESM `vscode`
+  imports runs synchronously through `module.registerHooks` on the main thread.
+  Node 26 links `import()` synchronously on the main thread, so a loader worker
+  that round-trips back to the main thread over a `MessageChannel` deadlocks on
+  `Atomics.wait`.
 - The app shares the host's intrinsics as lockdown froze them. What apps need
   changed there is open, by a patch to SES
   ([`patches/ses@2.3.0.patch`](../../patches/ses@2.3.0.patch)) or by

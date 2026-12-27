@@ -4,6 +4,12 @@ What's new for shells and apps built on Domicile, in each release. What's new
 in the manganese desktop is in
 [manganese's release notes](use/RELEASE-NOTES.md).
 
+## 1.4.1
+
+_Unreleased_
+
+- VS Code-based Electron apps whose extension host resolves `vscode` with `module.register` run that interceptor synchronously via `module.registerHooks`, avoiding a Node 26 `import()` deadlock. [Electron apps](architecture/ELECTRON-APPS.md)
+
 ## 1.4.0
 
 _December 28, 2026_

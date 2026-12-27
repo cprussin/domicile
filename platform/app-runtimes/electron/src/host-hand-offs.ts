@@ -127,6 +127,65 @@ const readingLockdown = (source: string) =>
     },
   );
 
+/** What only a module that carries VS Code's ESM `vscode` interceptor says. */
+const VSCODE_ESM = "_VSCODE_IMPORT_VSCODE_API";
+
+/**
+ * VS Code's `module.register` call for its ESM `vscode` loader, as compiled
+ * or minified. Node 26 links `import()` synchronously on the main thread, so a
+ * `module.register` worker that round-trips back to the main thread over a
+ * `MessageChannel` deadlocks on `Atomics.wait`.
+ */
+const VSCODE_ESM_REGISTER =
+  /(?<mod>[\w$]+)\.register\(\s*[\w$]+\._createDataUri\(\s*[\w$]+\._loaderScript\s*\)\s*,\s*\{\s*parentURL\s*:\s*import\.meta\.url\s*,\s*data\s*:\s*\{\s*port\s*:\s*(?<port>[\w$]+)\s*,?\s*\}\s*,\s*transferList\s*:\s*\[\s*\k<port>\s*,?\s*\]\s*,?\s*\}\s*,?\s*\)/g;
+
+/** Synchronous pair standing in for the interceptor's `MessageChannel`. */
+const SYNC_CHANNEL =
+  '(()=>{let r,d;const p1={close(){d?.();d=void 0},onmessage:null,postMessage(v){r=v}},p2={close(){p1.close()},_domicileRegister(m){const h=m.registerHooks({resolve(specifier,context,next){if(specifier!=="vscode"||!context.parentURL)return next(specifier,context);r=void 0;p1.onmessage?.({data:{id:0,url:context.parentURL}});if(r===void 0)throw new Error("vscode ESM interceptor did not answer");return{shortCircuit:true,url:r.url}}});d=h.deregister.bind(h)}};return{port1:p1,port2:p2}})()';
+
+/**
+ * Replaces VS Code's worker-thread `module.register` `vscode` interceptor with
+ * a synchronous `module.registerHooks` resolver on the main thread.
+ */
+const syncVscodeEsmLoader = (source: string): string => {
+  const ports = new Set<string>();
+  const registered = source.replaceAll(
+    VSCODE_ESM_REGISTER,
+    (_match, mod: string, port: string) => {
+      ports.add(port);
+      return `${port}._domicileRegister(${mod})`;
+    },
+  );
+  if (ports.size === 0) {
+    return source;
+  } else {
+    return [...ports].reduce((text, port) => {
+      const escaped = port.replaceAll("$", "\\$");
+      const binding =
+        port === "port2" ? "(?:\\s*:\\s*port2)?" : `\\s*:\\s*${escaped}`;
+      const channel = new RegExp(
+        `(\\{[^{}]*\\bport2${binding}\\b[^{}]*\\}\\s*=\\s*)new MessageChannel(?:\\(\\s*\\))?`,
+        "g",
+      );
+      return text.replaceAll(channel, `$1${SYNC_CHANNEL}`);
+    }, registered);
+  }
+};
+
+/** Applies host compatibility rewrites to a non-JSON app module. */
+const adaptLoadedSource = (source: Buffer): string | undefined => {
+  const hasRemote = source.includes(REMOTE);
+  const hasVscodeEsm = source.includes(VSCODE_ESM);
+  if (!hasRemote && !hasVscodeEsm) {
+    return undefined;
+  } else {
+    const withRemote = hasRemote
+      ? readingLockdown(source.toString())
+      : source.toString();
+    return hasVscodeEsm ? syncVscodeEsmLoader(withRemote) : withRemote;
+  }
+};
+
 /** A loaded module's source as bytes, copied only when it is text. */
 const bytesOf = (source: string | ArrayBuffer | NodeJS.TypedArray) => {
   if (typeof source === "string") {
@@ -220,11 +279,11 @@ export const serveModules = (
       const builtin = builtinOf(name);
       if (match === null || !(served.has(name) || builtin !== undefined)) {
         const loaded = next(url, context);
-        const source = bytesOf(loaded.source ?? "");
-        // Searched as bytes, since most modules are none of this.
-        return loaded.format !== "json" && source.includes(REMOTE)
-          ? { ...loaded, source: readingLockdown(source.toString()) }
-          : loaded;
+        const adapted =
+          loaded.format === "json"
+            ? undefined
+            : adaptLoadedSource(bytesOf(loaded.source ?? ""));
+        return adapted === undefined ? loaded : { ...loaded, source: adapted };
       }
       const format = match[1];
       if (builtin !== undefined && url === builtin.url) {
