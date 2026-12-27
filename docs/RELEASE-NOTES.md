@@ -4,6 +4,12 @@ What's new for shells and apps built on Domicile, in each release. What's new
 in the manganese desktop is in
 [manganese's release notes](use/RELEASE-NOTES.md).
 
+## 1.4.1
+
+_Unreleased_
+
+- Electron subframes passed to `frame-created` are now `EventEmitter` instances like `WebFrameMain`, so listeners such as Vencord's `frame.once("dom-ready", ...)` no longer throw.
+
 ## 1.4.0
 
 _December 28, 2026_
