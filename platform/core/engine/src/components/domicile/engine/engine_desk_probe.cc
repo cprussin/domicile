@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 // Lays a headless desk out on two virtual displays and captures each one, as
-// the compositor would. Used by guard-headless-desk.sh, with a shell painted
-// `--left` for its first 640 pixels and `--right` past them.
+// the compositor would. Used by guard-headless-desk.sh and
+// guard-night-light-over-blur.sh, with a shell painted `--left` for its first
+// 640 pixels and `--right` past them.
 //
 // The left display is 640x480 at 0,0 and the right one 320x240 at 640,0, so
 // each capture's center shows one side of the page.
@@ -15,6 +16,10 @@
 // does: waking must turn the left display `--slept`, and the B key then
 // `--woke`, so the woken page still takes keys.
 //
+// With `--warmed`, it then warms the left display through its color matrix, as
+// a night light on a monitor with no gamma is: the display must turn
+// `--warmed`, give or take rounding.
+//
 // With `--click-at=X,Y` instead, it lays the desk out on one display of
 // `--desk=WxH` (1024x768 unless given), clicks desk point X,Y as the user's
 // own pointer, and with `--key=CODE` presses and releases evdev key CODE, then
@@ -25,7 +30,7 @@
 // Exit status:
 //
 //   0  both displays came on their connectors and show their color
-//   1  a display shows another color, before or after the input
+//   1  a display shows another color, before or after the input or the warmth
 //   2  the displays never came, or a display gave no frame at its size
 //   3  the probe could not run
 
@@ -58,6 +63,7 @@ constexpr char kClickedSwitch[] = "clicked";
 constexpr char kTypedSwitch[] = "typed";
 constexpr char kSleptSwitch[] = "slept";
 constexpr char kWokeSwitch[] = "woke";
+constexpr char kWarmedSwitch[] = "warmed";
 constexpr char kClickAtSwitch[] = "click-at";
 constexpr char kDeskSwitch[] = "desk";
 constexpr char kKeySwitch[] = "key";
@@ -67,6 +73,15 @@ constexpr char kClickWhenSwitch[] = "click-when";
 constexpr uint32_t kBtnLeft = 0x110;
 constexpr uint32_t kKeyA = 30;
 constexpr uint32_t kKeyB = 48;
+
+// The warmth `--warmed` is under, row-major: each channel's gain in linear
+// light.
+constexpr float kWarmth[9] = {1.f, 0.f,   0.f,  //
+                              0.f, 0.55f, 0.f,  //
+                              0.f, 0.f,   0.25f};
+// How far each channel may be from `--warmed`, which goes through two
+// roundings to 8 bits.
+constexpr int kWarmedSlack = 2;
 
 constexpr int kDefaultSeconds = 60;
 constexpr uint32_t kFramesPerSecond = 30;
@@ -82,7 +97,21 @@ struct Wanted {
   int32_t width;
   int32_t height;
   uint32_t color = 0;
+  // How far each channel may be from `color`.
+  int slack = 0;
 };
+
+// Whether each channel of 0xRRGGBB `color` is within `wanted`'s slack.
+bool Shows(int64_t color, const Wanted& wanted) {
+  for (int shift : {16, 8, 0}) {
+    const int off = static_cast<int>((color >> shift) & 0xFF) -
+                    static_cast<int>((wanted.color >> shift) & 0xFF);
+    if (off < -wanted.slack || off > wanted.slack) {
+      return false;
+    }
+  }
+  return true;
+}
 
 // The exit statuses listed above.
 enum class Verdict {
@@ -152,7 +181,7 @@ void OnCaptured(void* user_data,
   seen->matched =
       record->width == static_cast<uint32_t>(seen->capturing->width) &&
       record->height == static_cast<uint32_t>(seen->capturing->height) &&
-      center == seen->capturing->color;
+      Shows(center, *seen->capturing);
 }
 
 void OnCaptureEnded(void* user_data, DomicileCaptureId capture) {
@@ -304,6 +333,16 @@ Verdict SleepAndWake(Seen* seen,
   Type(seen, kKeyB);
   printf("typed B\n");
   left.color = woke;
+  return Capture(seen, left, deadline);
+}
+
+// Warms the left display, which must turn `warmed`.
+Verdict Warm(Seen* seen, uint32_t warmed, base::TimeTicks deadline) {
+  Wanted& left = seen->wanted[0];
+  domicile_displays_set_color_matrix(seen->engine, left.id, kWarmth);
+  printf("warmed display %s\n", left.name.c_str());
+  left.color = warmed;
+  left.slack = kWarmedSlack;
   return Capture(seen, left, deadline);
 }
 
@@ -482,6 +521,8 @@ int main(int argc, char** argv) {
   uint32_t typed = 0;
   uint32_t slept = 0;
   uint32_t woke = 0;
+  const bool warms = command_line.HasSwitch(kWarmedSwitch);
+  uint32_t warmed = 0;
   if (socket.empty() ||
       !base::HexStringToUInt(command_line.GetSwitchValueASCII(kLeftSwitch),
                              &seen.wanted[0].color) ||
@@ -495,16 +536,19 @@ int main(int argc, char** argv) {
                                &clicked) ||
         !base::HexStringToUInt(command_line.GetSwitchValueASCII(kTypedSwitch),
                                &typed))) ||
-      (sleeps &&
-       (!drives ||
-        !base::HexStringToUInt(command_line.GetSwitchValueASCII(kSleptSwitch),
-                               &slept) ||
-        !base::HexStringToUInt(command_line.GetSwitchValueASCII(kWokeSwitch),
-                               &woke)))) {
+      (sleeps && (!drives ||
+                  !base::HexStringToUInt(
+                      command_line.GetSwitchValueASCII(kSleptSwitch), &slept) ||
+                  !base::HexStringToUInt(
+                      command_line.GetSwitchValueASCII(kWokeSwitch), &woke))) ||
+      (warms &&
+       !base::HexStringToUInt(command_line.GetSwitchValueASCII(kWarmedSwitch),
+                              &warmed))) {
     fprintf(stderr, "%s",
             "usage: domicile_desk_probe --domicile-broker-socket=<path> "
             "--left=RRGGBB --right=RRGGBB [--clicked=RRGGBB --typed=RRGGBB "
-            "[--slept=RRGGBB --woke=RRGGBB]] [--for-seconds=60]\n");
+            "[--slept=RRGGBB --woke=RRGGBB]] [--warmed=RRGGBB] "
+            "[--for-seconds=60]\n");
     return static_cast<int>(Verdict::kUnusable);
   }
 
@@ -527,6 +571,9 @@ int main(int argc, char** argv) {
   }
   if (verdict == Verdict::kFound && sleeps) {
     verdict = SleepAndWake(&seen, slept, woke, deadline);
+  }
+  if (verdict == Verdict::kFound && warms) {
+    verdict = Warm(&seen, warmed, deadline);
   }
   domicile_engine_destroy(seen.engine);
   return static_cast<int>(verdict);

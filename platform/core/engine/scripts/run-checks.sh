@@ -58,6 +58,7 @@ FIRST=(
 TOGETHER=(
   guard-webview-discard
   guard-headless-desk
+  guard-night-light-over-blur
   guard-engine-stays-quiet
   guard-shell-hmr
   guard-webview-scale-animation

@@ -10,6 +10,7 @@ building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 - Every Electron app opens the first time you run it, with no need to log in again. [Electron apps](ELECTRON-APPS.md)
 ### Privacy
 - An extension that searches the web can no longer take over the window of an app such as Settings or History.
+- **Night light on DisplayLink and HDR monitors:** the launcher, dialogs and the volume pop-up are as warm as the rest of the screen, not orange.
 - After the desktop falls back to drawing without your graphics card and its browser then restarts, app windows come back instead of staying blank until they draw again.
 ## 1.4.0
 
