@@ -20,6 +20,11 @@
 #   left        with the engine's own result kept, and then with the check
 #               taken away, the page's `certificate_error` asked as ever, and
 #               no page loaded
+#   final       the user's "Continue anyway", which the shell presses on every
+#               page that fails, loads no page the app refused
+#   again       a certificate the app's `certificate-error` listener let
+#               through asked again at the next load, rather than being
+#               remembered
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -111,7 +116,7 @@ rm -f "$ENGINE_LOG"
   --disable-gpu \
   --app="domicile://shell/" \
   --domicile-shell-root="$SCRIPTS" \
-  --domicile-shell-module="guard-app-module.js" \
+  --domicile-shell-module="guard-electron-certificates-module.js" \
   --domicile-control-socket="$CONTROL" \
   --domicile-command-socket="$COMMAND" \
   --domicile-electron-socket="$ELECTRON" \
@@ -128,11 +133,12 @@ sleep 1
 
 # 4. The app: one connection, as `electron-host` holds one. Prints each event
 # it hears, then what it measured.
-python3 - "$ELECTRON" "$FOR_SECONDS" "$CERTS" \
+python3 - "$ELECTRON" "$FOR_SECONDS" "$CERTS" "$ENGINE_LOG" \
   >"$APP_LOG" 2>&1 <<'PY'
 import http.server, json, socket, ssl, sys, threading, time
 
 path, seconds, certs = sys.argv[1], float(sys.argv[2]), sys.argv[3]
+engine_log = sys.argv[4]
 heard = []
 served = []
 
@@ -171,6 +177,8 @@ def send(request):
 
 # What the app answers a certificate with, or None for a step that must not ask.
 result = None
+# Whether the app's certificate-error listener lets a page through.
+allow = False
 
 def hear_until(wanted):
     """Reads events until one matches `wanted` or time runs out, answering
@@ -194,7 +202,7 @@ def hear_until(wanted):
                   "result": -3 if result is None else result})
         elif event["type"] == "certificate_error":
             send({"type": "certificate_answer", "ask": event["ask"],
-                  "allow": False})
+                  "allow": allow})
         if wanted(event):
             return read
     return read + [None]
@@ -210,6 +218,17 @@ def load(name):
                                  e["title"] == "/" + name))
     return read, "/" + name in served
 
+def pressed(name):
+    """Waits until the shell pressed "Continue anyway" on the page `name`."""
+    said = "GUARD pressed url=%s/%s " % (origin, name)
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        with open(engine_log, encoding="utf-8", errors="replace") as log:
+            if said in log.read():
+                return True
+        time.sleep(0.1)
+    return False
+
 def of_type(read, name):
     return [e for e in read if e is not None and e["type"] == name]
 
@@ -224,7 +243,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 reader = connection.makefile("r", encoding="utf-8")
 
@@ -269,28 +288,41 @@ read, was_served = load("taken-away")
 taken = (len(of_type(read, "certificate_check")) == 0 and
          len(of_type(read, "certificate_error")) > 0 and not was_served)
 
+# Loading it anyway would take a moment: its handshake, then its request.
+final = pressed("taken-away")
+time.sleep(2)
+final = final and not {"/refused", "/kept", "/taken-away"} & set(served)
+
+allow = True
+again = True
+for name in ("let-through", "let-through-again"):
+    read, was_served = load(name)
+    again = (again and was_served and
+             len(of_type(read, "certificate_error")) > 0)
+
 print("kept: %s, taken away: %s" % (kept, taken), flush=True)
-print("measured: %d %d %d %d %d" % (
+print("measured: %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
-    asked, accepted, refused, kept and taken), flush=True)
+    asked, accepted, refused, kept and taken, final, again), flush=True)
 server.shutdown()
 PY
 
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (ready asked accepted refused left)"
+echo "  (ready asked accepted refused left final again)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-certificates-guard.sh`
 # runs this block directly. MEASURED is "<ready> <asked> <accepted> <refused>
-# <left>".
+# <left> <final> <again>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1")
+"1 1 1 1 1 1 1")
   PASSED="the engine asked the app about the site's certificate, and the page \
 loaded or not as the app said; without the app's word, the engine's own \
-result stood"
+result stood, and each certificate error asked the app, \
+whose refusal the user can't pass"
   ;;
 "0 "*)
   FAILURE="the Electron socket did not take the app's hello -- \
@@ -317,9 +349,19 @@ REFUSED ITS CERTIFICATE: setting a check must clear what the network \
 remembers (ElectronDesk::CertificateChecksChanged), and a refusal must be \
 the connection's error"
   ;;
-"1 1 1 1 0")
+"1 1 1 1 0 "*)
   FAILURE="the engine's own result didn't stand once the app left it to the \
 engine or took its check away (the app's log says which)"
+  ;;
+"1 1 1 1 1 0 "*)
+  FAILURE="THE USER'S CONTINUE ANYWAY LOADED A PAGE THE APP REFUSED: \
+WebViewGuest::ReportPageFailure must offer no way past an Electron page's \
+certificate, and ProceedPastWarning must take none it didn't offer"
+  ;;
+"1 1 1 1 1 1 0")
+  FAILURE="A CERTIFICATE THE APP LET THROUGH ONCE WAS LET THROUGH AGAIN \
+WITHOUT ASKING, or never loaded: SSLManager must not remember it for an \
+Electron page (DomicileRemembersAllowedCertificates, patch 0434)"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"

@@ -46,6 +46,11 @@ bool AskElectronAboutCertificateError(
     bool is_primary_main_frame_request,
     base::OnceCallback<void(content::CertificateRequestResultType)>& callback);
 
+// Whether `contents` is an Electron app's page, whose app is asked about every
+// certificate error: Chrome remembers one let through, and wouldn't ask again
+// (patch 0434).
+bool IsAskedAboutEachCertificateError(content::WebContents* contents);
+
 // Whether `contents` is an Electron app's page, whose app chooses: then
 // `certificates` and `delegate` are taken, and the request goes on with the
 // one the app chose, or with none. With none to offer it goes on with none

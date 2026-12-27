@@ -793,7 +793,10 @@ the host with no part of the engine's own.
   shell's prompt asks the user, where Electron would cancel). A certificate
   error asks as `certificate_error`, every frame's, with Electron's
   `Certificate` and its issuer's (`certificate_answer`; no listener denies
-  it, as in Electron). A site's request for a client certificate asks as
+  it, as in Electron), at every connection: an answer isn't remembered (patch
+  0434), and the shell can't offer to load the page anyway. A page that
+  `window.open` starts can meet its error before the app is known for it: it
+  is refused without asking. A site's request for a client certificate asks as
   `select_client_certificate`, with the ones the system has
   (`client_certificate_answer` names the one chosen by index; no listener
   takes the first, and none offered goes on with none at once). Each ask is

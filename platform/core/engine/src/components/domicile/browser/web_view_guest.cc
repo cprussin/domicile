@@ -3364,13 +3364,12 @@ void WebViewGuest::ReportPageFailure(GURL url,
   if (net::IsCertificateError(net_error)) {
     failure->kind = Kind::kCertificate;
     // Only Chrome's certificate page may be passed, and only when the error
-    // allows it (patch 0180's overridable()).
+    // allows it (patch 0180's overridable()). Never an Electron app's: the app
+    // answers for its certificates.
     failure->can_proceed =
-        warning &&
-        warning->GetTypeForTesting() ==
-            SSLBlockingPage::kTypeForTesting &&
-        static_cast<SSLBlockingPage*>(warning)
-            ->overridable();
+        !is_app_page() && warning &&
+        warning->GetTypeForTesting() == SSLBlockingPage::kTypeForTesting &&
+        static_cast<SSLBlockingPage*>(warning)->overridable();
   } else if (warning) {
     failure->kind = Kind::kWarning;
     failure->can_proceed = true;
@@ -4704,6 +4703,15 @@ void WebViewGuest::HearSizesWith(SizeHearing hearing) {
 
 void WebViewGuest::ReportToApp(base::WeakPtr<AppPage> page) {
   app_page_ = std::move(page);
+  // A window an Electron app's page opened may have failed before it was known
+  // for the app's, which answers for its certificates.
+  if (is_app_page() && reported_page_failure_ &&
+      reported_page_failure_->kind ==
+          mojom::WebViewPageFailureKind::kCertificate) {
+    mojom::WebViewPageFailurePtr failure = reported_page_failure_.Clone();
+    failure->can_proceed = false;
+    ReportPageFailure(std::move(failure));
+  }
 }
 
 void WebViewGuest::KeepFullFrameRate() {

@@ -56,27 +56,35 @@ says() { # $1 MEASURED, $2 what the sentence must contain
   esac
 }
 
-# MEASURED is "<ready> <asked> <accepted> <refused> <left>".
+# MEASURED is "<ready> <asked> <accepted> <refused> <left> <final> <again>".
 echo "the claim — an app has the last word on its pages' certificates"
-expect "every answer taken is the pass" "pass" "$(verdict "1 1 1 1 1")"
-expect "no hello is a failure" "fail" "$(verdict "0 0 0 0 0")"
+expect "every answer taken is the pass" "pass" "$(verdict "1 1 1 1 1 1 1")"
+expect "no hello is a failure" "fail" "$(verdict "0 0 0 0 0 0 0")"
 expect "and points at the socket's guard" "yes" \
-  "$(says "0 0 0 0 0" "guard-electron-socket.sh")"
-expect "an app never asked is a failure" "fail" "$(verdict "1 0 0 0 0")"
+  "$(says "0 0 0 0 0 0 0" "guard-electron-socket.sh")"
+expect "an app never asked is a failure" "fail" "$(verdict "1 0 0 0 0 0 0")"
 expect "and names what puts the check in front" "yes" \
-  "$(says "1 0 0 0 0" "FrontElectronCertificates")"
+  "$(says "1 0 0 0 0 0 0" "FrontElectronCertificates")"
 expect "an app asked the wrong thing is a failure" "fail" \
-  "$(verdict "1 0 1 1 1")"
+  "$(verdict "1 0 1 1 1 1 1")"
 expect "and names what it was asked" "yes" \
-  "$(says "1 0 1 1 1" "ElectronCertificateCheckAsked")"
+  "$(says "1 0 1 1 1 1 1" "ElectronCertificateCheckAsked")"
 expect "an accepted page that didn't load is a failure" "fail" \
-  "$(verdict "1 1 0 1 1")"
+  "$(verdict "1 1 0 1 1 1 1")"
 expect "a refused page that loaded is a failure" "fail" \
-  "$(verdict "1 1 1 0 1")"
+  "$(verdict "1 1 1 0 1 1 1")"
 expect "and names what forgets the last answer" "yes" \
-  "$(says "1 1 1 0 1" "CertificateChecksChanged")"
+  "$(says "1 1 1 0 1 1 1" "CertificateChecksChanged")"
 expect "the engine's own result not standing is a failure" "fail" \
-  "$(verdict "1 1 1 1 0")"
+  "$(verdict "1 1 1 1 0 1 1")"
+expect "a refused page the user can load anyway is a failure" "fail" \
+  "$(verdict "1 1 1 1 1 0 1")"
+expect "and names what offers it" "yes" \
+  "$(says "1 1 1 1 1 0 1" "ProceedPastWarning")"
+expect "an error let through without asking again is a failure" "fail" \
+  "$(verdict "1 1 1 1 1 1 0")"
+expect "and names what must not remember it" "yes" \
+  "$(says "1 1 1 1 1 1 0" "DomicileRemembersAllowedCertificates")"
 expect "an empty measurement is a failure" "fail" "$(verdict "")"
 
 [ "$FAILED" -eq 0 ] && echo "all ok"

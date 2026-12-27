@@ -1,0 +1,112 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: an Electron app is asked about each certificate
+ error
+
+Chrome remembers a certificate error that was let through and doesn't ask
+again, so an Electron app's `certificate-error` listener had one say for each
+host. Electron keeps no such memory. `SSLManager` now asks a new
+`DomicileRemembersAllowedCertificates` hook, which is false for an Electron
+app's page, before it remembers an answer and before it goes by one.
+
+Verified: not built. This repository cannot build Chromium; the engine
+job builds it on `crux`.
+---
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 2e5e26e..75cc7a2 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -6870,6 +6870,13 @@ void ChromeContentBrowserClient::DomicileWillStartNetwork(
+   domicile::FrontElectronCertificates(context, config, cert_verifier);
+ }
+ 
++bool ChromeContentBrowserClient::DomicileRemembersAllowedCertificates(
++    content::WebContents* web_contents) {
++  // Domicile's engine fork. See
++  // chrome/browser/domicile/domicile_electron_certificates.h.
++  return !domicile::IsAskedAboutEachCertificateError(web_contents);
++}
++
+ void ChromeContentBrowserClient::DomicileWillFetchServiceWorker(
+     content::StoragePartition& storage,
+     network::URLLoaderFactoryBuilder& factory_builder) {
+diff --git a/chrome/browser/chrome_content_browser_client.h b/chrome/browser/chrome_content_browser_client.h
+index 9ef2fd1..bc3fe5c 100644
+--- a/chrome/browser/chrome_content_browser_client.h
++++ b/chrome/browser/chrome_content_browser_client.h
+@@ -724,6 +724,8 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
+       content::BrowserContext& context,
+       const content::StoragePartitionConfig& config,
+       network::mojom::CertVerifierServiceRemoteParams& cert_verifier) override;
++  bool DomicileRemembersAllowedCertificates(
++      content::WebContents* web_contents) override;
+   void DomicileWillFetchServiceWorker(
+       content::StoragePartition& storage,
+       network::URLLoaderFactoryBuilder& factory_builder) override;
+diff --git a/content/browser/ssl/ssl_manager.cc b/content/browser/ssl/ssl_manager.cc
+index 5da2591..9bf48d3 100644
+--- a/content/browser/ssl/ssl_manager.cc
++++ b/content/browser/ssl/ssl_manager.cc
+@@ -296,7 +296,12 @@ void SSLManager::OnCertError(std::unique_ptr<SSLErrorHandler> handler) {
+     // through even if there are certificate errors. Errors on localhost
+     // are unlikely to indicate actual security problems.
+     judgment = SSLHostStateDelegate::ALLOWED;
+-  } else if (ssl_host_state_delegate_) {
++  } else if (ssl_host_state_delegate_ &&
++             // Domicile's engine fork: an Electron app is asked each time.
++             GetContentClient()
++                 ->browser()
++                 ->DomicileRemembersAllowedCertificates(
++                     handler->web_contents())) {
+     judgment = ssl_host_state_delegate_->QueryPolicy(
+         handler->request_url().GetHost(), *handler->ssl_info().cert.get(),
+         handler->cert_error(),
+@@ -371,7 +376,11 @@ void SSLManager::OnCertErrorInternal(std::unique_ptr<SSLErrorHandler> handler) {
+   GetContentClient()->browser()->AllowCertificateError(
+       web_contents, cert_error, ssl_info, request_url,
+       is_primary_main_frame_request, fatal,
+-      base::BindOnce(std::move(callback), true));
++      // Domicile's engine fork: an Electron app is asked each time.
++      base::BindOnce(
++          std::move(callback),
++          GetContentClient()->browser()->DomicileRemembersAllowedCertificates(
++              web_contents)));
+ }
+ 
+ bool SSLManager::UpdateEntry(NavigationEntryImpl* entry,
+diff --git a/content/public/browser/content_browser_client.cc b/content/public/browser/content_browser_client.cc
+index 229d633..30409b9 100644
+--- a/content/public/browser/content_browser_client.cc
++++ b/content/public/browser/content_browser_client.cc
+@@ -1823,6 +1823,11 @@ void ContentBrowserClient::DomicileWillStartNetwork(
+     const StoragePartitionConfig& config,
+     network::mojom::CertVerifierServiceRemoteParams& cert_verifier) {}
+ 
++bool ContentBrowserClient::DomicileRemembersAllowedCertificates(
++    WebContents* web_contents) {
++  return true;
++}
++
+ void ContentBrowserClient::DomicileWillFetchServiceWorker(
+     StoragePartition& storage,
+     network::URLLoaderFactoryBuilder& factory_builder) {}
+diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
+index b7a8f77..a1ce6a9 100644
+--- a/content/public/browser/content_browser_client.h
++++ b/content/public/browser/content_browser_client.h
+@@ -3092,6 +3092,11 @@ class CONTENT_EXPORT ContentBrowserClient {
+       const StoragePartitionConfig& config,
+       network::mojom::CertVerifierServiceRemoteParams& cert_verifier);
+ 
++  // Domicile's engine fork. Whether a certificate error AllowCertificateError
++  // lets `web_contents` go on with is let through again without asking, as
++  // Chrome does. By default, true.
++  virtual bool DomicileRemembersAllowedCertificates(WebContents* web_contents);
++
+   // Domicile's engine fork. The browser is about to fetch a service worker's
+   // script for `storage`, to register the worker or to check it for an update,
+   // through `factory_builder`. WillCreateURLLoaderFactory, called next, has no
+-- 
+2.51.0
+

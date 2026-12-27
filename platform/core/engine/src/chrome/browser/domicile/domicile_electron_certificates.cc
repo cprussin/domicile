@@ -95,6 +95,10 @@ bool AskElectronAboutCertificateError(
   return true;
 }
 
+bool IsAskedAboutEachCertificateError(content::WebContents* contents) {
+  return PageOf(contents).has_value();
+}
+
 bool AskElectronForClientCertificate(
     content::WebContents* contents,
     const net::SSLCertRequestInfo& request,
