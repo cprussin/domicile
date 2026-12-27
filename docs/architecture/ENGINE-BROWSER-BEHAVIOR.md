@@ -67,6 +67,8 @@ Patch `0110`:
   Chrome's controllers still list the devices and grant the one picked.
 - Web Bluetooth's chooser goes the same way. Its scanning prompt, which picks
   no device, is refused.
+- An Electron app's page asks its app, which picks instead
+  ([ELECTRON-APPS.md](ELECTRON-APPS.md)).
 - A page outside any guest gets no device.
 
 ## New windows

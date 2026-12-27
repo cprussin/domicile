@@ -7,6 +7,7 @@ import { createApp } from "./app.ts";
 import { createBrowserWindow } from "./browser-window.ts";
 import { createCertificateChecks } from "./certificate-checks.ts";
 import type { ContextMenuAsked } from "./context-menu.ts";
+import { createDevicePermissions } from "./device-permissions.ts";
 import { createDisplayMedia } from "./display-media.ts";
 import { createIpcMain } from "./ipc-main.ts";
 import { createMenu } from "./menu.ts";
@@ -82,6 +83,7 @@ export const setUp = ({
       frameOf: () => null,
       windowOf: () => undefined,
     }),
+    createDevicePermissions((message) => sent.push(message)),
   );
   // The default session's file: handler, which every test would start with.
   sent.length = 0;

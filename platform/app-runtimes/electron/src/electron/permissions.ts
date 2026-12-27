@@ -49,9 +49,9 @@ export type PermissionRequestHandler = (
 
 /** What Electron hands a permission check handler as its details. */
 export type PermissionCheckDetails = {
-  embeddingOrigin: string;
+  embeddingOrigin?: string;
   isMainFrame: boolean;
-  requestingUrl: string;
+  requestingUrl?: string;
   securityOrigin?: string;
   mediaType?: "audio" | "video";
 };
@@ -277,5 +277,38 @@ export const createPermissions = (
     });
   };
 
-  return { forSession, hear, heardCheck, navigating };
+  /**
+   * What `session`'s check handler says of giving `origin` a device now, true
+   * with no handler, as in Electron. `page` is null where Electron names none;
+   * one it names is what asks, by its URL.
+   */
+  const allowsDevice = (
+    session: string,
+    page: { readonly getURL: () => string } | null,
+    permission: "hid" | "serial" | "usb",
+    origin: string,
+  ) => {
+    const handler = checkHandlers.get(session);
+    if (handler === undefined) {
+      return true;
+    } else if (page === null) {
+      return Boolean(
+        handler(null, permission, origin, {
+          isMainFrame: false,
+          securityOrigin: origin,
+        }),
+      );
+    } else {
+      const url = page.getURL();
+      return Boolean(
+        handler(page, permission, url, {
+          isMainFrame: true,
+          requestingUrl: url,
+          securityOrigin: origin,
+        }),
+      );
+    }
+  };
+
+  return { allowsDevice, forSession, hear, heardCheck, navigating };
 };

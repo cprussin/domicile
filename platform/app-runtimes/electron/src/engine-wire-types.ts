@@ -1061,11 +1061,32 @@ export type ElectronRequest =
       window?: number | undefined;
     }
   | {
+      /** Its ask, from 1. */
+      ask: number;
+      /** The id of the device to give; without it the page gets none. */
+      device?: string | undefined;
+      type: "device_answer";
+    }
+  | {
       /** Its ask, from 1, which its answer names. */
       ask: number;
       /** The index of the one chosen in what the engine offered. Left out for none. */
       certificate?: number | undefined;
       type: "client_certificate_answer";
+    }
+  | {
+      /** Whether the app decides. */
+      handle: boolean;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "device_permission_handler";
+    }
+  | {
+      /** Its ask, from 1. */
+      ask: number;
+      /** Whether the page may use the device. */
+      granted: boolean;
+      type: "device_permission_answer";
     };
 
 /** A frame of a page, by Chromium's ids for it. */

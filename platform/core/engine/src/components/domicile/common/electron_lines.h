@@ -1805,6 +1805,17 @@ struct RequestDisplayMediaAnswer {
                          const RequestDisplayMediaAnswer&) = default;
 };
 
+// The app's answer to a device_request.
+struct RequestDeviceAnswer {
+  // Its ask, from 1.
+  int32_t ask = 0;
+  // The id of the device to give; without it the page gets none.
+  std::optional<std::string> device;
+
+  friend bool operator==(const RequestDeviceAnswer&,
+                         const RequestDeviceAnswer&) = default;
+};
+
 // The app's answer to a select_client_certificate.
 struct RequestClientCertificateAnswer {
   // Its ask, from 1, which its answer names.
@@ -1814,6 +1825,30 @@ struct RequestClientCertificateAnswer {
 
   friend bool operator==(const RequestClientCertificateAnswer&,
                          const RequestClientCertificateAnswer&) = default;
+};
+
+// The session's device permission handler is set, or cleared when `handle` is
+// false: it decides whether a page may use a device, in place of what the app
+// picked before.
+struct RequestDevicePermissionHandler {
+  // Whether the app decides.
+  bool handle = false;
+  // The session, by its Electron partition: "" for the app's own.
+  std::string session;
+
+  friend bool operator==(const RequestDevicePermissionHandler&,
+                         const RequestDevicePermissionHandler&) = default;
+};
+
+// The app's answer to a device_permission_check.
+struct RequestDevicePermissionAnswer {
+  // Its ask, from 1.
+  int32_t ask = 0;
+  // Whether the page may use the device.
+  bool granted = false;
+
+  friend bool operator==(const RequestDevicePermissionAnswer&,
+                         const RequestDevicePermissionAnswer&) = default;
 };
 
 // A line electron-host writes and the engine reads.
@@ -1886,7 +1921,10 @@ using Request = std::variant<RequestHello,
                              RequestCertificateCheckAnswer,
                              RequestDisplayMediaHandler,
                              RequestDisplayMediaAnswer,
-                             RequestClientCertificateAnswer>;
+                             RequestDeviceAnswer,
+                             RequestClientCertificateAnswer,
+                             RequestDevicePermissionHandler,
+                             RequestDevicePermissionAnswer>;
 
 // Each enum's value by its name on the wire.
 std::string_view NameOf(ReferrerPolicy value);
@@ -2127,8 +2165,17 @@ template <>
 inline constexpr std::string_view kTypeOf<RequestDisplayMediaAnswer> =
     "display_media_answer";
 template <>
+inline constexpr std::string_view kTypeOf<RequestDeviceAnswer> =
+    "device_answer";
+template <>
 inline constexpr std::string_view kTypeOf<RequestClientCertificateAnswer> =
     "client_certificate_answer";
+template <>
+inline constexpr std::string_view kTypeOf<RequestDevicePermissionHandler> =
+    "device_permission_handler";
+template <>
+inline constexpr std::string_view kTypeOf<RequestDevicePermissionAnswer> =
+    "device_permission_answer";
 
 }  // namespace domicile::electron_wire
 

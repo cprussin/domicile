@@ -11,6 +11,12 @@ import { Err, Ok } from "@cprussin/option-result";
 import type { z } from "zod";
 import { apart, throwApart } from "./apart.ts";
 import type { IncomingCertificateCheck } from "./electron/certificate-checks.ts";
+import type {
+  IncomingDeviceChange,
+  IncomingDeviceRequest,
+  IncomingDeviceRevoked,
+} from "./electron/device-choosers.ts";
+import type { IncomingDevicePermissionCheck } from "./electron/device-permissions.ts";
 import type { IncomingDisplayMediaRequest } from "./electron/display-media.ts";
 import type {
   IncomingDownloadUpdate,
@@ -143,6 +149,10 @@ export type Engine = {
     /** A certificate a session's check is asked about. */
     certificateCheck: [check: IncomingCertificateCheck];
     displayMediaRequest: [request: IncomingDisplayMediaRequest];
+    deviceRequest: [request: IncomingDeviceRequest];
+    deviceChanged: [change: IncomingDeviceChange];
+    deviceRevoked: [revoked: IncomingDeviceRevoked];
+    devicePermissionCheck: [check: IncomingDevicePermissionCheck];
     /** A change to the service workers of a session the app watches. */
     serviceWorker: [event: ServiceWorkerEvent];
     /** A page's resource hint opened a connection, for its session. */
@@ -249,6 +259,14 @@ export const connectEngine = (
         events.emit("certificateCheck", parsed.data);
       } else if (parsed.data.type === "display_media_request") {
         events.emit("displayMediaRequest", parsed.data);
+      } else if (parsed.data.type === "device_request") {
+        events.emit("deviceRequest", parsed.data);
+      } else if (parsed.data.type === "device_changed") {
+        events.emit("deviceChanged", parsed.data);
+      } else if (parsed.data.type === "device_revoked") {
+        events.emit("deviceRevoked", parsed.data);
+      } else if (parsed.data.type === "device_permission_check") {
+        events.emit("devicePermissionCheck", parsed.data);
       } else if ("window" in parsed.data) {
         events.emit("window", parsed.data);
       } else {

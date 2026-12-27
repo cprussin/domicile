@@ -2,6 +2,8 @@ import { describe, expect, it } from "bun:test";
 import type { CertificateCheckMessage } from "./certificate-checks.ts";
 import { createCertificateChecks } from "./certificate-checks.ts";
 import { siteCookie } from "./cookies.fixture.ts";
+import type { DevicePermissionMessage } from "./device-permissions.ts";
+import { createDevicePermissions } from "./device-permissions.ts";
 import type { DisplayMediaMessage } from "./display-media.ts";
 import { createDisplayMedia } from "./display-media.ts";
 import { NETWORK } from "./network.fixture.ts";
@@ -28,6 +30,7 @@ const setUp = (given?: ReturnType<typeof createSessionCalls>) => {
     | SessionCallMessage
     | PermissionMessage
     | CertificateCheckMessage
+    | DevicePermissionMessage
     | DisplayMediaMessage
   )[] = [];
   const calls =
@@ -60,6 +63,7 @@ const setUp = (given?: ReturnType<typeof createSessionCalls>) => {
       frameOf: () => null,
       windowOf: () => undefined,
     }),
+    createDevicePermissions((m) => sent.push(m)),
   );
   return { calls, created, sent, sessions };
 };
@@ -236,12 +240,26 @@ describe(createSessions, () => {
         frameOf: () => null,
         windowOf: () => undefined,
       }),
+      createDevicePermissions(() => undefined),
     );
 
     sessions.fromPartition("persist:a");
     sessions.fromPartition("persist:a");
 
     expect(seen).toEqual(["", "persist:a"]);
+  });
+
+  it("tells the engine of a session's device permission handler", () => {
+    const { sent, sessions } = setUp();
+    sent.length = 0;
+
+    sessions.fromPartition("persist:a").setDevicePermissionHandler(() => true);
+
+    expect(sent).toContainEqual({
+      handle: true,
+      session: "persist:a",
+      type: "device_permission_handler",
+    });
   });
 
   it("keeps frame preloads it registers, and setPreloads replaces the ones it set", () => {

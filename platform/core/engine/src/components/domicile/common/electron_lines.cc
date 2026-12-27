@@ -288,7 +288,16 @@ bool Read(const base::Value& value,
 bool ReadFields(const base::DictValue& dict,
                 RequestDisplayMediaAnswer& out,
                 Path& at);
+bool ReadFields(const base::DictValue& dict,
+                RequestDeviceAnswer& out,
+                Path& at);
 bool ReadFields(const base::DictValue& dict, RequestClientCertificateAnswer& out, Path& at);
+bool ReadFields(const base::DictValue& dict,
+                RequestDevicePermissionHandler& out,
+                Path& at);
+bool ReadFields(const base::DictValue& dict,
+                RequestDevicePermissionAnswer& out,
+                Path& at);
 bool ReadFields(const base::DictValue& dict, Request& out, Path& at);
 
 template <typename T>
@@ -2120,9 +2129,30 @@ bool ReadFields(const base::DictValue& dict,
          Optional(dict, "window", out.window, at);
 }
 
+bool ReadFields(const base::DictValue& dict,
+                RequestDeviceAnswer& out,
+                Path& at) {
+  return Required(dict, "ask", out.ask, at) &&
+         Optional(dict, "device", out.device, at);
+}
+
 bool ReadFields(const base::DictValue& dict, RequestClientCertificateAnswer& out, Path& at) {
   return Required(dict, "ask", out.ask, at) &&
          Optional(dict, "certificate", out.certificate, at);
+}
+
+bool ReadFields(const base::DictValue& dict,
+                RequestDevicePermissionHandler& out,
+                Path& at) {
+  return Required(dict, "handle", out.handle, at) &&
+         Required(dict, "session", out.session, at);
+}
+
+bool ReadFields(const base::DictValue& dict,
+                RequestDevicePermissionAnswer& out,
+                Path& at) {
+  return Required(dict, "ask", out.ask, at) &&
+         Required(dict, "granted", out.granted, at);
 }
 
 bool ReadFields(const base::DictValue& dict, Request& out, Path& at) {
@@ -2334,8 +2364,17 @@ bool ReadFields(const base::DictValue& dict, Request& out, Path& at) {
   if (*tag == "display_media_answer") {
     return ReadFields(dict, out.emplace<RequestDisplayMediaAnswer>(), at);
   }
+  if (*tag == "device_answer") {
+    return ReadFields(dict, out.emplace<RequestDeviceAnswer>(), at);
+  }
   if (*tag == "client_certificate_answer") {
     return ReadFields(dict, out.emplace<RequestClientCertificateAnswer>(), at);
+  }
+  if (*tag == "device_permission_handler") {
+    return ReadFields(dict, out.emplace<RequestDevicePermissionHandler>(), at);
+  }
+  if (*tag == "device_permission_answer") {
+    return ReadFields(dict, out.emplace<RequestDevicePermissionAnswer>(), at);
   }
   return at.Fail(base::StrCat(
       {"has a `type` of `", *tag, "`, which this engine does not read"}));
@@ -2684,7 +2723,9 @@ bool ReadsRequest(std::string_view type) {
          type == "certificate_answer" || type == "certificate_check_handler" ||
          type == "certificate_check_answer" ||
          type == "display_media_handler" || type == "display_media_answer" ||
-         type == "client_certificate_answer";
+         type == "device_answer" || type == "client_certificate_answer" ||
+         type == "device_permission_handler" ||
+         type == "device_permission_answer";
 }
 
 }  // namespace domicile::electron_wire

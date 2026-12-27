@@ -26,6 +26,8 @@
 #   shares   the app was asked what 127.0.0.1's getDisplayMedia() shares, and
 #            it got the window the app named, then nothing when the app
 #            refused; localhost's never reached the app's display handler
+#   devices  the app was asked which USB, HID and serial device 127.0.0.1
+#            gets, and the page got none, as the app answered
 #
 # Geolocation, as the one kind a page here asks for without a click. No
 # control run: the grant and the denial are each other's control.
@@ -184,6 +186,8 @@ def hear_until(wanted):
                  if event["ask"] == 1 else
                  {"type": "display_media_answer", "ask": event["ask"],
                   "audio": False, "share": "nothing"})
+        if event.get("type") == "device_request":
+            send({"type": "device_answer", "ask": event["ask"]})
         if wanted(event):
             return event
     return None
@@ -194,7 +198,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 reader = connection.makefile("r", encoding="utf-8")
 
@@ -219,26 +223,37 @@ def page_says():
     heard.remove(done)
     return done["title"].split("|")[1:]
 
-def shares(call):
-    """How the page's getDisplayMedia() ended: "live", or an error's name."""
+def runs(call, code):
+    """What `code` gave the page, as after a click."""
     send({"type": "execute_javascript", "window": 1, "call": call,
-          "user_gesture": True,
-          "code": """navigator.mediaDevices.getDisplayMedia({video: true}).then(
-              (stream) => stream.getVideoTracks()[0].readyState,
-              (error) => error.name)"""})
+          "user_gesture": True, "code": code})
     ended = hear_until(lambda e: e.get("type") == "javascript_result" and
                        e.get("call") == call)
     return "" if ended is None else json.dumps(ended.get("result"))
 
+def shares(call):
+    """How the page's getDisplayMedia() ended: "live", or an error's name."""
+    return runs(call, """navigator.mediaDevices.getDisplayMedia({video: true})
+        .then((stream) => stream.getVideoTracks()[0].readyState,
+              (error) => error.name)""")
+
 first, first_notifies, first_capture = page_says()
 first_shares = [shares(1), shares(2)]
+usb = runs(4, """navigator.usb.requestDevice({filters: []}).then(
+    () => "a device", (error) => error.name)""")
+hid = runs(5, """navigator.hid.requestDevice({filters: []}).then(
+    (devices) => devices.length + " devices", (error) => error.name)""")
+serial = runs(6, """navigator.serial.requestPort().then(
+    () => "a port", (error) => error.name)""")
 send({"type": "load_url", "window": 1, "url": other + "/index.html"})
 second, second_notifies, second_capture = page_says()
 second_share = shares(3)
 displays = [e for e in heard if e.get("type") == "display_media_request"]
+devices = [e for e in heard if e.get("type") == "device_request"]
 
 print("captures: %s, %s" % (first_capture, second_capture), flush=True)
 print("shares: %s, %s" % (first_shares, second_share), flush=True)
+print("devices: %s, %s, %s" % (usb, hid, serial), flush=True)
 
 def asked(url, permission="geolocation"):
     return any(e.get("type") == "permission_request" and
@@ -248,7 +263,7 @@ def asked(url, permission="geolocation"):
                e.get("requesting_url") == url + "/"
                for e in heard)
 
-print("measured: %d %d %d %d %d %d %d" % (
+print("measured: %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     asked(origin),
     first not in ("", "error 1"),
@@ -260,7 +275,13 @@ print("measured: %d %d %d %d %d %d %d" % (
     all(e.get("window") == 1 and e.get("security_origin") == origin + "/" and
         e.get("main_frame") and e.get("user_gesture") for e in displays) and
     "live" in first_shares[0] and "NotAllowedError" in first_shares[1] and
-    "NotAllowedError" in second_share),
+    "NotAllowedError" in second_share,
+    [list(e.get("devices", {})) for e in devices] ==
+    [["usb"], ["hid"], ["serial"]] and
+    all(e.get("window") == 1 and e.get("security_origin") == origin + "/"
+        for e in devices) and
+    "NotFoundError" in usb and "0 devices" in hid and
+    "NotFoundError" in serial),
     flush=True)
 server.shutdown()
 PY
@@ -268,19 +289,19 @@ PY
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (ready asked granted denied notifies captures shares)"
+echo "  (ready asked granted denied notifies captures shares devices)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-permissions-guard.sh`
 # runs this block directly. MEASURED is "<ready> <asked> <granted>
-# <denied> <notifies> <captures> <shares>".
+# <denied> <notifies> <captures> <shares> <devices>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1 1")
+"1 1 1 1 1 1 1 1")
   PASSED="the app's permission request handler answered its page's \\
 requests, granting one and denying the other, its pages may notify, and \
-they capture one of its windows, and share with getDisplayMedia(), only as \
-it says"
+they capture one of its windows, share with getDisplayMedia(), and get a \
+device, only as it says"
   ;;
 "0 "*)
   FAILURE="the Electron socket did not take the app's hello -- \\
@@ -312,11 +333,17 @@ not with it (the app's log says how each ended): \
 WebViewGuest::RequestMediaAccessPermission must ask MediaAccess::MayCaptureScreen \
 before any screen capture"
   ;;
-"1 1 1 1 1 1 0")
+"1 1 1 1 1 1 0 "*)
   FAILURE="A PAGE'S getDisplayMedia() DID NOT SHARE WHAT THE APP'S HANDLER SAID \
 (the app's log says how each ended): MediaAccess::MayCaptureScreen must ask \
 ElectronSession::AskDisplayMedia, and WebViewGuest::CaptureScreen must share \
 only what it grants"
+  ;;
+"1 1 1 1 1 1 1 0")
+  FAILURE="THE APP WASN'T ASKED WHICH DEVICE ITS PAGE GETS, or its answer \
+didn't hold (the app's log says how each ended): \
+Chrome's delegates must let an app's page ask (patch 0464), and \
+domicile_device_chooser.cc must ask ElectronSession::AskDevice"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"

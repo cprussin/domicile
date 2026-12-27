@@ -119,6 +119,67 @@ void ElectronSession::AskDisplayMedia(
   app_->send_.Run(ElectronDisplayMediaAsked(request));
 }
 
+void ElectronSession::AskDevice(
+    const std::string& window,
+    electron_wire::EventDeviceRequest request,
+    base::OnceCallback<void(std::optional<std::string>)> answered) {
+  request.ask = app_->next_device_ask_++;
+  request.session = name_;
+  request.window = app_->NumberOf(window);
+  app_->device_asks_.emplace(
+      request.ask, ElectronApp::DeviceAsk{.window = request.window,
+                                          .answered = std::move(answered)});
+  app_->send_.Run(ElectronDeviceAsked(request));
+}
+
+void ElectronSession::TellDevice(const std::string& window,
+                                 electron_wire::EventDeviceChanged change) {
+  change.session = name_;
+  change.window = app_->NumberOf(window);
+  app_->send_.Run(ElectronDeviceChanged(change));
+}
+
+void ElectronSession::TellDeviceRevoked(
+    const std::string& window,
+    electron_wire::EventDeviceRevoked revoked) {
+  revoked.session = name_;
+  revoked.window = app_->NumberOf(window);
+  app_->send_.Run(ElectronDeviceRevoked(revoked));
+}
+
+void ElectronSession::AskDevicePermission(const url::Origin& origin,
+                                          const ElectronDeviceKey& device,
+                                          electron_wire::Devices devices,
+                                          base::OnceClosure answered) {
+  const electron_wire::EventDevicePermissionCheck check{
+      .ask = app_->next_device_permission_ask_++,
+      .devices = std::move(devices),
+      .origin = origin.Serialize(),
+      .session = name_};
+  app_->device_permission_asks_.emplace(
+      check.ask,
+      base::BindOnce(
+          [](base::WeakPtr<ElectronSession> session, const url::Origin& origin,
+             const ElectronDeviceKey& device, base::OnceClosure answered,
+             bool allowed) {
+            if (session) {
+              session->device_picks().Answered(origin, device, allowed);
+            }
+            std::move(answered).Run();
+          },
+          GetWeakPtr(), origin, device, std::move(answered)));
+  app_->send_.Run(ElectronDevicePermissionChecked(check));
+}
+
+void ElectronSession::AfterDevicePermissions(base::OnceClosure next) {
+  if (app_->device_permission_asks_.empty()) {
+    std::move(next).Run();
+    return;
+  }
+  auto& last = app_->device_permission_asks_.rbegin()->second;
+  last = std::move(last).Then(std::move(next));
+}
+
 std::optional<bool> ElectronSession::CheckPermission(
     const std::string& window,
     std::string_view name,
@@ -244,6 +305,14 @@ ElectronApp::~ElectronApp() {
   // Nor does a page share what the app never said it may.
   for (auto& [number, ask] : std::exchange(display_media_asks_, {})) {
     std::move(ask.answered).Run(std::nullopt);
+  }
+  // Nor is a page given a device it never picked.
+  for (auto& [number, ask] : std::exchange(device_asks_, {})) {
+    std::move(ask.answered).Run(std::nullopt);
+  }
+  // Nor may one use a device it never allowed.
+  for (auto& [number, answered] : std::exchange(device_permission_asks_, {})) {
+    std::move(answered).Run(false);
   }
   // What it said of others counts no more: its storage outlives it.
   for (const auto& [name, session] : sessions_) {
@@ -503,6 +572,17 @@ void ElectronApp::AnswerLine(std::string_view line) {
                  std::get_if<electron_wire::RequestDisplayMediaAnswer>(
                      &*request)) {
     AnswerDisplayMedia(*share);
+  } else if (auto* device =
+                 std::get_if<electron_wire::RequestDeviceAnswer>(&*request)) {
+    AnswerDevice(std::move(*device));
+  } else if (const auto* devices =
+                 std::get_if<electron_wire::RequestDevicePermissionHandler>(
+                     &*request)) {
+    HandleDevicePermissions(*devices);
+  } else if (const auto* allowed =
+                 std::get_if<electron_wire::RequestDevicePermissionAnswer>(
+                     &*request)) {
+    AnswerDevicePermission(*allowed);
   } else if (auto* download = std::get_if<ElectronDownloadAnswer>(&*request)) {
     AnswerDownload(std::move(*download));
   } else if (auto* control =
@@ -564,6 +644,9 @@ void ElectronApp::Listed(const std::vector<ListedBrowserWindow>& listing) {
       return entry.second.window == number;
     });
     std::erase_if(display_media_asks_, [number](const auto& entry) {
+      return entry.second.window == number;
+    });
+    std::erase_if(device_asks_, [number](const auto& entry) {
       return entry.second.window == number;
     });
     sign_ins_.Drop(number);
@@ -1561,6 +1644,50 @@ void ElectronApp::AnswerDisplayMedia(
       break;
   }
   std::move(answered).Run(std::move(grant));
+}
+
+void ElectronApp::HandleDevicePermissions(
+    const electron_wire::RequestDevicePermissionHandler& handler) {
+  // Checked as handle_protocol's session is.
+  base::expected<WebViewPartition, std::string> partition =
+      ElectronSessionPartition(hello_->partition, handler.session);
+  if (!partition.has_value()) {
+    send_.Run(ElectronRefused(partition.error()));
+    return;
+  }
+  SessionNamed(handler.session).device_picks_.SetHandled(handler.handle);
+}
+
+void ElectronApp::AnswerDevicePermission(
+    const electron_wire::RequestDevicePermissionAnswer& answer) {
+  auto found = device_permission_asks_.find(answer.ask);
+  if (found == device_permission_asks_.end()) {
+    send_.Run(ElectronRefused(
+        base::StrCat({"no device permission is waiting for answer ",
+                      base::NumberToString(answer.ask)})));
+    return;
+  }
+  base::OnceCallback<void(bool)> answered = std::move(found->second);
+  device_permission_asks_.erase(found);
+  std::move(answered).Run(answer.granted);
+}
+
+void ElectronApp::AnswerDevice(electron_wire::RequestDeviceAnswer answer) {
+  if (answer.ask < 1 || answer.ask >= next_device_ask_) {
+    send_.Run(ElectronRefused(
+        base::StrCat({"no device request is waiting for answer ",
+                      base::NumberToString(answer.ask)})));
+    return;
+  }
+  auto found = device_asks_.find(answer.ask);
+  // The window closed before the app picked.
+  if (found == device_asks_.end()) {
+    return;
+  }
+  base::OnceCallback<void(std::optional<std::string>)> answered =
+      std::move(found->second.answered);
+  device_asks_.erase(found);
+  std::move(answered).Run(std::move(answer.device));
 }
 
 void ElectronApp::HandlePermissionChecks(

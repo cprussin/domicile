@@ -20,6 +20,7 @@
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "components/domicile/browser/browser_window_listing.h"
+#include "components/domicile/browser/electron_devices.h"
 #include "components/domicile/browser/electron_network_calls.h"
 #include "components/domicile/browser/electron_protocol.h"
 #include "components/domicile/browser/electron_sign_ins.h"
@@ -349,6 +350,32 @@ class ElectronSession {
       electron_wire::EventDisplayMediaRequest request,
       base::OnceCallback<void(std::optional<ScreenGrant>)> answered);
 
+  // Asks the app which device `request`, desk window `window`'s page's, gets;
+  // this fills in its ask, session and window. `answered` runs once, with the
+  // id of the one it gives, or none, also when the app goes first. It is
+  // dropped when the window closes first.
+  void AskDevice(const std::string& window,
+                 electron_wire::EventDeviceRequest request,
+                 base::OnceCallback<void(std::optional<std::string>)> answered);
+  // Tells it of a device that came or went meanwhile.
+  void TellDevice(const std::string& window,
+                  electron_wire::EventDeviceChanged change);
+  // Tells it of a device that desk window `window`'s page gave up.
+  void TellDeviceRevoked(const std::string& window,
+                         electron_wire::EventDeviceRevoked revoked);
+  // Asks its device permission handler whether `origin` may use `device`, the
+  // one `devices` is. device_picks() has the answer once `answered` runs, also
+  // when the app goes first.
+  void AskDevicePermission(const url::Origin& origin,
+                           const ElectronDeviceKey& device,
+                           electron_wire::Devices devices,
+                           base::OnceClosure answered);
+  // Runs `next` once all it was asked so far is answered: what needs no asking
+  // keeps its place among what does.
+  void AfterDevicePermissions(base::OnceClosure next);
+  // The devices this session's pages may use.
+  ElectronDevicePicks& device_picks() { return device_picks_; }
+
   // Tells the app's `preconnect` listeners that a page's resource hint
   // opened a connection to `url`.
   void TellPreconnect(const GURL& url, bool allow_credentials);
@@ -375,6 +402,7 @@ class ElectronSession {
   bool handles_permission_checks_ = false;
   bool checks_certificates_ = false;
   bool handles_display_media_ = false;
+  ElectronDevicePicks device_picks_;
   // The check handler's answers, by (requesting, embedding) origin: the
   // permissions it granted.
   using CheckOrigins = std::pair<std::string, std::string>;
@@ -736,6 +764,11 @@ class ElectronApp {
       const electron_wire::RequestDisplayMediaHandler& handler);
   void AnswerDisplayMedia(
       const electron_wire::RequestDisplayMediaAnswer& answer);
+  void AnswerDevice(electron_wire::RequestDeviceAnswer answer);
+  void HandleDevicePermissions(
+      const electron_wire::RequestDevicePermissionHandler& handler);
+  void AnswerDevicePermission(
+      const electron_wire::RequestDevicePermissionAnswer& answer);
   int StartDownloadAsk(
       const std::string& session,
       const std::string& window,
@@ -968,6 +1001,17 @@ class ElectronApp {
   };
   std::map<int, DisplayMediaAsk> display_media_asks_;
   int next_display_media_ask_ = 1;
+  // The pages' device requests waiting on the app's listeners, by ask.
+  struct DeviceAsk {
+    // Nothing when no window of the app's made it.
+    std::optional<ElectronWindow> window;
+    base::OnceCallback<void(std::optional<std::string>)> answered;
+  };
+  std::map<int, DeviceAsk> device_asks_;
+  int next_device_ask_ = 1;
+  // The devices waiting on its device permission handlers, by ask.
+  std::map<int, base::OnceCallback<void(bool allowed)>> device_permission_asks_;
+  int next_device_permission_ask_ = 1;
   base::WeakPtrFactory<ElectronApp> weak_factory_{this};
 };
 

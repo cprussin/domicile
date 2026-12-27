@@ -16,6 +16,11 @@ import type {
   SetCertificateVerifyProc,
 } from "./certificate-checks.ts";
 import type {
+  createDevicePermissions,
+  DevicePermissionHandler,
+  SetDevicePermissionHandler,
+} from "./device-permissions.ts";
+import type {
   createDisplayMedia,
   DisplayMediaRequestHandler,
   SetDisplayMediaRequestHandler,
@@ -119,6 +124,7 @@ export class Session extends EventEmitter {
   readonly #network: Network;
   readonly #permissions: Permissions;
   readonly #setCertificateVerifyProc: SetCertificateVerifyProc;
+  readonly #setDevicePermissionHandler: SetDevicePermissionHandler;
   readonly #setDisplayMediaRequestHandler: SetDisplayMediaRequestHandler;
 
   readonly protocol: Protocol;
@@ -133,6 +139,7 @@ export class Session extends EventEmitter {
     network: Network,
     setCertificateVerifyProc: SetCertificateVerifyProc,
     setDisplayMediaRequestHandler: SetDisplayMediaRequestHandler,
+    setDevicePermissionHandler: SetDevicePermissionHandler,
   ) {
     super();
     this.protocol = protocol;
@@ -151,6 +158,7 @@ export class Session extends EventEmitter {
     this.#network = network;
     this.#permissions = permissions;
     this.#setCertificateVerifyProc = setCertificateVerifyProc;
+    this.#setDevicePermissionHandler = setDevicePermissionHandler;
     this.#setDisplayMediaRequestHandler = setDisplayMediaRequestHandler;
     emulations.set(this, this.#emulation);
     sessionPages.set(this, this.#pages);
@@ -540,11 +548,16 @@ export class Session extends EventEmitter {
     this.#setCertificateVerifyProc(proc);
   }
 
-  // The engine's own checks stand: an app's handlers for devices aren't
-  // asked, so nothing is let through that wouldn't be.
-  setDevicePermissionHandler(_handler: unknown): void {
-    // Nothing to do on Domicile: see above.
+  /**
+   * Asks `handler` whether a page may use a device, in place of what the app
+   * picked before; `null` goes back to that.
+   */
+  setDevicePermissionHandler(handler: DevicePermissionHandler | null): void {
+    this.#setDevicePermissionHandler(handler);
   }
+
+  // The engine's own checks stand: these two handlers aren't asked, so nothing
+  // is let through that wouldn't be.
   setBluetoothPairingHandler(_handler: unknown): void {
     // Nothing to do on Domicile: see above.
   }
@@ -634,7 +647,8 @@ export const sessionPartition = (session: Session) => {
  * whose webRequest listeners are `webRequests`, whose session calls go
  * through `calls`, whose permission handlers are `permissions`, whose
  * certificates the app checks through `certificateChecks` and whose
- * getDisplayMedia() it answers through `displayMedia`. `created` hears
+ * getDisplayMedia() it answers through `displayMedia` and whose devices it
+ * allows through `devicePermissions`. `created` hears
  * each session as it is made, for `app`'s `session-created`.
  */
 export const createSessions = (
@@ -646,6 +660,7 @@ export const createSessions = (
   network: Network,
   certificateChecks: ReturnType<typeof createCertificateChecks>,
   displayMedia: ReturnType<typeof createDisplayMedia>,
+  devicePermissions: ReturnType<typeof createDevicePermissions>,
 ) => {
   const made = new Map<string, Session>();
   /** The engine's dictionaries loaded so far, which every session checks with. */
@@ -662,6 +677,7 @@ export const createSessions = (
         network,
         certificateChecks.forSession(partition),
         displayMedia.forSession(partition),
+        devicePermissions.forSession(partition),
       );
       made.set(partition, session);
       created(session);

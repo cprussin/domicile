@@ -1485,7 +1485,10 @@ using ElectronRequest =
                  electron_wire::RequestCertificateCheckHandler,
                  electron_wire::RequestCertificateCheckAnswer,
                  electron_wire::RequestDisplayMediaHandler,
-                 electron_wire::RequestDisplayMediaAnswer>;
+                 electron_wire::RequestDisplayMediaAnswer,
+                 electron_wire::RequestDeviceAnswer,
+                 electron_wire::RequestDevicePermissionHandler,
+                 electron_wire::RequestDevicePermissionAnswer>;
 
 // Why a line is not a request, and which window or protocol request it was
 // for when it names one, so the app hears of it as that window's and the
@@ -1669,6 +1672,18 @@ std::string ElectronWillPreventUnload(int ask, ElectronWindow window);
 // A page's getDisplayMedia(), which waits for display_media_answer.
 std::string ElectronDisplayMediaAsked(
     const electron_wire::EventDisplayMediaRequest& request);
+// A page's request for a device, which waits for device_answer, and a device
+// that came or went meanwhile.
+std::string ElectronDeviceAsked(
+    const electron_wire::EventDeviceRequest& request);
+std::string ElectronDeviceChanged(
+    const electron_wire::EventDeviceChanged& change);
+// Whether a page may use a device, which waits for device_permission_answer,
+// and a device a page gave up.
+std::string ElectronDevicePermissionChecked(
+    const electron_wire::EventDevicePermissionCheck& check);
+std::string ElectronDeviceRevoked(
+    const electron_wire::EventDeviceRevoked& revoked);
 // Permission request `ask` in session `session`, made by window `window`'s
 // page when it was one; it waits for permission_answer.
 std::string ElectronPermissionRequest(int ask,

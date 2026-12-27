@@ -1313,6 +1313,18 @@ Read Convert(electron_wire::RequestDisplayMediaAnswer line) {
   return line;
 }
 
+Read Convert(electron_wire::RequestDeviceAnswer line) {
+  return line;
+}
+
+Read Convert(electron_wire::RequestDevicePermissionHandler line) {
+  return line;
+}
+
+Read Convert(electron_wire::RequestDevicePermissionAnswer line) {
+  return line;
+}
+
 Read Convert(electron_wire::RequestClientCertificateAnswer line) {
   if (line.ask < 1) {
     return Refuse("\"ask\" must be a whole number from 1");
@@ -1574,6 +1586,26 @@ std::string ElectronWillPreventUnload(int ask, ElectronWindow window) {
 std::string ElectronDisplayMediaAsked(
     const electron_wire::EventDisplayMediaRequest& request) {
   return LineOf(request);
+}
+
+std::string ElectronDeviceAsked(
+    const electron_wire::EventDeviceRequest& request) {
+  return LineOf(request);
+}
+
+std::string ElectronDeviceChanged(
+    const electron_wire::EventDeviceChanged& change) {
+  return LineOf(change);
+}
+
+std::string ElectronDevicePermissionChecked(
+    const electron_wire::EventDevicePermissionCheck& check) {
+  return LineOf(check);
+}
+
+std::string ElectronDeviceRevoked(
+    const electron_wire::EventDeviceRevoked& revoked) {
+  return LineOf(revoked);
 }
 
 std::string ElectronPermissionRequest(

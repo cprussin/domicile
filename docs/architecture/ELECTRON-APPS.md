@@ -804,6 +804,32 @@ over it, in a shadow root too, and in no other page.
   Chrome's (getUserMedia reads it before asking the request handler); only
   device labels ask the check handler. The handler's `requestingUrl` is the
   origin's root, and `isMainFrame` means the two origins match.
+- **Devices**: a page's WebHID, WebUSB or Web Serial request asks the app
+  (`device_request`, answered by `device_answer`), whose
+  `select-hid-device`, `select-usb-device` or `select-serial-port` listener
+  picks. With no listener the page gets none, as in Electron
+  (`src/electron/device-choosers.ts`).
+  - Chrome refuses devices to a guest, as its device permissions are the whole
+    profile's. Patch 0464 lets an app's page ask, and gives it only what its
+    app picked, for that origin in that session, until the app goes: never a
+    device the user gave the same site in a browser window, nor the reverse.
+  - The session's permission check handler can refuse first, as in Electron.
+    Chrome's blocklists still apply.
+  - `device_changed` brings `hid-device-added`, `serial-port-removed` and the
+    rest while a request waits.
+  - As in Electron, a device with a serial number stays picked when it is
+    plugged in again, until the session ends; any other must be picked again.
+    A Bluetooth serial port is known by its path, where Electron takes every
+    one of them for the same.
+  - `setDevicePermissionHandler` (`src/electron/device-permissions.ts`) decides
+    in place of those picks. The engine waits for its answer
+    (`device_permission_check`) before a page lists its devices, opens one or
+    hears that one came (patch 0464). Chrome's blocklists come first.
+  - A page's `forget()` fires the `-revoked` events (`device_revoked`). An
+    open connection outlives it, as in Electron.
+  - Not yet: `setUSBProtectedClassesHandler` isn't asked, so Chrome's protected
+    USB interface classes stay refused. A Bluetooth device is the user's pick,
+    in the shell's chooser.
 - **Downloads** go where the session's `will-download` says. The engine
   marks each download an app's page starts as the app's, so it reaches the
   app after its page closes (Slack downloads from a hidden window it closes at
@@ -906,9 +932,8 @@ over it, in a shadow root too, and in no other page.
 - **Not yet:** extensions (they belong to a Chrome profile, and an
   app's sessions are partitions of the shell's, which holds the user's own:
   one an app loaded would reach the user's browsing, and the user's
-  [don't reach an app's windows](EXTENSIONS.md#electron-apps-windows)), the device choosers'
-  `select-hid-device`, `select-serial-port` and `select-usb-device` (the
-  shell's chooser answers), `file-system-access-restricted`, a utility
+  [don't reach an app's windows](EXTENSIONS.md#electron-apps-windows)),
+  `file-system-access-restricted`, a utility
   process's `login`, `setClientCertRequestPasswordHandler`, a service
   worker's `ServiceWorkerMain` and IPC, `registerLocalAIHandler` and
   `sharedTexture`.
@@ -1181,6 +1206,7 @@ Inspected 2026-11-13: every `.node` file's imports and every window's
 - [ ] `clipboard.write` of several formats at once
 - [x] `desktopCapturer` and `setDisplayMediaRequestHandler`, through the desktop's share picker; engine: a desktop `getUserMedia()` opens it
 - [x] engine and `electron-host`: a page's `getDisplayMedia()` asks its app's display media handler (`guard-electron-permissions.sh`)
+- [x] engine and `electron-host`: a page's HID, USB or serial request asks its app's listener (`guard-electron-permissions.sh`)
 - [x] engine: app menus (`set_menu_bar`), listed with the window, and clicks back to the app (`menu_clicked`)
 - [x] Manganese: app menus as a menu bar under the window's tab; accelerators run their entries; Alt toggles an auto-hidden bar, and Alt with a mnemonic opens a menu
 - [x] `electron-host`: `setApplicationMenu`, `setMenu` and the menu bar's settings reach the engine; clicks come back

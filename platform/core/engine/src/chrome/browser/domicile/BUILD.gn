@@ -411,6 +411,9 @@ source_set("domicile") {
     # 0110).
     "//chrome/browser/ui/dialogs:browser_dialogs",
     "//components/domicile:device_choices",
+    "//components/domicile:electron_devices",
+    "//services/device/public/mojom",
+    "//services/device/public/mojom:usb",
     # Links for applications the shell asks about, in place of Chrome's
     # dialog (patch 0176).
     "//chrome/browser/external_protocol",
@@ -419,6 +422,7 @@ source_set("domicile") {
     # File access, client certificate, Bluetooth pairing and extension prompts
     # the shell asks, in place of Chrome's dialogs (patch 0179).
     "//chrome/browser/bluetooth",
+    "//chrome/browser/hid",
     "//chrome/browser/file_system_access",
     "//chrome/browser/ssl",
     "//components/permissions:permissions_common",

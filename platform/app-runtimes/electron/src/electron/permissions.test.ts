@@ -310,4 +310,49 @@ describe(createPermissions, () => {
       },
     ]);
   });
+
+  it("says at once what the check handler says of a device", () => {
+    const { permissions } = setUp();
+    const asked: unknown[] = [];
+    const page = { getURL: () => "https://a.test/devices?of=1" };
+    const allows = (session: string, webContents: typeof page | null = null) =>
+      permissions.allowsDevice(
+        session,
+        webContents,
+        webContents === null ? "hid" : "serial",
+        "https://a.test/",
+      );
+    let says: unknown = true;
+    expect(allows("persist:a")).toBe(true);
+    permissions
+      .forSession("persist:a")
+      .setPermissionCheckHandler((...question) => {
+        asked.push(question);
+        return says as boolean;
+      });
+
+    expect(allows("persist:a")).toBe(true);
+    // An app's JavaScript may answer nothing, which Electron reads as no.
+    says = undefined;
+    expect(allows("persist:a", page)).toBe(false);
+    expect(allows("persist:b")).toBe(true);
+    expect(asked).toEqual([
+      [
+        null,
+        "hid",
+        "https://a.test/",
+        { isMainFrame: false, securityOrigin: "https://a.test/" },
+      ],
+      [
+        page,
+        "serial",
+        "https://a.test/devices?of=1",
+        {
+          isMainFrame: true,
+          requestingUrl: "https://a.test/devices?of=1",
+          securityOrigin: "https://a.test/",
+        },
+      ],
+    ]);
+  });
 });

@@ -1970,6 +1970,7 @@ source_set("electron_app") {
 
   public_deps = [
     ":browser_window_listing",
+    ":electron_devices",
     ":electron_protocol",
     ":screen_grant",
     "//base",
@@ -1978,6 +1979,27 @@ source_set("electron_app") {
   ]
 
   deps = [ "//net" ]
+}
+
+# The devices an Electron app picks for its pages. Its own target so it is
+# tested without a browser.
+source_set("electron_devices") {
+  sources = [
+    "browser/electron_devices.cc",
+    "browser/electron_devices.h",
+  ]
+
+  public_deps = [
+    ":electron_events",
+    "//base",
+    "//url",
+  ]
+
+  deps = [
+    "//device/bluetooth/public/cpp",
+    "//services/device/public/mojom",
+    "//services/device/public/mojom:usb",
+  ]
 }
 
 # What checks an Electron app's certificates, in front of the engine's own
@@ -3112,6 +3134,7 @@ source_set("unit_tests") {
     "browser/protection_settings_unittest.cc",
     "browser/site_privacy_unittest.cc",
     "browser/device_choices_unittest.cc",
+    "browser/electron_devices_unittest.cc",
     "browser/display_capture_target_unittest.cc",
     "browser/display_capture_unittest.cc",
     "browser/display_list_unittest.cc",
@@ -3298,6 +3321,7 @@ source_set("unit_tests") {
     ":download_list",
     ":electron_app",
     ":electron_cert_verifier",
+    ":electron_devices",
     ":electron_downloads",
     ":electron_input",
     ":electron_line_socket",
@@ -3503,6 +3527,9 @@ source_set("unit_tests") {
     "//components/viz/common/frame_sinks/domicile:unit_tests",
     # When patch 0255's starved frame sinks say so.
     "//components/viz/service/frame_sinks/domicile:unit_tests",
+    "//device/bluetooth/public/cpp",
+    "//services/device/public/mojom",
+    "//services/device/public/mojom:usb",
     # The locale fallback's test reads its strings through ResourceBundle.
     "//ui/base",
   ]

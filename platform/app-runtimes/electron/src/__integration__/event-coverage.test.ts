@@ -39,6 +39,7 @@ const SOURCES: Record<keyof typeof ELECTRON_EVENTS, readonly string[]> = {
   Screen: ["electron/screen.ts"],
   ServiceWorkers: ["electron/service-workers.ts"],
   Session: [
+    "electron/device-choosers.ts",
     "electron/downloads.ts",
     "electron/session.ts",
     "electron/session-calls.ts",

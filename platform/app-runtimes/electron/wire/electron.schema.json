@@ -183,6 +183,34 @@
       "enum": ["unspecified", "no_restriction", "lax", "strict"],
       "type": "string"
     },
+    "Devices": {
+      "description": "Devices of the one kind a page asked for: the kind's list is there, even when it is empty.",
+      "properties": {
+        "hid": {
+          "description": "HID devices.",
+          "items": {
+            "$ref": "#/$defs/HidDevice"
+          },
+          "type": "array"
+        },
+        "serial": {
+          "description": "Serial ports.",
+          "items": {
+            "$ref": "#/$defs/SerialPort"
+          },
+          "type": "array"
+        },
+        "usb": {
+          "description": "USB devices.",
+          "items": {
+            "$ref": "#/$defs/UsbDevice"
+          },
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
     "DnsQueryType": {
       "description": "resolveHost's queryType.",
       "enum": ["A", "AAAA"],
@@ -2482,6 +2510,98 @@
           "type": "object"
         },
         {
+          "description": "A page's request for a device, which waits for the app's device_answer.",
+          "properties": {
+            "ask": {
+              "description": "Its ask, from 1, which its answer names.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "devices": {
+              "$ref": "#/$defs/Devices",
+              "description": "What it may be given now."
+            },
+            "frame": {
+              "$ref": "#/$defs/Frame",
+              "description": "The frame that asked."
+            },
+            "main_frame": {
+              "description": "Whether that is its page's main frame.",
+              "type": "boolean"
+            },
+            "security_origin": {
+              "description": "The origin that gets the device: its page's, or for a serial port the frame's own.",
+              "type": "string"
+            },
+            "session": {
+              "description": "The session's partition, \"\" for the default one.",
+              "type": "string"
+            },
+            "type": {
+              "const": "device_request",
+              "type": "string"
+            },
+            "window": {
+              "description": "The window whose page asked, if it still is one.",
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "type",
+            "ask",
+            "session",
+            "frame",
+            "main_frame",
+            "security_origin",
+            "devices"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A device came or went while a page's device_request waits.",
+          "properties": {
+            "added": {
+              "description": "Whether it came.",
+              "type": "boolean"
+            },
+            "devices": {
+              "$ref": "#/$defs/Devices",
+              "description": "The one device."
+            },
+            "frame": {
+              "$ref": "#/$defs/Frame",
+              "description": "The frame that asked."
+            },
+            "main_frame": {
+              "description": "Whether that is its page's main frame.",
+              "type": "boolean"
+            },
+            "session": {
+              "description": "The session's partition, \"\" for the default one.",
+              "type": "string"
+            },
+            "type": {
+              "const": "device_changed",
+              "type": "string"
+            },
+            "window": {
+              "description": "The window whose page asked, if it still is one.",
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "type",
+            "session",
+            "frame",
+            "main_frame",
+            "added",
+            "devices"
+          ],
+          "type": "object"
+        },
+        {
           "description": "A client certificate a site asks for, from the ones the system has: select-client-certificate.",
           "properties": {
             "ask": {
@@ -2715,6 +2835,77 @@
             "level",
             "source_url",
             "line_number"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A page is about to use a device: may it? Waits for the app's device_permission_answer. Sent only while the session has a device permission handler.",
+          "properties": {
+            "ask": {
+              "description": "Its ask, from 1, which its answer names.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "devices": {
+              "$ref": "#/$defs/Devices",
+              "description": "The one device."
+            },
+            "origin": {
+              "description": "The origin that would use it, without a trailing slash.",
+              "type": "string"
+            },
+            "session": {
+              "description": "The session's partition, \"\" for the default one.",
+              "type": "string"
+            },
+            "type": {
+              "const": "device_permission_check",
+              "type": "string"
+            }
+          },
+          "required": ["type", "ask", "session", "origin", "devices"],
+          "type": "object"
+        },
+        {
+          "description": "A page gave up a device it had.",
+          "properties": {
+            "devices": {
+              "$ref": "#/$defs/Devices",
+              "description": "The one device."
+            },
+            "frame": {
+              "$ref": "#/$defs/Frame",
+              "description": "The frame that gave it up."
+            },
+            "main_frame": {
+              "description": "Whether that is its page's main frame.",
+              "type": "boolean"
+            },
+            "origin": {
+              "description": "The origin that had it, without a trailing slash.",
+              "type": "string"
+            },
+            "session": {
+              "description": "The session's partition, \"\" for the default one.",
+              "type": "string"
+            },
+            "type": {
+              "const": "device_revoked",
+              "type": "string"
+            },
+            "window": {
+              "description": "The window whose page it is, if it still is one.",
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "type",
+            "session",
+            "frame",
+            "main_frame",
+            "origin",
+            "devices"
           ],
           "type": "object"
         }
@@ -5272,6 +5463,26 @@
           "type": "object"
         },
         {
+          "description": "The app's answer to a device_request.",
+          "properties": {
+            "ask": {
+              "description": "Its ask, from 1.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "device": {
+              "description": "The id of the device to give; without it the page gets none.",
+              "type": "string"
+            },
+            "type": {
+              "const": "device_answer",
+              "type": "string"
+            }
+          },
+          "required": ["type", "ask"],
+          "type": "object"
+        },
+        {
           "description": "The app's answer to a select_client_certificate.",
           "properties": {
             "ask": {
@@ -5291,6 +5502,45 @@
           },
           "required": ["type", "ask"],
           "type": "object"
+        },
+        {
+          "description": "The session's device permission handler is set, or cleared when `handle` is false: it decides whether a page may use a device, in place of what the app picked before.",
+          "properties": {
+            "handle": {
+              "description": "Whether the app decides.",
+              "type": "boolean"
+            },
+            "session": {
+              "description": "The session, by its Electron partition: \"\" for the app's own.",
+              "type": "string"
+            },
+            "type": {
+              "const": "device_permission_handler",
+              "type": "string"
+            }
+          },
+          "required": ["type", "session", "handle"],
+          "type": "object"
+        },
+        {
+          "description": "The app's answer to a device_permission_check.",
+          "properties": {
+            "ask": {
+              "description": "Its ask, from 1.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "granted": {
+              "description": "Whether the page may use the device.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "device_permission_answer",
+              "type": "string"
+            }
+          },
+          "required": ["type", "ask", "granted"],
+          "type": "object"
         }
       ]
     },
@@ -5307,6 +5557,235 @@
         }
       },
       "required": ["process", "routing"],
+      "type": "object"
+    },
+    "HidCollection": {
+      "description": "A collection of a HID device.",
+      "properties": {
+        "feature_reports": {
+          "description": "The reports that set it up.",
+          "items": {
+            "$ref": "#/$defs/HidReport"
+          },
+          "type": "array"
+        },
+        "input_reports": {
+          "description": "The reports it sends.",
+          "items": {
+            "$ref": "#/$defs/HidReport"
+          },
+          "type": "array"
+        },
+        "output_reports": {
+          "description": "The reports it takes.",
+          "items": {
+            "$ref": "#/$defs/HidReport"
+          },
+          "type": "array"
+        },
+        "parent": {
+          "description": "The collection it is in, by its place in the device's list, where it comes first; none for a top-level one.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "type": {
+          "description": "Its type, as HID numbers them: 1 for an application's.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "usage": {
+          "description": "Its usage.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "usage_page": {
+          "description": "Its usage's page.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "feature_reports",
+        "input_reports",
+        "output_reports",
+        "type",
+        "usage",
+        "usage_page"
+      ],
+      "type": "object"
+    },
+    "HidDevice": {
+      "description": "A HID device a page may be given: Electron's HIDDevice.",
+      "properties": {
+        "collections": {
+          "description": "Its first interface's collections, each before those in it.",
+          "items": {
+            "$ref": "#/$defs/HidCollection"
+          },
+          "type": "array"
+        },
+        "guid": {
+          "description": "The engine's id for it, while it stays plugged in; only without serial_number.",
+          "type": "string"
+        },
+        "id": {
+          "description": "What picks it.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name, to show the user.",
+          "type": "string"
+        },
+        "product_id": {
+          "description": "Its USB product id.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "serial_number": {
+          "description": "Its serial number, if it has one and a name, which is how it is known again.",
+          "type": "string"
+        },
+        "vendor_id": {
+          "description": "Its USB vendor id.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": ["id", "name", "vendor_id", "product_id", "collections"],
+      "type": "object"
+    },
+    "HidReport": {
+      "description": "A report a HID device sends or takes.",
+      "properties": {
+        "id": {
+          "description": "Its report id, or 0 without one.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "items": {
+          "description": "What it holds, in order.",
+          "items": {
+            "$ref": "#/$defs/HidReportItem"
+          },
+          "type": "array"
+        }
+      },
+      "required": ["id", "items"],
+      "type": "object"
+    },
+    "HidReportItem": {
+      "description": "One item of a HID report, as its descriptor says it.",
+      "properties": {
+        "has_null": {
+          "description": "Whether a value out of range is null.",
+          "type": "boolean"
+        },
+        "has_preferred_state": {
+          "description": "Whether it goes back to a state of its own.",
+          "type": "boolean"
+        },
+        "is_absolute": {
+          "description": "Absolute, rather than relative.",
+          "type": "boolean"
+        },
+        "is_array": {
+          "description": "An array, rather than a variable.",
+          "type": "boolean"
+        },
+        "is_buffered_bytes": {
+          "description": "Bytes, rather than a bit field.",
+          "type": "boolean"
+        },
+        "is_constant": {
+          "description": "Constant, rather than data.",
+          "type": "boolean"
+        },
+        "is_linear": {
+          "description": "Whether its data is linear.",
+          "type": "boolean"
+        },
+        "is_range": {
+          "description": "Whether its usages are a range.",
+          "type": "boolean"
+        },
+        "is_volatile": {
+          "description": "Whether it changes by itself.",
+          "type": "boolean"
+        },
+        "logical_maximum": {
+          "description": "Its greatest value.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "logical_minimum": {
+          "description": "Its least value.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "physical_maximum": {
+          "description": "Its greatest value in its unit.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "physical_minimum": {
+          "description": "Its least value in its unit.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "report_count": {
+          "description": "How many fields it has.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "report_size": {
+          "description": "The bits in each.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "unit": {
+          "description": "Its unit, as HID packs one.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "unit_exponent": {
+          "description": "Its unit's exponent, as HID packs one.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "usages": {
+          "description": "Its usages, each with its page in the high 16 bits: the first and last of a range.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "wrap": {
+          "description": "Whether it rolls over.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "has_null",
+        "has_preferred_state",
+        "is_absolute",
+        "is_array",
+        "is_buffered_bytes",
+        "is_constant",
+        "is_linear",
+        "is_range",
+        "is_volatile",
+        "logical_maximum",
+        "logical_minimum",
+        "physical_maximum",
+        "physical_minimum",
+        "report_count",
+        "report_size",
+        "unit",
+        "unit_exponent",
+        "usages",
+        "wrap"
+      ],
       "type": "object"
     },
     "History": {
@@ -5846,6 +6325,43 @@
       "enum": ["allow", "disable"],
       "type": "string"
     },
+    "SerialPort": {
+      "description": "A serial port a page may be given: Electron's SerialPort.",
+      "properties": {
+        "bluetooth_path": {
+          "description": "Its path, if it is a Bluetooth device's.",
+          "type": "string"
+        },
+        "display_name": {
+          "description": "Its name, to show the user, if it has one.",
+          "type": "string"
+        },
+        "id": {
+          "description": "What picks it.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its device's name: ttyS0.",
+          "type": "string"
+        },
+        "product_id": {
+          "description": "Its USB product id, if it is a USB device's.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "serial_number": {
+          "description": "Its USB device's serial number, if it has one.",
+          "type": "string"
+        },
+        "vendor_id": {
+          "description": "Its USB vendor id, if it is a USB device's.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": ["id", "name"],
+      "type": "object"
+    },
     "ServiceWorkerRunningStatus": {
       "description": "How far a service worker is in running, as Electron's `running-status-changed` names it.",
       "enum": ["starting", "running", "stopping", "stopped"],
@@ -5933,6 +6449,225 @@
         }
       },
       "required": ["type"],
+      "type": "object"
+    },
+    "UsbAlternate": {
+      "description": "One setting of a USB interface.",
+      "properties": {
+        "endpoints": {
+          "description": "Its endpoints.",
+          "items": {
+            "$ref": "#/$defs/UsbEndpoint"
+          },
+          "type": "array"
+        },
+        "interface_class": {
+          "description": "Its USB class.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "interface_protocol": {
+          "description": "Its USB protocol.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "interface_subclass": {
+          "description": "Its USB subclass.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "name": {
+          "description": "Its name, empty when it says none.",
+          "type": "string"
+        },
+        "setting": {
+          "description": "Its number.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "endpoints",
+        "interface_class",
+        "interface_protocol",
+        "interface_subclass",
+        "name",
+        "setting"
+      ],
+      "type": "object"
+    },
+    "UsbConfiguration": {
+      "description": "A configuration of a USB device.",
+      "properties": {
+        "interfaces": {
+          "description": "Its interfaces.",
+          "items": {
+            "$ref": "#/$defs/UsbInterface"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Its name, empty when it says none.",
+          "type": "string"
+        },
+        "value": {
+          "description": "Its number.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": ["interfaces", "name", "value"],
+      "type": "object"
+    },
+    "UsbDevice": {
+      "description": "A USB device a page may be given: Electron's USBDevice.",
+      "properties": {
+        "active_configuration": {
+          "description": "The number of the configuration in use, or 0 for none.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "configurations": {
+          "description": "Its configurations.",
+          "items": {
+            "$ref": "#/$defs/UsbConfiguration"
+          },
+          "type": "array"
+        },
+        "device_class": {
+          "description": "Its USB class.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "device_protocol": {
+          "description": "Its USB protocol.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "device_subclass": {
+          "description": "Its USB subclass.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "device_version_major": {
+          "description": "Its own version's major number.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "device_version_minor": {
+          "description": "Its own version's minor number.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "device_version_subminor": {
+          "description": "Its own version's subminor number.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "id": {
+          "description": "What picks it.",
+          "type": "string"
+        },
+        "manufacturer_name": {
+          "description": "Who made it, if it says.",
+          "type": "string"
+        },
+        "product_id": {
+          "description": "Its USB product id.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "product_name": {
+          "description": "Its name, empty when it says none.",
+          "type": "string"
+        },
+        "serial_number": {
+          "description": "Its serial number, if it has one.",
+          "type": "string"
+        },
+        "usb_version_major": {
+          "description": "Its USB version's major number.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "usb_version_minor": {
+          "description": "Its USB version's minor number.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "usb_version_subminor": {
+          "description": "Its USB version's subminor number.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "vendor_id": {
+          "description": "Its USB vendor id.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "product_id",
+        "product_name",
+        "vendor_id",
+        "device_class",
+        "device_subclass",
+        "device_protocol",
+        "device_version_major",
+        "device_version_minor",
+        "device_version_subminor",
+        "usb_version_major",
+        "usb_version_minor",
+        "usb_version_subminor",
+        "active_configuration",
+        "configurations"
+      ],
+      "type": "object"
+    },
+    "UsbEndpoint": {
+      "description": "An endpoint of a USB interface.",
+      "properties": {
+        "inbound": {
+          "description": "Whether it sends to the computer.",
+          "type": "boolean"
+        },
+        "number": {
+          "description": "Its number.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "packet_size": {
+          "description": "Its packets' size, in bytes.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "type": {
+          "description": "How it transfers.",
+          "enum": ["bulk", "interrupt", "isochronous"],
+          "type": "string"
+        }
+      },
+      "required": ["inbound", "number", "packet_size", "type"],
+      "type": "object"
+    },
+    "UsbInterface": {
+      "description": "An interface of a USB device.",
+      "properties": {
+        "alternates": {
+          "description": "Its settings.",
+          "items": {
+            "$ref": "#/$defs/UsbAlternate"
+          },
+          "type": "array"
+        },
+        "number": {
+          "description": "Its number.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": ["alternates", "number"],
       "type": "object"
     },
     "ViewPlacement": {

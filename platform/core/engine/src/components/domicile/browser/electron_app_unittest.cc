@@ -2448,6 +2448,171 @@ TEST_F(ElectronDisplayMediaTest, AnAnswerMustNameAnAskAndItsWindow) {
   EXPECT_EQ(grant, Grant(ScreenGrant()));
 }
 
+class ElectronDeviceTest : public ElectronAppTest {
+ protected:
+  // Unset until the app says; then the device's id, or none.
+  using Answer = std::optional<std::optional<std::string>>;
+
+  // The app opens window 1, whose page asks for a USB device; what the app
+  // answers goes in `answer`, once it says.
+  void Ask(Answer& answer) {
+    Hello();
+    app_->Take(kOpenOwn);
+    sent_.clear();
+    desk_.sessions.at("10")->AskDevice(
+        "10",
+        {.devices = {.usb = std::vector<electron_wire::UsbDevice>()},
+         .frame = {.process = 4, .routing = 5},
+         .main_frame = true,
+         .security_origin = "https://a.test/"},
+        base::BindLambdaForTesting(
+            [&answer](std::optional<std::string> device) {
+              answer.emplace(std::move(device));
+            }));
+  }
+};
+
+TEST_F(ElectronDeviceTest, TheAppPicksADevice) {
+  Answer answer;
+  Ask(answer);
+  EXPECT_EQ(sent_,
+            (Lines{R"({"ask":1,"devices":{"usb":[]},)"
+                   R"("frame":{"process":4,"routing":5},"main_frame":true,)"
+                   R"("security_origin":"https://a.test/","session":"",)"
+                   R"("type":"device_request","window":1})"
+                   "\n"}));
+  EXPECT_EQ(answer, std::nullopt);
+
+  app_->Take(R"({"type":"device_answer","ask":1,"device":"guid"})");
+  EXPECT_EQ(answer, Answer(std::in_place, "guid"));
+}
+
+TEST_F(ElectronDeviceTest, TheAppHearsOfADeviceThatComes) {
+  Answer answer;
+  Ask(answer);
+  sent_.clear();
+  desk_.sessions.at("10")->TellDevice(
+      "10", {.added = true,
+             .devices = {.serial = {{{.id = "token", .name = "ttyS0"}}}},
+             .frame = {.process = 4, .routing = 5},
+             .main_frame = true});
+  EXPECT_EQ(sent_,
+            (Lines{R"({"added":true,"devices":{"serial":[{"id":"token",)"
+                   R"("name":"ttyS0"}]},"frame":{"process":4,"routing":5},)"
+                   R"("main_frame":true,"session":"",)"
+                   R"("type":"device_changed","window":1})"
+                   "\n"}));
+  // Before `answer`, which it answers as it goes.
+  app_.reset();
+}
+
+TEST_F(ElectronDeviceTest, TheAppHearsOfADeviceAPageGaveUp) {
+  Hello();
+  app_->Take(kOpenOwn);
+  sent_.clear();
+  desk_.sessions.at("10")->TellDeviceRevoked(
+      "10", {.devices = {.serial = {{{.id = "token", .name = "ttyS0"}}}},
+             .frame = {.process = 4, .routing = 5},
+             .main_frame = true,
+             .origin = "https://a.test"});
+  EXPECT_EQ(sent_,
+            (Lines{R"({"devices":{"serial":[{"id":"token","name":"ttyS0"}]},)"
+                   R"("frame":{"process":4,"routing":5},"main_frame":true,)"
+                   R"("origin":"https://a.test","session":"",)"
+                   R"("type":"device_revoked","window":1})"
+                   "\n"}));
+}
+
+TEST_F(ElectronDeviceTest, TheAppsHandlerSaysWhetherAPageMayUseADevice) {
+  Hello();
+  app_->Take(kOpenOwn);
+  app_->Take(
+      R"({"type":"device_permission_handler","session":"","handle":true})");
+  ElectronSession& session = *desk_.sessions.at("10");
+  const url::Origin origin = url::Origin::Create(GURL("https://a.test/"));
+  const ElectronDeviceKey key{.id = "token", .lasting = "serial:1:2:s"};
+  ASSERT_TRUE(session.device_picks().AsksAbout(origin, key));
+  int answers = 0;
+  const auto ask = [&] {
+    sent_.clear();
+    session.AskDevicePermission(
+        origin, key, {.serial = {{{.id = "token", .name = "ttyS0"}}}},
+        base::BindLambdaForTesting([&answers] { ++answers; }));
+  };
+
+  ask();
+  EXPECT_EQ(sent_, (Lines{R"({"ask":1,"devices":{"serial":[{"id":"token",)"
+                          R"("name":"ttyS0"}]},"origin":"https://a.test",)"
+                          R"("session":"","type":"device_permission_check"})"
+                          "\n"}));
+  EXPECT_EQ(answers, 0);
+  app_->Take(R"({"type":"device_permission_answer","ask":1,"granted":true})");
+  EXPECT_EQ(answers, 1);
+  EXPECT_TRUE(session.device_picks().Has(origin, key));
+
+  ask();
+  app_->Take(R"({"type":"device_permission_answer","ask":2,"granted":false})");
+  EXPECT_EQ(answers, 2);
+  EXPECT_FALSE(session.device_picks().Has(origin, key));
+
+  // An answer names an ask that waits.
+  sent_.clear();
+  app_->Take(R"({"type":"device_permission_answer","ask":2,"granted":true})");
+  EXPECT_EQ(sent_.size(), 1u);
+  EXPECT_FALSE(session.device_picks().Has(origin, key));
+
+  // The app goes first.
+  ask();
+  app_.reset();
+  EXPECT_EQ(answers, 3);
+}
+
+TEST_F(ElectronDeviceTest, ADeviceNotAskedAboutWaitsItsTurn) {
+  Hello();
+  app_->Take(kOpenOwn);
+  ElectronSession& session = *desk_.sessions.at("10");
+  std::string heard;
+  const auto hear = [&](std::string_view what) {
+    return base::BindLambdaForTesting(
+        [&heard, what = std::string(what)] { heard += what; });
+  };
+  const auto ask = [&](std::string_view what) {
+    session.AskDevicePermission(url::Origin::Create(GURL("https://a.test/")),
+                                {.id = "token"}, {}, hear(what));
+  };
+
+  session.AfterDevicePermissions(hear("1"));
+  EXPECT_EQ(heard, "1");
+
+  ask("2");
+  ask("3");
+  session.AfterDevicePermissions(hear("4"));
+  session.AfterDevicePermissions(hear("5"));
+  app_->Take(R"({"type":"device_permission_answer","ask":1,"granted":true})");
+  EXPECT_EQ(heard, "12");
+  app_->Take(R"({"type":"device_permission_answer","ask":2,"granted":true})");
+  EXPECT_EQ(heard, "12345");
+}
+
+TEST_F(ElectronDeviceTest, AnAppThatGoesFirstPicksNothing) {
+  Answer answer;
+  Ask(answer);
+  app_.reset();
+  EXPECT_EQ(answer, Answer(std::in_place));
+}
+
+TEST_F(ElectronDeviceTest, AnAnswerMustNameAnAsk) {
+  Answer answer;
+  Ask(answer);
+  sent_.clear();
+  app_->Take(R"({"type":"device_answer","ask":2,"device":"guid"})");
+  EXPECT_EQ(sent_.size(), 1u);
+  EXPECT_EQ(answer, std::nullopt);
+
+  app_->Take(R"({"type":"device_answer","ask":1})");
+  EXPECT_EQ(answer, Answer(std::in_place));
+}
+
 TEST_F(ElectronAppTest, APermissionCheckReadsTheHandlersLastAnswer) {
   Hello();
   app_->Take(kOpenOwn);

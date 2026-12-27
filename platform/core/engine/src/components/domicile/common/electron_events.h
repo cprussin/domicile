@@ -1249,6 +1249,280 @@ struct EventDisplayMediaRequest {
                          const EventDisplayMediaRequest&) = default;
 };
 
+// One item of a HID report, as its descriptor says it.
+struct HidReportItem {
+  // Whether a value out of range is null.
+  bool has_null = false;
+  // Whether it goes back to a state of its own.
+  bool has_preferred_state = false;
+  // Absolute, rather than relative.
+  bool is_absolute = false;
+  // An array, rather than a variable.
+  bool is_array = false;
+  // Bytes, rather than a bit field.
+  bool is_buffered_bytes = false;
+  // Constant, rather than data.
+  bool is_constant = false;
+  // Whether its data is linear.
+  bool is_linear = false;
+  // Whether its usages are a range.
+  bool is_range = false;
+  // Whether it changes by itself.
+  bool is_volatile = false;
+  // Its greatest value.
+  int32_t logical_maximum = 0;
+  // Its least value.
+  int32_t logical_minimum = 0;
+  // Its greatest value in its unit.
+  int32_t physical_maximum = 0;
+  // Its least value in its unit.
+  int32_t physical_minimum = 0;
+  // How many fields it has.
+  int32_t report_count = 0;
+  // The bits in each.
+  int32_t report_size = 0;
+  // Its unit, as HID packs one.
+  int32_t unit = 0;
+  // Its unit's exponent, as HID packs one.
+  int32_t unit_exponent = 0;
+  // Its usages, each with its page in the high 16 bits: the first and last of a
+  // range.
+  std::vector<int32_t> usages;
+  // Whether it rolls over.
+  bool wrap = false;
+
+  friend bool operator==(const HidReportItem&, const HidReportItem&) = default;
+};
+
+// A report a HID device sends or takes.
+struct HidReport {
+  // Its report id, or 0 without one.
+  int32_t id = 0;
+  // What it holds, in order.
+  std::vector<HidReportItem> items;
+
+  friend bool operator==(const HidReport&, const HidReport&) = default;
+};
+
+// A collection of a HID device.
+struct HidCollection {
+  // The reports that set it up.
+  std::vector<HidReport> feature_reports;
+  // The reports it sends.
+  std::vector<HidReport> input_reports;
+  // The reports it takes.
+  std::vector<HidReport> output_reports;
+  // The collection it is in, by its place in the device's list, where it comes
+  // first; none for a top-level one.
+  std::optional<int32_t> parent;
+  // Its type, as HID numbers them: 1 for an application's.
+  int32_t type = 0;
+  // Its usage.
+  int32_t usage = 0;
+  // Its usage's page.
+  int32_t usage_page = 0;
+
+  friend bool operator==(const HidCollection&, const HidCollection&) = default;
+};
+
+// A HID device a page may be given: Electron's HIDDevice.
+struct HidDevice {
+  // Its first interface's collections, each before those in it.
+  std::vector<HidCollection> collections;
+  // The engine's id for it, while it stays plugged in; only without
+  // serial_number.
+  std::optional<std::string> guid;
+  // What picks it.
+  std::string id;
+  // Its name, to show the user.
+  std::string name;
+  // Its USB product id.
+  int32_t product_id = 0;
+  // Its serial number, if it has one and a name, which is how it is known
+  // again.
+  std::optional<std::string> serial_number;
+  // Its USB vendor id.
+  int32_t vendor_id = 0;
+
+  friend bool operator==(const HidDevice&, const HidDevice&) = default;
+};
+
+// A serial port a page may be given: Electron's SerialPort.
+struct SerialPort {
+  // Its path, if it is a Bluetooth device's.
+  std::optional<std::string> bluetooth_path;
+  // Its name, to show the user, if it has one.
+  std::optional<std::string> display_name;
+  // What picks it.
+  std::string id;
+  // Its device's name: ttyS0.
+  std::string name;
+  // Its USB product id, if it is a USB device's.
+  std::optional<int32_t> product_id;
+  // Its USB device's serial number, if it has one.
+  std::optional<std::string> serial_number;
+  // Its USB vendor id, if it is a USB device's.
+  std::optional<int32_t> vendor_id;
+
+  friend bool operator==(const SerialPort&, const SerialPort&) = default;
+};
+
+// How it transfers.
+enum class UsbEndpointType {
+  kBulk,
+  kInterrupt,
+  kIsochronous,
+};
+
+// An endpoint of a USB interface.
+struct UsbEndpoint {
+  // Whether it sends to the computer.
+  bool inbound = false;
+  // Its number.
+  int32_t number = 0;
+  // Its packets' size, in bytes.
+  int32_t packet_size = 0;
+  // How it transfers.
+  UsbEndpointType type;
+
+  friend bool operator==(const UsbEndpoint&, const UsbEndpoint&) = default;
+};
+
+// One setting of a USB interface.
+struct UsbAlternate {
+  // Its endpoints.
+  std::vector<UsbEndpoint> endpoints;
+  // Its USB class.
+  int32_t interface_class = 0;
+  // Its USB protocol.
+  int32_t interface_protocol = 0;
+  // Its USB subclass.
+  int32_t interface_subclass = 0;
+  // Its name, empty when it says none.
+  std::string name;
+  // Its number.
+  int32_t setting = 0;
+
+  friend bool operator==(const UsbAlternate&, const UsbAlternate&) = default;
+};
+
+// An interface of a USB device.
+struct UsbInterface {
+  // Its settings.
+  std::vector<UsbAlternate> alternates;
+  // Its number.
+  int32_t number = 0;
+
+  friend bool operator==(const UsbInterface&, const UsbInterface&) = default;
+};
+
+// A configuration of a USB device.
+struct UsbConfiguration {
+  // Its interfaces.
+  std::vector<UsbInterface> interfaces;
+  // Its name, empty when it says none.
+  std::string name;
+  // Its number.
+  int32_t value = 0;
+
+  friend bool operator==(const UsbConfiguration&,
+                         const UsbConfiguration&) = default;
+};
+
+// A USB device a page may be given: Electron's USBDevice.
+struct UsbDevice {
+  // The number of the configuration in use, or 0 for none.
+  int32_t active_configuration = 0;
+  // Its configurations.
+  std::vector<UsbConfiguration> configurations;
+  // Its USB class.
+  int32_t device_class = 0;
+  // Its USB protocol.
+  int32_t device_protocol = 0;
+  // Its USB subclass.
+  int32_t device_subclass = 0;
+  // Its own version's major number.
+  int32_t device_version_major = 0;
+  // Its own version's minor number.
+  int32_t device_version_minor = 0;
+  // Its own version's subminor number.
+  int32_t device_version_subminor = 0;
+  // What picks it.
+  std::string id;
+  // Who made it, if it says.
+  std::optional<std::string> manufacturer_name;
+  // Its USB product id.
+  int32_t product_id = 0;
+  // Its name, empty when it says none.
+  std::string product_name;
+  // Its serial number, if it has one.
+  std::optional<std::string> serial_number;
+  // Its USB version's major number.
+  int32_t usb_version_major = 0;
+  // Its USB version's minor number.
+  int32_t usb_version_minor = 0;
+  // Its USB version's subminor number.
+  int32_t usb_version_subminor = 0;
+  // Its USB vendor id.
+  int32_t vendor_id = 0;
+
+  friend bool operator==(const UsbDevice&, const UsbDevice&) = default;
+};
+
+// Devices of the one kind a page asked for: the kind's list is there, even when
+// it is empty.
+struct Devices {
+  // HID devices.
+  std::optional<std::vector<HidDevice>> hid;
+  // Serial ports.
+  std::optional<std::vector<SerialPort>> serial;
+  // USB devices.
+  std::optional<std::vector<UsbDevice>> usb;
+
+  friend bool operator==(const Devices&, const Devices&) = default;
+};
+
+// A page's request for a device, which waits for the app's device_answer.
+struct EventDeviceRequest {
+  // Its ask, from 1, which its answer names.
+  int32_t ask = 0;
+  // What it may be given now.
+  Devices devices;
+  // The frame that asked.
+  Frame frame;
+  // Whether that is its page's main frame.
+  bool main_frame = false;
+  // The origin that gets the device: its page's, or for a serial port the
+  // frame's own.
+  std::string security_origin;
+  // The session's partition, "" for the default one.
+  std::string session;
+  // The window whose page asked, if it still is one.
+  std::optional<int32_t> window;
+
+  friend bool operator==(const EventDeviceRequest&,
+                         const EventDeviceRequest&) = default;
+};
+
+// A device came or went while a page's device_request waits.
+struct EventDeviceChanged {
+  // Whether it came.
+  bool added = false;
+  // The one device.
+  Devices devices;
+  // The frame that asked.
+  Frame frame;
+  // Whether that is its page's main frame.
+  bool main_frame = false;
+  // The session's partition, "" for the default one.
+  std::string session;
+  // The window whose page asked, if it still is one.
+  std::optional<int32_t> window;
+
+  friend bool operator==(const EventDeviceChanged&,
+                         const EventDeviceChanged&) = default;
+};
+
 // A client certificate a site asks for, from the ones the system has:
 // select-client-certificate.
 struct EventSelectClientCertificate {
@@ -1439,12 +1713,49 @@ struct EventServiceWorkerConsoleMessage {
                          const EventServiceWorkerConsoleMessage&) = default;
 };
 
+// A page is about to use a device: may it? Waits for the app's
+// device_permission_answer. Sent only while the session has a device permission
+// handler.
+struct EventDevicePermissionCheck {
+  // Its ask, from 1, which its answer names.
+  int32_t ask = 0;
+  // The one device.
+  Devices devices;
+  // The origin that would use it, without a trailing slash.
+  std::string origin;
+  // The session's partition, "" for the default one.
+  std::string session;
+
+  friend bool operator==(const EventDevicePermissionCheck&,
+                         const EventDevicePermissionCheck&) = default;
+};
+
+// A page gave up a device it had.
+struct EventDeviceRevoked {
+  // The one device.
+  Devices devices;
+  // The frame that gave it up.
+  Frame frame;
+  // Whether that is its page's main frame.
+  bool main_frame = false;
+  // The origin that had it, without a trailing slash.
+  std::string origin;
+  // The session's partition, "" for the default one.
+  std::string session;
+  // The window whose page it is, if it still is one.
+  std::optional<int32_t> window;
+
+  friend bool operator==(const EventDeviceRevoked&,
+                         const EventDeviceRevoked&) = default;
+};
+
 // Each enum's value by its name on the wire.
 std::string_view NameOf(MediaType value);
 std::string_view NameOf(AppCommand value);
 std::string_view NameOf(DownloadState value);
 std::string_view NameOf(ConsoleLevel value);
 std::string_view NameOf(KeyInputType value);
+std::string_view NameOf(UsbEndpointType value);
 std::string_view NameOf(CookieChangeCause value);
 std::string_view NameOf(ServiceWorkerRunningStatus value);
 
@@ -1515,6 +1826,8 @@ base::DictValue WriteLine(const EventLogin& line);
 base::DictValue WriteLine(const EventCertificateError& line);
 base::DictValue WriteLine(const EventCertificateCheck& line);
 base::DictValue WriteLine(const EventDisplayMediaRequest& line);
+base::DictValue WriteLine(const EventDeviceRequest& line);
+base::DictValue WriteLine(const EventDeviceChanged& line);
 base::DictValue WriteLine(const EventSelectClientCertificate& line);
 base::DictValue WriteLine(const EventSessionResult& line);
 base::DictValue WriteLine(const EventCookieChanged& line);
@@ -1524,6 +1837,8 @@ base::DictValue WriteLine(const EventGpuInfoUpdate& line);
 base::DictValue WriteLine(const EventServiceWorkerRunningStatus& line);
 base::DictValue WriteLine(const EventServiceWorkerRegistrationCompleted& line);
 base::DictValue WriteLine(const EventServiceWorkerConsoleMessage& line);
+base::DictValue WriteLine(const EventDevicePermissionCheck& line);
+base::DictValue WriteLine(const EventDeviceRevoked& line);
 
 }  // namespace domicile::electron_wire
 

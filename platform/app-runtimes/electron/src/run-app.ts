@@ -34,6 +34,8 @@ import { completeElectron, completeInstances } from "./electron/complete.ts";
 import { components } from "./electron/components.ts";
 import { createCrashReporter } from "./electron/crash-reporter.ts";
 import { desktopCapturer } from "./electron/desktop-capturer.ts";
+import { createDeviceChoosers } from "./electron/device-choosers.ts";
+import { createDevicePermissions } from "./electron/device-permissions.ts";
 import { createDialog } from "./electron/dialog.ts";
 import { createDisplayMedia } from "./electron/display-media.ts";
 import { createDownloads } from "./electron/downloads.ts";
@@ -91,6 +93,7 @@ import {
 import { ELECTRON_VERSION } from "./electron/version.ts";
 import { createWebRequests } from "./electron/web-request.ts";
 import { createWebSocket } from "./electron/web-socket.ts";
+import type { WireFrame } from "./engine.ts";
 import { connectEngine, connectEngineWhenUp } from "./engine.ts";
 import type { Environment } from "./environment.ts";
 import { readEnvironment } from "./environment.ts";
@@ -243,11 +246,22 @@ export const prepareApp = async (
     engine.events.on("webRequest", webRequests.hear);
     const certificateChecks = createCertificateChecks(engine.send);
     engine.events.on("certificateCheck", certificateChecks.hear);
+    /** The frame of a page the engine names, or null once the page is gone. */
+    const frameOf = ({
+      frame,
+      main_frame,
+      window,
+    }: {
+      readonly frame: WireFrame;
+      readonly main_frame: boolean;
+      readonly window?: number | undefined;
+    }) =>
+      window === undefined
+        ? null
+        : (webContentsOf(window)?.frames.frame(frame, main_frame) ?? null);
+    const devicePermissions = createDevicePermissions(engine.send);
     const displayMedia = createDisplayMedia(engine.send, {
-      frameOf: ({ frame, main_frame, window }) =>
-        window === undefined
-          ? null
-          : (webContentsOf(window)?.frames.frame(frame, main_frame) ?? null),
+      frameOf,
       windowOf: (value) => windowOfFrame(value),
     });
     engine.events.on("displayMediaRequest", displayMedia.hear);
@@ -304,12 +318,23 @@ export const prepareApp = async (
       network,
       certificateChecks,
       displayMedia,
+      devicePermissions,
     );
     const downloads = createDownloads(
       engine.send,
       (partition) => session.fromPartition(partition),
       (window) => webContentsOf(window),
     );
+    const deviceChoosers = createDeviceChoosers(engine.send, {
+      allows: permissions.allowsDevice,
+      frameOf,
+      sessionOf: session.fromPartition,
+      webContentsOf: (window) => webContentsOf(window),
+    });
+    engine.events.on("deviceRequest", deviceChoosers.hear);
+    engine.events.on("deviceChanged", deviceChoosers.heardChange);
+    engine.events.on("deviceRevoked", deviceChoosers.heardRevoked);
+    engine.events.on("devicePermissionCheck", devicePermissions.hear);
     engine.events.on("willDownload", downloads.hearWillDownload);
     engine.events.on("downloadUpdated", downloads.hearUpdate);
     engine.events.on("serviceWorker", session.heardServiceWorker);

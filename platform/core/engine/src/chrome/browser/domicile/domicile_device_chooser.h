@@ -15,6 +15,11 @@ namespace domicile {
 // DeviceRequested (see components/domicile/mojom/web_view_guest.mojom).
 // Chrome's controllers still list the devices and grant the one picked.
 //
+// An Electron app's page asks its app for a HID, USB or serial device, never
+// the shell. What the app picks stays with its session (ElectronDevicePicks):
+// Chrome's delegates ask for it here (patch 0464), in place of the profile's
+// own permissions.
+//
 // A page outside any guest gets no device, and Web Bluetooth's scanning
 // prompt is refused, as before.
 //

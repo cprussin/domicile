@@ -336,6 +336,41 @@ describe(connectEngine, () => {
     expect(await heard).toEqual(event);
   });
 
+  it("passes on each word of a page's devices", async () => {
+    fake = await startFakeEngine();
+    const engine = await connected(fake);
+    const heard = Promise.all(
+      (["devicePermissionCheck", "deviceRevoked"] as const).map(
+        (name) => new Promise((resolve) => engine.events.on(name, resolve)),
+      ),
+    );
+    const devices = { serial: [{ id: "port-1", name: "ttyS0" }] };
+    const events = [
+      {
+        ask: 1,
+        devices,
+        origin: "https://a.test",
+        session: "",
+        type: "device_permission_check",
+      },
+      {
+        devices,
+        frame: { process: 4, routing: 5 },
+        main_frame: true,
+        origin: "https://a.test",
+        session: "",
+        type: "device_revoked",
+        window: 1,
+      },
+    ];
+
+    for (const event of events) {
+      fake.say(event);
+    }
+
+    expect(await heard).toEqual(events);
+  });
+
   it("passes on each service worker report", async () => {
     fake = await startFakeEngine();
     const engine = await connected(fake);
