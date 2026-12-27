@@ -1762,6 +1762,49 @@ struct RequestCertificateCheckAnswer {
                          const RequestCertificateCheckAnswer&) = default;
 };
 
+// The session's display media handler is set, or cleared when `handle` is
+// false: its pages' getDisplayMedia() ask the app first, or open the desktop's
+// picker.
+struct RequestDisplayMediaHandler {
+  // Whether the app answers the session's getDisplayMedia().
+  bool handle = false;
+  // The session, by its Electron partition: "" for the app's own.
+  std::string session;
+
+  friend bool operator==(const RequestDisplayMediaHandler&,
+                         const RequestDisplayMediaHandler&) = default;
+};
+
+// "nothing" refuses, "picked" lets the user pick in the desktop's picker, and
+// "window" shares `window`'s page.
+enum class RequestDisplayMediaAnswerShare {
+  kNothing,
+  kPicked,
+  kWindow,
+};
+
+// The app's answer to a display_media_request.
+struct RequestDisplayMediaAnswer {
+  // Its ask, from 1.
+  int32_t ask = 0;
+  // Whether the page hears what is shared.
+  bool audio = false;
+  // Whether that sound stops playing aloud while the page hears it; without it,
+  // the page's own suppressLocalAudioPlayback says.
+  std::optional<bool> mute;
+  // "nothing" refuses, "picked" lets the user pick in the desktop's picker, and
+  // "window" shares `window`'s page.
+  RequestDisplayMediaAnswerShare share;
+  // The app's window whose page the page hears, in place of what is shared;
+  // only when it hears anything.
+  std::optional<int32_t> sound_window;
+  // The app's window to share, only with "window".
+  std::optional<int32_t> window;
+
+  friend bool operator==(const RequestDisplayMediaAnswer&,
+                         const RequestDisplayMediaAnswer&) = default;
+};
+
 // The app's answer to a select_client_certificate.
 struct RequestClientCertificateAnswer {
   // Its ask, from 1, which its answer names.
@@ -1775,74 +1818,75 @@ struct RequestClientCertificateAnswer {
 
 // A line electron-host writes and the engine reads.
 // Which one its `type` names.
-using Request = std::variant<
-    RequestHello,
-    RequestOpenWindow,
-    RequestWindowOpenAnswer,
-    RequestSetViews,
-    RequestLoadUrl,
-    RequestFocusWindow,
-    RequestGoToIndex,
-    RequestClearHistory,
-    RequestRemoveHistoryEntry,
-    RequestNavigationListen,
-    RequestNavigationAnswer,
-    RequestUnloadAnswer,
-    RequestEdit,
-    RequestReplace,
-    RequestFindInPage,
-    RequestStopFindInPage,
-    RequestDownloadUrl,
-    RequestSetTitle,
-    RequestSetHidden,
-    RequestSetUserAgentFallback,
-    RequestSetWindowState,
-    RequestFlashFrame,
-    RequestSetIgnoreMouseEvents,
-    RequestSetShape,
-    RequestClosePopupMenu,
-    RequestCloseWindow,
-    RequestDestroyWindow,
-    RequestSetMenuBar,
-    RequestPopupMenu,
-    RequestShowMessageBox,
-    RequestCloseMessageBox,
-    RequestIpcSend,
-    RequestIpcPost,
-    RequestPortPost,
-    RequestPortClose,
-    RequestExecuteJavascript,
-    RequestIpcReply,
-    RequestRegisterSchemes,
-    RequestHandleProtocol,
-    RequestUnhandleProtocol,
-    RequestProtocolResponse,
-    RequestProtocolData,
-    RequestProtocolEnd,
-    RequestWebRequestListen,
-    RequestWebRequestAnswer,
-    RequestPermissionHandler,
-    RequestPermissionAnswer,
-    RequestPermissionCheckHandler,
-    RequestPermissionCheckAnswers,
-    RequestDownloadAnswer,
-    RequestDownloadControl,
-    RequestSessionCall,
-    RequestPageCall,
-    RequestListenInput,
-    RequestInputAnswer,
-    RequestSendInputEvent,
-    RequestSetAudioMuted,
-    RequestSetIgnoreMenuShortcuts,
-    RequestSetBackgroundColor,
-    RequestSetZoomLevel,
-    RequestEnablePreferredSizeMode,
-    RequestSetPageUserAgent,
-    RequestLoginAnswer,
-    RequestCertificateAnswer,
-    RequestCertificateCheckHandler,
-    RequestCertificateCheckAnswer,
-    RequestClientCertificateAnswer>;
+using Request = std::variant<RequestHello,
+                             RequestOpenWindow,
+                             RequestWindowOpenAnswer,
+                             RequestSetViews,
+                             RequestLoadUrl,
+                             RequestFocusWindow,
+                             RequestGoToIndex,
+                             RequestClearHistory,
+                             RequestRemoveHistoryEntry,
+                             RequestNavigationListen,
+                             RequestNavigationAnswer,
+                             RequestUnloadAnswer,
+                             RequestEdit,
+                             RequestReplace,
+                             RequestFindInPage,
+                             RequestStopFindInPage,
+                             RequestDownloadUrl,
+                             RequestSetTitle,
+                             RequestSetHidden,
+                             RequestSetUserAgentFallback,
+                             RequestSetWindowState,
+                             RequestFlashFrame,
+                             RequestSetIgnoreMouseEvents,
+                             RequestSetShape,
+                             RequestClosePopupMenu,
+                             RequestCloseWindow,
+                             RequestDestroyWindow,
+                             RequestSetMenuBar,
+                             RequestPopupMenu,
+                             RequestShowMessageBox,
+                             RequestCloseMessageBox,
+                             RequestIpcSend,
+                             RequestIpcPost,
+                             RequestPortPost,
+                             RequestPortClose,
+                             RequestExecuteJavascript,
+                             RequestIpcReply,
+                             RequestRegisterSchemes,
+                             RequestHandleProtocol,
+                             RequestUnhandleProtocol,
+                             RequestProtocolResponse,
+                             RequestProtocolData,
+                             RequestProtocolEnd,
+                             RequestWebRequestListen,
+                             RequestWebRequestAnswer,
+                             RequestPermissionHandler,
+                             RequestPermissionAnswer,
+                             RequestPermissionCheckHandler,
+                             RequestPermissionCheckAnswers,
+                             RequestDownloadAnswer,
+                             RequestDownloadControl,
+                             RequestSessionCall,
+                             RequestPageCall,
+                             RequestListenInput,
+                             RequestInputAnswer,
+                             RequestSendInputEvent,
+                             RequestSetAudioMuted,
+                             RequestSetIgnoreMenuShortcuts,
+                             RequestSetBackgroundColor,
+                             RequestSetZoomLevel,
+                             RequestEnablePreferredSizeMode,
+                             RequestSetPageUserAgent,
+                             RequestLoginAnswer,
+                             RequestCertificateAnswer,
+                             RequestCertificateCheckHandler,
+                             RequestCertificateCheckAnswer,
+                             RequestDisplayMediaHandler,
+                             RequestDisplayMediaAnswer,
+                             RequestClientCertificateAnswer>;
 
 // Each enum's value by its name on the wire.
 std::string_view NameOf(ReferrerPolicy value);
@@ -1864,6 +1908,7 @@ std::string_view NameOf(ImageAnimationPolicy value);
 std::string_view NameOf(MouseButton value);
 std::string_view NameOf(InputType value);
 std::string_view NameOf(LoginAction value);
+std::string_view NameOf(RequestDisplayMediaAnswerShare value);
 
 // `line` as the Request its `type` names, or where and why it is not
 // one. A `type` this engine does not read is an error too: ask
@@ -2075,6 +2120,12 @@ inline constexpr std::string_view kTypeOf<RequestCertificateCheckHandler> =
 template <>
 inline constexpr std::string_view kTypeOf<RequestCertificateCheckAnswer> =
     "certificate_check_answer";
+template <>
+inline constexpr std::string_view kTypeOf<RequestDisplayMediaHandler> =
+    "display_media_handler";
+template <>
+inline constexpr std::string_view kTypeOf<RequestDisplayMediaAnswer> =
+    "display_media_answer";
 template <>
 inline constexpr std::string_view kTypeOf<RequestClientCertificateAnswer> =
     "client_certificate_answer";

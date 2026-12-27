@@ -1170,6 +1170,7 @@ source_set("web_view_guest") {
     ":placeholder_stage",
     ":render_process",
     ":screen_capture",
+    ":screen_grant",
     ":shortcut_registry",
     ":page_privacy",
     # What a shell may read (ReadingThePage).
@@ -1327,6 +1328,14 @@ source_set("site_permissions") {
   ]
 
   deps = [ "//components/content_settings/core/browser" ]
+}
+
+# What an Electron app lets a page capture. Its own target so :electron_app needs
+# no browser.
+source_set("screen_grant") {
+  sources = [ "browser/screen_grant.h" ]
+
+  public_deps = [ "//base" ]
 }
 
 # A <webview>'s answer to `getDisplayMedia()`, and the portal picker that
@@ -1962,6 +1971,7 @@ source_set("electron_app") {
   public_deps = [
     ":browser_window_listing",
     ":electron_protocol",
+    ":screen_grant",
     "//base",
     "//components/domicile/mojom",
     "//url",

@@ -104,6 +104,21 @@ void ElectronSession::AskPermission(
   app_->StartPermissionAsk(name_, window, details, std::move(answered));
 }
 
+void ElectronSession::AskDisplayMedia(
+    const std::string& window,
+    electron_wire::EventDisplayMediaRequest request,
+    base::OnceCallback<void(std::optional<ScreenGrant>)> answered) {
+  CHECK(handles_display_media_);
+  request.ask = app_->next_display_media_ask_++;
+  request.session = name_;
+  request.window = app_->NumberOf(window);
+  app_->display_media_asks_.emplace(
+      request.ask,
+      ElectronApp::DisplayMediaAsk{.window = request.window,
+                                   .answered = std::move(answered)});
+  app_->send_.Run(ElectronDisplayMediaAsked(request));
+}
+
 std::optional<bool> ElectronSession::CheckPermission(
     const std::string& window,
     std::string_view name,
@@ -225,6 +240,10 @@ ElectronApp::~ElectronApp() {
   // Nor is a certificate it never judged accepted.
   for (auto& [number, answered] : std::exchange(certificate_checks_, {})) {
     std::move(answered).Run(net::ERR_FAILED);
+  }
+  // Nor does a page share what the app never said it may.
+  for (auto& [number, ask] : std::exchange(display_media_asks_, {})) {
+    std::move(ask.answered).Run(std::nullopt);
   }
   // What it said of others counts no more: its storage outlives it.
   for (const auto& [name, session] : sessions_) {
@@ -476,6 +495,14 @@ void ElectronApp::AnswerLine(std::string_view line) {
                  std::get_if<electron_wire::RequestCertificateCheckAnswer>(
                      &*request)) {
     AnswerCertificateCheck(*certificate);
+  } else if (const auto* display =
+                 std::get_if<electron_wire::RequestDisplayMediaHandler>(
+                     &*request)) {
+    HandleDisplayMedia(*display);
+  } else if (const auto* share =
+                 std::get_if<electron_wire::RequestDisplayMediaAnswer>(
+                     &*request)) {
+    AnswerDisplayMedia(*share);
   } else if (auto* download = std::get_if<ElectronDownloadAnswer>(&*request)) {
     AnswerDownload(std::move(*download));
   } else if (auto* control =
@@ -534,6 +561,9 @@ void ElectronApp::Listed(const std::vector<ListedBrowserWindow>& listing) {
     FailInvokes(number, "the window is closed");
     // Dropped rather than denied: Chrome remembers a denial for the site.
     std::erase_if(permission_asks_, [number](const auto& entry) {
+      return entry.second.window == number;
+    });
+    std::erase_if(display_media_asks_, [number](const auto& entry) {
       return entry.second.window == number;
     });
     sign_ins_.Drop(number);
@@ -1478,6 +1508,59 @@ void ElectronApp::HandlePermissions(const ElectronPermissionHandler& handler) {
   }
   // A request already asked still waits for its answer.
   SessionNamed(handler.session).handles_permissions_ = handler.handle;
+}
+
+void ElectronApp::HandleDisplayMedia(
+    const electron_wire::RequestDisplayMediaHandler& handler) {
+  // Checked as handle_protocol's session is.
+  base::expected<WebViewPartition, std::string> partition =
+      ElectronSessionPartition(hello_->partition, handler.session);
+  if (!partition.has_value()) {
+    send_.Run(ElectronRefused(partition.error()));
+    return;
+  }
+  // A page already asked about still waits for its answer.
+  SessionNamed(handler.session).handles_display_media_ = handler.handle;
+}
+
+void ElectronApp::AnswerDisplayMedia(
+    const electron_wire::RequestDisplayMediaAnswer& answer) {
+  if (answer.ask < 1 || answer.ask >= next_display_media_ask_) {
+    send_.Run(ElectronRefused(
+        base::StrCat({"no getDisplayMedia() is waiting for answer ",
+                      base::NumberToString(answer.ask)})));
+    return;
+  }
+  auto found = display_media_asks_.find(answer.ask);
+  // The window closed before the handler answered.
+  if (found == display_media_asks_.end()) {
+    return;
+  }
+  base::OnceCallback<void(std::optional<ScreenGrant>)> answered =
+      std::move(found->second.answered);
+  display_media_asks_.erase(found);
+  std::optional<ScreenGrant> grant;
+  ScreenGrant shared{.audio = answer.audio, .mute = answer.mute};
+  if (answer.sound_window) {
+    // A window that closed as the app answered has no sound.
+    shared.sound_window = IdOf(*answer.sound_window);
+    shared.audio = shared.sound_window.has_value();
+  }
+  switch (answer.share) {
+    case electron_wire::RequestDisplayMediaAnswerShare::kNothing:
+      break;
+    case electron_wire::RequestDisplayMediaAnswerShare::kPicked:
+      grant = std::move(shared);
+      break;
+    case electron_wire::RequestDisplayMediaAnswerShare::kWindow:
+      // A window that closed as the app answered shares nothing.
+      if (std::optional<std::string> window = IdOf(*answer.window)) {
+        shared.window = std::move(window);
+        grant = std::move(shared);
+      }
+      break;
+  }
+  std::move(answered).Run(std::move(grant));
 }
 
 void ElectronApp::HandlePermissionChecks(

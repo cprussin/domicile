@@ -23,6 +23,7 @@
 #include "components/domicile/browser/electron_network_calls.h"
 #include "components/domicile/browser/electron_protocol.h"
 #include "components/domicile/browser/electron_sign_ins.h"
+#include "components/domicile/browser/screen_grant.h"
 #include "components/domicile/browser/web_view_partition.h"
 #include "components/domicile/mojom/web_view_guest.mojom-shared.h"
 #include "components/domicile/mojom/web_view_names.mojom-shared.h"
@@ -336,6 +337,18 @@ class ElectronSession {
   void AskToCheckCertificate(electron_wire::EventCertificateCheck check,
                              base::OnceCallback<void(int result)> answered);
 
+  // Whether the app says what its pages' getDisplayMedia() share, as
+  // setDisplayMediaRequestHandler.
+  bool HandlesDisplayMedia() const { return handles_display_media_; }
+  // Asks it about `request`, made by desk window `window`'s page, whose ask,
+  // session and window this fills in. `answered` runs once, with what the app
+  // lets the page have, or nothing when it refuses or goes first. It is
+  // dropped when the window closes first.
+  void AskDisplayMedia(
+      const std::string& window,
+      electron_wire::EventDisplayMediaRequest request,
+      base::OnceCallback<void(std::optional<ScreenGrant>)> answered);
+
   // Tells the app's `preconnect` listeners that a page's resource hint
   // opened a connection to `url`.
   void TellPreconnect(const GURL& url, bool allow_credentials);
@@ -361,6 +374,7 @@ class ElectronSession {
   bool handles_permissions_ = false;
   bool handles_permission_checks_ = false;
   bool checks_certificates_ = false;
+  bool handles_display_media_ = false;
   // The check handler's answers, by (requesting, embedding) origin: the
   // permissions it granted.
   using CheckOrigins = std::pair<std::string, std::string>;
@@ -718,6 +732,10 @@ class ElectronApp {
       const electron_wire::RequestCertificateCheckHandler& handler);
   void AnswerCertificateCheck(
       const electron_wire::RequestCertificateCheckAnswer& answer);
+  void HandleDisplayMedia(
+      const electron_wire::RequestDisplayMediaHandler& handler);
+  void AnswerDisplayMedia(
+      const electron_wire::RequestDisplayMediaAnswer& answer);
   int StartDownloadAsk(
       const std::string& session,
       const std::string& window,
@@ -942,6 +960,14 @@ class ElectronApp {
   // The certificates waiting on its checks, by ask.
   std::map<int, base::OnceCallback<void(int result)>> certificate_checks_;
   int next_certificate_check_ = 1;
+  // The pages' getDisplayMedia() waiting on the app's handlers, by ask.
+  struct DisplayMediaAsk {
+    // Nothing when no window of the app's made it.
+    std::optional<ElectronWindow> window;
+    base::OnceCallback<void(std::optional<ScreenGrant>)> answered;
+  };
+  std::map<int, DisplayMediaAsk> display_media_asks_;
+  int next_display_media_ask_ = 1;
   base::WeakPtrFactory<ElectronApp> weak_factory_{this};
 };
 

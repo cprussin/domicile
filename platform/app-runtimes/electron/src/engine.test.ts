@@ -312,6 +312,30 @@ describe(connectEngine, () => {
     expect(await heard).toEqual(event);
   });
 
+  it("passes on each getDisplayMedia() a session's handler is asked about", async () => {
+    fake = await startFakeEngine();
+    const engine = await connected(fake);
+    const heard = new Promise((resolve) =>
+      engine.events.on("displayMediaRequest", resolve),
+    );
+    const event = {
+      ask: 2,
+      audio: true,
+      frame: { process: 4, routing: 5 },
+      main_frame: true,
+      security_origin: "https://a.test/",
+      session: "",
+      type: "display_media_request",
+      user_gesture: true,
+      video: true,
+      window: 1,
+    };
+
+    fake.say(event);
+
+    expect(await heard).toEqual(event);
+  });
+
   it("passes on each service worker report", async () => {
     fake = await startFakeEngine();
     const engine = await connected(fake);

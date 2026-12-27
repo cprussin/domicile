@@ -2423,6 +2423,65 @@
           "type": "object"
         },
         {
+          "description": "A page's getDisplayMedia(), which waits for the app's display_media_answer. A permission request handler has allowed it.",
+          "properties": {
+            "ask": {
+              "description": "Its ask, from 1, which its answer names.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "audio": {
+              "description": "Whether the page asked for sound.",
+              "type": "boolean"
+            },
+            "frame": {
+              "$ref": "#/$defs/Frame",
+              "description": "The frame that asked."
+            },
+            "main_frame": {
+              "description": "Whether that is its page's main frame.",
+              "type": "boolean"
+            },
+            "security_origin": {
+              "description": "The origin that asked.",
+              "type": "string"
+            },
+            "session": {
+              "description": "The session's partition, \"\" for the default one.",
+              "type": "string"
+            },
+            "type": {
+              "const": "display_media_request",
+              "type": "string"
+            },
+            "user_gesture": {
+              "description": "Whether the user had just acted on the page.",
+              "type": "boolean"
+            },
+            "video": {
+              "description": "Whether the page asked for a picture.",
+              "type": "boolean"
+            },
+            "window": {
+              "description": "The window whose page asked, if it still is one.",
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "type",
+            "ask",
+            "session",
+            "frame",
+            "main_frame",
+            "security_origin",
+            "video",
+            "audio",
+            "user_gesture"
+          ],
+          "type": "object"
+        },
+        {
           "description": "A client certificate a site asks for, from the ones the system has: select-client-certificate.",
           "properties": {
             "ask": {
@@ -5152,6 +5211,64 @@
             }
           },
           "required": ["type", "ask", "result"],
+          "type": "object"
+        },
+        {
+          "description": "The session's display media handler is set, or cleared when `handle` is false: its pages' getDisplayMedia() ask the app first, or open the desktop's picker.",
+          "properties": {
+            "handle": {
+              "description": "Whether the app answers the session's getDisplayMedia().",
+              "type": "boolean"
+            },
+            "session": {
+              "description": "The session, by its Electron partition: \"\" for the app's own.",
+              "type": "string"
+            },
+            "type": {
+              "const": "display_media_handler",
+              "type": "string"
+            }
+          },
+          "required": ["type", "session", "handle"],
+          "type": "object"
+        },
+        {
+          "description": "The app's answer to a display_media_request.",
+          "properties": {
+            "ask": {
+              "description": "Its ask, from 1.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "audio": {
+              "description": "Whether the page hears what is shared.",
+              "type": "boolean"
+            },
+            "mute": {
+              "description": "Whether that sound stops playing aloud while the page hears it; without it, the page's own suppressLocalAudioPlayback says.",
+              "type": "boolean"
+            },
+            "share": {
+              "description": "\"nothing\" refuses, \"picked\" lets the user pick in the desktop's picker, and \"window\" shares `window`'s page.",
+              "enum": ["nothing", "picked", "window"],
+              "type": "string"
+            },
+            "sound_window": {
+              "description": "The app's window whose page the page hears, in place of what is shared; only when it hears anything.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": {
+              "const": "display_media_answer",
+              "type": "string"
+            },
+            "window": {
+              "description": "The app's window to share, only with \"window\".",
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          "required": ["type", "ask", "share", "audio"],
           "type": "object"
         },
         {

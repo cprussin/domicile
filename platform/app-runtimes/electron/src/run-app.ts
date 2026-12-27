@@ -35,6 +35,7 @@ import { components } from "./electron/components.ts";
 import { createCrashReporter } from "./electron/crash-reporter.ts";
 import { desktopCapturer } from "./electron/desktop-capturer.ts";
 import { createDialog } from "./electron/dialog.ts";
+import { createDisplayMedia } from "./electron/display-media.ts";
 import { createDownloads } from "./electron/downloads.ts";
 import { createGlobalShortcut } from "./electron/global-shortcut.ts";
 import { createIpcMain } from "./electron/ipc-main.ts";
@@ -242,6 +243,14 @@ export const prepareApp = async (
     engine.events.on("webRequest", webRequests.hear);
     const certificateChecks = createCertificateChecks(engine.send);
     engine.events.on("certificateCheck", certificateChecks.hear);
+    const displayMedia = createDisplayMedia(engine.send, {
+      frameOf: ({ frame, main_frame, window }) =>
+        window === undefined
+          ? null
+          : (webContentsOf(window)?.frames.frame(frame, main_frame) ?? null),
+      windowOf: (value) => windowOfFrame(value),
+    });
+    engine.events.on("displayMediaRequest", displayMedia.hear);
     const userAgentFallback = createUserAgentFallback(engine, () =>
       electronUserAgent(engine.browser, app.getName(), app.getVersion()),
     );
@@ -294,6 +303,7 @@ export const prepareApp = async (
       },
       network,
       certificateChecks,
+      displayMedia,
     );
     const downloads = createDownloads(
       engine.send,
@@ -368,6 +378,7 @@ export const prepareApp = async (
       WebFrameMain,
       webContents,
       webContentsOf,
+      windowOfFrame,
       webFrameMain,
     } = createBrowserWindow(
       engine,

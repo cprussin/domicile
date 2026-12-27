@@ -26,6 +26,13 @@ TEST(ScreenCaptureTest, OnlyGetDisplayMediaIsScreenCapture) {
   EXPECT_FALSE(IsScreenCapture(MediaStreamType::NO_SERVICE));
 }
 
+TEST(ScreenCaptureTest, ADesktopGetUserMediaIsNoGetDisplayMedia) {
+  EXPECT_TRUE(IsDisplayCapture(MediaStreamType::DISPLAY_VIDEO_CAPTURE));
+  EXPECT_TRUE(
+      IsDisplayCapture(MediaStreamType::DISPLAY_VIDEO_CAPTURE_THIS_TAB));
+  EXPECT_FALSE(IsDisplayCapture(MediaStreamType::GUM_DESKTOP_VIDEO_CAPTURE));
+}
+
 TEST(ScreenCaptureTest, AnyPageMayAskWithGetDisplayMedia) {
   const auto not_picked = [] { return false; };
   EXPECT_TRUE(MayAskForScreen(MediaStreamType::DISPLAY_VIDEO_CAPTURE,
@@ -166,6 +173,24 @@ TEST(ScreenCaptureTest, ABrowserWindowIsATabWithTheTabsSound) {
   EXPECT_EQ(devices.audio_device->type, MediaStreamType::DISPLAY_AUDIO_CAPTURE);
   // Muted while captured, as the page asked.
   EXPECT_EQ(devices.audio_device->id, tab.ToString());
+}
+
+TEST(ScreenCaptureTest, AnotherTabsSoundGoesWithAnyPick) {
+  const content::WebContentsMediaCaptureId tab(3, 4,
+                                               /*disable_local_echo=*/true);
+  const blink::mojom::StreamDevicesSetPtr answer =
+      WithSoundOf(tab, PortalScreenCapture(7, PortalPick{.sound = "node"},
+                                           ScreenSound::kNone));
+
+  const blink::mojom::StreamDevices& devices = *answer->stream_devices[0];
+  ASSERT_TRUE(devices.audio_device.has_value());
+  EXPECT_EQ(devices.audio_device->type, MediaStreamType::DISPLAY_AUDIO_CAPTURE);
+  EXPECT_EQ(devices.audio_device->id, tab.ToString());
+  EXPECT_EQ(content::DesktopMediaID::Parse(devices.video_device->id).id, 7);
+
+  // A canceled pick's.
+  EXPECT_TRUE(WithSoundOf(tab, blink::mojom::StreamDevicesSet::New())
+                  ->stream_devices.empty());
 }
 
 TEST(ScreenCaptureTest, OnlyABrowserWindowsAnswerCapturesATab) {

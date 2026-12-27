@@ -252,6 +252,20 @@ describe("frames and pages", () => {
     expect(second.webContents.focusedFrame).toBeNull();
   });
 
+  it("finds the page any of its frames is on, and none for anything else", () => {
+    const { BrowserWindow, windowOfFrame } = setUp();
+    const first = new BrowserWindow();
+    const { mainFrame, frames } = new BrowserWindow().webContents;
+
+    expect(windowOfFrame(first.webContents.mainFrame)).toBe(1);
+    expect(windowOfFrame(mainFrame)).toBe(2);
+    expect(windowOfFrame(frames.frame({ process: 4, routing: 9 }, false))).toBe(
+      2,
+    );
+    expect(windowOfFrame({ page: { id: 1 } })).toBeUndefined();
+    expect(windowOfFrame(null)).toBeUndefined();
+  });
+
   it("finds no frame of a page the engine hasn't told of yet", () => {
     const { BrowserWindow, webFrameMain } = setUp();
     void new BrowserWindow().loadURL("https://a.test/");

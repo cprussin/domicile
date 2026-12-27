@@ -172,6 +172,7 @@ base::DictValue FieldsOf(const Certificate& value);
 base::Value ValueOf(const Certificate& value);
 base::DictValue FieldsOf(const EventCertificateError& value);
 base::DictValue FieldsOf(const EventCertificateCheck& value);
+base::DictValue FieldsOf(const EventDisplayMediaRequest& value);
 base::DictValue FieldsOf(const EventSelectClientCertificate& value);
 base::DictValue FieldsOf(const EventSessionResult& value);
 base::DictValue FieldsOf(const Cookie& value);
@@ -1129,6 +1130,22 @@ base::DictValue FieldsOf(const EventCertificateCheck& value) {
   return dict;
 }
 
+base::DictValue FieldsOf(const EventDisplayMediaRequest& value) {
+  base::DictValue dict;
+  dict.Set("ask", ValueOf(value.ask));
+  dict.Set("audio", ValueOf(value.audio));
+  dict.Set("frame", ValueOf(value.frame));
+  dict.Set("main_frame", ValueOf(value.main_frame));
+  dict.Set("security_origin", ValueOf(value.security_origin));
+  dict.Set("session", ValueOf(value.session));
+  dict.Set("user_gesture", ValueOf(value.user_gesture));
+  dict.Set("video", ValueOf(value.video));
+  if (value.window) {
+    dict.Set("window", ValueOf(*value.window));
+  }
+  return dict;
+}
+
 base::DictValue FieldsOf(const EventSelectClientCertificate& value) {
   base::DictValue dict;
   dict.Set("ask", ValueOf(value.ask));
@@ -1635,6 +1652,12 @@ base::DictValue WriteLine(const EventCertificateError& line) {
 base::DictValue WriteLine(const EventCertificateCheck& line) {
   base::DictValue dict = FieldsOf(line);
   dict.Set("type", "certificate_check");
+  return dict;
+}
+
+base::DictValue WriteLine(const EventDisplayMediaRequest& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "display_media_request");
   return dict;
 }
 

@@ -2,6 +2,8 @@ import { describe, expect, it } from "bun:test";
 import type { CertificateCheckMessage } from "./certificate-checks.ts";
 import { createCertificateChecks } from "./certificate-checks.ts";
 import { siteCookie } from "./cookies.fixture.ts";
+import type { DisplayMediaMessage } from "./display-media.ts";
+import { createDisplayMedia } from "./display-media.ts";
 import { NETWORK } from "./network.fixture.ts";
 import type { PermissionMessage } from "./permissions.ts";
 import { createPermissions } from "./permissions.ts";
@@ -26,6 +28,7 @@ const setUp = (given?: ReturnType<typeof createSessionCalls>) => {
     | SessionCallMessage
     | PermissionMessage
     | CertificateCheckMessage
+    | DisplayMediaMessage
   )[] = [];
   const calls =
     given ??
@@ -53,6 +56,10 @@ const setUp = (given?: ReturnType<typeof createSessionCalls>) => {
     (session) => created.push(session),
     NETWORK,
     createCertificateChecks((m) => sent.push(m)),
+    createDisplayMedia((m) => sent.push(m), {
+      frameOf: () => null,
+      windowOf: () => undefined,
+    }),
   );
   return { calls, created, sent, sessions };
 };
@@ -225,6 +232,10 @@ describe(createSessions, () => {
       (session) => seen.push(sessionPartition(session)),
       NETWORK,
       createCertificateChecks(() => undefined),
+      createDisplayMedia(() => undefined, {
+        frameOf: () => null,
+        windowOf: () => undefined,
+      }),
     );
 
     sessions.fromPartition("persist:a");
@@ -319,20 +330,16 @@ describe(createSessions, () => {
     ).not.toThrow();
   });
 
-  it("takes a display media handler, leaving the desktop's picker to answer", () => {
+  it("tells the engine a session answers its pages' getDisplayMedia()", () => {
     const { sent, sessions } = setUp();
-    let asked = false;
 
-    sessions.defaultSession.setDisplayMediaRequestHandler(
-      () => {
-        asked = true;
-      },
-      { useSystemPicker: true },
-    );
+    sessions.defaultSession.setDisplayMediaRequestHandler(() => undefined, {
+      useSystemPicker: true,
+    });
 
-    expect(asked).toBe(false);
     expect(sent).toEqual([
       { scheme: "file", session: "", type: "handle_protocol" },
+      { handle: true, session: "", type: "display_media_handler" },
     ]);
   });
 

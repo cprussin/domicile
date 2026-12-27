@@ -209,6 +209,32 @@ media::mojom::CaptureHandlePtr CaptureHandleFor(content::WebContents& capturer,
   return handle;
 }
 
+content::WebContentsMediaCaptureId CaptureIdOf(content::WebContents& captured,
+                                               bool mute) {
+  content::RenderFrameHost& page = captured.GetPrimaryPage().GetMainDocument();
+  return content::WebContentsMediaCaptureId(
+      page.GetProcess()->GetDeprecatedID(), page.GetRoutingID(),
+      /*disable_local_echo=*/mute);
+}
+
+// `answer`, with browser window `window`'s sound in place of its own, muted
+// while captured if `mute`; just `answer` without a window, or once either has
+// closed.
+blink::mojom::StreamDevicesSetPtr WithWindowSound(
+    base::WeakPtr<content::WebContents> capturer,
+    const std::optional<std::string>& window,
+    bool mute,
+    blink::mojom::StreamDevicesSetPtr answer) {
+  if (!capturer || !window || !answer) {
+    return answer;
+  }
+  WebViewGuest* const heard =
+      Host().Find(*capturer->GetBrowserContext(), *window);
+  return heard ? WithSoundOf(CaptureIdOf(heard->contents(), mute),
+                             std::move(answer))
+               : std::move(answer);
+}
+
 // The answer for `capturer`'s `getDisplayMedia()` of browser window
 // `window`'s page as a tab, or null once either has closed. See ScreenChoice.
 blink::mojom::StreamDevicesSetPtr BrowserWindowTab(
@@ -226,16 +252,13 @@ blink::mojom::StreamDevicesSetPtr BrowserWindowTab(
     return nullptr;
   }
   content::WebContents& captured = guest->contents();
-  content::RenderFrameHost& page = captured.GetPrimaryPage().GetMainDocument();
-  const content::WebContentsMediaCaptureId tab(
-      page.GetProcess()->GetDeprecatedID(), page.GetRoutingID(),
-      /*disable_local_echo=*/mute);
   // As Chrome's own tab capture (desktop_capture_devices_util.cc).
   const int zoom_percent = base::ClampRound(
       100 * blink::ZoomLevelToZoomFactor(
                 content::HostZoomMap::GetZoomLevel(&captured)));
-  return TabCapture(tab, CaptureHandleFor(*capturer, origin, captured),
-                    zoom_percent, audio);
+  return TabCapture(CaptureIdOf(captured, mute),
+                    CaptureHandleFor(*capturer, origin, captured), zoom_percent,
+                    audio);
 }
 
 // The answer for `capturer`'s `getDisplayMedia()` of browser window `window`
@@ -4576,16 +4599,17 @@ void WebViewGuest::RequestMediaAccessPermission(
     content::MediaResponseCallback callback) {
   if (IsScreenCapture(request.video_type)) {
     Media().MayCaptureScreen(
-        *web_contents, request.url_origin,
+        *web_contents, request,
         base::BindOnce(
             [](base::WeakPtr<WebViewGuest> guest,
                base::WeakPtr<content::WebContents> web_contents,
                const content::MediaStreamRequest& request,
-               content::MediaResponseCallback callback, bool allowed) {
+               content::MediaResponseCallback callback,
+               std::optional<ScreenGrant> grant) {
               // The app may take its time: a page that left meanwhile has no
               // capture to be asked about.
-              if (allowed && guest && web_contents && StillAsks(request)) {
-                guest->CaptureScreen(*web_contents, request,
+              if (grant && guest && web_contents && StillAsks(request)) {
+                guest->CaptureScreen(*web_contents, request, *grant,
                                      std::move(callback));
                 return;
               }
@@ -4626,14 +4650,21 @@ void WebViewGuest::RequestMediaAccessPermission(
 
 void WebViewGuest::CaptureScreen(content::WebContents& web_contents,
                                  const content::MediaStreamRequest& request,
+                                 const ScreenGrant& grant,
                                  content::MediaResponseCallback callback) {
-  if (const std::optional<std::string> named = NamedWindowSource(request)) {
+  const bool hears = WantsScreenSound(request.audio_type) && grant.audio;
+  // Whether it hears what it sees, or another window.
+  const bool audio = hears && !grant.sound_window;
+  const bool mute = grant.mute.value_or(request.suppress_local_audio_playback);
+  const auto with_sound =
+      base::BindRepeating(&WithWindowSound, web_contents.GetWeakPtr(),
+                          hears ? grant.sound_window : std::nullopt, mute);
+  if (const std::optional<std::string> named =
+          grant.window ? grant.window : NamedWindowSource(request)) {
     // The page's app named one of its own windows: it is captured as a tab,
     // as a browser window picked in the desktop's picker is.
-    const bool audio = WantsScreenSound(request.audio_type);
-    blink::mojom::StreamDevicesSetPtr tab =
-        BrowserWindowTab(web_contents.GetWeakPtr(), request.url_origin, audio,
-                         request.suppress_local_audio_playback, *named);
+    blink::mojom::StreamDevicesSetPtr tab = with_sound.Run(BrowserWindowTab(
+        web_contents.GetWeakPtr(), request.url_origin, audio, mute, *named));
     if (tab) {
       std::unique_ptr<content::MediaStreamUI> share = ShareOf(*tab);
       std::move(callback).Run(
@@ -4663,7 +4694,6 @@ void WebViewGuest::CaptureScreen(content::WebContents& web_contents,
       request.render_process_id, request.render_frame_id);
   CHECK(frame);
   const int id = next_screen_ask_++;
-  const bool audio = WantsScreenSound(request.audio_type);
   ScreenAsk& ask = screen_asks_[id];
   ask.document = frame->GetWeakDocumentPtr();
   // Unretained, here and below: the guest owns the ask, whose turn and
@@ -4671,16 +4701,19 @@ void WebViewGuest::CaptureScreen(content::WebContents& web_contents,
   ScreenChoice::Answer answer = base::BindOnce(
       [](WebViewGuest* guest, int id, blink::mojom::MediaStreamType video,
          blink::mojom::MediaStreamType audio,
+         base::RepeatingCallback<blink::mojom::StreamDevicesSetPtr(
+             blink::mojom::StreamDevicesSetPtr)> with_sound,
          content::MediaResponseCallback callback,
          blink::mojom::StreamDevicesSetPtr devices,
          blink::mojom::MediaStreamRequestResult result) {
         guest->screen_asks_.erase(id);
+        devices = with_sound.Run(std::move(devices));
         std::unique_ptr<content::MediaStreamUI> share = ShareOf(*devices);
         std::move(callback).Run(*AsRequested(video, audio, std::move(devices)),
                                 result, std::move(share));
       },
       base::Unretained(this), id, request.video_type, request.audio_type,
-      std::move(callback));
+      with_sound, std::move(callback));
   ask.turn = ScreenPickers().Wait(base::BindOnce(
       [](WebViewGuest* guest, int id, ScreenSound sound,
          ScreenChoice::CaptureBrowserWindow capture_browser_window,
@@ -4691,10 +4724,10 @@ void WebViewGuest::CaptureScreen(content::WebContents& web_contents,
             std::move(capture_browser_window), std::move(answer));
       },
       base::Unretained(this), id,
-      ScreenSoundOf(request.audio_type, request.exclude_system_audio),
+      audio ? ScreenSoundOf(request.audio_type, request.exclude_system_audio)
+            : ScreenSound::kNone,
       base::BindOnce(&PickedBrowserWindowTab, web_contents.GetWeakPtr(),
-                     request.url_origin, audio,
-                     request.suppress_local_audio_playback),
+                     request.url_origin, audio, mute),
       std::move(answer)));
 }
 

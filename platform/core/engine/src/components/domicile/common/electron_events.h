@@ -1223,6 +1223,32 @@ struct EventCertificateCheck {
                          const EventCertificateCheck&) = default;
 };
 
+// A page's getDisplayMedia(), which waits for the app's display_media_answer. A
+// permission request handler has allowed it.
+struct EventDisplayMediaRequest {
+  // Its ask, from 1, which its answer names.
+  int32_t ask = 0;
+  // Whether the page asked for sound.
+  bool audio = false;
+  // The frame that asked.
+  Frame frame;
+  // Whether that is its page's main frame.
+  bool main_frame = false;
+  // The origin that asked.
+  std::string security_origin;
+  // The session's partition, "" for the default one.
+  std::string session;
+  // Whether the user had just acted on the page.
+  bool user_gesture = false;
+  // Whether the page asked for a picture.
+  bool video = false;
+  // The window whose page asked, if it still is one.
+  std::optional<int32_t> window;
+
+  friend bool operator==(const EventDisplayMediaRequest&,
+                         const EventDisplayMediaRequest&) = default;
+};
+
 // A client certificate a site asks for, from the ones the system has:
 // select-client-certificate.
 struct EventSelectClientCertificate {
@@ -1488,6 +1514,7 @@ base::DictValue WriteLine(const EventInputEvent& line);
 base::DictValue WriteLine(const EventLogin& line);
 base::DictValue WriteLine(const EventCertificateError& line);
 base::DictValue WriteLine(const EventCertificateCheck& line);
+base::DictValue WriteLine(const EventDisplayMediaRequest& line);
 base::DictValue WriteLine(const EventSelectClientCertificate& line);
 base::DictValue WriteLine(const EventSessionResult& line);
 base::DictValue WriteLine(const EventCookieChanged& line);

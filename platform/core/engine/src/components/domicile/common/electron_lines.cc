@@ -278,6 +278,16 @@ bool ReadFields(const base::DictValue& dict, RequestLoginAnswer& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestCertificateAnswer& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestCertificateCheckHandler& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestCertificateCheckAnswer& out, Path& at);
+bool ReadFields(const base::DictValue& dict,
+                RequestDisplayMediaHandler& out,
+                Path& at);
+bool Named(std::string_view name, RequestDisplayMediaAnswerShare& out);
+bool Read(const base::Value& value,
+          RequestDisplayMediaAnswerShare& out,
+          Path& at);
+bool ReadFields(const base::DictValue& dict,
+                RequestDisplayMediaAnswer& out,
+                Path& at);
 bool ReadFields(const base::DictValue& dict, RequestClientCertificateAnswer& out, Path& at);
 bool ReadFields(const base::DictValue& dict, Request& out, Path& at);
 
@@ -2063,6 +2073,53 @@ bool ReadFields(const base::DictValue& dict, RequestCertificateCheckAnswer& out,
          Required(dict, "result", out.result, at);
 }
 
+bool ReadFields(const base::DictValue& dict,
+                RequestDisplayMediaHandler& out,
+                Path& at) {
+  return Required(dict, "handle", out.handle, at) &&
+         Required(dict, "session", out.session, at);
+}
+
+bool Named(std::string_view name, RequestDisplayMediaAnswerShare& out) {
+  if (name == "nothing") {
+    out = RequestDisplayMediaAnswerShare::kNothing;
+    return true;
+  }
+  if (name == "picked") {
+    out = RequestDisplayMediaAnswerShare::kPicked;
+    return true;
+  }
+  if (name == "window") {
+    out = RequestDisplayMediaAnswerShare::kWindow;
+    return true;
+  }
+  return false;
+}
+
+bool Read(const base::Value& value,
+          RequestDisplayMediaAnswerShare& out,
+          Path& at) {
+  const std::string* name = value.GetIfString();
+  if (!name) {
+    return at.Fail("is not a string");
+  }
+  return Named(*name, out) ||
+         at.Fail(base::StrCat(
+             {"is `", *name,
+              "`, which names no RequestDisplayMediaAnswerShare"}));
+}
+
+bool ReadFields(const base::DictValue& dict,
+                RequestDisplayMediaAnswer& out,
+                Path& at) {
+  return Required(dict, "ask", out.ask, at) &&
+         Required(dict, "audio", out.audio, at) &&
+         Optional(dict, "mute", out.mute, at) &&
+         Required(dict, "share", out.share, at) &&
+         Optional(dict, "sound_window", out.sound_window, at) &&
+         Optional(dict, "window", out.window, at);
+}
+
 bool ReadFields(const base::DictValue& dict, RequestClientCertificateAnswer& out, Path& at) {
   return Required(dict, "ask", out.ask, at) &&
          Optional(dict, "certificate", out.certificate, at);
@@ -2270,6 +2327,12 @@ bool ReadFields(const base::DictValue& dict, Request& out, Path& at) {
   }
   if (*tag == "certificate_check_answer") {
     return ReadFields(dict, out.emplace<RequestCertificateCheckAnswer>(), at);
+  }
+  if (*tag == "display_media_handler") {
+    return ReadFields(dict, out.emplace<RequestDisplayMediaHandler>(), at);
+  }
+  if (*tag == "display_media_answer") {
+    return ReadFields(dict, out.emplace<RequestDisplayMediaAnswer>(), at);
   }
   if (*tag == "client_certificate_answer") {
     return ReadFields(dict, out.emplace<RequestClientCertificateAnswer>(), at);
@@ -2574,73 +2637,53 @@ std::string_view NameOf(LoginAction value) {
   NOTREACHED();
 }
 
+std::string_view NameOf(RequestDisplayMediaAnswerShare value) {
+  switch (value) {
+    case RequestDisplayMediaAnswerShare::kNothing:
+      return "nothing";
+    case RequestDisplayMediaAnswerShare::kPicked:
+      return "picked";
+    case RequestDisplayMediaAnswerShare::kWindow:
+      return "window";
+  }
+  NOTREACHED();
+}
+
 bool ReadsRequest(std::string_view type) {
-  return type == "hello" ||
-         type == "open_window" ||
-         type == "window_open_answer" ||
-         type == "set_views" ||
-         type == "load_url" ||
-         type == "focus_window" ||
-         type == "go_to_index" ||
-         type == "clear_history" ||
-         type == "remove_history_entry" ||
-         type == "navigation_listen" ||
-         type == "navigation_answer" ||
-         type == "unload_answer" ||
-         type == "edit" ||
-         type == "replace" ||
-         type == "find_in_page" ||
-         type == "stop_find_in_page" ||
-         type == "download_url" ||
-         type == "set_title" ||
-         type == "set_hidden" ||
-         type == "set_user_agent_fallback" ||
-         type == "set_window_state" ||
-         type == "flash_frame" ||
-         type == "set_ignore_mouse_events" ||
-         type == "set_shape" ||
-         type == "close_popup_menu" ||
-         type == "close_window" ||
-         type == "destroy_window" ||
-         type == "set_menu_bar" ||
-         type == "popup_menu" ||
-         type == "show_message_box" ||
-         type == "close_message_box" ||
-         type == "ipc_send" ||
-         type == "ipc_post" ||
-         type == "port_post" ||
-         type == "port_close" ||
-         type == "execute_javascript" ||
-         type == "ipc_reply" ||
-         type == "register_schemes" ||
-         type == "handle_protocol" ||
-         type == "unhandle_protocol" ||
-         type == "protocol_response" ||
-         type == "protocol_data" ||
-         type == "protocol_end" ||
-         type == "web_request_listen" ||
-         type == "web_request_answer" ||
-         type == "permission_handler" ||
-         type == "permission_answer" ||
-         type == "permission_check_handler" ||
-         type == "permission_check_answers" ||
-         type == "download_answer" ||
-         type == "download_control" ||
-         type == "session_call" ||
-         type == "page_call" ||
-         type == "listen_input" ||
-         type == "input_answer" ||
-         type == "send_input_event" ||
-         type == "set_audio_muted" ||
-         type == "set_ignore_menu_shortcuts" ||
-         type == "set_background_color" ||
-         type == "set_zoom_level" ||
+  return type == "hello" || type == "open_window" ||
+         type == "window_open_answer" || type == "set_views" ||
+         type == "load_url" || type == "focus_window" ||
+         type == "go_to_index" || type == "clear_history" ||
+         type == "remove_history_entry" || type == "navigation_listen" ||
+         type == "navigation_answer" || type == "unload_answer" ||
+         type == "edit" || type == "replace" || type == "find_in_page" ||
+         type == "stop_find_in_page" || type == "download_url" ||
+         type == "set_title" || type == "set_hidden" ||
+         type == "set_user_agent_fallback" || type == "set_window_state" ||
+         type == "flash_frame" || type == "set_ignore_mouse_events" ||
+         type == "set_shape" || type == "close_popup_menu" ||
+         type == "close_window" || type == "destroy_window" ||
+         type == "set_menu_bar" || type == "popup_menu" ||
+         type == "show_message_box" || type == "close_message_box" ||
+         type == "ipc_send" || type == "ipc_post" || type == "port_post" ||
+         type == "port_close" || type == "execute_javascript" ||
+         type == "ipc_reply" || type == "register_schemes" ||
+         type == "handle_protocol" || type == "unhandle_protocol" ||
+         type == "protocol_response" || type == "protocol_data" ||
+         type == "protocol_end" || type == "web_request_listen" ||
+         type == "web_request_answer" || type == "permission_handler" ||
+         type == "permission_answer" || type == "permission_check_handler" ||
+         type == "permission_check_answers" || type == "download_answer" ||
+         type == "download_control" || type == "session_call" ||
+         type == "page_call" || type == "listen_input" ||
+         type == "input_answer" || type == "send_input_event" ||
+         type == "set_audio_muted" || type == "set_ignore_menu_shortcuts" ||
+         type == "set_background_color" || type == "set_zoom_level" ||
          type == "enable_preferred_size_mode" ||
-         type == "set_page_user_agent" ||
-         type == "login_answer" ||
-         type == "certificate_answer" ||
-         type == "certificate_check_handler" ||
+         type == "set_page_user_agent" || type == "login_answer" ||
+         type == "certificate_answer" || type == "certificate_check_handler" ||
          type == "certificate_check_answer" ||
+         type == "display_media_handler" || type == "display_media_answer" ||
          type == "client_certificate_answer";
 }
 

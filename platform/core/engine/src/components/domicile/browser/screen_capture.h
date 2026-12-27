@@ -17,6 +17,10 @@
 namespace domicile {
 
 // Whether a media request asking for `video` is a page's `getDisplayMedia()`,
+// with or without `preferCurrentTab`.
+bool IsDisplayCapture(blink::mojom::MediaStreamType video);
+
+// Whether a media request asking for `video` is a page's `getDisplayMedia()`,
 // with or without `preferCurrentTab`, or a `getUserMedia()` with
 // `chromeMediaSource: "desktop"`, as Electron apps ask with a
 // `desktopCapturer` source. All open the desktop's picker, whose browser
@@ -100,6 +104,12 @@ blink::mojom::StreamDevicesSetPtr TabCapture(
     media::mojom::CaptureHandlePtr handle,
     int zoom_percent,
     bool audio);
+
+// `answer`, with `tab`'s sound in place of its own, muted while captured as
+// `tab.disable_local_echo` says. An answer that captures nothing stays so.
+blink::mojom::StreamDevicesSetPtr WithSoundOf(
+    const content::WebContentsMediaCaptureId& tab,
+    blink::mojom::StreamDevicesSetPtr answer);
 
 // The tab `answer` captures, as TabCapture made it, or nothing for any other
 // answer.

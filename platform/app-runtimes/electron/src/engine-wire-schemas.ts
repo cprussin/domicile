@@ -743,6 +743,18 @@ export const electronEventSchema = z.union([
   }),
   z.object({
     ask: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    audio: z.boolean(),
+    frame: frameSchema,
+    main_frame: z.boolean(),
+    security_origin: z.string(),
+    session: z.string(),
+    type: z.literal("display_media_request"),
+    user_gesture: z.boolean(),
+    video: z.boolean(),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
+  }),
+  z.object({
+    ask: z.number().int().min(-2_147_483_648).max(2_147_483_647),
     chains: z.array(z.array(certificateSchema).min(1)).min(1),
     session: z.string(),
     type: z.literal("select_client_certificate"),

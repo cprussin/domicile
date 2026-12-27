@@ -1039,6 +1039,28 @@ export type ElectronRequest =
       type: "certificate_check_answer";
     }
   | {
+      /** Whether the app answers the session's getDisplayMedia(). */
+      handle: boolean;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "display_media_handler";
+    }
+  | {
+      /** Its ask, from 1. */
+      ask: number;
+      /** Whether the page hears what is shared. */
+      audio: boolean;
+      /** Whether that sound stops playing aloud while the page hears it; without it, the page's own suppressLocalAudioPlayback says. */
+      mute?: boolean | undefined;
+      /** "nothing" refuses, "picked" lets the user pick in the desktop's picker, and "window" shares `window`'s page. */
+      share: "nothing" | "picked" | "window";
+      /** The app's window whose page the page hears, in place of what is shared; only when it hears anything. */
+      sound_window?: number | undefined;
+      type: "display_media_answer";
+      /** The app's window to share, only with "window". */
+      window?: number | undefined;
+    }
+  | {
       /** Its ask, from 1, which its answer names. */
       ask: number;
       /** The index of the one chosen in what the engine offered. Left out for none. */

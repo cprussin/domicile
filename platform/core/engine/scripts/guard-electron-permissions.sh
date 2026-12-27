@@ -23,6 +23,9 @@
 #   notifies both pages may show notifications without asking, as in Electron
 #   captures the app was asked before each page captured one of its windows by
 #            name, which no picker shows: 127.0.0.1 got it, localhost didn't
+#   shares   the app was asked what 127.0.0.1's getDisplayMedia() shares, and
+#            it got the window the app named, then nothing when the app
+#            refused; localhost's never reached the app's display handler
 #
 # Geolocation, as the one kind a page here asks for without a click. No
 # control run: the grant and the denial are each other's control.
@@ -173,6 +176,14 @@ def hear_until(wanted):
         if event.get("type") == "permission_request":
             send({"type": "permission_answer", "ask": event["ask"],
                   "granted": event.get("requesting_url") == origin + "/"})
+        if event.get("type") == "display_media_request":
+            # The first is given the window itself, and every later one
+            # nothing.
+            send({"type": "display_media_answer", "ask": event["ask"],
+                  "audio": False, "share": "window", "window": 1}
+                 if event["ask"] == 1 else
+                 {"type": "display_media_answer", "ask": event["ask"],
+                  "audio": False, "share": "nothing"})
         if wanted(event):
             return event
     return None
@@ -183,7 +194,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 reader = connection.makefile("r", encoding="utf-8")
 
@@ -192,6 +203,7 @@ send({"type": "hello", "version": 1, "app_id": "guard.electron.permissions",
       "electron_version": "45.2.1", "resources_path": "/opt/guard/resources"})
 ready = hear_until(lambda e: e["type"] in ("ready", "refused"))
 send({"type": "permission_handler", "session": "", "handle": True})
+send({"type": "display_media_handler", "session": "", "handle": True})
 other = "http://localhost:%d" % server.server_address[1]
 send({"type": "open_window", "window": 1, "url": origin + "/index.html"})
 
@@ -207,11 +219,26 @@ def page_says():
     heard.remove(done)
     return done["title"].split("|")[1:]
 
+def shares(call):
+    """How the page's getDisplayMedia() ended: "live", or an error's name."""
+    send({"type": "execute_javascript", "window": 1, "call": call,
+          "user_gesture": True,
+          "code": """navigator.mediaDevices.getDisplayMedia({video: true}).then(
+              (stream) => stream.getVideoTracks()[0].readyState,
+              (error) => error.name)"""})
+    ended = hear_until(lambda e: e.get("type") == "javascript_result" and
+                       e.get("call") == call)
+    return "" if ended is None else json.dumps(ended.get("result"))
+
 first, first_notifies, first_capture = page_says()
+first_shares = [shares(1), shares(2)]
 send({"type": "load_url", "window": 1, "url": other + "/index.html"})
 second, second_notifies, second_capture = page_says()
+second_share = shares(3)
+displays = [e for e in heard if e.get("type") == "display_media_request"]
 
 print("captures: %s, %s" % (first_capture, second_capture), flush=True)
+print("shares: %s, %s" % (first_shares, second_share), flush=True)
 
 def asked(url, permission="geolocation"):
     return any(e.get("type") == "permission_request" and
@@ -221,14 +248,19 @@ def asked(url, permission="geolocation"):
                e.get("requesting_url") == url + "/"
                for e in heard)
 
-print("measured: %d %d %d %d %d %d" % (
+print("measured: %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     asked(origin),
     first not in ("", "error 1"),
     asked(other) and second == "error 1",
     first_notifies == "granted" and second_notifies == "granted",
     asked(origin, "media") and first_capture == "captured" and
-    asked(other, "media") and second_capture == "NotAllowedError"),
+    asked(other, "media") and second_capture == "NotAllowedError",
+    len(displays) == 2 and
+    all(e.get("window") == 1 and e.get("security_origin") == origin + "/" and
+        e.get("main_frame") and e.get("user_gesture") for e in displays) and
+    "live" in first_shares[0] and "NotAllowedError" in first_shares[1] and
+    "NotAllowedError" in second_share),
     flush=True)
 server.shutdown()
 PY
@@ -236,18 +268,19 @@ PY
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (ready asked granted denied notifies captures)"
+echo "  (ready asked granted denied notifies captures shares)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-permissions-guard.sh`
 # runs this block directly. MEASURED is "<ready> <asked> <granted>
-# <denied> <notifies> <captures>".
+# <denied> <notifies> <captures> <shares>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1")
+"1 1 1 1 1 1 1")
   PASSED="the app's permission request handler answered its page's \\
 requests, granting one and denying the other, its pages may notify, and \
-they capture one of its windows only as it says"
+they capture one of its windows, and share with getDisplayMedia(), only as \
+it says"
   ;;
 "0 "*)
   FAILURE="the Electron socket did not take the app's hello -- \\
@@ -273,11 +306,17 @@ must Deny, and ElectronPermissionFor must name geolocation"
 set_may_notify, and PermissionManager must ask MayNotify before \\
 IsPermissionBlockedInPartition (patch 0400)"
   ;;
-"1 1 1 1 1 0")
+"1 1 1 1 1 0 "*)
   FAILURE="A PAGE CAPTURED ONE OF THE APP'S WINDOWS WITHOUT THE APP'S WORD, or \
 not with it (the app's log says how each ended): \
 WebViewGuest::RequestMediaAccessPermission must ask MediaAccess::MayCaptureScreen \
 before any screen capture"
+  ;;
+"1 1 1 1 1 1 0")
+  FAILURE="A PAGE'S getDisplayMedia() DID NOT SHARE WHAT THE APP'S HANDLER SAID \
+(the app's log says how each ended): MediaAccess::MayCaptureScreen must ask \
+ElectronSession::AskDisplayMedia, and WebViewGuest::CaptureScreen must share \
+only what it grants"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"

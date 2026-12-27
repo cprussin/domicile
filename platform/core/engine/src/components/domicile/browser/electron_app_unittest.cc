@@ -2320,6 +2320,134 @@ TEST_F(ElectronAppTest, APermissionRequestIsAnsweredByTheAppsHandler) {
   EXPECT_EQ(denied, false);
 }
 
+class ElectronDisplayMediaTest : public ElectronAppTest {
+ protected:
+  using Grant = std::optional<ScreenGrant>;
+
+  // The app opens window 1 and answers its pages' getDisplayMedia().
+  void Start() {
+    Hello();
+    app_->Take(kOpenOwn);
+    app_->Take(
+        R"({"type":"display_media_handler","session":"","handle":true})");
+    sent_.clear();
+  }
+  // Window 1's page asks; what the app grants goes in `grant`, once it says.
+  void Ask(std::optional<Grant>& grant) {
+    desk_.sessions.at("10")->AskDisplayMedia(
+        "10",
+        {.audio = true,
+         .frame = {.process = 4, .routing = 5},
+         .main_frame = true,
+         .security_origin = "https://a.test/",
+         .user_gesture = true,
+         .video = true},
+        base::BindLambdaForTesting(
+            [&grant](Grant answer) { grant = std::move(answer); }));
+  }
+};
+
+TEST_F(ElectronDisplayMediaTest, ASessionHandlesItWhileTheAppSaysSo) {
+  Hello();
+  app_->Take(kOpenOwn);
+  const ElectronSession& own = *desk_.sessions.at("10");
+
+  EXPECT_FALSE(own.HandlesDisplayMedia());
+  app_->Take(R"({"type":"display_media_handler","session":"","handle":true})");
+  EXPECT_TRUE(own.HandlesDisplayMedia());
+  app_->Take(R"({"type":"display_media_handler","session":"","handle":false})");
+  EXPECT_FALSE(own.HandlesDisplayMedia());
+}
+
+TEST_F(ElectronDisplayMediaTest, TheAppLetsTheUserPick) {
+  Start();
+  std::optional<Grant> grant;
+  Ask(grant);
+  EXPECT_EQ(sent_,
+            (Lines{R"({"ask":1,"audio":true,"frame":{"process":4,"routing":5},)"
+                   R"("main_frame":true,"security_origin":"https://a.test/",)"
+                   R"("session":"","type":"display_media_request",)"
+                   R"("user_gesture":true,"video":true,"window":1})"
+                   "\n"}));
+  EXPECT_EQ(grant, std::nullopt);
+
+  app_->Take(
+      R"({"type":"display_media_answer","ask":1,"share":"picked","audio":false})");
+  EXPECT_EQ(grant, Grant(ScreenGrant{.audio = false}));
+}
+
+TEST_F(ElectronDisplayMediaTest, TheAppSharesAWindowOfItsOwn) {
+  Start();
+  std::optional<Grant> grant;
+  Ask(grant);
+  app_->Take(R"({"type":"display_media_answer","ask":1,"share":"window",)"
+             R"("window":1,"audio":true})");
+  EXPECT_EQ(grant, Grant(ScreenGrant{.window = "10", .audio = true}));
+}
+
+TEST_F(ElectronDisplayMediaTest, TheAppSharesAnotherWindowsSound) {
+  Start();
+  std::optional<Grant> grant;
+  Ask(grant);
+  app_->Take(R"({"type":"display_media_answer","ask":1,"share":"picked",)"
+             R"("audio":true,"sound_window":1,"mute":false})");
+  EXPECT_EQ(grant, Grant(ScreenGrant{.sound_window = "10", .mute = false}));
+
+  Ask(grant);
+  app_->Take(R"({"type":"display_media_answer","ask":2,"share":"picked",)"
+             R"("audio":true,"sound_window":7,"mute":true})");
+  EXPECT_EQ(grant, Grant(ScreenGrant{.audio = false, .mute = true}));
+}
+
+TEST_F(ElectronDisplayMediaTest, AWindowTheAppDoesNotHaveSharesNothing) {
+  Start();
+  std::optional<Grant> grant;
+  Ask(grant);
+  app_->Take(R"({"type":"display_media_answer","ask":1,"share":"window",)"
+             R"("window":7,"audio":true})");
+  EXPECT_EQ(grant, std::optional<Grant>(Grant()));
+}
+
+TEST_F(ElectronDisplayMediaTest, TheAppRefuses) {
+  Start();
+  std::optional<Grant> grant;
+  Ask(grant);
+  app_->Take(
+      R"({"type":"display_media_answer","ask":1,"share":"nothing","audio":true})");
+  EXPECT_EQ(grant, std::optional<Grant>(Grant()));
+}
+
+TEST_F(ElectronDisplayMediaTest, AnAppThatGoesFirstSharesNothing) {
+  Start();
+  std::optional<Grant> grant;
+  Ask(grant);
+  app_.reset();
+  EXPECT_EQ(grant, std::optional<Grant>(Grant()));
+}
+
+TEST_F(ElectronDisplayMediaTest, AnAnswerMustNameAnAskAndItsWindow) {
+  Start();
+  std::optional<Grant> grant;
+  Ask(grant);
+  sent_.clear();
+  app_->Take(
+      R"({"type":"display_media_answer","ask":2,"share":"picked","audio":true})");
+  app_->Take(
+      R"({"type":"display_media_answer","ask":1,"share":"window","audio":true})");
+  app_->Take(R"({"type":"display_media_answer","ask":1,"share":"picked",)"
+             R"("window":1,"audio":true})");
+  app_->Take(R"({"type":"display_media_answer","ask":1,"share":"picked",)"
+             R"("audio":false,"sound_window":1})");
+  app_->Take(R"({"type":"display_media_answer","ask":1,"share":"picked",)"
+             R"("audio":false,"mute":true})");
+  EXPECT_EQ(sent_.size(), 5u);
+  EXPECT_EQ(grant, std::nullopt);
+
+  app_->Take(
+      R"({"type":"display_media_answer","ask":1,"share":"picked","audio":true})");
+  EXPECT_EQ(grant, Grant(ScreenGrant()));
+}
+
 TEST_F(ElectronAppTest, APermissionCheckReadsTheHandlersLastAnswer) {
   Hello();
   app_->Take(kOpenOwn);

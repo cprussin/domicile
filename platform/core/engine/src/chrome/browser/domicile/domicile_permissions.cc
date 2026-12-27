@@ -32,8 +32,11 @@
 #include "components/content_settings/core/common/content_settings_types.h"
 #include "components/domicile/browser/command_protocol.h"
 #include "components/domicile/browser/electron_app.h"
+#include "components/domicile/browser/screen_capture.h"
+#include "components/domicile/browser/screen_grant.h"
 #include "components/domicile/browser/site_permissions.h"
 #include "components/domicile/browser/web_view_guest.h"
+#include "components/domicile/common/electron_events.h"
 #include "components/domicile/common/host_lines.h"
 #include "components/domicile/common/web_view_names.h"
 #include "components/domicile/mojom/web_view_guest.mojom.h"
@@ -367,6 +370,8 @@ std::optional<bool> CheckedByAppFor(ContentSettingsType type,
 
 class ChromeMediaAccess : public MediaAccess {
  public:
+  using ScreenAnswered = base::OnceCallback<void(std::optional<ScreenGrant>)>;
+
   // No extension: a guest's page is a site, and an extension popup's
   // microphone goes through the prompt like any other page's.
   void Request(content::WebContents& contents,
@@ -397,24 +402,30 @@ class ChromeMediaAccess : public MediaAccess {
         ->CheckMediaAccessPermission(&frame, origin, type);
   }
 
-  void MayCaptureScreen(
-      content::WebContents& contents,
-      const url::Origin& origin,
-      base::OnceCallback<void(bool allowed)> answered) override {
+  void MayCaptureScreen(content::WebContents& contents,
+                        const content::MediaStreamRequest& request,
+                        ScreenAnswered answered) override {
     const base::WeakPtr<ElectronSession> session =
         ElectronPage::SessionOf(contents);
     WebViewGuest* guest = WebViewGuest::FromWebContents(&contents);
-    if (!session || !session->HandlesPermissions() || !guest) {
-      std::move(answered).Run(true);
+    if (!session || !guest) {
+      std::move(answered).Run(ScreenGrant());
+      return;
+    }
+    if (!session->HandlesPermissions()) {
+      WhatToShare(session, guest->window_id(), request, std::move(answered),
+                  /*allowed=*/true);
       return;
     }
     // As Electron names it: "media" with no kinds.
-    session->AskPermission(guest->window_id(),
-                           ElectronPermissionDetails{
-                               .permission = "media",
-                               .requesting_url = origin.GetURL(),
-                           },
-                           std::move(answered));
+    session->AskPermission(
+        guest->window_id(),
+        ElectronPermissionDetails{
+            .permission = "media",
+            .requesting_url = request.url_origin.GetURL(),
+        },
+        base::BindOnce(&WhatToShare, session, guest->window_id(), request,
+                       std::move(answered)));
   }
 
   void WhenDevicesListed(base::OnceClosure listed) override {
@@ -436,6 +447,40 @@ class ChromeMediaAccess : public MediaAccess {
   }
 
  private:
+  // Once desk window `window`'s page is `allowed` to capture, asks its app
+  // what a getDisplayMedia() shares, if the app has a handler for it.
+  static void WhatToShare(base::WeakPtr<ElectronSession> session,
+                          const std::string& window,
+                          const content::MediaStreamRequest& request,
+                          ScreenAnswered answered,
+                          bool allowed) {
+    if (!allowed || !session) {
+      std::move(answered).Run(std::nullopt);
+      return;
+    }
+    content::RenderFrameHost* frame = content::RenderFrameHost::FromID(
+        request.render_process_id, request.render_frame_id);
+    if (!frame) {
+      // The page left while the app decided.
+      std::move(answered).Run(std::nullopt);
+      return;
+    }
+    if (!IsDisplayCapture(request.video_type) ||
+        !session->HandlesDisplayMedia()) {
+      std::move(answered).Run(ScreenGrant());
+      return;
+    }
+    electron_wire::EventDisplayMediaRequest ask;
+    ask.audio = WantsScreenSound(request.audio_type);
+    ask.frame = {.process = request.render_process_id,
+                 .routing = request.render_frame_id};
+    ask.main_frame = frame->IsInPrimaryMainFrame();
+    ask.security_origin = request.url_origin.GetURL().spec();
+    ask.user_gesture = request.user_gesture;
+    ask.video = true;
+    session->AskDisplayMedia(window, std::move(ask), std::move(answered));
+  }
+
   // The original profile's prefs, so a private window's choice is the
   // profile's, as Chrome's settings are.
   static PrefService& PrefsOf(content::BrowserContext& context) {

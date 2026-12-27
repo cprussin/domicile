@@ -12,10 +12,13 @@
 
 namespace domicile {
 
-bool IsScreenCapture(blink::mojom::MediaStreamType video) {
+bool IsDisplayCapture(blink::mojom::MediaStreamType video) {
   return video == blink::mojom::MediaStreamType::DISPLAY_VIDEO_CAPTURE ||
-         video ==
-             blink::mojom::MediaStreamType::DISPLAY_VIDEO_CAPTURE_THIS_TAB ||
+         video == blink::mojom::MediaStreamType::DISPLAY_VIDEO_CAPTURE_THIS_TAB;
+}
+
+bool IsScreenCapture(blink::mojom::MediaStreamType video) {
+  return IsDisplayCapture(video) ||
          video == blink::mojom::MediaStreamType::GUM_DESKTOP_VIDEO_CAPTURE;
 }
 
@@ -68,6 +71,14 @@ blink::mojom::StreamDevicesSetPtr OneStream(
   return answer;
 }
 
+blink::MediaStreamDevice TabSound(
+    const content::WebContentsMediaCaptureId& tab) {
+  // `disable_local_echo` mutes the tab while it is captured.
+  return blink::MediaStreamDevice(
+      blink::mojom::MediaStreamType::DISPLAY_AUDIO_CAPTURE, tab.ToString(),
+      "Tab audio");
+}
+
 }  // namespace
 
 blink::mojom::StreamDevicesSetPtr PortalScreenCapture(
@@ -116,11 +127,18 @@ blink::mojom::StreamDevicesSetPtr TabCapture(
 
   std::optional<blink::MediaStreamDevice> sound;
   if (audio) {
-    // `disable_local_echo` mutes the tab while it is captured.
-    sound.emplace(blink::mojom::MediaStreamType::DISPLAY_AUDIO_CAPTURE,
-                  tab.ToString(), "Tab audio");
+    sound = TabSound(tab);
   }
   return OneStream(std::move(sound), std::move(device));
+}
+
+blink::mojom::StreamDevicesSetPtr WithSoundOf(
+    const content::WebContentsMediaCaptureId& tab,
+    blink::mojom::StreamDevicesSetPtr answer) {
+  for (blink::mojom::StreamDevicesPtr& devices : answer->stream_devices) {
+    devices->audio_device = TabSound(tab);
+  }
+  return answer;
 }
 
 std::optional<content::WebContentsMediaCaptureId> CapturedTab(

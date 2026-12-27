@@ -15,8 +15,11 @@ import type {
   createCertificateChecks,
   SetCertificateVerifyProc,
 } from "./certificate-checks.ts";
-import type { DisplayMediaRequestHandler } from "./desktop-capturer.ts";
-import { setDisplayMediaRequestHandler } from "./desktop-capturer.ts";
+import type {
+  createDisplayMedia,
+  DisplayMediaRequestHandler,
+  SetDisplayMediaRequestHandler,
+} from "./display-media.ts";
 import { EXTENSIONS } from "./extensions.ts";
 import { fetchWithFiles } from "./file-fetch.ts";
 import type { Network } from "./network.ts";
@@ -116,6 +119,7 @@ export class Session extends EventEmitter {
   readonly #network: Network;
   readonly #permissions: Permissions;
   readonly #setCertificateVerifyProc: SetCertificateVerifyProc;
+  readonly #setDisplayMediaRequestHandler: SetDisplayMediaRequestHandler;
 
   readonly protocol: Protocol;
   readonly webRequest: WebRequest;
@@ -128,6 +132,7 @@ export class Session extends EventEmitter {
     permissions: Permissions,
     network: Network,
     setCertificateVerifyProc: SetCertificateVerifyProc,
+    setDisplayMediaRequestHandler: SetDisplayMediaRequestHandler,
   ) {
     super();
     this.protocol = protocol;
@@ -146,6 +151,7 @@ export class Session extends EventEmitter {
     this.#network = network;
     this.#permissions = permissions;
     this.#setCertificateVerifyProc = setCertificateVerifyProc;
+    this.#setDisplayMediaRequestHandler = setDisplayMediaRequestHandler;
     emulations.set(this, this.#emulation);
     sessionPages.set(this, this.#pages);
   }
@@ -572,12 +578,11 @@ export class Session extends EventEmitter {
     this.#permissions.setPermissionCheckHandler(handler);
   }
 
-  /** The desktop's picker answers instead: see desktop-capturer.ts. */
   setDisplayMediaRequestHandler(
     handler: DisplayMediaRequestHandler | null,
     options?: { useSystemPicker?: boolean },
   ) {
-    setDisplayMediaRequestHandler(handler, options);
+    this.#setDisplayMediaRequestHandler(handler, options);
   }
 
   clearStorageData(options?: ClearStorageDataOptions) {
@@ -627,8 +632,9 @@ export const sessionPartition = (session: Session) => {
 /**
  * Electron's `session` module for an app whose protocols are `protocols`,
  * whose webRequest listeners are `webRequests`, whose session calls go
- * through `calls`, whose permission handlers are `permissions` and whose
- * certificates the app checks through `certificateChecks`. `created` hears
+ * through `calls`, whose permission handlers are `permissions`, whose
+ * certificates the app checks through `certificateChecks` and whose
+ * getDisplayMedia() it answers through `displayMedia`. `created` hears
  * each session as it is made, for `app`'s `session-created`.
  */
 export const createSessions = (
@@ -639,6 +645,7 @@ export const createSessions = (
   created: (session: Session) => void,
   network: Network,
   certificateChecks: ReturnType<typeof createCertificateChecks>,
+  displayMedia: ReturnType<typeof createDisplayMedia>,
 ) => {
   const made = new Map<string, Session>();
   /** The engine's dictionaries loaded so far, which every session checks with. */
@@ -654,6 +661,7 @@ export const createSessions = (
         permissions.forSession(partition),
         network,
         certificateChecks.forSession(partition),
+        displayMedia.forSession(partition),
       );
       made.set(partition, session);
       created(session);

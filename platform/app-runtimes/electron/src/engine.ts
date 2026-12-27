@@ -11,6 +11,7 @@ import { Err, Ok } from "@cprussin/option-result";
 import type { z } from "zod";
 import { apart, throwApart } from "./apart.ts";
 import type { IncomingCertificateCheck } from "./electron/certificate-checks.ts";
+import type { IncomingDisplayMediaRequest } from "./electron/display-media.ts";
 import type {
   IncomingDownloadUpdate,
   IncomingWillDownload,
@@ -141,6 +142,7 @@ export type Engine = {
     signIn: [question: IncomingSignIn];
     /** A certificate a session's check is asked about. */
     certificateCheck: [check: IncomingCertificateCheck];
+    displayMediaRequest: [request: IncomingDisplayMediaRequest];
     /** A change to the service workers of a session the app watches. */
     serviceWorker: [event: ServiceWorkerEvent];
     /** A page's resource hint opened a connection, for its session. */
@@ -245,6 +247,8 @@ export const connectEngine = (
         events.emit("signIn", parsed.data);
       } else if (parsed.data.type === "certificate_check") {
         events.emit("certificateCheck", parsed.data);
+      } else if (parsed.data.type === "display_media_request") {
+        events.emit("displayMediaRequest", parsed.data);
       } else if ("window" in parsed.data) {
         events.emit("window", parsed.data);
       } else {

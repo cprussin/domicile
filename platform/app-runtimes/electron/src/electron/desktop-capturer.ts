@@ -1,7 +1,6 @@
-// The stand-in for Electron's `desktopCapturer` and
-// `session.setDisplayMediaRequestHandler`. The desktop's share picker, which
-// the shell draws, says what a page captures, as Electron's own does under
-// Wayland, where the ScreenCast portal picks. See "Desktop pieces" in
+// The stand-in for Electron's `desktopCapturer`. The desktop's share picker,
+// which the shell draws, says what a page captures, as Electron's own does
+// under Wayland, where the ScreenCast portal picks. See "Desktop pieces" in
 // docs/architecture/ELECTRON-APPS.md.
 
 import type { NativeImage } from "./native-image.ts";
@@ -60,19 +59,3 @@ export const desktopCapturer = {
       : Promise.resolve([pickerSource(types)]);
   },
 };
-
-/** Electron's handler: it calls `callback` once with the streams to share. */
-export type DisplayMediaRequestHandler = (
-  request: unknown,
-  callback: (streams: unknown) => void,
-) => void;
-
-/**
- * Electron's `setDisplayMediaRequestHandler`. A page's `getDisplayMedia()`
- * always opens the desktop's picker, as Electron's `useSystemPicker` does:
- * the user picks there, so the handler is kept but not asked.
- */
-export const setDisplayMediaRequestHandler = (
-  _handler: DisplayMediaRequestHandler | null,
-  _options?: { useSystemPicker?: boolean },
-) => undefined;

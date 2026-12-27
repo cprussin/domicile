@@ -35,6 +35,7 @@
 #include "components/domicile/browser/page_element_picker.h"
 #include "components/domicile/browser/picker_turns.h"
 #include "components/domicile/browser/screen_choice.h"
+#include "components/domicile/browser/screen_grant.h"
 #include "components/domicile/browser/shell_package.h"
 #include "components/domicile/browser/web_view_partition.h"
 #include "components/domicile/browser/web_view_turns.h"
@@ -419,13 +420,14 @@ class MediaAccess {
                      const url::Origin& origin,
                      blink::mojom::MediaStreamType type) = 0;
 
-  // Whether `origin`, a page of `contents`, may capture a screen or a window,
-  // before the user is asked which. An Electron app's permission request
-  // handler says, as in Electron; any other page may.
+  // What `request`, a page of `contents`'s for a screen or a window, may
+  // have, or nothing. An Electron app's permission request handler says
+  // whether, and its display media handler what a getDisplayMedia() shares, as
+  // in Electron; the user picks for any other page.
   virtual void MayCaptureScreen(
       content::WebContents& contents,
-      const url::Origin& origin,
-      base::OnceCallback<void(bool allowed)> answered) = 0;
+      const content::MediaStreamRequest& request,
+      base::OnceCallback<void(std::optional<ScreenGrant>)> answered) = 0;
 
   // Runs `listed` once the cameras and microphones are listed, at once if
   // they are. Nothing lists them before the first ask, as listing starts an
@@ -1971,9 +1973,11 @@ class WebViewGuest : public mojom::WebViewGuest,
   // same host changes it (HostZoomMap is per host), or on navigation to a
   // differently zoomed site.
   void ReportZoom();
-  // Answers a page's screen or window capture its app, if it has one, allows.
+  // Answers a page's screen or window capture as its app, if it has one,
+  // grants it.
   void CaptureScreen(content::WebContents& web_contents,
                      const content::MediaStreamRequest& request,
+                     const ScreenGrant& grant,
                      content::MediaResponseCallback callback);
 
   // Answers `request` when the shell may not: Domicile's own screen asks it, or

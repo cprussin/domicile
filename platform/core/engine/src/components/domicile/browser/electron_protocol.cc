@@ -1297,6 +1297,22 @@ Read Convert(electron_wire::RequestCertificateCheckAnswer line) {
   return line;
 }
 
+Read Convert(electron_wire::RequestDisplayMediaHandler line) {
+  return line;
+}
+
+Read Convert(electron_wire::RequestDisplayMediaAnswer line) {
+  if ((line.share == electron_wire::RequestDisplayMediaAnswerShare::kWindow) !=
+      line.window.has_value()) {
+    return Refuse(
+        "\"window\" must come with \"share\": \"window\", and only then");
+  }
+  if ((line.sound_window.has_value() || line.mute.has_value()) && !line.audio) {
+    return Refuse("\"sound_window\" and \"mute\" are for a page that hears");
+  }
+  return line;
+}
+
 Read Convert(electron_wire::RequestClientCertificateAnswer line) {
   if (line.ask < 1) {
     return Refuse("\"ask\" must be a whole number from 1");
@@ -1553,6 +1569,11 @@ std::string ElectronWillNavigate(int ask,
 std::string ElectronWillPreventUnload(int ask, ElectronWindow window) {
   return LineOf(
       electron_wire::EventWillPreventUnload{.ask = ask, .window = window});
+}
+
+std::string ElectronDisplayMediaAsked(
+    const electron_wire::EventDisplayMediaRequest& request) {
+  return LineOf(request);
 }
 
 std::string ElectronPermissionRequest(

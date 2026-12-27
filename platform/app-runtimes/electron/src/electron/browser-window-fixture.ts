@@ -7,6 +7,7 @@ import { createApp } from "./app.ts";
 import { createBrowserWindow } from "./browser-window.ts";
 import { createCertificateChecks } from "./certificate-checks.ts";
 import type { ContextMenuAsked } from "./context-menu.ts";
+import { createDisplayMedia } from "./display-media.ts";
 import { createIpcMain } from "./ipc-main.ts";
 import { createMenu } from "./menu.ts";
 import type { Network } from "./network.ts";
@@ -77,6 +78,10 @@ export const setUp = ({
     sessionCreated,
     network,
     createCertificateChecks((message) => sent.push(message)),
+    createDisplayMedia((message) => sent.push(message), {
+      frameOf: () => null,
+      windowOf: () => undefined,
+    }),
   );
   // The default session's file: handler, which every test would start with.
   sent.length = 0;

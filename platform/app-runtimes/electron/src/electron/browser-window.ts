@@ -3707,6 +3707,11 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     /** The page the engine numbers `window`, a window's or a view's. */
     webContentsOf: (window: number) => pages.get(window)?.webContents,
     webFrameMain,
+    /** The number of the page `value` is a frame of, if it is a frame. */
+    windowOfFrame: (value: unknown) => {
+      const main = value instanceof SubFrame ? value.top : value;
+      return main instanceof WebFrameMain ? main.page.id : undefined;
+    },
   };
 };
 
