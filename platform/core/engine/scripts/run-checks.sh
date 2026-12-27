@@ -144,6 +144,7 @@ TOGETHER=(
   guard-extension-installer
   guard-extension-in-private
   guard-webview-window-open
+  guard-webview-window-open-written
   guard-webview-device-request
   guard-webview-dialog
   guard-webview-passkey-extension
@@ -386,6 +387,9 @@ one() { # name, args...
     guard-agent-popup-covered)
       # No control: guard-agent-popup's shows a click in the page is heard.
       COVERED=1 engine_guard guard-agent-popup.sh ;;
+    guard-webview-window-open-written)
+      # No control: guard-webview-window-open's shows a press opens nothing.
+      WRITTEN=1 engine_guard guard-webview-window-open.sh ;;
     guard-webview-upload-folder)
       # No control: guard-webview-upload's shows the page hears the shell.
       FOLDER=1 engine_guard guard-webview-upload.sh ;;

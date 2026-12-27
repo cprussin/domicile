@@ -2949,9 +2949,20 @@ void WebViewGuest::NavigationStateChanged(
   // URL changes also arrive here. See the header for why the flags are
   // ignored.
   ReportPage();
+  if (changed_flags & content::INVALIDATE_TYPE_URL) {
+    address_known_ = true;
+    if (guest_contents_->GetController().IsInitialNavigation()) {
+      first_address_.Notify();
+    }
+  }
   // Zoom is per site, so navigation can change it.
   ReportZoom();
   ReportRenderProcess();
+}
+
+base::CallbackListSubscription WebViewGuest::OnFirstAddress(
+    base::RepeatingClosure changed) {
+  return first_address_.Add(std::move(changed));
 }
 
 void WebViewGuest::DidChangeVisibleSecurityState() {

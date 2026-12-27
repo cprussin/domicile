@@ -32,6 +32,10 @@
 #     and name
 #   the opener heard the window      the two script each other
 #
+# WRITTEN=1 opens a page that never answers and writes into its window. The
+# list must first say where the window is going, then no address: the opener's
+# words under the other site's name would pass for that site's.
+#
 # NEGATIVE=1 is the control: the press lands on the plain half, which opens
 # nothing. Nothing may be reported, or the positive run's report could come
 # from the press or the load rather than window.open().
@@ -57,6 +61,7 @@ fi
 
 # NEGATIVE=1 runs the control. See the header.
 NEGATIVE="${NEGATIVE:-0}"
+WRITTEN="${WRITTEN:-0}"
 
 OUT="${OUT:-out/Domicile}"
 BROKER="${BROKER:-/tmp/domicile-webview-window-open-broker}"
@@ -84,6 +89,7 @@ FOR_SECONDS="${FOR_SECONDS:-90}"
 # The run and the control write separate logs, so both can be compared when
 # they disagree.
 WHICH=""
+[ "$WRITTEN" = "1" ] && WHICH="-written"
 [ "$NEGATIVE" = "1" ] && WHICH="-negative"
 ENGINE_LOG="${ENGINE_LOG:-/tmp/domicile-webview-window-open$WHICH-engine.log}"
 HTTP_LOG="${HTTP_LOG:-/tmp/domicile-webview-window-open$WHICH-http.log}"
@@ -119,6 +125,9 @@ wait_for_line() { # $1 tries, $2 pattern, $3 file
   return 1
 }
 
+PAGE="page"
+[ "$WRITTEN" = "1" ] && PAGE="writer"
+
 # 1. The page: one local server, because `crux` cannot reach arbitrary hosts.
 rm -f "$HTTP_LOG"
 python3 "$SCRIPTS/guard-webview-window-open-server.py" --port 0 \
@@ -135,7 +144,7 @@ PORT="$(served_port "$HTTP_LOG")" || {
   exit 1
 }
 SITE="http://127.0.0.1:$PORT"
-echo "serving a page with an open button at $SITE/page"
+echo "serving a page with an open button at $SITE/$PAGE"
 
 # 2. The engine, on a domicile:// document, because the browser binds
 #    WebViewGuestHost for that origin only.
@@ -143,7 +152,7 @@ rm -f "$ENGINE_LOG"
 "$CHROMIUM/$OUT/chrome" \
   --ozone-platform=headless \
   --disable-gpu \
-  --app="domicile://shell/?strip=$STRIP_HEIGHT&src=$SITE/page" \
+  --app="domicile://shell/?strip=$STRIP_HEIGHT&src=$SITE/$PAGE" \
   --domicile-shell-root="$SCRIPTS" \
   --domicile-shell-module="guard-webview-window-open.js" \
   --remote-debugging-port=0 \
@@ -198,6 +207,13 @@ if [ "$NEGATIVE" = "1" ]; then
     echo "the page never reported the press" >&2
   # A fixed wait, not a poll, because the control expects an absence.
   sleep 5
+elif [ "$WRITTEN" = "1" ]; then
+  click "$WINDOW_X" "$BUTTON_Y" ||
+    echo "the press on the button could not be driven; see $INPUT_LOG" >&2
+  wait_for_line "$TRIES" "GUARD page-wrote" "$ENGINE_LOG" ||
+    echo "the page never wrote into the window" >&2
+  wait_for_line 40 "GUARD new-window url= " "$ENGINE_LOG" ||
+    echo "the shell still lists the window under where it is going" >&2
 else
   click "$WINDOW_X" "$BUTTON_Y" ||
     echo "the press on the button could not be driven; see $INPUT_LOG" >&2
@@ -223,6 +239,11 @@ SAW_LISTED=$(saw "GUARD new-window url=$SITE/child")
 SAW_SIZED=$(saw "GUARD new-window url=$SITE/child size=320x240")
 SAW_CHILD=$(saw "GUARD child-loaded opener=true name=named")
 SAW_MESSAGE=$(saw "GUARD page-message hello")
+SAW_GOING=$(saw "GUARD new-window url=$SITE/never")
+SAW_WROTE=$(saw "GUARD page-wrote")
+# The last address listed.
+SAW_BLANK=$(grep -F "GUARD new-window url=" "$ENGINE_LOG" | tail -1 |
+  grep -qF "url= " && echo 1 || echo 0)
 SAW_ANY=$( (grep -qF "GUARD page-handle" "$ENGINE_LOG" ||
   grep -qF "GUARD new-window" "$ENGINE_LOG" ||
   grep -qF "GUARD child-loaded" "$ENGINE_LOG" ||
@@ -232,6 +253,7 @@ echo
 echo "shell=$SAW_SHELL page=$SAW_PAGE"
 echo "presses: chrome=$SAW_CHROME page=$SAW_PRESS"
 echo "window: made=$SAW_MADE handle=$SAW_HANDLE listed=$SAW_LISTED sized=$SAW_SIZED child=$SAW_CHILD message=$SAW_MESSAGE any=$SAW_ANY"
+echo "written: going=$SAW_GOING wrote=$SAW_WROTE blank=$SAW_BLANK"
 echo
 
 # The verdict: names the component to blame. Checks run in dependency order.
@@ -268,6 +290,22 @@ IsWebContentsCreationOverridden still claiming it. An engine that died has \
 elif [ "$SAW_HANDLE" != "1" ]; then
   FAILURE="the browser made the window and window.open() returned null. \
 Content dropped the window it made before the renderer got its frame tree"
+elif [ "$WRITTEN" = "1" ]; then
+  if [ "$SAW_GOING" != "1" ]; then
+    FAILURE="the shell never listed the window at /never, where it was going, \
+so a window that is only slow has no name"
+  elif [ "$SAW_WROTE" != "1" ]; then
+    FAILURE="the page could not write into the window it opened, so nothing \
+was measured. The engine log has its console"
+  elif [ "$SAW_BLANK" != "1" ]; then
+    FAILURE="THE WINDOW IS LISTED UNDER A SITE THAT DID NOT WRITE IT: its \
+opener wrote into it while it loaded, and the list still says where it was \
+going. That is AddressOf in domicile_browser_windows.cc, or \
+WebViewGuest::OnFirstAddress never ran"
+  else
+    PASSED="a window its opener wrote into while it loaded is listed with no \
+address, not the one it was going to"
+  fi
 elif [ "$SAW_LISTED" != "1" ]; then
   FAILURE="the page got its handle and the shell never listed the window at \
 /child. Content never handed it to AddNewContents, or AdoptOpenedWindow did \

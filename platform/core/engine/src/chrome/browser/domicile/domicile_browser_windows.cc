@@ -1201,12 +1201,11 @@ class DeskWindows final : public base::SupportsUserData::Data,
   // whether the page is unloaded.
   class Watch final : public content::WebContentsObserver {
    public:
-    Watch(content::WebContents& contents,
-          std::string id,
-          base::RepeatingClosure changed)
-        : WebContentsObserver(&contents),
+    Watch(WebViewGuest& guest, std::string id, base::RepeatingClosure changed)
+        : WebContentsObserver(&guest.contents()),
           id_(std::move(id)),
-          changed_(std::move(changed)) {}
+          changed_(std::move(changed)),
+          first_address_(guest.OnFirstAddress(changed_)) {}
 
     // Whether Discard made the page and nothing has loaded in it yet. Not
     // NavigationController::NeedsReload, which a crashed hidden subframe
@@ -1254,6 +1253,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
    private:
     const std::string id_;
     base::RepeatingClosure changed_;
+    base::CallbackListSubscription first_address_;
     bool discarded_ = false;
   };
 
@@ -1278,7 +1278,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
     // The id OpenApp was given; empty for none.
     std::string app_id;
     // For a window a page opened, the address content navigates it to. Listed
-    // until its first navigation commits, since content lists it first.
+    // until content says what it shows, since content lists it first.
     GURL opened_at;
     // The captures of its page running; see Capture.
     int captures = 0;
@@ -1345,17 +1345,24 @@ class DeskWindows final : public base::SupportsUserData::Data,
     return listed;
   }
 
+  // The address `window` is listed under: the one its <webview> shows. Empty
+  // before it has shown anything, as when its opener wrote into it: named for
+  // where it is going, that would pass for the site's.
+  static GURL AddressOf(const Window& window) {
+    content::NavigationEntry* entry =
+        window.guest->contents().GetController().GetVisibleEntry();
+    if (entry != nullptr && !entry->IsInitialEntry()) {
+      return entry->GetVirtualURL();
+    }
+    return window.guest->AddressKnown() ? GURL() : window.opened_at;
+  }
+
   // One window as the shell's list has it.
   static mojom::BrowserWindowPtr Listed(const Window& window) {
     content::WebContents& contents = window.guest->contents();
-    content::NavigationEntry* entry =
-        contents.GetController().GetVisibleEntry();
-    // A page's new window has only its initial entry until its first
-    // navigation commits.
-    const bool navigated = entry != nullptr && !entry->IsInitialEntry();
     const std::optional<WebViewPartition> partition = window.guest->partition();
     return mojom::BrowserWindow::New(
-        window.id, navigated ? entry->GetVirtualURL() : window.opened_at,
+        window.id, AddressOf(window),
         window.app_title.empty() ? base::UTF16ToUTF8(contents.GetTitle())
                                  : window.app_title,
         window.guest->popup_window().value_or(0), window.width, window.height,
@@ -1549,7 +1556,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
   // Reports what the list says of window `id`'s page `guest`.
   std::unique_ptr<Watch> WatchOver(WebViewGuest& guest, const std::string& id) {
     return std::make_unique<Watch>(
-        guest.contents(), id,
+        guest, id,
         base::BindRepeating(&DeskWindows::PageChanged, base::Unretained(this)));
   }
 
@@ -1580,7 +1587,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
           .title = base::UTF16ToUTF8(contents.GetTitle()),
           .app_title = window.app_title,
           .app_id = window.app_id,
-          .url = (committed.is_empty() ? window.opened_at : committed)
+          .url = (committed.is_empty() ? AddressOf(window) : committed)
                      .possibly_invalid_spec(),
           .off_the_record = contents.GetBrowserContext()->IsOffTheRecord(),
           .view = window.view,

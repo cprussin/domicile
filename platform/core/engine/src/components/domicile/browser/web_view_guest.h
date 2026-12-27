@@ -648,6 +648,15 @@ class WebViewGuest : public mojom::WebViewGuest,
   // user's input: see content::SetDomicileAgentsPopupTest.
   bool agent_drove_last() const { return agent_drove_last_; }
 
+  // Whether content has said this page's address, even that it has none yet.
+  // Until then a window a page opened is listed where it opens.
+  bool AddressKnown() const { return address_known_; }
+
+  // Runs `changed` when the address may have changed before the page's first
+  // navigation commits, as when its opener writes into it and it stops showing
+  // where it is going. A WebContentsObserver hears only of navigations.
+  base::CallbackListSubscription OnFirstAddress(base::RepeatingClosure changed);
+
   // Whether the shell draws this page where nobody sees it (the element's
   // `unseen`). A popup the page opens then is not drawn: see
   // content::SetDomicileUnseenPageTest.
@@ -1824,6 +1833,9 @@ class WebViewGuest : public mojom::WebViewGuest,
   bool reported_loading_ = false;
   double reported_load_progress_ = 0.0;
   GURL reported_url_;
+  // See AddressKnown and OnFirstAddress.
+  bool address_known_ = false;
+  base::RepeatingClosureList first_address_;
   mojom::WebViewSecurity reported_security_ = mojom::WebViewSecurity::kNeutral;
   double reported_zoom_ = 1.0;
   // Whether MoveHistoryFrom put the old page in the history without loading it,

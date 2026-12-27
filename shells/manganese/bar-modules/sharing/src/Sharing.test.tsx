@@ -304,6 +304,21 @@ describe("Sharing", () => {
       expect(engine.calls.at(-1)).toStrictEqual(["browser.stopSharing", "1"]);
     });
 
+    // As a window its opener wrote into.
+    it("is named in the panel with no title or address", async () => {
+      const { engine } = planShared();
+      act(() => {
+        engine.changeBrowser("1", { title: "", url: "" });
+      });
+      await userEvent.click(
+        screen.getByRole("button", { name: "Sharing window" }),
+      );
+
+      expect(
+        await screen.findByRole("list", { name: "Shared with a web page" }),
+      ).toHaveTextContent("Untitled windowBrowser window");
+    });
+
     it("goes away when the share ends", () => {
       const { engine } = planShared();
       act(() => {
