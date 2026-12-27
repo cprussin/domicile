@@ -61,7 +61,7 @@ case "$mode" in
   --entry)
     mkdir -p "$cache/$said"
     : >"$cache/$said/shell.js"
-    printf '{"step":"built","root":"%s","module":"shell.js","origins":[],"cached":false}\n' "$cache/$said" ;;
+    printf '{"step":"built","root":"%s","module":"shell.js","origins":[],"package":{"spec":"/desk"},"cached":false}\n' "$cache/$said" ;;
 esac
 BUILDER
 chmod +x "$WORK/builder"
@@ -166,7 +166,7 @@ esac
 
 echo "== an edit is evaluated again and the shell built again and loaded =="
 echo "second" >"$CONFIG"
-WANT="{\"type\":\"load_shell\",\"version\":1,\"root\":\"$WORK/cache/domicile/shells/second\",\"module\":\"shell.js\"}"
+WANT="{\"type\":\"load_shell\",\"version\":1,\"root\":\"$WORK/cache/domicile/shells/second\",\"module\":\"shell.js\",\"package\":{\"spec\":\"/desk\"}}"
 # The reload says nothing by default, so wait for the load it ends with.
 WAITED=0
 while ! grep -qxF "$WANT" "$WORK/engine-heard" 2>/dev/null && [ "$WAITED" -lt 100 ]; do

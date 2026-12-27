@@ -323,7 +323,7 @@ The engine has two channels to the rest of Domicile:
 The supervisor connects, sends one JSON line, reads one reply, and closes.
 
 ```
-{"type":"load_shell","version":1,"root":"/x/dist","module":"shell.js"}
+{"type":"load_shell","version":1,"root":"/x/dist","module":"shell.js","package":{"spec":"my-shell"}}
 {"type":"loaded"}   |   {"type":"refused","why":"…"}
 
 {"type":"run_app","version":1,"root":"/opt/notes","module":"notes.js"}

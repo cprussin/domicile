@@ -247,6 +247,10 @@ pub fn load_shell_line(shell: &Shell) -> String {
         root: &shell.root,
         dev_server: shell.files == ShellFiles::DevServer,
         origins: &shell.origins,
+        package: Package {
+            spec: &shell.package.spec,
+            permissions: shell.package.permissions.as_deref(),
+        },
         version: VERSION,
     })
 }
@@ -602,6 +606,17 @@ pub fn reply(line: &str) -> Result<Reply, serde_json::Error> {
     serde_json::from_str(line)
 }
 
+/// The package a shell is. The names are text here because a site's
+/// permissions already have the name `Permission` on this socket.
+#[derive(Serialize, JsonSchema)]
+struct Package<'a> {
+    spec: &'a str,
+    /// Left out for a package with no list, which allows everything.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<Vec<String>>")]
+    permissions: Option<&'a [domicile_protocol::Permission]>,
+}
+
 /// A request to the engine, as `command_schema` names it.
 ///
 /// Field order matches the documented key order, so live lines are easy to
@@ -619,6 +634,8 @@ enum Command<'a> {
         /// Left out for none.
         #[serde(skip_serializing_if = "<[_]>::is_empty")]
         origins: &'a [ShellOrigin],
+        /// The package the shell is.
+        package: Package<'a>,
     },
     RunApp {
         version: u32,

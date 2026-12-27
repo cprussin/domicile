@@ -315,6 +315,10 @@ pkgs.runCommand "home-manager-module-evaluates" { nativeBuildInputs = [ pkgs.jq 
     echo "the TS config's Shell lost the origins its package.json names" >&2
     exit 1
   }
+  grep -qF 'sound' "$(dirname ${fromTs.programs.domicile.shell})/package.json" || {
+    echo "the TS config's Shell lost the permissions its package.json lists" >&2
+    exit 1
+  }
   [ ${pkgs.lib.boolToString withoutModule.success} = false ] || {
     echo "a config directory without a config module evaluated" >&2
     exit 1

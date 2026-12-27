@@ -1,3 +1,5 @@
+use std::fmt;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -78,6 +80,13 @@ pub enum Permission {
     Dbus,
 }
 
+/// Its name on the wire, as `domicile.permissions` spells it.
+impl fmt::Display for Permission {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.serialize(formatter)
+    }
+}
+
 /// The package a shell's page runs from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ShellPackage {
@@ -88,4 +97,14 @@ pub struct ShellPackage {
     /// allows everything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permissions: Option<Vec<Permission>>,
+}
+
+impl ShellPackage {
+    /// The package at `spec`, which has no list.
+    pub fn unlisted(spec: impl Into<String>) -> Self {
+        Self {
+            spec: spec.into(),
+            permissions: None,
+        }
+    }
 }

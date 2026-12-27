@@ -5,6 +5,7 @@ import {
   noModule,
   originsOf,
   packageProject,
+  permissionsOf,
   prebuiltOf,
   unpublished,
 } from "./package";
@@ -62,5 +63,18 @@ describe("a package that can't be a shell", () => {
     expect(noModule("my-shell")).toBe(
       `my-shell has no module to start: its package.json names none, or one the package does not have. Its author needs "domicile": { "shell": "dist/shell.js" } in it for a built one, or "exports" for an entry Domicile builds.`,
     );
+  });
+});
+
+describe("permissionsOf", () => {
+  it("tells an empty list, which allows nothing, from none", () => {
+    expect(
+      permissionsOf('{"domicile":{"permissions":["sound","keep-awake"]}}'),
+    ).toEqual(["sound", "keep-awake"]);
+    expect(permissionsOf('{"domicile":{"permissions":[]}}')).toEqual([]);
+    expect(
+      permissionsOf('{"domicile":{"shell":"dist/shell.js"}}'),
+    ).toBeUndefined();
+    expect(permissionsOf("{}")).toBeUndefined();
   });
 });

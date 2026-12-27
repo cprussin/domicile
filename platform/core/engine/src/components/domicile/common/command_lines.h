@@ -27,12 +27,24 @@
 
 namespace domicile::command_wire {
 
+// The package a shell is. The names are text here because a site's
+// permissions already have the name `Permission` on this socket.
+struct Package {
+  // Left out for a package with no list, which allows everything.
+  std::optional<std::vector<std::string>> permissions;
+  std::string spec;
+
+  friend bool operator==(const Package&, const Package&) = default;
+};
+
 struct CommandLoadShell {
   // Left out for a directory, which every engine reads.
   std::optional<bool> dev_server;
   std::string module;
   // Left out for none.
   std::optional<std::vector<std::string>> origins;
+  // The package the shell is.
+  Package package;
   std::string root;
   uint32_t version = 0;
 

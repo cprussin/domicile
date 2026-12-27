@@ -589,6 +589,7 @@ fn serving(shell: &Shell) -> Response {
         root: shell.root.clone(),
         dev_server: shell.files == ShellFiles::DevServer,
         origins: shell.origins.clone(),
+        package: shell.package.clone(),
     }
 }
 
@@ -603,6 +604,7 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
             module,
             dev_server,
             origins,
+            package,
         }) => {
             let shell = Shell {
                 files: if dev_server {
@@ -612,6 +614,7 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
                 },
                 module,
                 origins,
+                package,
                 root,
             };
             to_line(&match (desktop.load)(&shell) {

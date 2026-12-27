@@ -1,12 +1,14 @@
 //! Reads what a shell's `package.json` says of it, as the builder does for an
 //! installed package: the prebuilt module, as in
-//! `"domicile": { "shell": "dist/shell.js" }`, and the `origins` its page may
-//! load from.
+//! `"domicile": { "shell": "dist/shell.js" }`, the `origins` its page may load
+//! from and the `permissions` it has.
 
+use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use domicile_control::shell_origin::ShellOrigin;
-use serde::Deserialize;
+use domicile_protocol::{Permission, ShellPackage};
+use serde::{Deserialize, Deserializer};
 
 use crate::shell_path::ShellPathError;
 
@@ -20,15 +22,55 @@ struct Domicile {
     shell: Option<String>,
     #[serde(default)]
     origins: Vec<ShellOrigin>,
+    /// `null` is refused, not read as no list, which allows everything.
+    #[serde(default, deserialize_with = "listed")]
+    permissions: Option<Vec<Permission>>,
+}
+
+fn listed<'de, D: Deserializer<'de>>(list: D) -> Result<Option<Vec<Permission>>, D::Error> {
+    Vec::deserialize(list).map(Some)
+}
+
+/// What a shell's `package.json` lets it do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Allowed {
+    pub origins: Vec<ShellOrigin>,
+    /// Named by the directory the `package.json` is in.
+    pub package: ShellPackage,
 }
 
 /// The nearest directory above `file` with a `package.json`.
-fn project_of(file: &Path, read: &dyn Fn(&Path) -> Option<String>) -> Option<PathBuf> {
+fn project_of(
+    file: &Path,
+    read: &dyn Fn(&Path) -> io::Result<String>,
+) -> Result<Option<PathBuf>, ShellPathError> {
     without_parents(file)
         .ancestors()
         .skip(1)
-        .find(|directory| read(&directory.join("package.json")).is_some())
-        .map(Path::to_path_buf)
+        .find_map(|directory| {
+            manifest_text(directory, read)
+                .map(|text| text.map(|_| directory.to_path_buf()))
+                .transpose()
+        })
+        .transpose()
+}
+
+/// The text of the `package.json` in `directory`, `None` when there is none.
+/// Refuses one that can't be read: taking it for no file would allow the
+/// shell everything.
+fn manifest_text(
+    directory: &Path,
+    read: &dyn Fn(&Path) -> io::Result<String>,
+) -> Result<Option<String>, ShellPathError> {
+    let file = directory.join("package.json");
+    match read(&file) {
+        Ok(text) => Ok(Some(text)),
+        Err(why) if why.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(why) => Err(ShellPathError::Manifest {
+            file: file.display().to_string(),
+            why: why.to_string(),
+        }),
+    }
 }
 
 /// `path` with each `..` taking away the component before it. `ancestors`
@@ -49,18 +91,16 @@ fn without_parents(path: &Path) -> PathBuf {
 /// there is no file or no field. Refuses one that does not parse.
 fn declared(
     directory: &Path,
-    read: &dyn Fn(&Path) -> Option<String>,
+    read: &dyn Fn(&Path) -> io::Result<String>,
 ) -> Result<Option<Domicile>, ShellPathError> {
-    let file = directory.join("package.json");
-    let Some(text) = read(&file) else {
-        return Ok(None);
-    };
-    let manifest: Manifest =
-        serde_json::from_str(&text).map_err(|why| ShellPathError::Manifest {
-            file: file.display().to_string(),
+    let manifest = manifest_text(directory, read)?
+        .map(|text| serde_json::from_str::<Manifest>(&text))
+        .transpose()
+        .map_err(|why| ShellPathError::Manifest {
+            file: directory.join("package.json").display().to_string(),
             why: why.to_string(),
         })?;
-    Ok(manifest.domicile)
+    Ok(manifest.and_then(|manifest| manifest.domicile))
 }
 
 /// The module the `package.json` in `directory` names, absolute.
@@ -69,38 +109,54 @@ fn declared(
 /// that does not parse.
 pub fn declared_shell(
     directory: &Path,
-    read: &dyn Fn(&Path) -> Option<String>,
+    read: &dyn Fn(&Path) -> io::Result<String>,
 ) -> Result<Option<PathBuf>, ShellPathError> {
     Ok(declared(directory, read)?
         .and_then(|domicile| domicile.shell)
         .map(|shell| directory.join(shell).components().collect()))
 }
 
-/// The origins the `package.json` in `directory` names.
-pub fn origins_in(
+/// What the `package.json` in `directory` allows its shell. One without a
+/// `domicile` field, or no file, names no origins and has no list of
+/// permissions.
+pub fn allowed_in(
     directory: &Path,
-    read: &dyn Fn(&Path) -> Option<String>,
-) -> Result<Vec<ShellOrigin>, ShellPathError> {
-    Ok(declared(directory, read)?
-        .map(|domicile| domicile.origins)
-        .unwrap_or_default())
+    read: &dyn Fn(&Path) -> io::Result<String>,
+) -> Result<Allowed, ShellPathError> {
+    let domicile = declared(directory, read)?;
+    let (origins, permissions) = domicile
+        .map(|domicile| (domicile.origins, domicile.permissions))
+        .unwrap_or_default();
+    Ok(Allowed {
+        origins,
+        package: ShellPackage {
+            spec: directory.display().to_string(),
+            permissions,
+        },
+    })
 }
 
-/// The origins the shell at `file` may load from: those the nearest
-/// `package.json` above it names, as the builder reads them for an entry.
-pub fn declared_origins(
+/// What the shell at `file` is allowed: what the nearest `package.json` above
+/// it says, as the builder reads it for an entry. With none, `file`'s own
+/// directory names the package.
+pub fn allowed_for(
     file: &Path,
-    read: &dyn Fn(&Path) -> Option<String>,
-) -> Result<Vec<ShellOrigin>, ShellPathError> {
-    project_of(file, read).map_or_else(|| Ok(Vec::new()), |project| origins_in(&project, read))
+    read: &dyn Fn(&Path) -> io::Result<String>,
+) -> Result<Allowed, ShellPathError> {
+    let directory = project_of(file, read)?.unwrap_or_else(|| {
+        file.parent()
+            .expect("a file is in a directory")
+            .to_path_buf()
+    });
+    allowed_in(&directory, read)
 }
 
 /// Whether the nearest `package.json` above `file` names it as its shell.
 pub fn is_declared_shell(
     file: &Path,
-    read: &dyn Fn(&Path) -> Option<String>,
+    read: &dyn Fn(&Path) -> io::Result<String>,
 ) -> Result<bool, ShellPathError> {
-    let Some(project) = project_of(file, read) else {
+    let Some(project) = project_of(file, read)? else {
         return Ok(false);
     };
     Ok(declared_shell(&project, read)?

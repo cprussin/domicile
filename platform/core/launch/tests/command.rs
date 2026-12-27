@@ -32,6 +32,7 @@ use domicile_launch::command::{
     site_privacy_line, uninstall_extension_line, visits_line, Reply,
 };
 use domicile_launch::shell_path::{Shell, ShellFiles};
+use domicile_protocol::{Permission as ShellPermission, ShellPackage};
 
 #[test]
 fn a_load_shell_names_the_version_it_is_written_in() {
@@ -41,11 +42,13 @@ fn a_load_shell_names_the_version_it_is_written_in() {
     assert_eq!(
         load_shell_line(&Shell {
             files: ShellFiles::Directory,
+            package: ShellPackage::unlisted("/desktops/mine"),
             origins: Vec::new(),
             module: PathBuf::from("shell.js"),
             root: PathBuf::from("/x/dist"),
         }),
-        "{\"type\":\"load_shell\",\"version\":1,\"root\":\"/x/dist\",\"module\":\"shell.js\"}\n"
+        "{\"type\":\"load_shell\",\"version\":1,\"root\":\"/x/dist\",\"module\":\"shell.js\",\
+         \"package\":{\"spec\":\"/desktops/mine\"}}\n"
     );
 }
 
@@ -55,13 +58,44 @@ fn a_load_shell_from_a_dev_server_says_so() {
     assert_eq!(
         load_shell_line(&Shell {
             files: ShellFiles::DevServer,
+            package: ShellPackage::unlisted("/desktops/mine"),
             origins: Vec::new(),
             module: PathBuf::from("domicile-dev-shell.js"),
             root: PathBuf::from("/run/dev.sock"),
         }),
         "{\"type\":\"load_shell\",\"version\":1,\"root\":\"/run/dev.sock\",\
-         \"module\":\"domicile-dev-shell.js\",\"dev_server\":true}\n"
+         \"module\":\"domicile-dev-shell.js\",\"dev_server\":true,\
+         \"package\":{\"spec\":\"/desktops/mine\"}}\n"
     );
+}
+
+#[test]
+fn a_load_shell_names_the_permissions_its_package_lists() {
+    // An empty list is not no list: it allows nothing.
+    let listing = |permissions: Vec<ShellPermission>| {
+        load_shell_line(&Shell {
+            files: ShellFiles::Directory,
+            origins: Vec::new(),
+            package: ShellPackage {
+                spec: "my-shell@1.2.0".to_string(),
+                permissions: Some(permissions),
+            },
+            module: PathBuf::from("shell.js"),
+            root: PathBuf::from("/x/dist"),
+        })
+    };
+    let line = |permissions: &str| {
+        format!(
+            "{{\"type\":\"load_shell\",\"version\":1,\"root\":\"/x/dist\",\
+             \"module\":\"shell.js\",\"package\":{{\"spec\":\"my-shell@1.2.0\",\
+             \"permissions\":{permissions}}}}}\n"
+        )
+    };
+    assert_eq!(
+        listing(vec![ShellPermission::Sound, ShellPermission::KeepAwake]),
+        line("[\"sound\",\"keep-awake\"]")
+    );
+    assert_eq!(listing(Vec::new()), line("[]"));
 }
 
 #[test]
@@ -69,6 +103,7 @@ fn a_load_shell_names_the_origins_it_may_load_from() {
     assert_eq!(
         load_shell_line(&Shell {
             files: ShellFiles::Directory,
+            package: ShellPackage::unlisted("/desktops/mine"),
             origins: vec![
                 ShellOrigin::try_from("https://api.example.com".to_string()).expect("an origin")
             ],
@@ -76,7 +111,8 @@ fn a_load_shell_names_the_origins_it_may_load_from() {
             root: PathBuf::from("/x/dist"),
         }),
         "{\"type\":\"load_shell\",\"version\":1,\"root\":\"/x/dist\",\
-         \"module\":\"shell.js\",\"origins\":[\"https://api.example.com\"]}\n"
+         \"module\":\"shell.js\",\"origins\":[\"https://api.example.com\"],\
+         \"package\":{\"spec\":\"/desktops/mine\"}}\n"
     );
 }
 

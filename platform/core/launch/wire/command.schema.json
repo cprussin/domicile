@@ -165,6 +165,10 @@
                 "type": "string"
               }
             },
+            "package": {
+              "description": "The package the shell is.",
+              "$ref": "#/$defs/Package"
+            },
             "root": {
               "type": "string"
             },
@@ -182,7 +186,8 @@
             "type",
             "version",
             "root",
-            "module"
+            "module",
+            "package"
           ]
         },
         {
@@ -1512,6 +1517,28 @@
       "enum": [
         "camera",
         "microphone"
+      ]
+    },
+    "Package": {
+      "description": "The package a shell is. The names are text here because a site's\npermissions already have the name `Permission` on this socket.",
+      "type": "object",
+      "properties": {
+        "permissions": {
+          "description": "Left out for a package with no list, which allows everything.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "spec": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "spec"
       ]
     },
     "Permission": {

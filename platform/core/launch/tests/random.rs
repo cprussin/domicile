@@ -12,7 +12,7 @@ use domicile_launch::engine_log::EngineLog;
 use domicile_launch::paint::Paint;
 use domicile_launch::recent_log::{compositor_line, from_journal};
 use domicile_launch::redact::redacted;
-use domicile_launch::shell_manifest::origins_in;
+use domicile_launch::shell_manifest::allowed_in;
 use domicile_launch::web_app::{manifest_link, web_app};
 use std::path::Path;
 use test_noise::{damaged, each_seed, number, Random};
@@ -96,7 +96,7 @@ fn a_run(seed: u64, count: usize) {
         }
         let _ = reply(&damaged_text(random, BUILD));
         let package = damaged_text(random, PACKAGE);
-        let _ = origins_in(Path::new("/shell"), &|_| Some(package.clone()));
+        let _ = allowed_in(Path::new("/shell"), &|_| Ok(package.clone()));
 
         let words: Vec<String> = damaged_text(random, "--subject Hi --cc a@b.example mailto:c?d=e")
             .split(' ')

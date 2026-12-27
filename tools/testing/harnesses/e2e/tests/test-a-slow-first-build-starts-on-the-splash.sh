@@ -59,7 +59,7 @@ if grep -q broken "$entry"; then
 fi
 mkdir -p "$cache/built"
 : >"$cache/built/shell.js"
-printf '{"step":"built","root":"%s","module":"shell.js","origins":[],"cached":false}\n' "$cache/built"
+printf '{"step":"built","root":"%s","module":"shell.js","origins":[],"package":{"spec":"/desk"},"cached":false}\n' "$cache/built"
 BUILDER
 chmod +x "$WORK/builder"
 
@@ -192,7 +192,7 @@ fi
 : >"$SPLASH/ended"
 
 echo "== the built shell replaces the splash =="
-WANT="{\"type\":\"load_shell\",\"version\":1,\"root\":\"$WORK/cache/domicile/shells/built\",\"module\":\"shell.js\"}"
+WANT="{\"type\":\"load_shell\",\"version\":1,\"root\":\"$WORK/cache/domicile/shells/built\",\"module\":\"shell.js\",\"package\":{\"spec\":\"/desk\"}}"
 if wait_for "\"load_shell\"" "$WORK/engine-heard" && grep -qxF "$WANT" "$WORK/engine-heard" 2>/dev/null; then
   echo "PASS: the engine was told $WANT"
 else

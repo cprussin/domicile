@@ -33,7 +33,7 @@ use domicile_protocol::{
     DesktopStatus, DisplayChange, DisplayHdr, DisplayInfo, DisplayTransform, EmulatedInput,
     InputConnection, InputKind, ListedDisplay, ListedInput, ListedView, ListedWindow, LogLevel,
     LogLevels, MonitorInfo, RecordedSource, ScriptedRecording, ShellBinding, ShellCommandHelp,
-    Subsystem, Theme, WindowAct, WindowKind,
+    ShellPackage, Subsystem, Theme, WindowAct, WindowKind,
 };
 
 #[test]
@@ -50,6 +50,7 @@ fn a_desktop_says_which_shell_it_is_running() {
             module: PathBuf::from("/desktops/mine/shell.js"),
             root: PathBuf::from("/desktops/mine"),
             dev_server: false,
+            package: ShellPackage::unlisted("/desktops/mine"),
             origins: Vec::new(),
         }
     );
@@ -65,6 +66,7 @@ fn a_desktop_says_when_its_shell_comes_from_a_dev_server() {
             &Desktop {
                 shell: &Shell {
                     files: ShellFiles::DevServer,
+                    package: ShellPackage::unlisted("/desktops/mine"),
                     origins: Vec::new(),
                     module: PathBuf::from("domicile-dev-shell.js"),
                     root: PathBuf::from("/run/dev.sock"),
@@ -76,6 +78,7 @@ fn a_desktop_says_when_its_shell_comes_from_a_dev_server() {
             module: PathBuf::from("/run/dev.sock/domicile-dev-shell.js"),
             root: PathBuf::from("/run/dev.sock"),
             dev_server: true,
+            package: ShellPackage::unlisted("/desktops/mine"),
             origins: Vec::new(),
         }
     );
@@ -88,7 +91,8 @@ fn a_desktop_told_to_load_a_shell_tells_the_engine_and_says_what_it_serves() {
     let told = Cell::new(None);
     let answered = answered(
         "{\"type\":\"load_shell\",\"root\":\"/desktops/other\",\"module\":\"shell.js\",\
-         \"origins\":[\"https://api.example.com\"]}",
+         \"origins\":[\"https://api.example.com\"],\
+         \"package\":{\"spec\":\"/desktops/mine\"}}",
         Path::new("/desktops/mine/shell.js"),
         &|shell| {
             told.set(Some(shell.clone()));
@@ -102,6 +106,7 @@ fn a_desktop_told_to_load_a_shell_tells_the_engine_and_says_what_it_serves() {
             root: PathBuf::from("/desktops/other"),
             module: PathBuf::from("shell.js"),
             files: ShellFiles::Directory,
+            package: ShellPackage::unlisted("/desktops/mine"),
             origins: vec![
                 ShellOrigin::try_from("https://api.example.com".to_string()).expect("an origin")
             ],
@@ -114,6 +119,7 @@ fn a_desktop_told_to_load_a_shell_tells_the_engine_and_says_what_it_serves() {
             module: PathBuf::from("/desktops/other/shell.js"),
             root: PathBuf::from("/desktops/other"),
             dev_server: false,
+            package: ShellPackage::unlisted("/desktops/mine"),
             origins: vec![
                 ShellOrigin::try_from("https://api.example.com".to_string()).expect("an origin")
             ],
@@ -127,7 +133,8 @@ fn a_desktop_told_to_load_a_shell_from_a_dev_server_tells_the_engine_so() {
     let told = Cell::new(None);
     answered(
         "{\"type\":\"load_shell\",\"root\":\"/run/user/1000/domicile-dev.7.sock\",\
-         \"module\":\"domicile-dev-shell.js\",\"dev_server\":true}",
+         \"module\":\"domicile-dev-shell.js\",\"dev_server\":true,\
+         \"package\":{\"spec\":\"/desktops/mine\"}}",
         Path::new("/desktops/mine/shell.js"),
         &|shell| {
             told.set(Some(shell.clone()));
@@ -141,6 +148,7 @@ fn a_desktop_told_to_load_a_shell_from_a_dev_server_tells_the_engine_so() {
             root: PathBuf::from("/run/user/1000/domicile-dev.7.sock"),
             module: PathBuf::from("domicile-dev-shell.js"),
             files: ShellFiles::DevServer,
+            package: ShellPackage::unlisted("/desktops/mine"),
             origins: Vec::new(),
         })
     );
@@ -151,7 +159,8 @@ fn an_engine_that_refused_the_shell_is_quoted_to_whoever_typed_the_command() {
     // Pass the engine's reason through verbatim; the user cannot see the
     // engine's log.
     let Response::Refused { why } = answered(
-        "{\"type\":\"load_shell\",\"root\":\"/desktops/other\",\"module\":\"shell.js\"}",
+        "{\"type\":\"load_shell\",\"root\":\"/desktops/other\",\"module\":\"shell.js\",\
+         \"package\":{\"spec\":\"/desktops/other\"}}",
         Path::new("/desktops/mine/shell.js"),
         &|_| {
             Err(CommandError::Refused {
@@ -1983,6 +1992,7 @@ fn served_from(module: impl AsRef<Path>) -> Shell {
     let module = module.as_ref();
     Shell {
         files: ShellFiles::Directory,
+        package: ShellPackage::unlisted("/desktops/mine"),
         origins: Vec::new(),
         module: PathBuf::from(module.file_name().expect("a module is a file")),
         root: module.parent().expect("a module is in a directory").into(),

@@ -52,6 +52,7 @@ enum Line {
         root: PathBuf,
         module: PathBuf,
         origins: Vec<String>,
+        package: serde_json::Value,
     },
     Evaluated {
         config: PathBuf,
@@ -61,6 +62,7 @@ enum Line {
         socket: PathBuf,
         module: PathBuf,
         origins: Vec<String>,
+        package: serde_json::Value,
     },
     Failed {
         why: String,
@@ -77,27 +79,30 @@ pub fn heard(line: &str) -> Heard {
             root,
             module,
             origins,
-        }) => shell(root, module, ShellFiles::Directory, origins)
+            package,
+        }) => shell(root, module, ShellFiles::Directory, origins, package)
             .map_or_else(Heard::Failed, Heard::Built),
         Ok(Line::Evaluated { config, shell }) => Heard::Evaluated { config, shell },
         Ok(Line::Serving {
             socket,
             module,
             origins,
-        }) => shell(socket, module, ShellFiles::DevServer, origins)
+            package,
+        }) => shell(socket, module, ShellFiles::DevServer, origins, package)
             .map_or_else(Heard::Failed, Heard::Serving),
         Ok(Line::Failed { why }) => Heard::Failed(why),
         Err(_) => Heard::Log(line.to_string()),
     }
 }
 
-/// The shell the builder made, or why its `package.json` names an origin it
-/// may not load from.
+/// The shell the builder made, or why its `package.json` names an origin or a
+/// permission there is none of.
 fn shell(
     root: PathBuf,
     module: PathBuf,
     files: ShellFiles,
     origins: Vec<String>,
+    package: serde_json::Value,
 ) -> Result<Shell, String> {
     Ok(Shell {
         root,
@@ -108,6 +113,9 @@ fn shell(
             .map(ShellOrigin::try_from)
             .collect::<Result<_, _>>()
             .map_err(|why| why.to_string())?,
+        package: serde_json::from_value(package).map_err(|why| {
+            format!("the shell's package.json lists `domicile.permissions` wrongly: {why}")
+        })?,
     })
 }
 

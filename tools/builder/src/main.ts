@@ -40,6 +40,7 @@ import {
   noModule,
   originsOf,
   packageProject,
+  permissionsOf,
   prebuiltOf,
   unpublished,
 } from "./package";
@@ -97,25 +98,44 @@ const manifestOf = (
   return text === undefined ? undefined : parseManifest(text);
 };
 
-/** The origins the `package.json` in `project` lets its shell load from. */
-const originsIn = (project: string): readonly string[] =>
-  originsOf(readFile(path.join(project, "package.json")) ?? "{}");
+/** What the `package.json` in `project` lets its shell do. */
+const allowedIn = (project: string) => {
+  const text = readFile(path.join(project, "package.json")) ?? "{}";
+  return { origins: originsOf(text), permissions: permissionsOf(text) };
+};
 
 /**
- * The origins the shell `read` found may load from: those its project names,
- * and manganese's own when it runs manganese.
+ * What the shell `prepared` read may do, as its step says it: what its project
+ * lists, and manganese's own when it runs manganese. A project with no list of
+ * permissions still has none, and so every permission.
+ *
+ * `spec` is the package the user ran, if it is one.
  */
-const originsFor = (
+const allowedFor = (
   { graph, project }: Pick<ReturnType<typeof prepared>, "graph" | "project">,
   domicile: string,
-): readonly string[] => [
-  ...new Set([
-    ...originsIn(project),
-    ...(graph.packages.has("@domicile-desktop/manganese")
-      ? originsIn(manganeseIn(domicile))
-      : []),
-  ]),
-];
+  spec: string = project,
+) => {
+  const own = allowedIn(project);
+  const manganese = graph.packages.has("@domicile-desktop/manganese")
+    ? allowedIn(manganeseIn(domicile))
+    : { origins: [], permissions: [] };
+  return {
+    origins: union(own.origins, manganese.origins),
+    shell: {
+      permissions:
+        own.permissions === undefined
+          ? undefined
+          : union(own.permissions, manganese.permissions ?? []),
+      spec,
+    },
+  };
+};
+
+const union = (
+  some: readonly string[],
+  more: readonly string[],
+): readonly string[] => [...new Set([...some, ...more])];
 
 /**
  * Read the import graphs of the entry and its project's vite config, and add
@@ -253,11 +273,13 @@ const buildInto = async (
   }
 };
 
+/** Build `entry`, the shell of the package the user ran as `spec`, if any. */
 const build = async (
   entry: string,
   domicile: string,
   cache: string,
   installer?: string,
+  spec?: string,
 ): Promise<void> => {
   const read = prepared(entry, installer);
   const key = keyOf(read, domicile);
@@ -270,7 +292,7 @@ const build = async (
     Step.Built({
       cached: cached !== undefined,
       module: MODULE,
-      origins: originsFor(read, domicile),
+      ...allowedFor(read, domicile, spec),
       root: cached ?? (await buildInto(cache, key, entry, read, domicile)),
     }),
   );
@@ -349,7 +371,11 @@ const serveEntry = async (
     process.once("SIGTERM", stop);
   });
   say(
-    Step.Serving(socket, DEV_MODULE, originsFor({ graph, project }, domicile)),
+    Step.Serving({
+      module: DEV_MODULE,
+      socket,
+      ...allowedFor({ graph, project }, domicile),
+    }),
   );
   await stopped;
 };
@@ -444,18 +470,20 @@ const buildPackage = async (
     readFile(path.join(installed, "package.json")) ?? "{}",
   );
   if (prebuilt === undefined) {
-    await build(entryOf(name, project), domicile, cache, project);
+    await build(entryOf(name, project), domicile, cache, project, spec);
   } else {
     const module = path.join(installed, prebuilt);
     if (readFile(module) === undefined) {
       throw new Error(unpublished(name, prebuilt));
     }
+    const { origins, permissions } = allowedIn(installed);
     say(
       Step.Built({
         cached: true,
         module: path.basename(module),
-        origins: originsIn(installed),
+        origins,
         root: path.dirname(module),
+        shell: { permissions, spec },
       }),
     );
   }

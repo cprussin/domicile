@@ -16,16 +16,26 @@ describe("line", () => {
           module: "shell.js",
           origins: ["https://api.example.com"],
           root: "/c/k",
+          shell: { permissions: ["sound"], spec: "my-shell" },
         }),
       ),
     ).toBe(
-      '{"cached":true,"module":"shell.js","origins":["https://api.example.com"],"root":"/c/k","step":"built"}',
+      '{"cached":true,"module":"shell.js","origins":["https://api.example.com"],"package":{"permissions":["sound"],"spec":"my-shell"},"root":"/c/k","step":"built"}',
     );
     expect(line(Step.Evaluated("/c/k.json", true, false))).toBe(
       '{"cached":false,"config":"/c/k.json","shell":true,"step":"evaluated"}',
     );
-    expect(line(Step.Serving("/run/d.sock", "domicile-dev-shell.js", []))).toBe(
-      '{"module":"domicile-dev-shell.js","origins":[],"socket":"/run/d.sock","step":"serving"}',
+    expect(
+      line(
+        Step.Serving({
+          module: "domicile-dev-shell.js",
+          origins: [],
+          shell: { permissions: undefined, spec: "/desk" },
+          socket: "/run/d.sock",
+        }),
+      ),
+    ).toBe(
+      '{"module":"domicile-dev-shell.js","origins":[],"package":{"spec":"/desk"},"socket":"/run/d.sock","step":"serving"}',
     );
     expect(line(Step.Failed("no"))).toBe('{"step":"failed","why":"no"}');
   });

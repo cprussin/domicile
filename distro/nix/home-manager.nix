@@ -385,8 +385,9 @@
       mkdir "$out"
       cp "$evaluated" "$out/config.json"
       cp -r "$(jq -r .root <<<"$shell")" "$out/shell"
-      # `domicile` reads the origins the shell may load from beside it.
-      jq '{domicile: {origins}}' <<<"$shell" >"$out/shell/package.json"
+      # `domicile` reads what the shell may do beside it: the origins it may load from
+      # and, if it lists them, its permissions.
+      jq '{domicile: ({origins} + (.package | with_entries(select(.key == "permissions"))))}' <<<"$shell" >"$out/shell/package.json"
     '');
 
   # The one `domicile.{ts,tsx,js,mjs}` in `directory`.

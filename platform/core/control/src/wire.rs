@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use domicile_protocol::{
     AgentReach, ConfigKey, ConfigOverride, DeskRect, DeskShot, DesktopStatus, DisplayChange,
     EmulatedInput, HostMessage, KnownAgents, ListedDisplay, ListedInput, ListedWindow, LogLevel,
-    LogLevels, MonitorInfo, Scale, ScriptedRecording, ShellBinding, ShellCommandHelp, Subsystem,
-    Theme, WatchTopic, WindowAct,
+    LogLevels, MonitorInfo, Scale, ScriptedRecording, ShellBinding, ShellCommandHelp, ShellPackage,
+    Subsystem, Theme, WatchTopic, WindowAct,
 };
 use serde::{Deserialize, Serialize};
 
@@ -44,6 +44,8 @@ pub enum Request {
         dev_server: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         origins: Vec<ShellOrigin>,
+        /// The package the shell is, and the permissions it lists.
+        package: ShellPackage,
     },
     /// Open this URL in a browser window: in browser profile `profile`, or
     /// with none in the one its site opens in. The client converts paths
@@ -484,8 +486,8 @@ pub struct SettingsFiles {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
     /// The absolute path of the module the desktop is serving, the directory
-    /// it is served from, whether that is `domicile dev`'s socket instead, and
-    /// the origins the shell may load from.
+    /// it is served from, whether that is `domicile dev`'s socket instead, the
+    /// origins the shell may load from and its package.
     ///
     /// Answers both `which-shell` and a successful `load-shell`. `domicile
     /// dev` loads the shell it replaced again from these.
@@ -496,6 +498,7 @@ pub enum Response {
         dev_server: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         origins: Vec<ShellOrigin>,
+        package: ShellPackage,
     },
 
     /// The engine passed the address to the shell.

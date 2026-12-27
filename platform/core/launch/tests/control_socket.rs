@@ -10,7 +10,7 @@ use domicile_control::socket::{address, advertised, ask, hold, listen, AskError,
 use domicile_control::{Request, Response};
 use domicile_launch::cli::MonitorMode;
 use domicile_launch::control_socket::{answer_one, serve_one, take, Lenders, TakeError};
-use domicile_protocol::{HostMessage, Scale, Theme, WatchTopic};
+use domicile_protocol::{HostMessage, Scale, ShellPackage, Theme, WatchTopic};
 use notify::{EventKind, RecursiveMode, Watcher as _};
 
 /// Read timeout: long enough not to flake under load, short enough to keep the
@@ -277,6 +277,7 @@ fn a_command_reaches_the_desktop_and_the_answer_comes_back() {
                     load: &|_| panic!("a question about this desktop reaches no engine"),
                     shell: &domicile_launch::shell_path::Shell {
                         files: domicile_launch::shell_path::ShellFiles::Directory,
+                        package: ShellPackage::unlisted("/desktops/mine"),
                         origins: Vec::new(),
                         module: PathBuf::from("shell.js"),
                         root: PathBuf::from("/desktops/mine"),
@@ -406,6 +407,7 @@ fn a_command_reaches_the_desktop_and_the_answer_comes_back() {
             module: PathBuf::from("/desktops/mine/shell.js"),
             root: PathBuf::from("/desktops/mine"),
             dev_server: false,
+            package: ShellPackage::unlisted("/desktops/mine"),
             origins: Vec::new(),
         }
     );

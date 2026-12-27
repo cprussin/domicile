@@ -42,6 +42,8 @@ and the binding.
   (subresources) and `RegisterNonNetworkWorkerMainResourceURLLoaderFactories`
   (a dedicated or shared worker's main script, which the browser fetches).
 - `--domicile-shell-root` and `--domicile-shell-module` say what to serve, and
+  `--domicile-shell-package` the package it is, `--domicile-shell-permissions`
+  (comma-separated) what that lists, absent when it has no list, and
   `--domicile-shell-origins` (comma-separated) what else the page may load
   from.
 - Requests must resolve inside the shell root. Directory listings are off.

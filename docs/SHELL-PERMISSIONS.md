@@ -9,10 +9,15 @@ A shell lists what it uses in its `package.json`:
 { "domicile": { "permissions": ["sound", "network", "apps"] } }
 ```
 
-- The desktop refuses anything else: the call fails with
-  `permission_denied`,
+- The desktop refuses anything else: the call fails with `permission_denied`,
   and the log names the permission it needs.
-- A package with no `permissions` may do everything.
+- A package with no `permissions` may do everything. `[]` allows nothing.
+- The nearest `package.json` above the module or entry counts. A name that
+  isn't a permission is refused, with the reason.
+- A shell that runs manganese, built by `domicile`, also gets
+  [manganese's own](/shells/manganese/shell/package.json).
+- `domicile load-shell` applies the new shell's list. A running `domicile dev`
+  needs a restart to read a changed one.
 - A shell needs no permission to draw windows and lay them out, pass them the
   user's input, lock and unlock, take commands and keybindings, and know when
   the desk is idle.

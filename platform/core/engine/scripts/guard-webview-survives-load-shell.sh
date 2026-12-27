@@ -146,7 +146,8 @@ import json, socket, sys
 
 path, root = sys.argv[1], sys.argv[2]
 line = json.dumps({"type": "load_shell", "version": 1, "root": root,
-                   "module": "guard-webview-survives-load-shell.js"})
+                   "module": "guard-webview-survives-load-shell.js",
+                   "package": {"spec": root}})
 try:
     connection = socket.socket(socket.AF_UNIX)
     connection.settimeout(10)

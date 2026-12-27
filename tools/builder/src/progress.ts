@@ -12,27 +12,38 @@ export enum StepKind {
   Failed,
 }
 
+/** The package a shell is: what the user ran, and what its package lists. */
+export type ShellPackage = {
+  /** `undefined` means it has no list, which allows everything. */
+  permissions: readonly string[] | undefined;
+  /** A package's spec, or the project's directory. */
+  spec: string;
+};
+
 export const Step = {
   /**
-   * The entry is built; the engine serves `module` from `root`, and the page
-   * may load from `origins`.
+   * The entry is built; the engine serves `module` from `root`, and the page,
+   * `shell`, may load from `origins`.
    */
   Built: ({
     cached,
     module,
     origins,
     root,
+    shell,
   }: {
     cached: boolean;
     module: string;
     origins: readonly string[];
     root: string;
+    shell: ShellPackage;
   }) => ({
     cached,
     kind: StepKind.Built as const,
     module,
     origins,
     root,
+    shell,
   }),
   /** Bundling the entry against Domicile's packages. */
   Bundling: () => ({ kind: StepKind.Bundling as const }),
@@ -57,13 +68,24 @@ export const Step = {
   Resolving: () => ({ kind: StepKind.Resolving as const }),
   /**
    * The entry is served with hot module replacement; the engine serves
-   * `module` from the dev server listening on `socket`, and the page may load
-   * from `origins`.
+   * `module` from the dev server listening on `socket`, and the page, `shell`,
+   * may load from `origins`.
    */
-  Serving: (socket: string, module: string, origins: readonly string[]) => ({
+  Serving: ({
+    module,
+    origins,
+    shell,
+    socket,
+  }: {
+    module: string;
+    origins: readonly string[];
+    shell: ShellPackage;
+    socket: string;
+  }) => ({
     kind: StepKind.Serving as const,
     module,
     origins,
+    shell,
     socket,
   }),
 };
@@ -90,6 +112,7 @@ export const line = (step: Step): string => {
         cached: step.cached,
         module: step.module,
         origins: step.origins,
+        package: step.shell,
         root: step.root,
         step: "built",
       });
@@ -106,6 +129,7 @@ export const line = (step: Step): string => {
       return JSON.stringify({
         module: step.module,
         origins: step.origins,
+        package: step.shell,
         socket: step.socket,
         step: "serving",
       });

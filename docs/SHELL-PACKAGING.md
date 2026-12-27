@@ -352,7 +352,8 @@ domicile ./my-desktop/dist/shell.js
   `dist`, or name the source in `exports` instead of `domicile.shell` and
   Domicile builds it. The packages the source imports then go in
   `dependencies`.
-- A shell that names [origins](#network) ships its `package.json` too.
+- A shell that names [origins](#network) or lists
+  [permissions](/docs/SHELL-PERMISSIONS.md) ships its `package.json` too.
   `shellBuild` writes one with them beside the module.
 
 `domicile` can also build a shell from source:

@@ -266,13 +266,13 @@ describe("domicile-builder", () => {
     });
   });
 
-  it("lets a config that runs manganese load from manganese's origins and its own", async () => {
+  it("lets a config that runs manganese do what manganese does, and what it lists", async () => {
     const desk = await mkdtemp(join(ROOT, "tools/builder/.desk-"));
     try {
       const entry = join(desk, "domicile.ts");
       await writeFile(
         join(desk, "package.json"),
-        '{"domicile":{"origins":["https://api.example.com"]}}',
+        '{"domicile":{"origins":["https://api.example.com"],"permissions":["dbus"]}}',
       );
       await writeFile(
         entry,
@@ -292,7 +292,11 @@ describe("domicile-builder", () => {
         { cwd: ROOT, stdout: "pipe" },
       );
       const steps = await new Response(child.stdout).text();
-      const { origins } = JSON.parse(steps.trim().split("\n").at(-1) ?? "");
+      const { origins, package: shell } = JSON.parse(
+        steps.trim().split("\n").at(-1) ?? "",
+      );
+      expect(shell.spec).toBe(desk);
+      expect(shell.permissions).toContain("dbus");
       expect(origins).toContain("https://api.example.com");
       expect(origins).toContain("https://commons.wikimedia.org");
     } finally {

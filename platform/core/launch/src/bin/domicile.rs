@@ -120,7 +120,7 @@ use domicile_launch::restart::{
 use domicile_launch::serving::{serve, serve_in_place_of, serve_the_configs, Replaced, Serving};
 use domicile_launch::session::Session;
 use domicile_launch::settings_files::settings_files;
-use domicile_launch::shell_manifest::origins_in;
+use domicile_launch::shell_manifest::{allowed_in, Allowed};
 use domicile_launch::shell_path::{Shell, ShellFiles};
 use domicile_launch::shell_source::{shell_source, ShellSource, DEFAULT_SHELL};
 use domicile_launch::shims;
@@ -144,8 +144,8 @@ use domicile_launch::version::engine as engine_version;
 use domicile_log::journal::{self, stderr_is_the_journal};
 use domicile_mcp as mcp;
 use domicile_protocol::{
-    focused_window, AgentReach, ChromeMessage, LogLevels, Theme, WatchTopic, WindowKind,
-    ASKING_FOR_A_WINDOW,
+    focused_window, AgentReach, ChromeMessage, LogLevels, ShellPackage, Theme, WatchTopic,
+    WindowKind, ASKING_FOR_A_WINDOW,
 };
 use domicile_xdg::base_dirs::{domicile_state, setup_pending};
 
@@ -959,6 +959,7 @@ fn shell_to_load(shell: &str) -> Result<Request, String> {
         dev_server: false,
         module: page.module,
         origins: page.origins,
+        package: page.package,
         root: page.root,
     })
 }
@@ -1028,7 +1029,7 @@ fn wanted(shell: &str, handed_in: Option<&str>, from: Option<&Path>) -> Result<W
         &here,
         home.as_deref(),
         &|path| path.metadata().ok().map(|found| found.is_dir()),
-        &|path| std::fs::read_to_string(path).ok(),
+        &|path| std::fs::read_to_string(path),
     )
     .map_err(|why| why.to_string())?;
     match source {
@@ -1037,13 +1038,18 @@ fn wanted(shell: &str, handed_in: Option<&str>, from: Option<&Path>) -> Result<W
         ShellSource::Ours(name) => our_shell(&myself()?, &name, &env, &|path| path.exists())
             .map_err(|missing| missing.to_string())
             .and_then(|root| {
-                let origins = origins_in(&root, &|path| std::fs::read_to_string(path).ok())
-                    .map_err(|why| why.to_string())?;
+                let Allowed { origins, package } =
+                    allowed_in(&root, &|path| std::fs::read_to_string(path))
+                        .map_err(|why| why.to_string())?;
                 Ok(Wanted::Ours(Shell {
                     root,
                     module: PathBuf::from("shell.js"),
                     files: ShellFiles::Directory,
                     origins,
+                    package: ShellPackage {
+                        spec: shell.to_string(),
+                        ..package
+                    },
                 }))
             }),
         ShellSource::Entry(entry) => Ok(Wanted::Built(vec![

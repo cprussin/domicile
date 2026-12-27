@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use domicile_protocol::{Permission, ShellPackage};
+
 use crate::build_progress::Step;
 use crate::shell_path::{Shell, ShellFiles};
 
@@ -71,7 +73,17 @@ pub fn lay_out(bundle: &Path, splash: &Path) -> io::Result<Shell> {
         root: splash.to_path_buf(),
         files: ShellFiles::Directory,
         origins: Vec::new(),
+        package: splash_package(splash),
     })
+}
+
+/// The splash in `splash`: it writes that it ended, and quits a desktop whose
+/// shell never builds.
+fn splash_package(splash: &Path) -> ShellPackage {
+    ShellPackage {
+        spec: splash.display().to_string(),
+        permissions: Some(vec![Permission::Files, Permission::Programs]),
+    }
 }
 
 /// Writes `progress` for the page in `splash`.
@@ -222,6 +234,7 @@ mod tests {
                 root: splash.clone(),
                 files: ShellFiles::Directory,
                 origins: Vec::new(),
+                package: splash_package(&splash),
             }
         );
         assert_eq!(

@@ -209,42 +209,46 @@ export const shellBuild = ({
     sharedStyling(),
     cssInTheModule(),
     policiesFile(readManifest, readLinks, workspaces),
-    originsFile(),
+    allowedFile(),
     ...(options === undefined ? [] : [shellOptions(options)]),
   ],
 });
 
 /**
- * Writes the origins the shell's `package.json` names to a `package.json`
- * beside the module, so the build's directory can be moved without its
- * project. See docs/SHELL-PACKAGING.md#network.
+ * Writes the origins and permissions the shell's `package.json` lists to a
+ * `package.json` beside the module, so the build's directory can be moved
+ * without its project. See docs/SHELL-PACKAGING.md#network and
+ * docs/SHELL-PERMISSIONS.md.
  */
-const originsFile = (): Plugin => {
+const allowedFile = (): Plugin => {
   let root = "";
   return {
     configResolved(config) {
       root = config.root;
     },
     generateBundle() {
-      const { origins } = originsSchema.parse(
+      const { origins, permissions } = allowedSchema.parse(
         JSON.parse(readManifest(root) ?? "{}"),
       ).domicile;
-      if (origins.length > 0) {
+      if (origins.length > 0 || permissions !== undefined) {
         this.emitFile({
           fileName: "package.json",
-          source: `${JSON.stringify({ domicile: { origins } })}\n`,
+          source: `${JSON.stringify({ domicile: { origins, permissions } })}\n`,
           type: "asset",
         });
       }
     },
-    name: "domicile:origins",
+    name: "domicile:allowed",
   };
 };
 
-/** What {@link originsFile} reads of a `package.json`. */
-const originsSchema = z.looseObject({
+/** What {@link allowedFile} reads of a `package.json`. */
+const allowedSchema = z.looseObject({
   domicile: z
-    .looseObject({ origins: z.array(z.string()).default([]) })
+    .looseObject({
+      origins: z.array(z.string()).default([]),
+      permissions: z.array(z.string()).optional(),
+    })
     .default({ origins: [] }),
 });
 

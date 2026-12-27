@@ -88,7 +88,7 @@ describe("a shell build", () => {
     }
   });
 
-  it("carries the origins the shell's package.json names", async () => {
+  it("carries the origins and permissions the shell's package.json lists", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "shell-build-"));
     const manifestFor = async (domicile: object) => {
       await writeFile(
@@ -114,6 +114,10 @@ describe("a shell build", () => {
       const origins = ["https://api.example.com"];
       expect(await manifestFor({ origins, shell: "out/shell.js" })).toEqual({
         domicile: { origins },
+      });
+      // An empty list is not no list: it allows nothing.
+      expect(await manifestFor({ permissions: [] })).toEqual({
+        domicile: { origins: [], permissions: [] },
       });
       expect(await manifestFor({ shell: "out/shell.js" })).toBeUndefined();
     } finally {

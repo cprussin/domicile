@@ -60,10 +60,7 @@ impl Shell {
 
 /// `spec` lacks each of `any`, in words a shell's author can act on.
 fn lacks(spec: &str, any: &[Permission]) -> String {
-    let names: Vec<String> = any
-        .iter()
-        .map(|one| serde_json::to_string(one).expect("a permission is a string"))
-        .collect();
+    let names: Vec<String> = any.iter().map(|one| format!("\"{one}\"")).collect();
     format!(
         "{spec} needs {} in its package.json's domicile.permissions",
         names.join(" or ")

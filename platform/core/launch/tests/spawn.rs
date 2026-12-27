@@ -10,6 +10,7 @@ use domicile_launch::spawn::{
     let_the_engine_open_links, let_the_engine_take_input, send_frames_in_memory,
     the_engine_takes_input, Runtime,
 };
+use domicile_protocol::{Permission, ShellPackage};
 
 /// A built shell, split as `shell_path` returns it: the directory the engine
 /// serves and the module the generated document loads.
@@ -19,6 +20,7 @@ use domicile_launch::spawn::{
 fn shell() -> Shell {
     Shell {
         files: ShellFiles::Directory,
+        package: ShellPackage::unlisted("/desktops/mine"),
         origins: Vec::new(),
         root: PathBuf::from("/d/dist"),
         module: PathBuf::from("main.js"),
@@ -177,6 +179,39 @@ fn an_engine_is_told_the_origins_its_shell_names() {
         !args.iter().any(|arg| arg.contains("shell-origins")),
         "{args:?}"
     );
+}
+
+#[test]
+fn an_engine_is_told_the_package_its_shell_is_and_what_it_lists() {
+    let told = |permissions: Option<Vec<Permission>>| {
+        args_of(&engine(
+            Path::new("/l/engine"),
+            &Shell {
+                package: ShellPackage {
+                    spec: "github:me/shell,1".to_string(),
+                    permissions,
+                },
+                ..shell()
+            },
+            "wayland",
+            &runtime(),
+            None,
+        ))
+        .into_iter()
+        .filter(|arg| arg.starts_with("--domicile-shell-p"))
+        .collect::<Vec<_>>()
+    };
+    let package = "--domicile-shell-package=github:me/shell,1";
+    assert_eq!(
+        told(Some(vec![Permission::Sound, Permission::KeepAwake])),
+        [package, "--domicile-shell-permissions=sound,keep-awake"]
+    );
+    // An empty list is not no list: it allows nothing.
+    assert_eq!(
+        told(Some(Vec::new())),
+        [package, "--domicile-shell-permissions="]
+    );
+    assert_eq!(told(None), [package]);
 }
 
 #[test]

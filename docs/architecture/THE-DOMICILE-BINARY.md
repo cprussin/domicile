@@ -498,7 +498,7 @@ Why a separate socket instead of a new `HostMessage` forwarded by the compositor
 Wire, one line each way:
 
 ```
-{"type":"load_shell","version":1,"root":"/x/dist","module":"shell.js"}
+{"type":"load_shell","version":1,"root":"/x/dist","module":"shell.js","package":{"spec":"my-shell"}}
 {"type":"loaded"}   |   {"type":"refused","why":"…"}
 ```
 
@@ -510,6 +510,10 @@ Wire, one line each way:
   ([SHELL-PACKAGING.md](/docs/SHELL-PACKAGING.md#network)). It is left out when
   the shell names none, and the engine refuses a line with anything but
   origins in it.
+- `"package"` is the shell's package: its `spec`, and the `permissions` its
+  `package.json` lists ([SHELL-PERMISSIONS.md](/docs/SHELL-PERMISSIONS.md)).
+  With no list `permissions` is left out, and the engine refuses a name it
+  doesn't know.
 
 - The request carries a version, and the engine refuses one it does not
   support. The engine and the supervisor ship separately (`engine-release.nix`

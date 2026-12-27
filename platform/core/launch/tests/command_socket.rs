@@ -37,6 +37,7 @@ use domicile_launch::command_socket::{
     site_permissions, site_privacy, uninstall_extension, visits, CommandError,
 };
 use domicile_launch::shell_path::{Shell, ShellFiles};
+use domicile_protocol::ShellPackage;
 
 /// Reply timeout: long enough for a loaded machine, short enough for a fast
 /// suite.
@@ -836,6 +837,7 @@ fn the_engine_opens_devtools_and_names_its_window() {
 fn other() -> Shell {
     Shell {
         files: ShellFiles::Directory,
+        package: ShellPackage::unlisted("/desktops/mine"),
         origins: Vec::new(),
         module: PathBuf::from("shell.js"),
         root: PathBuf::from("/desktops/other"),

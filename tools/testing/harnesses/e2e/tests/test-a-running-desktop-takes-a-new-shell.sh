@@ -230,7 +230,7 @@ esac
 echo "== load-shell reaches the engine as the line the protocol says it is =="
 SAID="$(ask_desktop load-shell "$WORK/second/shell.js")"
 HEARD="$(tail -n 1 "$WORK/engine-heard" 2>/dev/null)"
-WANT="{\"type\":\"load_shell\",\"version\":1,\"root\":\"$WORK/second\",\"module\":\"shell.js\"}"
+WANT="{\"type\":\"load_shell\",\"version\":1,\"root\":\"$WORK/second\",\"module\":\"shell.js\",\"package\":{\"spec\":\"$WORK/second\"}}"
 if [ "$HEARD" = "$WANT" ]; then
   echo "PASS: $HEARD"
 else

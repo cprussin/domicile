@@ -5,6 +5,9 @@
   "domicile": {
     "origins": [
       "https://api.example.com"
+    ],
+    "permissions": [
+      "sound"
     ]
   },
   "policy": {},

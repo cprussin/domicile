@@ -189,6 +189,8 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
+    use domicile_protocol::ShellPackage;
+
     use crate::shell_path::ShellFiles;
 
     fn shell(root: &str) -> Shell {
@@ -197,6 +199,7 @@ mod tests {
             root: PathBuf::from(root),
             files: ShellFiles::Directory,
             origins: Vec::new(),
+            package: ShellPackage::unlisted(root),
         }
     }
 

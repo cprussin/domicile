@@ -42,6 +42,7 @@ const shellManifestSchema = z.looseObject({
   domicile: z
     .looseObject({
       origins: z.array(z.string()).default([]),
+      permissions: z.array(z.string()).optional(),
       shell: z.string().min(1).optional(),
     })
     .optional(),
@@ -70,3 +71,11 @@ export const unpublished = (name: string, module: string): string =>
 /** Why `name` can't start: importing it finds no module. */
 export const noModule = (name: string): string =>
   `${name} has no module to start: its package.json names none, or one the package does not have. Its author needs "domicile": { "shell": "dist/shell.js" } in it for a built one, or "exports" for an entry Domicile builds.`;
+
+/**
+ * The permissions a `package.json` lists for its shell, as in
+ * `"domicile": { "permissions": ["sound"] }`. `undefined` means it has no list,
+ * which allows everything. `domicile` checks that each is one.
+ */
+export const permissionsOf = (text: string): readonly string[] | undefined =>
+  shellManifestSchema.parse(JSON.parse(text)).domicile?.permissions;

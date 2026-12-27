@@ -34,9 +34,9 @@ Each step is one JSON line on stdout. Other stdout lines are tool logs.
 {"step":"resolving"}
 {"packages":["date-fns"],"step":"installing"}
 {"step":"bundling"}
-{"cached":false,"module":"shell.js","origins":[],"root":"<cache>/<key>","step":"built"}
+{"cached":false,"module":"shell.js","origins":[],"package":{"permissions":["sound"],"spec":"my-shell"},"root":"<cache>/<key>","step":"built"}
 {"cached":false,"config":"<cache>/configs/<key>.json","shell":true,"step":"evaluated"}
-{"module":"domicile-dev-shell.js","origins":[],"socket":"<socket>","step":"serving"}
+{"module":"domicile-dev-shell.js","origins":[],"package":{"spec":"<project>"},"socket":"<socket>","step":"serving"}
 ```
 
 `serving` comes once the dev server listens; it then runs until stopped.
