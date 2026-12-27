@@ -236,6 +236,10 @@ void ElectronPage::OverrideURLLoaderFactoryParams(
   if (page && !page->web_security_) {
     params.disable_web_security = true;
     params.is_orb_enabled = false;
+    if (params.client_security_state) {
+      params.client_security_state->local_network_access_request_policy =
+          network::mojom::LocalNetworkAccessRequestPolicy::kAllow;
+    }
   }
 }
 
