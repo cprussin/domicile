@@ -23,7 +23,7 @@ import type { Dropped } from "./drop-props";
 import { DROPPING, takingIn } from "./drop-props";
 import { Caret } from "./EntryName";
 import type { Entry } from "./entry";
-import { EntryKind, sorted, visible, zipNameOf } from "./entry";
+import { EntryKind, Sort, sorted, visible, zipNameOf } from "./entry";
 import { FileMenu } from "./FileMenu";
 import type { Naming } from "./Files";
 import { Files, viewOf } from "./Files";
@@ -88,6 +88,9 @@ import { VimBar } from "./VimBar";
 /** How long a toast stays. */
 const TOAST_MS = 6000;
 
+/** What keeps the focus when the pick moves. */
+const HOLDS_FOCUS = "input, textarea, [role=menu], [role=dialog]";
+
 const NO_ENTRIES: readonly Entry[] = [];
 
 /** A right click's menu, of a file or the folder shown. */
@@ -140,7 +143,9 @@ export const App = ({
   const [trail, setTrail] = useState(() =>
     trailFrom(Place.Folder(start.folder)),
   );
-  const [look, setLook] = useState(() => store.read());
+  const [saved, setSaved] = useState(() => store.read());
+  /** Recent goes by when, whatever folders are sorted by. */
+  const [recentSort, setRecentSort] = useState(Sort.Newest);
   const [picked, setPicked] = useState<Selection>(() =>
     start.pick === undefined ? NONE_PICKED : pickedOnly(start.pick),
   );
@@ -164,6 +169,11 @@ export const App = ({
   const userFolders = useMemo(() => found.map(({ path }) => path), [found]);
   const [sought, setSought] = useState(NOTHING_SOUGHT);
   const searching = isSearch(sought);
+  const inRecent = !searching && trail.at.kind === PlaceKind.Recent;
+  const look = useMemo(
+    () => (inRecent ? { ...saved, sort: recentSort } : saved),
+    [inRecent, recentSort, saved],
+  );
   const search = useMemo(
     () => (searching ? { roots, words: wordsOf(sought.text) } : undefined),
     [roots, searching, sought.text],
@@ -206,8 +216,12 @@ export const App = ({
   }
 
   const show = (next: Look) => {
-    setLook(next);
-    store.write(next);
+    const kept = inRecent ? { ...next, sort: saved.sort } : next;
+    if (inRecent) {
+      setRecentSort(next.sort);
+    }
+    setSaved(kept);
+    store.write(kept);
   };
 
   const onArranged = useCallback(
@@ -420,7 +434,10 @@ export const App = ({
             // biome-ignore lint/suspicious/noConsole: the toast leaves out why
             console.error(`cannot open ${path}`, error);
             toasts.add({
-              description: "No app opened it.",
+              description:
+                kind === EntryKind.BrokenLink
+                  ? "What it links to is gone."
+                  : "No app opened it.",
               timeout: TOAST_MS,
               title: `Couldn't open ${name}`,
               type: "danger",
@@ -619,15 +636,13 @@ export const App = ({
   });
 
   const typing = vim.line !== undefined;
-  // The focus goes with the pick, from another file or from nowhere.
+  // The focus goes with the pick, or Enter would press the button it is on.
   useEffect(() => {
-    const { activeElement } = document;
     if (
       naming === undefined &&
       !typing &&
       selection.at !== undefined &&
-      (activeElement === document.body ||
-        activeElement?.getAttribute("role") === "option")
+      document.activeElement?.closest(HOLDS_FOCUS) === null
     ) {
       fileAt(scroller.current, selection.at)?.focus();
     }
@@ -782,6 +797,11 @@ export const App = ({
           entry={large ? single : undefined}
           onClose={() => {
             setLarge(false);
+          }}
+          onClosed={() => {
+            if (selection.at !== undefined) {
+              fileAt(scroller.current, selection.at)?.focus();
+            }
           }}
           onOpen={open}
           onStep={(by) => {

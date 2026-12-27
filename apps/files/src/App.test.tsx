@@ -1,6 +1,7 @@
 import { describe, expect, it, setDefaultTimeout } from "bun:test";
 import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
 import { act, screen, waitFor, within } from "@testing-library/react";
+import { Sort } from "./entry";
 import { listed, option, picked, renderApp } from "./fake-app";
 import { fakeFolders, item } from "./fake-files";
 
@@ -70,6 +71,32 @@ describe("App", () => {
       expect(pictures).toHaveAttribute("aria-current", "page");
     });
 
+    it("opens the file picked with Enter after a press on a button", async () => {
+      const { user } = renderApp(TREE);
+      await listed("Pictures", "alps.jpg", "notes.txt");
+      await user.click(screen.getByRole("button", { current: "location" }));
+      await user.keyboard("{ArrowRight}");
+      expect(await option("Pictures")).toHaveFocus();
+      await user.keyboard("{Enter}");
+      await listed("lake.jpg", "river.jpg", "sea.jpg");
+    });
+
+    it("shows Recent newest first, whatever folders are sorted by", async () => {
+      const { store, user } = renderApp({
+        ...TREE,
+        [HOME]: [
+          item("a.txt", { modified_ms: Date.now() - 2000 }),
+          item("b.txt", { modified_ms: Date.now() - 1000 }),
+        ],
+      });
+      await listed("a.txt", "b.txt");
+      await user.click(screen.getByRole("button", { name: "Recent" }));
+      await listed("b.txt", "a.txt");
+      await user.keyboard("sn");
+      await listed("a.txt", "b.txt");
+      expect(store.read().sort).toBe(Sort.Name);
+    });
+
     it("says when a folder or the trash is empty", async () => {
       const { user } = renderApp({ ...TREE, [HOME]: [] });
       expect(await screen.findByText("This folder is empty")).toBeVisible();
@@ -108,6 +135,17 @@ describe("App", () => {
       expect(logged).toHaveBeenCalled();
       logged.mockRestore();
     });
+  });
+
+  it("says a broken link's file is gone when it can't open", async () => {
+    const { desk, user } = renderApp({
+      [HOME]: [item("old", { kind: "broken_link" })],
+    });
+    desk.open.mockImplementationOnce(() => Promise.reject(new Error("gone")));
+    const logged = spyOnConsoleError().mockImplementation(() => undefined);
+    await user.dblClick(await option("old"));
+    expect(await screen.findByText("What it links to is gone.")).toBeVisible();
+    logged.mockRestore();
   });
 
   describe("opening a terminal", () => {
@@ -286,6 +324,9 @@ describe("the preview", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
     expect(picked()).toEqual(["notes.txt"]);
+    await waitFor(async () => {
+      expect(await option("notes.txt")).toHaveFocus();
+    });
   });
 
   it("shows none large once the folder shown so is opened", async () => {

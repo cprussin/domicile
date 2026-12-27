@@ -24,6 +24,8 @@ type Props = {
   /** The file shown, or `undefined` when closed. */
   entry: Entry | undefined;
   onClose: () => void;
+  /** Runs once it is gone. It leaves the focus nowhere. */
+  onClosed: () => void;
   onOpen: FileAct["onOpen"];
   onStep: (by: -1 | 1) => void;
   previews: Previews;
@@ -34,6 +36,7 @@ type Props = {
 export const QuickPreview = ({
   entry,
   onClose,
+  onClosed,
   onOpen,
   onStep,
   previews,
@@ -73,7 +76,13 @@ export const QuickPreview = ({
           onClose();
         }
       }}
+      onOpenChangeComplete={(open) => {
+        if (!open) {
+          onClosed();
+        }
+      }}
       open={entry !== undefined}
+      returnFocus={false}
       size="xl"
       title={entry?.name}
     >
@@ -86,6 +95,9 @@ export const QuickPreview = ({
 
 /** Whether what has the focus takes `event`'s key itself. */
 const isTakenBy = (event: KeyboardEvent): boolean =>
-  event.target instanceof Element &&
-  (event.target.closest("audio, video, footer, [role=menu]") !== null ||
-    (event.key === " " && event.target.closest("button") !== null));
+  // A key in the dialog comes twice: React hears it on the body and on the
+  // dialog's own portal, whose parent it takes to be this.
+  event.defaultPrevented ||
+  (event.target instanceof Element &&
+    (event.target.closest("audio, video, footer, [role=menu]") !== null ||
+      (event.key === " " && event.target.closest("button") !== null)));
