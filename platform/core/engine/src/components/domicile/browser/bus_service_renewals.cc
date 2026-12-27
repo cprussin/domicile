@@ -22,10 +22,10 @@ BusServiceRenewals::~BusServiceRenewals() {
 }
 
 void BusServiceRenewals::OnOwner(const std::string& owner) {
-  if (!gone_) {
+  const bool was_gone = std::exchange(gone_, owner.empty());
+  if (!was_gone) {
     renewals_.ServiceGone();
   }
-  gone_ = owner.empty();
   if (!gone_) {
     renewals_.ServiceUp();
   }

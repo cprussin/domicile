@@ -14,14 +14,15 @@
 namespace domicile {
 
 // `Renewals` with whichever service has `name` on `bus`. It covers a bus that
-// restarts too: the Bus joins the next one and says who has the name there
-// (patch 0410).
+// restarts too: the Bus says that the service is gone (patch 0472), joins the
+// next one and says who has the name there (patch 0410).
 //
 // It hears of changes only. A service that already has the name is not
 // reported, so a caller asks for its first hold itself.
 //
-// An answer from the last service always arrives before `lost` runs, as the
-// bus delivers in order. One that arrives later is the next service's.
+// The last service may still run as `lost` does: another can take the name from
+// it, as a second desk does. So an answer that arrives later is not always the
+// next service's. Its sender, a unique name, says whose it is.
 class BusServiceRenewals {
  public:
   BusServiceRenewals(scoped_refptr<dbus::Bus> bus, std::string name);
@@ -30,6 +31,10 @@ class BusServiceRenewals {
   ~BusServiceRenewals();
 
   Renewals& renewals() { return renewals_; }
+
+  // Whether nothing has the name. As `lost` runs, false means that another
+  // service took it from the last, which may still run.
+  bool gone() const { return gone_; }
 
  private:
   // `owner` is empty when the name has none.

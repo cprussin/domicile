@@ -195,7 +195,9 @@ two frame sinks, so the page needs a new token for it.
   each new service: the page's size, density and unanswered file search in
   `DomicileHost`, the pointer's image in the control channel.
   `BusServiceRenewals` is the same for a D-Bus name, told by its owner's
-  changes: the notification bridge closes a server's notifications as it goes.
+  changes: the notification bridge closes a server's notifications as it goes,
+  and a screen wake lock is taken again from the next screen saver. The lock's
+  cookie is released only at the service that gave it, by its unique name.
 - The SDK sends each watch and D-Bus match again, and streams
   `Listened.Missed()` once the new compositor starts it.
 - Each agent's seat ends with the old compositor: its keys and buttons come up

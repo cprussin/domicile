@@ -128,6 +128,7 @@ TOGETHER=(
   guard-webview-focus-crossing
   guard-notification-server-late
   guard-notification-server-restart
+  guard-wake-lock-server-restart
   guard-shadow-color-mix
   guard-window-fills-its-box
   guard-webview-fullscreen
@@ -340,6 +341,7 @@ ONCE=(
   guard-shortcut-chords
   guard-svg-image-limits
   guard-video-codecs
+  guard-wake-lock-server-restart
   guard-webview-survives-another-shell
   guard-widevine
   guard-windows-state

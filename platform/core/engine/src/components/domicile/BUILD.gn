@@ -3309,6 +3309,7 @@ source_set("unit_tests") {
     "browser/parsed_line.cc",
     "browser/parsed_line.h",
     "browser/portal_request_unittest.cc",
+    "browser/power_save_blocker_renewals_unittest.cc",
     "browser/print_portal_unittest.cc",
     "browser/print_settings_unittest.cc",
     "browser/private_pages_unittest.cc",
@@ -3579,6 +3580,8 @@ source_set("unit_tests") {
     "//dbus:test_support",
     # What Chrome's printing makes of :print_portal's settings.
     "//printing",
+    "//services/device/public/mojom",
+    "//services/device/wake_lock/power_save_blocker",
 
     # TestSharedImageInterface, the broker's GPU in its buffer tests.
     # The context bridge's tests run two V8 worlds.

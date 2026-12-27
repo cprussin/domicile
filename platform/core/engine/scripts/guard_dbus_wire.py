@@ -224,7 +224,16 @@ class Bus:
             self.read()
         message = {"kind": self.buffer[1], "serial": serial}
         fields = Reader(self.buffer[16 : 16 + fields_length])
-        names = {1: "path", 2: "interface", 3: "member", 6: "destination", 7: "sender", 8: "signature", 9: "unix_fds"}
+        names = {
+            1: "path",
+            2: "interface",
+            3: "member",
+            5: "reply_serial",
+            6: "destination",
+            7: "sender",
+            8: "signature",
+            9: "unix_fds",
+        }
         while fields.at < fields_length:
             fields.align(8)
             code = fields.take("y")

@@ -104,6 +104,7 @@ Press Meta+I and say what you want done, or hold it and talk. The assistant does
 - Domicile takes about 80 MiB less disk space: its spelling dictionaries are compressed until you use one.
 - Turkish text is spell-checked.
 - A download, or a link for another app, that opens in a new window no longer gets lost, and leaves no empty window behind.
+- A video or call in a browser window still keeps your screen on after the desktop recovers from a crash.
 
 ## 1.4.0
 

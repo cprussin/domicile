@@ -34,8 +34,9 @@ class BusServiceRenewalsTest : public testing::Test {
     service_ = std::make_unique<BusServiceRenewals>(bus_, kName);
     renewed_ = service_->renewals().Hold(base::BindLambdaForTesting(
         [this] { heard_.push_back("renew"); }));
-    lost_ = service_->renewals().WhenLost(
-        base::BindLambdaForTesting([this] { heard_.push_back("lost"); }));
+    lost_ = service_->renewals().WhenLost(base::BindLambdaForTesting([this] {
+      heard_.push_back(service_->gone() ? "gone" : "replaced");
+    }));
   }
 
   Heard Take() { return std::exchange(heard_, {}); }
@@ -51,7 +52,7 @@ class BusServiceRenewalsTest : public testing::Test {
 
 TEST_F(BusServiceRenewalsTest, AServiceThatRestartsIsLostOnceThenRenewed) {
   owner_.Run("");
-  EXPECT_EQ(Take(), Heard{"lost"});
+  EXPECT_EQ(Take(), Heard{"gone"});
 
   owner_.Run(":1.9");
   EXPECT_EQ(Take(), Heard{"renew"});
@@ -60,17 +61,17 @@ TEST_F(BusServiceRenewalsTest, AServiceThatRestartsIsLostOnceThenRenewed) {
 TEST_F(BusServiceRenewalsTest, AServiceThatTakesTheNameOverReplacesTheLast) {
   owner_.Run(":1.9");
 
-  EXPECT_EQ(Take(), (Heard{"lost", "renew"}));
+  EXPECT_EQ(Take(), (Heard{"replaced", "renew"}));
 }
 
-// A bus that restarted numbers its connections from the start again.
+// As when a Bus joins the bus again just as the service takes its name.
 TEST_F(BusServiceRenewalsTest, AnOwnerNamedAsTheLastWasIsANewOne) {
   owner_.Run(":1.9");
   Take();
 
   owner_.Run(":1.9");
 
-  EXPECT_EQ(Take(), (Heard{"lost", "renew"}));
+  EXPECT_EQ(Take(), (Heard{"replaced", "renew"}));
 }
 
 TEST_F(BusServiceRenewalsTest, ItStopsListeningWithWhatItListenedWith) {
