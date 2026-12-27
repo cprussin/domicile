@@ -124,6 +124,11 @@ or cancels it. Paths take the whole desktop: with only some windows, it only
 cancels. The user's own press or key in that page sends its next
 chooser to the shell again.
 
+A page that calls `alert()`, `confirm()` or `prompt()`, or asks whether to
+leave it, answers no tool until its dialog is answered. Every tool then says
+what the page asks, and `browser_answer_dialog` answers it. The user sees the
+same dialog in their shell, and whoever answers first decides.
+
 ### Full control without asking
 
 A desk nobody can answer the dialog on, such as a remote machine a developer

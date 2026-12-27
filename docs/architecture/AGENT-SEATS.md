@@ -237,6 +237,28 @@ picker in the user's shell: an `<input type="file">`, a page's
 - MCP: an act that leaves the page waiting says so, and
   `browser_choose_files` answers it.
 
+### Page dialogs
+
+An `alert()`, `confirm()`, `prompt()` or `beforeunload` pauses its page, so no
+DevTools method there is answered until the dialog is.
+
+- The shell shows it whoever opened it. The agent reads it with
+  `Domicile.dialog` and answers it with `Domicile.answerDialog`, and the first
+  answer wins: the agent's takes the dialog off the shell.
+- The input that opened it is answered as it opens. Any other method is refused
+  at once, naming the dialog, rather than after its 10 seconds.
+- MCP: a tool the page refuses says what the dialog asks, and
+  `browser_answer_dialog` answers it. An agent let into some windows only needs
+  it, since it can't press the shell's button.
+
+### What the shell draws out of sight
+
+A window on a workspace nobody sees is laid out behind the desk, so a click by
+position on its dialogs, menus and bar lands on whatever covers them.
+`Domicile.press` presses such an element itself, as script's `click()` does.
+`browser_click` in `shell` asks it first, and clicks by position when nothing
+covers the element, or for another button, a double click or a held key.
+
 ### Shell primitives
 
 Any shell can build the mockup's UX from these:

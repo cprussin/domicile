@@ -1148,7 +1148,10 @@ source_set("guest_dialogs") {
     "browser/guest_dialogs.h",
   ]
 
-  deps = [ "//base" ]
+  public_deps = [
+    "//base",
+    "//components/domicile/mojom",
+  ]
 }
 
 # A site's "Sign in with" (FedCM) dialogs, asked of the shell. Its own target

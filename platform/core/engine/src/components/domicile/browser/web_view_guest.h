@@ -610,6 +610,24 @@ class WebViewGuest : public mojom::WebViewGuest,
       base::OnceCallback<void(std::optional<std::vector<base::FilePath>>)>
           chosen);
 
+  // The dialog the shell shows for this page, which it is paused at, or
+  // nothing.
+  const std::optional<GuestDialogs::Shown>& shown_dialog() const {
+    return dialogs_.shown();
+  }
+
+  // Runs `opened` each time the shell is asked to show a dialog of this
+  // page's.
+  base::CallbackListSubscription AddDialogOpenedCallback(
+      base::RepeatingClosure opened);
+
+  // Answers the dialog shown_dialog() describes for an agent, as the user's
+  // OK or Cancel would, and withdraws it from the shell. Says why not when
+  // none is shown.
+  base::expected<void, std::string> AnswerDialogForAgent(
+      bool accepted,
+      const std::u16string& user_input);
+
   // An agent's own input, DevTools or its seat's, gave this page a press or a
   // key. Until a person's does, a file request the page makes is the agent's
   // to answer, not the shell's: see AgentFileRequest and
@@ -1833,6 +1851,8 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // The page's open dialog. See RunJavaScriptDialog.
   GuestDialogs dialogs_;
+  // See AddDialogOpenedCallback.
+  base::RepeatingClosureList dialog_opened_;
 
   // The last sign-in request's number, and the one the shell is asked now,
   // or 0 for none. See AskToSignIn.
@@ -1950,9 +1970,6 @@ class WebViewGuest : public mojom::WebViewGuest,
   UnloadDeciding unload_deciding_;
   // See HearSizesWith; null for a browser's page.
   SizeHearing size_hearing_;
-  // Whether the dialog open in `dialogs_` asks UnloadDeciding rather than the
-  // shell, which then hears no DialogWithdrawn for it.
-  bool dialog_asks_app_ = false;
   // See ReportToApp; null for a browser's page.
   base::WeakPtr<AppPage> app_page_;
   // See FindWindowSourcesWith.

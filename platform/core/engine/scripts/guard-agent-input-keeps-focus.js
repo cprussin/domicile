@@ -55,6 +55,15 @@
 //                                files (`domicile-file-chooser`), which it
 //                                leaves unclaimed, so the engine cancels it.
 //                                guard-agent-file-chooser.sh reads it.
+//   GUARD shell-shows-dialog type=…
+//                                a browser window's page opened a dialog
+//                                (`domicile-dialog`), which this shell claims
+//                                and never answers.
+//                                guard-agent-dialog.sh reads it.
+//   GUARD shell-dialog-withdrawn the dialog was answered without this shell
+//   GUARD behind-pressed         the shell's own button under that sheet was
+//                                pressed, which no press by position reaches.
+//                                guard-agent-dialog.sh reads it.
 //
 // The engine's document calls `HostShell` once the module loads.
 
@@ -114,6 +123,15 @@ export const HostShell = (root, desktop) => {
   root.append(field);
 
   if (parameters.has("covered")) {
+    const behind = document.createElement("button");
+    behind.type = "button";
+    behind.setAttribute("aria-label", "behind the sheet");
+    behind.style.position = "absolute";
+    behind.style.insetBlockStart = `${strip}px`;
+    behind.addEventListener("click", () => {
+      say("behind-pressed");
+    });
+    root.append(behind);
     const cover = document.createElement("div");
     cover.style.position = "absolute";
     cover.style.insetBlockStart = `${strip}px`;
@@ -135,6 +153,7 @@ export const HostShell = (root, desktop) => {
     say(`focusin target=${event.target.localName}`);
   });
 
+  const dialogs = [];
   const drawn = new Set();
   const pids = new Map();
   desktop.addEventListener("browserwindowschanged", () => {
@@ -167,6 +186,16 @@ export const HostShell = (root, desktop) => {
         });
         view.addEventListener("domicile-file-chooser", (event) => {
           say(`shell-asked-for-files mode=${event.mode}`);
+        });
+        view.addEventListener("domicile-dialog", (event) => {
+          event.preventDefault();
+          // Kept, as a shell keeps one it shows: an event nothing holds
+          // answers Cancel once it is collected.
+          dialogs.push(event);
+          say(`shell-shows-dialog type=${event.dialogType}`);
+        });
+        view.addEventListener("domicile-dialog-withdrawn", () => {
+          say("shell-dialog-withdrawn");
         });
         root.append(view);
         say(`window id=${window.id}`);

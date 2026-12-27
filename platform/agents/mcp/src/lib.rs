@@ -562,7 +562,7 @@ struct View {
 const FIT: u32 = 1280;
 
 /// Each tool, by name, in the order `tools/list` gives them.
-const TOOLS: [(&str, Tool); 40] = [
+const TOOLS: [(&str, Tool); 41] = [
     ("list_windows", Tool::Listing("list-windows")),
     ("list_displays", Tool::Listing("list-displays")),
     ("list_inputs", Tool::Listing("list-inputs")),
@@ -595,6 +595,10 @@ const TOOLS: [(&str, Tool); 40] = [
     ("browser_navigate", Tool::Browser(Browser::Navigate)),
     ("browser_screenshot", Tool::Browser(Browser::Screenshot)),
     ("browser_choose_files", Tool::Browser(Browser::ChooseFiles)),
+    (
+        "browser_answer_dialog",
+        Tool::Browser(Browser::AnswerDialog),
+    ),
     ("browser_eval", Tool::Browser(Browser::Evaluate)),
     ("app_snapshot", Tool::AppSnapshot),
     ("app_click", Tool::AppAct("click")),
@@ -1504,6 +1508,9 @@ fn what_it_did(
         Tool::Browser(Browser::Evaluate) => format!("Ran a script in {}", window("window")),
         Tool::Browser(Browser::ChooseFiles) => {
             format!("Answered a file chooser in {}", window("window"))
+        }
+        Tool::Browser(Browser::AnswerDialog) => {
+            format!("Answered a dialog in {}", window("window"))
         }
         Tool::AppAct(_) => format!("Moved the focus in {}", window("window")),
         Tool::AskToUse | Tool::StopUsing | Tool::Batch => {

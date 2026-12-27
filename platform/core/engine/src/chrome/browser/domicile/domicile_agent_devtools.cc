@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/callback_list.h"
 #include "base/check.h"
 #include "base/containers/span.h"
 #include "base/files/file_path.h"
@@ -23,6 +24,7 @@
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_view_util.h"
+#include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
 #include "base/time/time.h"
@@ -59,11 +61,37 @@ constexpr std::string_view kShellKeeps[] = {
 // The DevTools method that takes a page's picture.
 constexpr char kCaptureScreenshot[] = "Page.captureScreenshot";
 
-// The id of the one method a client sends.
+// The id of the one method a client sends, and of the one it sends first when
+// that one needs its answer.
 constexpr int kMethodId = 1;
+constexpr int kFirstMethodId = 2;
+
+// Presses the element it is called on, unless a click at (x, y) would reach
+// it. A text's press is its element's, and an SVG shape's its HTML ancestor's,
+// since neither has a click().
+constexpr char kPressCovered[] = R"(function(x, y) {
+  let element = this;
+  while (!(element instanceof HTMLElement)) {
+    element = element.parentNode ?? element.host;
+    if (!element) {
+      throw new Error("the element is no longer on the page");
+    }
+  }
+  const at = element.getRootNode().elementFromPoint(x, y);
+  if (at !== null && element.contains(at)) {
+    return false;
+  }
+  element.click();
+  return true;
+})";
 
 // How long a page has to answer. One that hangs never does.
 constexpr base::TimeDelta kPatience = base::Seconds(10);
+
+// What a method refused by a page paused at the dialog it opened says.
+constexpr char kPausedAtDialog[] =
+    "the page waits on a dialog, which Domicile.dialog reads and "
+    "Domicile.answerDialog answers";
 
 // A DevTools client that sends one method, answers with its result, then
 // detaches and deletes itself.
@@ -83,25 +111,38 @@ class OneMethod : public content::DevToolsAgentHostClient {
 
   ~OneMethod() override = default;
 
+  // `method`'s params, from the result of the method sent before it.
+  using ParamsFrom =
+      base::OnceCallback<base::DictValue(const base::DictValue& result)>;
+
   void Send(const std::string& method, base::DictValue params) {
-    if (!host_->AttachClient(this)) {
-      Finish(base::unexpected(
-          "DevTools could not attach to the window's page"));
-      return;
+    if (Attach(method)) {
+      Dispatch(kMethodId, method, std::move(params));
     }
-    attached_ = true;
-    base::DictValue message;
-    message.Set("id", kMethodId);
-    message.Set("method", method);
-    message.Set("params", std::move(params));
-    std::string json;
-    // The message holds only what a JSON line parsed into, so a write failure
-    // is a bug.
-    CHECK(base::JSONWriter::Write(message, &json));
-    timeout_.Start(FROM_HERE, kPatience,
-                   base::BindOnce(&OneMethod::TimedOut, base::Unretained(this),
-                                  method));
-    host_->DispatchProtocolMessage(this, base::as_byte_span(json));
+  }
+
+  // Sends `first`, then `method` on the same session, since what one session
+  // names, such as an object's id, no other knows.
+  void SendAfter(const std::string& first,
+                 base::DictValue first_params,
+                 const std::string& method,
+                 ParamsFrom params) {
+    if (Attach(method)) {
+      then_ = base::BindOnce(
+          [](OneMethod* self, const std::string& method, ParamsFrom params,
+             const base::DictValue& result) {
+            self->Dispatch(kMethodId, method, std::move(params).Run(result));
+          },
+          base::Unretained(this), method, std::move(params));
+      Dispatch(kFirstMethodId, first, std::move(first_params));
+    }
+  }
+
+  // Answers once `guest`'s page opens a dialog, which pauses it, so the page
+  // never answers. `done` when the method had its effect by then.
+  void AnswerOnceDialogOpens(WebViewGuest& guest, bool done) {
+    dialog_opened_ = guest.AddDialogOpenedCallback(base::BindRepeating(
+        &OneMethod::DialogOpened, base::Unretained(this), done));
   }
 
   // content::DevToolsAgentHostClient:
@@ -117,7 +158,8 @@ class OneMethod : public content::DevToolsAgentHostClient {
           {"DevTools sent a message that is not a JSON object: ", text})));
       return;
     }
-    if (parsed->FindInt("id") != kMethodId) {
+    const std::optional<int> id = parsed->FindInt("id");
+    if (id != kMethodId && id != kFirstMethodId) {
       // An event the method set off; only its answer matters.
       return;
     }
@@ -128,6 +170,11 @@ class OneMethod : public content::DevToolsAgentHostClient {
       return;
     }
     base::DictValue* result = parsed->FindDict("result");
+    if (id == kFirstMethodId) {
+      std::move(then_).Run(result != nullptr ? std::move(*result)
+                                          : base::DictValue());
+      return;
+    }
     Finish(base::ok(result != nullptr ? std::move(*result)
                                       : base::DictValue()));
   }
@@ -144,6 +191,41 @@ class OneMethod : public content::DevToolsAgentHostClient {
   bool AllowUnsafeOperations() override { return false; }
 
  private:
+  void DialogOpened(bool done) {
+    if (done) {
+      Finish(base::ok(base::DictValue()));
+    } else {
+      Finish(base::unexpected(kPausedAtDialog));
+    }
+  }
+
+  // Attaches to the page and starts the wait for `method`'s answer, or
+  // refuses.
+  bool Attach(const std::string& method) {
+    if (!host_->AttachClient(this)) {
+      Finish(base::unexpected(
+          "DevTools could not attach to the window's page"));
+      return false;
+    }
+    attached_ = true;
+    timeout_.Start(FROM_HERE, kPatience,
+                   base::BindOnce(&OneMethod::TimedOut, base::Unretained(this),
+                                  method));
+    return true;
+  }
+
+  void Dispatch(int id, const std::string& method, base::DictValue params) {
+    base::DictValue message;
+    message.Set("id", id);
+    message.Set("method", method);
+    message.Set("params", std::move(params));
+    std::string json;
+    // The message holds only what a JSON line parsed into, so a write failure
+    // is a bug.
+    CHECK(base::JSONWriter::Write(message, &json));
+    host_->DispatchProtocolMessage(this, base::as_byte_span(json));
+  }
+
   void TimedOut(const std::string& method) {
     Finish(base::unexpected(base::StrCat(
         {"the page did not answer ", method, " within ",
@@ -175,7 +257,103 @@ class OneMethod : public content::DevToolsAgentHostClient {
   DevToolsAnswered answered_;
   bool attached_ = false;
   base::OneShotTimer timeout_;
+  // Sends the method after the one sent first; see SendAfter.
+  base::OnceCallback<void(const base::DictValue& result)> then_;
+  base::CallbackListSubscription dialog_opened_;
 };
+
+// Answers Domicile.dialog: the dialog the shell shows for `guest`'s page,
+// under `dialog`, or no `dialog` when it shows none.
+base::DictValue DialogOf(const WebViewGuest& guest) {
+  base::DictValue answer;
+  const std::optional<GuestDialogs::Shown>& shown = guest.shown_dialog();
+  if (shown.has_value()) {
+    base::DictValue dialog;
+    dialog.Set("type", WebViewDialogTypeName(shown->type));
+    dialog.Set("message", shown->message);
+    dialog.Set("defaultValue", shown->default_prompt);
+    answer.Set("dialog", std::move(dialog));
+  }
+  return answer;
+}
+
+// Carries out Domicile.answerDialog on `guest`'s page with `params`.
+base::expected<base::DictValue, std::string> AnswerDialog(
+    WebViewGuest& guest,
+    const base::DictValue& params) {
+  const std::optional<bool> accept = params.FindBool("accept");
+  const base::Value* text = params.Find("text");
+  if (!accept.has_value() || (text != nullptr && !text->is_string())) {
+    return base::unexpected(
+        "Domicile.answerDialog takes \"accept\", true or false, and may take "
+        "\"text\", a string");
+  }
+  return guest
+      .AnswerDialogForAgent(*accept, text == nullptr
+                                         ? std::u16string()
+                                         : base::UTF8ToUTF16(text->GetString()))
+      .transform([] { return base::DictValue(); });
+}
+
+// Answers Domicile.press from what kPressCovered answered.
+void AnswerPress(DevToolsAnswered answered,
+                 base::expected<base::DictValue, std::string> ran) {
+  if (!ran.has_value()) {
+    std::move(answered).Run(std::move(ran));
+    return;
+  }
+  const std::optional<bool> pressed =
+      ran->FindBoolByDottedPath("result.value");
+  if (!pressed.has_value()) {
+    const std::string* why =
+        ran->FindStringByDottedPath("exceptionDetails.exception.description");
+    std::move(answered).Run(base::unexpected(
+        why != nullptr ? *why : std::string("the element could not be pressed")));
+    return;
+  }
+  std::move(answered).Run(
+      base::ok(base::DictValue().Set("pressed", *pressed)));
+}
+
+// Carries out Domicile.press on the shell's page with `params`. A window on a
+// workspace nobody looks at is laid out behind the desk, where a click by
+// position reaches whatever is drawn over it.
+void PressInShell(content::WebContents& shell,
+                  const base::DictValue& params,
+                  DevToolsAnswered answered) {
+  const std::optional<int> element = params.FindInt("backendNodeId");
+  const std::optional<double> x = params.FindDouble("x");
+  const std::optional<double> y = params.FindDouble("y");
+  if (!element.has_value() || !x.has_value() || !y.has_value()) {
+    std::move(answered).Run(base::unexpected(
+        "Domicile.press takes \"backendNodeId\", \"x\" and \"y\", numbers"));
+    return;
+  }
+  // Owns itself until answered.
+  (new OneMethod(content::DevToolsAgentHost::GetOrCreateFor(&shell),
+                 base::ScopedClosureRunner(),
+                 base::BindOnce(&AnswerPress, std::move(answered))))
+      ->SendAfter(
+          "DOM.resolveNode",
+          base::DictValue().Set("backendNodeId", *element),
+          "Runtime.callFunctionOn",
+          base::BindOnce(
+              [](double x, double y, const base::DictValue& resolved) {
+                const std::string* object =
+                    resolved.FindStringByDottedPath("object.objectId");
+                // DOM.resolveNode fails rather than answer no object.
+                CHECK(object);
+                return base::DictValue()
+                    .Set("objectId", *object)
+                    .Set("functionDeclaration", kPressCovered)
+                    .Set("arguments",
+                         base::ListValue()
+                             .Append(base::DictValue().Set("value", x))
+                             .Append(base::DictValue().Set("value", y)))
+                    .Set("returnByValue", true);
+              },
+              *x, *y));
+}
 
 // Answers Domicile.fileChooser: the file request `guest`'s page holds for the
 // agent, under `chooser`, or no `chooser` when none waits.
@@ -380,21 +558,53 @@ void SendDevToolsNow(const std::string& window,
     ChooseFiles(window, params, std::move(answered));
     return;
   }
+  if (method == kDialogMethod || method == kAnswerDialogMethod) {
+    WebViewGuest* guest = window == kShellWindow
+                              ? nullptr
+                              : WebViewGuest::FromWebContents(page);
+    if (guest == nullptr) {
+      std::move(answered).Run(base::unexpected(base::StrCat(
+          {method, " is for a browser window's page; the shell's own opens "
+                   "no dialogs"})));
+      return;
+    }
+    std::move(answered).Run(method == kDialogMethod
+                                ? base::ok(DialogOf(*guest))
+                                : AnswerDialog(*guest, params));
+    return;
+  }
+  if (method == kPressMethod) {
+    if (window != kShellWindow) {
+      std::move(answered).Run(base::unexpected(base::StrCat(
+          {method, " is for the shell's page; a browser window's takes "
+                   "Input.dispatchMouseEvent"})));
+      return;
+    }
+    PressInShell(*page, params, std::move(answered));
+    return;
+  }
   // DevTools says a page loads only as events, and a client that sends one
   // method hears none of them.
   if (method == kLoadingMethod) {
+    // A page paused at a dialog loads nothing more until it is answered.
+    WebViewGuest* guest = WebViewGuest::FromWebContents(page);
+    const bool paused = guest != nullptr && guest->shown_dialog().has_value();
     base::DictValue loading;
-    loading.Set("loading", page->IsLoading());
+    loading.Set("loading", page->IsLoading() && !paused);
     std::move(answered).Run(base::ok(std::move(loading)));
     return;
   }
-  if (window != kShellWindow && GivesUserActivation(method, params)) {
+  WebViewGuest* guest =
+      window == kShellWindow ? nullptr : WebViewGuest::FromWebContents(page);
+  if (guest != nullptr && guest->shown_dialog().has_value()) {
+    std::move(answered).Run(base::unexpected(kPausedAtDialog));
+    return;
+  }
+  if (guest != nullptr && GivesUserActivation(method, params)) {
     // A file chooser this sets off is the agent's, and so are the copies and
     // pastes it makes. Upstream's DevTools has the first for its own clients:
     // Page.setInterceptFileChooserDialog.
-    if (WebViewGuest* guest = WebViewGuest::FromWebContents(page)) {
-      NoteAgentDrove(*guest, agent);
-    }
+    NoteAgentDrove(*guest, agent);
   }
   // A window on a workspace nobody is looking at is hidden, and a hidden page
   // runs no frames for what an act sets off. Agents drive windows nobody
@@ -419,9 +629,14 @@ void SendDevToolsNow(const std::string& window,
                 std::move(running), CaptureBrowserWindow(window)))
           : std::move(running);
   // Owns itself until answered.
-  (new OneMethod(content::DevToolsAgentHost::GetOrCreateFor(page),
-                 std::move(shown), std::move(answered)))
-      ->Send(method, std::move(params));
+  OneMethod* client =
+      new OneMethod(content::DevToolsAgentHost::GetOrCreateFor(page),
+                    std::move(shown), std::move(answered));
+  if (guest != nullptr) {
+    // Input has no result to miss. A read or a script does.
+    client->AnswerOnceDialogOpens(*guest, method.starts_with("Input."));
+  }
+  client->Send(method, std::move(params));
 }
 
 // Answers the shell's picture, `answer`, unless a private window is shown now.

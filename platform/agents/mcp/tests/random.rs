@@ -179,6 +179,15 @@ fn answered(random: &mut Random, words: &[String], args: &[String]) -> Value {
             }}),
             false => json!({"chooser": null}),
         },
+        (_, Some("Domicile.dialog")) => match random.chance(20) {
+            true => json!({"dialog": {
+                "type": random.of(&["alert", "confirm", "prompt", "beforeunload"]),
+                "message": text(random, words),
+                "defaultValue": text(random, words),
+            }}),
+            false => json!({}),
+        },
+        (_, Some("Domicile.press")) => json!({"pressed": random.chance(50)}),
         (_, Some("Page.getLayoutMetrics")) => json!({
             "visualViewport": {"clientWidth": random.number()},
             "cssVisualViewport": {"clientWidth": random.number()},

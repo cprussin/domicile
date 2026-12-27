@@ -580,7 +580,8 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
   method and detaches once answered, so DevTools the user has open keeps
   working. Only `kDevToolsMethods` in `command_protocol.h` go through, and
   `Page.navigate` only to http and https; a private window is refused, and so
-  is a page that does not answer within 10 seconds. A DevTools front end is
+  is a page that does not answer within 10 seconds, or at once when it waits on
+  a dialog the shell shows. A DevTools front end is
   refused too, as agent seats' input into one is: it runs script in the page
   it inspects.
 - `debug_pipe` gives the connection to a script, such as Playwright, that

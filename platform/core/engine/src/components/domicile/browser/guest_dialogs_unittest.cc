@@ -26,6 +26,11 @@ GuestDialogs::Closed Page(Result& result) {
       &result);
 }
 
+// What the shell shows for `alert("hey")`.
+GuestDialogs::Shown Alert() {
+  return {.type = mojom::WebViewDialogType::kAlert, .message = u"hey"};
+}
+
 // The shell: keeps the answer callback in `answer`.
 GuestDialogs::Show Shell(GuestDialogs::Closed& answer) {
   return base::BindOnce(
@@ -39,7 +44,7 @@ TEST(GuestDialogsTest, TheShellsAnswerReachesThePage) {
   GuestDialogs dialogs;
   Result result;
   GuestDialogs::Closed answer;
-  EXPECT_TRUE(dialogs.Open(Page(result), Shell(answer)));
+  EXPECT_TRUE(dialogs.Open(Alert(), Page(result), Shell(answer)));
   EXPECT_FALSE(result);
   std::move(answer).Run(true, u"typed");
   EXPECT_EQ(result, std::make_pair(true, std::u16string(u"typed")));
@@ -51,10 +56,10 @@ TEST(GuestDialogsTest, ASecondDialogIsRefusedWhileOneIsOpen) {
   GuestDialogs dialogs;
   Result first;
   GuestDialogs::Closed first_answer;
-  dialogs.Open(Page(first), Shell(first_answer));
+  dialogs.Open(Alert(), Page(first), Shell(first_answer));
   Result second;
   GuestDialogs::Closed second_answer;
-  EXPECT_FALSE(dialogs.Open(Page(second), Shell(second_answer)));
+  EXPECT_FALSE(dialogs.Open(Alert(), Page(second), Shell(second_answer)));
   EXPECT_FALSE(second_answer);
 }
 
@@ -62,42 +67,66 @@ TEST(GuestDialogsTest, AnotherDialogMayOpenOnceOneIsAnswered) {
   GuestDialogs dialogs;
   Result first;
   GuestDialogs::Closed first_answer;
-  dialogs.Open(Page(first), Shell(first_answer));
+  dialogs.Open(Alert(), Page(first), Shell(first_answer));
   std::move(first_answer).Run(false, u"");
   Result second;
   GuestDialogs::Closed second_answer;
-  EXPECT_TRUE(dialogs.Open(Page(second), Shell(second_answer)));
+  EXPECT_TRUE(dialogs.Open(Alert(), Page(second), Shell(second_answer)));
 }
 
-TEST(GuestDialogsTest, CancelTellsThePageCancel) {
+// Content cancels a dialog as its page goes, and an agent answers one as the
+// shell would.
+TEST(GuestDialogsTest, AnAnswerInTheShellsPlaceReachesThePage) {
   GuestDialogs dialogs;
   Result result;
   GuestDialogs::Closed answer;
-  dialogs.Open(Page(result), Shell(answer));
-  EXPECT_TRUE(dialogs.Cancel());
-  EXPECT_EQ(result, std::make_pair(false, std::u16string()));
+  dialogs.Open(Alert(), Page(result), Shell(answer));
+  EXPECT_TRUE(dialogs.Answer(true, u"typed"));
+  EXPECT_EQ(result, std::make_pair(true, std::u16string(u"typed")));
 }
 
 // The caller withdraws the shell's dialog only when one was open.
-TEST(GuestDialogsTest, CancelWithNothingOpenSaysSo) {
+TEST(GuestDialogsTest, AnAnswerWithNothingOpenSaysSo) {
   GuestDialogs dialogs;
-  EXPECT_FALSE(dialogs.Cancel());
+  EXPECT_FALSE(dialogs.Answer(false, u""));
 }
 
-// The shell may answer a dialog after the page navigated away from it. That
-// answer must not close the next dialog.
-TEST(GuestDialogsTest, AnAnswerToACanceledDialogIsIgnored) {
+// The shell may answer a dialog after the page navigated away from it, or an
+// agent answered it. That answer must not close the next dialog.
+TEST(GuestDialogsTest, AnAnswerToAnAnsweredDialogIsIgnored) {
   GuestDialogs dialogs;
   Result first;
   GuestDialogs::Closed first_answer;
-  dialogs.Open(Page(first), Shell(first_answer));
-  dialogs.Cancel();
+  dialogs.Open(Alert(), Page(first), Shell(first_answer));
+  dialogs.Answer(false, u"");
   Result second;
   GuestDialogs::Closed second_answer;
-  dialogs.Open(Page(second), Shell(second_answer));
+  dialogs.Open(Alert(), Page(second), Shell(second_answer));
   std::move(first_answer).Run(true, u"late");
   EXPECT_EQ(first, std::make_pair(false, std::u16string()));
   EXPECT_FALSE(second);
+}
+
+TEST(GuestDialogsTest, SaysWhatTheShellShowsUntilItIsAnswered) {
+  GuestDialogs dialogs;
+  EXPECT_FALSE(dialogs.shown());
+  Result result;
+  GuestDialogs::Closed answer;
+  dialogs.Open(Alert(), Page(result), Shell(answer));
+  ASSERT_TRUE(dialogs.shown());
+  EXPECT_EQ(dialogs.shown()->message, u"hey");
+  std::move(answer).Run(true, u"");
+  EXPECT_FALSE(dialogs.shown());
+}
+
+// Nothing tells an agent of it: the app answers within its own handler.
+TEST(GuestDialogsTest, ADialogAnAppAnswersIsNotShown) {
+  GuestDialogs dialogs;
+  Result result;
+  GuestDialogs::Closed answer;
+  EXPECT_TRUE(dialogs.Open(std::nullopt, Page(result), Shell(answer)));
+  EXPECT_FALSE(dialogs.shown());
+  EXPECT_TRUE(dialogs.Answer(false, u""));
 }
 
 }  // namespace

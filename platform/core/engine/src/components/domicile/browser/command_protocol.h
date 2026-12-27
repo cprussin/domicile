@@ -544,13 +544,23 @@ using DisableWhileTyping =
 
 // Domicile's own `devtools` methods, which the engine answers itself: a file
 // request an agent's press or key set off waits for the agent, not the shell;
-// whether a page still loads, which DevTools answers only as events; and
-// closing a browser window as the shell's close does.
+// the `alert()`, `confirm()`, `prompt()` or `beforeunload` the shell shows for
+// a page, which answers nothing else until it is closed; pressing an element
+// of the shell's that something covers; whether a page still loads, which
+// DevTools answers only as events; and closing a browser window as the shell's
+// close does.
 //
 //   Domicile.fileChooser -> {"chooser":{"mode":"open-multiple",
 //                            "accept":["mp4"],"suggestedName":"",
 //                            "folder":""}}, or {} when none waits
 //   Domicile.chooseFiles {"files":["/abs/path"]} or {"cancel":true} -> {}
+//   Domicile.dialog -> {"dialog":{"type":"prompt","message":"Name?",
+//                      "defaultValue":"Ann"}}, or {} when none is shown
+//   Domicile.answerDialog {"accept":true,"text":"Bob"} -> {}; `text` is a
+//                         prompt's, empty when left out
+//   Domicile.press {"backendNodeId":7,"x":10,"y":20} -> {"pressed":true}, or
+//                  false, and nothing pressed, when the shell's element is
+//                  what a click at that point of its page would reach
 //   Domicile.loading -> {"loading":true}, from a navigation's start until
 //                       its page and frames stop loading
 //   Domicile.close -> {}, then the window closes once its page agrees
@@ -558,10 +568,14 @@ using DisableWhileTyping =
 //                     user's keyboard, unless it decides not to. Refused for
 //                     an agent, whose keyboard is its own seat's.
 //
-// `mode` and the rest are the `domicile-file-chooser` event's. See
+// `mode` and the rest are the `domicile-file-chooser` event's, and a
+// dialog's are the `domicile-dialog` event's. See
 // docs/architecture/AGENT-SEATS.md.
 inline constexpr char kFileChooserMethod[] = "Domicile.fileChooser";
 inline constexpr char kChooseFilesMethod[] = "Domicile.chooseFiles";
+inline constexpr char kDialogMethod[] = "Domicile.dialog";
+inline constexpr char kAnswerDialogMethod[] = "Domicile.answerDialog";
+inline constexpr char kPressMethod[] = "Domicile.press";
 inline constexpr char kLoadingMethod[] = "Domicile.loading";
 inline constexpr char kCloseMethod[] = "Domicile.close";
 inline constexpr char kFocusMethod[] = "Domicile.focus";
@@ -572,11 +586,14 @@ inline constexpr char kFocusMethod[] = "Domicile.focus";
 // it only for a window the user let the agent reach, the shell's page only
 // with the whole desk, which runs any program anyway.
 inline constexpr std::string_view kDevToolsMethods[] = {
+    kAnswerDialogMethod,
     kChooseFilesMethod,
     kCloseMethod,
+    kDialogMethod,
     kFileChooserMethod,
     kFocusMethod,
     kLoadingMethod,
+    kPressMethod,
     "Accessibility.getFullAXTree",
     "Accessibility.getPartialAXTree",
     "Accessibility.queryAXTree",

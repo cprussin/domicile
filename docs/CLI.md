@@ -281,12 +281,16 @@ script in the page, never with `userGesture`. The engine answers its own
 methods too: `Domicile.loading` answers `{"loading": true}` from a
 navigation's start until the page stops loading, `Domicile.close` closes the
 window as the shell's close does, `Domicile.focus` asks the shell to focus it
-for the user (refused with `--agent`), and `Domicile.fileChooser` and
-`Domicile.chooseFiles` answer a file chooser an agent opened. Nothing reads cookies or
-storage directly. A DevTools window is refused, as is an agent's input into
+for the user (refused with `--agent`), `Domicile.fileChooser` and
+`Domicile.chooseFiles` answer a file chooser an agent opened,
+`Domicile.dialog` and `Domicile.answerDialog` read and answer the `alert()`,
+`confirm()`, `prompt()` or `beforeunload` a page waits on, and
+`Domicile.press` presses an element of `shell` that something is drawn over.
+Nothing reads cookies or storage directly. A DevTools window is refused, as is an agent's input into
 one. Private windows and native windows are refused, and
 so is navigating or reloading the shell's page. A page
-that does not answer in 10 seconds is refused too.
+that does not answer in 10 seconds is refused too, and one that waits on a
+dialog at once.
 
 ## `domicile debug-pipe [--shell] <name>`
 
@@ -869,7 +873,7 @@ Each tool runs a verb and answers what it printed, or its error:
 | `browser_snapshot` | `agent-pipe --window <window> Accessibility.getFullAXTree` once `Domicile.loading` answers the page loaded, then the same for each view the window holds, answered as an outline of the page and each view, one element a line with its ref. A view's refs are `<view>:<element>`. Past 1,500 elements or 40,000 bytes a tree is cut; `from` skips that many elements, `ref` reads one element and what it holds, and `view` one view. `interactive` lists only links, buttons, fields and whatever else takes the focus, one with no name by the words it holds; `depth` lists that many levels, an element that holds more ending in …; `limit` lowers the 1,500. For `shell`, then `DOMSnapshot.captureSnapshot` and `list-windows --json`: what the shell marks `data-domicile-private`, and any name or value holding a private window's title or address, reads "(hidden: private window)" |
 | `browser_text` | `agent-pipe --window <window> [--view <view>] Accessibility.getFullAXTree` once `Domicile.loading` answers the page loaded, then `DOMSnapshot.captureSnapshot` for each element's CSS display, answered as plain text: a line for each paragraph, list item and table row, a heading's level in #s, a list item after "- ", and cells split by " \| ", with no refs. An element laid out inline runs on within its line whatever its role. Past 40,000 characters it is cut at a line; `from` skips that many characters, and `ref` reads only what one element holds. Refused for `shell` |
 | `browser_find` | `agent-pipe --window <window> [--view <view>] Accessibility.getFullAXTree` once `Domicile.loading` answers the page loaded, answered as up to 20 lines, one for each element whose name or value holds any of `query`'s words, whatever their case: its role, up to 200 characters of its text around the words, and its ref. Those holding the most words come first, then those holding the whole query, then in the page's order. Words under 3 characters are left out when the query has a longer one. A text is found as the element it is in. `role` finds only elements of that role, by the words they or what they hold say, or all of them with no `query`. Nothing of a private window is found in `shell` |
-| `browser_click` | `agent-pipe` scrolling the element into view, finding its box, and clicking its middle; or, given `at`, pressing at that point of the page, in `browser_screenshot`'s pixels. Either presses `button`, `count` times, 3 for a triple click, and holds `modifiers`, any of `alt`, `ctrl`, `meta` and `shift`, during the click, as `Input.dispatchMouseEvent`'s `modifiers`, so a Shift-click selects a range. Then `focus-window --agent` on the window, unless it clicked in a view, so `key` and `type_text` type there; when the window can't have the agent's keyboard, the answer says why |
+| `browser_click` | `agent-pipe` scrolling the element into view, finding its box, and clicking its middle; or, given `at`, pressing at that point of the page, in `browser_screenshot`'s pixels. Either presses `button`, `count` times, 3 for a triple click, and holds `modifiers`, any of `alt`, `ctrl`, `meta` and `shift`, during the click, as `Input.dispatchMouseEvent`'s `modifiers`, so a Shift-click selects a range. A plain click on an element of `shell` that something is drawn over, such as a dialog or menu in a window on a workspace nobody sees, presses the element itself, with `Domicile.press`. Then `focus-window --agent` on the window, unless it clicked in a view, so `key` and `type_text` type there; when the window can't have the agent's keyboard, the answer says why |
 | `browser_hover` | `agent-pipe` moving the pointer over the element's middle, scrolled into view, or point `at`, as `browser_click` does, and pressing nothing: one `Input.dispatchMouseEvent` |
 | `browser_drag` | `agent-pipe` pressing at `from`, moving to `to` in steps, and letting go, holding `modifiers` as `browser_click` does |
 | `browser_scroll` | `agent-pipe` turning the wheel at `at` by `by`, holding `modifiers` as `browser_click` does, so Ctrl zooms |
@@ -878,6 +882,7 @@ Each tool runs a verb and answers what it printed, or its error:
 | `browser_navigate` | `agent-pipe --window <window> Page.navigate`, then `Domicile.loading` until the page loads. Given `go` instead of `url`: `Page.reload` for `reload`, or `Page.navigateToHistoryEntry` to the entry before or after the one `Page.getNavigationHistory` says is current, for `back` and `forward` |
 | `browser_screenshot` | `agent-pipe --window <window> [--view <view>] Page.captureScreenshot`, answered as a WebP. `area`, in the pixels of the whole screenshot, takes only that part, as the method's `clip`. The engine refuses `shell` while it shows a private window |
 | `browser_choose_files` | `agent-pipe --window <window> [--view <view>] Domicile.chooseFiles` with `paths` or `cancel`: answers the file chooser the agent's press or key opened, which never reaches the shell. `browser_click`, `browser_drag` and `browser_key` ask `Domicile.fileChooser` after and say when the page waits on one |
+| `browser_answer_dialog` | `agent-pipe --window <window> [--view <view>] Domicile.answerDialog` with `accept` and, for a `prompt()`, `text`: answers the `alert()`, `confirm()`, `prompt()` or `beforeunload` the page waits on, and takes it off the shell. Until then the page answers no other tool, and each asks `Domicile.dialog` and says what the page asks |
 | `browser_eval` | `agent-pipe --window <window> [--view <view>] Runtime.evaluate` with `returnByValue` and `awaitPromise`, answered as the value's JSON, or what the script threw. Past 40,000 characters it is cut. With only some windows, only in those; `shell` only with the whole desktop, and refused there while a private window is open |
 | `app_snapshot` | `accessibility --window <window>` |
 | `app_click`, `app_focus`, `app_set_text` | `accessibility-act --window <window> <ref> click\|focus\|set-text <text>` |

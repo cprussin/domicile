@@ -30,6 +30,7 @@ pub(super) enum Browser {
     Navigate,
     Screenshot,
     ChooseFiles,
+    AnswerDialog,
     Evaluate,
 }
 
@@ -177,6 +178,16 @@ pub(super) fn described(tool: Browser) -> (&'static str, Value, Vec<&'static str
             }),
             vec![],
         ),
+        Browser::AnswerDialog => (
+            "Answer the alert(), confirm(), prompt() or \"leave this page?\" question a browser window's page or view waits on: `accept` is true for OK, Yes or Leave and false for Cancel. Until it is answered the page answers nothing else, and the other browser tools say what it asks. Answers what it changed in the window.",
+            json!({
+                "window": window,
+                "view": view,
+                "accept": {"type": "boolean", "description": "true presses OK, false Cancel."},
+                "text": {"type": "string", "description": "What to enter in a prompt()."},
+            }),
+            vec!["accept"],
+        ),
     }
 }
 
@@ -214,6 +225,7 @@ pub(super) fn called(
         domicile,
         title: None,
         hold,
+        refused: false,
     };
     let answer = carried_out(tool, arguments, element, &mut page);
     if let Some(title) = page.title.take() {
@@ -221,7 +233,7 @@ pub(super) fn called(
     }
     let answer = match answer? {
         Ok(answer) => answer,
-        Err(why) => return Ok(said(false, why)),
+        Err(why) => return Ok(said(false, dialog_or(&mut page, why)?)),
     };
     if quiet || !acts(tool) {
         // A part of the page is no outline to answer the next act's changes
@@ -278,6 +290,7 @@ pub(super) fn acts(tool: Browser) -> bool {
         | Browser::Key
         | Browser::Navigate
         | Browser::ChooseFiles
+        | Browser::AnswerDialog
         | Browser::Evaluate => true,
     }
 }
@@ -305,6 +318,7 @@ pub(super) fn chooser_note(
         domicile,
         title: None,
         hold: None,
+        refused: false,
     };
     Ok(match waiting_chooser(&mut page)? {
         Ok(chooser) => chooser,
@@ -329,10 +343,11 @@ pub(super) fn read_again(
         domicile,
         title: None,
         hold: None,
+        refused: false,
     };
     let after = match outline_of(&mut page, &Listing::default())? {
         Ok(after) => after,
-        Err(why) => return Ok(format!("It could not be read again: {why}")),
+        Err(why) => return dialog_or(&mut page, format!("It could not be read again: {why}")),
     };
     if let Some(title) = page.title.take() {
         titles.insert(window.to_string(), title);
@@ -361,6 +376,9 @@ struct Page<'a, D> {
     /// method is sent, once all the act's arguments are read: see
     /// `held_first`.
     hold: Option<u32>,
+    /// Whether the engine refused a method, as it does while the page waits on
+    /// a dialog.
+    refused: bool,
 }
 
 impl<D: FnMut(&[String]) -> io::Result<Ran>> Page<'_, D> {
@@ -397,6 +415,7 @@ impl<D: FnMut(&[String]) -> io::Result<Ran>> Page<'_, D> {
                 .collect::<Vec<_>>(),
         )?;
         if !ran.success {
+            self.refused = true;
             return Ok(Err(ran.stderr));
         }
         serde_json::from_str(&ran.stdout).map(Ok).map_err(|why| {
@@ -655,6 +674,51 @@ fn waiting_chooser<D: FnMut(&[String]) -> io::Result<Ran>>(
     }
     said.push_str(": answer it with browser_choose_files.");
     Ok(Ok(Some(said)))
+}
+
+/// The dialog the page or view waits on, said for the agent, in place of `why`
+/// the engine refused it something. `why` when it waits on none, or whether it
+/// does can't be read.
+fn dialog_or<D: FnMut(&[String]) -> io::Result<Ran>>(
+    page: &mut Page<'_, D>,
+    why: String,
+) -> io::Result<String> {
+    if !page.refused || page.window == SHELL {
+        return Ok(why);
+    }
+    let Ok(answer) = page.send("Domicile.dialog", json!({}))? else {
+        return Ok(why);
+    };
+    let dialog = &answer["dialog"];
+    if dialog.is_null() {
+        return Ok(why);
+    }
+    let (Some(kind), Some(message), Some(suggested)) = (
+        dialog["type"].as_str(),
+        dialog["message"].as_str(),
+        dialog["defaultValue"].as_str(),
+    ) else {
+        return Ok(format!(
+            "the engine described a dialog it can't: {dialog}. {why}"
+        ));
+    };
+    let asks = match (kind, suggested) {
+        ("beforeunload", _) => {
+            "a question whether to leave it, as changes made there may not be saved".to_string()
+        }
+        ("prompt", suggested) if !suggested.is_empty() => {
+            format!(
+                "a prompt() that says {:?}, suggesting {:?}",
+                shortened(message),
+                shortened(suggested)
+            )
+        }
+        ("alert", _) => format!("an alert() that says {:?}", shortened(message)),
+        (kind, _) => format!("a {kind}() that says {:?}", shortened(message)),
+    };
+    Ok(format!(
+        "The page waits on {asks}: answer it with browser_answer_dialog."
+    ))
 }
 
 /// Once the page or view stops loading, or [`LOADS_WITHIN`] passes, that it
@@ -1217,12 +1281,16 @@ pub(super) fn opened(
         domicile,
         title: None,
         hold: None,
+        refused: false,
     };
     let note = match loaded(&mut page)? {
         Ok(None) => match shows_an_error(&mut page)? {
             Ok(false) => "It loaded.".to_string(),
             Ok(true) => "It did not load: the window shows an error page.".to_string(),
-            Err(why) => format!("Whether it loaded could not be read: {why}"),
+            Err(why) => dialog_or(
+                &mut page,
+                format!("Whether it loaded could not be read: {why}"),
+            )?,
         },
         Ok(Some(note)) => note,
         Err(why) => format!("Whether it loaded could not be read: {why}"),
@@ -1318,6 +1386,14 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                     Ok(pointed) => pointed,
                     Err(why) => return Ok(Err(why)),
                 };
+            let plain = (button, count, modifiers) == ("left", 1, 0);
+            if let Some(element) = element.filter(|_| plain && page.window == SHELL) {
+                match pressed_if_covered(page, element, point)? {
+                    Ok(true) => return Ok(Ok(said(true, format!("clicked {named}")))),
+                    Ok(false) => {}
+                    Err(why) => return Ok(Err(why)),
+                }
+            }
             if let Err(why) = pressed(page, point, button, count, modifiers)? {
                 return Ok(Err(why));
             }
@@ -1542,6 +1618,34 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                     "browser_choose_files takes paths, or cancel: true".to_string()
                 )),
             }
+        }
+        Browser::AnswerDialog => {
+            let accept = match arguments.get("accept") {
+                Some(Value::Bool(accept)) => *accept,
+                other => {
+                    return Ok(Err(format!(
+                        "browser_answer_dialog takes accept, true or false, not {}",
+                        other.unwrap_or(&Value::Null)
+                    )))
+                }
+            };
+            let text = match string(arguments, "text") {
+                Ok(text) => text,
+                Err(why) => return Ok(Err(why)),
+            };
+            let mut answer = json!({"accept": accept});
+            if let Some(text) = text {
+                answer["text"] = json!(text);
+            }
+            sent!(page, "Domicile.answerDialog", answer);
+            Ok(Ok(said(
+                true,
+                match accept {
+                    true => "accepted the dialog",
+                    false => "canceled the dialog",
+                }
+                .to_string(),
+            )))
         }
         Browser::Evaluate => {
             let expression = match string(arguments, "expression") {
@@ -1791,6 +1895,25 @@ fn held_at_scale<D: FnMut(&[String]) -> io::Result<Ran>>(
         Err(why) => return Ok(Err(why)),
     };
     Ok(page.scale()?.map(|scale| (modifiers, scale)))
+}
+
+/// Whether the engine pressed the shell's `element` itself, since a click at
+/// `(x, y)`, its middle, would reach what is drawn over it. The shell lays a
+/// window on a workspace nobody sees out behind the desk, with its dialogs and
+/// menus.
+fn pressed_if_covered<D: FnMut(&[String]) -> io::Result<Ran>>(
+    page: &mut Page<'_, D>,
+    element: u64,
+    (x, y): (f64, f64),
+) -> io::Result<Result<bool, String>> {
+    let answer = sent!(
+        page,
+        "Domicile.press",
+        json!({"backendNodeId": element, "x": x, "y": y})
+    );
+    Ok(answer["pressed"].as_bool().ok_or_else(|| {
+        format!("the engine answered Domicile.press with {answer}, not whether it pressed it")
+    }))
 }
 
 /// A click of `button` at `(x, y)` in the page's CSS pixels, `count` times,

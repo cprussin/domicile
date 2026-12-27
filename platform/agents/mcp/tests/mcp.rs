@@ -287,6 +287,7 @@ fn tools_list_describes_each_tool() {
             "browser_navigate",
             "browser_screenshot",
             "browser_choose_files",
+            "browser_answer_dialog",
             "browser_eval",
             "app_snapshot",
             "app_click",
@@ -1065,7 +1066,7 @@ fn arguments_that_are_not_an_object_are_a_tool_error() {
 
 /// The DevTools methods the engine sends for `domicile agent-pipe`, as
 /// `kDevToolsMethods` in the engine's `command_protocol.h` lists them.
-const AGENTS_METHODS: [&str; 24] = [
+const AGENTS_METHODS: [&str; 27] = [
     "Accessibility.getFullAXTree",
     "Accessibility.getPartialAXTree",
     "Accessibility.queryAXTree",
@@ -1074,10 +1075,13 @@ const AGENTS_METHODS: [&str; 24] = [
     "DOM.getContentQuads",
     "DOM.scrollIntoViewIfNeeded",
     "DOMSnapshot.captureSnapshot",
+    "Domicile.answerDialog",
     "Domicile.chooseFiles",
     "Domicile.close",
+    "Domicile.dialog",
     "Domicile.fileChooser",
     "Domicile.loading",
+    "Domicile.press",
     "Input.dispatchKeyEvent",
     "Input.dispatchMouseEvent",
     "Input.insertText",
@@ -1599,6 +1603,9 @@ fn each_act_on_a_windows_page_gives_it_the_agents_keyboard() {
         |args: &[String]| {
             if args[0] == "focus-window" {
                 taken.push(args.join(" "));
+            }
+            if args.iter().any(|arg| arg == "Domicile.press") {
+                return printed("{\"pressed\": true}");
             }
             // The shell's page answers as w1's does.
             let args: Vec<String> = args
@@ -2218,6 +2225,282 @@ fn browser_choose_files_takes_absolute_paths_or_a_cancel() {
         );
         assert_eq!(replies[0]["result"]["isError"], true, "{arguments}");
     }
+}
+
+/// Stands in for `domicile agent-pipe` on browser window `w1`, whose page opens
+/// `dialog` as `opens` reaches it: from then on it answers only Domicile's own
+/// methods, as the engine has it. Records every method in `ran`.
+fn pausing_at<'a>(
+    dialog: Value,
+    opens: impl Fn(&str, &Value) -> bool + 'a,
+    ran: &'a mut Vec<String>,
+) -> impl FnMut(&[String]) -> io::Result<Ran> + 'a {
+    let mut paused = false;
+    move |args| {
+        if args[0] == "focus-window" || args[0] == "hold-window" {
+            return printed("");
+        }
+        let args = for_the_agent(args);
+        let (method, params) = match &args[..] {
+            [_, _, _, method, params] => (method.clone(), params),
+            [_, _, _, _, _, method, params] => (method.clone(), params),
+            _ => panic!("not agent-pipe: {args:?}"),
+        };
+        ran.push(method.clone());
+        if method == "Domicile.dialog" {
+            return printed(&match paused {
+                true => json!({ "dialog": dialog }).to_string(),
+                false => "{}".to_string(),
+            });
+        }
+        if paused && !method.starts_with("Domicile.") {
+            return refused("the page waits on a dialog");
+        }
+        paused |= opens(&method, &serde_json::from_str(params).unwrap());
+        let answer = match method.as_str() {
+            "DOM.getContentQuads" => quads().1,
+            _ => unasked(&method),
+        };
+        printed(&answer.to_string())
+    }
+}
+
+/// Whether `method` is the release that makes a press a click.
+fn releases(method: &str, params: &Value) -> bool {
+    method == "Input.dispatchMouseEvent" && params["type"] == "mouseReleased"
+}
+
+#[test]
+fn a_click_that_opens_a_dialog_says_the_page_waits_on_it() {
+    for (dialog, asks) in [
+        (
+            json!({"type": "alert", "message": "hey", "defaultValue": ""}),
+            "an alert() that says \"hey\"",
+        ),
+        (
+            json!({"type": "confirm", "message": "Sure?", "defaultValue": ""}),
+            "a confirm() that says \"Sure?\"",
+        ),
+        (
+            json!({"type": "prompt", "message": "Name?", "defaultValue": "Ann"}),
+            "a prompt() that says \"Name?\", suggesting \"Ann\"",
+        ),
+        (
+            json!({"type": "prompt", "message": "Name?", "defaultValue": ""}),
+            "a prompt() that says \"Name?\"",
+        ),
+        (
+            json!({"type": "beforeunload", "message": "", "defaultValue": ""}),
+            "a question whether to leave it, as changes made there may not be saved",
+        ),
+    ] {
+        let mut ran = Vec::new();
+        let replies = served(
+            &[call("browser_click", json!({"window": "w1", "ref": "12"}))],
+            pausing_at(dialog, releases, &mut ran),
+        );
+        assert_eq!(replies[0]["result"]["isError"], false);
+        assert_eq!(
+            texts(&replies[0]).trim_end(),
+            format!(
+                "clicked element 12\nThe page waits on {asks}: answer it with \
+                 browser_answer_dialog."
+            )
+        );
+    }
+}
+
+#[test]
+fn a_page_paused_at_a_dialog_says_so_to_every_tool() {
+    for (tool, arguments) in [
+        ("browser_text", json!({"window": "w1"})),
+        ("browser_snapshot", json!({"window": "w1"})),
+        ("browser_find", json!({"window": "w1", "query": "hey"})),
+        ("browser_screenshot", json!({"window": "w1"})),
+        ("browser_eval", json!({"window": "w1", "expression": "1"})),
+        ("browser_text", json!({"window": "w1", "view": "9"})),
+        ("browser_key", json!({"window": "w1", "key": "Enter"})),
+    ] {
+        let mut ran = Vec::new();
+        let replies = served(
+            &[
+                call("browser_click", json!({"window": "w1", "ref": "12"})),
+                call(tool, arguments),
+            ],
+            pausing_at(
+                json!({"type": "alert", "message": "hey", "defaultValue": ""}),
+                releases,
+                &mut ran,
+            ),
+        );
+        assert_eq!(replies[1]["result"]["isError"], true, "{tool}");
+        assert!(
+            texts(&replies[1]).contains(
+                "The page waits on an alert() that says \"hey\": answer it with \
+                 browser_answer_dialog."
+            ),
+            "{tool}: {}",
+            texts(&replies[1])
+        );
+    }
+}
+
+#[test]
+fn a_page_paused_at_no_dialog_says_why_it_refused() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[call("browser_text", json!({"window": "w1"}))],
+        |args: &[String]| {
+            ran.push(args[3].clone());
+            match args[3].as_str() {
+                "Accessibility.getFullAXTree" => refused("the page is gone"),
+                method => printed(&unasked(method).to_string()),
+            }
+        },
+    );
+    assert!(texts(&replies[0]).contains("the page is gone"));
+    assert_eq!(ran.last().unwrap(), "Domicile.dialog");
+}
+
+#[test]
+fn browser_answer_dialog_answers_the_dialog() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[
+            call(
+                "browser_answer_dialog",
+                json!({"window": "w1", "accept": true, "text": "Bob"}),
+            ),
+            call(
+                "browser_answer_dialog",
+                json!({"window": "w1", "accept": false}),
+            ),
+        ],
+        page(&[], &mut ran),
+    );
+    assert!(texts(&replies[0]).starts_with("accepted the dialog"));
+    assert!(texts(&replies[1]).starts_with("canceled the dialog"));
+    let sent: Vec<_> = ran
+        .iter()
+        .filter(|(method, _)| method == "Domicile.answerDialog")
+        .map(|(_, params)| params.clone())
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            json!({"accept": true, "text": "Bob"}),
+            json!({"accept": false})
+        ]
+    );
+}
+
+#[test]
+fn browser_answer_dialog_takes_whether_to_accept() {
+    for arguments in [
+        json!({"window": "w1"}),
+        json!({"window": "w1", "accept": "yes"}),
+        json!({"window": "w1", "accept": true, "text": 1}),
+    ] {
+        let replies = served(
+            &[call("browser_answer_dialog", arguments.clone())],
+            never_run,
+        );
+        assert_eq!(replies[0]["result"]["isError"], true, "{arguments}");
+    }
+}
+
+/// Stands in for `domicile agent-pipe` on the shell, which answers
+/// `Domicile.press` with `pressed`. Records every method and its params in
+/// `ran`.
+fn shell_pressing<'a>(
+    pressed: Value,
+    ran: &'a mut Vec<(String, Value)>,
+) -> impl FnMut(&[String]) -> io::Result<Ran> + 'a {
+    move |args| {
+        if args == ["list-windows", "--json"] {
+            return printed("[]");
+        }
+        let args = for_the_agent(args);
+        assert_eq!(args[..3], ["agent-pipe", "--window", "shell"]);
+        ran.push((args[3].clone(), serde_json::from_str(&args[4]).unwrap()));
+        let answer = match args[3].as_str() {
+            "Domicile.press" => pressed.clone(),
+            "DOM.getContentQuads" => quads().1,
+            method => unasked(method),
+        };
+        printed(&answer.to_string())
+    }
+}
+
+fn shell_click(arguments: Value, pressed: Value) -> (Value, Vec<(String, Value)>) {
+    let mut ran = Vec::new();
+    let mut replies = served(
+        &[call("browser_click", arguments)],
+        shell_pressing(pressed, &mut ran),
+    );
+    let acts = ran
+        .into_iter()
+        .filter(|(method, _)| method == "Domicile.press" || method.starts_with("Input."))
+        .collect();
+    (replies.remove(0), acts)
+}
+
+#[test]
+fn a_click_on_what_the_shell_draws_behind_something_presses_it_there() {
+    let (reply, acts) = shell_click(
+        json!({"window": "shell", "ref": "12"}),
+        json!({"pressed": true}),
+    );
+    assert!(texts(&reply).starts_with("clicked element 12"), "{reply}");
+    assert_eq!(
+        acts,
+        [(
+            "Domicile.press".to_string(),
+            json!({"backendNodeId": 12, "x": 60.0, "y": 30.0})
+        )]
+    );
+}
+
+#[test]
+fn a_click_on_what_the_shell_shows_goes_by_position() {
+    let (_, acts) = shell_click(
+        json!({"window": "shell", "ref": "12"}),
+        json!({"pressed": false}),
+    );
+    let kinds: Vec<_> = acts
+        .iter()
+        .map(|(_, params)| params["type"].as_str())
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            None,
+            Some("mouseMoved"),
+            Some("mousePressed"),
+            Some("mouseReleased")
+        ]
+    );
+}
+
+#[test]
+fn only_a_plain_click_presses_what_the_shell_draws_behind_something() {
+    for arguments in [
+        json!({"window": "shell", "ref": "12", "button": "right"}),
+        json!({"window": "shell", "ref": "12", "count": 2}),
+        json!({"window": "shell", "ref": "12", "modifiers": ["shift"]}),
+    ] {
+        let (_, acts) = shell_click(arguments.clone(), json!({"pressed": true}));
+        assert!(
+            acts.iter().all(|(method, _)| method.starts_with("Input.")),
+            "{arguments}"
+        );
+    }
+}
+
+#[test]
+fn an_engine_that_does_not_say_whether_it_pressed_is_an_error() {
+    let (reply, _) = shell_click(json!({"window": "shell", "ref": "12"}), json!({}));
+    assert_eq!(reply["result"]["isError"], true);
 }
 
 #[test]
@@ -5235,7 +5518,7 @@ fn a_browser_snapshot_says_which_fields_are_invalid() {
 /// window `w1` with. A browser or app tool `tools/list` lists that is in
 /// neither this nor [`READS`] fails
 /// [`every_act_on_a_window_holds_it_before_it_acts`]: say which it is.
-const ACTS: [(&str, &str); 12] = [
+const ACTS: [(&str, &str); 13] = [
     ("browser_click", r#"{"ref": 12}"#),
     ("browser_hover", r#"{"ref": 12}"#),
     ("browser_drag", r#"{"from": [0, 0], "to": [160, 80]}"#),
@@ -5244,6 +5527,7 @@ const ACTS: [(&str, &str); 12] = [
     ("browser_key", r#"{"key": "Enter"}"#),
     ("browser_navigate", r#"{"url": "https://example.com/"}"#),
     ("browser_choose_files", r#"{"cancel": true}"#),
+    ("browser_answer_dialog", r#"{"accept": true}"#),
     ("browser_eval", r#"{"expression": "document.title"}"#),
     ("app_click", r#"{"ref": ":1.7/w/1"}"#),
     ("app_focus", r#"{"ref": ":1.7/w/1"}"#),

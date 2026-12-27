@@ -1374,6 +1374,26 @@ base::expected<void, std::string> WebViewGuest::AnswerAgentFileRequest(
   return base::ok();
 }
 
+base::CallbackListSubscription WebViewGuest::AddDialogOpenedCallback(
+    base::RepeatingClosure opened) {
+  return dialog_opened_.Add(std::move(opened));
+}
+
+base::expected<void, std::string> WebViewGuest::AnswerDialogForAgent(
+    bool accepted,
+    const std::u16string& user_input) {
+  if (!dialogs_.shown().has_value()) {
+    return base::unexpected(base::StrCat(
+        {"browser window ", window_id_, "'s page is waiting on no dialog"}));
+  }
+  LOG(INFO) << "domicile: an agent " << (accepted ? "accepted" : "dismissed")
+            << " browser window " << window_id_ << "'s dialog.";
+  // The shell's goes first: the page may open its next one as it is answered.
+  client_->DialogWithdrawn();
+  dialogs_.Answer(accepted, user_input);
+  return base::ok();
+}
+
 void WebViewGuest::AskForFiles(mojom::WebViewFileChooserMode mode,
                                std::vector<std::string> accept,
                                std::string suggested_name,
@@ -4040,6 +4060,9 @@ void WebViewGuest::RunJavaScriptDialog(
   const GURL origin = render_frame_host->GetLastCommittedOrigin().GetURL();
   const mojom::WebViewDialogType type = ToDialogType(dialog_type);
   const bool opened = dialogs_.Open(
+      GuestDialogs::Shown{.type = type,
+                          .message = message_text,
+                          .default_prompt = default_prompt_text},
       std::move(callback),
       base::BindOnce(
           [](mojom::WebViewGuestClient* client, const GURL& origin,
@@ -4058,9 +4081,9 @@ void WebViewGuest::RunJavaScriptDialog(
           client_.get(), origin, type, message_text, default_prompt_text));
   // The dialog guard greps for these.
   if (opened) {
-    dialog_asks_app_ = false;
     LOG(INFO) << "domicile: a <webview>'s page opened a dialog; asking the "
                  "shell.";
+    dialog_opened_.Notify();
   } else {
     LOG(WARNING) << "domicile: a <webview>'s page opened a dialog while one "
                     "was open; dismissed.";
@@ -4079,7 +4102,7 @@ void WebViewGuest::RunBeforeUnloadDialog(
   auto [asked, refused] = base::SplitOnceCallback(std::move(callback));
   if (!unload_deciding_.is_null()) {
     const bool opened = dialogs_.Open(
-        std::move(asked),
+        /*shown=*/std::nullopt, std::move(asked),
         base::BindOnce(
             [](const UnloadDeciding& deciding, GuestDialogs::Closed answer) {
               deciding.Run(base::BindOnce(
@@ -4090,7 +4113,6 @@ void WebViewGuest::RunBeforeUnloadDialog(
             },
             unload_deciding_));
     if (opened) {
-      dialog_asks_app_ = true;
       LOG(INFO) << "domicile: an Electron page asked to stay; asking its app.";
     } else {
       LOG(WARNING) << "domicile: an Electron page asked to stay while a "
@@ -4100,6 +4122,7 @@ void WebViewGuest::RunBeforeUnloadDialog(
     return;
   }
   const bool opened = dialogs_.Open(
+      GuestDialogs::Shown{.type = mojom::WebViewDialogType::kBeforeunload},
       std::move(asked),
       base::BindOnce(
           [](mojom::WebViewGuestClient* client, const GURL& origin,
@@ -4116,9 +4139,9 @@ void WebViewGuest::RunBeforeUnloadDialog(
           client_.get(), origin));
   // The beforeunload guard greps for these.
   if (opened) {
-    dialog_asks_app_ = false;
     LOG(INFO) << "domicile: a <webview>'s page asked to stay; asking the "
                  "shell.";
+    dialog_opened_.Notify();
   } else {
     LOG(WARNING) << "domicile: a <webview>'s page asked to stay while a "
                     "dialog was open; it leaves.";
@@ -4128,7 +4151,8 @@ void WebViewGuest::RunBeforeUnloadDialog(
 
 void WebViewGuest::CancelDialogs(content::WebContents* web_contents,
                                  bool reset_state) {
-  if (dialogs_.Cancel() && !std::exchange(dialog_asks_app_, false)) {
+  const bool shell_shows_it = dialogs_.shown().has_value();
+  if (dialogs_.Answer(false, std::u16string()) && shell_shows_it) {
     client_->DialogWithdrawn();
   }
 }
