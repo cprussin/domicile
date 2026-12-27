@@ -59,7 +59,11 @@ const stopsOf = (
 /** As `Header`'s: room for no more than the folder shown. */
 const TIGHT = "@container header (max-width: 36rem)";
 
+/** As `Header`'s: a line for the back and forward buttons and the path. */
+const SLIM = "@container app (max-width: 30rem)";
+
 const crumbsStyles = css({
+  [SLIM]: { flexBasis: "60%" },
   alignItems: "center",
   display: "flex",
   flexGrow: 1,

@@ -212,8 +212,12 @@ const labelOf = (sort: Sort): string =>
 /** As `App`'s: too narrow for the sidebar. */
 const NARROW = "@container app (max-width: 42rem)";
 
+/** Too narrow for the folder's name beside the controls, as `Crumbs`'. */
+const SLIM = "@container app (max-width: 30rem)";
+
 const headerStyles = hstack({
   [NARROW]: { paddingInline: 3 },
+  [SLIM]: { flexWrap: "wrap", paddingBlock: 2 },
   borderBlockEnd: "1px solid {colors.divider}",
   containerName: "header",
   containerType: "inline-size",
@@ -236,6 +240,7 @@ const TIGHT = "@container header (max-width: 36rem)";
 const newFolderStyles = css({ [TIGHT]: { display: "none" }, flexShrink: 0 });
 
 const titleStyles = css({
+  [SLIM]: { flexBasis: "60%" },
   flexGrow: 1,
   fontWeight: "semibold",
   minInlineSize: 0,
