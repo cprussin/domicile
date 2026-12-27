@@ -21,10 +21,23 @@ pub const VARIABLE: &str = "__EGL_VENDOR_LIBRARY_FILENAMES";
 /// `libglvnd`'s variable that names the directories it finds manifests in.
 pub const DIRS_VARIABLE: &str = "__EGL_VENDOR_LIBRARY_DIRS";
 
+/// The Vulkan loader's variable that names the ICD manifests it loads. The
+/// user's own value decides.
+pub const VK_DRIVER_FILES: &str = "VK_DRIVER_FILES";
+
+/// The Vulkan loader's legacy alias for [`VK_DRIVER_FILES`]. The user's own
+/// value decides.
+pub const VK_ICD_FILENAMES: &str = "VK_ICD_FILENAMES";
+
 /// Where `libglvnd` finds manifests otherwise: NixOS's directory, which its
 /// build of `libglvnd` reads first, then every distribution's.
 const VENDOR_DIRS: &str =
     "/run/opengl-driver/share/glvnd/egl_vendor.d:/etc/glvnd/egl_vendor.d:/usr/share/glvnd/egl_vendor.d";
+
+/// Where the Vulkan loader finds ICD manifests otherwise: NixOS's directory
+/// first, then standard system directories.
+const VULKAN_ICD_DIRS: &str =
+    "/run/opengl-driver/share/vulkan/icd.d:/etc/vulkan/icd.d:/usr/share/vulkan/icd.d";
 
 /// NVIDIA's own driver, as `device/driver` names it. Mesa has none for it.
 const NVIDIA: &str = "nvidia";
@@ -49,15 +62,71 @@ pub fn picked(
         return Ok(None);
     }
     let cards = cards(sys_class_drm)?;
-    let shown_on = shown_on(&cards);
+    Ok(match uses_mesa_beside_nvidia(&cards) {
+        true => mesa_behind_nvidia(dirs.filter(|dirs| !dirs.is_empty()).unwrap_or(VENDOR_DIRS)),
+        false => None,
+    })
+}
+
+/// The non-NVIDIA Vulkan ICD manifests, colon-separated, for the engine on a
+/// hybrid laptop whose monitors are on a Mesa card.
+///
+/// Even when `__EGL_VENDOR_LIBRARY_FILENAMES` points the engine at Mesa,
+/// Chromium's `CollectDawnInfo()` enumerates every Vulkan ICD. Probing
+/// `nvidia_icd.json` fails with `VK_ERROR_INCOMPATIBLE_DRIVER` and wipes the
+/// calling thread's native `libEGL.so.1` current display and context behind
+/// ANGLE's back, causing the next `eglCreateSyncKHR` to fail with
+/// `EGL_BAD_MATCH` and crash the GPU process.
+///
+/// `named` and `legacy_named` are [`VK_DRIVER_FILES`]'s and
+/// [`VK_ICD_FILENAMES`]'s values, where empty counts as unset.
+pub fn picked_vulkan_drivers(
+    named: Option<&str>,
+    legacy_named: Option<&str>,
+    dirs: Option<&str>,
+    sys_class_drm: &Path,
+) -> io::Result<Option<String>> {
+    if named.is_some_and(|value| !value.is_empty())
+        || legacy_named.is_some_and(|value| !value.is_empty())
+    {
+        return Ok(None);
+    }
+    let cards = cards(sys_class_drm)?;
+    Ok(match uses_mesa_beside_nvidia(&cards) {
+        true => vulkan_drivers_without_nvidia(
+            dirs.filter(|dirs| !dirs.is_empty())
+                .unwrap_or(VULKAN_ICD_DIRS),
+        ),
+        false => None,
+    })
+}
+
+fn uses_mesa_beside_nvidia(cards: &[Card]) -> bool {
+    let shown_on = shown_on(cards);
     let on_mesas = shown_on.iter().any(|card| MESA.contains(&&*card.driver));
     let on_nvidias = shown_on.iter().any(|card| card.driver == NVIDIA);
-    Ok(
-        match cards.iter().any(|card| card.driver == NVIDIA) && on_mesas && !on_nvidias {
-            true => mesa_behind_nvidia(dirs.filter(|dirs| !dirs.is_empty()).unwrap_or(VENDOR_DIRS)),
-            false => None,
-        },
-    )
+    cards.iter().any(|card| card.driver == NVIDIA) && on_mesas && !on_nvidias
+}
+
+fn vulkan_drivers_without_nvidia(dirs: &str) -> Option<String> {
+    let manifests: Vec<_> = dirs.split(':').map(Path::new).flat_map(manifests).collect();
+    let is_nvidia = |manifest: &Path| {
+        manifest
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_lowercase()
+            .contains("nvidia")
+    };
+    if !manifests.iter().any(|m| is_nvidia(m)) {
+        return None;
+    }
+    let kept: Vec<String> = manifests
+        .into_iter()
+        .filter(|m| !is_nvidia(m))
+        .map(|m| m.to_string_lossy().into_owned())
+        .collect();
+    (!kept.is_empty()).then(|| kept.join(":"))
 }
 
 struct Card {

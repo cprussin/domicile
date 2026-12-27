@@ -123,10 +123,10 @@ use domicile_launch::shell_source::{shell_source, ShellSource, DEFAULT_SHELL};
 use domicile_launch::shims;
 use domicile_launch::software_compositing::{self, on_the_cpu};
 use domicile_launch::spawn::{
-    composite_on_the_cpu, compositor, draw_alone_with_the_vendor, draw_with_the_vendor, engine,
-    give_agents_full_control, let_the_config_come_later, let_the_config_not_load,
-    let_the_engine_open_links, let_the_engine_take_input, send_frames_in_memory,
-    the_engine_takes_input, Runtime,
+    composite_on_the_cpu, compositor, draw_alone_with_the_vendor, draw_with_the_vendor,
+    draw_with_vulkan_drivers, engine, give_agents_full_control, let_the_config_come_later,
+    let_the_config_not_load, let_the_engine_open_links, let_the_engine_take_input,
+    send_frames_in_memory, the_engine_takes_input, Runtime,
 };
 use domicile_launch::splash::{lay_out, tell, the_page_ends, Progress, ENDED};
 use domicile_launch::startup::{self, at_home, built_in, done, heading, row, up_line, Chosen};
@@ -2437,6 +2437,16 @@ fn desktop(
         .map_err(|why| format!("cannot list the graphics cards in /sys/class/drm: {why}"))?,
         _ => None,
     };
+    let vulkan_drivers = match platform.as_str() {
+        "drm" if !on_the_cpu => egl_vendor::picked_vulkan_drivers(
+            env(egl_vendor::VK_DRIVER_FILES).as_deref(),
+            env(egl_vendor::VK_ICD_FILENAMES).as_deref(),
+            None,
+            Path::new("/sys/class/drm"),
+        )
+        .map_err(|why| format!("cannot list the graphics cards in /sys/class/drm: {why}"))?,
+        _ => None,
+    };
     let version = build(&binary);
     let version = version.as_deref();
 
@@ -2687,6 +2697,7 @@ fn desktop(
         platform: &platform,
         on_the_cpu,
         egl_vendor: egl_vendor.as_deref(),
+        vulkan_drivers: vulkan_drivers.as_deref(),
         agents_full_control,
         policy: &policy,
         said: &said,
@@ -2772,6 +2783,9 @@ struct Desktop<'a> {
     /// The manifest of the EGL vendor the desktop draws with, when libglvnd
     /// would pick the wrong one. See `domicile_launch::egl_vendor`.
     egl_vendor: Option<&'a Path>,
+    /// Colon-separated Vulkan ICD manifests for the engine when NVIDIA's ICD
+    /// must be excluded. See `domicile_launch::egl_vendor::picked_vulkan_drivers`.
+    vulkan_drivers: Option<&'a str>,
     /// `--agents-full-control`: agents are let reach the whole desk without
     /// the dialog.
     agents_full_control: bool,
@@ -3287,6 +3301,9 @@ fn start_an_engine(desktop: &Desktop, running: &mut Running) -> Result<(), Down>
     }
     if let Some(vendor) = desktop.egl_vendor {
         draw_with_the_vendor(&mut spawn, vendor);
+    }
+    if let Some(drivers) = desktop.vulkan_drivers {
+        draw_with_vulkan_drivers(&mut spawn, drivers);
     }
     if desktop.starts.without_flags() {
         spawn.args.push(WITHOUT_FLAGS.into());

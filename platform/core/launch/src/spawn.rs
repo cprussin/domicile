@@ -248,6 +248,15 @@ pub fn draw_with_the_vendor(engine: &mut Spawn, vendor: &Path) {
         .push((crate::egl_vendor::VARIABLE.to_string(), vendor.into()));
 }
 
+/// Restricts the Vulkan ICD manifests an [`engine`] loads to `drivers`
+/// (colon-separated). See [`crate::egl_vendor::picked_vulkan_drivers`].
+pub fn draw_with_vulkan_drivers(engine: &mut Spawn, drivers: &str) {
+    engine.env.push((
+        crate::egl_vendor::VK_DRIVER_FILES.to_string(),
+        drivers.into(),
+    ));
+}
+
 /// Makes an [`engine`] on drm composite on the CPU, for a card with no 3D.
 /// See [`crate::software_compositing`].
 pub fn composite_on_the_cpu(engine: &mut Spawn) {

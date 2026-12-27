@@ -4,7 +4,7 @@
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 
-use domicile_launch::egl_vendor::picked;
+use domicile_launch::egl_vendor::{picked, picked_vulkan_drivers};
 
 /// A machine's cards and EGL vendors.
 struct Machine(tempfile::TempDir);
@@ -157,4 +157,65 @@ fn cards_that_cannot_be_listed_are_an_error_unless_there_are_none() {
     assert!(picked(None, None, &file).is_err());
     let missing = picked(None, None, &directory.path().join("missing"));
     assert_eq!(missing.expect("a kernel with no DRM"), None);
+}
+
+#[test]
+fn a_hybrid_laptop_hides_the_nvidia_vulkan_icd_from_the_engine() {
+    let laptop = Machine::new();
+    laptop
+        .card("card0", "nvidia", "disconnected")
+        .card("card1", "i915", "connected");
+    let intel = laptop.vendor("vk/intel_icd.x86_64.json");
+    let lvp = laptop.vendor("vk/lvp_icd.x86_64.json");
+    laptop.vendor("vk/nvidia_icd.json");
+    let vk_dir = laptop.0.path().join("vk").display().to_string();
+
+    let result = picked_vulkan_drivers(None, None, Some(&vk_dir), &laptop.drm()).expect("listed");
+    assert_eq!(
+        result,
+        Some(format!("{}:{}", intel.display(), lvp.display()))
+    );
+}
+
+#[test]
+fn vulkan_driver_pick_respects_user_variables_and_single_card() {
+    let laptop = Machine::new();
+    laptop
+        .card("card0", "nvidia", "disconnected")
+        .card("card1", "i915", "connected");
+    laptop.vendor("vk/intel_icd.x86_64.json");
+    laptop.vendor("vk/nvidia_icd.json");
+    let vk_dir = laptop.0.path().join("vk").display().to_string();
+
+    assert_eq!(
+        picked_vulkan_drivers(Some("/custom.json"), None, Some(&vk_dir), &laptop.drm())
+            .expect("listed"),
+        None
+    );
+    assert_eq!(
+        picked_vulkan_drivers(None, Some("/legacy.json"), Some(&vk_dir), &laptop.drm())
+            .expect("listed"),
+        None
+    );
+    assert_eq!(
+        picked_vulkan_drivers(Some(""), Some(""), Some(&vk_dir), &laptop.drm()).expect("listed"),
+        Some(
+            laptop
+                .0
+                .path()
+                .join("vk/intel_icd.x86_64.json")
+                .display()
+                .to_string()
+        )
+    );
+
+    let single = Machine::new();
+    single.card("card0", "i915", "connected");
+    single.vendor("vk/intel_icd.x86_64.json");
+    single.vendor("vk/nvidia_icd.json");
+    let single_vk_dir = single.0.path().join("vk").display().to_string();
+    assert_eq!(
+        picked_vulkan_drivers(None, None, Some(&single_vk_dir), &single.drm()).expect("listed"),
+        None
+    );
 }

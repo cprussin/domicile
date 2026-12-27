@@ -39,6 +39,18 @@
         },
         "why": "Whether the user picked the EGL vendor, which the desktop then keeps, on a laptop with two graphics cards (egl_vendor.rs)."
       },
+      "VK_DRIVER_FILES": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Whether the user picked the Vulkan ICDs; otherwise hides NVIDIA's ICD from the engine on a hybrid laptop whose monitors are on a Mesa card (egl_vendor.rs)."
+      },
+      "VK_ICD_FILENAMES": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Legacy alias for VK_DRIVER_FILES; respected if the user set it (egl_vendor.rs)."
+      },
       "{}": {
         "files": {
           "src/electron_wrapper.rs": 2
