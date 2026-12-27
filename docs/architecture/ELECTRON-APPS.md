@@ -37,7 +37,9 @@ domicile open --electron claude-desktop.desktop [-- <its Exec>]
   through symlinks and through the paths each wrapper names until one is a
   directory holding `app.asar` or `app/`, or a program beside a `resources/`
   that does; else until one is an app's own directory, or its `main`, as a
-  generic Electron is given. Packages wrap Electron in scripts (`makeWrapper`
+  generic Electron is given; else until one is a script no `package.json`
+  names, which goes by Electron's own name and version, as Antares does from
+  nixpkgs. Packages wrap Electron in scripts (`makeWrapper`
   on NixOS,
   shell scripts in `/usr/bin`), so the `Exec` rarely names it. On NixOS the
   wrapper is often compiled (`makeBinaryWrapper`, which wrapGAppsHook3 and

@@ -9,11 +9,11 @@ import "./zod-without-eval.ts";
 
 import { spawn } from "node:child_process";
 import { statSync } from "node:fs";
-import { access, mkdir, readFile } from "node:fs/promises";
+import { access, mkdir, readFile, stat } from "node:fs/promises";
 import { homedir, tmpdir, userInfo } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { z } from "zod";
-import { readAppPackage } from "./app-package.ts";
+import { readAppPackage, scriptPackage } from "./app-package.ts";
 import { watchAccentColor, watchAppearance } from "./appearance.ts";
 import { connectSystemBus } from "./bus.ts";
 import {
@@ -149,15 +149,7 @@ export const prepareApp = async (
       env.XDG_CACHE_HOME ?? join(home, ".cache"),
       "domicile/electron",
     );
-    const mirror = (await mirrorResources(resources, cache)).match({
-      Err: fail,
-      Ok: (path) => path,
-    });
-    const appPath = await appDirectory(mirror);
-    const pkg = (await readAppPackage(appPath)).match({
-      Err: fail,
-      Ok: (value) => value,
-    });
+    const { appPath, mirror, pkg } = await findApp(resources, cache);
     const { unsupported } = quirksOf(pkg.name);
     if (unsupported !== undefined) {
       fail(`${pkg.productName} ${unsupported}`);
@@ -692,6 +684,29 @@ const reachDesktop = async (env: Environment) => {
     return fail(
       `couldn't reach the desktop's settings portal and notification server: ${error instanceof Error ? error.message : String(error)}`,
     );
+  }
+};
+
+/**
+ * The app in `resources`, mirrored under `cache` if it is archived: its
+ * directory and package. `resources` may be the app's main script alone, as a
+ * generic Electron is given one.
+ */
+const findApp = async (resources: string, cache: string) => {
+  if ((await stat(resources)).isFile()) {
+    const appPath = dirname(resources);
+    return { appPath, mirror: appPath, pkg: scriptPackage(resources) };
+  } else {
+    const mirror = (await mirrorResources(resources, cache)).match({
+      Err: fail,
+      Ok: (path) => path,
+    });
+    const appPath = await appDirectory(mirror);
+    const pkg = (await readAppPackage(appPath)).match({
+      Err: fail,
+      Ok: (value) => value,
+    });
+    return { appPath, mirror, pkg };
   }
 };
 

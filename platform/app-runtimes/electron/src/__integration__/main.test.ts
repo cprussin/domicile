@@ -8,7 +8,7 @@ import {
 } from "bun:test";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { env } from "node:process";
 import { fileURLToPath } from "node:url";
 
@@ -377,6 +377,37 @@ app.quit();
       argv: [app, "-m"],
       defaultApp: true,
       isPackaged: false,
+    });
+    expect(code).toBe(0);
+  });
+
+  it("runs an app that is one script, which goes by Electron's name", async () => {
+    const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
+    const main = join(home, "lib/player/main/index.js");
+    await mkdir(dirname(main), { recursive: true });
+    // Node tells it's an ES module by its imports: no package.json says so.
+    await writeFile(
+      main,
+      `import { app } from "electron";
+import { sep } from "node:path";
+console.log(JSON.stringify({ appPath: app.getAppPath(), argv: process.argv.slice(1), name: app.getName(), sep, userData: app.getPath("userData"), version: app.getVersion() }));
+app.quit();
+`,
+    );
+
+    engine = await startFakeEngine();
+    desktopBus = await startFakeDesktopBus({ colorScheme: 1, contrast: 0 });
+    const { code, stdout } = await run(main, home, [main], engine, undefined, {
+      DOMICILE_ELECTRON_UNPACKAGED: "1",
+    });
+
+    expect(JSON.parse(stdout)).toEqual({
+      appPath: dirname(main),
+      argv: [main],
+      name: "Electron",
+      sep: "/",
+      userData: join(home, ".config/Electron"),
+      version: ELECTRON_VERSION,
     });
     expect(code).toBe(0);
   });
@@ -761,7 +792,9 @@ app.on("ready", () => { throw new Error("the listener failed"); });
     const resources = join(home, "install/resources");
     await writeAsar(join(resources, "app.asar"), {
       "main.js": { content: MESSAGE_JS },
-      "package.json": { content: `{"main":"main.js","name":"notes","version":"1.2.3"}` },
+      "package.json": {
+        content: `{"main":"main.js","name":"notes","version":"1.2.3"}`,
+      },
     });
     const bytes = { $domicileBytes: "AAE=" };
     engine = await startFakeEngine((request) =>

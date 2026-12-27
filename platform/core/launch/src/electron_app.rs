@@ -28,7 +28,8 @@ const SCRIPT_MAX: u64 = 4 << 20;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ElectronApp {
     /// The directory holding the app's `app.asar` or `app/`, or the app's own,
-    /// holding its `package.json`, which `electron-host` takes first.
+    /// holding its `package.json`, which `electron-host` takes first. The
+    /// script itself, for an app that is one: see [`main_script`].
     pub resources: PathBuf,
     /// The arguments the app's command gave its program, which the app's
     /// main reads from `process.argv`.
@@ -164,7 +165,7 @@ fn program(
 /// - A script that starts a Nix FHS sandbox, through what the sandbox's own
 ///   init script starts, found under the sandbox's root.
 /// - When none of those lead to one, a path a script names that is an app
-///   itself: see [`package`].
+///   itself: see [`package`] and [`main_script`].
 fn resources(at: &Path, wrappers: usize) -> Option<PathBuf> {
     if at.is_dir() {
         let above = at.parent().filter(|_| at.ends_with("app"));
@@ -201,6 +202,16 @@ fn resources(at: &Path, wrappers: usize) -> Option<PathBuf> {
                 .find_map(|program| resources(&program, wrappers - 1))
         })
         .or_else(|| named.iter().find_map(|named| package(named)))
+        .or_else(|| named.iter().find_map(|named| main_script(named)))
+}
+
+/// `at` itself, when it is a script that a generic Electron runs as an app
+/// with no `package.json`, as nixpkgs runs Antares.
+fn main_script(at: &Path) -> Option<PathBuf> {
+    let is_javascript = at
+        .extension()
+        .is_some_and(|ext| ["js", "cjs", "mjs"].iter().any(|known| ext == *known));
+    (is_javascript && at.is_file()).then(|| at.to_path_buf())
 }
 
 /// The app's own directory, when `at` is one or its `main`, as a generic
@@ -268,6 +279,9 @@ fn named_paths(script: &str) -> impl Iterator<Item = &str> + '_ {
 /// The name the app in `resources` gives itself: its package's
 /// `productName`, else its `name`, as Electron's `app.getName()` does.
 pub fn app_name(resources: &Path) -> Result<String, String> {
+    if resources.is_file() {
+        return Err("it is a script with no package.json".to_string());
+    }
     let asar = resources.join("app.asar");
     let read =
         |at: &Path| fs::read(at).map_err(|why| format!("cannot read {}: {why}", at.display()));

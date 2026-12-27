@@ -165,6 +165,30 @@ fn a_wrapper_naming_the_unpacked_app_itself_leads_to_its_resources() {
 }
 
 #[test]
+fn a_wrapper_giving_electron_a_script_alone_leads_to_the_script() {
+    // As nixpkgs wraps Antares: Electron, given a script no package.json names.
+    let root = tempfile::tempdir().unwrap();
+    let main = write(root.path(), "antares/lib/antares/main.js", "");
+    script(root.path(), "electron/bin/electron", "\x7fELF");
+    let antares = script(
+        root.path(),
+        "antares/bin/antares",
+        &format!(
+            "#! /bin/bash -e\nexec \"{0}/electron/bin/electron\"  {0}/antares/lib/antares/main.js \"$@\" \n",
+            root.path().display()
+        ),
+    );
+
+    let found = electron_app(&antares.display().to_string(), &[], root.path(), &[], None).unwrap();
+
+    assert_eq!(found.resources, canonical(main));
+    assert_eq!(
+        journal_name(&antares.display().to_string(), &found.resources),
+        "antares"
+    );
+}
+
+#[test]
 fn an_app_in_a_nix_fhs_sandbox_is_found_under_the_sandboxs_root() {
     let root = tempfile::tempdir().unwrap();
     let slack = bundled(root.path());
