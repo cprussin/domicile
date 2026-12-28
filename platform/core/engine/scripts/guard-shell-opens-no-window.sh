@@ -63,6 +63,7 @@ rm -f "$ENGINE_LOG" "$CLICK_LOG"
   --ozone-platform=headless \
   --disable-gpu \
   --app="domicile://shell/" \
+  --window-size=800,600 \
   --domicile-shell-root="$SCRIPTS" \
   --domicile-shell-module="guard-shell-opens-no-window.js" \
   --no-sandbox --password-store=basic --no-first-run --disable-component-update \

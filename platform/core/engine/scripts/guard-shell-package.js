@@ -21,6 +21,8 @@ const said = async (call, answer) => {
     await answer;
     console.log(`guard: ${call} was answered`);
   } catch (refusal) {
-    console.log(`guard: ${call} was refused: ${refusal.message}`);
+    // Without Blink's own words before it, which name the call.
+    const why = refusal.message.replace(/^Failed to execute .*?': /, "");
+    console.log(`guard: ${call} was refused: ${why}`);
   }
 };

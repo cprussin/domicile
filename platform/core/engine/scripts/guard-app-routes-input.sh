@@ -49,10 +49,10 @@
 #   pointer_button  term 272 up     the release off the window still reaches
 #                                    the client that had the press
 #   pointer_leave   term
-#   pointer_motion  menu 20,20
-#   focus_app       term            a press that removes `menu`: its client
+#   pointer_motion  menu 20,20      a press that removes `menu`: its client
 #                                    never hears it, and the release, on the
-#                                    page, does not end the engine (#3968)
+#                                    page, does not end the engine (#3968).
+#                                    `term` has the keys already
 #   pointer_motion  term 100,50
 #   pointer_axis    term 0,10 / 0,120, 20 times
 #
@@ -65,11 +65,10 @@
 # the keys, not their releases.
 #
 # The page also makes input up: before the drive it dispatches every kind of
-# pointer input an `<app>` passes on at `term`, it sends the first key and the
-# first press again, and it types a b once `term` has the keyboard. It hears all
-# of it, and the lines above stay the same: a shell can't act in a window by
-# script. The page itself hears no `keydown`: the engine
-# sends a window's keys.
+# pointer input an `<app>` passes on at `term`, it sends the first press again,
+# and it types a b, twice, once `term` has the keyboard. It hears all of it, and
+# the lines above stay the same: a shell can't act in a window by script. It
+# hears no `keydown` of the user's: the engine sends a window's keys.
 #
 # HOW IT CAN FAIL. NEGATIVE=1 draws the same two boxes as `<div>`s and drives
 # the same input. The page hears the press -- it says so -- and not one of the
@@ -197,13 +196,13 @@ ROUTED = {
     "pointer_pinch", "touch", "key", "focus_app",
     "focus_chrome",
 }
-# What the page makes up, in order: the events it builds, `click()`, the key
-# and the press it sends again, and the b.
+# What the page makes up, in order: the events it builds, `click()`, the press
+# it sends again, the b, and the b's press again: the first key the page hears.
 MADE_UP = [
     "pointermove", "pointerdown", "pointerup", "pointerout",
     "pointerdown", "pointermove", "pointerup",
     "wheel", "click", "click", "dragover", "drop", "click",
-    "keydown", "pointerdown", "keydown", "keyup",
+    "pointerdown", "keydown", "keyup", "keydown",
 ]
 
 said = []
@@ -280,7 +279,6 @@ wanted = [
     "pointer_leave term",
     # The page removes `menu` as it asks, so nothing holds the press.
     "pointer_motion menu 20.0,20.0",
-    "focus_app term",
     "pointer_motion term 100.0,50.0",
 ] + ["pointer_axis term 0,10/0,120"] * 20
 asked = page.count('"GUARD focus-requested term bubbles=true cancelable=true"')
