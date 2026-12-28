@@ -201,6 +201,7 @@ TOGETHER=(
   guard-svg-image-limits
   guard-extension-open-popup
   guard-extension-side-panel
+  guard-extension-sign-in
   guard-webview-untrusted-cert
   guard-webview-tabs
   guard-app-routes-input
