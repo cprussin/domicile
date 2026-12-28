@@ -173,7 +173,7 @@ def hear_until(wanted):
     return None
 
 def message(window, channel):
-    return lambda e: (e.get("type") == "ipc_send" and
+    return lambda e: (e.get("type") == "ipc_message" and
                       e.get("window") == window and
                       e.get("channel") == channel)
 
