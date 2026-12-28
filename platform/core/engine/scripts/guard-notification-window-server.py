@@ -349,9 +349,11 @@ def main():
     if "unix:path=" not in address:
         print("DBUS_SESSION_BUS_ADDRESS names no unix:path= bus", file=sys.stderr)
         return 1
-    threading.Thread(target=serve_notifications, args=(address, args.close, args.click), daemon=True).start()
     server = ThreadingHTTPServer(("127.0.0.1", args.port), handler_for())
     print(f"serving the page on 127.0.0.1:{server.server_address[1]}", flush=True)
+    # After the line above: two threads printing at once run their lines together,
+    # and the guard reads the port from it.
+    threading.Thread(target=serve_notifications, args=(address, args.close, args.click), daemon=True).start()
     server.serve_forever()
     return 0
 
