@@ -6221,6 +6221,7 @@ describe("a page that goes fullscreen", () => {
       frame={FRAME}
       fullscreen={false}
       motion="resting"
+      onBoundsRequest={() => undefined}
       onDescription={noDescription}
       onFocusRequest={() => undefined}
       onIcon={noIcon}

@@ -1135,13 +1135,13 @@ class DeskWindows final : public base::SupportsUserData::Data,
       // The extension waits for this page.
       LOG(WARNING) << "domicile: asked to move sign-in " << id
                    << " to browser profile " << profile << "; it stays.";
-      return;
+      return false;
     }
     if (found->side_panel.is_valid()) {
       LOG(WARNING) << "domicile: asked to move side panel " << id
                    << " to browser profile " << profile
                    << "; an extension's page is its profile's, and stays.";
-      return;
+      return false;
     }
     BrowserProfileRegistry& registry = BrowserProfileRegistry::Get();
     if (registry.profiles().Find(profile) == nullptr) {

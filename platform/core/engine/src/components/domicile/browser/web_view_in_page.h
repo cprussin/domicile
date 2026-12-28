@@ -17,6 +17,7 @@
 #include "components/domicile/mojom/web_view_guest.mojom.h"
 #include "content/public/browser/frame_tree_node_id.h"
 #include "content/public/browser/web_contents_observer.h"
+#include "ui/gfx/geometry/rect.h"
 #include "url/gurl.h"
 
 namespace domicile {
@@ -75,6 +76,8 @@ class WebViewInPage final : public mojom::WebViewGuestClient,
   void FindChanged(int32_t matches, int32_t active_match) override {}
   void FocusRequested() override;
   void ContentSizeChanged(int32_t width, int32_t height) override {}
+  // Only a popup's window moves; see WebViewGuest::SetContentsBounds.
+  void BoundsRequested(const gfx::Rect& bounds) override {}
   // The app draws its pages' context menus, or none.
   void ContextMenuRequested(mojom::WebViewContextMenuPtr menu) override {}
   void PermissionRequested(
