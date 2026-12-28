@@ -71,6 +71,8 @@ windows stay open.
 
 A shell stays at the version you first ran.
 
+- One you ran by its version, such as `domicile my-shell@2.4.0` from the
+  website, updates when you run a newer one the same way.
 - `domicile update-shell` lists the ones with an update.
 - `domicile update-shell my-shell` shows what the update changes, then asks
   before it switches.

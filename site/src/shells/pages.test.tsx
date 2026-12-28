@@ -54,7 +54,7 @@ describe("a shell's page", () => {
       "Harbor",
     );
     expect(screen.getByText(/By harbor-desktop/)).toBeInTheDocument();
-    expect(screen.getByText("domicile harbor-shell")).toBeInTheDocument();
+    expect(screen.getByText("domicile harbor-shell@2.4.0")).toBeInTheDocument();
   });
 
   test("opens it in Settings", () => {

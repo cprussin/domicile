@@ -54,7 +54,9 @@ const Shell = ({ held, shell }: ShellProps) => (
       <LinkButton href={`domicile-shell:${shell.slug}`}>
         Open in Domicile
       </LinkButton>
-      <CopyCommand command={`domicile ${shell.package}`} />
+      {/* The version the page is about, which the gallery checked. npm may have
+          a newer one. */}
+      <CopyCommand command={`domicile ${shell.package}@${shell.version}`} />
     </div>
     <p className={noteStyles}>Shows it in Settings, where you can try it.</p>
     <ShellPicture pictures={shell.pictures} size="page" />
