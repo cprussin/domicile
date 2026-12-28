@@ -443,14 +443,16 @@ class AgentSeatsInPages : public ui::EventObserver {
   }
 
   // Seat `id` is gone from the pages it last drove. Cancels the file requests
-  // held for it, which nobody answers now, and takes back the page focus its
-  // DevTools input gave them, which no seat's keyboard holds.
+  // held for it, which nobody answers now, takes back the page focus its
+  // DevTools input gave them, which no seat's keyboard holds, and lets them
+  // leave the site the user shared with it.
   static void LeavePagesOf(const std::string& id) {
     for (const BrowserWindowState& window : BrowserWindowStates()) {
       content::WebContents* page = BrowserWindowContents(window.id);
       WebViewGuest* guest = WebViewGuest::FromWebContents(page);
       if (guest->agent_seat_driving() == id) {
         guest->DropAgentFileRequest();
+        guest->LetAgentLeave();
         content::DomicileSetAgentPageFocus(page, false);
       }
     }
