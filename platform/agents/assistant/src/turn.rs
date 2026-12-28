@@ -2,6 +2,7 @@
 //! round again until the model has nothing left to do.
 
 use domicile_host::plain_text::plainly;
+use percent_encoding::percent_decode_str;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -523,13 +524,25 @@ fn flagged(arguments: &Value) -> impl Iterator<Item = &str> {
         .flat_map(str::split_whitespace)
 }
 
-/// Whether opening `target` reads a file on this computer.
+/// Whether opening `target` reads a file on this computer, or shows one in the
+/// Files app.
 fn names_a_file(target: &str) -> bool {
-    let target = target.trim().to_ascii_lowercase();
+    // As a browser reads an address: it leaves these out wherever they are.
+    let target = target
+        .trim_matches(|letter: char| letter <= ' ')
+        .replace(['\t', '\n', '\r'], "")
+        .to_ascii_lowercase();
+    let address = target.trim_start_matches("view-source:");
+    let app = address.strip_prefix("domicile:").map(|rest| {
+        let rest = rest.trim_start_matches(['/', '\\']);
+        let host = rest.split(['/', '\\', '?', '#']).next().unwrap_or(rest);
+        let host = host.rsplit('@').next().unwrap_or(host);
+        let host = host.split(':').next().unwrap_or(host);
+        percent_decode_str(host).decode_utf8_lossy().to_lowercase()
+    });
     target.starts_with(['/', '~', '.'])
-        || target
-            .trim_start_matches("view-source:")
-            .starts_with("file:")
+        || app.as_deref() == Some("files")
+        || address.starts_with("file:")
 }
 
 /// `outcome` of `tool`, without the windows the user `withheld`.

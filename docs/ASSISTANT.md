@@ -134,8 +134,8 @@ program's output.
 
 With `programs` off:
 
-- `exec`, `browser_eval`, `browser_choose_files`, the shell's `exec` command and
-  local files are refused.
+- `exec`, `browser_eval`, `browser_choose_files`, the shell's `exec` command,
+  local files and the Files app's addresses (`domicile://files/…`) are refused.
 - Every unread step asks the user, since Enter in a terminal runs a program too.
 
 Limits:

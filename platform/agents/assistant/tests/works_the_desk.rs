@@ -437,6 +437,20 @@ fn with_programs_turned_off_it_runs_none_and_reads_no_files() {
             json!({"url": "View-Source:FILE:///etc/passwd"}),
         ),
         ("open", json!({"target": "/etc/passwd"})),
+        // Files, at a folder or a file.
+        ("open", json!({"target": "domicile://files"})),
+        ("open", json!({"target": "domicile://files?pick"})),
+        ("open", json!({"target": "domicile:///files/etc"})),
+        ("open", json!({"target": "domicile://me@fil%65s:80/etc"})),
+        ("open", json!({"target": "domi\tcile:\\\\files/etc"})),
+        (
+            "open",
+            json!({"target": "view-source:fi\nle:///etc/passwd"}),
+        ),
+        (
+            "open",
+            json!({"target": "Domicile://FILES/home/me/a.txt", "app": true}),
+        ),
         (
             "batch",
             json!({"steps": [{"tool": "exec", "arguments": {"argv": ["ls"]}}]}),
