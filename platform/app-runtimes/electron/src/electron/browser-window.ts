@@ -369,7 +369,11 @@ const unsupportedPage = (preferences: WebPreferences) =>
     ? "this window asks to be drawn offscreen, which Domicile's engine doesn't do"
     : undefined;
 
-/** The Blink features `names` has, as `open_window` takes them. */
+/**
+ * The Blink features `names` has, as `open_window` takes them. Blink passes
+ * over one it doesn't know, so what can't be a name, which the engine refuses,
+ * is left out: Logseq has "OverlayScrollbars'".
+ */
 const featuresOf = <Key extends "blink_features" | "disabled_blink_features">(
   key: Key,
   names = "",
@@ -377,7 +381,7 @@ const featuresOf = <Key extends "blink_features" | "disabled_blink_features">(
   const features = names
     .split(",")
     .map((name) => name.trim())
-    .filter((name) => name !== "");
+    .filter((name) => /^[a-z0-9]+$/i.test(name));
   return features.length === 0 ? {} : { [key]: features };
 };
 

@@ -122,6 +122,22 @@ describe(createBrowserWindow, () => {
 
   // Slack closes any window whose page is not sandboxed and isolated, as it
   // hears of each in app's browser-window-created.
+  it("passes over what can't be a Blink feature's name, as Electron does", () => {
+    const { BrowserWindow, sent } = setUp();
+    // With a quote that never opened, as Logseq has it.
+    const window = new BrowserWindow({
+      webPreferences: { enableBlinkFeatures: "OverlayScrollbars', CSSFoo" },
+    });
+    void window.loadURL("https://app.test/");
+
+    expect(sent).toContainEqual(
+      expect.objectContaining({
+        blink_features: ["CSSFoo"],
+        type: "open_window",
+      }),
+    );
+  });
+
   it("says which webPreferences its page runs with, defaults and all", () => {
     const { BrowserWindow } = setUp();
 
