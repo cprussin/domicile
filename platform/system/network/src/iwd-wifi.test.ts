@@ -3,6 +3,7 @@ import type { Option } from "@cprussin/option-result";
 import { Err, None, Ok, Some } from "@cprussin/option-result";
 import type { DbusBody, Ran, SystemError } from "@domicile-desktop/sdk/system";
 import { Bus, SystemErrorKind } from "@domicile-desktop/sdk/system";
+import { onlyRecorded } from "@domicile-desktop/test-support/lock-screen-readouts";
 
 import type { Replies } from "./fake-bus";
 import {
@@ -24,6 +25,8 @@ import {
 } from "./iwd-wifi";
 import type { SavedWifi, Wifi, WifiNetwork } from "./wifi-state";
 import { WifiBackend, WifiSecurity } from "./wifi-state";
+
+const checkRecorded = onlyRecorded("system-network");
 
 const IWD = "net.connman.iwd";
 const DEVICE = "/net/connman/iwd/0/4";
@@ -571,6 +574,7 @@ describe("iwd Wi-Fi requests", () => {
           ...bus.domicile,
           processes: {
             run: (args: readonly string[]) => {
+              checkRecorded({ argv: args });
               argv.push(args);
               return Promise.resolve(Ok<Ran, SystemError>(ran));
             },

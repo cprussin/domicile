@@ -78,7 +78,7 @@ library sends; the libraries' tests and the allowlist's both check it.
 | Library | Call |
 |---|---|
 | `system-battery` | UPower `DisplayDevice` `GetAll` of `org.freedesktop.UPower.Device`; a match on its `PropertiesChanged` with every field set |
-| `system-backlight` | logind `Session.SetBrightness("backlight", device, level)` on `session/auto`; iio-sensor-proxy's `GetAll`, `ClaimLight` and a match on its `PropertiesChanged`, for automatic brightness |
+| `system-backlight` | logind `Session.SetBrightness("backlight", device, level)` on `session/auto`; iio-sensor-proxy's `GetAll`, `ClaimLight`, `ReleaseLight` and a match on its `PropertiesChanged`, for automatic brightness |
 | `system-audio` | `pactl -f json info`, `list` and `subscribe`; `pactl -- set-sink-volume NAME N` and `set-sink-mute NAME 0\|1` |
 | `system-bluetooth` | BlueZ `GetManagedObjects` on `/`: adapters' power, connected devices and their batteries; a match on every BlueZ signal |
 | `system-media` | On the session bus: `ListNames` and a match on `NameOwnerChanged`, to find MPRIS players; a player's `GetAll` of `org.mpris.MediaPlayer2` and `.Player`; its `PlayPause`, `Next` and `Previous`; a match on `/org/mpris/MediaPlayer2` from any sender |

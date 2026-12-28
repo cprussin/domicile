@@ -67,3 +67,6 @@ runs, in the same form.
   refuses it.
 - **Each library's `system-parts.test.ts`**: checks that the library sends
   exactly its lines.
+- **Each library's other tests**: their stand-in buses and processes refuse a
+  call neither file has a record of (`onlyRecorded` in
+  `@domicile-desktop/test-support/lock-screen-readouts`).

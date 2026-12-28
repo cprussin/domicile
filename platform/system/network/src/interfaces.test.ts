@@ -3,6 +3,7 @@ import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 import type { Ran, SystemError } from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
+import { onlyRecorded } from "@domicile-desktop/test-support/lock-screen-readouts";
 
 import { ETHERNET, fakeSysfs, MODEM, VIRTUAL, WIFI } from "./fake-sysfs";
 import type { NetworkInterface } from "./interfaces";
@@ -13,6 +14,8 @@ import {
   watchAddresses,
   watchInterfaces,
 } from "./interfaces";
+
+const checkRecorded = onlyRecorded("system-network");
 
 const LAPTOP = { ...VIRTUAL, enp0s31f6: ETHERNET, wlan0: WIFI };
 
@@ -249,6 +252,7 @@ describe(readAddresses, () => {
     const addresses = await readAddresses({
       processes: {
         run: (argv) => {
+          checkRecorded({ argv });
           asked.push(argv);
           return Promise.resolve(
             ran(argv.includes("route") ? ROUTES : ADDRESSES),

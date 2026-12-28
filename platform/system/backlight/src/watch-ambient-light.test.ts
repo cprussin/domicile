@@ -9,9 +9,12 @@ import type {
   SystemError,
 } from "@domicile-desktop/sdk/system";
 import { Bus, Listened, SystemErrorKind } from "@domicile-desktop/sdk/system";
+import { onlyRecorded } from "@domicile-desktop/test-support/lock-screen-readouts";
 import { nameOwners } from "@domicile-desktop/test-support/recorded-requests";
 
 import { watchAmbientLight } from "./watch-ambient-light";
+
+const checkRecorded = onlyRecorded("system-backlight");
 
 const PROXY = "net.hadess.SensorProxy";
 const PATH = "/net/hadess/SensorProxy";
@@ -60,6 +63,7 @@ const proxy = (...replies: Reply[]) => {
     asked,
     dbus: {
       call: (call: DbusCall) => {
+        checkRecorded(call);
         asked.push(call);
         const reply = replies.shift();
         if (reply === undefined) {
@@ -73,6 +77,7 @@ const proxy = (...replies: Reply[]) => {
         }
       },
       match: (match: DbusMatch) => {
+        checkRecorded(match);
         if (owners.is(match)) {
           return Promise.resolve(
             Ok<Listening<Listened<DbusSignal>>, SystemError>(owners.listening),

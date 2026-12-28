@@ -1,3 +1,4 @@
+{"library":"system-audio","request":{"call":"spawn","argv":["pactl","list"],"env":{"LC_ALL":"C"},"stdin":false}}
 {"library":"system-audio","request":{"call":"spawn","argv":["pactl","--","set-source-volume","alsa_input.pci","32768"],"env":{"LC_ALL":"C"},"stdin":false}}
 {"library":"system-audio","request":{"call":"spawn","argv":["pactl","--","set-source-mute","alsa_input.pci","0"],"env":{"LC_ALL":"C"},"stdin":false}}
 {"library":"system-audio","request":{"call":"spawn","argv":["pactl","--","set-sink-input-volume","4","65536"],"env":{"LC_ALL":"C"},"stdin":false}}
@@ -47,6 +48,7 @@
 {"library":"system-network","request":{"call":"dbus_call","bus":"system","destination":"net.connman.iwd","path":"/net/connman/iwd/0/3/43616665_open","interface":"net.connman.iwd.Network","member":"Connect","signature":"","body":"[]"}}
 {"library":"system-network","request":{"call":"dbus_call","bus":"system","destination":"net.connman.iwd","path":"/net/connman/iwd/0/3/486f6d65_psk","interface":"net.connman.iwd.Network","member":"Connect","signature":"","body":"[]"}}
 {"library":"system-network","request":{"call":"dbus_call","bus":"system","destination":"net.connman.iwd","path":"/net/connman/iwd/0/3","interface":"net.connman.iwd.Station","member":"Disconnect","signature":"","body":"[]"}}
+{"library":"system-network","request":{"call":"dbus_call","bus":"system","destination":"net.connman.iwd","path":"/net/connman/iwd/0/3","interface":"net.connman.iwd.StationDiagnostic","member":"GetDiagnostics","signature":"","body":"[]"}}
 {"library":"system-network","request":{"call":"dbus_call","bus":"system","destination":"net.connman.iwd","path":"/net/connman/iwd/0/3","interface":"net.connman.iwd.Station","member":"GetOrderedNetworks","signature":"","body":"[]"}}
 {"library":"system-network","request":{"call":"dbus_call","bus":"system","destination":"net.connman.iwd","path":"/net/connman/iwd/0/3","interface":"net.connman.iwd.Station","member":"Scan","signature":"","body":"[]"}}
 {"library":"system-network","request":{"call":"dbus_call","bus":"system","destination":"net.connman.iwd","path":"/","interface":"org.freedesktop.DBus.ObjectManager","member":"GetManagedObjects","signature":"","body":"[]"}}

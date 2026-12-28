@@ -3,13 +3,17 @@ import type { Result } from "@cprussin/option-result";
 import { Err, None, Ok, Some } from "@cprussin/option-result";
 import type { Ran, SystemError } from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
+import { onlyRecorded } from "@domicile-desktop/test-support/lock-screen-readouts";
 
 import { checkPortal, PORTAL_PROBE } from "./portal";
+
+const checkRecorded = onlyRecorded("system-network");
 
 /** Processes whose `curl` exits with `code` and writes `stdout`. */
 const curl = (code: number, stdout: string) => ({
   argv: [] as readonly string[],
   run(argv: readonly string[]): Promise<Result<Ran, SystemError>> {
+    checkRecorded({ argv });
     this.argv = argv;
     const ran: Ran = { code, signal: undefined, stderr: "", stdout };
     return Promise.resolve(Ok(ran));

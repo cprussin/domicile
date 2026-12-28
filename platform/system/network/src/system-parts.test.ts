@@ -8,6 +8,7 @@ import {
 
 import { readAddresses } from "./interfaces";
 import { watchIwd } from "./iwd";
+import { watchIwdWifi } from "./iwd-wifi";
 import { watchNetwork } from "./network";
 import { watchNetworkManager } from "./networkmanager";
 import { checkPortal } from "./portal";
@@ -198,6 +199,7 @@ describe("a network panel", () => {
     await once((on) => watchNetwork(domicile, on));
     await once((on) => watchNetworkManager(domicile, on));
     await once((on) => watchIwd(domicile, on));
+    await once((on) => watchIwdWifi(domicile, on));
     await once((on) => watchWpaSupplicant(domicile, on));
     const wifiHost = (owner: boolean) =>
       recordingHost({

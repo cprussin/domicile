@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { Ok } from "@cprussin/option-result";
 import { appDesktop } from "@domicile-desktop/sdk/desktop/app-desktop";
 import { SoundSource } from "@domicile-desktop/sdk/sound-source";
 import {
@@ -7,7 +8,9 @@ import {
   unlockedCalls,
 } from "@domicile-desktop/test-support/lock-screen-readouts";
 
+import { INFO, UNNAMED_LIST } from "./pactl.fixture";
 import { soundServer } from "./sound-server";
+import { readServer } from "./watch-audio";
 
 const SPEAKERS = "output:alsa_output.pci";
 const MICROPHONE = "input:alsa_input.pci";
@@ -17,8 +20,28 @@ const RECORDING = "recording:7";
 describe("a mixer", () => {
   it("sends only the recorded calls", async () => {
     const { host, sent } = recordingHost();
-    const sound = soundServer(appDesktop(host), undefined, () => undefined);
+    const domicile = appDesktop(host);
+    const sound = soundServer(domicile, undefined, () => undefined);
 
+    // Recorded as sent, answered as a server with a name `pactl` can't write
+    // as JSON answers.
+    await readServer({
+      ...domicile,
+      processes: {
+        ...domicile.processes,
+        run: (argv, options) => {
+          domicile.processes.run(argv, options).catch(() => undefined);
+          return Promise.resolve(
+            Ok({
+              code: 0,
+              signal: undefined,
+              stderr: "",
+              stdout: argv.at(-1) === "info" ? INFO : UNNAMED_LIST,
+            }),
+          );
+        },
+      },
+    });
     await sound.setVolume(MICROPHONE, 0.5);
     // Unmuting a microphone first reads what it passes through.
     await sound.setMuted(MICROPHONE, false);

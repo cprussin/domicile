@@ -17,6 +17,9 @@ import type {
   SystemError,
 } from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
+import { onlyRecorded } from "@domicile-desktop/test-support/lock-screen-readouts";
+
+const checkRecorded = onlyRecorded("system-audio");
 
 /** A spawned process a test drives. */
 export type FakeProcess = {
@@ -59,6 +62,7 @@ export class FakeSystem implements Pick<Processes, "run" | "spawn"> {
     argv: readonly string[],
     options?: Omit<SpawnOptions, "stdin">,
   ): Promise<Result<Ran, SystemError>> => {
+    checkRecorded({ argv, env: options?.env });
     this.ran.push([argv, options]);
     const { code = 0, stderr = "", stdout } = this.#answer(argv);
     return Promise.resolve(Ok({ code, signal: undefined, stderr, stdout }));
@@ -68,6 +72,7 @@ export class FakeSystem implements Pick<Processes, "run" | "spawn"> {
     argv: readonly string[],
     options?: SpawnOptions,
   ): Promise<Result<Subprocess, SystemError>> => {
+    checkRecorded({ argv, env: options?.env });
     if (this.spawnFails) {
       return Promise.resolve(
         Err({ kind: SystemErrorKind.NotFound, message: `no ${argv[0]}` }),

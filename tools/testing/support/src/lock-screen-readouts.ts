@@ -23,6 +23,65 @@ export const lockScreenReadouts = (library: string): unknown[] =>
 export const unlockedCalls = (library: string): unknown[] =>
   recorded("system-parts.jsonl", library);
 
+/** A call as a library makes it, or as `platform/core/protocol/wire/` has it. */
+type Call = {
+  readonly argv?: readonly string[] | undefined;
+  readonly body?: string | readonly unknown[] | undefined;
+  readonly env?: Readonly<Record<string, string>> | undefined;
+  readonly interface?: string | undefined;
+  readonly member?: string | undefined;
+  readonly sender?: string | undefined;
+};
+
+/**
+ * Throws for a call `library` has no record of, whatever names and values it is
+ * given. The stand-ins in a library's tests pass it each call they get, so one
+ * that no part lists, which the compositor would refuse, fails a test.
+ */
+export const onlyRecorded = (library: string): ((call: Call) => void) => {
+  const known = [
+    ...lockScreenReadouts(library),
+    ...unlockedCalls(library),
+  ] as Call[];
+  return (call) => {
+    if (!known.some((one) => isSameKind(one, call))) {
+      throw new Error(
+        `${library} sends ${JSON.stringify(call)}, which platform/core/protocol/wire/ has no record of`,
+      );
+    }
+  };
+};
+
+/** Whether `call` does what `known`, a recorded one, does. */
+const isSameKind = (known: Call, call: Call): boolean => {
+  if (known.argv === undefined || call.argv === undefined) {
+    return known.argv === call.argv && kindOf(known) === kindOf(call);
+  } else {
+    const { argv } = call;
+    const name = known.argv.findIndex((word) => !VERB.test(word));
+    const verbs = name === -1 ? known.argv : known.argv.slice(0, name);
+    return (
+      argv.length === known.argv.length &&
+      verbs.every((word, at) => word === argv[at]) &&
+      Bun.deepEquals(known.env ?? {}, call.env ?? {})
+    );
+  }
+};
+
+/** A program, an option or a command, which come before any name or value. */
+const VERB = /^[a-z-]+$/u;
+
+/** What a D-Bus call or match is for, without the object's path. */
+const kindOf = ({ body, interface: on, member, sender }: Call): string => {
+  const given: unknown = typeof body === "string" ? JSON.parse(body) : body;
+  // Which interface it reads, and which property it sets.
+  const property =
+    on === "org.freedesktop.DBus.Properties" && Array.isArray(given)
+      ? given.slice(0, 2)
+      : [];
+  return JSON.stringify([sender, on, member, ...property]);
+};
+
 const recorded = (file: string, library: string): unknown[] =>
   readFileSync(path.join(WIRE, file), "utf8")
     .split("\n")

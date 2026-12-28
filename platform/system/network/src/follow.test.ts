@@ -19,7 +19,7 @@ describe("followBus", () => {
     const seen = reports<string>();
     followBus(
       bus.domicile,
-      { bus: Bus.System, sender: "org.example" },
+      { bus: Bus.System, sender: "net.connman.iwd" },
       () => {
         const read = reads.shift();
         if (read === undefined) {
@@ -40,7 +40,7 @@ describe("followBus", () => {
       broken,
     ]);
 
-    await bus.send(propertiesChanged("/", "org.example", {}));
+    await bus.send(propertiesChanged("/", "net.connman.iwd", {}));
 
     expect(await seen.next()).toStrictEqual(Ok("read"));
   });
@@ -53,14 +53,14 @@ describe("followBus", () => {
     const seen = reports<string>();
     followBus(
       bus.domicile,
-      { bus: Bus.System, sender: "org.example" },
+      { bus: Bus.System, sender: "net.connman.iwd" },
       () => reading.promise,
       seen.on,
     );
 
-    bus.owners.change("org.example", "");
+    bus.owners.change("net.connman.iwd", "");
     // A later signal of the service that left changes nothing.
-    await bus.send(propertiesChanged("/", "org.example", {}));
+    await bus.send(propertiesChanged("/", "net.connman.iwd", {}));
     reading.resolve({ matters: () => false, value: Ok("read") });
 
     expect(await seen.next()).toStrictEqual(Ok("read"));

@@ -22,6 +22,10 @@ const SENSORS = {
   LightLevel: { signature: "d", value: 120 },
 };
 
+const refused = () => {
+  throw new Error("test: a machine with a light sensor");
+};
+
 describe("on a lock screen", () => {
   it("sends only the recorded readouts", async () => {
     const { host, sent } = recordingHost();
@@ -52,7 +56,7 @@ describe("on a lock screen", () => {
     expect(watch.isOk()).toBe(true);
     await brightnessSetter({ ...sysfs, dbus: recorded.dbus })(0.5);
     // Recorded as sent, answered as a machine with a sensor answers.
-    await watchAmbientLight({
+    const light = await watchAmbientLight({
       dbus: {
         call: (call: DbusCall) => {
           recorded.dbus.call(call).catch(() => undefined);
@@ -61,6 +65,7 @@ describe("on a lock screen", () => {
         match: recorded.dbus.match,
       },
     });
+    light.unwrapOrElse(refused).unwrapOrElse(refused).stop();
 
     expect(sent).toEqual(lockScreenReadouts("system-backlight"));
   });

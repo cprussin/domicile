@@ -151,7 +151,8 @@ const PARTS: &[Listed] = &[
                 body: &[Word::Is("backlight"), Word::Name, Word::Whole],
             },
             // The ambient light sensor, for automatic brightness: iio-sensor-proxy's
-            // properties, a claim that keeps it reading, and changes to them.
+            // properties, a claim that keeps it reading, its release, and changes to
+            // them.
             ExactCall::Call {
                 bus: Bus::System,
                 destination: Word::Is(SENSOR_PROXY),
@@ -167,6 +168,15 @@ const PARTS: &[Listed] = &[
                 path: Word::Is(SENSORS),
                 interface: SENSOR_PROXY,
                 member: "ClaimLight",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(SENSOR_PROXY),
+                path: Word::Is(SENSORS),
+                interface: SENSOR_PROXY,
+                member: "ReleaseLight",
                 signature: "",
                 body: &[],
             },
@@ -218,6 +228,11 @@ const PARTS: &[Listed] = &[
             },
         ],
         unlocked: &[
+            // The names `pactl` can't write as JSON. Reads only.
+            ExactCall::Spawn {
+                argv: &[Word::Is("pactl"), Word::Is("list")],
+                env: C_LOCALE,
+            },
             // A microphone's volume, and what applications play and record.
             ExactCall::Spawn {
                 argv: &[

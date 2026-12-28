@@ -12,8 +12,11 @@ import type {
   SystemError,
 } from "@domicile-desktop/sdk/system";
 import { Listened, SystemErrorKind } from "@domicile-desktop/sdk/system";
+import { onlyRecorded } from "@domicile-desktop/test-support/lock-screen-readouts";
 
 import type { Network } from "./network-state";
+
+const checkRecorded = onlyRecorded("system-network");
 
 export const SERVICE_UNKNOWN: SystemError = {
   kind: SystemErrorKind.Dbus,
@@ -174,10 +177,12 @@ export const fakeBus = (
     domicile: {
       dbus: {
         call: (call: DbusCall) => {
+          checkRecorded(call);
           calls.push(call);
           return Promise.resolve(answer(call));
         },
         match: (match: DbusMatch) => {
+          checkRecorded(match);
           if (match.member === "NameOwnerChanged") {
             return Promise.resolve(
               Ok<Listening<Listened<DbusSignal>>, SystemError>(owners.listen()),
