@@ -8,6 +8,7 @@
 #include "base/auto_reset.h"
 #include "third_party/blink/renderer/bindings/core/v8/script_function.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_microtasks_scope.h"
 #include "third_party/blink/renderer/core/frame/frame_console.h"
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
 #include "third_party/blink/renderer/core/frame/local_frame.h"
@@ -69,6 +70,8 @@ class LoggingFunction final : public ScriptFunction {
 void WriteObjectsToTheLog(ScriptState* script_state) {
   v8::Isolate* isolate = script_state->GetIsolate();
   v8::Local<v8::Context> context = script_state->GetContext();
+  // Object::Set can run script, so V8 checks that a microtasks scope is open.
+  V8DoNotRunMicrotasksScope microtasks_scope(script_state);
   v8::Local<v8::Object> console =
       context->Global()
           ->Get(context, V8AtomicString(isolate, "console"))

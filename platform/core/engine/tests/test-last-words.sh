@@ -54,6 +54,24 @@ expect "the crash alone, from its fatal line to the end of its stack" \
   "$(tail -49 "$CRASHED" | head -48)" \
   "$(crash_of "$CRASHED")"
 
+# A page's renderer that V8 stopped, and the browser that ends for it.
+STOPPED="$FIXTURES/stopped.log"
+{
+  numbered 100
+  echo "#"
+  echo "# Fatal error in v8/src/api/api-inl.h, line 187"
+  echo "# Debug check failed: microtask_queue->GetMicrotasksScopeDepth()."
+  seq 0 45 | sed 's/^/#/; s/$/ 0x0 frame()/'
+  echo "[1:1:1005/094108.1:FATAL:shell_death.cc(48)] the shell's renderer died"
+  echo "[end of stack trace]"
+} >"$STOPPED"
+expect "a crash of V8's keeps the check it names" \
+  "$(tail -50 "$STOPPED")" \
+  "$(last_words "$STOPPED")"
+expect "and is the crash alone too" \
+  "$(tail -50 "$STOPPED")" \
+  "$(crash_of "$STOPPED")"
+
 expect "a log with no crash has none" "" "$(crash_of "$QUIET")"
 
 expect "a log that is not there has no last words" \
