@@ -56,7 +56,9 @@ const arranging = (
       },
       rename: (path, name) => {
         asked.push(["rename", path, name]);
-        return Promise.resolve(`/f/${name}`);
+        return taken.includes(name)
+          ? Promise.reject(new Error("no rename"))
+          : Promise.resolve(`/f/${name}`);
       },
       save: (folder, { name }) => {
         asked.push(["save", folder, name]);
@@ -271,6 +273,24 @@ describe(arranger, () => {
       ["rename", "/f/2", "1"],
       ["rename", "/f/3", "2"],
     ]);
+  });
+
+  it("undoes the rest of many renamed past one it can't", async () => {
+    const { arrange, undone } = arranging(["a"]);
+    const { undo } = await arrange.renameAll([
+      { name: "2", path: "/f/1" },
+      { name: "b", path: "/f/a" },
+    ]);
+    const failed: unknown[] = [];
+    expect(
+      await undone(async () => {
+        failed.push(...((await undo?.()) ?? []));
+      }),
+    ).toEqual([
+      ["rename", "/f/b", "a"],
+      ["rename", "/f/2", "1"],
+    ]);
+    expect(failed).toMatchObject([{ path: "/f/b", trouble: "other" }]);
   });
 
   it("makes a folder with a name, unless something has it", async () => {

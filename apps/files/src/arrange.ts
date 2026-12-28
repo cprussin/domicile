@@ -154,10 +154,11 @@ export const arranger = ({ clock, folders, service }: Options): Arranger => {
     return {
       failed: [],
       paths: [to],
-      undo: async () => {
-        await service.rename(to, nameOf(path));
-        return [];
-      },
+      undo: () =>
+        service.rename(to, nameOf(path)).then(
+          () => [],
+          (error: unknown) => failedAt(to)(error).failed,
+        ),
     };
   };
 
