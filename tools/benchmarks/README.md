@@ -536,8 +536,9 @@ still differs, and which way it leans:
   idle-time`, `domicile list-displays`) where Electron answers in its own
   process, which costs Domicile a little CPU.
 - **Engine builds**, leaning toward Domicile: its engine is its official
-  build, optimized with PGO as Chrome ships (a GPU run refuses the checked
-  build, as the pin files name it: `engineBuild` in desktops.nix), while
+  build, optimized with PGO as Chrome ships (the summary refuses any
+  Domicile run whose `engineBuild`, as the pin files name it in
+  desktops.nix, isn't `official`, unrecorded too), while
   nixpkgs builds Chromium without PGO (`chrome_pgo_phase = 0`). That is what
   each desktop's users run, but a Chromium page's CPU on the other desktops
   pays for it. Slack and VSCodium bundle Electron's own release builds
@@ -818,8 +819,16 @@ still differs, and which way it leans:
   whichever median is lower. With n runs each, two alike desktops' ranges
   miss each other 2 / C(2n, n) of the time: 1 in 10 at 3 runs (so 3 runs
   can never show a difference), 1 in 126 at 5. With dozens of cells a gap
-  can still be chance, so the summary says how many cells differ and how
-  many alike desktops would show by chance alone at those run counts. The
+  can still be chance, so the summary counts the cells that differ table
+  by table, in how many Domicile came out ahead and in how many behind,
+  never summed across tables: the memory tables read overlapping memory,
+  so one gap shows in several. Nor are a desktop's cells separate
+  evidence: its workloads share its turn of the night. A single night's ≠
+  is weak evidence; a pattern across nights is what the claim rule below
+  asks for. The cells in that count carry the leans their tables' notes
+  list (the engine's PGO, no crash handler, one network stack and the
+  rest, under What differs), so a gap Domicile came out ahead in may be
+  partly those. The
   launch, key lag, network and install size cells, which lean toward Domicile
   by design (its engine is already running; it reads the keyboard itself; the
   other desktops' browsers fetch what its engine has built in; its apps share
@@ -832,8 +841,13 @@ still differs, and which way it leans:
   ≈† cells below are counted among the cells compared, never as differing,
   and also tallied on their own. It
   says in bold that results below 5 runs aren't to publish; results to
-  publish come from 5 or more, every one asked for finished, from one
-  attempt of the workflow, run from main (each run records the ref; a GPU
+  publish come from 5 or more, as many as asked for (the summary refuses
+  when that count isn't given, or groups stand on different counts), every
+  one asked for finished, from one attempt of the workflow and one
+  recorded commit (named on the summary's first line with Domicile's
+  engine), with every shared program (Slack, VSCodium, Xwayland and the
+  like) at one version and every measure taken by every desktop in its
+  workload, run from main (each run records the ref; a GPU
   run that doesn't, or one from anything else, isn't publishable). Every crux night dispatched from main is
   published by the workflow itself, whatever it shows and however it
   ended (canceled midway too): its `publish` job makes the release, so
@@ -892,9 +906,12 @@ still differs, and which way it leans:
   stop: nights are dispatched by hand, so a claim's start (and when to
   stop dispatching) is the claimant's choice, and a claim may stand on a
   single night; and crux's owner can spoil a night (it then counts
-  against every claim). A claim's nights may also span changes to the
-  benchmark, the desktops' packages (`flake.lock`) or crux's own
-  configuration, which are checked within a night but not across nights. Results are kept as artifacts for 90 days.
+  against every claim). Previews off the record exist too: runs by hand,
+  nights on GitHub's runners and dispatches from a branch, none of them a
+  crux night from main. None can be cited, and a claim's start must not
+  be chosen from their numbers or any other unreleased ones. crux's own
+  configuration isn't part of the benchmark: a claim's nights may span
+  changes to it, which are checked within a night but not across nights. Results are kept as artifacts for 90 days.
   Each night's artifacts (every run's JSON, screenshots, text screen
   dumps, traces and page dumps, and `summary.json`) go on a GitHub
   pre-release named `benchmarks-<run number>-1`, one per night (crux
@@ -968,7 +985,10 @@ still differs, and which way it leans:
   the root `runuser` parents of the apps' commands (up to three on the
   other desktops, none on Domicile). The run measures all of it: the test
   driver's own cgroup's CPU over the window and its processes' memory,
-  tabled as the harness's own cost, and its CPU over each timed step
+  tabled as the harness's own cost with the programs in that cgroup as the
+  window ended (the summary refuses any but the driver's shells, `base64`,
+  `timeout`, `cat`, the readers' `python3` and `runuser`, as all of the
+  cgroup's CPU is taken out of the desktop's), and its CPU over each timed step
   (each launch, the smoothness and key tests), tabled beside it. A whole-VM memory difference
   (and QEMU's host CPU) is only called past the wider range plus the two
   desktops' difference in it. Memory growth over the window gets no such
@@ -1036,7 +1056,9 @@ still differs, and which way it leans:
   the disk work it causes lands in ZFS's kernel threads. Both come
   minutes before the window, so neither is in the desktop's own measures
   or in the tabled rest of crux (a window figure); they show only in the
-  whole run's record (`otherLoad.run`). Just before each desktop's boots in a round, the night reads
+  whole run's record (`otherLoad.run`), whose rest of crux is held to the
+  whole runs' median plus 10% of a core, so a bigger closure's disk work
+  counts against that allowance. Just before each desktop's boots in a round, the night reads
   its closure through, so they read it from crux's cache as far as it
   keeps it, whichever desktop ran before. crux's ZFS cache is capped (8
   GiB, favoring metadata, cprussin/dotfiles `hardware.nix`), smaller than
@@ -1240,7 +1262,11 @@ busier in launches, so a chattier desktop's night is the likelier to be
 refused, never published with more); nor where crux's always-on
 services, together, went more than 5% of a core, plus half a second, past
 their median over the night (a burst of theirs, such as an upload's thumbnails or a print
-job, that some desktops would get and others not). A service starting or stopping
+job, that some desktops would get and others not). Each such median is
+capped, so a night busy throughout is refused rather than held to itself:
+the always-on services' at 25% of a core, the rest of crux's at 30% (both
+ran under 20% on the 12-26 night) and the rest of the card's at 5% busy
+(0 with the cameras stopped). A service starting or stopping
 isn't held against a night by itself (its use is in those that came and
 went). A pool's scrub, resilver or trim works in kernel threads, in no
 service, so each run also asks `zpool status` at each end of each stretch,
@@ -1377,17 +1403,22 @@ past the night's median are gated, as above; the disk reads they cause
 VM's page loads are not, so a low-CPU burst (a camera clip or video
 streamed from crux's disks) can fall in one
 desktop's boot or launches and not another's, unseen. crux's own kernel work outside
-any service isn't: it is only tabled, because ZFS's threads also write
-each VM's own disk, so they follow the desktop's own I/O, and a gate
-against the night would hold one desktop's own work against it. crux's
+any service (a backup's `zfs send`, say) is gated with the rest of crux's
+CPU: all of crux's busy CPU but its runner's, held to 10% of a core plus
+a second past its median over the night's windows (over a timed step,
+the higher of the steps' and the windows' medians, plus 0.4 s; over the
+whole run, the whole runs'). ZFS's threads also write each VM's own disk,
+so they follow the desktop's own I/O; the allowance is well past that:
+on the 12-26 night the desktops' medians sat within 4 points of each
+other (16–20% of a core), where single runs beside a backup reached 90%. crux's
 NFS server, which also works in kernel threads but serves only other
 machines, is gated: a stretch in which it served over 8 MiB (read and
 written, `/proc/net/rpc/nfsd`'s `io`, as `nfsdBytes`) or answered over
 1,000 calls (its `rpc`, as `nfsdCalls`: metadata work moves few bytes),
 each 40% of that over a timed step, isn't published. crux's WireGuard
 hub (its peers' traffic, encrypted and forwarded in the kernel) also
-works in no service for other machines, and isn't gated: it is only in
-the tabled rest of crux. The
+works in no service for other machines, and is gated only as part of
+the rest of crux. The
 summary tables, under The rest of crux, each desktop's median and
 lowest-to-highest CPU outside its runner over the window (kernel threads,
 including those that write the VM's disk, the GPU sampler, those
