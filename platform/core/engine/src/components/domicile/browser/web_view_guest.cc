@@ -2065,12 +2065,14 @@ int WebViewGuest::AskPrompt(mojom::WebViewPromptPtr prompt,
   if (GoesWithItsPage(prompt->kind)) {
     page_prompts_.insert(id);
   }
+  ++unanswered_prompts_;
   // Wrapped, as in AskToSignIn: unanswered is no.
   PromptAnswered once = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
       base::BindOnce(
           [](base::WeakPtr<WebViewGuest> guest, int id, PromptAnswered answered,
              bool accepted, int choice, std::string text) {
             if (guest) {
+              --guest->unanswered_prompts_;
               guest->page_prompts_.erase(id);
               guest->own_screen_prompts_.erase(id);
             }

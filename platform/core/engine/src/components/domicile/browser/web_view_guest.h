@@ -990,6 +990,9 @@ class WebViewGuest : public mojom::WebViewGuest,
       base::OnceCallback<void(bool accepted, int choice, std::string text)>;
   int AskPrompt(mojom::WebViewPromptPtr prompt, PromptAnswered answered);
 
+  // Whether one of them waits for its answer, so that another would wait too.
+  bool IsAskingPrompt() const { return unanswered_prompts_ != 0; }
+
   // Stops asking prompt `id`, or never asks it if it still waits. Does nothing
   // once it was answered.
   void WithdrawPrompt(int id);
@@ -2094,6 +2097,9 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // Takes back the file request Domicile's own screen has, if any.
   base::ScopedClosureRunner own_screen_files_;
+
+  // How many of AskPrompt's wait for their answers.
+  int unanswered_prompts_ = 0;
 
   // The unanswered prompts that go when the page does.
   std::set<int> page_prompts_;

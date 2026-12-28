@@ -114,6 +114,8 @@ const pathStyles = css({
   whiteSpace: "nowrap",
 });
 
+// An extension may ask for any number of sites, so a long list scrolls and the
+// buttons stay in reach.
 const permissionsStyles = css({
   display: "flex",
   flexDirection: "column",
@@ -121,5 +123,8 @@ const permissionsStyles = css({
   gap: 1,
   listStyleType: "disc",
   margin: 0,
+  maxBlockSize: 80,
+  overflowWrap: "anywhere",
+  overflowY: "auto",
   paddingInlineStart: 5,
 });
