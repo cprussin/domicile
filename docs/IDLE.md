@@ -174,7 +174,7 @@ The compositor also serves `org.freedesktop.ScreenSaver` (`crate::screen_saver`)
   Wayland inhibitor. A process with no windows, like the engine, always holds.
 - **A hold ends** with `UnInhibit`, or when its application leaves the bus.
 - **The engine asks again** when the compositor restarts, for each lock a page
-  still holds (patch `0472`). A compositor that lost the name to a second desk
+  still holds (patch `0473`). A compositor that lost the name to a second desk
   still runs, so the engine tells it to let go.
 - A holder is found by the application name it passed.
 
