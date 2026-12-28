@@ -97,9 +97,7 @@ export const Brightness = ({ backlight, hardware, nightLight }: Props) => {
             aria-label={`Brightness ${percent}%`}
             className={triggerStyles}
             data-intensity={intensityOf(control.shown)}
-            onWheel={({ deltaY }) => {
-              turn(deltaY);
-            }}
+            onWheel={turn}
             type="button"
           >
             <Bulb level={control.shown} />
