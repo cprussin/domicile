@@ -7,8 +7,8 @@ const Wheel = ({ onStep }: { onStep: (direction: -1 | 1) => void }) => {
   const turn = useWheelSteps(onStep);
   return (
     <button
-      onWheel={(event) => {
-        turn(event);
+      onWheel={({ deltaY, nativeEvent: { wheelDeltaY } }) => {
+        turn(deltaY, wheelDeltaY);
       }}
       type="button"
     />
