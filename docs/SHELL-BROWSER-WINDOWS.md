@@ -1539,9 +1539,10 @@ frame.addEventListener(WEBVIEW_EXTERNAL_APP_EVENT, (event) => {
 - **`open(remember)`:** launches the scheme's default application. With
   `remember` and `mayRemember` (secure sites only), the site opens these links
   without asking from then on.
-- **Not fired** for a blocked scheme or a site already remembered, or for
-  `mailto:`, which Chrome opens without asking through `xdg-email`. A shell
-  that claims `mailto:` gets it from `domicile.shell.links`
+- **Not fired** for a blocked scheme. A site already remembered, and
+  `mailto:`, which Chrome opens through `xdg-email`, ask nothing either unless no
+  installed application opens the link. Say so then. A shell that claims `mailto:`
+  gets it from `domicile.shell.links`, or here when no application opens mail
   ([Links](WRITING-A-SHELL.md#links)).
 - **One at a time.** A newer one replaces the open one, which opens nothing
   and fires `domicile-external-app-withdrawn`. So does the open one when the

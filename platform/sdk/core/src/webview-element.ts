@@ -654,15 +654,15 @@ export const WEBVIEW_DIALOG_WITHDRAWN_EVENT = "domicile-dialog-withdrawn";
 
 /**
  * Fired when the page opens a link for an application, such as `zoommtg:`,
- * that the browser would ask about. Nothing opens until it is answered.
- * Bubbles.
+ * that the browser would ask about, or any link no installed application
+ * opens. Nothing opens until it is answered. Bubbles.
  *
  * The browser draws no dialog. Call `preventDefault()` to handle it, then
  * answer with {@link DomicileExternalAppEvent.open} or
  * {@link DomicileExternalAppEvent.dismiss}. If no listener calls
- * `preventDefault()`, nothing opens. A site the user let open these links
- * without asking, a blocked scheme, and `mailto:`, which the browser opens
- * without asking through `xdg-email`, fire nothing.
+ * `preventDefault()`, nothing opens. A blocked scheme fires nothing. Nor does
+ * a site the user let open these links without asking, or `mailto:`, which the
+ * browser opens through `xdg-email`, while an application opens the link.
  */
 export const WEBVIEW_EXTERNAL_APP_EVENT = "domicile-external-app";
 

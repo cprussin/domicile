@@ -16,7 +16,9 @@ namespace domicile {
 // components/domicile/mojom/web_view_guest.mojom).
 //
 // - Chrome still decides whether to ask: a blocked scheme opens nothing and a
-//   remembered one opens at once.
+//   remembered one, or mailto:, opens at once.
+// - One no installed application opens is asked about all the same, so the shell
+//   can say so (patch 0514).
 // - Open launches the scheme's default application, as Chrome's dialog does.
 // - Remember is Chrome's "Always allow", stored in the profile the same way.
 // - A page outside any guest opens nothing.

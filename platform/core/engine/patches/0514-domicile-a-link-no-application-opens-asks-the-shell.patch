@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a link no application opens asks the shell
+
+Chrome opens a mailto: link, and one the user remembered, without asking. With
+no application for it, the launch did nothing and said nothing.
+
+Chrome already looks up the application before it launches one. When it finds
+none, the shell is asked as for any other link (SetDialogOverride, patch 0176),
+and says that no app opens it. An application it cannot look up, for want of
+xdg-utils, is launched as before.
+
+guard-webview-external-app.sh covers it. Not built yet.
+---
+ .../browser/external_protocol/external_protocol_handler.cc  | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/chrome/browser/external_protocol/external_protocol_handler.cc b/chrome/browser/external_protocol/external_protocol_handler.cc
+index 502318a..33c81be 100644
+--- a/chrome/browser/external_protocol/external_protocol_handler.cc
++++ b/chrome/browser/external_protocol/external_protocol_handler.cc
+@@ -294,6 +294,12 @@ void OnDefaultSchemeClientWorkerFinished(
+ 
+   // If we get here, either we are not the default or we cannot work out
+   // what the default is, so we proceed.
++  //
++  // DOMICILE: a link opened without asking, such as mailto: or one the user
++  // remembered, does nothing when no application takes it. The shell says so.
++  if (g_dialog_override && !delegate && program_name.empty()) {
++    prompt_user = true;
++  }
+   if (prompt_user) {
+     // Never prompt the user without a web_contents.
+     if (!web_contents) {
+-- 
+2.55.0
