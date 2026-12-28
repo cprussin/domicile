@@ -93,9 +93,6 @@ Patch `0110`:
 - Chrome's code that opens a tab with no window in mind, as for an uninstalled
   extension's page or a click on a closed page's notification, gets a browser
   window (`DeskOpener`, patch `0512`). Without a shell it makes Chrome's.
-- A window at an address a page's link or a service worker picked loads as its
-  own, not as if the user had typed the address (`GuestLoadOptions`). A window the
-  shell opens, as from the page menu's "Open link", loads as the user's.
 
 ## Navigations
 

@@ -90,7 +90,6 @@
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/notification_event_dispatcher.h"
-#include "content/public/browser/page_navigator.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_process_host.h"
 #include "content/public/browser/render_widget_host.h"
@@ -437,18 +436,16 @@ class DeskWindows final : public base::SupportsUserData::Data,
                                      const std::string& app_id,
                                      mojom::AppReuse reuse,
                                      const std::string& profile) {
-    return OpenApp(url, app_id, reuse, profile, /*first=*/url,
-                   GuestLoadOptions());
+    return OpenApp(url, app_id, reuse, profile, /*first=*/url);
   }
 
   // As above, for the app that starts at `start`, with a new window's page at
-  // `first`, whose load carries `load`.
+  // `first`.
   std::optional<std::string> OpenApp(const GURL& start,
                                      const std::string& app_id,
                                      mojom::AppReuse reuse,
                                      const std::string& profile,
-                                     const GURL& first,
-                                     const GuestLoadOptions& load) {
+                                     const GURL& first) {
     if (!app_id.empty() && reuse != mojom::AppReuse::kNew) {
       auto open = std::ranges::find(windows_, app_id, &Window::app_id);
       if (open != windows_.end()) {
@@ -456,14 +453,14 @@ class DeskWindows final : public base::SupportsUserData::Data,
                   << app_id << ".";
         if (reuse == mojom::AppReuse::kNavigate) {
           open->app_start = start;
-          open->guest->NavigateWith(first, load);
+          open->guest->Navigate(first);
         }
         open->guest->RequestFocus();
         return open->id;
       }
     }
     WebViewGuest* made =
-        Make([&](WebViewGuest& guest) { guest.NavigateWith(first, load); },
+        Make([&](WebViewGuest& guest) { guest.Navigate(first); },
              /*popup_window=*/std::nullopt, 0, 0,
              /*private_browsing=*/false, profile,
              /*app=*/true, /*partition=*/std::nullopt,
@@ -476,12 +473,11 @@ class DeskWindows final : public base::SupportsUserData::Data,
   }
 
   // Opens a window at `url` for a worker of browser profile `profile`, whose
-  // context is `context`. The load carries `load`. See OpenWindowForWorker.
+  // context is `context`. See OpenWindowForWorker.
   WebViewGuest* OpenForWorker(content::BrowserContext& context,
                               const GURL& url,
                               const std::string& profile,
-                              const std::optional<WebViewPartition>& partition,
-                              const GuestLoadOptions& load) {
+                              const std::optional<WebViewPartition>& partition) {
     if (partition.has_value()) {
       // An app module's or Electron app's worker is in its app's partition,
       // where no browser window is.
@@ -494,19 +490,17 @@ class DeskWindows final : public base::SupportsUserData::Data,
                      << WebViewPartitionAttribute(*partition) << ".";
         return nullptr;
       }
-      return Open(url, context.IsOffTheRecord(), profile, partition,
-                  /*agent=*/std::string(), load);
+      return Open(url, context.IsOffTheRecord(), profile, partition);
     }
     // No app window is private, and a private worker's address must not open
     // outside private browsing.
     const std::optional<WebApp> app =
         context.IsOffTheRecord() ? std::nullopt : AppAt(context, url, profile);
     if (!app.has_value()) {
-      return Open(url, context.IsOffTheRecord(), profile, partition,
-                  /*agent=*/std::string(), load);
+      return Open(url, context.IsOffTheRecord(), profile, partition);
     }
-    const std::optional<std::string> id = OpenApp(
-        app->start, app->id, mojom::AppReuse::kNew, profile, url, load);
+    const std::optional<std::string> id =
+        OpenApp(app->start, app->id, mojom::AppReuse::kNew, profile, url);
     return id.has_value() ? Find(*id) : nullptr;
   }
 
@@ -3113,7 +3107,7 @@ base::ScopedClosureRunner CaptureBrowserWindow(const std::string& id) {
 }
 
 content::WebContents* OpenWindowForWorker(content::SiteInstance& worker,
-                                          const content::OpenURLParams& asked) {
+                                          const GURL& url) {
   DeskWindows* windows = ShellDeskWindows();
   if (windows == nullptr) {
     LOG(WARNING) << "domicile: refused a service worker's new window: no "
@@ -3135,9 +3129,7 @@ content::WebContents* OpenWindowForWorker(content::SiteInstance& worker,
                                  .persist = !storage.in_memory()};
   }
   WebViewGuest* made = windows->OpenForWorker(
-      context, asked.url, BrowserProfileRegistry::Get().IdOf(context),
-      partition, {.referrer = asked.referrer,
-       .initiator_origin = asked.initiator_origin});
+      context, url, BrowserProfileRegistry::Get().IdOf(context), partition);
   if (made == nullptr) {
     return nullptr;
   }

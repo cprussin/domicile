@@ -59,8 +59,6 @@ verdict() { # $1 NEGATIVE, then NAME=value overrides
     SAW_ASKED=1
     SAW_BEHIND=1
     SAW_MOVED=0
-    SITE="http://127.0.0.1:1"
-    SOURCE="cross-site http://127.0.0.1:1/"
     NEGATIVE="$1"
     shift
     for override in "$@"; do
@@ -89,8 +87,6 @@ reason() { # $1 NEGATIVE, then NAME=value overrides
     SAW_ASKED=1
     SAW_BEHIND=1
     SAW_MOVED=0
-    SITE="http://127.0.0.1:1"
-    SOURCE="cross-site http://127.0.0.1:1/"
     NEGATIVE="$1"
     shift
     for override in "$@"; do
@@ -171,14 +167,6 @@ expect "a window not asked for behind is a failure" "fail" \
   "$(verdict 0 SAW_BEHIND=0)"
 expect "a window not asked for behind blames the disposition" "yes" \
   "$(blames "disposition" 0 SAW_BEHIND=0)"
-expect "a window that loaded as the user's own is a failure" "fail" \
-  "$(verdict 0 'SOURCE="none absent"')"
-expect "a window that loaded as the user's own blames the initiator" "yes" \
-  "$(blames "initiator" 0 'SOURCE="none absent"')"
-expect "a window with no referrer blames it, not the initiator" "yes" \
-  "$(blames "no referrer" 0 'SOURCE="cross-site absent"')"
-expect "a window that fetched nothing blames its page" "yes" \
-  "$(blames "never fetched" 0 SOURCE=)"
 # Requesting a window and also navigating performs the gesture twice.
 expect "asking and moving both is a failure" "fail" "$(verdict 0 SAW_MOVED=1)"
 expect "asking and moving both blames the double action" "yes" \

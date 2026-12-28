@@ -28,7 +28,6 @@ class BrowserContext;
 class RenderFrameHost;
 class SiteInstance;
 class WebContents;
-struct OpenURLParams;
 }  // namespace content
 
 namespace domicile {
@@ -74,14 +73,14 @@ std::optional<std::string> OpenBrowserWindow(const GURL& url,
                                              const std::string& profile,
                                              const std::string& agent);
 
-// Opens a window as `asked` for service worker `worker`, as clients.openWindow
+// Opens a window at `url` for service worker `worker`, as clients.openWindow
 // asks, in the worker's own browser profile and storage: an app window for an
 // address of a web app whose window is open or was closed (InAppScope), else a
 // browser window. Returns its page, which the worker gets as a client, or null
 // after logging why not: there is no shell, or the worker is in storage no
 // browser window is in, an app's own.
 content::WebContents* OpenWindowForWorker(content::SiteInstance& worker,
-                                          const content::OpenURLParams& asked);
+                                          const GURL& url);
 
 // Opens again the last browser window closed in the browser profile of
 // `context`, as mojom::BrowserWindows.RestoreClosed does, for an extension.
