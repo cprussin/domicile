@@ -78,8 +78,6 @@ class WebViewInPage final : public mojom::WebViewGuestClient,
   // The app places its <webview>: a page in it moves and resizes nothing.
   void BoundsRequested(const gfx::Rect& bounds) override {}
   void ContentSizeChanged(int32_t width, int32_t height) override {}
-  // Only a popup's window moves; see WebViewGuest::SetContentsBounds.
-  void BoundsRequested(const gfx::Rect& bounds) override {}
   // The app draws its pages' context menus, or none.
   void ContextMenuRequested(mojom::WebViewContextMenuPtr menu) override {}
   void PermissionRequested(
