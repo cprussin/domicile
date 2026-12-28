@@ -85,7 +85,9 @@ std::string ShellConnectionAllowlist(const std::vector<std::string>& origins) {
   }
   // The Content-Security-Policy checks each address a named origin redirects
   // to, so the list need not refuse them all. It blocks WebRTC by default.
-  return base::StrCat({"(response-origin", named, ");redirects=allow"});
+  // The user's home is a site of its own, which a frame may show.
+  return base::StrCat({"(response-origin \"domicile://home\"", named,
+                       ");redirects=allow"});
 }
 
 }  // namespace domicile

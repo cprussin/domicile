@@ -49,11 +49,12 @@ TEST(ShellContentSecurityPolicyTest, SkipsWhatIsNotAnOrigin) {
             ShellContentSecurityPolicy({}));
 }
 
-TEST(ShellConnectionAllowlistTest, ConnectsToTheShellAndTheOriginsItNames) {
-  EXPECT_EQ(ShellConnectionAllowlist({}), "(response-origin);redirects=allow");
+TEST(ShellConnectionAllowlistTest, NamesTheShellTheHomeAndItsOrigins) {
+  EXPECT_EQ(ShellConnectionAllowlist({}),
+            "(response-origin \"domicile://home\");redirects=allow");
   EXPECT_EQ(ShellConnectionAllowlist(
                 {"https://api.example.com", "wss://live.example.com:8443"}),
-            "(response-origin \"https://api.example.com\" "
+            "(response-origin \"domicile://home\" \"https://api.example.com\" "
             "\"wss://live.example.com:8443\");redirects=allow");
 }
 

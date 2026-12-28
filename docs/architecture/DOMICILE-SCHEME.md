@@ -75,8 +75,8 @@ and the binding.
   - No Trusted Types: `require-trusted-types-for 'script'` would refuse
     `new Worker(url)` and `innerHTML`, which shells use, and `script-src`
     already stops an injected script.
-- They also carry a `Connection-Allowlist` of the shell's origin and the ones
-  it names. It stops what a Content-Security-Policy doesn't see, since a host
+- They also carry a `Connection-Allowlist` of the shell's origin, `domicile://home`
+  (for a file in a frame) and the ones it names. It stops what a Content-Security-Policy doesn't see, since a host
   name alone can carry data out:
   - Connections ahead of a load: `<link rel=preconnect>`, a link being pressed,
     and a navigation `ShellNavigationThrottle` then cancels.
