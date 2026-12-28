@@ -846,8 +846,8 @@ still differs, and which way it leans:
   (workers and frames left out). Anything else fails the
   run, except that a foreign page after the window, or a wrong count of
   one, is recorded (`targetsAfter`) and makes the results not ones to
-  publish, so the run's measures are kept (a reloaded or second page of
-  the workload still fails the run, through its documents' check). Every other process that had run 90 seconds when the
+  publish, so the run's measures are kept (a reloaded page of the
+  workload still fails the run, through its documents' check). Every other process that had run 90 seconds when the
   window began is checked too, alike on every desktop: a service systemd
   restarted on its own (`NRestarts`) makes the results not ones to
   publish; every one that ended is listed ("Lasting processes that ended

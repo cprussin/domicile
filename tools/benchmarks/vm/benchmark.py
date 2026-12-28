@@ -1158,6 +1158,8 @@ def thermal():
         stdout = result.stdout
     except subprocess.TimeoutExpired:
         error, stdout = "nvidia-smi timed out", ""
+    except OSError as failure:
+        error, stdout = f"nvidia-smi couldn't run: {failure.strerror}", ""
     counts = glob.glob("/sys/devices/system/cpu/cpu*/thermal_throttle/*_throttle_count")
     return {
         "gpus": [
@@ -1312,7 +1314,7 @@ def host_io(pools):
         }
 
     return {
-        "pools": {pool: pool_io(disks) for pool in pools if (disks := pool_disks(pool)) is not None},
+        "pools": {pool: pool_io(names) for pool, names in ((pool, pool_disks(pool)) for pool in pools) if names is not None},
         # Received and sent: QEMU's own traffic (the apps' pages) goes out
         # through the cards too.
         "netCardBytes": sum(
