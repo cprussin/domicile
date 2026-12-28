@@ -522,8 +522,11 @@ const arrangeWith = ({
             type,
             subjectAt(going),
             () => transferAsking(type, going, into),
-            (done) =>
-              `${subjectAt(done.paths)} ${type === "move" ? "moved" : "copied"} to ${folderNameOf(into, roots())}`,
+            ({ paths }) =>
+              // With none there, what they were to replace is in the trash.
+              paths.length === 0
+                ? "The files to replace moved to the trash"
+                : `${subjectAt(paths)} ${type === "move" ? "moved" : "copied"} to ${folderNameOf(into, roots())}`,
           ),
         );
       }

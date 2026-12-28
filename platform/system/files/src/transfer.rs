@@ -218,12 +218,17 @@ impl Job<'_> {
                         keep_both(item, self.into, &name.to_string_lossy())
                     }
                     Err(why) if why.kind() == ErrorKind::AlreadyExists => {
-                        done.replaced.push(Move {
-                            to: self.trashes.put(&to, at)?,
-                            from: to.clone(),
-                        });
-                        move_to_free(item, &to)?;
-                        Ok(to)
+                        let trashed = self.trashes.put(&to, at)?;
+                        let moved = move_to_free(item, &to);
+                        // One that can't be put back is told as replaced, so
+                        // that Undo has it.
+                        if moved.is_ok() || self.trashes.put_back(&trashed).is_err() {
+                            done.replaced.push(Move {
+                                from: to.clone(),
+                                to: trashed,
+                            });
+                        }
+                        Ok(moved.map(|()| to)?)
                     }
                     moved => Ok(moved.map(|()| to)?),
                 }
@@ -382,6 +387,27 @@ mod tests {
             assert_eq!(desk.says("b/x").as_deref(), Some("a/x"));
             assert_eq!(desk.says("Trash/files/x").as_deref(), Some("b/x"));
         }
+    }
+
+    /// What was in the way is back, not left in the trash.
+    #[test]
+    fn what_a_failed_move_would_replace_stays() {
+        // Root changes any folder.
+        if getuid().is_root() {
+            return;
+        }
+        let desk = desk();
+        let mode = |mode| {
+            set_permissions(desk.at("a"), Permissions::from_mode(mode)).expect("a mode");
+        };
+        mode(0o500);
+        let done = desk.transfer(Manner::Move, &["a/x"], "b", replace());
+        mode(0o700);
+        assert_eq!(troubles(&done), vec![Trouble::NotAllowed]);
+        assert_eq!((done.moved, done.replaced), (vec![], vec![]));
+        assert_eq!(desk.says("b/x").as_deref(), Some("b/x"));
+        assert_eq!(desk.names("Trash/files"), Vec::<String>::new());
+        assert_eq!(desk.names("Trash/info"), Vec::<String>::new());
     }
 
     /// Such as two photos of one name that a search found.

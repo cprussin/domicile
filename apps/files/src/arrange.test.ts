@@ -218,6 +218,22 @@ describe(arranger, () => {
     expect(undo).toBeUndefined();
   });
 
+  it("brings back what was replaced by nothing", async () => {
+    const failed = [{ path: "/f/a", trouble: "not_allowed" as const, why: "" }];
+    for (const type of ["copy", "move"] as const) {
+      const { arrange, undone } = arranging([], {
+        failed,
+        moved: [],
+        replaced: [{ from: "/g/a", to: "/trash/a" }],
+      });
+      const { undo } = await arrange.transfer(
+        move(["/f/a"], type),
+        () => undefined,
+      ).done;
+      expect(await undone(undo)).toEqual([["put back", "/trash/a"]]);
+    }
+  });
+
   it("undoes a copy by trashing it", async () => {
     const { arrange, undone } = arranging();
     const { undo } = await arrange.transfer(

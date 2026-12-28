@@ -129,12 +129,10 @@ export const arranger = ({ clock, folders, service }: Options): Arranger => {
     const kept = new Set(
       end.moved.filter(({ from }) => failed.has(from)).map(({ to }) => to),
     );
+    const replaced = end.replaced.filter(({ from }) => !kept.has(from));
     return {
-      ...arranged({ ...end, moved: gone }, (moved) =>
-        undoMove(
-          moved,
-          end.replaced.filter(({ from }) => !kept.has(from)),
-        ),
+      ...arranged({ ...end, moved: gone, replaced }, (moved) =>
+        undoMove(moved, replaced),
       ),
       paths: end.moved.map(({ to }) => to),
     };
@@ -215,7 +213,9 @@ export const arranger = ({ clock, folders, service }: Options): Arranger => {
           transfer.type === "move"
             ? movedAway(end)
             : arranged(end, (moved) => async () => [
-                ...(await trash(moved.map(({ to }) => to))).failed,
+                ...(moved.length === 0
+                  ? []
+                  : (await trash(moved.map(({ to }) => to))).failed),
                 ...(end.replaced.length === 0
                   ? []
                   : await undoTrash(end.replaced)()),
@@ -228,12 +228,12 @@ export const arranger = ({ clock, folders, service }: Options): Arranger => {
 };
 
 const arranged = (
-  { failed, moved }: Moved,
+  { failed, moved, replaced = [] }: Moved & Partial<Transferred>,
   undo: (moved: readonly Move[]) => Undo,
 ): Arranged => ({
   failed,
   paths: moved.map(({ to }) => to),
-  undo: moved.length === 0 ? undefined : undo(moved),
+  undo: moved.length === 0 && replaced.length === 0 ? undefined : undo(moved),
 });
 
 /** What came of not doing something to the item at `path`. */

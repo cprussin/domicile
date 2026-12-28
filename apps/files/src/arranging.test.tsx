@@ -500,6 +500,45 @@ describe("moving and copying", () => {
     ]);
   });
 
+  it("offers back what was replaced by nothing", async () => {
+    const transfer = ({ clash, paths }: Transfer) => ({
+      cancel: () => undefined,
+      done: Promise.resolve({
+        failed: paths.map((path) => ({
+          path,
+          trouble:
+            clash.type === "refuse"
+              ? ("taken" as const)
+              : ("not_allowed" as const),
+          why: "",
+        })),
+        moved: [],
+        replaced:
+          clash.type === "refuse"
+            ? []
+            : [{ from: "/home/me/Pictures/alps.jpg", to: "/trash/alps.jpg" }],
+      }),
+    });
+    const putBack = mock((_paths: readonly string[]) =>
+      Promise.resolve({ failed: [], moved: [] }),
+    );
+    const logged = spyOnConsoleError().mockImplementation(() => undefined);
+    const app = renderApp(TREE, { service: { putBack, transfer } });
+    drag(await option("alps.jpg"), await option("Pictures"));
+    await app.user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Replace",
+      }),
+    );
+    await screen.findByText("The files to replace moved to the trash");
+    await screen.findByText("Couldn't move alps.jpg");
+    await undo(app.user);
+    await waitFor(() => {
+      expect(putBack).toHaveBeenCalledWith(["/trash/alps.jpg"]);
+    });
+    logged.mockRestore();
+  });
+
   it("undoes keeping both where the number's name is taken too", async () => {
     const app = renderApp({
       [HOME]: [...TREE[HOME], item("alps.jpg (2)")],
