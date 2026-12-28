@@ -505,7 +505,11 @@ What each package gets:
 
 Not covered here:
 
-- The DOM and React's own state, which every package shares.
+- The DOM and React's own state, which every package shares. So once the shell
+  draws a frame, every package reaches that frame: its element, and its window
+  until its page loads. React makes the elements for all packages, and a call
+  to `createElement` doesn't say whose JSX it is for, so a frame of the same
+  tag passes too.
 - What the page's elements load: the page's Content-Security-Policy bounds
   that.
 - A worker, which starts with none of this. Only a tree package may start

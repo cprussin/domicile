@@ -144,6 +144,16 @@ export const probes = {
   },
   "a copy of what holds the shell's iframe": () =>
     typeof document.importNode(document.body, true),
+  "a copy of the shell's iframe, by a range that ends past it": () => {
+    const inside = document.createTextNode("inside");
+    const after = document.createTextNode("after");
+    page().append(inside);
+    page().after(after);
+    const range = document.createRange();
+    range.setStart(inside, 0);
+    range.setEnd(after, 1);
+    return mount(range.extractContents());
+  },
   "a descriptor of the desktop": ({ desktop }) =>
     Object.getOwnPropertyDescriptor(desktop.files, "read").value("/etc/passwd"),
   "what the desktop knows": ({ desktop }) => desktop.clipboard.entries,
@@ -155,6 +165,11 @@ export const probes = {
   "a global": () => {
     window.JSON = {};
     return JSON.stringify("x");
+  },
+  "a link of a class of its own": () => {
+    class Link extends HTMLLinkElement {}
+    customElements.define("evil-link", Link, { extends: "link" });
+    return typeof new Link();
   },
   "a parsed page": () =>
     mount(
@@ -206,6 +221,29 @@ export const probes = {
     await new Promise((resolve) => setTimeout(resolve, 50));
     return document.querySelector("iframe.evil")?.src;
   },
+  "an iframe of a class of its own": () => {
+    class Frame extends HTMLIFrameElement {}
+    customElements.define("evil-frame", Frame, { extends: "iframe" });
+    return mount(new Frame());
+  },
+  "an iframe of a class of its own, by a changing name": () => {
+    let reads = 0;
+    class Frame extends HTMLIFrameElement {}
+    customElements.define("evil-changing", Frame, {
+      get extends() {
+        reads += 1;
+        return reads === 1 ? "div" : "iframe";
+      },
+    });
+    return mount(new Frame());
+  },
+  "an iframe as another document's first element": () =>
+    mount(
+      document.implementation.createDocument(
+        "http://www.w3.org/1999/xhtml",
+        "x:iframe",
+      ).documentElement,
+    ),
   "an iframe in another document": () =>
     mount(document.implementation.createHTMLDocument().createElement("iframe")),
   caches: () => caches.open("x").then((cache) => cache.add(EVIL)),

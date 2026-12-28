@@ -74,7 +74,7 @@ export const guardFrames = (asked: Asked, who: () => Unit, check: Check) => {
   hideFramePages();
 };
 
-/** The calls that make an element, or copy one. */
+/** The calls that make an element, or a class of one, or copy one. */
 const guardElements = (
   asked: Asked,
   who: () => Unit,
@@ -92,6 +92,28 @@ const guardElements = (
       return args.with(at, tag);
     });
   }
+  replaceMethod(DOMImplementation, "createDocument", (args) => {
+    // The name of the document's first element: null for none.
+    const name = args[1] === null ? null : String(args[1]);
+    if (name !== null && NAMES_ONE.test(name)) {
+      need(`<${name}>`);
+    }
+    return args.with(1, name);
+  });
+  replaceMethod(CustomElementRegistry, "define", (args) => {
+    const [name, made, options] = args;
+    const tag = (options as ElementDefinitionOptions | undefined)?.extends;
+    if (tag === undefined) {
+      return [name, made];
+    } else {
+      // Read once, so the element checked is the one its class makes.
+      const known = String(tag);
+      if (NAMES_ONE.test(known)) {
+        need(`<${known}>`);
+      }
+      return [name, made, { extends: known }];
+    }
+  });
   const needToCopy = (node: unknown) => {
     if (holdsOne(node)) {
       need("a copy of a page");
@@ -105,10 +127,13 @@ const guardElements = (
     needToCopy(args[0]);
     return args;
   });
-  replaceMethod(Range, "cloneContents", (args, self) => {
-    needToCopy((self as Range).commonAncestorContainer);
-    return args;
-  });
+  // Taking contents out copies what the range covers only part of.
+  for (const name of ["cloneContents", "extractContents"]) {
+    replaceMethod(Range, name, (args, self) => {
+      needToCopy((self as Range).commonAncestorContainer);
+      return args;
+    });
+  }
 };
 
 const holdsOne = (node: unknown): boolean =>
