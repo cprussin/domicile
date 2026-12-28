@@ -33,6 +33,7 @@ import { css } from "../styled-system/css";
 import { barButton } from "../styled-system/patterns";
 import { downloadProgress, timeLeft } from "./download-progress";
 import { FileKind, fileKind } from "./file-kind";
+import { splitEnding } from "./split-ending";
 import { ItemPhase, useFinish } from "./useFinish";
 import { useSecondsLeft } from "./useSecondsLeft";
 
@@ -339,7 +340,7 @@ const DownloadsPanel = ({
                 )
               }
               key={download.id}
-              label={name}
+              label={<FileName name={name} />}
               motion={motion}
               surface="filled"
             >
@@ -452,6 +453,26 @@ const fromSite = (page: string): string | undefined => {
 const fileName = (path: string): string =>
   path.slice(path.lastIndexOf("/") + 1);
 
+/**
+ * `name`, cut short before its ending where it doesn't fit, so its type shows:
+ * `invoice for the….pdf`.
+ */
+const FileName = ({ name }: { name: string }) => {
+  const [stem, ending] = splitEnding(name);
+  return ending === "" ? (
+    name
+  ) : (
+    <span className={cutNameStyles}>
+      {/* Whole for a screen reader, which reads the two parts as two. */}
+      <span className={wholeNameStyles}>{name}</span>
+      <span aria-hidden className={fileNameStyles}>
+        <span className={stemStyles}>{stem}</span>
+        <span className={endingStyles}>{ending}</span>
+      </span>
+    </span>
+  );
+};
+
 /** The icon for a file of `kind`. */
 const FileKindIcon = ({ kind }: { kind: FileKind }) => {
   switch (kind) {
@@ -500,6 +521,22 @@ const triggerStyles = barButton({
   minInlineSize: 7,
   paddingInline: 1.5,
 });
+
+// Holds the hidden name, so it scrolls with the panel.
+const cutNameStyles = css({ display: "block", position: "relative" });
+
+const wholeNameStyles = css({ srOnly: true });
+
+// Spaces are kept, as each part would drop those at its edge.
+const fileNameStyles = css({ display: "flex", whiteSpace: "pre" });
+
+const stemStyles = css({
+  minInlineSize: 0,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+});
+
+const endingStyles = css({ flex: "none" });
 
 // The download arrow and the check, one over the other, so one gives way to
 // the other in place.
