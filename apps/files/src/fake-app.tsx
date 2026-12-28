@@ -2,7 +2,7 @@
 
 import { expect, mock } from "bun:test";
 import type { Folders } from "@domicile-desktop/sdk-component-library/folders";
-import { render, screen, waitFor } from "@testing-library/react";
+import { configure, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { App } from "./App";
@@ -16,6 +16,10 @@ import { pinsIn } from "./pins";
 import type { Start } from "./start";
 import type { Look } from "./store";
 import { storeIn } from "./store";
+
+// CI runs every task at once, so a page can take longer than the 1 s these wait
+// by default.
+configure({ asyncUtilTimeout: 4000 });
 
 type Over = {
   drives?: Drives;

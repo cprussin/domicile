@@ -192,7 +192,7 @@ fi
 
 echo "== a config left with no shell gives way to Domicile's own =="
 echo "settings" >"$CONFIG"
-WANT="{\"type\":\"load_shell\",\"version\":1,\"root\":\"$WORK/shells/manganese\",\"module\":\"shell.js\"}"
+WANT="{\"type\":\"load_shell\",\"version\":1,\"root\":\"$WORK/shells/manganese\",\"module\":\"shell.js\",\"package\":{\"spec\":\"@domicile-desktop/manganese\",\"bundled\":true}}"
 WAITED=0
 while ! grep -qxF "$WANT" "$WORK/engine-heard" 2>/dev/null && [ "$WAITED" -lt 100 ]; do
   sleep 0.1

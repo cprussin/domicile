@@ -1825,7 +1825,7 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
             Ok(fail(&why))
         }
         Response::Declined { why } => {
-            fail(&why);
+            eprint!("{}", error(err(), &why));
             Ok(ExitCode::from(DECLINED))
         }
     }

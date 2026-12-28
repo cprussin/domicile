@@ -143,6 +143,7 @@
     "sandbox/linux/syscall_broker",
     "sandbox/policy",
     "sandbox/policy/linux",
+    "services/device/wake_lock/power_save_blocker",
     "services/network",
     "services/network/p2p",
     "services/network/public/mojom",
