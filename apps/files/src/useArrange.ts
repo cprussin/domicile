@@ -60,7 +60,7 @@ export type Arrange = {
     into: string,
   ) => void;
   trash: (paths: readonly string[]) => void;
-  /** Undoes the last of these not yet undone, or the last few. */
+  /** Undoes the last begun not yet undone, once it ends, or the last few. */
   undo: (times?: number) => void;
 };
 
@@ -124,12 +124,8 @@ const arrangeWith = ({
   toasts,
 }: With): Arrange => {
   const arranging = arranger({ clock, folders, service });
-  /** What can be undone, the last last, each with its toast. */
-  const undos: {
-    again: Again;
-    toast: string | undefined;
-    undo: Undo;
-  }[] = [];
+  /** What was begun and can be undone, once it ends, the last begun last. */
+  const changes: Change[] = [];
   /** What was undone and can be done again, the last last. */
   const redos: (() => Promise<unknown>)[] = [];
   /** The undoing and redoing so far, which the next waits for. */
@@ -192,17 +188,46 @@ const arrangeWith = ({
     }
   };
 
-  const undoing = async (undo: Undo) => {
-    const index = undos.findIndex((each) => each.undo === undo);
-    const done = undos[index];
+  /** Runs `act`, which has its place among what can be undone from the start. */
+  const changing = async <T>(act: (begun: Begun) => Promise<T>): Promise<T> => {
+    const { promise, resolve } = Promise.withResolvers<Undoable | undefined>();
+    const change: Change = { undoable: promise };
+    changes.push(change);
+    let undoable: Undoable | undefined;
+    try {
+      return await act({
+        change,
+        onArranged: onArranging(),
+        onUndoable: (given) => {
+          undoable = given;
+        },
+      });
+    } finally {
+      if (undoable === undefined) {
+        takeOut(change);
+      }
+      resolve(undoable);
+    }
+  };
+
+  /** Takes `change` from what can be undone, and gives whether it was there. */
+  const takeOut = (change: Change): boolean => {
+    const index = changes.indexOf(change);
+    if (index !== -1) {
+      changes.splice(index, 1);
+    }
+    return index !== -1;
+  };
+
+  const undoing = async (change: Change) => {
     // A second press of its Undo has nothing left to undo.
+    const done = takeOut(change) ? await change.undoable : undefined;
     if (done !== undefined) {
-      undos.splice(index, 1);
       if (done.toast !== undefined) {
         toasts.close(done.toast);
       }
       const onArranged = onArranging();
-      const failed = await attempt("undo that", undo);
+      const failed = await attempt("undo that", done.undo);
       if (failed !== undefined) {
         if (done.again !== undefined) {
           redos.push(done.again);
@@ -214,15 +239,14 @@ const arrangeWith = ({
   };
 
   /**
-   * Tells what was done, with Undo, and what was not. `again` redoes it, and
-   * `onArranged` was given as it began.
+   * Tells what was done, with Undo, and what was not. `again` redoes it.
    */
   const tell = (
     what: string,
     { failed, paths, undo }: Arranged,
     did: string | undefined,
     again: Again,
-    onArranged: OnArranged,
+    { change, onArranged, onUndoable }: Begun,
   ) => {
     if (undo !== undefined) {
       const toast =
@@ -233,14 +257,14 @@ const arrangeWith = ({
                 action: {
                   label: "Undo",
                   onClick: () => {
-                    inTurn(1, () => undoing(undo));
+                    inTurn(1, () => undoing(change));
                   },
                 },
               },
               timeout: UNDO_TOAST_MS,
               title: did,
             });
-      undos.push({ again, toast, undo });
+      onUndoable({ again, toast, undo });
       onArranged(paths);
     }
     tellFailed(what, failed);
@@ -370,55 +394,55 @@ const arrangeWith = ({
   };
 
   const trash = async (paths: readonly string[]) => {
-    const onArranged = onArranging();
-    const done = await attempt(`delete ${subjectAt(paths)}`, () =>
-      arranging.trash(paths),
-    );
-    if (done !== undefined) {
-      const noTrash = done.failed.filter(
-        ({ trouble }) => trouble === "no_trash",
+    const noTrash = await changing(async (begun) => {
+      const done = await attempt(`delete ${subjectAt(paths)}`, () =>
+        arranging.trash(paths),
       );
-      const failed = done.failed.filter(
-        ({ trouble }) => trouble !== "no_trash",
+      const { failed = [], noTrash: kept = [] } = Object.groupBy(
+        done?.failed ?? [],
+        ({ trouble }) => (trouble === "no_trash" ? "noTrash" : "failed"),
       );
-      tell(
-        "delete",
-        { ...done, failed, paths: [] },
-        `${subjectAt(paths)} moved to the trash`,
-        () => trash(paths),
-        onArranged,
-      );
-      if (noTrash.length > 0) {
-        await deleteForever(
-          noTrash.map(({ path }) => path),
-          true,
+      if (done !== undefined) {
+        tell(
+          "delete",
+          { ...done, failed, paths: [] },
+          `${subjectAt(paths)} moved to the trash`,
+          () => trash(paths),
+          begun,
         );
       }
+      return kept;
+    });
+    if (noTrash.length > 0) {
+      await deleteForever(
+        noTrash.map(({ path }) => path),
+        true,
+      );
     }
   };
 
   /** Runs `act`, tells of it, and gives where the files are. */
-  const change = async (
+  const change = (
     what: string,
     subject: string,
     act: () => Promise<Arranged>,
     did: (done: Arranged) => string | undefined,
-  ): Promise<readonly string[]> => {
-    const onArranged = onArranging();
-    const done = await attempt(`${what} ${subject}`, act);
-    if (done === undefined) {
-      return [];
-    } else {
-      tell(
-        what,
-        done,
-        did(done),
-        () => change(what, subject, act, did),
-        onArranged,
-      );
-      return done.paths;
-    }
-  };
+  ): Promise<readonly string[]> =>
+    changing(async (begun) => {
+      const done = await attempt(`${what} ${subject}`, act);
+      if (done === undefined) {
+        return [];
+      } else {
+        tell(
+          what,
+          done,
+          did(done),
+          () => change(what, subject, act, did),
+          begun,
+        );
+        return done.paths;
+      }
+    });
 
   /** Makes something new, and tells its name. */
   const make = (
@@ -461,22 +485,23 @@ const arrangeWith = ({
       return path;
     },
     putBack: (paths) => {
-      doing(async () => {
-        const onArranged = onArranging();
-        const done = await attempt(`put back ${subjectAt(paths)}`, () =>
-          arranging.putBack(paths),
-        );
-        if (done !== undefined) {
-          // Undone, they can have other names in the trash.
-          tell(
-            "put back",
-            done,
-            `${countOf(done.paths.length)} put back`,
-            undefined,
-            onArranged,
+      doing(() =>
+        changing(async (begun) => {
+          const done = await attempt(`put back ${subjectAt(paths)}`, () =>
+            arranging.putBack(paths),
           );
-        }
-      });
+          if (done !== undefined) {
+            // Undone, they can have other names in the trash.
+            tell(
+              "put back",
+              done,
+              `${countOf(done.paths.length)} put back`,
+              undefined,
+              begun,
+            );
+          }
+        }),
+      );
     },
     redo: (times = 1) => {
       inTurn(Math.min(times, redos.length), async () => {
@@ -537,14 +562,26 @@ const arrangeWith = ({
       doing(() => trash(paths));
     },
     undo: (times = 1) => {
-      inTurn(Math.min(times, undos.length), async () => {
-        const last = undos.at(-1);
+      inTurn(Math.min(times, changes.length), async () => {
+        const last = changes.at(-1);
         if (last !== undefined) {
-          await undoing(last.undo);
+          await undoing(last);
         }
       });
     },
   };
+};
+
+/** What was begun, which gives how to undo it once it ends, if it can be. */
+type Change = { undoable: Promise<Undoable | undefined> };
+
+type Undoable = { again: Again; toast: string | undefined; undo: Undo };
+
+/** What a change begun is given. */
+type Begun = {
+  change: Change;
+  onArranged: OnArranged;
+  onUndoable: (undoable: Undoable) => void;
 };
 
 /** Does something undone again, if it can be. */

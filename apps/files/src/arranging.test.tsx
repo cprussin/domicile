@@ -51,6 +51,14 @@ const undo = async (user: App["user"]) => {
   await user.click(await screen.findByRole("button", { name: "Undo" }));
 };
 
+/** Waits until whatever was pressed has done what it does. */
+const settled = () =>
+  act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve);
+    });
+  });
+
 const namesIn = async ({ drive }: App, folder: string) =>
   (await drive.service.list(folder)).items.map(({ name }) => name);
 
@@ -168,12 +176,7 @@ describe("undoing", () => {
     fireEvent.click(button);
     fireEvent.click(button);
     await listed("Pictures", "notes.txt");
-    // Whatever the second press did is done.
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve);
-      });
-    });
+    await settled();
     expect(options()).toEqual(["Pictures", "notes.txt"]);
     await user.keyboard("{Control>}z{/Control}");
     await listed("Pictures", "alps.jpg", "notes.txt");
@@ -184,17 +187,19 @@ describe("a copy that takes long", () => {
   /** The app over `tree`, whose copies end only once `end` is called. */
   const slow = async (tree: typeof TREE) => {
     const drive = fakeDrive(tree);
-    const ends: (() => void)[] = [];
+    const ends: PromiseWithResolvers<void>[] = [];
     const app = renderApp(tree, {
       folders: drive.folders,
       service: {
         ...drive.service,
         transfer: (...asked) => {
-          const { promise, resolve } = Promise.withResolvers<void>();
-          ends.push(resolve);
+          const ending = Promise.withResolvers<void>();
+          ends.push(ending);
           return {
             cancel: () => undefined,
-            done: promise.then(() => drive.service.transfer(...asked).done),
+            done: ending.promise.then(
+              () => drive.service.transfer(...asked).done,
+            ),
           };
         },
       },
@@ -203,7 +208,10 @@ describe("a copy that takes long", () => {
     return {
       ...app,
       end: () => {
-        ends.shift()?.();
+        ends.shift()?.resolve();
+      },
+      fail: () => {
+        ends.shift()?.reject(new Error("no"));
       },
       names: async (folder: string) =>
         (await drive.service.list(folder)).items.map(({ name }) => name),
@@ -230,6 +238,45 @@ describe("a copy that takes long", () => {
         "alps.jpg",
         "alps.jpg (2)",
       ]);
+    });
+  });
+
+  it("is what u undoes, once it ends", async () => {
+    const app = await slow(TREE);
+    await inMenu(app.user, "notes.txt", "Move to trash Delete");
+    await listed("Pictures", "alps.jpg");
+    await app.user.click(await option("alps.jpg"));
+    await app.user.keyboard("yypu");
+    await settled();
+    expect(await app.names(HOME)).toEqual(["Pictures", "alps.jpg"]);
+    app.end();
+    await screen.findByText(/copied to Home/u);
+    await waitFor(async () => {
+      expect(await app.names(HOME)).toEqual(["Pictures", "alps.jpg"]);
+    });
+    await app.user.keyboard("u");
+    await waitFor(async () => {
+      expect(await app.names(HOME)).toContain("notes.txt");
+    });
+  });
+
+  it("leaves what came before it when it could not be done", async () => {
+    const app = await slow(TREE);
+    await inMenu(app.user, "notes.txt", "Move to trash Delete");
+    await listed("Pictures", "alps.jpg");
+    const consoleError = spyOnConsoleError().mockImplementation(
+      () => undefined,
+    );
+    await app.user.click(await option("alps.jpg"));
+    await app.user.keyboard("yypu");
+    app.fail();
+    await screen.findByText("Couldn't copy alps.jpg");
+    await settled();
+    expect(await app.names(HOME)).toEqual(["Pictures", "alps.jpg"]);
+    consoleError.mockRestore();
+    await app.user.keyboard("u");
+    await waitFor(async () => {
+      expect(await app.names(HOME)).toContain("notes.txt");
     });
   });
 
