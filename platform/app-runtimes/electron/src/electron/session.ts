@@ -50,6 +50,7 @@ import type {
 } from "./session-calls.ts";
 import type { CookieRequest } from "./session-cookies.ts";
 import { cookieHeader, giveJar, keepCookies } from "./session-cookies.ts";
+import type { SSLConfig } from "./ssl-config.ts";
 import type { createWebRequests, WebRequest } from "./web-request.ts";
 
 const partitions = new WeakMap<Session, string>();
@@ -117,15 +118,6 @@ type PreloadScriptRegistration = {
   readonly includeGlobs?: readonly string[];
   readonly excludeGlobs?: readonly string[];
 };
-
-/** Electron's SSLConfigConfig. */
-type SSLConfig = {
-  readonly disabledCipherSuites?: readonly number[];
-  readonly maxVersion?: TLSVersion;
-  readonly minVersion?: TLSVersion;
-};
-
-type TLSVersion = "tls1" | "tls1.1" | "tls1.2" | "tls1.3";
 
 /** Electron's `Session`, as far as the host has it. */
 export class Session extends EventEmitter {
@@ -526,22 +518,9 @@ export class Session extends EventEmitter {
     // Nothing to do on Domicile: see above.
   }
 
-  /**
-   * Takes what the engine's own TLS already does: TLS 1.2 and up, with its own
-   * ciphers. WebCord asks for that. Throws on anything narrower, so an app
-   * never believes it has it.
-   */
+  /** Has the session's connections from now on use only `config`'s TLS. */
   setSSLConfig(config: SSLConfig): void {
-    const { disabledCipherSuites = [], maxVersion, minVersion } = config;
-    if (
-      minVersion === "tls1.3" ||
-      (maxVersion !== undefined && maxVersion !== "tls1.3") ||
-      disabledCipherSuites.length > 0
-    ) {
-      throw new Error(
-        `Domicile's engine takes TLS 1.2 and 1.3 with its own ciphers, and can't narrow them for an app: ${JSON.stringify(config)}`,
-      );
-    }
+    this.#network.setSSLConfig(config);
   }
 
   setPermissionRequestHandler(handler: PermissionRequestHandler | null) {

@@ -1516,6 +1516,7 @@ using ElectronRequest =
                  ElectronSignInReply,
                  electron_wire::RequestCertificateCheckHandler,
                  electron_wire::RequestCertificateCheckAnswer,
+                 electron_wire::RequestSetSslConfig,
                  electron_wire::RequestDisplayMediaHandler,
                  electron_wire::RequestDisplayMediaAnswer,
                  electron_wire::RequestDeviceAnswer,

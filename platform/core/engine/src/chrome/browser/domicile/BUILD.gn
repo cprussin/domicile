@@ -246,6 +246,8 @@ source_set("domicile") {
     "//components/domicile:electron_cert_verifier",
     # Tells an Electron app's connections the proxy it gave them.
     "//components/domicile:electron_proxy",
+    # Tells them the TLS it left them.
+    "//components/domicile:electron_ssl_config",
     # An Electron app's page's input, as its webContents hears it.
     "//components/domicile:electron_input",
     # An Electron app's connection.

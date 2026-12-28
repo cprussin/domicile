@@ -5487,6 +5487,37 @@
           "type": "object"
         },
         {
+          "description": "The TLS the session's connections may use, in place of what the app said before: setSSLConfig. What it leaves out is the engine's own.",
+          "properties": {
+            "disabled_cipher_suites": {
+              "description": "The cipher suites never used, by their TLS numbers, 0 to 65535.",
+              "items": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "max_version": {
+              "$ref": "#/$defs/TlsVersion",
+              "description": "The newest version used."
+            },
+            "min_version": {
+              "$ref": "#/$defs/TlsVersion",
+              "description": "The oldest version used."
+            },
+            "session": {
+              "description": "The session, by its Electron partition: \"\" for the app's own.",
+              "type": "string"
+            },
+            "type": {
+              "const": "set_ssl_config",
+              "type": "string"
+            }
+          },
+          "required": ["type", "session", "disabled_cipher_suites"],
+          "type": "object"
+        },
+        {
           "description": "The app's answer to a certificate_check.",
           "properties": {
             "ask": {
@@ -6603,6 +6634,11 @@
       },
       "required": ["type"],
       "type": "object"
+    },
+    "TlsVersion": {
+      "description": "A version of TLS the engine has.",
+      "enum": ["tls1_2", "tls1_3"],
+      "type": "string"
     },
     "UsbAlternate": {
       "description": "One setting of a USB interface.",

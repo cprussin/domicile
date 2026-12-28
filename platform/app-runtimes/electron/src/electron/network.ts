@@ -2,6 +2,8 @@ import type { AskCertificate, CertificateVerifyProc } from "./certificates.ts";
 import { createCertificateChecks, nameOfNodeError } from "./certificates.ts";
 import type { ProxyServer } from "./proxy-servers.ts";
 import { createProxies } from "./proxy-servers.ts";
+import type { EngineSSLConfig, NodeTLS, SSLConfig } from "./ssl-config.ts";
+import { engineSSLConfigOf, nodeTLSOf } from "./ssl-config.ts";
 
 /** What Node's WebSocket takes of a socket the app opens. */
 type SocketOptions = {
@@ -30,11 +32,13 @@ export type AppNetwork = Sender & {
   readonly reaches: (proxy: ProxyServer) => Promise<boolean>;
   /**
    * The same network through `proxy`, when there is one, asking `ask` about
-   * each server's certificate before anything is sent to it.
+   * each server's certificate before anything is sent to it, with `tls` when
+   * the app narrowed it.
    */
   readonly through: (way: {
     readonly ask: AskCertificate;
     readonly proxy: ProxyServer | undefined;
+    readonly tls: NodeTLS | undefined;
   }) => Sender;
 };
 
@@ -56,6 +60,7 @@ export type SessionNetwork = Network & {
   readonly setCertificateVerifyProc: (
     proc: CertificateVerifyProc | null,
   ) => void;
+  readonly setSSLConfig: (config: SSLConfig) => void;
 };
 
 /** A proxy's question for a user name and password. */
@@ -78,12 +83,14 @@ export const proxyChallengeOf = (
 /**
  * Each session's network, by Electron partition ("" the app's own).
  * `resolveProxy` gives the proxies a partition's request to a URL goes by, and
- * `checked` hears the first time the app checks a partition's certificates.
+ * `checked` hears the first time the app checks a partition's certificates, and
+ * `narrowed` each TLS it gives one.
  */
 export const createSessionNetworks = (
   network: AppNetwork,
   resolveProxy: (partition: string, url: string) => Promise<string>,
   checked: (partition: string) => void,
+  narrowed: (partition: string, config: EngineSSLConfig) => void,
 ) => {
   const made = new Map<string, SessionNetwork>();
   return (partition: string): SessionNetwork => {
@@ -94,6 +101,9 @@ export const createSessionNetworks = (
         (url) => resolveProxy(partition, url),
         () => {
           checked(partition);
+        },
+        (config) => {
+          narrowed(partition, config);
         },
       );
     made.set(partition, found);
@@ -106,6 +116,7 @@ export const createSessionNetwork = (
   network: AppNetwork,
   resolve: (url: string) => Promise<string>,
   checked: () => void = () => undefined,
+  narrowed: (config: EngineSSLConfig) => void = () => undefined,
 ): SessionNetwork => {
   const checks = createCertificateChecks();
   const { proxyFor, signIn } = createProxies({
@@ -116,12 +127,14 @@ export const createSessionNetwork = (
   const ways = new Map<string, Sender>();
   /** Set for good: the answers its check had hold after the app's goes. */
   let checksCertificates = false;
+  let tls: NodeTLS | undefined;
   const through = (proxy: ProxyServer | undefined): Sender => {
-    if (proxy === undefined && !checksCertificates) {
+    if (proxy === undefined && !checksCertificates && tls === undefined) {
       return network;
     }
-    const key = JSON.stringify(proxy ?? "direct");
-    const found = ways.get(key) ?? network.through({ ask: checks.ask, proxy });
+    const key = JSON.stringify([proxy, tls]);
+    const found =
+      ways.get(key) ?? network.through({ ask: checks.ask, proxy, tls });
     ways.set(key, found);
     return found;
   };
@@ -165,6 +178,11 @@ export const createSessionNetwork = (
         checksCertificates = true;
         checked();
       }
+    },
+    setSSLConfig: (config) => {
+      const engine = engineSSLConfigOf(config);
+      tls = nodeTLSOf(engine);
+      narrowed(engine);
     },
   };
 };

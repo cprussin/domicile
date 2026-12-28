@@ -72,6 +72,7 @@ Press Meta+I and say what you want done, or hold it and talk. The assistant does
 - T3 Code from nixpkgs finds its server and opens. Other apps that nixpkgs runs on a shared Electron behave as they do on other desktops.
 - Goose from nixpkgs finds its server and opens: an Electron app may check the certificates of the servers it connects to itself, as on other desktops.
 - Electron apps with a proxy setting of their own use it for everything they load.
+- Electron apps that pick their own TLS versions or ciphers open, and use only those.
 - Every Electron app opens the first time you run it, with no need to log in again. [Electron apps](ELECTRON-APPS.md)
 - Electron apps that block requests now also block their workers' requests and their pages' WebSockets.
 - Electron apps that check certificates themselves, such as to pin their server's, are asked about their pages' connections.

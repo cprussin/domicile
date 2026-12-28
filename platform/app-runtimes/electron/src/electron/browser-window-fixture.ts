@@ -66,6 +66,7 @@ export const setUp = ({
     network,
     () => Promise.resolve("DIRECT"),
     () => undefined,
+    () => undefined,
   );
   const sessions = createSessions(
     createProtocols(

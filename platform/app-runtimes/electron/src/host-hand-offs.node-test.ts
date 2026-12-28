@@ -187,11 +187,22 @@ it("gives the host the app's network, which asks about each server's certificate
       fetched(throwing, secure),
       new Promise((waits) => setTimeout(() => waits("waits"), 200)),
     ]));
+    // Only the TLS the app leaves: a version, then a cipher less, then another version.
+    const talking = async (tls) => {
+      const spoken = new Promise((speaks) => secured.once("secureConnection", (socket) => speaks(socket.getProtocol() + " " + socket.getCipher().name)));
+      const said = await fetched(appNetwork().through({ ask: (peer, decide) => decide(undefined), tls }), secure);
+      return said === "hello" ? await spoken : "failed";
+    };
+    const narrowed = [
+      await talking({ ciphers: "", maxVersion: "TLSv1.2" }),
+      await talking({ ciphers: ":!ECDHE-ECDSA-AES128-GCM-SHA256", maxVersion: "TLSv1.2" }),
+      await talking({ ciphers: "", minVersion: "TLSv1.3" }),
+    ];
     // A server that never starts TLS: Node's ten seconds, made short.
     const wait = globalThis.setTimeout;
     globalThis.setTimeout = (run, ms, ...given) => wait(run, ms === 10_000 ? 50 : ms, ...given);
     const silent = await fetched(taking, await at(net.createServer(() => {}), "https:", "127.0.0.1"));
-    console.log(JSON.stringify({ askedOfTaken, heardOfRefused, heardOfTaken, hungUp, refused, silent, taken, thrown, unasked }));
+    console.log(JSON.stringify({ askedOfTaken, heardOfRefused, heardOfTaken, hungUp, narrowed, refused, silent, taken, thrown, unasked }));
     process.exit();`,
   );
   const ran = runAsNode(script);
@@ -206,6 +217,11 @@ it("gives the host the app's network, which asks about each server's certificate
     heardOfRefused: [],
     heardOfTaken: ["POST /a", "upgrade /a notes"],
     hungUp: "net::ERR_CONNECTION_CLOSED",
+    narrowed: [
+      "TLSv1.2 ECDHE-ECDSA-AES128-GCM-SHA256",
+      "TLSv1.2 ECDHE-ECDSA-AES256-GCM-SHA384",
+      "TLSv1.3 TLS_AES_256_GCM_SHA384",
+    ],
     refused: ["net::ERR_FAILED", "error"],
     silent: "UND_ERR_CONNECT_TIMEOUT",
     taken: ["hello", "open"],

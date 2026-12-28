@@ -976,9 +976,12 @@ over it, in a shadow root too, and in no other page.
   app or browser window sees it. `app.setProxy`, for a utility process's `net`,
   sets that of a session with no pages, whose name the host makes up as it
   starts, and `app.resolveProxy` asks it.
-- **`setSSLConfig`** takes what the engine already does, TLS 1.2 and up with
-  its own ciphers, and throws on a narrower choice: the profile's SSL settings
-  reach each partition's network.
+- **`setSSLConfig`** narrows the TLS of the session's connections from then
+  on, for its pages and for what the app sends itself: `ElectronSslConfig`
+  stands between the engine's settings and the partition's network, as
+  `ElectronProxy` does, and keeps the rest of the engine's. The engine has TLS
+  1.2 and 1.3, so a `maxVersion` older than those throws, and TLS 1.3's ciphers
+  can't be turned off, as in Electron.
 - **Not yet:** extensions (they belong to a Chrome profile, and an
   app's sessions are partitions of the shell's, which holds the user's own:
   one an app loaded would reach the user's browsing, and the user's

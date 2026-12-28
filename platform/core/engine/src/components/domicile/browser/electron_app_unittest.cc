@@ -32,6 +32,7 @@
 #include "components/domicile/browser/electron_cert_verifier.h"
 #include "components/domicile/browser/electron_downloads.h"
 #include "components/domicile/browser/electron_proxy.h"
+#include "components/domicile/browser/electron_ssl_config.h"
 #include "components/domicile/browser/electron_web_request.h"
 #include "components/domicile/browser/electron_web_socket.h"
 #include "components/download/public/common/mock_download_item.h"
@@ -424,6 +425,9 @@ class FakeDesk final : public ElectronDesk {
                     base::OnceClosure done) override {
     calls.push_back("change the proxy in " + partition.name);
     std::move(done).Run();
+  }
+  void SslConfigChanged(const WebViewPartition& partition) override {
+    calls.push_back("change the TLS in " + partition.name);
   }
 
   bool has_shell = true;
@@ -4747,6 +4751,120 @@ TEST_F(ElectronProxyTest, AChangeIsDoneWhenItsNetworkGoesFirst) {
   network_.reset();
   environment_.RunUntilIdle();
   EXPECT_TRUE(used);
+}
+
+TEST_F(ElectronAppTest, ASessionsTlsIsWhatTheAppSaidLast) {
+  Hello();
+  const WebViewPartition work = {.name = "electron-claude:cowork",
+                                 .persist = true};
+  app_->Take(R"({"type":"set_ssl_config","session":"persist:cowork",)"
+             R"("max_version":"tls1_2","disabled_cipher_suites":[49199]})");
+  EXPECT_THAT(desk_.calls,
+              ElementsAre("change the TLS in electron-claude:cowork"));
+  base::WeakPtr<ElectronSession> session = app_->SessionIn(work);
+  ASSERT_TRUE(session);
+  ASSERT_TRUE(session->HasSslConfig());
+  EXPECT_THAT(session->ssl_config()->disabled_cipher_suites,
+              ElementsAre(49199));
+
+  app_->Take(R"({"type":"set_ssl_config","session":"persist:cowork",)"
+             R"("disabled_cipher_suites":[]})");
+  EXPECT_THAT(session->ssl_config()->disabled_cipher_suites, IsEmpty());
+  EXPECT_FALSE(session->ssl_config()->max_version.has_value());
+
+  sent_.clear();
+  app_->Take(R"({"type":"set_ssl_config","session":"persist:cowork",)"
+             R"("disabled_cipher_suites":[65536]})");
+  EXPECT_THAT(sent_, ElementsAre(HasSubstr("must be numbers to 65535")));
+}
+
+// An Electron app session's network, told its TLS.
+class ElectronSslConfigTest : public testing::Test {
+ public:
+  using Version = network::mojom::SSLVersion;
+
+  class Network final : public network::mojom::SSLConfigClient {
+   public:
+    explicit Network(network::mojom::NetworkContextParams& params)
+        : config(std::move(params.initial_ssl_config)),
+          receiver_(this, std::move(params.ssl_config_client_receiver)) {}
+    void OnSSLConfigUpdated(network::mojom::SSLConfigPtr updated) override {
+      config = std::move(updated);
+      ++updates;
+    }
+
+    // What it was last told.
+    network::mojom::SSLConfigPtr config;
+    int updates = 0;
+
+   private:
+    mojo::Receiver<network::mojom::SSLConfigClient> receiver_;
+  };
+
+  // The engine's own, which turns off suite 1 and Encrypted ClientHello.
+  static network::mojom::SSLConfigPtr Engine() {
+    auto config = network::mojom::SSLConfig::New();
+    config->disabled_cipher_suites = {1};
+    config->ech_enabled = false;
+    return config;
+  }
+
+  void Start(network::mojom::SSLConfigPtr engine,
+             ElectronSslConfig::Config app) {
+    auto params = network::mojom::NetworkContextParams::New();
+    params->initial_ssl_config = std::move(engine);
+    params->ssl_config_client_receiver = engine_.BindNewPipeAndPassReceiver();
+    ssl_config_ = ElectronSslConfig::Front(*params, std::move(app));
+    network_.emplace(*params);
+  }
+  void Use(ElectronSslConfig::Config app) {
+    ssl_config_->Use(std::move(app));
+    environment_.RunUntilIdle();
+  }
+  void TearDown() override {
+    // It goes once it hears its network did.
+    network_.reset();
+    environment_.RunUntilIdle();
+    EXPECT_FALSE(ssl_config_);
+  }
+
+  base::test::TaskEnvironment environment_;
+  mojo::Remote<network::mojom::SSLConfigClient> engine_;
+  base::WeakPtr<ElectronSslConfig> ssl_config_;
+  std::optional<Network> network_;
+};
+
+TEST_F(ElectronSslConfigTest, TheAppNarrowsTheEnginesOwn) {
+  Start(Engine(), std::nullopt);
+  EXPECT_EQ(network_->config, Engine());
+
+  Use(electron_wire::RequestSetSslConfig{
+      .disabled_cipher_suites = {0xc02f},
+      .max_version = electron_wire::TlsVersion::kTls12});
+  EXPECT_EQ(network_->config->version_max, Version::kTLS12);
+  EXPECT_EQ(network_->config->version_min, Version::kTLS12);
+  EXPECT_THAT(network_->config->disabled_cipher_suites, ElementsAre(1, 0xc02f));
+  EXPECT_FALSE(network_->config->ech_enabled);
+
+  // The engine's own changes, and the app's word stands.
+  engine_->OnSSLConfigUpdated(network::mojom::SSLConfig::New());
+  environment_.RunUntilIdle();
+  EXPECT_EQ(network_->config->version_max, Version::kTLS12);
+  EXPECT_THAT(network_->config->disabled_cipher_suites, ElementsAre(0xc02f));
+  EXPECT_TRUE(network_->config->ech_enabled);
+
+  Use(std::nullopt);
+  EXPECT_EQ(network_->config, network::mojom::SSLConfig::New());
+}
+
+TEST_F(ElectronSslConfigTest, ANetworkThatStartsAgainKeepsTheAppsTls) {
+  const electron_wire::RequestSetSslConfig app = {
+      .min_version = electron_wire::TlsVersion::kTls13};
+  Start(nullptr, app);
+  EXPECT_EQ(network_->config->version_min, Version::kTLS13);
+  // Said again, it changes nothing, and connections stay.
+  Use(app);
+  EXPECT_EQ(network_->updates, 0);
 }
 
 }  // namespace

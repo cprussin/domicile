@@ -2122,6 +2122,22 @@ source_set("electron_proxy") {
   ]
 }
 
+# What tells an Electron app's network the TLS the app left it, in front of the
+# engine's own settings. Its own target so it is tested without a browser.
+source_set("electron_ssl_config") {
+  sources = [
+    "browser/electron_ssl_config.cc",
+    "browser/electron_ssl_config.h",
+  ]
+
+  public_deps = [
+    ":electron_events",
+    "//base",
+    "//mojo/public/cpp/bindings",
+    "//services/network/public/mojom",
+  ]
+}
+
 # An Electron app's page's request, walked through its session's webRequest
 # listeners: what electron_web_request and electron_web_socket share.
 source_set("electron_listened_request") {
@@ -3484,6 +3500,7 @@ source_set("unit_tests") {
     ":electron_app_schemes",
     ":electron_proxy",
     ":electron_schemes",
+    ":electron_ssl_config",
     ":electron_web_request",
     ":electron_web_socket",
     ":file_access_asks",

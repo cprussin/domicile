@@ -514,6 +514,9 @@ void ElectronApp::AnswerLine(std::string_view line) {
                  std::get_if<electron_wire::RequestCertificateCheckAnswer>(
                      &*request)) {
     AnswerCertificateCheck(*certificate);
+  } else if (auto* ssl_config =
+                 std::get_if<electron_wire::RequestSetSslConfig>(&*request)) {
+    SetSslConfig(std::move(*ssl_config));
   } else if (const auto* display =
                  std::get_if<electron_wire::RequestDisplayMediaHandler>(
                      &*request)) {

@@ -1081,6 +1081,17 @@ export type ElectronRequest =
       type: "certificate_check_handler";
     }
   | {
+      /** The cipher suites never used, by their TLS numbers, 0 to 65535. */
+      disabled_cipher_suites: readonly number[];
+      /** The newest version used. */
+      max_version?: TlsVersion | undefined;
+      /** The oldest version used. */
+      min_version?: TlsVersion | undefined;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "set_ssl_config";
+    }
+  | {
       /** Its ask, from 1, which its answer names. */
       ask: number;
       /** 0 to accept the certificate, -3 for the engine's own result, a certificate's net error to fail the connection with it, and anything else for a plain failure, -2. */
@@ -1334,6 +1345,9 @@ export type SyntheticInput = {
   /** Where in the page. */
   y?: number | undefined;
 };
+
+/** A version of TLS the engine has. */
+export type TlsVersion = "tls1_2" | "tls1_3";
 
 /** A USB interface class that WebUSB keeps from pages, by Electron's name. */
 export type UsbProtectedClass =

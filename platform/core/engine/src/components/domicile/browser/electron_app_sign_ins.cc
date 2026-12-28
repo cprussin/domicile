@@ -77,6 +77,18 @@ void ElectronApp::HandleCertificateChecks(
   desk_->CertificateChecksChanged(*partition);
 }
 
+void ElectronApp::SetSslConfig(electron_wire::RequestSetSslConfig config) {
+  // Checked as handle_protocol's session is.
+  base::expected<WebViewPartition, std::string> partition =
+      ElectronSessionPartition(hello_->partition, config.session);
+  if (!partition.has_value()) {
+    send_.Run(ElectronRefused(partition.error()));
+    return;
+  }
+  SessionNamed(config.session).ssl_config_ = std::move(config);
+  desk_->SslConfigChanged(*partition);
+}
+
 void ElectronApp::AnswerCertificateCheck(
     const electron_wire::RequestCertificateCheckAnswer& answer) {
   auto found = certificate_checks_.find(answer.ask);

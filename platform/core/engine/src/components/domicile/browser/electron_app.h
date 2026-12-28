@@ -345,6 +345,13 @@ class ElectronSession {
   const std::optional<ElectronSetProxy>& proxy() const { return proxy_; }
   bool HasProxy() const { return proxy_.has_value(); }
 
+  // The TLS the app left this session's connections, as setSSLConfig; none
+  // while they use the engine's own.
+  const std::optional<electron_wire::RequestSetSslConfig>& ssl_config() const {
+    return ssl_config_;
+  }
+  bool HasSslConfig() const { return ssl_config_.has_value(); }
+
   // Whether the app says what its pages' getDisplayMedia() share, as
   // setDisplayMediaRequestHandler.
   bool HandlesDisplayMedia() const { return handles_display_media_; }
@@ -414,6 +421,7 @@ class ElectronSession {
   bool handles_permission_checks_ = false;
   bool checks_certificates_ = false;
   std::optional<ElectronSetProxy> proxy_;
+  std::optional<electron_wire::RequestSetSslConfig> ssl_config_;
   bool handles_display_media_ = false;
   ElectronDevicePicks device_picks_;
   std::optional<std::vector<uint8_t>> usb_protected_classes_;
@@ -646,7 +654,7 @@ class ElectronDesk {
                           base::OnceClosure done) = 0;
   // Ends the session as its app goes: one in memory keeps nothing, and one on
   // disk loses its session cookies. Another run of the app there keeps both,
-  // and has its own proxy from then on.
+  // and has its own proxy and TLS from then on.
   virtual void EndSession(const WebViewPartition& partition) = 0;
   // A call on the session's network or the rest of its storage
   // (electron_network_calls.h): its result, or why it failed.
@@ -665,13 +673,16 @@ class ElectronDesk {
   // or no more: a check's answer from before counts for nothing.
   virtual void CertificateChecksChanged(const WebViewPartition& partition) = 0;
   // The app has its first word in the partition's session. Its storage may
-  // still use the proxy of the app's last run, which its pages and workers keep
-  // until they go: from now on it has none until the app gives it one.
+  // still use the proxy and TLS of the app's last run, which its pages and
+  // workers keep until they go: from now on it has neither until the app gives
+  // it one.
   virtual void SessionStarted(const WebViewPartition& partition) = 0;
   // The app gave the partition a proxy, or another, or gives it none any more.
   // `done` runs once its network uses what it has now.
   virtual void ProxyChanged(const WebViewPartition& partition,
                             base::OnceClosure done) = 0;
+  // The app said which TLS the partition's connections may use, or another.
+  virtual void SslConfigChanged(const WebViewPartition& partition) = 0;
 };
 
 // One connection to the Electron socket: one running app. Turns its request
@@ -784,6 +795,7 @@ class ElectronApp {
       const electron_wire::RequestCertificateCheckHandler& handler);
   void AnswerCertificateCheck(
       const electron_wire::RequestCertificateCheckAnswer& answer);
+  void SetSslConfig(electron_wire::RequestSetSslConfig config);
   void HandleDisplayMedia(
       const electron_wire::RequestDisplayMediaHandler& handler);
   void AnswerDisplayMedia(

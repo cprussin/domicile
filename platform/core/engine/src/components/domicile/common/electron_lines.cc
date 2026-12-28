@@ -284,6 +284,9 @@ bool Read(const base::Value& value, LoginAction& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestLoginAnswer& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestCertificateAnswer& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestCertificateCheckHandler& out, Path& at);
+bool Named(std::string_view name, TlsVersion& out);
+bool Read(const base::Value& value, TlsVersion& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestSetSslConfig& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestCertificateCheckAnswer& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestDisplayMediaHandler& out, Path& at);
 bool Named(std::string_view name, RequestDisplayMediaAnswerShare& out);
@@ -2156,6 +2159,35 @@ bool ReadFields(const base::DictValue& dict, RequestCertificateCheckHandler& out
          Required(dict, "session", out.session, at);
 }
 
+bool Named(std::string_view name, TlsVersion& out) {
+  if (name == "tls1_2") {
+    out = TlsVersion::kTls12;
+    return true;
+  }
+  if (name == "tls1_3") {
+    out = TlsVersion::kTls13;
+    return true;
+  }
+  return false;
+}
+
+bool Read(const base::Value& value, TlsVersion& out, Path& at) {
+  const std::string* name = value.GetIfString();
+  if (!name) {
+    return at.Fail("is not a string");
+  }
+  return Named(*name, out) ||
+         at.Fail(base::StrCat(
+             {"is `", *name, "`, which names no TlsVersion"}));
+}
+
+bool ReadFields(const base::DictValue& dict, RequestSetSslConfig& out, Path& at) {
+  return Required(dict, "disabled_cipher_suites", out.disabled_cipher_suites, at) &&
+         Optional(dict, "max_version", out.max_version, at) &&
+         Optional(dict, "min_version", out.min_version, at) &&
+         Required(dict, "session", out.session, at);
+}
+
 bool ReadFields(const base::DictValue& dict, RequestCertificateCheckAnswer& out, Path& at) {
   return Required(dict, "ask", out.ask, at) &&
          Required(dict, "result", out.result, at);
@@ -2467,6 +2499,9 @@ bool ReadFields(const base::DictValue& dict, Request& out, Path& at) {
   }
   if (*tag == "certificate_check_handler") {
     return ReadFields(dict, out.emplace<RequestCertificateCheckHandler>(), at);
+  }
+  if (*tag == "set_ssl_config") {
+    return ReadFields(dict, out.emplace<RequestSetSslConfig>(), at);
   }
   if (*tag == "certificate_check_answer") {
     return ReadFields(dict, out.emplace<RequestCertificateCheckAnswer>(), at);
@@ -2808,6 +2843,16 @@ std::string_view NameOf(LoginAction value) {
   NOTREACHED();
 }
 
+std::string_view NameOf(TlsVersion value) {
+  switch (value) {
+    case TlsVersion::kTls12:
+      return "tls1_2";
+    case TlsVersion::kTls13:
+      return "tls1_3";
+  }
+  NOTREACHED();
+}
+
 std::string_view NameOf(RequestDisplayMediaAnswerShare value) {
   switch (value) {
     case RequestDisplayMediaAnswerShare::kNothing:
@@ -2906,6 +2951,7 @@ bool ReadsRequest(std::string_view type) {
          type == "login_answer" ||
          type == "certificate_answer" ||
          type == "certificate_check_handler" ||
+         type == "set_ssl_config" ||
          type == "certificate_check_answer" ||
          type == "display_media_handler" ||
          type == "display_media_answer" ||

@@ -20,6 +20,7 @@
 #include "base/json/json_writer.h"
 #include "base/no_destructor.h"
 #include "base/notreached.h"
+#include "base/numerics/safe_conversions.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
@@ -1322,6 +1323,15 @@ Read Convert(electron_wire::RequestCertificateCheckHandler line) {
 }
 
 Read Convert(electron_wire::RequestCertificateCheckAnswer line) {
+  return line;
+}
+
+Read Convert(electron_wire::RequestSetSslConfig line) {
+  if (!std::ranges::all_of(line.disabled_cipher_suites, [](int32_t suite) {
+        return base::IsValueInRangeForNumericType<uint16_t>(suite);
+      })) {
+    return Refuse("\"disabled_cipher_suites\" must be numbers to 65535");
+  }
   return line;
 }
 

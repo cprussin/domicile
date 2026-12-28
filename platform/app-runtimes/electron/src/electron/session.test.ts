@@ -28,6 +28,7 @@ const NETWORKS = createSessionNetworks(
   APP_NETWORK,
   () => Promise.resolve("DIRECT"),
   () => undefined,
+  () => undefined,
 );
 
 const setUp = (given?: ReturnType<typeof createSessionCalls>) => {
@@ -471,21 +472,24 @@ describe(createSessions, () => {
     ]);
   });
 
-  it("takes the TLS versions the engine has, and refuses a narrower choice", () => {
+  it("takes any TLS the engine has some of, and refuses one it has none of", () => {
     const { sessions } = setUp();
     const session = sessions.defaultSession;
 
     // As WebCord asks.
     session.setSSLConfig({ minVersion: "tls1.2" });
     session.setSSLConfig({ maxVersion: "tls1.3", minVersion: "tls1" });
+    session.setSSLConfig({ disabledCipherSuites: [0x00_9c] });
 
-    for (const narrower of [
-      { minVersion: "tls1.3" },
-      { maxVersion: "tls1.2" },
-      { disabledCipherSuites: [0x00_9c] },
-    ] as const) {
-      expect(() => session.setSSLConfig(narrower)).toThrow("TLS 1.2 and 1.3");
-    }
+    expect(() => session.setSSLConfig({ maxVersion: "tls1.1" })).toThrow(
+      "none as old as tls1.1",
+    );
+    expect(() =>
+      session.setSSLConfig({ minVersion: "tls1.4" as "tls1.3" }),
+    ).toThrow("not a TLS version");
+    expect(() =>
+      session.setSSLConfig({ disabledCipherSuites: [0x1_00_00] }),
+    ).toThrow("0 to 65535");
   });
 
   it("gives each session its own webRequest", () => {

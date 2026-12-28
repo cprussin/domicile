@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # An Electron app's own check of its pages' certificates
 # (`session.setCertificateVerifyProc`): the engine asks the app about each one
-# and the app has the last word, as in Electron. See "Requests" in
+# and the app has the last word, as in Electron. Then the TLS it leaves them
+# (`session.setSSLConfig`). See "Requests" in
 # docs/architecture/ELECTRON-APPS.md.
 #
 #   nix develop .#full --command \
@@ -25,6 +26,8 @@
 #   again       a certificate the app's `certificate-error` listener let
 #               through asked again at the next load, rather than being
 #               remembered
+#   tls         set_ssl_config held the next loads to TLS 1.2, then to TLS 1.2
+#               without the cipher the last one used, then to TLS 1.3
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -141,11 +144,15 @@ path, seconds, certs = sys.argv[1], float(sys.argv[2]), sys.argv[3]
 engine_log = sys.argv[4]
 heard = []
 served = []
+# The TLS version and cipher of each page's connection, by its path.
+spoken = {}
 
 class Server(http.server.BaseHTTPRequestHandler):
     """The site: every path is a page titled by it."""
     def do_GET(self):
         served.append(self.path)
+        spoken[self.path] = (self.connection.version(),
+                             self.connection.cipher()[0])
         body = ("<!doctype html><title>%s</title>" % self.path).encode()
         self.send_response(200)
         self.send_header("content-type", "text/html")
@@ -243,7 +250,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 reader = connection.makefile("r", encoding="utf-8")
 
@@ -300,29 +307,48 @@ for name in ("let-through", "let-through-again"):
     again = (again and was_served and
              len(of_type(read, "certificate_error")) > 0)
 
+def spoken_with(name, **config):
+    """The TLS version and cipher the page `name` loads with under `config`."""
+    send({"type": "set_ssl_config", "session": "", **config})
+    load(name)
+    return spoken.get("/" + name, (None, None))
+
+numbers = {each["name"]: each["id"] & 0xffff for each in context.get_ciphers()}
+older, cipher = spoken_with("tls-1-2", max_version="tls1_2",
+                            disabled_cipher_suites=[])
+still_older, other = spoken_with(
+    "tls-1-2-without-a-cipher", max_version="tls1_2",
+    disabled_cipher_suites=[numbers[cipher]] if cipher in numbers else [])
+newer, _ = spoken_with("tls-1-3", min_version="tls1_3",
+                       disabled_cipher_suites=[])
+tls = (older == still_older == "TLSv1.2" and other != cipher and
+       newer == "TLSv1.3")
+
 print("kept: %s, taken away: %s" % (kept, taken), flush=True)
-print("measured: %d %d %d %d %d %d %d" % (
+print("tls: %s" % spoken, flush=True)
+print("measured: %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
-    asked, accepted, refused, kept and taken, final, again), flush=True)
+    asked, accepted, refused, kept and taken, final, again, tls), flush=True)
 server.shutdown()
 PY
 
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (ready asked accepted refused left final again)"
+echo "  (ready asked accepted refused left final again tls)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-certificates-guard.sh`
 # runs this block directly. MEASURED is "<ready> <asked> <accepted> <refused>
-# <left> <final> <again>".
+# <left> <final> <again> <tls>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1 1")
+"1 1 1 1 1 1 1 1")
   PASSED="the engine asked the app about the site's certificate, and the page \
 loaded or not as the app said; without the app's word, the engine's own \
 result stood, and each certificate error asked the app, \
-whose refusal the user can't pass"
+whose refusal the user can't pass; and its pages used only the TLS it left \
+them"
   ;;
 "0 "*)
   FAILURE="the Electron socket did not take the app's hello -- \
@@ -358,10 +384,16 @@ engine or took its check away (the app's log says which)"
 WebViewGuest::ReportPageFailure must offer no way past an Electron page's \
 certificate, and ProceedPastWarning must take none it didn't offer"
   ;;
-"1 1 1 1 1 1 0")
+"1 1 1 1 1 1 0 "*)
   FAILURE="A CERTIFICATE THE APP LET THROUGH ONCE WAS LET THROUGH AGAIN \
 WITHOUT ASKING, or never loaded: SSLManager must not remember it for an \
 Electron page (DomicileRemembersAllowedCertificates, patch 0434)"
+  ;;
+"1 1 1 1 1 1 1 0")
+  FAILURE="A PAGE USED TLS THE APP TURNED OFF, or never loaded (the app's log \
+has each page's version and cipher): FrontElectronProxy must put \
+ElectronSslConfig in front of the engine's settings as the network starts, and \
+set_ssl_config must reach it (UseElectronSslConfig)"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"

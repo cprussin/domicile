@@ -22,12 +22,15 @@ const failing = (cause: Error, resolved = "DIRECT") => {
     },
   };
   const checked: string[] = [];
+  const narrowed: unknown[] = [];
   return {
     checked,
+    narrowed,
     networks: createSessionNetworks(
       network,
       () => Promise.resolve(resolved),
       (partition) => checked.push(partition),
+      (partition, config) => narrowed.push([partition, config]),
     ),
     ways,
   };
@@ -50,7 +53,34 @@ it("asks for the session whose app checks certificates, and no other", async () 
 
   const response = await networks("").fetch("https://localhost/");
   expect(await response.text()).toBe("asked");
-  expect(ways).toEqual([{ ask: networks("").checks.ask, proxy: undefined }]);
+  expect(ways).toEqual([
+    { ask: networks("").checks.ask, proxy: undefined, tls: undefined },
+  ]);
+  await expect(
+    networks("persist:b").fetch("https://localhost/"),
+  ).rejects.toThrow("net::ERR_CERT_AUTHORITY_INVALID");
+});
+
+it("narrows the TLS of one session's requests, and tells the engine", async () => {
+  const { narrowed, networks, ways } = failing(selfSigned);
+
+  networks("").setSSLConfig({
+    disabledCipherSuites: [0xc0_2f, 0x13_01],
+    maxVersion: "tls1.2",
+  });
+  await networks("").fetch("https://localhost/");
+  networks("").setSSLConfig({ minVersion: "tls1.3" });
+  await networks("").fetch("https://localhost/");
+
+  expect(narrowed).toEqual([
+    ["", { disabled_cipher_suites: [0xc0_2f, 0x13_01], max_version: "tls1_2" }],
+    ["", { disabled_cipher_suites: [], min_version: "tls1_3" }],
+  ]);
+  // TLS 1.3's ciphers have no name here: none can be turned off.
+  expect(ways.map(({ tls }) => tls)).toEqual([
+    { ciphers: ":!ECDHE-RSA-AES128-GCM-SHA256", maxVersion: "TLSv1.2" },
+    { ciphers: "", minVersion: "TLSv1.3" },
+  ]);
   await expect(
     networks("persist:b").fetch("https://localhost/"),
   ).rejects.toThrow("net::ERR_CERT_AUTHORITY_INVALID");
@@ -97,6 +127,7 @@ describe("a session with a proxy", () => {
         );
       },
       refused,
+      () => undefined,
     );
     return { asked, networks, proxies };
   };

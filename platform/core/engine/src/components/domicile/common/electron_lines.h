@@ -1811,6 +1811,28 @@ struct RequestCertificateCheckHandler {
                          const RequestCertificateCheckHandler&) = default;
 };
 
+// A version of TLS the engine has.
+enum class TlsVersion {
+  kTls12,
+  kTls13,
+};
+
+// The TLS the session's connections may use, in place of what the app said
+// before: setSSLConfig. What it leaves out is the engine's own.
+struct RequestSetSslConfig {
+  // The cipher suites never used, by their TLS numbers, 0 to 65535.
+  std::vector<int32_t> disabled_cipher_suites;
+  // The newest version used.
+  std::optional<TlsVersion> max_version;
+  // The oldest version used.
+  std::optional<TlsVersion> min_version;
+  // The session, by its Electron partition: "" for the app's own.
+  std::string session;
+
+  friend bool operator==(const RequestSetSslConfig&,
+                         const RequestSetSslConfig&) = default;
+};
+
 // The app's answer to a certificate_check.
 struct RequestCertificateCheckAnswer {
   // Its ask, from 1, which its answer names.
@@ -2004,6 +2026,7 @@ using Request = std::variant<
     RequestLoginAnswer,
     RequestCertificateAnswer,
     RequestCertificateCheckHandler,
+    RequestSetSslConfig,
     RequestCertificateCheckAnswer,
     RequestDisplayMediaHandler,
     RequestDisplayMediaAnswer,
@@ -2034,6 +2057,7 @@ std::string_view NameOf(ImageAnimationPolicy value);
 std::string_view NameOf(MouseButton value);
 std::string_view NameOf(InputType value);
 std::string_view NameOf(LoginAction value);
+std::string_view NameOf(TlsVersion value);
 std::string_view NameOf(RequestDisplayMediaAnswerShare value);
 std::string_view NameOf(UsbProtectedClass value);
 
@@ -2244,6 +2268,9 @@ inline constexpr std::string_view kTypeOf<RequestCertificateAnswer> =
 template <>
 inline constexpr std::string_view kTypeOf<RequestCertificateCheckHandler> =
     "certificate_check_handler";
+template <>
+inline constexpr std::string_view kTypeOf<RequestSetSslConfig> =
+    "set_ssl_config";
 template <>
 inline constexpr std::string_view kTypeOf<RequestCertificateCheckAnswer> =
     "certificate_check_answer";

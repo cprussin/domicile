@@ -251,6 +251,9 @@ export const prepareApp = async (
           type: "certificate_check_handler",
         });
       },
+      (session, config) => {
+        engine.send({ ...config, session, type: "set_ssl_config" });
+      },
     );
     const protocols = createProtocols(engine.send, networkFor, warn);
     engine.events.on("protocol", (request) => {

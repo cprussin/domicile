@@ -15,8 +15,9 @@ class StoragePartitionConfig;
 
 namespace domicile {
 
-// Has the app's session.setProxy decide the proxy of `config`'s network, about
-// to start in `context` with `params`, when it is an Electron app's storage.
+// Has the app's session.setProxy decide the proxy of `config`'s network, and
+// its setSSLConfig the TLS, when it is an Electron app's storage. The network is
+// about to start in `context` with `params`.
 // ChromeContentBrowserClient's DomicileWillStartNetwork (patch 0433).
 void FrontElectronProxy(content::BrowserContext& context,
                         const content::StoragePartitionConfig& config,
@@ -26,6 +27,9 @@ void FrontElectronProxy(content::BrowserContext& context,
 // the one it has now. `done` runs once it does.
 void UseElectronProxy(const WebViewPartition& partition,
                       base::OnceClosure done);
+
+// The same of the TLS an app left `partition`.
+void UseElectronSslConfig(const WebViewPartition& partition);
 
 }  // namespace domicile
 
