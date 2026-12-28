@@ -48,6 +48,9 @@ pub enum Failure {
     /// OpenAI, or the model's provider, answered with an error.
     #[error("{0}")]
     Refused(String),
+    /// The conversation is more than the model takes.
+    #[error("{0}")]
+    TooLong(String),
     /// The desk's tools can't be used.
     #[error("the desk can't be used: {0}")]
     Desk(String),

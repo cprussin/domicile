@@ -93,7 +93,8 @@ and the company it picks.
   would be a page speaking in the user's place.
 - What each tool answers: the text of windows it reads, pictures it takes, and
   the output of programs it runs. All of it is sent again with each step until
-  the conversation is cleared, older pictures aside.
+  the conversation is cleared, older pictures aside. In a long one, the oldest
+  steps' answers and long texts are left out.
 - On a call, OpenAI also gets the microphone's sound, the last 20 things said
   before it, and what came of each turn, whoever's model did it.
 - OpenAI stores none of it as an API response (`store: false`). The plan's or

@@ -333,6 +333,27 @@ fn headers(payer: Payer, secret: &str) -> Vec<(&'static str, String)> {
     }
 }
 
+/// What a provider's error says when the conversation is more than its model
+/// takes, for those with no code for it.
+const TOO_LONG: [&str; 4] = [
+    // Claude
+    "prompt is too long",
+    // Gemini
+    "exceeds the maximum number of tokens",
+    // OpenRouter, for the providers it picks
+    "maximum context length",
+    "exceeds the context window",
+];
+
+/// Whether `error`, with `status`, is about how long the conversation is.
+fn is_too_long(status: u16, error: &Value) -> bool {
+    status == 413
+        || error["code"] == "context_length_exceeded"
+        || error["message"]
+            .as_str()
+            .is_some_and(|message| TOO_LONG.iter().any(|says| message.contains(says)))
+}
+
 /// What `payer`'s `error`, with `status`, means.
 fn refused(payer: Payer, status: u16, error: &Value) -> Failure {
     let why = || {
@@ -340,12 +361,16 @@ fn refused(payer: Payer, status: u16, error: &Value) -> Failure {
             .as_str()
             .map_or_else(|| format!("HTTP {status}"), str::to_string)
     };
+    let refused = |why| match is_too_long(status, error) {
+        true => Failure::TooLong(why),
+        false => Failure::Refused(why),
+    };
     match payer {
         Payer::Plan if status == 401 => Failure::SignedOut,
         Payer::Plan if error["code"] == "subscription_sharing_usage_limit_exceeded" => {
             Failure::LimitReached
         }
-        Payer::Plan => Failure::Refused(format!("OpenAI: {}", why())),
+        Payer::Plan => refused(format!("OpenAI: {}", why())),
         Payer::Key(provider) => {
             // Google answers a bad key as a bad request.
             let bad_key = status == 401
@@ -356,7 +381,7 @@ fn refused(payer: Payer, status: u16, error: &Value) -> Failure {
                     .any(|detail| detail["reason"] == "API_KEY_INVALID");
             match bad_key {
                 true => Failure::Key(format!("{} refused your API key", provider.name())),
-                false => Failure::Refused(format!("{}: {}", provider.name(), why())),
+                false => refused(format!("{}: {}", provider.name(), why())),
             }
         }
     }

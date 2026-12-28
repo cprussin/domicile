@@ -124,7 +124,7 @@ impl From<&Failure> for Shown {
                 Failure::Key(_) => Kind::Key,
                 Failure::LimitReached => Kind::LimitReached,
                 Failure::Unreachable(_) => Kind::Unreachable,
-                Failure::Refused(_) => Kind::Refused,
+                Failure::Refused(_) | Failure::TooLong(_) => Kind::Refused,
                 Failure::Desk(_) => Kind::Desk,
                 Failure::Keyring(_) => Kind::Keyring,
                 Failure::Sound(_) => Kind::Sound,

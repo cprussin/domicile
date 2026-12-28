@@ -517,3 +517,51 @@ fn a_stopped_model_is_hung_up_on_whatever_it_is_writing() {
         .recv_timeout(Duration::from_secs(10))
         .expect("nobody reads on");
 }
+
+#[test]
+fn a_conversation_too_long_for_a_model_is_told_apart() {
+    let openai = OpenAi::started();
+    let keys = [
+        ("openai", "o"),
+        ("claude", "k"),
+        ("gemini", "g"),
+        ("openrouter", "or"),
+    ];
+    let models = models(&openai, Pocket::with_keys(&keys));
+    let failed = |model| thinks(&models, Some(model), &[user("Hi")]).0.unwrap_err();
+    for (model, status, error) in [
+        (
+            "openai",
+            400,
+            json!({"code": "context_length_exceeded", "message": "Too much."}),
+        ),
+        (
+            "claude",
+            400,
+            json!({"message": "prompt is too long: 208310 tokens > 200000 maximum"}),
+        ),
+        ("claude", 413, json!({"message": "Request too large"})),
+        (
+            "gemini",
+            400,
+            json!({"message": "The input token count (1200000) exceeds the maximum number of tokens allowed (1048576)."}),
+        ),
+        (
+            "openrouter",
+            400,
+            json!({"message": "This endpoint's maximum context length is 131072 tokens. However, you requested about 200000 tokens"}),
+        ),
+    ] {
+        openai.answers(status, json!({ "error": error }));
+        let why = failed(model);
+        assert!(matches!(why, Failure::TooLong(_)), "{model}: {why:?}");
+    }
+    // It can say so once it began to answer, too.
+    let failure = json!({"type": "response.failed", "response": {
+        "error": {"code": "context_length_exceeded", "message": "Too much."},
+    }});
+    openai.answers(200, stream(&[failure]));
+    assert!(matches!(failed("openai"), Failure::TooLong(_)));
+    openai.answers(400, json!({"error": {"message": "no such model"}}));
+    assert!(matches!(failed("claude"), Failure::Refused(_)));
+}

@@ -867,3 +867,43 @@ fn a_user_who_leaves_the_keyring_locked_is_asked_once() {
     assert_eq!(failure.kind, state::Kind::Keyring);
     assert_eq!(asked.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn a_conversation_too_long_for_the_model_is_cut_and_asked_again() {
+    let openai = OpenAi::started();
+    let tools = Tools::default();
+    let (talk, _) = talk(&openai, &tools);
+    let text = |at: usize| format!("{at}{}", "x".repeat(5000));
+    for at in 0..5 {
+        let arguments = json!({"window": "w1", "text": text(at)});
+        openai.thinks(&[calls(&at.to_string(), "browser_type", arguments)]);
+    }
+    let too_long = json!({"error": {"code": "context_length_exceeded", "message": "Too much."}});
+    openai.answers(400, &too_long);
+    openai.thinks(&[says("Done.")]);
+    talk.ask(request("Write it"));
+    idle(&talk);
+    assert_eq!(talk.state().failure, None);
+    let arguments: Vec<Value> = openai.asked()[6].json()["input"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["type"] == "function_call")
+        .map(|call| serde_json::from_str(call["arguments"].as_str().unwrap()).unwrap())
+        .collect();
+    let cut = json!({"window": "w1", "text": "[Left out: too long ago]"});
+    let whole = |at| json!({"window": "w1", "text": text(at)});
+    assert_eq!(
+        arguments,
+        [cut.clone(), cut.clone(), cut, whole(3), whole(4)]
+    );
+
+    // Still too long, it says so.
+    openai.answers(400, &too_long);
+    openai.answers(400, &too_long);
+    talk.ask(request("Go on"));
+    idle(&talk);
+    let failure = talk.state().failure.expect("a failure");
+    assert_eq!(failure.kind, state::Kind::Refused);
+    assert_eq!(openai.asked().len(), 9);
+}

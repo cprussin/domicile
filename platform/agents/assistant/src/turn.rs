@@ -51,11 +51,21 @@ const LONGEST_TURN: usize = 100;
 /// costly, and an old one no longer shows the desk.
 const PICTURES_KEPT: usize = 2;
 
-/// The most tokens a question may take before old tool answers are left out.
+/// The most tokens a question may take before old tool calls and answers are
+/// cut.
 const LONGEST: u64 = 150_000;
 
-/// How many of the newest tool answers always stay.
+/// How many of the newest tool answers stay then, with their calls.
 const ANSWERS_KEPT: usize = 8;
+
+/// How many stay once the model refused the conversation as too long.
+const ANSWERS_KEPT_AT_LEAST: usize = 2;
+
+/// The longest text an old call keeps, in bytes.
+const LONGEST_OLD_TEXT: usize = 500;
+
+/// What stands for what was cut.
+const LEFT_OUT: &str = "[Left out: too long ago]";
 
 /// What the user asked, and what they allow.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -158,9 +168,11 @@ fn rounds<W: Works>(
     let mut wrote = Wrote::default();
     // Whether an answer stands that the next words must not run into.
     let mut answered = false;
+    // Whether the question was cut, as the model refused it as too long.
+    let mut cut = false;
     for _ in 0..LONGEST_TURN {
         let mut spoke = false;
-        let thought = thinks.think(
+        let thought = match thinks.think(
             &Question {
                 role: Role::Works,
                 model: request.model.as_deref(),
@@ -176,7 +188,15 @@ fn rounds<W: Works>(
                 person.hears(words);
                 !person.stopped()
             },
-        )?;
+        ) {
+            Err(Failure::TooLong(_)) if !cut => {
+                conversation.shorten(ANSWERS_KEPT_AT_LEAST);
+                cut = true;
+                continue;
+            }
+            thought => thought?,
+        };
+        cut = false;
         if person.stopped() {
             return Ok(());
         }
@@ -212,7 +232,10 @@ fn rounds<W: Works>(
             let withheld = [request.withheld, next.withheld].concat();
             request = Request { withheld, ..next };
         }
-        conversation.shorten(thought.asked);
+        conversation.shorten(match thought.asked > LONGEST {
+            true => ANSWERS_KEPT,
+            false => usize::MAX,
+        });
     }
     let pauses = format!("I stopped after {LONGEST_TURN} steps. Tell me to go on if I should.");
     person.hears(&pauses);
@@ -699,18 +722,21 @@ impl Conversation {
         self.items.extend(cut_short);
     }
 
-    /// Leaves out old pictures, and old tool answers once a question took
-    /// more than [`LONGEST`] tokens.
-    fn shorten(&mut self, took: u64) {
+    /// Leaves out old pictures, and what tools answered before the newest
+    /// `kept` answers, with the long texts of the calls they answer.
+    fn shorten(&mut self, kept: usize) {
         let mut pictures = 0;
         let mut answers = 0;
         for item in self.items.iter_mut().rev() {
+            if item["type"] == "function_call" && answers > kept {
+                cut_call(item);
+            }
             if item["type"] != "function_call_output" {
                 continue;
             }
             answers += 1;
-            if took > LONGEST && answers > ANSWERS_KEPT {
-                item["output"] = "[Left out: too long ago]".into();
+            if answers > kept {
+                item["output"] = LEFT_OUT.into();
                 continue;
             }
             for part in item["output"].as_array_mut().into_iter().flatten() {
@@ -725,10 +751,95 @@ impl Conversation {
     }
 }
 
+/// Cuts the long texts in `call`'s arguments, which stay JSON of the same shape.
+fn cut_call(call: &mut Value) {
+    let arguments = call["arguments"].as_str().unwrap_or_default();
+    let Ok(mut arguments) = serde_json::from_str(arguments) else {
+        return;
+    };
+    if cut_texts(&mut arguments) {
+        call["arguments"] = arguments.to_string().into();
+        // Gemini signs a call as it wrote it.
+        if let Some(fields) = call.as_object_mut() {
+            fields.remove("signature");
+        }
+    }
+}
+
+/// Cuts each long text in `value`, answering whether there was one.
+fn cut_texts(value: &mut Value) -> bool {
+    match value {
+        Value::String(text) if text.len() > LONGEST_OLD_TEXT => {
+            *value = LEFT_OUT.into();
+            true
+        }
+        // Counted, as each is cut and not only the first.
+        Value::Array(parts) => parts.iter_mut().map(cut_texts).filter(|cut| *cut).count() > 0,
+        Value::Object(fields) => {
+            fields
+                .values_mut()
+                .map(cut_texts)
+                .filter(|cut| *cut)
+                .count()
+                > 0
+        }
+        _ => false,
+    }
+}
+
 fn message(role: &str, text: &str) -> Value {
     json!({
         "type": "message",
         "role": role,
         "content": [{"type": "input_text", "text": text}],
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A call and its answer, `ago` calls from the last.
+    fn call(ago: usize, arguments: &str) -> [Value; 2] {
+        let call = json!({
+            "type": "function_call",
+            "call_id": ago,
+            "name": "change_desktop",
+            "arguments": arguments,
+            "signature": "s",
+        });
+        let answer = output(&call, "Done.".into());
+        [call, answer]
+    }
+
+    #[test]
+    fn an_old_call_keeps_the_shape_of_its_arguments() {
+        let long = "é".repeat(600);
+        let edits = json!({"desktop": "tide", "edits": [{"file": "src/a.ts", "to": long}]});
+        let short = r#"{ "desktop": "tide" }"#;
+        let mut conversation = Conversation {
+            items: [
+                call(2, &edits.to_string()),
+                call(1, short),
+                call(0, &edits.to_string()),
+            ]
+            .concat(),
+            ..Conversation::default()
+        };
+        conversation.shorten(1);
+        let [old, _, small, _, new, _] = conversation.items.as_slice() else {
+            panic!("no item goes");
+        };
+        let arguments: Value = serde_json::from_str(old["arguments"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            arguments,
+            json!({"desktop": "tide", "edits": [{"file": "src/a.ts", "to": "[Left out: too long ago]"}]})
+        );
+        // It was for the words that are gone.
+        assert_eq!(old.get("signature"), None);
+        // One with nothing to cut stays as its model wrote it.
+        assert_eq!(small["arguments"], short);
+        assert_eq!(small["signature"], "s");
+        assert_eq!(new["arguments"], edits.to_string());
+    }
 }
