@@ -314,6 +314,27 @@ impl Compositor {
         self.child.id()
     }
 
+    /// Whether the compositor has the graphics driver's front end loaded.
+    pub fn loaded_the_driver(&self) -> bool {
+        std::fs::read_to_string(format!("/proc/{}/maps", self.pid()))
+            .expect("the compositor runs")
+            .contains("libEGL")
+    }
+
+    /// Wait until the compositor loads the graphics driver.
+    #[track_caller]
+    pub fn wait_for_the_driver(&self) {
+        let until = Instant::now() + PATIENCE;
+        while !self.loaded_the_driver() {
+            assert!(
+                Instant::now() < until,
+                "nothing reached the graphics driver:\n{}",
+                self.complaint()
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     /// Stop the process while `queue` runs, so it finds everything `queue`
     /// sent at once.
     pub fn paused(&self, queue: impl FnOnce()) {

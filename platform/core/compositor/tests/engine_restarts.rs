@@ -1,7 +1,8 @@
 //! Windows drawn in shared memory, as the engine restarts under them.
 //!
 //! The engine is a fake that takes a window in memory only while it composites
-//! in memory. The compositor has no EGL or libgbm, so it cannot copy one to the GPU.
+//! in memory. Unless a test says otherwise, the compositor has no EGL or libgbm,
+//! so it cannot copy one to the GPU.
 
 mod engine;
 mod raw;
@@ -30,7 +31,10 @@ struct Desk {
 
 impl Desk {
     fn up() -> (Desk, Joined) {
-        let engine = FakeEngine::built();
+        Desk::up_on(FakeEngine::built())
+    }
+
+    fn up_on(engine: FakeEngine) -> (Desk, Joined) {
         let compositor = Compositor::started_on_an_engine(
             ONE_DISPLAY,
             &engine.socket(),
@@ -103,6 +107,21 @@ fn a_refused_frame_shows_once_the_engine_takes_it() {
     assert_eq!(run.hears(), format!("shown 1 {CROP} at the newest box"));
     desk.client.roundtrip();
     assert_eq!(desk.client.heard("buffer released"), 1);
+}
+
+/// The compositor may never have drawn on the GPU when it has a kept frame to
+/// copy there.
+#[test]
+fn a_refused_frame_opens_the_gpu_it_is_copied_to() {
+    let (desk, run) = Desk::up_on(FakeEngine::beside_the_graphics());
+    assert!(
+        !desk.compositor.loaded_the_driver(),
+        "nothing has been drawn on the GPU yet"
+    );
+
+    let _run = desk.restart_onto_the_gpu(run, 1);
+
+    desk.compositor.wait_for_the_driver();
 }
 
 /// A frame its client drew after the refusal shows, not the refused one.

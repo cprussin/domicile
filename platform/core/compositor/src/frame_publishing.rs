@@ -647,8 +647,12 @@ impl DomicileCompositor {
             });
         }
         let shape = frame.shape();
+        self.need_the_gpu();
         let graphics = self.graphics.as_mut().ok_or(ShmRefused::NoRenderer)?;
         let gpu = graphics.gpu().ok_or(ShmRefused::NoRenderer)?;
+        let Some(Upload::Memory(frame)) = self.uploads.get(kept.id) else {
+            unreachable!("a kept frame is in memory")
+        };
         let texture = frame.import(&mut gpu.renderer).map_err(CopyError::from)?;
         self.draw_on_the_gpu(app_id, shape, None, |_| Ok(texture))
     }

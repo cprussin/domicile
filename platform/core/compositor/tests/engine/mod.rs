@@ -28,7 +28,22 @@ pub struct Joined {
 }
 
 impl FakeEngine {
+    /// An engine whose compositor cannot copy a window to the GPU, whatever
+    /// this machine has.
     pub fn built() -> FakeEngine {
+        let engine = FakeEngine::beside_the_graphics();
+        // It has none of libgbm's functions, and Mesa's EGL loads libgbm too.
+        let directory = engine.directory.path();
+        std::os::unix::fs::symlink(
+            directory.join("libdomicile_engine.so"),
+            directory.join("libgbm.so.1"),
+        )
+        .expect("a libgbm of no use");
+        engine
+    }
+
+    /// An engine whose compositor has this machine's graphics.
+    pub fn beside_the_graphics() -> FakeEngine {
         let directory = tempfile::tempdir().expect("a directory for the engine");
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
         let library = directory.path().join("libdomicile_engine.so");
@@ -49,11 +64,6 @@ impl FakeEngine {
             .status()
             .expect("a C compiler, which rustc links with too");
         assert!(built.success(), "the fake engine does not compile");
-        // It has none of libgbm's functions, and Mesa's EGL loads libgbm too, so
-        // the compositor cannot copy a window to the GPU whatever this machine
-        // has.
-        std::os::unix::fs::symlink(&library, directory.path().join("libgbm.so.1"))
-            .expect("a libgbm of no use");
         let listener =
             UnixListener::bind(directory.path().join("engine.sock")).expect("the engine's socket");
         FakeEngine {
