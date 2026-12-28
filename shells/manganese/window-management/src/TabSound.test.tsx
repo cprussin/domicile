@@ -82,6 +82,17 @@ describe("TabSound", () => {
     ]);
   });
 
+  it("unmutes a group's site beside a page with none that plays", async () => {
+    const site = page("1", SITE);
+    site.sounds({ playingSound: true, soundMuted: true });
+    page("2", {}).sounds({ playingSound: true });
+    render(<TabSound windows={["1", "2"].map(browserWindowId)} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Unmute site" }));
+
+    expect(site.view.soundMuted).toBe(false);
+  });
+
   it("shows nothing for a window that is no page", () => {
     const { sounds, view } = page("1", SITE);
     sounds({ playingSound: true });

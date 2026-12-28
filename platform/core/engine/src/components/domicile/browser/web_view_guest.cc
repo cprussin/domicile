@@ -4802,7 +4802,8 @@ void WebViewGuest::ApplySiteMuted() {
               ->GetSettingsMap(guest_contents_->GetBrowserContext())
               ->GetContentSetting(site, site, ContentSettingsType::SOUND) ==
           CONTENT_SETTING_BLOCK;
-  if (muted == muted_for_site_) {
+  // One already muted was by an extension, whose mute outlasts the site's.
+  if (muted == muted_for_site_ || (muted && guest_contents_->IsAudioMuted())) {
     return;
   }
   muted_for_site_ = muted;

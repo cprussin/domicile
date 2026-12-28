@@ -21,7 +21,9 @@ type Props = {
 export const TabSound = ({ windows }: Props) => {
   const pages = useSounds(windows);
   const sites = pages.filter(hasSite);
-  const muted = pages.length > 0 && pages.every((page) => page.soundMuted);
+  // A page a press can't mute doesn't keep the rest from being heard again.
+  const pressed = sites.length === 0 ? pages : sites;
+  const muted = pressed.every((page) => page.soundMuted);
   const Glyph = muted ? SpeakerXIcon : SpeakerHighIcon;
 
   if (pages.length === 0) {
