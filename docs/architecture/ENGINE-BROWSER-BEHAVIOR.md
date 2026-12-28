@@ -86,8 +86,13 @@ Patch `0110`:
 - A middle click and an extension's window open at the address with no
   opener (`ReportNewWindow`).
 - What a new window's page asks before a `<webview>` shows it waits for one
-  (`AskOnceShown`): a download, a link for an application, a sign-in, a
-  permission.
+  (`AskOnceShown`): a file, a link for an application, a sign-in, a permission,
+  a dialog, any other prompt. Then the shell is asked, or Domicile's own screen.
+  A navigation doesn't wait, nor does a screen share, which the desktop's picker
+  asks about.
+- A window that closes undrawn answers no. An Electron app's page and an
+  extension's sign-in never wait: their windows can stay hidden until they have
+  loaded.
 - A window whose address loads no page, a download or a link for an
   application, closes once that is answered (`CloseIfNothingLoaded`).
 - A window at an address a page, an extension, a service worker or a sign-in
@@ -336,6 +341,7 @@ The engine leaves out Chrome's own UI, which the shell replaces.
 - `guard-webview-permissions.sh`: permission requests and site settings.
 - `guard-webview-device-request.sh`: device requests.
 - `guard-webview-dialog.sh` and `guard-webview-beforeunload.sh`: dialogs.
+- `guard-first-question.sh`: what a page asks before its window is shown.
 - `guard-webview-partition.sh`: partitions.
 - `guard-webview-will-navigate.sh`: will-navigate.
 - `guard-webview-external-app.sh`: links for applications.

@@ -896,10 +896,15 @@ class DeskWindows final : public base::SupportsUserData::Data,
     CHECK(shell);
     // Taken now, so an unshown window content drops leaves a gap. Ids are
     // still never reused.
-    return WebViewGuest::MakeOpenedWindow(
+    std::unique_ptr<content::WebContents> page = WebViewGuest::MakeOpenedWindow(
         *shell, base::NumberToString(next_id_++), params,
         base::BindRepeating(electron ? &AttachElectronTabHelpers
                                      : &AttachTabHelpers));
+    // As in WebViewGuest::ReportToApp, which comes once its app allows it.
+    if (electron) {
+      WebViewGuest::FromWebContents(page.get())->StopWaitingToBeShown();
+    }
+    return page;
   }
 
   // Lists a window MakeOpened made, at the `size` its page asked for.
@@ -924,10 +929,13 @@ class DeskWindows final : public base::SupportsUserData::Data,
       LOG(WARNING) << "domicile: no shell to show an extension's sign-in.";
       return nullptr;
     }
-    return WebViewGuest::MakeOpenedWindow(
+    std::unique_ptr<content::WebContents> page = WebViewGuest::MakeOpenedWindow(
         *shell, base::NumberToString(next_id_++),
         content::WebContents::CreateParams(&context),
         base::BindRepeating(&AttachHeldPageHelpers));
+    // It shows only once it has loaded, which a question could hold up.
+    WebViewGuest::FromWebContents(page.get())->StopWaitingToBeShown();
+    return page;
   }
   void ShowSignIn(std::unique_ptr<content::WebContents> page,
                   const GURL& url,
@@ -1027,8 +1035,11 @@ class DeskWindows final : public base::SupportsUserData::Data,
     // each.
     MessageBoxes boxes = std::move(found->message_boxes);
     std::optional<ShownPopup> popup = std::move(found->popup_menu);
-    ReapIn(kLinger, std::move(found->guest));
+    std::unique_ptr<WebViewGuest> guest = std::move(found->guest);
+    // Off the list first: what its page asked is canceled in ReapIn, which can
+    // end a navigation and report the list.
     windows_.erase(found);
+    ReapIn(kLinger, std::move(guest));
     // Its views stay open, unlisted, as an Electron app's WebContentsViews
     // outlive the window that held them until the app closes them.
     for (Window& window : windows_) {

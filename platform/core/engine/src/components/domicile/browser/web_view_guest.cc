@@ -1372,6 +1372,11 @@ void WebViewGuest::AskOnceShown(base::OnceClosure ask) {
   }
 }
 
+void WebViewGuest::StopWaitingToBeShown() {
+  // Taken first: each answers as it is dropped, and the page may ask again.
+  const auto dropped = std::exchange(asked_before_shown_, std::nullopt);
+}
+
 bool WebViewGuest::IsAttached() const {
   return attaching_ || guest_contents_->GetOuterWebContents() != nullptr;
 }
@@ -1637,6 +1642,7 @@ void WebViewGuest::DownloadAnswered() {
 
 void WebViewGuest::LeftItsWindow() {
   left_its_window_ = true;
+  StopWaitingToBeShown();
 }
 
 int WebViewGuest::ChooseFiles(
@@ -1752,9 +1758,7 @@ base::expected<void, std::string> WebViewGuest::AnswerDialogForAgent(
             << " browser window " << window_id_ << "'s dialog.";
   // The shell's goes first: the page may open its next one as it is answered.
   // Only its own: another page of the window may have one up.
-  if (turns_.Withdraw(WebViewQuestion::kDialog, asker_)) {
-    client_->DialogWithdrawn();
-  }
+  WithdrawDialog();
   dialogs_.Answer(accepted, user_input);
   return base::ok();
 }
@@ -1773,34 +1777,16 @@ void WebViewGuest::AskForFiles(const url::Origin& origin,
   // A sandboxed frame's origin is opaque: named for the site it came from.
   const url::SchemeHostPort& site = origin.GetTupleOrPrecursorTupleIfOpaque();
   ++last_files_;
-  // Takes back the last one, which is canceled, as a shell's picker does.
-  own_screen_files_.RunAndReset();
-  if (!agent_drove_last_ && !may_.Run(wire::Permission::kFiles)) {
-    LOG(INFO) << "domicile: the shell may not read the user's files; asking "
-                 "for the page's on Domicile's own screen.";
-    own_screen_files_ = AskOwnScreenForFilesSlot().Run(
-        site.GetURL(), mode, accept,
-        suggested_name, folder,
-        base::BindOnce(&FilesTheUserPicked, mode, std::move(once)));
-    return;
-  }
   if (!agent_drove_last_) {
     // Unretained, here and below: this owns what AskOnceShown holds.
-    AskOnceShown(base::BindOnce(
-        [](WebViewGuest* guest, const GURL& origin,
-           mojom::WebViewFileChooserMode mode,
-           const std::vector<std::string>& accept,
-           const std::string& suggested_name, const std::string& folder,
-           FilesAnswered answered) {
-          guest->client_->FileChooserRequested(
-              origin, mode, accept, suggested_name,
-              base::GetHomeDir().AsUTF8Unsafe(), folder, std::move(answered));
-        },
-        base::Unretained(this), site.GetURL(), mode, std::move(accept),
-        std::move(suggested_name), std::move(folder),
-        base::BindOnce(&FilesTheShellMayName, may_, std::move(once))));
+    AskOnceShown(base::BindOnce(&WebViewGuest::AskUserForFiles,
+                                base::Unretained(this), site.GetURL(), mode,
+                                std::move(accept), std::move(suggested_name),
+                                std::move(folder), std::move(once)));
     return;
   }
+  // Takes back the last one, which is canceled, as a shell's picker does.
+  own_screen_files_.RunAndReset();
   // Logged before holding; the agent file chooser guard greps for it.
   LOG(INFO) << "domicile: an agent's input in browser window " << window_id_
             << " asked for a file; holding it for the agent, not the shell.";
@@ -1818,6 +1804,27 @@ void WebViewGuest::AskForFiles(const url::Origin& origin,
   if (replaced) {
     std::move(replaced).Run(std::nullopt);
   }
+}
+
+void WebViewGuest::AskUserForFiles(const GURL& origin,
+                                   mojom::WebViewFileChooserMode mode,
+                                   const std::vector<std::string>& accept,
+                                   const std::string& suggested_name,
+                                   const std::string& folder,
+                                   FilesAnswered answered) {
+  // As in AskForFiles.
+  own_screen_files_.RunAndReset();
+  if (!may_.Run(wire::Permission::kFiles)) {
+    LOG(INFO) << "domicile: the shell may not read the user's files; asking "
+                 "for the page's on Domicile's own screen.";
+    own_screen_files_ = AskOwnScreenForFilesSlot().Run(
+        origin, mode, accept, suggested_name, folder,
+        base::BindOnce(&FilesTheUserPicked, mode, std::move(answered)));
+    return;
+  }
+  client_->FileChooserRequested(
+      origin, mode, accept, suggested_name, base::GetHomeDir().AsUTF8Unsafe(),
+      folder, base::BindOnce(&FilesTheShellMayName, may_, std::move(answered)));
 }
 
 void WebViewGuest::AskInTurn(WebViewQuestion question,
@@ -1977,23 +1984,31 @@ void WebViewGuest::AskToOpenExternalApp(
   // Wrapped, as in AskPermission: unanswered opens nothing.
   ExternalAppAnswered once = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
       std::move(answered), false, false);
-  const GURL site = origin.has_value() ? origin->GetURL() : GURL();
-  // Takes back the last one, as the element does.
-  own_screen_link_.RunAndReset();
   link_asked_on_ =
       guest_contents_->GetPrimaryMainFrame()->GetLastCommittedOrigin();
+  AskOnceShown(base::BindOnce(&WebViewGuest::AskUserToOpenLink,
+                              base::Unretained(this), url,
+                              origin.has_value() ? origin->GetURL() : GURL(),
+                              may_remember, std::move(once)));
+}
+
+void WebViewGuest::AskUserToOpenLink(const GURL& url,
+                                     const GURL& site,
+                                     bool may_remember,
+                                     ExternalAppAnswered answered) {
+  // Takes back the last one, as the element does.
+  own_screen_link_.RunAndReset();
   if (!may_.Run(wire::Permission::kAppRequests)) {
     LOG(INFO) << "domicile: a <webview>'s page asked to open a "
               << url.GetScheme() << ": link; asking on Domicile's own screen.";
-    own_screen_link_ = AskOwnScreenToOpenLinkSlot().Run(
-        url, site, may_remember, std::move(once));
+    own_screen_link_ = AskOwnScreenToOpenLinkSlot().Run(url, site, may_remember,
+                                                        std::move(answered));
     return;
   }
   // Logged before asking; the external app guard greps for it.
   LOG(INFO) << "domicile: a <webview>'s page asked to open a "
             << url.GetScheme() << ": link; asking the shell.";
-  AskOnceShown(base::BindOnce(
-      &WebViewGuest::AskInTurn, base::Unretained(this),
+  AskInTurn(
       WebViewQuestion::kExternalApp, asker_,
       base::BindOnce(
           [](const GURL& url, const GURL& site, bool may_remember,
@@ -2003,7 +2018,7 @@ void WebViewGuest::AskToOpenExternalApp(
                 url, site, may_remember,
                 std::move(once).Then(std::move(answered)));
           },
-          url, site, may_remember, std::move(once))));
+          url, site, may_remember, std::move(answered)));
 }
 
 void WebViewGuest::CloseIfNothingLoaded() {
@@ -2025,7 +2040,6 @@ int WebViewGuest::AskToSignIn(const GURL& url,
                               bool secure,
                               SignInAnswered answered) {
   const int id = ++last_sign_in_;
-  open_sign_in_ = id;
   // Wrapped, as in AskPermission: unanswered cancels. Bound to a weak
   // pointer, so an answer after the guest is gone still runs `answered`.
   auto once = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
@@ -2045,17 +2059,29 @@ int WebViewGuest::AskToSignIn(const GURL& url,
           },
           weak_factory_.GetWeakPtr(), id, std::move(answered)),
       false, std::string(), std::string());
+  AskOnceShown(base::BindOnce(&WebViewGuest::AskUserToSignIn,
+                              base::Unretained(this), id, url, realm, proxy,
+                              secure, std::move(once)));
+  return id;
+}
+
+void WebViewGuest::AskUserToSignIn(int id,
+                                   const GURL& url,
+                                   const std::string& realm,
+                                   bool proxy,
+                                   bool secure,
+                                   SignedIn answered) {
+  open_sign_in_ = id;
   if (!may_.Run(wire::Permission::kAppRequests)) {
-    AskOwnScreenForSignIn(id, url, realm, proxy, secure, std::move(once));
-    return id;
+    AskOwnScreenForSignIn(id, url, realm, proxy, secure, std::move(answered));
+    return;
   }
   // The user let the shell answer meanwhile.
   std::ignore = std::exchange(own_sign_in_, std::nullopt);
   // Logged before asking; the sign-in guard greps for it.
   LOG(INFO) << "domicile: a <webview>'s " << (proxy ? "proxy" : "site")
             << " asked to sign in; asking the shell.";
-  AskOnceShown(base::BindOnce(
-      &WebViewGuest::AskInTurn, base::Unretained(this),
+  AskInTurn(
       WebViewQuestion::kSignIn, asker_,
       base::BindOnce(
           [](const GURL& url, const std::string& realm, bool proxy, bool secure,
@@ -2064,8 +2090,7 @@ int WebViewGuest::AskToSignIn(const GURL& url,
             element.SignInRequested(url, realm, proxy, secure,
                                     std::move(once).Then(std::move(answered)));
           },
-          url, realm, proxy, secure, std::move(once))));
-  return id;
+          url, realm, proxy, secure, std::move(answered)));
 }
 
 void WebViewGuest::AskOwnScreenForSignIn(int id,
@@ -2123,6 +2148,11 @@ void WebViewGuest::OwnScreenSignedIn(int id,
 }
 
 void WebViewGuest::WithdrawSignIn(int id) {
+  AskOnceShown(base::BindOnce(&WebViewGuest::TakeBackSignIn,
+                              base::Unretained(this), id));
+}
+
+void WebViewGuest::TakeBackSignIn(int id) {
   if (own_sign_in_.has_value() && own_sign_in_->waiting.erase(id) != 0) {
     if (own_sign_in_->waiting.empty()) {
       std::ignore = std::exchange(own_sign_in_, std::nullopt);
@@ -2133,13 +2163,9 @@ void WebViewGuest::WithdrawSignIn(int id) {
     return;
   }
   open_sign_in_ = 0;
-  AskOnceShown(base::BindOnce(
-      [](WebViewGuest* guest) {
-        if (guest->turns_.Withdraw(WebViewQuestion::kSignIn, guest->asker_)) {
-          guest->client_->SignInWithdrawn();
-        }
-      },
-      base::Unretained(this)));
+  if (turns_.Withdraw(WebViewQuestion::kSignIn, asker_)) {
+    client_->SignInWithdrawn();
+  }
 }
 
 int WebViewGuest::AskPrompt(mojom::WebViewPromptPtr prompt,
@@ -2167,13 +2193,22 @@ int WebViewGuest::AskPrompt(mojom::WebViewPromptPtr prompt,
           },
           weak_factory_.GetWeakPtr(), id, std::move(answered)),
       false, 0, std::string());
+  AskOnceShown(base::BindOnce(&WebViewGuest::AskUserPrompt,
+                              base::Unretained(this), id, std::move(prompt),
+                              std::move(once)));
+  return id;
+}
+
+void WebViewGuest::AskUserPrompt(int id,
+                                 mojom::WebViewPromptPtr prompt,
+                                 PromptAnswered answered) {
   if (HandsSomethingOver(prompt->kind) &&
       !may_.Run(wire::Permission::kAppRequests)) {
     LOG(INFO) << "domicile: a <webview> needs an answer to a " << prompt->kind
               << " prompt; asking on Domicile's own screen.";
     own_screen_prompts_[id] =
-        AskOwnScreenPromptSlot().Run(*prompt, std::move(once));
-    return id;
+        AskOwnScreenPromptSlot().Run(*prompt, std::move(answered));
+    return;
   }
   // Logged before asking; the prompt guard greps for it.
   LOG(INFO) << "domicile: a <webview> needs an answer to a " << prompt->kind
@@ -2193,11 +2228,15 @@ int WebViewGuest::AskPrompt(mojom::WebViewPromptPtr prompt,
                     std::move(once))
                     .Then(std::move(answered)));
           },
-          std::move(prompt), std::move(once)));
-  return id;
+          std::move(prompt), std::move(answered)));
 }
 
 void WebViewGuest::WithdrawPrompt(int id) {
+  AskOnceShown(base::BindOnce(&WebViewGuest::TakeBackPrompt,
+                              base::Unretained(this), id));
+}
+
+void WebViewGuest::TakeBackPrompt(int id) {
   // Destroyed out of the map: taken back, a prompt erases its own entry.
   if (const auto asked = own_screen_prompts_.extract(id)) {
     return;
@@ -2210,8 +2249,6 @@ void WebViewGuest::WithdrawPrompt(int id) {
 int WebViewGuest::AskIdentity(mojom::WebViewIdentityRequestPtr request,
                               IdentityAnswered answered) {
   const int id = ++last_identity_;
-  open_identity_ = id;
-  own_identity_.RunAndReset();
   // Wrapped, as in AskPrompt: unanswered is kNone.
   auto once = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
       base::BindOnce(
@@ -2229,9 +2266,20 @@ int WebViewGuest::AskIdentity(mojom::WebViewIdentityRequestPtr request,
           },
           weak_factory_.GetWeakPtr(), id, std::move(answered)),
       mojom::WebViewIdentityAction::kNone, 0);
+  AskOnceShown(base::BindOnce(&WebViewGuest::AskUserForIdentity,
+                              base::Unretained(this), id, std::move(request),
+                              std::move(once)));
+  return id;
+}
+
+void WebViewGuest::AskUserForIdentity(int id,
+                                      mojom::WebViewIdentityRequestPtr request,
+                                      IdentityAnswered answered) {
+  open_identity_ = id;
+  own_identity_.RunAndReset();
   if (!may_.Run(wire::Permission::kAppRequests)) {
-    KeepIdentityFromShell(*request, std::move(once));
-    return id;
+    KeepIdentityFromShell(*request, std::move(answered));
+    return;
   }
   // Logged before asking; the sign-in-with guard greps for it.
   LOG(INFO) << "domicile: a <webview>'s page signs in with an identity "
@@ -2245,8 +2293,7 @@ int WebViewGuest::AskIdentity(mojom::WebViewIdentityRequestPtr request,
             element.IdentityRequested(
                 std::move(request), std::move(once).Then(std::move(answered)));
           },
-          std::move(request), std::move(once)));
-  return id;
+          std::move(request), std::move(answered)));
 }
 
 void WebViewGuest::KeepIdentityFromShell(
@@ -2283,6 +2330,11 @@ void WebViewGuest::KeepIdentityFromShell(
 }
 
 void WebViewGuest::WithdrawIdentity(int id) {
+  AskOnceShown(base::BindOnce(&WebViewGuest::TakeBackIdentity,
+                              base::Unretained(this), id));
+}
+
+void WebViewGuest::TakeBackIdentity(int id) {
   if (open_identity_ != id || id == 0) {
     return;
   }
@@ -4314,9 +4366,9 @@ void WebViewGuest::PrimaryPageChanged(content::Page& page) {
           *link_asked_on_, page.GetMainDocument().GetLastCommittedOrigin(),
           net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES)) {
     link_asked_on_.reset();
-    own_screen_link_.RunAndReset();
     AskOnceShown(base::BindOnce(
         [](WebViewGuest* guest) {
+          guest->own_screen_link_.RunAndReset();
           if (guest->turns_.Withdraw(WebViewQuestion::kExternalApp,
                                      guest->asker_)) {
             guest->client_->ExternalAppWithdrawn();
@@ -5158,7 +5210,8 @@ void WebViewGuest::AskDialog(const GURL& origin,
   // and a pipe closing unanswered must still give one. Then it leaves, as an
   // unclaimed event does; any other dialog is canceled.
   const bool leaves = type == mojom::WebViewDialogType::kBeforeunload;
-  AskInTurn(
+  AskOnceShown(base::BindOnce(
+      &WebViewGuest::AskInTurn, base::Unretained(this),
       WebViewQuestion::kDialog, asker_,
       base::BindOnce(
           [](const GURL& origin, mojom::WebViewDialogType type,
@@ -5171,7 +5224,17 @@ void WebViewGuest::AskDialog(const GURL& origin,
           origin, type, message, default_prompt,
           mojo::WrapCallbackWithDefaultInvokeIfNotRun(
               base::BindOnce(&DialogAnswered, std::move(answer)), leaves,
-              std::string())));
+              std::string()))));
+}
+
+void WebViewGuest::WithdrawDialog() {
+  AskOnceShown(base::BindOnce(
+      [](WebViewGuest* guest) {
+        if (guest->turns_.Withdraw(WebViewQuestion::kDialog, guest->asker_)) {
+          guest->client_->DialogWithdrawn();
+        }
+      },
+      base::Unretained(this)));
 }
 
 void WebViewGuest::RunJavaScriptDialog(
@@ -5257,9 +5320,7 @@ void WebViewGuest::CancelDialogs(content::WebContents* web_contents,
                                  bool reset_state) {
   const bool shell_shows_it = dialogs_.shown().has_value();
   if (dialogs_.Answer(false, std::u16string()) && shell_shows_it) {
-    if (turns_.Withdraw(WebViewQuestion::kDialog, asker_)) {
-      client_->DialogWithdrawn();
-    }
+    WithdrawDialog();
   }
 }
 
@@ -5591,6 +5652,7 @@ void WebViewGuest::CloseContents(content::WebContents* source) {
 }
 
 void WebViewGuest::AskToClose() {
+  StopWaitingToBeShown();
   // Content gives a page 500 ms to answer its beforeunload, and counts the time
   // the question is up. After that NeedToFireBeforeUnload is false, as for a
   // page that hangs, and the window would close unanswered.
@@ -5618,6 +5680,7 @@ void WebViewGuest::AskToClose() {
 void WebViewGuest::UnloadForExit(base::OnceClosure unloaded) {
   unloading_for_exit_ = true;
   unloaded_for_exit_.ReplaceClosure(std::move(unloaded));
+  StopWaitingToBeShown();
   guest_contents_->ClosePage();
 }
 
@@ -5907,6 +5970,8 @@ void WebViewGuest::HearSizesWith(SizeHearing hearing) {
 
 void WebViewGuest::ReportToApp(base::WeakPtr<AppPage> page) {
   app_page_ = std::move(page);
+  // Its app may keep the window hidden, or show it once it has loaded.
+  StopWaitingToBeShown();
   // A window an Electron app's page opened may have failed before it was known
   // for the app's, which answers for its certificates.
   if (is_app_page() && reported_page_failure_ &&

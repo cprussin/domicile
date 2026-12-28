@@ -177,6 +177,7 @@ TOGETHER=(
   guard-webview-page-window
   guard-webview-device-request
   guard-webview-dialog
+  guard-first-question
   guard-webview-passkey-extension
   guard-agent-file-chooser
   guard-agent-dialog
@@ -336,6 +337,7 @@ ONCE=(
   guard-extension-listed
   guard-extension-move-tab
   guard-extension-search
+  guard-first-question
   guard-held-moments
   guard-hidden-elements
   guard-mobile-user-agent

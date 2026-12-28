@@ -1102,6 +1102,10 @@ class WebViewGuest : public mojom::WebViewGuest,
   // be destroyed: it has nowhere to ask the user anything.
   void LeftItsWindow();
 
+  // Cancels what this new browser window's page asked and AskOnceShown holds,
+  // and holds nothing more: the window is closing, or may never be shown.
+  void StopWaitingToBeShown();
+
   // Runs `pagehide` and `unload` in the page's main frame, and no
   // `beforeunload`, then calls `unloaded`, or calls it once content gives up on
   // the page, after 500 ms, or the page is destroyed. The browser is about to
@@ -1865,12 +1869,41 @@ class WebViewGuest : public mojom::WebViewGuest,
                    std::string folder,
                    FilesAnswered answered);
 
+  // What AskOnceShown runs for each ask, and for taking one back. Only then is
+  // it known whose element shows the window, so whether to ask that shell or
+  // the user on Domicile's own screen.
+  void AskUserForFiles(const GURL& origin,
+                       mojom::WebViewFileChooserMode mode,
+                       const std::vector<std::string>& accept,
+                       const std::string& suggested_name,
+                       const std::string& folder,
+                       FilesAnswered answered);
+  void AskUserToOpenLink(const GURL& url,
+                         const GURL& site,
+                         bool may_remember,
+                         ExternalAppAnswered answered);
+  void AskUserPrompt(int id,
+                     mojom::WebViewPromptPtr prompt,
+                     PromptAnswered answered);
+  void TakeBackPrompt(int id);
+  void AskUserForIdentity(int id,
+                          mojom::WebViewIdentityRequestPtr request,
+                          IdentityAnswered answered);
+  void TakeBackIdentity(int id);
+
   // Asks the user to sign in on Domicile's own screen, as request `id`. One
   // question per page: a request for the same server and realm shares its
   // answer, and any other is canceled.
   using SignedIn = base::OnceCallback<void(bool sign_in,
                                            const std::string& username,
                                            const std::string& password)>;
+  void AskUserToSignIn(int id,
+                       const GURL& url,
+                       const std::string& realm,
+                       bool proxy,
+                       bool secure,
+                       SignedIn answered);
+  void TakeBackSignIn(int id);
   void AskOwnScreenForSignIn(int id,
                              const GURL& url,
                              const std::string& realm,
@@ -1904,6 +1937,9 @@ class WebViewGuest : public mojom::WebViewGuest,
                  const std::string& default_prompt,
                  GuestDialogs::Closed answer);
 
+  // Takes this page's dialog off the element.
+  void WithdrawDialog();
+
   // Attaches this window to `placeholder`, in `owner`'s page, where `client`
   // hears it. Unless an element already shows it, which the log says.
   bool ShowIn(content::RenderFrameHost& owner,
@@ -1922,10 +1958,11 @@ class WebViewGuest : public mojom::WebViewGuest,
   // page, like a background tab.
   void ElementGone();
 
-  // Sends the element a question with `ask`: at once, or, for a new browser
-  // window no element has shown yet, once one does. A new window's page loads
-  // before the shell shows it, and can ask first: an address that is a
-  // download asks where to save as soon as the site answers.
+  // Asks the user a question, or takes one back, with `ask`: at once, or, for a
+  // new browser window no element has shown yet, once one does. A new window's
+  // page loads before the shell shows it, and can ask first: an address that is
+  // a download asks where to save as soon as the site answers. Canceled if the
+  // window is never shown: see StopWaitingToBeShown.
   void AskOnceShown(base::OnceClosure ask);
 
   // Points `client_` at an unread pipe, since a window with no element still
@@ -2149,8 +2186,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   WebViewEmbedder embedder_ = WebViewEmbedder::kShell;
 
   // What the document that asks things of this page may do. Set before any can:
-  // whenever `receiver_` is bound, and by AskedBy. Until then no: a browser
-  // window's page can ask before an element shows it, and Domicile's own screen
+  // whenever `receiver_` is bound, and by AskedBy. Until then no: an Electron
+  // app's page can ask before an element shows it, and Domicile's own screen
   // asks the user.
   MayCallback may_ =
       base::BindRepeating([](const PermissionUse&) { return false; });
@@ -2164,7 +2201,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   bool attaching_ = false;
 
   // What a new browser window's page asked before an element first showed it,
-  // oldest first. Engaged only until then. See AskOnceShown.
+  // oldest first. Engaged only until then, or until StopWaitingToBeShown. See
+  // AskOnceShown.
   std::optional<std::vector<base::OnceClosure>> asked_before_shown_;
 
   // The last reported content size, resent to a new element.
