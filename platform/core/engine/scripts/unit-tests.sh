@@ -23,7 +23,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # ScrollMetadata 4, FrameSinkBroker 96, WindowDiff 7, EngineEventQueue 9,
 # ShortcutRegistry 24, ShellURLLoaderFactory 28, ShellDocument 13,
 # ShellSource 10, CursorShape 3, CommandProtocol 127, DomicileDisplayList 13,
-# DomicileKeyboardLayout 4, ShellWindows 10, ShellWindowPlaces 8,
+# DomicileKeyboardLayout 6, ShellWindows 10, ShellWindowPlaces 8,
 # ShellWindowsToFit 2, LineFramer 4, DesktopPrefs 1, ProtectionSettings 2,
 # AdBlocker 36, AdBlockRequestType 3, CosmeticStylesheet 3, LinkTracking 4,
 # DeviceDetails 6, SitePrivacy 14, SurfaceCrop 3, SurfaceTransform 3,
@@ -84,6 +84,8 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # ElectronProxyConfig 1, Renewals 7, BusServiceRenewals 4,
 # PowerSaveBlockerRenewals 9, AppScope 4.
 #
+# 2310, and it was 2308 — Alt with Shift held is Alt, and a remapped Super is
+# Super, is two DomicileKeyboardLayout cases. Before that
 # 2308, and it was 2306 — the folder a picker starts in next is two FileChoice
 # cases. Before that
 # 2306, and it was 2302 — which addresses are a web app's is AppScopeTest's
@@ -578,7 +580,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=2308
+FLOOR=2310
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.

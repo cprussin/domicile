@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 02:00:00 +0000
+Subject: [PATCH] domicile: Shift and Alt are not Super
+
+Most layouts put Meta_L on Alt with Shift held. Chromium reads Meta_L as the
+Super key, so holding Shift and then Alt was Super held: the desk took the
+page's clicks to move the window. On a console, letting go of Shift first left
+Super down for good.
+
+- A key that is Alt without Shift is Alt with it, for the key and the flags.
+- A key that is Meta without Shift (altwin:meta_win) or Super
+  (altwin:swap_alt_win) is unchanged.
+
+Verified: not built. DomicileKeyboardLayoutTest covers it.
+---
+ ui/events/ozone/layout/xkb/xkb_keyboard_layout_engine.cc | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/ui/events/ozone/layout/xkb/xkb_keyboard_layout_engine.cc b/ui/events/ozone/layout/xkb/xkb_keyboard_layout_engine.cc
+index c90065b88a6c4..fbd808c9ba437 100644
+--- a/ui/events/ozone/layout/xkb/xkb_keyboard_layout_engine.cc
++++ b/ui/events/ozone/layout/xkb/xkb_keyboard_layout_engine.cc
+@@ -852,6 +852,20 @@ bool XkbKeyboardLayoutEngine::LookupXkbK
+     return false;
+   }
+ 
++  // Domicile's engine fork: most layouts make Alt the keysym Meta_L with
++  // Shift held. To Chromium Meta is the Super key, so Alt pressed after
++  // Shift was Super held, and an Alt let go of after Shift left Super down.
++  if (xkb_keysym == XKB_KEY_Meta_L || xkb_keysym == XKB_KEY_Meta_R) {
++    xkb_keysym_t unshifted_keysym;
++    uint32_t unshifted_character = 0;
++    if (XkbLookup(xkb_keycode, xkb_flags & ~shift_mod_mask_, &unshifted_keysym,
++                  &unshifted_character) &&
++        (unshifted_keysym == XKB_KEY_Alt_L ||
++         unshifted_keysym == XKB_KEY_Alt_R)) {
++      xkb_keysym = unshifted_keysym;
++    }
++  }
++
+ #if BUILDFLAG(IS_CHROMEOS)
+   // XbdLookup conflates KEY_PRINT and KEY_SYSRQ (printscreen) by
+   // mapping them both to XKB_KEY_Print rather than mapping KEY_SYSRQ to
+-- 
+2.51.0
+

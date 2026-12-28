@@ -217,6 +217,7 @@
     "ui/events/blink",
     "ui/events/ozone",
     "ui/events/ozone/evdev",
+    "ui/events/ozone/layout/xkb",
     "ui/events/types",
     "ui/gfx/linux",
     "ui/latency",
