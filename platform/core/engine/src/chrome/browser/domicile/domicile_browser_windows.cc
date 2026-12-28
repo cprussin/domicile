@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -52,6 +53,7 @@
 #include "chrome/browser/domicile/domicile_page_discarding.h"
 #include "chrome/browser/domicile/domicile_shell_package.h"
 #include "chrome/browser/domicile/domicile_tab_helpers.h"
+#include "chrome/browser/history/history_service_factory.h"
 #include "chrome/browser/history/history_tab_helper.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_observer.h"
@@ -73,6 +75,11 @@
 #include "components/domicile/browser/web_view_partition.h"
 #include "components/domicile/common/domicile_scheme.h"
 #include "components/embedder_support/user_agent_utils.h"
+#include "components/history/core/browser/history_service.h"
+#include "components/history/core/browser/history_service_observer.h"
+#include "components/history/core/browser/history_types.h"
+#include "components/history/core/browser/url_row.h"
+#include "components/keyed_service/core/service_access_type.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/browser_thread.h"
@@ -97,6 +104,7 @@
 #include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "mojo/public/cpp/bindings/pending_remote.h"
 #include "mojo/public/cpp/bindings/remote.h"
+#include "third_party/blink/public/common/page_state/page_state.h"
 #include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
 #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
 #include "ui/gfx/geometry/point.h"
@@ -208,8 +216,7 @@ std::vector<WebViewGuest::HistoryEntry> HistoryEntries(
     const ElectronHistory& history) {
   std::vector<WebViewGuest::HistoryEntry> entries;
   for (const ElectronHistory::Entry& entry : history.entries) {
-    entries.push_back(
-        {.url = entry.url, .title = base::UTF8ToUTF16(entry.title)});
+    entries.emplace_back(entry.url, base::UTF8ToUTF16(entry.title));
   }
   return entries;
 }
@@ -330,17 +337,23 @@ class DeskWindows final : public base::SupportsUserData::Data,
   };
 
   // A window closed, as RestoreClosed opens it again: its page's profile,
-  // partition and app, and its back and forward list as addresses and titles,
-  // at the entry it was at.
+  // partition and app, and its back and forward list, at the entry it was at.
+  //
+  // The list holds what the user typed, so it stays in memory, goes back only
+  // to the browser context it came from (`context`, its UniqueId), and is
+  // forgotten when that ends or the user clears one of its pages from history.
   struct ClosedWindow {
     std::string id;
     std::string profile;
+    std::string context;
     std::optional<WebViewPartition> partition;
     bool app = false;
     std::string app_id;
     // See Window::app_start.
     GURL app_start;
     std::vector<WebViewGuest::HistoryEntry> history;
+    // When each entry of `history` was shown.
+    std::vector<base::Time> shown;
     int index = 0;
   };
 
@@ -989,13 +1002,18 @@ class DeskWindows final : public base::SupportsUserData::Data,
   // mojom::BrowserWindows.RestoreClosed. Returns its id, or nothing when the
   // profile has no shell to own it.
   std::optional<std::string> Restore(const ClosedWindow& closed) {
-    WebViewGuest* made =
-        Make([&](WebViewGuest& guest) {
-               guest.RestoreHistory(closed.history, closed.index);
-             },
-             /*popup_window=*/std::nullopt, 0, 0,
-             /*private_browsing=*/false, closed.profile, closed.app,
-             closed.partition, /*app_host=*/std::string(), closed.app_id);
+    WebViewGuest* made = Make(
+        [&](WebViewGuest& guest) {
+          // ContextFor can answer another profile's, for one that is gone.
+          const bool same = guest.contents().GetBrowserContext()->UniqueId() ==
+                            closed.context;
+          guest.RestoreHistory(
+              same ? closed.history : WithoutState(closed.history),
+              closed.index);
+        },
+        /*popup_window=*/std::nullopt, 0, 0,
+        /*private_browsing=*/false, closed.profile, closed.app,
+        closed.partition, /*app_host=*/std::string(), closed.app_id);
     if (made == nullptr) {
       return std::nullopt;
     }
@@ -1619,6 +1637,27 @@ class DeskWindows final : public base::SupportsUserData::Data,
                               .opened_at = url});
   }
 
+  // `history` as addresses and titles alone.
+  static std::vector<WebViewGuest::HistoryEntry> WithoutState(
+      const std::vector<WebViewGuest::HistoryEntry>& history) {
+    std::vector<WebViewGuest::HistoryEntry> bare;
+    for (const WebViewGuest::HistoryEntry& entry : history) {
+      bare.emplace_back(entry.url, entry.title);
+    }
+    return bare;
+  }
+
+  // What `entry` keeps of its page for RestoreClosed. Nothing for a form's
+  // answer, whose state is the form as it was sent, passwords included: it
+  // opens again by its address. A frame's form with a password goes the same
+  // way.
+  static std::optional<blink::PageState> StateOf(
+      const content::NavigationEntry& entry) {
+    return entry.GetHasPostData()
+               ? std::nullopt
+               : std::make_optional(entry.GetPageState().RemovePasswordData());
+  }
+
   // Keeps `window`, closing, for RestoreClosed, unless WhyNotKept says why
   // not. The oldest past kMostClosed is forgotten.
   void KeepClosed(const Window& window) {
@@ -1634,6 +1673,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
         .id = window.id,
         .profile =
             BrowserProfileRegistry::Get().IdOf(*page.GetBrowserContext()),
+        .context = page.GetBrowserContext()->UniqueId(),
         .partition = window.guest->partition(),
         .app = window.app,
         .app_id = window.app_id,
@@ -1641,8 +1681,9 @@ class DeskWindows final : public base::SupportsUserData::Data,
         .index = history.GetLastCommittedEntryIndex()};
     for (int i = 0; i < history.GetEntryCount(); ++i) {
       const content::NavigationEntry& entry = *history.GetEntryAtIndex(i);
-      closed.history.push_back(
-          {.url = entry.GetURL(), .title = entry.GetTitle()});
+      closed.history.emplace_back(entry.GetURL(), entry.GetTitle(),
+                                  StateOf(entry));
+      closed.shown.push_back(entry.GetTimestamp());
     }
     closed_.push_front(std::move(closed));
     if (closed_.size() > kMostClosed) {
@@ -1712,6 +1753,53 @@ class DeskWindows final : public base::SupportsUserData::Data,
     if (in != profile_.get() && !page_profiles_.IsObservingSource(in)) {
       page_profiles_.AddObservation(in);
     }
+    if (!in->IsOffTheRecord() && !histories_.contains(in->UniqueId())) {
+      history::HistoryService* history = HistoryServiceFactory::GetForProfile(
+          in, ServiceAccessType::EXPLICIT_ACCESS);
+      // A history that failed to open: there is none to clear.
+      if (history != nullptr) {
+        // Unretained: `histories_` is a member.
+        histories_.emplace(
+            in->UniqueId(),
+            std::make_unique<HistoryClears>(
+                *history,
+                base::BindRepeating(&DeskWindows::ForgetClosed,
+                                    base::Unretained(this), in->UniqueId())));
+      }
+    }
+  }
+
+  // Forgets each closed window of browser context `context` with a page
+  // `cleared` from its history, as Chrome forgets a closed tab.
+  void ForgetClosed(const std::string& context,
+                    const history::DeletionInfo& cleared) {
+    std::erase_if(closed_, [&](const ClosedWindow& closed) {
+      if (closed.context != context) {
+        return false;
+      }
+      for (size_t i = 0; i < closed.history.size(); ++i) {
+        if (Clears(cleared, closed.history[i].url, closed.shown[i])) {
+          return true;
+        }
+      }
+      return false;
+    });
+  }
+
+  // Whether `cleared` takes in a page at `url` shown at `shown`: by its time,
+  // or by its address when it names no time.
+  static bool Clears(const history::DeletionInfo& cleared,
+                     const GURL& url,
+                     base::Time shown) {
+    const history::DeletionTimeRange& range = cleared.time_range();
+    if (!range.IsValid()) {
+      return std::ranges::contains(cleared.deleted_rows(), url,
+                                   &history::URLRow::url);
+    }
+    const std::optional<std::set<GURL>>& only = cleared.restrict_urls();
+    return range.begin() <= shown &&
+           (range.end().is_null() || shown < range.end()) &&
+           (!only.has_value() || only->contains(url));
   }
 
   // A capture Capture counted ended. The window may have closed first.
@@ -1885,6 +1973,12 @@ class DeskWindows final : public base::SupportsUserData::Data,
     if (profile != profile_.get()) {
       // Only that profile's windows, which would otherwise outlive it.
       page_profiles_.RemoveObservation(profile);
+      histories_.erase(profile->UniqueId());
+      for (ClosedWindow& closed : closed_) {
+        if (closed.context == profile->UniqueId()) {
+          closed.history = WithoutState(closed.history);
+        }
+      }
       {
         // Out of the lists first, as in Reap: a page's end lists the windows
         // again, or closes one.
@@ -1902,6 +1996,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
     }
     profile_observation_.Reset();
     page_profiles_.RemoveAllObservations();
+    histories_.clear();
+    closed_.clear();
     {
       const std::vector<Window> windows = std::exchange(windows_, {});
       const std::vector<Closing> closing = std::exchange(closing_, {});
@@ -1929,6 +2025,38 @@ class DeskWindows final : public base::SupportsUserData::Data,
 
   // The windows closed, newest first, for RestoreClosed; see KeepClosed.
   std::deque<ClosedWindow> closed_;
+
+  // Hears what the user clears from `history`.
+  class HistoryClears : public history::HistoryServiceObserver {
+   public:
+    using Cleared = base::RepeatingCallback<void(const history::DeletionInfo&)>;
+
+    HistoryClears(history::HistoryService& history, Cleared cleared)
+        : cleared_(std::move(cleared)) {
+      observation_.Observe(&history);
+    }
+
+    // history::HistoryServiceObserver:
+    void OnHistoryDeletions(history::HistoryService* history,
+                            const history::DeletionInfo& deletion) override {
+      // Old pages expire on their own; the user cleared nothing.
+      if (!deletion.is_from_expiration()) {
+        cleared_.Run(deletion);
+      }
+    }
+    void HistoryServiceBeingDeleted(history::HistoryService* history) override {
+      observation_.Reset();
+    }
+
+   private:
+    const Cleared cleared_;
+    base::ScopedObservation<history::HistoryService,
+                            history::HistoryServiceObserver>
+        observation_{this};
+  };
+
+  // By the UniqueId of the browser context each history is of, for `closed_`.
+  std::map<std::string, std::unique_ptr<HistoryClears>> histories_;
 
   // How long a closed window's page outlives it: longer than the shell's
   // close animation, which draws its <webview> until the end.

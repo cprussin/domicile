@@ -87,7 +87,9 @@ plus.addEventListener("click", () => {
   ([Close requests](#close-requests)).
 - **`browser.restoreClosed(id)`** opens closed window `id` again, as a
   browser's reopen closed tab does: a new window, with a new id, in the
-  profile, partition and app it was in, with its back and forward history.
+  profile, partition and app it was in, with its back and forward history and
+  the text typed in its pages, other than passwords. A page a form answered
+  opens again by its address.
   It resolves the new id, listed next, or `undefined` for a window the engine
   kept nothing of: one never closed or restored already, past the 25 newest,
   private, an extension's popup window, DevTools, an Electron app's or app

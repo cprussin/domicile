@@ -92,6 +92,7 @@
 #include "content/public/browser/host_zoom_map.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
+#include "content/public/browser/navigation_entry_restore_context.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/page.h"
 #include "content/public/browser/page_navigator.h"
@@ -127,6 +128,7 @@
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "third_party/blink/public/common/loader/network_utils.h"
 #include "third_party/blink/public/common/page/page_zoom.h"
+#include "third_party/blink/public/common/page_state/page_state.h"
 #include "third_party/blink/public/mojom/choosers/file_chooser.mojom.h"
 #include "third_party/blink/public/mojom/context_menu/context_menu.mojom.h"
 #include "third_party/blink/public/mojom/favicon/favicon_url.mojom.h"
@@ -2371,6 +2373,18 @@ void WebViewGuest::Load(const GURL& url, const GuestLoadOptions& options) {
   guest_contents_->GetController().LoadURLWithParams(params);
 }
 
+WebViewGuest::HistoryEntry::HistoryEntry(GURL url,
+                                         std::u16string title,
+                                         std::optional<blink::PageState> state)
+    : url(std::move(url)), title(std::move(title)), state(std::move(state)) {}
+WebViewGuest::HistoryEntry::HistoryEntry(const HistoryEntry&) = default;
+WebViewGuest::HistoryEntry::HistoryEntry(HistoryEntry&&) = default;
+WebViewGuest::HistoryEntry& WebViewGuest::HistoryEntry::operator=(
+    const HistoryEntry&) = default;
+WebViewGuest::HistoryEntry& WebViewGuest::HistoryEntry::operator=(
+    HistoryEntry&&) = default;
+WebViewGuest::HistoryEntry::~HistoryEntry() = default;
+
 void WebViewGuest::RestoreHistory(const std::vector<HistoryEntry>& entries,
                                   int index) {
   CHECK(guest_contents_);
@@ -2379,6 +2393,9 @@ void WebViewGuest::RestoreHistory(const std::vector<HistoryEntry>& entries,
   // As Navigate: a user agent the window was given is the entries' too.
   const bool overriding =
       !guest_contents_->GetUserAgentOverride().ua_string_override.empty();
+  // One for all of them: entries that shared a frame's document share it again.
+  const std::unique_ptr<content::NavigationEntryRestoreContext> context =
+      content::NavigationEntryRestoreContext::Create();
   std::vector<std::unique_ptr<content::NavigationEntry>> restored;
   for (const HistoryEntry& entry : entries) {
     const bool may_show = MayShowInWebView(entry.url, app_host_);
@@ -2397,6 +2414,10 @@ void WebViewGuest::RestoreHistory(const std::vector<HistoryEntry>& entries,
             /*extra_headers=*/std::string(),
             guest_contents_->GetBrowserContext(),
             /*blob_url_loader_factory=*/nullptr);
+    // It holds the address too, so a blocked one goes without.
+    if (may_show && entry.state.has_value()) {
+      made->SetPageState(*entry.state, context.get());
+    }
     made->SetTitle(entry.title);
     made->SetIsOverridingUserAgent(overriding);
     restored.push_back(std::move(made));

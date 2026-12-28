@@ -22,8 +22,8 @@ group. Meta+W merges groups side by side into one group of tabs.
   on, and Ctrl+Shift+click to go to it.
 
 Meta+Shift+T brings back the window you closed last, beside the window it was
-next to, with its back and forward history and its address bar shown or hidden
-as it was. Press it again for the one before.
+next to, with its back and forward history, what you had typed in it, and its
+address bar shown or hidden as it was. Press it again for the one before.
 It brings back apps' windows too, by starting the app again. Private windows
 aren't kept.
 

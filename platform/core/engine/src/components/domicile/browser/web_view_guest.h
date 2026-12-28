@@ -71,6 +71,7 @@
 #include "mojo/public/cpp/bindings/receiver_set.h"
 #include "mojo/public/cpp/bindings/remote.h"
 #include "third_party/blink/public/common/input/web_mouse_event.h"
+#include "third_party/blink/public/common/page_state/page_state.h"
 #include "third_party/blink/public/common/tokens/tokens.h"
 #include "third_party/blink/public/mojom/choosers/file_chooser.mojom-forward.h"
 #include "third_party/blink/public/mojom/favicon/favicon_url.mojom-forward.h"
@@ -1188,13 +1189,27 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Navigate, with what `options` say. A blocked address loads with none.
   void NavigateWith(const GURL& url, const GuestLoadOptions& options);
 
-  // An address and title a page's restored history holds.
+  // One entry of a page's restored history. `state` is what the page left in
+  // it: text typed into its fields, history.state and its scroll. Only the
+  // browser's own entries have one, in memory and restored to the browser
+  // context they came from: an app that gives its window a history gives none.
   struct HistoryEntry {
+    HistoryEntry(GURL url,
+                 std::u16string title,
+                 std::optional<blink::PageState> state = std::nullopt);
+    HistoryEntry(const HistoryEntry&);
+    HistoryEntry(HistoryEntry&&);
+    HistoryEntry& operator=(const HistoryEntry&);
+    HistoryEntry& operator=(HistoryEntry&&);
+    ~HistoryEntry();
+
     GURL url;
     std::u16string title;
+    std::optional<blink::PageState> state;
   };
   // Gives the page `entries`, oldest first, and loads entry `index`, in place
-  // of the first Navigate: an Electron window's navigationHistory.restore.
+  // of the first Navigate: a closed window's, or an Electron window's
+  // navigationHistory.restore.
   // Each address Navigate would not show is blocked, as Navigate blocks it.
   void RestoreHistory(const std::vector<HistoryEntry>& entries, int index);
 

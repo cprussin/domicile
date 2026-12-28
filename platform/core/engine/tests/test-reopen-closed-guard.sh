@@ -5,8 +5,8 @@
 # Runs the guard's own reading and verdict blocks, not copies. Key cases:
 #
 #   - A window restored once, at step 2 with its back entry, passes.
-#   - One restored at step 1, without its back entry, twice, or a private one
-#     fails, and names where.
+#   - One restored at step 1, without its back entry or what was typed in it,
+#     with the password, twice, or a private one fails, and names where.
 #   - A window still open restoring nothing passes the control.
 set -u
 
@@ -89,66 +89,82 @@ says() { # $1 MEASURED, $2 what the sentence must contain
 }
 
 echo "reading the log"
-expect "a window restored once at step 2" "1 1 1 1 2 2 none none 1" \
+expect "a window restored once at step 2" "1 1 1 1 2 2 none none 1 typed" \
   "$(reads shell-loaded "page step=1 history=1" "page step=2 history=2" \
-    closed "restored as=2" listed "page step=2 history=2" again=none \
-    private private=none settled)"
-expect "one restored without its back entry" "1 1 1 1 2 1 none none 0" \
+    "kept state=none text=none password=none" closed "restored as=2" listed \
+    "page step=2 history=2" "kept state=set text=typed password=none" \
+    again=none private private=none settled)"
+expect "one restored without its back entry" "1 1 1 1 2 1 none none 0 -" \
   "$(reads shell-loaded "page step=1 history=1" "page step=2 history=2" \
     closed "restored as=2" listed "page step=2 history=1" again=none \
     private=none settled)"
-expect "one restored twice" "1 1 1 1 2 2 id none 0" \
+expect "one restored twice" "1 1 1 1 2 2 id none 0 -" \
   "$(reads shell-loaded "page step=1 history=1" "page step=2 history=2" \
     closed "restored as=2" listed "page step=2 history=2" again=4 \
     private=none settled)"
-expect "the control" "1 0 0 1 1 2 - - 0" \
+expect "the control" "1 0 0 1 1 2 - - 0 -" \
   "$(reads shell-loaded "page step=1 history=1" "page step=2 history=2" \
     "restored as=none" closed settled)"
-expect "a shell that never settled did not finish" "0 0 0 1 0 none - - 0" \
+expect "one restored with nothing typed in it" "0 0 0 0 0 none - - 0 bare" \
+  "$(reads "kept state=none text=none password=none")"
+expect "one restored with the password too" "0 0 0 0 0 none - - 0 password" \
+  "$(reads "kept state=set text=typed password=secret")"
+expect "one restored with its text alone" "0 0 0 0 0 none - - 0 part" \
+  "$(reads "kept state=none text=typed password=none")"
+expect "a shell that never settled did not finish" "0 0 0 1 0 none - - 0 -" \
   "$(reads shell-loaded "page step=1 history=1")"
-expect "an empty log reads nothing" "0 0 0 0 0 none - - 0" "$(reads)"
+expect "an empty log reads nothing" "0 0 0 0 0 none - - 0 -" "$(reads)"
 
 # MEASURED is "<mode> <shell> <restored> <listed> <step 1> <step 2>
-# <history> <again> <private> <kept nothing for being private>".
+# <history> <again> <private> <kept nothing for being private> <what the page
+# found of what was typed>".
 echo
 echo "the claim — the window was closed"
 expect "restored once with its list is the pass" "pass" \
-  "$(verdict "closed 1 1 1 1 2 2 none none 1")"
+  "$(verdict "closed 1 1 1 1 2 2 none none 1 typed")"
 expect "restoring nothing is a failure" "fail" \
-  "$(verdict "closed 1 0 0 1 1 2 none none 1")"
+  "$(verdict "closed 1 0 0 1 1 2 none none 1 typed")"
 expect "and names KeepClosed" "yes" \
-  "$(says "closed 1 0 0 1 1 2 none none 1" "DeskWindows::KeepClosed")"
+  "$(says "closed 1 0 0 1 1 2 none none 1 typed" "DeskWindows::KeepClosed")"
 expect "step 1 loaded again is a failure" "fail" \
-  "$(verdict "closed 1 1 1 2 2 2 none none 1")"
+  "$(verdict "closed 1 1 1 2 2 2 none none 1 typed")"
 expect "and names RestoreHistory" "yes" \
-  "$(says "closed 1 1 1 2 2 2 none none 1" "WebViewGuest::RestoreHistory")"
+  "$(says "closed 1 1 1 2 2 2 none none 1 typed" "WebViewGuest::RestoreHistory")"
 expect "a lost back entry is a failure" "fail" \
-  "$(verdict "closed 1 1 1 1 2 1 none none 1")"
+  "$(verdict "closed 1 1 1 1 2 1 none none 1 typed")"
 expect "restored twice is a failure" "fail" \
-  "$(verdict "closed 1 1 1 1 2 2 id none 1")"
+  "$(verdict "closed 1 1 1 1 2 2 id none 1 typed")"
 expect "and names TakeClosed" "yes" \
-  "$(says "closed 1 1 1 1 2 2 id none 1" "TakeClosed")"
+  "$(says "closed 1 1 1 1 2 2 id none 1 typed" "TakeClosed")"
 expect "a private window restored is a failure" "fail" \
-  "$(verdict "closed 1 1 1 1 2 2 none id 1")"
+  "$(verdict "closed 1 1 1 1 2 2 none id 1 typed")"
 expect "and names WhyNotKept" "yes" \
-  "$(says "closed 1 1 1 1 2 2 none id 1" "WhyNotKept")"
+  "$(says "closed 1 1 1 1 2 2 none id 1 typed" "WhyNotKept")"
 expect "a private window not kept for another reason is a failure" "fail" \
-  "$(verdict "closed 1 1 1 1 2 2 none none 0")"
+  "$(verdict "closed 1 1 1 1 2 2 none none 0 typed")"
 expect "and says its none was not for being private" "yes" \
-  "$(says "closed 1 1 1 1 2 2 none none 0" "not for being private")"
+  "$(says "closed 1 1 1 1 2 2 none none 0 typed" "not for being private")"
+expect "nothing typed given back is a failure" "fail" \
+  "$(verdict "closed 1 1 1 1 2 2 none none 1 bare")"
+expect "and names the state" "yes" \
+  "$(says "closed 1 1 1 1 2 2 none none 1 bare" "LOST WHAT WAS TYPED")"
+expect "a password given back is a failure" "fail" \
+  "$(verdict "closed 1 1 1 1 2 2 none none 1 password")"
+expect "and says so" "yes" \
+  "$(says "closed 1 1 1 1 2 2 none none 1 password" "HAS THE PASSWORD")"
 expect "a shell that never ran is a failure" "fail" \
-  "$(verdict "closed 0 0 0 0 0 none - - 0")"
+  "$(verdict "closed 0 0 0 0 0 none - - 0 typed")"
 
 echo
 echo "the control — asked while open"
 expect "nothing restored and step 2 loaded once is the control's pass" "pass" \
-  "$(verdict "open 1 0 0 1 1 2 - - 0")"
+  "$(verdict "open 1 0 0 1 1 2 - - 0 bare")"
 expect "an open window restored is the control's failure" "fail" \
-  "$(verdict "open 1 1 1 1 2 2 - - 0")"
+  "$(verdict "open 1 1 1 1 2 2 - - 0 bare")"
 expect "and says the claim then proves nothing" "yes" \
-  "$(says "open 1 1 1 1 2 2 - - 0" "proves nothing")"
+  "$(says "open 1 1 1 1 2 2 - - 0 bare" "proves nothing")"
 expect "step 2 never loaded is the control's failure" "fail" \
-  "$(verdict "open 1 0 0 1 0 none - - 0")"
+  "$(verdict "open 1 0 0 1 0 none - - 0 bare")"
 
 echo
 if [ "$FAILED" -eq 0 ]; then
