@@ -19,7 +19,7 @@ engine build.
  2 files changed, 6 insertions(+), 3 deletions(-)
 
 diff --git a/third_party/blink/renderer/platform/runtime_enabled_features.json5 b/third_party/blink/renderer/platform/runtime_enabled_features.json5
-index a7776f8c67b4c..653d0754d32a1 100644
+index 389a2f9e617a8..7fe041c70e498 100644
 --- a/third_party/blink/renderer/platform/runtime_enabled_features.json5
 +++ b/third_party/blink/renderer/platform/runtime_enabled_features.json5
 @@ -3357,7 +3357,8 @@

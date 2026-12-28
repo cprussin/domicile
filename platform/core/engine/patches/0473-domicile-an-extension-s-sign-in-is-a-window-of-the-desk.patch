@@ -21,13 +21,13 @@ build.
  3 files changed, 53 insertions(+), 3 deletions(-)
 
 diff --git a/chrome/browser/extensions/BUILD.gn b/chrome/browser/extensions/BUILD.gn
-index 263cd3dc1d271..c179858acee61 100644
+index 69ff9e2f9d862..741a9fc7e3558 100644
 --- a/chrome/browser/extensions/BUILD.gn
 +++ b/chrome/browser/extensions/BUILD.gn
-@@ -626,6 +626,7 @@ source_set("extensions") {
-     "//components/crx_file",
+@@ -627,6 +627,7 @@ source_set("extensions") {
      "//components/data_sharing/public",
      "//components/data_sharing/public:features",
+     "//components/domicile:desk_downloads",
 +    "//components/domicile:desk_opener",
      "//components/domicile:web_view_partition",
      "//components/download/content/public",

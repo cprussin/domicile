@@ -17,7 +17,7 @@ engine build.
  1 file changed, 6 insertions(+)
 
 diff --git a/chrome/browser/notifications/notification_platform_bridge_linux.cc b/chrome/browser/notifications/notification_platform_bridge_linux.cc
-index 1232c375c80c7..c47503ebd8ff2 100644
+index 4eea22cf876e3..104b24a3155eb 100644
 --- a/chrome/browser/notifications/notification_platform_bridge_linux.cc
 +++ b/chrome/browser/notifications/notification_platform_bridge_linux.cc
 @@ -1199,6 +1199,12 @@ class NotificationPlatformBridgeLinuxImp

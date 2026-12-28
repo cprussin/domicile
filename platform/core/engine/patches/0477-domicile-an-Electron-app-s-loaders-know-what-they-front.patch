@@ -14,7 +14,7 @@ guard-electron-preload.sh loads files both ways at the next engine build.
  1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 86a8c3f..2af6486 100644
+index 19a9b89..11f0b16 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -7519,7 +7519,8 @@ void ChromeContentBrowserClient::WillCreateURLLoaderFactory(

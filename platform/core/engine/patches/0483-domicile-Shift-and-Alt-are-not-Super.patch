@@ -18,7 +18,7 @@ Verified: not built. DomicileKeyboardLayoutTest covers it.
  1 file changed, 14 insertions(+)
 
 diff --git a/ui/events/ozone/layout/xkb/xkb_keyboard_layout_engine.cc b/ui/events/ozone/layout/xkb/xkb_keyboard_layout_engine.cc
-index c90065b88a6c4..fbd808c9ba437 100644
+index c90065b88a6c4..54e4ccdebbe45 100644
 --- a/ui/events/ozone/layout/xkb/xkb_keyboard_layout_engine.cc
 +++ b/ui/events/ozone/layout/xkb/xkb_keyboard_layout_engine.cc
 @@ -852,6 +852,20 @@ bool XkbKeyboardLayoutEngine::LookupXkbK
