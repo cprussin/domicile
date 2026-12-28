@@ -332,6 +332,8 @@ Unread steps:
 - `exec`, `browser_eval`, and every shell command but those that only arrange
   windows or read (`ARRANGES` in `risk.rs`).
 - `open` of a file, or of an address no browser loads.
+- `browser_navigate` going back, forward or reloading, named by the site it
+  leaves. Reloading can send a form again.
 - Typing, switches and buttons in the shell's own page and in Domicile's apps,
   such as Settings.
 - A click on something with no name, or at a point where no button above is

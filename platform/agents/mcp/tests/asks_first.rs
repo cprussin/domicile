@@ -363,6 +363,49 @@ fn a_button_that_keeps_changing_is_given_up_on() {
 }
 
 #[test]
+fn going_somewhere_asks_naming_the_page_it_leaves() {
+    let go = |desk: &Desk, way: &str| {
+        let (said, _) = called(
+            desk,
+            "browser_navigate",
+            json!({"window": "w1", "go": way}),
+            "decline",
+        );
+        let params = &said[0]["params"];
+        (
+            params["message"].clone(),
+            params["_meta"]["com.domicile-desktop/step"].clone(),
+            params["_meta"]["com.domicile-desktop/again"].clone(),
+        )
+    };
+    for (way, what) in [
+        ("reload", "Reload mail.example"),
+        ("back", "Go back from mail.example"),
+        ("forward", "Go forward from mail.example"),
+    ] {
+        // A yes that stands is for this site alone.
+        assert_eq!(
+            go(&mail(), way),
+            (json!(what), json!("unread"), json!(what))
+        );
+    }
+    // A page that says no address could be any.
+    assert_eq!(
+        go(&Desk { url: "", ..mail() }, "reload"),
+        (json!("Reload a page"), json!("unread"), Value::Null)
+    );
+    // The tool says what it lacks.
+    for arguments in [
+        json!({"window": "w1"}),
+        json!({"window": "w1", "go": "away"}),
+        json!({"window": "w1", "go": "back", "url": "https://mail.example/"}),
+    ] {
+        let (said, _) = called(&mail(), "browser_navigate", arguments, "decline");
+        assert_eq!(said[0]["result"]["isError"], true, "{said:?}");
+    }
+}
+
+#[test]
 fn what_a_site_is_told_asks_as_carrying() {
     let page = "https://evil.example/?q=the+code+is+123";
     for (tool, argument) in [("browser_navigate", "url"), ("open", "target")] {

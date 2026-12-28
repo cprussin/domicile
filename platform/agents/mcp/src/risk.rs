@@ -409,6 +409,27 @@ fn opening(target: &str) -> Option<Step> {
     }
 }
 
+/// The step going `go` from the page in `window`, at `place`, is. Reloading can
+/// send a form again. A yes can stand for the site it names, and for none when
+/// the page says no address.
+fn going(go: &str, window: &ListedWindow, place: &str) -> Option<Step> {
+    let act = match go {
+        "back" => "Go back from",
+        "forward" => "Go forward from",
+        "reload" => "Reload",
+        _ => return None,
+    };
+    let page = place
+        .strip_prefix("on ")
+        .or_else(|| place.strip_prefix("in "))
+        .unwrap_or(place);
+    let what = format!("{act} {page}");
+    Some(match window.url.as_deref().and_then(host_of) {
+        Some(_) => spelled_out(what),
+        None => unread(what),
+    })
+}
+
 /// `target`'s scheme, in lower case, if it is an address.
 fn scheme_of(target: &str) -> Option<String> {
     target
@@ -704,10 +725,12 @@ fn in_a_page(
             &window,
             true,
         ),
-        Browser::Navigate => {
-            let url = string(arguments, "url").ok().flatten().unwrap_or_default();
-            opening(&url)
-        }
+        Browser::Navigate => match (string(arguments, "url"), string(arguments, "go")) {
+            (Ok(Some(url)), Ok(None)) => opening(&url),
+            (Ok(None), Ok(Some(go))) => going(&go, &window, &place),
+            // The tool says what it lacks.
+            _ => None,
+        },
         Browser::Evaluate => Some(spelled_out(format!(
             "Run code {place}: {}",
             string(arguments, "expression")
