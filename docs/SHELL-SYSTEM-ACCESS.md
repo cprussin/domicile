@@ -128,7 +128,9 @@ sent.match({
 - `capture.screenshot()` takes an interactive Screenshot portal screenshot as if the
   shell were the app: `<PortalDialogs />` draws the dialog, and the call
   resolves with `ScreenshotKept.Saved(path)`, `ScreenshotKept.Copied()` when
-  the user pressed Ctrl+C, or fails `SystemErrorKind.Canceled`.
+  the user pressed Ctrl+C, or fails `SystemErrorKind.Canceled`. A shell with
+  a [permission list](SHELL-PERMISSIONS.md) needs `app-requests` beside
+  `screen`, or the call is refused.
 - `capture.screenRecord()` records the screen: `<PortalDialogs />` draws the
   screen cast picker, then a toolbar until the user stops the recording.
   Resolves with the WebM's path, or fails `Canceled` when the picker is

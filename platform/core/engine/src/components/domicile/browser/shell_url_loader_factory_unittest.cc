@@ -243,14 +243,20 @@ TEST(ShellDocumentTest, IsServedWithTheShellsPolicy) {
   EXPECT_EQ(head->headers->GetNormalizedHeader("Content-Security-Policy")
                 .value_or(""),
             ShellContentSecurityPolicy({"https://api.example.com"}));
+  EXPECT_EQ(
+      head->headers->GetNormalizedHeader("Connection-Allowlist").value_or(""),
+      ShellConnectionAllowlist({"https://api.example.com"}));
 }
 
 TEST(ShellURLLoaderFactoryTest, ShellFilesCarryTheShellsPolicy) {
   // A worker takes its policy from its own script's response, not the page's.
-  EXPECT_EQ(ShellURLLoaderFactory::ShellFileHeaders({"https://api.example.com"})
-                ->GetNormalizedHeader("Content-Security-Policy")
-                .value_or(""),
-            ShellContentSecurityPolicy({"https://api.example.com"}));
+  const scoped_refptr<net::HttpResponseHeaders> headers =
+      ShellURLLoaderFactory::ShellFileHeaders({"https://api.example.com"});
+  EXPECT_EQ(
+      headers->GetNormalizedHeader("Content-Security-Policy").value_or(""),
+      ShellContentSecurityPolicy({"https://api.example.com"}));
+  EXPECT_EQ(headers->GetNormalizedHeader("Connection-Allowlist").value_or(""),
+            ShellConnectionAllowlist({"https://api.example.com"}));
 }
 
 TEST(ShellDocumentTest, CrossfadesFromTheShellBefore) {

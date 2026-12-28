@@ -75,6 +75,16 @@ and the binding.
   - No Trusted Types: `require-trusted-types-for 'script'` would refuse
     `new Worker(url)` and `innerHTML`, which shells use, and `script-src`
     already stops an injected script.
+- They also carry a `Connection-Allowlist` of the shell's origin and the ones
+  it names. It stops what a Content-Security-Policy doesn't see, since a host
+  name alone can carry data out:
+  - Connections ahead of a load: `<link rel=preconnect>`, a link being pressed,
+    and a navigation `ShellNavigationThrottle` then cancels.
+  - WebRTC, which has no address to name.
+  - `redirects=allow` lets a named origin redirect. The Content-Security-Policy
+    checks where to.
+  - Chromium answers a navigation it blocks with an error page, which would
+    replace the desktop. Patch 0519 cancels it.
 
 The fork writes the shell's HTML document
 (`components/domicile/browser/shell_url_loader_factory.cc`). It sets:

@@ -263,6 +263,7 @@ network::mojom::URLResponseHeadPtr ShellURLLoaderFactory::ShellDocumentHead(
       net::HttpResponseHeaders::Builder(net::HttpVersion(1, 1), "200 OK")
           .AddHeader("Content-Security-Policy",
                      ShellContentSecurityPolicy(origins))
+          .AddHeader("Connection-Allowlist", ShellConnectionAllowlist(origins))
           .AddHeader("Cache-Control", kShellCacheControl)
           .Build();
   return head;
@@ -273,9 +274,10 @@ scoped_refptr<net::HttpResponseHeaders>
 ShellURLLoaderFactory::ShellFileHeaders(
     const std::vector<std::string>& origins) {
   // A worker takes its policy from its own script's response, not from the
-  // page that starts it.
+  // page that starts it, and so does a file shown in a frame.
   return net::HttpResponseHeaders::Builder(net::HttpVersion(1, 1), "200 OK")
       .AddHeader("Content-Security-Policy", ShellContentSecurityPolicy(origins))
+      .AddHeader("Connection-Allowlist", ShellConnectionAllowlist(origins))
       .AddHeader("Cache-Control", kShellCacheControl)
       .Build();
 }
@@ -453,6 +455,7 @@ void ShellURLLoaderFactory::CreateLoaderAndStart(
         FROM_HERE,
         base::BindOnce(&LoadFromDevServer, ShellSource::Get().Root(), request,
                        ShellContentSecurityPolicy(ShellSource::Get().Origins()),
+                       ShellConnectionAllowlist(ShellSource::Get().Origins()),
                        std::move(loader), std::move(client)));
     return;
   }

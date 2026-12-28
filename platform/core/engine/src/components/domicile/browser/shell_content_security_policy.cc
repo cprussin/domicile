@@ -75,4 +75,17 @@ std::string ShellContentSecurityPolicy(
   });
 }
 
+std::string ShellConnectionAllowlist(const std::vector<std::string>& origins) {
+  std::string named;
+  for (const std::string& origin : origins) {
+    // Needs no escaping: an IsShellOrigin has no quote and no URL pattern.
+    if (IsShellOrigin(origin)) {
+      base::StrAppend(&named, {" \"", origin, "\""});
+    }
+  }
+  // The Content-Security-Policy checks each address a named origin redirects
+  // to, so the list need not refuse them all. It blocks WebRTC by default.
+  return base::StrCat({"(response-origin", named, ");redirects=allow"});
+}
+
 }  // namespace domicile

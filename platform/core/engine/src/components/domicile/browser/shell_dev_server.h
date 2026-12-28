@@ -43,19 +43,23 @@ struct DevServerHead {
 };
 
 // The response head at the start of `received`, with `policy` as its
-// Content-Security-Policy in place of any the server sent, nullopt until all of it has
-// arrived, or why it is not one. Exposed for testing.
+// Content-Security-Policy and `connections` as its Connection-Allowlist in
+// place of any the server sent, nullopt until all of it has arrived, or why it
+// is not one. Exposed for testing.
 base::expected<std::optional<DevServerHead>, std::string> ParseDevServerHead(
     std::string_view received,
-    const std::string& policy);
+    const std::string& policy,
+    const std::string& connections);
 
 // Loads `request` from the dev server listening on `socket`, served with the
-// Content-Security-Policy `policy`. Runs on the
-// calling sequence, which must be able to watch a socket: the IO thread.
+// Content-Security-Policy `policy` and the Connection-Allowlist `connections`.
+// Runs on the calling sequence, which must be able to watch a socket: the IO
+// thread.
 void LoadFromDevServer(
     const base::FilePath& socket,
     const network::ResourceRequest& request,
     const std::string& policy,
+    const std::string& connections,
     mojo::PendingReceiver<network::mojom::URLLoader> loader,
     mojo::PendingRemote<network::mojom::URLLoaderClient> client);
 

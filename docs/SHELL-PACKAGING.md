@@ -308,6 +308,8 @@ module or entry. Given a directory or a package, that is its own:
   wildcard and no IPv6 address, which a policy can't name; anything else is
   refused, with the reason.
 - `https://` does not cover `wss://`. Name both if you need both.
+- WebRTC never connects in the shell's page, whatever it names. Put a page
+  that calls in a `<webview>`.
 - A named origin serves `fetch`, WebSockets, images, fonts, styles, media and
   frames. It never serves scripts or workers.
 - An address that redirects needs every origin on its way.

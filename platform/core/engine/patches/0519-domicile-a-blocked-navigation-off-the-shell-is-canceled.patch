@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 11:42:50 +0000
+Subject: [PATCH] domicile: a blocked navigation off the shell is canceled
+
+The shell's page carries a Connection-Allowlist, which refuses a navigation
+to another site before any throttle runs, with an error page. That page would
+replace the desktop. It is canceled instead, as ShellNavigationThrottle does.
+
+Verified: not built. On the published engine with this one error code changed in
+the binary, location, a form, a link and a window leave the shell up.
+guard-shell-stays.sh asserts it at the next engine build.
+---
+ .../browser/renderer_host/navigation_request.cc | 17 +++++++++++++++--
+ 1 file changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/content/browser/renderer_host/navigation_request.cc b/content/browser/renderer_host/navigation_request.cc
+index 890a62d..9724f26 100644
+--- a/content/browser/renderer_host/navigation_request.cc
++++ b/content/browser/renderer_host/navigation_request.cc
+@@ -3008,8 +3008,21 @@ void NavigationRequest::BeginNavigationImpl() {
+       return;
+     }
+ #endif
+-    auto completion_status =
+-        network::URLLoaderCompletionStatus(net::ERR_NETWORK_ACCESS_REVOKED);
++    // Domicile's engine fork: the shell's page is the desktop, so a navigation
++    // off it is canceled, as ShellNavigationThrottle does. Any other error would
++    // put an error page in its place. No throttle has been registered yet.
++    const bool is_off_the_shell =
++        domicile::IsShellOrigin(GetInitiatorOrigin().value_or(url::Origin())) ||
++        domicile::IsShellOrigin(frame_tree_node_->current_frame_host()
++                                    ->GetOutermostMainFrame()
++                                    ->GetLastCommittedOrigin());
++    if (is_off_the_shell) {
++      LOG(WARNING) << "domicile: the shell's page may not navigate to "
++                   << GetURL().possibly_invalid_spec()
++                   << "; it is canceled. Show a site in a <webview>.";
++    }
++    auto completion_status = network::URLLoaderCompletionStatus(
++        is_off_the_shell ? net::ERR_ABORTED : net::ERR_NETWORK_ACCESS_REVOKED);
+     OnRequestFailedInternal(completion_status, false /* skip_throttles  */,
+                             std::nullopt /* error_page_content */,
+                             false /* collapse_frame */);
+-- 
+2.43.0
+

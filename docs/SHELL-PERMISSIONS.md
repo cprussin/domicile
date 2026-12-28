@@ -64,7 +64,7 @@ These reach what is private, or act for the user:
 | `links` | open web addresses, which can carry data to a site, and take the links apps open |
 | `notification-center` | read, press and answer apps' notifications |
 | `plain-keys` | bind a key that types text, such as `H` with no Ctrl, Alt or Super, and so hear it typed in any window |
-| `screen` | take pictures and recordings of the screen |
+| `screen` | take pictures and recordings of the screen. `capture.screenshot()` needs `app-requests` too, since your shell draws its dialog |
 | `screen-keyboard` | be an on-screen keyboard: read the focused field and type into it |
 | `search-files` | find files in the home directory by name |
 | `signed-in-pages` | use any site as the user, or [only some](#one-site-at-a-time): read and click in the pages the browser shows, and fetch with its cookies. A `<webview>` can be out of sight, so the user may not see it happen |
