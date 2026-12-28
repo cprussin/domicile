@@ -470,6 +470,11 @@ const lineFor = (suggestion: AddressSuggestion): Suggestion<string> => {
 // tab above. A private window's bar is tinted its own color, so it is
 // never mistaken for an ordinary one.
 const barStyles = hstack({
+  // In a narrow window a chip is its icon alone, still named, so the address
+  // keeps its room.
+  "@container (max-width: 36rem)": {
+    "& [data-chip] > span": { srOnly: true },
+  },
   // The address in 13px, the desktop's text size, rather than the field's.
   "& input[aria-label=Address]": { fontSize: "ui" },
   "&[data-private]": {
@@ -479,6 +484,7 @@ const barStyles = hstack({
   },
   backgroundColor: "chrome",
   borderBlockEnd: "1px solid {colors.border}",
+  containerType: "inline-size",
   flex: "none",
   gap: 2,
   paddingBlock: 1,
