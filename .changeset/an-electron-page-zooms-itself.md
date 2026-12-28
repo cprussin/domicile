@@ -1,6 +1,5 @@
 ---
 "@domicile-desktop/engine": patch
-"@domicile-desktop/app-host-electron": patch
 "domicile": patch
 ---
 

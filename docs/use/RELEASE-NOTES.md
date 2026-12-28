@@ -105,6 +105,7 @@ Press Meta+I and say what you want done, or hold it and talk. The assistant does
 - Turkish text is spell-checked.
 - A download, or a link for another app, that opens in a new window no longer gets lost, and leaves no empty window behind.
 - What a site asks as its new window opens, such as a sign-in or a dialog, always shows. It was often answered no without asking you.
+- A desktop run in a window of another desktop fills it from the start. It could stay the size the window opened at until you resized it.
 - A video or call in a browser window still keeps your screen on after the desktop recovers from a crash.
 - After the desktop recovers from a crash, your input method (fcitx5, IBus) still types into the field you were in, and an app's menus still move together with its window.
 - Holding a shortcut over a web page, such as Meta+M to dictate, no longer types its letter into the page over and over.
@@ -121,8 +122,6 @@ Press Meta+I and say what you want done, or hold it and talk. The assistant does
 #### Accessibility
 
 - A screen reader you turn on for the first time reads the desktop at once, instead of after your next login.
-||||||| parent of 76efa4ad2 (Report the desktop's size once its page is laid out)
-- A desktop run in a window of another desktop fills it from the start. It could stay the size the window opened at until you resized it.
 
 ## 1.4.0
 
