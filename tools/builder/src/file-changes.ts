@@ -1,5 +1,6 @@
 // Compares the files that two installs of a shell hold.
 
+import { isUtf8 } from "node:buffer";
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import path from "node:path";
 
@@ -41,8 +42,8 @@ export const fileChanges = (
     .flatMap((name) => {
       const [was, is] = [old, now].map((root) =>
         contentOf(path.join(root, name)),
-      ) as [string, string];
-      return was === is ? [] : [fileChange(name, was, is)];
+      ) as [Buffer, Buffer];
+      return was.equals(is) ? [] : [fileChange(name, was, is)];
     });
   const own = changed.filter(({ name }) => isOwn(shell, name));
   return {
@@ -63,8 +64,11 @@ type FileChange = {
   readonly text: string;
 };
 
-const fileChange = (name: string, was: string, is: string): FileChange => {
-  const { added, lines, removed } = lineDiff(was, is);
+const fileChange = (name: string, was: Buffer, is: Buffer): FileChange => {
+  const { added, lines, removed } = lineDiff(
+    was.toString("utf8"),
+    is.toString("utf8"),
+  );
   const readable = [was, is].every(isReadable);
   const shown = printable(name);
   return {
@@ -78,9 +82,13 @@ const fileChange = (name: string, was: string, is: string): FileChange => {
   };
 };
 
-const isReadable = (text: string): boolean =>
-  !text.includes("\0") &&
-  text.split("\n").every((line) => line.length <= LONGEST);
+const isReadable = (bytes: Buffer): boolean =>
+  isUtf8(bytes) &&
+  !bytes.includes(0) &&
+  bytes
+    .toString("utf8")
+    .split("\n")
+    .every((line) => line.length <= LONGEST);
 
 /** Whether the file `name` is the shell's own, not a package's inside it. */
 const isOwn = (shell: string, name: string): boolean =>
@@ -95,7 +103,8 @@ const total = (changes: readonly FileChange[]): Count => ({
 
 /**
  * Every file and link under `root`, by its path there. Leaves out what is
- * hidden at the top: package managers' and build tools' own files.
+ * hidden at the top: package managers' and build tools' own files, as bun
+ * installs no package whose name starts with a dot.
  */
 const filesIn = (root: string): readonly string[] =>
   readdirSync(root)
@@ -109,12 +118,12 @@ const filesAt = (root: string, name: string): readonly string[] =>
       )
     : [name];
 
-/** A file's text, where a link leads, or nothing if there is no file. */
-const contentOf = (file: string): string => {
+/** A file's bytes, where a link leads, or nothing if there is no file. */
+const contentOf = (file: string): Buffer => {
   const found = lstatSync(file, { throwIfNoEntry: false });
   if (found?.isSymbolicLink() === true) {
-    return `link to ${readlinkSync(file)}\n`;
+    return Buffer.from(`link to ${readlinkSync(file)}\n`);
   } else {
-    return found?.isFile() === true ? readFileSync(file, "utf8") : "";
+    return found?.isFile() === true ? readFileSync(file) : Buffer.alloc(0);
   }
 };

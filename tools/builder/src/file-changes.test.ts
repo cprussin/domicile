@@ -5,7 +5,9 @@ import path from "node:path";
 
 import { fileChanges } from "./file-changes";
 
-const project = (files: Readonly<Record<string, string>>): string => {
+const project = (
+  files: Readonly<Record<string, string | Uint8Array>>,
+): string => {
   const directory = mkdtempSync(path.join(tmpdir(), "files-"));
   mkdirSync(path.join(directory, "node_modules"));
   for (const [name, text] of Object.entries(files)) {
@@ -57,6 +59,17 @@ describe("fileChanges", () => {
     );
     expect(unreadable).toEqual(["ms/data.bin", "oak/dist/shell.js"]);
     expect(text).not.toContain("b();");
+  });
+
+  it("names a file whose changed bytes are no text", () => {
+    const { shell, text, unreadable } = fileChanges(
+      "oak",
+      project({ "oak/font.bin": Uint8Array.of(0x61, 0xff) }),
+      project({ "oak/font.bin": Uint8Array.of(0x61, 0xfe) }),
+    );
+    expect(shell.changed).toBe(1);
+    expect(unreadable).toEqual(["oak/font.bin"]);
+    expect(text).not.toContain("@@");
   });
 
   it("compares a link by where it leads, without following it", () => {
