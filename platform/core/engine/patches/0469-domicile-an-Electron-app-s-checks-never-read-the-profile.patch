@@ -14,8 +14,9 @@ windows'.
 Verified: not built. Type-checked against the pinned source.
 ---
  components/permissions/permission_manager.cc       | 14 ++++++--
+ .../permissions/permission_request_manager.cc      |  6 ++++
  .../permissions/permission_request_manager.h       | 39 +++++++++++++++++-----
- 2 files changed, 42 insertions(+), 11 deletions(-)
+ 3 files changed, 48 insertions(+), 11 deletions(-)
 
 diff --git a/components/permissions/permission_manager.cc b/components/permissions/permission_manager.cc
 index 625f962..c767729 100644
@@ -48,6 +49,23 @@ index 625f962..c767729 100644
    }
  
    if (auto override_result = GetPermissionResultOverride(
+diff --git a/components/permissions/permission_request_manager.cc b/components/permissions/permission_request_manager.cc
+index 4d9d5ee..2ad77e8 100644
+--- a/components/permissions/permission_request_manager.cc
++++ b/components/permissions/permission_request_manager.cc
+@@ -197,6 +197,12 @@ tabs::TabInterface* GetTabInterface(content::WebContents* web_contents) {
+ 
+ // PermissionRequestManager ----------------------------------------------------
+ 
++// DOMICILE: see set_app_worker_check(). Not inline in the header: a component
++// build could give each library its own.
++// static
++PermissionRequestManager::AppWorkerCheck
++    PermissionRequestManager::app_worker_check_ = nullptr;
++
+ bool PermissionRequestManager::PermissionRequestSource::
+     IsSourceFrameInactiveAndDisallowActivation() const {
+   content::RenderFrameHost* rfh =
 diff --git a/components/permissions/permission_request_manager.h b/components/permissions/permission_request_manager.h
 index 6fac90c..a64c1ef 100644
 --- a/components/permissions/permission_request_manager.h
@@ -120,7 +138,7 @@ index 6fac90c..a64c1ef 100644
    // DOMICILE: see set_app_check().
    AppCheck app_check_;
 +  // DOMICILE: see set_app_worker_check().
-+  static inline AppWorkerCheck app_worker_check_ = nullptr;
++  static AppWorkerCheck app_worker_check_;
    // DOMICILE: see set_app_requests().
    AppRequests app_requests_;
  

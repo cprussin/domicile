@@ -357,8 +357,8 @@ class DeviceChooser : public content::WebContentsUserData<DeviceChooser>,
     // The page may open what is picked, so that comes before its answer. It is
     // the frame's own, as in Electron, though a HID or USB device is then only
     // of use to one of the page's origin.
-    for (const permissions::AppDevice picked : PickedDevices(index)) {
-      app_->device_picks().Give(origin_, KeyOf(picked));
+    for (const permissions::AppDevice given_device : PickedDevices(index)) {
+      app_->device_picks().Give(origin_, KeyOf(given_device));
     }
     Release()->SelectForApp(index);
   }

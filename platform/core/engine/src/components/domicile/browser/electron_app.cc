@@ -535,8 +535,9 @@ void ElectronApp::AnswerLine(std::string_view line) {
                  std::get_if<electron_wire::RequestUsbProtectedClasses>(
                      &*request)) {
     ProtectUsbClasses(*usb);
-  } else if (auto* download = std::get_if<ElectronDownloadAnswer>(&*request)) {
-    AnswerDownload(std::move(*download));
+  } else if (auto* download_answer =
+                 std::get_if<ElectronDownloadAnswer>(&*request)) {
+    AnswerDownload(std::move(*download_answer));
   } else if (auto* control =
                  std::get_if<ElectronDownloadControlCall>(&*request)) {
     ControlDownload(*control);
@@ -555,9 +556,9 @@ void ElectronApp::AnswerLine(std::string_view line) {
     SetMenuBar(*bar);
   } else if (auto* box = std::get_if<ElectronShowMessageBox>(&*request)) {
     ShowMessageBox(*box);
-  } else if (const auto* close =
+  } else if (const auto* close_box =
                  std::get_if<ElectronCloseMessageBox>(&*request)) {
-    CloseMessageBox(*close);
+    CloseMessageBox(*close_box);
   } else if (auto* popup = std::get_if<ElectronPopupMenu>(&*request)) {
     PopupMenu(*popup);
   } else if (auto* close_popup =
