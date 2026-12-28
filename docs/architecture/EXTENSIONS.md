@@ -482,7 +482,7 @@ Mutations:
 
 | Call | Handled by |
 |---|---|
-| `tabs.create()` | The browser opens a browser window at `url`, or a blank one, (`domicile_browser_windows.h`) in the profile's own storage, never the active tab's partition, which is an app's when an app has the focus. Resolves with the new tab, or fails where the config opens the site in another browser profile. No page need be open. The shell places the tab, so `index`, `pinned`, `openerTabId` and `splitWithTabId` are ignored. Unless `active` is `false`, it is the active tab once the call answers, before the shell focuses it (`DomicileWindowController::Activate`). |
+| `tabs.create()` | The browser opens a browser window at `url`, or a blank one, (`domicile_browser_windows.h`) in the profile's own storage, never the active tab's partition, which is an app's when an app has the focus. Resolves with the new tab, or fails where the config opens the site in another browser profile. No page need be open. The shell places the tab, so `index`, `pinned`, `openerTabId` and `splitWithTabId` are ignored. Unless `active` is `false`, it is the active tab once the call answers, before the shell focuses it (`DomicileWindowController::Activate`); with `false`, it is listed with `opensBehind`. |
 | `tabs.update(id, {url})`, `{muted}` | The guest. `pinned`, `openerTabId` and `autoDiscardable` are ignored. |
 | `search.query()` | The guest named, the caller's or the active one, or a new tab as `tabs.create` opens one, at the profile's search engine. Refused for an app's window, as `tabs.update(id, {url})` is. |
 | `tabs.update(id, {active: true})`, `windows.update(id, {focused: true})` | The shell, as `domicile-focus-request` on that element |

@@ -8,7 +8,8 @@ float and close the same way.
 
 ## Tiling
 
-- A new window opens as a tab next to the focused one. Closing a window gives
+- A new window opens as a tab next to the focused one, and a link you
+  middle-click [stays behind it](BROWSER.md#open-a-site). Closing a window gives
   its space to the rest.
 - **Focus follows the pointer.** The window under it gets the keyboard; a
   click raises it.

@@ -353,6 +353,7 @@ export class FakeDomicileHost {
       isHidden = false,
       isPrivate = false,
       opener = null,
+      opensBehind = false,
       parent = null,
       partition = "",
       pid = null,
@@ -373,6 +374,7 @@ export class FakeDomicileHost {
         | "isHidden"
         | "isPrivate"
         | "opener"
+        | "opensBehind"
         | "parent"
         | "partition"
         | "pid"
@@ -410,6 +412,7 @@ export class FakeDomicileHost {
           menuBarVisible: true,
           messageBox: null,
           opener,
+          opensBehind,
           parent,
           partition,
           pid,

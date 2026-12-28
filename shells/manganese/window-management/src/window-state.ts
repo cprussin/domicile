@@ -1866,6 +1866,7 @@ const reduceAction = (
         state,
         action.agent,
         (on) => openApp(state, action.appId, action.title, action.opener, on),
+        false,
         true,
       );
     }
@@ -2546,12 +2547,13 @@ const actedOn = (
 // isn't on (`unseenWorkspace`), which stays its own: an agent that forgets to
 // choose one still keeps out of the user's way. One the user opened, an
 // agent's that asked to stay with the user, or one with no workspace left,
-// opens where the user is (`focusKept`). `open` opens it on the workspace it
-// names.
+// opens where the user is, `behind` their window if it was asked for there
+// (`focusKept`). `open` opens it on the workspace it names.
 const openedFor = (
   before: WindowState,
   agent: string | undefined,
   open: (on: string) => WindowState,
+  behind = false,
   apart = false,
 ): WindowState => {
   const here = currentHere(before);
@@ -2562,7 +2564,8 @@ const openedFor = (
       ? undefined
       : (chosen ?? unseenWorkspace(before));
   if (agent === undefined || own === undefined || own === here) {
-    return focusKept(before, open(here), agent !== undefined, apart);
+    const held = agent !== undefined;
+    return focusKept(before, open(here), held || behind, held && apart);
   }
   const opened = open(own);
   return chosen !== undefined || opened === before
@@ -2587,20 +2590,21 @@ const unseenWorkspace = (state: WindowState): string | undefined => {
   );
 };
 
-// A window an agent holds opens without taking the user's focus: the window
-// focused `before` keeps it, so the shell never hands the user's keyboard to
-// the agent's window. A tiled one opens `apart`, in a group of its own beside
-// the user's, so it shows rather than waiting behind their tab. On an empty
+// A window an agent holds, or one asked for behind the user's, opens without
+// taking the user's focus (`kept`): the window focused `before` keeps it, so
+// the shell never hands the user's keyboard to the agent's window. An agent's
+// tiled one opens `apart`, in a group of its own beside the user's, so it shows
+// rather than waiting behind their tab. On an empty
 // workspace the user's keyboard has nowhere else to be, so the new window
 // keeps the focus it opened with.
 const focusKept = (
   before: WindowState,
   opened: WindowState,
-  held: boolean,
+  kept: boolean,
   apart = false,
 ): WindowState => {
   const focused = activeIdOf(before);
-  return held &&
+  return kept &&
     opened !== before &&
     focused !== undefined &&
     currentHere(opened) === currentHere(before)
@@ -2692,10 +2696,15 @@ const listBrowsers = (
               opening,
               entry.agent,
               (on) => openWindow(opening, window, on),
+              entry.opensBehind,
               true,
             )
-          : openedFor(opening, entry.agent, (on) =>
-              openPopupWindow(opening, window, entry.width, entry.height, on),
+          : openedFor(
+              opening,
+              entry.agent,
+              (on) =>
+                openPopupWindow(opening, window, entry.width, entry.height, on),
+              entry.opensBehind,
             );
       },
       appsHidOrShowed(

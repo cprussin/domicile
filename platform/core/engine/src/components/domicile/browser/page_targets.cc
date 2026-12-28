@@ -293,7 +293,9 @@ std::vector<blink::WebMouseEvent> PressAt(const gfx::PointF& point,
                                           bool new_window) {
   using Button = blink::WebPointerProperties::Button;
   using Type = blink::WebInputEvent::Type;
-  const int held = new_window ? blink::WebInputEvent::kControlKey
+  // With Shift, as Chrome opens a link in front.
+  const int held = new_window ? blink::WebInputEvent::kControlKey |
+                                    blink::WebInputEvent::kShiftKey
                               : blink::WebInputEvent::kNoModifiers;
   const auto event = [&](Type type, Button button, int clicks, int modifiers) {
     return blink::WebMouseEvent(type, point, point + gfx::Vector2dF(on_screen),

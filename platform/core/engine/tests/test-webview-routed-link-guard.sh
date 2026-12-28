@@ -57,6 +57,7 @@ verdict() { # $1 NEGATIVE, then NAME=value overrides
     SAW_PRESS=1
     SAW_ROUTED=1
     SAW_ASKED=1
+    SAW_BEHIND=1
     SAW_MOVED=0
     NEGATIVE="$1"
     shift
@@ -84,6 +85,7 @@ reason() { # $1 NEGATIVE, then NAME=value overrides
     SAW_PRESS=1
     SAW_ROUTED=1
     SAW_ASKED=1
+    SAW_BEHIND=1
     SAW_MOVED=0
     NEGATIVE="$1"
     shift
@@ -161,6 +163,10 @@ expect "a routed line with no ask blames the report" "yes" \
   "$(blames "TOOK IT AND SAID NOTHING" 0 SAW_ASKED=0)"
 expect "a routed line with no ask does not blame the routing" "no" \
   "$(blames "NEVER ASKED" 0 SAW_ASKED=0)"
+expect "a window not asked for behind is a failure" "fail" \
+  "$(verdict 0 SAW_BEHIND=0)"
+expect "a window not asked for behind blames the disposition" "yes" \
+  "$(blames "disposition" 0 SAW_BEHIND=0)"
 # Requesting a window and also navigating performs the gesture twice.
 expect "asking and moving both is a failure" "fail" "$(verdict 0 SAW_MOVED=1)"
 expect "asking and moving both blames the double action" "yes" \

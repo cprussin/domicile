@@ -91,6 +91,7 @@ const listed = (
   menuBarVisible: true,
   messageBox: undefined,
   opener: undefined,
+  opensBehind: false,
   parent: undefined,
   partition: "",
   pid: undefined,
@@ -1466,6 +1467,48 @@ describe("the workspaces", () => {
     expect(float?.root).toMatchObject({ layout: Layout.Tabbed });
     expect(float?.width).toBe(workspaceHere(before).floats[0]?.width);
     expect(activeIdOf(state)).toBe(APP("notes"));
+  });
+
+  it("opens a tab asked for behind the user's window in its group, keeping their focus", () => {
+    const state = reduce(
+      NO_WINDOWS,
+      WindowAction.BrowserWindowsListed([listed("1", "https://a.example/")]),
+      WindowAction.BrowserWindowsListed([
+        listed("1", "https://a.example/"),
+        { ...listed("2", "https://b.example/"), opensBehind: true },
+      ]),
+    );
+
+    expect(workspaceHere(state).tiling.root).toMatchObject({
+      children: [{ id: BROWSER("1") }, { id: BROWSER("2") }],
+    });
+    expect(activeIdOf(state)).toBe(BROWSER("1"));
+  });
+
+  it("keeps a window fullscreen when a tab opens behind it", () => {
+    const state = reduce(
+      desktop("kitty"),
+      WindowAction.FullscreenToggled(false),
+      WindowAction.BrowserWindowsListed([
+        { ...listed("1", "https://a.example/"), opensBehind: true },
+      ]),
+    );
+
+    expect(workspaceHere(state).fullscreen).toMatchObject({
+      id: APP("kitty"),
+    });
+    expect(activeIdOf(state)).toBe(APP("kitty"));
+  });
+
+  it("focuses a tab asked for behind when no window has the focus", () => {
+    const state = reduce(
+      NO_WINDOWS,
+      WindowAction.BrowserWindowsListed([
+        { ...listed("1", "https://a.example/"), opensBehind: true },
+      ]),
+    );
+
+    expect(activeIdOf(state)).toBe(BROWSER("1"));
   });
 
   it("opens a browser window an agent opened beside the user's, keeping their focus", () => {

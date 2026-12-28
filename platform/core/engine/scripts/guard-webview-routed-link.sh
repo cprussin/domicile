@@ -28,6 +28,8 @@
 #                                     guest with a new-window disposition
 #   the window was listed            a browser window at the link's address
 #                                     reached the desk's list
+#   it was asked for behind          listed with `opensBehind`, which keeps
+#                                     the shell from taking the user to it
 #   the guest stayed where it was    a middle click must not navigate the
 #                                     current page
 #
@@ -214,13 +216,15 @@ SAW_ROUTED=$(saw "domicile: a <webview> routed a second-window gesture")
 # A browser window at the link's address in the desk's list: the delegate's
 # result reached the shell.
 SAW_ASKED=$(saw "GUARD new-window url=$SITE/opened")
+# Whether that window is listed to open behind the one the user is in.
+SAW_BEHIND=$(saw "GUARD new-window url=$SITE/opened behind=true")
 # Whether the guest navigated itself. A middle click must not; the control
 # must. Read from the element, since /opened also loads in the new window.
 SAW_MOVED=$(saw "GUARD first-page url=$SITE/opened")
 
 echo
 echo "shell=$SAW_SHELL page=$SAW_PAGE button=$BUTTON"
-echo "the shell's document saw: press=$SAW_CHROME asked=$SAW_ASKED"
+echo "the shell's document saw: press=$SAW_CHROME asked=$SAW_ASKED behind=$SAW_BEHIND"
 echo "the browser process said: routed=$SAW_ROUTED"
 echo "the page in the window saw: press=$SAW_PRESS moved=$SAW_MOVED"
 echo
@@ -307,10 +311,14 @@ ReportNewWindow, the browser window it opens or the list rather than the routing
 -- a user middle-clicking that link watches nothing happen, which is the same \
 symptom as not being asked at all and a different fault. The engine's log has \
 the disposition it was asked with"
+elif [ "$SAW_BEHIND" != "1" ]; then
+  FAILURE="THE WINDOW WOULD TAKE THE USER WITH IT: the shell was told of the \
+window and not that a middle click asked for it, so it opens it in front. The \
+listed window's opensBehind comes from the disposition OpenURLFromTab gets"
 else
   PASSED="a middle click on an ordinary link reached the guest's delegate, \
 which opened a browser window at the address, which the shell heard in the \
-desk's list \
+desk's list, to open behind, \
 -- and left the page where it was. Which is what a user middle-clicking a link \
 in a browser window gets, measured end to end, with the browser's own line \
 saying it was THIS delegate rather than the target=_blank path that answered"

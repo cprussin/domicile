@@ -18,6 +18,9 @@ tiles beside your apps like any other.
 A new tab is a new window: it opens beside the one you were in, in the same
 group. Meta+W merges groups side by side into one group of tabs.
 
+- Middle-click or Ctrl+click a link to open it in a tab behind the page you are
+  on, and Ctrl+Shift+click to go to it.
+
 Meta+Shift+T brings back the window you closed last, beside the window it was
 next to, with its back and forward history and its address bar shown or hidden
 as it was. Press it again for the one before.

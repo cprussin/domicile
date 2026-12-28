@@ -157,13 +157,15 @@ class BrowserWindowHost {
 
   // Opens a browser window at `url` in `context`'s desk and `partition`, for
   // `from`: a page's new window or an extension's tabs.create. Its load carries
-  // `load`. Returns it, or null when there is no shell to own it.
+  // `load`. Returns it, or null when there is no shell to own it. `behind` is
+  // the listed window's `opens_behind`; see mojom::BrowserWindow.
   virtual WebViewGuest* Open(
       content::BrowserContext& context,
       NewWindowFrom from,
       const GURL& url,
       const GuestLoadOptions& load,
-      const std::optional<WebViewPartition>& partition) = 0;
+      const std::optional<WebViewPartition>& partition,
+      bool behind) = 0;
 
   // Opens a browser window with a copy of `source`'s history, in its context
   // and partition, and takes `step` there. See
@@ -182,11 +184,13 @@ class BrowserWindowHost {
   // `target_url` is the address content navigates it to next; the list shows
   // it until the window's first navigation. `size` is the size the page asked
   // for, empty on an axis it left unset. `opener` is the browser window whose
-  // page opened it, empty for a `<webview>` that is no window.
+  // page opened it, empty for a `<webview>` that is no window. `behind` is as
+  // for Open.
   virtual void AdoptOpenedWindow(std::unique_ptr<content::WebContents> contents,
                                  const GURL& target_url,
                                  const gfx::Size& size,
-                                 const std::string& opener) = 0;
+                                 const std::string& opener,
+                                 bool behind) = 0;
 
   // Opens popup window `window_id`'s one tab at `url`, for an extension's
   // chrome.windows.create. `width` and `height` are the requested size, or 0.
@@ -1032,8 +1036,11 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // Opens a browser window at `url` in this page's profile and partition, as
   // a window its page opened with no opener, whose load carries `load`. Returns
-  // it, or null when there is no shell to own it.
-  WebViewGuest* OpenWindowAt(const GURL& url, const GuestLoadOptions& load);
+  // it, or null when there is no shell to own it. `behind` asks the shell to
+  // leave the user where they are (mojom::BrowserWindow.opens_behind).
+  WebViewGuest* OpenWindowAt(const GURL& url,
+                             const GuestLoadOptions& load,
+                             bool behind);
 
   // Binds a picker for `frame`, a frame of this guest's page. See
   // mojom::PagePicker and PopulateChromeFrameBinders.
@@ -1058,9 +1065,10 @@ class WebViewGuest : public mojom::WebViewGuest,
   // profile, in the profile's own storage: an app's partition is the app's, and
   // no extension's content scripts run there. No page need be open. The config
   // may open its site in another profile (ProfileForNewWindow). Null for a bad
-  // address or with no shell.
+  // address or with no shell. `behind` is as for OpenWindowAt.
   static WebViewGuest* RequestWindow(content::BrowserContext& context,
-                                     const GURL& url);
+                                     const GURL& url,
+                                     bool behind = false);
 
   // Whether OpenURLFromTab is making `contents` now. Content tells extensions
   // which page opened it once that returns, after its first load started.
@@ -1967,9 +1975,11 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // Opens a browser window at `target_url`, with no opener, for a middle click
   // or an extension, or a blocked popup, whose load carries `load`. Never opens
-  // an empty window. Returns its page, or null when none opened.
+  // an empty window. Returns its page, or null when none opened. `behind` is as
+  // for OpenWindowAt.
   WebViewGuest* ReportNewWindow(const GURL& target_url,
-                                const GuestLoadOptions& load);
+                                const GuestLoadOptions& load,
+                                bool behind);
 
   // Reports back/forward availability to the element if it changed.
   // Opens a browser window that takes `step` through a copy of this guest's

@@ -2234,7 +2234,8 @@ void WebViewGuest::WithdrawIdentity(int id) {
 }
 
 WebViewGuest* WebViewGuest::OpenWindowAt(const GURL& url,
-                                         const GuestLoadOptions& load) {
+                                         const GuestLoadOptions& load,
+                                         bool behind) {
   // A page in an app's <webview> is in the app's storage, which a browser
   // window does not share: its window has the profile's own. See
   // WebViewEmbedder::kApp.
@@ -2242,7 +2243,8 @@ WebViewGuest* WebViewGuest::OpenWindowAt(const GURL& url,
                      NewWindowFrom::kPage, url, load,
                      embedder_ == WebViewEmbedder::kApp
                          ? std::optional<WebViewPartition>()
-                         : partition());
+                         : partition(),
+                     behind);
 }
 
 void WebViewGuest::BindPagePicker(
@@ -3469,7 +3471,8 @@ void WebViewGuest::OpenBlockedPopup(int32_t id) {
   } else {
     // A window of its own, as the user opening a link in one: with no
     // opener, which a page's script can no longer reach.
-    ReportNewWindow(popup->url, {.referrer = popup->referrer});
+    ReportNewWindow(popup->url, {.referrer = popup->referrer},
+                    /*behind=*/false);
   }
 }
 
@@ -5266,6 +5269,9 @@ content::WebContents* WebViewGuest::AddNewContents(
   if (KeepsWindowsShut(target_url)) {
     return nullptr;
   }
+  // As a tab in Chrome: window.open() in a middle or Ctrl click asks for this.
+  const bool behind =
+      disposition == ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
   // A page in an app's <webview> keeps no opener: its window would be in the
   // app's storage. It opens as an ordinary browser window, as a link a native
   // program opens does. See WebViewEmbedder::kApp.
@@ -5280,7 +5286,8 @@ content::WebContents* WebViewGuest::AddNewContents(
     LOG(INFO) << "domicile: a page in an app's <webview> opened a window at "
               << target_url.possibly_invalid_spec()
               << "; it opens with no opener, in the profile's own storage.";
-    if (WebViewGuest* window = OpenWindowAt(target_url, GuestLoadOptions())) {
+    if (WebViewGuest* window =
+            OpenWindowAt(target_url, GuestLoadOptions(), behind)) {
       WatchPopup(*guest_contents_, window->contents());
     }
     return nullptr;
@@ -5308,7 +5315,7 @@ content::WebContents* WebViewGuest::AddNewContents(
       gfx::Size(window_features.has_width ? window_features.bounds.width() : 0,
                 window_features.has_height ? window_features.bounds.height()
                                            : 0),
-      window_id_);
+      window_id_, behind);
   return nullptr;
 }
 
@@ -5373,6 +5380,8 @@ content::WebContents* WebViewGuest::OpenURLFromTab(
       // Returned so extensions hear which page opened it
       // (webNavigation.onCreatedNavigationTarget), unless its site is another
       // browser profile's, whose extensions know nothing of this page.
+      // A middle or Ctrl click opens behind, and with Shift in front, as in
+      // Chrome.
       const base::AutoReset<content::BrowserContext*> opening(
           &g_opening_from_link, guest_contents_->GetBrowserContext());
       WebViewGuest* opened = ReportNewWindow(
@@ -5381,7 +5390,9 @@ content::WebContents* WebViewGuest::OpenURLFromTab(
                                                ? params.initiator_origin
                                                : std::nullopt,
                        .extra_headers = params.extra_headers,
-                       .post_data = params.post_data});
+                       .post_data = params.post_data},
+          params.disposition ==
+              ui::mojom::WindowOpenDisposition::kNewBackgroundTab);
       return opened != nullptr && opened->contents().GetBrowserContext() ==
                                       guest_contents_->GetBrowserContext()
                  ? &opened->contents()
@@ -5406,7 +5417,8 @@ content::WebContents* WebViewGuest::OpenURLFromTab(
 }
 
 WebViewGuest* WebViewGuest::ReportNewWindow(const GURL& target_url,
-                                            const GuestLoadOptions& load) {
+                                            const GuestLoadOptions& load,
+                                            bool behind) {
   // Nothing could write into a blank window with no opener, so refuse it
   // instead of opening one.
   if (!target_url.is_valid()) {
@@ -5418,7 +5430,7 @@ WebViewGuest* WebViewGuest::ReportNewWindow(const GURL& target_url,
   LOG(INFO) << "domicile: opened a browser window at "
             << target_url.possibly_invalid_spec() << " with no opener.";
 
-  return OpenWindowAt(target_url, load);
+  return OpenWindowAt(target_url, load, behind);
 }
 
 void WebViewGuest::CloseContents(content::WebContents* source) {
@@ -5654,7 +5666,8 @@ bool WebViewGuest::IsOpeningFromLink(content::WebContents& contents) {
 
 // static
 WebViewGuest* WebViewGuest::RequestWindow(content::BrowserContext& context,
-                                          const GURL& url) {
+                                          const GURL& url,
+                                          bool behind) {
   // guard-extension-tab-partition.sh checks that no app's partition is part of
   // the request.
   if (!url.is_valid()) {
@@ -5665,7 +5678,7 @@ WebViewGuest* WebViewGuest::RequestWindow(content::BrowserContext& context,
   LOG(INFO) << "domicile: opened a browser window at "
             << url.possibly_invalid_spec() << " in the profile's own storage.";
   return Host().Open(context, NewWindowFrom::kExtension, url,
-                     GuestLoadOptions(), std::nullopt);
+                     GuestLoadOptions(), std::nullopt, behind);
 }
 
 // static

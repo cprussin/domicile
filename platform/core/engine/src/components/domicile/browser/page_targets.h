@@ -45,8 +45,8 @@ std::optional<TargetElement> ElementFor(std::string_view ref);
 
 // A press of the mouse's main button at `point` in a widget whose top left is
 // `on_screen` from the screen's: the pointer's move there, the button down and
-// the button up. With Ctrl held when `new_window`, which opens a link in a new
-// window.
+// the button up. With Ctrl and Shift held when `new_window`, which opens a link
+// in a new window, in front.
 std::vector<blink::WebMouseEvent> PressAt(const gfx::PointF& point,
                                           const gfx::Vector2d& on_screen,
                                           bool new_window);

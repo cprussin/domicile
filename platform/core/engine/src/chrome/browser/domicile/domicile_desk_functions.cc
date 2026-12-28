@@ -274,15 +274,20 @@ WebViewGuest& GuestOf(content::WebContents& tab) {
   return *guest;
 }
 
-// Opens `url` as a tab of `window`, or says why it can't.
+// Opens `url` as a tab of `window`, or says why it can't. An `active` one is in
+// front before this returns, as in Chrome, not once the shell focuses it:
+// AdGuard then asks for the window's focus, which its active tab gets. Any
+// other opens behind the window the user is in.
 base::expected<content::WebContents*, std::string> OpenTab(
     DomicileWindowController& window,
-    const GURL& url) {
+    const GURL& url,
+    bool active) {
   WebViewGuest* created = nullptr;
   {
     const base::AutoReset<int> joins =
         DomicileWindowController::For(window.profile()).NewTabsJoin(window);
-    created = WebViewGuest::RequestWindow(*window.profile(), url);
+    created = WebViewGuest::RequestWindow(*window.profile(), url,
+                                          /*behind=*/!active);
   }
   if (created == nullptr) {
     return base::unexpected(kNoShellError);
@@ -291,6 +296,9 @@ base::expected<content::WebContents*, std::string> OpenTab(
   // The site's profile may be another: `browser.sites` in the config.
   if (tab.GetBrowserContext() != window.profile()) {
     return base::unexpected(kOpenedInAnotherProfileError);
+  }
+  if (active) {
+    window.Activate(tab);
   }
   return &tab;
 }
@@ -615,14 +623,10 @@ class DeskTabsCreateFunction : public ExtensionFunction {
     }
 
     base::expected<content::WebContents*, std::string> tab =
-        OpenTab(*window, *url);
+        OpenTab(*window, *url,
+                create.active.value_or(create.selected.value_or(true)));
     if (!tab.has_value()) {
       return RespondNow(Error(std::move(tab.error())));
-    }
-    // In front before this answers, as in Chrome, not once the shell focuses
-    // it: AdGuard then asks for the window's focus, which its active tab gets.
-    if (create.active.value_or(create.selected.value_or(true))) {
-      window->Activate(**tab);
     }
     return RespondNow(WithArguments(TabValue(*this, **tab)));
   }
@@ -704,11 +708,10 @@ class DeskSearchQueryFunction : public ExtensionFunction {
           window = &CurrentDeskOf(*this)->CurrentWindow();
         }
         base::expected<content::WebContents*, std::string> tab =
-            OpenTab(*window, url);
+            OpenTab(*window, url, /*active=*/true);
         if (!tab.has_value()) {
           return RespondNow(Error(std::move(tab.error())));
         }
-        window->Activate(**tab);
         return RespondNow(NoArguments());
       }
     }

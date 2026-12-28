@@ -117,7 +117,7 @@ plus.addEventListener("click", () => {
   covered or disabled does not. Ask again after the page scrolls or changes.
 - **`browser.pressTarget(id, ref, { newWindow })`** presses one of those as the
   user's own click does, and resolves whether it was still there. `newWindow`
-  opens a link in a new browser window.
+  opens a link in a new browser window, in front.
 - **Set `window` before the view enters the document.** The engine reads it
   once, when the view connects. A window shows in one view at a time: a second
   view naming it stays empty, so never remount the view drawing it.
@@ -705,6 +705,11 @@ A page's new window is the window it asked for: `window.open` returns it, and
 the opener, the window name and a form's POST body are kept. It is listed once
 the page shows it, at the address it opens. A middle click opens the link with
 no opener, as in Chrome.
+
+A window with `opensBehind` was asked for behind the one the user is in: by a
+middle or Ctrl click on a link, or an extension's `tabs.create` with `active`
+false. Open it without taking the user's focus. Ctrl+Shift+click asks for one
+in front.
 
 The new window's `opener` is the `id` of the browser window whose page opened
 it, so you can open it from there, or `undefined` for a window nothing opened

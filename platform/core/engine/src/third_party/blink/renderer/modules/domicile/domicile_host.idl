@@ -631,10 +631,10 @@
 
   // Presses the element `ref`, one of browserWindowHintTargets()', in browser
   // window `id`'s page with the mouse's main button, as the user's own click
-  // does: the page hears trusted events. `newWindow` holds Ctrl, which opens a
-  // link in a new window. Resolves whether it was pressed: false once the
-  // element went, moved out of view or was covered. Rejects with
-  // InvalidStateError for an unknown window.
+  // does: the page hears trusted events. `newWindow` holds Ctrl and Shift,
+  // which opens a link in a new window, in front. Resolves whether it was
+  // pressed: false once the element went, moved out of view or was covered.
+  // Rejects with InvalidStateError for an unknown window.
   [CallWith=ScriptState, RaisesException] Promise<boolean>
       pressBrowserWindowTarget(DOMString id, DOMString ref, boolean newWindow);
 

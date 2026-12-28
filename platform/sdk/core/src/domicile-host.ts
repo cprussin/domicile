@@ -552,6 +552,13 @@ export type DomicileBrowserWindow = {
    */
   readonly opener: string | null;
   /**
+   * Whether what opened this window asked for it to stay behind the one the
+   * user is in, as Chrome opens a tab: a middle or Ctrl click on a link, or an
+   * extension's tabs.create with `active` false. Open it without taking the
+   * user's focus.
+   */
+  readonly opensBehind: boolean;
+  /**
    * The agent seat that opened this window (`domicile open --agent`), as
    * `agent-<session>`, so the shell opens it without taking the user's focus.
    * Null for none. Who holds it from then on is the desk's seats'.
@@ -1468,10 +1475,10 @@ export type DomicileHost = {
   /**
    * Presses the element `ref`, one of browserWindowHintTargets()', in browser
    * window `id`'s page with the mouse's main button, as the user's own click
-   * does: the page hears trusted events. `newWindow` holds Ctrl, which opens a
-   * link in a new window. Resolves whether it was pressed: false once the
-   * element went, moved out of view or was covered. Rejects with
-   * InvalidStateError for an unknown window.
+   * does: the page hears trusted events. `newWindow` holds Ctrl and Shift,
+   * which opens a link in a new window, in front. Resolves whether it was
+   * pressed: false once the element went, moved out of view or was covered.
+   * Rejects with InvalidStateError for an unknown window.
    */
   pressBrowserWindowTarget(
     id: string,

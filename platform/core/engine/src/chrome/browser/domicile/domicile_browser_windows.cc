@@ -377,18 +377,20 @@ class DeskWindows final : public base::SupportsUserData::Data,
   // Opens a window at `url` as a tab of the desk's own window, in browser
   // profile `profile` (BrowserWindowHost::ContextFor), in `partition` when
   // there is one, for agent seat `agent` when it isn't empty, with a load that
-  // carries `load`. Returns it, or null when the profile has no shell to own it.
+  // carries `load`. `behind` is listed as `opens_behind`. Returns it, or null
+  // when the profile has no shell to own it.
   WebViewGuest* Open(const GURL& url,
                      bool private_browsing,
                      const std::string& profile,
                      const std::optional<WebViewPartition>& partition,
                      const std::string& agent = std::string(),
-                     const GuestLoadOptions& load = GuestLoadOptions()) {
+                     const GuestLoadOptions& load = GuestLoadOptions(),
+                     bool behind = false) {
     return Make([&](WebViewGuest& guest) { guest.NavigateWith(url, load); },
                 /*popup_window=*/std::nullopt, 0, 0, private_browsing, profile,
                 /*app=*/false, partition, /*app_host=*/std::string(),
                 /*app_id=*/std::string(), /*view=*/false,
-                /*app_title=*/std::string(), /*hidden=*/false, agent);
+                /*app_title=*/std::string(), /*hidden=*/false, agent, behind);
   }
 
   // Opens a window with a copy of `source`'s history and takes `step` there,
@@ -883,9 +885,11 @@ class DeskWindows final : public base::SupportsUserData::Data,
   void Adopt(std::unique_ptr<content::WebContents> contents,
              const GURL& target_url,
              const gfx::Size& size,
-             const std::string& opener) {
+             const std::string& opener,
+             bool behind) {
     ListMade(std::move(contents), target_url, size);
     windows_.back().opener = opener;
+    windows_.back().opens_behind = behind;
     Changed();
   }
 
@@ -1432,6 +1436,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
     std::string shape;
     // The browser window whose page opened it; empty for none.
     std::string opener;
+    // Whether it was asked for behind the window the user is in.
+    bool opens_behind = false;
     // The agent seat that opened it, `agent-<session>`; empty for none.
     std::string agent;
     // Whether it shows a sign-in an extension waits for (DeskOpener).
@@ -1530,8 +1536,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
                                       : std::string(),
         window.wanted_state.maximized, window.wanted_state.minimized,
         window.wanted_state.fullscreen, window.urgent, window.ignores_pointer,
-        window.shape, window.opener, window.agent, RendererPidOf(contents),
-        ExtensionWindowOf(contents).value_or(0));
+        window.shape, window.opener, window.opens_behind, window.agent,
+        RendererPidOf(contents), ExtensionWindowOf(contents).value_or(0));
   }
 
   // Makes a window and gives it its first page with `load`. Returns it, or
@@ -1549,7 +1555,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
                      bool view = false,
                      const std::string& app_title = std::string(),
                      bool hidden = false,
-                     const std::string& agent = std::string()) {
+                     const std::string& agent = std::string(),
+                     bool opens_behind = false) {
     // The shell owns every guest, browser windows included: content's guest
     // machinery reads the owner's WebContents when making a guest. A desk with
     // no shell has nothing to draw a window in anyway.
@@ -1586,6 +1593,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
                .view = view,
                .hidden = hidden,
                .app_title = app_title,
+               .opens_behind = opens_behind,
                .agent = agent});
     Changed();
     return made;
@@ -1963,7 +1971,8 @@ class Host final : public BrowserWindowHost {
       NewWindowFrom from,
       const GURL& url,
       const GuestLoadOptions& load,
-      const std::optional<WebViewPartition>& partition) override {
+      const std::optional<WebViewPartition>& partition,
+      bool behind) override {
     BrowserProfileRegistry& registry = BrowserProfileRegistry::Get();
     const bool private_browsing = context.IsOffTheRecord();
     const std::string asker = registry.IdOf(context);
@@ -1972,7 +1981,7 @@ class Host final : public BrowserWindowHost {
         private_browsing
             ? asker
             : ProfileForNewWindow(registry.profiles(), asker, from, url),
-        partition, /*agent=*/std::string(), load);
+        partition, /*agent=*/std::string(), load, behind);
   }
 
   // As Open, in `source`'s context and partition.
@@ -1992,9 +2001,11 @@ class Host final : public BrowserWindowHost {
   void AdoptOpenedWindow(std::unique_ptr<content::WebContents> contents,
                          const GURL& target_url,
                          const gfx::Size& size,
-                         const std::string& opener) override {
+                         const std::string& opener,
+                         bool behind) override {
     content::BrowserContext& context = *contents->GetBrowserContext();
-    Windows(context).Adopt(std::move(contents), target_url, size, opener);
+    Windows(context).Adopt(std::move(contents), target_url, size, opener,
+                           behind);
   }
 
   bool OpenPopupWindow(content::BrowserContext& context,

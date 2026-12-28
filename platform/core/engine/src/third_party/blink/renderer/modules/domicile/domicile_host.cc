@@ -3577,6 +3577,7 @@ void DomicileHost::ListBrowserWindows() {
         window->wants_fullscreen, window->urgent, window->ignores_pointer,
         window->shape.empty() ? String() : window->shape,
         window->opener.empty() ? String() : window->opener,
+        window->opens_behind,
         window->agent.empty() ? String() : String(window->agent),
         window->pid == 0 ? std::nullopt : std::optional<int32_t>(window->pid),
         window->extension_window == 0
