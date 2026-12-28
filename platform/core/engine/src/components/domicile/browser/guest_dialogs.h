@@ -13,7 +13,8 @@
 
 namespace domicile {
 
-// The `alert()`, `confirm()` or `prompt()` a guest's page has open, if any.
+// The `alert()`, `confirm()`, `prompt()` or `beforeunload` question a guest's
+// page has open, if any.
 //
 // The shell shows one dialog at a time. An answer the shell sends after the
 // dialog was canceled, for example by a navigation, is ignored. See
@@ -43,6 +44,12 @@ class GuestDialogs {
   // open.
   bool Open(std::optional<Shown> shown, Closed closed, Show show);
 
+  // The same, for a page's question whether to leave it.
+  bool OpenUnload(std::optional<Shown> shown, Closed closed, Show show);
+
+  // Whether an OpenUnload question waits for its answer.
+  bool IsAskingToUnload() const;
+
   // The dialog the shell shows, or nothing when it shows none.
   const std::optional<Shown>& shown() const { return shown_; }
 
@@ -51,12 +58,18 @@ class GuestDialogs {
   bool Answer(bool accepted, const std::u16string& user_input);
 
  private:
+  bool OpenAs(bool unload,
+              std::optional<Shown> shown,
+              Closed closed,
+              Show show);
   void Answered(int id, bool accepted, const std::u16string& user_input);
 
   // The open dialog's page, or null.
   Closed open_;
   // See shown().
   std::optional<Shown> shown_;
+  // Whether `open_` is OpenUnload's.
+  bool unload_ = false;
   // Numbers each dialog, so an answer to an earlier one is ignored.
   int open_id_ = 0;
 
