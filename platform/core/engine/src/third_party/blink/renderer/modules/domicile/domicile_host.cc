@@ -393,6 +393,11 @@ void DomicileHost::ReportDesktopSize() {
   if (!window_ || !channel_.is_bound()) {
     return;
   }
+  // A window resized while its page needs layout takes its new size at the next
+  // layout, and `resize` fires ahead of that and not again. A shell still
+  // loading is held in that state, so without this the desktop kept the size
+  // its window opened with.
+  window_->document()->UpdateStyleAndLayout(DocumentUpdateReason::kJavaScript);
   // CSS pixels, which are the compositor's logical units. The density goes
   // separately and the compositor multiplies.
   channel_->SetDesktopSize(window_->innerWidth(), window_->innerHeight());

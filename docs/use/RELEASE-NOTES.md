@@ -121,6 +121,8 @@ Press Meta+I and say what you want done, or hold it and talk. The assistant does
 #### Accessibility
 
 - A screen reader you turn on for the first time reads the desktop at once, instead of after your next login.
+||||||| parent of 76efa4ad2 (Report the desktop's size once its page is laid out)
+- A desktop run in a window of another desktop fills it from the start. It could stay the size the window opened at until you resized it.
 
 ## 1.4.0
 
