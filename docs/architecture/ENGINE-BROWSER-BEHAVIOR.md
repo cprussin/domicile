@@ -90,6 +90,10 @@ Patch `0110`:
   permission.
 - A window whose address loads no page, a download or a link for an
   application, closes once that is answered (`CloseIfNothingLoaded`).
+- A window at an address a page, an extension, a service worker or a sign-in
+  provider picked loads as its own, not as if the user had typed the address
+  (`GuestLoadOptions`). A window the shell opens, as from the page menu's "Open
+  link", loads as the user's.
 - Chrome's code that opens a tab with no window in mind, as for an uninstalled
   extension's page or a click on a closed page's notification, gets a browser
   window (`DeskOpener`, patch `0512`). Without a shell it makes Chrome's.

@@ -16,6 +16,7 @@
 #include "base/no_destructor.h"
 #include "base/strings/strcat.h"
 #include "base/types/expected.h"
+#include "base/unguessable_token.h"
 #include "base/values.h"
 #include "chrome/browser/devtools/devtools_ui_bindings.h"
 #include "chrome/browser/domicile/domicile_browser_windows.h"
@@ -29,6 +30,7 @@
 #include "content/public/browser/web_contents_user_data.h"
 #include "ui/gfx/geometry/rect.h"
 #include "url/gurl.h"
+#include "url/origin.h"
 
 namespace domicile {
 namespace {
@@ -80,6 +82,45 @@ WebViewGuest& GuestOf(content::WebContents* contents) {
   return *guest;
 }
 
+// The origin of the frame of `inspected`, or the worker in `profile`, that
+// DevTools' `id` names, for a link its page or script put there. Any other is
+// an origin no site has, as in Chrome's DevToolsWindow::OpenInNewTab.
+url::Origin OriginOf(const std::optional<std::string>& id,
+                     content::WebContents* inspected,
+                     content::BrowserContext& profile) {
+  if (!id.has_value()) {
+    return url::Origin();
+  }
+  const std::optional<base::UnguessableToken> token =
+      base::UnguessableToken::DeserializeFromString(*id);
+  if (inspected != nullptr && token.has_value()) {
+    std::optional<url::Origin> origin;
+    inspected->GetPrimaryMainFrame()->ForEachRenderFrameHostWithAction(
+        [&](content::RenderFrameHost* frame) {
+          if (frame->GetDevToolsFrameToken() != *token) {
+            return content::RenderFrameHost::FrameIterationAction::kContinue;
+          }
+          origin = frame->GetLastCommittedOrigin();
+          return content::RenderFrameHost::FrameIterationAction::kStop;
+        });
+    if (origin.has_value()) {
+      return *origin;
+    }
+  }
+  const scoped_refptr<content::DevToolsAgentHost> worker =
+      content::DevToolsAgentHost::GetForId(*id);
+  const auto is_worker = [](const std::string& type) {
+    return type == content::DevToolsAgentHost::kTypeDedicatedWorker ||
+           type == content::DevToolsAgentHost::kTypeSharedWorker ||
+           type == content::DevToolsAgentHost::kTypeServiceWorker ||
+           type == content::DevToolsAgentHost::kTypeWorklet;
+  };
+  return worker && worker->GetBrowserContext() == &profile &&
+                 is_worker(worker->GetType())
+             ? url::Origin::Create(worker->GetURL())
+             : url::Origin();
+}
+
 // Answers DevTools' window requests with desk browser windows. Chrome's
 // DevToolsWindow implements the same interface on a Browser.
 class WebViewDevToolsDelegate : public DevToolsUIBindings::Delegate {
@@ -103,7 +144,11 @@ class WebViewDevToolsDelegate : public DevToolsUIBindings::Delegate {
   }
   void OpenInNewTab(const std::string& url,
                     const std::optional<std::string>& initiator_id) override {
-    WebViewGuest::RequestWindow(*frontend_->GetBrowserContext(), GURL(url));
+    content::BrowserContext& profile = *frontend_->GetBrowserContext();
+    WebViewGuest::RequestWindow(
+        profile, GURL(url), /*behind=*/false,
+        {.initiator_origin =
+             OriginOf(initiator_id, inspected_.get(), profile)});
   }
   // Close with the inspected page, as Chrome does.
   void InspectedContentsClosing() override {

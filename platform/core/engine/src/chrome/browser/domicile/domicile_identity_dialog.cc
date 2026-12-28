@@ -17,6 +17,7 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "url/gurl.h"
+#include "url/origin.h"
 
 namespace domicile {
 namespace {
@@ -64,8 +65,11 @@ class GuestAsker final : public IdentityAsker {
 
   content::WebContents* OpenWindow(const GURL& url,
                                    base::OnceClosure closed) override {
+    // The provider picked the address, not the page. An origin no site has is
+    // what Chrome gives it (kFedCmOpaqueInitiatorOrigin).
     WebViewGuest* window =
-        guest_ ? guest_->OpenWindowAt(url, GuestLoadOptions(), /*behind=*/false)
+        guest_ ? guest_->OpenWindowAt(url, {.initiator_origin = url::Origin()},
+                                      /*behind=*/false)
                : nullptr;
     if (window == nullptr) {
       return nullptr;

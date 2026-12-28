@@ -2426,7 +2426,11 @@ void WebViewGuest::Load(const GURL& url, const GuestLoadOptions& options) {
   }
   if (may_show) {
     params.referrer = options.referrer;
-    params.initiator_origin = options.initiator_origin;
+    // about:blank and data: take the initiator's origin or process, which a
+    // window with no opener shares nothing of.
+    if (!url.SchemeIs(url::kAboutScheme) && !url.SchemeIs(url::kDataScheme)) {
+      params.initiator_origin = options.initiator_origin;
+    }
     params.extra_headers = options.extra_headers;
     if (!options.base_url_for_data_url.is_empty()) {
       params.load_type = content::NavigationController::LOAD_TYPE_DATA;
@@ -2688,6 +2692,7 @@ void WebViewGuest::MoveHistoryFrom(WebViewGuest& source,
     content::NavigationController::LoadURLParams params(
         may_show ? move.url : GURL(content::kBlockedURL));
     params.referrer = move.referrer;
+    params.initiator_origin = move.initiator_origin;
     params.transition_type = move.transition;
     history.LoadURLWithParams(params);
   } else {
@@ -3553,13 +3558,16 @@ void WebViewGuest::OpenBlockedPopup(int32_t id) {
     // Where the page itself was going, as a click on a link would take it.
     content::NavigationController::LoadURLParams params(popup->url);
     params.referrer = popup->referrer;
+    params.initiator_origin = popup->initiator_origin;
     params.transition_type = ui::PAGE_TRANSITION_LINK;
     params.is_renderer_initiated = false;
     guest_contents_->GetController().LoadURLWithParams(params);
   } else {
     // A window of its own, as the user opening a link in one: with no
     // opener, which a page's script can no longer reach.
-    ReportNewWindow(popup->url, {.referrer = popup->referrer},
+    ReportNewWindow(popup->url,
+                    {.referrer = popup->referrer,
+                     .initiator_origin = popup->initiator_origin},
                     /*behind=*/false);
   }
 }
@@ -5374,8 +5382,10 @@ content::WebContents* WebViewGuest::AddNewContents(
     LOG(INFO) << "domicile: a page in an app's <webview> opened a window at "
               << target_url.possibly_invalid_spec()
               << "; it opens with no opener, in the profile's own storage.";
+    const WebViewGuest* made = FromWebContents(new_contents.get());
+    CHECK(made);
     if (WebViewGuest* window =
-            OpenWindowAt(target_url, GuestLoadOptions(), behind)) {
+            OpenWindowAt(target_url, made->opened_by_, behind)) {
       WatchPopup(*guest_contents_, window->contents());
     }
     return nullptr;
@@ -5429,6 +5439,25 @@ content::WebContents* WebViewGuest::AddNewContents(
   Host().AdoptOpenedWindow(std::move(new_contents), target_url, size,
                            window_id_, behind);
   return nullptr;
+}
+
+void WebViewGuest::DidOpenRequestedURL(
+    content::WebContents* new_contents,
+    content::RenderFrameHost* source_render_frame_host,
+    const GURL& url,
+    const content::Referrer& referrer,
+    ui::mojom::WindowOpenDisposition disposition,
+    ui::PageTransition transition,
+    bool started_from_context_menu,
+    bool renderer_initiated) {
+  if (embedder_ != WebViewEmbedder::kApp) {
+    return;
+  }
+  WebViewGuest* opened = FromWebContents(new_contents);
+  CHECK(opened);
+  opened->opened_by_ = {
+      .referrer = referrer,
+      .initiator_origin = source_render_frame_host->GetLastCommittedOrigin()};
 }
 
 content::WebContents* WebViewGuest::OpenURLFromTab(
@@ -5486,9 +5515,6 @@ content::WebContents* WebViewGuest::OpenURLFromTab(
             nullptr);
         return nullptr;
       }
-      // about:blank and data: take the initiator's origin or process, which a
-      // window with no opener shares nothing of.
-      //
       // Returned so extensions hear which page opened it
       // (webNavigation.onCreatedNavigationTarget), unless its site is another
       // browser profile's, whose extensions know nothing of this page.
@@ -5498,9 +5524,7 @@ content::WebContents* WebViewGuest::OpenURLFromTab(
           &g_opening_from_link, guest_contents_->GetBrowserContext());
       WebViewGuest* opened = ReportNewWindow(
           params.url, {.referrer = params.referrer,
-                       .initiator_origin = params.url.SchemeIsHTTPOrHTTPS()
-                                               ? params.initiator_origin
-                                               : std::nullopt,
+                       .initiator_origin = params.initiator_origin,
                        .extra_headers = params.extra_headers,
                        .post_data = params.post_data},
           params.disposition ==
@@ -5795,7 +5819,8 @@ bool WebViewGuest::IsOpeningFromLink(content::WebContents& contents) {
 // static
 WebViewGuest* WebViewGuest::RequestWindow(content::BrowserContext& context,
                                           const GURL& url,
-                                          bool behind) {
+                                          bool behind,
+                                          const GuestLoadOptions& load) {
   // guard-extension-tab-partition.sh checks that no app's partition is part of
   // the request.
   if (!url.is_valid()) {
@@ -5805,8 +5830,8 @@ WebViewGuest* WebViewGuest::RequestWindow(content::BrowserContext& context,
   }
   LOG(INFO) << "domicile: opened a browser window at "
             << url.possibly_invalid_spec() << " in the profile's own storage.";
-  return Host().Open(context, NewWindowFrom::kExtension, url,
-                     GuestLoadOptions(), std::nullopt, behind);
+  return Host().Open(context, NewWindowFrom::kExtension, url, load,
+                     std::nullopt, behind);
 }
 
 // static
@@ -5814,12 +5839,13 @@ bool WebViewGuest::RequestPopupWindow(content::BrowserContext& context,
                                       int window_id,
                                       const GURL& url,
                                       int width,
-                                      int height) {
+                                      int height,
+                                      const GuestLoadOptions& load) {
   // guard-webview-popup-window.sh reads this to tell "never asked" from
   // "asked but nothing opened".
   LOG(INFO) << "domicile: an extension asked for popup window " << window_id
             << "; a browser window was opened for it.";
-  return Host().OpenPopupWindow(context, window_id, url, width, height);
+  return Host().OpenPopupWindow(context, window_id, url, width, height, load);
 }
 
 base::CallbackListSubscription WebViewGuest::AddFocusedCallback(

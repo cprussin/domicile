@@ -94,7 +94,7 @@ Press Meta+I and say what you want done, or hold it and talk. The assistant does
 - Taking a failed download off the list deletes the part of it left in your folder.
 - A site's question whether to open an app closes when the page goes to another site.
 - After the desktop falls back to drawing without your graphics card and its browser then restarts, app windows come back instead of staying blank until they draw again.
-- A link or form you open in a new window with a middle or Ctrl click works as in Chrome: the site hears where you came from, and a form's data is sent.
+- A link or form you open in a new window with a middle or Ctrl click works as in Chrome: the site hears where you came from, and a form's data is sent. A blocked popup you open, and a window a site's notification or an extension opens, load as theirs too, not as if you had typed the address.
 - The night light keeps HDR highlights and wide colors on a monitor in HDR.
 - The pointer on a monitor in HDR is as bright as the white of a page, not as bright as the monitor goes.
 - When two pages ask to share your screen at once, each gets its picker in turn. The second used to be refused.

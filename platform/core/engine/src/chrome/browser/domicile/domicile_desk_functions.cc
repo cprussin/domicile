@@ -27,8 +27,10 @@
 #include "chrome/browser/extensions/api/side_panel/side_panel_service.h"
 #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
 #include "chrome/browser/extensions/extension_tab_util.h"
+#include "chrome/browser/extensions/open_tab_helper.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/search_engines/template_url_service_factory.h"
+#include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/common/extensions/api/search.h"
 #include "chrome/common/extensions/api/sessions.h"
 #include "chrome/common/extensions/api/side_panel.h"
@@ -274,20 +276,31 @@ WebViewGuest& GuestOf(content::WebContents& tab) {
   return *guest;
 }
 
+// What a new tab or window at `url` that `function`'s extension asks for loads
+// with: Chrome's rule, which leaves an extension's page and Chrome's own to
+// load as the user's.
+GuestLoadOptions LoadFor(const ExtensionFunction& function, const GURL& url) {
+  NavigateParams params(Profile::FromBrowserContext(function.browser_context()),
+                        url, ui::PAGE_TRANSITION_LINK);
+  extensions::OpenTabHelper::MaybeSetInitiatorOrigin(function, params);
+  return {.initiator_origin = params.initiator_origin};
+}
+
 // Opens `url` as a tab of `window`, or says why it can't. An `active` one is in
 // front before this returns, as in Chrome, not once the shell focuses it:
 // AdGuard then asks for the window's focus, which its active tab gets. Any
-// other opens behind the window the user is in.
+// other opens behind the window the user is in. Its load carries `load`.
 base::expected<content::WebContents*, std::string> OpenTab(
     DomicileWindowController& window,
     const GURL& url,
-    bool active) {
+    bool active,
+    const GuestLoadOptions& load) {
   WebViewGuest* created = nullptr;
   {
     const base::AutoReset<int> joins =
         DomicileWindowController::For(window.profile()).NewTabsJoin(window);
     created = WebViewGuest::RequestWindow(*window.profile(), url,
-                                          /*behind=*/!active);
+                                          /*behind=*/!active, load);
   }
   if (created == nullptr) {
     return base::unexpected(kNoShellError);
@@ -624,7 +637,8 @@ class DeskTabsCreateFunction : public ExtensionFunction {
 
     base::expected<content::WebContents*, std::string> tab =
         OpenTab(*window, *url,
-                create.active.value_or(create.selected.value_or(true)));
+                create.active.value_or(create.selected.value_or(true)),
+                LoadFor(*this, *url));
     if (!tab.has_value()) {
       return RespondNow(Error(std::move(tab.error())));
     }
@@ -708,7 +722,7 @@ class DeskSearchQueryFunction : public ExtensionFunction {
           window = &CurrentDeskOf(*this)->CurrentWindow();
         }
         base::expected<content::WebContents*, std::string> tab =
-            OpenTab(*window, url, /*active=*/true);
+            OpenTab(*window, url, /*active=*/true, GuestLoadOptions());
         if (!tab.has_value()) {
           return RespondNow(Error(std::move(tab.error())));
         }
@@ -1536,7 +1550,8 @@ class DeskWindowsCreateFunction : public DeskWindowReadFunction {
                                      base::WrapRefCounted(this), popup_id));
     if (!WebViewGuest::RequestPopupWindow(*browser_context(), popup_id, *url,
                                           create.width.value_or(0),
-                                          create.height.value_or(0))) {
+                                          create.height.value_or(0),
+                                          LoadFor(*this, *url))) {
       // Responds that there is no such window.
       desk.CloseWindow(popup_id);
     }

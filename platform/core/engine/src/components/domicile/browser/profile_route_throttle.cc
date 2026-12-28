@@ -65,6 +65,7 @@ ProfileRouteThrottle::WillStartRequest() {
     move.kind = PageMove::Kind::kNavigate;
     move.url = navigation.GetURL();
     move.referrer = content::Referrer(navigation.GetReferrer());
+    move.initiator_origin = navigation.GetInitiatorOrigin();
     move.transition = navigation.GetPageTransition();
   }
   LOG(INFO) << "domicile: browser window " << guest.window_id()

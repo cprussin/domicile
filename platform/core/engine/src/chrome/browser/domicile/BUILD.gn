@@ -195,6 +195,7 @@ source_set("domicile") {
     "//components/performance_manager",
     "//third_party/webrtc_overrides:webrtc_component",
     "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/navigator",
     "//chrome/browser/web_applications",
     # Ad and tracker blocking, with Brave's filter engine.
     "//components/domicile:app_roots",

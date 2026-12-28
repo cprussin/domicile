@@ -142,6 +142,7 @@ struct PageMove {
   Kind kind = Kind::kReload;
   GURL url;
   content::Referrer referrer;
+  std::optional<url::Origin> initiator_origin;
   ui::PageTransition transition = ui::PAGE_TRANSITION_LINK;
   int offset = 0;
 };
@@ -195,12 +196,13 @@ class BrowserWindowHost {
 
   // Opens popup window `window_id`'s one tab at `url`, for an extension's
   // chrome.windows.create. `width` and `height` are the requested size, or 0.
-  // False with no shell to show it.
+  // Its load carries `load`. False with no shell to show it.
   virtual bool OpenPopupWindow(content::BrowserContext& context,
                                int window_id,
                                const GURL& url,
                                int width,
-                               int height) = 0;
+                               int height,
+                               const GuestLoadOptions& load) = 0;
 
   // Closes window `id`. The list updates immediately and the page is
   // destroyed on a later task, since the caller is usually that window's own
@@ -486,8 +488,8 @@ enum class WebViewEmbedder {
 // options, or what the page that opened a window sends with it.
 struct GuestLoadOptions {
   content::Referrer referrer;
-  // The site that asked for the load. Unset for the user, whose loads carry
-  // even `SameSite=Strict` cookies.
+  // The page or extension that asked for the load. Unset for the user, whose
+  // loads carry even `SameSite=Strict` cookies and reach any extension's page.
   std::optional<url::Origin> initiator_origin;
   // "name: value" lines, separated by "\n".
   std::string extra_headers;
@@ -1072,10 +1074,12 @@ class WebViewGuest : public mojom::WebViewGuest,
   // profile, in the profile's own storage: an app's partition is the app's, and
   // no extension's content scripts run there. No page need be open. The config
   // may open its site in another profile (ProfileForNewWindow). Null for a bad
-  // address or with no shell. `behind` is as for OpenWindowAt.
-  static WebViewGuest* RequestWindow(content::BrowserContext& context,
-                                     const GURL& url,
-                                     bool behind = false);
+  // address or with no shell. `behind` and `load` are as for OpenWindowAt.
+  static WebViewGuest* RequestWindow(
+      content::BrowserContext& context,
+      const GURL& url,
+      bool behind = false,
+      const GuestLoadOptions& load = GuestLoadOptions());
 
   // Whether OpenURLFromTab is making `contents` now. Content tells extensions
   // which page opened it once that returns, after its first load started.
@@ -1106,12 +1110,13 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // chrome.windows.create for popup window `window_id` of `context`'s desk:
   // opens a browser window as its one tab. `width` and `height` are 0 when the
-  // extension set none. False with no shell.
+  // extension set none. Its load carries `load`. False with no shell.
   static bool RequestPopupWindow(content::BrowserContext& context,
                                  int window_id,
                                  const GURL& url,
                                  int width,
-                                 int height);
+                                 int height,
+                                 const GuestLoadOptions& load);
 
   // The chrome.windows.create popup window this guest is the tab of, if any.
   std::optional<int> popup_window() const { return popup_window_; }
@@ -1707,6 +1712,17 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // content::WebContentsObserver:
   void WebContentsDestroyed() override;
+
+  // Keeps which frame of the page asked for the window content just made, for
+  // AddNewContents to load its address in another.
+  void DidOpenRequestedURL(content::WebContents* new_contents,
+                           content::RenderFrameHost* source_render_frame_host,
+                           const GURL& url,
+                           const content::Referrer& referrer,
+                           ui::mojom::WindowOpenDisposition disposition,
+                           ui::PageTransition transition,
+                           bool started_from_context_menu,
+                           bool renderer_initiated) override;
 
   // Keeps the files an app's own page drags, for the page or native window
   // they are dropped on. See dragged_files.h.
@@ -2429,6 +2445,10 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // See KeepFullFrameRate.
   bool full_frame_rate_ = false;
+
+  // For a window a page in an app's <webview> asked for, the frame that did.
+  // See DidOpenRequestedURL.
+  GuestLoadOptions opened_by_;
 
   // See DecideWindowsWith; null when windows open as a browser's do.
   WindowOpening window_opening_;
