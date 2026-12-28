@@ -101,6 +101,8 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
   };
 
   return {
+    // A dev server writes no bundle, which is what says whose code is whose.
+    apply: "build",
     buildEnd() {
       importsFiles = [...this.getModuleIds()].some((id) => {
         const module = this.getModuleInfo(id);

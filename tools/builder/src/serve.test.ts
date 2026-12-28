@@ -430,6 +430,27 @@ describe("serve", () => {
     expect(await fetched(socket, "/shell.tsx")).toContain("$RefreshReg$");
   });
 
+  // The sandbox knows whose code is whose only in a build.
+  it("serves a shell that builds with shellBuild without the sandbox", async () => {
+    const directory = project({
+      "shell.tsx": `export const Shell = () => <main />;`,
+      "vite.config.mjs": `import react from "@vitejs/plugin-react";
+        import { shellBuild } from ${JSON.stringify(path.join(DOMICILE, "platform/sdk/vite/src/vite-shell.ts"))};
+        export default {
+          plugins: [react(), ...shellBuild({ entry: "shell.tsx" }).plugins],
+        };`,
+    });
+    symlinkSync(
+      path.join(import.meta.dir, "..", "node_modules"),
+      path.join(directory, "node_modules"),
+    );
+    const socket = await served(directory, "shell.tsx", "vite.config.mjs");
+
+    const shell = await fetched(socket, "/shell.tsx");
+    expect(shell).toContain("jsx-dev-runtime");
+    expect(shell).not.toContain("domicile-sandbox");
+  });
+
   // Vite's own close deletes the directory a running prebundle writes to,
   // which can fail as an unhandled rejection. The plugin holds the prebundle
   // long enough for that close to finish first.
