@@ -659,6 +659,9 @@ Bind browser keys yourself:
 - `view.find(text, backward)` searches; the same text again goes to the next
   match. `view.stopFinding()` ends it. A navigation ends it too. Matches are
   counted across all frames.
+- `view.savePage()` saves the page as Chrome's "Save page as" does, with its
+  pictures and styles in a folder beside it. The `<webview>` dispatches
+  `domicile-file-chooser` for where, and the page joins the desk's downloads.
 - `view.print()` prints the page through the shell's print dialog, which
   previews it. A page's `window.print()` uses the same dialog.
   [Portals](PORTALS.md#key-decisions).

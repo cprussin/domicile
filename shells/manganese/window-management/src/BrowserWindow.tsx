@@ -791,6 +791,11 @@ export const BrowserWindow = ({
             view.reloadIgnoringCache();
             break;
           }
+          // The page asks where, as a download does.
+          case BrowserCommand.SavePage: {
+            view.savePage();
+            break;
+          }
           case BrowserCommand.SearchPages: {
             onSearchPages();
             break;
@@ -883,17 +888,18 @@ export const BrowserWindow = ({
           menuBar === undefined || !menuBar.visible
             ? undefined
             : openedByMnemonic(menuBar.entries, event);
-        // F5 may be anything in an Electron app, such as running a program.
+        // F5 may be anything in an Electron app, such as running a program, and
+        // Ctrl+S saves the app's document, not its page.
         const command =
-          event.target === view &&
-          !(isFunctionKey(event) && isAppsOwnPage(domicile, window))
-            ? browserCommandFor(event)
-            : undefined;
+          event.target === view ? browserCommandFor(event) : undefined;
+        const isAppsKey =
+          (isFunctionKey(event) || command === BrowserCommand.SavePage) &&
+          isAppsOwnPage(domicile, window);
         if (accelerated !== undefined) {
           chooseMenuEntry(accelerated.id);
         } else if (mnemonic !== undefined) {
           setOpenMenu(mnemonic.id);
-        } else if (command !== undefined) {
+        } else if (command !== undefined && !isAppsKey) {
           run(command);
         }
       };

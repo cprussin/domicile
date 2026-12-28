@@ -312,7 +312,7 @@ Headless.
 | `guard-extension-first-page.sh` | the first page a private profile opens runs an extension the config turns on there, on the start that installs it and on the next (patch 0480). Headless |
 | `guard-extension-notification.sh` | a notification from `chrome.notifications` names the extension as its application to the notification server, and not the browser (patch 0482). Headless, on a private bus |
 | `guard-extension-permissions.sh` | `permissions.request` asks the shell as `domicile-prompt` (`extension-permissions`, with the extension's name and each permission), also for a permission Chrome gives unasked, and the shell's yes gives them (patch 0442). Nothing is given when the prompt is dismissed, unclaimed or its tab removed, when the desk is locked before the request or the yes, or to a request made over another. Control, in the same run: a request with no click and one with no tab are refused. Headless |
-| `guard-webview-save-picker.sh` | `showSaveFilePicker()` asks the shell (patch 0086) |
+| `guard-webview-save-picker.sh` | `showSaveFilePicker()` asks the shell (patch 0086), and `savePage()` saves a whole page |
 | `guard-webview-passkey-extension.sh` | WebAuthn requests reach an extension on `chrome.webAuthenticationProxy` (patches 0048, 0069, 0084) |
 
 ## Extensions

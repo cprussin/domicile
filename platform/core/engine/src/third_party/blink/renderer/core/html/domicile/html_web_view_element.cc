@@ -704,6 +704,13 @@ void HTMLWebViewElement::print() {
   }
 }
 
+// A no-op with no guest, like inspect().
+void HTMLWebViewElement::savePage() {
+  if (guest_.is_bound()) {
+    guest_->SavePage();
+  }
+}
+
 void HTMLWebViewElement::exitPageFullscreen() {
   if (guest_.is_bound()) {
     guest_->ExitPageFullscreen();

@@ -76,6 +76,7 @@ your extensions' and apps' too, and says when two things want the same keys.
 | Ctrl+Shift+A | Find an [open page](LAUNCHER.md#your-open-pages), on any workspace |
 | Ctrl+Plus / Ctrl+Minus / Ctrl+0 | Zoom in / out / reset |
 | Two-finger pinch | Magnify the page around your fingers |
+| Ctrl+S | Save the page, with its pictures and styles |
 | Ctrl+Shift+P | Print |
 | Ctrl+Shift+C | [Pick parts of the page](BROWSER.md#point-at-parts-of-a-page) to copy, or stop picking |
 | Ctrl+Shift+I | Developer tools |

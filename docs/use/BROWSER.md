@@ -396,7 +396,6 @@ menus. So:
 - **No `chrome://` pages.** Ctrl+Shift+P, or **Print…** in the page's
   right-click menu, prints through the desktop's print dialog, which shows the
   pages first.
-- **No Save page as.** Links, images, video and audio can be saved.
 - **Manifest V3 extensions only.** uBlock Origin Lite works; uBlock Origin
   does not.
 - **Some extension features are missing,** such as reordering or pinning tabs.

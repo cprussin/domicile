@@ -160,6 +160,15 @@ describe("browserCommandFor", () => {
     expect(browserCommandFor(press("p", { ctrlKey: true }))).toBeUndefined();
   });
 
+  it("saves the page on Ctrl+S, and not on Ctrl+Shift+S", () => {
+    expect(browserCommandFor(press("s", { ctrlKey: true }))).toBe(
+      BrowserCommand.SavePage,
+    );
+    expect(
+      browserCommandFor(press("S", { ctrlKey: true, shiftKey: true })),
+    ).toBeUndefined();
+  });
+
   // Chrome's chord for picking an element in DevTools. Ctrl+C alone is the
   // page's copy.
   it("picks on Ctrl+Shift+C, and not on Ctrl+C", () => {

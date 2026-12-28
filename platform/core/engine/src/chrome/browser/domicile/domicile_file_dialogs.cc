@@ -70,7 +70,8 @@ class ShellFileDialog : public ui::SelectFileDialog {
       asking_ = true;
       AskThePortalForFiles(mode, DialogExtensions(file_types), default_path,
                            base::BindOnce(&ShellFileDialog::Answered,
-                                          base::WrapRefCounted(this), mode));
+                                          base::WrapRefCounted(this), mode,
+                                          file_type_index));
       return;
     }
     // Logged before asking so it appears even if the shell never answers.
@@ -91,14 +92,17 @@ class ShellFileDialog : public ui::SelectFileDialog {
               : std::vector<mojom::WebViewFileTypePtr>(),
         default_path,
         base::BindOnce(&ShellFileDialog::Answered, base::WrapRefCounted(this),
-                       mode));
+                       mode, file_type_index));
   }
   bool HasMultipleFileTypeChoicesImpl() override { return false; }
 
  private:
   ~ShellFileDialog() override = default;
 
+  // `file_type_index` is the kind the caller had selected. The shell offers no
+  // other, and what saves a page reads the kind to save it as from it.
   void Answered(mojom::WebViewFileChooserMode mode,
+                int file_type_index,
                 std::optional<std::vector<base::FilePath>> paths) {
     asking_ = false;
     guest_ = nullptr;
@@ -118,7 +122,8 @@ class ShellFileDialog : public ui::SelectFileDialog {
       listener_->MultiFilesSelected(files);
       return;
     }
-    listener_->FileSelected(ui::SelectedFileInfo(paths->front()), 0);
+    listener_->FileSelected(ui::SelectedFileInfo(paths->front()),
+                            file_type_index);
   }
 
   bool asking_ = false;

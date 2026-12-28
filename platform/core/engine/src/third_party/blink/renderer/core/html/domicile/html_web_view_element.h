@@ -167,6 +167,8 @@ class CORE_EXPORT HTMLWebViewElement final
 
   // Prints the guest's page. See WebViewGuest.Print.
   void print();
+  // Saves the guest's page. See WebViewGuest.SavePage.
+  void savePage();
 
   // Whether the page is fullscreen, from PageFullscreenChanged.
   bool pageFullscreen() const { return page_fullscreen_; }

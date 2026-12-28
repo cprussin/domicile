@@ -1329,6 +1329,7 @@ class WebViewGuest : public mojom::WebViewGuest,
   void RunContextMenuExtensionItem(int32_t menu, int32_t item) override;
   void Inspect() override;
   void Print() override;
+  void SavePage() override;
 
   // Clears the link under the pointer. PreHandleMouseEvent reports it again
   // when the pointer is back over the page.

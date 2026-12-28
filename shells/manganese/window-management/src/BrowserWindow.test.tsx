@@ -3590,6 +3590,7 @@ describe("BrowserWindow", () => {
         "ReloadCtrl+R",
         "Zoom inCtrl++",
         "Zoom outCtrl+−",
+        "Save page as…Ctrl+S",
         "Print…Ctrl+Shift+P",
         "Pick elements…Ctrl+Shift+C",
         "InspectCtrl+Shift+I",
@@ -3806,6 +3807,13 @@ describe("BrowserWindow", () => {
           window="1"
         />,
       );
+      const saved: true[] = [];
+      view(container).savePage = () => {
+        saved.push(true);
+      };
+      guestPresses(view(container), { ctrlKey: true, key: "s" });
+      expect(saved).toEqual([true]);
+
       const printed = await new Promise<boolean>((resolve) => {
         view(container).print = () => {
           resolve(true);
@@ -4388,6 +4396,22 @@ describe("an Electron app's menu bar", () => {
     guestPresses(page, { key: "F5" });
 
     expect(reloads).toStrictEqual([]);
+  });
+
+  it("leaves Ctrl+S to the app, which saves its own document", () => {
+    const { host, rendered } = appWindow();
+    act(() => {
+      host.changeBrowser("1", { isApp: true, profile: undefined });
+    });
+    const page = view(rendered.container);
+    const saves: true[] = [];
+    page.savePage = () => {
+      saves.push(true);
+    };
+
+    guestPresses(page, { ctrlKey: true, key: "s" });
+
+    expect(saves).toStrictEqual([]);
   });
 
   it("runs an accelerator pressed in one of the app's views", () => {

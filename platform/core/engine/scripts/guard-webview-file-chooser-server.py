@@ -21,7 +21,8 @@ guard-webview-page-picker.sh and guard-agent-file-chooser.sh.
 
   /save      a full-page button calling `showSaveFilePicker()` for
              `guard-save.txt` and writing to the result. Logs
-             `GUARD saved name=<name>`, or `GUARD save-refused <error>`.
+             `GUARD saved name=<name>`, or `GUARD save-refused <error>`. It
+             shows /picture.svg, for a page saved whole to have beside it.
 
   /edit      a full-page button. The first press calls `showOpenFilePicker()`
              with two kinds of file, one named, and logs `GUARD opened name=<name>`; the second writes to the
@@ -53,6 +54,7 @@ DOWNLOAD = "/download"
 FILE = "/file"
 SAVE = "/save"
 EDIT = "/edit"
+PICTURE = "/picture.svg"
 EDIT_POSTED = "/edit-posted"
 COLOR = "/color"
 
@@ -110,7 +112,7 @@ DOWNLOAD_TARGET = '<a id="target" href="%s" download>download</a>' % FILE
 SAVE_NAME = "guard-save.txt"
 SAVE_TEXT = "a file a page saved where the shell said"
 
-SAVE_TARGET = '<button id="target">save</button>'
+SAVE_TARGET = '<button id="target">save</button><img alt="" src="/picture.svg" />'
 SAVE_SCRIPT = """
       document.getElementById("target").addEventListener("click", () => {
         showSaveFilePicker({ suggestedName: "%s" }).then(
@@ -235,6 +237,8 @@ class PagesToPickFor(BaseHTTPRequestHandler):
                 "text/html; charset=utf-8",
                 PAGE % {"which": "save", "target": SAVE_TARGET, "script": SAVE_SCRIPT},
             )
+        elif self.path == PICTURE:
+            self.answer("image/svg+xml", '<svg xmlns="http://www.w3.org/2000/svg" />')
         elif self.path == EDIT:
             self.answer_edit()
         elif self.path == EDIT_POSTED:

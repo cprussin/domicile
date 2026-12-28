@@ -122,7 +122,8 @@ once, when the view connects. The SDK provides types only.
   `goForwardInNewWindow()`, `history()`, `goToHistoryEntry()`,
   `goToHistoryEntryInNewWindow()`, `stop()`, `reload()`,
   `reloadIgnoringCache()` (Chrome's Ctrl+Shift+R), `canGoBack`, `canGoForward`, `loading`, `focus()`, `inspect()` (opens
-  DevTools as a new window), `print()` (the desktop's print dialog).
+  DevTools as a new window), `print()` (the desktop's print dialog),
+  `savePage()` (Chrome's "Save page as").
 - **Events** (selected; see `src/webview-element.ts` for all):
   - `domicile-close`: the page in a shell's own view (no `window`) called
     `window.close()`. The shell removes the view. A browser window closes in

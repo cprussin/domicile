@@ -6,6 +6,9 @@
 //
 //   ?answer=choose&pick=<path>   choose <path>, absolute or relative to home
 //   ?answer=cancel               cancel (the control)
+//   ?page=<path>                 with ?answer=choose: once the first request
+//                                has its answer, save the whole page, and
+//                                choose <path> for that; optional
 //   ?hold=first                  never answer the first request, as a
 //                                hidden window's picker; optional
 //   ?later=<path>                with ?hold=first: choose <path> for the held
@@ -27,6 +30,8 @@
 //     suggested=… origin=… types=…
 //   GUARD held                   the first request was held unanswered
 //   GUARD answered               the answer did not throw
+//   GUARD page-answered          nor did the one for the whole page
+//   GUARD save-page-failed …     savePage() threw
 //   GUARD prompt kind=… origin=… a prompt reached the shell, and what it
 //     subject=… details=…        carries
 //   GUARD prompt-answered        its answer did not throw
@@ -92,6 +97,20 @@ export const HostShell = (_root, host) => {
   if (hold !== null && hold !== "first") {
     throw new Error(`guard-webview-file-chooser: ?hold=${hold} is not one`);
   }
+  // Where the whole page goes, once it was asked to be saved.
+  const page = parameters.get("page");
+  let isSavingPage = false;
+  /** Saves the page once the first save is through. */
+  const savePage = () => {
+    isSavingPage = true;
+    setTimeout(() => {
+      try {
+        view.savePage();
+      } catch (error) {
+        say(`save-page-failed ${error}`);
+      }
+    }, 3000);
+  };
   // The request held unanswered, kept so it is never collected.
   let held;
   document.addEventListener("domicile-file-chooser", (event) => {
@@ -102,8 +121,14 @@ export const HostShell = (_root, host) => {
     if (hold === "first" && held === undefined) {
       held = event;
       say("held");
+    } else if (isSavingPage) {
+      event.choose([page]);
+      say("page-answered");
     } else {
       answerIt(event);
+      if (page !== null) {
+        savePage();
+      }
     }
   });
 

@@ -190,6 +190,10 @@
   // print dialog.
   undefined print();
 
+  // Save the page and what it shows, as Chrome's "Save page as" does. Dispatches
+  // `domicile-file-chooser` for where, and lists it with the downloads.
+  undefined savePage();
+
   // The page's site's permission settings: each permission
   // DomicilePermissionRequestEvent names, mapped to "ask", "allow" or
   // "block". Empty for a page that is not http, https or an extension's.

@@ -22,6 +22,7 @@ export enum BrowserCommand {
   Reload = "Reload",
   /** Reloads with everything fetched again, not taken from the cache. */
   ReloadIgnoringCache = "ReloadIgnoringCache",
+  SavePage = "SavePage",
   SearchPages = "SearchPages",
   ZoomIn = "ZoomIn",
   ZoomOut = "ZoomOut",
@@ -47,6 +48,7 @@ export const BROWSER_KEYS: readonly string[] = [
   "Ctrl+Shift+P",
   "Ctrl+R",
   "Ctrl+Shift+R",
+  "Ctrl+S",
   "Ctrl+0",
 ];
 
@@ -116,7 +118,7 @@ const altCommandFor = (key: string): BrowserCommand | undefined => {
 
 /**
  * The Ctrl command for a case-folded key. Inspect, Pick, Print and SearchPages
- * need Shift, Ctrl+L and Ctrl+F5 need it released, Ctrl+R skips the cache with
+ * need Shift, Ctrl+L, Ctrl+S and Ctrl+F5 need it released, Ctrl+R skips the cache with
  * it, and the rest ignore it, as Chrome accepts both `=` and `+`.
  */
 const ctrlCommandFor = (
@@ -154,6 +156,10 @@ const ctrlCommandFor = (
       return shiftKey
         ? BrowserCommand.ReloadIgnoringCache
         : BrowserCommand.Reload;
+    }
+    // Without Shift only, as in Chrome.
+    case "s": {
+      return shiftKey ? undefined : BrowserCommand.SavePage;
     }
     // Chrome's other key for it. Ctrl+Shift+F5 is none of Chrome's.
     case "F5": {

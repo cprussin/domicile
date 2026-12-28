@@ -3414,6 +3414,11 @@ void WebViewGuest::Print() {
   Printer().Run(*guest_contents_);
 }
 
+void WebViewGuest::SavePage() {
+  CHECK(guest_contents_);
+  guest_contents_->OnSavePage();
+}
+
 void StoreSitePermission(content::BrowserContext& context,
                          const GURL& site,
                          mojom::WebViewPermission permission,

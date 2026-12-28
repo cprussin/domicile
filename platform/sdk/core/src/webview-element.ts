@@ -1164,6 +1164,12 @@ declare global {
      */
     print(): void;
     /**
+     * Save the page and what it shows, as Chrome's "Save page as" does. Fires
+     * {@link WEBVIEW_FILE_CHOOSER_EVENT} for where, and lists it with the
+     * downloads.
+     */
+    savePage(): void;
+    /**
      * The page's site's setting for each of {@link WEBVIEW_PERMISSIONS}, or
      * `{}` for a page that is not `http`, `https` or `chrome-extension`.
      * Changes fire {@link WEBVIEW_SITE_PERMISSIONS_CHANGE_EVENT}.

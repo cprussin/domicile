@@ -20,6 +20,8 @@ BLOCK="$(awk '/^FAILURE=""$/,/^fi$/' "$GUARD")"
 # Names the failure messages interpolate.
 NAME="guard-save.txt"
 PICK="saved/renamed-by-the-shell.txt"
+PAGE_PICK="saved/whole.html"
+PICTURE="saved/whole_files/picture.svg"
 
 FAILED=0
 expect() {
@@ -45,6 +47,8 @@ run_block() { # $1 NEGATIVE, then NAME=value overrides
   SAW_REFUSED=0
   SAVED=1
   SAVED_ANYWHERE=1
+  SAW_PAGE_ANSWERED=1
+  SAVED_PAGE=1
   NEGATIVE="$1"
   shift
   for override in "$@"; do
@@ -109,6 +113,11 @@ expect "the file somewhere else says so" "yes" \
   "$(blames "SOMEWHERE ELSE" 0 SAVED=0)"
 expect "no file at all is a failure" "fail" \
   "$(verdict 0 SAVED=0 SAVED_ANYWHERE=0)"
+
+expect "a page that is never asked about is a failure" "yes" \
+  "$(blames "WAS NOT SAVED" 0 SAW_PAGE_ANSWERED=0 SAVED_PAGE=0)"
+expect "a page that lands nowhere is a failure" "yes" \
+  "$(blames "DID NOT LAND" 0 SAVED_PAGE=0)"
 
 echo
 echo "the control run — a shell that cancels"

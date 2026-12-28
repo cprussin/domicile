@@ -19,6 +19,7 @@ const page = (zoom = 1) => {
       print: called("print"),
       reload: called("reload"),
       reloadIgnoringCache: called("reloadIgnoringCache"),
+      savePage: called("savePage"),
       setZoom: called("setZoom"),
       zoom,
     },

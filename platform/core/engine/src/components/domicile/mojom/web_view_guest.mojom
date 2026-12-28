@@ -915,6 +915,11 @@ interface WebViewGuest {
   // print dialog. See //chrome/browser/domicile/domicile_printing.h.
   Print();
 
+  // Saves the page as Chrome's "Save page as" does, with what it shows beside
+  // it. The element is asked where first, by FileChooserRequested in kSave
+  // mode. A page Chrome cannot save so, such as a PDF, is downloaded.
+  SavePage();
+
   // The shell's document saw the pointer move off the element, so the link
   // and tooltip under it are cleared until the pointer is back over the page.
   // See WebViewGuestClient.TargetUrlChanged and TooltipChanged.

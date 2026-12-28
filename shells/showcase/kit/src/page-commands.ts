@@ -33,6 +33,7 @@ type CommandedPage = Pick<
   | "print"
   | "reload"
   | "reloadIgnoringCache"
+  | "savePage"
   | "setZoom"
   | "zoom"
 >;
@@ -77,6 +78,10 @@ export const runPageCommand = (
     }
     case BrowserCommand.Print: {
       view.print();
+      return true;
+    }
+    case BrowserCommand.SavePage: {
+      view.savePage();
       return true;
     }
     case BrowserCommand.Find:
