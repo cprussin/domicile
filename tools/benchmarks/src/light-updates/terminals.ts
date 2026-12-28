@@ -1,6 +1,6 @@
 // What the terminals and the measurement tell each other, in one directory.
 
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 
@@ -25,8 +25,16 @@ export const announce = (
   writeFileSync(at(directory, number), JSON.stringify(terminal));
 };
 
-export const readTerminal = (directory: string, number: number): Terminal =>
-  Terminal.parse(JSON.parse(readFileSync(at(directory, number), "utf8")));
+export const readTerminal = (directory: string, number: number): Terminal => {
+  const path = at(directory, number);
+  if (!existsSync(path)) {
+    const program = join(import.meta.dir, "terminal.ts");
+    throw new Error(
+      `terminal ${number.toString()} isn't running: start it with bun ${program} ${directory} ${number.toString()}`,
+    );
+  }
+  return Terminal.parse(JSON.parse(readFileSync(path, "utf8")));
+};
 
 export const change = (directory: string, condition: Condition): void => {
   // Renamed into place, so no terminal reads it half written.

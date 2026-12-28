@@ -471,7 +471,7 @@
         "scripts/guard-webview-press-keeps-focus.js": 1,
         "scripts/guard-webview-print.js": 1,
         "scripts/guard-webview-private.js": 3,
-        "scripts/guard-webview-resend-form.js": 1,
+        "scripts/guard-webview-resend-form.js": 2,
         "scripts/guard-webview-reshown-tiles.js": 1,
         "scripts/guard-webview-routed-link.js": 1,
         "scripts/guard-webview-scale-animation.js": 1,
