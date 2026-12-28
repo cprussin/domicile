@@ -80,7 +80,12 @@ std::string ShellConnectionAllowlist(const std::vector<std::string>& origins) {
   for (const std::string& origin : origins) {
     // Needs no escaping: an IsShellOrigin has no quote and no URL pattern.
     if (IsShellOrigin(origin)) {
-      base::StrAppend(&named, {" \"", origin, "\""});
+      // The network service looks a WebSocket up by its http(s) address.
+      std::string address = origin;
+      if (address.starts_with("ws")) {
+        address.replace(0, 2, "http");
+      }
+      base::StrAppend(&named, {" \"", address, "\""});
     }
   }
   // The Content-Security-Policy checks each address a named origin redirects

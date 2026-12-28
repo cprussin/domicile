@@ -55,7 +55,13 @@ TEST(ShellConnectionAllowlistTest, NamesTheShellTheHomeAndItsOrigins) {
   EXPECT_EQ(ShellConnectionAllowlist(
                 {"https://api.example.com", "wss://live.example.com:8443"}),
             "(response-origin \"domicile://home\" \"https://api.example.com\" "
-            "\"wss://live.example.com:8443\");redirects=allow");
+            "\"https://live.example.com:8443\");redirects=allow");
+}
+
+TEST(ShellConnectionAllowlistTest, ListsAWebSocketByItsHttpAddress) {
+  EXPECT_EQ(ShellConnectionAllowlist({"ws://127.0.0.1:8123"}),
+            "(response-origin \"domicile://home\" \"http://127.0.0.1:8123\");"
+            "redirects=allow");
 }
 
 TEST(ShellConnectionAllowlistTest, SkipsWhatIsNotAnOrigin) {

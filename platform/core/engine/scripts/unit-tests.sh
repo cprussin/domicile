@@ -83,9 +83,9 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # ElectronDisplayMedia 8, ElectronWebRequest 9, ElectronProxy 4,
 # ElectronProxyConfig 1, Renewals 7, BusServiceRenewals 4,
 # PowerSaveBlockerRenewals 9, AppScope 4, AccessibilityBusWatch 2,
-# ElectronSslConfig 2, ShellConnectionAllowlist 2.
+# ElectronSslConfig 2, ShellConnectionAllowlist 3.
 #
-# 2337, and it was 2323 — the TLS an Electron app picks is the
+# 2338, and it was 2323 — the TLS an Electron app picks is the
 # ElectronSslConfig suite and an ElectronApp case, what a shell may connect to
 # is ShellConnectionAllowlist, a failed or canceled download is five
 # DeskDownloads cases, and the kinds of file a page names four FileChoice cases.
@@ -597,7 +597,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=2337
+FLOOR=2338
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.
