@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { Ok } from "@cprussin/option-result";
 import { appDesktop } from "@domicile-desktop/sdk/desktop/app-desktop";
 import { FileType } from "@domicile-desktop/sdk/system";
@@ -7,6 +7,7 @@ import {
   styledAppHost,
 } from "@domicile-desktop/test-support/recorded-requests";
 import { act, within } from "@testing-library/react";
+import * as client from "react-dom/client";
 
 import icon from "../icons/files.svg";
 import { main } from "./index";
@@ -14,6 +15,7 @@ import { main } from "./index";
 describe(main, () => {
   it("mounts the app at the home, names the window, follows the desktop's look, gives it the app's icon and starts the files service", async () => {
     const { calls, host } = styledAppHost();
+    const createRoot = spyOn(client, "createRoot");
     const desktop = appDesktop(host);
     const root = document.createElement("div");
     document.body.append(root);
@@ -51,6 +53,15 @@ describe(main, () => {
     expect(document.documentElement.getAttribute("style")).toContain(
       SERVED_ACCENT,
     );
+    // Or it answers the keys the next file's tests press.
+    act(() => {
+      for (const made of createRoot.mock.results) {
+        if (made.type === "return") {
+          made.value.unmount();
+        }
+      }
+    });
+    createRoot.mockRestore();
     root.remove();
   });
 });
