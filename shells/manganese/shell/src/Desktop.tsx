@@ -174,6 +174,7 @@ import {
   deskBacklight,
   useAutoBrightness,
 } from "@domicile-desktop/system-backlight/react";
+import { deskPlayers } from "@domicile-desktop/system-media/react";
 import type { ReactNode } from "react";
 import {
   useCallback,
@@ -213,6 +214,7 @@ import { TourCard } from "./tour/TourCard";
 import { useTour } from "./tour/useTour";
 import { useLauncherPicks } from "./useLauncherPicks";
 import { Overlay, useOverlays } from "./useOverlays";
+import { usePlayerKeys } from "./usePlayerKeys";
 import { deskVirtualMonitors } from "./virtual-monitors";
 
 const log = logger("desktop");
@@ -560,6 +562,7 @@ export const Desktop = ({
   const audio = useAudio();
   const microphones = useMemo(() => recordingMicrophones(audio), [audio]);
   const brightnessKeys = useBrightnessKeys(deskBacklight(domicile));
+  const playerKeys = usePlayerKeys(domicile, deskPlayers(domicile));
   useAutoBrightness(domicile, shellOptions.brightness.automatic);
   useNightLight(domicile, shellOptions.nightLight);
   usePointerLock(domicile.windows);
@@ -671,7 +674,11 @@ export const Desktop = ({
         }
         case WindowActionKind.MediaKeyPressed: {
           const level = pressMediaKey(
-            { brightness: brightnessKeys, volume: volumeKeys },
+            {
+              brightness: brightnessKeys,
+              player: playerKeys,
+              volume: volumeKeys,
+            },
             action.key,
           );
           if (level !== undefined) {
@@ -798,6 +805,7 @@ export const Desktop = ({
       openNotifications,
       overlays.held,
       overviews,
+      playerKeys,
       pointed,
       spendShift,
       startTour,
