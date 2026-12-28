@@ -1721,6 +1721,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
 
   // Destroys `guest`, which its window no longer shows, after `linger`.
   void ReapIn(base::TimeDelta linger, std::unique_ptr<WebViewGuest> guest) {
+    guest->LeftItsWindow();
     const int serial = next_closing_++;
     closing_.push_back({serial, std::move(guest)});
     base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(

@@ -126,7 +126,8 @@ Patch `0110`:
   `BeforeUnloadFired` if the page agrees. A page with no handler closes at
   once. A second close waits while the question is up; a page that hangs in
   its handler closes after 500 ms. `window.close()` and `chrome.tabs.remove`
-  close without asking.
+  close without asking, but wait for a download's Save question
+  (`WebViewGuest::CloseContents`).
 - Patch `0114` only lists the event's files for the build.
 
 ## Links for applications

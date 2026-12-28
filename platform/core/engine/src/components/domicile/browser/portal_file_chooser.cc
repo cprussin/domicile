@@ -9,6 +9,7 @@
 
 #include "base/atomic_sequence_num.h"
 #include "base/functional/bind.h"
+#include "base/logging.h"
 #include "base/strings/string_number_conversions.h"
 #include "components/dbus/thread_linux/dbus_thread_linux.h"
 #include "dbus/bus.h"
@@ -199,6 +200,24 @@ void AskThePortalForFiles(mojom::WebViewFileChooserMode mode,
       base::BindOnce(
           [](PortalFilesChosen chosen, dbus::Response* response) {
             std::move(chosen).Run(PortalFileChooserPaths(response));
+          },
+          std::move(chosen)));
+}
+
+void AskThePortalForDownloadPath(
+    const base::FilePath& suggested,
+    base::OnceCallback<void(std::optional<base::FilePath>)> chosen) {
+  // The closing download guard greps for this.
+  LOG(INFO) << "domicile: a download whose page closed asked the desktop's "
+               "FileChooser portal where to go.";
+  AskThePortalForFiles(
+      mojom::WebViewFileChooserMode::kSave, {}, suggested,
+      base::BindOnce(
+          [](base::OnceCallback<void(std::optional<base::FilePath>)> chosen,
+             std::optional<std::vector<base::FilePath>> paths) {
+            std::move(chosen).Run(paths.has_value()
+                                      ? std::make_optional(paths->front())
+                                      : std::nullopt);
           },
           std::move(chosen)));
 }

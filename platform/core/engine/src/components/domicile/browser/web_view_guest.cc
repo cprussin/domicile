@@ -59,6 +59,7 @@
 #include "components/domicile/browser/page_privacy.h"
 #include "components/domicile/browser/placeholder_stage.h"
 #include "components/domicile/browser/popup_blocking.h"
+#include "components/domicile/browser/portal_file_chooser.h"
 #include "components/domicile/browser/portal_picker.h"
 #include "components/domicile/browser/render_process.h"
 #include "components/domicile/browser/screen_capture.h"
@@ -1557,9 +1558,6 @@ WebViewGuest* WebViewGuest::Around(content::WebContents* contents) {
 void WebViewGuest::ChooseDownloadPath(
     const base::FilePath& suggested_path,
     base::OnceCallback<void(std::optional<base::FilePath>)> chosen) {
-  // Logged before asking; the download guard greps for it.
-  LOG(INFO) << "domicile: a <webview>'s download asked the shell where to go.";
-
   // The page the window has now: a move to another browser profile may have
   // replaced this one since the download started.
   WebViewGuest* shown =
@@ -1567,6 +1565,15 @@ void WebViewGuest::ChooseDownloadPath(
           ? nullptr
           : Host().Find(*guest_contents_->GetBrowserContext(), window_id_);
   WebViewGuest& asked = shown != nullptr ? *shown : *this;
+  // Its window closed. An agent's stays with the agent: the user is not asked
+  // about it.
+  if (asked.left_its_window_ && !agent_drove_last_) {
+    AskThePortalForDownloadPath(suggested_path, std::move(chosen));
+    return;
+  }
+  ++asked.downloads_asking_;
+  // Logged before asking; the download guard greps for it.
+  LOG(INFO) << "domicile: a <webview>'s download asked the shell where to go.";
 
   // No accept list: a download may be saved under any name.
   //
@@ -1576,7 +1583,24 @@ void WebViewGuest::ChooseDownloadPath(
       guest_contents_->GetPrimaryMainFrame()->GetLastCommittedOrigin(),
       mojom::WebViewFileChooserMode::kSave, {}, SuggestedName(suggested_path),
       StartFolder(suggested_path),
-      base::BindOnce(&DownloadPathChosen, std::move(chosen)));
+      base::BindOnce(&DownloadPathChosen,
+                     std::move(chosen).Then(
+                         base::BindOnce(&WebViewGuest::DownloadAnswered,
+                                        asked.weak_factory_.GetWeakPtr()))));
+}
+
+void WebViewGuest::DownloadAnswered() {
+  --downloads_asking_;
+  if (closes_once_answered_ && downloads_asking_ == 0 && !left_its_window_) {
+    // Posted: the answer can come from the element, which closing tells.
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE,
+        base::BindOnce(&WebViewGuest::Close, weak_factory_.GetWeakPtr()));
+  }
+}
+
+void WebViewGuest::LeftItsWindow() {
+  left_its_window_ = true;
 }
 
 int WebViewGuest::ChooseFiles(
@@ -2339,6 +2363,9 @@ bool WebViewGuest::NavigateForExtension(const GURL& url) {
 }
 
 void WebViewGuest::Load(const GURL& url, const GuestLoadOptions& options) {
+  // The page that asked to close goes, so the window stays for this one.
+  closes_once_answered_ = false;
+
   // The URL often comes from a page (`target="_blank"`) or an extension
   // (`tabs.update`), and a guest on domicile:// would give it shell access,
   // as would a data: page with that origin.
@@ -5459,6 +5486,16 @@ void WebViewGuest::CloseContents(content::WebContents* source) {
   // in the next session.
   if (unloading_for_exit_) {
     unloaded_for_exit_.RunAndReset();
+    return;
+  }
+  // The question where a download goes is drawn in the window, and closing it
+  // cancels the download: a popup that starts one and closes would lose the
+  // file. The user can still close the window. An Electron app's closes when
+  // the app says.
+  if (downloads_asking_ > 0 && !app_page_) {
+    LOG(INFO) << "domicile: a <webview>'s page asked to close; its window "
+                 "waits for where its download goes.";
+    closes_once_answered_ = true;
     return;
   }
   LOG(INFO) << "domicile: a <webview>'s page asked to close.";

@@ -783,7 +783,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   // window asks in the page it has now, as in AskWindowToKeep.
   //
   // `chosen` gets an absolute path, or nothing if the shell canceled or never
-  // answered.
+  // answered. A page that closes itself meanwhile stays until then, and one
+  // whose window has closed (LeftItsWindow) has the desktop ask instead.
   void ChooseDownloadPath(
       const base::FilePath& suggested_path,
       base::OnceCallback<void(std::optional<base::FilePath>)> chosen);
@@ -1087,6 +1088,10 @@ class WebViewGuest : public mojom::WebViewGuest,
   // with no `beforeunload` handler closes at once. Does nothing while the page's
   // question waits for its answer; an `alert()` does not stop a close.
   void AskToClose();
+
+  // The page's window closed, or shows another page, and this one is about to
+  // be destroyed: it has nowhere to ask the user anything.
+  void LeftItsWindow();
 
   // Runs `pagehide` and `unload` in the page's main frame, and no
   // `beforeunload`, then calls `unloaded`, or calls it once content gives up on
@@ -2100,6 +2105,9 @@ class WebViewGuest : public mojom::WebViewGuest,
   // See extension_popup().
   const bool extension_popup_;
 
+  // ChooseDownloadPath was answered.
+  void DownloadAnswered();
+
   // See window_id().
   const std::string window_id_;
 
@@ -2317,6 +2325,13 @@ class WebViewGuest : public mojom::WebViewGuest,
   std::optional<mojo::ReceiverId> open_picker_;
   // Whether AskToClose is waiting on the page's beforeunload.
   bool asked_to_close_ = false;
+
+  // How many of the page's downloads are waiting on ChooseDownloadPath, and
+  // whether the page closed itself meanwhile, which waits for them.
+  int downloads_asking_ = 0;
+  bool closes_once_answered_ = false;
+  // See LeftItsWindow.
+  bool left_its_window_ = false;
   // Whether UnloadForExit ran, and its callback until the page is done. A page
   // destroyed first is done too: every page waits on the last one.
   bool unloading_for_exit_ = false;

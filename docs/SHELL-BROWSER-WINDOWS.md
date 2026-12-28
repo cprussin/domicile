@@ -1059,7 +1059,9 @@ retry.addEventListener("click", () => view.reload());
 
 `window.close()` in a browser window's page, or an extension's
 `chrome.tabs.remove`, closes the window. It leaves the next `browser.on("change")`.
-`window.close()` works only when the page's history has a single entry.
+`window.close()` works only when the page's history has a single entry. While
+a download of the page's is asking where to go, the window stays until it is
+answered.
 
 `browser.close(id)` runs the page's `beforeunload` first, as closing a
 Chrome tab does:
@@ -1169,7 +1171,9 @@ frame.addEventListener(WEBVIEW_FILE_CHOOSER_EVENT, (event) => {
   page's. `""` for none.
 - **Downloads:** every download asks, in `save` mode, except an
   extension's with `saveAs: false`, which saves to the download folder.
-  Canceling saves nothing. The download is then listed in `domicile.downloads`; see
+  Canceling saves nothing. One whose window closed before its file came asks
+  through the desktop's FileChooser portal, with no `domicile-file-chooser`.
+  The download is then listed in `domicile.downloads`; see
   [Downloads](#downloads).
 - **A ready-made picker:** `@domicile-desktop/sdk-component-library/FilePicker`
   takes a `FileRequest`. Manganese builds one from the event in

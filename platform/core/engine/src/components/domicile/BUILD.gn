@@ -1216,6 +1216,8 @@ source_set("web_view_guest") {
     ":page_elements",
     ":page_matches",
     ":placeholder_stage",
+    # Where a download goes once its page closed.
+    ":portal_file_chooser",
     ":render_process",
     ":screen_capture",
     ":screen_grant",

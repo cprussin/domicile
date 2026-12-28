@@ -167,6 +167,7 @@ TOGETHER=(
   guard-extension-focus-names-desk
   guard-profile-routing
   guard-reopen-closed
+  guard-closing-download
   guard-app-module
   guard-extension-installer
   guard-extension-in-private
