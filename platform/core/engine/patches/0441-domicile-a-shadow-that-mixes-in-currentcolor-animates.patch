@@ -7,7 +7,8 @@ Subject: [PATCH] domicile: a shadow that mixes in currentcolor animates
 InterpolableColor, which cannot hold a color-mix() with currentcolor. A
 transition from one stopped an engine with checks (StyleColor::
 GetColorKeyword) and started from transparent in one without. A shadow now
-holds either kind of color, as `background-color` does.
+holds either kind of color, as `background-color` does. A list of filters
+gives its two drop shadows one kind first, as a list of box shadows does.
 
 A shadow also scales and adds its color, so InterpolableStyleColor does
 both with its own Composite, and a clone keeps how it blends.
@@ -18,12 +19,97 @@ Verified: type-checked with Chromium's own compiler and plugins, not
 built; the engine job builds it on `crux`, where
 guard-shadow-color-mix.sh fails without it.
 ---
+ .../animation/css_filter_list_interpolation_type.cc | 21 ++++++++++---
+ .../renderer/core/animation/interpolable_filter.cc | 10 ++++++
+ .../renderer/core/animation/interpolable_filter.h  |  4 +++
  .../renderer/core/animation/interpolable_shadow.cc | 42 ++++++++++++++--------
  .../renderer/core/animation/interpolable_shadow.h  |  7 ++--
  .../core/animation/interpolable_style_color.cc     |  7 ++--
  .../core/animation/interpolable_style_color.h      |  4 ++-
- 4 files changed, 39 insertions(+), 21 deletions(-)
+ 7 files changed, 70 insertions(+), 25 deletions(-)
 
+diff --git a/third_party/blink/renderer/core/animation/css_filter_list_interpolation_type.cc b/third_party/blink/renderer/core/animation/css_filter_list_interpolation_type.cc
+index d88c652..cd948a1 100644
+--- a/third_party/blink/renderer/core/animation/css_filter_list_interpolation_type.cc
++++ b/third_party/blink/renderer/core/animation/css_filter_list_interpolation_type.cc
+@@ -35,6 +35,21 @@ const FilterOperations& GetFilterList(const CSSProperty& property,
+   }
+ }
+ 
++// DOMICILE: `start` and `end`, whose filters match, with colors that
++// interpolate.
++PairwiseInterpolationValue MatchColors(InterpolationValue&& start,
++                                       InterpolationValue&& end) {
++  auto& start_list = To<InterpolableList>(*start.interpolable_value);
++  auto& end_list = To<InterpolableList>(*end.interpolable_value);
++  for (wtf_size_t i = 0; i < start_list.length(); i++) {
++    InterpolableFilter::MatchColors(
++        To<InterpolableFilter>(*start_list.GetMutable(i)),
++        To<InterpolableFilter>(*end_list.GetMutable(i)));
++  }
++  return PairwiseInterpolationValue(std::move(start.interpolable_value),
++                                    std::move(end.interpolable_value));
++}
++
+ void SetFilterList(const CSSProperty& property,
+                    ComputedStyleBuilder& builder,
+                    const FilterOperations& filter_operations) {
+@@ -227,8 +242,7 @@ PairwiseInterpolationValue CSSFilterListInterpolationType::MaybeMergeSingles(
+   }
+ 
+   if (start_length == end_length) {
+-    return PairwiseInterpolationValue(std::move(start.interpolable_value),
+-                                      std::move(end.interpolable_value));
++    return MatchColors(std::move(start), std::move(end));
+   }
+ 
+   // Extend the shorter InterpolableList with neutral values that are compatible
+@@ -257,8 +271,7 @@ PairwiseInterpolationValue CSSFilterListInterpolationType::MaybeMergeSingles(
+   }
+   shorter.interpolable_value = std::move(extended_interpolable_list);
+ 
+-  return PairwiseInterpolationValue(std::move(start.interpolable_value),
+-                                    std::move(end.interpolable_value));
++  return MatchColors(std::move(start), std::move(end));
+ }
+ 
+ void CSSFilterListInterpolationType::Composite(
+diff --git a/third_party/blink/renderer/core/animation/interpolable_filter.cc b/third_party/blink/renderer/core/animation/interpolable_filter.cc
+index b19cece..9b26b84 100644
+--- a/third_party/blink/renderer/core/animation/interpolable_filter.cc
++++ b/third_party/blink/renderer/core/animation/interpolable_filter.cc
+@@ -307,6 +307,16 @@ bool InterpolableFilter::Matches(const InterpolableFilter& other) const {
+          shader_->Arguments().size() == other.shader_->Arguments().size();
+ }
+ 
++// static
++void InterpolableFilter::MatchColors(InterpolableFilter& start,
++                                     InterpolableFilter& end) {
++  if (start.type_ == FilterOperation::OperationType::kDropShadow) {
++    // Never null: a drop shadow is not `inset`.
++    CHECK(InterpolableShadow::MaybeMergeSingles(start.value_.Get(),
++                                                end.value_.Get()));
++  }
++}
++
+ FilterOperation* InterpolableFilter::CreateFilterOperation(
+     const StyleResolverState& state) const {
+   switch (type_) {
+diff --git a/third_party/blink/renderer/core/animation/interpolable_filter.h b/third_party/blink/renderer/core/animation/interpolable_filter.h
+index 65db38c..21139a3 100644
+--- a/third_party/blink/renderer/core/animation/interpolable_filter.h
++++ b/third_party/blink/renderer/core/animation/interpolable_filter.h
+@@ -56,6 +56,10 @@ class CORE_EXPORT InterpolableFilter final : public InterpolableValue {
+   // Domicile shader effect the same effect.
+   bool Matches(const InterpolableFilter& other) const;
+ 
++  // DOMICILE: gives two drop shadows that match one kind of color, so that
++  // they interpolate. See InterpolableShadow::MaybeMergeSingles.
++  static void MatchColors(InterpolableFilter& start, InterpolableFilter& end);
++
+   FilterOperation::OperationType GetType() const { return type_; }
+ 
+   // Convert this InterpolableFilter back into a FilterOperation class, usually
 diff --git a/third_party/blink/renderer/core/animation/interpolable_shadow.cc b/third_party/blink/renderer/core/animation/interpolable_shadow.cc
 index d841e29..8be0d46 100644
 --- a/third_party/blink/renderer/core/animation/interpolable_shadow.cc
