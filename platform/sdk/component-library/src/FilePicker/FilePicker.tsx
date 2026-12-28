@@ -100,7 +100,8 @@ type NewFolder = { failure: string | undefined; name: string };
  * Uploading a folder asks first too. Clicking a directory enters it.
  *
  * Keys: arrows move, Enter opens, Backspace in an empty box goes up,
- * Ctrl+Enter confirms, Ctrl+H shows hidden files, Escape cancels, and Tab marks a file in multi-select, as in fzf.
+ * Ctrl+Enter confirms, Ctrl+H shows hidden files and Escape cancels. In
+ * multi-select, Tab marks a file, as in fzf, and Ctrl+A every file listed.
  */
 export const FilePicker = ({ ref, request, scrim = true }: Props) => {
   const titleId = useId();
@@ -456,6 +457,11 @@ export const FilePicker = ({ ref, request, scrim = true }: Props) => {
               if (isChord(event, "h")) {
                 event.preventDefault();
                 setHidden(!hidden);
+              } else if (multiple && isChord(event, "a")) {
+                // Every file listed, as in a file manager, rather than the
+                // filter's text.
+                event.preventDefault();
+                setMarks(withFiles(marks, rows));
               } else if (
                 event.key === "Enter" &&
                 !event.ctrlKey &&
@@ -1594,6 +1600,17 @@ const answerOf = ({
     }
   }
 };
+
+/** `marks` with every file in `rows`. */
+const withFiles = (
+  marks: readonly string[],
+  rows: readonly Row[],
+): readonly string[] => [
+  ...new Set([
+    ...marks,
+    ...rows.filter(({ kind }) => kind === RowKind.File).map(({ path }) => path),
+  ]),
+];
 
 /** `marks` with `path` toggled. */
 const toggled = (marks: readonly string[], path: string): readonly string[] =>

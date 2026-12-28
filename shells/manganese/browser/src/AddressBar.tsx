@@ -35,9 +35,12 @@ import { HistoryButton } from "./HistoryButton";
 import type { MediaDeviceChoice } from "./media-devices";
 import { ProfileMenu } from "./ProfileMenu";
 import type { PageHistoryChoice } from "./page-history";
+import { RestingAddress } from "./RestingAddress";
 import { SitePermissions } from "./SitePermissions";
 import type { ShieldScope } from "./SiteShield";
 import { SiteShield } from "./SiteShield";
+import { useAddressDrop } from "./useAddressDrop";
+import { useSelectOnFirstClick } from "./useSelectOnFirstClick";
 import type { SitePrivacy } from "./useSitePrivacy";
 import {
   isFullyZoomedIn,
@@ -210,6 +213,8 @@ export const AddressBar = ({
   const type = (next: string) => {
     setEdit({ address, typed: next });
   };
+  const drop = useAddressDrop(type);
+  const selectOnFirstClick = useSelectOnFirstClick();
 
   // Enter on an empty line does nothing, as in other browsers.
   const submit = (event: FormEvent) => {
@@ -273,6 +278,8 @@ export const AddressBar = ({
         <ProfileMenu {...profile} url={address} />
       )}
       <Autocomplete
+        {...selectOnFirstClick}
+        {...drop}
         aria-label="Address"
         autoComplete="off"
         // Highlights the first suggestion, which is what the typed text would
@@ -311,6 +318,9 @@ export const AddressBar = ({
           </>
         }
         ref={ref}
+        resting={
+          typed === address ? <RestingAddress address={address} /> : undefined
+        }
         size="sm"
         spellCheck={false}
         // At the field's end, where Brave keeps its Shields.
@@ -356,6 +366,10 @@ export const AddressBar = ({
         suggestions={suggestionsFor(typed, visited)}
         value={typed}
       />
+      {/* What Enter in the field presses when no suggestion takes it. A form
+          without a submit button ignores Enter once it has a second text
+          field, and base-ui keeps a hidden one beside the address. */}
+      <button hidden type="submit" />
       {/* At the inline end, as in Chrome, and only while the page is
           zoomed or the zoom popup shows. Styled as a capsule beside
           the address field. */}
@@ -374,7 +388,7 @@ export const AddressBar = ({
           <span aria-hidden className={dividerStyles} />
           {/* The zoom level; pressing it resets to 100%. Fixed width so the
             bar does not shift as the number changes. */}
-          <span className={readoutStyles}>
+          <span className={readoutStyles} data-part="level">
             <Button
               onClick={onZoomReset}
               rounded
@@ -466,10 +480,21 @@ const lineFor = (suggestion: AddressSuggestion): Suggestion<string> => {
   }
 };
 
+/** Too narrow for every control and the address, as a small popup is. */
+const NARROW = "@container (max-width: 30rem)";
+
+/** Too narrow for the history controls as well. */
+const VERY_NARROW = "@container (max-width: 20rem)";
+
 // The open tab's surface, so the bar reads as chrome, not page, and joins the
 // tab above. A private window's bar is tinted its own color, so it is
 // never mistaken for an ordinary one.
 const barStyles = hstack({
+  // In a narrow window a chip is its icon alone, still named, so the address
+  // keeps its room.
+  "@container (max-width: 36rem)": {
+    "& [data-chip] > span": { srOnly: true },
+  },
   // The address in 13px, the desktop's text size, rather than the field's.
   "& input[aria-label=Address]": { fontSize: "ui" },
   "&[data-private]": {
@@ -479,6 +504,7 @@ const barStyles = hstack({
   },
   backgroundColor: "chrome",
   borderBlockEnd: "1px solid {colors.border}",
+  containerType: "inline-size",
   flex: "none",
   gap: 2,
   paddingBlock: 1,
@@ -503,6 +529,8 @@ const privateStyles = hstack({
 
 // Tighter than the bar's gap, so the three buttons read as one group.
 const historyStyles = hstack({
+  [NARROW]: { "& :disabled": { display: "none" } },
+  [VERY_NARROW]: { display: "none" },
   flex: "none",
   gap: 0.5,
 });
@@ -510,6 +538,8 @@ const historyStyles = hstack({
 // Matches the address field's height, fill and corners. The buttons are a
 // size smaller so they sit inside its edge.
 const zoomStyles = hstack({
+  // The level alone, which still resets the zoom.
+  [NARROW]: { "& > :not([data-part=level])": { display: "none" } },
   backgroundColor: "card",
   blockSize: 7,
   borderRadius: "lg",

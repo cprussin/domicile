@@ -367,6 +367,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Something you drag with a finger in a native app is no longer dropped when the screen locks or you touch another window.
 - Ctrl+Shift+I and Ctrl+Shift+P work with Caps Lock on.
 - **Print…** is in a page's right-click menu.
+- A page's right-click menu no longer offers to search for nothing when only blank space is selected.
 - Typing `@prussin.net` or `what is example.com` in the launcher or an address bar searches for it, instead of opening a site.
 - Password managers such as Bitwarden offer a site's logins as soon as you click its login field.
 - History's list is up to date after clearing or importing history fails partway, and a search of only spaces lists every page.
@@ -383,6 +384,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - A site's question waits while you look at another tab, workspace or the launcher, and is there when you come back. The site was refused before, and blocked after three times. Escape in the address bar no longer answers it either.
 - A page's alert is no longer hidden behind the site's question. The question comes back once you close the alert.
 - A site's question shows its buttons in a very small window.
+- A page's alert shows whole in a very small window, and so do its other dialogs, such as a sign-in.
 - The first paste with a site's own Paste button works once you allow it, instead of failing until you press the button again.
 - Sites that notify often, such as Google Messages, keep their permission to show notifications.
 - Agents can press a page's buttons and checkboxes with Space.
@@ -390,6 +392,8 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - PDFs no longer show Chromium's **Save to Google Drive** button. It doesn't work here, and pressing it closed every browser window.
 - A page that downloads several files at once asks where to save each, one after the other. Only the last was saved before.
 - A video you play fullscreen stays fullscreen when you go to another workspace and come back.
+- When a page's downloads are blocked, **Downloads blocked** in the address bar says why and lets you allow them. The page's download links did nothing before. In a narrow window it is an icon.
+- A fullscreen video or window stays fullscreen when you move it to another workspace.
 - When a page's downloads are blocked, **Downloads blocked** in the address bar says why and lets you allow them. The page's download links did nothing before.
 - Apps and games hear every mouse button, so you can aim with one and fire with another, and a button no longer sticks.
 - Clicking while you compose Japanese, Chinese or Korean no longer types the same text again.
@@ -402,6 +406,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - IP addresses, such as `192.168.1.1`, open from the launcher and the address bar.
 - A window another page opens shows `about:blank` in its address bar until its own page loads.
 - A "Sign in with" popup, or another window a page opens at a size, shows its whole page. It was about 70 pixels short before, so some pages had to be scrolled.
+- A small window, such as a "Sign in with" popup, has room for its site in the address bar.
 - A "Sign in with" popup, or another window a page opens, no longer crashes the browser when it is dark or goes fullscreen right away. [#4250](https://github.com/cprussin/domicile/issues/4250)
 - Typing in a site's prompt replaces the text it starts with.
 - The time picker counts hours the way the site's field does, and no longer scrolls sideways.
@@ -410,6 +415,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Fill in a login on sites that build their sign-in form from web components.
 - Filling in a login on a page that asks only for your password no longer types your username in the site's search box.
 - An agent that copies a link from a page's menu leaves your clipboard alone.
+- A page's menu no longer offers **Print…** to an agent. The print dialog took the keyboard from you.
 - An extension's popup shows at its full height on a small screen, so Bitwarden's **Log in** no longer sits below the edge.
 - An extension's popup takes the keyboard as it opens, so you can type into it without clicking it first. Escape closes it, even after a click in it.
 - Buttons in an extension's popup that open or save a file work, as do its date and color fields. A right click on a field, link or picture there opens its menu.
@@ -420,6 +426,9 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - An extension that needs another permission asks you for it by name, instead of failing. It gets none until you choose **Allow**. [Extensions](BROWSER.md#extensions)
 - A question that opens under your pointer, such as an extension's for more permissions, isn't answered by the second half of a double-click.
 - An extension's popup that closes while one of its drop-down lists is open no longer restarts the desktop's browser engine, which took every page down for a moment.
+- Clicking the address bar selects the whole address, so what you type replaces it. It was added to the end before.
+- Enter in the address bar goes to the address with no suggestions showing. After Ctrl+L, or a click back into an address you had typed, it did nothing.
+- A link or text you drop on the address bar replaces the address, ready for Enter, instead of landing in the middle of it.
 - Switching off, removing or reloading an extension closes its windows, which stayed open and did nothing.
 - Every email, phone or Zoom link you click opens its app. After the first, the rest did nothing until you clicked something of the desktop's.
 - Extensions that block pop-ups or group tabs by where they came from hear which page opened a window.
@@ -595,6 +604,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - A phone sharing its connection over USB shows as connected, instead of "No cable".
 - A Bluetooth device you're pairing appears once in the Bluetooth panel, instead of under both Connected and Nearby.
 - Clearing the last downloads closes the downloads panel smoothly instead of blinking it away.
+- A long file name in the downloads panel keeps its ending, such as `.pdf`, so you can see its type.
 - Playing a song or scrolling a PDF in the launcher's preview, or removing a copy from the clipboard history, leaves you typing in the search box.
 - The lock screen's passphrase field keeps focus, also after you close the lid, switch monitors or click a window as it locks.
 - A locked desktop that crashes comes back locked, and with your own wallpaper once you unlock.
@@ -656,6 +666,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Double-clicking a file to upload, after clicking another, uploads the one you double-clicked too. It uploaded only the first.
 - Double-clicking a folder in a file picker opens the folder. It could go on to upload or open the first file inside. In a Save dialog, the name keeps the keyboard, so Enter saves.
 - A file picker in a narrow window shows the files' names. Your folders move above the list.
+- Ctrl+A in a file picker for several files picks every file listed.
 - Typing in a Save dialog that asks to replace a file changes the name, and never replaces a file. Letters were lost, and a space pressed Replace.
 - Double-clicking a folder in a file picker opens the folder. It could go on to upload or open the first file inside.
 - Saving several files at once keeps the Save button in the dialog however long their names are, and Enter saves instead of going up a folder.

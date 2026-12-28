@@ -70,6 +70,18 @@ describe("AddressBar", () => {
     expect(address()).toHaveValue("https://example.com");
   });
 
+  // The two are cut short from different ends, as in Chrome.
+  it("draws the site apart from the page while nobody is typing", async () => {
+    render(<AddressBar {...BAR} address="https://a.example.org/docs" />);
+
+    expect(screen.getByText("https://a.example.org")).toBeInTheDocument();
+    expect(screen.getByText("/docs")).toBeInTheDocument();
+
+    await userEvent.type(address(), "x");
+
+    expect(screen.queryByText("https://a.example.org")).toBeNull();
+  });
+
   // The open tab above is the same color, so the two read as one piece of
   // chrome.
   it("is the same surface as the open tab above", () => {
@@ -78,6 +90,38 @@ describe("AddressBar", () => {
     expect(address().closest("form")?.className).toContain(
       css({ backgroundColor: "chrome" }),
     );
+  });
+
+  // Chips keep their words' width, so in a narrow window they ran off its edge.
+  it("shows its chips as icons in a narrow window", () => {
+    render(
+      <AddressBar
+        {...BAR}
+        downloadsBlocked
+        privacy={{
+          blocked: 0,
+          blockedPopups: [
+            { id: 1, reason: "noClick", url: "https://ads.example" },
+          ],
+          hidden: [],
+          mode: "standard",
+          protections: {},
+          setFor: "profile",
+          site: "example.com",
+        }}
+      />,
+    );
+
+    expect(address().closest("form")).toHaveClass(
+      ...css({
+        "@container (max-width: 36rem)": {
+          "& [data-chip] > span": { srOnly: true },
+        },
+        containerType: "inline-size",
+      }).split(" "),
+    );
+    expect(control("Downloads blocked")).toHaveAttribute("data-chip");
+    expect(control("Popup blocked")).toHaveAttribute("data-chip");
   });
 
   describe("a private window", () => {
@@ -704,6 +748,58 @@ describe("AddressBar", () => {
     });
   });
 
+  describe("a click on the address", () => {
+    const selected = () =>
+      address().value.slice(
+        address().selectionStart ?? 0,
+        address().selectionEnd ?? 0,
+      );
+
+    it("selects all of it, so typing replaces it", async () => {
+      render(<AddressBar {...BAR} />);
+
+      await userEvent.click(address());
+
+      expect(selected()).toBe("https://example.com");
+    });
+
+    // A browser collapses a selection that is pressed on only after the click.
+    it("selects nothing left over from the last time", () => {
+      render(<AddressBar {...BAR} />);
+      address().setSelectionRange(8, 15);
+
+      fireEvent.mouseDown(address());
+
+      expect(selected()).toBe("");
+    });
+
+    it("places the caret in an address already being edited", async () => {
+      render(<AddressBar {...BAR} />);
+      await userEvent.click(address());
+
+      await userEvent.pointer({
+        keys: "[MouseLeft]",
+        offset: 8,
+        target: address(),
+      });
+
+      expect(selected()).toBe("");
+      expect(address().selectionStart).toBe(8);
+    });
+
+    it("keeps what a drag across it selected", async () => {
+      render(<AddressBar {...BAR} />);
+
+      await userEvent.pointer([
+        { keys: "[MouseLeft>]", offset: 8, target: address() },
+        { offset: 15 },
+        { keys: "[/MouseLeft]" },
+      ]);
+
+      expect(selected()).toBe("example");
+    });
+  });
+
   describe("what Enter does", () => {
     it("loads a bare host over https", async () => {
       const sent: string[] = [];
@@ -739,6 +835,24 @@ describe("AddressBar", () => {
       expect(sent).toStrictEqual([
         "https://google.com/search?q=how%20tall%20is%20a%20giraffe",
       ]);
+    });
+
+    // As after Ctrl+L, with nothing typed and so no suggestions.
+    it("loads the page's own address again", async () => {
+      const sent: string[] = [];
+      render(
+        <AddressBar
+          {...BAR}
+          onNavigate={(url) => {
+            sent.push(url);
+          }}
+        />,
+      );
+
+      address().focus();
+      await userEvent.keyboard("{Enter}");
+
+      expect(sent).toStrictEqual(["https://example.com"]);
     });
 
     it("does nothing at all on an empty line", async () => {
@@ -800,6 +914,60 @@ describe("AddressBar", () => {
       await left;
 
       expect(address()).toHaveValue("https://example.com");
+    });
+  });
+
+  describe("a drop on the address", () => {
+    const drop = (data: Readonly<Record<string, string>>) => {
+      fireEvent.drop(address(), {
+        dataTransfer: {
+          getData: (type: string) => data[type] ?? "",
+          types: Object.keys(data),
+        },
+      });
+    };
+
+    it("replaces the address with a dropped link, which Enter loads", async () => {
+      const sent: string[] = [];
+      render(
+        <AddressBar
+          {...BAR}
+          onNavigate={(url) => {
+            sent.push(url);
+          }}
+        />,
+      );
+
+      drop({
+        "text/plain": "https://docs.example.com/",
+        "text/uri-list": "# a page\r\nhttps://docs.example.com/",
+      });
+
+      expect(address()).toHaveValue("https://docs.example.com/");
+      expect(address()).toHaveFocus();
+      expect(sent).toStrictEqual([]);
+      await userEvent.keyboard("{Enter}");
+      expect(sent).toStrictEqual(["https://docs.example.com/"]);
+    });
+
+    it("replaces the address with dropped words, on one line", () => {
+      render(<AddressBar {...BAR} />);
+
+      drop({ "text/plain": " wayland\n  protocols " });
+
+      expect(address()).toHaveValue("wayland protocols");
+    });
+
+    it("leaves text dragged within the address to the field", () => {
+      render(<AddressBar {...BAR} />);
+
+      fireEvent.dragStart(address());
+      drop({ "text/plain": "example" });
+      expect(address()).toHaveValue("https://example.com");
+
+      fireEvent.dragEnd(address());
+      drop({ "text/plain": "example" });
+      expect(address()).toHaveValue("example");
     });
   });
 
