@@ -751,6 +751,9 @@ class ElectronApp {
     ElectronWebRequestAnswered answered;
   };
 
+  // Tells the app window `number`'s page is titled `title`, unless it knows.
+  void ReportTitle(ElectronWindow number, const std::string& title);
+
   // Session `name`, made the first time the app names it.
   ElectronSession& SessionNamed(const std::string& name);
   // Answers one request line, held no longer.

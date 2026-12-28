@@ -111,6 +111,7 @@ Press Meta+I and say what you want done, or hold it and talk. The assistant does
 #### Electron apps
 
 - Zooming with Ctrl+= and Ctrl+- works in VS Code and other apps that zoom their own page.
+- A pop-up window an app opens shows its own title instead of the app's name.
 
 #### Lock and idle
 

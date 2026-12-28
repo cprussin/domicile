@@ -15,6 +15,7 @@
 #include "base/containers/span.h"
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/json/json_writer.h"
 #include "base/memory/raw_ref.h"
 #include "base/memory/scoped_refptr.h"
@@ -27,6 +28,7 @@
 #include "base/time/time.h"
 #include "base/types/expected.h"
 #include "base/values.h"
+#include "components/domicile/browser/browser_window_listing.h"
 #include "components/domicile/browser/electron_cert_verifier.h"
 #include "components/domicile/browser/electron_downloads.h"
 #include "components/domicile/browser/electron_proxy.h"
@@ -3228,6 +3230,33 @@ TEST_F(ElectronAppTest, AnAllowedHeldWindowBecomesTheAppsWindow) {
             (Lines{"adopt popup as com.anthropic.Claude with p() hidden",
                    "focus 11"}));
   EXPECT_EQ(sent_, Lines{"{\"type\":\"window_opened\",\"window\":2}\n"});
+}
+
+// The desk lists a window as it adopts it, titled by its opener or not.
+TEST_F(ElectronAppTest, AHeldWindowTitledBeforeItOpenedSaysSo) {
+  Hello();
+  app_->Take(kOpenOwn);
+  desk_.pages.at("10").window_opening.Run(
+      AskedDetails(), std::make_unique<FakeHeldPage>("popup", desk_.calls));
+  const std::vector<ListedBrowserWindow> listing = {
+      {.id = "10", .title = "Claude"}, {.id = "11", .title = "Huddle"}};
+  ListBrowserWindows(this, listing);
+  base::ScopedClosureRunner unlist(
+      base::BindLambdaForTesting([this] { ListBrowserWindows(this, {}); }));
+  sent_.clear();
+
+  app_->Take(
+      R"({"type":"window_open_answer","ask":1,"action":"allow","window":2})");
+  EXPECT_EQ(sent_,
+            (Lines{"{\"type\":\"window_opened\",\"window\":2}\n",
+                   "{\"title\":\"Huddle\",\"type\":\"title_changed\","
+                   "\"window\":2}\n"}));
+
+  // Known now: listed again, it says nothing.
+  sent_.clear();
+  app_->Listed(listing);
+  EXPECT_EQ(sent_, Lines{"{\"title\":\"Claude\",\"type\":\"title_changed\","
+                         "\"window\":1}\n"});
 }
 
 TEST_F(ElectronAppTest, AHeldWindowStaysInItsOpenersSession) {

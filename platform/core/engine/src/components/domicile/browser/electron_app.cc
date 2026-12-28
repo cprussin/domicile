@@ -586,9 +586,8 @@ void ElectronApp::Listed(const std::vector<ListedBrowserWindow>& listing) {
         std::ranges::find(listing, window.id, &ListedBrowserWindow::id);
     if (listed == listing.end()) {
       closed.push_back(number);
-    } else if (listed->title != window.title) {
-      window.title = listed->title;
-      send_.Run(ElectronTitleChanged(number, window.title));
+    } else {
+      ReportTitle(number, listed->title);
     }
   }
   for (ElectronWindow number : closed) {
@@ -606,6 +605,14 @@ void ElectronApp::Listed(const std::vector<ListedBrowserWindow>& listing) {
     });
     sign_ins_.Drop(number);
     send_.Run(ElectronWindowClosed(number));
+  }
+}
+
+void ElectronApp::ReportTitle(ElectronWindow number, const std::string& title) {
+  Window& window = windows_.at(number);
+  if (title != window.title) {
+    window.title = title;
+    send_.Run(ElectronTitleChanged(number, title));
   }
 }
 
@@ -949,6 +956,14 @@ void ElectronApp::AnswerWindowOpen(ElectronWindowOpenAnswer answer) {
                                        .view = false,
                                        .user_agent = open.user_agent});
   send_.Run(ElectronWindowOpened(open.window));
+  // Its opener may have titled the held page already. Adopt listed that title
+  // before this was one of the app's windows, and lists it again only once it
+  // changes.
+  for (const ListedBrowserWindow& listed : ListedBrowserWindows()) {
+    if (listed.id == *id) {
+      ReportTitle(open.window, listed.title);
+    }
+  }
 }
 
 void ElectronApp::SetUserAgentFallback(

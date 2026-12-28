@@ -47,7 +47,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # InputMethodLines 7, AgentInputLines 6, AgentSeatTakeover 5,
 # AgentClipboards 9, DeskModifierTaps 13, TapModifierOf 1, IdentityDialog 11,
 # PictureInPictureVideos 15, BufferColor 4, ElectronProtocol 112,
-# ElectronApp 146, ElectronSessionEvents 1, ElectronPageCall 6,
+# ElectronApp 147, ElectronSessionEvents 1, ElectronPageCall 6,
 # ElectronPageReports 16, ElectronInput 13, ElectronSchemes 9,
 # ContextBridge 20, ContextMenu 17, UnacceleratedMotion 5, WarpLanding 4,
 # PointerConfinementBoxes 4, BrowserProfiles 30, UnfocusedWebViews 10,
@@ -84,6 +84,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # ElectronProxyConfig 1, Renewals 7, BusServiceRenewals 4,
 # PowerSaveBlockerRenewals 9, AppScope 4.
 #
+# 2315, and it was 2314 — TODO. Before that
 # 2314, and it was 2310 — TODO. Before that
 # 2310, and it was 2308 — Alt with Shift held is Alt, and a remapped Super is
 # Super, is two DomicileKeyboardLayout cases. Before that
@@ -581,7 +582,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=2314
+FLOOR=2315
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.
