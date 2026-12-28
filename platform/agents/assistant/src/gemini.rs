@@ -1,13 +1,10 @@
 //! Gemini, over Google's `generateContent` API.
 
-use std::io::BufRead;
-
 use percent_encoding::NON_ALPHANUMERIC;
 use serde_json::{json, Value};
 
 use domicile_host::uri::percent_encoded;
 
-use crate::http::events;
 use crate::model::{said as saying, text_of, Question, Thought};
 use crate::signin::random;
 use crate::Failure;
@@ -133,14 +130,14 @@ fn output(item: &Value, items: &[Value]) -> Value {
     })
 }
 
-/// Reads a thought off its event stream.
+/// Reads a thought off its stream of `events`.
 pub fn thought(
-    stream: impl BufRead,
+    events: impl Iterator<Item = Result<Value, Failure>>,
     said: &mut dyn FnMut(&str) -> bool,
 ) -> Result<Thought, Failure> {
     let mut thought = Thought::default();
     let mut why = None;
-    for event in events(stream) {
+    for event in events {
         let event = event?;
         if let Some(message) = event["error"]["message"].as_str() {
             return Err(Failure::Refused(format!("Gemini: {message}")));

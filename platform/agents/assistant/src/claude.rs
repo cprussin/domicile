@@ -1,12 +1,9 @@
 //! Claude, over Anthropic's Messages API.
 
-use std::io::BufRead;
-
 use serde::Serialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
 
-use crate::http::events;
 use crate::model::{said as saying, text_of, Question, Thought};
 use crate::Failure;
 
@@ -201,9 +198,9 @@ fn outputs(output: &Value) -> Vec<Value> {
         .collect()
 }
 
-/// Reads a thought off its event stream.
+/// Reads a thought off its stream of `events`.
 pub fn thought(
-    stream: impl BufRead,
+    events: impl Iterator<Item = Result<Value, Failure>>,
     said: &mut dyn FnMut(&str) -> bool,
 ) -> Result<Thought, Failure> {
     let mut blocks: Vec<Value> = Vec::new();
@@ -211,7 +208,7 @@ pub fn thought(
     let mut inputs: Vec<String> = Vec::new();
     let mut asked = 0;
     let mut why = None;
-    for event in events(stream) {
+    for event in events {
         let event = event?;
         match event["type"].as_str() {
             Some("message_start") => {

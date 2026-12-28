@@ -16,7 +16,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::account::Accounts;
-use crate::http::{Answer, Http};
+use crate::http::{events, Answer, Http};
 use crate::keyring::Keyring;
 use crate::provider::{Picked, Provider};
 use crate::{claude, gemini, responses, Failure};
@@ -259,9 +259,9 @@ fn asked<K: Keyring>(
     };
     let headers = headers(request.payer, &secret);
     let mut tries = 1;
-    let events = loop {
+    let stream = loop {
         match sent(accounts.http(), request, &headers)? {
-            Answer::Events(events) => break events,
+            Answer::Events(stream) => break stream,
             Answer::Refused(refusal) => {
                 let wait = refusal.wait.unwrap_or(Duration::from_secs(1 << tries));
                 let worth_it = request.payer != Payer::Plan
@@ -275,13 +275,20 @@ fn asked<K: Keyring>(
             }
         }
     };
-    let mut thought = match request.payer {
+    // All it writes is paid for, its thinking and its calls too, so once stopped
+    // it is hung up on whatever comes next.
+    let events = events(stream).take_while(|_| !stopped.load(Ordering::Relaxed));
+    let thought = match request.payer {
         Payer::Plan | Payer::Key(Provider::Openai | Provider::Openrouter) => {
             responses::thought(events, said, |error| refused(request.payer, 200, error))
         }
         Payer::Key(Provider::Claude) => claude::thought(events, said),
         Payer::Key(Provider::Gemini) => gemini::thought(events, said),
-    }?;
+    };
+    if stopped.load(Ordering::Relaxed) {
+        return Ok(Thought::default());
+    }
+    let mut thought = thought?;
     for item in &mut thought.items {
         item["from"] = request.payer.mark().into();
     }

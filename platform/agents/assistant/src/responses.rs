@@ -1,10 +1,7 @@
 //! OpenAI's Responses API, which OpenRouter speaks too.
 
-use std::io::BufRead;
-
 use serde_json::{json, Value};
 
-use crate::http::events;
 use crate::model::{Question, Thought};
 use crate::Failure;
 
@@ -38,15 +35,15 @@ pub fn numbered(mut items: Vec<Value>) -> Vec<Value> {
     items
 }
 
-/// Reads a thought off its event stream. `refused` says what an error in it
-/// means.
+/// Reads a thought off its stream of `events`. `refused` says what an error in
+/// it means.
 pub fn thought(
-    stream: impl BufRead,
+    events: impl Iterator<Item = Result<Value, Failure>>,
     said: &mut dyn FnMut(&str) -> bool,
     refused: impl Fn(&Value) -> Failure,
 ) -> Result<Thought, Failure> {
     let mut thought = Thought::default();
-    for event in events(stream) {
+    for event in events {
         let event = event?;
         match event["type"].as_str() {
             Some("response.output_text.delta") => {

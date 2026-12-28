@@ -3,8 +3,12 @@
 #[expect(dead_code, reason = "shared with the other tests")]
 mod stand_ins;
 
-use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
+use std::thread;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
@@ -446,4 +450,70 @@ fn a_step_is_judged_by_a_small_model_from_the_same_place() {
     let asked = openai.asked();
     assert_eq!(asked[0].json()["model"], "claude-haiku-5-5");
     assert_eq!(asked[1].json()["model"], "a/b");
+}
+
+/// Listens as OpenAI, and once asked answers a word and then writes a call that
+/// never ends. Says over the channel when its listener hung up.
+fn endless() -> (String, mpsc::Receiver<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let url = format!("http://{}", listener.local_addr().expect("an address"));
+    let (hung_up, hears) = mpsc::channel();
+    thread::spawn(move || {
+        let (mut client, _) = listener.accept().expect("a client");
+        let mut asked = BufReader::new(client.try_clone().expect("a client"));
+        let mut length = 0;
+        loop {
+            let mut line = String::new();
+            asked.read_line(&mut line).expect("a header");
+            match line.trim().to_ascii_lowercase().split_once(": ") {
+                Some(("content-length", value)) => length = value.parse().expect("a length"),
+                Some(_) => {}
+                None if line.trim().is_empty() => break,
+                None => {}
+            }
+        }
+        asked
+            .read_exact(&mut vec![0; length])
+            .expect("the question");
+        let word = json!({"type": "response.output_text.delta", "delta": "On it."});
+        let more = json!({"type": "response.function_call_arguments.delta", "delta": "x"});
+        let start = format!("HTTP/1.1 200 OK\r\n\r\ndata: {word}\n\n");
+        client.write_all(start.as_bytes()).expect("it listens");
+        while client
+            .write_all(format!("data: {more}\n\n").as_bytes())
+            .is_ok()
+        {
+            thread::sleep(Duration::from_millis(5));
+        }
+        let _ = hung_up.send(());
+    });
+    (url, hears)
+}
+
+#[test]
+fn a_stopped_model_is_hung_up_on_whatever_it_is_writing() {
+    let (url, hung_up) = endless();
+    let mut endpoints = OpenAi::started().endpoints;
+    endpoints.responses = url;
+    let models = Models {
+        accounts: Arc::new(Accounts::new(Pocket::signed_in(3600), endpoints)),
+        stopped: Arc::new(AtomicBool::new(false)),
+    };
+    let thought = models.think(
+        &Question {
+            role: Role::Works,
+            model: None,
+            instructions: "Be brief.",
+            items: &[user("Hi")],
+            tools: &[],
+        },
+        &mut |_| {
+            models.stopped.store(true, Ordering::Relaxed);
+            true
+        },
+    );
+    assert_eq!(thought, Ok(Thought::default()));
+    hung_up
+        .recv_timeout(Duration::from_secs(10))
+        .expect("nobody reads on");
 }
