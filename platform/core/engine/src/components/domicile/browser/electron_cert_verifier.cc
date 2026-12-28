@@ -15,6 +15,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/strings/string_number_conversions.h"
 #include "components/domicile/browser/electron_app.h"
+#include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "net/base/hash_value.h"
 #include "net/base/net_errors.h"
 #include "net/cert/cert_status_flags.h"
@@ -252,8 +253,12 @@ void ElectronCertVerifier::Verify2QwacBinding(
     const scoped_refptr<net::X509Certificate>& tls_certificate,
     const net::NetLogSource& net_log_source,
     Verify2QwacBindingCallback callback) {
-  engine_->Verify2QwacBinding(binding, hostname, tls_certificate,
-                              net_log_source, std::move(callback));
+  // The engine's can go first, and a dropped answer stops a build with checks.
+  // None is a binding that didn't verify.
+  engine_->Verify2QwacBinding(
+      binding, hostname, tls_certificate, net_log_source,
+      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+          std::move(callback), scoped_refptr<net::X509Certificate>()));
 }
 
 void ElectronCertVerifier::SetConfig(const net::CertVerifier::Config& config) {

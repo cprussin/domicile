@@ -119,7 +119,9 @@ void ElectronProxy::OnProxyConfigUpdated(
 }
 
 void ElectronProxy::FlushProxyConfig(FlushProxyConfigCallback callback) {
-  network_->FlushProxyConfig(std::move(callback));
+  // The network can go first, and a dropped answer stops a build with checks.
+  network_->FlushProxyConfig(
+      mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(callback)));
 }
 
 }  // namespace domicile
