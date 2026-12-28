@@ -33,7 +33,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # PlaceholderStage 3, SystemCall 10, PortalRequest 5, FileChoice 17,
 # DisplayCapture 12, CapturedFourcc 1, DisplayCaptureTarget 4, HeldChords 6,
 # ForwardedKeys 5, SitePermissions 10, ControlChannel 79, DeviceChoices 10,
-# SurfaceFrames 11, SurfaceHolds 8, SinkRemakes 3, GuestDialogs 8,
+# SurfaceFrames 11, SurfaceHolds 8, SinkRemakes 3, GuestDialogs 9,
 # SurfaceSubmits 5, SurfaceBacklog 7, PrivatePages 3, ShellOrigin 6,
 # AppRoots 4, AppChannel 6, AppDocument 3, WebViewUrl 12, ShellFetch 22,
 # BrowserWindowCaptureTarget 4, BrowserWindowListing 3, ShellWindowWait 4,
@@ -72,7 +72,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # CssSelectors 14, PageElements 10, NewestSender 3, PageTargets 4,
 # ShellContentSecurityPolicy 5, EngineFlags 7, LoginFields 7, LoginPage 4,
 # HistoryImport 4, FileAccessAsks 3, DeskDownloads 10, PointerButtons 4,
-# DeskScroll 4, FaviconCandidates 2, InvisibleDisplayAck 4, PageScreens 2,
+# DeskScroll 4, FaviconCandidates 3, InvisibleDisplayAck 4, PageScreens 2,
 # Playhead 4, PrintStep 2, PrintPortal 9, DomicilePrintSettings 4,
 # ElectronAppSchemes 2, PixelForPixel 9, ElectronWebSocket 8,
 # ElectronCertVerifier 11, SpellingDictionary 5, SpareBuffers 4,
@@ -86,6 +86,9 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # Renewals 7, BusServiceRenewals 4,
 # PowerSaveBlockerRenewals 9.
 #
+# 2296, and it was 2294 — a page with too many icons is one more
+# FaviconCandidates case, and a close asked for again while a page's question
+# is up is one GuestDialogs case. Before that
 # 2294, and it was 2292 — a replaced page named as its own sender is one
 # ElectronProtocol and one ElectronApp case. Before that
 # 2292, and it was 2290 — the focused field told to the next compositor is two
@@ -570,7 +573,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=2294
+FLOOR=2296
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.
