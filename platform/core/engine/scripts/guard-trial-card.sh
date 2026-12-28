@@ -143,9 +143,9 @@ GUARD keydown KeyA"
 
 [ "$(cat "$WORK/hidden")" = '{"type": "set"}' ] ||
   fail "taking the card down answered [$(cat "$WORK/hidden")]"
-[ "$(cat "$WORK/first")" = '{"change": null, "picked": "hidden", "type": "trial_card"}' ] ||
+[ "$(cat "$WORK/first")" = '{"picked": "hidden", "type": "trial_card"}' ] ||
   fail "the card that was taken down answered [$(cat "$WORK/first")]"
-[ "$(cat "$WORK/second")" = '{"change": null, "picked": "keep", "type": "trial_card"}' ] ||
+[ "$(cat "$WORK/second")" = '{"picked": "keep", "type": "trial_card"}' ] ||
   fail "the card whose button was clicked answered [$(cat "$WORK/second")]: the shell covered it, or its page did not hear the click"
 [ "$(cat "$WORK/third")" = '{"change": "KeyA", "picked": "change", "type": "trial_card"}' ] ||
   fail "the card that takes changes answered [$(cat "$WORK/third")]: it did not hear the key"
