@@ -208,6 +208,14 @@
         "why": "The builder's fromDomicile plugin setup, written out here: its one onResolve hook maps a Domicile package import to a path under manganese. Paths only, never contents."
       }
     },
+    "native": {
+      "Bun.semver.order(to, from)": {
+        "files": {
+          "src/shell-update.ts": 1
+        },
+        "why": "Compares two version numbers, to list only a newer version of a shell. Pure: reads and starts nothing."
+      }
+    },
     "network": {
       "files": {
         "src/npm-attestations.ts": 1,
