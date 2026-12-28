@@ -83,6 +83,9 @@ Patch `0110`:
   `AddNewContents` lists it once the page shows it.
 - A middle click and an extension's window open at the address with no
   opener (`ReportNewWindow`).
+- A window at an address a page's link or a service worker picked loads as its
+  own, not as if the user had typed the address (`LoadSource`). A window the
+  shell opens, as from the page menu's "Open link", loads as the user's.
 
 ## Navigations
 
@@ -117,7 +120,9 @@ Patch `0110`:
 - The shell's `closeBrowserWindow` runs the page's `beforeunload`
   (`WebViewGuest::AskToClose`, `DispatchBeforeUnload`) and closes in
   `BeforeUnloadFired` if the page agrees. A page with no handler closes at
-  once. `window.close()` and `chrome.tabs.remove` close without asking.
+  once. A second close waits while the question is up; a page that hangs in
+  its handler closes after 500 ms. `window.close()` and `chrome.tabs.remove`
+  close without asking.
 - Patch `0114` only lists the event's files for the build.
 
 ## Links for applications

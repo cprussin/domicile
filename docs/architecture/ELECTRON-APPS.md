@@ -584,7 +584,9 @@ The host carries out the webContents members that act on the page with
 - **IPC** runs page ─▶ engine ─▶ Electron socket ─▶ host and back: `send`,
   `invoke`/`handle`, `postMessage` with ports, and `sendSync`. `sendSync`
   blocks only the calling page, on a sync Mojo call that the browser process
-  answers when the host replies. Arguments travel as JSON. What a structured
+  answers when the host replies. A page's `pagehide` still sends once another
+  page has replaced it: such a message carries that page's own frame, URL and
+  origin (`leaving`), which its `senderFrame` has. Arguments travel as JSON. What a structured
   clone carries and JSON doesn't goes as an object of one key. Bytes (an
   `ArrayBuffer`, a typed array or a `Buffer`) are `$domicileBytes`, in
   base64, and arrive as a `Buffer` in the app and a `Uint8Array` in the page,
@@ -608,8 +610,9 @@ The host carries out the webContents members that act on the page with
   its window), the host relays between the two. What a port's other end
   sent before it went follows the message that names the port there.
   A port sent through a port, as AFFiNE's window sends its worker one, is
-  relayed the same way: the message carries the names of the ports sent with
-  it, and marks where its data holds them.
+  relayed the same way: every message on a port carries its data and, apart
+  from it, the names of the ports sent with it, and marks where its data holds
+  them.
 
 ### `<webview>`
 
@@ -633,8 +636,8 @@ the host with no part of the engine's own.
   and `webPreferences.partition` name one, `persist:` keeps it on disk as in
   Electron, and none reaches another app's storage or the profile's.
   `open_window` names the window's session.
-  As the app goes, those it used end: one in memory loses all it holds, and
-  one on disk its session cookies.
+  As the app's last process goes, those it used end: one in memory loses all
+  it holds, and one on disk its session cookies.
 - **`webRequest`'s `details.frame`** is the frame that asked, which the engine
   names with each event: the page's main frame, or a stand-in for another,
   so an app can keep what it adds to its own page's requests from an
@@ -655,7 +658,12 @@ the host with no part of the engine's own.
   page does: any worker the app's own schemes, and only a `file:` page's
   worker files (patch 0427). A window with
   `webSecurity: false` (`open_window`'s `web_security`) does so from any
-  address (patch 0399), and passes Local Network Access.
+  address (patch 0399).
+- **Local Network Access** holds no Electron window's page, as in Electron: a
+  public site an app shows reaches this machine and its network. Still
+  refused are a shared or service worker's requests, a WebSocket or frame of a
+  page that isn't secure, and what a frame from another site asks for unless
+  its `allow` lets it.
   A window opens a URL in a scheme its session handles; content keeps other
   schemes out of guests.
 - **`loadFile`** is a `file:` URL that the host's own `file:` handler serves,
