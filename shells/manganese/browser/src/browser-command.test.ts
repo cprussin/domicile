@@ -35,23 +35,22 @@ describe("browserCommandFor", () => {
     );
   });
 
-  it("reloads on Ctrl+R, with Shift or without", () => {
+  it("reloads on Ctrl+R", () => {
     expect(browserCommandFor(press("r", { ctrlKey: true }))).toBe(
       BrowserCommand.Reload,
     );
-    expect(
-      browserCommandFor(press("R", { ctrlKey: true, shiftKey: true })),
-    ).toBe(BrowserCommand.Reload);
   });
 
-  it("reloads on Ctrl+F5", () => {
-    expect(browserCommandFor(press("F5", { code: "F5", ctrlKey: true }))).toBe(
-      BrowserCommand.Reload,
-    );
+  it("reloads past the cache on Ctrl+Shift+R and Ctrl+F5", () => {
     expect(
-      browserCommandFor(
-        press("F5", { code: "F5", ctrlKey: true, shiftKey: true }),
-      ),
+      browserCommandFor(press("R", { ctrlKey: true, shiftKey: true })),
+    ).toBe(BrowserCommand.ReloadIgnoringCache);
+    expect(browserCommandFor(press("F5", { ctrlKey: true }))).toBe(
+      BrowserCommand.ReloadIgnoringCache,
+    );
+    expect(browserCommandFor(press("F5"))).toBeUndefined();
+    expect(
+      browserCommandFor(press("F5", { ctrlKey: true, shiftKey: true })),
     ).toBeUndefined();
   });
 

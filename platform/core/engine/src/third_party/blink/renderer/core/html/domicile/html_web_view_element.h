@@ -88,6 +88,7 @@ class CORE_EXPORT HTMLWebViewElement final
   void goToHistoryEntryInNewWindow(int32_t id);
   void stop();
   void reload();
+  void reloadIgnoringCache();
 
   // Whether goBack() and goForward() would navigate, for graying out buttons.
   //

@@ -1396,6 +1396,11 @@ declare global {
     goToHistoryEntryInNewWindow(id: number): void;
     stop(): void;
     reload(): void;
+    /**
+     * As {@link HTMLWebViewElement.reload}, fetching the page and everything
+     * on it from the network, not the cache: Chrome's Ctrl+Shift+R.
+     */
+    reloadIgnoringCache(): void;
   }
 
   // biome-ignore lint/style/useConsistentTypeDefinitions: declaration merging onto a built-in type is what `interface` is for and what a type alias cannot do

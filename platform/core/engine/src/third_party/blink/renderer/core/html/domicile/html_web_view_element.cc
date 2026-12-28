@@ -643,6 +643,12 @@ void HTMLWebViewElement::reload() {
   }
 }
 
+void HTMLWebViewElement::reloadIgnoringCache() {
+  if (guest_.is_bound()) {
+    guest_->ReloadIgnoringCache();
+  }
+}
+
 // Does not set `zoom_`: the browser's result may differ (e.g. another window
 // on the site zooms), so only ZoomChanged updates it.
 void HTMLWebViewElement::setZoom(double factor,

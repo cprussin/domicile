@@ -1268,6 +1268,7 @@ class WebViewGuest : public mojom::WebViewGuest,
   void GoToHistoryEntryInNewWindow(int32_t id) override;
   void Stop() override;
   void Reload() override;
+  void ReloadIgnoringCache() override;
   void SetZoom(double factor) override;
 
   // Find in page on the guest's WebContents, so every guest frame is searched

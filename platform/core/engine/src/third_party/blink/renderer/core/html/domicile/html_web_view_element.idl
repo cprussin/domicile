@@ -38,6 +38,9 @@
   [CEReactions] undefined goToHistoryEntryInNewWindow(long id);
   [CEReactions] undefined stop();
   [CEReactions] undefined reload();
+  // As reload(), asking the network for everything on the page again, as
+  // Chrome's Ctrl+Shift+R does.
+  [CEReactions] undefined reloadIgnoringCache();
 
   // Whether goBack() and goForward() would navigate. Properties so a shell
   // that mounts late reads the current value; `domicile-history-change`

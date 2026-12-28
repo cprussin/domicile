@@ -738,6 +738,10 @@ export const BrowserWindow = ({
             view.reload();
             break;
           }
+          case BrowserCommand.ReloadIgnoringCache: {
+            view.reloadIgnoringCache();
+            break;
+          }
           case BrowserCommand.SearchPages: {
             onSearchPages();
             break;

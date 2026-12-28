@@ -2232,6 +2232,9 @@ describe("BrowserWindow", () => {
       element.reload = () => {
         calls.push("reload");
       };
+      element.reloadIgnoringCache = () => {
+        calls.push("reloadIgnoringCache");
+      };
       return calls;
     };
 
@@ -2252,9 +2255,26 @@ describe("BrowserWindow", () => {
       const { container } = renderWindow();
       const calls = driven(view(container));
 
-      fireEvent.keyDown(address(), { ctrlKey: true, key: "R", shiftKey: true });
+      fireEvent.keyDown(address(), { ctrlKey: true, key: "r" });
 
       expect(calls).toStrictEqual(["reload"]);
+    });
+
+    it("reloads past the cache on Ctrl+Shift+R and Ctrl+F5", () => {
+      const { container } = renderWindow();
+      const calls = driven(view(container));
+
+      guestPresses(view(container), {
+        ctrlKey: true,
+        key: "R",
+        shiftKey: true,
+      });
+      guestPresses(view(container), { ctrlKey: true, key: "F5" });
+
+      expect(calls).toStrictEqual([
+        "reloadIgnoringCache",
+        "reloadIgnoringCache",
+      ]);
     });
 
     // Chrome's tab search.

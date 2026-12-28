@@ -200,6 +200,7 @@ TOGETHER=(
   guard-webview-sign-in
   guard-webview-page-failure
   guard-webview-resend-form
+  guard-webview-reload-cache
   guard-animation-main-frames
   guard-svg-image-limits
   guard-extension-open-popup

@@ -2699,6 +2699,13 @@ void WebViewGuest::Reload() {
                                           /*check_for_repost=*/true);
 }
 
+void WebViewGuest::ReloadIgnoringCache() {
+  CHECK(guest_contents_);
+  // Asks before reposting a form, as Reload does.
+  guest_contents_->GetController().Reload(content::ReloadType::BYPASSING_CACHE,
+                                          /*check_for_repost=*/true);
+}
+
 void WebViewGuest::SetZoom(double factor) {
   CHECK(guest_contents_);
 

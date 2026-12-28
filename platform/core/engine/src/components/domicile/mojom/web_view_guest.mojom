@@ -810,6 +810,10 @@ interface WebViewGuest {
   // yet; see ROADMAP.md.
   Reload();
 
+  // As Reload, fetching the page and all it loads from the network rather than
+  // the cache.
+  ReloadIgnoringCache();
+
   // Sets the zoom factor; 1 is 100%. Applied through HostZoomMap, so it zooms
   // the whole site, as in Chrome. Reported back as
   // WebViewGuestClient.ZoomChanged.
