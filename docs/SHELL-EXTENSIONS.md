@@ -271,7 +271,8 @@ or between such windows. The page is not reloaded.
 "Unlock") opens an ordinary browser window
 ([The engine owns browser windows](SHELL-BROWSER-WINDOWS.md#the-engine-owns-browser-windows)):
 
-- It is listed with `popupWindow` (its `chrome.windows` id) and the requested
+- It is listed with `popupWindow` (its `chrome.windows` id, or an id of its own
+  for a side panel, which `chrome.windows` leaves out) and the requested
   `width` and `height` (0 if unset). Placement is yours. Manganese floats one
   with a size and tiles one without, such as a side panel.
 - It shows an extension's page, so draw it with no address bar, as Chrome does.

@@ -421,6 +421,11 @@ void DomicileWindowController::OnExtensionUnloaded(
       reason == extensions::UnloadedExtensionReason::PROFILE_SHUTDOWN) {
     return;
   }
+  // No tabs, so not among the pages below.
+  for (DomicileWindowController* desk :
+       Visible(profile(), /*include_private=*/true)) {
+    CloseSidePanelWindowsOf(*desk->profile(), extension->id());
+  }
   // Collected first: a window goes with its last tab.
   std::vector<base::WeakPtr<content::WebContents>> pages;
   for (DomicileWindowController* desk :

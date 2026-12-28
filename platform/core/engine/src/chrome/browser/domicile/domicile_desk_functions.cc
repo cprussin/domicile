@@ -1705,37 +1705,6 @@ GURL SidePanelOf(content::BrowserContext* context,
   return extension.GetResourceURL(*options.path);
 }
 
-// The desk's popup window already showing side panel `panel`, or null. Matched
-// on the page's address without its query or fragment, which a panel's own
-// navigation changes.
-DomicileWindowController* SidePanelWindow(DomicileWindowController& desk,
-                                          const GURL& panel) {
-  GURL::Replacements bare;
-  bare.ClearQuery();
-  bare.ClearRef();
-  const GURL wanted = panel.ReplaceComponents(bare);
-  for (DomicileWindowController* window : desk.Windows()) {
-    content::WebContents* tab = window->GetActiveTab();
-    if (window->IsPopup() && tab != nullptr &&
-        tab->GetLastCommittedURL().ReplaceComponents(bare) == wanted) {
-      return window;
-    }
-  }
-  return nullptr;
-}
-
-// Opens side panel `panel` as a popup window of `desk`. Returns false when
-// there is no shell to show it.
-bool OpenSidePanel(DomicileWindowController& desk, const GURL& panel) {
-  const int window_id = desk.OpenWindow(DeskWindowType::kPopup).GetWindowId();
-  if (!WebViewGuest::RequestPopupWindow(*desk.profile(), window_id, panel, 0,
-                                        0)) {
-    desk.CloseWindow(window_id);
-    return false;
-  }
-  return true;
-}
-
 // sidePanel.open and close's checks, shared: a target, the desk, the window
 // named, and an enabled panel. Sets `panel`, or returns Chrome's error.
 std::optional<std::string> SidePanelCheck(ExtensionFunction& function,
@@ -1764,12 +1733,13 @@ std::optional<std::string> SidePanelCheck(ExtensionFunction& function,
   return std::nullopt;
 }
 
-// sidePanel.open: the desk has no side panel, so the panel opens as a popup
-// window of its own with no size asked, which the shell tiles like any window,
-// or the one already showing it is raised. A tile is taller than the 600 an
-// action's popup may grow to, so an extension that checks its height (Phantom
-// does) lays itself out as a side panel. Phantom opens in its side panel by default from 26.37, so a desk
-// that refused this opened nothing.
+// sidePanel.open: the desk has no side panel, so the panel opens in a window of
+// its own with no size asked, which the shell tiles like any window, or the one
+// already showing it is raised. It is no tab, as Chrome's is not, so the panel
+// asking for the active tab gets the user's page. A tile is taller than the 600
+// an action's popup may grow to, so an extension that checks its height
+// (Phantom does) lays itself out as a side panel. Phantom opens in its side
+// panel by default from 26.37, so a desk that refused this opened nothing.
 //
 // Unlike Chrome's, it asks for no user gesture: the desk's action clicks carry
 // none.
@@ -1791,12 +1761,7 @@ class DeskSidePanelOpenFunction : public ExtensionFunction {
       return RespondNow(Error(std::move(*error)));
     }
 
-    DomicileWindowController* desk = DeskOf(*this);
-    if (DomicileWindowController* open = SidePanelWindow(*desk, panel)) {
-      GuestOf(*open->GetActiveTab()).RequestFocus();
-      return RespondNow(NoArguments());
-    }
-    if (!OpenSidePanel(*desk, panel)) {
+    if (!OpenSidePanelWindow(*DeskOf(*this)->profile(), panel)) {
       return RespondNow(Error(kNoShellError));
     }
     return RespondNow(NoArguments());
@@ -1822,10 +1787,7 @@ class DeskSidePanelCloseFunction : public ExtensionFunction {
       return RespondNow(Error(std::move(*error)));
     }
 
-    if (DomicileWindowController* open =
-            SidePanelWindow(*DeskOf(*this), panel)) {
-      GuestOf(*open->GetActiveTab()).RequestClose();
-    }
+    CloseSidePanelWindow(*DeskOf(*this)->profile(), panel);
     return RespondNow(NoArguments());
   }
 };
@@ -1842,11 +1804,10 @@ void ToggleSidePanel(content::BrowserContext* context,
   CHECK(desk);
   const GURL panel = SidePanelOf(context, extension, tab_id);
   CHECK(panel.is_valid());
-  if (DomicileWindowController* open = SidePanelWindow(*desk, panel)) {
+  if (CloseSidePanelWindow(*desk->profile(), panel)) {
     LOG(INFO) << "domicile: " << extension.id()
               << "'s action closes its side panel.";
-    GuestOf(*open->GetActiveTab()).RequestClose();
-  } else if (OpenSidePanel(*desk, panel)) {
+  } else if (OpenSidePanelWindow(*desk->profile(), panel)) {
     LOG(INFO) << "domicile: " << extension.id()
               << "'s action opens its side panel.";
   } else {

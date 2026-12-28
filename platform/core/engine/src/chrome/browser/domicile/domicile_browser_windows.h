@@ -89,6 +89,19 @@ content::WebContents* OpenWindowForWorker(content::SiteInstance& worker,
 content::WebContents* RestoreLastClosedBrowserWindow(
     content::BrowserContext& context);
 
+// Shows an extension's side panel at `panel`, in the browser profile of
+// `context`: raises the window it has, or opens one with no size, which the
+// shell tiles. Its page is no tab (AttachSidePanelHelpers). Returns false when
+// there is no shell.
+bool OpenSidePanelWindow(content::BrowserContext& context, const GURL& panel);
+
+// Closes the window of the side panel at `panel`. Returns whether one was open.
+bool CloseSidePanelWindow(content::BrowserContext& context, const GURL& panel);
+
+// Closes the side panels of extension `extension_id` in `context`.
+void CloseSidePanelWindowsOf(content::BrowserContext& context,
+                             const std::string& extension_id);
+
 // Opens an app window at `url` with `app_id`, or reuses one as `reuse` says,
 // for `domicile open --app`, in browser profile `profile` or for an empty
 // one the profile `url`'s site opens in. See mojom::BrowserWindows.OpenApp.

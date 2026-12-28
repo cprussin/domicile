@@ -80,6 +80,7 @@
 #include "components/history/core/browser/history_types.h"
 #include "components/history/core/browser/url_row.h"
 #include "components/keyed_service/core/service_access_type.h"
+#include "components/sessions/core/session_id.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/browser_thread.h"
@@ -945,6 +946,56 @@ class DeskWindows final : public base::SupportsUserData::Data,
                 /*app=*/false, /*partition=*/std::nullopt) != nullptr;
   }
 
+  // OpenSidePanelWindow, in browser profile `profile`, private or not as it is.
+  // It has a popup window's id for the shell to draw it as an extension's
+  // window, though no chrome.windows window has that id.
+  bool OpenSidePanel(content::BrowserContext& context,
+                     const GURL& panel,
+                     const std::string& profile) {
+    if (WebViewGuest* open = SidePanel(context, panel)) {
+      open->RequestFocus();
+      return true;
+    }
+    if (Make([&](WebViewGuest& guest) { guest.Navigate(panel); },
+             SessionID::NewUnique().id(), 0, 0, context.IsOffTheRecord(),
+             profile, /*app=*/false, /*partition=*/std::nullopt,
+             /*app_host=*/std::string(), /*app_id=*/std::string(),
+             /*view=*/false, /*app_title=*/std::string(), /*hidden=*/false,
+             /*agent=*/std::string(), /*opens_behind=*/false,
+             panel) == nullptr) {
+      return false;
+    }
+    // The side panel guard greps for this.
+    LOG(INFO) << "domicile: opened an extension's side panel.";
+    return true;
+  }
+
+  // The page of the side panel opened at `panel` in `context`, or null.
+  WebViewGuest* SidePanel(content::BrowserContext& context,
+                          const GURL& panel) const {
+    auto found =
+        std::ranges::find_if(windows_, [&context, &panel](const Window& window) {
+          return window.side_panel == panel &&
+                 window.guest->contents().GetBrowserContext() == &context;
+        });
+    return found == windows_.end() ? nullptr : found->guest.get();
+  }
+
+  // The ids of the windows showing side panels of extension `extension_id` in
+  // `context`.
+  std::vector<std::string> SidePanelsOf(content::BrowserContext& context,
+                                        const std::string& extension_id) const {
+    std::vector<std::string> ids;
+    for (const Window& window : windows_) {
+      if (window.side_panel.is_valid() &&
+          window.side_panel.host() == extension_id &&
+          window.guest->contents().GetBrowserContext() == &context) {
+        ids.push_back(window.id);
+      }
+    }
+    return ids;
+  }
+
   // Closes window `id`. An unknown id is a close that raced another.
   void Close(const std::string& id) {
     auto found = std::ranges::find(windows_, id, &Window::id);
@@ -1085,6 +1136,12 @@ class DeskWindows final : public base::SupportsUserData::Data,
                    << " to browser profile " << profile << "; it stays.";
       return;
     }
+    if (found->side_panel.is_valid()) {
+      LOG(WARNING) << "domicile: asked to move side panel " << id
+                   << " to browser profile " << profile
+                   << "; an extension's page is its profile's, and stays.";
+      return;
+    }
     BrowserProfileRegistry& registry = BrowserProfileRegistry::Get();
     if (registry.profiles().Find(profile) == nullptr) {
       LOG(WARNING) << "domicile: asked to move browser window " << id
@@ -1135,10 +1192,12 @@ class DeskWindows final : public base::SupportsUserData::Data,
   }
 
   // Whether window `id` keeps its page in the profile it opened in, wherever
-  // the page goes: an app's window, or a sign-in, listed or not yet.
+  // the page goes: an app's window, a sign-in, listed or not yet, or an
+  // extension's side panel.
   bool StaysInProfile(const std::string& id) const {
     auto found = std::ranges::find(windows_, id, &Window::id);
-    return found == windows_.end() || found->app || found->sign_in;
+    return found == windows_.end() || found->app || found->sign_in ||
+           found->side_panel.is_valid();
   }
 
   void UnloadForExit(base::OnceClosure unloaded) {
@@ -1460,6 +1519,9 @@ class DeskWindows final : public base::SupportsUserData::Data,
     std::string agent;
     // Whether it shows a sign-in an extension waits for (DeskOpener).
     bool sign_in = false;
+    // The side panel it opened for, wherever its page has gone; empty for any
+    // other window.
+    GURL side_panel;
   };
 
   // A web app the desk has had a window of.
@@ -1574,7 +1636,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
                      const std::string& app_title = std::string(),
                      bool hidden = false,
                      const std::string& agent = std::string(),
-                     bool opens_behind = false) {
+                     bool opens_behind = false,
+                     const GURL& side_panel = GURL()) {
     // The shell owns every guest, browser windows included: content's guest
     // machinery reads the owner's WebContents when making a guest. A desk with
     // no shell has nothing to draw a window in anyway.
@@ -1588,9 +1651,10 @@ class DeskWindows final : public base::SupportsUserData::Data,
     const bool electron = app && partition.has_value();
     std::unique_ptr<WebViewGuest> guest = WebViewGuest::MakeWindow(
         *shell, id, popup_window, private_browsing, profile, partition,
-        base::BindRepeating(electron ? &AttachElectronTabHelpers
-                            : app    ? &AttachAppTabHelpers
-                                     : &AttachTabHelpers));
+        base::BindRepeating(electron                ? &AttachElectronTabHelpers
+                            : app                   ? &AttachAppTabHelpers
+                            : side_panel.is_valid() ? &AttachSidePanelHelpers
+                                                    : &AttachTabHelpers));
     WatchProfileOf(*guest);
     // `windows_` owns `guest` and the watch from here.
     std::unique_ptr<Watch> watch = WatchOver(*guest, id);
@@ -1617,7 +1681,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
                .hidden = hidden,
                .app_title = app_title,
                .opens_behind = opens_behind,
-               .agent = agent});
+               .agent = agent,
+               .side_panel = side_panel});
     Changed();
     return made;
   }
@@ -3048,6 +3113,33 @@ content::WebContents* OpenWindowForWorker(content::SiteInstance& worker,
   LOG(INFO) << "domicile: opened browser window " << made->window_id()
             << " for a service worker.";
   return &made->contents();
+}
+
+bool OpenSidePanelWindow(content::BrowserContext& context, const GURL& panel) {
+  DeskWindows* windows = ShellDeskWindows();
+  return windows != nullptr &&
+         windows->OpenSidePanel(context, panel,
+                                BrowserProfileRegistry::Get().IdOf(context));
+}
+
+bool CloseSidePanelWindow(content::BrowserContext& context, const GURL& panel) {
+  DeskWindows* windows = ShellDeskWindows();
+  WebViewGuest* open =
+      windows == nullptr ? nullptr : windows->SidePanel(context, panel);
+  if (open == nullptr) {
+    return false;
+  }
+  windows->Close(open->window_id());
+  return true;
+}
+
+void CloseSidePanelWindowsOf(content::BrowserContext& context,
+                             const std::string& extension_id) {
+  if (DeskWindows* windows = ShellDeskWindows()) {
+    for (const std::string& id : windows->SidePanelsOf(context, extension_id)) {
+      windows->Close(id);
+    }
+  }
 }
 
 content::WebContents* RestoreLastClosedBrowserWindow(

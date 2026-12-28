@@ -329,10 +329,12 @@ interface DomicileExtension {
   for the popup's `<webview>`. It answers once the shell is
   asked, not once the popup loads. The popup's URL is carried because
   Phantom clears its popup as soon as the call answers.
-- **`sidePanel.open()`** opens the side panel's page as a popup window of its
-  own, with no size, since the desk has no side panel. The shell tiles it
-  with the other windows, with no address bar. A second call raises the window already
-  showing that page; `sidePanel.close()` closes it. The desk's functions
+- **`sidePanel.open()`** opens the side panel's page in a window of its own,
+  with no size, since the desk has no side panel. The shell tiles it with the
+  other windows, with no address bar. The page is no tab or `chrome.windows`
+  window, as in Chrome, so a panel asking for the current tab gets the page the
+  user is on. A second call raises the panel's window; `sidePanel.close()`
+  closes it. The desk's functions
   replace Chrome's and check as Chrome does (a target, the window, an enabled
   panel), but ask for no user gesture, which the desk's clicks lack. Phantom
   opens in its side panel by default from 26.37.
@@ -497,7 +499,7 @@ Mutations:
 | `tabs.getZoomSettings`, `setZoomSettings` | The guest's zoom mode, kept by Chrome's `ZoomController` as for a Chrome tab. `manual` keeps the page at the default zoom and reports the factor; the PDF viewer zooms its own pages this way. Manual and per-tab modes end when the page navigates away. |
 | `action.openPopup()` | The shell's tray (above) |
 | `runtime.openOptionsPage()` | A browser window, or the one already showing the page. An options page meant for `chrome://extensions` opens as its own page. |
-| `sidePanel.open()`, `sidePanel.close()` | A popup window showing the side panel (above) |
+| `sidePanel.open()`, `sidePanel.close()` | A window showing the side panel (above) |
 | `identity.launchWebAuthFlow({interactive: true})` | A browser window at the sign-in's address, 500 by 700, in the extension's profile (`DeskOpener`, patch 0473). It is a tab once shown, so a password manager fills it. Nothing in it names the extension. `identity.getAuthToken` needs Google's API keys. |
 | `sessions.restore()` | The browser opens the profile's last closed browser window again, with its history. An app's window is left to the shell. `sessions.getRecentlyClosed` lists none, so a session id is refused. |
 | `tabs.group`, `ungroup`; `tabGroups.get`, `query`, `update` | The tab's window (below) |
