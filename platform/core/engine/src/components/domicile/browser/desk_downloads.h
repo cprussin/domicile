@@ -55,7 +55,9 @@ class DeskDownloads final : public download::DownloadItem::Observer {
   // `ask_to_keep` runs once for one, as soon as it has a place to go.
   //
   // `settled` runs once `item` has nothing left to ask: it has a place to go
-  // and is not held as insecure, or it ended.
+  // and is not held as insecure, or it ended. A private one's runs only once it
+  // ended: `settled` may close the page that started it, and the last private
+  // page takes private downloads with it.
   void Add(download::DownloadItem* item,
            const std::string& window,
            bool off_the_record,

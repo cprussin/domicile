@@ -11,6 +11,7 @@
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
 #include "base/functional/callback_helpers.h"
+#include "base/test/bind.h"
 #include "base/test/task_environment.h"
 #include "components/domicile/mojom/downloads.mojom.h"
 #include "components/download/public/common/download_item.h"
@@ -180,6 +181,24 @@ TEST_F(DeskDownloadsTest, ADownloadSettlesOnceItHasAPlaceToGo) {
   ON_CALL(item_, GetTargetFilePath()).WillByDefault(ReturnRef(path_));
   EXPECT_EQ(SettledAfterUpdate(), 1);
   EXPECT_EQ(SettledAfterUpdate(), 1);
+}
+
+// Its page closes as it settles, and may be the last private one, which would
+// cancel it.
+TEST_F(DeskDownloadsTest, APrivateDownloadSettlesOnceItEnds) {
+  NiceMock<download::MockDownloadItem> item;
+  Describe(item);
+  int settled = 0;
+  downloads_.Add(&item, "2", /*off_the_record=*/true, base::DoNothing(),
+                 base::BindLambdaForTesting([&settled] { ++settled; }));
+  item.NotifyObserversDownloadUpdated();
+  task_environment_.RunUntilIdle();
+  EXPECT_EQ(settled, 0);
+
+  ON_CALL(item, GetState()).WillByDefault(Return(DownloadItem::INTERRUPTED));
+  item.NotifyObserversDownloadUpdated();
+  task_environment_.RunUntilIdle();
+  EXPECT_EQ(settled, 1);
 }
 
 TEST_F(DeskDownloadsTest, AnInsecureDownloadSettlesOnceTheUserKeepsIt) {

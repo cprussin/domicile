@@ -212,12 +212,12 @@ void DeskDownloads::AskIfInsecure(download::DownloadItem* item) {
 }
 
 void DeskDownloads::SettleIfAnswered(download::DownloadItem* item) {
-  if (InProgress(*item) &&
-      (item->GetTargetFilePath().empty() || item->IsInsecure())) {
-    return;
-  }
   auto entry = std::ranges::find_if(
       entries_, [item](const Entry& entry) { return entry.item == item; });
+  if (InProgress(*item) && (item->GetTargetFilePath().empty() ||
+                            item->IsInsecure() || entry->off_the_record)) {
+    return;
+  }
   if (!entry->settled.is_null()) {
     // On a later task: this runs while the item tells its observers, and the
     // closure may close the page that started it.
