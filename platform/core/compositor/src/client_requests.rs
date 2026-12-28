@@ -30,6 +30,7 @@ use crate::spawning::spawn_client;
 use crate::surface_commit::window_geometry;
 use crate::tray::TokenHanded;
 use crate::virtual_monitors::Resized;
+use crate::windows::StatesFrom;
 use crate::DomicileCompositor;
 
 /// A chrome request that must run on the Wayland thread, where the seat and
@@ -960,7 +961,10 @@ impl DomicileCompositor {
                 None => debug!(%app_id, "bounds: a window with no toplevel"),
             },
             ClientRequest::SetWindowStates { app_id, states } => match self.toplevel_for(&app_id) {
-                Some(toplevel) => set_window_states(&toplevel, &states),
+                Some(toplevel) => {
+                    self.states.insert(app_id, StatesFrom::Shell);
+                    set_window_states(&toplevel, &states);
+                }
                 // The window closed while the message was in flight; the
                 // connection checked the id.
                 None => debug!(%app_id, "window states: a window with no toplevel"),
@@ -1126,7 +1130,7 @@ impl DomicileCompositor {
 /// it if they changed.
 ///
 /// `activated` and `suspended` are the compositor's and are kept.
-fn set_window_states(toplevel: &ToplevelSurface, states: &[WindowState]) {
+pub fn set_window_states(toplevel: &ToplevelSurface, states: &[WindowState]) {
     let maximized_for_tiled = toplevel.version() < TILED_SINCE
         && !states.contains(&WindowState::Fullscreen)
         && states.iter().copied().any(is_tiled);

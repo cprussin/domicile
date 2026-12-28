@@ -234,7 +234,7 @@ use crate::screens::{Advertised, Screens};
 use crate::spawning::{chrome_display, home_directory, start_client};
 use crate::subsurfaces::Subsurface;
 use crate::surface_commit::{LastBuffer, Role};
-use crate::windows::SizeLimits;
+use crate::windows::{SizeLimits, StatesFrom};
 use domicile_config::{ConfigError, ConfigStore, Written};
 use domicile_eis::barriers::Zone;
 use domicile_host::clipboard::History;
@@ -416,6 +416,11 @@ struct DomicileCompositor {
     /// gave us no renderer, in which case the global was never advertised.
     #[allow(dead_code)]
     dmabuf_global: Option<DmabufGlobal>,
+    /// Window, monitor and region streams. See [`crate::casting`].
+    ///
+    /// Above `gpu`, so it drops first: a frame being copied off the GPU is
+    /// mapped until the renderer goes.
+    casting: casting::Streams,
     /// What the graphics driver offers clients, and the renderer their buffers
     /// are imported on. `None` when the driver did not load at startup.
     graphics: Option<Graphics>,
@@ -452,6 +457,9 @@ struct DomicileCompositor {
     /// Frame callbacks of the windows the page hides. See
     /// [`crate::held_frames`].
     held_frames: HeldFrames<WlCallback>,
+    /// Whether a shell set each window's states. See
+    /// [`tile_unless_a_shell_says`](DomicileCompositor::tile_unless_a_shell_says).
+    states: HashMap<String, StatesFrom>,
     /// The windows marked `suspended`, so the chromes hear only changes.
     suspended: HashSet<String>,
     /// Which frame of each window the chromes hear was presented. See
@@ -586,8 +594,6 @@ struct DomicileCompositor {
     locking: locking::Locking,
     /// The theme change in progress. See [`crate::theme_turnover`].
     theme_turnover: theme_turnover::ThemeTurnover,
-    /// Window, monitor and region streams. See [`crate::casting`].
-    casting: casting::Streams,
     /// The casts Wayland capture clients take. See [`crate::screencopy`].
     screencopy: screencopy::ScreenCopy,
     /// The windows, as capture tools list them.
@@ -1439,6 +1445,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         gamma: Default::default(),
         display_colors: color_management::DisplayColors::default(),
         held_frames: HeldFrames::new(),
+        states: HashMap::new(),
         suspended: HashSet::new(),
         presentations: Presentations::new(),
         frame_pacing: frame_pacing::FramePacing {
