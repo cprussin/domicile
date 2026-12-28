@@ -1,4 +1,4 @@
-import { describe, expect, it, setDefaultTimeout } from "bun:test";
+import { describe, expect, it, setDefaultTimeout, spyOn } from "bun:test";
 import { UserFolder } from "@domicile-desktop/sdk-component-library/user-folders";
 import { screen, waitFor, within } from "@testing-library/react";
 
@@ -239,6 +239,13 @@ describe("vim-style keys", () => {
       expect(await option("b.jpg")).toHaveFocus();
       await type("/zebra{Enter}");
       await screen.findByText("No name has zebra");
+    });
+
+    it("shows a find as it is typed", async () => {
+      const { type } = await rendered();
+      const scrolled = spyOn(await option("notes.md"), "scrollIntoView");
+      await type("/notes");
+      expect(scrolled).toHaveBeenCalled();
     });
   });
 

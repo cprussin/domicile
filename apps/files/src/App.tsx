@@ -81,7 +81,7 @@ import { usePins } from "./usePins";
 import { ContentsKind, usePlace } from "./usePlace";
 import type { Finds } from "./useSearch";
 import { useSearch } from "./useSearch";
-import { Mode, useVim } from "./useVim";
+import { LineKind, Mode, useVim } from "./useVim";
 import { VimBar } from "./VimBar";
 
 /** How long a toast stays. */
@@ -665,17 +665,23 @@ export const App = ({
   });
 
   const typing = vim.line !== undefined;
+  const finding = vim.line === LineKind.Find;
   // The focus goes with the pick, or Enter would press the button it is on.
   useEffect(() => {
-    if (
-      naming === undefined &&
+    if (naming !== undefined || selection.at === undefined) {
+      return;
+    }
+    const file = fileAt(scroller.current, selection.at);
+    if (finding) {
+      // The line keeps the focus, which would have scrolled to the file.
+      file?.scrollIntoView({ block: "nearest" });
+    } else if (
       !typing &&
-      selection.at !== undefined &&
       document.activeElement?.closest(HOLDS_FOCUS) === null
     ) {
-      fileAt(scroller.current, selection.at)?.focus();
+      file?.focus();
     }
-  }, [naming, selection.at, typing]);
+  }, [finding, naming, selection.at, typing]);
 
   return (
     <Toaster.Provider toastManager={toasts}>
