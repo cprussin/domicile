@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -175,7 +175,11 @@ describe("a shell installed as a package", () => {
     });
   }, 60_000);
 
-  it("leaves no half-made install", async () => {
+  it("leaves no half-made install, nor what one that was killed left", async () => {
+    const { pid } = Bun.spawnSync(["true"]);
+    await mkdir(path.join(home, "cache", `step-${pid}-aBcDeF`), {
+      recursive: true,
+    });
     expect(await built("missing")).toMatchObject({ step: "failed" });
     expect(await readdir(path.join(home, "cache"))).toEqual(["install"]);
   }, 60_000);

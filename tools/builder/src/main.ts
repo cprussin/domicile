@@ -102,7 +102,7 @@ import {
   Sockets,
   userGround,
 } from "./reach";
-import { withScratch } from "./scratch";
+import { sweepScratch, withScratch } from "./scratch";
 import { listUpdates, updateShell } from "./shell-update";
 import { variables } from "./variables";
 
@@ -780,6 +780,7 @@ const asked = (): Promise<void> | undefined => {
 
 /** Start what the user asks for, running none of the shell's code here. */
 const askedOf = (install: Install): Promise<void> | undefined => {
+  sweepScratch(install.cache);
   if (served !== undefined && socket !== undefined) {
     return serveEntry(served, socket, install);
   } else if (config !== undefined) {

@@ -1,13 +1,7 @@
 // Installs a shell package at the version it is pinned at, or the first time
 // at the newest.
 
-import {
-  existsSync,
-  mkdirSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import type { Install } from "./install-packages";
@@ -60,8 +54,11 @@ export const withPinnedPackage = async <T>(
       ? await installNewest(project, spec, { ...shells, install })
       : await publisherBefore(project);
     const used = await use(project, install, publisher).catch(
-      (error: unknown) => {
-        rmSync(project, { force: true, recursive: true });
+      async (error: unknown) => {
+        await withScratch(install.cache, (scratch) => {
+          takeAway(project, scratch);
+          return Promise.resolve();
+        });
         throw error;
       },
     );
@@ -136,11 +133,24 @@ export const addNewest = async (
   ]);
 };
 
-/** Put the project `made` in the place of `project`, if there is one. */
+/**
+ * Put the project `made`, in a scratch directory, in the place of `project`,
+ * which goes to that directory if there is one.
+ */
 export const moveInto = (made: string, project: string): void => {
   mkdirSync(path.dirname(project), { recursive: true });
-  rmSync(project, { force: true, recursive: true });
+  if (existsSync(project)) {
+    takeAway(project, path.dirname(made));
+  }
   renameSync(made, project);
+};
+
+/**
+ * Move `project` to `scratch`, to be deleted there. Deleted in place, one that
+ * was cut short would still have the lockfile that says it is whole.
+ */
+const takeAway = (project: string, scratch: string): void => {
+  renameSync(project, path.join(scratch, "old"));
 };
 
 /** What `project` has installed. */
