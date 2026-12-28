@@ -183,9 +183,10 @@ jobs:
       group: benchmarks-crux
       cancel-in-progress: false
     environment: publish
-    # 5 desktops x ~45 minutes (4 workloads, plus seconds before each
-    # boot for ZFS's frees, at most 5 minutes) and the console's ~9 =
-    # ~235 minutes a round: 5 rounds at most (~20 hours), plus builds.
+    # 5 desktops x ~47 minutes (4 workloads, plus seconds before each
+    # boot for ZFS's frees, at most 5 minutes, and ~30 s of checks a run:
+    # the quiet wait, process and heat reads) and the console's ~9 =
+    # ~245 minutes a round: 5 rounds at most (~20.5 hours), plus builds.
     # With the longest waits besides (up to 3 hours for crux's other
     # runners, up to 1 hour for its timed jobs; a scrub fails the night at
     # once) that passes the 24 hours a job's tokens last (its artifact
@@ -292,7 +293,7 @@ jobs:
                 [ -e "$unit" ] && echo "${unit##*/}"
               done
               /run/current-system/sw/bin/zpool status -t | grep -oE '(scrub|resilver) in progress|% trimmed, started at|\(trimming\)' | sort -u
-              /run/current-system/sw/bin/zpool list tank-backup >/dev/null 2>&1 && echo "tank-backup imported (run-backup)"
+              /run/current-system/sw/bin/zpool list tank-backup >/dev/null 2>&1 && echo "tank-backup imported (run-backup, or mounted to browse: export it)"
             )
             [ -n "$busy" ] || break
             echo "waiting for crux's timed jobs, a pool's scrub or trim, or a backup to end: $(tr '\n' ' ' <<<"$busy")"

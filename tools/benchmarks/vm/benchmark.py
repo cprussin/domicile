@@ -478,6 +478,7 @@ WINDOWS: list[list[int]] = []
 # What lasting processes and services did over the window: see
 # `process_changes`.
 PROCESS_CHANGES: dict[str, list[str]] = {}
+RAW_TARGETS_AFTER: list[str] = []
 # What each app's pages draw WebGL with, on the card or in software, read
 # after the window.
 RENDERERS: dict[str, str] = {}
@@ -526,12 +527,19 @@ def busy_ticks():
     return busy, busy + idle + iowait + steal, int(reading[-1])
 
 
+# How long `quiet` waits at most: on the 12-26 night every desktop's rest
+# window ran under 0.02 cores, so one not quiet in 2 minutes is recorded and
+# goes on rather than spend a night's time.
+QUIET_WAIT = dt.timedelta(seconds=120)
+
+
 def quiet():
     """Waits until the desktop that is up has gone quiet: the guest's CPU
     under QUIET_CORES of a core over QUIET_SECONDS. The settle then starts
     from the same point on every desktop, whatever each one's sign that it
     is up (a compositor and its socket; GNOME's overview closed). One not
-    quiet within WAIT is recorded as such, and the settle starts anyway."""
+    quiet within QUIET_WAIT is recorded as such, and the settle starts
+    anyway."""
     started = time.monotonic()
     while True:
         busy, total, cores = busy_ticks()
@@ -539,7 +547,7 @@ def quiet():
         busy_after, total_after, _ = busy_ticks()
         used = (busy_after - busy) / (total_after - total) * cores
         waited = time.monotonic() - started
-        if used < QUIET_CORES or waited > WAIT.total_seconds():
+        if used < QUIET_CORES or waited > QUIET_WAIT.total_seconds():
             RAW["desktopQuiet"] = {"seconds": round(waited, 1), "cores": round(used, 2), "quiet": used < QUIET_CORES}
             print(f"the desktop's CPU before the settle: {RAW['desktopQuiet']}")
             return
@@ -576,8 +584,8 @@ def timed_step(name, step):
     Answers its start and end on the VM's wall clock."""
     heat = thermal() if DESKTOP["gpu"] else None
     load = host_load() if DESKTOP["gpu"] else None
-    start, used, clock = ticks(), harness_usec(), time.monotonic()
     wall = guest_now()
+    start, used, clock = ticks(), harness_usec(), time.monotonic()
     STEP_END.clear()
     step()
     # At the step's last read where it has one (see STEP_END).
@@ -1139,13 +1147,14 @@ def thermal():
         text=True,
         timeout=30,
     )
-    if result.returncode != 0:
-        raise RuntimeError(f"nvidia-smi couldn't read the card's heat and clocks: {result.stderr.strip()}")
+    # A failed read is recorded, not raised: it runs at every stretch's ends,
+    # and the summary counts a run with one incomplete.
+    error = None if result.returncode == 0 else (result.stderr.strip() or f"exit {result.returncode}")
     counts = glob.glob("/sys/devices/system/cpu/cpu*/thermal_throttle/*_throttle_count")
     return {
         "gpus": [
             dict(zip(GPU_HEAT, (field.strip() for field in line.split(","))))
-            for line in result.stdout.strip().splitlines()
+            for line in (result.stdout.strip().splitlines() if error is None else [])
         ],
         # coretemp's "Package id N", or k10temp's "Tctl".
         "cpuPackageC": [
@@ -1154,6 +1163,7 @@ def thermal():
             if read_text(label).startswith(("Package id", "Tctl"))
         ],
         "cpuThrottleCount": sum(int(read_text(path)) for path in counts) if counts else None,
+        **({} if error is None else {"error": error}),
     }
 
 
@@ -1257,12 +1267,13 @@ def pool_disks(pool):
     """The kernel's names of a pool's disks, as /proc/diskstats names them:
     only read, never recorded (a disk's name can hold its serial)."""
     status = subprocess.run(
-        ["/run/current-system/sw/bin/zpool", "status", "-P", "-L", pool], capture_output=True, text=True, check=True
-    ).stdout
-    disks = sorted({os.path.basename(path) for path in re.findall(r"^\s+(/dev/\S+)", status, re.M)})
-    if not disks:
-        raise RuntimeError(f"zpool status lists no disk in {pool}")
-    return disks
+        ["/run/current-system/sw/bin/zpool", "status", "-P", "-L", pool], capture_output=True, text=True
+    )
+    # A pool exported since it was listed (tank-backup, say) has no disks
+    # to read: none, rather than failing a run over a reading.
+    if status.returncode != 0:
+        return []
+    return sorted({os.path.basename(path) for path in re.findall(r"^\s+(/dev/\S+)", status.stdout, re.M)})
 
 
 def host_io(pools):
@@ -2078,7 +2089,9 @@ def check_targets(when):
     no other, `when` (before or after the window): a page one desktop keeps
     open and another doesn't (a second Slack client, a window an app opened
     on its own) is other work. Workers and frames are their page's, so
-    left out. Fails the run otherwise."""
+    left out. Before the window it fails the run; after it, it answers what
+    differed, for the summary to refuse (the run's measures are kept)."""
+    found = []
     for port in sorted(devtools_ports()):
         targets = [
             target
@@ -2097,7 +2110,11 @@ def check_targets(when):
                 counts[what] += 1
         wrong = [f"{what} ×{counts[what]}" for what, _, allowed in expected if counts[what] not in allowed]
         if extras or wrong:
-            raise RuntimeError(masked(f"{when} the window, DevTools port {port} holds other pages than this workload's: extra {extras}, {wrong}"))
+            if when == "before":
+                raise RuntimeError(masked(f"{when} the window, DevTools port {port} holds other pages than this workload's: extra {extras}, {wrong}"))
+            found += [masked(f"DevTools {port}: extra {extra}") for extra in extras]
+            found += [f"DevTools {port}: {count}" for count in wrong]
+    return found
 
 
 def on_the_card():
@@ -2289,8 +2306,8 @@ def process_changes(before, after, units_before, units_after):
     each of alice's of those, not a Chromium child process (no `--type=`,
     as a browser starts its helpers again when it needs them), whose
     command line runs again under a new pid; and each service systemd
-    restarted on its own. The summary refuses a run with a restart and
-    tables what ended. Chromium's own children that hold the pages are
+    restarted on its own. The summary refuses a run with a service restart
+    and tables the rest (a process heuristic, unproven on a night). Chromium's own children that hold the pages are
     held to their pids by `survivors`, and their documents by `pages_now`."""
     (old, at), (new, _) = before, after
     lasting = {pid: entry for pid, entry in old.items() if at - entry[0] >= LONG_LIVED_SECONDS}
@@ -2304,7 +2321,8 @@ def process_changes(before, after, units_before, units_after):
     units = [unit for unit, count in units_after.items() if count > units_before.get(unit, 0)]
     return {
         "ended": sorted(process_label(entry) for entry in ended.values()),
-        "restarted": sorted(restarted + [f"service {unit}" for unit in units]),
+        "restarted": sorted(restarted),
+        "services": sorted(units),
     }
 
 
@@ -2410,7 +2428,9 @@ def still_running(before, documents, processes, units):
         raise RuntimeError(f"processes changed over the window: before {before}, after {after}")
     PROCESS_CHANGES.update(process_changes(processes, processes_now(), units, unit_restarts()))
     print(f"lasting processes over the window: {PROCESS_CHANGES}")
-    check_targets("after")
+    RAW_TARGETS_AFTER[:] = check_targets("after")
+    if RAW_TARGETS_AFTER:
+        print(f"pages after the window beyond the workload's: {RAW_TARGETS_AFTER}")
     now = pages_now()
     frozen = RAW.setdefault("hiddenUnreadable", [])
     assert isinstance(frozen, list)
@@ -2639,6 +2659,9 @@ def measure():
     harness = "/sys/fs/cgroup" + machine.succeed("cut -d: -f3 /proc/self/cgroup").strip()
     # Timed from the middle of the first walk to the middle of the second,
     # as each walk's reads fall about midway.
+    # Read before the thread walk and the readers start, so nvidia-smi's
+    # time is outside their spans.
+    heat = thermal() if DESKTOP["gpu"] else None
     walked = time.monotonic()
     before = thread_ticks()
     start = time.monotonic()
@@ -2657,7 +2680,6 @@ def measure():
     # isn't in it.
     for reader in readers.values():
         machine.wait_until_succeeds(f"test -e /tmp/work-stop-ready-{reader}", timeout=dt.timedelta(seconds=60))
-    heat = thermal() if DESKTOP["gpu"] else None
     gpu_start = gpu_busy() if DESKTOP["gpu"] else None
     load_start = host_load() if DESKTOP["gpu"] else None
     # The window's start on the wall clock, for each page's freezes.
@@ -3064,6 +3086,7 @@ try:
             "pageWork": PAGE_WORK,
             "browserPages": HIDDEN,
             "processChanges": PROCESS_CHANGES,
+            "targetsAfter": RAW_TARGETS_AFTER,
             # Whether each browser watched the managed policy's directory.
             "policyWatched": policies,
             # Domicile's word that a page stalled or a part restarted.

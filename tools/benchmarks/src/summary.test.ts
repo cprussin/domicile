@@ -48,7 +48,11 @@ const run = (desktop: string, workload: string, usedKib: number) => ({
     slack: { TaskDuration: 0.1 },
   } as Record<string, Record<string, number>>,
   policyWatched: {} as Record<string, boolean>,
-  processChanges: { ended: [] as string[], restarted: [] as string[] },
+  processChanges: {
+    ended: [] as string[],
+    restarted: [] as string[],
+    services: [] as string[],
+  },
   raw: {
     framesInASecond: {},
     slackDialogsBeforeWindow: [] as string[],
@@ -60,6 +64,7 @@ const run = (desktop: string, workload: string, usedKib: number) => ({
   settings: { intervalSeconds: 10, settleSeconds: 120, windowSeconds: 300 },
   stalls: [],
   stepTicks: {},
+  targetsAfter: [] as string[],
   top: [{ name: "sway", pssKib: 10_240 }],
   upTicks: { stealTicks: 0, totalTicks: 0 },
   viewports: {},
@@ -1894,31 +1899,52 @@ describe("Electron host warnings", () => {
     expect(unpublishable(rows).join("\n")).toContain("in a run of sway rest");
   });
 
-  test("calls a lasting process or service that started again unpublishable, and tables what ended", () => {
+  test("calls a service systemd restarted unpublishable, and tables processes that ended or started again", () => {
     const rows = summarize([
       {
         ...run("plasma", "rest", 4096),
         processChanges: {
           ended: ["alice plasmashell"],
-          restarted: [
-            "alice plasmashell",
-            "service user plasma-plasmashell.service",
-          ],
+          restarted: ["alice plasmashell"],
+          services: ["user plasma-plasmashell.service"],
         },
       },
       {
         ...run("sway", "rest", 4096),
-        processChanges: { ended: ["alice chromium[utility]"], restarted: [] },
+        processChanges: {
+          ended: ["alice chromium[utility]"],
+          restarted: ["alice gjs"],
+          services: [],
+        },
       },
     ]);
     const reasons = unpublishable(rows).join("\n");
     expect(reasons).toContain(
-      "A lasting process or a service started again over the window (plasma rest: run 1: alice plasmashell, run 1: service user plasma-plasmashell.service)",
+      "systemd restarted a service over the window (plasma rest: run 1: user plasma-plasmashell.service)",
     );
     expect(reasons).not.toContain("sway rest: run 1");
+    expect(reasons).not.toContain("alice gjs");
     const table = markdown(rows);
     expect(table).toContain("### Lasting processes that ended over the window");
     expect(table).toContain("- sway, rest, run 1: alice chromium[utility]");
+    expect(table).toContain(
+      "### Lasting processes that started again over the window",
+    );
+    expect(table).toContain("- sway, rest, run 1: alice gjs");
+  });
+
+  test("calls pages beyond the workload's after the window unpublishable", () => {
+    const reasons = unpublishable(
+      summarize([
+        {
+          ...run("domicile", "web", 4096),
+          targetsAfter: ["DevTools 9222: extra page domicile://shell"],
+        },
+      ]),
+    ).join("\n");
+    expect(reasons).toContain(
+      "A browser held other pages than the workload's after the window (domicile web: run 1: DevTools 9222: extra page domicile://shell)",
+    );
   });
 
   test("calls a browser that doesn't watch the managed policy unpublishable", () => {
@@ -1944,7 +1970,9 @@ describe("Electron host warnings", () => {
       4096,
     );
     const { policyWatched: _watched, ...unwatched } = run("sway", "rest", 4096);
+    const { targetsAfter: _targets, ...untargeted } = run("sway", "rest", 4096);
     expect(summarize([unchanged])[0]?.incomplete).toBe(1);
+    expect(summarize([untargeted])[0]?.incomplete).toBe(1);
     expect(summarize([unwatched])[0]?.incomplete).toBe(1);
   });
 
@@ -1970,7 +1998,7 @@ describe("Electron host warnings", () => {
     expect(table).toContain(
       "### Desktops that never went quiet before the settle",
     );
-    expect(table).toContain("- gnome, rest, run 1: 0.8 cores after 305 s");
+    expect(table).toContain("- gnome, rest, run 1: 0.80 cores after 305 s");
     expect(table).not.toContain("- sway, rest");
   });
 
@@ -2093,9 +2121,14 @@ describe("Electron host warnings", () => {
     expect(busy).toContain(
       "run 1, the window: the card held its clocks for heat or power (0x0000000000000040)",
     );
-    expect(busy).toContain(
-      "run 1, the window: crux's CPUs throttled for heat 3 times",
+    expect(busy).not.toContain("throttled");
+    expect(markdown(night(window(false, "0x0000000000000004", 3)))).toContain(
+      "- domicile, rest, run 1: the window: 3 throttle events",
     );
+    // The software power cap alone is no refusal.
+    expect(
+      unpublishable(night(window(false, "0x0000000000000004", 0))).join("\n"),
+    ).not.toContain("held its clocks");
   });
 });
 
@@ -2152,9 +2185,26 @@ describe("audit gates", () => {
     expect(reasons).toContain(
       "run 3, the window: the rest of crux (its kernel threads, the GPU sampler and every service outside this runner) used 270.00 s of CPU in 300.0 s, against 17.0% of a core over the night's windows",
     );
-    expect(reasons).toContain("run 3, launch slack: the rest of crux");
+    expect(reasons).not.toContain("launch slack: the rest of crux");
     expect(reasons).not.toContain("run 1, the window: the rest of crux");
-    expect(reasons).not.toContain("run 1, launch slack: the rest of crux");
+  });
+
+  test("holds only the windows: launches and whole runs carry the desktop's own disk work", () => {
+    // The 12-26 night's shape: windows ~18%, launches 50–90%, whole runs
+    // 40–75% by desktop.
+    const launches = [0.5, 0.9, 0.85];
+    const nights = [0.17, 0.18, 0.19].map((window, index) => ({
+      ...run("plasma", "rest", 4096),
+      otherLoad: {
+        run: stretch(0.75 * 500, 500),
+        steps: { "launch browser": stretch((launches[index] ?? 0) * 3, 3) },
+        window: stretch(window * 300),
+      },
+      run: index + 1,
+    }));
+    expect(unpublishable(summarize(nights)).join("\n")).not.toContain(
+      "the rest of crux",
+    );
   });
 
   test("says the rest of crux is measured and held, not the same by design", () => {
@@ -2221,7 +2271,7 @@ describe("audit gates", () => {
     expect(table).toContain("a pattern across nights");
     // The main count's cells lean too, by their tables' notes.
     expect(table).toContain(
-      "The cells counted here lean toward Domicile too, by what each table's note lists",
+      "The cells counted in those tables lean toward Domicile too, by what each table's note lists",
     );
   });
 

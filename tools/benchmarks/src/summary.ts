@@ -60,6 +60,8 @@ function pausedReasons(paused: string[]): string[] {
 const heatSchema = z.object({
   cpuPackageC: z.array(z.number()),
   cpuThrottleCount: z.number().nullable(),
+  /** Why nvidia-smi couldn't read the card (its gpus are then empty). */
+  error: z.string().optional(),
   gpus: z.array(
     z.object({
       clockEventReasons: z.string(),
@@ -229,10 +231,14 @@ const runSchema = z.object({
   /** Whether each browser's main process watched the managed policy's
    * directory, by DevTools port. */
   policyWatched: z.record(z.string(), z.boolean()).optional(),
-  /** Lasting processes that ended over the window, and those of them or
-   * services that started again. */
+  /** Lasting processes that ended over the window, those of them that
+   * started again, and services systemd restarted on its own. */
   processChanges: z
-    .object({ ended: z.array(z.string()), restarted: z.array(z.string()) })
+    .object({
+      ended: z.array(z.string()),
+      restarted: z.array(z.string()),
+      services: z.array(z.string()).optional(),
+    })
     .optional(),
   /** Raw readings; the summary reads each page's frames in a second. */
   raw: z
@@ -317,6 +323,9 @@ const runSchema = z.object({
       ]),
     )
     .optional(),
+  /** What each DevTools port held after the window beyond this workload's
+   * pages (benchmark.py's check_targets): empty when nothing. */
+  targetsAfter: z.array(z.string()).optional(),
   /** The busiest threads over the window, as % of one core. */
   threads: z
     .array(z.object({ cpuPercent: z.number(), name: z.string() }))
@@ -633,10 +642,14 @@ export type Row = {
   /** The most CPU the host took for its other work, in any run, from the
    * desktop coming up to the window's end, unrounded. */
   stealWorst: number;
-  /** Lasting processes or services that started again over the window,
-   * and lasting processes that ended, by run. */
+  /** Lasting processes that started again or ended over the window,
+   * services systemd restarted, pages beyond the workload's after it, and
+   * crux's CPU heat throttles over any stretch, by run. */
   restarted: string[];
   ended: string[];
+  serviceRestarts: string[];
+  targetsAfter: string[];
+  throttled: string[];
   /** Each run whose desktop never went quiet before its settle. */
   notQuiet: string[];
   /** Each browser that didn't watch the managed policy's directory, by run. */
@@ -1065,15 +1078,6 @@ const alwaysOnBaseline = (runs: readonly Run[]): Baseline => {
     );
     return rates.length === 0 ? undefined : median(rates);
   };
-  const overRuns = (cpuSeconds: (load: Load) => number) => {
-    const rates = runs.flatMap((run) => {
-      const whole = run.otherLoad?.run;
-      return whole === undefined || whole.seconds <= 0
-        ? []
-        : [cpuSeconds(whole) / whole.seconds];
-    });
-    return rates.length === 0 ? undefined : median(rates);
-  };
   return {
     cpu: over((load) =>
       load.seconds > 0 ? load.alwaysOnCpuSeconds / load.seconds : undefined,
@@ -1082,8 +1086,6 @@ const alwaysOnBaseline = (runs: readonly Run[]): Baseline => {
     rest: over((load) =>
       load.seconds > 0 ? restCpu(load) / load.seconds : undefined,
     ),
-    restRuns: overRuns(restCpu),
-    restSteps: overSteps(restCpu),
     sm: over((load) =>
       load.gpuSamples > 0 && load.othersSmPercentSum !== null
         ? load.othersSmPercentSum / load.gpuSamples
@@ -1106,8 +1108,6 @@ type Baseline = {
   cpu: number | undefined;
   cpuSteps: number | undefined;
   rest: number | undefined;
-  restRuns: number | undefined;
-  restSteps: number | undefined;
   sm: number | undefined;
   video: number | undefined;
 };
@@ -1264,6 +1264,7 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
             run.extensionFailures === undefined ||
             run.cpu === undefined ||
             run.processChanges === undefined ||
+            run.targetsAfter === undefined ||
             run.policyWatched === undefined ||
             // Domicile's engine build, which a GPU run must show official.
             (run.desktop.startsWith(DOMICILE) && run.engineBuild == null) ||
@@ -1288,6 +1289,8 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
                     load.sessionsSmPercentSum === null ||
                     load.othersVideoPercentSum === undefined ||
                     load.thermal === undefined ||
+                    load.thermal.start.error !== undefined ||
+                    load.thermal.end.error !== undefined ||
                     load.io === undefined ||
                     load.backupImported === undefined,
                 ) ||
@@ -1322,7 +1325,7 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
           return quiet === undefined || quiet.quiet
             ? []
             : [
-                `run ${String(run.run)}: ${String(quiet.cores)} cores after ${String(quiet.seconds)} s`,
+                `run ${String(run.run)}: ${quiet.cores.toFixed(2)} cores after ${String(quiet.seconds)} s`,
               ];
         }),
         otherRefs: [
@@ -1557,7 +1560,15 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
  * browsers that didn't watch the managed policy. */
 const processFields = (
   group: readonly Run[],
-): Pick<Row, "ended" | "policyUnwatched" | "restarted"> => {
+): Pick<
+  Row,
+  | "ended"
+  | "policyUnwatched"
+  | "restarted"
+  | "serviceRestarts"
+  | "targetsAfter"
+  | "throttled"
+> => {
   const byRun = (lines: (run: Run) => readonly string[]) =>
     group.flatMap((run) =>
       lines(run).map((line) => `run ${String(run.run)}: ${line}`),
@@ -1570,6 +1581,30 @@ const processFields = (
       ),
     ),
     restarted: byRun((run) => run.processChanges?.restarted ?? []),
+    serviceRestarts: byRun((run) => run.processChanges?.services ?? []),
+    targetsAfter: byRun((run) => run.targetsAfter ?? []),
+    throttled: byRun((run) =>
+      (run.otherLoad
+        ? [
+            ["the window", run.otherLoad.window] as const,
+            ...Object.entries(run.otherLoad.steps),
+            ...(run.otherLoad.run === undefined
+              ? []
+              : [[WHOLE_RUN, run.otherLoad.run] as const]),
+          ]
+        : []
+      ).flatMap(([stretch, load]) => {
+        const heat = load.thermal;
+        const throttles =
+          heat?.start.cpuThrottleCount == null ||
+          heat.end.cpuThrottleCount == null
+            ? 0
+            : heat.end.cpuThrottleCount - heat.start.cpuThrottleCount;
+        return throttles > 0
+          ? [`${stretch}: ${String(throttles)} throttle events`]
+          : [];
+      }),
+    ),
   };
 };
 
@@ -1811,7 +1846,7 @@ const headline = (tally: Tally, rows: readonly Row[]): string[] => {
     ...(lines(undefined).length === 0
       ? []
       : [
-          "The cells counted here lean toward Domicile too, by what each table's note lists (its engine's profile-guided optimization, no crash handler in its Electron host, what its engine has built in, one network stack, no graphics driver in its compositor, errors-only logging): where Domicile came out ahead, part of the gap may be those.",
+          "The cells counted in those tables lean toward Domicile too, by what each table's note lists (its engine's profile-guided optimization, no crash handler in its Electron host, what its engine has built in, one network stack, no graphics driver in its compositor, errors-only logging): where Domicile came out ahead, part of the gap may be those.",
         ]),
     ...block(
       "Not counted there, as they lean toward Domicile by design (its engine is already running; it reads the keyboard itself; other desktops' browsers fetch what its engine has built in; its apps share its engine), as their notes say:",
@@ -1987,7 +2022,7 @@ const restOfHost = (rows: readonly Row[]): string[] => {
           "",
           [
             "What else crux did over each window, as measured beside each desktop: its CPU outside this runner's service (the kernel's own threads, including those that write the VM's disk; the GPU sampler; crux's always-on services, such as its home automation), and the card's use by anything but the runners, on its shader cores and on its video engines. crux's camera recorder, its busiest service and the usual user of those video engines, is stopped for the night, as are its file sync (Syncthing) and photo library (Immich); a stretch where any of them ran isn't published, so the card's other use should read about 0.",
-            `Its CPU is held to ${String(REST_OF_HOST_EXTRA * 100)}% of a core plus ${String(REST_OF_HOST_SECONDS)} s past its median over the night's windows (over a timed step, the higher of the steps' and the windows' median, plus ${String(REST_OF_HOST_SECONDS * STEP_FIXED)} s; over the whole run, the whole runs'), or the night isn't published: kernel threads work in no service, so a backup's \`zfs send\` shows only here.`,
+            `Its CPU is held to ${String(REST_OF_HOST_EXTRA * 100)}% of a core plus ${String(REST_OF_HOST_SECONDS)} s past its median over the night's windows, over each window, or the night isn't published: kernel threads work in no service, so a backup's \`zfs send\` shows only here. Not over the launches or the whole run, where they mostly write the desktop's own disk.`,
             `Held to ${String(OTHER_CPU * 100)}% of a core plus ${String(OTHER_CPU_SECONDS)} s over any stretch, or the night isn't published: each other runner (held for the night, and on the card not at all); the Nix daemon, every other service but the always-on ones (crux's timers' jobs among them) and those that came and went, together.`,
             `Also held: sessions on crux to ${String(USER_CPU * 100)}% of a core plus ${String(USER_CPU_SECONDS)} s; the always-on services to ${String(ALWAYS_ON_EXTRA * 100)}% of a core past their median over the night, and the rest of the card to ${String(OTHERS_GPU_EXTRA)} points past its; each median capped at ${String(REST_OF_HOST_CEILING * 100)}% of a core for the rest of crux, ${String(ALWAYS_ON_CEILING * 100)}% for the always-on services and ${String(OTHERS_GPU_CEILING)}% busy for the rest of the card; and no pool scrubbed, resilvered or trimmed.`,
             "Medians, and each desktop's lowest and highest run: a desktop measured beside more of the rest than another shows here.",
@@ -2576,37 +2611,6 @@ const usualCpu = (
     : night.cpuSteps;
 };
 
-/** The night's usual CPU of the rest of crux for a stretch like this one:
- * a timed step is held to the higher of the steps' and the windows'
- * medians, as its own disk work may run busier or quieter than a window. */
-const usualRest = (night: Baseline, stretch: string): number | undefined => {
-  switch (stretch) {
-    case "the window":
-      return night.rest;
-    case WHOLE_RUN:
-      return night.restRuns;
-    default: {
-      const known = [night.restSteps, night.rest].flatMap((rate) =>
-        rate === undefined ? [] : [rate],
-      );
-      return known.length === 0 ? undefined : Math.max(...known);
-    }
-  }
-};
-
-/** Which of the night's stretches a usual figure for `stretch` is the
- * median over. */
-const restOver = (stretch: string): string => {
-  switch (stretch) {
-    case "the window":
-      return "the night's windows";
-    case WHOLE_RUN:
-      return "the night's whole runs";
-    default:
-      return "the night's timed steps or windows, the higher";
-  }
-};
-
 /** What a stretch was held against: the night's usual, or the ceiling when
  * the usual is over it. */
 const against = (
@@ -2641,13 +2645,14 @@ const stretches = (run: Run): z.infer<typeof loadSchema>[] =>
     : [];
 
 /** nvidia-smi's clock event reasons that hold the card's clocks for heat
- * or power: its software power cap, hardware slowdown, software and
- * hardware thermal slowdowns, and power brake. */
-const HEAT_OR_POWER_REASONS = 0x4 | 0x8 | 0x20 | 0x40 | 0x80;
+ * or power: hardware slowdown, software and hardware thermal slowdowns,
+ * and power brake. Not its software power cap (0x4), which a card can
+ * report outside heavy load. */
+const HEAT_OR_POWER_REASONS = 0x8 | 0x20 | 0x40 | 0x80;
 
-/** What held crux's clocks back for heat or power at a stretch's ends:
- * the card's reasons at either end, and the CPUs' throttle events between
- * them. */
+/** What held the card's clocks back for heat or power at a stretch's
+ * ends. The CPUs' throttle events are tabled, not refused: no night has
+ * read them yet, and Intel counts one package event once per CPU. */
 const heatReasons = (load: Load): string[] => {
   const heat = load.thermal;
   if (heat === undefined) {
@@ -2667,18 +2672,9 @@ const heatReasons = (load: Load): string[] => {
       ),
     ),
   ];
-  const throttles =
-    heat.start.cpuThrottleCount === null || heat.end.cpuThrottleCount === null
-      ? 0
-      : heat.end.cpuThrottleCount - heat.start.cpuThrottleCount;
-  return [
-    ...held.map(
-      (reasons) => `the card held its clocks for heat or power (${reasons})`,
-    ),
-    ...(throttles > 0
-      ? [`crux's CPUs throttled for heat ${String(throttles)} times`]
-      : []),
-  ];
+  return held.map(
+    (reasons) => `the card held its clocks for heat or power (${reasons})`,
+  );
 };
 
 /** Each time in a run (its window, timed steps and the whole run) that
@@ -2806,23 +2802,28 @@ const alwaysOnBurst = (
     : [];
 };
 
-/** A stretch where the rest of crux's CPU went past its night's usual
- * (capped at REST_OF_HOST_CEILING) by REST_OF_HOST_EXTRA: kernel threads
- * work in no service, so this is the only gate that sees them. */
+/** A window where the rest of crux's CPU went past the night's windows'
+ * median (capped at REST_OF_HOST_CEILING) by REST_OF_HOST_EXTRA: kernel
+ * threads work in no service, so this is the only gate that sees them.
+ * Windows only: over a launch or a whole run (its boot) ZFS's threads
+ * mostly do the desktop's own disk work, which differs by desktop (on the
+ * 12-26 night, whole runs 40–75% of a core, launches 17–141%), so those
+ * stretches lean on the backup-pool, scrub and per-service gates instead. */
 const restOfHostBurst = (
   run: Run,
   stretch: string,
   load: Load,
   night: Baseline,
 ): string[] => {
-  const usual = usualRest(night, stretch);
-  return usual !== undefined &&
+  const usual = night.rest;
+  return stretch === "the window" &&
+    usual !== undefined &&
     restCpu(load) >
       REST_OF_HOST_SECONDS * fixedShare(stretch) +
         (Math.min(usual, REST_OF_HOST_CEILING) + REST_OF_HOST_EXTRA) *
           load.seconds
     ? [
-        `run ${String(run.run)}, ${stretch}: the rest of crux (its kernel threads, the GPU sampler and every service outside this runner) used ${restCpu(load).toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s, ${against(usual * 100, REST_OF_HOST_CEILING * 100, "% of a core", restOver(stretch))}`,
+        `run ${String(run.run)}, ${stretch}: the rest of crux (its kernel threads, the GPU sampler and every service outside this runner) used ${restCpu(load).toFixed(2)} s of CPU in ${load.seconds.toFixed(1)} s, ${against(usual * 100, REST_OF_HOST_CEILING * 100, "% of a core", "the night's windows")}`,
       ]
     : [];
 };
@@ -3085,7 +3086,10 @@ const unpublishable = (
   const versioned = [
     ...Map.groupBy(
       [...new Set(rows.flatMap((row) => row.binaries))].flatMap((binary) => {
-        const [, name, version] = /^(.+?)-(\d[^-]*)$/.exec(binary) ?? [];
+        // A suffix after the version (`slack-4.53.292-fhs`) is kept out
+        // of it, so such a name is still compared.
+        const [, name, version] =
+          /^(.+?)-(\d[^-]*)(?:-[^\d].*)?$/.exec(binary) ?? [];
         return name === undefined || version === undefined
           ? []
           : [{ name, version }];
@@ -3144,17 +3148,30 @@ const unpublishable = (
             .join("; ")}): it shared the CPU or GPU with the desktop.`,
         ]
       : []),
-    ...(rows.some((row) => row.restarted.length > 0)
+    ...(rows.some((row) => row.serviceRestarts.length > 0)
       ? [
-          `A lasting process or a service started again over the window (${rows
-            .filter((row) => row.restarted.length > 0)
+          `systemd restarted a service over the window (${rows
+            .filter((row) => row.serviceRestarts.length > 0)
             .map(
               (row) =>
-                `${row.desktop} ${row.workload}: ${row.restarted.join(", ")}`,
+                `${row.desktop} ${row.workload}: ${row.serviceRestarts.join(", ")}`,
             )
             .join(
               "; ",
             )}): a part that crashed or restarted did other work than on the other desktops.`,
+        ]
+      : []),
+    ...(rows.some((row) => row.targetsAfter.length > 0)
+      ? [
+          `A browser held other pages than the workload's after the window (${rows
+            .filter((row) => row.targetsAfter.length > 0)
+            .map(
+              (row) =>
+                `${row.desktop} ${row.workload}: ${row.targetsAfter.join(", ")}`,
+            )
+            .join(
+              "; ",
+            )}): a page one desktop kept and another didn't is other work.`,
         ]
       : []),
     ...(rows.some((row) => row.policyUnwatched.length > 0)
@@ -3314,7 +3331,7 @@ const unpublishable = (
           "How many runs each group was asked for wasn't given, so a failed run can't be shown missing.",
         ]
       : []),
-    ...(expected === undefined && runCounts.size > 1
+    ...(runCounts.size > 1
       ? [
           `The groups stand on different run counts (${rows.map((row) => `${row.desktop} ${row.workload} ${String(row.runs)}`).join(", ")}): a failure can track the result.`,
         ]
@@ -3527,23 +3544,52 @@ const gpuContexts = (rows: readonly Row[]): string[] => {
       ];
 };
 
-/** Every lasting process that ended over the window, by run: tabled, not
- * held against a run (a restart is). */
+/** Every lasting process that ended or started again over the window,
+ * and crux's CPU heat throttles, by run: tabled, not held against a run
+ * (a service systemd restarted is). */
 const endedProcesses = (rows: readonly Row[]): string[] => {
-  const ended = rows.flatMap((row) =>
-    row.ended.map((line) => `- ${row.desktop}, ${row.workload}, ${line}`),
-  );
-  return ended.length === 0
-    ? []
-    : [
-        [
-          "### Lasting processes that ended over the window",
-          "",
-          "Each process that had run 90 s or more when the window began and was gone at its end, by user and program (and Chromium process type): a helper a desktop let go of does less work than one kept.",
-          "",
-          ...ended,
-        ].join("\n"),
-      ];
+  const list = (pick: (row: Row) => readonly string[]) =>
+    rows.flatMap((row) =>
+      pick(row).map((line) => `- ${row.desktop}, ${row.workload}, ${line}`),
+    );
+  const ended = list((row) => row.ended);
+  const restarted = list((row) => row.restarted);
+  const throttled = list((row) => row.throttled);
+  return [
+    ...(ended.length === 0
+      ? []
+      : [
+          [
+            "### Lasting processes that ended over the window",
+            "",
+            "Each process that had run 90 s or more when the window began and was gone at its end, by user and program (and Chromium process type): a helper a desktop let go of does less work than one kept.",
+            "",
+            ...ended,
+          ].join("\n"),
+        ]),
+    ...(restarted.length === 0
+      ? []
+      : [
+          [
+            "### Lasting processes that started again over the window",
+            "",
+            "Each of those, of the session's user and not a Chromium helper, whose command line ran again under a new process: a crash and restart, or a service that quits when idle and is started on demand. Not refused.",
+            "",
+            ...restarted,
+          ].join("\n"),
+        ]),
+    ...(throttled.length === 0
+      ? []
+      : [
+          [
+            "### crux's CPUs throttled for heat",
+            "",
+            "Intel's thermal throttle events over a stretch, every CPU's summed (one package event counts once per CPU). Not refused.",
+            "",
+            ...throttled,
+          ].join("\n"),
+        ]),
+  ];
 };
 
 /** Each run whose desktop was still busy when the settle began. */
@@ -3557,7 +3603,7 @@ const notQuiet = (rows: readonly Row[]): string[] => {
         [
           "### Desktops that never went quiet before the settle",
           "",
-          "Each run whose guest still used half a core or more over 10 seconds, 5 minutes after its desktop was up: its settle began while it still worked, where the others' began once they were quiet.",
+          "Each run whose guest still used half a core or more over 10 seconds, 2 minutes after its desktop was up: its settle began while it still worked, where the others' began once they were quiet.",
           "",
           ...busy,
         ].join("\n"),

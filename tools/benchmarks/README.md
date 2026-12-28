@@ -844,13 +844,17 @@ still differs, and which way it leans:
   the window, exactly the targets the workload opened: each app's page
   once, Domicile's shell once, and at most one Chromium omnibox popup
   (workers and frames left out). Anything else fails the
-  run. Every other process that had run 90 seconds when the window began
-  is checked too, alike on every desktop: one of the user's (but
-  Chromium's `--type=` children, which a browser starts again as it needs
-  them) that ended and whose command line runs again, or a service
-  systemd restarted on its own (`NRestarts`), makes the results not ones to
+  run, except that a different target set after the window is recorded
+  (`targetsAfter`) and makes the results not ones to publish, so the run's
+  measures are kept. Every other process that had run 90 seconds when the
+  window began is checked too, alike on every desktop: a service systemd
+  restarted on its own (`NRestarts`) makes the results not ones to
   publish; every one that ended is listed ("Lasting processes that ended
-  over the window"). What that leaves: a renderer that holds none of those pages (a
+  over the window"), and so is one of the user's (but Chromium's `--type=`
+  children, which a browser starts again as it needs them) that ended and
+  whose command line runs again ("Lasting processes that started again
+  over the window": a crash, or a service that quits when idle and is
+  started on demand, so listed, not refused). What that leaves: a renderer that holds none of those pages (a
   service worker's, a spare one) and other utility processes (the audio
   service, which may end when idle) come and go on their own, so they
   aren't required to last; a crash of one shows only if it dumps a core
@@ -1151,9 +1155,10 @@ still differs, and which way it leans:
   the disk work it causes lands in ZFS's kernel threads. Both come
   minutes before the window, so neither is in the desktop's own measures
   or in the tabled rest of crux (a window figure); they show only in the
-  whole run's record (`otherLoad.run`), whose rest of crux is held to the
-  whole runs' median plus 10% of a core, so a bigger closure's disk work
-  counts against that allowance. Just before each desktop's boots in a round, the night reads
+  whole run's record (`otherLoad.run`), where the rest of crux is
+  recorded, not held: its disk work differs by desktop (on the 12-26
+  night, 40–55% of a core on most desktops' whole runs, GNOME's 62–64%,
+  Plasma's 73–75%). Just before each desktop's boots in a round, the night reads
   its closure through, so they read it from crux's cache as far as it
   keeps it, whichever desktop ran before. crux's ZFS cache is capped (8
   GiB, favoring metadata, cprussin/dotfiles `hardware.nix`), smaller than
@@ -1254,9 +1259,13 @@ each stretch (outside it) the run reads the card's temperature, power
 state, shader clock and clock event reasons, and crux's CPU package
 temperatures and thermal throttle count (`otherLoad.*.thermal`); the
 summary refuses a stretch where the card held its clocks for heat or power
-(its software power cap, hardware slowdown, thermal slowdowns or power
-brake) at either end, or crux's CPUs throttled for heat in between, and
-tables the window's heat ("Heat and clocks on crux"). The card's reasons
+(hardware slowdown, thermal slowdowns or power brake; not its software
+power cap, which a card can report outside heavy load) at either end, and
+tables the window's heat ("Heat and clocks on crux") and any stretch where
+crux's CPUs throttled for heat ("crux's CPUs throttled for heat": listed,
+not refused, as no night has read them yet and Intel counts one package
+event once per CPU). A run whose card couldn't be read counts as
+incomplete. The card's reasons
 are read only at the ends: one that came and went inside a stretch
 isn't seen. That isn't noise the run order spreads: each desktop's own load
 moves them. A lighter load can leave the card or a core at a lower clock,
@@ -1374,7 +1383,7 @@ their median over the night (a burst of theirs, such as an upload's thumbnails o
 job, that some desktops would get and others not). Each such median is
 capped, so a night busy throughout is refused rather than held to itself:
 the always-on services' at 25% of a core, the rest of crux's at 30% (both
-ran under 20% on the 12-26 night) and the rest of the card's at 5% busy
+ran under 20% over the 12-26 night's windows) and the rest of the card's at 5% busy
 (0 with the cameras stopped). A service starting or stopping
 isn't held against a night by itself (its use is in those that came and
 went). A pool's scrub, resilver or trim works in kernel threads, in no
@@ -1526,12 +1535,15 @@ streamed from crux's disks) can fall in one
 desktop's boot or launches and not another's, unseen. crux's own kernel work outside
 any service (a backup's `zfs send`, say) is gated with the rest of crux's
 CPU: all of crux's busy CPU but its runner's, held to 10% of a core plus
-a second past its median over the night's windows (over a timed step,
-the higher of the steps' and the windows' medians, plus 0.4 s; over the
-whole run, the whole runs'). ZFS's threads also write each VM's own disk,
-so they follow the desktop's own I/O; the allowance is well past that:
-on the 12-26 night the desktops' medians sat within 4 points of each
-other (16–20% of a core), where single runs beside a backup reached 90%. crux's
+a second past its median over the night's windows, over each window.
+ZFS's threads also write each VM's own disk, so they follow the desktop's
+own I/O: over the windows the allowance is well past that (on the 12-26
+night the desktops' medians sat within 4 points of each other, 16–20% of
+a core, where single runs beside a backup reached 90%), but over the
+launches and the whole run (its boot) that disk work is most of it and
+differs by desktop (launches 17–141% of a core), so those stretches are
+recorded, not held; a backup there still shows in the imported backup
+pool and the per-service gates. crux's
 NFS server, which also works in kernel threads but serves only other
 machines, is gated: a stretch in which it served over 8 MiB (read and
 written, `/proc/net/rpc/nfsd`'s `io`, as `nfsdBytes`) or answered over
