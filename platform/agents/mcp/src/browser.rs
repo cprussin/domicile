@@ -140,7 +140,7 @@ pub(super) fn described(tool: Browser) -> (&'static str, Value, Vec<&'static str
             vec!["at", "by"],
         ),
         Browser::Type => (
-            "Type text into a browser window's page or view: into the element with ref, focusing it first, or where its focus is. A date or time field takes the text as it shows it, such as 10:30 AM. Never into the window the user is typing in. Answers what it changed in the window.",
+            "Type text into a browser window's page or view: into the element with ref, focusing it first, or where its focus is. A date or time field takes the text as it shows it, such as 10:30 AM. Press Enter with browser_key, not a line break. Never into the window the user is typing in. Answers what it changed in the window.",
             json!({"window": window, "ref": element, "view": view, "text": {"type": "string"}}),
             vec!["text"],
         ),
@@ -1721,6 +1721,17 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                 Ok(None) => return Ok(Err("browser_type takes text".to_string())),
                 Err(why) => return Ok(Err(why)),
             };
+            // A line break alone, or as a key in a field in parts, is Enter,
+            // which can send a form. Only browser_key asks as that does.
+            let enter = || {
+                "browser_type can't press Enter: leave out the line break, and press it with \
+                 browser_key"
+                    .to_string()
+            };
+            let breaks = |letter: char| matches!(letter, '\n' | '\r');
+            if !text.is_empty() && text.chars().all(breaks) {
+                return Ok(Err(enter()));
+            }
             if let Some(element) = element {
                 sent!(page, "DOM.focus", json!({"backendNodeId": element}));
             }
@@ -1728,6 +1739,9 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                 Ok(keyed) => keyed,
                 Err(why) => return Ok(Err(why)),
             };
+            if keyed && text.contains(breaks) {
+                return Ok(Err(enter()));
+            }
             if !keyed {
                 sent!(page, "Input.insertText", json!({"text": text}));
                 return Ok(Ok(said(true, "typed".to_string())));

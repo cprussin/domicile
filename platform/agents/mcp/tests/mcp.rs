@@ -2090,6 +2090,50 @@ fn browser_type_presses_keys_in_a_date_field_focused_in_a_frame() {
 }
 
 #[test]
+fn browser_type_leaves_pressing_enter_to_browser_key() {
+    let time = json!({"nodes": [
+        {"nodeId": "5", "ignored": false, "role": {"value": "InputTime"}, "childIds": [], "backendDOMNodeId": 21},
+    ]});
+    let area = json!({"nodes": [
+        {"nodeId": "5", "ignored": false, "role": {"value": "textbox"}, "childIds": [], "backendDOMNodeId": 21},
+    ]});
+    let typed = |field: &Value, text: &str| {
+        let mut ran = Vec::new();
+        let replies = served(
+            &[call(
+                "browser_type",
+                json!({"window": "w1", "ref": 21, "text": text}),
+            )],
+            page(
+                &[("Accessibility.getPartialAXTree", field.clone())],
+                &mut ran,
+            ),
+        );
+        let input: Vec<Value> = ran
+            .into_iter()
+            .filter(|(method, _)| method.starts_with("Input."))
+            .map(|(_, params)| params)
+            .collect();
+        (texts(&replies[0]), input)
+    };
+    for (field, text) in [
+        (&area, "\n"),
+        (&area, "\r\n"),
+        (&time, "10:30\r"),
+        (&time, "\n"),
+    ] {
+        let (said, input) = typed(field, text);
+        assert!(said.contains("browser_key"), "{text:?}: {said}");
+        assert_eq!(input, Vec::<Value>::new(), "{text:?}");
+    }
+    // A text of several lines goes in whole.
+    assert_eq!(
+        typed(&area, "Hi\nDana\n").1,
+        [json!({"text": "Hi\nDana\n"})]
+    );
+}
+
+#[test]
 fn browser_key_presses_and_releases_a_named_key() {
     let mut ran = Vec::new();
     served(

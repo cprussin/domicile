@@ -308,7 +308,8 @@ Known steps, by what the element is called:
 - Any button on a page whose address names a checkout, payment or billing.
 - Enter in a text field other than a search or address field, Ctrl+Enter in
   any, and Enter or Space on a button that would ask when clicked. Ctrl+J and
-  Ctrl+M are Enter too.
+  Ctrl+M are Enter too. `browser_type` refuses a line break that would press
+  Enter: one alone, or any in a date or time field.
 - Delete outside a text field.
 - Text typed with `type_text` that holds a key above: a new line is Enter, and
   a space with a button focused presses it.
