@@ -141,4 +141,9 @@ interface ElectronFrameHost {
   // opened `window` for this page's <webview> and no element shows it.
   ShowWebview(blink.mojom.LocalFrameToken placeholder, int32 window)
       => (bool shown);
+
+  // webFrame.setZoomLevel: the page zoomed itself to `level`, within
+  // Chromium's limits. Its own zoom for as long as this frame lasts, not its
+  // site's.
+  SetZoomLevel(double level);
 };

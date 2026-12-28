@@ -108,6 +108,10 @@ Press Meta+I and say what you want done, or hold it and talk. The assistant does
 - After the desktop recovers from a crash, your input method (fcitx5, IBus) still types into the field you were in, and an app's menus still move together with its window.
 - Holding a shortcut over a web page, such as Meta+M to dictate, no longer types its letter into the page over and over.
 
+#### Electron apps
+
+- Zooming with Ctrl+= and Ctrl+- works in VS Code and other apps that zoom their own page.
+
 #### Lock and idle
 
 - The screens of a locked desktop go dark while an agent is still in a page.

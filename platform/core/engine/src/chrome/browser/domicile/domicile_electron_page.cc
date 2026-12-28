@@ -46,6 +46,7 @@
 #include "content/public/browser/download_item_utils.h"
 #include "content/public/browser/download_request_utils.h"
 #include "content/public/browser/global_routing_id.h"
+#include "content/public/browser/host_zoom_map.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/navigation_handle.h"
@@ -76,6 +77,7 @@
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "third_party/blink/public/common/input/web_mouse_event.h"
 #include "third_party/blink/public/common/input/web_touch_event.h"
+#include "third_party/blink/public/common/page/page_zoom.h"
 #include "third_party/blink/public/common/switches.h"
 #include "third_party/blink/public/common/tokens/tokens.h"
 #include "third_party/blink/public/common/web_preferences/web_preferences.h"
@@ -289,6 +291,22 @@ class ElectronPage::Document final : public mojom::ElectronFrameHost {
     content::RenderFrameHost* frame = content::RenderFrameHost::FromID(frame_);
     std::move(callback).Run(!leaving_ && frame != nullptr &&
                             page_->ShowWebview(*frame, placeholder, window));
+  }
+  void SetZoomLevel(double level) override {
+    // Blink kept it to these, so any other is no page's. NaN is in no range.
+    if (!(level >=
+              blink::ZoomFactorToZoomLevel(blink::kMinimumBrowserZoomFactor) &&
+          level <=
+              blink::ZoomFactorToZoomLevel(blink::kMaximumBrowserZoomFactor))) {
+      receiver_.ReportBadMessage("ElectronFrameHost: no such zoom level");
+      return;
+    }
+    // Null once a leaving page's frame has gone.
+    if (content::RenderFrameHost* frame =
+            content::RenderFrameHost::FromID(frame_)) {
+      content::HostZoomMap::Get(frame->GetSiteInstance())
+          ->SetTemporaryZoomLevel(frame_, level);
+    }
   }
 
  private:
