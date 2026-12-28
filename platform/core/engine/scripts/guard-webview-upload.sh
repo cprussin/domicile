@@ -63,9 +63,12 @@ NEGATIVE="${NEGATIVE:-0}"
 FOLDER="${FOLDER:-0}"
 
 OUT="${OUT:-out/Domicile}"
-BROKER="${BROKER:-/tmp/domicile-webview-upload-broker}"
-PROFILE="${PROFILE:-/tmp/domicile-webview-upload-profile}"
-HOME_DIR="${HOME_DIR:-/tmp/domicile-webview-upload-home}"
+# The folder's run goes beside the file's, so each has its own paths.
+KIND=""
+[ "$FOLDER" = "1" ] && KIND="-folder"
+BROKER="${BROKER:-/tmp/domicile-webview-upload$KIND-broker}"
+PROFILE="${PROFILE:-/tmp/domicile-webview-upload$KIND-profile}"
+HOME_DIR="${HOME_DIR:-/tmp/domicile-webview-upload$KIND-home}"
 WIDTH="${WIDTH:-1024}"
 HEIGHT="${HEIGHT:-768}"
 # Not `STRIP`: build shells export that as the strip program.
@@ -87,9 +90,8 @@ ASKS="open"
 PAGE="upload"
 PAGE_HOST="127.0.0.1"
 
-WHICH=""
+WHICH="$KIND"
 if [ "$FOLDER" = "1" ]; then
-  WHICH="-folder"
   PICK="$(dirname "$PICKED")"
   ASKS="upload-folder"
   PAGE="upload-folder-framed"

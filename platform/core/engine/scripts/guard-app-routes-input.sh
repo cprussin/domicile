@@ -29,18 +29,17 @@
 #                                    only the whole transform inverted lands
 #                                    450,150 on the client's 100,50
 #   pointer_button  term 272 down   BTN_LEFT
-#   focus_app       term            the press asks, nothing cancels, and the
-#                                    focus owner moves the keys as the press
-#                                    settles, before any key
-#   pointer_button  term 272 up
+#   pointer_button  term 272 up     the press asks, and `term` has the keys
+#                                    already: no focus_app, as the owner
+#                                    sends one only for a move
 #   pointer_axis    term 0,100 / 0,120  a 100px wheel is one detent
 #   key             term 30 down    the keyboard follows the press
 #   key             term 30 up
 #   pointer_leave   term            the pointer went off every window
 #   pointer_motion  menu 20,20      a press on `menu` asks for its window,
-#   pointer_button  menu 272 down   which has the keys already: no
-#   pointer_button  menu 272 up     focus_app, as the owner sends one only
-#   pointer_leave   menu            for a move
+#   pointer_button  menu 272 down   which has the keys already
+#   pointer_button  menu 272 up
+#   pointer_leave   menu
 #   pointer_motion  term 100,50
 #   pointer_button  term 272 down   a press dragged off the window; it asks
 #                                    for `term` too, and moves nothing
@@ -260,7 +259,6 @@ wanted = [
     "key term 54 up with nothing",
     "pointer_motion term 100.0,50.0",
     "pointer_button term 272 down",
-    "focus_app term",
     "pointer_button term 272 up",
     "pointer_axis term 0,100/0,120",
     "key term 30 down with nothing",

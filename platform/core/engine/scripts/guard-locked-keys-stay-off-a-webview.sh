@@ -29,7 +29,8 @@ SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
 
 NAME="guard-locked-keys-stay-off-a-webview"
 # The compositor stand-in and the key driver are the <app> guard's: one answers
-# `hello` and reports the lock state, the other types `a` at the shell. The shell
+# `hello` and reports the lock state (here with no window holding the keyboard,
+# so the guest has it), the other types `a` at the shell. The shell
 # is guard-webview-keyboard.sh's, which holds the focus on a <webview>.
 COMPOSITOR="guard-locked-keys-stay-on-the-page-compositor.py"
 DRIVE="guard-locked-keys-stay-on-the-page-drive.py"
@@ -90,7 +91,8 @@ wait_for_line() { # $1 tries, $2 pattern, $3 file
 }
 
 rm -f "$SOCKET_LOG"
-python3 "$SCRIPTS/$COMPOSITOR" --socket "$CONTROL" "${UNLOCKED_FLAG[@]}" \
+python3 "$SCRIPTS/$COMPOSITOR" --socket "$CONTROL" --page-has-keys \
+  "${UNLOCKED_FLAG[@]}" \
   >"$SOCKET_LOG" 2>&1 &
 STARTED+=($!)
 wait_for_line 240 "listening on" "$SOCKET_LOG" || {

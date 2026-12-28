@@ -64,8 +64,11 @@ NEGATIVE="${NEGATIVE:-0}"
 WRITTEN="${WRITTEN:-0}"
 
 OUT="${OUT:-out/Domicile}"
-BROKER="${BROKER:-/tmp/domicile-webview-window-open-broker}"
-PROFILE="${PROFILE:-/tmp/domicile-webview-window-open-profile}"
+# The written run goes beside the plain one, so each has its own paths.
+KIND=""
+[ "$WRITTEN" = "1" ] && KIND="-written"
+BROKER="${BROKER:-/tmp/domicile-webview-window-open$KIND-broker}"
+PROFILE="${PROFILE:-/tmp/domicile-webview-window-open$KIND-profile}"
 WIDTH="${WIDTH:-1024}"
 HEIGHT="${HEIGHT:-768}"
 
@@ -88,8 +91,7 @@ FOR_SECONDS="${FOR_SECONDS:-90}"
 
 # The run and the control write separate logs, so both can be compared when
 # they disagree.
-WHICH=""
-[ "$WRITTEN" = "1" ] && WHICH="-written"
+WHICH="$KIND"
 [ "$NEGATIVE" = "1" ] && WHICH="-negative"
 ENGINE_LOG="${ENGINE_LOG:-/tmp/domicile-webview-window-open$WHICH-engine.log}"
 HTTP_LOG="${HTTP_LOG:-/tmp/domicile-webview-window-open$WHICH-http.log}"
