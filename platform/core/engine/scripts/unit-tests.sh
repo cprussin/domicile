@@ -46,9 +46,9 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # NativeGestureSequence 3, EdgeSwipe 10, DeskPointerHiding 2, PointerHiding 8,
 # InputMethodLines 7, AgentInputLines 6, AgentSeatTakeover 5,
 # AgentClipboards 9, DeskModifierTaps 13, TapModifierOf 1, IdentityDialog 11,
-# PictureInPictureVideos 15, BufferColor 4, ElectronProtocol 112,
+# PictureInPictureVideos 15, BufferColor 4, ElectronProtocol 113,
 # ElectronApp 147, ElectronSessionEvents 1, ElectronPageCall 6,
-# ElectronPageReports 16, ElectronInput 13, ElectronSchemes 9,
+# ElectronPageReports 16, ElectronInput 14, ElectronSchemes 9,
 # ContextBridge 20, ContextMenu 17, UnacceleratedMotion 5, WarpLanding 4,
 # PointerConfinementBoxes 4, BrowserProfiles 30, UnfocusedWebViews 10,
 # HistoryMenu 2, ShellDevServer 8, ShellDevServerLoad 5, ShellDevServerGone 1,
@@ -84,10 +84,14 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # ElectronProxyConfig 1, Renewals 7, BusServiceRenewals 4,
 # PowerSaveBlockerRenewals 9, AppScope 4, AccessibilityBusWatch 2.
 #
+# 2319, and it was 2317 — an ElectronInput and an ElectronProtocol case that
+# the count had missed. Before that
 # 2317, and it was 2315 — a screen reader turned on once the desk is up is the
 # AccessibilityBusWatch suite. Before that
-# 2315, and it was 2314 — TODO. Before that
-# 2314, and it was 2310 — TODO. Before that
+# 2315, and it was 2314 — a pop-up its opener titled early is an ElectronApp
+# case. Before that
+# 2314, and it was 2310 — a held shortcut's repeats are four ShortcutRegistry
+# cases. Before that
 # 2310, and it was 2308 — Alt with Shift held is Alt, and a remapped Super is
 # Super, is two DomicileKeyboardLayout cases. Before that
 # 2308, and it was 2306 — the folder a picker starts in next is two FileChoice
@@ -584,7 +588,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=2317
+FLOOR=2319
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.
