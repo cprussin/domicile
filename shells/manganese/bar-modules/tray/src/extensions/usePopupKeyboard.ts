@@ -1,71 +1,42 @@
-import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { WEBVIEW_GUEST_KEYDOWN_EVENT } from "@domicile-desktop/sdk/webview-element";
 import { useEffect, useEffectEvent } from "react";
-
-/** The key that closes a popup, as in Chrome. */
-const CLOSE_CHORD = "Escape";
 
 /**
  * Gives a popup's `<webview>` the keyboard once it is `shown`, as Chrome does,
  * and calls `onClose` for Escape pressed in it.
  *
  * What took focus from the popup's panel while it loaded, such as a lock
- * screen, keeps it. Escape is grabbed only while the page has the keyboard:
- * the page would keep the key, and a dialog over the page has its own use for
- * it.
+ * screen, keeps it. The page has Escape first, so it can close a `<select>`'s
+ * list or a dialog of its own. The engine passes on an Escape the page did not
+ * use, or did not answer.
  */
 export const usePopupKeyboard = (
-  keyboard: Domicile["keyboard"],
   view: HTMLWebViewElement | null,
   shown: boolean,
   onClose: () => void,
 ): void => {
-  const pressed = useEffectEvent((chord: string) => {
-    if (chord === CLOSE_CHORD) {
-      // First, so the page puts away a `<select>`'s list before it goes.
+  const pressed = useEffectEvent((key: string) => {
+    if (key === "Escape") {
+      // First, so a page that hangs puts away a `<select>`'s list before it
+      // goes.
       view?.blur();
       onClose();
     }
   });
 
-  // Before the focus below, whose event it hears.
   useEffect(() => {
     if (view === null) {
       return undefined;
     } else {
-      let release: (() => void) | undefined;
-      const lost = () => {
-        release?.();
-        release = undefined;
+      const listener = ({ key }: KeyboardEvent) => {
+        pressed(key);
       };
-      const moved = ({ target }: FocusEvent) => {
-        if (target !== view) {
-          lost();
-        }
-      };
-      const took = () => {
-        lost();
-        // The engine says no `blur` as focus goes from the view's page to an
-        // element of this document, such as a dialog over it.
-        document.addEventListener("focusin", moved);
-        keyboard.grab(CLOSE_CHORD);
-        const stop = keyboard.on("shortcut", ({ chord }) => {
-          pressed(chord);
-        });
-        release = () => {
-          document.removeEventListener("focusin", moved);
-          stop();
-          keyboard.ungrab(CLOSE_CHORD);
-        };
-      };
-      view.addEventListener("focus", took);
-      view.addEventListener("blur", lost);
+      view.addEventListener(WEBVIEW_GUEST_KEYDOWN_EVENT, listener);
       return () => {
-        view.removeEventListener("focus", took);
-        view.removeEventListener("blur", lost);
-        lost();
+        view.removeEventListener(WEBVIEW_GUEST_KEYDOWN_EVENT, listener);
       };
     }
-  }, [keyboard, view]);
+  }, [view]);
 
   useEffect(() => {
     if (

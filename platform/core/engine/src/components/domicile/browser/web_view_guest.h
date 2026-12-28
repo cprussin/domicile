@@ -112,6 +112,7 @@ using GuestCreatedCallback =
 // //chrome/browser/domicile/domicile_shell_package.h.
 using MayCallback = base::RepeatingCallback<bool(const PermissionUse&)>;
 
+class EscapeWatch;
 class WebViewGuest;
 struct GuestLoadOptions;
 
@@ -1807,6 +1808,12 @@ class WebViewGuest : public mojom::WebViewGuest,
   void OnDownloadCreated(content::DownloadManager* manager,
                          download::DownloadItem* item) override;
 
+  // Tells the shell of the Escape `widget` of this extension's popup is about to
+  // get if nothing answers it, as when the page hangs.
+  void WatchEscape(content::RenderWidgetHost& widget);
+  // Tells the shell of an Escape the popup's page did not use.
+  void EscapeUnhandled();
+
   // Asks whether to keep this page's download `item`, which came unencrypted.
   // What it returns takes the question back.
   base::ScopedClosureRunner AskToKeep(const download::DownloadItem& item,
@@ -2395,6 +2402,9 @@ class WebViewGuest : public mojom::WebViewGuest,
   // The last SoundChanged sent.
   bool reported_playing_ = false;
   bool reported_muted_ = false;
+
+  // The Escape pressed last in an extension's popup. See WatchEscape.
+  std::unique_ptr<EscapeWatch> escape_;
 
   // Whether the page holds a screen wake lock. See ScreenWakeLockChanged.
   bool wake_lock_ = false;

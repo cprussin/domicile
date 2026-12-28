@@ -163,7 +163,8 @@ export const WEBVIEW_FOCUS_REQUEST_EVENT = "domicile-focus-request";
  * them. The page handles the key first, as in Chrome. The keys of an
  * extension's command come to neither. It is not named
  * `keydown` so existing `keydown` listeners do not see it. Other keys are
- * never forwarded, so typed text such as passwords stays in the guest.
+ * never forwarded, so typed text such as passwords stays in the guest. But for
+ * Escape in an extension's popup, which closes the popup.
  */
 export const WEBVIEW_GUEST_KEYDOWN_EVENT = "domicile-guest-keydown";
 

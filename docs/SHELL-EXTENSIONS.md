@@ -150,10 +150,10 @@ panel.append(view);
   the view as you show the panel so the popup's page gets the keys, and give it
   back on close ([Who gets the keyboard](WRITING-A-SHELL.md#who-gets-the-keyboard)).
 - **Closing:** close the panel on `domicile-close` (the popup called
-  `window.close()`), on a press outside it, and on Escape. Escape reaches you
-  only while your page has focus, not while the popup's page does
-  ([The keyboard](SHELL-BROWSER-WINDOWS.md#the-keyboard)), so take it with
-  `keyboard.grab` while the view has focus.
+  `window.close()`), on a press outside it, and on Escape. The popup's page has the
+  key first, to close an open list or a dialog of its own. The view fires
+  `domicile-guest-keydown` with `key` `Escape` when the page did not use it, or
+  did not answer within a second.
 - **Files, pickers and menus:** the popup fires `domicile-file-chooser`,
   `domicile-picker` and `domicile-context-menu` like a browser window.
   Unclaimed, its file, date and color fields, downloads and right click do

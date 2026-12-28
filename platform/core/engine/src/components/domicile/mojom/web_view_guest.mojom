@@ -438,7 +438,8 @@ interface WebViewGuestClient {
   // if the page did not call preventDefault, so sites keep their own chords.
   //
   // No others, so ordinary typing, including passwords, is not copied into
-  // the shell's document.
+  // the shell's document. But for Escape in an extension's popup, which closes
+  // it: one the page did not handle, or answered nothing to for a second.
   //
   // `key` and `code` are KeyboardEvent values.
   UnhandledKeyDown(string key, string code, bool alt_key, bool ctrl_key,

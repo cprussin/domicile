@@ -1189,6 +1189,8 @@ source_set("favicon_candidates") {
 
 source_set("web_view_guest") {
   sources = [
+    "browser/escape_watch.cc",
+    "browser/escape_watch.h",
     "browser/page_element_picker.cc",
     "browser/page_element_picker.h",
 

@@ -48,6 +48,7 @@
 #include "components/domicile/browser/desk_faults.h"
 #include "components/domicile/browser/desk_lock.h"
 #include "components/domicile/browser/dragged_files.h"
+#include "components/domicile/browser/escape_watch.h"
 #include "components/domicile/browser/extension_tray_entry.h"
 #include "components/domicile/browser/favicon_bitmap.h"
 #include "components/domicile/browser/favicon_candidates.h"
@@ -3080,6 +3081,28 @@ content::KeyboardEventProcessingResult WebViewGuest::PreHandleKeyboardEvent(
   return content::KeyboardEventProcessingResult::NOT_HANDLED;
 }
 
+void WebViewGuest::WatchEscape(content::RenderWidgetHost& widget) {
+  content::RenderFrameHost* frame = guest_contents_->GetFocusedFrame();
+  // Unretained: this owns the watch.
+  escape_ = std::make_unique<EscapeWatch>(
+      widget,
+      /*list=*/frame != nullptr && frame->GetRenderWidgetHost() != &widget,
+      base::BindOnce(
+          [](WebViewGuest* guest) {
+            // A dialog the key opened holds the page until it is answered.
+            if (!guest->dialogs_.shown()) {
+              guest->EscapeUnhandled();
+            }
+          },
+          base::Unretained(this)));
+}
+
+void WebViewGuest::EscapeUnhandled() {
+  client_->UnhandledKeyDown("Escape", "Escape", /*alt_key=*/false,
+                            /*ctrl_key=*/false, /*shift_key=*/false,
+                            /*meta_key=*/false, /*repeat=*/false);
+}
+
 bool WebViewGuest::HandleKeyboardEvent(
     content::WebContents* source,
     const input::NativeWebKeyboardEvent& event) {
@@ -3100,7 +3123,9 @@ bool WebViewGuest::HandleKeyboardEvent(
   const ui::DomKey key(event.dom_key);
   const bool function = key >= ui::DomKey::F1 && key <= ui::DomKey::F24;
 
-  if (pressed && (chord || function)) {
+  if (pressed && !chord && extension_popup_ && key == ui::DomKey::ESCAPE) {
+    EscapeUnhandled();
+  } else if (pressed && (chord || function)) {
     client_->UnhandledKeyDown(
         ui::KeycodeConverter::DomKeyToKeyString(key),
         ui::KeycodeConverter::DomCodeToCodeString(
@@ -3131,6 +3156,13 @@ bool WebViewGuest::DomicileHoldKeyboardEvent(
     content::WebContents* source,
     content::RenderWidgetHost* widget,
     const input::NativeWebKeyboardEvent& event) {
+  // Here and not in PreHandleKeyboardEvent, which does not say who gets the
+  // key: an open list is a widget of its own.
+  if (extension_popup_ && ui::DomKey(event.dom_key) == ui::DomKey::ESCAPE &&
+      event.GetType() == blink::WebInputEvent::Type::kRawKeyDown &&
+      (event.GetModifiers() & blink::WebInputEvent::kIsAutoRepeat) == 0) {
+    WatchEscape(*widget);
+  }
   return app_page_ && app_page_->HoldsKeyboardEvent(widget, event);
 }
 

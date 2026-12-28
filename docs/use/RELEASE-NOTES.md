@@ -105,6 +105,7 @@ Press Meta+I and say what you want done, or hold it and talk. The assistant does
 - The night light keeps HDR highlights and wide colors on a monitor in HDR.
 - The pointer on a monitor in HDR is as bright as the white of a page, not as bright as the monitor goes.
 - A mail link says when no app on your computer opens mail, instead of doing nothing.
+- Escape in an extension's popup closes an open list first, then the popup.
 - When two pages ask to share your screen at once, each gets its picker in turn. The second used to be refused.
 - The screen share picker closes when its page reloads or goes to another address.
 - Sharing a monitor in a call that asks to leave out the computer's sound no longer sends people their own voices back.
