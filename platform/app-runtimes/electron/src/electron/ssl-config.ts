@@ -62,6 +62,9 @@ export const engineSSLConfigOf = ({
       `Domicile's engine has TLS 1.2 and 1.3, and none as old as ${maxVersion}`,
     );
   }
+  if (min === "tls1_3" && max === "tls1_2") {
+    throw new Error("minVersion must not be newer than maxVersion");
+  }
   if (!disabledCipherSuites.every(isCipherSuite)) {
     throw new TypeError(
       `disabledCipherSuites must be numbers from 0 to 65535: ${JSON.stringify(disabledCipherSuites)}`,

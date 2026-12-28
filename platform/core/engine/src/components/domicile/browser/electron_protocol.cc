@@ -1332,6 +1332,11 @@ Read Convert(electron_wire::RequestSetSslConfig line) {
       })) {
     return Refuse("\"disabled_cipher_suites\" must be numbers to 65535");
   }
+  // One alone always fits: the engine's own are the oldest and the newest.
+  if (line.min_version.has_value() && line.max_version.has_value() &&
+      *line.min_version > *line.max_version) {
+    return Refuse("\"min_version\" must not be newer than \"max_version\"");
+  }
   return line;
 }
 

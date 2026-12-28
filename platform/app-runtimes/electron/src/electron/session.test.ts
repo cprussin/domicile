@@ -488,6 +488,9 @@ describe(createSessions, () => {
       session.setSSLConfig({ minVersion: "tls1.4" as "tls1.3" }),
     ).toThrow("not a TLS version");
     expect(() =>
+      session.setSSLConfig({ maxVersion: "tls1.2", minVersion: "tls1.3" }),
+    ).toThrow("must not be newer");
+    expect(() =>
       session.setSSLConfig({ disabledCipherSuites: [0x1_00_00] }),
     ).toThrow("0 to 65535");
   });

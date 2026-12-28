@@ -4776,6 +4776,13 @@ TEST_F(ElectronAppTest, ASessionsTlsIsWhatTheAppSaidLast) {
   app_->Take(R"({"type":"set_ssl_config","session":"persist:cowork",)"
              R"("disabled_cipher_suites":[65536]})");
   EXPECT_THAT(sent_, ElementsAre(HasSubstr("must be numbers to 65535")));
+
+  sent_.clear();
+  app_->Take(R"({"type":"set_ssl_config","session":"persist:cowork",)"
+             R"("min_version":"tls1_3","max_version":"tls1_2",)"
+             R"("disabled_cipher_suites":[]})");
+  EXPECT_THAT(sent_, ElementsAre(HasSubstr("must not be newer than")));
+  EXPECT_FALSE(session->ssl_config()->min_version.has_value());
 }
 
 // An Electron app session's network, told its TLS.
