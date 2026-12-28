@@ -16,10 +16,10 @@ namespace {
 constexpr char kWebRTCIPHandlingPolicy[] = "webrtc.ip_handling_policy";
 
 // blink::kWebRTCIPHandlingDefault and
-// blink::kWebRTCIPHandlingDefaultPublicInterfaceOnly, whose target a
+// blink::kWebRTCIPHandlingDefaultPublicAndPrivateInterfaces, whose target a
 // component that only sets prefs has no reason to link.
 constexpr char kAnyInterface[] = "default";
-constexpr char kPublicInterfaceOnly[] = "default_public_interface_only";
+constexpr char kDefaultRouteOnly[] = "default_public_and_private_interfaces";
 
 }  // namespace
 
@@ -34,7 +34,7 @@ void ApplyProtections(PrefService& prefs,
   prefs.SetBoolean(universal_optout::prefs::kUniversalOptOutEnabled,
                    protections.global_privacy_control);
   prefs.SetString(kWebRTCIPHandlingPolicy, protections.hide_local_ip_address
-                                               ? kPublicInterfaceOnly
+                                               ? kDefaultRouteOnly
                                                : kAnyInterface);
   prefs.SetBoolean(kRemoveLinkTrackingPref,
                    protections.remove_tracking_from_links);

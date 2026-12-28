@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # A profile's protections reach its pages: the default profile asks sites not
-# to sell or share its data and blocks other sites' cookies, and a profile that
-# turns them off does neither.
+# to sell or share its data, blocks other sites' cookies and offers a call its
+# local address by a name; a profile that turns them off asks for nothing and
+# keeps the cookies.
 #
 #   nix develop .#full --command \
 #     ./platform/core/engine/scripts/guard-browser-protections.sh /build/chromium/src
@@ -26,9 +27,14 @@
 #   default: GPC true            navigator.globalPrivacyControl
 #   default: Sec-GPC: 1          on the page's request
 #   default: cookie blocked      the frame could not keep it
+#   default: address named       a call offers the local address, so two
+#                                devices on one network connect, as a .local
+#                                name and never as it is
 #   work: GPC false, no header   the same page, the profile's setting off
 #   work: cookie kept            the control: the frame can keep a cookie,
 #                                so default's block is the setting's
+#   work: an address offered     the control: where work offers none, the
+#                                machine has no network and none is judged
 #
 # `work` is the control, in the same run: the same pages in a profile with
 # every protection off must see none of them.
@@ -148,16 +154,19 @@ rm -f "$ENGINE_LOG"
   --domicile-broker-socket="$BROKER" >"$ENGINE_LOG" 2>&1 &
 STARTED+=($!)
 
-# 4. Wait for both frames to say what they kept.
+# 4. Wait for both frames to say what they kept, and both pages which address
+#    they offered.
 TRIES=$((FOR_SECONDS * 4))
 for _ in $(seq 1 "$TRIES"); do
-  [ "$(grep -c "GUARD cookie as=" "$ENGINE_LOG" 2>/dev/null)" -ge 2 ] && break
+  [ "$(grep -c "GUARD cookie as=" "$ENGINE_LOG" 2>/dev/null)" -ge 2 ] &&
+    [ "$(grep -c "GUARD address as=" "$ENGINE_LOG" 2>/dev/null)" -ge 2 ] && break
   sleep 0.25
 done
 
 # Whether the shell ran; then for default and for work: the page's GPC
 # (`none` for no report), how many requests for its page carried `Sec-GPC: 1`,
-# and whether its frame kept the cookie (`none` for no report).
+# whether its frame kept the cookie, and how WebRTC offered the local address
+# (`none` for no report, `unsaid` for the address).
 READ="$(awk '
   /GUARD shell-loaded/ { shell = 1 }
   match($0, /GUARD gpc as=[a-z0-9-]+ value=[a-z]+/) {
@@ -172,18 +181,24 @@ READ="$(awk '
     split(substr($0, RSTART + 13, RLENGTH - 13), f, /[ =]/)
     cookie[f[2]] = f[4]
   }
+  match($0, /GUARD address as=[a-z0-9-]+ local=[a-z]+/) {
+    split(substr($0, RSTART + 14, RLENGTH - 14), f, /[ =]/)
+    address[f[2]] = f[4]
+  }
   END {
-    printf "%d %s %d %s %s %d %s\n", shell,
+    printf "%d %s %d %s %s %s %d %s %s\n", shell,
       ("default" in gpc ? gpc["default"] : "none"), header["default"],
       ("default" in cookie ? cookie["default"] : "none"),
+      ("default" in address ? address["default"] : "unsaid"),
       ("work" in gpc ? gpc["work"] : "none"), header["work"],
-      ("work" in cookie ? cookie["work"] : "none")
+      ("work" in cookie ? cookie["work"] : "none"),
+      ("work" in address ? address["work"] : "unsaid")
   }' "$ENGINE_LOG" "$HTTP_LOG" 2>/dev/null)"
 
 MEASURED="$READ"
 echo
 echo "measured: $MEASURED"
-echo "  (shell default-gpc default-sec-gpc default-cookie work-gpc work-sec-gpc work-cookie)"
+echo "  (shell default-gpc default-sec-gpc default-cookie default-address work-gpc work-sec-gpc work-cookie work-address)"
 
 # A window asked for before the engine knew its profile opens in the default
 # one (ContextFor), so work would measure default's protections. The shell
@@ -201,16 +216,23 @@ in the default profile and measured that one's protections: the shell did not \
 wait for browserprofileschanged"
 fi
 [ -n "$FAILURE" ] || case "$MEASURED" in
-"1 true 1 blocked false 0 kept")
+"1 true 1 blocked named false 0 kept named" | "1 true 1 blocked named false 0 kept raw")
   PASSED="a profile's protections reached its pages: the default profile \
-asked sites not to sell or share its data, on the page and on the wire, and \
-blocked another site's cookie; work, with them off, did neither"
+asked sites not to sell or share its data, on the page and on the wire, \
+blocked another site's cookie, and offered a call its local address by a \
+name; work, with them off, asked for nothing and kept the cookie"
+  ;;
+"1 true 1 blocked unoffered false 0 kept unoffered")
+  PASSED="the default profile asked sites not to sell or share its data, on \
+the page and on the wire, and blocked another site's cookie; work, with them \
+off, did neither. NOT CHECKED: this machine has no network for a call to \
+offer an address on"
   ;;
 "0 "*)
   FAILURE="the shell page never ran, so nothing here was set up: the module \
 did not load, or it threw, and the engine log has its console"
   ;;
-"1 none "* | *" none")
+*" none "*)
   FAILURE="a page or its frame never reported: openBrowserWindow opened no \
 window in a profile, or the list never reached the shell (no \
 \`GUARD profiles-known\`), or the frame from localhost never loaded"
@@ -233,18 +255,34 @@ block_third_party_cookies on, the frame from localhost kept its cookie, so \
 kCookieControlsMode did not reach that profile's cookie settings, or it was \
 set on another profile (ProtectOne)"
   ;;
-"1 true 1 blocked true "* | "1 true 1 blocked false "[1-9]*)
+"1 true 1 blocked raw "*)
+  FAILURE="THE DEFAULT PROFILE'S PAGE READ THE DEVICE'S ADDRESS ON ITS OWN \
+NETWORK: with hide_local_ip_address on, a call offered it as it is. The \
+policy that hides it takes its .local names from \
+EmptyNetworkManager::GetMdnsResponder (patch 0485)"
+  ;;
+"1 true 1 blocked unoffered "*)
+  FAILURE="THE DEFAULT PROFILE'S CALLS CAN'T CONNECT ON THE LOCAL NETWORK: \
+with hide_local_ip_address on, a call offered no address there where work \
+offered one, so webrtc.ip_handling_policy leaves it out \
+(default_public_interface_only)"
+  ;;
+"1 true 1 blocked named true "* | "1 true 1 blocked named false "[1-9]*)
   FAILURE="work, with global_privacy_control off, still asked for privacy: \
 GPC is on for a reason that is not the profile's setting: its pages took \
 another profile's renderer preferences (PrefsTabHelper in AttachTabHelpers), \
 a feature forces it, or the pref was applied to every profile. The claim \
 then proves only that it is on"
   ;;
-"1 true 1 blocked false 0 blocked")
+"1 true 1 blocked named false 0 blocked "*)
   FAILURE="work, with block_third_party_cookies off, blocked the frame's \
 cookie too, so something other than the setting blocks it (Chromium's own \
 default, or the cookie never set over http://localhost), and the claim \
 proves nothing"
+  ;;
+*" unsaid"*)
+  FAILURE="a page never said which address its call offered: the call \
+threw (the engine log has its console), or its timer never ran"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED) -- \

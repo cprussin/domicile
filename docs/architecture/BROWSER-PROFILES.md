@@ -48,8 +48,8 @@ every page and keep one state (one Bitwarden login).
 - **`protections`**: what the profile keeps from sites, each on unless set
   `false`: `block_third_party_cookies` (the profile's cookie controls mode),
   `global_privacy_control` (`Sec-GPC` and `navigator.globalPrivacyControl`)
-  `hide_local_ip_address` (WebRTC's `default_public_interface_only`
-  policy), `remove_tracking_from_links` (`LinkTrackingThrottle`, see
+  `hide_local_ip_address` (WebRTC's `default_public_and_private_interfaces`
+  policy, whose one local address is always a `.local` name), `remove_tracking_from_links` (`LinkTrackingThrottle`, see
   [Links](AD-BLOCKING.md#links)) and `hide_device_details` (canvas, audio and
   processor count farbled, see [Device details](AD-BLOCKING.md#device-details))
   and `hide_cookie_banners` (the cookie banner lists, see

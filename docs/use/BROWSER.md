@@ -272,7 +272,7 @@ Every profile keeps these from the sites you visit, unless you turn one off:
   Control, which some places' laws make sites honor.
 - **Hide your local network address.** Video calls and other sites see the
   address your network shows the internet, not the one on your home or office
-  network.
+  network. Calls between two devices on that network still connect directly.
 
 Ads are blocked with the lists uBlock Origin uses by default: EasyList,
 EasyPrivacy, Peter Lowe's list, and uBlock Origin's own filters, Privacy,

@@ -8,6 +8,10 @@ cookie and reads it back, so it logs whether a site embedded in another may
 keep one. They log to the console, which the engine writes to its log:
 
   GUARD gpc as=ID value=true|false            navigator.globalPrivacyControl
+  GUARD address as=ID local=named|raw|unoffered
+                                              whether a call offers the device's
+                                              address on its own network as a
+                                              .local name, as it is, or not
   GUARD cookie as=ID third-party=kept|blocked the frame's cookie read back
 
 This server logs the header the page was asked for with, to its stdout:
@@ -38,6 +42,19 @@ PAGE = """<!doctype html>
     <script>
       const as = new URLSearchParams(location.search).get("as");
       console.log(`GUARD gpc as=${as} value=${navigator.globalPrivacyControl === true}`);
+      const call = new RTCPeerConnection();
+      // Gathering may never say it ended without another side, so a call with
+      // nothing to offer is one that offered nothing for ten seconds.
+      const offers = new Promise((resolve) => {
+        setTimeout(resolve, 10_000, "unoffered");
+        call.onicecandidate = ({ candidate }) => {
+          if (candidate?.type !== "host") return;
+          resolve(candidate.address.endsWith(".local") ? "named" : "raw");
+        };
+      });
+      void offers.then((local) => console.log(`GUARD address as=${as} local=${local}`));
+      call.createDataChannel("any");
+      void call.setLocalDescription();
       const frame = document.createElement("iframe");
       frame.src = `http://localhost:${location.port}/frame?as=${as}`;
       document.body.append(frame);
