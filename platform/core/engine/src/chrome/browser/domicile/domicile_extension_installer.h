@@ -59,11 +59,15 @@ void InstallExtensionsInto(base::WeakPtr<Profile> shell,
 // the profile goes meanwhile, runs `reconciled` with the ids `wanted` newly
 // lists of extensions the user had installed. The diffs are
 // `ReconcileExtensions` and `ReconcileSettings`, which have the tests.
+//
+// Posts `installed` once each directory has loaded, or would not. Never run
+// for a profile destroyed first.
 void ReconcileConfigExtensions(
     base::WeakPtr<Profile> profile,
     ExtensionList wanted,
     base::OnceCallback<void(const std::vector<std::string>& listed)>
-        reconciled);
+        reconciled,
+    base::OnceClosure installed);
 
 // Loads the unpacked extension in `directory` into `profile` for the Settings
 // app. The config did not add it, so reconciling leaves it, and it stays until

@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/barrier_closure.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
@@ -21,6 +22,7 @@
 #include "base/one_shot_event.h"
 #include "base/strings/strcat.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/task/bind_post_task.h"
 #include "base/task/thread_pool.h"
 #include "base/values.h"
 #include "chrome/browser/domicile/domicile_browser_profiles.h"
@@ -145,6 +147,7 @@ std::pair<ExtensionList, std::map<std::string, std::string>> ResolvedWithIds(
 }
 
 void OnUnpackedLoaded(base::WeakPtr<Profile> profile,
+                      const base::RepeatingClosure& ended,
                       const extensions::Extension* extension,
                       const base::FilePath& directory,
                       const std::u16string& error) {
@@ -159,17 +162,17 @@ void OnUnpackedLoaded(base::WeakPtr<Profile> profile,
                  << " as an unpacked extension, and it did not load: "
                  << base::UTF16ToUTF8(error);
     }
-    return;
-  }
-  if (profile) {
+  } else if (profile) {
     Remember(*profile->GetPrefs(), extension->id());
   }
+  ended.Run();
 }
 
 void Reconcile(
     base::WeakPtr<Profile> profile,
     const ExtensionList& wanted,
-    base::OnceCallback<void(const std::vector<std::string>&)> reconciled) {
+    base::OnceCallback<void(const std::vector<std::string>&)> reconciled,
+    base::OnceClosure installed_all) {
   if (!profile) {
     return;
   }
@@ -246,6 +249,9 @@ void Reconcile(
   if (!changes.load_unpacked.empty()) {
     AllowUnpacked(pref_service);
   }
+  const base::RepeatingClosure ended = base::BarrierClosure(
+      changes.load_unpacked.size(),
+      base::BindPostTaskToCurrentDefault(std::move(installed_all)));
   for (const std::string& directory : changes.load_unpacked) {
     scoped_refptr<extensions::UnpackedInstaller> installer =
         extensions::UnpackedInstaller::Create(profile.get());
@@ -253,7 +259,7 @@ void Reconcile(
     // failures.
     installer->set_be_noisy_on_failure(false);
     installer->set_completion_callback(
-        base::BindOnce(&OnUnpackedLoaded, profile));
+        base::BindOnce(&OnUnpackedLoaded, profile, ended));
     installer->Load(base::FilePath(directory));
   }
 
@@ -279,7 +285,8 @@ void HandToBrowserProfiles(
 void ReconcileConfigExtensions(
     base::WeakPtr<Profile> profile,
     ExtensionList wanted,
-    base::OnceCallback<void(const std::vector<std::string>&)> reconciled) {
+    base::OnceCallback<void(const std::vector<std::string>&)> reconciled,
+    base::OnceClosure installed) {
   if (!profile) {
     return;
   }
@@ -287,7 +294,7 @@ void ReconcileConfigExtensions(
       ->ready()
       .Post(FROM_HERE,
             base::BindOnce(&Reconcile, profile, std::move(wanted),
-                           std::move(reconciled)));
+                           std::move(reconciled), std::move(installed)));
 }
 
 void LoadUnpackedInto(

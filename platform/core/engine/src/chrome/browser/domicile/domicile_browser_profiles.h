@@ -121,10 +121,12 @@ class BrowserProfileRegistry final
                                             const std::string& site,
                                             const std::string& profile);
 
-  // Runs `ready` once profile `id` has loaded, so ContextOf makes its
-  // context without blocking: at once for the default profile, one already
-  // loaded, or one the desk does not have; otherwise when its load ends,
-  // whether or not it loaded. Starts the load if it has not started.
+  // Runs `ready` once profile `id` has loaded with the config's unpacked
+  // extensions, so ContextOf makes its context without blocking and its first
+  // page runs them: at once for the default profile, one already loaded, or
+  // one the desk does not have; otherwise when its load ends, whether or not
+  // it loaded. Starts the load if it has not started. An extension from the
+  // Web Store is not waited for: it takes a download.
   void WhenLoaded(Profile& shell, const std::string& id,
                   base::OnceClosure ready);
 
@@ -238,9 +240,14 @@ class BrowserProfileRegistry final
   // Starts loading profile `id`'s `domicile-<id>`, without blocking.
   void StartLoading(const std::string& id);
   void OnLoaded(const std::string& id, Profile* profile);
+  // Runs what WhenLoaded kept for profile `id`.
+  void RunWaiting(const std::string& id);
   // Holds and watches `profile` as profile `id`'s, and installs its
-  // extensions.
-  void Adopt(const std::string& id, Profile& profile);
+  // extensions. Runs `installed` as ReconcileConfigExtensions does, or at once
+  // when the config's extensions are not known yet.
+  void Adopt(const std::string& id,
+             Profile& profile,
+             base::OnceClosure installed);
 
   // Installs into every loaded profile, the shell's included, the config's
   // extensions, once they are known, and switches them.
@@ -250,7 +257,9 @@ class BrowserProfileRegistry final
   void Protect();
   void ProtectOne(Profile& profile, const BrowserProfile& config);
   void InstallExtensions();
-  void InstallExtensionsOf(Profile& profile, const BrowserProfile& as);
+  void InstallExtensionsOf(Profile& profile,
+                           const BrowserProfile& as,
+                           base::OnceClosure installed);
 
   // Installs into each profile whose extensions are ready every extension
   // the user installed in another (UserExtensionsMissing): from the Web

@@ -108,6 +108,7 @@ TOGETHER=(
   guard-extension-tab-partition
   guard-extension-create-tab
   guard-extension-calls
+  guard-extension-first-page
   guard-extension-permissions
   guard-webview-routed-link
   guard-webview-save-picker
