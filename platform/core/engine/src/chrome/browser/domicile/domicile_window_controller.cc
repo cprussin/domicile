@@ -18,6 +18,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/values.h"
+#include "chrome/browser/domicile/domicile_browser_windows.h"
 #include "chrome/browser/extensions/api/tabs/tabs_api.h"
 #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
 #include "chrome/browser/extensions/extension_tab_util.h"
@@ -36,6 +37,7 @@
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "extensions/browser/event_router.h"
@@ -49,6 +51,7 @@
 #include "extensions/common/mojom/context_type.mojom.h"
 #include "ui/base/mojom/window_show_state.mojom.h"
 #include "ui/gfx/geometry/rect.h"
+#include "ui/gfx/geometry/size.h"
 #include "ui/gfx/image/image.h"
 #include "url/gurl.h"
 #include "url/origin.h"
@@ -111,6 +114,17 @@ content::WebContents* TabAtDispatch(content::BrowserContext* context,
     }
   }
   return nullptr;
+}
+
+// The size `page`, the shell's or a tab, is drawn at. Empty for none and for a
+// tab the shell does not draw, which has no size of its own.
+gfx::Size SizeOf(content::WebContents* page) {
+  if (page == nullptr || (page != DeskShellContents() &&
+                          page->GetOuterWebContents() == nullptr)) {
+    return gfx::Size();
+  }
+  content::RenderWidgetHostView* view = page->GetRenderWidgetHostView();
+  return view == nullptr ? gfx::Size() : view->GetViewBounds().size();
 }
 
 // Sets a windows event's filter as WindowsEventRouter's WillDispatchWindowEvent
@@ -1041,8 +1055,7 @@ base::DictValue DomicileWindowController::CreateWindowValueForExtension(
     const extensions::Extension* extension,
     PopulateTabBehavior populate_tab_behavior,
     extensions::mojom::ContextType context) const {
-  // Like BrowserExtensionWindowController, minus the size, which only the
-  // shell knows. The schema makes it optional.
+  // Like BrowserExtensionWindowController.
   base::DictValue window;
   window.Set(extension_misc::kId, GetWindowId());
   window.Set("type", GetWindowTypeText());
@@ -1058,6 +1071,14 @@ base::DictValue DomicileWindowController::CreateWindowValueForExtension(
   if (!IsPopup()) {
     window.Set("left", 0);
     window.Set("top", 0);
+  }
+  // The whole desk's, for a normal window, or the popup's page's. Left out
+  // until it is drawn: the schema makes it optional.
+  if (const gfx::Size size =
+          SizeOf(IsPopup() ? GetActiveTab() : DeskShellContents());
+      !size.IsEmpty()) {
+    window.Set("width", size.width());
+    window.Set("height", size.height());
   }
   window.Set("incognito", profile()->IsOffTheRecord());
   window.Set("alwaysOnTop", false);

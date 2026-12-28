@@ -588,7 +588,8 @@ and closes it with `windows.remove`. A popup window is a second
 | `windows.update(id, {focused: true})` | `domicile-focus-request` on its element |
 
 The desk window reports `left: 0, top: 0`. Bitwarden positions its popup
-relative to the source window and passes `NaN` without them.
+relative to the source window and passes `NaN` without them. Its `width` and
+`height` are the desk's, and a popup window's are its page's, once drawn.
 
 ### Moving tabs between windows
 

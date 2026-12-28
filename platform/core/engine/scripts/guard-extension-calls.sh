@@ -36,6 +36,8 @@ SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
 # <claim>|<the answer it must have>|<what to blame when it has another>
 CLAIMS=(
   "devtools-tab-id|the page's|WebViewDevToolsDelegate::OnLoadCompleted sends the front end its tab's id"
+  "window-size|1280x800|DomicileWindowController::CreateWindowValueForExtension sizes a normal window as the desk"
+  "popup-size|320x200|DomicileWindowController::CreateWindowValueForExtension sizes a popup as its page"
 )
 
 CHROMIUM="${1:-}"

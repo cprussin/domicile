@@ -5,7 +5,7 @@
 // extension global `chrome`.
 // A block, so its names stay its own rather than the page's globals.
 {
-  const { runtime, tabs } = globalThis.chrome;
+  const { runtime, tabs, windows } = globalThis.chrome;
 
   // How long a call may take before it counts as unanswered.
   const PATIENCE_MS = 10_000;
@@ -29,6 +29,23 @@
     }
   };
 
+  // Asks `read` again until `wanted` likes its answer, which is then the last.
+  const until = async (read, wanted) => {
+    let answer = await read();
+    for (const end = Date.now() + PATIENCE_MS / 2; Date.now() < end; ) {
+      if (wanted(answer)) {
+        break;
+      }
+      await new Promise((resolve) => {
+        setTimeout(resolve, 100);
+      });
+      answer = await read();
+    }
+    return answer;
+  };
+
+  const sizeOf = ({ width, height }) => `${width}x${height}`;
+
   // The tab DevTools' page says it inspects. The shell opens DevTools.
   const inspecting = new Promise((resolve) => {
     runtime.onMessage.addListener((message) => {
@@ -40,6 +57,24 @@
     await claim("devtools-tab-id", async () => {
       const id = await inspecting;
       return id === String(page.id) ? "the page's" : id;
+    });
+    await claim("window-size", async () =>
+      sizeOf(await windows.get(page.windowId)),
+    );
+    // The shell draws every window at one size, whatever is asked.
+    await claim("popup-size", async () => {
+      const { id } = await windows.create({
+        height: 300,
+        type: "popup",
+        url: page.url,
+        width: 400,
+      });
+      const drawn = await until(
+        () => windows.get(id),
+        ({ width }) => width !== undefined,
+      );
+      await windows.remove(id);
+      return sizeOf(drawn);
     });
     say("done");
   };
