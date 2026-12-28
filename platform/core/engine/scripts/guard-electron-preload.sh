@@ -473,6 +473,23 @@ left = {"frame": first.get("frame"), "origin": first.get("origin"),
         "url": page}
 print("leaving: %s, %s" % (left, last_words), flush=True)
 
+SHAPE = {
+    "argv": True, "awaited": "awaited",
+    "awaitedUndefined": True,
+    "blob": True, "crash": "kept", "element": True,
+    "electron": "45.2.1", "executed": "2 undefined undefined",
+    "kinds": True, "modules": True,
+    "pathless": True, "ran": "objectundefined",
+    "mainFrame": True, "resources": "/opt/guard/resources",
+    "routingId": True, "token": True,
+    "top": True, "webUtils": "function", "zoom": 1, "zoomRead": True, "zooms": True,
+    "heard": ["loaded", "document-start", "document-end"],
+    "styled": True, "unstyled": True, "uncarried": "refused"}
+shape = (shaped or {}).get("args", [{}])[0]
+print("misshaped: %s" % {
+    key: (shape.get(key), SHAPE.get(key)) for key in {**SHAPE, **shape}
+    if shape.get(key) != SHAPE.get(key)}, flush=True)
+
 print("measured: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     said is not None,
@@ -490,18 +507,7 @@ print("measured: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d" % (
     posted is not None and posted.get("message") == "a port" and
     from_theirs is not None and from_theirs.get("data") == through(50, []),
     control is not None,
-    shaped is not None and shaped.get("args") == [{
-        "argv": True, "awaited": "awaited",
-        "awaitedUndefined": {"$domicileValue": ["undefined"]},
-        "blob": True, "crash": "kept", "element": True,
-        "electron": "45.2.1", "executed": "2 undefined undefined",
-        "kinds": True, "modules": True,
-        "pathless": True, "ran": "objectundefined",
-        "mainFrame": True, "resources": "/opt/guard/resources",
-        "routingId": True, "token": True,
-        "top": True, "webUtils": "function", "zoom": 1, "zoomRead": True, "zooms": True,
-        "heard": ["loaded", "document-start", "document-end"],
-        "styled": True, "unstyled": True, "uncarried": "refused"}],
+    shaped is not None and shape == SHAPE,
     bytes_sent is not None and
     bytes_sent.get("args") == [{"$domicileBytes": "AQL/"}] and
     bytes_back is not None and bytes_back.get("args") == ["1,2,255"],

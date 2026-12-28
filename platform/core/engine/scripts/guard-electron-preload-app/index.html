@@ -40,9 +40,10 @@
           ...window.guard.shaped,
           // executeJavaScript waits for a promise the script gives.
           awaited: await window.guard.run("Promise.resolve('awaited')"),
-          awaitedUndefined: await window.guard.run(
-            "Promise.resolve(undefined)",
-          ),
+          // Told apart here: an object's undefined is left out of a message.
+          awaitedUndefined:
+            (await window.guard.run("Promise.resolve(undefined)")) ===
+            undefined,
           // A Blob arrives as this world's own.
           blob: blob instanceof Blob && (await blob.text()) === "crossed",
           // An element as this world's own for the same one.
