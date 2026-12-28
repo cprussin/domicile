@@ -612,6 +612,8 @@ keyboard focus to and from them:
 - **Give it back:** blur the focused element in the browser window when the
   user switches away. While a guest page has focus, it gets every key, and other
   windows get none.
+- **Keep the frame:** `focus()` on the `<webview>` gives the keyboard back to
+  the frame of the page that had it, such as an editor's.
 - **Keep the caret:** do not focus the page if the window already has focus.
   The click that activated the window may have been in the address bar.
 
