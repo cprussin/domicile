@@ -90,7 +90,9 @@ export const Volume = ({
                 ask(server.setMuted(output.id, !output.muted));
               }
             }}
-            onWheel={turn}
+            onWheel={(event) => {
+              turn(event);
+            }}
             type="button"
           >
             <Speaker output={output} />

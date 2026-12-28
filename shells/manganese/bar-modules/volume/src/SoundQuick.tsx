@@ -9,7 +9,7 @@ import { isAbsent } from "@domicile-desktop/sdk-react/watch-presence";
 import type { Audio } from "@domicile-desktop/system-audio/audio";
 import type { SoundControls } from "@domicile-desktop/system-audio/react";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/ssr/CaretRight";
-import type { MouseEvent } from "react";
+import type { MouseEvent, WheelEvent } from "react";
 
 import { cva } from "../styled-system/css";
 import { ask } from "./ask";
@@ -78,7 +78,9 @@ export const useSoundGestures = (
         ask(server.setMuted(output.id, !output.muted));
       }
     },
-    onWheel: turn,
+    onWheel: (event: WheelEvent) => {
+      turn(event);
+    },
   };
 };
 

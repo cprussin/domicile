@@ -5,7 +5,14 @@ import { useWheelSteps } from "./use-wheel-steps";
 
 const Wheel = ({ onStep }: { onStep: (direction: -1 | 1) => void }) => {
   const turn = useWheelSteps(onStep);
-  return <button onWheel={turn} type="button" />;
+  return (
+    <button
+      onWheel={(event) => {
+        turn(event);
+      }}
+      type="button"
+    />
+  );
 };
 
 /** The steps that `deltas` make, scrolled in order. */
