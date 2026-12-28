@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { Ok } from "@cprussin/option-result";
 import type { Reading } from "@domicile-desktop/sdk/desktop/dbus-properties";
 import { Bus } from "@domicile-desktop/sdk/system";
-import { fakeBus, propertiesChanged, reports } from "./fake-bus";
+import { fakeBus, propertiesChanged, reports } from "./fake-bus.fixture";
 import { followBus } from "./follow";
 
 describe("followBus", () => {

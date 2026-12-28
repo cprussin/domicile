@@ -5,7 +5,7 @@ import type { DbusBody, Ran, SystemError } from "@domicile-desktop/sdk/system";
 import { Bus, SystemErrorKind } from "@domicile-desktop/sdk/system";
 import { onlyRecorded } from "@domicile-desktop/test-support/lock-screen-readouts";
 
-import type { Replies } from "./fake-bus";
+import type { Replies } from "./fake-bus.fixture";
 import {
   byKey,
   DONE,
@@ -13,7 +13,7 @@ import {
   propertiesChanged,
   reports,
   SERVICE_UNKNOWN,
-} from "./fake-bus";
+} from "./fake-bus.fixture";
 import {
   connectIwdWifi,
   disconnectIwdWifi,

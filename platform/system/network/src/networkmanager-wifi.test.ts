@@ -4,7 +4,7 @@ import { Err, None, Ok, Some } from "@cprussin/option-result";
 import type { DbusBody, SystemError } from "@domicile-desktop/sdk/system";
 import { Bus, SystemErrorKind } from "@domicile-desktop/sdk/system";
 
-import type { Replies } from "./fake-bus";
+import type { Replies } from "./fake-bus.fixture";
 import {
   byKey,
   DONE,
@@ -12,7 +12,7 @@ import {
   propertiesChanged,
   reports,
   SERVICE_UNKNOWN,
-} from "./fake-bus";
+} from "./fake-bus.fixture";
 import {
   connectNetworkManagerWifi,
   disconnectNetworkManagerWifi,

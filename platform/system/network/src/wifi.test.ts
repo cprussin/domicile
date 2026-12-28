@@ -3,7 +3,7 @@ import type { Option } from "@cprussin/option-result";
 import { Err, None, Ok } from "@cprussin/option-result";
 import type { DbusBody, DbusCall } from "@domicile-desktop/sdk/system";
 
-import { DONE, fakeBus, reports, SERVICE_UNKNOWN } from "./fake-bus";
+import { DONE, fakeBus, reports, SERVICE_UNKNOWN } from "./fake-bus.fixture";
 import {
   connectWifi,
   disconnectWifi,

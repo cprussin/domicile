@@ -3,7 +3,7 @@ import { Err, Ok } from "@cprussin/option-result";
 import type { DbusCall } from "@domicile-desktop/sdk/system";
 import { Bus } from "@domicile-desktop/sdk/system";
 
-import { fakeBus, reports, SERVICE_UNKNOWN } from "./fake-bus";
+import { fakeBus, reports, SERVICE_UNKNOWN } from "./fake-bus.fixture";
 import { watchNetwork } from "./network";
 
 const NETWORK_MANAGER = "org.freedesktop.NetworkManager";

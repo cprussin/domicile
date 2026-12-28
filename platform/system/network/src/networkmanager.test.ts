@@ -4,14 +4,14 @@ import { Err, Ok } from "@cprussin/option-result";
 import type { DbusBody, SystemError } from "@domicile-desktop/sdk/system";
 import { Bus } from "@domicile-desktop/sdk/system";
 
-import type { Objects } from "./fake-bus";
+import type { Objects } from "./fake-bus.fixture";
 import {
   byPath,
   fakeBus,
   propertiesChanged,
   reports,
   SERVICE_UNKNOWN,
-} from "./fake-bus";
+} from "./fake-bus.fixture";
 import { Connectivity, Link } from "./network-state";
 import { watchNetworkManager } from "./networkmanager";
 
