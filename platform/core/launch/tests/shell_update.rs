@@ -351,6 +351,31 @@ To see what changed: domicile update-shell harbor-shell
 }
 
 #[test]
+fn a_shell_named_at_a_version_is_tried_at_the_newer_one() {
+    assert_eq!(
+        listing(
+            Paint::PLAIN,
+            &[listed("@me/oak@1.0.0", "1.0.0", Some("1.1.0"), None)]
+        ),
+        "@me/oak@1.0.0  1.0.0 → 1.1.0\n\nTo try it: domicile try-shell @me/oak@1.1.0\n"
+    );
+}
+
+#[test]
+fn a_newer_version_that_ran_already_is_not_offered() {
+    assert_eq!(
+        listing(
+            Paint::PLAIN,
+            &[
+                listed("oak@1.0.0", "1.0.0", Some("1.1.0"), None),
+                listed("oak@1.1.0", "1.1.0", None, None)
+            ]
+        ),
+        "oak@1.0.0  1.0.0 → 1.1.0\noak@1.1.0  1.1.0   Up to date\n"
+    );
+}
+
+#[test]
 fn a_list_with_no_updates_offers_none() {
     assert_eq!(
         listing(Paint::PLAIN, &[listed("oak", "1.0.0", None, None)]),

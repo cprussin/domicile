@@ -281,20 +281,45 @@ pub fn listing(paint: Paint, shells: &[Listed]) -> String {
             )
         })
         .collect();
-    let first = shells.iter().find(|shell| shell.to.is_some());
+    // One that ran at the newer version already has a row of its own.
+    let ran = |shell: &Listed| {
+        newer_by_version(shell).is_some_and(|newer| shells.iter().any(|other| other.spec == newer))
+    };
+    let first = shells
+        .iter()
+        .find(|shell| shell.to.is_some() && !ran(shell));
     match (shells, first) {
         ([], _) => "No shell to update. Shells from npm and GitHub are listed here once \
                     you've used them.\n"
             .to_string(),
         (_, None) => rows,
-        (_, Some(shell)) => format!(
-            "{rows}\nTo see what changed: {}\n",
-            paint.style(
-                Style::Command,
-                &format!("domicile update-shell {}", shell.spec)
-            )
+        (_, Some(shell)) => {
+            let (why, command) = how_to_update(shell);
+            format!("{rows}\n{why}: {}\n", paint.style(Style::Command, &command))
+        }
+    }
+}
+
+/// What to run for `shell`'s update, and why.
+fn how_to_update(shell: &Listed) -> (&'static str, String) {
+    match newer_by_version(shell) {
+        Some(newer) => ("To try it", format!("domicile try-shell {newer}")),
+        None => (
+            "To see what changed",
+            format!("domicile update-shell {}", shell.spec),
         ),
     }
+}
+
+/// What a shell that runs by its version, as from the gallery, is called at
+/// the version it can update to. It stays at its own until the user names
+/// another.
+fn newer_by_version(shell: &Listed) -> Option<String> {
+    let name = shell
+        .spec
+        .strip_suffix(&shell.from)
+        .and_then(|named| named.strip_suffix('@'))?;
+    Some(format!("{name}@{}", shell.to.as_ref()?))
 }
 
 /// A listed shell's version, and what there is to update to.

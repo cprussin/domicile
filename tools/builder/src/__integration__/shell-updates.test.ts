@@ -276,6 +276,45 @@ describe("updating a shell", () => {
   }, 60_000);
 });
 
+describe("a shell that ran by its version", () => {
+  beforeEach(async () => {
+    await publish("1.0.0");
+    await run(["--package", "oak@1.0.0"]);
+    await publish("1.1.0");
+  });
+
+  it("is listed with the newer version", async () => {
+    expect(await run(["--updates"])).toContainEqual(
+      expect.objectContaining({
+        from: "1.0.0",
+        spec: "oak@1.0.0",
+        to: "1.1.0",
+      }),
+    );
+  });
+
+  it("is never listed with an older one", async () => {
+    await publish("2.0.0-beta.1");
+    await run(["--package", "oak@2.0.0-beta.1"]);
+    const beta = (await run(["--updates"])).find(
+      ({ spec }) => spec === "oak@2.0.0-beta.1",
+    );
+    expect(beta).toMatchObject({ from: "2.0.0-beta.1" });
+    expect(beta).not.toHaveProperty("to");
+  });
+
+  it.each([
+    ["oak", "oak@<version>"],
+    ["oak@1.0.0", "oak@<version>"],
+    ["oak@1.1.0", "oak@1.1.0"],
+  ])("says how to move to another when %s is updated", async (shell, other) => {
+    expect((await update(shell)).at(-1)).toMatchObject({
+      step: "failed",
+      why: expect.stringContaining(`domicile try-shell ${other}`),
+    });
+  });
+});
+
 describe("listing updates", () => {
   it("is each shell that ran, with the version it can update to", async () => {
     await registry.publish({

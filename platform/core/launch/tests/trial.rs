@@ -140,6 +140,18 @@ fn trying_another_shell_during_a_trial_still_goes_back_to_the_first() {
 }
 
 #[test]
+fn another_version_of_the_same_shell_is_told_apart_by_it() {
+    let desk = Desk::new();
+    desk.try_shell("harbor-shell@1.0.0");
+    desk.keep().expect("a trial is on");
+    desk.try_shell("harbor-shell@1.1.0");
+    assert_eq!(
+        desk.state(),
+        trial(TrialState::Trying, "Harbor 1.1.0", Some("Harbor 1.0.0"))
+    );
+}
+
+#[test]
 fn a_shell_that_fails_to_start_is_no_trial() {
     let desk = Desk::new();
     let tried = desk

@@ -14,7 +14,7 @@ export const ageSettings = (
   spec: string,
   wait: number | undefined,
 ): string | undefined => {
-  const named = AT_A_VERSION.exec(spec)?.[1];
+  const named = packageAtVersion(spec);
   return wait === undefined
     ? undefined
     : [
@@ -25,8 +25,13 @@ export const ageSettings = (
       ].join("\n");
 };
 
+/** The package that `spec` asks for at one version, or `undefined`. */
+export const packageAtVersion = (spec: string): string | undefined =>
+  AT_A_VERSION.exec(spec)?.[1];
+
 /** Whether `spec` asks for a package at one version. */
-export const namesVersion = (spec: string): boolean => AT_A_VERSION.test(spec);
+export const namesVersion = (spec: string): boolean =>
+  packageAtVersion(spec) !== undefined;
 
 /** Whether `failure` is bun finding only versions that are too new. */
 export const isTooNew = (failure: unknown): boolean =>

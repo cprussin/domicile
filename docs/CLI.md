@@ -134,6 +134,8 @@ Switch to 2.4.0? [y/N, d shows the changes]
 - With no shell, it lists each one you have used and the version it can update
   to.
 - `my-shell@2.5.0` switches to that version, older ones included.
+- One that runs by its version, as from the gallery, stays at it. To move to
+  another, try that one: `domicile try-shell my-shell@2.5.0`.
 - `d` opens every changed line in `less`, or prints them without it.
 - An update from another project than the last, or one that nobody can tell who
   published any more, may be from someone who took over the author's account.

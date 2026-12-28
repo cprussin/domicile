@@ -253,14 +253,25 @@ impl Trials {
     /// What the desktop is on, while it serves `served`.
     pub fn state(&self, served: &Shell) -> ShellTrial {
         let now = self.now();
-        let (state, back_to) = match (&now.trying, now.own) {
-            (Some(trying), _) => (TrialState::Trying, Some(shown(&trying.before.package))),
-            (None, Own::Kept) => (TrialState::Kept, Some(shown_spec(&self.configured))),
-            (None, Own::Configured) => (TrialState::Configured, None),
+        let shell = shown(&served.package);
+        let (state, shell, back_to) = match (&now.trying, now.own) {
+            (Some(trying), _) => {
+                let before = shown(&trying.before.package);
+                let (shell, before) = match shell == before {
+                    true => (
+                        versioned(shell, &served.package),
+                        versioned(before, &trying.before.package),
+                    ),
+                    false => (shell, before),
+                };
+                (TrialState::Trying, shell, Some(before))
+            }
+            (None, Own::Kept) => (TrialState::Kept, shell, Some(shown_spec(&self.configured))),
+            (None, Own::Configured) => (TrialState::Configured, shell, None),
         };
         ShellTrial {
             state,
-            shell: shown(&served.package),
+            shell,
             back_to,
         }
     }
@@ -281,6 +292,16 @@ fn shown(package: &ShellPackage) -> String {
     match &package.name {
         Some(name) => title(name),
         None => shown_spec(&package.spec),
+    }
+}
+
+/// `name` with the version `package` runs at, if it names one: "Harbor 1.1.0".
+fn versioned(name: String, package: &ShellPackage) -> String {
+    match package.spec.rsplit_once('@') {
+        Some((shell, version)) if !shell.is_empty() && !version.contains('/') => {
+            format!("{name} {version}")
+        }
+        _ => name,
     }
 }
 

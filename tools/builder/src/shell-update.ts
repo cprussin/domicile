@@ -24,7 +24,7 @@ import { readPin, readPins, writePin } from "./pins";
 import { Step, say } from "./progress";
 import type { Publisher } from "./publisher";
 import { publisherChange } from "./publisher-change";
-import { isTooNew, namesVersion } from "./release-age";
+import { isTooNew, namesVersion, packageAtVersion } from "./release-age";
 import type { Releases } from "./releases";
 import { isHeldBack, publishedOn, waiting } from "./releases";
 import { withScratch } from "./scratch";
@@ -125,6 +125,7 @@ const pinnedAs = (asked: string, pins: string): Pinned => {
   const base = at?.[1] ?? at?.[2];
   const other = base === undefined ? undefined : readPin(pins, base);
   const pin = readPin(pins, asked);
+  const kept = keptAt(asked, pins);
   if (
     base !== undefined &&
     other !== undefined &&
@@ -132,6 +133,15 @@ const pinnedAs = (asked: string, pins: string): Pinned => {
     (pin === undefined || namesVersion(asked))
   ) {
     return { named: true, pin: other, spec: base };
+  } else if (kept !== undefined && (pin === undefined || namesVersion(asked))) {
+    // The version is part of its name, so it can't move to another.
+    const next =
+      namesVersion(asked) && asked !== kept
+        ? asked
+        : `${packageAtVersion(kept)}@<version>`;
+    throw new Error(
+      `domicile-builder: ${kept} runs at the version it names. To move to another, name that one: domicile try-shell ${next}`,
+    );
   } else if (pin === undefined) {
     throw new Error(
       `domicile-builder: ${asked} hasn't run on this computer, so it has no version to update. To run it: domicile load-shell ${asked}`,
@@ -139,6 +149,15 @@ const pinnedAs = (asked: string, pins: string): Pinned => {
   } else {
     return { named: false, pin, spec: asked };
   }
+};
+
+/** The pinned shell that names its version, as one tried from the gallery. */
+const keptAt = (asked: string, pins: string): string | undefined => {
+  const shell = packageAtVersion(asked) ?? asked;
+  const kept = readPins(pins).filter(
+    ({ spec }) => packageAtVersion(spec) === shell,
+  );
+  return (kept.find(({ spec }) => spec === asked) ?? kept.at(-1))?.spec;
 };
 
 type Search = {
@@ -193,7 +212,7 @@ const listed = async (
     const to = await withScratch(install.cache, (scratch) =>
       installNewer(
         {
-          asked: spec,
+          asked: packageAtVersion(spec) ?? spec,
           from,
           made: path.join(scratch, "project"),
           named: false,
@@ -204,7 +223,10 @@ const listed = async (
         ["--lockfile-only"],
       ),
     );
-    return Step.Listed(spec, from, to);
+    // The user may have named one newer than the newest that npm offers.
+    const isBack =
+      to !== undefined && namesVersion(spec) && Bun.semver.order(to, from) < 0;
+    return Step.Listed(spec, from, isBack ? undefined : to);
   } catch (error) {
     return Step.Unlisted(
       spec,
