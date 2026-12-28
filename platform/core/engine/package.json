@@ -392,6 +392,8 @@
         "scripts/guard-electron-schemes-app/worker.js": 2,
         "scripts/guard-electron-web-request-app/worker.js": 2,
         "scripts/guard-exit-unload.js": 1,
+        "scripts/guard-extension-chrome-windows-extension/offscreen.js": 2,
+        "scripts/guard-extension-chrome-windows.js": 1,
         "scripts/guard-extension-first-page-extension/content.js": 1,
         "scripts/guard-extension-installer.js": 1,
         "scripts/guard-extension-open-popup.js": 1,

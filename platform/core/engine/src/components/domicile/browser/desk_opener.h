@@ -5,6 +5,9 @@
 #define COMPONENTS_DOMICILE_BROWSER_DESK_OPENER_H_
 
 #include <memory>
+#include <optional>
+
+#include "url/origin.h"
 
 class GURL;
 
@@ -25,6 +28,17 @@ namespace domicile {
 class DeskOpener {
  public:
   virtual ~DeskOpener() = default;
+
+  // Opens a browser window at `url` in the browser profile of `context`, for
+  // Chrome's code that asks for a tab of any window (Navigate with no browser).
+  // `initiator` is the origin that asked, which its cookies and an extension's
+  // web_accessible_resources are checked against; none for the user or Chrome.
+  // Returns its page, or null while there is no shell, as in an engine run
+  // without one, whose windows are Chrome's.
+  virtual content::WebContents* OpenPage(
+      content::BrowserContext& context,
+      const GURL& url,
+      const std::optional<url::Origin>& initiator) = 0;
 
   // Makes the page of a sign-in in the browser profile of `context`, in no
   // window until ShowSignIn. Its owner loads it, and drops it to give up.

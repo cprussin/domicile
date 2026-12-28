@@ -116,6 +116,7 @@
 #include "ui/gfx/geometry/vector2d.h"
 #include "ui/gfx/geometry/vector2d_f.h"
 #include "url/gurl.h"
+#include "url/origin.h"
 
 namespace domicile {
 namespace {
@@ -2785,6 +2786,29 @@ std::string NotificationWindowOf(const std::string& notification_id) {
 // DeskOpener on the desk's windows.
 class Opener final : public DeskOpener {
  public:
+  content::WebContents* OpenPage(content::BrowserContext& context,
+                                 const GURL& url,
+                                 const std::optional<url::Origin>& initiator)
+      override {
+    if (ShellContentsIn(nullptr) == nullptr) {
+      return nullptr;
+    }
+    WebViewGuest* made =
+        DeskWindows::For(&HomeOf(context))
+            .Open(url, context.IsOffTheRecord(),
+                  BrowserProfileRegistry::Get().IdOf(context),
+                  /*partition=*/std::nullopt, /*agent=*/std::string(),
+                  {.initiator_origin = initiator});
+    // A shell in another home has none of this profile's windows.
+    if (made == nullptr) {
+      return nullptr;
+    }
+    // The stock window guard greps for this.
+    LOG(INFO) << "domicile: opened browser window " << made->window_id()
+              << " in place of a Chrome window.";
+    return &made->contents();
+  }
+
   std::unique_ptr<content::WebContents> MakeSignIn(
       content::BrowserContext& context) override {
     return DeskWindows::For(&HomeOf(context)).MakeSignIn(context);

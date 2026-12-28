@@ -1126,6 +1126,8 @@ source_set("desk_opener") {
     "browser/desk_opener.h",
   ]
 
+  public_deps = [ "//url" ]
+
   deps = [ "//base" ]
 }
 

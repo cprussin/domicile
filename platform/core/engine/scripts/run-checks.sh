@@ -209,6 +209,7 @@ TOGETHER=(
   guard-extension-open-popup
   guard-extension-side-panel
   guard-extension-sign-in
+  guard-extension-chrome-windows
   guard-webview-untrusted-cert
   guard-webview-tabs
   guard-app-routes-input
