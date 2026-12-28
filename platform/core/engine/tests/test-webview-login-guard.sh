@@ -39,12 +39,19 @@ run_block() { # $1 NEGATIVE, then NAME=value overrides
     HEARD_USERNAME=1
     HEARD_PASSWORD=1
     HEARD_OTHERS=0
+    COMPONENTS_FILLED=1
+    HEARD_COMPONENTS_USERNAME=1
+    HEARD_COMPONENTS_PASSWORD=1
     MOVED=1
     UNFRAMED=1
     HEARD_LATE=0
+    SHADOWED=1
+    HEARD_SHADOW=1
     REFUSED_HTTP=1
     REPLACED=1
     REMOVED=1
+    STOPPED=1
+    CRASHED=1
     ASKED=1
     UNANSWERED=0
     LOGIN_VISITS=0
@@ -94,12 +101,24 @@ expect "a password the page never heard is a failure" "fail" \
 expect "filling another field is a failure" "fail" "$(verdict 0 HEARD_OTHERS=1)"
 expect "and names FindLoginFields" "yes" \
   "$(blames "FindLoginFields" 0 HEARD_OTHERS=1)"
+expect "a form of web components not filled is a failure" "fail" \
+  "$(verdict 0 COMPONENTS_FILLED=0)"
+expect "and names what looks in shadow trees" "yes" \
+  "$(blames "MatchesInShadowTrees" 0 COMPONENTS_FILLED=0)"
+expect "a web component that never heard its password is a failure" "fail" \
+  "$(verdict 0 HEARD_COMPONENTS_PASSWORD=0)"
 expect "filling another site's page is a failure" "fail" "$(verdict 0 MOVED=0)"
 expect "filling the page around a frame that went is a failure" "fail" \
   "$(verdict 0 UNFRAMED=0)"
 expect "a page hearing a login for another is a failure" "fail" \
   "$(verdict 0 HEARD_LATE=1)"
 expect "and names FillLogin" "yes" "$(blames "WebViewGuest::FillLogin" 0 MOVED=0)"
+expect "a username in a shadow tree not filled is a failure" "fail" \
+  "$(verdict 0 SHADOWED=0)"
+expect "one the page never heard is a failure" "fail" \
+  "$(verdict 0 HEARD_SHADOW=0)"
+expect "and names what reads the form" "yes" \
+  "$(blames "FindInputs" 0 SHADOWED=0)"
 
 echo
 echo "the engine's login form"
@@ -111,6 +130,10 @@ expect "a removed page's call left waiting is a failure" "fail" \
   "$(verdict 0 REMOVED=0)"
 expect "and names what answers it" "yes" \
   "$(blames "RejectUnanswered" 0 REMOVED=0)"
+expect "a stopped ask left waiting is a failure" "yes" \
+  "$(blames "DidStopLoading" 0 STOPPED=0)"
+expect "a crashed page's ask left waiting is a failure" "yes" \
+  "$(blames "PrimaryMainFrameRenderProcessGone" 0 CRASHED=0)"
 expect "no login is a failure" "fail" "$(verdict 0 ASKED=0 UNANSWERED=1)"
 expect "and names the interceptor" "yes" \
   "$(blames "LoginPageInterceptorFor" 0 ASKED=0)"

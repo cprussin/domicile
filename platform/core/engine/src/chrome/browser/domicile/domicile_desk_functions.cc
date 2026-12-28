@@ -48,11 +48,13 @@
 #include "extensions/common/constants.h"
 #include "extensions/common/error_utils.h"
 #include "extensions/common/extension.h"
+#include "extensions/common/manifest_handlers/options_page_info.h"
 #include "extensions/common/permissions/permissions_data.h"
 #include "extensions/common/url_pattern.h"
 #include "extensions/common/url_pattern_set.h"
 #include "third_party/blink/public/common/page/page_zoom.h"
 #include "url/gurl.h"
+#include "url/url_constants.h"
 
 namespace domicile {
 namespace {
@@ -82,6 +84,9 @@ constexpr char kNoWindowToAskError[] =
 
 // Returned when there is no shell to show a new tab.
 constexpr char kNoShellError[] = "No shell on this Domicile desk to open a tab.";
+
+// Chrome's own words, from runtime_api.cc.
+constexpr char kNoOptionsPageError[] = "Could not create an options page.";
 
 // Returned when the config opens the new tab's site in another browser profile.
 constexpr char kOpenedInAnotherProfileError[] =
@@ -446,12 +451,8 @@ class DeskTabsUpdateFunction : public ExtensionFunction {
     EXTENSION_FUNCTION_VALIDATE(params);
     const auto& update = params->update_properties;
 
-    // Refuse unsupported properties first so no update is half applied.
-    if (update.pinned.value_or(false) || update.opener_tab_id ||
-        update.auto_discardable) {
-      return RespondNow(Error(kNotOnADesk));
-    }
-
+    // `pinned`, `openerTabId` and `autoDiscardable` are the shell's to decide,
+    // so they are ignored.
     content::WebContents* tab = TabOrActive(*this, params->tab_id);
     if (tab == nullptr) {
       return RespondNow(Error(TabNotFound(params->tab_id)));
@@ -509,10 +510,9 @@ class DeskTabsCreateFunction : public ExtensionFunction {
     EXTENSION_FUNCTION_VALIDATE(params);
     const auto& create = params->create_properties;
 
-    // Placement, pinning, splitting and openers belong to the shell, and a
-    // tab needs a URL to open as a browser window. It opens in the current
-    // normal window, or the one `windowId` names: private, from a private
-    // page.
+    // Placement, pinning, splitting and openers belong to the shell, so those
+    // properties are ignored. The tab opens in the current normal window, or
+    // the one `windowId` names: private, from a private page.
     const bool current =
         !create.window_id || *create.window_id == kCurrentWindowId;
     DomicileWindowController* window =
@@ -522,14 +522,15 @@ class DeskTabsCreateFunction : public ExtensionFunction {
       window = &CurrentDeskOf(*this)->CurrentWindow();
     }
     const bool on_desk = current || (window != nullptr && !window->IsPopup());
-    if (!on_desk || create.index || create.pinned.value_or(false) ||
-        create.opener_tab_id || create.split_with_tab_id || !create.url) {
+    if (!on_desk) {
       return RespondNow(Error(kNotOnADesk));
     }
 
+    // With no address, a blank page, as a shell's own new browser window.
     base::expected<GURL, std::string> url =
-        ExtensionTabUtil::PrepareURLForNavigation(*create.url, extension(),
-                                                  browser_context());
+        ExtensionTabUtil::PrepareURLForNavigation(
+            create.url.value_or(url::kAboutBlankURL), extension(),
+            browser_context());
     if (!url.has_value()) {
       return RespondNow(Error(std::move(url.error())));
     }
@@ -562,7 +563,69 @@ class DeskTabsCreateFunction : public ExtensionFunction {
     if (tab.GetBrowserContext() != window->profile()) {
       return RespondNow(Error(kOpenedInAnotherProfileError));
     }
+    // In front before this answers, as in Chrome, not once the shell focuses
+    // it: AdGuard then asks for the window's focus, which its active tab gets.
+    if (create.active.value_or(create.selected.value_or(true))) {
+      window->Activate(tab);
+    }
     return RespondNow(WithArguments(TabValue(*this, tab)));
+  }
+};
+
+// runtime.openOptionsPage. Chrome's finds no browser window to open the page in
+// and makes one, which no shell draws.
+class DeskRuntimeOpenOptionsPageFunction : public ExtensionFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("runtime.openOptionsPage", RUNTIME_OPENOPTIONSPAGE)
+
+ private:
+  ~DeskRuntimeOpenOptionsPageFunction() override = default;
+
+  ResponseAction Run() override {
+    if (!extensions::OptionsPageInfo::HasOptionsPage(extension())) {
+      return RespondNow(Error(kNoOptionsPageError));
+    }
+    const GURL& url = extensions::OptionsPageInfo::GetOptionsPage(extension());
+    DomicileWindowController* desk = DeskOf(*this);
+    // As in Chrome, one already open is shown instead.
+    content::WebContents* open = desk == nullptr ? nullptr : TabOn(*desk, url);
+    if (open != nullptr) {
+      GuestOf(*open).RequestFocus();
+      return RespondNow(NoArguments());
+    }
+    WebViewGuest* asker = Asker(desk);
+    if (asker == nullptr) {
+      return RespondNow(Error(kNoWindowToAskError));
+    }
+    if (asker->RequestWindow(url) == nullptr) {
+      return RespondNow(Error(kNoShellError));
+    }
+    return RespondNow(NoArguments());
+  }
+
+  // As AskerOn, or with neither the calling page: the extension's popup, which
+  // the shell shows with no browser window open. Null for a service worker.
+  WebViewGuest* Asker(DomicileWindowController* desk) {
+    content::WebContents* on_desk = desk == nullptr ? nullptr : AskerOn(*desk);
+    if (on_desk != nullptr) {
+      return &GuestOf(*on_desk);
+    }
+    content::WebContents* caller = GetSenderWebContents();
+    return caller == nullptr ? nullptr : WebViewGuest::FromWebContents(caller);
+  }
+
+  // The tab of `desk` that shows `url`, whatever its fragment, or null.
+  static content::WebContents* TabOn(DomicileWindowController& desk,
+                                     const GURL& url) {
+    for (DomicileWindowController* window : desk.Windows()) {
+      for (int index = 0; index < window->GetTabCount(); ++index) {
+        content::WebContents* tab = window->GetWebContentsAt(index);
+        if (tab->GetVisibleURL().EqualsIgnoringRef(url)) {
+          return tab;
+        }
+      }
+    }
+    return nullptr;
   }
 };
 
@@ -1533,6 +1596,7 @@ class DeskSidePanelCloseFunction : public ExtensionFunction {
 void RegisterDeskFunctions() {
   ExtensionFunctionRegistry& registry =
       ExtensionFunctionRegistry::GetInstance();
+  registry.RegisterFunction<DeskRuntimeOpenOptionsPageFunction>();
   registry.RegisterFunction<DeskTabsQueryFunction>();
   registry.RegisterFunction<DeskTabsUpdateFunction>();
   registry.RegisterFunction<DeskTabsCreateFunction>();

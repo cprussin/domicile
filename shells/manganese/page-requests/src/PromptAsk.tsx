@@ -21,6 +21,13 @@ type Props = {
 };
 
 /**
+ * How long a new question takes no yes, as long as Chrome's own dialogs do. A
+ * page can have its user double-click where the button will be: the first click
+ * opens the question, and the second would answer it unread.
+ */
+const UNREAD_MS = 500;
+
+/**
  * Asks a question the browser would ask with a dialog of its own, over the
  * page that asked: file access, a certificate to sign in with, Bluetooth
  * pairing, or an extension's permissions.
@@ -31,6 +38,7 @@ type Props = {
 export const PromptAsk = ({ ref, request }: Props) => {
   const [choice, setChoice] = useState(0);
   const [text, setText] = useState("");
+  const [askedAt] = useState(() => Date.now());
   const words = wordsFor(request);
   return (
     <PageModal
@@ -47,7 +55,10 @@ export const PromptAsk = ({ ref, request }: Props) => {
       message={words.message}
       onDismiss={request.dismiss}
       onSubmit={() => {
-        request.accept(choice, text);
+        // Either way, as the clock can be set back while it asks.
+        if (Math.abs(Date.now() - askedAt) >= UNREAD_MS) {
+          request.accept(choice, text);
+        }
       }}
       ref={request.kind === "bluetooth-pin" ? undefined : ref}
       title={words.title}
@@ -276,11 +287,16 @@ const pathStyles = css({
   whiteSpace: "nowrap",
 });
 
+// An extension may ask for any number of sites, so a long list scrolls and the
+// buttons stay in reach.
 const permissionsStyles = css({
   display: "flex",
   flexDirection: "column",
   fontSize: "sm",
   gap: 1,
   margin: 0,
+  maxBlockSize: 80,
+  overflowWrap: "anywhere",
+  overflowY: "auto",
   paddingInlineStart: 5,
 });

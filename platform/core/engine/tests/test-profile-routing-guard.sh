@@ -37,8 +37,8 @@ expect() {
   fi
 }
 
-# Writes a log with one line per argument: `attach` and `move` as the browser
-# logs them, anything else as a console line from the shell or the page.
+# Writes a log with one line per argument: `attach`, `move` and `reload` as the
+# browser logs them, anything else as a console line from the shell or the page.
 log() { # lines...
   for line in "$@"; do
     case "$line" in
@@ -48,6 +48,9 @@ log() { # lines...
     move)
       printf '[1:1:INFO:domicile_browser_windows.cc(470)] domicile: moved browser window 1 to browser profile work.\n'
       ;;
+    reload)
+      printf '[1:1:INFO:web_view_guest.cc(1939)] domicile: browser window 1 loads its old page again, as what it moved for is no page.\n'
+      ;;
     *)
       printf '[1:1:INFO:CONSOLE(7)] "GUARD %s", source: http://127.0.0.1:9/page (7)\n' "$line"
       ;;
@@ -55,10 +58,18 @@ log() { # lines...
   done >"$WORK/engine.log"
 }
 
+# The server's log: a request for each path.
+asked() { # paths...
+  for path in "$@"; do
+    printf '127.0.0.1 - "GET %s HTTP/1.1" 200 -\n' "$path"
+  done >"$WORK/http.log"
+}
+
 reads() { # lines...
   log "$@"
   (
     ENGINE_LOG="$WORK/engine.log"
+    HTTP_LOG="$WORK/http.log"
     eval "$READING"
     echo "$READ"
   )
@@ -90,56 +101,98 @@ says() { # $1 MEASURED, $2 what the sentence must contain
 }
 
 echo "reading the log"
-expect "a window moved to work and shown again" "1 1 1 1 work 2 visible" \
+asked /page
+expect "a window moved to work and shown again" "1 1 1 1 work 2 visible 0 0 0/0/none 0/0/none" \
   "$(reads shell-loaded profile=default attach "page-loaded at=127.0.0.1" \
     "state=visible at=127.0.0.1" attached navigated move profile=work \
     "state=hidden at=127.0.0.1" attach "page-loaded at=localhost" \
     "state=visible at=localhost" settled)"
 expect "the old page going hidden last is not the new page's state" \
-  "1 1 1 1 work 2 visible" \
+  "1 1 1 1 work 2 visible 0 0 0/0/none 0/0/none" \
   "$(reads shell-loaded profile=default attach "page-loaded at=127.0.0.1" \
     attached navigated move profile=work attach "page-loaded at=localhost" \
     "state=visible at=localhost" "state=hidden at=127.0.0.1" settled)"
-expect "a navigation nothing moved" "1 1 1 0 default 1 visible" \
+expect "a navigation nothing moved" "1 1 1 0 default 1 visible 0 0 0/0/none 0/0/none" \
   "$(reads shell-loaded profile=default attach "page-loaded at=127.0.0.1" \
     attached navigated "page-loaded at=localhost" \
     "state=visible at=localhost" settled)"
-expect "a shell that never settled did not finish" "1 1 0 0 default 1 none" \
+expect "a shell that never settled did not finish" "1 1 0 0 default 1 none 0 0 0/0/none 0/0/none" \
   "$(reads shell-loaded profile=default attach "page-loaded at=127.0.0.1" \
     attached navigated)"
-expect "an empty log reads nothing" "0 0 0 0 none 0 none" "$(reads)"
+expect "leaving the slow page changes nothing read before it" \
+  "1 1 1 1 work 2 visible 1 0 0/0/none 0/0/none" \
+  "$(reads shell-loaded profile=default attach "page-loaded at=127.0.0.1" \
+    attached navigated move profile=work attach "page-loaded at=localhost" \
+    "state=visible at=localhost" settled profile=third attach \
+    profile=default attach "page-loaded at=127.0.0.1" \
+    "state=hidden at=localhost" left-slow)"
+expect "the page it had left loading again is counted" \
+  "1 1 1 1 work 2 visible 1 2 0/0/none 0/0/none" \
+  "$(reads shell-loaded profile=default attach "page-loaded at=127.0.0.1" \
+    attached navigated move profile=work attach "page-loaded at=localhost" \
+    "state=visible at=localhost" settled profile=third attach reload \
+    "page-loaded at=localhost" left-slow)"
+asked /page /page /file /page?as=file /nothing
+expect "a download that brought its page back, and a 204 that did not" \
+  "1 1 1 1 work 2 visible 1 0 1/2/visible 1/1/hidden" \
+  "$(reads shell-loaded profile=default attach "page-loaded at=127.0.0.1" \
+    attached navigated move profile=work attach "page-loaded at=localhost" \
+    "state=visible at=localhost" settled profile=third left-slow \
+    "state=visible at=127.0.0.1 as=file load=1" move reload \
+    "state=visible at=127.0.0.1 as=file load=2" \
+    "state=hidden at=127.0.0.1 as=file load=1" settled \
+    "state=visible at=127.0.0.1 as=nothing load=1" move \
+    "state=hidden at=127.0.0.1 as=nothing load=1" settled)"
+asked
+expect "an empty log reads nothing" "0 0 0 0 none 0 none 0 0 0/0/none 0/0/none" "$(reads)"
 
 # MEASURED is "<mode> <shell> <first> <steps> <moved> <profile> <attaches>
-# <last>".
+# <last> <left> <again> <file> <nothing>", the last two each
+# "<asked>/<loads>/<last>".
 echo
 echo "the claim — localhost is in work"
 expect "moved, listed, attached twice and shown is the pass" "pass" \
-  "$(verdict "routed 1 1 1 1 work 2 visible")"
+  "$(verdict "routed 1 1 1 1 work 2 visible 1 0 1/2/visible 1/2/visible")"
 expect "never moved is a failure" "fail" \
-  "$(verdict "routed 1 1 1 0 default 1 visible")"
+  "$(verdict "routed 1 1 1 0 default 1 visible 0 0 1/2/visible 1/2/visible")"
 expect "and names the routing throttle" "yes" \
-  "$(says "routed 1 1 1 0 default 1 visible" "IsUserNavigation")"
+  "$(says "routed 1 1 1 0 default 1 visible 0 0 1/2/visible 1/2/visible" "IsUserNavigation")"
 expect "moved but attached once is a failure" "fail" \
-  "$(verdict "routed 1 1 1 1 work 1 none")"
+  "$(verdict "routed 1 1 1 1 work 1 none 0 0 1/2/visible 1/2/visible")"
 expect "and names the element" "yes" \
-  "$(says "routed 1 1 1 1 work 1 none" "HTMLWebViewElement::Replaced")"
+  "$(says "routed 1 1 1 1 work 1 none 0 0 1/2/visible 1/2/visible" "HTMLWebViewElement::Replaced")"
 expect "moved but listed in default is a failure" "fail" \
-  "$(verdict "routed 1 1 1 1 default 2 visible")"
+  "$(verdict "routed 1 1 1 1 default 2 visible 0 0 1/2/visible 1/2/visible")"
 expect "moved and attached but hidden is a failure" "fail" \
-  "$(verdict "routed 1 1 1 1 work 2 hidden")"
+  "$(verdict "routed 1 1 1 1 work 2 hidden 0 0 1/2/visible 1/2/visible")"
+expect "never leaving the slow page is a failure" "fail" \
+  "$(verdict "routed 1 1 1 1 work 2 visible 0 0 1/2/visible 1/2/visible")"
+expect "loading the page it had left is a failure" "fail" \
+  "$(verdict "routed 1 1 1 1 work 2 visible 1 1 1/2/visible 1/2/visible")"
+expect "and names the guest that was replaced" "yes" \
+  "$(says "routed 1 1 1 1 work 2 visible 1 1 1/2/visible 1/2/visible" "WebViewGuest::MoveToProfile")"
+expect "a window left blank by a download is a failure" "yes" \
+  "$(says "routed 1 1 1 1 work 2 visible 1 0 1/1/hidden 1/2/visible" "LEFT BLANK")"
+expect "a window left blank by a 204 is a failure" "yes" \
+  "$(says "routed 1 1 1 1 work 2 visible 1 0 1/2/visible 1/1/hidden" "LoadMovedPage")"
+expect "a download never asked for is a failure" "yes" \
+  "$(says "routed 1 1 1 1 work 2 visible 1 0 0/1/visible 1/2/visible" "never asked")"
 expect "a shell that never ran is a failure" "fail" \
-  "$(verdict "routed 0 0 0 0 none 0 none")"
+  "$(verdict "routed 0 0 0 0 none 0 none 0 0 1/2/visible 1/2/visible")"
 
 echo
 echo "the control — no sites"
 expect "unmoved, attached once and shown is the control's pass" "pass" \
-  "$(verdict "unrouted 1 1 1 0 default 1 visible")"
+  "$(verdict "unrouted 1 1 1 0 default 1 visible 0 0 1/1/visible 1/1/visible")"
 expect "a move with no sites is the control's failure" "fail" \
-  "$(verdict "unrouted 1 1 1 1 work 2 visible")"
+  "$(verdict "unrouted 1 1 1 1 work 2 visible 0 0 1/1/visible 1/1/visible")"
 expect "and says the claim then proves nothing" "yes" \
-  "$(says "unrouted 1 1 1 1 work 2 visible" "proves nothing")"
+  "$(says "unrouted 1 1 1 1 work 2 visible 0 0 1/1/visible 1/1/visible" "proves nothing")"
 expect "a page never shown is the control's failure" "fail" \
-  "$(verdict "unrouted 1 1 1 0 default 1 none")"
+  "$(verdict "unrouted 1 1 1 0 default 1 none 0 0 1/1/visible 1/1/visible")"
+
+expect "a page a download loaded again is the control's failure" "fail" \
+  "$(verdict "unrouted 1 1 1 0 default 1 visible 0 0 1/2/visible 1/1/visible")"
 
 echo
 if [ "$FAILED" -eq 0 ]; then

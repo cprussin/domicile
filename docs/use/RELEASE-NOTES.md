@@ -191,7 +191,6 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - An app's open menu shows its new choice when the app switches between options, such as light and dark.
 - An app's menu shows one choice checked, not two, after the app switches between them itself.
 - Clicking a notification from an app that has a window open no longer starts the app a second time.
-- An app's tray icon comes back after the session bus restarts.
 - An app's tray icon uses its high-resolution picture when it has one.
 - Claude desktop 18.19841.1 and later open again.
 - Extensions run in editors built on an older VS Code, such as Antigravity, instead of never starting, and their pages and previews open.
@@ -226,11 +225,13 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - An app hears why one of its pages stopped, such as running out of memory, and `domicile logs` says so too.
 - Bruno creates and saves requests, and other apps that hand what a window sends to a background worker no longer fail.
 - Quitting an Electron app leaves nothing of it running. A small helper stayed behind each time.
+- A page in an app no longer ends the desktop by loading from a server that sends text in an old encoding, such as a download's name.
 
 #### Browser
 
 - Two-finger scrolling and flicks move as far as in Chrome.
 - A window opened by a page uses that page's profile.
+- A link opened in a new window loads as the page's, as in Chrome, not as if you had typed its address.
 - The profile menu stays open when you pin a site.
 - Alt+Left and Ctrl+R leave a page alone while its file picker or dialog is open, so a filled-in form isn't lost.
 - After you enter an address, Space and the arrow keys scroll the page.
@@ -301,7 +302,13 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Clicking the address bar selects the whole address, so what you type replaces it. It was added to the end before.
 - Enter in the address bar goes to the address with no suggestions showing. After Ctrl+L, or a click back into an address you had typed, it did nothing.
 - A link or text you drop on the address bar replaces the address, ready for Enter, instead of landing in the middle of it.
+- Extensions that open a tab in a chosen place, such as GoFullPage, OneTab, Tampermonkey and Vimium, open it, instead of doing nothing.
+- AdGuard's settings open in front of the page you were on, not behind it.
+- An extension that needs another permission asks you for it by name, instead of failing. It gets none until you choose **Allow**. [Extensions](BROWSER.md#extensions)
+- A question that opens under your pointer, such as an extension's for more permissions, isn't answered by the second half of a double-click.
+- An extension's popup that closes while one of its drop-down lists is open no longer restarts the desktop's browser engine, which took every page down for a moment.
 - Switching off, removing or reloading an extension closes its windows, which stayed open and did nothing.
+- Every email, phone or Zoom link you click opens its app. After the first, the rest did nothing until you clicked something of the desktop's.
 - Extensions that block pop-ups or group tabs by where they came from hear which page opened a window.
 - A link to a file on a site that opens in another browser profile no longer blanks the page you were on. The page loads again once the download starts.
 - A site whose best icon is missing or broken shows its next best one instead of none.
@@ -313,6 +320,10 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - An extension that closes tabs no longer hangs when there are none to close.
 - An extension allowed in private windows can close the ones it opened, and open its popup over a private page.
 - Extensions that follow which window you are in, such as time trackers, hear you change windows.
+- An extension hears a window it opened open and close once, not twice.
+- An extension that opens its own settings page opens it as a browser window, not out of sight.
+- An extension's sign-in, such as with your Google account, opens in a window of the desktop, so you can finish it. It opened out of sight.
+- Clicking a web app's notification opens its page in a window of the desktop, not out of sight.
 - Extensions that list your tabs show each page's icon and which are playing sound as they change.
 - Trackers a page reports to in the background, as you click or leave, are blocked as the lists say.
 - What a site sends as you leave it follows that site's ad blocking setting, not the next site's.
@@ -426,6 +437,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Agents' broken connections close, instead of piling up as you move between networks.
 - Settings lists an agent only while it's signed in, not after 30 days unused.
 - Agents read forms and editors that a page shows in a frame of its own site.
+- With a private window open, an agent's screenshot, and `domicile screenshot --hide-private`, hide only that window. They also blacked out everything from the screen's top left corner to its address bar.
 
 #### Desktop
 
@@ -498,6 +510,8 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - The launcher no longer lists a bookmark for text hidden in its link, such as the account in `?authuser=me@home.example`. Typing `@home.example` finds only what shows it, such as a folder with that name.
 - An app's tray "Show" item always raises its window, and a headset's play button plays and pauses.
 - An app that describes its tray icon wrongly no longer stops the whole tray.
+- A native app that registers its tray icon again after the session bus restarts gets it back.
+- Restarting your session's D-Bus daemon no longer ends the desktop, with every window in it.
 - `domicile-settings <page>` opens every page by its name, such as `power-and-lock`. Some names opened Appearance instead.
 - Settings keeps your changes on a desktop with no config file: the first one creates it. [Configure](CONFIGURE.md#the-settings-app)
 - Opening a file the launcher can't read, such as a mistyped path, says so instead of doing nothing.
@@ -616,6 +630,8 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - With home-manager, the desktop starts on your computer's keyboard layout unless you set one, and monitors you give no position sit side by side instead of on top of each other.
 - If the browser crashes and its restart fails too, the desktop starts the browser again instead of restarting itself and closing your apps.
 - After you pick a date or time on a page, typing goes to the page again.
+- An editor inside a frame, such as TinyMCE, keeps your place when you use the address bar, find or the launcher and come back, instead of losing what you type until you click in it.
+- Pressing close again while a page asks whether to leave keeps the question up, instead of closing the window and losing your unsaved work.
 - In a page's time picker, the arrow keys, Home and End change the hour and minute, and Tab goes straight to the next column.
 - Screen readers hear how many matches a page search has, and a locked desktop's wait once instead of every second.
 - Ads, players and other parts of a page that come from another site flash white less often as they change or close.
