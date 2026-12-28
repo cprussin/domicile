@@ -527,6 +527,7 @@ pub fn somebody_is_here(
         // actions below, come from clicks on the shell's own page, which do
         // not pass through here.
         | ClientRequest::ClipboardCopied { .. }
+        | ClientRequest::CopierHandedOverNothing { .. }
         | ClientRequest::CopyClipboardEntry { .. }
         | ClientRequest::RemoveClipboardEntry { .. }
         | ClientRequest::ActivateTrayItem { .. }
@@ -1729,6 +1730,10 @@ mod tests {
                     contents: domicile_host::clipboard::Contents::text("what was copied"),
                     replaced: 0,
                 },
+            ),
+            (
+                "a client handing over nothing",
+                ClientRequest::CopierHandedOverNothing { replaced: 0 },
             ),
             (
                 "the shell putting a copy back on the clipboard",

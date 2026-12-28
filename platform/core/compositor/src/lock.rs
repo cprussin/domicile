@@ -391,8 +391,9 @@ pub enum Asked<'a> {
 ///   while locked anyway.
 /// - **`ChromeHello`** is allowed. Answering it is how a reloaded page learns
 ///   it is locked.
-/// - **`ClipboardCopied`** is allowed. It reports a client's copy; refusing it
-///   would make the history disagree with what a paste produces.
+/// - **`ClipboardCopied`** and **`CopierHandedOverNothing`** are allowed. They
+///   report on a client's copy; refusing them would make the history disagree
+///   with what a paste produces.
 /// - **Launcher searches** are refused on the connection (see
 ///   [`Asked::OnTheConnection`]) with no answer, so they reveal nothing about
 ///   the disk.
@@ -473,6 +474,7 @@ pub fn refused(asked: Asked) -> Option<Refusal> {
             | ClientRequest::ClaimScreenKeyboard { .. }
             | ClientRequest::TypeOnScreen { .. }
             | ClientRequest::ClipboardCopied { .. }
+            | ClientRequest::CopierHandedOverNothing { .. }
             | ClientRequest::Unlock { .. }
             | ClientRequest::Lock
             | ClientRequest::LockAndAnswer { .. }
@@ -1253,6 +1255,10 @@ mod tests {
                     contents: domicile_host::clipboard::Contents::text("what was copied"),
                     replaced: 0,
                 },
+            ),
+            (
+                "a client handing over nothing",
+                ClientRequest::CopierHandedOverNothing { replaced: 0 },
             ),
             (
                 "a theme turning the desk's windows",

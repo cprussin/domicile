@@ -171,6 +171,7 @@ impl XdgShellHandler for DomicileCompositor {
             return;
         }
         self.window_closed(&surface);
+        self.check_on_the_copier_soon();
     }
 
     /// The client destroyed a popup, usually after a dismissal.

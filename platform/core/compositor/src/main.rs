@@ -1459,6 +1459,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             transfers: Transfers::default(),
             copier: selections::Copier::default(),
             client_left: Arc::default(),
+            read_as: Vec::new(),
         },
         page_drag: page_drag::PageDrag::default(),
         window_drag: window_drag::WindowDrag::default(),

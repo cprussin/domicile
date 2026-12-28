@@ -358,6 +358,12 @@ pub enum ClientRequest {
         /// See [`Selections::replaced`](crate::selections::Selections::replaced).
         replaced: u64,
     },
+    /// The clipboard's client handed over nothing, asked for its copy again.
+    /// See [`DomicileCompositor::check_on_the_copier_soon`].
+    CopierHandedOverNothing {
+        /// See [`Selections::replaced`](crate::selections::Selections::replaced).
+        replaced: u64,
+    },
     /// The shell picked a clipboard history entry. Make it the seat's
     /// selection.
     ///
@@ -792,6 +798,9 @@ impl DomicileCompositor {
                 contents,
                 replaced,
             } => self.read_a_copy(clipboard, contents, replaced),
+            ClientRequest::CopierHandedOverNothing { replaced } => {
+                self.the_copier_handed_over_nothing(replaced);
+            }
             // Forward to the tray worker, which talks to the session bus,
             // with a token so the application can raise its window.
             ClientRequest::ActivateTrayItem { id, action } => {

@@ -147,6 +147,94 @@ fn a_copy_outlives_the_app_it_came_from() {
     assert_eq!(paste(&compositor), "kept after the app closed");
 }
 
+/// A client that keeps offering an app's copy after the app quit and hands
+/// over nothing, as xwayland-satellite does for X11 apps, doesn't stop the copy
+/// from pasting.
+#[test]
+fn a_copy_outlives_an_app_whose_client_stays() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let mut client = Raw::connected(&compositor);
+    let window = client.drawn_window((200, 200));
+    client.copy(&["text/plain;charset=utf-8"]);
+    client
+        .paste()
+        .write_all(b"kept after the X11 app quit")
+        .expect("the copy is handed over");
+    chrome
+        .wait_for(|message| shows_row(message, "kept after the X11 app quit", true))
+        .expect("the copy tops the shell's history");
+
+    client.close(window);
+    // Closed with nothing in it.
+    drop(client.paste());
+
+    compositor.wait_for_log("the client the clipboard came from has gone -> serving its copy");
+    assert_eq!(paste(&compositor), "kept after the X11 app quit");
+}
+
+/// The same for a password, which goes with its app.
+#[test]
+fn a_password_goes_with_an_app_whose_client_stays() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut client = Raw::connected(&compositor);
+    let window = client.drawn_window((200, 200));
+    client.copy(&["text/plain;charset=utf-8", "x-kde-passwordManagerHint"]);
+    client
+        .paste()
+        .write_all(b"a password")
+        .expect("the copy is handed over");
+
+    client.close(window);
+    drop(client.paste());
+
+    compositor.wait_for_log("the client a password came from has gone -> dropping it");
+    assert!(pastes_nothing(&compositor));
+}
+
+/// An app that closes a window and still hands its copy over keeps the
+/// clipboard.
+#[test]
+fn an_app_that_closes_a_window_keeps_its_copy() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let mut client = Raw::connected(&compositor);
+    let window = client.drawn_window((200, 200));
+    client.copy(&["text/plain;charset=utf-8"]);
+    client
+        .paste()
+        .write_all(b"still running")
+        .expect("the copy is handed over");
+    chrome
+        .wait_for(|message| shows_row(message, "still running", true))
+        .expect("the copy tops the shell's history");
+
+    client.close(window);
+    for _ in 0..2 {
+        client
+            .paste()
+            .write_all(b"still running")
+            .expect("the copy is handed over");
+    }
+
+    // Asked for again, so the client still holds the clipboard.
+    let pasting = compositor
+        .command("wl-paste")
+        .arg("--no-newline")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("wl-paste starts; it is in `nix develop .#full`");
+    client
+        .paste()
+        .write_all(b"from the app itself")
+        .expect("the copy is handed over");
+    assert_eq!(
+        finished(pasting, Duration::from_secs(10)).stdout,
+        "from the app itself"
+    );
+}
+
 /// A copy marked as a password is no row, and goes with its app.
 #[test]
 fn a_password_is_no_row_and_does_not_outlive_its_app() {
