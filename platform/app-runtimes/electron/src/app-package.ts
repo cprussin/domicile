@@ -6,13 +6,15 @@ import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 import { z } from "zod";
 
+import { ELECTRON_VERSION } from "./electron/version.ts";
+
 export type AppPackage = {
   /**
    * The app's desktop id: its `desktopName` without `.desktop`, else its
    * `name`. Its windows carry it, so the desktop matches them to the app.
    */
   readonly appId: string;
-  /** Whether `main` is an ES module, as Electron tells: by its extension, then its package's type. */
+  /** Whether to import `main`, as an ES module is, as Electron tells: by its extension, then its package's type. */
   readonly esm: boolean;
   /** The script to run, absolute. */
   readonly main: string;
@@ -53,6 +55,21 @@ export const readAppPackage = async (
     return Err(`${path} has no name or version`);
   }
 };
+
+/**
+ * The package of an app that is the script `main` alone, with no
+ * `package.json`: Electron's own name and version, as a generic Electron given
+ * a script says. Imported, as Electron does, so Node tells which kind of
+ * module it is.
+ */
+export const scriptPackage = (main: string): AppPackage => ({
+  appId: "electron",
+  esm: true,
+  main,
+  name: "electron",
+  productName: "Electron",
+  version: ELECTRON_VERSION,
+});
 
 const isEsm = (main: string, type: unknown) => {
   switch (extname(main)) {

@@ -219,12 +219,12 @@ grep -qE '"GUARD app-fetch own=read shell=(empty|refused)"' "$ENGINE_LOG" && FET
 ISOLATED=0
 grep -qE '"GUARD app-isolated isolated=true shared=true"' "$ENGINE_LOG" && ISOLATED=1
 ELEMENTS=0
-grep -qE '"GUARD app-elements element=unknown interface=undefined embed=undefined webview=webview webview-interface=defined"' "$ENGINE_LOG" && ELEMENTS=1
+grep -qE '"GUARD app-elements element=unknown interface=undefined embed=undefined webview=webview webview-interface=defined app-host=defined host=undefined"' "$ENGINE_LOG" && ELEMENTS=1
 SHOWN=0
 grep -qF '"GUARD guest ' "$ENGINE_LOG" && SHOWN=1
 # The page's own <webview> asks the server for /nested if it nests one.
 SEALED=0
-grep -qE '"GUARD guest element=unknown interface=undefined embed=undefined webview=unknown webview-interface=undefined"' "$ENGINE_LOG" &&
+grep -qE '"GUARD guest element=unknown interface=undefined embed=undefined webview=unknown webview-interface=undefined domicile-names=none"' "$ENGINE_LOG" &&
   ! grep -qF '"GET /nested ' "$HTTP_LOG" && SEALED=1
 
 # Without the refusals, the window's request logs that no such window is open,

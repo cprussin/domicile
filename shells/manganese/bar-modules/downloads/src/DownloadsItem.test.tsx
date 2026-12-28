@@ -16,6 +16,7 @@ import { DownloadsItem, OpenResult } from "./DownloadsItem";
 import { DONE_MS, FULL_MS } from "./useFinish";
 
 const download = (fields: Partial<Download> & { id: string }): Download => ({
+  offTheRecord: false,
   page: "https://mail.google.com/mail/u/0/",
   path: `/home/me/Downloads/${fields.id}`,
   receivedBytes: 100,
@@ -427,6 +428,49 @@ describe("DownloadsItem", () => {
       });
       expect(screen.getByRole("button", { name: "Downloads" })).toBeVisible();
       jest.useRealTimers();
+    });
+  });
+
+  describe("a private download", () => {
+    /** The list row holding the file `name`. */
+    const rowOf = (name: string): Element => {
+      const found = screen
+        .getAllByRole("listitem")
+        .find((listed) => within(listed).queryByText(name) !== null);
+      if (found === undefined) {
+        throw new Error(`No row for ${name}`);
+      }
+      return found;
+    };
+
+    it("marks its row so an agent's screenshot hides the file name and site", async () => {
+      const secret = download({ id: "statement.pdf", offTheRecord: true });
+      item([INVOICE, secret]);
+      await open();
+
+      expect(rowOf("statement.pdf")).toHaveAttribute("data-domicile-private");
+      expect(rowOf("invoice.pdf")).not.toHaveAttribute("data-domicile-private");
+    });
+
+    it("leaves an ordinary download unmarked", async () => {
+      item([INVOICE]);
+      await open();
+
+      expect(rowOf("invoice.pdf")).not.toHaveAttribute("data-domicile-private");
+    });
+
+    it("marks a private download with no window, such as a <webview>'s", async () => {
+      // The engine's flag reaches a private download that is not a browser
+      // window, which has no window id to go by.
+      const secret = download({
+        id: "secret.pdf",
+        offTheRecord: true,
+        window: undefined,
+      });
+      item([secret]);
+      await open();
+
+      expect(rowOf("secret.pdf")).toHaveAttribute("data-domicile-private");
     });
   });
 });

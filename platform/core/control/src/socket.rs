@@ -185,7 +185,11 @@ pub enum AskError {
     )]
     NoAnswer { path: String },
 
-    #[error("the desktop at {path} answered something that is not a response: {said}")]
+    #[error(
+        "this `domicile` cannot read what the desktop at {path} answered. If \
+         Domicile was updated since you logged in, log out and in again. It \
+         said: {said}"
+    )]
     Unreadable { path: String, said: String },
 
     #[error("could not reach the desktop at {path}: {kind:?}")]

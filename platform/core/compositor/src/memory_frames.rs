@@ -12,6 +12,9 @@
 
 use std::os::fd::{AsFd as _, AsRawFd as _};
 
+use smithay::backend::allocator::Fourcc;
+use smithay::backend::renderer::gles::{GlesError, GlesRenderer, GlesTexture};
+use smithay::backend::renderer::ImportMem as _;
 use thiserror::Error;
 
 use crate::casting::memory::Mapping;
@@ -113,6 +116,24 @@ impl MemoryFrame {
         }
     }
 
+    /// The frame as a texture, to copy into a GPU buffer.
+    ///
+    /// The caller must hold this frame out of [`crate::uploads::Uploads`], so
+    /// nothing writes it.
+    pub fn import(&self, renderer: &mut GlesRenderer) -> Result<GlesTexture, GlesError> {
+        let format = Fourcc::try_from(shown_fourcc(self.shape.fourcc))
+            .expect("every fourcc shown from memory is a DRM one");
+        // SAFETY: the caller holds the frame out, so nothing writes the
+        // mapping.
+        let frame = unsafe { self.mapping.bytes() };
+        let size = (self.shape.width as i32, self.shape.height as i32);
+        renderer.import_memory(frame, format, size.into(), false)
+    }
+
+    pub fn shape(&self) -> Shape {
+        self.shape
+    }
+
     pub fn size(&self) -> (u32, u32) {
         (self.shape.width, self.shape.height)
     }
@@ -158,7 +179,12 @@ mod tests {
     use std::io::Read as _;
     use std::os::fd::BorrowedFd;
 
+    use smithay::backend::allocator::Fourcc;
+    use smithay::utils::Size;
+
     use super::{copy_rows, MemoryError, MemoryFrame, ARGB8888, XRGB8888};
+    use crate::dmabuf_import::test_renderer;
+    use crate::shm_upload::tests::copied_back;
     use crate::uploads::Shape;
 
     #[test]
@@ -194,8 +220,8 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn the_engine_reads_the_frame_from_the_memfd() {
+    /// A frame of two XRGB pixels, 1 2 3 4 and 5 6 7 8, as a client drew them.
+    fn two_pixels() -> MemoryFrame {
         let shape = Shape {
             width: 2,
             height: 1,
@@ -205,6 +231,12 @@ mod tests {
         frame
             .copy_from(&[1, 2, 3, 4, 5, 6, 7, 8], 0, 8)
             .expect("the pool is long enough");
+        frame
+    }
+
+    #[test]
+    fn the_engine_reads_the_frame_from_the_memfd() {
+        let frame = two_pixels();
 
         let described = frame.describe();
         assert_eq!(
@@ -220,6 +252,22 @@ mod tests {
             .read_to_end(&mut read)
             .expect("reads");
         assert_eq!(read, [1, 2, 3, 255, 5, 6, 7, 255]);
+    }
+
+    #[test]
+    fn a_frame_is_copied_to_the_gpu_as_the_engine_reads_it() {
+        let mut renderer = test_renderer();
+        let frame = two_pixels();
+        let texture = frame.import(&mut renderer).expect("the frame imports");
+
+        let copied = copied_back(
+            &mut renderer,
+            &texture,
+            Size::from((2, 1)),
+            Fourcc::Argb8888,
+        );
+
+        assert_eq!(copied, [1, 2, 3, 255, 5, 6, 7, 255]);
     }
 
     #[test]

@@ -12,12 +12,12 @@ namespace domicile {
 
 bool IsShellOrigin(const url::Origin& origin) {
   return origin.scheme() == kDomicileScheme &&
-         origin.host() == kDomicileShellHost;
+         IsShellHost(origin.host());
 }
 
 bool IsShellAddress(const GURL& address) {
   return address.SchemeIs(kDomicileScheme) &&
-         address.host() == kDomicileShellHost;
+         IsShellHost(address.host());
 }
 
 bool IsCrossOriginIsolatedOrigin(const url::Origin& origin) {

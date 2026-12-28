@@ -28,8 +28,8 @@ std::unique_ptr<content::VideoOverlayWindow> CreateVideoPictureInPictureWindow(
 // Binds PictureInPictureVideos for `frame`: the list, the controls, and the
 // videos' surfaces.
 //
-// This function does no access control. PopulateChromeFrameBinders registers
-// it only for the shell's origin.
+// A shell without the browser permission gets nothing.
+// PopulateChromeFrameBinders registers it only for the shell's origin.
 void BindPictureInPictureVideos(
     content::RenderFrameHost* frame,
     mojo::PendingReceiver<mojom::PictureInPictureVideos> receiver);

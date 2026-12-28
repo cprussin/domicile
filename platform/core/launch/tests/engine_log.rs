@@ -59,6 +59,14 @@ fn the_older_file_and_line_form_is_read_too() {
 }
 
 #[test]
+fn a_shell_at_an_address_of_its_own_has_the_same_log() {
+    let entry = one(
+        "[1:1:1013/000000.000000:ERROR:DOMICILE_CONSOLE:30] \"no layout\", source: domicile://shell-0a/main.js (30)",
+    );
+    assert_eq!(entry.identifier, "domicile-shell");
+}
+
+#[test]
 fn the_shells_console_is_the_shells_log() {
     // A shell author reads `journalctl -t domicile-shell`, not the engine's.
     let entry = one(

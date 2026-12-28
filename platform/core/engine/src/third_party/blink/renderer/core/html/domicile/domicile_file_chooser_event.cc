@@ -32,6 +32,7 @@ constexpr char kClimbs[] = "A path must not climb with `..`.";
 // `preventDefault()` claims the chooser (see the header).
 DomicileFileChooserEvent::DomicileFileChooserEvent(
     const AtomicString& type,
+    const String& origin,
     domicile::mojom::blink::WebViewFileChooserMode mode,
     const Vector<String>& accept,
     const String& suggested_name,
@@ -40,6 +41,7 @@ DomicileFileChooserEvent::DomicileFileChooserEvent(
     Answer answer,
     HTMLWebViewElement& owner)
     : Event(type, Bubbles::kYes, Cancelable::kYes),
+      origin_(origin),
       mode_(mode),
       accept_(accept),
       suggested_name_(suggested_name),

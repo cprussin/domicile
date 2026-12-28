@@ -65,6 +65,13 @@ impl Console {
         program(&at("engine/chrome"), ENGINE);
         program(&at("compositor"), COMPOSITOR);
         std::fs::write(at("shell/shell.js"), "export {};\n").expect("a shell");
+        // The config's own shell, which the user is never asked about.
+        std::fs::create_dir_all(at("config/domicile")).expect("a directory");
+        std::fs::write(
+            at("config/domicile/domicile.json"),
+            format!(r#"{{"shell":{:?}}}"#, at("shell/shell.js")),
+        )
+        .expect("a config");
 
         let (keyboard, console) = a_console();
         // `-m` has the shell do as one at a login does: a job of its own for
@@ -74,10 +81,9 @@ impl Console {
         shell
             .args([
                 "-mc",
-                r#"sh -c '"$0" "$1"; :' "$0" "$1"; echo "$2"; sleep 60"#,
+                r#"sh -c '"$0"; :' "$0"; echo "$1"; sleep 60"#,
                 env!("CARGO_BIN_EXE_domicile"),
             ])
-            .arg(at("shell/shell.js"))
             .arg(SHELL)
             // None of the session these tests run in: a desktop on a console
             // tells the user manager on the session bus about itself.
@@ -85,6 +91,7 @@ impl Console {
             .env("PATH", std::env::var_os("PATH").expect("there is a PATH"))
             .env("DOMICILE_COMPOSITOR", at("compositor"))
             .env("DOMICILE_ENGINE", at("engine"))
+            .env("DOMICILE_OWN_SCREEN", at("own-screen"))
             .env("DOMICILE_SOFTWARE_COMPOSITING", "no")
             .env("HOME", home.path())
             .env("OZONE", "drm")

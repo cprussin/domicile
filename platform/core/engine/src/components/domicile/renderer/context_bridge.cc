@@ -37,13 +37,18 @@ namespace {
 // Deep enough for any real API; a cycle reaches it quickly.
 constexpr int kMaxDepth = 1000;
 
+// How a value crosses. In a Map or a Set it is cloned, as Electron clones it:
+// what a structured clone refuses, a function or an element, throws.
+enum class How { kBridged, kCloned };
+
 // `parent` is the object `value` was read from, which is `this` for a function:
-// undefined when it was read from none.
+// its world's window when it was read from none.
 v8::MaybeLocal<v8::Value> Copy(v8::Isolate* isolate,
                                v8::Local<v8::Context> from,
                                v8::Local<v8::Context> to,
                                v8::Local<v8::Value> value,
                                v8::Local<v8::Value> parent,
+                               How how,
                                int depth);
 
 v8::Local<v8::String> Text(v8::Isolate* isolate, std::string_view text) {
@@ -73,7 +78,7 @@ v8::MaybeLocal<v8::Value> CopyForCall(v8::Isolate* isolate,
   {
     v8::TryCatch try_catch(isolate);
     v8::Local<v8::Value> copied;
-    if (Copy(isolate, from, to, value, v8::Undefined(isolate), 0)
+    if (Copy(isolate, from, to, value, from->Global(), How::kBridged, 0)
             .ToLocal(&copied)) {
       return copied;
     }
@@ -85,7 +90,8 @@ v8::MaybeLocal<v8::Value> CopyForCall(v8::Isolate* isolate,
   }
   Throw(isolate, caller, v8::Exception::RangeError,
         "a value passed between a preload and its page can't be copied: it is "
-        "nested too deeply, holds itself, or threw as it was read");
+        "nested too deeply, holds itself, holds a function or an element in a "
+        "Map or Set, or threw as it was read");
   return {};
 }
 
@@ -159,7 +165,7 @@ void Settle(const v8::FunctionCallbackInfo<v8::Value>& info, bool fulfilled) {
   v8::Local<v8::Value> settled;
   {
     v8::TryCatch try_catch(isolate);
-    if (!Copy(isolate, home, there, info[0], v8::Undefined(isolate), 0)
+    if (!Copy(isolate, home, there, info[0], home->Global(), How::kBridged, 0)
              .ToLocal(&settled)) {
       if (!try_catch.CanContinue()) {
         try_catch.ReThrow();
@@ -169,7 +175,7 @@ void Settle(const v8::FunctionCallbackInfo<v8::Value>& info, bool fulfilled) {
       settled = try_catch.Exception();
       fulfilled = false;
       v8::Local<v8::Value> why;
-      if (!Copy(isolate, home, there, settled, v8::Undefined(isolate), 0)
+      if (!Copy(isolate, home, there, settled, home->Global(), How::kBridged, 0)
                .ToLocal(&why)) {
         return;
       }
@@ -325,9 +331,11 @@ v8::MaybeLocal<v8::Value> CopyMap(v8::Isolate* isolate,
     v8::Local<v8::Value> copied_value;
     if (!entries->Get(from, i).ToLocal(&key) ||
         !entries->Get(from, i + 1).ToLocal(&value) ||
-        !Copy(isolate, from, to, key, v8::Undefined(isolate), depth + 1)
+        !Copy(isolate, from, to, key, v8::Undefined(isolate), How::kCloned,
+              depth + 1)
              .ToLocal(&copied_key) ||
-        !Copy(isolate, from, to, value, v8::Undefined(isolate), depth + 1)
+        !Copy(isolate, from, to, value, v8::Undefined(isolate), How::kCloned,
+              depth + 1)
              .ToLocal(&copied_value) ||
         copy->Set(to, copied_key, copied_value).IsEmpty()) {
       return {};
@@ -351,7 +359,8 @@ v8::MaybeLocal<v8::Value> CopySet(v8::Isolate* isolate,
     v8::Local<v8::Value> value;
     v8::Local<v8::Value> copied;
     if (!values->Get(from, i).ToLocal(&value) ||
-        !Copy(isolate, from, to, value, v8::Undefined(isolate), depth + 1)
+        !Copy(isolate, from, to, value, v8::Undefined(isolate), How::kCloned,
+              depth + 1)
              .ToLocal(&copied) ||
         copy->Add(to, copied).IsEmpty()) {
       return {};
@@ -375,6 +384,7 @@ v8::MaybeLocal<v8::Value> CopyArray(v8::Isolate* isolate,
                                     v8::Local<v8::Context> from,
                                     v8::Local<v8::Context> to,
                                     v8::Local<v8::Array> original,
+                                    How how,
                                     int depth) {
   const uint32_t length = original->Length();
   v8::Local<v8::Array> copy;
@@ -386,7 +396,7 @@ v8::MaybeLocal<v8::Value> CopyArray(v8::Isolate* isolate,
     v8::Local<v8::Value> element;
     v8::Local<v8::Value> copied;
     if (!original->Get(from, i).ToLocal(&element) ||
-        !Copy(isolate, from, to, element, original, depth + 1)
+        !Copy(isolate, from, to, element, original, how, depth + 1)
              .ToLocal(&copied) ||
         copy->CreateDataProperty(to, i, copied).IsNothing()) {
       return {};
@@ -415,6 +425,7 @@ v8::MaybeLocal<v8::Value> CopyObject(v8::Isolate* isolate,
                                      v8::Local<v8::Context> from,
                                      v8::Local<v8::Context> to,
                                      v8::Local<v8::Object> original,
+                                     How how,
                                      int depth) {
   v8::Local<v8::Array> keys;
   if (!original
@@ -436,7 +447,8 @@ v8::MaybeLocal<v8::Value> CopyObject(v8::Isolate* isolate,
     v8::Local<v8::Value> copied;
     if (!keys->Get(from, i).ToLocal(&key) ||
         !original->Get(from, key).ToLocal(&field) ||
-        !Copy(isolate, from, to, field, original, depth + 1).ToLocal(&copied) ||
+        !Copy(isolate, from, to, field, original, how, depth + 1)
+             .ToLocal(&copied) ||
         copy->CreateDataProperty(to, key.As<v8::Name>(), copied).IsNothing()) {
       return {};
     }
@@ -449,6 +461,7 @@ v8::MaybeLocal<v8::Value> Copy(v8::Isolate* isolate,
                                v8::Local<v8::Context> to,
                                v8::Local<v8::Value> value,
                                v8::Local<v8::Value> parent,
+                               How how,
                                int depth) {
   if (depth > kMaxDepth) {
     Throw(isolate, to, v8::Exception::RangeError,
@@ -459,6 +472,11 @@ v8::MaybeLocal<v8::Value> Copy(v8::Isolate* isolate,
   if (!value->IsObject()) {
     // Primitives belong to no world.
     return value;
+  } else if (how == How::kCloned &&
+             (value->IsFunction() || value->IsPromise() ||
+              !ElementOf(isolate, value.As<v8::Object>()).IsNull())) {
+    Throw(isolate, to, v8::Exception::Error, "An object could not be cloned.");
+    return {};
   } else if (value->IsFunction()) {
     v8::Local<v8::Function> wrapper;
     return CopyFunction(isolate, to, value.As<v8::Function>(), parent)
@@ -481,7 +499,7 @@ v8::MaybeLocal<v8::Value> Copy(v8::Isolate* isolate,
   } else if (value->IsRegExp()) {
     return CopyRegExp(to, value.As<v8::RegExp>());
   } else if (value->IsArray()) {
-    return CopyArray(isolate, from, to, value.As<v8::Array>(), depth);
+    return CopyArray(isolate, from, to, value.As<v8::Array>(), how, depth);
   } else if (blink::WebBlob blob = BlobOf(isolate, value.As<v8::Object>());
              !blob.IsNull()) {
     v8::Context::Scope scope(to);
@@ -492,7 +510,7 @@ v8::MaybeLocal<v8::Value> Copy(v8::Isolate* isolate,
     v8::Context::Scope scope(to);
     return element.ToV8Value(isolate);
   } else {
-    return CopyObject(isolate, from, to, value.As<v8::Object>(), depth);
+    return CopyObject(isolate, from, to, value.As<v8::Object>(), how, depth);
   }
 }
 
@@ -502,7 +520,7 @@ v8::MaybeLocal<v8::Value> CopyAcrossWorlds(v8::Isolate* isolate,
                                            v8::Local<v8::Context> from,
                                            v8::Local<v8::Context> to,
                                            v8::Local<v8::Value> value) {
-  return Copy(isolate, from, to, value, v8::Undefined(isolate), 0);
+  return Copy(isolate, from, to, value, from->Global(), How::kBridged, 0);
 }
 
 bool ExposeAcrossWorlds(v8::Isolate* isolate,
@@ -522,7 +540,7 @@ bool ExposeAcrossWorlds(v8::Isolate* isolate,
     return false;
   }
   v8::Local<v8::Value> copied;
-  if (!Copy(isolate, from, to, value, v8::Undefined(isolate), 0)
+  if (!Copy(isolate, from, to, value, from->Global(), How::kBridged, 0)
            .ToLocal(&copied)) {
     return false;
   }

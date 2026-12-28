@@ -25,12 +25,6 @@ const desk = async () => {
   return { fake, refusals };
 };
 
-const offer = (passphrase: string) => {
-  const field = screen.getByLabelText("Passphrase");
-  fireEvent.change(field, { target: { value: passphrase } });
-  fireEvent.submit(field);
-};
-
 describe("LockForm", () => {
   it("shows only while the desk is locked, with the keyboard in its field", async () => {
     const { fake } = await desk();
@@ -41,10 +35,23 @@ describe("LockForm", () => {
     expect(screen.queryByLabelText("Passphrase")).toBeNull();
   });
 
-  it("offers the passphrase, and clears a refused one", async () => {
+  it("draws a dot for each character typed, and offers them", async () => {
+    const { fake } = await desk();
+    act(() => {
+      fake.set({ session: { passphraseLength: 7 } });
+    });
+    const field = screen.getByLabelText("Passphrase");
+    expect(field).toHaveValue("•".repeat(7));
+    fireEvent.submit(field);
+    expect(fake.calls).toContainEqual(["session.unlock"]);
+  });
+
+  it("says why a passphrase was refused", async () => {
     const { fake, refusals } = await desk();
-    offer("hunter2");
-    expect(fake.calls).toContainEqual(["session.unlock", "hunter2"]);
+    act(() => {
+      fake.set({ session: { checkingPassphrase: true } });
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Checking…");
     await act(async () => {
       refusals.say({
         failures: 1,
@@ -55,7 +62,6 @@ describe("LockForm", () => {
       fake.emit("session.lockchange");
     });
     expect(screen.getByRole("status")).toHaveTextContent("Wrong passphrase");
-    expect(screen.getByLabelText("Passphrase")).toHaveValue("");
   });
 
   it("takes the keyboard back when it goes elsewhere", async () => {

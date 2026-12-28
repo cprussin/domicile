@@ -7,7 +7,12 @@ How to build a shell into one module and ship it. Part of
 
 `domicile ./src/index.ts` builds a shell for you
 ([Distributing](#distributing)), so you need none of this to run one. To ship
-a built module, build it yourself with Vite. A complete project:
+a built module, build it yourself with Vite. This starts a complete project,
+the files below (`--no-react` for JavaScript):
+
+```sh
+bun create @domicile-desktop/shell my-desktop
+```
 
 ```
 my-desktop/
@@ -228,8 +233,6 @@ It also writes, beside the module:
 
 - `options.json`, which the Settings app draws your
   [options](WRITING-A-SHELL.md#options) from.
-- `policies.json`: each bundled module's package and what that package may use
-  ([Package policy](PACKAGE-POLICY.md#at-run-time)).
 - `package.json`, if yours names [origins](#network).
 
 `base: "./"` is yours to set: it makes emitted URLs relative to Domicile's
@@ -238,6 +241,10 @@ document. `outDir` is up to you.
 `domicile`'s builder sets all of these itself, and resolves
 `@domicile-desktop/*` and React from the running Domicile. A standalone build
 bundles its own copies.
+
+`shellBuild` also gives each package in the module only what it was granted
+([Dependencies and what they may use](WRITING-A-SHELL.md#dependencies-and-what-they-may-use)).
+A module built without it runs whole, with every power.
 
 Other rules:
 
@@ -304,6 +311,11 @@ module or entry. Given a directory or a package, that is its own:
 - A named origin serves `fetch`, WebSockets, images, fonts, styles, media and
   frames. It never serves scripts or workers.
 - An address that redirects needs every origin on its way.
+- An `<iframe>` has an origin of its own, even an empty one, a `srcdoc`, a
+  `blob:` or a file of the shell's. The page can't read or change what it shows
+  (`contentDocument` is `null`), and it loads none of the shell's files, scripts
+  among them. To draw something of yours, draw it in the page. A PDF of the
+  user's shows in one; a PDF of the shell's own or from a `blob:` does not.
 - `<webview>` and `<app>` load what they like: their pages have their own
   rules.
 - For an address you can't know ahead, such as a feed the user types in, use
@@ -348,11 +360,17 @@ domicile ./my-desktop/dist/shell.js
   `domicile my-desktop`.
 - `domicile my-desktop` keeps the version it first installed. To update, a user
   names the new one: `domicile my-desktop@1.0.1`. Say so in your release notes.
+- Publish from GitHub Actions or GitLab CI with `npm publish --provenance`
+  ([how to](https://docs.npmjs.com/generating-provenance-statements)), and
+  Domicile tells people which project your shell came from. Without it, or once
+  you publish a version by hand, it says nobody can tell. Then, and after
+  a move to another project, people type your shell's name to update it.
 - `domicile github:me/my-desktop` runs a repository as it is committed. Commit
   `dist`, or name the source in `exports` instead of `domicile.shell` and
   Domicile builds it. The packages the source imports then go in
   `dependencies`.
-- A shell that names [origins](#network) ships its `package.json` too.
+- A shell that names [origins](#network) or lists
+  [permissions](/docs/SHELL-PERMISSIONS.md) ships its `package.json` too.
   `shellBuild` writes one with them beside the module.
 
 `domicile` can also build a shell from source:
@@ -371,6 +389,9 @@ domicile @domicile-desktop/manganese     # Domicile's own, prebuilt
   `.tsx` is an entry and is built.
 - An entry's packages go in the nearest `package.json` and `bun.lock` above
   it, created next to it if there are none.
+  `"installs": false` under `domicile` in that `package.json` refuses to add
+  any, for a shell whose code you didn't write. `"outside": false` keeps its
+  build to that directory, and gives it none of your variables.
 - `@domicile-desktop/*` and React always come from the running Domicile.
 - The build transpiles and bundles only. For other tools (Tailwind, Panda,
   PostCSS), add a `vite.config` to the project: see
@@ -387,6 +408,16 @@ domicile @domicile-desktop/manganese     # Domicile's own, prebuilt
   hit builds nothing.
 - A new file that matches an `import.meta.glob` builds again when the project
   has another match beside it. Otherwise, edit the entry.
+- A package's version, and the version of every package it is built with, are
+  kept from the first time it runs, in `$XDG_STATE_HOME/domicile/shells`. Later
+  starts run the same versions, also after the cache is cleared.
+  [`domicile update-shell`](CLI.md#domicile-update-shell-shell) moves to a newer
+  one.
+- [Who published a package](/tools/builder/README.md#who-published-a-shell) is
+  checked as it installs and updates. One whose signature is wrong isn't
+  installed.
+- A package's build may import packages its `package.json` doesn't list. They
+  are installed at the versions its `devDependencies` name, or else the newest.
 - On first start, a build that takes over 500 ms runs behind a splash
   ([`shell-splash`](/shells/splash/README.md)).
 - When the first build of the shell your usual config names fails, the desktop
@@ -465,6 +496,41 @@ export default defineConfig({
 - `include` lists your files; keep `node_modules` out of it.
 - The [builder's tests](/tools/builder/fixtures/panda-shell) build
   this setup.
+
+### What a build can reach
+
+A build runs your entry's `options`, your `vite.config` and the packages they
+import. They can read:
+
+- your project, or the workspace it is in
+- a file outside it that your entry imports, or a package your `package.json`
+  names by path
+- the variables your own files name, as `process.env.NAME`. A package's files
+  can't ask for one
+
+They can't read your other files or variables, write outside the build's
+cache, or use the network. Programs they start can't either. A build that tries
+fails with `EACCES` or `EPERM`.
+
+- **A tool that needs a file elsewhere:** copy the file into the project.
+- **A build that downloads something:** download it beforehand, as a script of
+  your own.
+- **A tool that writes into the project**, such as code generation: run it
+  yourself before the build. With a `panda.config`, a build may write
+  Panda's default `outdir`, `styled-system`.
+
+Installing packages can use the internet, your proxy and your registry
+settings, and can write only to the project and Domicile's own package cache.
+A dependency linked with `bun link`, or cloned with your SSH key, can't be read:
+name it by path, or publish it to a registry.
+
+- **A shell directly in your home directory** doesn't build, since a build
+  reads its shell's whole directory. Keep it in one of its own.
+- **A package that needs a build tool** lists it in `devDependencies` with a
+  version. Its own lockfile, `.npmrc` and `bunfig.toml` aren't used.
+
+This needs Linux 5.19 or later with Landlock, which most distributions turn
+on.
 
 ### What the builder adds
 

@@ -6,9 +6,8 @@
 //!
 //! The compositor enforces the lock because it injects all input into the
 //! Wayland seat. A lock held by the page would open on a reload or an engine
-//! restart. The page keeps receiving keys while locked so the shell can draw a
-//! lock screen and read the passphrase; [`refused`] drops what it forwards to
-//! clients.
+//! restart. The page draws the lock screen and the engine takes the passphrase;
+//! [`refused`] drops what the page forwards to clients.
 //!
 //! The launcher keeps the state through a compositor crash; see
 //! `domicile_launch::kept_lock`.
@@ -392,8 +391,9 @@ pub enum Asked<'a> {
 ///   while locked anyway.
 /// - **`ChromeHello`** is allowed. Answering it is how a reloaded page learns
 ///   it is locked.
-/// - **`ClipboardCopied`** is allowed. It reports a client's copy; refusing it
-///   would make the history disagree with what a paste produces.
+/// - **`ClipboardCopied`** and **`CopierHandedOverNothing`** are allowed. They
+///   report on a client's copy; refusing them would make the history disagree
+///   with what a paste produces.
 /// - **Launcher searches** are refused on the connection (see
 ///   [`Asked::OnTheConnection`]) with no answer, so they reveal nothing about
 ///   the disk.
@@ -425,6 +425,7 @@ pub fn refused(asked: Asked) -> Option<Refusal> {
             | ClientRequest::Touch { .. }
             | ClientRequest::DragContents { .. }
             | ClientRequest::Drag { .. }
+            | ClientRequest::WindowDragRead { .. }
             | ClientRequest::PointerButton { .. }
             | ClientRequest::PointerAxis { .. },
         ) => Some(Refusal::Hand),
@@ -463,6 +464,7 @@ pub fn refused(asked: Asked) -> Option<Refusal> {
             | ClientRequest::SwitchShortcutsInhibitor { .. }
             | ClientRequest::SetWhitePoint { .. }
             | ClientRequest::ChromeHello { .. }
+            | ClientRequest::TellTheClipboard
             // While locked the browser's keys come straight back and the
             // input method's text is dropped (`chrome_editor`, `text_input`),
             // so the lock page's field can still be typed in.
@@ -472,8 +474,10 @@ pub fn refused(asked: Asked) -> Option<Refusal> {
             | ClientRequest::ClaimScreenKeyboard { .. }
             | ClientRequest::TypeOnScreen { .. }
             | ClientRequest::ClipboardCopied { .. }
+            | ClientRequest::CopierHandedOverNothing { .. }
             | ClientRequest::Unlock { .. }
             | ClientRequest::Lock
+            | ClientRequest::LockAndAnswer { .. }
             // A lock screen may dim too.
             | ClientRequest::IdleWatched
             // Part of a theme change; allowed like `SetTheme`.
@@ -521,6 +525,10 @@ pub fn refused(asked: Asked) -> Option<Refusal> {
         | Asked::OnTheConnection(
             ConnectionRequest::WhichTheme
             | ConnectionRequest::WhichMonitors
+            // What a shell may do is no secret, and a switch shows nothing the
+            // lock hides.
+            | ConnectionRequest::WhichShells
+            | ConnectionRequest::SetShellPermission { .. }
             | ConnectionRequest::WhichDisplays
             | ConnectionRequest::WhichWindows
             | ConnectionRequest::WhichStatus
@@ -573,7 +581,6 @@ mod tests {
     };
     use crate::chrome_connection::ConnectionRequest;
     use crate::client_requests::ClientRequest;
-    use crate::engine::Clipboard;
     use crate::tray::TokenHanded;
 
     /// A verifier that accepts one word, so the tests focus on the lock.
@@ -1236,17 +1243,14 @@ mod tests {
                     display: None,
                 },
             ),
-            (
-                "a page saying hello",
-                ClientRequest::ChromeHello { served_by: None },
-            ),
+            ("a page saying hello", ClientRequest::a_page_saying_hello()),
             (
                 "a client putting something on the clipboard",
-                ClientRequest::ClipboardCopied {
-                    clipboard: Clipboard::Copy,
-                    contents: domicile_host::clipboard::Contents::text("what was copied"),
-                    replaced: 0,
-                },
+                ClientRequest::a_client_copying(),
+            ),
+            (
+                "a client handing over nothing",
+                ClientRequest::CopierHandedOverNothing { replaced: 0 },
             ),
             (
                 "a theme turning the desk's windows",
@@ -1271,6 +1275,10 @@ mod tests {
             (
                 "the shell locking a desk already locked",
                 ClientRequest::Lock,
+            ),
+            (
+                "Ctrl+Alt+Delete at a desk already locked",
+                ClientRequest::LockAndAnswer { ask: 1 },
             ),
             (
                 "a key on the lock screen",
@@ -1315,6 +1323,7 @@ mod tests {
         for request in [
             ConnectionRequest::WhichTheme,
             ConnectionRequest::WhichMonitors,
+            ConnectionRequest::WhichShells,
             ConnectionRequest::WhichDisplays,
             ConnectionRequest::WhichWindows,
             ConnectionRequest::WhichStatus,

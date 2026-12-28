@@ -14,6 +14,7 @@
 #include "base/no_destructor.h"
 #include "base/numerics/safe_conversions.h"
 #include "base/time/time.h"
+#include "chrome/browser/domicile/domicile_shell_package.h"
 #include "components/domicile/browser/picture_in_picture_videos.h"
 #include "components/domicile/browser/web_view_guest.h"
 #include "components/viz/common/surfaces/surface_id.h"
@@ -234,11 +235,13 @@ std::unique_ptr<content::VideoOverlayWindow> CreateVideoPictureInPictureWindow(
 void BindPictureInPictureVideos(
     content::RenderFrameHost* frame,
     mojo::PendingReceiver<mojom::PictureInPictureVideos> receiver) {
-  // A frame sink's client id is its renderer's process id; see
-  // RenderProcessHostImpl::CreateEmbeddedFrameSinkProvider.
-  Videos().Bind(
-      std::move(receiver),
-      base::checked_cast<uint32_t>(frame->GetProcess()->GetDeprecatedID()));
+  if (ShellIsTold(*frame, wire::Permission::kBrowser)) {
+    // A frame sink's client id is its renderer's process id; see
+    // RenderProcessHostImpl::CreateEmbeddedFrameSinkProvider.
+    Videos().Bind(
+        std::move(receiver),
+        base::checked_cast<uint32_t>(frame->GetProcess()->GetDeprecatedID()));
+  }
 }
 
 }  // namespace domicile

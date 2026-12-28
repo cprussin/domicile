@@ -7,6 +7,13 @@ guard-webview-page-picker.sh and guard-agent-file-chooser.sh.
              text=<contents>` for a chosen file; reading the contents proves the
              renderer was granted it. Logs `GUARD picked-nothing` on cancel.
 
+  /upload-folder
+             /upload, asking for a folder.
+
+  /upload-folder-framed
+             /upload-folder from 127.0.0.1, filling a page from localhost: a
+             frame of another site's.
+
   /download  a full-page link to /file with `download`.
 
   /file      a few bytes as an attachment named `guard-download.txt`, the
@@ -20,6 +27,10 @@ guard-webview-page-picker.sh and guard-agent-file-chooser.sh.
              and logs `GUARD opened name=<name>`; the second writes to the
              file, which asks for permission to edit it. Logs
              `GUARD edited name=<name>`, or `GUARD edit-refused <error>`.
+
+  /edit-posted
+             /edit, as the answer to a form that posts itself as it loads. So
+             reloading it asks whether to send the form again.
 
   /color     a full-page `<input type="color">` set to black, suggesting
              #1971c2 from a <datalist>. A press opens its picker. Its
@@ -36,10 +47,13 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 UPLOAD = "/upload"
+UPLOAD_FOLDER = "/upload-folder"
+UPLOAD_FOLDER_FRAMED = "/upload-folder-framed"
 DOWNLOAD = "/download"
 FILE = "/file"
 SAVE = "/save"
 EDIT = "/edit"
+EDIT_POSTED = "/edit-posted"
 COLOR = "/color"
 
 # guard-webview-download.sh checks both; keep them in sync.
@@ -76,6 +90,7 @@ PAGE = """<!doctype html>
 """
 
 UPLOAD_TARGET = '<input id="target" type="file" />'
+UPLOAD_FOLDER_TARGET = '<input id="target" type="file" webkitdirectory />'
 UPLOAD_SCRIPT = """
       const input = document.getElementById("target");
       input.addEventListener("change", () => {
@@ -114,6 +129,13 @@ SAVE_SCRIPT = """
 
 # guard-webview-file-access.sh checks it; keep them in sync.
 EDIT_TEXT = "a file a page edited once the shell allowed it"
+
+POST_PAGE = """<!doctype html>
+<form method="post"></form>
+<script>
+  document.forms[0].submit();
+</script>
+"""
 
 EDIT_TARGET = '<button id="target">edit</button>'
 EDIT_SCRIPT = """
@@ -162,13 +184,41 @@ COLOR_SCRIPT = """
 
 
 class PagesToPickFor(BaseHTTPRequestHandler):
-    """Serves the six paths above; anything else is a 404."""
+    """Serves the paths above; anything else is a 404."""
+
+    def do_POST(self):  # noqa: N802 - the name is BaseHTTPRequestHandler's
+        self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        if self.path == EDIT_POSTED:
+            self.answer_edit()
+        else:
+            self.send_error(404, "this server takes posts at %s only" % EDIT_POSTED)
 
     def do_GET(self):  # noqa: N802 - the name is BaseHTTPRequestHandler's
         if self.path == UPLOAD:
             self.answer(
                 "text/html; charset=utf-8",
                 PAGE % {"which": "upload", "target": UPLOAD_TARGET, "script": UPLOAD_SCRIPT},
+            )
+        elif self.path == UPLOAD_FOLDER:
+            self.answer(
+                "text/html; charset=utf-8",
+                PAGE
+                % {
+                    "which": "upload",
+                    "target": UPLOAD_FOLDER_TARGET,
+                    "script": UPLOAD_SCRIPT,
+                },
+            )
+        elif self.path == UPLOAD_FOLDER_FRAMED:
+            self.answer(
+                "text/html; charset=utf-8",
+                PAGE
+                % {
+                    "which": "framed",
+                    "target": '<iframe id="target" style="border: 0" src="http://127.0.0.1:%d%s">'
+                    "</iframe>" % (self.server.server_port, UPLOAD_FOLDER),
+                    "script": "",
+                },
             )
         elif self.path == DOWNLOAD:
             self.answer(
@@ -181,10 +231,9 @@ class PagesToPickFor(BaseHTTPRequestHandler):
                 PAGE % {"which": "save", "target": SAVE_TARGET, "script": SAVE_SCRIPT},
             )
         elif self.path == EDIT:
-            self.answer(
-                "text/html; charset=utf-8",
-                PAGE % {"which": "edit", "target": EDIT_TARGET, "script": EDIT_SCRIPT},
-            )
+            self.answer_edit()
+        elif self.path == EDIT_POSTED:
+            self.answer("text/html; charset=utf-8", POST_PAGE)
         elif self.path == COLOR:
             self.answer(
                 "text/html; charset=utf-8",
@@ -197,7 +246,13 @@ class PagesToPickFor(BaseHTTPRequestHandler):
                 disposition='attachment; filename="%s"' % FILE_NAME,
             )
         else:
-            self.send_error(404, "this server has six pages and that is none of them")
+            self.send_error(404, "this server has no such page")
+
+    def answer_edit(self):
+        self.answer(
+            "text/html; charset=utf-8",
+            PAGE % {"which": "edit", "target": EDIT_TARGET, "script": EDIT_SCRIPT},
+        )
 
     def answer(self, content_type, body, disposition=None):
         encoded = body.encode("utf-8")

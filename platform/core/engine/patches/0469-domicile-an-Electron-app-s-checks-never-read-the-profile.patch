@@ -1,0 +1,146 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: an Electron app's checks never read the profile
+
+A check of an Electron app's page that its app's handler hadn't answered, and
+every check of its workers, read the profile's settings: the user's own browser
+windows'.
+
+- The app's word is a status now, so one the app hasn't given yet is "prompt".
+- `PermissionRequestManager::set_app_worker_check` answers for workers, which
+  have no page.
+
+Verified: not built. Type-checked against the pinned source.
+---
+ components/permissions/permission_manager.cc       | 14 ++++++--
+ .../permissions/permission_request_manager.cc      |  6 ++++
+ .../permissions/permission_request_manager.h       | 39 +++++++++++++++++-----
+ 3 files changed, 48 insertions(+), 11 deletions(-)
+
+diff --git a/components/permissions/permission_manager.cc b/components/permissions/permission_manager.cc
+index 625f962..c767729 100644
+--- a/components/permissions/permission_manager.cc
++++ b/components/permissions/permission_manager.cc
+@@ -1010,15 +1010,23 @@ content::PermissionResult PermissionManager::GetPermissionStatusInternal(
+         PermissionRequestManager::FromWebContents(
+             content::WebContents::FromRenderFrameHost(render_frame_host));
+     if (manager) {
+-      if (const std::optional<bool> granted =
++      if (const std::optional<PermissionStatus> status =
+               manager->CheckedByApp(blink::PermissionDescriptorToPermissionType(
+                                         permission_descriptor),
+                                     *render_frame_host, requesting_origin)) {
+         return content::PermissionResult(
+-            *granted ? PermissionStatus::GRANTED : PermissionStatus::DENIED,
+-            content::PermissionStatusSource::UNSPECIFIED);
++            *status, content::PermissionStatusSource::UNSPECIFIED);
+       }
+     }
++  } else if (render_process_host) {
++    if (const std::optional<PermissionStatus> status =
++            PermissionRequestManager::WorkerCheckedByApp(
++                blink::PermissionDescriptorToPermissionType(
++                    permission_descriptor),
++                *render_process_host, requesting_origin)) {
++      return content::PermissionResult(
++          *status, content::PermissionStatusSource::UNSPECIFIED);
++    }
+   }
+ 
+   if (auto override_result = GetPermissionResultOverride(
+diff --git a/components/permissions/permission_request_manager.cc b/components/permissions/permission_request_manager.cc
+index 4d9d5ee..2ad77e8 100644
+--- a/components/permissions/permission_request_manager.cc
++++ b/components/permissions/permission_request_manager.cc
+@@ -197,6 +197,12 @@ tabs::TabInterface* GetTabInterface(content::WebContents* web_contents) {
+ 
+ // PermissionRequestManager ----------------------------------------------------
+ 
++// DOMICILE: see set_app_worker_check(). Not inline in the header: a component
++// build could give each library its own.
++// static
++PermissionRequestManager::AppWorkerCheck
++    PermissionRequestManager::app_worker_check_ = nullptr;
++
+ bool PermissionRequestManager::PermissionRequestSource::
+     IsSourceFrameInactiveAndDisallowActivation() const {
+   content::RenderFrameHost* rfh =
+diff --git a/components/permissions/permission_request_manager.h b/components/permissions/permission_request_manager.h
+index 6fac90c..a64c1ef 100644
+--- a/components/permissions/permission_request_manager.h
++++ b/components/permissions/permission_request_manager.h
+@@ -38,12 +38,14 @@
+ #include "content/public/browser/web_contents_observer.h"
+ #include "content/public/browser/web_contents_user_data.h"
+ #include "third_party/blink/public/common/permissions/permission_utils.h"
++#include "third_party/blink/public/mojom/permissions/permission_status.mojom.h"
+ #include "ui/gfx/geometry/rect.h"
+ 
+ class GURL;
+ 
+ namespace content {
+ class RenderFrameHost;
++class RenderProcessHost;
+ }
+ 
+ namespace test {
+@@ -300,20 +302,39 @@ class PermissionRequestManager
+ 
+   // DOMICILE: what an Electron app's permission check handler answers for
+   // `frame`'s check of `type` for `requesting_origin`, or yes without one.
+-  // Nothing for Chrome to answer: a page of no app, or a check the handler
+-  // hasn't answered yet. See //chrome/browser/domicile/domicile_permissions.h.
+-  using AppCheck = base::RepeatingCallback<std::optional<bool>(
++  // Nothing for Chrome to answer: a page of no app. See
++  // //chrome/browser/domicile/domicile_permissions.h.
++  using AppCheck =
++      base::RepeatingCallback<std::optional<blink::mojom::PermissionStatus>(
++          blink::PermissionType type,
++          content::RenderFrameHost& frame,
++          const GURL& requesting_origin)>;
++  void set_app_check(AppCheck app_check) { app_check_ = std::move(app_check); }
++  std::optional<blink::mojom::PermissionStatus> CheckedByApp(
+       blink::PermissionType type,
+       content::RenderFrameHost& frame,
+-      const GURL& requesting_origin)>;
+-  void set_app_check(AppCheck app_check) { app_check_ = std::move(app_check); }
+-  std::optional<bool> CheckedByApp(blink::PermissionType type,
+-                                   content::RenderFrameHost& frame,
+-                                   const GURL& requesting_origin) const {
++      const GURL& requesting_origin) const {
+     return app_check_ ? app_check_.Run(type, frame, requesting_origin)
+                       : std::nullopt;
+   }
+ 
++  // DOMICILE: the same for a worker of `origin` in `process`, which has no
++  // page. Set once, before any page runs.
++  using AppWorkerCheck = std::optional<blink::mojom::PermissionStatus> (*)(
++      blink::PermissionType type,
++      content::RenderProcessHost& process,
++      const GURL& origin);
++  static void set_app_worker_check(AppWorkerCheck check) {
++    app_worker_check_ = check;
++  }
++  static std::optional<blink::mojom::PermissionStatus> WorkerCheckedByApp(
++      blink::PermissionType type,
++      content::RenderProcessHost& process,
++      const GURL& origin) {
++    return app_worker_check_ ? app_worker_check_(type, process, origin)
++                             : std::nullopt;
++  }
++
+   // DOMICILE: who answers the page's permission requests when it is an Electron
+   // app's page: `ask` runs its callback once, with whether each of `types` is
+   // granted. See //chrome/browser/domicile/domicile_permissions.h.
+@@ -627,6 +648,8 @@ class PermissionRequestManager
+   base::RepeatingCallback<bool()> may_notify_;
+   // DOMICILE: see set_app_check().
+   AppCheck app_check_;
++  // DOMICILE: see set_app_worker_check().
++  static AppWorkerCheck app_worker_check_;
+   // DOMICILE: see set_app_requests().
+   AppRequests app_requests_;
+ 
+-- 
+2.51.0

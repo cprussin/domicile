@@ -32,7 +32,8 @@ React samples leave out the imports of React's own hooks, `useDomicile`
 - `domicile load-extension <directory>` loads an unpacked extension, or
   reloads it after an edit, without a restart. A new one starts off in every
   browser profile: turn it on in Settings › Profiles
-  ([CLI.md](CLI.md#domicile-load-extension-directory)).
+  ([CLI.md](CLI.md#domicile-load-extension-directory)), or list it, which
+  turns it on in every profile that isn't private.
 - Extensions' media keys, and a key that opens a side panel, do nothing
   ([KNOWN-GAPS.md](KNOWN-GAPS.md#windows-and-clients)).
 
@@ -270,7 +271,8 @@ or between such windows. The page is not reloaded.
 "Unlock") opens an ordinary browser window
 ([The engine owns browser windows](SHELL-BROWSER-WINDOWS.md#the-engine-owns-browser-windows)):
 
-- It is listed with `popupWindow` (its `chrome.windows` id) and the requested
+- It is listed with `popupWindow` (its `chrome.windows` id, or an id of its own
+  for a side panel, which `chrome.windows` leaves out) and the requested
   `width` and `height` (0 if unset). Placement is yours. Manganese floats one
   with a size and tiles one without, such as a side panel.
 - It shows an extension's page, so draw it with no address bar, as Chrome does.

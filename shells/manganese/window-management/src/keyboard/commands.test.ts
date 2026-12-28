@@ -4,6 +4,8 @@ import { KeyActionKind } from "@domicile-desktop/sdk/key-action";
 import { parseCommand } from "./command";
 import {
   addressBar,
+  assistant,
+  assistantHandsFree,
   brightness,
   clearNotifications,
   DEFAULT_KEYBINDINGS,
@@ -23,6 +25,7 @@ import {
   player,
   removeVirtualMonitor,
   reopen,
+  run,
   screenshot,
   searchClipboard,
   stepWorkspace,
@@ -125,6 +128,23 @@ describe("manganese's default keys", () => {
     expect(screenshot()).toEqual({
       args: ["screenshot"],
       kind: KeyActionKind.SendShell,
+    });
+  });
+
+  it("talk with the assistant hands-free on Meta+Shift+I", () => {
+    expect(DEFAULT_KEYBINDINGS["Meta+Shift+i"]).toEqual(assistantHandsFree());
+    expect(assistantHandsFree()).toEqual({
+      args: ["assistant", "hands-free"],
+      kind: KeyActionKind.SendShell,
+    });
+  });
+
+  it("open the assistant on Meta+I, and talk to it while it is held", () => {
+    expect(DEFAULT_KEYBINDINGS["Meta+i"]).toEqual(assistant());
+    expect(assistant()).toEqual({
+      kind: KeyActionKind.Hold,
+      press: { args: ["assistant", "start"], kind: KeyActionKind.SendShell },
+      release: { args: ["assistant", "stop"], kind: KeyActionKind.SendShell },
     });
   });
 
@@ -273,6 +293,12 @@ describe("exec", () => {
       argv: ["kitty", "--hold"],
       kind: KeyActionKind.Exec,
     });
+  });
+});
+
+describe("run", () => {
+  it("is Domicile's, which reads the program from the config", () => {
+    expect(run("music")).toEqual({ kind: KeyActionKind.Run, name: "music" });
   });
 });
 

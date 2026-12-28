@@ -38,6 +38,9 @@
   [CEReactions] undefined goToHistoryEntryInNewWindow(long id);
   [CEReactions] undefined stop();
   [CEReactions] undefined reload();
+  // As reload(), asking the network for everything on the page again, as
+  // Chrome's Ctrl+Shift+R does.
+  [CEReactions] undefined reloadIgnoringCache();
 
   // Whether goBack() and goForward() would navigate. Properties so a shell
   // that mounts late reads the current value; `domicile-history-change`
@@ -55,7 +58,8 @@
   readonly attribute double loadProgress;
 
   // The guest's visible URL. Differs from `src` after a link or redirect.
-  // Empty until the browser reports one.
+  // Empty until the browser reports one. A new document can have the same one:
+  // `domicile-document-change` signals each.
   readonly attribute USVString url;
 
   // The security level of `url`: "neutral", "secure", "warning" or
@@ -114,6 +118,11 @@
   // `domicile-content-size-change` signals a change.
   readonly attribute long contentWidth;
   readonly attribute long contentHeight;
+
+  // Where a popup's page asked its window to be, with moveTo(), resizeTo() and
+  // the like, in this document's client coordinates. Null before it asks.
+  // `domicile-bounds-request` signals each request; the shell decides.
+  readonly attribute DOMRectReadOnly? requestedBounds;
 
   // Whether the page is fullscreen, as a video's fullscreen button makes it.
   // The page fills the element's box; the shell decides whether the element

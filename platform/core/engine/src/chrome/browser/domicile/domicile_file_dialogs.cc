@@ -26,19 +26,6 @@
 namespace domicile {
 namespace {
 
-// Returns the <webview> guest that is or contains `contents`.
-//
-// Walks outer WebContents because an inner one, such as the PDF viewer's
-// MimeHandlerViewGuest, is attached to the guest rather than part of it.
-WebViewGuest* GuestAround(content::WebContents* contents) {
-  for (; contents != nullptr; contents = contents->GetOuterWebContents()) {
-    if (WebViewGuest* guest = WebViewGuest::FromWebContents(contents)) {
-      return guest;
-    }
-  }
-  return nullptr;
-}
-
 // A file dialog answered by the shell. See UseTheShellForFileDialogs.
 class ShellFileDialog : public ui::SelectFileDialog {
  public:
@@ -50,7 +37,13 @@ class ShellFileDialog : public ui::SelectFileDialog {
   bool IsRunning(gfx::NativeWindow owning_window) const override {
     return asking_;
   }
-  void ListenerDestroyed() override { listener_ = nullptr; }
+  void ListenerDestroyed() override {
+    listener_ = nullptr;
+    // A page that went away with its picker up.
+    if (guest_) {
+      guest_->WithdrawFiles(asked_);
+    }
+  }
 
  protected:
   // ui::SelectFileDialog:
@@ -66,9 +59,9 @@ class ShellFileDialog : public ui::SelectFileDialog {
     // Without a policy there is no source page, so treat it as in no
     // <webview>.
     WebViewGuest* guest =
-        GuestAround(select_file_policy() == nullptr
-                        ? nullptr
-                        : select_file_policy()->GetSourceContents());
+        WebViewGuest::Around(select_file_policy() == nullptr
+                                 ? nullptr
+                                 : select_file_policy()->GetSourceContents());
     if (guest == nullptr) {
       // The shell's own page: no element to ask, so the desktop's file
       // picker is. It answers after SelectFile returns, as a dialog must.
@@ -84,9 +77,15 @@ class ShellFileDialog : public ui::SelectFileDialog {
     // The save-picker guard greps for it.
     LOG(INFO) << "domicile: a file dialog asked the shell instead of drawing.";
     asking_ = true;
-    guest->ChooseFiles(mode, DialogExtensions(file_types), default_path,
-                       base::BindOnce(&ShellFileDialog::Answered,
-                                      base::WrapRefCounted(this), mode));
+    // With no shell to show Domicile's own screen over, the answer comes inside
+    // ChooseFiles, and a listener that deletes itself on it drops the last
+    // reference to this.
+    const scoped_refptr<ShellFileDialog> keep(this);
+    guest_ = guest->GetWeakPtr();
+    asked_ =
+        guest->ChooseFiles(mode, DialogExtensions(file_types), default_path,
+                           base::BindOnce(&ShellFileDialog::Answered,
+                                          base::WrapRefCounted(this), mode));
   }
   bool HasMultipleFileTypeChoicesImpl() override { return false; }
 
@@ -96,6 +95,7 @@ class ShellFileDialog : public ui::SelectFileDialog {
   void Answered(mojom::WebViewFileChooserMode mode,
                 std::optional<std::vector<base::FilePath>> paths) {
     asking_ = false;
+    guest_ = nullptr;
     // The caller is gone, for example a page closed with its picker open.
     if (listener_ == nullptr) {
       return;
@@ -116,6 +116,9 @@ class ShellFileDialog : public ui::SelectFileDialog {
   }
 
   bool asking_ = false;
+  // The <webview> asked, and its number for the request.
+  base::WeakPtr<WebViewGuest> guest_;
+  int asked_ = 0;
 };
 
 class ShellFileDialogs : public ui::SelectFileDialogFactory {

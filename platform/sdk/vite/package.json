@@ -1,12 +1,17 @@
 {
   "dependencies": {
     "@domicile-desktop/sdk": "workspace:*",
+    "ses": "catalog:",
     "zod": "catalog:"
   },
   "description": "The Vite config a Domicile shell or app module needs: a fixed module name, the entry's exports kept, and its CSS inlined into the module.",
   "devDependencies": {
     "@cprussin/tsconfig": "catalog:",
+    "@domicile-desktop/test-harness-stories": "workspace:*",
+    "@domicile-desktop/test-runner": "workspace:*",
     "@types/bun": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:"
   },
@@ -17,10 +22,6 @@
     ".": {
       "types": "./dist/vite-shell.d.ts",
       "default": "./dist/vite-shell.js"
-    },
-    "./module-policies": {
-      "types": "./dist/module-policies.d.ts",
-      "default": "./dist/module-policies.js"
     }
   },
   "files": [
@@ -32,7 +33,188 @@
     "vite": "catalog:"
   },
   "policy": {
-    "layer": "sdk"
+    "eval": {
+      "Function.prototype": {
+        "files": {
+          "src/sandbox/runtime/exports.ts": 1
+        },
+        "why": "Only compared with: whether an exported function extends another class, whose prototype chain it leaves alone. Reaches no constructor and runs no code."
+      },
+      "import \"ses\";": {
+        "files": {
+          "src/sandbox/runtime/page.ts": 1
+        },
+        "why": "Adds SES's lockdown, which freezes the page's built-ins. page.ts calls it once and makes no compartment."
+      },
+      "Object.defineProperty(shared, \"constructor\", { value: undefined })": {
+        "files": {
+          "src/sandbox/runtime/window.ts": 1
+        },
+        "why": "Clears the way from a socket or worker back to its class, so no package makes one unchecked. Runs no code."
+      },
+      "Object.getOwnPropertyDescriptors(globalThis)": {
+        "files": {
+          "src/sandbox/runtime/host-window.ts": 1
+        },
+        "why": "The page sandbox's one hand-off of host power (host-window.ts): it runs in a shell's page before any package. Reads the window's members, eval among them, so window.ts takes the powers off and freezes the rest. Runs no code."
+      },
+      "Reflect.deleteProperty(globalThis, name)": {
+        "files": {
+          "src/sandbox/runtime/host-window.ts": 1
+        },
+        "why": "The page sandbox's one hand-off of host power (host-window.ts): it runs in a shell's page before any package. Deletes a power from the window, by the names in powers.ts. Runs no code."
+      }
+    },
+    "exposesHost": {
+      "EngineError = Error": {
+        "files": {
+          "src/sandbox/runtime/host-window.ts": 1
+        },
+        "why": "The page sandbox's one hand-off of host power (host-window.ts): it runs in a shell's page before any package. who.ts sets how this class reads a stack, before lockdown puts another in its place."
+      },
+      "Object.defineProperty(owner.prototype, \"contentWindow\", { get: () => null, })": {
+        "files": {
+          "src/sandbox/runtime/host-window.ts": 1
+        },
+        "why": "The page sandbox's one hand-off of host power (host-window.ts): it runs in a shell's page before any package. Hands nothing on: a frame's window, which has every power, reads as null for every package."
+      },
+      "Object.getOwnPropertyDescriptors(globalThis)": {
+        "files": {
+          "src/sandbox/runtime/host-window.ts": 2
+        },
+        "why": "The page sandbox's one hand-off of host power (host-window.ts): it runs in a shell's page before any package. window.ts takes the powers from it; packages get them back only as checked views (globals.ts)."
+      },
+      "Reflect.deleteProperty(globalThis, name)": {
+        "files": {
+          "src/sandbox/runtime/host-window.ts": 1
+        },
+        "why": "The page sandbox's one hand-off of host power (host-window.ts): it runs in a shell's page before any package. Hands nothing on: it takes a power away."
+      }
+    },
+    "globals": {
+      "Object.defineProperty(globalThis, name, descriptor)": {
+        "files": {
+          "src/sandbox/runtime/host-window.ts": 1
+        },
+        "why": "The page sandbox's one hand-off of host power (host-window.ts): it runs in a shell's page before any package. Puts a checked view of a power on the window (names in powers.ts), or fixes a member it already has."
+      },
+      "Object.defineProperty(owner.prototype, \"contentWindow\", { get: () => null, })": {
+        "files": {
+          "src/sandbox/runtime/host-window.ts": 1
+        },
+        "why": "The page sandbox's one hand-off of host power (host-window.ts): it runs in a shell's page before any package. Names a frame's window only to hide it: each package that reads contentWindow gets null."
+      },
+      "Object.getOwnPropertyDescriptors(globalThis)": {
+        "files": {
+          "src/sandbox/runtime/host-window.ts": 2
+        },
+        "why": "The page sandbox's one hand-off of host power (host-window.ts): it runs in a shell's page before any package. Every member: each is taken away, guarded or frozen."
+      },
+      "Reflect.deleteProperty(globalThis, name)": {
+        "files": {
+          "src/sandbox/runtime/host-window.ts": 1
+        },
+        "why": "The page sandbox's one hand-off of host power (host-window.ts): it runs in a shell's page before any package. The names in powers.ts."
+      }
+    },
+    "layer": "sdk",
+    "network": {
+      "files": {
+        "src/sandbox/runtime/desktop.ts": 2,
+        "src/sandbox/runtime/exports.ts": 6,
+        "src/sandbox/runtime/globals.ts": 1,
+        "src/sandbox/runtime/host-window.ts": 2,
+        "src/sandbox/runtime/page.ts": 1,
+        "src/sandbox/runtime/replace.ts": 7,
+        "src/sandbox/runtime/who.ts": 2,
+        "src/sandbox/runtime/window.ts": 1
+      },
+      "why": "Opens nothing itself: it hands each package a fetch and sockets that reach only the addresses its policy names. The counted calls run the page's own functions behind a check."
+    },
+    "patchesShared": {
+      "EngineError.prepareStackTrace": {
+        "files": {
+          "src/sandbox/runtime/who.ts": 2
+        },
+        "why": "Set for one read and put back: which package's code is running, from V8's call sites."
+      },
+      "membersAdded(exports, parent, keeping)": {
+        "files": {
+          "src/sandbox/runtime/exports.ts": 1
+        },
+        "why": "As Object.create(parent) above: Function.prototype is only inherited from."
+      },
+      "Object.create(parent)": {
+        "files": {
+          "src/sandbox/runtime/exports.ts": 1
+        },
+        "why": "An empty object past one exported function, for the members that function's own package adds. Changes nothing of Function.prototype, which it inherits from."
+      },
+      "Object.defineProperty(owner.prototype, \"contentWindow\", { get: () => null, })": {
+        "files": {
+          "src/sandbox/runtime/host-window.ts": 1
+        },
+        "why": "The page sandbox's one hand-off of host power (host-window.ts): it runs in a shell's page before any package. Changes three frame elements' classes, for every package: contentWindow reads as null."
+      },
+      "Object.defineProperty(owner.prototype, name, descriptor)": {
+        "files": {
+          "src/sandbox/runtime/replace.ts": 1
+        },
+        "why": "Puts a checked member in place of the page's own (frames, HTML, attributes, navigator) in the shell's page, before any package runs."
+      },
+      "Object.defineProperty(Symbol, \"metadata\", { value: Symbol(\"Symbol.metadata\"), })": {
+        "files": {
+          "src/sandbox/runtime/page.ts": 1
+        },
+        "why": "Adds the decorators' symbol the engine lacks, a new symbol and nothing more, before Symbol is frozen: libraries with decorators, such as Lit, add it where it's missing."
+      },
+      "Object.getOwnPropertyNames(owner.prototype)": {
+        "files": {
+          "src/sandbox/runtime/replace.ts": 1
+        },
+        "why": "Reads names only, to guard every member that sets HTML or a frame's address, new ones too."
+      },
+      "Object.setPrototypeOf": {
+        "files": {
+          "src/sandbox/runtime/exports.ts": 1
+        },
+        "why": "Puts that object past an exported function as its module ends, before another package has it. Every package that imports the module then sees the members its own package adds. Another package can add one only by asking that package to, and never in place of a function."
+      },
+      "Reflect.setPrototypeOf": {
+        "files": {
+          "src/sandbox/runtime/desktop.test.ts": 1
+        },
+        "why": "The test's check that a wrapped desktop refuses it."
+      },
+      "replaceFunction(owner.prototype, name, checked)": {
+        "files": {
+          "src/sandbox/runtime/replace.ts": 1
+        },
+        "why": "As Object.defineProperty above, for a method."
+      },
+      "setPrototypeOf: () => false": {
+        "files": {
+          "src/sandbox/runtime/desktop.ts": 1,
+          "src/sandbox/runtime/exports.ts": 1,
+          "src/sandbox/runtime/globals.ts": 1
+        },
+        "why": "The trap of a checked view that refuses the change. Changes nothing."
+      },
+      "shared": {
+        "files": {
+          "src/sandbox/runtime/replace.ts": 1
+        },
+        "why": "What a class's instances share, which window.ts freezes or clears the constructor of."
+      }
+    },
+    "reflection": {
+      "prepareStackTrace": {
+        "files": {
+          "src/sandbox/runtime/who.ts": 2
+        },
+        "why": "Reads the call sites of the running code, to find the package it came from. Only their positions are kept."
+      }
+    }
   },
   "private": false,
   "publishConfig": {
@@ -45,6 +227,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json && bun ../core/codegen/node-imports.ts dist",
+    "test:shell": "test-runner tests/*.sh",
     "test:types": "tsc --noEmit",
     "test:unit": "bun test"
   },

@@ -208,6 +208,27 @@ TEST_F(ContextBridgeTest, CopiesMapsSetsAndRegularExpressions) {
             "/a+/gi");
 }
 
+// As a structured clone does, however deep: Electron clones a Map and a Set.
+TEST_F(ContextBridgeTest, AMapOrSetThatHoldsAFunctionDoesNotCross) {
+  v8::HandleScope handle_scope(isolate());
+  for (const char* source :
+       {"new Map([['a', () => 1]])", "new Set([[{f() {}}]])",
+        "({in: new Map([['a', Promise.resolve(1)]])})"}) {
+    SCOPED_TRACE(source);
+    v8::Local<v8::Value> value = Run(preload(), source);
+    v8::TryCatch try_catch(isolate());
+    EXPECT_FALSE(
+        ExposeAcrossWorlds(isolate(), preload(), page(), "api", value));
+    EXPECT_TRUE(try_catch.HasCaught());
+  }
+}
+
+TEST_F(ContextBridgeTest, AFunctionReadFromNoObjectHasItsWindow) {
+  v8::HandleScope handle_scope(isolate());
+  Expose("(function() { 'use strict'; return this.world; })");
+  EXPECT_EQ(InPage("api()"), "preload");
+}
+
 TEST_F(ContextBridgeTest, RefusesACycle) {
   v8::HandleScope handle_scope(isolate());
   v8::Local<v8::Value> value =

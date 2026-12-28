@@ -21,6 +21,9 @@ Other rules:
 - Every exported `.tsx` imports `src/stylesheet.ts`, which loads the
   prebuilt stylesheet, after its other imports. `src/stylesheet.test.ts`
   checks this.
+- Every base-ui `Portal` takes `{...STYLED_ROOT}` (`src/styled-root.ts`), so
+  the prebuilt stylesheet's reset reaches it on a page with no `Provider`. The
+  same test checks this.
 
 ## File organization within a component file
 

@@ -5,7 +5,7 @@
 #   nix develop .#full --command \
 #     ./platform/core/engine/scripts/guard-domicile-fetch.sh /build/chromium/src
 #
-# The shell first frames an SVG beside it, a document of its origin that runs no
+# The shell first frames an SVG beside it, a file of its own that runs no
 # shell, which it must survive (DomicileShell::Install). It then fetches a file
 # beside it and one from domicile://home/ (patch
 # 0126). It then shows a web page in a <webview>, which tries to read the same

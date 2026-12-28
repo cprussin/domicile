@@ -111,6 +111,12 @@ bool ReadFields(const base::DictValue& dict, HistoryEntry& out, Path& at);
 bool Read(const base::Value& value, HistoryEntry& out, Path& at);
 bool ReadFields(const base::DictValue& dict, History& out, Path& at);
 bool Read(const base::Value& value, History& out, Path& at);
+bool Named(std::string_view name, ReferrerPolicy& out);
+bool Read(const base::Value& value, ReferrerPolicy& out, Path& at);
+bool ReadFields(const base::DictValue& dict, Referrer& out, Path& at);
+bool Read(const base::Value& value, Referrer& out, Path& at);
+bool ReadFields(const base::DictValue& dict, LoadOptions& out, Path& at);
+bool Read(const base::Value& value, LoadOptions& out, Path& at);
 bool ReadFields(const base::DictValue& dict, Node& out, Path& at);
 bool Read(const base::Value& value, Node& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestOpenWindow& out, Path& at);
@@ -136,6 +142,7 @@ bool ReadFields(const base::DictValue& dict, RequestFindInPage& out, Path& at);
 bool Named(std::string_view name, StopFindAction& out);
 bool Read(const base::Value& value, StopFindAction& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestStopFindInPage& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestDownloadUrl& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestSetTitle& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestSetHidden& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestSetUserAgentFallback& out, Path& at);
@@ -157,12 +164,18 @@ bool ReadFields(const base::DictValue& dict, RequestPopupMenu& out, Path& at);
 bool Named(std::string_view name, MessageBoxType& out);
 bool Read(const base::Value& value, MessageBoxType& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestShowMessageBox& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestCloseMessageBox& out, Path& at);
+bool ReadFields(const base::DictValue& dict, Frame& out, Path& at);
+bool Read(const base::Value& value, Frame& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestIpcSend& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestIpcPost& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestPortPost& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestPortClose& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestExecuteJavascript& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestIpcReply& out, Path& at);
+bool ReadFields(const base::DictValue& dict, Scheme& out, Path& at);
+bool Read(const base::Value& value, Scheme& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestRegisterSchemes& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestHandleProtocol& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestUnhandleProtocol& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestProtocolResponse& out, Path& at);
@@ -199,6 +212,13 @@ bool Read(const base::Value& value, OriginMatchingMode& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestSessionCallClearData& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestSessionCallClearAuthCache& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestSessionCallClearCodeCaches& out, Path& at);
+bool Named(std::string_view name, ProxyMode& out);
+bool Read(const base::Value& value, ProxyMode& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestSessionCallSetProxy& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestSessionCallResolveProxy& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestSessionCallForceReloadProxyConfig& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestSessionCallCloseAllConnections& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestSessionCallClearHostResolverCache& out, Path& at);
 bool Named(std::string_view name, HostCacheUsage& out);
 bool Read(const base::Value& value, HostCacheUsage& out, Path& at);
 bool Named(std::string_view name, DnsQueryType& out);
@@ -263,7 +283,19 @@ bool Named(std::string_view name, LoginAction& out);
 bool Read(const base::Value& value, LoginAction& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestLoginAnswer& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestCertificateAnswer& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestCertificateCheckHandler& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestCertificateCheckAnswer& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestDisplayMediaHandler& out, Path& at);
+bool Named(std::string_view name, RequestDisplayMediaAnswerShare& out);
+bool Read(const base::Value& value, RequestDisplayMediaAnswerShare& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestDisplayMediaAnswer& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestDeviceAnswer& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestClientCertificateAnswer& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestDevicePermissionHandler& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestDevicePermissionAnswer& out, Path& at);
+bool Named(std::string_view name, UsbProtectedClass& out);
+bool Read(const base::Value& value, UsbProtectedClass& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestUsbProtectedClasses& out, Path& at);
 bool ReadFields(const base::DictValue& dict, Request& out, Path& at);
 
 template <typename T>
@@ -491,6 +523,80 @@ bool ReadFields(const base::DictValue& dict, History& out, Path& at) {
          Required(dict, "index", out.index, at);
 }
 
+bool Named(std::string_view name, ReferrerPolicy& out) {
+  if (name == "default") {
+    out = ReferrerPolicy::kDefault;
+    return true;
+  }
+  if (name == "unsafe-url") {
+    out = ReferrerPolicy::kUnsafeUrl;
+    return true;
+  }
+  if (name == "no-referrer-when-downgrade") {
+    out = ReferrerPolicy::kNoReferrerWhenDowngrade;
+    return true;
+  }
+  if (name == "no-referrer") {
+    out = ReferrerPolicy::kNoReferrer;
+    return true;
+  }
+  if (name == "origin") {
+    out = ReferrerPolicy::kOrigin;
+    return true;
+  }
+  if (name == "strict-origin-when-cross-origin") {
+    out = ReferrerPolicy::kStrictOriginWhenCrossOrigin;
+    return true;
+  }
+  if (name == "same-origin") {
+    out = ReferrerPolicy::kSameOrigin;
+    return true;
+  }
+  if (name == "strict-origin") {
+    out = ReferrerPolicy::kStrictOrigin;
+    return true;
+  }
+  return false;
+}
+
+bool Read(const base::Value& value, ReferrerPolicy& out, Path& at) {
+  const std::string* name = value.GetIfString();
+  if (!name) {
+    return at.Fail("is not a string");
+  }
+  return Named(*name, out) ||
+         at.Fail(base::StrCat(
+             {"is `", *name, "`, which names no ReferrerPolicy"}));
+}
+
+bool Read(const base::Value& value, Referrer& out, Path& at) {
+  const base::DictValue* dict = value.GetIfDict();
+  if (!dict) {
+    return at.Fail("is not an object");
+  }
+  return ReadFields(*dict, out, at);
+}
+
+bool ReadFields(const base::DictValue& dict, Referrer& out, Path& at) {
+  return Required(dict, "policy", out.policy, at) &&
+         Required(dict, "url", out.url, at);
+}
+
+bool Read(const base::Value& value, LoadOptions& out, Path& at) {
+  const base::DictValue* dict = value.GetIfDict();
+  if (!dict) {
+    return at.Fail("is not an object");
+  }
+  return ReadFields(*dict, out, at);
+}
+
+bool ReadFields(const base::DictValue& dict, LoadOptions& out, Path& at) {
+  return Optional(dict, "base_url_for_data_url", out.base_url_for_data_url, at) &&
+         Optional(dict, "headers", out.headers, at) &&
+         Optional(dict, "post_data", out.post_data, at) &&
+         Optional(dict, "referrer", out.referrer, at);
+}
+
 bool Read(const base::Value& value, Node& out, Path& at) {
   const base::DictValue* dict = value.GetIfDict();
   if (!dict) {
@@ -509,11 +615,17 @@ bool ReadFields(const base::DictValue& dict, Node& out, Path& at) {
 
 bool ReadFields(const base::DictValue& dict, RequestOpenWindow& out, Path& at) {
   return Optional(dict, "arguments", out.arguments, at) &&
+         Optional(dict, "blink_features", out.blink_features, at) &&
          Defaulted(dict, "context_isolation", out.context_isolation, at) &&
+         Optional(dict, "disabled_blink_features", out.disabled_blink_features, at) &&
+         Optional(dict, "embedder", out.embedder, at) &&
          Defaulted(dict, "hidden", out.hidden, at) &&
          Optional(dict, "history", out.history, at) &&
+         Defaulted(dict, "javascript", out.javascript, at) &&
+         Optional(dict, "load", out.load, at) &&
          Optional(dict, "node", out.node, at) &&
          Optional(dict, "preload", out.preload, at) &&
+         Defaulted(dict, "preload_in_frames", out.preload_in_frames, at) &&
          Optional(dict, "session", out.session, at) &&
          Optional(dict, "title", out.title, at) &&
          Required(dict, "url", out.url, at) &&
@@ -549,10 +661,14 @@ bool ReadFields(const base::DictValue& dict, RequestWindowOpenAnswer& out, Path&
   return Required(dict, "action", out.action, at) &&
          Optional(dict, "arguments", out.arguments, at) &&
          Required(dict, "ask", out.ask, at) &&
+         Optional(dict, "blink_features", out.blink_features, at) &&
          Defaulted(dict, "context_isolation", out.context_isolation, at) &&
+         Optional(dict, "disabled_blink_features", out.disabled_blink_features, at) &&
          Defaulted(dict, "hidden", out.hidden, at) &&
+         Defaulted(dict, "javascript", out.javascript, at) &&
          Optional(dict, "node", out.node, at) &&
          Optional(dict, "preload", out.preload, at) &&
+         Defaulted(dict, "preload_in_frames", out.preload_in_frames, at) &&
          Optional(dict, "session", out.session, at) &&
          Optional(dict, "title", out.title, at) &&
          Optional(dict, "user_agent", out.user_agent, at) &&
@@ -584,7 +700,8 @@ bool ReadFields(const base::DictValue& dict, RequestSetViews& out, Path& at) {
 }
 
 bool ReadFields(const base::DictValue& dict, RequestLoadUrl& out, Path& at) {
-  return Required(dict, "url", out.url, at) &&
+  return Optional(dict, "load", out.load, at) &&
+         Required(dict, "url", out.url, at) &&
          Required(dict, "window", out.window, at);
 }
 
@@ -727,6 +844,12 @@ bool ReadFields(const base::DictValue& dict, RequestStopFindInPage& out, Path& a
          Required(dict, "window", out.window, at);
 }
 
+bool ReadFields(const base::DictValue& dict, RequestDownloadUrl& out, Path& at) {
+  return Required(dict, "headers", out.headers, at) &&
+         Required(dict, "url", out.url, at) &&
+         Required(dict, "window", out.window, at);
+}
+
 bool ReadFields(const base::DictValue& dict, RequestSetTitle& out, Path& at) {
   return Required(dict, "title", out.title, at) &&
          Required(dict, "window", out.window, at);
@@ -840,6 +963,7 @@ bool ReadFields(const base::DictValue& dict, MenuEntry& out, Path& at) {
          Optional(dict, "icon", out.icon, at) &&
          Required(dict, "id", out.id, at) &&
          Required(dict, "label", out.label, at) &&
+         Defaulted(dict, "register_accelerator", out.register_accelerator, at) &&
          Optional(dict, "submenu", out.submenu, at) &&
          Required(dict, "type", out.type, at) &&
          Required(dict, "visible", out.visible, at);
@@ -908,9 +1032,28 @@ bool ReadFields(const base::DictValue& dict, RequestShowMessageBox& out, Path& a
          Required(dict, "window", out.window, at);
 }
 
+bool ReadFields(const base::DictValue& dict, RequestCloseMessageBox& out, Path& at) {
+  return Required(dict, "box", out.box, at) &&
+         Required(dict, "window", out.window, at);
+}
+
+bool Read(const base::Value& value, Frame& out, Path& at) {
+  const base::DictValue* dict = value.GetIfDict();
+  if (!dict) {
+    return at.Fail("is not an object");
+  }
+  return ReadFields(*dict, out, at);
+}
+
+bool ReadFields(const base::DictValue& dict, Frame& out, Path& at) {
+  return Required(dict, "process", out.process, at) &&
+         Required(dict, "routing", out.routing, at);
+}
+
 bool ReadFields(const base::DictValue& dict, RequestIpcSend& out, Path& at) {
   return Required(dict, "args", out.args, at) &&
          Required(dict, "channel", out.channel, at) &&
+         Optional(dict, "frame", out.frame, at) &&
          Required(dict, "window", out.window, at);
 }
 
@@ -943,6 +1086,23 @@ bool ReadFields(const base::DictValue& dict, RequestIpcReply& out, Path& at) {
   return Optional(dict, "error", out.error, at) &&
          Required(dict, "invoke", out.invoke, at) &&
          Optional(dict, "result", out.result, at);
+}
+
+bool Read(const base::Value& value, Scheme& out, Path& at) {
+  const base::DictValue* dict = value.GetIfDict();
+  if (!dict) {
+    return at.Fail("is not an object");
+  }
+  return ReadFields(*dict, out, at);
+}
+
+bool ReadFields(const base::DictValue& dict, Scheme& out, Path& at) {
+  return Required(dict, "privileges", out.privileges, at) &&
+         Required(dict, "scheme", out.scheme, at);
+}
+
+bool ReadFields(const base::DictValue& dict, RequestRegisterSchemes& out, Path& at) {
+  return Required(dict, "schemes", out.schemes, at);
 }
 
 bool ReadFields(const base::DictValue& dict, RequestHandleProtocol& out, Path& at) {
@@ -1246,6 +1406,72 @@ bool ReadFields(const base::DictValue& dict, RequestSessionCallClearCodeCaches& 
   return Optional(dict, "urls", out.urls, at);
 }
 
+bool Named(std::string_view name, ProxyMode& out) {
+  if (name == "direct") {
+    out = ProxyMode::kDirect;
+    return true;
+  }
+  if (name == "auto_detect") {
+    out = ProxyMode::kAutoDetect;
+    return true;
+  }
+  if (name == "pac_script") {
+    out = ProxyMode::kPacScript;
+    return true;
+  }
+  if (name == "fixed_servers") {
+    out = ProxyMode::kFixedServers;
+    return true;
+  }
+  if (name == "system") {
+    out = ProxyMode::kSystem;
+    return true;
+  }
+  return false;
+}
+
+bool Read(const base::Value& value, ProxyMode& out, Path& at) {
+  const std::string* name = value.GetIfString();
+  if (!name) {
+    return at.Fail("is not a string");
+  }
+  return Named(*name, out) ||
+         at.Fail(base::StrCat(
+             {"is `", *name, "`, which names no ProxyMode"}));
+}
+
+bool ReadFields(const base::DictValue& dict, RequestSessionCallSetProxy& out, Path& at) {
+  return Optional(dict, "bypass_rules", out.bypass_rules, at) &&
+         Required(dict, "mode", out.mode, at) &&
+         Optional(dict, "pac_script", out.pac_script, at) &&
+         Optional(dict, "proxy_rules", out.proxy_rules, at);
+}
+
+bool ReadFields(const base::DictValue& dict, RequestSessionCallResolveProxy& out, Path& at) {
+  return Required(dict, "url", out.url, at);
+}
+
+bool ReadFields(const base::DictValue& dict, RequestSessionCallForceReloadProxyConfig& out, Path& at) {
+  (void)dict;
+  (void)out;
+  (void)at;
+  return true;
+}
+
+bool ReadFields(const base::DictValue& dict, RequestSessionCallCloseAllConnections& out, Path& at) {
+  (void)dict;
+  (void)out;
+  (void)at;
+  return true;
+}
+
+bool ReadFields(const base::DictValue& dict, RequestSessionCallClearHostResolverCache& out, Path& at) {
+  (void)dict;
+  (void)out;
+  (void)at;
+  return true;
+}
+
 bool Named(std::string_view name, HostCacheUsage& out) {
   if (name == "allowed") {
     out = HostCacheUsage::kAllowed;
@@ -1442,6 +1668,21 @@ bool ReadFields(const base::DictValue& dict, RequestSessionCallMethod& out, Path
   }
   if (*tag == "clear_code_caches") {
     return ReadFields(dict, out.emplace<RequestSessionCallClearCodeCaches>(), at);
+  }
+  if (*tag == "set_proxy") {
+    return ReadFields(dict, out.emplace<RequestSessionCallSetProxy>(), at);
+  }
+  if (*tag == "resolve_proxy") {
+    return ReadFields(dict, out.emplace<RequestSessionCallResolveProxy>(), at);
+  }
+  if (*tag == "force_reload_proxy_config") {
+    return ReadFields(dict, out.emplace<RequestSessionCallForceReloadProxyConfig>(), at);
+  }
+  if (*tag == "close_all_connections") {
+    return ReadFields(dict, out.emplace<RequestSessionCallCloseAllConnections>(), at);
+  }
+  if (*tag == "clear_host_resolver_cache") {
+    return ReadFields(dict, out.emplace<RequestSessionCallClearHostResolverCache>(), at);
   }
   if (*tag == "resolve_host") {
     return ReadFields(dict, out.emplace<RequestSessionCallResolveHost>(), at);
@@ -1910,9 +2151,121 @@ bool ReadFields(const base::DictValue& dict, RequestCertificateAnswer& out, Path
          Required(dict, "ask", out.ask, at);
 }
 
+bool ReadFields(const base::DictValue& dict, RequestCertificateCheckHandler& out, Path& at) {
+  return Required(dict, "handle", out.handle, at) &&
+         Required(dict, "session", out.session, at);
+}
+
+bool ReadFields(const base::DictValue& dict, RequestCertificateCheckAnswer& out, Path& at) {
+  return Required(dict, "ask", out.ask, at) &&
+         Required(dict, "result", out.result, at);
+}
+
+bool ReadFields(const base::DictValue& dict, RequestDisplayMediaHandler& out, Path& at) {
+  return Required(dict, "handle", out.handle, at) &&
+         Required(dict, "session", out.session, at);
+}
+
+bool Named(std::string_view name, RequestDisplayMediaAnswerShare& out) {
+  if (name == "nothing") {
+    out = RequestDisplayMediaAnswerShare::kNothing;
+    return true;
+  }
+  if (name == "picked") {
+    out = RequestDisplayMediaAnswerShare::kPicked;
+    return true;
+  }
+  if (name == "window") {
+    out = RequestDisplayMediaAnswerShare::kWindow;
+    return true;
+  }
+  return false;
+}
+
+bool Read(const base::Value& value, RequestDisplayMediaAnswerShare& out, Path& at) {
+  const std::string* name = value.GetIfString();
+  if (!name) {
+    return at.Fail("is not a string");
+  }
+  return Named(*name, out) ||
+         at.Fail(base::StrCat(
+             {"is `", *name, "`, which names no RequestDisplayMediaAnswerShare"}));
+}
+
+bool ReadFields(const base::DictValue& dict, RequestDisplayMediaAnswer& out, Path& at) {
+  return Required(dict, "ask", out.ask, at) &&
+         Required(dict, "audio", out.audio, at) &&
+         Optional(dict, "mute", out.mute, at) &&
+         Required(dict, "share", out.share, at) &&
+         Optional(dict, "sound_window", out.sound_window, at) &&
+         Optional(dict, "window", out.window, at);
+}
+
+bool ReadFields(const base::DictValue& dict, RequestDeviceAnswer& out, Path& at) {
+  return Required(dict, "ask", out.ask, at) &&
+         Optional(dict, "device", out.device, at);
+}
+
 bool ReadFields(const base::DictValue& dict, RequestClientCertificateAnswer& out, Path& at) {
   return Required(dict, "ask", out.ask, at) &&
          Optional(dict, "certificate", out.certificate, at);
+}
+
+bool ReadFields(const base::DictValue& dict, RequestDevicePermissionHandler& out, Path& at) {
+  return Required(dict, "handle", out.handle, at) &&
+         Required(dict, "session", out.session, at);
+}
+
+bool ReadFields(const base::DictValue& dict, RequestDevicePermissionAnswer& out, Path& at) {
+  return Required(dict, "ask", out.ask, at) &&
+         Required(dict, "granted", out.granted, at);
+}
+
+bool Named(std::string_view name, UsbProtectedClass& out) {
+  if (name == "audio") {
+    out = UsbProtectedClass::kAudio;
+    return true;
+  }
+  if (name == "hid") {
+    out = UsbProtectedClass::kHid;
+    return true;
+  }
+  if (name == "mass-storage") {
+    out = UsbProtectedClass::kMassStorage;
+    return true;
+  }
+  if (name == "smart-card") {
+    out = UsbProtectedClass::kSmartCard;
+    return true;
+  }
+  if (name == "video") {
+    out = UsbProtectedClass::kVideo;
+    return true;
+  }
+  if (name == "audio-video") {
+    out = UsbProtectedClass::kAudioVideo;
+    return true;
+  }
+  if (name == "wireless") {
+    out = UsbProtectedClass::kWireless;
+    return true;
+  }
+  return false;
+}
+
+bool Read(const base::Value& value, UsbProtectedClass& out, Path& at) {
+  const std::string* name = value.GetIfString();
+  if (!name) {
+    return at.Fail("is not a string");
+  }
+  return Named(*name, out) ||
+         at.Fail(base::StrCat(
+             {"is `", *name, "`, which names no UsbProtectedClass"}));
+}
+
+bool ReadFields(const base::DictValue& dict, RequestUsbProtectedClasses& out, Path& at) {
+  return Optional(dict, "classes", out.classes, at) &&
+         Required(dict, "session", out.session, at);
 }
 
 bool ReadFields(const base::DictValue& dict, Request& out, Path& at) {
@@ -1968,6 +2321,9 @@ bool ReadFields(const base::DictValue& dict, Request& out, Path& at) {
   if (*tag == "stop_find_in_page") {
     return ReadFields(dict, out.emplace<RequestStopFindInPage>(), at);
   }
+  if (*tag == "download_url") {
+    return ReadFields(dict, out.emplace<RequestDownloadUrl>(), at);
+  }
   if (*tag == "set_title") {
     return ReadFields(dict, out.emplace<RequestSetTitle>(), at);
   }
@@ -2007,6 +2363,9 @@ bool ReadFields(const base::DictValue& dict, Request& out, Path& at) {
   if (*tag == "show_message_box") {
     return ReadFields(dict, out.emplace<RequestShowMessageBox>(), at);
   }
+  if (*tag == "close_message_box") {
+    return ReadFields(dict, out.emplace<RequestCloseMessageBox>(), at);
+  }
   if (*tag == "ipc_send") {
     return ReadFields(dict, out.emplace<RequestIpcSend>(), at);
   }
@@ -2024,6 +2383,9 @@ bool ReadFields(const base::DictValue& dict, Request& out, Path& at) {
   }
   if (*tag == "ipc_reply") {
     return ReadFields(dict, out.emplace<RequestIpcReply>(), at);
+  }
+  if (*tag == "register_schemes") {
+    return ReadFields(dict, out.emplace<RequestRegisterSchemes>(), at);
   }
   if (*tag == "handle_protocol") {
     return ReadFields(dict, out.emplace<RequestHandleProtocol>(), at);
@@ -2103,8 +2465,32 @@ bool ReadFields(const base::DictValue& dict, Request& out, Path& at) {
   if (*tag == "certificate_answer") {
     return ReadFields(dict, out.emplace<RequestCertificateAnswer>(), at);
   }
+  if (*tag == "certificate_check_handler") {
+    return ReadFields(dict, out.emplace<RequestCertificateCheckHandler>(), at);
+  }
+  if (*tag == "certificate_check_answer") {
+    return ReadFields(dict, out.emplace<RequestCertificateCheckAnswer>(), at);
+  }
+  if (*tag == "display_media_handler") {
+    return ReadFields(dict, out.emplace<RequestDisplayMediaHandler>(), at);
+  }
+  if (*tag == "display_media_answer") {
+    return ReadFields(dict, out.emplace<RequestDisplayMediaAnswer>(), at);
+  }
+  if (*tag == "device_answer") {
+    return ReadFields(dict, out.emplace<RequestDeviceAnswer>(), at);
+  }
   if (*tag == "client_certificate_answer") {
     return ReadFields(dict, out.emplace<RequestClientCertificateAnswer>(), at);
+  }
+  if (*tag == "device_permission_handler") {
+    return ReadFields(dict, out.emplace<RequestDevicePermissionHandler>(), at);
+  }
+  if (*tag == "device_permission_answer") {
+    return ReadFields(dict, out.emplace<RequestDevicePermissionAnswer>(), at);
+  }
+  if (*tag == "usb_protected_classes") {
+    return ReadFields(dict, out.emplace<RequestUsbProtectedClasses>(), at);
   }
   return at.Fail(base::StrCat(
       {"has a `type` of `", *tag, "`, which this engine does not read"}));
@@ -2120,6 +2506,28 @@ base::expected<Request, std::string> ReadRequest(
     return base::unexpected(at.error());
   }
   return read;
+}
+
+std::string_view NameOf(ReferrerPolicy value) {
+  switch (value) {
+    case ReferrerPolicy::kDefault:
+      return "default";
+    case ReferrerPolicy::kUnsafeUrl:
+      return "unsafe-url";
+    case ReferrerPolicy::kNoReferrerWhenDowngrade:
+      return "no-referrer-when-downgrade";
+    case ReferrerPolicy::kNoReferrer:
+      return "no-referrer";
+    case ReferrerPolicy::kOrigin:
+      return "origin";
+    case ReferrerPolicy::kStrictOriginWhenCrossOrigin:
+      return "strict-origin-when-cross-origin";
+    case ReferrerPolicy::kSameOrigin:
+      return "same-origin";
+    case ReferrerPolicy::kStrictOrigin:
+      return "strict-origin";
+  }
+  NOTREACHED();
 }
 
 std::string_view NameOf(WindowOpenAction value) {
@@ -2260,6 +2668,22 @@ std::string_view NameOf(OriginMatchingMode value) {
   NOTREACHED();
 }
 
+std::string_view NameOf(ProxyMode value) {
+  switch (value) {
+    case ProxyMode::kDirect:
+      return "direct";
+    case ProxyMode::kAutoDetect:
+      return "auto_detect";
+    case ProxyMode::kPacScript:
+      return "pac_script";
+    case ProxyMode::kFixedServers:
+      return "fixed_servers";
+    case ProxyMode::kSystem:
+      return "system";
+  }
+  NOTREACHED();
+}
+
 std::string_view NameOf(HostCacheUsage value) {
   switch (value) {
     case HostCacheUsage::kAllowed:
@@ -2384,6 +2808,38 @@ std::string_view NameOf(LoginAction value) {
   NOTREACHED();
 }
 
+std::string_view NameOf(RequestDisplayMediaAnswerShare value) {
+  switch (value) {
+    case RequestDisplayMediaAnswerShare::kNothing:
+      return "nothing";
+    case RequestDisplayMediaAnswerShare::kPicked:
+      return "picked";
+    case RequestDisplayMediaAnswerShare::kWindow:
+      return "window";
+  }
+  NOTREACHED();
+}
+
+std::string_view NameOf(UsbProtectedClass value) {
+  switch (value) {
+    case UsbProtectedClass::kAudio:
+      return "audio";
+    case UsbProtectedClass::kHid:
+      return "hid";
+    case UsbProtectedClass::kMassStorage:
+      return "mass-storage";
+    case UsbProtectedClass::kSmartCard:
+      return "smart-card";
+    case UsbProtectedClass::kVideo:
+      return "video";
+    case UsbProtectedClass::kAudioVideo:
+      return "audio-video";
+    case UsbProtectedClass::kWireless:
+      return "wireless";
+  }
+  NOTREACHED();
+}
+
 bool ReadsRequest(std::string_view type) {
   return type == "hello" ||
          type == "open_window" ||
@@ -2401,6 +2857,7 @@ bool ReadsRequest(std::string_view type) {
          type == "replace" ||
          type == "find_in_page" ||
          type == "stop_find_in_page" ||
+         type == "download_url" ||
          type == "set_title" ||
          type == "set_hidden" ||
          type == "set_user_agent_fallback" ||
@@ -2414,12 +2871,14 @@ bool ReadsRequest(std::string_view type) {
          type == "set_menu_bar" ||
          type == "popup_menu" ||
          type == "show_message_box" ||
+         type == "close_message_box" ||
          type == "ipc_send" ||
          type == "ipc_post" ||
          type == "port_post" ||
          type == "port_close" ||
          type == "execute_javascript" ||
          type == "ipc_reply" ||
+         type == "register_schemes" ||
          type == "handle_protocol" ||
          type == "unhandle_protocol" ||
          type == "protocol_response" ||
@@ -2446,7 +2905,15 @@ bool ReadsRequest(std::string_view type) {
          type == "set_page_user_agent" ||
          type == "login_answer" ||
          type == "certificate_answer" ||
-         type == "client_certificate_answer";
+         type == "certificate_check_handler" ||
+         type == "certificate_check_answer" ||
+         type == "display_media_handler" ||
+         type == "display_media_answer" ||
+         type == "device_answer" ||
+         type == "client_certificate_answer" ||
+         type == "device_permission_handler" ||
+         type == "device_permission_answer" ||
+         type == "usb_protected_classes";
 }
 
 }  // namespace domicile::electron_wire

@@ -7,11 +7,13 @@
 //! The path is made absolute up front (see `resolved`), so the engine, the
 //! output of `domicile which-shell` and the log all show the same path.
 
+use std::io;
 use std::path::{Path, PathBuf};
 
 use domicile_control::shell_origin::ShellOrigin;
+use domicile_protocol::ShellPackage;
 
-use crate::shell_manifest::{declared_origins, declared_shell, origins_in};
+use crate::shell_manifest::{allowed_for, allowed_in, declared_shell, Allowed};
 
 /// A built shell, split into the directory to serve and the module in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +30,9 @@ pub struct Shell {
     /// as the shell's `package.json` names them. See
     /// `docs/SHELL-PACKAGING.md#network`.
     pub origins: Vec<ShellOrigin>,
+    /// The package the shell is, and the permissions it lists. See
+    /// `docs/SHELL-PERMISSIONS.md`.
+    pub package: ShellPackage,
 }
 
 /// Where the engine reads a shell's files.
@@ -86,7 +91,7 @@ pub fn shell_module(
     here: &Path,
     home: Option<&Path>,
     exists: &dyn Fn(&Path) -> Option<bool>,
-    read: &dyn Fn(&Path) -> Option<String>,
+    read: &dyn Fn(&Path) -> io::Result<String>,
 ) -> Result<Shell, ShellPathError> {
     located_module(argument, handed_in, here, home, exists, read).map(|(shell, _)| shell)
 }
@@ -99,7 +104,7 @@ pub(crate) fn located_module(
     here: &Path,
     home: Option<&Path>,
     exists: &dyn Fn(&Path) -> Option<bool>,
-    read: &dyn Fn(&Path) -> Option<String>,
+    read: &dyn Fn(&Path) -> io::Result<String>,
 ) -> Result<(Shell, bool), ShellPathError> {
     let named = if is_path(argument, handed_in, here, exists) {
         // A path argument and a handed-in module conflict. Neither is safe to
@@ -121,7 +126,7 @@ pub(crate) fn located_module(
     // visible.
     match exists(&path) {
         Some(false) if is_script(&path) => {
-            Ok((file_shell(&path, declared_origins(&path, read)?), false))
+            Ok((file_shell(&path, allowed_for(&path, read)?), false))
         }
         Some(false) => Err(ShellPathError::NotAScript(said(&path))),
         // A directory is never searched for a fixed file name: its
@@ -129,7 +134,7 @@ pub(crate) fn located_module(
         // refused.
         Some(true) => match declared_shell(&path, read)? {
             Some(module) if exists(&module) == Some(false) => match is_script(&module) {
-                true => Ok((file_shell(&module, origins_in(&path, read)?), true)),
+                true => Ok((file_shell(&module, allowed_in(&path, read)?), true)),
                 false => Err(ShellPathError::NotAScript(said(&module))),
             },
             Some(module) => Err(ShellPathError::NotAModule {
@@ -150,14 +155,20 @@ fn is_script(path: &Path) -> bool {
         .is_some_and(|extension| ["js", "mjs", "ts", "tsx", "mts", "jsx"].contains(&extension))
 }
 
-/// The shell at `path`, which `exists` said is a file, that may load from
-/// `origins`.
-fn file_shell(path: &Path, origins: Vec<ShellOrigin>) -> Shell {
-    let shell = root_and_module(path).expect(
+/// The shell at `path`, which `exists` said is a file, that may do what
+/// `allowed` says.
+fn file_shell(path: &Path, allowed: Allowed) -> Shell {
+    let (root, module) = root_and_module(path).expect(
         "`exists` said this names a file, and a path that names a file has \
          both a last component and something in front of it",
     );
-    Shell { origins, ..shell }
+    Shell {
+        root,
+        module,
+        files: ShellFiles::Directory,
+        origins: allowed.origins,
+        package: allowed.package,
+    }
 }
 
 /// Whether the argument is a path rather than a name.
@@ -201,15 +212,13 @@ fn said(path: &Path) -> String {
     path.display().to_string()
 }
 
-/// Splits an absolute file path into a [`Shell`].
+/// Splits an absolute file path into a [`Shell`]'s root and module.
 ///
 /// `None` for a path with no file name, such as `/` or one ending in `..`.
 /// The path must be absolute so the root is never empty.
-fn root_and_module(path: &Path) -> Option<Shell> {
-    Some(Shell {
-        root: path.parent()?.to_path_buf(),
-        module: PathBuf::from(path.file_name()?),
-        files: ShellFiles::Directory,
-        origins: Vec::new(),
-    })
+fn root_and_module(path: &Path) -> Option<(PathBuf, PathBuf)> {
+    Some((
+        path.parent()?.to_path_buf(),
+        PathBuf::from(path.file_name()?),
+    ))
 }

@@ -1,0 +1,304 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a wake lock is taken again from the next screen saver
+
+The compositor is org.freedesktop.ScreenSaver, which the browser outlives. A
+block went with the compositor that took it, so the screen blanked over a video.
+Its release then sent the next compositor the last one's cookie, which could
+end another page's block.
+
+Each block now watches the two services that can take it (BusServiceRenewals):
+
+- One that goes takes its cookies with it, unsent. The other is asked, if it
+  runs.
+- One that another replaces may still run, as a second desk's does. It is told
+  to let go, and the new one is asked.
+- One that comes is asked, unless the other holds the block. An ask still in
+  flight is given up, and what it gets is released.
+
+A cookie is released at the unique name that gave it, never at whatever has the
+well-known name by then. A bus that restarts gives unique names out again, so
+the Bus now says that each name has no owner as it loses the bus (patch 0410
+said who has it once it joined the next).
+
+Verified: PowerSaveBlockerRenewalsTest and LostBusTest (//components/domicile).
+Not built into an engine: guard-wake-lock-server-restart.sh asserts it at the
+next engine build.
+---
+ dbus/bus.cc                                        |   9 ++
+ .../device/wake_lock/power_save_blocker/BUILD.gn   |   4 +
+ services/device/wake_lock/power_save_blocker/DEPS  |   1 +
+ .../power_save_blocker/power_save_blocker_linux.cc | 110 +++++++++++++++++----
+ 4 files changed, 104 insertions(+), 20 deletions(-)
+
+diff --git a/dbus/bus.cc b/dbus/bus.cc
+index a9ffe78..9d2b665 100644
+--- a/dbus/bus.cc
++++ b/dbus/bus.cc
+@@ -1200,6 +1200,15 @@ void Bus::OnConnectionDisconnected() {
+   AssertOnDBusThread();
+   if (rejoins_) {
+     LOG(WARNING) << "Lost the connection to the bus, joining it again";
++    // Every name went with the bus, and the next one gives the same unique
++    // names to others.
++    for (const auto& [service_name, callbacks] :
++         service_owner_changed_listener_map_) {
++      for (const ServiceOwnerChangeCallback& callback : callbacks) {
++        GetOriginTaskRunner()->PostTask(
++            FROM_HERE, base::BindOnce(callback, std::string()));
++      }
++    }
+     // Not from here, inside the lost connection's dispatch.
+     GetDBusTaskRunner()->PostTask(
+         FROM_HERE, base::BindOnce(&Bus::Rejoin, this, kFirstRejoinWait));
+diff --git a/services/device/wake_lock/power_save_blocker/BUILD.gn b/services/device/wake_lock/power_save_blocker/BUILD.gn
+index ce192d6..bdff851 100644
+--- a/services/device/wake_lock/power_save_blocker/BUILD.gn
++++ b/services/device/wake_lock/power_save_blocker/BUILD.gn
+@@ -27,6 +27,9 @@ source_set("power_save_blocker") {
+     # Unit tests for the Linux implementation.
+     "//services/device:tests",
+ 
++    # Domicile's engine fork: power_save_blocker_renewals_unittest.cc.
++    "//components/domicile:unit_tests",
++
+     # Scan Service in Ash needs to directly use the PowerSaveBlocker.
+     "//chrome/browser/ash/scanning",
+   ]
+@@ -58,6 +61,7 @@ source_set("power_save_blocker") {
+     sources += [ "power_save_blocker_linux.cc" ]
+     deps += [
+       "//components/dbus",
++      "//components/domicile:bus_service_renewals",
+       "//services/device/public/cpp:device_features",
+       "//ui/display",
+       "//ui/gfx",
+diff --git a/services/device/wake_lock/power_save_blocker/DEPS b/services/device/wake_lock/power_save_blocker/DEPS
+index ced993f..fcdf8da 100644
+--- a/services/device/wake_lock/power_save_blocker/DEPS
++++ b/services/device/wake_lock/power_save_blocker/DEPS
+@@ -1,6 +1,7 @@
+ include_rules = [
+   "+chromeos/dbus",
+   "+components/dbus",
++  "+components/domicile/browser/bus_service_renewals.h",
+   "+dbus",
+   "+services/device/public",
+   "+ui/android",
+diff --git a/services/device/wake_lock/power_save_blocker/power_save_blocker_linux.cc b/services/device/wake_lock/power_save_blocker/power_save_blocker_linux.cc
+index efbd699..20cfc11 100644
+--- a/services/device/wake_lock/power_save_blocker/power_save_blocker_linux.cc
++++ b/services/device/wake_lock/power_save_blocker/power_save_blocker_linux.cc
+@@ -12,6 +12,7 @@
+ #include <utility>
+ #include <vector>
+ 
++#include "base/callback_list.h"
+ #include "base/command_line.h"
+ #include "base/containers/fixed_flat_map.h"
+ #include "base/containers/flat_map.h"
+@@ -35,6 +36,7 @@
+ #include "components/dbus/xdg/portal.h"
+ #include "components/dbus/xdg/portal_constants.h"
+ #include "components/dbus/xdg/request.h"
++#include "components/domicile/browser/bus_service_renewals.h"
+ #include "dbus/bus.h"
+ #include "dbus/message.h"
+ #include "dbus/object_path.h"
+@@ -150,6 +152,10 @@ class PowerSaveBlocker::Delegate {
+     DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+     // Invalidate weak pointers to cancel any pending D-Bus callbacks.
+     weak_ptr_factory_.InvalidateWeakPtrs();
++    asks_weak_ptr_factory_.InvalidateWeakPtrs();
++    // Before this is deleted, in a later task: a service that comes meanwhile
++    // is not asked.
++    services_.clear();
+ 
+     if (ShouldBlock()) {
+       RemoveBlock();
+@@ -160,9 +166,20 @@ class PowerSaveBlocker::Delegate {
+  private:
+   struct InhibitCookie {
+     DBusApi api;
++    // Domicile's engine fork: the unique name of the service that gave it.
++    // Another can have the well-known name by the time it is released.
++    std::string from;
+     uint32_t cookie;
+   };
+ 
++  // Domicile's engine fork: a service that can take the block, watched for as
++  // long as it is held.
++  struct WatchedService {
++    std::unique_ptr<domicile::BusServiceRenewals> owner;
++    base::CallbackListSubscription lost;
++    base::CallbackListSubscription held;
++  };
++
+   // Returns true if ApplyBlock() / RemoveBlock() should be called.
+   bool ShouldBlock() const {
+     // Power saving APIs are not accessible in headless mode.
+@@ -237,6 +254,58 @@ class PowerSaveBlocker::Delegate {
+   void ApplyHostBlock() {
+     DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+ 
++    // Before the first ask, so that no change of owner is missed.
++    WatchService(DBusApi::kGnome);
++    WatchService(FallbackDBusApiForWakeLockType(type_));
++    AskForHostBlock();
++  }
++
++  // Domicile's engine fork: the block goes with the service that took it. On
++  // Domicile that is the compositor, which the browser outlives.
++  void WatchService(DBusApi api) {
++    auto owner = std::make_unique<domicile::BusServiceRenewals>(
++        bus_, kServiceInfos.at(api).service_name);
++    auto lost = owner->renewals().WhenLost(base::BindRepeating(
++        &Delegate::OnServiceLost, base::Unretained(this), api));
++    auto held = owner->renewals().Hold(base::BindRepeating(
++        &Delegate::OnServiceUp, base::Unretained(this), api));
++    services_[api] = {std::move(owner), std::move(lost), std::move(held)};
++  }
++
++  // Forgets the service's cookies. One that another replaced may still run, as
++  // a second desk's does, so it is told to let go. One that is gone is not: a
++  // bus that restarts gives its unique name to somebody else.
++  void OnServiceLost(DBusApi api) {
++    DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++    api_availability_cache_[api] = false;
++    if (!services_.at(api).owner->gone()) {
++      for (const InhibitCookie& held : inhibit_cookies_) {
++        if (held.api == api) {
++          Uninhibit(bus_, held);
++        }
++      }
++    }
++    if (std::erase_if(inhibit_cookies_, [api](const InhibitCookie& held) {
++          return held.api == api;
++        })) {
++      AskForHostBlock();
++    }
++  }
++
++  void OnServiceUp(DBusApi api) {
++    DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++    api_availability_cache_[api] = true;
++    if (inhibit_cookies_.empty()) {
++      AskForHostBlock();
++    }
++  }
++
++  void AskForHostBlock() {
++    DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++    // An ask still in flight is given up: OnInhibitResponseThunk() releases
++    // what it gets.
++    asks_weak_ptr_factory_.InvalidateWeakPtrs();
++
+     // First, try to inhibit using the GNOME API, since it can inhibit both the
+     // screensaver and power-saving with one method call. If this fails,
+     // the callbacks will handle falling back to the Freedesktop APIs.
+@@ -250,7 +319,7 @@ class PowerSaveBlocker::Delegate {
+ 
+     portal_request_.reset();
+     for (const auto& inhibit_cookie : inhibit_cookies_) {
+-      Uninhibit(inhibit_cookie);
++      Uninhibit(bus_, inhibit_cookie);
+     }
+ 
+     inhibit_cookies_.clear();
+@@ -270,7 +339,7 @@ class PowerSaveBlocker::Delegate {
+       dbus_utils::NameHasOwner(
+           bus_.get(), service_info.service_name,
+           base::BindOnce(&Delegate::OnInhibitServiceHasOwner,
+-                         weak_ptr_factory_.GetWeakPtr(), api));
++                         asks_weak_ptr_factory_.GetWeakPtr(), api));
+     }
+   }
+ 
+@@ -327,7 +396,7 @@ class PowerSaveBlocker::Delegate {
+     object_proxy->CallMethod(
+         &method_call, dbus::ObjectProxy::TIMEOUT_USE_DEFAULT,
+         base::BindOnce(&Delegate::OnInhibitResponseThunk, bus_,
+-                       weak_ptr_factory_.GetWeakPtr(), api));
++                       asks_weak_ptr_factory_.GetWeakPtr(), api));
+   }
+ 
+   void OnInhibitResponse(DBusApi api, dbus::Response* response) {
+@@ -355,10 +424,11 @@ class PowerSaveBlocker::Delegate {
+       return;
+     }
+ 
+-    inhibit_cookies_.push_back({api, cookie});
++    inhibit_cookies_.push_back({api, response->GetSender(), cookie});
+   }
+ 
+-  // Static thunk to handle the response even if the Delegate is dead.
++  // Static thunk to handle the response even if the Delegate is dead, or asked
++  // again since.
+   static void OnInhibitResponseThunk(scoped_refptr<dbus::Bus> bus,
+                                      base::WeakPtr<Delegate> delegate,
+                                      DBusApi api,
+@@ -366,35 +436,29 @@ class PowerSaveBlocker::Delegate {
+     if (delegate) {
+       delegate->OnInhibitResponse(api, response);
+     } else if (response) {
+-      // The Delegate is gone, but we might have acquired a lock.
++      // Nobody waits for this answer, but we might have acquired a lock.
+       // Parse the cookie and release it immediately to prevent leaks.
+       dbus::MessageReader reader(response);
+       uint32_t cookie;
+       if (reader.PopUint32(&cookie)) {
+-        Uninhibit(bus, api, cookie);
++        Uninhibit(bus, {api, response->GetSender(), cookie});
+       }
+     }
+   }
+ 
+-  // Makes the Uninhibit method call given an InhibitCookie saved by a prior
+-  // call to Inhibit().
+-  void Uninhibit(const InhibitCookie& inhibit_cookie) {
+-    Uninhibit(bus_, inhibit_cookie.api, inhibit_cookie.cookie);
+-  }
+-
+-  // Static version of Uninhibit that can be called without a Delegate instance.
++  // Makes the Uninhibit method call given an InhibitCookie returned by a prior
++  // call to Inhibit(). Static, so it can be called without a Delegate instance.
+   static void Uninhibit(scoped_refptr<dbus::Bus> bus,
+-                        DBusApi api,
+-                        uint32_t cookie) {
+-    const DbusServiceInfo& service_info = kServiceInfos.at(api);
++                        const InhibitCookie& inhibit_cookie) {
++    const DbusServiceInfo& service_info = kServiceInfos.at(inhibit_cookie.api);
+ 
+     dbus::ObjectProxy* object_proxy = bus->GetObjectProxy(
+-        service_info.service_name, dbus::ObjectPath(service_info.object_path));
++        inhibit_cookie.from, dbus::ObjectPath(service_info.object_path));
+ 
+     dbus::MethodCall method_call(service_info.interface_name,
+-                                 GetUninhibitMethodName(api));
++                                 GetUninhibitMethodName(inhibit_cookie.api));
+     dbus::MessageWriter writer(&method_call);
+-    writer.AppendUint32(cookie);
++    writer.AppendUint32(inhibit_cookie.cookie);
+ 
+     // We don't care about checking the result. We assume it works; we can't
+     // really do anything about it anyway if it fails.
+@@ -440,9 +504,15 @@ class PowerSaveBlocker::Delegate {
+ 
+   base::flat_map<DBusApi, bool> api_availability_cache_;
+ 
++  // Domicile's engine fork: empty until ApplyHostBlock().
++  base::flat_map<DBusApi, WatchedService> services_;
++
+   // The portal's Inhibit() request. Destroying it releases the inhibition.
+   std::unique_ptr<dbus_xdg::Request> portal_request_;
+ 
++  // For the asks of one AskForHostBlock().
++  base::WeakPtrFactory<Delegate> asks_weak_ptr_factory_{this};
++
+   base::WeakPtrFactory<Delegate> weak_ptr_factory_{this};
+ };
+ 
+-- 
+2.55.0
+

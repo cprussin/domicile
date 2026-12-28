@@ -9,7 +9,7 @@
 // - It logs presses on its own strip, so a missing reading later means
 //   something: without a press here, the click never reached this browser.
 // - It logs the desk's browser-window list. A middle click on the link should
-//   add a window at the link's address.
+//   add a window at the link's address, marked to open behind.
 
 export const HostShell = (_root, desktop) => {
   /**
@@ -58,7 +58,7 @@ export const HostShell = (_root, desktop) => {
   });
 
   // Logs each browser window in the desk's list with its address, so a window
-  // at the wrong page cannot pass.
+  // at the wrong page cannot pass, and whether it was asked for behind.
   const host = desktop;
   if (host === null || host === undefined) {
     throw new Error(
@@ -68,7 +68,7 @@ export const HostShell = (_root, desktop) => {
   }
   host.addEventListener("browserwindowschanged", () => {
     for (const window of host.browserWindows ?? []) {
-      say(`new-window url=${window.url}`);
+      say(`new-window url=${window.url} behind=${window.opensBehind}`);
     }
   });
 

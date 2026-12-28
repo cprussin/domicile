@@ -76,6 +76,7 @@ fn completed(before: &[&str], current: &str) -> Completion {
                 [said] if said == "workspace" => vec!["mail".to_string(), "code".to_string()],
                 _ => panic!("the shell was asked to complete {typed:?}"),
             },
+            shells: &|| vec!["harbor-shell".to_string()],
             programs: &|start| {
                 ["kill", "kitty"]
                     .into_iter()
@@ -393,4 +394,12 @@ fn flags_in(text: &str) -> Vec<String> {
         .filter(|word| word.starts_with("--") && !["--", "--complete"].contains(word))
         .map(String::from)
         .collect()
+}
+
+#[test]
+fn update_shell_takes_a_shell_that_has_a_version() {
+    assert_eq!(
+        values(completed(&["update-shell"], "har")),
+        ["harbor-shell"]
+    );
 }

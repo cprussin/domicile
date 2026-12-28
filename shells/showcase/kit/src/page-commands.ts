@@ -27,7 +27,14 @@ import { useEffect, useEffectEvent } from "react";
 
 type CommandedPage = Pick<
   HTMLWebViewElement,
-  "goBack" | "goForward" | "inspect" | "print" | "reload" | "setZoom" | "zoom"
+  | "goBack"
+  | "goForward"
+  | "inspect"
+  | "print"
+  | "reload"
+  | "reloadIgnoringCache"
+  | "setZoom"
+  | "zoom"
 >;
 
 /** Runs `command` on the page, or answers `false` for one the shell draws. */
@@ -46,6 +53,10 @@ export const runPageCommand = (
     }
     case BrowserCommand.Reload: {
       view.reload();
+      return true;
+    }
+    case BrowserCommand.ReloadIgnoringCache: {
+      view.reloadIgnoringCache();
       return true;
     }
     case BrowserCommand.ZoomIn: {
@@ -70,6 +81,7 @@ export const runPageCommand = (
     }
     case BrowserCommand.Find:
     case BrowserCommand.FocusAddress:
+    case BrowserCommand.Fullscreen:
     case BrowserCommand.Pick:
     case BrowserCommand.SearchPages: {
       return false;

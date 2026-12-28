@@ -169,14 +169,16 @@ pub fn compositor_line(line: &str, at: u64) -> Said {
 }
 
 /// The parts' names, which `journalctl -t` takes to read a desktop's lines.
-/// `domicile-miracast` runs as its own user unit and `domicile-cli` is the
-/// `domicile` command the desktop runs, so neither carries a part's name.
-pub const IDENTIFIERS: [&str; 7] = [
+/// `domicile-assistant` and `domicile-miracast` run as user units of their own
+/// and `domicile-cli` is the `domicile` command the desktop runs, so none
+/// carries a part's name.
+pub const IDENTIFIERS: [&str; 8] = [
     "domicile",
     "domicile-compositor",
     "domicile-engine",
     "domicile-shell",
     "domicile-relay",
+    "domicile-assistant",
     "domicile-miracast",
     "domicile-cli",
 ];

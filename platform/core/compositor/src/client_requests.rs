@@ -17,8 +17,8 @@ use domicile_host::system::DisplayPower;
 use domicile_host::theme_turnover::{Turnover, CAPTURE_WITHIN};
 use domicile_host::white_point::WhitePoint;
 use domicile_protocol::{
-    InhibitorAction, KeyModifiers, KeymapChoice, Passphrase, PointerAxisSource, PortalAnswer,
-    Scale, Theme, TrayAction, WindowState,
+    HostMessage, InhibitorAction, KeyModifiers, KeymapChoice, Passphrase, PointerAxisSource,
+    PortalAnswer, Scale, Theme, TrayAction, WindowState,
 };
 
 use crate::activation;
@@ -30,6 +30,7 @@ use crate::spawning::spawn_client;
 use crate::surface_commit::window_geometry;
 use crate::tray::TokenHanded;
 use crate::virtual_monitors::Resized;
+use crate::windows::StatesFrom;
 use crate::DomicileCompositor;
 
 /// A chrome request that must run on the Wayland thread, where the seat and
@@ -107,6 +108,11 @@ pub enum ClientRequest {
     Drag {
         app_id: String,
         drag: domicile_protocol::drag::Drag,
+    },
+    /// What a native window's drag carries; see [`crate::window_drag`].
+    WindowDragRead {
+        serial: u64,
+        items: Vec<domicile_protocol::drag::DragItem>,
     },
     /// A connection that sent a page's drag went away.
     DragOwnerGone,
@@ -337,9 +343,15 @@ pub enum ClientRequest {
     /// `served_by` is the peer process of the connection, which is the browser
     /// process. A new pid means the engine was replaced, not just reloaded. See
     /// [`crate::which_engine`].
+    ///
+    /// `shell` is the [`spec`](domicile_protocol::ShellPackage::spec) of the
+    /// shell the page runs, if it named one.
     ChromeHello {
         served_by: Option<i32>,
+        shell: Option<String>,
     },
+    /// A shell may hear the clipboard history now, so tell it what is there.
+    TellTheClipboard,
     /// A client's copy, read from its pipe.
     ///
     /// Sent by the reader thread, not a chrome, because a client may write
@@ -348,6 +360,12 @@ pub enum ClientRequest {
     ClipboardCopied {
         clipboard: Clipboard,
         contents: Contents,
+        /// See [`Selections::replaced`](crate::selections::Selections::replaced).
+        replaced: u64,
+    },
+    /// The clipboard's client handed over nothing, asked for its copy again.
+    /// See [`DomicileCompositor::check_on_the_copier_soon`].
+    CopierHandedOverNothing {
         /// See [`Selections::replaced`](crate::selections::Selections::replaced).
         replaced: u64,
     },
@@ -410,6 +428,10 @@ pub enum ClientRequest {
     },
     /// The shell asked to lock now. See [`DomicileCompositor::shut_the_desk`].
     Lock,
+    /// Ctrl+Alt+Delete: lock now, and say how that went.
+    LockAndAnswer {
+        ask: u32,
+    },
     /// A page started an idle watch. See
     /// [`DomicileCompositor::settle_the_idle_watches`].
     IdleWatched,
@@ -472,6 +494,23 @@ impl From<SeatInput> for ClientRequest {
 }
 
 impl ClientRequest {
+    #[cfg(test)]
+    pub fn a_page_saying_hello() -> Self {
+        Self::ChromeHello {
+            served_by: None,
+            shell: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn a_client_copying() -> Self {
+        Self::ClipboardCopied {
+            clipboard: Clipboard::Copy,
+            contents: Contents::text("what was copied"),
+            replaced: 0,
+        }
+    }
+
     /// This request as input an InputCapture may take, if it is input.
     pub fn seen(&self) -> Option<Seen<'_>> {
         Some(match self {
@@ -572,12 +611,10 @@ impl DomicileCompositor {
             ClientRequest::DragOwnerGone => self.page_drag_leaves(),
             ClientRequest::DragContents { items } => self.a_page_drag_carries(items),
             ClientRequest::Drag { app_id, drag } => self.a_page_drags(&app_id, drag),
+            ClientRequest::WindowDragRead { serial, items } => {
+                self.read_what_a_window_drags(serial, items);
+            }
             ClientRequest::PointerMotion { app_id, x, y, .. } => {
-                let Some((app_id, (x, y))) = self.pointed_at(app_id, (x, y)) else {
-                    // A window's drag is over the shell or a page.
-                    self.handle_client_request(ClientRequest::PointerLeave);
-                    return;
-                };
                 if self.pointer.app.as_deref() != Some(&app_id) {
                     self.cancel_pinch();
                     self.cancel_swipe();
@@ -783,6 +820,9 @@ impl DomicileCompositor {
                 contents,
                 replaced,
             } => self.read_a_copy(clipboard, contents, replaced),
+            ClientRequest::CopierHandedOverNothing { replaced } => {
+                self.the_copier_handed_over_nothing(replaced);
+            }
             // Forward to the tray worker, which talks to the session bus,
             // with a token so the application can raise its window.
             ClientRequest::ActivateTrayItem { id, action } => {
@@ -868,6 +908,13 @@ impl DomicileCompositor {
             ClientRequest::Lock => {
                 self.shut_the_desk("the shell asked for this desktop to be locked")
             }
+            ClientRequest::LockAndAnswer { ask } => {
+                self.shut_the_desk("Ctrl+Alt+Delete locked this desktop");
+                self.hub.broadcast(HostMessage::LockAnswered {
+                    ask,
+                    locked: self.the_desk_is_locked(),
+                });
+            }
             ClientRequest::IdleWatched => self.settle_the_idle_watches(),
             ClientRequest::TurnTheWindows { theme, chromes } => {
                 // Replace any turnover in progress; its windows are about to
@@ -899,7 +946,8 @@ impl DomicileCompositor {
                     }
                 }
             }
-            ClientRequest::ChromeHello { served_by } => {
+            ClientRequest::ChromeHello { served_by, shell } => {
+                self.forget_another_shells_states(shell);
                 // A page started, so any keys the previous page held will never
                 // be released. Release them.
                 //
@@ -918,6 +966,10 @@ impl DomicileCompositor {
                 // [`crate::which_engine`]. Rejoin before announcing windows, so
                 // each has a frame sink again.
                 self.rejoin_the_engine(served_by);
+                // Before the windows, so the page hears an agent's window held
+                // as it hears of it, as at its first frame
+                // (`agents_window_appeared`).
+                self.tell_the_chromes_the_seats(true);
                 // Catch up the new page on state it would otherwise only learn
                 // on the next change.
                 announce_open_apps(&self.hub);
@@ -929,7 +981,6 @@ impl DomicileCompositor {
                 // An empty clipboard is a valid message, so the normal
                 // broadcast works.
                 self.tell_the_chromes_the_clipboard();
-                self.tell_the_chromes_the_seats(true);
                 // A shell that reloaded while the screens were dark would
                 // otherwise assume someone is present.
                 self.tell_a_new_chrome_whether_anybody_is_here();
@@ -937,6 +988,7 @@ impl DomicileCompositor {
                 // otherwise show an unlocked desktop.
                 self.tell_a_new_chrome_whether_the_desk_is_locked();
             }
+            ClientRequest::TellTheClipboard => self.tell_the_chromes_the_clipboard(),
             ClientRequest::SetOutputScale { ratio, scale } => {
                 // Keep the ratio even if the scale is refused: the engine
                 // reports boxes in the page's device pixels regardless.
@@ -960,7 +1012,10 @@ impl DomicileCompositor {
                 None => debug!(%app_id, "bounds: a window with no toplevel"),
             },
             ClientRequest::SetWindowStates { app_id, states } => match self.toplevel_for(&app_id) {
-                Some(toplevel) => set_window_states(&toplevel, &states),
+                Some(toplevel) => {
+                    self.states.insert(app_id, StatesFrom::Shell);
+                    set_window_states(&toplevel, &states);
+                }
                 // The window closed while the message was in flight; the
                 // connection checked the id.
                 None => debug!(%app_id, "window states: a window with no toplevel"),
@@ -1126,7 +1181,7 @@ impl DomicileCompositor {
 /// it if they changed.
 ///
 /// `activated` and `suspended` are the compositor's and are kept.
-fn set_window_states(toplevel: &ToplevelSurface, states: &[WindowState]) {
+pub fn set_window_states(toplevel: &ToplevelSurface, states: &[WindowState]) {
     let maximized_for_tiled = toplevel.version() < TILED_SINCE
         && !states.contains(&WindowState::Fullscreen)
         && states.iter().copied().any(is_tiled);

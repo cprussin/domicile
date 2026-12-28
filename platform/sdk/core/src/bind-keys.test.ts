@@ -4,6 +4,7 @@ import { Err, Ok } from "@cprussin/option-result";
 
 import type { KeyDesktop } from "./bind-keys";
 import { bindKeys } from "./bind-keys";
+import { apps } from "./desktop/apps";
 import type { Gesture } from "./desktop/gestures";
 import { gestures } from "./desktop/gestures";
 import { keyboard } from "./desktop/keyboard";
@@ -126,6 +127,7 @@ const keysOf = (fake: FakeHost): KeyDesktop => {
   const host = fake as unknown as DomicileHost;
   const calls = system(host);
   return {
+    apps: apps(calls),
     gestures: gestures(host),
     keyboard: keyboard(host, calls),
     processes: processes(host, calls),
@@ -279,6 +281,32 @@ describe("bindKeys", () => {
 
     expect(host.spawned).toStrictEqual([["foot", "--hold"], ["btop"]]);
     expect(heard).toStrictEqual([]);
+  });
+
+  it("runs a command of the config by its name, and says when it has none", async () => {
+    const { heard, host } = bound({
+      keybindings: { "Meta+m": KeyAction.Run("music") },
+    });
+
+    host.pressed("Meta+m");
+
+    expect(host.calls.at(-1)).toStrictEqual([
+      2,
+      { call: "run_command", name: "music" },
+    ]);
+    expect(host.spawned).toStrictEqual([]);
+
+    const error = { kind: "not_found", message: "no such command" };
+    host.answer({
+      id: 2,
+      reply: { error, kind: "failed" },
+      type: "system_reply",
+    });
+    await host.settled();
+
+    expect(heard).toStrictEqual([
+      ["refused", "cannot run music: no such command"],
+    ]);
   });
 
   it("reports a pressed binding whose command the shell does not run", () => {

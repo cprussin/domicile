@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 03:15:06 +0000
+Subject: [PATCH] domicile: no eyedropper, which draws in a Chrome window
+
+EyeDropper.open() was canceled at once in every page. Chrome draws the dropper
+in a window of its own over its browser window, and a <webview> has neither, so
+no delegate opens one.
+
+- EyeDropperAPI is absent on Linux, so a site falls back to its own picker.
+- The kEyeDropper feature is off too, which hides the dropper in an
+  <input type="color">'s popup. --enable-features=EyeDropper brings both back.
+
+Verified: not built. guard-webview-chrome-sheets.sh asserts it at the next
+engine build.
+---
+ .../blink/renderer/platform/runtime_enabled_features.json5  | 3 ++-
+ ui/base/ui_base_features.cc                                 | 6 ++++--
+ 2 files changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/third_party/blink/renderer/platform/runtime_enabled_features.json5 b/third_party/blink/renderer/platform/runtime_enabled_features.json5
+index 389a2f9e617a8..7fe041c70e498 100644
+--- a/third_party/blink/renderer/platform/runtime_enabled_features.json5
++++ b/third_party/blink/renderer/platform/runtime_enabled_features.json5
+@@ -3357,7 +3357,8 @@
+         // WebIDL interface is omitted on older Android versions.
+         "Android": "stable",
+         "ChromeOS": "stable",
+-        "Linux": "stable",
++        // Domicile: absent on Linux. The desk's one window is the shell's, and
++        // nothing draws the dropper over a page, so a pick was canceled at once.
+         "Mac": "stable",
+         "Win": "stable",
+       },
+diff --git a/ui/base/ui_base_features.cc b/ui/base/ui_base_features.cc
+index 4853af9988e6f..cca6d454e9c07 100644
+--- a/ui/base/ui_base_features.cc
++++ b/ui/base/ui_base_features.cc
+@@ -329,9 +329,11 @@ bool IsForcedColorsEnabled() {
+ // Enables the eye-dropper in the refresh color-picker for Windows, Mac
+ // and Linux. This feature will be released for other platforms in later
+ // milestones.
++//
++// Domicile: off on Linux, as EyeDropperAPI is in runtime_enabled_features.json5.
+ BASE_FEATURE(kEyeDropper,
+-#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX) || \
+-    BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_ANDROID)
++#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_CHROMEOS) || \
++    BUILDFLAG(IS_ANDROID)
+              base::FEATURE_ENABLED_BY_DEFAULT
+ #else
+              base::FEATURE_DISABLED_BY_DEFAULT
+-- 
+2.51.0
+

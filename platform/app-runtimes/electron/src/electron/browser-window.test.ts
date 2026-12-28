@@ -37,6 +37,45 @@ const pageState = (
 });
 
 describe(createBrowserWindow, () => {
+  it("downloads an address through a page, or an open one of the session's", async () => {
+    const { BrowserWindow, say, sent, sessions } = setUp();
+    const window = new BrowserWindow();
+    const { downloadURL } = window.webContents;
+    expect(() => downloadURL("https://a.test/x.zip")).toThrow("open");
+    expect(() =>
+      sessions.defaultSession.downloadURL("https://a.test/x.zip"),
+    ).toThrow("open window");
+    const loaded = window.loadURL("https://notes.test/");
+    sent.length = 0;
+
+    expect(() => downloadURL("javascript:1")).toThrow("can't download");
+    expect(() =>
+      downloadURL("https://a.test/", { headers: { Accept: "a\nb" } }),
+    ).toThrow();
+    downloadURL("https://a.test/x.zip", { headers: { Accept: "*/*" } });
+    sessions.defaultSession.downloadURL("https://a.test/y.zip");
+    say({ type: "window_closed", window: 1 });
+    await expect(loaded).rejects.toThrow("closed");
+
+    expect(sent.slice(0, 2)).toEqual([
+      {
+        headers: [["accept", "*/*"]],
+        type: "download_url",
+        url: "https://a.test/x.zip",
+        window: 1,
+      },
+      {
+        headers: [],
+        type: "download_url",
+        url: "https://a.test/y.zip",
+        window: 1,
+      },
+    ]);
+    expect(() =>
+      sessions.defaultSession.downloadURL("https://a.test/x.zip"),
+    ).toThrow("open window");
+  });
+
   it("opens a window in the app's own session unless it names another", () => {
     const { BrowserWindow, sent, sessions } = setUp();
     const own = new BrowserWindow();
@@ -575,6 +614,58 @@ describe(createBrowserWindow, () => {
     void window.loadURL("https://notes.test/", { userAgent: "Notes/1.0" });
 
     expect(window.webContents.getUserAgent()).toBe("Notes/1.0");
+  });
+
+  it("tells the engine what loadURL is given, at the first load and later", () => {
+    const { BrowserWindow, sent } = setUp();
+    const window = new BrowserWindow();
+
+    void window.loadURL("https://notes.test/", {
+      extraHeaders: "pragma: no-cache\n",
+    });
+    void window.webContents.loadURL("https://notes.test/b", {
+      httpReferrer: "https://a.test/",
+      postData: [{ bytes: Buffer.from("a=1"), type: "rawData" }],
+    });
+
+    expect(sent.filter((request) => "load" in request)).toEqual([
+      expect.objectContaining({
+        load: { headers: [["pragma", "no-cache"]] },
+        type: "open_window",
+      }),
+      {
+        load: {
+          post_data: "YT0x",
+          referrer: { policy: "default", url: "https://a.test/" },
+        },
+        type: "load_url",
+        url: "https://notes.test/b",
+        window: 1,
+      },
+    ]);
+  });
+
+  it("fails a load whose upload the app can't read, sending nothing", async () => {
+    const { BrowserWindow, sent } = setUp();
+    const { webContents } = new BrowserWindow();
+    const failed: unknown[][] = [];
+    webContents.on("did-fail-load", (_event, ...failure: unknown[]) => {
+      failed.push(failure);
+    });
+
+    const loading = webContents.loadURL("https://notes.test/", {
+      postData: [{ filePath: "/no/such/file", type: "file" }],
+    });
+
+    await expect(loading).rejects.toMatchObject({
+      code: "ERR_FILE_NOT_FOUND",
+      errno: -6,
+      url: "https://notes.test/",
+    });
+    expect(failed).toEqual([
+      [-6, "ERR_FILE_NOT_FOUND", "https://notes.test/", true, -1, -1],
+    ]);
+    expect(sent).toEqual([]);
   });
 
   it("takes a title set as a property", () => {
@@ -1275,6 +1366,18 @@ describe(createBrowserWindow, () => {
     expect(sent[1]).not.toHaveProperty("web_security");
   });
 
+  it("keeps a window's page from running scripts only when javascript is false", () => {
+    const { BrowserWindow, sent } = setUp();
+
+    void new BrowserWindow({ webPreferences: { javascript: false } }).loadURL(
+      "https://mail.test/",
+    );
+    void new BrowserWindow().loadURL("https://mail.test/");
+
+    expect(sent[0]).toMatchObject({ javascript: false, type: "open_window" });
+    expect(sent[1]).not.toHaveProperty("javascript");
+  });
+
   it("opens a window with nodeIntegration with Node.js in its page", () => {
     const { BrowserWindow, sent } = setUp();
 
@@ -1709,7 +1812,12 @@ describe(createBrowserWindow, () => {
         type: "ipc_post",
         window: 1,
       },
-      { data: 2, port: "m1", type: "port_post", window: 1 },
+      {
+        data: { $domicileValue: ["message", [2, []]] },
+        port: "m1",
+        type: "port_post",
+        window: 1,
+      },
     ]);
   });
 
@@ -1736,7 +1844,12 @@ describe(createBrowserWindow, () => {
     port?.on("message", (event: { data: unknown }) => heard.push(event.data));
     port?.on("close", () => heard.push("closed"));
     port?.start();
-    say({ data: 50, port: "r1", type: "port_message", window: 1 });
+    say({
+      data: { $domicileValue: ["message", [50, []]] },
+      port: "r1",
+      type: "port_message",
+      window: 1,
+    });
     say({ type: "page_gone", window: 1 });
 
     expect(message).toBe("a port");
@@ -1907,6 +2020,30 @@ describe("a page's new windows", () => {
       });
     },
   );
+
+  it("keeps scripts out of a window whose opener runs none", () => {
+    expect(answerTo("https://mail.test/", { javascript: false })).toMatchObject(
+      { javascript: false },
+    );
+  });
+
+  it("holds the window to its opener's sandbox, one by default too, as Electron does", () => {
+    const { BrowserWindow, say } = setUp();
+    const window = new BrowserWindow();
+    void window.loadURL("https://notes.test/");
+    window.webContents.setWindowOpenHandler(() => ({
+      action: "allow",
+      overrideBrowserWindowOptions: {
+        webPreferences: { nodeIntegration: true },
+      },
+    }));
+
+    say(asked);
+
+    expect(
+      BrowserWindow.fromId(2)?.webContents.getLastWebPreferences(),
+    ).toMatchObject({ contextIsolation: true, sandbox: true });
+  });
 
   it("opens the window with no handler, as Electron does", () => {
     const { BrowserWindow, say, sent } = setUp();

@@ -30,9 +30,14 @@
 #                                      prompt
 #   the shell heard it                 `domicile-prompt` reached it, as
 #                                      file-edit for the file's name
+#   the second question waited         it did not take the first one's place
 #   the shell answered                 its answer did not throw
 #   the browser got the answer         WebViewGuest logged it
 #   the file holds the page's text     the main claim
+#
+# While that question is up, the shell reloads the page, which a form posted to,
+# so the browser has a second question for it (patch 0181). The first keeps
+# waiting for its answer, and the second comes after it.
 #
 # NEGATIVE=1 is the control: the shell says no. The page must be refused
 # (NotAllowedError) and the file must keep its old text.
@@ -143,7 +148,7 @@ rm -f "$ENGINE_LOG"
 HOME="$HOME_DIR" "$CHROMIUM/$OUT/chrome" \
   --ozone-platform=headless \
   --disable-gpu \
-  --app="domicile://shell/?strip=$STRIP_HEIGHT&src=$SITE/edit&answer=choose&pick=$PICK&prompt=$PROMPT" \
+  --app="domicile://shell/?strip=$STRIP_HEIGHT&src=$SITE/edit-posted&answer=choose&pick=$PICK&prompt=$PROMPT&meanwhile=reload" \
   --domicile-shell-root="$SCRIPTS" \
   --domicile-shell-module="guard-webview-file-chooser.js" \
   --remote-debugging-port=0 \
@@ -209,7 +214,22 @@ SAW_OPENED=$(saw "GUARD opened name=$NAME")
 # from "it asked and the element did not fire".
 SAW_ASKED=$(saw "domicile: a <webview> needs an answer to a ")
 SAW_HEARD=$(saw "GUARD prompt kind=file-edit origin=$SITE subject=$NAME details=$HOME_DIR/$PICK")
+SAW_WITHDRAWN=$(saw "GUARD prompt-withdrawn")
 SAW_ANSWERED=$(saw "GUARD prompt-answered")
+# The browser had its second question before the first was answered, and the
+# shell heard it after.
+line() { # $1 pattern
+  grep -nF "$1" "$ENGINE_LOG" | head -1 | cut -d: -f1
+}
+ANSWERED_AT=$(line "GUARD prompt-answered")
+SECOND_ASKED_AT=$(line "kResendForm prompt; asking the shell.")
+SECOND_HEARD_AT=$(line "GUARD prompt kind=resend-form")
+SAW_SECOND=0
+[ "${SECOND_ASKED_AT:-0}" -gt 0 ] &&
+  [ "$SECOND_ASKED_AT" -lt "${ANSWERED_AT:-0}" ] && SAW_SECOND=1
+SAW_WAITED=0
+[ "${ANSWERED_AT:-0}" -gt 0 ] &&
+  [ "$ANSWERED_AT" -lt "${SECOND_HEARD_AT:-0}" ] && SAW_WAITED=1
 SAW_YES=$(saw "domicile: a <webview>'s prompt was answered: yes.")
 SAW_NO=$(saw "domicile: a <webview>'s prompt was answered: no.")
 SAW_EDITED=$(saw "GUARD edited name=$NAME")
@@ -223,6 +243,7 @@ SAW_SETTLED=$SAW_YES
 echo
 echo "shell=$SAW_SHELL page=$SAW_PAGE press=$SAW_CHROME guest=$SAW_GUEST opened=$SAW_OPENED"
 echo "prompt: asked=$SAW_ASKED heard=$SAW_HEARD answered=$SAW_ANSWERED settled=$SAW_SETTLED"
+echo "the second question: asked=$SAW_SECOND waited=$SAW_WAITED; the first withdrawn=$SAW_WITHDRAWN"
 echo "the page: edited=$SAW_EDITED refused=$SAW_REFUSED; the file: written=$WRITTEN kept=$KEPT"
 echo
 
@@ -254,12 +275,24 @@ elif [ "$SAW_HEARD" != "1" ]; then
   FAILURE="the browser asked and the shell never heard it as file-edit for \
 $NAME. PromptRequested did not reach the element, or the element did not fire \
 domicile-prompt with the kind, the site, the name and the path"
+elif [ "$SAW_WITHDRAWN" = "1" ]; then
+  FAILURE="A SECOND QUESTION TOOK THE FIRST'S PLACE: the shell reloaded the \
+page while its question about the file was up, and that question was answered \
+no without the user. Each prompt must take a turn of its own in \
+WebViewGuest::AskPrompt"
 elif [ "$SAW_ANSWERED" != "1" ]; then
   FAILURE="the shell heard the prompt and its answer threw. The engine log has \
 the shell's console"
 elif [ "$SAW_SETTLED" != "1" ]; then
   FAILURE="the shell answered and the browser never logged that answer. The \
 reply did not reach WebViewGuest::AskPrompt"
+elif [ "$SAW_SECOND" != "1" ]; then
+  FAILURE="the browser had no second question while the first was up, so \
+nothing here waited. The shell's reload never reached \
+ShowRepostFormWarningDialog"
+elif [ "$SAW_WAITED" != "1" ]; then
+  FAILURE="the shell answered the first question and never heard the second \
+after it. WebViewTurns did not start the next one"
 elif [ "$NEGATIVE" = "1" ]; then
   if [ "$KEPT" != "1" ]; then
     FAILURE="THE CONTROL WROTE THE FILE: the shell said no and the file \
@@ -275,7 +308,8 @@ answer"
   fi
 elif [ "$WRITTEN" = "1" ]; then
   PASSED="a page in a browser window asked to edit a file it opened, the \
-shell was asked in place of Chrome's prompt, and its yes let the page write it"
+shell was asked in place of Chrome's prompt, and its yes let the page write it. A second \
+question asked meanwhile came after it"
 else
   FAILURE="the shell said yes and the file does not hold the page's text. \
 PermissionGrantImpl did not grant on GRANTED, or the page's write failed, \

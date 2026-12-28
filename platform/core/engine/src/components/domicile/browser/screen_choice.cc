@@ -15,12 +15,12 @@
 namespace domicile {
 
 ScreenChoice::ScreenChoice(std::unique_ptr<PortalPicker> picker,
-                           bool audio,
+                           ScreenSound sound,
                            Ask ask,
                            CaptureBrowserWindow capture_browser_window,
                            Answer answer)
     : picker_(std::move(picker)),
-      audio_(audio),
+      sound_(sound),
       ask_(std::move(ask)),
       capture_browser_window_(std::move(capture_browser_window)),
       answer_(std::move(answer)) {
@@ -64,7 +64,7 @@ void ScreenChoice::Told(webrtc::DesktopCapturer::SourceId source,
   }
   // A desktop that cannot say is answered as before it could: a monitor,
   // with no sound.
-  Reply(PortalScreenCapture(source, pick.value_or(PortalPick()), audio_),
+  Reply(PortalScreenCapture(source, pick.value_or(PortalPick()), sound_),
         blink::mojom::MediaStreamRequestResult::OK);
 }
 

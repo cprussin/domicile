@@ -124,7 +124,7 @@ class ElectronDevToolsClient final : public content::DevToolsAgentHostClient {
   }
 
   // Sends `method` to the attached agent, which answers `done`.
-  void Send(ElectronDevToolsMethod method, ElectronAnswer done) {
+  void Send(ElectronDevToolsMethod method, ElectronPageAnswer done) {
     CHECK(host_);
     const int id = next_id_++;
     base::DictValue message;
@@ -158,7 +158,7 @@ class ElectronDevToolsClient final : public content::DevToolsAgentHostClient {
     auto waiting = waiting_.find(answer.id);
     // The client sends only the app's methods, each answered once.
     CHECK(waiting != waiting_.end());
-    ElectronAnswer done = std::move(waiting->second);
+    ElectronPageAnswer done = std::move(waiting->second);
     waiting_.erase(waiting);
     std::move(done).Run(std::move(answer.result));
   }
@@ -190,7 +190,7 @@ class ElectronDevToolsClient final : public content::DevToolsAgentHostClient {
   // The page's agent while the client is attached to it.
   scoped_refptr<content::DevToolsAgentHost> host_;
   // The app's methods waiting on their answers, by id.
-  base::flat_map<int, ElectronAnswer> waiting_;
+  base::flat_map<int, ElectronPageAnswer> waiting_;
   int next_id_ = 1;
 };
 
@@ -264,7 +264,7 @@ class ElectronPageControl final
   }
 
   // Sends `method` to the client it names, which answers `done`.
-  void SendDevTools(ElectronDevToolsMethod method, ElectronAnswer done) {
+  void SendDevTools(ElectronDevToolsMethod method, ElectronPageAnswer done) {
     if (method.debugger) {
       if (!debugger_.attached()) {
         std::move(done).Run(base::unexpected("the debugger is not attached"));
@@ -280,7 +280,7 @@ class ElectronPageControl final
   }
 
   // webContents.debugger.attach.
-  void AttachDebugger(ElectronAnswer done) {
+  void AttachDebugger(ElectronPageAnswer done) {
     if (debugger_.attached()) {
       std::move(done).Run(
           base::unexpected("another debugger is already attached"));
@@ -293,7 +293,7 @@ class ElectronPageControl final
   }
 
   // webContents.debugger.detach.
-  void DetachDebugger(ElectronAnswer done) {
+  void DetachDebugger(ElectronPageAnswer done) {
     debugger_.Detach();
     std::move(done).Run(base::Value());
   }
@@ -354,17 +354,16 @@ class ElectronPageControl final
 
 WEB_CONTENTS_USER_DATA_KEY_IMPL(ElectronPageControl);
 
-namespace {
-
-// `done` for a renderer's answer of what a script gave: nothing when it threw,
-// gave what has no JSON, or its document went first.
-base::OnceCallback<void(std::optional<base::Value>)> ScriptAnswer(
-    ElectronAnswer done) {
+base::OnceCallback<void(std::optional<base::ListValue>)> ScriptAnswer(
+    ElectronPageAnswer done) {
   return mojo::WrapCallbackWithDefaultInvokeIfNotRun(
       base::BindOnce(
-          [](ElectronAnswer done, std::optional<base::Value> result) {
+          [](ElectronPageAnswer done, std::optional<base::ListValue> result) {
             if (result.has_value()) {
-              std::move(done).Run(std::move(*result));
+              std::move(done).Run(
+                  result->empty()
+                      ? std::nullopt
+                      : std::make_optional(std::move(result->front())));
             } else {
               // Blink keeps the exception for the page's console.
               std::move(done).Run(base::unexpected(
@@ -374,8 +373,10 @@ base::OnceCallback<void(std::optional<base::Value>)> ScriptAnswer(
             }
           },
           std::move(done)),
-      std::optional<base::Value>());
+      std::optional<base::ListValue>());
 }
+
+namespace {
 
 // The system's printers, as getPrintersAsync gives them. Blocks on CUPS.
 base::expected<base::Value, std::string> Printers(
@@ -406,7 +407,7 @@ base::expected<base::Value, std::string> Printers(
 
 void CallElectronPage(ElectronPage& page,
                       ElectronPageMethod method,
-                      ElectronAnswer done) {
+                      ElectronPageAnswer done) {
   content::WebContents& contents = *page.web_contents();
   mojom::ElectronFrame* frame = page.frame();
   const bool needs_document =
@@ -426,7 +427,7 @@ void CallElectronPage(ElectronPage& page,
         insert->css, insert->user,
         mojo::WrapCallbackWithDefaultInvokeIfNotRun(
             base::BindOnce(
-                [](ElectronAnswer done, const std::string& key) {
+                [](ElectronPageAnswer done, const std::string& key) {
                   if (key.empty()) {
                     std::move(done).Run(base::unexpected(
                         "the page's document went before it took the CSS"));

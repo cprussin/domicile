@@ -513,7 +513,7 @@ mod tests {
             move |items, _| {
                 let _ = publish_dialogs.send(items);
             },
-            || true,
+            |_| true,
             |_| None,
         );
         let (publish_bound, bound) = channel();

@@ -79,9 +79,6 @@ enum WebViewPageFailureKind {
 
 // What a page in a <webview> needs picked.
 //
-// Blink's five modes reduced to four: folder upload and folder open look the
-// same to the user.
-//
 // The names, in order: `WEBVIEW_FILE_CHOOSER_MODES` in the SDK's
 // `src/webview-element.ts`.
 enum WebViewFileChooserMode {
@@ -91,6 +88,8 @@ enum WebViewFileChooserMode {
   kOpenMultiple,
   // One existing directory.
   kOpenFolder,
+  // One existing directory, whose every file the site gets.
+  kUploadFolder,
   // One path to write, which need not exist.
   kSave,
 };

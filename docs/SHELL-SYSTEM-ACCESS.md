@@ -92,6 +92,9 @@ sent.match({
 - `files.watchDevices(subsystems)` streams the kernel's changes to devices, by
   their `/sys/class` names (`sound`, `power_supply`). `files.watch()` can't
   hear those under `/sys`.
+- `files.askForFolder()` has the user pick a folder the shell may read with no
+  permission, and `files.pickedFolders()` lists those they picked; see
+  [SHELL-PERMISSIONS.md](SHELL-PERMISSIONS.md#ask-for-one-folder).
 - `dbus.call()` and `dbus.match()` reach the session and system buses. A body is
   an array with one value for each complete type in its D-Bus signature:
   numbers, booleans and strings as they are, `a{…}` an object, other arrays and
@@ -101,7 +104,7 @@ sent.match({
   desktop entries in its XDG data directories, each with the argv that starts
   it (in the desk's terminal for a `Terminal` one). `apps.openers(path)` names
   what opens a file, the application `domicile open` runs first, with the argv
-  each opens it with, or every listed application that takes a file when none opens it;
+  each opens it with, or every listed application that takes a file when none opens it (`known` is false);
   `apps.defaults(type)` names `mimeapps.list`'s defaults
   for a type. `apps.names(ids)` names and draws app IDs, as a window, portal
   or notification names an application, by their desktop entries;
@@ -109,6 +112,19 @@ sent.match({
   `data:` URLs, with the lookup the tray and notifications use; and
   `apps.terminal()` names the terminal the desk's config sets. The compositor
   reads them anew on each call.
+- `apps.open(id, from)` starts an installed application by the `id` that
+  `apps.installed()` lists, and `apps.openTerminal(from)` the config's
+  terminal. The compositor takes the command from the desktop entry or the
+  config, so a shell names an application, never a program.
+- `apps.runCommand(name, from)` runs a program the config names in
+  [`commands`](SHELL-CONFIG.md#commands).
+- `apps.openFile(path, { app, from })` opens a file or folder with what
+  `domicile open` runs for it, or with `app`, one of its `apps.openers`.
+  `apps.openLink(url)` opens an address as `domicile open` does, and
+  `apps.linkOpener(url)` names the application that would. A `file:` address
+  is refused.
+- `apps.showInFolder(path)` picks a file in Files, or opens its folder in the
+  app the user opens folders with.
 - `capture.screenshot()` takes an interactive Screenshot portal screenshot as if the
   shell were the app: `<PortalDialogs />` draws the dialog, and the call
   resolves with `ScreenshotKept.Saved(path)`, `ScreenshotKept.Copied()` when
@@ -137,6 +153,13 @@ sent.match({
 - `displays.sleep()` turns every monitor off until input or
   `displays.wake()`, or one by name until it is woken; see
   [IDLE.md](IDLE.md#sleeping-on-demand).
+- `sound.loudness(source)` streams how loud a microphone, an output or one
+  application's sound is, from 0 to 1, about 20 times a second, for a mixer's
+  meters. The compositor records the source with `parec` and measures it, so
+  the page never gets the sound. A metered microphone shows as in use, so
+  stop when no meter shows.
+- `network.setAutoJoin(profile, autoJoin)` sets whether NetworkManager joins a
+  saved Wi-Fi network by itself, changing nothing else in its profile.
 - `keyboard.keymaps()` streams the config's keymaps and the active one;
   `keyboard.selectKeymap()` switches to another
   ([SHELL-CONFIG.md](SHELL-CONFIG.md#keyboard)).
@@ -155,7 +178,7 @@ sent.match({
 - `session.unlockRefusals()` streams why each passphrase did not unlock the desktop
   ([SHELL-IDLE-AND-LOCK.md](SHELL-IDLE-AND-LOCK.md#drawing-the-lock-screen)).
 - Spawned programs are found on the compositor's `PATH`. The distribution
-  packages recommend `pactl`, `parec` and `curl`; the Nix package appends
+  packages recommend `pactl`, `parec`, `pacat` and `curl`; the Nix package appends
   them to `PATH`, so a user's own copies win.
 - A spawned program leads its own session, with no controlling terminal, so
   one that prompts on a terminal, as `git` does, fails rather than stopping
@@ -193,6 +216,9 @@ const inbox = await domicile.browser.fetch(
 // { status: 200, url: "https://mail.google.com/mail/u/0/", body: "<!doctype…" }
 ```
 
+- Needs `signed-in-pages`, for every site or
+  [only the ones you name](SHELL-PERMISSIONS.md#one-site-at-a-time). A redirect
+  to any other is refused.
 - Resolves with `status`, the final `url` after redirects, and the `body` as
   text, whatever the status. Rejects with a `NetworkError` for a network
   failure, a refusal, or an answer over 8 MiB.
@@ -220,7 +246,7 @@ const inbox = await domicile.browser.fetch(
 |---|---|
 | `@domicile-desktop/system-battery` | UPower over D-Bus |
 | `@domicile-desktop/system-backlight` | sysfs, `watch_devices`, logind `SetBrightness`; iio-sensor-proxy's ambient light over D-Bus |
-| `@domicile-desktop/system-audio` | `pactl` and `parec` |
+| `@domicile-desktop/system-audio` | `pactl`; `sound.loudness` for its meters |
 | `@domicile-desktop/system-network` | NetworkManager, iwd or wpa_supplicant over D-Bus; `iwctl` to join a new network on iwd |
 | `@domicile-desktop/system-bluetooth` | BlueZ over D-Bus |
 | `@domicile-desktop/system-media` | MPRIS media players over the session bus |
@@ -243,7 +269,7 @@ recorded output.
 | The lock and PAM | must outlive the page ([LOCK.md](LOCK.md)) |
 | Notifications, tray, portals | D-Bus servers that own a bus name |
 | The home file index and `searchFiles` | speed: only the matches cross to the page |
-| Desktop entries, `mimeapps.list`, shared MIME info and icon themes (`apps`, `openers`, `default_apps`, `app_names`, `icons`, `desk_terminal`) | one reader, `domicile_xdg`'s, so what a shell lists, offers and draws agrees with what `domicile open`, the tray and notifications do |
+| Desktop entries, `mimeapps.list`, shared MIME info and icon themes (`apps`, `open_app`, `open_terminal`, `run_command`, `open_file`, `show_in_folder`, `open_address`, `address_opener`, `openers`, `default_apps`, `app_names`, `icons`, `desk_terminal`) | one reader, `domicile_xdg`'s, so what a shell lists, offers and draws agrees with what `domicile open`, the tray and notifications do |
 | Launching apps (`spawn`) | a client outlives a shell reload and runs on the compositor's Wayland display |
 | Clipboard history (`copyClipboardEntry`, `removeClipboardEntry`) | the compositor serves the paste, so it outlives the client that copied; full text stays out of the page ([CLIPBOARD.md](../shells/manganese/clipboard/docs/CLIPBOARD.md)) |
 | The screen's color temperature (`set_color_temperature`) | only the engine reaches the display's gamma ramp ([Night light](DISPLAYS.md#night-light-and-gamma-control)) |
@@ -252,7 +278,7 @@ recorded output.
 ## Wire
 
 - Page to compositor: `system_request { id, request }`. `request` starts a
-  call (`read_file`, `write_file`, `create_dir`, `read_dir`, `stat`, `apps`, `openers`, `default_apps`, `app_names`, `icons`, `desk_terminal`, `watch`, `watch_devices`, `spawn`,
+  call (`read_file`, `write_file`, `create_dir`, `read_dir`, `stat`, `apps`, `open_app`, `open_terminal`, `run_command`, `open_file`, `show_in_folder`, `open_address`, `address_opener`, `openers`, `default_apps`, `app_names`, `icons`, `desk_terminal`, `watch`, `watch_devices`, `spawn`,
   `dbus_call`, `dbus_match`, `screenshot`, `screen_record`, `preview_window`, `login_form`, `fill_login`, `shell_commands`, `answer_shell_command`, `complete_shell`, `send_shell`, `claim_links`, `open_link`,
   `idle_after`, `idle_before_blanking`, `idle_holds`, `unlock_refusals`, `set_window_states`, `window_requests`, `bells`, `shortcuts_inhibitor`,
   `virtual_monitor`, `resize_virtual_monitor`, `sleep_displays`, `wake_displays`, `agent`, `agents`, `stop_agent`, `forget_agent`, `keymaps`, `select_keymap`, `screen_keyboard`, `screen_keyboard_input`, `screen_keyboard_key`, `set_color_temperature`)

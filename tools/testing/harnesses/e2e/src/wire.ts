@@ -93,6 +93,10 @@ export const agentReachSchema = z.union([
 export const agentDialogSchema = z.object({
   agent: z.string(),
   current: agentReachSchema.nullish().transform((value) => value ?? undefined),
+  pass: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
   remembered: z.boolean().optional(),
   windows: z.array(agentWindowSchema),
 });
@@ -252,6 +256,15 @@ export const appearanceSchema = z.object({
     .transform((value) => value ?? undefined),
   high_contrast: z.boolean(),
   reduced_motion: z.boolean(),
+});
+
+/** A permission a [`ShellQuestion`] asks for. */
+export const askedPermissionSchema = z.object({
+  permission: z.string(),
+  reason: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
 });
 
 /** A chord an application holds, as [`HostMessage::PortalRequests`] lists it. */
@@ -434,6 +447,23 @@ export const castPickSchema = z.union([
   }),
 ]);
 
+/**
+ * Something Domicile's own screen offers to share. See
+ * [`HostMessage::AskForApp`].
+ */
+export const castOfferSchema = z.object({
+  app: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  pick: castPickSchema,
+  picture: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  title: z.string(),
+});
+
 /** One source a [`ScreenCastDialog`] offers. */
 export const castSourceSchema = z.union([
   z.object({
@@ -461,6 +491,299 @@ export const chosenTriggerSchema = z.object({
     .nullish()
     .transform((value) => value ?? undefined),
 });
+
+/**
+ * Something a shell may do beyond drawing the desktop, as its package lists
+ * it in `domicile.permissions`. See `docs/SHELL-PERMISSIONS.md`.
+ */
+export const permissionSchema = z.enum([
+  "battery",
+  "brightness",
+  "sound",
+  "bluetooth",
+  "network",
+  "commands",
+  "apps",
+  "casting",
+  "keep-awake",
+  "notify",
+  "web-pages",
+  "menus",
+  "icon-theme",
+  "media",
+  "hardware",
+  "displays",
+  "links",
+  "search-files",
+  "clipboard-history",
+  "notification-center",
+  "app-requests",
+  "agents",
+  "assistant",
+  "screen",
+  "screen-keyboard",
+  "dictation",
+  "fill-logins",
+  "browser",
+  "signed-in-pages",
+  "extensions",
+  "downloads",
+  "plain-keys",
+  "files",
+  "programs",
+  "dbus",
+]);
+
+/** Who published a shell's package, by the signed record of its build. */
+export const shellPublisherSchema = z.object({
+  repository: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+});
+
+/**
+ * A site a shell may use as the user: [`Permission::SignedInPages`] there
+ * alone.
+ */
+export const listedSiteSchema = z.object({
+  reason: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  site: z.string(),
+});
+
+/** The package a shell's page runs from. */
+export const shellPackageSchema = z.object({
+  bundled: z.boolean().optional(),
+  name: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  permissions: z
+    .array(permissionSchema)
+    .nullish()
+    .transform((value) => value ?? undefined),
+  publisher: shellPublisherSchema
+    .nullish()
+    .transform((value) => value ?? undefined),
+  reasons: z.record(z.string(), z.string()).optional(),
+  sites: z.array(listedSiteSchema).optional(),
+  spec: z.string(),
+});
+
+/** What the user answered a [`ShellQuestion`]. */
+export const shellAnswerSchema = z.union([
+  z.object({
+    allowed: z.array(z.string()),
+    kind: z.literal("agreed"),
+  }),
+  z.object({
+    kind: z.literal("declined"),
+  }),
+  z.object({
+    kind: z.literal("unanswered"),
+  }),
+]);
+
+/** What the user chose in a [`PortalKind::FileChooser`]. */
+export const fileChooserAnswerSchema = z.object({
+  choices: z.record(z.string(), z.string()),
+  current_filter: z
+    .number()
+    .int()
+    .min(0)
+    .max(4_294_967_295)
+    .nullish()
+    .transform((value) => value ?? undefined),
+  paths: z.array(z.string()),
+});
+
+/** The microphone the shell's own screen recording records. */
+export const recordMicrophoneSchema = z.object({
+  node: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  own_track: z.boolean(),
+});
+
+/** IPP's `print-color-mode`, as far as a dialog offers it. */
+export const colorModeSchema = z.enum(["color", "monochrome"]);
+
+/** IPP's `orientation-requested`. */
+export const orientationSchema = z.enum([
+  "portrait",
+  "landscape",
+  "reverse_landscape",
+  "reverse_portrait",
+]);
+
+/** Pages `first` to `last`, counted from 1, both included. */
+export const pageRangeSchema = z.object({
+  first: z.number().int().min(0).max(4_294_967_295),
+  last: z.number().int().min(0).max(4_294_967_295),
+});
+
+/** IPP's `print-quality`. */
+export const printQualitySchema = z.enum(["draft", "normal", "high"]);
+
+/** IPP's `sides`. */
+export const sidesSchema = z.enum([
+  "one_sided",
+  "two_sided_long_edge",
+  "two_sided_short_edge",
+]);
+
+/** A print job's options. An absent option is the printer's default. */
+export const printOptionsSchema = z.object({
+  color_mode: colorModeSchema
+    .nullish()
+    .transform((value) => value ?? undefined),
+  copies: z.number().int().min(0).max(4_294_967_295),
+  media: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  orientation: orientationSchema
+    .nullish()
+    .transform((value) => value ?? undefined),
+  pages: z.array(pageRangeSchema),
+  quality: printQualitySchema
+    .nullish()
+    .transform((value) => value ?? undefined),
+  sides: sidesSchema.nullish().transform((value) => value ?? undefined),
+});
+
+/**
+ * The shell's answer to a [`PortalRequest`].
+ *
+ * Each backend reads only its own kind; any other answer refuses the
+ * request.
+ */
+export const portalAnswerSchema = z.union([
+  z.object({
+    kind: z.literal("access"),
+  }),
+  z.object({
+    choice: z.string(),
+    kind: z.literal("app_chooser"),
+  }),
+  fileChooserAnswerSchema.extend(
+    z.object({
+      kind: z.literal("file_chooser"),
+    }).shape,
+  ),
+  z.object({
+    clipboard: z.boolean(),
+    devices: devicesSchema,
+    kind: z.literal("remote_desktop"),
+  }),
+  z.object({
+    kind: z.literal("input_capture"),
+  }),
+  z.object({
+    kind: z.literal("dynamic_launcher"),
+    name: z.string(),
+  }),
+  z.object({
+    kind: z.literal("screen_cast"),
+    microphone: recordMicrophoneSchema
+      .nullish()
+      .transform((value) => value ?? undefined),
+    seconds: z
+      .number()
+      .int()
+      .min(0)
+      .max(4_294_967_295)
+      .nullish()
+      .transform((value) => value ?? undefined),
+    silent: z.boolean().optional(),
+    sources: z.array(castPickSchema),
+  }),
+  z.object({
+    kind: z.literal("print"),
+    options: printOptionsSchema,
+    printer: z.string(),
+  }),
+  z.object({
+    kind: z.literal("save_to_pdf"),
+    options: printOptionsSchema,
+    path: z.string(),
+  }),
+  z.object({
+    kind: z.literal("preview_print"),
+    options: printOptionsSchema,
+    printer: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    kind: z.literal("stop"),
+  }),
+  z.object({
+    kind: z.literal("global_shortcuts"),
+    triggers: z.array(chosenTriggerSchema),
+  }),
+  z.object({
+    area: shotRectSchema,
+    copy: z.boolean().prefault(false),
+    kind: z.literal("screenshot"),
+  }),
+  z.object({
+    area: shotRectSchema.nullish().transform((value) => value ?? undefined),
+    copy: z.boolean().prefault(false),
+    id: z.string(),
+    kind: z.literal("screenshot_window"),
+  }),
+  z.object({
+    area: shotRectSchema.nullish().transform((value) => value ?? undefined),
+    copy: z.boolean().prefault(false),
+    id: z.string(),
+    kind: z.literal("screenshot_browser_window"),
+  }),
+  z.object({
+    copy: z.boolean().prefault(false),
+    kind: z.literal("screenshot_marked_up"),
+    png: z.string(),
+  }),
+  z.object({
+    kind: z.literal("pick_color"),
+    x: z.number().int().min(0).max(4_294_967_295),
+    y: z.number().int().min(0).max(4_294_967_295),
+  }),
+  z.object({
+    kind: z.literal("agent"),
+    reach: agentReachSchema,
+    remember: z.boolean().optional(),
+  }),
+  z.object({
+    kind: z.literal("change"),
+  }),
+  z.object({
+    kind: z.literal("pause"),
+  }),
+  z.object({
+    kind: z.literal("resume"),
+  }),
+  z.object({
+    kind: z.literal("discard"),
+  }),
+  z.object({
+    kind: z.literal("pressed"),
+  }),
+  z.object({
+    kind: z.literal("released"),
+  }),
+  z.object({
+    kind: z.literal("canceled"),
+  }),
+  z.object({
+    kind: z.literal("refused"),
+  }),
+]);
 
 /** One thing a drag can be dropped as. */
 export const dragItemSchema = z.object({
@@ -503,6 +826,25 @@ export const keyModifiersSchema = z.object({
  */
 export const themeSchema = z.enum(["dark", "light"]);
 
+/** What the user changed in Settings about a shell, by [`KnownShell::spec`]. */
+export const shellPermissionChangeSchema = z.union([
+  z.object({
+    allowed: z.boolean(),
+    kind: z.literal("switch"),
+    permission: permissionSchema,
+    shell: z.string(),
+    site: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    folder: z.string(),
+    kind: z.literal("take_folder"),
+    shell: z.string(),
+  }),
+]);
+
 /** What a [`ChromeMessage::Watch`] hears about. */
 export const watchTopicSchema = z.enum([
   "windows",
@@ -529,7 +871,13 @@ export const deskRectSchema = z.object({
 });
 
 /** A pointer button. */
-export const pointerButtonSchema = z.enum(["left", "right", "middle"]);
+export const pointerButtonSchema = z.enum([
+  "left",
+  "right",
+  "middle",
+  "back",
+  "forward",
+]);
 
 /** One event of a [`ChromeMessage::Emulate`]. */
 export const emulatedInputSchema = z.union([
@@ -736,6 +1084,18 @@ export const textFieldSchema = z.object({
 /** Which StatusNotifierItem action a tray click requests. */
 export const trayActionSchema = z.enum(["primary", "secondary", "context"]);
 
+/** What a [`SystemRequest::Loudness`] meters, as the sound server names it. */
+export const soundSourceSchema = z.union([
+  z.object({
+    kind: z.literal("device"),
+    name: z.string(),
+  }),
+  z.object({
+    index: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("stream"),
+  }),
+]);
+
 /** A signal for [`SystemRequest::Kill`]. */
 export const signalSchema = z.enum([
   "hup",
@@ -745,15 +1105,6 @@ export const signalSchema = z.enum([
   "usr1",
   "usr2",
 ]);
-
-/** The microphone the shell's own screen recording records. */
-export const recordMicrophoneSchema = z.object({
-  node: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-  own_track: z.boolean(),
-});
 
 /**
  * What a [`ScriptedRecording`] records, named as `domicile list-displays`
@@ -930,6 +1281,53 @@ export const systemRequestSchema = z.union([
     call: z.literal("apps"),
   }),
   z.object({
+    call: z.literal("open_app"),
+    from: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    id: z.string(),
+  }),
+  z.object({
+    call: z.literal("open_terminal"),
+    from: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    call: z.literal("run_command"),
+    from: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    name: z.string(),
+  }),
+  z.object({
+    app: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    call: z.literal("open_file"),
+    from: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    path: z.string(),
+  }),
+  z.object({
+    call: z.literal("show_in_folder"),
+    path: z.string(),
+  }),
+  z.object({
+    call: z.literal("open_address"),
+    url: z.string(),
+  }),
+  z.object({
+    call: z.literal("address_opener"),
+    url: z.string(),
+  }),
+  z.object({
     call: z.literal("openers"),
     path: z.string(),
   }),
@@ -961,6 +1359,15 @@ export const systemRequestSchema = z.union([
   z.object({
     call: z.literal("watch_devices"),
     subsystems: z.array(z.string()),
+  }),
+  z.object({
+    call: z.literal("loudness"),
+    source: soundSourceSchema,
+  }),
+  z.object({
+    auto_join: z.boolean(),
+    call: z.literal("wifi_auto_join"),
+    profile: z.string(),
   }),
   z.object({
     call: z.literal("unwatch"),
@@ -1034,6 +1441,17 @@ export const systemRequestSchema = z.union([
     window: previewedWindowSchema,
   }),
   z.object({
+    call: z.literal("draw_print"),
+    dialog: z.number().int().min(0).max(4_294_967_295),
+    options: printOptionsSchema,
+  }),
+  z.object({
+    call: z.literal("print_page"),
+    dialog: z.number().int().min(0).max(4_294_967_295),
+    document: z.number().int().min(0).max(4_294_967_295),
+    page: z.number().int().min(0).max(4_294_967_295),
+  }),
+  z.object({
     app_id: z.string(),
     call: z.literal("login_form"),
   }),
@@ -1101,6 +1519,31 @@ export const systemRequestSchema = z.union([
     seconds: z.number().int().min(0),
   }),
   z.object({
+    call: z.literal("ask_permission"),
+    permission: permissionSchema,
+    reason: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    site: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    call: z.literal("permissions"),
+  }),
+  z.object({
+    call: z.literal("ask_folder"),
+    reason: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    call: z.literal("folders"),
+  }),
+  z.object({
     call: z.literal("unlock_refusals"),
   }),
   z.object({
@@ -1133,6 +1576,10 @@ export const systemRequestSchema = z.union([
     agent: z.string(),
     call: z.literal("agent"),
     debugging: z.boolean().optional(),
+    pass: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
     sign_in: z
       .string()
       .nullish()
@@ -1212,192 +1659,14 @@ export const systemRequestSchema = z.union([
   }),
 ]);
 
-/** What the user chose in a [`PortalKind::FileChooser`]. */
-export const fileChooserAnswerSchema = z.object({
-  choices: z.record(z.string(), z.string()),
-  current_filter: z
-    .number()
-    .int()
-    .min(0)
-    .max(4_294_967_295)
-    .nullish()
-    .transform((value) => value ?? undefined),
-  paths: z.array(z.string()),
-});
-
-/** IPP's `print-color-mode`, as far as a dialog offers it. */
-export const colorModeSchema = z.enum(["color", "monochrome"]);
-
-/** IPP's `orientation-requested`. */
-export const orientationSchema = z.enum([
-  "portrait",
-  "landscape",
-  "reverse_landscape",
-  "reverse_portrait",
-]);
-
-/** Pages `first` to `last`, counted from 1, both included. */
-export const pageRangeSchema = z.object({
-  first: z.number().int().min(0).max(4_294_967_295),
-  last: z.number().int().min(0).max(4_294_967_295),
-});
-
-/** IPP's `print-quality`. */
-export const printQualitySchema = z.enum(["draft", "normal", "high"]);
-
-/** IPP's `sides`. */
-export const sidesSchema = z.enum([
-  "one_sided",
-  "two_sided_long_edge",
-  "two_sided_short_edge",
-]);
-
-/** A print job's options. An absent option is the printer's default. */
-export const printOptionsSchema = z.object({
-  color_mode: colorModeSchema
-    .nullish()
-    .transform((value) => value ?? undefined),
-  copies: z.number().int().min(0).max(4_294_967_295),
-  media: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-  orientation: orientationSchema
-    .nullish()
-    .transform((value) => value ?? undefined),
-  pages: z.array(pageRangeSchema),
-  quality: printQualitySchema
-    .nullish()
-    .transform((value) => value ?? undefined),
-  sides: sidesSchema.nullish().transform((value) => value ?? undefined),
-});
-
-/**
- * The shell's answer to a [`PortalRequest`].
- *
- * Each backend reads only its own kind; any other answer refuses the
- * request.
- */
-export const portalAnswerSchema = z.union([
-  z.object({
-    kind: z.literal("access"),
-  }),
-  z.object({
-    choice: z.string(),
-    kind: z.literal("app_chooser"),
-  }),
-  fileChooserAnswerSchema.extend(
-    z.object({
-      kind: z.literal("file_chooser"),
-    }).shape,
-  ),
-  z.object({
-    clipboard: z.boolean(),
-    devices: devicesSchema,
-    kind: z.literal("remote_desktop"),
-  }),
-  z.object({
-    kind: z.literal("input_capture"),
-  }),
-  z.object({
-    kind: z.literal("dynamic_launcher"),
-    name: z.string(),
-  }),
-  z.object({
-    kind: z.literal("screen_cast"),
-    microphone: recordMicrophoneSchema
-      .nullish()
-      .transform((value) => value ?? undefined),
-    seconds: z
-      .number()
-      .int()
-      .min(0)
-      .max(4_294_967_295)
-      .nullish()
-      .transform((value) => value ?? undefined),
-    silent: z.boolean().optional(),
-    sources: z.array(castPickSchema),
-  }),
-  z.object({
-    kind: z.literal("print"),
-    options: printOptionsSchema,
-    printer: z.string(),
-  }),
-  z.object({
-    kind: z.literal("save_to_pdf"),
-    options: printOptionsSchema,
-    path: z.string(),
-  }),
-  z.object({
-    kind: z.literal("stop"),
-  }),
-  z.object({
-    kind: z.literal("global_shortcuts"),
-    triggers: z.array(chosenTriggerSchema),
-  }),
-  z.object({
-    area: shotRectSchema,
-    copy: z.boolean().prefault(false),
-    kind: z.literal("screenshot"),
-  }),
-  z.object({
-    area: shotRectSchema.nullish().transform((value) => value ?? undefined),
-    copy: z.boolean().prefault(false),
-    id: z.string(),
-    kind: z.literal("screenshot_window"),
-  }),
-  z.object({
-    area: shotRectSchema.nullish().transform((value) => value ?? undefined),
-    copy: z.boolean().prefault(false),
-    id: z.string(),
-    kind: z.literal("screenshot_browser_window"),
-  }),
-  z.object({
-    copy: z.boolean().prefault(false),
-    kind: z.literal("screenshot_marked_up"),
-    png: z.string(),
-  }),
-  z.object({
-    kind: z.literal("pick_color"),
-    x: z.number().int().min(0).max(4_294_967_295),
-    y: z.number().int().min(0).max(4_294_967_295),
-  }),
-  z.object({
-    kind: z.literal("agent"),
-    reach: agentReachSchema,
-    remember: z.boolean().optional(),
-  }),
-  z.object({
-    kind: z.literal("change"),
-  }),
-  z.object({
-    kind: z.literal("pause"),
-  }),
-  z.object({
-    kind: z.literal("resume"),
-  }),
-  z.object({
-    kind: z.literal("discard"),
-  }),
-  z.object({
-    kind: z.literal("pressed"),
-  }),
-  z.object({
-    kind: z.literal("released"),
-  }),
-  z.object({
-    kind: z.literal("canceled"),
-  }),
-  z.object({
-    kind: z.literal("refused"),
-  }),
-]);
-
 /** Messages sent from the chrome (in-page client) to the host. */
 export const chromeMessageSchema = z.union([
   z.object({
     checked: z.boolean(),
     protocol_version: z.number().int().min(0).max(4_294_967_295),
+    shell: shellPackageSchema
+      .nullish()
+      .transform((value) => value ?? undefined),
     type: z.literal("hello"),
   }),
   z.object({
@@ -1438,6 +1707,16 @@ export const chromeMessageSchema = z.union([
     seat: z.string(),
     type: z.literal("answer_agent"),
     window: z.string(),
+  }),
+  z.object({
+    answer: shellAnswerSchema,
+    id: z.number().int().min(0).max(4_294_967_295),
+    type: z.literal("answer_about_shell"),
+  }),
+  z.object({
+    answer: portalAnswerSchema,
+    id: z.number().int().min(0).max(4_294_967_295),
+    type: z.literal("answer_for_app"),
   }),
   z.object({
     app_id: z.string(),
@@ -1636,6 +1915,13 @@ export const chromeMessageSchema = z.union([
     type: z.literal("which_monitors"),
   }),
   z.object({
+    type: z.literal("which_shells"),
+  }),
+  z.object({
+    change: shellPermissionChangeSchema,
+    type: z.literal("set_shell_permission"),
+  }),
+  z.object({
     type: z.literal("which_displays"),
   }),
   z.object({
@@ -1692,6 +1978,16 @@ export const chromeMessageSchema = z.union([
     window: z.string(),
   }),
   z.object({
+    shell: shellPackageSchema,
+    starting: z.boolean().optional(),
+    type: z.literal("ask_to_run_shell"),
+  }),
+  z.object({
+    shell: shellPackageSchema,
+    type: z.literal("ask_to_leave_shell"),
+    why: z.string(),
+  }),
+  z.object({
     change: displayChangeSchema,
     display: z.string(),
     type: z.literal("configure_display"),
@@ -1726,6 +2022,10 @@ export const chromeMessageSchema = z.union([
   }),
   z.object({
     type: z.literal("lock"),
+  }),
+  z.object({
+    ask: z.number().int().min(0).max(4_294_967_295),
+    type: z.literal("lock_and_answer"),
   }),
   z.object({
     input: z
@@ -2148,6 +2448,32 @@ export const monitorInfoSchema = z.object({
   names: z.array(z.string()),
 });
 
+/** Whether a shell may use `permission`. */
+export const permissionSwitchSchema = z.object({
+  allowed: z.boolean(),
+  permission: permissionSchema,
+  site: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+});
+
+/**
+ * A shell the user runs or ran, and what it may do beyond the everyday, for
+ * Settings.
+ */
+export const knownShellSchema = z.object({
+  bundled: z.boolean(),
+  folders: z.array(z.string()).optional(),
+  name: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  permissions: z.array(permissionSwitchSchema),
+  running: z.boolean(),
+  spec: z.string(),
+});
+
 /**
  * A display as `domicile list-displays` prints it. See
  * [`HostMessage::DisplayList`].
@@ -2272,442 +2598,26 @@ export const listedInputSchema = z.object({
   vendor: z.number().int().min(0).max(65_535),
 });
 
-/** One system tray icon. */
-export const trayItemSchema = z.object({
-  bus: z.string(),
-  icon: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-  id: z.string(),
-  item_is_menu: z.boolean(),
-  menu: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-  title: z.string(),
-});
+/** What came of a [`ShellQuestion`], for whoever asked it. */
+export const settledSchema = z.enum(["agreed", "declined", "unanswered"]);
 
-/** One button of a [`Notification`]. */
-export const notificationActionSchema = z.object({
-  key: z.string(),
-  label: z.string(),
-});
-
-/** A notification's `urgency` hint. */
-export const urgencySchema = z.enum(["low", "normal", "critical"]);
-
-/** One notification. */
-export const notificationSchema = z.object({
-  actions: z.array(notificationActionSchema),
-  app_name: z.string(),
-  body: z.string(),
-  browser_window: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-  clickable: z.boolean(),
-  icon: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
+/** A question about a shell, which Domicile's own screen asks the user. */
+export const shellQuestionSchema = z.object({
+  everyday: z.array(z.string()).optional(),
+  first_use: z.boolean(),
   id: z.number().int().min(0).max(4_294_967_295),
-  summary: z.string(),
-  time: z.number().int().min(0),
-  timeout_ms: z
-    .number()
-    .int()
-    .min(0)
-    .max(4_294_967_295)
-    .nullish()
-    .transform((value) => value ?? undefined),
-  urgency: urgencySchema,
-});
-
-/**
- * An agent the user let reach the whole desk without asking again, until
- * [`SystemRequest::ForgetAgent`].
- */
-export const rememberedAgentSchema = z.object({
-  agent: z.string(),
-  last_used_ms: z.number().int().min(0),
-});
-
-/** The agents the desk knows: those let in now, and those let in for good. */
-export const knownAgentsSchema = z.object({
-  connected: z.array(connectedAgentSchema),
-  remembered: z.array(rememberedAgentSchema),
-});
-
-/**
- * An application installed on the desk, from its desktop entry's
- * unlocalized keys. See
- * <https://specifications.freedesktop.org/desktop-entry-spec/latest/>.
- */
-export const installedAppSchema = z.object({
-  command: z.array(z.string()),
-  comment: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-  generic_name: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-  icon: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-  id: z.string(),
-  keywords: z.array(z.string()),
-  mime_types: z.array(z.string()),
   name: z.string(),
-  no_display: z.boolean(),
-  preview: z
+  permissions: z.array(askedPermissionSchema),
+  publisher: shellPublisherSchema
+    .nullish()
+    .transform((value) => value ?? undefined),
+  shell: z.string(),
+  starting: z.boolean().optional(),
+  taken_down: z
     .string()
     .nullish()
     .transform((value) => value ?? undefined),
-  terminal: z.boolean(),
-  window_class: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
 });
-
-/** An application that opens a file, and the argv it opens the file with. */
-export const openerSchema = z.object({
-  app: installedAppSchema,
-  command: z.array(z.string()),
-});
-
-/** The kinds of [`SystemError`] a shell can act on. */
-export const systemErrorKindSchema = z.enum([
-  "not_found",
-  "permission_denied",
-  "already_exists",
-  "not_a_directory",
-  "is_a_directory",
-  "other",
-  "invalid_input",
-  "locked",
-  "dbus",
-  "canceled",
-  "compositor_gone",
-]);
-
-/** Why a system call failed. */
-export const systemErrorSchema = z.object({
-  kind: systemErrorKindSchema,
-  message: z.string(),
-});
-
-/** The answer to a [`SystemRequest`]. */
-export const systemReplySchema = z.union([
-  z.object({
-    data: z.string(),
-    kind: z.literal("read"),
-  }),
-  z.object({
-    kind: z.literal("written"),
-  }),
-  z.object({
-    kind: z.literal("created"),
-  }),
-  z.object({
-    entries: z.array(dirEntrySchema),
-    kind: z.literal("entries"),
-  }),
-  z.object({
-    file_type: fileTypeSchema,
-    kind: z.literal("stat"),
-    modified_ms: z
-      .number()
-      .int()
-      .min(0)
-      .nullish()
-      .transform((value) => value ?? undefined),
-    real_path: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-    size: z.number().int().min(0),
-  }),
-  z.object({
-    body: z.string(),
-    kind: z.literal("returned"),
-    signature: z.string(),
-  }),
-  z.object({
-    kind: z.literal("started"),
-  }),
-  z.object({
-    kind: z.literal("saved"),
-    path: z.string(),
-  }),
-  z.object({
-    kind: z.literal("copied"),
-  }),
-  z.object({
-    frame: z.string(),
-    kind: z.literal("preview"),
-  }),
-  z.object({
-    kind: z.literal("login_form"),
-    password: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-    username: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-  z.object({
-    kind: z.literal("sent"),
-    output: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-  z.object({
-    kind: z.literal("set"),
-  }),
-  z.object({
-    kind: z.literal("virtual_monitor"),
-    output: z.string(),
-  }),
-  z.object({
-    kind: z.literal("agent"),
-    reach: agentReachSchema,
-    session: z.number().int().min(0).max(4_294_967_295),
-  }),
-  knownAgentsSchema.extend(
-    z.object({
-      kind: z.literal("agents"),
-    }).shape,
-  ),
-  z.object({
-    apps: z.array(installedAppSchema),
-    kind: z.literal("apps"),
-  }),
-  z.object({
-    content_type: z.string(),
-    kind: z.literal("openers"),
-    openers: z.array(openerSchema),
-  }),
-  z.object({
-    ids: z.array(z.string()),
-    kind: z.literal("default_apps"),
-  }),
-  z.object({
-    apps: z.array(appNameSchema),
-    kind: z.literal("app_names"),
-  }),
-  z.object({
-    icons: z.array(foundIconSchema),
-    kind: z.literal("icons"),
-  }),
-  z.object({
-    argv: z
-      .array(z.string())
-      .nullish()
-      .transform((value) => value ?? undefined),
-    kind: z.literal("desk_terminal"),
-  }),
-  z.object({
-    error: systemErrorSchema,
-    kind: z.literal("failed"),
-  }),
-]);
-
-/** One of a process's output streams. */
-export const streamSchema = z.enum(["stdout", "stderr"]);
-
-/** Why the lock did not take a passphrase. See `docs/LOCK.md`. */
-export const unlockRefusalSchema = z.enum([
-  "wrong_passphrase",
-  "unverifiable",
-  "too_soon",
-]);
-
-/**
- * The edges a client's resize drag pulls, as `xdg_toplevel.resize_edge`
- * names them.
- */
-export const resizeEdgesSchema = z.enum([
-  "top",
-  "bottom",
-  "left",
-  "right",
-  "top_left",
-  "top_right",
-  "bottom_left",
-  "bottom_right",
-]);
-
-/**
- * What a client asked of its window. The compositor only reports it; the
- * shell grants it with [`SystemRequest::SetWindowStates`].
- */
-export const windowRequestSchema = z.union([
-  z.object({
-    kind: z.literal("maximize"),
-  }),
-  z.object({
-    kind: z.literal("unmaximize"),
-  }),
-  z.object({
-    display: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-    kind: z.literal("fullscreen"),
-  }),
-  z.object({
-    kind: z.literal("unfullscreen"),
-  }),
-  z.object({
-    kind: z.literal("minimize"),
-  }),
-  z.object({
-    kind: z.literal("move"),
-  }),
-  z.object({
-    edges: resizeEdgesSchema,
-    kind: z.literal("resize"),
-  }),
-]);
-
-/** One of the keymaps [`SystemEvent::Keymaps`] lists. */
-export const listedKeymapSchema = z.object({
-  description: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-  name: z.string(),
-});
-
-/** Something a running watch or process produced. */
-export const systemEventSchema = z.union([
-  z.object({
-    data: z.string(),
-    kind: z.literal("output"),
-    stream: streamSchema,
-  }),
-  z.object({
-    kind: z.literal("changed"),
-    path: z.string(),
-  }),
-  z.object({
-    kind: z.literal("device_changed"),
-    subsystem: z.string(),
-  }),
-  z.object({
-    kind: z.literal("missed"),
-  }),
-  z.object({
-    agent: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-    command: z.array(z.string()),
-    kind: z.literal("shell_command"),
-    sent: z.number().int().min(0),
-    window: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-  z.object({
-    command: z.array(z.string()),
-    kind: z.literal("complete_shell_command"),
-    sent: z.number().int().min(0),
-  }),
-  z.object({
-    app_id: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-    kind: z.literal("link"),
-    url: z.string(),
-  }),
-  z.object({
-    idle: z.boolean(),
-    kind: z.literal("idle"),
-  }),
-  z.object({
-    failures: z.number().int().min(0).max(4_294_967_295),
-    kind: z.literal("unlock_refused"),
-    refusal: unlockRefusalSchema,
-    retry_in_ms: z.number().int().min(0),
-  }),
-  z.object({
-    app_id: z.string(),
-    kind: z.literal("window_request"),
-    request: windowRequestSchema,
-  }),
-  z.object({
-    app_id: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-    kind: z.literal("bell"),
-  }),
-  z.object({
-    kind: z.literal("agent_reach"),
-    reach: agentReachSchema,
-  }),
-  z.object({
-    active: z.string(),
-    keymaps: z.array(listedKeymapSchema),
-    kind: z.literal("keymaps"),
-  }),
-  z.object({
-    holders: z.array(z.string()),
-    kind: z.literal("idle_holds"),
-  }),
-  z.object({
-    field: textFieldSchema,
-    kind: z.literal("keyboard_field"),
-  }),
-  z.object({
-    body: z.string(),
-    interface: z.string(),
-    kind: z.literal("signal"),
-    member: z.string(),
-    path: z.string(),
-    sender: z.string(),
-    signature: z.string(),
-  }),
-]);
-
-/** How a watch or process ended. */
-export const systemEndSchema = z.union([
-  z.object({
-    code: z
-      .number()
-      .int()
-      .min(-2_147_483_648)
-      .max(2_147_483_647)
-      .nullish()
-      .transform((value) => value ?? undefined),
-    kind: z.literal("exited"),
-    signal: z
-      .number()
-      .int()
-      .min(-2_147_483_648)
-      .max(2_147_483_647)
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-  z.object({
-    kind: z.literal("stopped"),
-  }),
-  z.object({
-    error: systemErrorSchema,
-    kind: z.literal("failed"),
-  }),
-]);
 
 /** A session change an [`Inhibition`] holds off. */
 export const inhibitedSchema = z.enum(["logout", "user_switch", "suspend"]);
@@ -2843,6 +2753,17 @@ export const printerSchema = z.object({
 });
 
 /**
+ * How a print dialog can show the document's pages. In all but
+ * [`Self::Offered`] the shell gets them with [`SystemRequest::DrawPrint`].
+ */
+export const printPreviewSchema = z.enum([
+  "live",
+  "document",
+  "prepared",
+  "offered",
+]);
+
+/**
  * A print dialog: the printers CUPS offers, each with what it supports, and
  * saving to a PDF.
  */
@@ -2853,6 +2774,9 @@ export const printDialogSchema = z.object({
     .transform((value) => value ?? undefined),
   home: z.string(),
   pdf: printerSchema,
+  preview: printPreviewSchema
+    .nullish()
+    .transform((value) => value ?? undefined),
   printer: z
     .string()
     .nullish()
@@ -3025,6 +2949,492 @@ export const portalRequestSchema = z.union([
   }),
 ]);
 
+/** One system tray icon. */
+export const trayItemSchema = z.object({
+  bus: z.string(),
+  icon: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  id: z.string(),
+  item_is_menu: z.boolean(),
+  menu: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  title: z.string(),
+});
+
+/** One button of a [`Notification`]. */
+export const notificationActionSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+});
+
+/** A notification's `urgency` hint. */
+export const urgencySchema = z.enum(["low", "normal", "critical"]);
+
+/** One notification. */
+export const notificationSchema = z.object({
+  actions: z.array(notificationActionSchema),
+  app_name: z.string(),
+  body: z.string(),
+  browser_window: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  clickable: z.boolean(),
+  icon: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  id: z.number().int().min(0).max(4_294_967_295),
+  summary: z.string(),
+  time: z.number().int().min(0),
+  timeout_ms: z
+    .number()
+    .int()
+    .min(0)
+    .max(4_294_967_295)
+    .nullish()
+    .transform((value) => value ?? undefined),
+  urgency: urgencySchema,
+});
+
+/** A page [`SystemReply::PrintDrawn`] lists: its picture's size in pixels. */
+export const printedPageSchema = z.object({
+  height: z.number().int().min(0).max(4_294_967_295),
+  width: z.number().int().min(0).max(4_294_967_295),
+});
+
+/**
+ * An agent the user let reach the whole desk without asking again, until
+ * [`SystemRequest::ForgetAgent`].
+ */
+export const rememberedAgentSchema = z.object({
+  agent: z.string(),
+  last_used_ms: z.number().int().min(0),
+});
+
+/** The agents the desk knows: those let in now, and those let in for good. */
+export const knownAgentsSchema = z.object({
+  connected: z.array(connectedAgentSchema),
+  remembered: z.array(rememberedAgentSchema),
+});
+
+/**
+ * An application installed on the desk, from its desktop entry's
+ * unlocalized keys. See
+ * <https://specifications.freedesktop.org/desktop-entry-spec/latest/>.
+ */
+export const installedAppSchema = z.object({
+  command: z.array(z.string()),
+  comment: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  generic_name: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  icon: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  id: z.string(),
+  keywords: z.array(z.string()),
+  mime_types: z.array(z.string()),
+  name: z.string(),
+  no_display: z.boolean(),
+  preview: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  terminal: z.boolean(),
+  window_class: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+});
+
+/** An application that opens a file, and the argv it opens the file with. */
+export const openerSchema = z.object({
+  app: installedAppSchema,
+  command: z.array(z.string()),
+});
+
+/** The kinds of [`SystemError`] a shell can act on. */
+export const systemErrorKindSchema = z.enum([
+  "not_found",
+  "permission_denied",
+  "already_exists",
+  "not_a_directory",
+  "is_a_directory",
+  "other",
+  "invalid_input",
+  "locked",
+  "dbus",
+  "canceled",
+  "compositor_gone",
+]);
+
+/** Why a system call failed. */
+export const systemErrorSchema = z.object({
+  kind: systemErrorKindSchema,
+  message: z.string(),
+});
+
+/** The answer to a [`SystemRequest`]. */
+export const systemReplySchema = z.union([
+  z.object({
+    data: z.string(),
+    kind: z.literal("read"),
+  }),
+  z.object({
+    kind: z.literal("written"),
+  }),
+  z.object({
+    kind: z.literal("created"),
+  }),
+  z.object({
+    entries: z.array(dirEntrySchema),
+    kind: z.literal("entries"),
+  }),
+  z.object({
+    file_type: fileTypeSchema,
+    kind: z.literal("stat"),
+    modified_ms: z
+      .number()
+      .int()
+      .min(0)
+      .nullish()
+      .transform((value) => value ?? undefined),
+    real_path: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    size: z.number().int().min(0),
+  }),
+  z.object({
+    body: z.string(),
+    kind: z.literal("returned"),
+    signature: z.string(),
+  }),
+  z.object({
+    kind: z.literal("started"),
+  }),
+  z.object({
+    kind: z.literal("saved"),
+    path: z.string(),
+  }),
+  z.object({
+    kind: z.literal("copied"),
+  }),
+  z.object({
+    frame: z.string(),
+    kind: z.literal("preview"),
+  }),
+  z.object({
+    document: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("print_drawn"),
+    pages: z.array(printedPageSchema),
+  }),
+  z.object({
+    kind: z.literal("login_form"),
+    password: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    username: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    kind: z.literal("sent"),
+    output: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    kind: z.literal("set"),
+  }),
+  z.object({
+    kind: z.literal("virtual_monitor"),
+    output: z.string(),
+  }),
+  z.object({
+    kind: z.literal("agent"),
+    reach: agentReachSchema,
+    session: z.number().int().min(0).max(4_294_967_295),
+  }),
+  knownAgentsSchema.extend(
+    z.object({
+      kind: z.literal("agents"),
+    }).shape,
+  ),
+  z.object({
+    allowed: z.boolean(),
+    kind: z.literal("permitted"),
+  }),
+  z.object({
+    allowed: z
+      .array(permissionSchema)
+      .nullish()
+      .transform((value) => value ?? undefined),
+    kind: z.literal("permissions"),
+    sites: z.array(listedSiteSchema).optional(),
+  }),
+  z.object({
+    kind: z.literal("folder"),
+    path: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    kind: z.literal("folders"),
+    paths: z.array(z.string()),
+  }),
+  z.object({
+    apps: z.array(installedAppSchema),
+    kind: z.literal("apps"),
+  }),
+  z.object({
+    content_type: z.string(),
+    kind: z.literal("openers"),
+    known: z.boolean(),
+    openers: z.array(openerSchema),
+  }),
+  z.object({
+    kind: z.literal("launched"),
+  }),
+  z.object({
+    id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    kind: z.literal("address_opener"),
+  }),
+  z.object({
+    ids: z.array(z.string()),
+    kind: z.literal("default_apps"),
+  }),
+  z.object({
+    apps: z.array(appNameSchema),
+    kind: z.literal("app_names"),
+  }),
+  z.object({
+    icons: z.array(foundIconSchema),
+    kind: z.literal("icons"),
+  }),
+  z.object({
+    argv: z
+      .array(z.string())
+      .nullish()
+      .transform((value) => value ?? undefined),
+    kind: z.literal("desk_terminal"),
+  }),
+  z.object({
+    error: systemErrorSchema,
+    kind: z.literal("failed"),
+  }),
+]);
+
+/** One of a process's output streams. */
+export const streamSchema = z.enum(["stdout", "stderr"]);
+
+/** Why the lock did not take a passphrase. See `docs/LOCK.md`. */
+export const unlockRefusalSchema = z.enum([
+  "wrong_passphrase",
+  "unverifiable",
+  "too_soon",
+]);
+
+/**
+ * The edges a client's resize drag pulls, as `xdg_toplevel.resize_edge`
+ * names them.
+ */
+export const resizeEdgesSchema = z.enum([
+  "top",
+  "bottom",
+  "left",
+  "right",
+  "top_left",
+  "top_right",
+  "bottom_left",
+  "bottom_right",
+]);
+
+/**
+ * What a client asked of its window. The compositor only reports it; the
+ * shell grants it with [`SystemRequest::SetWindowStates`].
+ */
+export const windowRequestSchema = z.union([
+  z.object({
+    kind: z.literal("maximize"),
+  }),
+  z.object({
+    kind: z.literal("unmaximize"),
+  }),
+  z.object({
+    display: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    kind: z.literal("fullscreen"),
+  }),
+  z.object({
+    kind: z.literal("unfullscreen"),
+  }),
+  z.object({
+    kind: z.literal("minimize"),
+  }),
+  z.object({
+    kind: z.literal("move"),
+  }),
+  z.object({
+    edges: resizeEdgesSchema,
+    kind: z.literal("resize"),
+  }),
+]);
+
+/** One of the keymaps [`SystemEvent::Keymaps`] lists. */
+export const listedKeymapSchema = z.object({
+  description: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  name: z.string(),
+});
+
+/** Something a running watch or process produced. */
+export const systemEventSchema = z.union([
+  z.object({
+    data: z.string(),
+    kind: z.literal("output"),
+    stream: streamSchema,
+  }),
+  z.object({
+    kind: z.literal("changed"),
+    path: z.string(),
+  }),
+  z.object({
+    kind: z.literal("loudness"),
+    peak: z.number().int().min(0).max(65_535),
+  }),
+  z.object({
+    kind: z.literal("device_changed"),
+    subsystem: z.string(),
+  }),
+  z.object({
+    kind: z.literal("missed"),
+  }),
+  z.object({
+    agent: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    command: z.array(z.string()),
+    kind: z.literal("shell_command"),
+    sent: z.number().int().min(0),
+    window: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    command: z.array(z.string()),
+    kind: z.literal("complete_shell_command"),
+    sent: z.number().int().min(0),
+  }),
+  z.object({
+    app_id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    kind: z.literal("link"),
+    url: z.string(),
+  }),
+  z.object({
+    idle: z.boolean(),
+    kind: z.literal("idle"),
+  }),
+  z.object({
+    failures: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("unlock_refused"),
+    refusal: unlockRefusalSchema,
+    retry_in_ms: z.number().int().min(0),
+  }),
+  z.object({
+    app_id: z.string(),
+    kind: z.literal("window_request"),
+    request: windowRequestSchema,
+  }),
+  z.object({
+    app_id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    kind: z.literal("bell"),
+  }),
+  z.object({
+    kind: z.literal("agent_reach"),
+    reach: agentReachSchema,
+  }),
+  z.object({
+    active: z.string(),
+    keymaps: z.array(listedKeymapSchema),
+    kind: z.literal("keymaps"),
+  }),
+  z.object({
+    holders: z.array(z.string()),
+    kind: z.literal("idle_holds"),
+  }),
+  z.object({
+    field: textFieldSchema,
+    kind: z.literal("keyboard_field"),
+  }),
+  z.object({
+    body: z.string(),
+    interface: z.string(),
+    kind: z.literal("signal"),
+    member: z.string(),
+    path: z.string(),
+    sender: z.string(),
+    signature: z.string(),
+  }),
+]);
+
+/** How a watch or process ended. */
+export const systemEndSchema = z.union([
+  z.object({
+    code: z
+      .number()
+      .int()
+      .min(-2_147_483_648)
+      .max(2_147_483_647)
+      .nullish()
+      .transform((value) => value ?? undefined),
+    kind: z.literal("exited"),
+    signal: z
+      .number()
+      .int()
+      .min(-2_147_483_648)
+      .max(2_147_483_647)
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    kind: z.literal("stopped"),
+  }),
+  z.object({
+    error: systemErrorSchema,
+    kind: z.literal("failed"),
+  }),
+]);
+
 /**
  * The pictures applications set through the Wallpaper portal, as absolute
  * paths the shell reads with `read_file`. Absent where none was set.
@@ -3054,6 +3464,7 @@ export const hostMessageSchema = z.union([
     type: z.literal("modifiers"),
   }),
   z.object({
+    already_open: z.boolean().optional(),
     app_id: z.string(),
     client_frame: z.boolean(),
     desktop_id: z
@@ -3069,6 +3480,10 @@ export const hostMessageSchema = z.union([
       .nullish()
       .transform((value) => value ?? undefined),
     toplevel_id: z.string(),
+    transient_for: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
     type: z.literal("app_appeared"),
   }),
   z.object({
@@ -3184,6 +3599,17 @@ export const hostMessageSchema = z.union([
     type: z.literal("monitors"),
   }),
   z.object({
+    shells: z.array(knownShellSchema),
+    type: z.literal("known_shells"),
+  }),
+  z.object({
+    refused: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    type: z.literal("shell_permission_set"),
+  }),
+  z.object({
     displays: z.array(listedDisplaySchema),
     type: z.literal("display_list"),
   }),
@@ -3280,6 +3706,10 @@ export const hostMessageSchema = z.union([
     type: z.literal("window_asked"),
   }),
   z.object({
+    answer: settledSchema,
+    type: z.literal("shell_settled"),
+  }),
+  z.object({
     keymap: z.string(),
     type: z.literal("keymap"),
   }),
@@ -3335,6 +3765,30 @@ export const hostMessageSchema = z.union([
     type: z.literal("spellcheck"),
   }),
   z.object({
+    question: shellQuestionSchema
+      .nullish()
+      .transform((value) => value ?? undefined),
+    type: z.literal("ask_about_shell"),
+  }),
+  z.object({
+    apps: z.record(z.string(), z.string()).optional(),
+    asker: z.string().optional(),
+    for_a_shell: z.boolean().optional(),
+    offers: z.array(castOfferSchema).optional(),
+    request: portalRequestSchema
+      .nullish()
+      .transform((value) => value ?? undefined),
+    type: z.literal("ask_for_app"),
+  }),
+  z.object({
+    allowed: z
+      .array(permissionSchema)
+      .nullish()
+      .transform((value) => value ?? undefined),
+    sites: z.array(listedSiteSchema).optional(),
+    type: z.literal("shell_permissions"),
+  }),
+  z.object({
     sites: z.array(z.string()),
     type: z.literal("force_dark"),
   }),
@@ -3373,6 +3827,11 @@ export const hostMessageSchema = z.union([
     type: z.literal("agent_input"),
   }),
   z.object({
+    items: z.array(dragItemSchema),
+    serial: z.number().int().min(0),
+    type: z.literal("window_drag"),
+  }),
+  z.object({
     theme: themeSchema,
     type: z.literal("theme"),
   }),
@@ -3383,6 +3842,11 @@ export const hostMessageSchema = z.union([
   z.object({
     locked: z.boolean(),
     type: z.literal("locked"),
+  }),
+  z.object({
+    ask: z.number().int().min(0).max(4_294_967_295),
+    locked: z.boolean(),
+    type: z.literal("lock_answered"),
   }),
   z.object({
     theme: themeSchema,

@@ -1,0 +1,84 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: an app's page has Electron's <webview>
+
+An Electron app's page gets <webview> as Electron defines it, a custom
+element under the one name with no hyphen that an embedder may define. The
+fork's own <webview> is a tag of Blink's with that name, off in such a page.
+Off, it made an unknown element, so the tag never reached the page's
+definition.
+
+A tag that is off, and that the engine defines as a custom element, is now
+made as one, by the parser too.
+
+Verified: every file it touches type-checked against the pin; not
+built. The engine job builds it on `crux`.
+---
+ .../renderer/build/scripts/templates/element_factory.cc.tmpl     | 9 ++++++++-
+ third_party/blink/renderer/core/html/custom/custom_element.cc    | 4 +++-
+ .../blink/renderer/core/html/parser/html_construction_site.cc    | 3 +++
+ 3 files changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/third_party/blink/renderer/build/scripts/templates/element_factory.cc.tmpl b/third_party/blink/renderer/build/scripts/templates/element_factory.cc.tmpl
+index 71c5a2c..05770b1 100644
+--- a/third_party/blink/renderer/build/scripts/templates/element_factory.cc.tmpl
++++ b/third_party/blink/renderer/build/scripts/templates/element_factory.cc.tmpl
+@@ -19,6 +19,7 @@
+ {% endif %}
+ {# If any tag uses runtimeEnabled feature flag, we use Document::GetExecutionContext() to get a FeatureContext. #}
+ {% if tags|selectattr('runtimeEnabled')|list|length > 0 %}
++#include "third_party/blink/renderer/core/html/custom/custom_element.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
+ {% endif %}
+ #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+@@ -38,8 +39,14 @@ static {{namespace}}FunctionMap* g_{{namespace|lower}}_constructors = nullptr;
+ static {{namespace}}Element* {{namespace}}{{tag.name.to_upper_camel_case()}}Constructor(
+     Document& document, const CreateElementFlags flags) {
+   {% if tag.runtimeEnabled %}
+-  if (!RuntimeEnabledFeatures::{{tag.runtimeEnabled}}Enabled(document.GetExecutionContext()))
++  if (!RuntimeEnabledFeatures::{{tag.runtimeEnabled}}Enabled(document.GetExecutionContext())) {
++    // Domicile's engine fork. Where the engine defines the tag as a custom
++    // element, as <webview> in an Electron app's page, Document makes that.
++    if (CustomElement::IsValidName({{cpp_namespace}}::{{tag|symbol}}Tag.LocalName())) {
++      return nullptr;
++    }
+     return MakeGarbageCollected<{{fallback_interface}}>({{cpp_namespace}}::{{tag|symbol}}Tag, document);
++  }
+   {% endif %}
+   return MakeGarbageCollected<{{tag.interface}}>(
+       {%- if tag.multipleTagNames %}{{cpp_namespace}}::{{tag|symbol}}Tag, {% endif -%}
+diff --git a/third_party/blink/renderer/core/html/custom/custom_element.cc b/third_party/blink/renderer/core/html/custom/custom_element.cc
+index 03b00ff..1209b06 100644
+--- a/third_party/blink/renderer/core/html/custom/custom_element.cc
++++ b/third_party/blink/renderer/core/html/custom/custom_element.cc
+@@ -49,7 +49,9 @@ Vector<AtomicString>& CustomElement::EmbedderCustomElementNames() {
+ void CustomElement::AddEmbedderCustomElementName(const AtomicString& name) {
+   DCHECK(name.ContainsNoAsciiUpper());
+   DCHECK(Document::IsValidName(name)) << name;
+-  DCHECK(!IsKnownBuiltinTagName(name)) << name;
++  // Domicile's engine fork. <webview> is the shell's built-in tag, and off in
++  // an Electron app's page, which gets Electron's.
++  DCHECK(!IsKnownBuiltinTagName(name) || name == "webview") << name;
+   DCHECK(!IsValidName(name, false)) << name;
+ 
+   if (EmbedderCustomElementNames().Contains(name))
+diff --git a/third_party/blink/renderer/core/html/parser/html_construction_site.cc b/third_party/blink/renderer/core/html/parser/html_construction_site.cc
+index 371e4df..62ae5fd 100644
+--- a/third_party/blink/renderer/core/html/parser/html_construction_site.cc
++++ b/third_party/blink/renderer/core/html/parser/html_construction_site.cc
+@@ -1535,8 +1535,11 @@ Element* HTMLConstructionSite::CreateElement(
+   // Built-in HTML tags never contain a hyphen, so without an `is` attribute
+   // they can never match a custom element definition.
+   CustomElementDefinition* definition = nullptr;
++  // Domicile's engine fork. But for a built-in tag the engine defines as a
++  // custom element: see CustomElement::AddEmbedderCustomElementName.
+   const bool is_builtin_uncustomized_html =
+       is_known_html_tag && is.IsNull() &&
++      !CustomElement::IsValidName(tag_name.LocalName()) &&
+       RuntimeEnabledFeatures::HTMLParserBuiltinElementFastPathEnabled();
+   if (!is_builtin_uncustomized_html &&
+       (!sanitizer_ || sanitizer_->IsElementAllowed(tag_name))) {
+-- 
+2.51.0
+

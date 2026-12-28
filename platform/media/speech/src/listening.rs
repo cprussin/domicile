@@ -1,9 +1,11 @@
 //! One dictation, from the microphone's first samples to its text: what each
 //! thing that happens leads to. `main` carries the acts out.
 
+use crate::echo::{Cleaned, Echo};
 use crate::level::{Meter, RATE};
 use crate::message::{Command, Message};
 use crate::pieces::Pieces;
+use crate::speaker::Speaker;
 
 /// A recording this short is a slip of the finger.
 const SLIP: usize = RATE * 2 / 5;
@@ -13,14 +15,57 @@ const SLIP: usize = RATE * 2 / 5;
 const TRUSTED_SILENCE: usize = RATE * 3 / 2;
 
 /// The microphone turns itself off after this long, as if told to stop, in case
-/// whoever is to say so never does.
+/// whoever is to say so never does. Waiting for someone to speak has no end.
 const LONGEST: usize = 5 * 60 * RATE;
+
+/// How much more is heard before what was said so far is transcribed again.
+const GLIMPSED_AFTER: usize = RATE;
+
+/// What is kept from before anyone is known to speak, with `--until-pause`, so
+/// the first word is whole. Over the speakers that takes a while to tell.
+const LEAD: usize = RATE;
+
+/// How to listen, from the command line.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Manner {
+    /// Say what was said so far while the speaker goes on.
+    pub live: bool,
+    /// Wait for the speaker to begin, however long, and stop once they pause.
+    pub until_pause: bool,
+}
+
+/// An argument that names no part of a [`Manner`].
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0:?} is not an option: --live or --until-pause")]
+pub struct Unknown(pub String);
+
+impl Manner {
+    pub fn read(arguments: impl Iterator<Item = String>) -> Result<Manner, Unknown> {
+        arguments
+            .into_iter()
+            .try_fold(Manner::default(), |manner, argument| {
+                match argument.as_str() {
+                    "--live" => Ok(Manner {
+                        live: true,
+                        ..manner
+                    }),
+                    "--until-pause" => Ok(Manner {
+                        until_pause: true,
+                        ..manner
+                    }),
+                    _ => Err(Unknown(argument)),
+                }
+            })
+    }
+}
 
 /// Something that happened.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     /// The microphone heard samples.
     Heard(Vec<f32>),
+    /// The speakers played samples.
+    Played(Vec<f32>),
     /// The microphone is off, and why if it was not asked to be.
     MicrophoneOff(Option<String>),
     /// Whoever started the program said a command, or closed its stdin, which
@@ -28,6 +73,8 @@ pub enum Event {
     Told(Command),
     /// A piece was transcribed, in the order they were given.
     Transcribed(Result<String, String>),
+    /// What was heard of a piece so far was transcribed.
+    Glimpsed(Result<String, String>),
 }
 
 /// Something to do.
@@ -35,7 +82,11 @@ pub enum Event {
 pub enum Act {
     Say(Message),
     TurnMicrophoneOff,
+    /// Get ready to transcribe.
+    Load,
     Transcribe(Vec<f32>),
+    /// Transcribe this much of a piece, to show.
+    Glimpse(Vec<f32>),
     /// Exit: with why it failed, if it did.
     Exit(Result<(), String>),
 }
@@ -43,6 +94,7 @@ pub enum Act {
 /// A dictation in progress.
 #[derive(Default)]
 pub struct Listening {
+    manner: Manner,
     meter: Meter,
     pieces: Pieces,
     heard: usize,
@@ -51,49 +103,131 @@ pub struct Listening {
     /// Pieces given to transcribe and not yet back.
     waiting: usize,
     texts: Vec<String>,
+    /// Whether a glimpse is being transcribed.
+    glimpsing: bool,
+    /// How much of the piece the last glimpse had.
+    glimpsed: usize,
+    speaker: Speaker,
+    echo: Echo,
+    /// How loud the microphone is with the speakers in it, and the speakers.
+    raw: Meter,
+    played: Meter,
 }
 
 impl Listening {
+    pub fn new(manner: Manner) -> Listening {
+        Listening {
+            manner,
+            ..Listening::default()
+        }
+    }
+
     /// What `event` leads to, in order.
     pub fn on(&mut self, event: Event) -> Vec<Act> {
         match event {
-            Event::Heard(samples) => self.heard(&samples),
+            Event::Heard(samples) if self.manner.until_pause => {
+                let cleaned = self.echo.hear(&samples);
+                self.heard(&cleaned)
+            }
+            Event::Heard(samples) => self.heard(&Cleaned {
+                raw: samples.clone(),
+                clean: samples,
+            }),
+            Event::Played(samples) => {
+                self.echo.play(&samples);
+                for level in self.played.hear(&samples) {
+                    self.speaker.play(level);
+                }
+                Vec::new()
+            }
             Event::MicrophoneOff(Some(why)) => vec![Act::Exit(Err(why))],
             Event::MicrophoneOff(None) => self.finish(),
-            Event::Told(Command::Stop) => vec![self.stop()],
+            Event::Told(Command::Stop) => self.stop(),
             Event::Told(Command::Cancel) => vec![Act::TurnMicrophoneOff, Act::Exit(Ok(()))],
             Event::Transcribed(Ok(text)) => {
                 self.waiting -= 1;
                 self.texts.push(text);
                 self.text_once_done()
             }
-            Event::Transcribed(Err(why)) => vec![Act::TurnMicrophoneOff, Act::Exit(Err(why))],
+            Event::Glimpsed(Ok(text)) => {
+                self.glimpsing = false;
+                match self.stopping {
+                    true => Vec::new(),
+                    false => vec![Act::Say(Message::Partial {
+                        text: self.said(Some(&text)),
+                    })],
+                }
+            }
+            Event::Transcribed(Err(why)) | Event::Glimpsed(Err(why)) => {
+                vec![Act::TurnMicrophoneOff, Act::Exit(Err(why))]
+            }
         }
     }
 
-    fn heard(&mut self, samples: &[f32]) -> Vec<Act> {
-        let mut acts = Vec::new();
-        if self.heard == 0 {
-            acts.push(Act::Say(Message::Listening));
+    /// Turns the microphone off, unless that is under way.
+    fn stop(&mut self) -> Vec<Act> {
+        match std::mem::replace(&mut self.stopping, true) {
+            true => Vec::new(),
+            false => vec![Act::TurnMicrophoneOff],
         }
-        self.heard += samples.len();
-        for level in self.meter.hear(samples) {
+    }
+
+    fn heard(&mut self, Cleaned { raw, clean }: &Cleaned) -> Vec<Act> {
+        let mut acts = Vec::new();
+        if self.heard == 0 && !clean.is_empty() {
+            acts.push(Act::Say(Message::Listening));
+            // Someone who waits to be spoken to may wait for hours, and the
+            // model takes memory.
+            if !self.manner.until_pause {
+                acts.push(Act::Load);
+            }
+        }
+        self.heard += clean.len();
+        let begun = self.speaker.begun();
+        for (raw, level) in self.raw.hear(raw).into_iter().zip(self.meter.hear(clean)) {
+            self.speaker.hear(raw, level);
             if !self.stopping {
                 acts.push(Act::Say(Message::Level { level }));
             }
         }
-        if let Some(piece) = self.pieces.hear(samples) {
+        if self.manner.until_pause && !begun && self.speaker.begun() {
+            acts.extend([Act::Say(Message::Begun), Act::Load]);
+        }
+        if let Some(piece) = self.pieces.hear(clean) {
+            self.glimpsed = 0;
             acts.push(self.transcribe(piece));
         }
-        if self.heard >= LONGEST && !self.stopping {
-            acts.push(self.stop());
+        if self.manner.until_pause && !self.speaker.begun() {
+            self.pieces.keep_last(LEAD);
+        } else if self.manner.until_pause && self.speaker.paused() {
+            acts.extend(self.stop());
+        } else {
+            acts.extend(self.glimpse());
+        }
+        if self.heard >= LONGEST && !self.manner.until_pause {
+            acts.extend(self.stop());
         }
         acts
     }
 
-    fn stop(&mut self) -> Act {
-        self.stopping = true;
-        Act::TurnMicrophoneOff
+    /// Has what was said since the last piece transcribed to show, once there
+    /// is enough more of it and nothing else is being transcribed. The more
+    /// there is the longer it takes, and what the speaker waits for at the
+    /// end waits for it, so a longer piece is glimpsed less often.
+    fn glimpse(&mut self) -> Option<Act> {
+        let heard = self.pieces.heard();
+        let after = self.glimpsed + GLIMPSED_AFTER.max(self.glimpsed / 4);
+        let due = self.manner.live
+            && !self.stopping
+            && !self.glimpsing
+            && self.waiting == 0
+            && heard.len() >= after.max(TRUSTED_SILENCE)
+            && is_loud(heard);
+        due.then(|| {
+            self.glimpsing = true;
+            self.glimpsed = heard.len();
+            Act::Glimpse(heard.to_vec())
+        })
     }
 
     /// Ends the recording. A microphone that turned off by itself is a failure
@@ -115,11 +249,7 @@ impl Listening {
     /// The recording since the last piece, if the model can be trusted with it.
     fn rest(&mut self) -> Option<Vec<f32>> {
         let rest = std::mem::take(&mut self.pieces).finish();
-        let is_loud = Meter::default()
-            .hear(&rest)
-            .iter()
-            .any(|level| *level > 0.0);
-        (self.heard >= SLIP && (is_loud || rest.len() >= TRUSTED_SILENCE)).then_some(rest)
+        (self.heard >= SLIP && (is_loud(&rest) || rest.len() >= TRUSTED_SILENCE)).then_some(rest)
     }
 
     fn transcribe(&mut self, piece: Vec<f32>) -> Act {
@@ -131,19 +261,32 @@ impl Listening {
         if !self.microphone_off || self.waiting > 0 {
             return Vec::new();
         }
-        let said: Vec<&str> = self
-            .texts
-            .iter()
-            .map(String::as_str)
-            .filter(|text| !text.is_empty())
-            .collect();
         vec![
             Act::Say(Message::Text {
-                text: said.join(" "),
+                text: self.said(None),
             }),
             Act::Exit(Ok(())),
         ]
     }
+
+    /// Every piece's text, and then `rest`.
+    fn said(&self, rest: Option<&str>) -> String {
+        self.texts
+            .iter()
+            .map(String::as_str)
+            .chain(rest)
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
+/// Whether anything in `samples` rose above room noise.
+fn is_loud(samples: &[f32]) -> bool {
+    Meter::default()
+        .hear(samples)
+        .iter()
+        .any(|level| *level > 0.0)
 }
 
 #[cfg(test)]
@@ -156,12 +299,12 @@ mod tests {
             .collect()
     }
 
-    /// The acts but the levels.
+    /// The acts but the levels, and reading the model.
     fn acts(listening: &mut Listening, event: Event) -> Vec<Act> {
         listening
             .on(event)
             .into_iter()
-            .filter(|act| !matches!(act, Act::Say(Message::Level { .. })))
+            .filter(|act| !matches!(act, Act::Load | Act::Say(Message::Level { .. })))
             .collect()
     }
 
@@ -223,6 +366,126 @@ mod tests {
             acts(&mut listening, Event::Transcribed(Ok("Two.".into()))),
             vec![text("One. Two."), Act::Exit(Ok(()))]
         );
+    }
+
+    fn partial(text: &str) -> Act {
+        Act::Say(Message::Partial { text: text.into() })
+    }
+
+    #[test]
+    fn a_live_dictation_says_what_was_said_so_far() {
+        let mut listening = Listening::new(Manner {
+            live: true,
+            ..Manner::default()
+        });
+        listening.on(Event::Heard(speech(1.0)));
+        assert_eq!(
+            acts(&mut listening, Event::Heard(speech(1.0))),
+            vec![Act::Glimpse([speech(1.0), speech(1.0)].concat())]
+        );
+        // One at a time, as the end waits for it.
+        assert_eq!(acts(&mut listening, Event::Heard(speech(2.0))), vec![]);
+        assert_eq!(
+            acts(&mut listening, Event::Glimpsed(Ok("Hi the".into()))),
+            vec![partial("Hi the")]
+        );
+        assert!(matches!(
+            acts(&mut listening, Event::Heard(speech(0.1))).as_slice(),
+            [Act::Glimpse(_)]
+        ));
+        // Too late to show.
+        listening.on(Event::Told(Command::Stop));
+        assert_eq!(
+            acts(&mut listening, Event::Glimpsed(Ok("Hi there".into()))),
+            vec![]
+        );
+        listening.on(Event::MicrophoneOff(None));
+        assert_eq!(
+            acts(&mut listening, Event::Transcribed(Ok("Hi there.".into()))),
+            vec![text("Hi there."), Act::Exit(Ok(()))]
+        );
+    }
+
+    #[test]
+    fn a_glimpse_comes_after_the_pieces_before_it() {
+        let mut listening = Listening::new(Manner {
+            live: true,
+            ..Manner::default()
+        });
+        assert!(matches!(
+            acts(&mut listening, Event::Heard(speech(21.0))).as_slice(),
+            [Act::Say(Message::Listening), Act::Transcribe(_)]
+        ));
+        listening.on(Event::Transcribed(Ok("One.".into())));
+        assert!(matches!(
+            acts(&mut listening, Event::Heard(speech(0.1))).as_slice(),
+            [Act::Glimpse(_)]
+        ));
+        assert_eq!(
+            acts(&mut listening, Event::Glimpsed(Ok("Two".into()))),
+            vec![partial("One. Two")]
+        );
+    }
+
+    #[test]
+    fn silence_is_not_glimpsed() {
+        let mut listening = Listening::new(Manner {
+            live: true,
+            ..Manner::default()
+        });
+        assert_eq!(
+            acts(&mut listening, Event::Heard(vec![0.0; 3 * RATE])),
+            vec![Act::Say(Message::Listening)]
+        );
+    }
+
+    #[test]
+    fn until_a_pause_it_waits_for_words_and_ends_after_them() {
+        let mut listening = Listening::new(Manner {
+            until_pause: true,
+            ..Manner::default()
+        });
+        // Longer than a dictation may last.
+        let silence: Vec<Act> = (0..400)
+            .flat_map(|_| acts(&mut listening, Event::Heard(vec![0.0; RATE])))
+            .collect();
+        assert_eq!(silence, vec![Act::Say(Message::Listening)]);
+        assert_eq!(
+            acts(&mut listening, Event::Heard(speech(1.0))),
+            vec![Act::Say(Message::Begun)]
+        );
+        // A breath.
+        assert_eq!(
+            acts(&mut listening, Event::Heard(vec![0.0; RATE / 2])),
+            vec![]
+        );
+        assert_eq!(acts(&mut listening, Event::Heard(speech(1.0))), vec![]);
+        assert_eq!(
+            acts(&mut listening, Event::Heard(vec![0.0; 2 * RATE])),
+            vec![Act::TurnMicrophoneOff]
+        );
+        // Asked twice, it turns off once.
+        assert_eq!(acts(&mut listening, Event::Told(Command::Stop)), vec![]);
+        let ended = acts(&mut listening, Event::MicrophoneOff(None));
+        let [Act::Say(Message::Transcribing), Act::Transcribe(piece)] = ended.as_slice() else {
+            panic!("{} acts", ended.len());
+        };
+        // A second of the silence before the first word.
+        assert_eq!(piece.len(), 11 * RATE / 2);
+    }
+
+    #[test]
+    fn the_manner_is_read_from_the_command_line() {
+        let read = |arguments: &[&str]| Manner::read(arguments.iter().map(ToString::to_string));
+        assert_eq!(read(&[]), Ok(Manner::default()));
+        assert_eq!(
+            read(&["--until-pause", "--live"]),
+            Ok(Manner {
+                live: true,
+                until_pause: true
+            })
+        );
+        assert_eq!(read(&["--now"]), Err(Unknown("--now".into())));
     }
 
     #[test]

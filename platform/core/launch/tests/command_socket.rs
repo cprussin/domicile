@@ -17,6 +17,7 @@ use domicile_control::media_devices::{MediaDevice, MediaDevices, MediaKind};
 use domicile_control::site_data::SiteData;
 use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
 use domicile_control::site_privacy::{SitePrivacy, SiteProtection};
+use domicile_control::{TrialAsk, TrialChanges};
 use domicile_launch::command::{
     browser_profiles_line, browser_windows_line, clear_browsing_data_line, clear_site_data_line,
     config_extensions_line, configure_extension_line, delete_history_line, devtools_line,
@@ -26,17 +27,19 @@ use domicile_launch::command::{
     remove_imported_visits_line, reset_engine_flags_line, set_engine_flag_line,
     set_extension_enabled_line, set_log_levels_line, set_media_device_line,
     set_site_permission_line, site_data_line, site_permissions_line, site_privacy_line,
-    uninstall_extension_line, visits_line, BrowserWindowLayout, PrivateArea,
+    uninstall_extension_line, visits_line, BrowserWindowLayout, PrivateArea, TrialCard,
 };
 use domicile_launch::command_socket::{
     browser_profiles, browser_windows, clear_browsing_data, clear_site_data, config_extensions,
     configure_extension, delete_history, devtools, disable_while_typing, engine_flags, extensions,
-    history, import_visits, load_shell, load_unpacked, media_devices, open_devtools, open_url,
-    pin_browser_site, private_areas, remove_imported_visits, reset_engine_flags, set_engine_flag,
-    set_extension_enabled, set_log_levels, set_media_device, set_site_permission, site_data,
-    site_permissions, site_privacy, uninstall_extension, visits, CommandError,
+    hide_trial_card, history, import_visits, load_shell, load_unpacked, media_devices,
+    open_devtools, open_url, pin_browser_site, private_areas, remove_imported_visits,
+    reset_engine_flags, set_engine_flag, set_extension_enabled, set_log_levels, set_media_device,
+    set_site_permission, show_trial_card, site_data, site_permissions, site_privacy,
+    uninstall_extension, visits, CardPick, CommandError,
 };
 use domicile_launch::shell_path::{Shell, ShellFiles};
+use domicile_protocol::ShellPackage;
 
 /// Reply timeout: long enough for a loaded machine, short enough for a fast
 /// suite.
@@ -136,6 +139,34 @@ fn the_engine_is_asked_for_each_browser_windows_focus_size_and_process() {
 }
 
 #[test]
+fn why_a_shell_did_not_run_names_its_authors_line() {
+    let (scratch, path) = scratch();
+    let root = scratch.path().join("dist");
+    std::fs::create_dir(&root).expect("a folder");
+    std::fs::write(
+        root.join("shell.js.map"),
+        r#"{"version":3,"sources":["../src/App.tsx"],"mappings":"AACA"}"#,
+    )
+    .expect("a map");
+    let heard = an_engine(
+        &path,
+        Some("{\"type\":\"refused\",\"why\":\"at o (domicile://shell/shell.js:1:15)\"}\n"),
+    );
+
+    let shell = Shell { root, ..other() };
+    let why = load_shell(&path, &shell, BRIEFLY).expect_err("the engine refused it");
+
+    let app = scratch.path().join("src/App.tsx");
+    assert_eq!(
+        why,
+        CommandError::Refused {
+            why: format!("at o ({}:2:1)", app.display())
+        }
+    );
+    heard.join().expect("the engine was listening");
+}
+
+#[test]
 fn an_engine_that_refused_is_carried_back_in_its_own_words() {
     let (_scratch, path) = scratch();
     let heard = an_engine(
@@ -215,6 +246,87 @@ fn an_engine_that_takes_the_command_and_says_nothing_is_not_a_shell_that_loaded(
     heard.join().expect("the engine was listening");
 }
 
+#[test]
+fn the_card_over_a_tried_shell_says_what_the_user_picked() {
+    for (answer, pick) in [
+        (
+            r#"{"type":"trial_card","picked":"keep","change":null}"#,
+            CardPick::Keep,
+        ),
+        (
+            r#"{"type":"trial_card","picked":"back","change":null}"#,
+            CardPick::Back,
+        ),
+        (
+            r#"{"type":"trial_card","picked":"hidden","change":null}"#,
+            CardPick::Hidden,
+        ),
+        (
+            r#"{"type":"trial_card","picked":"undo","change":null}"#,
+            CardPick::Asks(TrialAsk::Undo),
+        ),
+        (
+            r#"{"type":"trial_card","picked":"stop","change":null}"#,
+            CardPick::Asks(TrialAsk::Stop),
+        ),
+        (
+            r#"{"type":"trial_card","picked":"change","change":"A bigger bar"}"#,
+            CardPick::Asks(TrialAsk::Change {
+                text: "A bigger bar".to_string(),
+            }),
+        ),
+    ] {
+        let (_scratch, path) = scratch();
+        let heard = an_engine(&path, Some(format!("{answer}\n").leak()));
+
+        assert_eq!(show_trial_card(&path, &card()), Ok(pick));
+        assert_eq!(
+            heard.join().expect("the engine was listening"),
+            concat!(
+                r#"{"type":"show_trial_card","version":1,"revision":7,"trying":"Harbor","#,
+                r#""back_to":"Manganese","changes":{"made":1,"changing":false,"note":null}}"#,
+                "\n"
+            )
+        );
+    }
+}
+
+#[test]
+fn a_change_the_engine_says_without_its_words_is_no_pick() {
+    for answer in [
+        r#"{"type":"trial_card","picked":"change","change":null}"#,
+        r#"{"type":"trial_card","picked":"keep","change":"A bigger bar"}"#,
+    ] {
+        let (_scratch, path) = scratch();
+        let _heard = an_engine(&path, Some(format!("{answer}\n").leak()));
+        assert!(show_trial_card(&path, &card()).is_err(), "{answer}");
+    }
+}
+
+#[test]
+fn a_trial_that_ends_elsewhere_takes_its_card_down() {
+    let (_scratch, path) = scratch();
+    let heard = an_engine(&path, Some("{\"type\":\"set\"}\n"));
+
+    assert_eq!(hide_trial_card(&path, 8, BRIEFLY), Ok(()));
+    assert_eq!(
+        heard.join().expect("the engine was listening"),
+        "{\"type\":\"hide_trial_card\",\"version\":1,\"revision\":8}\n"
+    );
+}
+
+fn card() -> TrialCard {
+    TrialCard {
+        revision: 7,
+        trying: "Harbor".to_string(),
+        back_to: "Manganese".to_string(),
+        changes: Some(TrialChanges {
+            made: 1,
+            ..TrialChanges::default()
+        }),
+    }
+}
+
 /// A fake engine at `path` that reads one line and replies `with`, or hangs up
 /// if `with` is `None`.
 fn an_engine(path: &Path, with: Option<&'static str>) -> std::thread::JoinHandle<String> {
@@ -247,7 +359,9 @@ fn the_engine_is_asked_for_the_sites_ad_blocking_and_lists_them() {
     let (_scratch, path) = scratch();
     let heard = an_engine(
         &path,
-        Some("{\"type\":\"site_privacy\",\"sites\":[{\"profile\":\"work\",\"site\":\"nytimes.com\",\"block_ads_and_trackers\":\"off\",\"protections\":{\"hide_device_details\":false}}]}\n"),
+        Some(
+            "{\"type\":\"site_privacy\",\"sites\":[{\"profile\":\"work\",\"site\":\"nytimes.com\",\"block_ads_and_trackers\":\"off\",\"protections\":{\"hide_device_details\":false}}]}\n",
+        ),
     );
 
     assert_eq!(
@@ -271,7 +385,9 @@ fn the_engine_is_asked_for_site_permissions_and_lists_them() {
     let (_scratch, path) = scratch();
     let heard = an_engine(
         &path,
-        Some("{\"type\":\"site_permissions\",\"defaults\":{\"camera\":\"ask\"},\"sites\":[{\"origin\":\"https://meet.example\",\"permission\":\"camera\",\"setting\":\"allow\"}]}\n"),
+        Some(
+            "{\"type\":\"site_permissions\",\"defaults\":{\"camera\":\"ask\"},\"sites\":[{\"origin\":\"https://meet.example\",\"permission\":\"camera\",\"setting\":\"allow\"}]}\n",
+        ),
     );
 
     assert_eq!(
@@ -327,7 +443,9 @@ fn the_engine_lists_media_devices() {
     let (_scratch, path) = scratch();
     let heard = an_engine(
         &path,
-        Some("{\"type\":\"media_devices\",\"cameras\":[],\"microphones\":[{\"id\":\"default\",\"name\":\"Default\"}]}\n"),
+        Some(
+            "{\"type\":\"media_devices\",\"cameras\":[],\"microphones\":[{\"id\":\"default\",\"name\":\"Default\"}]}\n",
+        ),
     );
 
     assert_eq!(
@@ -351,7 +469,9 @@ fn the_engine_lists_the_desks_browser_profiles() {
     let (_scratch, path) = scratch();
     let heard = an_engine(
         &path,
-        Some("{\"type\":\"browser_profiles\",\"default_profile\":\"personal\",\"default_private_profile\":\"private\",\"profiles\":[{\"id\":\"work\",\"name\":\"Work\",\"color\":\"#3b82f6\",\"private\":false,\"extensions\":[{\"id\":\"abcdefghijklmnopabcdefghijklmnop\",\"enabled\":true,\"locked\":true}]}],\"sites\":[{\"site\":\"github.com/acme\",\"profile\":\"work\",\"pinned\":true}]}\n"),
+        Some(
+            "{\"type\":\"browser_profiles\",\"default_profile\":\"personal\",\"default_private_profile\":\"private\",\"profiles\":[{\"id\":\"work\",\"name\":\"Work\",\"color\":\"#3b82f6\",\"private\":false,\"extensions\":[{\"id\":\"abcdefghijklmnopabcdefghijklmnop\",\"enabled\":true,\"locked\":true}]}],\"sites\":[{\"site\":\"github.com/acme\",\"profile\":\"work\",\"pinned\":true}]}\n",
+        ),
     );
 
     assert_eq!(
@@ -466,7 +586,9 @@ fn the_engine_lists_every_installed_extension() {
     let (_scratch, path) = scratch();
     let heard = an_engine(
         &path,
-        Some("{\"type\":\"extensions\",\"extensions\":[{\"id\":\"abcdefghijklmnopabcdefghijklmnop\",\"name\":\"Tabs\",\"description\":\"\",\"version\":\"1.0\",\"enabled\":true,\"settings\":{}}]}\n"),
+        Some(
+            "{\"type\":\"extensions\",\"extensions\":[{\"id\":\"abcdefghijklmnopabcdefghijklmnop\",\"name\":\"Tabs\",\"description\":\"\",\"version\":\"1.0\",\"enabled\":true,\"settings\":{}}]}\n",
+        ),
     );
 
     assert_eq!(
@@ -649,7 +771,9 @@ fn the_engine_lists_its_flags() {
     let (_scratch, path) = scratch();
     let heard = an_engine(
         &path,
-        Some("{\"type\":\"engine_flags\",\"left_out\":true,\"flags\":[{\"id\":\"overlay-scrollbars\",\"name\":\"Overlay Scrollbars\",\"description\":\"\",\"options\":[\"Default\",\"Enabled\"],\"chosen\":1,\"running\":0,\"on\":false}]}\n"),
+        Some(
+            "{\"type\":\"engine_flags\",\"left_out\":true,\"flags\":[{\"id\":\"overlay-scrollbars\",\"name\":\"Overlay Scrollbars\",\"description\":\"\",\"options\":[\"Default\",\"Enabled\"],\"chosen\":1,\"running\":0,\"on\":false}]}\n",
+        ),
     );
 
     assert_eq!(
@@ -717,7 +841,9 @@ fn the_engine_lists_site_data() {
     let (_scratch, path) = scratch();
     let heard = an_engine(
         &path,
-        Some("{\"type\":\"site_data\",\"sites\":[{\"host\":\"a.example\",\"bytes\":2048.0,\"cookies\":1}]}\n"),
+        Some(
+            "{\"type\":\"site_data\",\"sites\":[{\"host\":\"a.example\",\"bytes\":2048.0,\"cookies\":1}]}\n",
+        ),
     );
 
     assert_eq!(
@@ -771,13 +897,22 @@ fn the_engine_sends_a_devtools_method_and_answers_its_result() {
     let params = serde_json::json!({"url": "https://example.com/"});
 
     assert_eq!(
-        devtools(&path, "w7", Some(3), "Page.navigate", &params, BRIEFLY)
-            .expect("the page answered"),
+        devtools(
+            &path,
+            "w7",
+            Some(3),
+            None,
+            false,
+            "Page.navigate",
+            &params,
+            BRIEFLY
+        )
+        .expect("the page answered"),
         serde_json::json!({"frameId": "F"})
     );
     assert_eq!(
         heard.join().expect("the engine was listening"),
-        devtools_line("w7", Some(3), "Page.navigate", &params)
+        devtools_line("w7", Some(3), None, false, "Page.navigate", &params)
     );
 }
 
@@ -800,6 +935,7 @@ fn the_engine_opens_devtools_and_names_its_window() {
 fn other() -> Shell {
     Shell {
         files: ShellFiles::Directory,
+        package: ShellPackage::unlisted("/desktops/mine"),
         origins: Vec::new(),
         module: PathBuf::from("shell.js"),
         root: PathBuf::from("/desktops/other"),

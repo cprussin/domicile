@@ -589,6 +589,7 @@ fn a_page_hears_a_browser_window_hold_the_desktop_awake_as_the_browser() {
         .say(&ChromeMessage::Hello {
             protocol_version: domicile_protocol::PROTOCOL_VERSION,
             checked: false,
+            shell: None,
         })
         .expect("the chrome socket takes a hello");
     chrome

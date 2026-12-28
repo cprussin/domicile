@@ -440,7 +440,7 @@ executable("engine_capture_probe") {
 }
 
 # Lays a headless desk out on two virtual displays and captures each. Used by
-# guard-headless-desk.sh.
+# guard-headless-desk.sh and guard-night-light-over-blur.sh.
 executable("engine_desk_probe") {
   output_name = "domicile_desk_probe"
 

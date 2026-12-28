@@ -8,12 +8,13 @@ import { apart, throwApart } from "./apart.ts";
 import "./zod-without-eval.ts";
 
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
-import { access, mkdir, readFile } from "node:fs/promises";
+import { access, mkdir, readFile, stat } from "node:fs/promises";
 import { homedir, tmpdir, userInfo } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { z } from "zod";
-import { readAppPackage } from "./app-package.ts";
+import { readAppPackage, scriptPackage } from "./app-package.ts";
 import { watchAccentColor, watchAppearance } from "./appearance.ts";
 import { connectSystemBus } from "./bus.ts";
 import {
@@ -27,13 +28,17 @@ import { followDesktopUpdates } from "./desktop-updates.ts";
 import { createApp } from "./electron/app.ts";
 import { createAutoUpdater } from "./electron/auto-updater.ts";
 import { createBrowserWindow } from "./electron/browser-window.ts";
+import { answerCertificateCheck } from "./electron/certificates.ts";
 import { ClipboardItem, createClipboard } from "./electron/clipboard.ts";
 import type { InstanceType } from "./electron/complete.ts";
 import { completeElectron, completeInstances } from "./electron/complete.ts";
 import { components } from "./electron/components.ts";
 import { createCrashReporter } from "./electron/crash-reporter.ts";
 import { desktopCapturer } from "./electron/desktop-capturer.ts";
+import { createDeviceChoosers } from "./electron/device-choosers.ts";
+import { createDevicePermissions } from "./electron/device-permissions.ts";
 import { createDialog } from "./electron/dialog.ts";
+import { createDisplayMedia } from "./electron/display-media.ts";
 import { createDownloads } from "./electron/downloads.ts";
 import { createGlobalShortcut } from "./electron/global-shortcut.ts";
 import { createIpcMain } from "./electron/ipc-main.ts";
@@ -50,7 +55,8 @@ import { nativeImage } from "./electron/native-image.ts";
 import type { Appearance } from "./electron/native-theme.ts";
 import { createNativeTheme } from "./electron/native-theme.ts";
 import { createNet } from "./electron/net.ts";
-import type { Network } from "./electron/network.ts";
+import type { AppNetwork } from "./electron/network.ts";
+import { createSessionNetworks } from "./electron/network.ts";
 import { createNotification, readOnLook } from "./electron/notification.ts";
 import { createPermissions } from "./electron/permissions.ts";
 import type { DesktopStatus } from "./electron/power.ts";
@@ -58,6 +64,7 @@ import {
   createPowerMonitor,
   createPowerSaveBlocker,
 } from "./electron/power.ts";
+import { sayUnpackaged } from "./electron/process.ts";
 import { createProtocols } from "./electron/protocol.ts";
 import { createRendererModules } from "./electron/renderer-modules.ts";
 import { createSafeStorage, selectBackend } from "./electron/safe-storage.ts";
@@ -67,6 +74,7 @@ import { createScreen } from "./electron/screen.ts";
 import {
   createSessions,
   learnStoragePath,
+  networkOf,
   sessionPartition,
 } from "./electron/session.ts";
 import { createSessionCalls } from "./electron/session-calls.ts";
@@ -88,6 +96,7 @@ import {
 import { ELECTRON_VERSION } from "./electron/version.ts";
 import { createWebRequests } from "./electron/web-request.ts";
 import { createWebSocket } from "./electron/web-socket.ts";
+import type { WireFrame } from "./engine.ts";
 import { connectEngine, connectEngineWhenUp } from "./engine.ts";
 import type { Environment } from "./environment.ts";
 import { readEnvironment } from "./environment.ts";
@@ -136,7 +145,7 @@ export type PreparedApp = {
  */
 export const prepareApp = async (
   [resources, ...args]: string[],
-  network: Network,
+  network: AppNetwork,
 ): Promise<PreparedApp> => {
   if (resources === undefined) {
     throw new Error("usage: electron-host <resources directory> [arguments…]");
@@ -147,15 +156,11 @@ export const prepareApp = async (
       env.XDG_CACHE_HOME ?? join(home, ".cache"),
       "domicile/electron",
     );
-    const mirror = (await mirrorResources(resources, cache)).match({
-      Err: fail,
-      Ok: (path) => path,
-    });
-    const appPath = await appDirectory(mirror);
-    const pkg = (await readAppPackage(appPath)).match({
-      Err: fail,
-      Ok: (value) => value,
-    });
+    const { appPath, mirror, pkg, storage } = await findApp(
+      resources,
+      cache,
+      env,
+    );
     const { unsupported } = quirksOf(pkg.name);
     if (unsupported !== undefined) {
       fail(`${pkg.productName} ${unsupported}`);
@@ -202,6 +207,9 @@ export const prepareApp = async (
         }
       },
     });
+    if (!app.isPackaged) {
+      sayUnpackaged();
+    }
     const socket =
       env.DOMICILE_ELECTRON_SOCK ??
       fail(
@@ -210,7 +218,7 @@ export const prepareApp = async (
     const hello = {
       app_id: pkg.appId,
       electron_version: ELECTRON_VERSION,
-      partition: `persist:electron-${pkg.name}`,
+      partition: `persist:electron-${storage}`,
       resources_path: mirror,
     };
     const engine = (
@@ -233,7 +241,18 @@ export const prepareApp = async (
       }),
     });
     const { ipcMain, ...ipc } = createIpcMain();
-    const protocols = createProtocols(engine.send, network, warn);
+    const networkFor = createSessionNetworks(
+      network,
+      (partition, url) => sessionCalls.resolveProxy(partition, url),
+      (session) => {
+        engine.send({
+          handle: true,
+          session,
+          type: "certificate_check_handler",
+        });
+      },
+    );
+    const protocols = createProtocols(engine.send, networkFor, warn);
     engine.events.on("protocol", (request) => {
       void protocols.answer(request);
     });
@@ -243,12 +262,41 @@ export const prepareApp = async (
       webContentsOf(window),
     );
     engine.events.on("webRequest", webRequests.hear);
+    /** The frame of a page the engine names, or null once the page is gone. */
+    const frameOf = ({
+      frame,
+      main_frame,
+      window,
+    }: {
+      readonly frame: WireFrame;
+      readonly main_frame: boolean;
+      readonly window?: number | undefined;
+    }) =>
+      window === undefined
+        ? null
+        : (webContentsOf(window)?.frames.frame(frame, main_frame) ?? null);
+    const devicePermissions = createDevicePermissions(engine.send);
+    const displayMedia = createDisplayMedia(engine.send, {
+      frameOf,
+      windowOf: (value) => windowOfFrame(value),
+    });
+    engine.events.on("displayMediaRequest", displayMedia.hear);
     const userAgentFallback = createUserAgentFallback(engine, () =>
       electronUserAgent(engine.browser, app.getName(), app.getVersion()),
     );
     hooks.userAgentFallback = { ...userAgentFallback };
     const sessionCalls = createSessionCalls(engine.send, userAgentFallback.get);
     engine.events.on("sessionResult", sessionCalls.hear);
+    // A session of the engine's with no pages, which no app can name, keeps
+    // the proxy of the requests no session makes.
+    hooks.proxied = sessionCalls.forSession(`app-proxy ${randomUUID()}`);
+    engine.events.on("certificateCheck", (check) => {
+      answerCertificateCheck(
+        networkFor(check.session).checks,
+        check,
+        engine.send,
+      );
+    });
     engine.events.on("cookieChanged", sessionCalls.heardCookie);
     const permissions = createPermissions(
       engine.send,
@@ -293,13 +341,25 @@ export const prepareApp = async (
           }),
         );
       },
-      network,
+      networkFor,
+      displayMedia,
+      devicePermissions,
     );
     const downloads = createDownloads(
       engine.send,
       (partition) => session.fromPartition(partition),
       (window) => webContentsOf(window),
     );
+    const deviceChoosers = createDeviceChoosers(engine.send, {
+      allows: permissions.allowsDevice,
+      frameOf,
+      sessionOf: session.fromPartition,
+      webContentsOf: (window) => webContentsOf(window),
+    });
+    engine.events.on("deviceRequest", deviceChoosers.hear);
+    engine.events.on("deviceChanged", deviceChoosers.heardChange);
+    engine.events.on("deviceRevoked", deviceChoosers.heardRevoked);
+    engine.events.on("devicePermissionCheck", devicePermissions.hear);
     engine.events.on("willDownload", downloads.hearWillDownload);
     engine.events.on("downloadUpdated", downloads.hearUpdate);
     engine.events.on("serviceWorker", session.heardServiceWorker);
@@ -368,6 +428,7 @@ export const prepareApp = async (
       WebFrameMain,
       webContents,
       webContentsOf,
+      windowOfFrame,
       webFrameMain,
     } = createBrowserWindow(
       engine,
@@ -410,7 +471,7 @@ export const prepareApp = async (
           menu as Parameters<typeof Menu.setApplicationMenu>[0],
         ),
     };
-    const WebSocket = createWebSocket(session, network);
+    const WebSocket = createWebSocket(session, networkOf);
     const electron: Record<string, unknown> = {
       app,
       autoUpdater: createAutoUpdater(),
@@ -458,7 +519,7 @@ export const prepareApp = async (
       }),
       nativeImage,
       nativeTheme,
-      net: createNet(network, WebSocket, session),
+      net: createNet(networkOf, WebSocket, session),
       netLog: createNetLog(),
       powerMonitor: createPowerMonitor(
         desktopState.statuses,
@@ -480,13 +541,8 @@ export const prepareApp = async (
       protocol: {
         ...session.defaultSession.protocol,
         registerSchemesAsPrivileged: createSchemeRegistration({
-          app: pkg.name,
-          recordPath: join(
-            env.XDG_STATE_HOME ?? join(home, ".local/state"),
-            "domicile/electron-schemes.json",
-          ),
           refuse: fail,
-          registered: engine.schemes,
+          send: engine.send,
         }),
       },
       safeStorage: createSafeStorage({
@@ -508,7 +564,11 @@ export const prepareApp = async (
         menus: { click, model },
         name: app.getName,
       }),
-      utilityProcess: createUtilityProcess(mirror, appEvents.childProcessGone),
+      utilityProcess: createUtilityProcess(
+        mirror,
+        appEvents.childProcessGone,
+        (url) => app.resolveProxy(url),
+      ),
       View,
       WebContentsView,
       WebSocket,
@@ -689,6 +749,39 @@ const reachDesktop = async (env: Environment) => {
     return fail(
       `couldn't reach the desktop's settings portal and notification server: ${error instanceof Error ? error.message : String(error)}`,
     );
+  }
+};
+
+/**
+ * The app in `resources`, mirrored under `cache` if it is archived: its
+ * directory, package and what its storage goes by. `resources` may be the app's
+ * main script alone, as a generic Electron is given one: its package says only
+ * "electron", which other such apps' do too.
+ */
+const findApp = async (
+  resources: string,
+  cache: string,
+  { DOMICILE_ELECTRON_SCRIPT_APP: script = resources }: Environment,
+) => {
+  if ((await stat(resources)).isFile()) {
+    const appPath = dirname(resources);
+    return {
+      appPath,
+      mirror: appPath,
+      pkg: scriptPackage(resources),
+      storage: `script-${script}`,
+    };
+  } else {
+    const mirror = (await mirrorResources(resources, cache)).match({
+      Err: fail,
+      Ok: (path) => path,
+    });
+    const appPath = await appDirectory(mirror);
+    const pkg = (await readAppPackage(appPath)).match({
+      Err: fail,
+      Ok: (value) => value,
+    });
+    return { appPath, mirror, pkg, storage: pkg.name };
   }
 };
 

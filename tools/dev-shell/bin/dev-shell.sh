@@ -40,7 +40,8 @@ PAGE_DIR="$SHELL_DIR/.vite/renderer/main_window"
 # `vite build --watch` on a fresh checkout builds a page without the SDK.
 echo "building $SHELL_NAME"
 (cd "$ROOT" && bun install --frozen-lockfile >/dev/null &&
-   CI=1 bun run turbo build:vite --filter="./$(shell_dir "$SHELL_NAME")") || {
+   CI=1 bun run turbo build:vite --filter="./$(shell_dir "$SHELL_NAME")" \
+     --filter=./apps/own-screen) || {
   echo "the shell did not build" >&2
   exit 1
 }
@@ -115,6 +116,7 @@ cargo build --target-dir "$ROOT/target" \
 echo "starting $SHELL_NAME"
 DOMICILE_ENGINE="$ENGINE" \
 DOMICILE_COMPOSITOR="$ROOT/target/debug/domicile-compositor" \
+DOMICILE_OWN_SCREEN="$ROOT/apps/own-screen/.vite/page" \
 DOMICILE_PAGE="$PAGE_DIR/shell.js" \
   "$ROOT/target/debug/domicile" "$SHELL_NAME" | while IFS= read -r line; do
   printf '%s\n' "$line"

@@ -1,12 +1,17 @@
 import type {
   WebViewIdentityAccount,
-  WebViewIdentityField,
   WebViewIdentityProvider,
-  WebViewIdentityPurpose,
 } from "@domicile-desktop/sdk/webview-element";
 import { Avatar } from "@domicile-desktop/sdk-component-library/Avatar";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { IconButton } from "@domicile-desktop/sdk-component-library/IconButton";
+import {
+  continueAs,
+  identityRefusal,
+  identitySharing,
+  identityTitle,
+  signedOutOf,
+} from "@domicile-desktop/sdk-component-library/identity-words";
 import { Loading } from "@domicile-desktop/sdk-component-library/Loading";
 import { XIcon } from "@phosphor-icons/react/dist/ssr/X";
 import type { ReactNode, RefCallback } from "react";
@@ -137,7 +142,7 @@ const stepFor = (
         dismiss: { focused: true, label: "Cancel", primary: false },
         icon: provider,
         submit: () => undefined,
-        title: titleFor(request),
+        title: identityTitle(request),
       };
     case "accounts":
       return accountsStep(request, onOpenLink);
@@ -145,7 +150,7 @@ const stepFor = (
       return {
         dismiss: { focused: false, label: "Cancel", primary: false },
         icon: provider,
-        message: `You're not signed in to ${providerName}. Sign in there, then come back to pick your account.`,
+        message: signedOutOf(providerName),
         primary: (
           <AnswerButton
             answer={() => {
@@ -159,7 +164,7 @@ const stepFor = (
         submit: () => {
           request.signInToProvider(0);
         },
-        title: titleFor(request),
+        title: identityTitle(request),
       };
     case "verifying":
       return {
@@ -188,9 +193,8 @@ const stepFor = (
             </Button>
           ),
         icon: provider,
-        message: `${providerName} didn't let ${request.site} sign you in. Try again later, or use the site's own sign-in.`,
         submit: request.dismiss,
-        title: `Can't sign in with ${providerName}`,
+        ...identityRefusal(providerName, request.site),
       };
   }
 };
@@ -268,7 +272,7 @@ const accountsStep = (
           }}
           modal={request.button}
         >
-          {`Continue as ${firstNameOf(only.name)}`}
+          {continueAs(only.name)}
         </AnswerButton>
       ),
     submit:
@@ -277,7 +281,7 @@ const accountsStep = (
         : () => {
             request.choose(0);
           },
-    title: titleFor(request),
+    title: identityTitle(request),
   };
 };
 
@@ -321,25 +325,6 @@ const providerAt = (
     return provider;
   }
 };
-
-/** "Sign in to medium.com with google.com", by what the site signs in for. */
-const titleFor = (request: IdentityRequest): string => {
-  const verb = PURPOSE_VERBS[request.purpose];
-  const provider = request.providers[0];
-  return request.providers.length === 1 && provider !== undefined
-    ? `${verb} ${request.site} with ${provider.name}`
-    : `${verb} ${request.site}`;
-};
-
-const PURPOSE_VERBS: Record<WebViewIdentityPurpose, string> = {
-  continue: "Continue to",
-  "sign-in": "Sign in to",
-  "sign-up": "Sign up to",
-  use: "Use",
-};
-
-/** The name to greet an account by: its first word. */
-const firstNameOf = (name: string): string => name.split(/\s+/u)[0] ?? name;
 
 /** The title, after the provider's icon. */
 const StepTitle = ({
@@ -402,7 +387,7 @@ const Disclosure = ({
   ].filter(({ url }) => url !== "");
   return (
     <>
-      {`To continue, ${provider.name} will share your ${listOf(account.shared.map((field) => FIELD_NAMES[field]))} with this site.`}
+      {identitySharing(provider.name, account.shared)}
       {links.length > 0 && ` See ${site}'s `}
       {links.map(({ label, url }, index) => (
         <span key={label}>
@@ -423,20 +408,6 @@ const Disclosure = ({
     </>
   );
 };
-
-const FIELD_NAMES: Record<WebViewIdentityField, string> = {
-  email: "email address",
-  name: "name",
-  "phone-number": "phone number",
-  picture: "profile picture",
-  username: "username",
-};
-
-/** "a", "a and b", "a, b and c". */
-const listOf = (items: readonly string[]): string =>
-  items.length <= 1
-    ? (items[0] ?? "")
-    : `${items.slice(0, -1).join(", ")} and ${items.at(-1) ?? ""}`;
 
 /**
  * A step the site offered unasked, in the page's top corner: the page stays

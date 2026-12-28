@@ -280,7 +280,10 @@ const isPrivateTag = (
 export const launchOf = (choice: Launchable): Launch => {
   switch (choice.kind) {
     case ChoiceKind.App: {
-      return Launch.Ran(choice.entry.command);
+      const { id, webApp } = choice.entry;
+      return webApp === undefined
+        ? Launch.Ran(id)
+        : Launch.WebAppOpened(webApp);
     }
     case ChoiceKind.File: {
       return Launch.Opened(choice.row.path);

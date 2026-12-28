@@ -35,6 +35,7 @@ export const isKeyAction = (bound: unknown): boolean => {
     switch (bound.kind) {
       case KeyActionKind.SendShell:
       case KeyActionKind.Exec:
+      case KeyActionKind.Run:
       case KeyActionKind.Mode: {
         return true;
       }

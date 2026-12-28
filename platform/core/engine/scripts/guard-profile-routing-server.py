@@ -12,16 +12,20 @@ log:
 Served over HTTP for guard-webview-guest-page.py's reason: `crux` reaches no
 arbitrary host, and a bundled fixture cannot change under the guard. The guard
 reaches it as 127.0.0.1, which no site names, and as localhost, which the
-config's sites put in another profile.
+config's sites put in another profile. At /slow it answers nothing for a minute,
+so a navigation there is still on its way when the next one starts. /file is a
+download.
 """
 
 import argparse
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-# The only path served. Not "/", so a stray request gets a 404 instead of the
-# page under test.
+# Not "/", so a stray request gets a 404 instead of the page under test.
 PATH = "/page"
+SLOW = "/slow"
+FILE = "/file"
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -45,11 +49,25 @@ PAGE = """<!doctype html>
 
 
 class SaysWhereItIs(BaseHTTPRequestHandler):
-    """Answers PATH with the page, and everything else with a 404."""
+    """Answers PATH with the page, SLOW with nothing in time, FILE with a
+    download, and everything else with a 404."""
 
     def do_GET(self):  # noqa: N802 - the name is BaseHTTPRequestHandler's
+        if self.path == SLOW:
+            time.sleep(60)
+            self.close_connection = True
+            return
+        if self.path == FILE:
+            body = b"a file from another profile's site"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", 'attachment; filename="file"')
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path != PATH:
-            self.send_error(404, "this server has one page and it is " + PATH)
+            self.send_error(404, f"this server has {PATH}, {SLOW} and {FILE}")
             return
 
         body = PAGE.encode("utf-8")

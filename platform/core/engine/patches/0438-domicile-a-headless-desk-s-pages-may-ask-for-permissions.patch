@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a headless desk's pages may ask for permissions
+
+`PermissionRequestManager` denies every request on a headless screen before
+any prompt, so on a headless desk a site was stored as blocked and
+`domicile-permission-request` never fired. A desk's screen has a user,
+through its casts and emulated input, so it no longer says it is headless.
+
+Verified: type-checked at the pin. Not built. Its check is
+`guard-webview-permissions-on-headless`.
+---
+ ui/ozone/platform/headless/headless_screen.cc | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/ui/ozone/platform/headless/headless_screen.cc b/ui/ozone/platform/headless/headless_screen.cc
+index 771fd9e..b9c0fdf 100644
+--- a/ui/ozone/platform/headless/headless_screen.cc
++++ b/ui/ozone/platform/headless/headless_screen.cc
+@@ -19,6 +19,7 @@
+ #include "ui/display/headless/headless_screen_util.h"
+ #include "ui/display/util/display_util.h"
+ #include "ui/gfx/switches.h"
++#include "ui/ozone/platform/headless/domicile/headless_desk.h"
+ #include "ui/ozone/platform/headless/headless_window.h"
+ #include "ui/ozone/platform/headless/headless_window_manager.h"
+ #include "ui/ozone/platform/headless/ozone_platform_headless.h"
+@@ -239,8 +240,12 @@ void HeadlessScreen::RemoveObserver(DisplayObserver* observer) {
+   display_list_.RemoveObserver(observer);
+ }
+ 
++// DOMICILE: somebody uses a desk, through its casts and emulated input, so
++// Chromium treats its screen as any other. It denies every permission request
++// on a headless one, before the shell could ask.
+ bool HeadlessScreen::IsHeadless() const {
+-  return true;
++  return !base::CommandLine::ForCurrentProcess()->HasSwitch(
++      kDomicileHeadlessDesk);
+ }
+ 
+ void HeadlessScreen::SetDomicileDesk(

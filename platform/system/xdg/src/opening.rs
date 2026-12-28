@@ -141,6 +141,8 @@ pub struct Openers {
     /// The applications that open it, the one to open it with first, or every
     /// listed application that takes a file when none does.
     pub apps: Vec<Opener>,
+    /// Whether an application opens files of this type.
+    pub known: bool,
 }
 
 /// An application that opens a file, and the argv it opens it with.
@@ -211,7 +213,8 @@ pub fn openers(path: &Path, places: &Places) -> io::Result<Openers> {
         apps.retain(|app| app.entry.id != first.entry.id);
         apps.insert(0, first);
     }
-    if apps.is_empty() {
+    let known = !apps.is_empty();
+    if !known {
         apps = entries
             .iter()
             .filter(|entry| !entry.no_display && entry.takes_file())
@@ -223,5 +226,6 @@ pub fn openers(path: &Path, places: &Places) -> io::Result<Openers> {
     Ok(Openers {
         content_type: mime,
         apps,
+        known,
     })
 }

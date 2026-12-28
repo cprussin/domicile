@@ -14,18 +14,15 @@ import sys
 PREFIX = '"GUARD state '
 
 WANTED = {
-    "altKey": True,
     "clipboard": [
         {"current": True, "id": 7, "image": False, "preview": "hello", "thumbnail": ""},
         {"current": False, "id": 8, "image": True, "preview": "Image, 3 × 2",
          "thumbnail": "data:image/png;base64,iVBORw0KGgo="},
     ],
-    "ctrlKey": False,
     "idle": True,
     "locked": False,
     "pointerWatch": "answered, then null",
     "shellOptions": '{"gaps":4}',
-    "shiftKey": True,
     "theme": "light",
     "tray": [
         {"bus": ":1.42", "id": "nm", "itemIsMenu": False, "menu": "/MenuBar", "title": "Network"},

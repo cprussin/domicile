@@ -19,7 +19,7 @@ namespace domicile {
 
 namespace {
 
-// Half the hash: 128 bits keep two directories apart, and a host stays short.
+// Half the hash: 128 bits keep two names apart, and a host stays short.
 constexpr size_t kIdBytes = 16;
 
 }  // namespace
@@ -47,10 +47,12 @@ const AppRoots::App* AppRoots::Find(std::string_view host) const {
 }
 
 std::string AppHostFor(const base::FilePath& root) {
-  const auto hash = crypto::hash::Sha256(root.value());
-  return base::StrCat(
-      {kDomicileAppHostPrefix,
-       base::HexEncodeLower(base::span(hash).first<kIdBytes>())});
+  return base::StrCat({kDomicileAppHostPrefix, HostIdOf(root.value())});
+}
+
+std::string HostIdOf(std::string_view name) {
+  const auto hash = crypto::hash::Sha256(name);
+  return base::HexEncodeLower(base::span(hash).first<kIdBytes>());
 }
 
 bool IsAppHost(std::string_view host) {

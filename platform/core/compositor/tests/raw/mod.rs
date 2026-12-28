@@ -66,6 +66,8 @@ pub struct Raw {
 pub struct Shown {
     pub surface: wl_surface::WlSurface,
     pub xdg_surface: xdg_surface::XdgSurface,
+    /// None for a popup.
+    toplevel: Option<xdg_toplevel::XdgToplevel>,
 }
 
 /// The client's globals and what it was told.
@@ -209,12 +211,12 @@ impl Raw {
         let handle = self.queue.handle();
         let surface = self.surface();
         let xdg_surface = self.wm_base().get_xdg_surface(&surface, &handle, ());
-        xdg_surface
-            .get_toplevel(&handle, ())
-            .set_title("raw".to_string());
+        let toplevel = xdg_surface.get_toplevel(&handle, ());
+        toplevel.set_title("raw".to_string());
         Shown {
             surface,
             xdg_surface,
+            toplevel: Some(toplevel),
         }
     }
 
@@ -241,6 +243,7 @@ impl Raw {
         Shown {
             surface,
             xdg_surface,
+            toplevel: None,
         }
     }
 
@@ -257,6 +260,14 @@ impl Raw {
     pub fn hide(&self, shown: &Shown) {
         shown.surface.attach(None, 0, 0);
         shown.surface.commit();
+    }
+
+    /// Closes `window`, and keeps running.
+    pub fn close(&self, window: Shown) {
+        window.toplevel.expect("a window").destroy();
+        window.xdg_surface.destroy();
+        window.surface.destroy();
+        self.flush();
     }
 
     /// Holds the screens on while `shown` is on them.

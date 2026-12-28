@@ -42,6 +42,12 @@ pub enum CliError {
     )]
     ExtraToLoad { extra: String },
     #[error(
+        "try-shell takes the one shell to try, and was given {}:\n\n    \
+         domicile try-shell harbor-shell\n",
+        .extra.as_deref().map_or("nothing".to_string(), |extra| format!("{extra} as well"))
+    )]
+    NotOneShellToTry { extra: Option<String> },
+    #[error(
         "dev takes the file your shell's source starts at, and was given \
          nothing:\n\n    \
          domicile dev ./my-desktop/src/shell.tsx\n"
@@ -134,7 +140,7 @@ pub enum CliError {
     NotAnAgentSession { said: String },
     #[error(
         "{said} is not something pointer does: click, double-click, \
-         right-click or middle-click. To hold the button while moving, use \
+         right-click, middle-click, back-click or forward-click. To hold the button while moving, use \
          drag."
     )]
     NotAPointerAction { said: String },
@@ -350,6 +356,13 @@ pub enum Invocation {
     ///
     /// Kept as typed; `shell_path` resolves it against the filesystem.
     Load { shell: String },
+    /// Tell the running desktop to serve this shell until the user keeps it or
+    /// goes back.
+    ///
+    /// Kept as typed, like [`Invocation::Load`]'s.
+    Try { shell: String },
+    /// Update this shell, installed as a package, or list every one's updates.
+    UpdateShell { shell: Option<String> },
     /// Tell the running desktop to load the unpacked extension in this
     /// directory, or reload it in place when it is loaded.
     ///
@@ -393,6 +406,13 @@ pub enum Invocation {
     /// would run for this, or nothing for a web address. The launcher lists
     /// it first under "Open with".
     Opener { target: String },
+    /// Open the file or folder `target` with the application whose desktop
+    /// file id is `app`, as "Open with" does.
+    OpenWith { app: String, target: String },
+    /// Show the file or folder `target` in its folder.
+    OpenInFolder { target: String },
+    /// Open the desk's terminal in the folder `folder`.
+    OpenTerminal { folder: String },
     /// Run the installed Electron app `target`, a desktop entry id or a
     /// path, on the engine ([`crate::electron_app`]). `command`, when given,
     /// is the app's own command line, as its entry's `Exec` gave it.
@@ -435,12 +455,18 @@ pub enum Invocation {
     /// Print the desktop's answer for each of `topics`, every topic when
     /// empty, as a JSON line, then again whenever one changes.
     Subscribe { topics: Vec<WatchTopic> },
+    /// Print what the user asks to change in the shell they are trying, a JSON
+    /// line each, and show each JSON line of stdin on the card over it.
+    TakeChanges,
     /// Ask the running desktop for a listing and print it as a table, or
     /// with `json` as the JSON array it answered with.
     List { listing: Listing, json: bool },
     /// Serve the Model Context Protocol on stdio until it ends, or with
     /// `http` over HTTP; see [`domicile_mcp`].
     Mcp { http: Option<McpHttp> },
+    /// `domicile mcp --ask-first`: served on stdio, asking its client before
+    /// a step that sends, pays or deletes, or that can't be read.
+    McpAskingFirst,
     /// `domicile mcp --relay [<relay>]`: served over HTTP to agents on the
     /// web, through the relay at `relay`, or Domicile's when `None`.
     McpRelay { relay: Option<String> },
@@ -537,7 +563,7 @@ impl Listing {
 ///   `shell_path` treats a bare word as a path when such a file exists. Use
 ///   `./which-shell` to run a shell with a verb's name.
 /// - Each verb has a closed argument list and takes no flags but `open`'s
-///   `--app`, `--id` and `--reuse`, and `--which`. The running desktop already read its config, so a `--config`
+///   `--app`, `--id` and `--reuse`, `--which`, `--with`, `--in-folder` and `--terminal`. The running desktop already read its config, so a `--config`
 ///   would be silently ignored.
 /// - `--config` may come before or after the shell. Any other flag in a run is
 ///   refused, rather than taken as the shell.
@@ -639,7 +665,11 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
     if let Some(verb) = verb(&first) {
         return match verb {
             Verb::Asking(request) => match args.next() {
-                None => Ok(Invocation::Ask { request }),
+                None => Ok(Invocation::Ask { request: *request }),
+                Some(extra) => Err(CliError::Extra { extra, verb: first }),
+            },
+            Verb::TakingChanges => match args.next() {
+                None => Ok(Invocation::TakeChanges),
                 Some(extra) => Err(CliError::Extra { extra, verb: first }),
             },
             Verb::Powering(power) => match args.next() {
@@ -650,6 +680,14 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                 (None, _) => Err(CliError::NoShellToLoad),
                 (Some(shell), None) => Ok(Invocation::Load { shell }),
                 (Some(_), Some(extra)) => Err(CliError::ExtraToLoad { extra }),
+            },
+            Verb::Trying => match (args.next(), args.next()) {
+                (Some(shell), None) => Ok(Invocation::Try { shell }),
+                (_, extra) => Err(CliError::NotOneShellToTry { extra }),
+            },
+            Verb::Updating => match (args.next(), args.next()) {
+                (shell, None) => Ok(Invocation::UpdateShell { shell }),
+                (_, Some(extra)) => Err(CliError::Extra { extra, verb: first }),
             },
             Verb::LoadingExtension => match (args.next(), args.next()) {
                 (Some(directory), None) => Ok(Invocation::LoadExtension { directory }),
@@ -693,6 +731,17 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                     Some(extra) => Err(CliError::ExtraToOpen { extra }),
                 }
             }
+            Verb::Opening if args.peek().is_some_and(|word| word == WITH) => {
+                args.next();
+                let app = args.next().ok_or_else(|| CliError::FlagWithoutValue {
+                    flag: WITH.to_string(),
+                })?;
+                match (args.next(), args.next()) {
+                    (None, _) => Err(CliError::NothingToOpen),
+                    (Some(_), Some(extra)) => Err(CliError::ExtraToOpen { extra }),
+                    (Some(target), None) => Ok(Invocation::OpenWith { app, target }),
+                }
+            }
             Verb::Opening if args.peek().is_some_and(|word| word == PROFILE) => {
                 args.next();
                 let profile = args.next().ok_or_else(|| CliError::FlagWithoutValue {
@@ -710,7 +759,9 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
             }
             Verb::Opening => {
                 let first = args.next();
-                let flag = first.clone().filter(|word| word == APP || word == WHICH);
+                let flag = first
+                    .clone()
+                    .filter(|word| [APP, WHICH, IN_FOLDER, TERMINAL].contains(&word.as_str()));
                 let (id, reuse, profile) = match flag.as_deref() {
                     Some(APP) => app_flags(&mut args)?,
                     _ => (None, AppReuse::New, None),
@@ -726,6 +777,8 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                             reuse,
                             profile,
                         },
+                        Some(IN_FOLDER) => Invocation::OpenInFolder { target },
+                        Some(TERMINAL) => Invocation::OpenTerminal { folder: target },
                         Some(_) => Invocation::Opener { target },
                         None => Invocation::Open {
                             target,
@@ -955,7 +1008,7 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                         return Err(CliError::Extra {
                             verb: format!("{first} {point} {action}"),
                             extra,
-                        })
+                        });
                     }
                 };
                 emulated(
@@ -1024,8 +1077,13 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
             Verb::Piping => {
                 let mut args = args.peekable();
                 let agent = agent_flag(&mut args)?;
+                let only_shared = args.next_if(|said| said == "--only-shared").is_some();
                 let window = window_flag(&mut args, &first)?;
                 let view = match args.next_if(|said| said == "--view") {
+                    Some(_) => Some(args.next().ok_or(CliError::NotDevTools)?),
+                    None => None,
+                };
+                let site = match args.next_if(|said| said == "--site") {
                     Some(_) => Some(args.next().ok_or(CliError::NotDevTools)?),
                     None => None,
                 };
@@ -1042,7 +1100,9 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                             request: Request::DevTools {
                                 window,
                                 agent,
+                                only_shared,
                                 view,
+                                site,
                                 method,
                                 params,
                             },
@@ -1167,6 +1227,10 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
             },
             Verb::Serving => match args.next().as_deref() {
                 None => Ok(Invocation::Mcp { http: None }),
+                Some("--ask-first") => match args.next() {
+                    None => Ok(Invocation::McpAskingFirst),
+                    Some(extra) => Err(CliError::Extra { extra, verb: first }),
+                },
                 Some("--relay") => match (args.next(), args.next()) {
                     (relay, None) => Ok(Invocation::McpRelay { relay }),
                     (_, Some(extra)) => Err(CliError::Extra { extra, verb: first }),
@@ -1186,7 +1250,7 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                             return Err(CliError::Extra {
                                 extra: extra.to_string(),
                                 verb: first,
-                            })
+                            });
                         }
                     };
                     match args.next() {
@@ -1437,6 +1501,15 @@ const JSON: &str = "--json";
 /// `open`'s flag for printing what would open it, without opening it.
 const WHICH: &str = "--which";
 
+/// `open`'s flag for showing a file in its folder.
+const IN_FOLDER: &str = "--in-folder";
+
+/// `open`'s flag for opening a terminal in a folder.
+const TERMINAL: &str = "--terminal";
+
+/// `open`'s flag that names the application to open a file with.
+const WITH: &str = "--with";
+
 /// The config file flag. Matches the compositor's flag in `arguments.rs`,
 /// which receives it.
 const CONFIG: &str = "--config";
@@ -1453,9 +1526,15 @@ pub const AGENTS_FULL_CONTROL: &str = "--agents-full-control";
 /// a resolved shell, which needs the filesystem.
 enum Verb {
     /// A query that takes no arguments.
-    Asking(Request),
+    Asking(Box<Request>),
     /// `load-shell`, which takes a shell.
     Loading,
+    /// `try-shell`, which takes a shell.
+    Trying,
+    /// `take-changes`, which takes nothing.
+    TakingChanges,
+    /// `update-shell`, which takes a shell or nothing.
+    Updating,
     /// `load-extension`, which takes a directory.
     LoadingExtension,
     /// `dev`, which takes an entry.
@@ -1596,7 +1675,7 @@ fn scripted_recording(
                 return Err(CliError::Extra {
                     extra: flag,
                     verb: verb.to_string(),
-                })
+                });
             }
         }
     }
@@ -1712,6 +1791,8 @@ fn pointer_action(word: &str) -> Option<Vec<EmulatedInput>> {
         "double-click" => Some([click(PointerButton::Left), click(PointerButton::Left)].concat()),
         "right-click" => Some(click(PointerButton::Right)),
         "middle-click" => Some(click(PointerButton::Middle)),
+        "back-click" => Some(click(PointerButton::Back)),
+        "forward-click" => Some(click(PointerButton::Forward)),
         _ => None,
     }
 }
@@ -1779,8 +1860,13 @@ fn chord_input(chord: &str) -> Vec<EmulatedInput> {
 
 fn verb(word: &str) -> Option<Verb> {
     match word {
-        "which-shell" => Some(Verb::Asking(Request::WhichShell)),
+        "which-shell" => Some(Verb::Asking(Request::WhichShell.into())),
         "load-shell" => Some(Verb::Loading),
+        "try-shell" => Some(Verb::Trying),
+        "take-changes" => Some(Verb::TakingChanges),
+        "keep-shell" => Some(Verb::Asking(Request::KeepShell.into())),
+        "leave-shell" => Some(Verb::Asking(Request::LeaveShell.into())),
+        "update-shell" => Some(Verb::Updating),
         "load-extension" => Some(Verb::LoadingExtension),
         "dev" => Some(Verb::Developing),
         "open" => Some(Verb::Opening),
@@ -1802,7 +1888,7 @@ fn verb(word: &str) -> Option<Verb> {
         "log-out" => Some(Verb::Powering(Power::LogOut)),
         "monitor" => Some(Verb::Monitoring),
         "subscribe" => Some(Verb::Subscribing),
-        "lock" => Some(Verb::Asking(Request::Lock)),
+        "lock" => Some(Verb::Asking(Request::Lock.into())),
         "focus-window" => Some(Verb::Acting(WindowAct::Focus)),
         "close-window" => Some(Verb::Acting(WindowAct::Close)),
         "kill-window" => Some(Verb::Acting(WindowAct::Kill)),

@@ -35,6 +35,10 @@
       "types": "./dist/bind-keys.d.ts",
       "default": "./dist/bind-keys.js"
     },
+    "./assistant": {
+      "types": "./dist/assistant.d.ts",
+      "default": "./dist/assistant.js"
+    },
     "./cast": {
       "types": "./dist/cast.d.ts",
       "default": "./dist/cast.js"
@@ -130,6 +134,10 @@
       "types": "./dist/desktop/keyboard.d.ts",
       "default": "./dist/desktop/keyboard.js"
     },
+    "./desktop/permissions": {
+      "types": "./dist/desktop/permissions.d.ts",
+      "default": "./dist/desktop/permissions.js"
+    },
     "./desktop/notifications": {
       "types": "./dist/desktop/notifications.d.ts",
       "default": "./dist/desktop/notifications.js"
@@ -157,6 +165,14 @@
     "./desktop/session": {
       "types": "./dist/desktop/session.d.ts",
       "default": "./dist/desktop/session.js"
+    },
+    "./desktop/sound": {
+      "types": "./dist/desktop/sound.d.ts",
+      "default": "./dist/desktop/sound.js"
+    },
+    "./desktop/network": {
+      "types": "./dist/desktop/network.d.ts",
+      "default": "./dist/desktop/network.js"
     },
     "./desktop/shell": {
       "types": "./dist/desktop/shell.d.ts",
@@ -226,6 +242,10 @@
       "types": "./dist/shortcut-key.d.ts",
       "default": "./dist/shortcut-key.js"
     },
+    "./sound-source": {
+      "types": "./dist/sound-source.d.ts",
+      "default": "./dist/sound-source.js"
+    },
     "./shell-command": {
       "types": "./dist/shell-command.d.ts",
       "default": "./dist/shell-command.js"
@@ -273,6 +293,10 @@
     "./pointer-confinement": {
       "types": "./dist/pointer-confinement.d.ts",
       "default": "./dist/pointer-confinement.js"
+    },
+    "./permission": {
+      "types": "./dist/permission.d.ts",
+      "default": "./dist/permission.js"
     },
     "./pointer-constraint": {
       "types": "./dist/pointer-constraint.d.ts",

@@ -1,0 +1,184 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a still monitor keeps one screen buffer
+
+A BufferQueue keeps three buffers as large as the monitor for as long as
+it is on. Two of them are spare while nothing changes: 64 MiB at 4K.
+
+- It frees the spares 10 s after they were last needed, and a frame
+  allocates again what it lacks, one buffer a frame.
+- A swap that drew nothing, as for a capture of one window, no longer makes
+  the buffer shown available: with no spares, the next frame drew into it.
+- domicile/spare_buffers.h says how many to keep.
+- --disable-features=DomicileFreeSpareBuffers keeps them all.
+
+Verified: type-checked, and its unit tests run, in the cloud. This
+repository cannot build Chromium; the engine job builds it on `crux`.
+---
+ components/viz/service/BUILD.gn                    |  4 ++
+ .../viz/service/display_embedder/buffer_queue.cc   | 64 ++++++++++++++++++++++++++++++++++++++++++++++++++-
+ .../viz/service/display_embedder/buffer_queue.h    | 17 +++++++
+ 3 files changed, 84 insertions(+), 1 deletion(-)
+
+diff --git a/components/viz/service/BUILD.gn b/components/viz/service/BUILD.gn
+index 6ff5296..ff33964 100644
+--- a/components/viz/service/BUILD.gn
++++ b/components/viz/service/BUILD.gn
+@@ -347,6 +347,10 @@ viz_component("service") {
+     # Domicile: the shell's shader effects. Public, since SurfaceManager holds
+     # them.
+     "//components/viz/service/display/domicile:shader_effects",
++
++    # Domicile: how many buffers a BufferQueue keeps. Public, since
++    # buffer_queue.h holds it.
++    "//components/viz/service/display_embedder/domicile:spare_buffers",
+     "//skia",
+     "//ui/base/prediction",
+     "//ui/gfx",
+diff --git a/components/viz/service/display_embedder/buffer_queue.cc b/components/viz/service/display_embedder/buffer_queue.cc
+index da03de0..818ce72 100644
+--- a/components/viz/service/display_embedder/buffer_queue.cc
++++ b/components/viz/service/display_embedder/buffer_queue.cc
+@@ -4,12 +4,14 @@
+ 
+ #include "components/viz/service/display_embedder/buffer_queue.h"
+ 
++#include <algorithm>
+ #include <cinttypes>
+ #include <string>
+ #include <utility>
+ 
+ #include "base/metrics/histogram_macros.h"
+ #include "base/strings/stringprintf.h"
++#include "base/task/single_thread_task_runner.h"
+ #include "base/trace_event/memory_allocator_dump.h"
+ #include "base/trace_event/memory_dump_request_args.h"
+ #include "base/trace_event/process_memory_dump.h"
+@@ -87,7 +89,12 @@ void BufferQueue::SwapBuffersComplete(bool did_present) {
+   auto in_flight_buffer = std::move(in_flight_buffers_.front());
+   in_flight_buffers_.pop_front();
+ 
+-  if (did_present) {
++  if (spare_buffers_ && did_present && !in_flight_buffer &&
++      !buffers_can_be_purged_) {
++    // DOMICILE: a swap that drew nothing leaves `displayed_buffer_` on the
++    // screen. Made available, it could be the next one drawn to, since there
++    // may be no other. Purgeable buffers aren't on the screen.
++  } else if (did_present) {
+     if (displayed_buffer_) {
+       available_buffers_.push_back(std::move(displayed_buffer_));
+     }
+@@ -112,6 +119,49 @@ void BufferQueue::SwapBuffersComplete(bool did_present) {
+       }
+     }
+   }
++
++  // DOMICILE: only frames make buffers spare, so a still screen has no timer.
++  if (spare_buffers_ && !free_spare_buffers_timer_.IsRunning() &&
++      base::SingleThreadTaskRunner::HasCurrentDefault()) {
++    if (spare_buffers_->UntilFewer(base::TimeTicks::Now())) {
++      WaitToFreeSpareBuffers();
++    } else {
++      // Shown so late that its spares are due already.
++      FreeSpareBuffers();
++    }
++  }
++}
++
++size_t BufferQueue::CountBuffers() const {
++  return available_buffers_.size() + (current_buffer_ ? 1 : 0) +
++         (displayed_buffer_ ? 1 : 0) +
++         std::ranges::count_if(in_flight_buffers_, [](const auto& buffer) {
++           return buffer != nullptr;
++         });
++}
++
++void BufferQueue::WaitToFreeSpareBuffers() {
++  if (const std::optional<base::TimeDelta> until_fewer =
++          spare_buffers_->UntilFewer(base::TimeTicks::Now())) {
++    free_spare_buffers_timer_.Start(FROM_HERE, *until_fewer, this,
++                                    &BufferQueue::FreeSpareBuffers);
++  }
++}
++
++void BufferQueue::FreeSpareBuffers() {
++  const size_t wanted =
++      spare_buffers_->Wanted(number_of_buffers_, base::TimeTicks::Now());
++  bool freed = false;
++  while (!available_buffers_.empty() && CountBuffers() > wanted) {
++    FreeBuffer(std::move(available_buffers_.front()));
++    available_buffers_.pop_front();
++    freed = true;
++  }
++  if (freed) {
++    // Without a frame, nothing else has the GPU thread free them.
++    skia_output_surface_->Flush();
++  }
++  WaitToFreeSpareBuffers();
+ }
+ 
+ bool BufferQueue::Reshape(const gfx::Size& size,
+@@ -218,6 +268,18 @@ void BufferQueue::AllocateBuffers(size_t n) {
+ std::unique_ptr<BufferQueue::AllocatedBuffer> BufferQueue::GetNextBuffer() {
+   RecreateBuffersIfDestroyed();
+ 
++  // DOMICILE: one a frame, so a screen that starts to move spreads the cost.
++  if (spare_buffers_) {
++    const base::TimeTicks now = base::TimeTicks::Now();
++    spare_buffers_->OnFrame(now);
++    const size_t wanted = available_buffers_.empty()
++                              ? number_of_buffers_
++                              : spare_buffers_->Wanted(number_of_buffers_, now);
++    if (CountBuffers() < wanted) {
++      AllocateBuffers(1);
++    }
++  }
++
+   DCHECK(!available_buffers_.empty());
+ 
+   std::unique_ptr<AllocatedBuffer> buffer =
+diff --git a/components/viz/service/display_embedder/buffer_queue.h b/components/viz/service/display_embedder/buffer_queue.h
+index c4dcb78..e902210 100644
+--- a/components/viz/service/display_embedder/buffer_queue.h
++++ b/components/viz/service/display_embedder/buffer_queue.h
+@@ -15,8 +15,10 @@
+ #include "base/gtest_prod_util.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/timer/elapsed_timer.h"
++#include "base/timer/timer.h"
+ #include "components/viz/common/resources/shared_image_format.h"
+ #include "components/viz/service/display/render_pass_alpha_type.h"
++#include "components/viz/service/display_embedder/domicile/spare_buffers.h"
+ #include "components/viz/service/viz_service_export.h"
+ #include "gpu/command_buffer/common/mailbox.h"
+ #include "gpu/ipc/common/surface_handle.h"
+@@ -158,6 +160,15 @@ class VIZ_SERVICE_EXPORT BufferQueue {
+   // changed.
+   bool SetBufferPurgeable(AllocatedBuffer& buffer, bool purgeable);
+ 
++  // DOMICILE: how many buffers there are, whatever their state.
++  size_t CountBuffers() const;
++
++  // DOMICILE: calls FreeSpareBuffers() when `spare_buffers_` next wants fewer.
++  void WaitToFreeSpareBuffers();
++
++  // DOMICILE: frees the available buffers that `spare_buffers_` doesn't want.
++  void FreeSpareBuffers();
++
+   // Allocates |n| buffers and pushes them into |available_buffers_|.
+   void AllocateBuffers(size_t n);
+ 
+@@ -212,6 +223,12 @@ class VIZ_SERVICE_EXPORT BufferQueue {
+   std::optional<base::ElapsedTimer> destroyed_timer_;
+   // Whether or not to allocate these buffers as protected buffers.
+   bool is_protected_ = false;
++
++  // DOMICILE: how many buffers a screen that seldom changes keeps, or nullopt
++  // to keep `number_of_buffers_`. A frame allocates again what it lacks.
++  std::optional<domicile::SpareBuffers> spare_buffers_ =
++      domicile::SpareBuffers::FromFeature();
++  base::OneShotTimer free_spare_buffers_timer_;
+ };
+ 
+ }  // namespace viz

@@ -16,12 +16,14 @@
 
 #include "base/check.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/json/json_writer.h"
 #include "base/logging.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/types/expected.h"
 #include "components/domicile/browser/electron_session_events.h"
+#include "net/base/net_errors.h"
 #include "url/url_constants.h"
 
 namespace domicile {
@@ -103,8 +105,84 @@ void ElectronSession::AskPermission(
   app_->StartPermissionAsk(name_, window, details, std::move(answered));
 }
 
-std::optional<bool> ElectronSession::CheckPermission(
+void ElectronSession::AskDisplayMedia(
     const std::string& window,
+    electron_wire::EventDisplayMediaRequest request,
+    base::OnceCallback<void(std::optional<ScreenGrant>)> answered) {
+  CHECK(handles_display_media_);
+  request.ask = app_->next_display_media_ask_++;
+  request.session = name_;
+  request.window = app_->NumberOf(window);
+  app_->display_media_asks_.emplace(
+      request.ask,
+      ElectronApp::DisplayMediaAsk{.window = request.window,
+                                   .answered = std::move(answered)});
+  app_->send_.Run(ElectronDisplayMediaAsked(request));
+}
+
+void ElectronSession::AskDevice(
+    const std::string& window,
+    electron_wire::EventDeviceRequest request,
+    base::OnceCallback<void(std::optional<std::string>)> answered) {
+  request.ask = app_->next_device_ask_++;
+  request.session = name_;
+  request.window = app_->NumberOf(window);
+  app_->device_asks_.emplace(
+      request.ask, ElectronApp::DeviceAsk{.window = request.window,
+                                          .answered = std::move(answered)});
+  app_->send_.Run(ElectronDeviceAsked(request));
+}
+
+void ElectronSession::TellDevice(const std::string& window,
+                                 electron_wire::EventDeviceChanged change) {
+  change.session = name_;
+  change.window = app_->NumberOf(window);
+  app_->send_.Run(ElectronDeviceChanged(change));
+}
+
+void ElectronSession::TellDeviceRevoked(
+    const std::string& window,
+    electron_wire::EventDeviceRevoked revoked) {
+  revoked.session = name_;
+  revoked.window = app_->NumberOf(window);
+  app_->send_.Run(ElectronDeviceRevoked(revoked));
+}
+
+void ElectronSession::AskDevicePermission(const url::Origin& origin,
+                                          const ElectronDeviceKey& device,
+                                          electron_wire::Devices devices,
+                                          base::OnceClosure answered) {
+  const electron_wire::EventDevicePermissionCheck check{
+      .ask = app_->next_device_permission_ask_++,
+      .devices = std::move(devices),
+      .origin = origin.Serialize(),
+      .session = name_};
+  app_->device_permission_asks_.emplace(
+      check.ask,
+      base::BindOnce(
+          [](base::WeakPtr<ElectronSession> session, const url::Origin& origin,
+             const ElectronDeviceKey& device, base::OnceClosure answered,
+             bool allowed) {
+            if (session) {
+              session->device_picks().Answered(origin, device, allowed);
+            }
+            std::move(answered).Run();
+          },
+          GetWeakPtr(), origin, device, std::move(answered)));
+  app_->send_.Run(ElectronDevicePermissionChecked(check));
+}
+
+void ElectronSession::AfterDevicePermissions(base::OnceClosure next) {
+  if (app_->device_permission_asks_.empty()) {
+    std::move(next).Run();
+    return;
+  }
+  auto& last = app_->device_permission_asks_.rbegin()->second;
+  last = std::move(last).Then(std::move(next));
+}
+
+std::optional<bool> ElectronSession::CheckPermission(
+    const std::optional<std::string>& window,
     std::string_view name,
     const std::string& requesting_origin,
     const std::string& embedding_origin) {
@@ -117,7 +195,8 @@ std::optional<bool> ElectronSession::CheckPermission(
   }
   if (checks_asked_.insert(origins).second) {
     app_->send_.Run(ElectronPermissionCheck(
-        app_->NumberOf(window), name_, requesting_origin, embedding_origin));
+        window.has_value() ? app_->NumberOf(*window) : std::nullopt, name_,
+        requesting_origin, embedding_origin));
   }
   return granted;
 }
@@ -148,68 +227,10 @@ void ElectronSession::TellWebRequest(ElectronWebRequestEvent event,
   app_->SendWebRequest(name_, event, std::nullopt, window, details);
 }
 
-std::optional<ElectronPermissionDetails> ElectronPermissionFor(
-    const std::vector<mojom::WebViewPermission>& permissions,
-    const GURL& origin) {
-  ElectronPermissionDetails details{.requesting_url = origin};
-  for (mojom::WebViewPermission permission : permissions) {
-    std::string_view name;
-    // No default arm, so a new kind fails the build until it has a name or
-    // says why it has none.
-    switch (permission) {
-      case mojom::WebViewPermission::kCamera:
-        name = "media";
-        details.media_types.push_back("video");
-        break;
-      case mojom::WebViewPermission::kMicrophone:
-        name = "media";
-        details.media_types.push_back("audio");
-        break;
-      case mojom::WebViewPermission::kLocation:
-        name = "geolocation";
-        break;
-      case mojom::WebViewPermission::kNotifications:
-        name = "notifications";
-        break;
-      case mojom::WebViewPermission::kClipboard:
-        name = "clipboard-read";
-        break;
-      case mojom::WebViewPermission::kMidi:
-        name = "midiSysex";
-        break;
-      case mojom::WebViewPermission::kWindowManagement:
-        name = "window-management";
-        break;
-      case mojom::WebViewPermission::kIdleDetection:
-        name = "idle-detection";
-        break;
-      case mojom::WebViewPermission::kLocalFonts:
-        // Electron asks its handler about local fonts as "unknown".
-        name = "unknown";
-        break;
-      case mojom::WebViewPermission::kAutomaticDownloads:
-        // Electron never asks about downloads; the shell does.
-        return std::nullopt;
-    }
-    if (!details.permission.empty() && details.permission != name) {
-      return std::nullopt;
-    }
-    details.permission = std::string(name);
-  }
-  if (details.permission.empty()) {
-    return std::nullopt;
-  }
-  return details;
-}
-
 ElectronApp::ElectronApp(ElectronDesk& desk,
                          Send send,
-                         ElectronEngineInfo engine,
-                         std::vector<ElectronScheme> schemes)
-    : desk_(desk),
-      send_(std::move(send)),
-      engine_(std::move(engine)),
-      schemes_(std::move(schemes)) {}
+                         ElectronEngineInfo engine)
+    : desk_(desk), send_(std::move(send)), engine_(std::move(engine)) {}
 
 ElectronApp::~ElectronApp() {
   for (const auto& [number, window] : windows_) {
@@ -224,6 +245,29 @@ ElectronApp::~ElectronApp() {
   // Nor is a permission the handler never answered granted.
   for (auto& [number, ask] : std::exchange(permission_asks_, {})) {
     std::move(ask.answered).Run(false);
+  }
+  // Nor is a certificate it never judged accepted.
+  for (auto& [number, answered] : std::exchange(certificate_checks_, {})) {
+    std::move(answered).Run(net::ERR_FAILED);
+  }
+  // Nor does a page share what the app never said it may.
+  for (auto& [number, ask] : std::exchange(display_media_asks_, {})) {
+    std::move(ask.answered).Run(std::nullopt);
+  }
+  // Nor is a page given a device it never picked.
+  for (auto& [number, ask] : std::exchange(device_asks_, {})) {
+    std::move(ask.answered).Run(std::nullopt);
+  }
+  // Nor may one use a device it never allowed.
+  for (auto& [number, answered] : std::exchange(device_permission_asks_, {})) {
+    std::move(answered).Run(false);
+  }
+  // What it said of others counts no more: its storage outlives it.
+  for (const auto& [name, session] : sessions_) {
+    if (session->ChecksCertificates()) {
+      desk_->CertificateChecksChanged(
+          *ElectronSessionPartition(hello_->partition, name));
+    }
   }
   // Nor is a download the app never placed saved anywhere.
   for (auto& [number, download] : std::exchange(downloads_, {})) {
@@ -252,6 +296,24 @@ ElectronApp::~ElectronApp() {
 }
 
 void ElectronApp::Take(std::string_view line) {
+  if (registering_schemes_) {
+    held_lines_.emplace_back(line);
+  } else {
+    AnswerLine(line);
+  }
+}
+
+void ElectronApp::SchemesRegistered() {
+  registering_schemes_ = false;
+  // Until one of them registers more.
+  while (!registering_schemes_ && !held_lines_.empty()) {
+    const std::string line = std::move(held_lines_.front());
+    held_lines_.pop_front();
+    AnswerLine(line);
+  }
+}
+
+void ElectronApp::AnswerLine(std::string_view line) {
   base::expected<ElectronRequest, ElectronRefusal> request =
       ParseElectronRequest(line);
   if (!request.has_value() && request.error().page_call.has_value()) {
@@ -273,7 +335,7 @@ void ElectronApp::Take(std::string_view line) {
       send_.Run(ElectronRefused("this app already said hello"));
     } else {
       hello_ = *hello;
-      send_.Run(ElectronReady(schemes_, engine_));
+      send_.Run(ElectronReady(engine_));
       for (const std::string& language : dictionaries_) {
         send_.Run(ElectronSpellcheckDictionaryInitialized(language));
       }
@@ -285,8 +347,10 @@ void ElectronApp::Take(std::string_view line) {
   } else if (const auto* load = std::get_if<ElectronLoadUrl>(&*request)) {
     if (const std::optional<std::string> id = IdOf(load->window);
         id.has_value() &&
-        Opens(load->window, windows_.at(load->window).session, load->url)) {
-      desk_->Load(*id, load->url);
+        Opens(load->window, windows_.at(load->window).session, load->url) &&
+        OpensOver(load->window, windows_.at(load->window).session,
+                  load->load)) {
+      desk_->Load(*id, load->url, load->load);
     }
   } else if (const auto* focus = std::get_if<ElectronFocusWindow>(&*request)) {
     if (const std::optional<std::string> id = IdOf(focus->window)) {
@@ -327,6 +391,11 @@ void ElectronApp::Take(std::string_view line) {
                  std::get_if<ElectronStopFindInPage>(&*request)) {
     if (const std::optional<std::string> id = IdOf(stop->window)) {
       desk_->StopFindInPage(*id, stop->action);
+    }
+  } else if (const auto* download =
+                 std::get_if<ElectronDownloadUrl>(&*request)) {
+    if (const std::optional<std::string> id = IdOf(download->window)) {
+      desk_->DownloadUrl(*id, download->url, download->headers);
     }
   } else if (const auto* title = std::get_if<ElectronSetTitle>(&*request)) {
     if (const std::optional<std::string> id =
@@ -372,7 +441,7 @@ void ElectronApp::Take(std::string_view line) {
   } else if (auto* send = std::get_if<ElectronSendToPage>(&*request)) {
     if (const std::optional<std::string> id = IdOf(send->window)) {
       desk_->SendToPage(*id, send->channel,
-                        Json(base::Value(send->args.Clone())));
+                        Json(base::Value(send->args.Clone())), send->frame);
     }
   } else if (auto* run = std::get_if<ElectronExecuteJavaScript>(&*request)) {
     if (const std::optional<std::string> id = IdOf(run->window)) {
@@ -380,7 +449,9 @@ void ElectronApp::Take(std::string_view line) {
           *id, run->code, run->user_gesture,
           base::BindOnce(
               [](base::WeakPtr<ElectronApp> app, ElectronWindow window,
-                 int call, base::expected<base::Value, std::string> result) {
+                 int call,
+                 base::expected<std::optional<base::Value>, std::string>
+                     result) {
                 if (app) {
                   app->send_.Run(
                       ElectronJavaScriptResult(window, call, result));
@@ -402,6 +473,12 @@ void ElectronApp::Take(std::string_view line) {
     }
   } else if (auto* reply = std::get_if<ElectronReply>(&*request)) {
     Reply(std::move(*reply));
+  } else if (auto* registered =
+                 std::get_if<ElectronRegisterSchemes>(&*request)) {
+    registering_schemes_ = true;
+    desk_->RegisterSchemes(std::move(registered->schemes),
+                           base::BindOnce(&ElectronApp::SchemesRegistered,
+                                          weak_factory_.GetWeakPtr()));
   } else if (auto* handle = std::get_if<ElectronHandleProtocol>(&*request)) {
     HandleProtocol(*handle);
   } else if (auto* response =
@@ -429,8 +506,40 @@ void ElectronApp::Take(std::string_view line) {
   } else if (auto* checks =
                  std::get_if<ElectronPermissionCheckAnswers>(&*request)) {
     AnswerPermissionChecks(std::move(*checks));
-  } else if (auto* download = std::get_if<ElectronDownloadAnswer>(&*request)) {
-    AnswerDownload(std::move(*download));
+  } else if (const auto* certificates =
+                 std::get_if<electron_wire::RequestCertificateCheckHandler>(
+                     &*request)) {
+    HandleCertificateChecks(*certificates);
+  } else if (const auto* certificate =
+                 std::get_if<electron_wire::RequestCertificateCheckAnswer>(
+                     &*request)) {
+    AnswerCertificateCheck(*certificate);
+  } else if (const auto* display =
+                 std::get_if<electron_wire::RequestDisplayMediaHandler>(
+                     &*request)) {
+    HandleDisplayMedia(*display);
+  } else if (const auto* share =
+                 std::get_if<electron_wire::RequestDisplayMediaAnswer>(
+                     &*request)) {
+    AnswerDisplayMedia(*share);
+  } else if (auto* device =
+                 std::get_if<electron_wire::RequestDeviceAnswer>(&*request)) {
+    AnswerDevice(std::move(*device));
+  } else if (const auto* devices =
+                 std::get_if<electron_wire::RequestDevicePermissionHandler>(
+                     &*request)) {
+    HandleDevicePermissions(*devices);
+  } else if (const auto* allowed =
+                 std::get_if<electron_wire::RequestDevicePermissionAnswer>(
+                     &*request)) {
+    AnswerDevicePermission(*allowed);
+  } else if (const auto* usb =
+                 std::get_if<electron_wire::RequestUsbProtectedClasses>(
+                     &*request)) {
+    ProtectUsbClasses(*usb);
+  } else if (auto* download_answer =
+                 std::get_if<ElectronDownloadAnswer>(&*request)) {
+    AnswerDownload(std::move(*download_answer));
   } else if (auto* control =
                  std::get_if<ElectronDownloadControlCall>(&*request)) {
     ControlDownload(*control);
@@ -449,6 +558,9 @@ void ElectronApp::Take(std::string_view line) {
     SetMenuBar(*bar);
   } else if (auto* box = std::get_if<ElectronShowMessageBox>(&*request)) {
     ShowMessageBox(*box);
+  } else if (const auto* close_box =
+                 std::get_if<ElectronCloseMessageBox>(&*request)) {
+    CloseMessageBox(*close_box);
   } else if (auto* popup = std::get_if<ElectronPopupMenu>(&*request)) {
     PopupMenu(*popup);
   } else if (auto* close_popup =
@@ -474,9 +586,8 @@ void ElectronApp::Listed(const std::vector<ListedBrowserWindow>& listing) {
         std::ranges::find(listing, window.id, &ListedBrowserWindow::id);
     if (listed == listing.end()) {
       closed.push_back(number);
-    } else if (listed->title != window.title) {
-      window.title = listed->title;
-      send_.Run(ElectronTitleChanged(number, window.title));
+    } else {
+      ReportTitle(number, listed->title);
     }
   }
   for (ElectronWindow number : closed) {
@@ -486,8 +597,22 @@ void ElectronApp::Listed(const std::vector<ListedBrowserWindow>& listing) {
     std::erase_if(permission_asks_, [number](const auto& entry) {
       return entry.second.window == number;
     });
+    std::erase_if(display_media_asks_, [number](const auto& entry) {
+      return entry.second.window == number;
+    });
+    std::erase_if(device_asks_, [number](const auto& entry) {
+      return entry.second.window == number;
+    });
     sign_ins_.Drop(number);
     send_.Run(ElectronWindowClosed(number));
+  }
+}
+
+void ElectronApp::ReportTitle(ElectronWindow number, const std::string& title) {
+  Window& window = windows_.at(number);
+  if (title != window.title) {
+    window.title = title;
+    send_.Run(ElectronTitleChanged(number, title));
   }
 }
 
@@ -545,7 +670,8 @@ void ElectronApp::Open(const ElectronOpenWindow& open) {
   if (!partition.has_value()) {
     send_.Run(ElectronWindowRefused(open.window, partition.error()));
     return;
-  } else if (!Opens(open.window, open.session, open.url)) {
+  } else if (!Opens(open.window, open.session, open.url) ||
+             !OpensOver(open.window, open.session, open.load)) {
     return;
   } else if (open.history.has_value() &&
              !std::ranges::all_of(open.history->entries,
@@ -555,8 +681,21 @@ void ElectronApp::Open(const ElectronOpenWindow& open) {
                                   })) {
     return;
   }
-  const std::optional<std::string> id =
-      desk_->Open(open.url, open.history, *partition, open.view, PageFor(open));
+  if (open.embedder.has_value()) {
+    const auto embedder = windows_.find(*open.embedder);
+    if (embedder == windows_.end() || embedder->second.embedder.has_value()) {
+      send_.Run(ElectronWindowRefused(
+          open.window,
+          base::StrCat({"window ", base::NumberToString(*open.embedder),
+                        embedder == windows_.end()
+                            ? " is not open, so its page has no <webview>"
+                            : " is a <webview>'s page, which has none of its "
+                              "own"})));
+      return;
+    }
+  }
+  const std::optional<std::string> id = desk_->Open(
+      open.url, open.load, open.history, *partition, open.view, PageFor(open));
   if (!id.has_value()) {
     send_.Run(
         ElectronWindowRefused(open.window, "there is no shell to open it in"));
@@ -567,7 +706,8 @@ void ElectronApp::Open(const ElectronOpenWindow& open) {
                                          .title = std::string(),
                                          .session = open.session,
                                          .view = open.view,
-                                         .user_agent = open.user_agent});
+                                         .user_agent = open.user_agent,
+                                         .embedder = open.embedder});
     send_.Run(ElectronWindowOpened(open.window));
   }
 }
@@ -585,6 +725,9 @@ ElectronWindowPage ElectronApp::PageFor(const ElectronOpenWindow& open) {
       .hidden = open.hidden,
       .user_agent = open.user_agent,
       .web_security = open.web_security,
+      .javascript = open.javascript,
+      .blink_features = open.blink_features,
+      .preload_in_frames = open.preload_in_frames,
   };
 }
 
@@ -662,6 +805,20 @@ ElectronPageCalls ElectronApp::CallsFor(ElectronWindow number) {
             return found->second.id;
           },
           weak_factory_.GetWeakPtr()),
+      .webview_window = base::BindRepeating(
+          [](base::WeakPtr<ElectronApp> app, ElectronWindow embedder,
+             int window) -> std::optional<std::string> {
+            if (!app) {
+              return std::nullopt;
+            }
+            const auto found = app->windows_.find(window);
+            if (found == app->windows_.end() ||
+                found->second.embedder != embedder) {
+              return std::nullopt;
+            }
+            return found->second.id;
+          },
+          weak_factory_.GetWeakPtr(), number),
   };
 }
 
@@ -704,7 +861,7 @@ void ElectronApp::CallPage(ElectronPageCall call) {
       window->second.id, std::move(call.method),
       base::BindOnce(
           [](base::WeakPtr<ElectronApp> app, ElectronWindow window, int number,
-             base::expected<base::Value, std::string> result) {
+             base::expected<std::optional<base::Value>, std::string> result) {
             if (app) {
               app->send_.Run(ElectronPageResult(window, number, result));
             }
@@ -799,6 +956,14 @@ void ElectronApp::AnswerWindowOpen(ElectronWindowOpenAnswer answer) {
                                        .view = false,
                                        .user_agent = open.user_agent});
   send_.Run(ElectronWindowOpened(open.window));
+  // Its opener may have titled the held page already. Adopt listed that title
+  // before this was one of the app's windows, and lists it again only once it
+  // changes.
+  for (const ListedBrowserWindow& listed : ListedBrowserWindows()) {
+    if (listed.id == *id) {
+      ReportTitle(open.window, listed.title);
+    }
+  }
 }
 
 void ElectronApp::SetUserAgentFallback(
@@ -888,8 +1053,13 @@ void ElectronApp::RunSessionCall(ElectronSessionCall call) {
     desk_->ClearCache(*partition, done_with_nothing(std::move(done)));
   } else if (auto* network = std::get_if<ElectronNetworkCall>(&call.method)) {
     desk_->RunNetworkCall(*partition, *network, std::move(done));
-  } else if (std::holds_alternative<ElectronWatchServiceWorkers>(
-                 call.method)) {
+  } else if (auto* proxy = std::get_if<ElectronSetProxy>(&call.method)) {
+    SessionNamed(call.session).proxy_ =
+        proxy->mode == electron_wire::ProxyMode::kSystem
+            ? std::nullopt
+            : std::optional(*proxy);
+    desk_->ProxyChanged(*partition, done_with_nothing(std::move(done)));
+  } else if (std::holds_alternative<ElectronWatchServiceWorkers>(call.method)) {
     WatchServiceWorkers(call.session, *partition, std::move(done));
   } else {
     const std::string& user_agent =
@@ -947,10 +1117,12 @@ void ElectronApp::FailInvokes(ElectronWindow number, const std::string& why) {
 
 void ElectronApp::PageSent(ElectronWindow number,
                            std::string channel,
-                           base::ListValue args) {
+                           base::ListValue args,
+                           std::optional<ElectronFrame> frame,
+                           std::optional<ElectronLeavingPage> leaving) {
   // A window the app closed may still have its page for a moment.
   if (windows_.contains(number)) {
-    send_.Run(ElectronIpcMessage(number, channel, args));
+    send_.Run(ElectronIpcMessage(number, channel, args, frame, leaving));
   }
 }
 
@@ -958,6 +1130,8 @@ void ElectronApp::PageInvoked(ElectronWindow number,
                               bool sync,
                               std::string channel,
                               base::ListValue args,
+                              std::optional<ElectronFrame> frame,
+                              std::optional<ElectronLeavingPage> leaving,
                               ElectronAnswer answer) {
   if (!windows_.contains(number)) {
     std::move(answer).Run(base::unexpected("the window is closed"));
@@ -966,16 +1140,19 @@ void ElectronApp::PageInvoked(ElectronWindow number,
   const int invoke = next_invoke_++;
   invokes_.emplace(invoke,
                    Invoke{.window = number, .answer = std::move(answer)});
-  send_.Run(sync ? ElectronIpcSendSync(number, invoke, channel, args)
-                 : ElectronIpcInvoke(number, invoke, channel, args));
+  send_.Run(
+      sync ? ElectronIpcSendSync(number, invoke, channel, args, frame, leaving)
+           : ElectronIpcInvoke(number, invoke, channel, args, frame, leaving));
 }
 
 void ElectronApp::PagePosted(ElectronWindow number,
                              std::string channel,
                              base::Value message,
-                             std::vector<std::string> ports) {
+                             std::vector<std::string> ports,
+                             std::optional<ElectronFrame> frame,
+                             std::optional<ElectronLeavingPage> leaving) {
   if (windows_.contains(number)) {
-    send_.Run(ElectronIpcPost(number, channel, message, ports));
+    send_.Run(ElectronIpcPost(number, channel, message, ports, frame, leaving));
   }
 }
 
@@ -1227,11 +1404,20 @@ void ElectronApp::ShowMessageBox(const ElectronShowMessageBox& box) {
   }
   desk_->ShowMessageBox(
       *id,
-      ElectronDeskMessageBox{.message_box = box.message_box,
+      ElectronDeskMessageBox{.box = box.box,
+                             .message_box = box.message_box,
                              .buttons = box.buttons,
                              .cancel_id = box.cancel_id},
       base::BindOnce(&ElectronApp::MessageBoxAnswered,
                      weak_factory_.GetWeakPtr(), box.window, box.box));
+}
+
+void ElectronApp::CloseMessageBox(const ElectronCloseMessageBox& close) {
+  // A window that closed answered its boxes, which the app hears of.
+  if (const auto window = windows_.find(close.window);
+      window != windows_.end()) {
+    desk_->CloseMessageBox(window->second.id, close.box);
+  }
 }
 
 // Sent even when the window has closed since: the app waits on every box.
@@ -1267,6 +1453,11 @@ void ElectronApp::SetViews(const ElectronSetViews& set) {
     } else if (!found->second.view) {
       refuse(base::StrCat({"window ", number, " is a window, not a view"}));
       return;
+    } else if (found->second.embedder.has_value()) {
+      refuse(base::StrCat({"view ", number,
+                           " is a <webview>'s page, which only its element "
+                           "shows"}));
+      return;
     } else if (!placed.insert(placement.view).second) {
       refuse(base::StrCat({"view ", number, " is listed twice"}));
       return;
@@ -1285,6 +1476,7 @@ ElectronSession& ElectronApp::SessionNamed(const std::string& name) {
   std::unique_ptr<ElectronSession>& session = sessions_[name];
   if (!session) {
     session = std::make_unique<ElectronSession>(*this, name);
+    desk_->SessionStarted(*ElectronSessionPartition(hello_->partition, name));
   }
   return *session;
 }
@@ -1379,6 +1571,117 @@ void ElectronApp::HandlePermissions(const ElectronPermissionHandler& handler) {
   }
   // A request already asked still waits for its answer.
   SessionNamed(handler.session).handles_permissions_ = handler.handle;
+}
+
+void ElectronApp::HandleDisplayMedia(
+    const electron_wire::RequestDisplayMediaHandler& handler) {
+  // Checked as handle_protocol's session is.
+  base::expected<WebViewPartition, std::string> partition =
+      ElectronSessionPartition(hello_->partition, handler.session);
+  if (!partition.has_value()) {
+    send_.Run(ElectronRefused(partition.error()));
+    return;
+  }
+  // A page already asked about still waits for its answer.
+  SessionNamed(handler.session).handles_display_media_ = handler.handle;
+}
+
+void ElectronApp::AnswerDisplayMedia(
+    const electron_wire::RequestDisplayMediaAnswer& answer) {
+  if (answer.ask < 1 || answer.ask >= next_display_media_ask_) {
+    send_.Run(ElectronRefused(
+        base::StrCat({"no getDisplayMedia() is waiting for answer ",
+                      base::NumberToString(answer.ask)})));
+    return;
+  }
+  auto found = display_media_asks_.find(answer.ask);
+  // The window closed before the handler answered.
+  if (found == display_media_asks_.end()) {
+    return;
+  }
+  base::OnceCallback<void(std::optional<ScreenGrant>)> answered =
+      std::move(found->second.answered);
+  display_media_asks_.erase(found);
+  std::optional<ScreenGrant> grant;
+  ScreenGrant shared{.audio = answer.audio, .mute = answer.mute};
+  if (answer.sound_window) {
+    // A window that closed as the app answered has no sound.
+    shared.sound_window = IdOf(*answer.sound_window);
+    shared.audio = shared.sound_window.has_value();
+  }
+  switch (answer.share) {
+    case electron_wire::RequestDisplayMediaAnswerShare::kNothing:
+      break;
+    case electron_wire::RequestDisplayMediaAnswerShare::kPicked:
+      grant = std::move(shared);
+      break;
+    case electron_wire::RequestDisplayMediaAnswerShare::kWindow:
+      // A window that closed as the app answered shares nothing.
+      if (std::optional<std::string> window = IdOf(*answer.window)) {
+        shared.window = std::move(window);
+        grant = std::move(shared);
+      }
+      break;
+  }
+  std::move(answered).Run(std::move(grant));
+}
+
+void ElectronApp::HandleDevicePermissions(
+    const electron_wire::RequestDevicePermissionHandler& handler) {
+  // Checked as handle_protocol's session is.
+  base::expected<WebViewPartition, std::string> partition =
+      ElectronSessionPartition(hello_->partition, handler.session);
+  if (!partition.has_value()) {
+    send_.Run(ElectronRefused(partition.error()));
+    return;
+  }
+  SessionNamed(handler.session).device_picks_.SetHandled(handler.handle);
+}
+
+void ElectronApp::ProtectUsbClasses(
+    const electron_wire::RequestUsbProtectedClasses& protect) {
+  // Checked as handle_protocol's session is.
+  base::expected<WebViewPartition, std::string> partition =
+      ElectronSessionPartition(hello_->partition, protect.session);
+  if (!partition.has_value()) {
+    send_.Run(ElectronRefused(partition.error()));
+    return;
+  }
+  SessionNamed(protect.session).usb_protected_classes_ =
+      protect.classes ? std::optional(UsbClassesOf(*protect.classes))
+                      : std::nullopt;
+}
+
+void ElectronApp::AnswerDevicePermission(
+    const electron_wire::RequestDevicePermissionAnswer& answer) {
+  auto found = device_permission_asks_.find(answer.ask);
+  if (found == device_permission_asks_.end()) {
+    send_.Run(ElectronRefused(
+        base::StrCat({"no device permission is waiting for answer ",
+                      base::NumberToString(answer.ask)})));
+    return;
+  }
+  base::OnceCallback<void(bool)> answered = std::move(found->second);
+  device_permission_asks_.erase(found);
+  std::move(answered).Run(answer.granted);
+}
+
+void ElectronApp::AnswerDevice(electron_wire::RequestDeviceAnswer answer) {
+  if (answer.ask < 1 || answer.ask >= next_device_ask_) {
+    send_.Run(ElectronRefused(
+        base::StrCat({"no device request is waiting for answer ",
+                      base::NumberToString(answer.ask)})));
+    return;
+  }
+  auto found = device_asks_.find(answer.ask);
+  // The window closed before the app picked.
+  if (found == device_asks_.end()) {
+    return;
+  }
+  base::OnceCallback<void(std::optional<std::string>)> answered =
+      std::move(found->second.answered);
+  device_asks_.erase(found);
+  std::move(answered).Run(std::move(answer.device));
 }
 
 void ElectronApp::HandlePermissionChecks(
@@ -1554,6 +1857,13 @@ bool ElectronApp::Opens(ElectronWindow number,
   return false;
 }
 
+bool ElectronApp::OpensOver(ElectronWindow number,
+                            const std::string& session,
+                            const ElectronLoadOptions& load) {
+  return load.base_url_for_data_url.is_empty() ||
+         Opens(number, session, load.base_url_for_data_url);
+}
+
 int ElectronApp::StartFetch(const std::string& session,
                             ElectronFetch fetch,
                             std::unique_ptr<ElectronResponder> responder) {
@@ -1656,11 +1966,11 @@ std::optional<std::string> ElectronApp::IdOf(ElectronWindow number) {
 }
 
 base::WeakPtr<ElectronSession> ElectronSessionServing(
-    const std::vector<base::WeakPtr<ElectronSession>>& sessions) {
+    const std::vector<base::WeakPtr<ElectronSession>>& sessions,
+    base::FunctionRef<bool(const ElectronSession&)> serves) {
   const auto serving = std::ranges::find_if(
-      sessions, &ElectronSession::HandlesProtocols,
-      [](const base::WeakPtr<ElectronSession>& session) -> const auto& {
-        return *session;
+      sessions, [&](const base::WeakPtr<ElectronSession>& session) {
+        return serves(*session);
       });
   if (serving != sessions.end()) {
     return *serving;

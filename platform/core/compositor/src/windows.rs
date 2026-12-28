@@ -14,15 +14,28 @@ use smithay::wayland::{
 };
 use tracing::{debug, info};
 
-use domicile_protocol::HostMessage;
+use domicile_protocol::{HostMessage, WindowState};
 
 use crate::chrome_hub::broadcast_closed;
+use crate::client_requests::set_window_states;
 use crate::clients::owner_of;
 use crate::configure_answers::Resize;
 use crate::decorations::asks_to_draw_its_frame;
 use crate::engine_lingering::Linger;
 use crate::surface_commit::Role;
 use crate::{CalloopData, DomicileCompositor};
+
+/// How long after a window's first `<app>` box its shell may still set its
+/// states. Its first states come within a frame or two of the box.
+const STATES_GRACE: Duration = Duration::from_millis(250);
+
+/// Who sets a window's states.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatesFrom {
+    /// No shell yet, so it is tiled once [`STATES_GRACE`] is over.
+    Awaited,
+    Shell,
+}
 
 /// A window's smallest and largest size, `(width, height)` each, as
 /// `xdg_toplevel` states them. Zero is no limit.
@@ -38,12 +51,6 @@ const HELD: [xdg_toplevel::State; 6] = [
     xdg_toplevel::State::TiledTop,
     xdg_toplevel::State::TiledBottom,
 ];
-
-/// Whether `toplevel` is tiled, maximized or fullscreen.
-pub fn is_held(toplevel: &ToplevelSurface) -> bool {
-    let states = toplevel.current_state().states;
-    HELD.iter().any(|state| states.contains(*state))
-}
 
 impl DomicileCompositor {
     pub fn toplevel_for(&self, app_id: &str) -> Option<ToplevelSurface> {
@@ -179,7 +186,8 @@ impl DomicileCompositor {
     /// stretch it over its box. See
     /// [`crate::configure_answers::ConfigureAnswers::drew`].
     pub fn hold_to_the_box(&mut self, app_id: &str, toplevel: &ToplevelSurface, size: (f64, f64)) {
-        let held = is_held(toplevel);
+        let states = toplevel.current_state().states;
+        let held = HELD.iter().any(|state| states.contains(*state));
         let acked = with_states(toplevel.wl_surface(), |states| {
             states
                 .data_map
@@ -233,6 +241,59 @@ impl DomicileCompositor {
         };
         for told in told {
             self.hub.broadcast(told);
+        }
+    }
+
+    /// Tile a window whose states no shell sets within [`STATES_GRACE`] of its
+    /// first `<app>` box, so it takes the box's size. Otherwise a client such
+    /// as mpv keeps its own shape, and the engine stretches it over the box.
+    ///
+    /// Not at once: the box and the shell's states come on two sockets, so the
+    /// box of a window the shell floats can come first.
+    pub fn tile_unless_a_shell_says(&mut self, app_id: &str) {
+        // Check before inserting, to avoid allocating a `String` for every box.
+        if self.states.contains_key(app_id) {
+            return;
+        }
+        self.states.insert(app_id.to_owned(), StatesFrom::Awaited);
+        let app_id = app_id.to_owned();
+        self.loop_handle
+            .insert_source(
+                Timer::from_duration(STATES_GRACE),
+                move |_, _, data: &mut CalloopData| {
+                    data.state.tile_if_no_shell_said(&app_id);
+                    TimeoutAction::Drop
+                },
+            )
+            .expect("the event loop takes a timer");
+    }
+
+    fn tile_if_no_shell_said(&mut self, app_id: &str) {
+        // A window that closed has no entry.
+        if self.states.get(app_id) != Some(&StatesFrom::Awaited) {
+            return;
+        }
+        if let Some(toplevel) = self.toplevel_for(app_id) {
+            set_window_states(
+                &toplevel,
+                &[
+                    WindowState::TiledLeft,
+                    WindowState::TiledRight,
+                    WindowState::TiledTop,
+                    WindowState::TiledBottom,
+                ],
+            );
+        }
+    }
+
+    /// A page of `shell` started. One that is not the shell before it has set
+    /// no window's states, and may never. A reload keeps them, so a floating
+    /// window stays as it is.
+    pub fn forget_another_shells_states(&mut self, shell: Option<String>) {
+        // A page that names no shell is the user's own command line.
+        if shell.is_some() && shell != self.states_shell {
+            self.states.clear();
+            self.states_shell = shell;
         }
     }
 
@@ -350,7 +411,7 @@ impl DomicileCompositor {
             self.end_linger_after(linger, gone.lasts);
         }
         // The engine has its own fds for the uploads its last frame shows.
-        // A frame kept for the CPU is one of the uploads.
+        // A kept frame is one of the uploads.
         self.kept_frames.remove(app_id);
         self.uploads.forget(app_id);
         self.configure_answers.remove(app_id);
@@ -361,6 +422,7 @@ impl DomicileCompositor {
         self.app_bounds.remove(app_id);
         self.app_zoom.remove(app_id);
         self.held_frames.forget(app_id);
+        self.states.remove(app_id);
         self.suspended.remove(app_id);
         self.presentations.forget(app_id);
         let unreported = self.frame_pacing.callbacks.forget(app_id);

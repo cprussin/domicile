@@ -4,7 +4,8 @@ import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 
 import { css } from "../../styled-system/css";
-import { usePopupBoundary } from "../PopupBoundary/PopupBoundary";
+import { WithinBoundary } from "../PopupBoundary/PopupBoundary";
+import { STYLED_ROOT } from "../styled-root";
 
 type Props = {
   anchor: HTMLElement | undefined;
@@ -24,35 +25,38 @@ export const FieldErrorPopover = ({ anchor, error }: Props) => {
       setShownError(error);
     }
   }, [error]);
-  const { boundary } = usePopupBoundary(false);
   return (
     <BasePopover.Root open={error !== undefined}>
-      <BasePopover.Portal>
-        <BasePopover.Positioner
-          align="center"
-          anchor={anchor}
-          collisionAvoidance={{
-            align: "none",
-            fallbackAxisSide: "none",
-            side: "none",
-          }}
-          collisionBoundary={boundary}
-          side="inline-end"
-          sideOffset={8}
-        >
-          <BasePopover.Popup
-            aria-label="Error"
-            className={popupStyles}
-            // Focus stays in the control, which the user may be typing in.
-            finalFocus={false}
-            initialFocus={false}
-          >
-            <BasePopover.Arrow className={arrowStyles} />
-            <BaseField.Error className={errorStyles} match={true}>
-              {shownError}
-            </BaseField.Error>
-          </BasePopover.Popup>
-        </BasePopover.Positioner>
+      <BasePopover.Portal {...STYLED_ROOT}>
+        <WithinBoundary>
+          {(boundary) => (
+            <BasePopover.Positioner
+              align="center"
+              anchor={anchor}
+              collisionAvoidance={{
+                align: "none",
+                fallbackAxisSide: "none",
+                side: "none",
+              }}
+              collisionBoundary={boundary}
+              side="inline-end"
+              sideOffset={8}
+            >
+              <BasePopover.Popup
+                aria-label="Error"
+                className={popupStyles}
+                // Focus stays in the control, which the user may be typing in.
+                finalFocus={false}
+                initialFocus={false}
+              >
+                <BasePopover.Arrow className={arrowStyles} />
+                <BaseField.Error className={errorStyles} match={true}>
+                  {shownError}
+                </BaseField.Error>
+              </BasePopover.Popup>
+            </BasePopover.Positioner>
+          )}
+        </WithinBoundary>
       </BasePopover.Portal>
     </BasePopover.Root>
   );

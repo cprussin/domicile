@@ -6,10 +6,11 @@ use std::path::PathBuf;
 
 use domicile_protocol::{
     AgentReach, ConfigKey, ConfigOverride, DeskRect, DeskShot, DesktopStatus, DisplayChange,
-    EmulatedInput, HostMessage, KnownAgents, ListedDisplay, ListedInput, ListedWindow, LogLevel,
-    LogLevels, MonitorInfo, Scale, ScriptedRecording, ShellBinding, ShellCommandHelp, Subsystem,
-    Theme, WatchTopic, WindowAct,
+    EmulatedInput, HostMessage, KnownAgents, KnownShell, ListedDisplay, ListedInput, ListedWindow,
+    LogLevel, LogLevels, MonitorInfo, Scale, ScriptedRecording, ShellBinding, ShellCommandHelp,
+    ShellPackage, ShellPermissionChange, Subsystem, Theme, WatchTopic, WindowAct,
 };
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::browser_profiles::BrowserProfileList;
@@ -44,7 +45,32 @@ pub enum Request {
         dev_server: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         origins: Vec<ShellOrigin>,
+        /// The package the shell is, and the permissions it lists.
+        package: ShellPackage,
     },
+    /// Serve this shell until the user keeps it or goes back, as
+    /// [`Request::LoadShell`] serves one. `named` is what to run if they keep
+    /// it: a package's name and version, or an absolute path.
+    TryShell {
+        root: PathBuf,
+        module: PathBuf,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        origins: Vec<ShellOrigin>,
+        package: ShellPackage,
+        named: String,
+    },
+    /// Keep the shell being tried.
+    KeepShell,
+    /// Go back to the shell before the one being tried, or from a kept shell
+    /// to the configured one.
+    LeaveShell,
+    /// Report whether a shell is being tried or was kept.
+    ShellTrial,
+    /// Make the changes the user asks for on the card over the shell being
+    /// tried. The connection stays open until the trial ends: the desktop says
+    /// each [`Response::TrialAsked`], and the client a [`TrialChanges`]
+    /// whenever the card should say something else.
+    TakeChanges,
     /// Open this URL in a browser window: in browser profile `profile`, or
     /// with none in the one its site opens in. The client converts paths
     /// with `domicile_launch::address`.
@@ -209,6 +235,12 @@ pub enum Request {
     /// by. Asked by `domicile-app-host`, so Settings offers HDR only where a
     /// monitor takes it.
     Monitors,
+    /// Report every shell that is running or that the user agreed to run, with
+    /// what each may use. Asked by `domicile-app-host` for Settings.
+    Shells,
+    /// Change what a shell may use, at once. Asked by `domicile-app-host` for
+    /// Settings.
+    SetShellPermission { change: ShellPermissionChange },
     /// Lay `value`, JSON text, over the config at `path` until the desktop
     /// stops. Answered with the temporary changes. Asked by
     /// `domicile-app-host` for Settings. See `docs/SETTINGS.md`.
@@ -322,15 +354,22 @@ pub enum Request {
     /// `window`, as `domicile list-windows` prints it, or to its view
     /// `view`, for agent session `agent` when given. Without `window`, to
     /// the window `agent`'s keyboard is in, or the user's. See `domicile
-    /// agent-pipe`.
+    /// agent-pipe`. With `site`, only while the page is on that origin, and
+    /// what it sets off can't take the page to another. `only_shared` is for
+    /// an agent the user shared only some windows with: from a local file it
+    /// reaches no other.
     #[serde(rename = "devtools")]
     DevTools {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         window: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         agent: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        only_shared: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         view: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        site: Option<String>,
         method: String,
         params: serde_json::Value,
     },
@@ -387,6 +426,10 @@ pub enum Request {
         agent: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sign_in: Option<String>,
+        /// What shows the shell that it started this agent itself. See
+        /// `docs/AGENTS.md`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pass: Option<String>,
     },
     /// Let the script `agent` in as [`Request::Agent`] does, to drive the
     /// desktop's browser windows. Answered with [`Response::Agent`]; every
@@ -460,6 +503,54 @@ pub enum ThemeChange {
     Toggle,
 }
 
+/// Whose choice the shell a desktop serves is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TrialState {
+    /// The config's, or the command line's.
+    Configured,
+    /// The user is trying it.
+    Trying,
+    /// The user tried it and kept it in place of the configured one.
+    Kept,
+}
+
+/// The shell a desktop serves and what going back would serve, each by a name
+/// for a person to read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ShellTrial {
+    pub state: TrialState,
+    pub shell: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back_to: Option<String>,
+}
+
+/// What the card over a tried shell says of the changes made to it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TrialChanges {
+    /// How many changes Undo can take back.
+    pub made: u32,
+    /// Whether one is being made.
+    #[serde(default)]
+    pub changing: bool,
+    /// What to say of the last thing asked for, when it made no change.
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// What the user asks for on that card.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "asked", rename_all = "snake_case")]
+pub enum TrialAsk {
+    /// A change, in their words.
+    Change { text: String },
+    /// To take the last change back.
+    Undo,
+    /// To give up the change being made.
+    Stop,
+}
+
 /// The files the Settings app edits, as the desktop found them at startup.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsFiles {
@@ -481,8 +572,8 @@ pub struct SettingsFiles {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
     /// The absolute path of the module the desktop is serving, the directory
-    /// it is served from, whether that is `domicile dev`'s socket instead, and
-    /// the origins the shell may load from.
+    /// it is served from, whether that is `domicile dev`'s socket instead, the
+    /// origins the shell may load from and its package.
     ///
     /// Answers both `which-shell` and a successful `load-shell`. `domicile
     /// dev` loads the shell it replaced again from these.
@@ -493,7 +584,16 @@ pub enum Response {
         dev_server: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         origins: Vec<ShellOrigin>,
+        package: ShellPackage,
     },
+
+    /// Answers `try_shell`, `keep_shell`, `leave_shell` and `shell_trial`: as
+    /// it is after the request.
+    ShellTrial(ShellTrial),
+
+    /// What the user asked for on the card over a tried shell; see
+    /// [`Request::TakeChanges`].
+    TrialAsked(TrialAsk),
 
     /// The engine passed the address to the shell.
     ///
@@ -602,6 +702,9 @@ pub enum Response {
     /// Answers `monitors`.
     Monitors { monitors: Vec<MonitorInfo> },
 
+    /// Answers `shells`.
+    Shells { shells: Vec<KnownShell> },
+
     /// Answers `set_config_override`, `reset_config_overrides` and
     /// `config_overrides`: the temporary changes after the request.
     ConfigOverrides { overrides: Vec<ConfigOverride> },
@@ -672,6 +775,10 @@ pub enum Response {
     /// gets this refusal, naming the request. For engine failures, `why` is the
     /// engine's message, shown in the user's terminal.
     Refused { why: String },
+
+    /// Answers `try_shell`: the user was asked about the shell first, and
+    /// turned it down. Nothing changed.
+    Declined { why: String },
 }
 
 /// Encodes a message as one newline-terminated JSON line.

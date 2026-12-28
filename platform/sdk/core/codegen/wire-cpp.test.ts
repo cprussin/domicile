@@ -373,6 +373,33 @@ describe("writerOfLines", () => {
     expect(source).toContain('  dict.Set("words", ValueOf(value.words));\n');
   });
 
+  it("reads the enums it is told reach the engine as names", () => {
+    const options = {
+      header: ["A test."],
+      lines: [{ name: "TestOut", union: "Line", writes: ["said"] }],
+      path: "components/test/test_out.h",
+    };
+    const { header, source } = writerOfLines(written, {
+      ...options,
+      named: ["Tilt"],
+    });
+    expect(header).toContain(
+      "std::optional<Tilt> TiltNamed(std::string_view name);",
+    );
+    expect(source).toContain(
+      '  if (name == "rotate-90") {\n    return Tilt::kRotate90;\n  }\n  return std::nullopt;\n}',
+    );
+    expect(writerOfLines(written, options).header).not.toContain("TiltNamed");
+    // The reader's header declares the enum, and no lookup of it.
+    const besideTheReader = writerOfLines(written, {
+      ...options,
+      beside: { path: "components/test/test_lines.h", reader },
+      named: ["Tilt"],
+    });
+    expect(besideTheReader.header).toContain("TiltNamed");
+    expect(besideTheReader.source).toContain("TiltNamed");
+  });
+
   it("reuses a type the reader beside it declares", () => {
     const alone = write(false);
     expect(alone.header).toContain("enum class Tilt {");

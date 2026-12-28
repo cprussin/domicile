@@ -73,8 +73,8 @@ export const useSoundGestures = (
         ask(server.setMuted(output.id, !output.muted));
       }
     },
-    onWheel: ({ deltaY }: WheelEvent) => {
-      turn(deltaY);
+    onWheel: ({ deltaY, nativeEvent: { wheelDeltaY } }: WheelEvent) => {
+      turn(deltaY, wheelDeltaY);
     },
   };
 };

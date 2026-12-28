@@ -22,7 +22,8 @@ namespace domicile {
 // The desk's downloads, across profiles, kept after the window that started
 // each closes. See components/domicile/mojom/downloads.mojom.
 //
-// WebViewGuest adds each download its page starts. A DownloadItem is the
+// WebViewGuest adds each download its page starts, and patch 0307 the ones an
+// extension starts. A DownloadItem is the
 // profile's, and lives until the profile goes, so an entry outlives its page.
 // A finished download leaves the list once its file leaves its path.
 class DeskDownloads final : public download::DownloadItem::Observer {
@@ -46,13 +47,27 @@ class DeskDownloads final : public download::DownloadItem::Observer {
                                    base::OnceCallback<void(bool)> answered)>;
 
   // Lists `item`, which the page of browser window `window` started. `window`
-  // is empty for a <webview> that is not a browser window.
+  // is empty for a <webview> that is not a browser window. `off_the_record` is
+  // true when a private page started it, so the shell can hide it from agents
+  // even when it has no window.
   //
   // Chrome holds an insecure download at its end until the user keeps it.
   // `ask_to_keep` runs once for one, as soon as it has a place to go.
+  //
+  // `settled` runs once `item` has nothing left to ask: it has a place to go
+  // and is not held as insecure, or it ended. A private one's runs only once it
+  // ended: `settled` may close the page that started it, and the last private
+  // page takes private downloads with it.
   void Add(download::DownloadItem* item,
            const std::string& window,
-           AskToKeep ask_to_keep);
+           bool off_the_record,
+           AskToKeep ask_to_keep,
+           base::OnceClosure settled);
+
+  // Lists `item`, which an extension started, unless its page is a <webview>'s
+  // and so listed it. An extension's worker has no page. `off_the_record` is as
+  // for Add.
+  void AddFromExtension(download::DownloadItem* item, bool off_the_record);
 
   // The listed downloads, oldest first. See IsListed in download_list.h.
   std::vector<mojom::DownloadPtr> List() const;
@@ -69,8 +84,11 @@ class DeskDownloads final : public download::DownloadItem::Observer {
   struct Entry {
     raw_ptr<download::DownloadItem> item;
     std::string window;
+    bool off_the_record;
     // Null once it ran.
     AskToKeep ask_to_keep;
+    // Null once it ran.
+    base::OnceClosure settled;
     // Its file, once it finished.
     std::unique_ptr<DownloadFileWatch> file;
   };
@@ -79,8 +97,16 @@ class DeskDownloads final : public download::DownloadItem::Observer {
   void OnDownloadUpdated(download::DownloadItem* item) override;
   void OnDownloadDestroyed(download::DownloadItem* item) override;
 
+  // Takes the downloads `drop` picks, none in progress, off the list. Deletes
+  // what a failed one left on the disk, which nothing else names.
+  template <typename Predicate>
+  void RemoveDone(Predicate drop);
+
   // Asks whether to keep `item`, if it is insecure and was not asked about.
   void AskIfInsecure(download::DownloadItem* item);
+
+  // Runs the entry's `settled` once `item` has nothing left to ask.
+  void SettleIfAnswered(download::DownloadItem* item);
 
   // Finishes insecure download `id` or cancels it, as the user said.
   void Keep(const std::string& id, bool keep);

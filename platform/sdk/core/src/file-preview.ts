@@ -6,7 +6,7 @@ import { audioContainer, audioTags } from "./audio-tags/audio-tags";
 import type { Files } from "./desktop/files";
 import { FileType } from "./system";
 
-/** Bytes of a file read for its preview. */
+/** Bytes of a file read for its preview, unless more are asked for. */
 const PREVIEW_BYTES = 8 * 1024;
 
 /** Directory entries in a preview. */
@@ -73,18 +73,19 @@ export type PreviewDesktop = {
 /**
  * Preview `path`: a directory's entries, a song's tags, or the start of a
  * file as text. A relative path starts at the home. Songs are told by their
- * contents, not their names.
+ * contents, not their names. `textBytes` is how much of a text to read.
  */
 export const previewFile = async (
   domicile: PreviewDesktop,
   path: string,
+  { textBytes = PREVIEW_BYTES }: { textBytes?: number } = {},
 ): Promise<FilePreview> =>
   (await domicile.files.stat(path)).match({
     Err: () => Promise.resolve(FilePreview.Unreadable()),
     Ok: ({ fileType, size }) =>
       fileType === FileType.Directory
         ? listed(domicile, path)
-        : contents(domicile, path, size),
+        : contents(domicile, path, textBytes, size),
   });
 
 /**
@@ -116,9 +117,10 @@ const listed = async (
 const contents = async (
   domicile: PreviewDesktop,
   path: string,
+  textBytes: number,
   size: number,
 ): Promise<FilePreview> =>
-  (await domicile.files.read(path, { length: PREVIEW_BYTES })).match({
+  (await domicile.files.read(path, { length: textBytes })).match({
     Err: () => Promise.resolve(FilePreview.Unreadable()),
     Ok: (head) => {
       const container = audioContainer(head);

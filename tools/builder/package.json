@@ -4,6 +4,9 @@
   },
   "dependencies": {
     "@domicile-desktop/sdk-vite": "workspace:*",
+    "@sigstore/bundle": "catalog:",
+    "@sigstore/protobuf-specs": "catalog:",
+    "@sigstore/verify": "catalog:",
     "vite": "catalog:",
     "zod": "catalog:"
   },
@@ -12,7 +15,9 @@
     "@cprussin/tsconfig": "catalog:",
     "@domicile-desktop/manganese": "workspace:*",
     "@domicile-desktop/sandbox": "workspace:*",
+    "@domicile-desktop/test-runner": "workspace:*",
     "@pandacss/dev": "catalog:",
+    "@sigstore/tuf": "catalog:",
     "@types/bun": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "typescript": "catalog:"
@@ -22,7 +27,8 @@
   },
   "files": [
     "src/**",
-    "!src/**/*.test.ts"
+    "!src/**/*.test.ts",
+    "!src/__integration__"
   ],
   "license": "MIT",
   "name": "@domicile-desktop/builder",
@@ -50,14 +56,69 @@
       "http://shell": {
         "kind": "not-fetched",
         "why": "The builder's dev server parses each request's path against this placeholder base. Never fetched."
+      },
+      "https://ctfe.sigstore.dev/2022": {
+        "kind": "not-fetched",
+        "why": "Names a service in trusted-root.json, Sigstore's list of whose keys to trust. Only its key is used. Never fetched."
+      },
+      "https://ctfe.sigstore.dev/test": {
+        "kind": "not-fetched",
+        "why": "Names a service in trusted-root.json, Sigstore's list of whose keys to trust. Only its key is used. Never fetched."
+      },
+      "https://domicile-desktop.com/docs/shells/packaging": {
+        "kind": "not-fetched",
+        "why": "Printed when a build fails for want of a file it can't reach, for the user to read."
+      },
+      "https://fulcio.sigstore.dev": {
+        "kind": "not-fetched",
+        "why": "Names a service in trusted-root.json, Sigstore's list of whose keys to trust. Only its key is used. Never fetched."
+      },
+      "https://gitlab.com": {
+        "kind": "not-fetched",
+        "why": "Compared with who a package's certificate says vouches for its build. Never fetched."
+      },
+      "https://log2025-1.rekor.sigstore.dev": {
+        "kind": "not-fetched",
+        "why": "Names a service in trusted-root.json, Sigstore's list of whose keys to trust. Only its key is used. Never fetched."
+      },
+      "https://registry.npmjs.org/-/npm/v1/attestations/{}": {
+        "kind": "fetched",
+        "why": "npm's signed record of where a shell package was built, asked for when the user installs or updates one that npm has. It names the package and its version."
+      },
+      "https://rekor.sigstore.dev": {
+        "kind": "not-fetched",
+        "why": "Names a service in trusted-root.json, Sigstore's list of whose keys to trust. Only its key is used. Never fetched."
+      },
+      "https://slsa.dev/provenance": {
+        "kind": "not-fetched",
+        "why": "Compared with a record's kind, to find the one that says where a package was built. Never fetched."
+      },
+      "https://timestamp.sigstore.dev/api/v1/timestamp": {
+        "kind": "not-fetched",
+        "why": "Names a service in trusted-root.json, Sigstore's list of whose keys to trust. Only its key is used. Never fetched."
+      },
+      "https://token.actions.githubusercontent.com": {
+        "kind": "not-fetched",
+        "why": "Compared with who a package's certificate says vouches for its build. Never fetched."
       }
     },
     "env": {
       "{}": {
         "files": {
-          "src/main.ts": 1
+          "src/confined.ts": 1,
+          "src/variables.ts": 1
         },
-        "why": "Runs bun (process.execPath) to install and build a user's shell with the user's own environment, which bun needs for its install cache, registry settings and PATH."
+        "why": "variables.ts hands the user's environment to reach.ts, which picks by name what a shell's install or build gets; confined.ts starts the program with only those."
+      }
+    },
+    "files": {
+      "fixtures/vite-8.0.0-attestations.json": {
+        "sha256": "4592c68d755a9093f008932a4c456f2f46dc673079cc812b17a33cba73d1f38a",
+        "why": "npm's own signed record of vite 8.0.0, which the publisher tests check and alter. Its certificate and signature are base64."
+      },
+      "src/trusted-root.json": {
+        "sha256": "5cd08c16afde1348838b65b11edbc7da21c63ff339873b46b809a81e1bde9445",
+        "why": "Sigstore's list of the keys that vouch for a package's build, in base64. A test checks it is the one in @sigstore/tuf."
       }
     },
     "layer": "sdk",
@@ -149,21 +210,24 @@
     },
     "network": {
       "files": {
+        "src/npm-attestations.ts": 1,
+        "src/reach.ts": 1,
         "src/serve.ts": 1
       },
-      "why": "The shell dev server: serves the shell and passes Vite's hot updates to it over HTTP."
+      "why": "The shell dev server: serves the shell and passes Vite's hot updates to it over HTTP. reach.ts only names the variables that say which proxy a package install goes through. npm-attestations.ts asks npm who published a shell."
     },
     "programs": {
       "{}": {
         "files": {
-          "src/main.ts": 1
+          "src/confined.ts": 1
         },
-        "why": "Runs bun, as its own executable (process.execPath): bun add --ignore-scripts and bun install --ignore-scripts --frozen-lockfile, which download from the npm registry the packages a shell imports, at whatever version the shell names (unpinned unless the shell's lockfile pins them). Install scripts never run."
+        "why": "Runs domicile-confine, which holds what it starts to a few files: bun, as this program's own executable, to install the packages a shell imports from the npm registry, at whatever version the shell names (unpinned unless its lockfile pins them), or this program again to run the shell's build. Install scripts never run."
       }
     }
   },
   "private": true,
   "scripts": {
+    "test:e2e": "test-runner tests/e2e-*.sh",
     "test:types": "tsc --noEmit",
     "test:unit": "bun test"
   },

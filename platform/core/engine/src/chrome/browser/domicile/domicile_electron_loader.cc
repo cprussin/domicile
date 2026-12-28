@@ -18,9 +18,12 @@
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
 #include "base/logging.h"
+#include "base/memory/scoped_refptr.h"
 #include "base/memory/self_deleting.h"
 #include "base/memory/weak_ptr.h"
+#include "base/notreached.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/strings/string_view_util.h"
@@ -28,9 +31,10 @@
 #include "chrome/browser/domicile/domicile_electron_page.h"
 #include "chrome/browser/domicile/domicile_electron_socket.h"
 #include "chrome/browser/domicile/domicile_electron_storage.h"
-#include "chrome/browser/domicile/domicile_electron_web_request.h"
 #include "components/domicile/browser/electron_app.h"
 #include "components/domicile/browser/electron_protocol.h"
+#include "components/domicile/browser/electron_web_request.h"
+#include "components/domicile/browser/electron_web_socket.h"
 #include "components/domicile/browser/waiting_bytes.h"
 #include "components/domicile/browser/web_view_guest.h"
 #include "components/domicile/browser/web_view_partition.h"
@@ -40,6 +44,7 @@
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/storage_partition_config.h"
 #include "content/public/browser/web_contents.h"
+#include "content/public/common/referrer.h"
 #include "mojo/public/cpp/bindings/receiver.h"
 #include "mojo/public/cpp/bindings/remote.h"
 #include "mojo/public/cpp/system/data_pipe.h"
@@ -60,9 +65,12 @@
 #include "services/network/public/cpp/url_loader_completion_status.h"
 #include "services/network/public/cpp/url_loader_factory_builder.h"
 #include "services/network/public/mojom/data_pipe_getter.mojom.h"
+#include "services/network/public/mojom/network_context.mojom.h"
+#include "services/network/public/mojom/referrer_policy.mojom.h"
 #include "services/network/public/mojom/url_loader.mojom.h"
 #include "services/network/public/mojom/url_loader_factory.mojom.h"
 #include "services/network/public/mojom/url_response_head.mojom.h"
+#include "services/network/public/mojom/websocket.mojom.h"
 #include "third_party/blink/public/common/web_preferences/web_preferences.h"
 #include "url/url_constants.h"
 
@@ -524,12 +532,90 @@ void ElectronURLLoader::Complete(int error) {
 // The session whose app answers a load, as it starts.
 using SessionNow = base::RepeatingCallback<base::WeakPtr<ElectronSession>()>;
 
+base::WeakPtr<ElectronSession> SessionOf(content::WebContents* contents) {
+  if (contents == nullptr) {
+    return nullptr;
+  }
+  return ElectronPage::SessionOf(*contents);
+}
+
+// Whether any document in `frame`'s page loads files: an app's page without
+// webSecurity, as in Electron.
+bool LoadsFilesAnywhere(content::RenderFrameHost& frame) {
+  content::WebContents* contents =
+      content::WebContents::FromRenderFrameHost(&frame);
+  return contents != nullptr &&
+         ElectronPage::FromWebContents(contents) != nullptr &&
+         !contents->GetOrCreateWebPreferences().web_security_enabled;
+}
+
+// The session of a page in renderer process `process_id`, or nothing.
+base::WeakPtr<ElectronSession> SessionInProcess(std::optional<int> process_id) {
+  content::RenderProcessHost* process =
+      process_id ? content::RenderProcessHost::FromID(*process_id) : nullptr;
+  base::WeakPtr<ElectronSession> session;
+  if (process != nullptr) {
+    process->ForEachRenderFrameHost([&](content::RenderFrameHost* frame) {
+      if (!session) {
+        session = SessionOf(content::WebContents::FromRenderFrameHost(frame));
+      }
+    });
+  }
+  return session;
+}
+
 // `session`, a page's, which lasts as long as its page's app.
 SessionNow Always(base::WeakPtr<ElectronSession> session) {
   return base::BindRepeating(
       [](const base::WeakPtr<ElectronSession>& session) { return session; },
       std::move(session));
 }
+
+// The session of a worker's load: that of a page in its renderer process, where
+// a page's own workers run, or else the first of the partition's running apps
+// that `listens`. Two runs of an app share a partition, but not a page's
+// process.
+base::WeakPtr<ElectronSession> SessionOfWorker(
+    std::optional<int> process_id,
+    const WebViewPartition& partition,
+    bool (ElectronSession::*listens)() const) {
+  base::WeakPtr<ElectronSession> session = SessionInProcess(process_id);
+  return session ? session : ElectronSessionIn(partition, listens);
+}
+
+// The same for a load of `scheme`: else the first that handles it.
+base::WeakPtr<ElectronSession> SchemeSessionOfWorker(
+    std::optional<int> process_id,
+    const WebViewPartition& partition,
+    const std::string& scheme) {
+  base::WeakPtr<ElectronSession> session = SessionInProcess(process_id);
+  return session ? session : ElectronSessionHandling(partition, scheme);
+}
+
+// Whether a page in renderer process `process_id` loads files from any
+// document, as one without webSecurity does.
+bool LoadsFilesInProcess(int process_id) {
+  content::RenderProcessHost* process =
+      content::RenderProcessHost::FromID(process_id);
+  bool loads = false;
+  if (process != nullptr) {
+    process->ForEachRenderFrameHost([&](content::RenderFrameHost* frame) {
+      loads = loads || LoadsFilesAnywhere(*frame);
+    });
+  }
+  return loads;
+}
+
+// What a loader does with a file: request. Only a document that may read files
+// has a loader for them, so the others don't answer in its place.
+enum class Files {
+  // The app answers, as for any scheme it handles.
+  kServed,
+  // ERR_UNKNOWN_URL_SCHEME.
+  kRefused,
+  // The loader it stands in front of answers.
+  kPassedOn,
+};
 
 // The loaders of one session's pages and workers: the app's for the schemes the
 // session handles, and the network's, when it fronts the network, for the rest.
@@ -540,17 +626,27 @@ class ElectronURLLoaderFactory final
       mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver,
       SessionNow session_now,
       mojo::PendingRemote<network::mojom::URLLoaderFactory> network,
+      mojo::PendingReceiver<network::mojom::TrustedURLLoaderHeaderClient>
+          headers,
       std::optional<std::string> window,
       ElectronFrame frame,
       bool main_frame,
+      Files files,
+      bool ends_with_its_app,
       base::SelfDeletingPassKey key)
       : network::SelfDeletingURLLoaderFactory(std::move(receiver), key),
         session_now_(std::move(session_now)),
         window_(std::move(window)),
         frame_(frame),
-        main_frame_(main_frame) {
+        main_frame_(main_frame),
+        files_(files),
+        ends_with_its_app_(ends_with_its_app) {
     if (network) {
       network_.Bind(std::move(network));
+    }
+    if (headers) {
+      headers_ = base::MakeRefCounted<ElectronRequestHeaders>(
+          std::move(headers), session_now_, window_, frame_, main_frame_);
     }
   }
 
@@ -565,17 +661,29 @@ class ElectronURLLoaderFactory final
       override {
     // Looked up per request: an app handles schemes while it runs.
     const base::WeakPtr<ElectronSession> session = session_now_.Run();
-    if (session && session->Handles(request.url.scheme())) {
+    const bool handles = session && session->Handles(request.url.scheme());
+    const bool passed_on =
+        handles && request.url.SchemeIsFile() && files_ == Files::kPassedOn;
+    if (request.url.SchemeIsFile() && files_ == Files::kRefused) {
+      mojo::Remote<network::mojom::URLLoaderClient>(std::move(client))
+          ->OnComplete(
+              network::URLLoaderCompletionStatus(net::ERR_UNKNOWN_URL_SCHEME));
+    } else if (handles && !passed_on) {
       ElectronURLLoader::Start(session, request, std::move(loader),
                                std::move(client));
-    } else if (network_ && session && session->ListensForWebRequests()) {
+    } else if (network_ && session && !passed_on &&
+               session->ListensForWebRequests()) {
       mojo::PendingRemote<network::mojom::URLLoaderFactory> network;
       network_->Clone(network.InitWithNewPipeAndPassReceiver());
-      StartElectronWebRequest(session, window_, frame_, main_frame_,
-                              std::move(network), request_id, options, request,
-                              std::move(loader), std::move(client),
-                              traffic_annotation);
-    } else if (network_) {
+      StartElectronWebRequest(session, window_, frame_, main_frame_, request,
+                              {.network = std::move(network),
+                               .headers = headers_,
+                               .request_id = request_id,
+                               .options = options,
+                               .loader = std::move(loader),
+                               .client = std::move(client),
+                               .traffic_annotation = traffic_annotation});
+    } else if (network_ && (session || !ends_with_its_app_)) {
       network_->CreateLoaderAndStart(std::move(loader), request_id, options,
                                      request, std::move(client),
                                      traffic_annotation);
@@ -593,49 +701,98 @@ class ElectronURLLoaderFactory final
 
   const SessionNow session_now_;
   mojo::Remote<network::mojom::URLLoaderFactory> network_;
+  // What `network_` asks about the headers of the requests webRequest's
+  // listeners hear. None in front of a download's loader.
+  scoped_refptr<ElectronRequestHeaders> headers_;
   // The desk window whose page loads through this, and its frame that does,
   // for webRequest's listeners: only what fronts the network has them.
   const std::optional<std::string> window_;
   const ElectronFrame frame_;
   const bool main_frame_;
+  const Files files_;
+  // Whether nothing loads once the app went, a page's case: its listeners may
+  // have stopped a request. A worker may start before its app.
+  const bool ends_with_its_app_;
 };
 
+// The loader of `scheme`.
 mojo::PendingRemote<network::mojom::URLLoaderFactory> MakeFactory(
+    const std::string& scheme,
     SessionNow session_now) {
   mojo::PendingRemote<network::mojom::URLLoaderFactory> remote;
   base::MakeSelfDeleting<ElectronURLLoaderFactory>(
       remote.InitWithNewPipeAndPassReceiver(), std::move(session_now),
-      mojo::PendingRemote<network::mojom::URLLoaderFactory>(), std::nullopt,
-      ElectronFrame(), /*main_frame=*/false);
+      mojo::PendingRemote<network::mojom::URLLoaderFactory>(),
+      mojo::PendingReceiver<network::mojom::TrustedURLLoaderHeaderClient>(),
+      std::nullopt, ElectronFrame(), /*main_frame=*/false,
+      scheme == url::kFileScheme ? Files::kServed : Files::kRefused,
+      /*ends_with_its_app=*/true);
   return remote;
 }
 
-base::WeakPtr<ElectronSession> SessionOf(content::WebContents* contents) {
-  if (contents == nullptr) {
-    return nullptr;
-  }
-  return ElectronPage::SessionOf(*contents);
+// `frame`, as webRequest's listeners hear of it.
+ElectronFrame FrameOf(content::RenderFrameHost& frame) {
+  return {.process = frame.GetProcess()->GetDeprecatedID(),
+          .routing = frame.GetRoutingID()};
 }
 
-// The Electron partition whose storage `storage` is, if it is one's:
-// electron-host names an app's own "electron-" and the app, and its sessions'
-// are inside it.
-std::optional<WebViewPartition> ElectronPartitionOf(
-    content::StoragePartition& storage) {
-  const content::StoragePartitionConfig& config = storage.GetConfig();
-  WebViewPartition partition{.name = config.partition_name(),
-                             .persist = !config.in_memory()};
-  // Apps' storage is the shell's profile's: another profile may have a
-  // partition of the same name.
-  if (config.partition_domain() != kWebViewPartitionDomain ||
-      !partition.name.starts_with("electron-") ||
-      StorageOf(partition) != &storage) {
-    return std::nullopt;
+// A frame just made for a navigation is a main frame too, before it has the
+// page.
+bool IsMainFrame(content::RenderFrameHost& frame) {
+  return frame.GetParentOrOuterDocument() == nullptr;
+}
+
+// The receiver for a new `*header_client`, when there may be one.
+mojo::PendingReceiver<network::mojom::TrustedURLLoaderHeaderClient> HeadersFor(
+    mojo::PendingRemote<network::mojom::TrustedURLLoaderHeaderClient>*
+        header_client) {
+  return header_client ? header_client->InitWithNewPipeAndPassReceiver()
+                       : mojo::PendingReceiver<
+                             network::mojom::TrustedURLLoaderHeaderClient>();
+}
+
+network::mojom::ReferrerPolicy ReferrerPolicyOf(
+    electron_wire::ReferrerPolicy policy) {
+  switch (policy) {
+    case electron_wire::ReferrerPolicy::kDefault:
+      return network::mojom::ReferrerPolicy::kDefault;
+    case electron_wire::ReferrerPolicy::kUnsafeUrl:
+      return network::mojom::ReferrerPolicy::kAlways;
+    case electron_wire::ReferrerPolicy::kNoReferrerWhenDowngrade:
+      return network::mojom::ReferrerPolicy::kNoReferrerWhenDowngrade;
+    case electron_wire::ReferrerPolicy::kNoReferrer:
+      return network::mojom::ReferrerPolicy::kNever;
+    case electron_wire::ReferrerPolicy::kOrigin:
+      return network::mojom::ReferrerPolicy::kOrigin;
+    case electron_wire::ReferrerPolicy::kStrictOriginWhenCrossOrigin:
+      return network::mojom::ReferrerPolicy::kStrictOriginWhenCrossOrigin;
+    case electron_wire::ReferrerPolicy::kSameOrigin:
+      return network::mojom::ReferrerPolicy::kSameOrigin;
+    case electron_wire::ReferrerPolicy::kStrictOrigin:
+      return network::mojom::ReferrerPolicy::kStrictOrigin;
   }
-  return partition;
+  NOTREACHED();
 }
 
 }  // namespace
+
+GuestLoadOptions ElectronGuestLoad(const ElectronLoadOptions& load) {
+  // Content splits these at "\n", which no header here holds.
+  std::string extra_headers;
+  for (const auto& [name, value] : load.headers) {
+    base::StrAppend(&extra_headers, {name, ": ", value, "\n"});
+  }
+  scoped_refptr<network::ResourceRequestBody> post_data;
+  if (load.post_data.has_value()) {
+    post_data = network::ResourceRequestBody::CreateFromCopyOfBytes(
+        base::as_byte_span(*load.post_data));
+  }
+  return {.referrer = content::Referrer(load.referrer.GetAsReferrer(),
+                                        ReferrerPolicyOf(load.referrer_policy)),
+          .extra_headers = std::move(extra_headers),
+          .post_data = std::move(post_data),
+          .base_url_for_data_url = load.base_url_for_data_url};
+}
 
 mojo::PendingRemote<network::mojom::URLLoaderFactory>
 ElectronNavigationLoaderFactory(const std::string& scheme,
@@ -645,8 +802,62 @@ ElectronNavigationLoaderFactory(const std::string& scheme,
   if (!session || !session->Handles(scheme)) {
     return {};
   }
-  return MakeFactory(Always(std::move(session)));
+  return MakeFactory(scheme, Always(std::move(session)));
 }
+
+namespace {
+
+// AddElectronWorkerLoaderFactories, for a worker in renderer process
+// `process_id`, if its loads name one.
+void AddWorkerLoaderFactories(
+    std::optional<int> process_id,
+    content::StoragePartition& storage,
+    content::ContentBrowserClient::NonNetworkURLLoaderFactoryMap* factories) {
+  const std::optional<WebViewPartition> partition =
+      ElectronPartitionOf(storage);
+  if (!partition) {
+    return;
+  }
+  // Content gives a file: loader only to a file: document's worker, and its
+  // own reads any file, so it goes whether or not the app has one.
+  const bool reads_files = factories->erase(url::kFileScheme) > 0;
+  for (const std::string& scheme :
+       ElectronLocalSchemesIn(*partition, reads_files)) {
+    // Found again for each request: a service worker may start before its app
+    // or outlive it.
+    (*factories)[scheme] = MakeFactory(
+        scheme, base::BindRepeating(&SchemeSessionOfWorker, process_id,
+                                    *partition, scheme));
+  }
+}
+
+// ProxyElectronWorkerLoads, as above.
+void ProxyWorkerLoads(
+    std::optional<int> process_id,
+    content::StoragePartition& storage,
+    network::URLLoaderFactoryBuilder& builder,
+    mojo::PendingRemote<network::mojom::TrustedURLLoaderHeaderClient>*
+        header_client) {
+  const std::optional<WebViewPartition> partition =
+      ElectronPartitionOf(storage);
+  if (!partition) {
+    return;
+  }
+  // Found again for each request: a service worker may start before its app or
+  // outlive it, and serve the next run's pages.
+  auto [receiver, network] = builder.Append();
+  base::MakeSelfDeleting<ElectronURLLoaderFactory>(
+      std::move(receiver),
+      base::BindRepeating(&SessionOfWorker, process_id, *partition,
+                          &ElectronSession::ListensForWebRequests),
+      std::move(network), HeadersFor(header_client),
+      /*window=*/std::nullopt, ElectronFrame(), /*main_frame=*/false,
+      process_id && LoadsFilesInProcess(*process_id) ? Files::kServed
+                                                     : Files::kRefused,
+      /*ends_with_its_app=*/false);
+}
+
+}  // namespace
 
 void AddElectronSubresourceLoaderFactories(
     int render_process_id,
@@ -659,8 +870,8 @@ void AddElectronSubresourceLoaderFactories(
     content::RenderProcessHost* process =
         content::RenderProcessHost::FromID(render_process_id);
     if (process != nullptr) {
-      AddElectronWorkerLoaderFactories(*process->GetStoragePartition(),
-                                       factories);
+      AddWorkerLoaderFactories(render_process_id,
+                               *process->GetStoragePartition(), factories);
     }
     return;
   }
@@ -673,63 +884,97 @@ void AddElectronSubresourceLoaderFactories(
   // Content gives a file: loader only to a document of file: origin. Without
   // webSecurity any document loads files, as in Electron.
   const bool reads_files =
-      factories->contains(url::kFileScheme) ||
-      !contents->GetOrCreateWebPreferences().web_security_enabled;
+      factories->contains(url::kFileScheme) || LoadsFilesAnywhere(*frame);
   for (const std::string& scheme : session->LocalSchemes(reads_files)) {
     // Replaces content's file: loader, which reads any file.
-    (*factories)[scheme] = MakeFactory(Always(session));
+    (*factories)[scheme] = MakeFactory(scheme, Always(session));
   }
 }
 
 void AddElectronWorkerLoaderFactories(
     content::StoragePartition& storage,
     content::ContentBrowserClient::NonNetworkURLLoaderFactoryMap* factories) {
-  const std::optional<WebViewPartition> partition =
-      ElectronPartitionOf(storage);
-  if (!partition) {
-    return;
-  }
-  // Content gives a file: loader only to a file: document's worker, and its
-  // own reads any file, so it goes whether or not the app has one.
-  const bool reads_files = factories->erase(url::kFileScheme) > 0;
-  // Found again for each request: a service worker may start before its app or
-  // outlive it.
-  const SessionNow session_now =
-      base::BindRepeating(&ElectronSessionIn, *partition);
-  const base::WeakPtr<ElectronSession> session = session_now.Run();
-  if (!session) {
-    return;
-  }
-  for (const std::string& scheme : session->LocalSchemes(reads_files)) {
-    (*factories)[scheme] = MakeFactory(session_now);
-  }
+  AddWorkerLoaderFactories(std::nullopt, storage, factories);
 }
 
-void ProxyElectronNetworkLoads(content::RenderFrameHost* frame,
-                               network::URLLoaderFactoryBuilder& builder) {
-  // A worker's loads have no frame. An Electron page's workers load from
-  // the network for now: see "Requests" in ELECTRON-APPS.md.
+void ProxyElectronNetworkLoads(
+    content::RenderFrameHost* frame,
+    int render_process_id,
+    bool is_for_network_service,
+    network::URLLoaderFactoryBuilder& builder,
+    mojo::PendingRemote<network::mojom::TrustedURLLoaderHeaderClient>*
+        header_client) {
   if (frame == nullptr) {
+    // A worker's. A service worker's script, fetched before its process
+    // starts, comes through ProxyElectronWorkerLoads instead.
+    content::RenderProcessHost* process =
+        content::RenderProcessHost::FromID(render_process_id);
+    if (process != nullptr) {
+      ProxyWorkerLoads(render_process_id, *process->GetStoragePartition(),
+                       builder, header_client);
+    }
     return;
   }
-  base::WeakPtr<ElectronSession> session =
-      SessionOf(content::WebContents::FromRenderFrameHost(frame));
-  if (!session) {
+  content::WebContents* contents =
+      content::WebContents::FromRenderFrameHost(frame);
+  if (contents == nullptr ||
+      ElectronPage::FromWebContents(contents) == nullptr) {
     return;
   }
   // Every load of the page, whether or not the app handles http or https
-  // or listens for its requests yet: it may start to.
-  const WebViewGuest* guest = WebViewGuest::FromWebContents(
-      content::WebContents::FromRenderFrameHost(frame));
+  // or listens for its requests yet: it may start to. Also when the app has
+  // gone, which ends them.
+  base::WeakPtr<ElectronSession> session = SessionOf(contents);
+  const WebViewGuest* guest = WebViewGuest::FromWebContents(contents);
+  Files files = Files::kPassedOn;
+  if (is_for_network_service) {
+    // A page that loads files anywhere starts its file: workers through this.
+    files = LoadsFilesAnywhere(*frame) ? Files::kServed : Files::kRefused;
+  }
   auto [receiver, network] = builder.Append();
   base::MakeSelfDeleting<ElectronURLLoaderFactory>(
       std::move(receiver), Always(std::move(session)), std::move(network),
-      guest ? std::optional(guest->window_id()) : std::nullopt,
-      ElectronFrame{.process = frame->GetProcess()->GetDeprecatedID(),
-                    .routing = frame->GetRoutingID()},
-      // A frame just made for a navigation is a main frame too, before it has
-      // the page.
-      frame->GetParentOrOuterDocument() == nullptr);
+      HeadersFor(header_client),
+      guest ? std::optional(guest->window_id()) : std::nullopt, FrameOf(*frame),
+      IsMainFrame(*frame), files, /*ends_with_its_app=*/true);
+}
+
+void ProxyElectronWorkerLoads(
+    content::StoragePartition& storage,
+    network::URLLoaderFactoryBuilder& builder,
+    mojo::PendingRemote<network::mojom::TrustedURLLoaderHeaderClient>*
+        header_client) {
+  ProxyWorkerLoads(std::nullopt, storage, builder, header_client);
+}
+
+bool ListensForElectronWebSockets(content::RenderFrameHost* frame) {
+  content::WebContents* contents =
+      content::WebContents::FromRenderFrameHost(frame);
+  if (contents == nullptr ||
+      ElectronPage::FromWebContents(contents) == nullptr) {
+    return false;
+  }
+  // Once its app went, the page's fail there.
+  const base::WeakPtr<ElectronSession> session = SessionOf(contents);
+  return !session || session->ListensForWebRequests();
+}
+
+void OpenElectronWebSocket(
+    content::RenderFrameHost& frame,
+    content::ContentBrowserClient::WebSocketFactory factory,
+    const GURL& url,
+    const std::optional<std::string>& user_agent,
+    mojo::PendingRemote<network::mojom::WebSocketHandshakeClient> page,
+    mojo::PendingRemote<network::mojom::TrustedHeaderClient>) {
+  // Chrome's own header client gives way: the network asks one, and the app's
+  // listeners are to hear it.
+  content::WebContents* contents =
+      content::WebContents::FromRenderFrameHost(&frame);
+  const WebViewGuest* guest = WebViewGuest::FromWebContents(contents);
+  StartElectronWebSocket(
+      SessionOf(contents),
+      guest ? std::optional(guest->window_id()) : std::nullopt, FrameOf(frame),
+      IsMainFrame(frame), std::move(factory), url, user_agent, std::move(page));
 }
 
 bool MayElectronPageLoad(content::WebContents* guest, const GURL& url) {

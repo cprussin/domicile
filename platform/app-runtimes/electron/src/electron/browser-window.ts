@@ -11,6 +11,7 @@ import { format, pathToFileURL } from "node:url";
 import type {
   EditCommand,
   Engine,
+  EngineEvent,
   EngineRequest,
   OpenKeys,
   PageNode,
@@ -27,13 +28,16 @@ import { appOwned } from "./app-owned.ts";
 import type { ContextMenuAsked } from "./context-menu.ts";
 import { contextMenuParams } from "./context-menu.ts";
 import { Debugger } from "./debugger.ts";
-import { createFrames, SubFrame } from "./frames.ts";
+import { createFrames, leavingFrame, SubFrame } from "./frames.ts";
 import type { createIpcMain } from "./ipc-main.ts";
 import { IpcMain } from "./ipc-main.ts";
+import type { LoadURLOptions } from "./load-options.ts";
+import { loadOptionsFor } from "./load-options.ts";
 import type { MenuEntry } from "./menu.ts";
 import type { MessagePortMain } from "./message-port-main.ts";
 import { createPagePorts } from "./message-port-main.ts";
 import type { NativeImage } from "./native-image.ts";
+import type { LoadError } from "./navigation.ts";
 import {
   ABORTED,
   ASKS_BEFORE_NAVIGATING,
@@ -51,12 +55,8 @@ import { isPageEvent, PageEvents } from "./page-events.ts";
 import { createPageSaves } from "./page-saves.ts";
 import { portMessageFromWire } from "./port-message-from-wire.ts";
 import type { createRendererModules } from "./renderer-modules.ts";
-import type { createSessions, Session } from "./session.ts";
-import {
-  followNetworkEmulation,
-  framePreloadsOf,
-  sessionPartition,
-} from "./session.ts";
+import type { createSessions, DownloadUrlOptions, Session } from "./session.ts";
+import { framePreloadsOf, joinSession, sessionPartition } from "./session.ts";
 import { createWebviews, WEBVIEW_PRELOAD, WEBVIEW_TAG } from "./webviews.ts";
 import { allFromWire, allToWire, fromWire, toWire } from "./wire-values.ts";
 
@@ -76,8 +76,15 @@ export type WebPreferences = {
   readonly additionalArguments?: readonly string[] | undefined;
   /** False for a page that isn't held to the same-origin policy. */
   readonly webSecurity?: boolean | undefined;
+  /** False for a page whose own scripts don't run. */
+  readonly javascript?: boolean | undefined;
   /** Whether the webContents hears preferred-size-changed. */
   readonly enablePreferredSizeMode?: boolean | undefined;
+  /** Blink's names for the features to turn on, each after a comma. */
+  readonly enableBlinkFeatures?: string | undefined;
+  readonly disableBlinkFeatures?: string | undefined;
+  /** Whether a sandboxed page's preload runs in the page's frames too. */
+  readonly nodeIntegrationInSubFrames?: boolean | undefined;
   /** Drawn to the app's `paint` listeners instead of the desk. */
   readonly offscreen?: boolean | undefined;
   readonly webviewTag?: boolean | undefined;
@@ -87,12 +94,43 @@ export type WebPreferences = {
 type PageRequest =
   Extract<
     EngineRequest,
-    { type: "edit" | "replace" | "find_in_page" | "stop_find_in_page" }
+    {
+      type:
+        | "download_url"
+        | "edit"
+        | "replace"
+        | "find_in_page"
+        | "stop_find_in_page";
+    }
   > extends infer Request
     ? Request extends unknown
       ? Omit<Request, "window">
       : never
     : never;
+
+/**
+ * The schemes the engine downloads nothing by, as electron_schemes.cc's
+ * kReserved has them, but data: and blob:.
+ */
+const NEVER_DOWNLOADED = new Set([
+  "about:",
+  "chrome:",
+  "chrome-error:",
+  "chrome-extension:",
+  "chrome-native:",
+  "chrome-search:",
+  "chrome-untrusted:",
+  "devtools:",
+  "domicile:",
+  "filesystem:",
+  "googlechrome:",
+  "intent:",
+  "isolated-app:",
+  "javascript:",
+  "view-source:",
+  "ws:",
+  "wss:",
+]);
 
 /** webContents.setZoomMode's modes. */
 const ZOOM_MODES = ["default", "isolated", "manual", "disabled"] as const;
@@ -212,7 +250,11 @@ const inheritedPreferences = (opener: WebPreferences): WebPreferences => ({
   partition: opener.partition,
   session: opener.session,
   ...(opener.contextIsolation === true && { contextIsolation: true }),
+  ...(opener.javascript === false && { javascript: false }),
   ...(opener.nodeIntegration === false && { nodeIntegration: false }),
+  ...(opener.nodeIntegrationInSubFrames === false && {
+    nodeIntegrationInSubFrames: false,
+  }),
   ...(opener.sandbox === true && { sandbox: true }),
   ...(opener.webviewTag === false && { webviewTag: false }),
 });
@@ -316,18 +358,6 @@ type LoadFileOptions = {
   readonly search?: string;
 };
 
-/** What the engine doesn't take with a load: each is said to be left out. */
-const UNSENT_LOAD_OPTIONS = [
-  "baseURLForDataURL",
-  "extraHeaders",
-  "httpReferrer",
-  "postData",
-] as const;
-
-type LoadURLOptions = {
-  readonly [name in (typeof UNSENT_LOAD_OPTIONS)[number]]?: unknown;
-} & { readonly userAgent?: string };
-
 /** Chromium's longest address (`url::kMaxURLChars`). */
 const MAX_URL_LENGTH = 2 * 1024 * 1024;
 
@@ -339,6 +369,18 @@ const unsupportedPage = (preferences: WebPreferences) =>
     ? "this window asks to be drawn offscreen, which Domicile's engine doesn't do"
     : undefined;
 
+/** The Blink features `names` has, as `open_window` takes them. */
+const featuresOf = <Key extends "blink_features" | "disabled_blink_features">(
+  key: Key,
+  names = "",
+) => {
+  const features = names
+    .split(",")
+    .map((name) => name.trim())
+    .filter((name) => name !== "");
+  return features.length === 0 ? {} : { [key]: features };
+};
+
 /** As Electron decides: nodeIntegration turns the default sandbox off. */
 const isSandboxed = ({ nodeIntegration, sandbox }: WebPreferences) =>
   sandbox ?? nodeIntegration !== true;
@@ -349,6 +391,11 @@ const warnOnce = (key: string, why: string) => {
     // The app's log is where a stated answer is told.
     say(Priority.Warning, `electron-host: ${why}`);
   }
+};
+
+/** Warns that a `loadURL` went without `what`, which it can't carry. */
+const leftOutOfLoad = (what: string) => {
+  warnOnce(`loadURL ${what}`, `loadURL left out its ${what}`);
 };
 
 const NO_BOUNDS: Rectangle = { height: 0, width: 0, x: 0, y: 0 };
@@ -457,7 +504,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
 
   /**
    * Electron's `WebFrameMain` for a page's main frame. The engine runs the
-   * app's scripts and IPC only in the main frame, so it has no others.
+   * app's scripts only in the main frame, so it has no others.
    */
   class WebFrameMain extends EventEmitter {
     /** The engine's ids for the frame, once a navigation event names them. */
@@ -478,7 +525,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       return this.page.webContents.ipc;
     }
     get url() {
-      return this.page.url;
+      return this.page.shownUrl;
     }
     get origin() {
       return this.page.origin;
@@ -610,7 +657,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         contents: this,
         eventObject,
         isOpen: () => owner.isOpen(),
-        preloadPath: () => owner.preferences.preload,
+        preloadPath: () => owner.runsWith.preload,
         send: (action) => toEngine({ ...action, window: owner.id }),
         sessionUserAgent: () => owner.session.getUserAgent(),
         window: () => (owner instanceof BrowserWindow ? owner : undefined),
@@ -700,9 +747,8 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
 
     /**
      * `webContents.send` to frame `frameId`, alone or with its renderer's id.
-     * The preload, and so `ipcRenderer`, runs only in the main frame, as in
-     * Electron without `nodeIntegrationInSubFrames`: another frame has
-     * nothing to hear it.
+     * Without `nodeIntegrationInSubFrames` the preload, and so `ipcRenderer`,
+     * runs only in the main frame: another frame has nothing to hear it.
      */
     readonly sendToFrame = (
       frameId: number | readonly [number, number],
@@ -711,6 +757,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     ) => {
       const [processId, routingId] =
         typeof frameId === "number" ? [this.getProcessId(), frameId] : frameId;
+      const frame = this.frames.known(processId, routingId);
       // Before the engine tells of the page's frame, it has none to send to.
       if (
         this.#state !== undefined &&
@@ -718,6 +765,8 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         routingId === this.#state.routing_id
       ) {
         this.send(channel, ...args);
+      } else if (this.owner.preloadsInFrames && frame !== undefined) {
+        frame.send(channel, ...args);
       } else {
         warnOnce(
           "sendToFrame",
@@ -750,7 +799,10 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     #frames: ReturnType<typeof createFrames<WebFrameMain>> | undefined;
     /** The page's frames the engine has named. */
     get frames() {
-      this.#frames ??= createFrames(this.mainFrame);
+      this.#frames ??= createFrames(
+        this.mainFrame,
+        this.owner.preloadsInFrames ? this.#sendTo : undefined,
+      );
       return this.#frames;
     }
 
@@ -813,11 +865,15 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         return "webview";
       }
     };
-    /** A view's page asks for the keyboard as a window's does. */
+    /**
+     * A view's page asks for the keyboard as a window's does. A <webview>'s
+     * has it only while its element does, in the window that has it.
+     */
     readonly focus = () => {
       if (this.owner instanceof BaseWindow) {
         this.owner.focus();
       } else if (this.owner.isOpen()) {
+        webviews.focus(this);
         askForKeyboard(this.owner.id);
       }
     };
@@ -1005,6 +1061,22 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         type: "stop_find_in_page",
       });
     };
+    /** Downloads `url` as the page would: `will-download` hears of it. */
+    readonly downloadURL = (url: string, options?: DownloadUrlOptions) => {
+      const { href, protocol } = new URL(url);
+      if (NEVER_DOWNLOADED.has(protocol)) {
+        throw new Error(`webContents.downloadURL can't download ${href}`);
+      } else if (this.owner.isOpen()) {
+        this.#toPage({
+          // Headers throws for one no request can carry.
+          headers: [...new Headers(options?.headers)],
+          type: "download_url",
+          url: href,
+        });
+      } else {
+        throw new Error("webContents.downloadURL needs a page that is open");
+      }
+    };
     /** Takes a search's last answer from the engine. */
     readonly found = ({
       active_match_ordinal,
@@ -1171,7 +1243,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     /** Sends Electron's input event `event` to the page, as though the user did. */
     readonly sendInputEvent = (event: unknown) =>
       this.pageEvents.sendInputEvent(event);
-    readonly getURL = () => this.owner.url;
+    readonly getURL = () => this.owner.shownUrl;
     readonly isDestroyed = () => this.owner.isDestroyed();
     readonly loadFile = (path: string, options?: LoadFileOptions) =>
       this.owner.loadFile(path, options);
@@ -1188,17 +1260,26 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
      * can't carry doesn't arrive.
      */
     readonly send = (channel: string, ...args: unknown[]) => {
+      this.#sendTo(undefined, channel, args);
+    };
+
+    /** Sends to `frame`'s `ipcRenderer`, or to the main frame's for none. */
+    readonly #sendTo = (
+      frame: WireFrame | undefined,
+      channel: string,
+      args: readonly unknown[],
+    ) => {
       this.owner.assertAlive();
       // Before its page opens there's no page to hear it, as in Electron.
-      if (!this.owner.isOpen()) {
-        return;
+      if (this.owner.isOpen()) {
+        toEngine({
+          args: allToWire(args),
+          channel,
+          ...(frame === undefined ? {} : { frame }),
+          type: "ipc_send",
+          window: this.owner.id,
+        });
       }
-      toEngine({
-        args: allToWire(args),
-        channel,
-        type: "ipc_send",
-        window: this.owner.id,
-      });
     };
 
     /**
@@ -1240,6 +1321,11 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     abstract readonly isShowing: () => boolean;
     readonly webContents = new WebContents(this);
     url = "";
+    /**
+     * Its document's address, as the engine committed it. An app checks a
+     * message's sender by it, so a load still to come changes only `url`.
+     */
+    shownUrl = "";
     /**
      * Its document's origin, as the engine committed it. `null`, an opaque
      * origin's, until a document commits.
@@ -1285,9 +1371,14 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     /** Node.js in its page, for a window that isn't sandboxed. */
     readonly #node: PageNode | undefined;
     readonly #view: boolean;
-    /** Its webPreferences, which the windows its page opens start from. */
-    readonly preferences: WebPreferences;
-    /** Its webPreferences with the defaults its page runs with filled in. */
+    /** Whether its preload runs in its page's frames too. */
+    readonly preloadsInFrames: boolean;
+    /** The pages of the <webview>s in its page. */
+    readonly webviews = new Set<Page>();
+    /**
+     * Its webPreferences with the defaults its page runs with filled in, which
+     * the windows its page opens start from.
+     */
     readonly runsWith: WebPreferences;
     /**
      * Whether its page is one of the app's webContents: not a BaseWindow's
@@ -1306,7 +1397,6 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     ) {
       super();
       this.embedder = embedder;
-      this.preferences = preferences;
       this.listed = listed;
       const sandboxed = isSandboxed(preferences);
       const isolated = preferences.contextIsolation !== false;
@@ -1352,6 +1442,14 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
             integration: preferences.nodeIntegration === true,
             ...(nodePreloads.length > 0 && { preloads: nodePreloads }),
           };
+      this.preloadsInFrames =
+        sandboxed && preferences.nodeIntegrationInSubFrames === true;
+      if (!sandboxed && preferences.nodeIntegrationInSubFrames === true) {
+        warnOnce(
+          "nodeIntegrationInSubFrames",
+          `${app.getName()} asked for its preload in the frames of a page that isn't sandboxed, where it runs in the main frame alone`,
+        );
+      }
       this.session = session;
       this.#title = title;
       this.#view = view;
@@ -1359,11 +1457,10 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         this.webContents.pageEvents.enablePreferredSizeMode();
       }
       pages.set(this.id, this);
-      this.#stopEmulating = followNetworkEmulation(session, this);
+      this.#leaveSession = joinSession(session, this);
     }
 
-    /** Stops following its session's network emulation. */
-    readonly #stopEmulating: () => void;
+    readonly #leaveSession: () => void;
 
     /** Electron's web-contents-created, which each subclass's constructor ends with. */
     protected created() {
@@ -1451,24 +1548,42 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
 
     /** Shows `url`. Resolves once the page loads, as Electron's does. */
     readonly loadURL = (url: string, options: LoadURLOptions = {}) => {
-      const loaded = this.#load(url);
-      if (options.userAgent !== undefined) {
-        this.webContents.setUserAgent(options.userAgent);
-      }
-      for (const name of UNSENT_LOAD_OPTIONS) {
-        if (options[name] !== undefined) {
-          warnOnce(
-            `loadURL ${name}`,
-            `the engine loads pages without loadURL's ${name}`,
-          );
-        }
-      }
-      if (this.opened) {
-        toEngine({ type: "load_url", url, window: this.id });
-      } else {
-        this.#open({ type: "open_window", url, ...this.#openKeys() });
-      }
-      return loaded;
+      this.assertAlive();
+      return loadOptionsFor(url, options, leftOutOfLoad).match({
+        Err: this.#neverLoaded,
+        Ok: (carried) => {
+          const loaded = this.#load(url);
+          if (options.userAgent !== undefined) {
+            this.webContents.setUserAgent(options.userAgent);
+          }
+          if (this.opened) {
+            toEngine({ type: "load_url", url, window: this.id, ...carried });
+          } else {
+            this.#open({
+              type: "open_window",
+              url,
+              ...carried,
+              ...this.#openKeys(),
+            });
+          }
+          return loaded;
+        },
+      });
+    };
+
+    /** Fails a load the engine never heard of, as one it said failed. */
+    readonly #neverLoaded = (why: LoadError) => {
+      this.webContents.emit(
+        "did-fail-load",
+        eventObject(),
+        why.errno,
+        why.code,
+        why.url,
+        true,
+        -1,
+        -1,
+      );
+      return Promise.reject<void>(why);
     };
 
     /**
@@ -1519,6 +1634,16 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
           ? { context_isolation: false }
           : {}),
         ...(this.#webSecurity ? {} : { web_security: false }),
+        ...(this.runsWith.javascript === false ? { javascript: false } : {}),
+        ...(this.preloadsInFrames ? { preload_in_frames: true } : {}),
+        ...featuresOf("blink_features", this.runsWith.enableBlinkFeatures),
+        ...featuresOf(
+          "disabled_blink_features",
+          this.runsWith.disableBlinkFeatures,
+        ),
+        ...(this.embedder === undefined
+          ? {}
+          : { embedder: this.embedder.owner.id }),
         ...(session === "" ? {} : { session }),
         ...(this.#view ? { view: true } : {}),
         ...this.webContents.pageEvents.openKeys(),
@@ -1542,6 +1667,8 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         );
       }
       this.url = url;
+      // It may have committed before the app answered, which nothing says.
+      this.shownUrl = url;
       this.#loading = true;
       this.opened = true;
       if (opener !== null) {
@@ -1596,7 +1723,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       }
       const opener = event.keeps_opener ? this.webContents.mainFrame : null;
       const options = childWindowOptions(
-        this.preferences,
+        this.runsWith,
         event.features,
         answer.overrideBrowserWindowOptions,
       );
@@ -1707,15 +1834,25 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
           break;
         }
         case "ipc_message": {
-          ipc.receive(this.webContents, event.channel, allFromWire(event.args));
+          ipc.receive(
+            this.webContents,
+            event.channel,
+            allFromWire(event.args),
+            this.#senderOf(event),
+          );
           break;
         }
         case "ipc_invoke": {
           const args = allFromWire(event.args);
           this.#answer(
             event.invoke,
-            this.#answerModule(event.channel, args) ??
-              ipc.invoke(this.webContents, event.channel, args),
+            this.#answerModule(event.channel, args, event.frame) ??
+              ipc.invoke(
+                this.webContents,
+                event.channel,
+                args,
+                this.#senderOf(event),
+              ),
           );
           break;
         }
@@ -1723,8 +1860,13 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
           const args = allFromWire(event.args);
           this.#answer(
             event.invoke,
-            this.#answerModule(event.channel, args) ??
-              ipc.sendSync(this.webContents, event.channel, args),
+            this.#answerModule(event.channel, args, event.frame) ??
+              ipc.sendSync(
+                this.webContents,
+                event.channel,
+                args,
+                this.#senderOf(event),
+              ),
           );
           break;
         }
@@ -1734,6 +1876,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
             event.channel,
             fromWire(event.message),
             ports.take(this.id, event.ports),
+            this.#senderOf(event),
           );
           break;
         }
@@ -1747,6 +1890,8 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         }
         case "page_gone": {
           ports.gone(this.id);
+          // The next document may have no preload to say it started.
+          webviews.clear(this.webContents);
           break;
         }
         case "menu_clicked": {
@@ -1780,6 +1925,9 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
             }
             this.#stoppedLoading();
           }
+          if (state.gone !== undefined) {
+            webviews.clear(this.webContents);
+          }
           this.webContents.takeState(state);
           break;
         }
@@ -1807,11 +1955,14 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
               committed: (frame, main, url, origin, sameDocument) => {
                 if (main) {
                   this.url = url;
+                  this.shownUrl = url;
                   this.origin = origin;
                   if (sameDocument) {
                     this.#moved();
                   } else {
-                    this.webContents.frames.clear();
+                    this.webContents.frames.clear(
+                      "frame" in event ? event.frame : undefined,
+                    );
                   }
                 } else if (frame instanceof SubFrame) {
                   frame.committed(url, origin);
@@ -1999,12 +2150,45 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     };
 
     /** The answer to a page's `shell`, `clipboard` or <webview>, if this is its call. */
-    readonly #answerModule = (channel: string, args: unknown[]) =>
-      ipc.modules.answer(
-        { hasNode: this.#node !== undefined },
-        channel,
-        args,
-      ) ?? webviews.answer(this.webContents, this.runsWith, channel, args);
+    readonly #answerModule = (
+      channel: string,
+      args: unknown[],
+      frame: WireFrame | undefined,
+    ) => {
+      const sender = this.#senderOf({ frame }) ?? this.webContents.mainFrame;
+      return (
+        ipc.modules.answer(
+          { hasNode: this.#node !== undefined },
+          channel,
+          args,
+        ) ??
+        webviews.answer(
+          this.webContents,
+          // Only the main frame has <webview>s.
+          frame === undefined
+            ? this.runsWith
+            : { ...this.runsWith, webviewTag: false },
+          channel,
+          args,
+          [sender.processId, sender.routingId],
+        )
+      );
+    };
+
+    /** The frame that sent a message of `frame`'s; none for the main frame. */
+    readonly #senderOf = ({
+      frame,
+      leaving,
+    }: Pick<
+      Extract<EngineEvent, { type: "ipc_message" }>,
+      "frame" | "leaving"
+    >) => {
+      const found = this.webContents.frames.frame(frame, false);
+      return (
+        leavingFrame({ leaving }, this) ??
+        (found instanceof SubFrame ? found : undefined)
+      );
+    };
 
     /** Answers invoke or sendSync `invoke` with `answer`, once it settles. */
     readonly #answer = (
@@ -2060,7 +2244,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         this.destroyed = true;
         webviews.clear(this.webContents);
         pages.delete(this.id);
-        this.#stopEmulating();
+        this.#leaveSession();
         ports.gone(this.id);
         for (const load of this.#loads.splice(0)) {
           load.reject(new Error("the window closed before its page loaded"));
@@ -2254,8 +2438,8 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     to: BaseWindow | undefined,
   ) => {
     if (from !== to) {
-      from?.viewHeld(view, false);
-      to?.viewHeld(view, true);
+      from?.pagesHeld(view.pages(), false);
+      to?.pagesHeld(view.pages(), true);
     }
     for (const window of new Set([from, to])) {
       window?.placeViews();
@@ -2270,13 +2454,8 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
   class ViewPage extends Page {
     readonly view: View;
 
-    constructor(
-      view: View,
-      preferences: WebPreferences,
-      listed: boolean,
-      embedder?: WebContents,
-    ) {
-      super(preferences, "", true, listed, embedder);
+    constructor(view: View, preferences: WebPreferences, listed: boolean) {
+      super(preferences, "", true, listed);
       this.view = view;
       if (listed) {
         this.created();
@@ -2318,14 +2497,9 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
   class WebContentsView extends View {
     readonly #page: ViewPage;
 
-    constructor(options: ViewOptions = {}, embedder?: WebContents) {
+    constructor(options: ViewOptions = {}) {
       super();
-      this.#page = new ViewPage(
-        this,
-        options.webPreferences ?? {},
-        true,
-        embedder,
-      );
+      this.#page = new ViewPage(this, options.webPreferences ?? {}, true);
     }
 
     get webContents() {
@@ -2351,38 +2525,62 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     }
   }
 
-  /**
-   * The pages of `<webview>`s, each a view over the page it is in: the
-   * engine gives an app's page no `<webview>` of its own.
-   */
-  const webviews = createWebviews<WebContents>(
-    (embedder, webPreferences) => {
-      const { owner } = embedder;
-      const unsupported = unsupportedPage(webPreferences);
-      if (unsupported !== undefined) {
-        // The one <webview>'s to say, not the app's end.
-        throw new Error(unsupported);
-      }
-      const view = new WebContentsView({ webPreferences }, embedder);
-      view.setVisible(false);
-      if (owner instanceof BaseWindow) {
-        owner.contentView.addChildView(view);
-      } else if (owner instanceof ViewPage) {
-        owner.view.addChildView(view);
-      }
-      return {
-        contents: view.webContents,
-        place: (place) => {
-          if (place !== undefined) {
-            view.setBounds(place);
-          }
-          view.setVisible(place !== undefined);
-        },
-      };
-    },
-    eventObject,
-    warnOnce,
-  );
+  /** The page of a `<webview>` in `embedder`'s page, which alone shows it. */
+  class WebviewPage extends Page {
+    constructor(preferences: WebPreferences, embedder: WebContents) {
+      // A <webview>'s page has none of its own, whatever the app asks for.
+      super({ ...preferences, webviewTag: false }, "", true, true, embedder);
+      embedder.owner.webviews.add(this);
+      this.window()?.pagesHeld([this], true);
+      this.created();
+    }
+
+    /** The window it shows in, if one holds its element's page. */
+    readonly window = () =>
+      this.embedder === undefined ? undefined : windowOf(this.embedder);
+
+    readonly isShowing = () => this.embedder?.owner.isShowing() === true;
+
+    protected override wasClosed() {
+      this.embedder?.owner.webviews.delete(this);
+    }
+
+    /** Its window has the keyboard while its page does. */
+    override focusChanged(_focused: boolean) {
+      this.window()?.focusMoved();
+    }
+
+    /** The mouse's back and forward buttons in it are its window's. */
+    override appCommand(command: AppCommand) {
+      this.window()?.appCommand(command);
+    }
+  }
+
+  /** The window `contents` shows in, if one does. */
+  const windowOf = ({ owner }: WebContents): BaseWindow | undefined => {
+    if (owner instanceof BaseWindow) {
+      return owner;
+    } else if (owner instanceof ViewPage) {
+      return owner.view.window();
+    } else if (owner instanceof WebviewPage) {
+      return owner.window();
+    } else {
+      return undefined;
+    }
+  };
+
+  /** `pages` and those of their `<webview>`s. */
+  const withWebviews = (pages: readonly Page[]) =>
+    pages.flatMap((page) => [page, ...page.webviews]);
+
+  const webviews = createWebviews<WebContents>((embedder, webPreferences) => {
+    const unsupported = unsupportedPage(webPreferences);
+    if (unsupported !== undefined) {
+      // The one <webview>'s to say, not the app's end.
+      throw new Error(unsupported);
+    }
+    return new WebviewPage(webPreferences, embedder).webContents;
+  }, eventObject);
 
   /**
    * Electron's `ImageView`: a view showing a picture, centered at its size.
@@ -2596,10 +2794,10 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       const was = this.#contentView;
       if (view !== was) {
         was.beContentOf(undefined);
-        this.viewHeld(was, false);
+        this.pagesHeld(was.pages(), false);
         view.beContentOf(this);
         this.#contentView = view;
-        this.viewHeld(view, true);
+        this.pagesHeld(view.pages(), true);
         view.setBounds(this.getContentBounds());
         this.placeViews();
         this.focusMoved();
@@ -2654,19 +2852,19 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       const ignore = !this.isEnabled();
       if (ignore !== this.#ignoring) {
         this.#ignoring = ignore;
-        for (const page of [this, ...this.#contentView.pages()]) {
+        for (const page of withWebviews([this, ...this.#contentView.pages()])) {
           page.set({ ignore, method: "set_ignore_input" });
         }
       }
     };
 
-    /** The pages a view it now holds, or holds no more, shows take input as it does. */
-    readonly viewHeld = (view: View, held: boolean) => {
+    /** `pages`, which it now holds or holds no more, take input as it does. */
+    readonly pagesHeld = (pages: readonly Page[], held: boolean) => {
       if (this.#ignoring) {
         // A page that closed takes nothing more.
-        for (const page of view
-          .pages()
-          .filter((shown) => !shown.isDestroyed())) {
+        for (const page of withWebviews(pages).filter(
+          (shown) => !shown.isDestroyed(),
+        )) {
           page.set({ ignore: held, method: "set_ignore_input" });
         }
       }
@@ -2941,9 +3139,9 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
      * on its own.
      */
     readonly focusMoved = () => {
-      const focused =
-        this.webContents.isFocused() ||
-        this.#contentView.pages().some((page) => page.webContents.isFocused());
+      const focused = withWebviews([this, ...this.#contentView.pages()]).some(
+        (page) => page.webContents.isFocused(),
+      );
       if (focused !== this.#focused) {
         this.#focused = focused;
         if (focused) {
@@ -3296,7 +3494,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         closed(0);
       }
       // The engine lets go of the window's views; they live on unheld.
-      this.viewHeld(this.#contentView, false);
+      this.pagesHeld(this.#contentView.pages(), false);
       this.#contentView.beContentOf(undefined);
       // A listener that throws doesn't keep the app from quitting.
       try {
@@ -3323,16 +3521,8 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       BrowserWindow.getAllWindows().find((window) => window.isFocused()) ??
       null;
     /** The window of `webContents`' page, or of the view showing it. */
-    static readonly fromWebContents = (webContents: WebContents) => {
-      const { owner } = webContents;
-      if (owner instanceof BaseWindow) {
-        return owner;
-      } else if (owner instanceof ViewPage) {
-        return owner.view.window() ?? null;
-      } else {
-        return null;
-      }
-    };
+    static readonly fromWebContents = (webContents: WebContents) =>
+      windowOf(webContents) ?? null;
     static readonly fromBrowserView = (view: BrowserView) =>
       view.window() ?? null;
 
@@ -3479,8 +3669,9 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
 
   /** Electron's `webContents` module: the app's pages. */
   const webContents = {
-    /** The page of `frame`, which is a page's main frame here. */
-    fromFrame: (frame: WebFrameMain) => frame.page.webContents,
+    /** The page `frame` is in. */
+    fromFrame: (frame: WebFrameMain | SubFrame<WebFrameMain>) =>
+      (frame instanceof SubFrame ? frame.top : frame).page.webContents,
     fromId: (id: number) =>
       listed().find((page) => page.id === id)?.webContents,
     getAllWebContents: () =>
@@ -3493,7 +3684,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         .find((contents) => contents.isFocused()) ?? null,
   };
 
-  /** Electron's `webFrameMain` module: each page's main frame, by its ids. */
+  /** Electron's `webFrameMain` module: the pages' frames, by their ids. */
   const webFrameMain = {
     fromFrameToken: (processId: number, frameToken: string) =>
       mainFrameWhere(
@@ -3504,7 +3695,10 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       mainFrameWhere(
         (frame) =>
           frame.processId === processId && frame.routingId === routingId,
-      ),
+      ) ??
+      listed()
+        .map((page) => page.webContents.frames.known(processId, routingId))
+        .find((frame) => frame !== undefined),
   };
   const mainFrameWhere = (matches: (frame: WebFrameMain) => boolean) =>
     listed()
@@ -3527,6 +3721,11 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     /** The page the engine numbers `window`, a window's or a view's. */
     webContentsOf: (window: number) => pages.get(window)?.webContents,
     webFrameMain,
+    /** The number of the page `value` is a frame of, if it is a frame. */
+    windowOfFrame: (value: unknown) => {
+      const main = value instanceof SubFrame ? value.top : value;
+      return main instanceof WebFrameMain ? main.page.id : undefined;
+    },
   };
 };
 

@@ -61,6 +61,13 @@ TEST_F(ShellDeathTest, TheEngineDiesWithTheShell) {
       "the Domicile shell's renderer died \\(oom, exit code 0\\)");
 }
 
+TEST_F(ShellDeathTest, TheEngineDiesWithAShellThatNeverLoaded) {
+  EXPECT_DEATH_IF_SUPPORTED(
+      DieIfTheShellDiedLoading(GURL("domicile://shell/")),
+      "the Domicile shell's renderer died while loading domicile://shell/. "
+      "This is a bug in Domicile");
+}
+
 TEST_F(ShellDeathTest, AnEngineThatIsExitingOutlivesTheShell) {
   // In a process of its own, as the expectation lasts for the rest of one.
   EXPECT_EXIT(
@@ -68,6 +75,7 @@ TEST_F(ShellDeathTest, AnEngineThatIsExitingOutlivesTheShell) {
         ExpectTheShellToDie();
         DieIfTheShellDied(GURL("domicile://shell/"),
                           base::TERMINATION_STATUS_PROCESS_WAS_KILLED, 15);
+        DieIfTheShellDiedLoading(GURL("domicile://shell/"));
         _exit(0);
       },
       testing::ExitedWithCode(0), "");
@@ -79,6 +87,7 @@ TEST_F(ShellDeathTest, AnyOtherPageLeftItsRendererToChrome) {
                     base::TERMINATION_STATUS_PROCESS_CRASHED, 139);
   DieIfTheShellDied(GURL("domicile://app-3f34b27d8967e876d882c16c62df92be/"),
                     base::TERMINATION_STATUS_PROCESS_WAS_KILLED, 9);
+  DieIfTheShellDiedLoading(GURL("https://example.com/"));
 }
 
 }  // namespace

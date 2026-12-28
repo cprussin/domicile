@@ -1,4 +1,9 @@
+import { Assistant } from "@domicile-desktop/manganese-assistant/Assistant";
+import type { DeskWindow } from "@domicile-desktop/manganese-assistant/desk-window";
+import { useAssistant } from "@domicile-desktop/manganese-assistant/useAssistant";
+import { useWorkWindow } from "@domicile-desktop/manganese-assistant/useWorkWindow";
 import type { BarLayout } from "@domicile-desktop/manganese-bar/bar-layout";
+import { openSettings } from "@domicile-desktop/manganese-bar/own-apps";
 import type { HoldKeyboard } from "@domicile-desktop/manganese-bar/panel-keyboard";
 import { PanelKeyboardContext } from "@domicile-desktop/manganese-bar/panel-keyboard";
 import { deskNightLight } from "@domicile-desktop/manganese-bar-module-brightness/desk-night-light";
@@ -35,6 +40,7 @@ import {
 import { appSearch } from "@domicile-desktop/manganese-launcher/app-search";
 import type { ApplicationsConfig } from "@domicile-desktop/manganese-launcher/applications-config";
 import { PAGES_TAG } from "@domicile-desktop/manganese-launcher/choices";
+import type { WebApp } from "@domicile-desktop/manganese-launcher/found-apps";
 import { Launcher } from "@domicile-desktop/manganese-launcher/Launcher";
 import type { Launch } from "@domicile-desktop/manganese-launcher/launch";
 import { LaunchKind } from "@domicile-desktop/manganese-launcher/launch";
@@ -185,13 +191,16 @@ import {
   useMemo,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { useCastHolds } from "./cast-holds";
 import { LOCK_BAR } from "./default-bars";
+import { deskWindowOf, shellIdOf } from "./desk-window";
 import { filesOnceUnlocked } from "./files-once-unlocked";
 import { HintLayer } from "./hints/HintLayer";
 import {
   backgroundAppsOf,
   launcherAppsOf,
+  openWebApp,
   useInboxDrawer,
 } from "./inbox-drawer";
 import { KeymapNotice } from "./KeymapNotice";
@@ -298,8 +307,7 @@ export const Desktop = ({
   );
 
   // Super returns the pointer to the page; Shift turns a drag into a resize.
-  // Read from this page's key events and from the engine's report for browser
-  // windows, whose keys this page never sees.
+  // From the engine's report: this page never sees another window's keys.
   const { anyHeld, modifiers, spendShift } = useModifiers(domicile);
 
   // Lock state belongs to the compositor, which is what blocks input. The page
@@ -651,11 +659,48 @@ export const Desktop = ({
   // Once for the desk, so a portal's sign-in page opens once, not per bar.
   const portal = useCaptivePortal(domicile);
 
+  const { assisting, typing: assistantTyping } = useAssistant(domicile, {
+    downloadSpeech: () => {
+      dictation.download();
+    },
+    liveVoice: shellOptions.assistant.liveVoice,
+    locked: lock.locked,
+    model: modelOf(shellOptions.assistant),
+    openPage: (url) => {
+      act(WindowAction.BrowserOpened(url, false));
+    },
+    openSettings: () => {
+      openSettings(domicile, "assistant");
+    },
+    programs: shellOptions.assistant.programs,
+    sharesWindow: shellOptions.assistant.shareWindow,
+    speaks: shellOptions.assistant.speak,
+  });
+  const ownAgents = useMemo(
+    () => ({ onLetIn: assisting.letIn, vouches: assisting.vouches }),
+    [assisting],
+  );
+
   const dictation = useDictation(domicile, {
     locked: lock.locked,
     modifierHeld: anyHeld,
     program: shellOptions.speech,
   });
+  const deskWindows = useMemo(
+    () => windows.windows.flatMap((window) => deskWindowOf(window) ?? []),
+    [windows.windows],
+  );
+  const userWindow = useMemo(
+    () => deskWindows.find((window) => shellIdOf(window) === windows.activeId),
+    [deskWindows, windows.activeId],
+  );
+  const workWindow = useWorkWindow(deskWindows, seats);
+  const showWorkWindow = useCallback(
+    (window: DeskWindow) => {
+      act(WindowAction.FocusRequested(shellIdOf(window)));
+    },
+    [act],
+  );
 
   // Shift is spent whether or not a window was floated: the user pressed it
   // for the chord, so it should not carry over to the next window. Both the
@@ -719,6 +764,18 @@ export const Desktop = ({
         }
         case WindowActionKind.IdleInhibitorToggled: {
           deskIdleInhibitor(domicile).toggle();
+          break;
+        }
+        case WindowActionKind.AssistantPressed: {
+          assisting.press(userWindow);
+          break;
+        }
+        case WindowActionKind.AssistantHandsFree: {
+          assisting.handsFree(userWindow);
+          break;
+        }
+        case WindowActionKind.AssistantReleased: {
+          assisting.release();
           break;
         }
         case WindowActionKind.DictationStarted: {
@@ -800,6 +857,7 @@ export const Desktop = ({
     },
     [
       act,
+      assisting,
       brightnessKeys,
       dictation,
       dismissNotifications,
@@ -817,6 +875,7 @@ export const Desktop = ({
       spendShift,
       startTour,
       toggleLogin,
+      userWindow,
       volumeKeys,
       windows.clipboardOpen,
       windows.focused,
@@ -846,6 +905,12 @@ export const Desktop = ({
     [act, displays, follow, pointing],
   );
 
+  const openedAsWebApp = useCallback(
+    (app: Parameters<typeof openWebApp>[1]) => {
+      openWebApp(domicile, app);
+    },
+    [domicile],
+  );
   // A pick waits until the launcher has closed and the screen shows it gone,
   // so nothing it opens sees it. A screenshot app would shoot it.
   const { asks, launchPicks, picked } = useLauncherPicks(
@@ -854,20 +919,20 @@ export const Desktop = ({
       (pick: Launch) => {
         if (pick.kind === LaunchKind.OpenedWith) {
           // At once, so no window takes the keyboard before the dialog.
-          launch(pick, act, setOpeningWith);
+          launch(pick, act, setOpeningWith, openedAsWebApp);
         } else {
           afterAFramePainted(() => {
-            launch(pick, act, setOpeningWith);
+            launch(pick, act, setOpeningWith, openedAsWebApp);
           });
         }
       },
-      [act],
+      [act, openedAsWebApp],
     ),
   );
 
   // While a desktop panel is open the page keeps the keyboard; see
-  // `AppWindow`. Extension popups, dialogs, the labels to press from the
-  // keyboard and the lock screen count.
+  // `AppWindow`. Extension popups, dialogs, the assistant's text box, the
+  // labels to press from the keyboard and the lock screen count.
   const behindDialog =
     windows.launcherOpen ||
     windows.clipboardOpen ||
@@ -875,6 +940,7 @@ export const Desktop = ({
     openingWith !== undefined ||
     overlays.held;
   const behindPanel =
+    assistantTyping ||
     behindDialog ||
     windows.overviewOpen ||
     opened !== undefined ||
@@ -1284,9 +1350,9 @@ export const Desktop = ({
                 onClose={() => {
                   setOpeningWith(undefined);
                 }}
-                onOpen={(argv) => {
+                onOpen={(app) => {
                   setOpeningWith(undefined);
-                  act(WindowAction.AppLaunched(argv));
+                  act(WindowAction.FileOpened(openingWith, app));
                 }}
                 path={openingWith}
                 screen={pinned ?? windows.focused}
@@ -1331,6 +1397,17 @@ export const Desktop = ({
         {/* Not over the lock screen, which it would show words on. */}
         {!lock.locked && (
           <Dictation dictation={dictation} screen={windows.focused} />
+        )}
+        {/* Nor this, which shows what was asked and done. */}
+        {!lock.locked && (
+          <Assistant
+            assisting={assisting}
+            draw={domicile.capture.preview}
+            onShow={showWorkWindow}
+            screen={windows.focused}
+            userWindow={userWindow}
+            workWindow={workWindow}
+          />
         )}
         {/*
         Over the windows and the overview, and under every panel, so a toast
@@ -1391,6 +1468,7 @@ export const Desktop = ({
           microphones={microphones}
           omitAgents={showsSharing(bar)}
           omitScreenCasts={showsSharing(bar)}
+          ownAgents={ownAgents}
           screen={windows.focused}
           screenOf={screenOf}
           shellChords={shellChords}
@@ -1410,9 +1488,7 @@ export const Desktop = ({
                 lastChoice={mailLinks.lastChoice}
                 link={asking.link}
                 onCancel={mailLinks.cancel}
-                onChoose={({ address }) => {
-                  mailLinks.choose(address);
-                }}
+                onChoose={mailLinks.choose}
                 screen={pinned ?? windows.focused}
                 senders={mailLinks.senders}
               />
@@ -1481,11 +1557,27 @@ export const Desktop = ({
           refusals={lock.refusals}
           refused={lock.refused}
           screen={windows.focused}
+          typed={lock.typed}
         />
         <NoScreens />
       </BarProviders>
     </PopupScene>
   );
+};
+
+/** What the assistant thinks with; `undefined` is its own pick. */
+const modelOf = ({
+  model,
+  modelId,
+}: {
+  model: string;
+  modelId: string;
+}): string | undefined => {
+  if (modelId.trim() === "") {
+    return model === "recommended" ? undefined : model;
+  } else {
+    return modelId.trim();
+  }
 };
 
 const logKeymapFailure = (error: unknown): void => {
@@ -1619,10 +1711,15 @@ const launch = (
   picked: Launch,
   act: (action: WindowAction) => void,
   openWith: (path: string) => void,
+  openWebApp: (app: WebApp) => void,
 ) => {
   switch (picked.kind) {
     case LaunchKind.Ran: {
-      act(WindowAction.AppLaunched(picked.command));
+      act(WindowAction.AppLaunched(picked.desktopFileId));
+      break;
+    }
+    case LaunchKind.WebAppOpened: {
+      openWebApp(picked.app);
       break;
     }
     case LaunchKind.Opened: {
@@ -1665,6 +1762,9 @@ const stageActionsOf = (
 ) => ({
   onBarPress: (id: string) => {
     act(WindowAction.WindowBarPressed(id));
+  },
+  onBoundsRequest: (id: string, by: Rect) => {
+    act(WindowAction.BoundsRequested(id, by));
   },
   onClose: (...closed: Parameters<typeof WindowAction.WindowClosed>) => {
     act(WindowAction.WindowClosed(...closed));
@@ -1734,10 +1834,13 @@ const stageActionsOf = (
   },
   // Only when the pointer actually moved. A window sliding under a still
   // pointer also fires `pointerover`, and following it would steal focus. See
-  // `usePointerWarp`.
+  // `usePointerWarp`. Rendered inside the event, so the ask for the keys
+  // leaves before the engine lets a key typed right after the hover go.
   onHover: (id: string, at: Spot) => {
     if (pointing(at)) {
-      hover(id, at);
+      flushSync(() => {
+        hover(id, at);
+      });
     }
   },
   onIcon: (window: string, icon: string) => {
@@ -1751,8 +1854,8 @@ const stageActionsOf = (
   onNewTab: (id: string) => {
     act(WindowAction.NewTabPressed(id));
   },
-  onNewTabRun: (id: string, args: readonly string[]) => {
-    act(WindowAction.NewTabRun(id, args));
+  onNewTabRun: (id: string, command: string) => {
+    act(WindowAction.NewTabRun(id, command));
   },
   onPageFullscreen: (id: string, fullscreen: boolean) => {
     act(WindowAction.PageFullscreened(id, fullscreen));

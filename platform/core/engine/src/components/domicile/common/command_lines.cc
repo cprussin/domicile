@@ -108,7 +108,15 @@ bool Read(const base::Value& value, bool& out, Path& at) {
   return at.Fail("is not true or false");
 }
 
+bool ReadFields(const base::DictValue& dict, ListedSite& out, Path& at);
+bool Read(const base::Value& value, ListedSite& out, Path& at);
+bool ReadFields(const base::DictValue& dict, Package& out, Path& at);
+bool Read(const base::Value& value, Package& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandLoadShell& out, Path& at);
+bool ReadFields(const base::DictValue& dict, TrialChanges& out, Path& at);
+bool Read(const base::Value& value, TrialChanges& out, Path& at);
+bool ReadFields(const base::DictValue& dict, CommandShowTrialCard& out, Path& at);
+bool ReadFields(const base::DictValue& dict, CommandHideTrialCard& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandRunApp& out, Path& at);
 bool Named(std::string_view name, AppReuse& out);
 bool Read(const base::Value& value, AppReuse& out, Path& at);
@@ -355,11 +363,68 @@ bool Defaulted(const base::DictValue& dict,
   return Read(*value, out, at);
 }
 
+bool Read(const base::Value& value, ListedSite& out, Path& at) {
+  const base::DictValue* dict = value.GetIfDict();
+  if (!dict) {
+    return at.Fail("is not an object");
+  }
+  return ReadFields(*dict, out, at);
+}
+
+bool ReadFields(const base::DictValue& dict, ListedSite& out, Path& at) {
+  return Optional(dict, "reason", out.reason, at) &&
+         Required(dict, "site", out.site, at);
+}
+
+bool Read(const base::Value& value, Package& out, Path& at) {
+  const base::DictValue* dict = value.GetIfDict();
+  if (!dict) {
+    return at.Fail("is not an object");
+  }
+  return ReadFields(*dict, out, at);
+}
+
+bool ReadFields(const base::DictValue& dict, Package& out, Path& at) {
+  return Optional(dict, "bundled", out.bundled, at) &&
+         Optional(dict, "name", out.name, at) &&
+         Optional(dict, "permissions", out.permissions, at) &&
+         Optional(dict, "sites", out.sites, at) &&
+         Required(dict, "spec", out.spec, at);
+}
+
 bool ReadFields(const base::DictValue& dict, CommandLoadShell& out, Path& at) {
   return Optional(dict, "dev_server", out.dev_server, at) &&
          Required(dict, "module", out.module, at) &&
          Optional(dict, "origins", out.origins, at) &&
+         Required(dict, "package", out.package, at) &&
          Required(dict, "root", out.root, at) &&
+         Required(dict, "version", out.version, at);
+}
+
+bool Read(const base::Value& value, TrialChanges& out, Path& at) {
+  const base::DictValue* dict = value.GetIfDict();
+  if (!dict) {
+    return at.Fail("is not an object");
+  }
+  return ReadFields(*dict, out, at);
+}
+
+bool ReadFields(const base::DictValue& dict, TrialChanges& out, Path& at) {
+  return Required(dict, "changing", out.changing, at) &&
+         Required(dict, "made", out.made, at) &&
+         Optional(dict, "note", out.note, at);
+}
+
+bool ReadFields(const base::DictValue& dict, CommandShowTrialCard& out, Path& at) {
+  return Required(dict, "back_to", out.back_to, at) &&
+         Optional(dict, "changes", out.changes, at) &&
+         Required(dict, "revision", out.revision, at) &&
+         Required(dict, "trying", out.trying, at) &&
+         Required(dict, "version", out.version, at);
+}
+
+bool ReadFields(const base::DictValue& dict, CommandHideTrialCard& out, Path& at) {
+  return Required(dict, "revision", out.revision, at) &&
          Required(dict, "version", out.version, at);
 }
 
@@ -757,7 +822,9 @@ bool ReadFields(const base::DictValue& dict, CommandDisableWhileTyping& out, Pat
 bool ReadFields(const base::DictValue& dict, CommandDevtools& out, Path& at) {
   return Optional(dict, "agent", out.agent, at) &&
          Required(dict, "method", out.method, at) &&
+         Optional(dict, "only_shared", out.only_shared, at) &&
          Optional(dict, "params", out.params, at) &&
+         Optional(dict, "site", out.site, at) &&
          Required(dict, "version", out.version, at) &&
          Required(dict, "window", out.window, at);
 }
@@ -788,6 +855,12 @@ bool ReadFields(const base::DictValue& dict, Command& out, Path& at) {
   }
   if (*tag == "load_shell") {
     return ReadFields(dict, out.emplace<CommandLoadShell>(), at);
+  }
+  if (*tag == "show_trial_card") {
+    return ReadFields(dict, out.emplace<CommandShowTrialCard>(), at);
+  }
+  if (*tag == "hide_trial_card") {
+    return ReadFields(dict, out.emplace<CommandHideTrialCard>(), at);
   }
   if (*tag == "run_app") {
     return ReadFields(dict, out.emplace<CommandRunApp>(), at);
@@ -991,6 +1064,8 @@ std::string_view NameOf(SiteAccessMode value) {
 
 bool ReadsCommand(std::string_view type) {
   return type == "load_shell" ||
+         type == "show_trial_card" ||
+         type == "hide_trial_card" ||
          type == "run_app" ||
          type == "open_url" ||
          type == "site_permissions" ||

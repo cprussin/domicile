@@ -38,6 +38,7 @@
 #include "third_party/blink/renderer/core/frame/local_frame.h"
 #include "third_party/blink/renderer/core/frame/remote_frame.h"
 #include "third_party/blink/renderer/core/frame/remote_frame_view.h"
+#include "third_party/blink/renderer/core/geometry/dom_rect_read_only.h"
 #include "third_party/blink/renderer/core/html/domicile/domicile_context_menu_event.h"
 #include "third_party/blink/renderer/core/html/domicile/domicile_device_request_event.h"
 #include "third_party/blink/renderer/core/html/domicile/domicile_dialog_event.h"
@@ -63,6 +64,7 @@
 #include "third_party/blink/renderer/platform/weborigin/kurl.h"
 #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
 #include "third_party/blink/renderer/platform/wtf/functional.h"
+#include "ui/gfx/geometry/rect_f.h"
 
 namespace blink {
 
@@ -81,6 +83,9 @@ constexpr char kHistoryChangeEvent[] = "domicile-history-change";
 constexpr char kLoadingChangeEvent[] = "domicile-loading-change";
 constexpr char kLoadProgressChangeEvent[] = "domicile-load-progress-change";
 constexpr char kPageChangeEvent[] = "domicile-page-change";
+
+// The guest shows a new document, which `url` alone does not say.
+constexpr char kDocumentChangeEvent[] = "domicile-document-change";
 
 // An unhandled chord, as a KeyboardEvent with its own type so shell `keydown`
 // listeners do not mistake it for a key in the shell's document. The zoom
@@ -183,6 +188,8 @@ constexpr char kWillNavigateEvent[] = "domicile-will-navigate";
 constexpr char kCloseEvent[] = "domicile-close";
 // An extension asked to raise this window.
 constexpr char kFocusRequestEvent[] = "domicile-focus-request";
+// A popup's page asked to move or resize its window.
+constexpr char kBoundsRequestEvent[] = "domicile-bounds-request";
 
 // Marks the <webview> as an extension action popup, so its guest is a popup
 // rather than a tab. Read once, on requesting the guest; only presence
@@ -266,6 +273,7 @@ void HTMLWebViewElement::Trace(Visitor* visitor) const {
   visitor->Trace(identity_);
   visitor->Trace(picker_);
   visitor->Trace(pointer_listener_);
+  visitor->Trace(requested_bounds_);
   HTMLFrameElementBase::Trace(visitor);
 }
 
@@ -637,6 +645,12 @@ void HTMLWebViewElement::stop() {
 void HTMLWebViewElement::reload() {
   if (guest_.is_bound()) {
     guest_->Reload();
+  }
+}
+
+void HTMLWebViewElement::reloadIgnoringCache() {
+  if (guest_.is_bound()) {
+    guest_->ReloadIgnoringCache();
   }
 }
 
@@ -1229,6 +1243,10 @@ void HTMLWebViewElement::PageChanged(
   DispatchEvent(*Event::CreateBubble(AtomicString(kPageChangeEvent)));
 }
 
+void HTMLWebViewElement::DocumentChanged() {
+  DispatchEvent(*Event::CreateBubble(AtomicString(kDocumentChangeEvent)));
+}
+
 void HTMLWebViewElement::UnhandledKeyDown(const String& key,
                                           const String& code,
                                           bool alt_key,
@@ -1307,6 +1325,8 @@ void HTMLWebViewElement::Replaced(bool unloaded) {
   if (!outlines_->elements.empty() || outlines_->total > 0) {
     SetOutlines(domicile::mojom::blink::PageOutlines::New());
   }
+  // The new page may be at the same address.
+  DocumentChanged();
   // A handler of these may have removed this element.
   if (!isConnected()) {
     return;
@@ -1484,6 +1504,7 @@ void HTMLWebViewElement::ZoomRequested(bool zoom_in) {
 // Held in `waiting_choosers_` until answered. If no listener calls
 // `preventDefault()`, the shell has no picker, so cancel immediately.
 void HTMLWebViewElement::FileChooserRequested(
+    const KURL& origin,
     domicile::mojom::blink::WebViewFileChooserMode mode,
     const Vector<String>& accept,
     const String& suggested_name,
@@ -1491,8 +1512,10 @@ void HTMLWebViewElement::FileChooserRequested(
     const String& folder,
     FileChooserRequestedCallback callback) {
   auto* event = MakeGarbageCollected<DomicileFileChooserEvent>(
-      AtomicString(kFileChooserEvent), mode, accept, suggested_name, home,
-      folder, std::move(callback), *this);
+      AtomicString(kFileChooserEvent),
+      origin.IsValid() ? SecurityOrigin::Create(origin)->ToString()
+                       : g_empty_string,
+      mode, accept, suggested_name, home, folder, std::move(callback), *this);
   waiting_choosers_.insert(event);
   DispatchEvent(*event);
   if (!event->defaultPrevented()) {
@@ -1633,11 +1656,7 @@ void HTMLWebViewElement::ExternalAppRequested(
     const KURL& origin,
     bool may_remember,
     ExternalAppRequestedCallback callback) {
-  if (external_app_) {
-    external_app_->DismissIfUnanswered();
-    DispatchEvent(
-        *Event::CreateBubble(AtomicString(kExternalAppWithdrawnEvent)));
-  }
+  ExternalAppWithdrawn();
   auto* event = MakeGarbageCollected<DomicileExternalAppEvent>(
       AtomicString(kExternalAppEvent), url.GetString(),
       origin.IsValid() ? SecurityOrigin::Create(origin)->ToString()
@@ -1647,6 +1666,15 @@ void HTMLWebViewElement::ExternalAppRequested(
   DispatchEvent(*event);
   if (!event->defaultPrevented()) {
     event->DismissIfUnanswered();
+  }
+}
+
+// Only for a request still held: one the shell answered is already gone.
+void HTMLWebViewElement::ExternalAppWithdrawn() {
+  if (external_app_) {
+    external_app_->DismissIfUnanswered();
+    DispatchEvent(
+        *Event::CreateBubble(AtomicString(kExternalAppWithdrawnEvent)));
   }
 }
 
@@ -1691,8 +1719,8 @@ void HTMLWebViewElement::SignInAnswered(DomicileSignInEvent& event) {
   }
 }
 
-// Held in `prompt_` until answered. A newer prompt replaces an older one,
-// which is answered no and withdrawn from the shell first.
+// Held in `prompt_` until answered. The browser asks one at a time, but a page
+// that moves to another element can leave one here: it is withdrawn first.
 void HTMLWebViewElement::PromptRequested(
     domicile::mojom::blink::WebViewPromptPtr prompt,
     PromptRequestedCallback callback) {
@@ -1990,6 +2018,11 @@ void HTMLWebViewElement::CloseRequested() {
 // Bubbles, like CloseRequested.
 void HTMLWebViewElement::FocusRequested() {
   DispatchEvent(*Event::CreateBubble(AtomicString(kFocusRequestEvent)));
+}
+
+void HTMLWebViewElement::BoundsRequested(const gfx::Rect& bounds) {
+  requested_bounds_ = DOMRectReadOnly::FromRectF(gfx::RectF(bounds));
+  DispatchEvent(*Event::CreateBubble(AtomicString(kBoundsRequestEvent)));
 }
 
 void HTMLWebViewElement::FileChooserAnswered(DomicileFileChooserEvent& event) {

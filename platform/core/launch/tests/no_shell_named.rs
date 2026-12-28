@@ -16,6 +16,7 @@ fn looks_for(config: Option<&str>) -> String {
         .env("XDG_CONFIG_HOME", at("config"))
         .env("DOMICILE_COMPOSITOR", at("compositor"))
         .env("DOMICILE_ENGINE", at("engine"))
+        .env("DOMICILE_OWN_SCREEN", at("own-screen"))
         .env("DOMICILE_SHELLS", at("shells"))
         .env_remove("DOMICILE_PAGE")
         .output()

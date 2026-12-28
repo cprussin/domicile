@@ -22,6 +22,8 @@ export enum DownloadState {
  */
 const downloadSchema = z.object({
   id: z.string(),
+  /** True when a private (off-the-record) page started it. */
+  offTheRecord: z.boolean(),
   /** The page that started it. */
   page: z.string(),
   /** Where it is saved, absolute. */
@@ -63,9 +65,12 @@ export type Downloads = {
   readonly list: readonly Download[] | undefined;
   /** Cancel download `id`. It leaves the list. */
   cancel: (id: string) => void;
-  /** Take finished or failed download `id` off the list. The file stays. */
+  /**
+   * Take finished or failed download `id` off the list. A finished file stays;
+   * what a failed one left on the disk is deleted.
+   */
   remove: (id: string) => void;
-  /** Take every download not in progress off the list. The files stay. */
+  /** Take every download not in progress off the list, as `remove` does. */
   clear: () => void;
   on: On<DownloadsListeners>;
 };

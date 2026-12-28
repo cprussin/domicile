@@ -8,6 +8,7 @@
   "description": "The network for a Domicile shell, from NetworkManager, iwd or wpa_supplicant: connectivity and the primary connection, with its Wi-Fi network and signal, kept current.",
   "devDependencies": {
     "@cprussin/tsconfig": "catalog:",
+    "@domicile-desktop/test-support": "workspace:*",
     "@types/bun": "catalog:",
     "@types/react": "catalog:",
     "react": "catalog:",

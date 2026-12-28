@@ -186,6 +186,66 @@ describe("createMessageBoxes", () => {
     expect(sent.at(-1)).toEqual({ type: "destroy_window", window: 9 });
   });
 
+  it("closes a box whose signal aborts, and resolves as the engine answers it", async () => {
+    const sent: MessageBoxRequest[] = [];
+    const boxes = createMessageBoxes((message) => sent.push(message));
+    const abort = new AbortController();
+    const answer = boxes.ask(3, { message: "Quit?", signal: abort.signal });
+
+    abort.abort();
+
+    expect(sent.slice(1)).toEqual([
+      { box: 1, type: "close_message_box", window: 3 },
+    ]);
+    boxes.hear({
+      box: 1,
+      checkbox_checked: false,
+      response: 0,
+      type: "message_box_answered",
+      window: 3,
+    });
+    expect(await answer).toEqual({ checkboxChecked: false, response: 0 });
+  });
+
+  it("asks nothing of the engine for a signal that aborts after the answer", () => {
+    const sent: MessageBoxRequest[] = [];
+    const boxes = createMessageBoxes((message) => sent.push(message));
+    const abort = new AbortController();
+    void boxes.ask(3, { message: "Quit?", signal: abort.signal });
+    boxes.hear({
+      box: 1,
+      checkbox_checked: false,
+      response: 0,
+      type: "message_box_answered",
+      window: 3,
+    });
+
+    abort.abort();
+
+    expect(sent).toHaveLength(1);
+  });
+
+  it("never shows a box whose signal aborted already, canceling it", async () => {
+    const sent: MessageBoxRequest[] = [];
+    const boxes = createMessageBoxes((message) => sent.push(message));
+    const options = {
+      buttons: ["Quit", "Cancel"],
+      checkboxChecked: true,
+      message: "Quit?",
+      signal: AbortSignal.abort(),
+    };
+
+    expect(await boxes.ask(3, options)).toEqual({
+      checkboxChecked: true,
+      response: 1,
+    });
+    expect(await boxes.askAlone(9, "Element", options)).toEqual({
+      checkboxChecked: true,
+      response: 1,
+    });
+    expect(sent).toEqual([]);
+  });
+
   it("throws for an answer to a box nothing asked", () => {
     const boxes = createMessageBoxes(() => undefined);
 

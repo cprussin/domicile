@@ -215,6 +215,11 @@ export type AgentBody = {
   current: AgentReach | undefined;
   /** Whether it comes in without asking now, so Remember starts on. */
   remembered: boolean;
+  /**
+   * What the shell gave this agent to be known by, for one it started itself,
+   * such as the desk's assistant. Its name is its own word and says nothing.
+   */
+  pass: string | undefined;
 };
 
 /** What an agent may reach. */
@@ -642,7 +647,41 @@ export type PrintBody = {
   printer: string | undefined;
   /** Empty when CUPS has none or cannot be reached. */
   printers: readonly Printer[];
+  /** How its pages can be seen first; `undefined` when they cannot. */
+  preview: PrintPreview | undefined;
   title: string;
+};
+
+/**
+ * How a print dialog can show the document's pages. In all but `Offered`,
+ * `domicile.portals.drawPrint` draws them.
+ */
+export enum PrintPreview {
+  /** Drawn again for another paper or layout, as a web page is. */
+  Live,
+  /** The application's finished document, which no option redraws. */
+  Document,
+  /**
+   * The document of a {@link PortalAnswer.PreviewPrint}, in a dialog of its
+   * own. The application laid it out for that answer's pages, paper and
+   * layout, so each printer offers only that paper and layout.
+   */
+  Prepared,
+  /**
+   * Not yet: the application makes its document once this dialog closes.
+   * {@link PortalAnswer.PreviewPrint} shows it before it prints.
+   */
+  Offered,
+}
+
+/** A page of a drawn print dialog: its picture's size in pixels. */
+export type PrintedPage = { height: number; width: number };
+
+/** A print dialog's document, drawn by `domicile.portals.drawPrint`. */
+export type DrawnPrint = {
+  /** Names this drawing to `domicile.portals.printPage`. */
+  document: number;
+  pages: readonly PrintedPage[];
 };
 
 export const PortalRequest = {
@@ -769,6 +808,8 @@ export enum PortalAnswerKind {
   Print,
   /** The file a {@link PortalKind.Print} saves its PDF to, and its options. */
   SaveToPdf,
+  /** The user sees a {@link PortalKind.Print}'s document before it prints. */
+  PreviewPrint,
   /** The area of a {@link PortalKind.Screenshot} the user kept. */
   Screenshot,
   /**
@@ -834,6 +875,16 @@ export const PortalAnswer = {
   PickColor: (at: { x: number; y: number }) => ({
     at,
     kind: PortalAnswerKind.PickColor as const,
+  }),
+  /**
+   * See the document before it prints on `printer`, or as a PDF without one.
+   * Only where the request's `preview` is {@link PrintPreview.Offered}. A
+   * second request, {@link PrintPreview.Prepared}, shows it.
+   */
+  PreviewPrint: (printer: string | undefined, options: PrintOptions) => ({
+    kind: PortalAnswerKind.PreviewPrint as const,
+    options,
+    printer,
   }),
   /** `printer` must be one of the request's `printers`. */
   Print: (printer: string, options: PrintOptions) => ({

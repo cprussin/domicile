@@ -5,10 +5,13 @@
 // - A shell is a module the engine loads into its own document (see
 //   ShellURLLoaderFactory::ShellDocument), so the guard ships a module, not
 //   HTML.
-// - Once the page the form posted to has loaded, it reloads it once, as the
-//   shell's reload button does, which would send the form again.
-// - It answers each `domicile-prompt` as ?prompt= says (accept or dismiss),
-//   and logs it.
+// - Once the page the form posted to has loaded, it reloads it, as the shell's
+//   reload button does, which would send the form again.
+// - It reloads once more while the first `domicile-prompt` is up, as a second
+//   press of the button does, and leaves that prompt to be replaced.
+// - Once it said no, it reloads again and moves on while the third prompt is up,
+//   which goes with its page.
+// - It answers the second as ?prompt= says (accept or dismiss), and logs both.
 
 export const HostShell = () => {
   /**
@@ -62,15 +65,32 @@ export const HostShell = () => {
 
   // Listened for on the document because shells rely on it bubbling.
   // Claimed in both runs, so the control differs only in the answer.
+  let first;
+  let answered = false;
+  document.addEventListener("domicile-prompt-withdrawn", () => {
+    say(answered ? "prompt-gone" : "prompt-replaced");
+  });
   document.addEventListener("domicile-prompt", (event) => {
     say(
       `prompt kind=${event.kind} origin=${event.origin} subject=${event.subject}`,
     );
     event.preventDefault();
+    if (first === undefined) {
+      first = event;
+      say("reloading-again");
+      view.reload();
+      return;
+    }
+    if (answered) {
+      view.setAttribute("src", new URL("/elsewhere", event.origin).href);
+      return;
+    }
+    answered = true;
     if (prompt === "accept") {
       event.accept();
     } else if (prompt === "dismiss") {
       event.dismiss();
+      view.reload();
     } else {
       throw new Error(
         `guard-webview-resend-form: ?prompt=${prompt} is not one`,

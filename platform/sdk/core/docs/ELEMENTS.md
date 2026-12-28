@@ -16,7 +16,9 @@ Event names and full types are in `src/app-element.ts` and
 
 - **Size:** the element's layout box is the client's size. The engine sends it
   as the `xdg_toplevel.configure`. There is nothing to call. With no size in
-  your CSS, it is 300 by 150.
+  your CSS, it is 300 by 150. A client may still draw another size in a window
+  given the states `[]`; see
+  [Window states](/docs/WRITING-A-SHELL.md#window-states).
 - **Resize sync:** a new box holds the page's frame until the client draws at
   it, up to viz's default deadline. Set the `resizing` attribute (or
   `element.resizing = true`) while the user drags an edge: each box then shows
@@ -73,12 +75,14 @@ Event names and full types are in `src/app-element.ts` and
   it unless the page calls `preventDefault()`.
 - **Drags:** a page's drag over the element goes to the client, as a copy of
   the image, link or text it carries. `preventDefault()` on `dragenter` and
-  `dragover` keeps it. A client's own drag reaches another `<app>` only when
-  the page reports both boxes with `windows.setBounds`.
-- **Keyboard:** the engine sends the user's and agents' keystrokes `document`
-  hears to the window that has the keyboard, and not key events a script
-  dispatches. `domicile.windows.focus(appId)` and `domicile.windows.focusShell()`
-  move it in code, both in the compositor's seat and for the page's keys.
+  `dragover` keeps it.
+- **Keyboard:** the engine sends keystrokes to the window that has the
+  keyboard, and the page never sees them: no `keydown`, no text. The page hears
+  only keys typed into the page itself. For a shortcut that works everywhere,
+  use [`bindKeys`](/docs/architecture/KEYBINDINGS.md) or
+  `domicile.keyboard.grab(chord)`. `domicile.windows.focus(appId)` and
+  `domicile.windows.focusShell()` move the keyboard in code. Take it with
+  `focusShell()` before you focus a field of your own.
   Each press sent (not a modifier, a repeat or a grabbed chord) fires
   `domicile-key-delivered` on the `<app>`: a plain `Event` that names no key.
   While the desk is locked, the page keeps every key, so the lock screen
@@ -87,8 +91,10 @@ Event names and full types are in `src/app-element.ts` and
   yourself):
   - `domicile-focus-requested`: a click on a window, before it is focused. A
     popup's click asks for its window.
-  - `domicile-focus-release-requested`: a press off every window, fired on the
-    window that has the keyboard, before focus returns to the page.
+  - `domicile-focus-release-requested`: a press off every window on something
+    that takes the focus, fired on the window that has the keyboard, before
+    focus returns to the page. Not cancelable. A press on anything else leaves
+    the keyboard with the window.
 - **Context menu:** a right-click over an `<app>` suppresses the browser's
   menu. The press goes to the client, which draws its own. Elsewhere the
   browser menu is left alone.
@@ -115,7 +121,7 @@ once, when the view connects. The SDK provides types only.
 - **Properties:** `src`, `goBack()`, `goForward()`, `goBackInNewWindow()`,
   `goForwardInNewWindow()`, `history()`, `goToHistoryEntry()`,
   `goToHistoryEntryInNewWindow()`, `stop()`, `reload()`,
-  `canGoBack`, `canGoForward`, `loading`, `focus()`, `inspect()` (opens
+  `reloadIgnoringCache()` (Chrome's Ctrl+Shift+R), `canGoBack`, `canGoForward`, `loading`, `focus()`, `inspect()` (opens
   DevTools as a new window), `print()` (the desktop's print dialog).
 - **Events** (selected; see `src/webview-element.ts` for all):
   - `domicile-close`: the page in a shell's own view (no `window`) called
@@ -124,6 +130,9 @@ once, when the view connects. The SDK provides types only.
   - `domicile-focus-request`: the page called `window.focus()` or
     `client.focus()` (how a site answers a click on its notification), or an
     extension asked for the tab. The shell raises the view.
+  - `domicile-bounds-request`: a popup's page called `moveTo()` or
+    `resizeTo()`. `requestedBounds` is the box it asks for. The shell moves
+    the view, or leaves it.
   - `domicile-context-menu`: a right click the page left alone, with what was
     under it. The shell draws the menu; `event.run(action)` does the browser's
     part of an item.
@@ -157,22 +166,21 @@ once, when the view connects. The SDK provides types only.
 
 ## Reading held modifiers
 
-Read modifiers from your own `KeyboardEvent`s. The page sees every key press,
-whichever window has focus:
+Read `domicile.keyboard.modifiers`, which follows the keyboard whichever window
+has it. A `keydown` listener misses modifiers held in another window:
 
 <!-- tab: React -->
 
 ```tsx
+const { keyboard } = useDomicile();
 const [altHeld, setAltHeld] = useState(false);
-useEffect(() => {
-  const follow = (event: KeyboardEvent) => setAltHeld(event.altKey);
-  document.addEventListener("keydown", follow);
-  document.addEventListener("keyup", follow);
-  return () => {
-    document.removeEventListener("keydown", follow);
-    document.removeEventListener("keyup", follow);
-  };
-}, []);
+useEffect(
+  () =>
+    keyboard.on("modifierschange", () =>
+      setAltHeld(keyboard.modifiers?.alt === true),
+    ),
+  [keyboard],
+);
 // Let clicks reach the page while Alt is held.
 // <app style={{ pointerEvents: altHeld ? "none" : undefined }} … />
 ```
@@ -180,17 +188,12 @@ useEffect(() => {
 <!-- tab: JavaScript -->
 
 ```js
-const follow = (event) => {
+domicile.keyboard.on("modifierschange", () => {
   // Let clicks reach the page while Alt is held.
-  portal.style.pointerEvents = event.altKey ? "none" : "";
-};
-document.addEventListener("keydown", follow);
-document.addEventListener("keyup", follow);
+  portal.style.pointerEvents = domicile.keyboard.modifiers?.alt ? "none" : "";
+});
 ```
 
 <!-- /tabs -->
 
-Do not use the host's `altKey`, `ctrlKey`, `shiftKey` and `metaKey` for this.
-They report the compositor's seat, which only sees keys forwarded while a
-client had focus. A modifier pressed while the page had focus is missing from
-them.
+It is `undefined` until the first change.

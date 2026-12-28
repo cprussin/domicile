@@ -27,6 +27,7 @@ PROBE_PAGE = """<!doctype html>
     <script>
       const found = new URLSearchParams({
         payment: typeof PaymentRequest,
+        eyedropper: typeof EyeDropper,
         credentials: typeof navigator.credentials,
         docpip: typeof documentPictureInPicture,
       });

@@ -1,0 +1,83 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 02:00:00 +0000
+Subject: [PATCH] domicile: the desktop's own pages stay out of history
+
+The shell's page is an ordinary tab of an app window, so each of its loads was
+a visit: domicile://shell/ stood in chrome.history, which any extension with
+the permission reads, and in what suggests addresses from it.
+
+- CanAddURLToHistory refuses domicile: pages, as it does chrome: ones. An
+  app module's window never recorded its own.
+- The history backend starts with the profile. Chromium puts that off until a
+  visit or a window's first frame, and a headless desk now has neither: the
+  site icon of the shell's own notification waited, and the notification with
+  it, until a web page opened.
+- Rows already recorded stay until they expire or the user clears them.
+
+Verified: not built. guard-extension-calls.sh asserts the first and
+guard-notification-window.sh's control the second at the next engine build.
+---
+ chrome/browser/history/BUILD.gn                 | 1 +
+ chrome/browser/history/chrome_history_client.cc | 7 +++++--
+ chrome/browser/history/history_utils.cc         | 7 +++++++
+ 3 files changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/history/BUILD.gn b/chrome/browser/history/BUILD.gn
+index 0779a862b8ea6..c3818ce115124 100644
+--- a/chrome/browser/history/BUILD.gn
++++ b/chrome/browser/history/BUILD.gn
+@@ -61,6 +61,7 @@ source_set("impl") {
+     "//chrome/common:constants",
+     "//components/bookmarks/browser",
+     "//components/browsing_data/core",
++    "//components/domicile:common",
+     "//components/history/content/browser",
+     "//components/history/core/browser",
+     "//components/history/core/common",
+diff --git a/chrome/browser/history/chrome_history_client.cc b/chrome/browser/history/chrome_history_client.cc
+index 97864e0138d76..dd5f730a368d3 100644
+--- a/chrome/browser/history/chrome_history_client.cc
++++ b/chrome/browser/history/chrome_history_client.cc
+@@ -52,8 +52,11 @@ void ChromeHistoryClient::OnHistoryServiceCreated(
+ }
+ 
+ bool ChromeHistoryClient::CanDeferBackendInit() const {
+-  return !AfterStartupTaskUtils::IsBrowserStartupComplete() &&
+-         base::FeatureList::IsEnabled(history::kDeferHistoryBackendInit);
++  // Domicile's engine fork: the shell's page is no visit (CanAddURLToHistory),
++  // and a headless desk presents no window, so nothing would start the backend
++  // until a web page opened. A site icon asked of it waits, and so does the
++  // notification it is for.
++  return false;
+ }
+ 
+ void ChromeHistoryClient::Shutdown() {
+diff --git a/chrome/browser/history/history_utils.cc b/chrome/browser/history/history_utils.cc
+index e52cc4e0cba3b..5483acba01455 100644
+--- a/chrome/browser/history/history_utils.cc
++++ b/chrome/browser/history/history_utils.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "build/build_config.h"
+ #include "chrome/common/url_constants.h"
++#include "components/domicile/common/domicile_scheme.h"
+ #include "components/web_distiller/core/url_constants.h"
+ #include "url/gurl.h"
+ 
+@@ -33,6 +34,12 @@ bool CanAddURLToHistory(const GURL& url)
+     return false;
+   }
+ 
++  // Domicile's engine fork: the shell's page and its apps' are the desktop's
++  // own, as chrome: ones are Chrome's.
++  if (url.SchemeIs(domicile::kDomicileScheme)) {
++    return false;
++  }
++
+ #if !BUILDFLAG(IS_ANDROID)
+   // Isolated Web Apps are isolated applications and must not be registered in
+   // browsing history.
+-- 
+2.51.0
+

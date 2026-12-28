@@ -6,6 +6,7 @@
     "@domicile-desktop/sdk": "workspace:*",
     "@domicile-desktop/sdk-component-library": "workspace:*",
     "@domicile-desktop/sdk-react": "workspace:*",
+    "@domicile-desktop/shell-gallery": "workspace:*",
     "@phosphor-icons/react": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
@@ -41,16 +42,21 @@
         },
         "kind": "not-fetched",
         "why": "Settings' permissions page: turns a site the user typed into its origin by parsing it as a URL. Never fetched or opened."
+      },
+      "https://domicile-desktop.com/v1/shells.json": {
+        "kind": "fetched",
+        "why": "Settings' Shells page: reads the gallery's index when the page is opened. Sends nothing about the user."
       }
     },
     "layer": "app",
     "network": {
       "files": {
         "src/App.tsx": 1,
+        "src/gallery.ts": 1,
         "src/pages/PrivacyPage.tsx": 1,
         "src/pages/ProfilesPage.tsx": 1
       },
-      "why": "Not the SDK's browser: settings.browser is the browser section of the desktop's settings, read on the privacy page and written on the profiles page as data. The reader counts any object's browser handed on, since the desktop's own can have any name. App.tsx and CodePage.tsx destructure write from useSettingsFiles and from their props: the hook's function that saves a settings file through the host, not document.write. The reader counts any destructured write, since it can't tell a document from what else hands one out."
+      "why": "gallery.ts reads the shell gallery's index from domicile-desktop.com. The rest is not the SDK's browser: settings.browser is the browser section of the desktop's settings, read on the privacy page and written on the profiles page as data. The reader counts any object's browser handed on, since the desktop's own can have any name. App.tsx and CodePage.tsx destructure write from useSettingsFiles and from their props: the hook's function that saves a settings file through the host, not document.write. The reader counts any destructured write, since it can't tell a document from what else hands one out."
     },
     "programs": {
       "domicile-app-host": {

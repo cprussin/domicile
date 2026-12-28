@@ -161,5 +161,38 @@ TEST(HeadlessDeskTest, AWindowOnNoDisplayKeepsThePointerToThePixelRow) {
   EXPECT_EQ(in_host, gfx::PointF(100, 50));
 }
 
+TEST(HeadlessDeskTest, AWarpOntoAnotherDisplayGoesToItsPixelInTheRow) {
+  const gfx::PointF pixel =
+      DeskPixelOf(TwoInTheRow(), TwoOnTheDesk(), gfx::Rect(0, 0, 600, 400),
+                  gfx::PointF(800, -150));
+
+  EXPECT_EQ(pixel, gfx::PointF(600 + 100, 50))
+      << "the inverse of APointerOnAnotherDisplayIsWhereTheDeskPutsIt";
+}
+
+TEST(HeadlessDeskTest, AWarpOnTheHostStaysOnTheHost) {
+  const gfx::PointF pixel =
+      DeskPixelOf(TwoInTheRow(), TwoOnTheDesk(), gfx::Rect(600, 0, 1280, 720),
+                  gfx::PointF(100, 60));
+
+  EXPECT_EQ(pixel, gfx::PointF(700, 60));
+}
+
+// The gap between the two displays, below the second.
+TEST(HeadlessDeskTest, AWarpToNoDisplayStopsAtTheHostsEdge) {
+  const gfx::PointF pixel =
+      DeskPixelOf(TwoInTheRow(), TwoOnTheDesk(), gfx::Rect(0, 0, 600, 400),
+                  gfx::PointF(650, 900));
+
+  EXPECT_EQ(pixel, gfx::PointF(599, 399));
+}
+
+TEST(HeadlessDeskTest, AWarpBeforeTheFirstDeskKeepsToThePixelRow) {
+  const gfx::PointF pixel = DeskPixelOf(
+      {}, TwoOnTheDesk(), gfx::Rect(600, 0, 1280, 720), gfx::PointF(100, 50));
+
+  EXPECT_EQ(pixel, gfx::PointF(700, 50));
+}
+
 }  // namespace
 }  // namespace ui

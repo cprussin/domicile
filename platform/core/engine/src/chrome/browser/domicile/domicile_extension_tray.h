@@ -27,8 +27,8 @@ namespace domicile {
 // bind and on every change, and handles clicks the way the toolbar does
 // (activeTab grant, then onClicked if there is no popup).
 //
-// This function does no access control. PopulateChromeFrameBinders registers
-// it only for domicile:// documents, so an extension page cannot click another
+// A shell without the extensions permission gets nothing.
+// PopulateChromeFrameBinders registers it only for domicile:// documents, so an extension page cannot click another
 // extension's action. Entry formatting is in
 // //components/domicile:extension_tray_entry, which has the tests.
 void BindExtensionTray(content::RenderFrameHost* frame,

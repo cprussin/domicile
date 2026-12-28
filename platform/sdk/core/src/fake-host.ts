@@ -39,6 +39,7 @@ const CHANGED: Readonly<
   browserProfiles: "browserprofileschanged",
   browserWindows: "browserwindowschanged",
   castSinks: "castsinkschanged",
+  checkingPassphrase: "passphrasechanged",
   clipboard: "clipboardchanged",
   ctrlKey: "modifierschanged",
   displays: "displayschanged",
@@ -52,6 +53,7 @@ const CHANGED: Readonly<
   locked: "lockedchanged",
   metaKey: "modifierschanged",
   notifications: "notificationschanged",
+  passphraseLength: "passphrasechanged",
   pictureInPictureVideos: "pictureinpicturevideoschanged",
   reducedMotion: "appearancechanged",
   seats: "seatschanged",
@@ -71,6 +73,7 @@ const UNDESCRIBED: DomicileState = {
   browserProfiles: null,
   browserWindows: null,
   castSinks: null,
+  checkingPassphrase: false,
   clipboard: null,
   ctrlKey: null,
   displays: null,
@@ -84,6 +87,7 @@ const UNDESCRIBED: DomicileState = {
   locked: null,
   metaKey: null,
   notifications: null,
+  passphraseLength: 0,
   pictureInPictureVideos: null,
   reducedMotion: null,
   seats: null,
@@ -107,6 +111,7 @@ export const describedWindow = (
   appId: string,
   fields: Partial<DomicileWindow> = {},
 ): DomicileWindow => ({
+  alreadyOpen: false,
   anchor: null,
   appId,
   clientFrame: false,
@@ -348,6 +353,7 @@ export class FakeDomicileHost {
       isHidden = false,
       isPrivate = false,
       opener = null,
+      opensBehind = false,
       parent = null,
       partition = "",
       pid = null,
@@ -368,6 +374,7 @@ export class FakeDomicileHost {
         | "isHidden"
         | "isPrivate"
         | "opener"
+        | "opensBehind"
         | "parent"
         | "partition"
         | "pid"
@@ -405,6 +412,7 @@ export class FakeDomicileHost {
           menuBarVisible: true,
           messageBox: null,
           opener,
+          opensBehind,
           parent,
           partition,
           pid,

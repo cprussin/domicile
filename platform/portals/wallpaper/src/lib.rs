@@ -169,7 +169,7 @@ mod tests {
     use domicile_protocol::PortalRequest;
     use zbus::{ObjectPath, Variant};
 
-    use domicile_portal::testing::connected;
+    use domicile_portal::testing::{connected, queue_of_dialogs};
 
     const HANDLE: &str = "/org/freedesktop/portal/desktop/request/1_7/w";
 
@@ -184,15 +184,7 @@ mod tests {
 
     fn served() -> Served {
         let state = tempfile::tempdir().expect("a directory");
-        let queue = Arc::<Queue>::default();
-        let (publish, published) = channel();
-        queue.listen(
-            move |items, _| {
-                let _ = publish.send(items);
-            },
-            || true,
-            |_| None,
-        );
+        let (queue, published) = queue_of_dialogs();
         let pictures = Arc::new(Pictures::load(state.path().join("wallpaper")));
         let (show, shown) = channel();
         pictures.listen(move |wallpaper| {

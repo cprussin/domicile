@@ -18,9 +18,12 @@ tiles beside your apps like any other.
 A new tab is a new window: it opens beside the one you were in, in the same
 group. Meta+W merges groups side by side into one group of tabs.
 
+- Middle-click or Ctrl+click a link to open it in a tab behind the page you are
+  on, and Ctrl+Shift+click to go to it.
+
 Meta+Shift+T brings back the window you closed last, beside the window it was
-next to, with its back and forward history and its address bar shown or hidden
-as it was. Press it again for the one before.
+next to, with its back and forward history, what you had typed in it, and its
+address bar shown or hidden as it was. Press it again for the one before.
 It brings back apps' windows too, by starting the app again. Private windows
 aren't kept.
 
@@ -204,7 +207,11 @@ List Chrome Web Store ids, or folders of unpacked extensions:
 ```
 
 Listed extensions install without asking, turned on in every profile but
-private ones. Taking one off the list uninstalls it.
+private ones, even one you had loaded and left off. Taking one off the list
+uninstalls it.
+
+An extension that needs more later asks first, naming each permission. It gets
+them only if you choose **Allow**.
 
 To choose which of them a profile has on, give the profile an `extensions` list
 of ids under `browser.profiles` ([Profiles](#profiles)). It turns the rest off:
@@ -380,8 +387,9 @@ menus. So:
   passkey prompt of its own.
 - **No Chrome sign-in or sync.** Chrome's settings and profile menu aren't
   here.
-- **No `chrome://` pages and no Print Preview.** Ctrl+Shift+P, or **Print…** in
-  the page's right-click menu, prints through the desktop's print dialog.
+- **No `chrome://` pages.** Ctrl+Shift+P, or **Print…** in the page's
+  right-click menu, prints through the desktop's print dialog, which shows the
+  pages first.
 - **No Save page as.** Links, images, video and audio can be saved.
 - **Manifest V3 extensions only.** uBlock Origin Lite works; uBlock Origin
   does not.

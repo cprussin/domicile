@@ -1,0 +1,558 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+#include "components/domicile/browser/electron_web_request.h"
+
+#include <optional>
+#include <string>
+#include <utility>
+
+#include "base/functional/bind.h"
+#include "base/memory/scoped_refptr.h"
+#include "base/memory/weak_ptr.h"
+#include "base/strings/strcat.h"
+#include "components/domicile/browser/electron_app.h"
+#include "components/domicile/browser/electron_listened_request.h"
+#include "components/domicile/browser/electron_protocol.h"
+#include "mojo/public/cpp/bindings/receiver.h"
+#include "mojo/public/cpp/bindings/remote.h"
+#include "net/base/ip_endpoint.h"
+#include "net/base/net_errors.h"
+#include "net/http/http_request_headers.h"
+#include "net/http/http_response_headers.h"
+#include "net/http/http_status_code.h"
+#include "net/http/http_util.h"
+#include "net/ssl/ssl_info.h"
+#include "net/url_request/redirect_info.h"
+#include "services/network/public/cpp/http_request_headers_update_params.h"
+#include "services/network/public/cpp/resource_request.h"
+#include "services/network/public/cpp/url_loader_completion_status.h"
+#include "services/network/public/mojom/early_hints.mojom.h"
+#include "services/network/public/mojom/fetch_api.mojom-shared.h"
+#include "services/network/public/mojom/network_context.mojom.h"
+#include "services/network/public/mojom/url_loader.mojom.h"
+#include "services/network/public/mojom/url_loader_factory.mojom.h"
+#include "services/network/public/mojom/url_response_head.mojom.h"
+#include "url/gurl.h"
+#include "url/origin.h"
+
+namespace domicile {
+namespace {
+
+using Event = ElectronWebRequestEvent;
+
+// Electron's resourceType for what `request` loads.
+std::string ResourceTypeOf(const network::ResourceRequest& request) {
+  using network::mojom::RequestDestination;
+  switch (request.destination) {
+    case RequestDestination::kDocument:
+      return "mainFrame";
+    case RequestDestination::kFrame:
+    case RequestDestination::kIframe:
+    case RequestDestination::kFencedframe:
+      return "subFrame";
+    case RequestDestination::kStyle:
+      return "stylesheet";
+    case RequestDestination::kScript:
+    case RequestDestination::kWorker:
+    case RequestDestination::kSharedWorker:
+    case RequestDestination::kServiceWorker:
+    case RequestDestination::kAudioWorklet:
+    case RequestDestination::kPaintWorklet:
+      return "script";
+    case RequestDestination::kImage:
+      return "image";
+    case RequestDestination::kFont:
+      return "font";
+    case RequestDestination::kObject:
+    case RequestDestination::kEmbed:
+      return "object";
+    case RequestDestination::kAudio:
+    case RequestDestination::kVideo:
+    case RequestDestination::kTrack:
+      return "media";
+    case RequestDestination::kReport:
+      return "cspReport";
+    case RequestDestination::kEmpty:
+      // fetch() and XMLHttpRequest.
+      return "xhr";
+    default:
+      return "other";
+  }
+}
+
+// The update that turns `before` into `after`.
+network::HttpRequestHeadersUpdateParams UpdateBetween(
+    const net::HttpRequestHeaders& before,
+    const net::HttpRequestHeaders& after) {
+  network::HttpRequestHeadersUpdateParams update;
+  for (const net::HttpRequestHeaders::HeaderKeyValuePair& header :
+       before.GetHeaderVector()) {
+    if (!after.HasHeader(header.key)) {
+      update.RemoveHeader(header.key);
+    }
+  }
+  for (const net::HttpRequestHeaders::HeaderKeyValuePair& header :
+       after.GetHeaderVector()) {
+    if (before.GetHeader(header.key) != header.value) {
+      update.SetHeader(header.key, header.value);
+    }
+  }
+  return update;
+}
+
+// The OPTIONS request the network service makes before a page's cross-origin
+// one. Only what it asks about the headers is known of it.
+class Preflight final : public ElectronListenedRequest {
+ public:
+  static void Start(
+      base::WeakPtr<ElectronSession> session,
+      std::optional<std::string> window,
+      ElectronFrame frame,
+      bool main_frame,
+      const network::ResourceRequest& request,
+      mojo::PendingReceiver<network::mojom::TrustedHeaderClient> headers) {
+    // Deletes itself.
+    (new Preflight(std::move(session), std::move(window), frame, main_frame,
+                   request, std::move(headers)))
+        ->BeforeRequest();
+  }
+
+ private:
+  Preflight(base::WeakPtr<ElectronSession> session,
+            std::optional<std::string> window,
+            ElectronFrame frame,
+            bool main_frame,
+            const network::ResourceRequest& request,
+            mojo::PendingReceiver<network::mojom::TrustedHeaderClient> headers)
+      : ElectronListenedRequest(std::move(session),
+                                std::move(window),
+                                frame,
+                                main_frame,
+                                ResourceTypeOf(request),
+                                request) {
+    network_headers_.Bind(std::move(headers));
+    network_headers_.set_disconnect_handler(
+        base::BindOnce(&Preflight::NetworkWent, base::Unretained(this)));
+    // It has started already, and waits to send its headers.
+    network_headers_.Pause();
+  }
+  ~Preflight() override = default;
+
+  void BeforeRequest() {
+    Ask(Event::kBeforeRequest, Details(),
+        base::BindOnce(&Preflight::AfterBeforeRequest, base::Unretained(this)));
+  }
+
+  void AfterBeforeRequest(ElectronWebRequestAnswer answer) {
+    if (answer.redirect_url.has_value()) {
+      // fetch has a preflight's redirect fail it.
+      Fail(net::ERR_FAILED);
+      return;
+    }
+    network_headers_.Resume();
+  }
+
+  // ElectronListenedRequest:
+  void Received() override {
+    if (response_->headers->response_code() ==
+        net::HTTP_PROXY_AUTHENTICATION_REQUIRED) {
+      // The network signs in to the proxy and asks again.
+      return;
+    }
+    Tell(Event::kResponseStarted, Details());
+    Tell(Event::kCompleted, Details());
+    completed_ = true;
+  }
+  void Fail(int error) override {
+    TellFailed(error);
+    delete this;
+  }
+
+  void NetworkWent() {
+    if (completed_) {
+      delete this;
+    } else {
+      Fail(net::ERR_FAILED);
+    }
+  }
+
+  bool completed_ = false;
+};
+
+}  // namespace
+
+// One request of an Electron page that goes to the network. Goes once the page
+// has its answer, or stops listening.
+class ElectronWebRequestLoader final : public ElectronListenedRequest,
+                                       public network::mojom::URLLoader,
+                                       public network::mojom::URLLoaderClient {
+ public:
+  ElectronWebRequestLoader(base::WeakPtr<ElectronSession> session,
+                           std::optional<std::string> window,
+                           ElectronFrame frame,
+                           bool main_frame,
+                           const network::ResourceRequest& request,
+                           ElectronNetworkLoad load)
+      : ElectronListenedRequest(std::move(session),
+                                std::move(window),
+                                frame,
+                                main_frame,
+                                ResourceTypeOf(request),
+                                request),
+        network_(std::move(load.network)),
+        headers_(std::move(load.headers)),
+        request_id_(load.request_id),
+        options_(load.options),
+        traffic_annotation_(load.traffic_annotation),
+        loader_receiver_(this, std::move(load.loader)),
+        client_(std::move(load.client)) {
+    loader_receiver_.set_disconnect_handler(
+        base::BindOnce(&ElectronWebRequestLoader::Fail, base::Unretained(this),
+                       net::ERR_ABORTED));
+    client_.set_disconnect_handler(
+        base::BindOnce(&ElectronWebRequestLoader::Fail, base::Unretained(this),
+                       net::ERR_ABORTED));
+    if (headers_) {
+      headers_->Add(request_id_, weak_factory_.GetWeakPtr());
+    }
+  }
+
+  // onBeforeRequest, the first of the request's events, and of each
+  // redirect's.
+  void BeforeRequest() {
+    Ask(Event::kBeforeRequest, Details(),
+        base::BindOnce(&ElectronWebRequestLoader::AfterBeforeRequest,
+                       base::Unretained(this)));
+  }
+
+  // The network's questions about this request's headers. It starts a load
+  // anew for some redirects, whose questions replace the last one's.
+  void TakeHeaders(
+      mojo::PendingReceiver<network::mojom::TrustedHeaderClient> receiver) {
+    if (NetworkWaits()) {
+      // Another request's, to which the page gave this one's number. Dropping
+      // its questions ends it.
+      return;
+    }
+    network_headers_.reset();
+    network_headers_.Bind(std::move(receiver));
+  }
+
+  // network::mojom::URLLoader:
+  void FollowRedirect(
+      network::HttpRequestHeadersUpdateParams headers_update_params,
+      const std::optional<GURL>& new_url) override {
+    if (!redirect_.has_value()) {
+      loader_receiver_.ReportBadMessage(
+          "followed a redirect the request was not given");
+      delete this;
+      return;
+    }
+    const net::RedirectInfo redirect = *std::exchange(redirect_, std::nullopt);
+    headers_before_follow_ = request_.headers;
+    headers_update_params.Apply(request_.headers, request_.cors_exempt_headers);
+    request_.url = new_url.value_or(redirect.new_url);
+    request_.method = redirect.new_method;
+    if (request_.method == net::HttpRequestHeaders::kGetMethod) {
+      // A POST that a redirect made a GET leaves its body behind.
+      request_.request_body = nullptr;
+    }
+    request_.site_for_cookies = redirect.new_site_for_cookies;
+    request_.referrer = GURL(redirect.new_referrer);
+    request_.referrer_policy = redirect.new_referrer_policy;
+    follow_new_url_ = new_url;
+    BeforeRequest();
+  }
+  void SetPriority(net::RequestPriority priority,
+                   int32_t intra_priority_value) override {
+    if (target_) {
+      target_->SetPriority(priority, intra_priority_value);
+    }
+  }
+
+  // network::mojom::URLLoaderClient:
+  void OnReceiveEarlyHints(network::mojom::EarlyHintsPtr early_hints) override {
+    client_->OnReceiveEarlyHints(std::move(early_hints));
+  }
+  void OnReceiveResponse(
+      network::mojom::URLResponseHeadPtr head,
+      mojo::ScopedDataPipeConsumerHandle body,
+      std::optional<mojo_base::BigBuffer> cached_metadata) override {
+    body_ = std::move(body);
+    cached_metadata_ = std::move(cached_metadata);
+    TakeHead(std::move(head));
+    if (headers_) {
+      // The listener has had its say, in OnHeadersReceived.
+      StartResponse();
+      return;
+    }
+    // Nothing more from the network until the listener has answered.
+    network_client_.Pause();
+    Ask(Event::kHeadersReceived, Details(),
+        base::BindOnce(&ElectronWebRequestLoader::AfterHeadersReceived,
+                       base::Unretained(this)));
+  }
+  void OnReceiveRedirect(const net::RedirectInfo& redirect_info,
+                         network::mojom::URLResponseHeadPtr head) override {
+    TakeHead(std::move(head));
+    Redirect(redirect_info);
+  }
+  void OnUploadProgress(int64_t current_position,
+                        int64_t total_size,
+                        OnUploadProgressCallback callback) override {
+    client_->OnUploadProgress(current_position, total_size,
+                              std::move(callback));
+  }
+  void OnTransferSizeUpdated(int32_t transfer_size_diff) override {
+    client_->OnTransferSizeUpdated(transfer_size_diff);
+  }
+  void OnComplete(const network::URLLoaderCompletionStatus& status) override {
+    if (status.error_code == net::OK) {
+      Tell(Event::kCompleted, Details());
+    } else {
+      TellFailed(status.error_code);
+    }
+    client_->OnComplete(status);
+    delete this;
+  }
+
+ private:
+  ~ElectronWebRequestLoader() override {
+    if (headers_) {
+      headers_->Remove(request_id_, *this);
+    }
+  }
+
+  void AfterBeforeRequest(ElectronWebRequestAnswer answer) {
+    if (answer.redirect_url.has_value()) {
+      RedirectTo(*answer.redirect_url, net::HTTP_TEMPORARY_REDIRECT,
+                 base::MakeRefCounted<net::HttpResponseHeaders>(
+                     net::HttpUtil::AssembleRawHeaders(base::StrCat(
+                         {"HTTP/1.1 307 Internal Redirect\nLocation: ",
+                          answer.redirect_url->spec(),
+                          "\nNon-Authoritative-Reason: WebRequest API\n\n"}))));
+    } else if (headers_) {
+      // The network asks about the headers once it has them all.
+      Load(request_.headers);
+    } else {
+      sending_ = request_.headers;
+      AskAboutSending(base::BindOnce(
+          [](ElectronWebRequestLoader* self) {
+            self->request_.headers = self->sending_;
+            self->Load(self->sending_);
+          },
+          base::Unretained(this)));
+    }
+  }
+
+  // Starts the network's load, or has it follow the redirect it gave, with
+  // `headers`.
+  void Load(const net::HttpRequestHeaders& headers) {
+    if (target_) {
+      target_->FollowRedirect(
+          UpdateBetween(*std::exchange(headers_before_follow_, std::nullopt),
+                        headers),
+          std::exchange(follow_new_url_, std::nullopt));
+      return;
+    }
+    network_->CreateLoaderAndStart(
+        target_.BindNewPipeAndPassReceiver(), request_id_,
+        headers_ ? options_ | network::mojom::kURLLoadOptionUseHeaderClient
+                 : options_,
+        request_, network_client_.BindNewPipeAndPassRemote(),
+        traffic_annotation_);
+    // The network ends a load through its client, OnComplete; a client
+    // that goes without one is a network service that went.
+    network_client_.set_disconnect_handler(
+        base::BindOnce(&ElectronWebRequestLoader::Fail, base::Unretained(this),
+                       net::ERR_FAILED));
+  }
+
+  // The response, with the headers the network asked about: those it gives
+  // with it have no cookies. It asks nothing about a redirect of its own, as
+  // to https.
+  void TakeHead(network::mojom::URLResponseHeadPtr head) {
+    scoped_refptr<net::HttpResponseHeaders> asked_about =
+        response_ ? response_->headers : nullptr;
+    response_ = std::move(head);
+    if (asked_about) {
+      response_->headers = std::move(asked_about);
+    }
+  }
+
+  void AfterHeadersReceived(ElectronWebRequestAnswer answer) {
+    network_client_.Resume();
+    scoped_refptr<net::HttpResponseHeaders> changed =
+        ChangedHeaders(*response_->headers, answer);
+    std::string location;
+    if (!changed) {
+      StartResponse();
+    } else if (!changed->IsRedirect(&location)) {
+      response_->headers = std::move(changed);
+      StartResponse();
+    } else if (const GURL url = request_.url.Resolve(location);
+               url.is_valid()) {
+      const int status = changed->response_code();
+      RedirectTo(url, status, std::move(changed));
+    } else {
+      Fail(net::ERR_INVALID_REDIRECT);
+    }
+  }
+
+  void StartResponse() {
+    Tell(Event::kResponseStarted, Details());
+    client_->OnReceiveResponse(response_.Clone(), std::move(body_),
+                               std::move(cached_metadata_));
+  }
+
+  // The app's redirect: the page is told of one the network never gave, and
+  // follows it to a request that starts again.
+  void RedirectTo(const GURL& url,
+                  int status,
+                  scoped_refptr<net::HttpResponseHeaders> headers) {
+    target_.reset();
+    network_client_.reset();
+    network_headers_.reset();
+    headers_before_follow_.reset();
+    follow_new_url_.reset();
+    body_.reset();
+    cached_metadata_.reset();
+    const net::RedirectInfo redirect = net::RedirectInfo::ComputeRedirectInfo(
+        request_.method, request_.url, request_.site_for_cookies,
+        request_.update_first_party_url_on_redirect
+            ? net::RedirectInfo::FirstPartyURLPolicy::UPDATE_URL_ON_REDIRECT
+            : net::RedirectInfo::FirstPartyURLPolicy::NEVER_CHANGE_URL,
+        request_.referrer_policy, request_.referrer.spec(),
+        request_.request_initiator, status, url,
+        /*referrer_policy_header=*/std::nullopt,
+        /*insecure_scheme_was_upgraded=*/false, /*copy_fragment=*/false,
+        /*is_signed_exchange_fallback_redirect=*/false);
+    // A cross-origin redirect taints the request's origin, as fetch says.
+    if (request_.request_initiator &&
+        !url::IsSameOriginWith(url, request_.url) &&
+        !request_.request_initiator->IsSameOriginWith(request_.url)) {
+      request_.request_initiator = url::Origin();
+    }
+    response_ = network::mojom::URLResponseHead::New();
+    response_->headers = std::move(headers);
+    response_->encoded_data_length = 0;
+    Redirect(redirect);
+  }
+
+  // Gives the page `redirect`, which it follows or doesn't.
+  void Redirect(const net::RedirectInfo& redirect) {
+    ElectronWebRequestDetails details = Details();
+    details.redirect_url = redirect.new_url;
+    Tell(Event::kBeforeRedirect, std::move(details));
+    redirect_ = redirect;
+    client_->OnReceiveRedirect(redirect, std::exchange(response_, nullptr));
+  }
+
+  // ElectronListenedRequest:
+  void Fail(int error) override {
+    TellFailed(error);
+    if (client_.is_connected()) {
+      client_->OnComplete(network::URLLoaderCompletionStatus(error));
+    }
+    delete this;
+  }
+
+  mojo::Remote<network::mojom::URLLoaderFactory> network_;
+  // Null when the network asks nothing about the headers, which are then the
+  // page's and what it may read.
+  const scoped_refptr<ElectronRequestHeaders> headers_;
+  const int32_t request_id_;
+  const uint32_t options_;
+  const net::MutableNetworkTrafficAnnotationTag traffic_annotation_;
+
+  // The page's end: what it asks of the load, and where its answer goes.
+  mojo::Receiver<network::mojom::URLLoader> loader_receiver_;
+  mojo::Remote<network::mojom::URLLoaderClient> client_;
+  // The network's end, once the request has started.
+  mojo::Remote<network::mojom::URLLoader> target_;
+  mojo::Receiver<network::mojom::URLLoaderClient> network_client_{this};
+
+  // The redirect the page was given and has yet to follow.
+  std::optional<net::RedirectInfo> redirect_;
+  // While following a redirect the network gave: the headers before the
+  // page's update, and the URL the page asked for instead.
+  std::optional<net::HttpRequestHeaders> headers_before_follow_;
+  std::optional<GURL> follow_new_url_;
+
+  // The response's body, while its listener decides.
+  mojo::ScopedDataPipeConsumerHandle body_;
+  std::optional<mojo_base::BigBuffer> cached_metadata_;
+
+  base::WeakPtrFactory<ElectronWebRequestLoader> weak_factory_{this};
+};
+
+ElectronRequestHeaders::ElectronRequestHeaders(
+    mojo::PendingReceiver<network::mojom::TrustedURLLoaderHeaderClient>
+        receiver,
+    base::RepeatingCallback<base::WeakPtr<ElectronSession>()> session_now,
+    std::optional<std::string> window,
+    ElectronFrame frame,
+    bool main_frame)
+    : receiver_(this, std::move(receiver)),
+      session_now_(std::move(session_now)),
+      window_(std::move(window)),
+      frame_(frame),
+      main_frame_(main_frame) {}
+
+ElectronRequestHeaders::~ElectronRequestHeaders() = default;
+
+void ElectronRequestHeaders::Add(
+    int32_t request_id,
+    base::WeakPtr<ElectronWebRequestLoader> loader) {
+  loaders_.insert_or_assign(request_id, std::move(loader));
+}
+
+void ElectronRequestHeaders::Remove(int32_t request_id,
+                                    const ElectronWebRequestLoader& loader) {
+  // A page may give two requests one number: the later has it.
+  const auto found = loaders_.find(request_id);
+  if (found != loaders_.end() && found->second.get() == &loader) {
+    loaders_.erase(found);
+  }
+}
+
+void ElectronRequestHeaders::OnLoaderCreated(
+    int32_t request_id,
+    mojo::PendingReceiver<network::mojom::TrustedHeaderClient> receiver) {
+  // Dropping the questions of a request that has gone ends its load.
+  const auto found = loaders_.find(request_id);
+  if (found != loaders_.end()) {
+    found->second->TakeHeaders(std::move(receiver));
+  }
+}
+
+void ElectronRequestHeaders::OnLoaderForCorsPreflightCreated(
+    const network::ResourceRequest& request,
+    mojo::PendingReceiver<network::mojom::TrustedHeaderClient> receiver) {
+  Preflight::Start(session_now_.Run(), window_, frame_, main_frame_, request,
+                   std::move(receiver));
+}
+
+void ElectronRequestHeaders::OnLoaderFailedWithRemoteEndpoint(
+    int32_t request_id,
+    const net::IPEndPoint& remote_endpoint) {
+  // Electron tells its listeners nothing of it.
+}
+
+void StartElectronWebRequest(base::WeakPtr<ElectronSession> session,
+                             std::optional<std::string> window,
+                             ElectronFrame frame,
+                             bool main_frame,
+                             const network::ResourceRequest& request,
+                             ElectronNetworkLoad load) {
+  if (load.request_id == 0) {
+    load.headers = nullptr;
+  }
+  // Deletes itself.
+  (new ElectronWebRequestLoader(std::move(session), std::move(window), frame,
+                                main_frame, request, std::move(load)))
+      ->BeforeRequest();
+}
+
+}  // namespace domicile

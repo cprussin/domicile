@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use domicile_host::uri::{percent_encoded, PATH};
+use domicile_host::uri::{percent_encoded, scheme, PATH};
 
 /// Returns `target` if it is a URL, or else a `file://` URL for it relative to
 /// `here`.
@@ -26,14 +26,5 @@ pub fn url_for(target: &str, here: &Path) -> String {
 
 /// Whether `word` starts with a URL scheme and its colon.
 pub(crate) fn has_scheme(word: &str) -> bool {
-    match word.split_once(':') {
-        Some((scheme, _)) => {
-            let mut chars = scheme.chars();
-            chars
-                .next()
-                .is_some_and(|first| first.is_ascii_alphabetic())
-                && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-        }
-        None => false,
-    }
+    scheme(word).is_some()
 }

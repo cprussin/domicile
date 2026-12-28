@@ -125,6 +125,10 @@ pkgs.runCommand "nixos-module-evaluates" { } ''
     echo "the module does not enable UPower, so the shell has no battery" >&2
     exit 1
   }
+  [ ${pkgs.lib.boolToString machine.config.services.udisks2.enable} = true ] || {
+    echo "the module does not enable UDisks, so Files shows no drives" >&2
+    exit 1
+  }
 
   # The `domicile` group's sessions may raise threads to the
   # priorities the engine asks for its frame and audio threads.

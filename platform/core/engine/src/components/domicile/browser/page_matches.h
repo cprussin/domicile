@@ -11,6 +11,7 @@
 
 #include "base/values.h"
 #include "content/public/common/isolated_world_ids.h"
+#include "url/origin.h"
 
 namespace domicile {
 
@@ -41,16 +42,28 @@ std::u16string NextCountScript(std::string_view selector, int32_t count);
 // went before it ran: either way the result is not a number.
 std::optional<int32_t> CountFrom(const base::Value& result);
 
+// The script that answers whether ClickMatchScript would find an element to
+// click, in a page of `origin` alone, as it does. Quoted as in
+// CountMatchesScript.
+std::u16string ClickableScript(std::string_view selector,
+                               const url::Origin& origin);
+
 // The script that clicks the first shown element in the page's document
 // matching `selector` (what checkVisibility() says shows), as a press of the
 // mouse's main button on its middle does: it scrolls the element into view,
 // then sends it pointerdown, mousedown, pointerup, mouseup and click. Answers
 // whether an element matched. The selector is a JSON string literal in it, as
 // in CountMatchesScript.
-std::u16string ClickMatchScript(std::string_view selector);
+//
+// Clicks nothing in a page of another origin than `origin`: a frame can go to
+// one before the script runs. Checked for an https page alone. Any other's
+// script may name its origin otherwise, and is read only by a shell that may
+// read every page.
+std::u16string ClickMatchScript(std::string_view selector,
+                                const url::Origin& origin);
 
-// Whether the click script found an element to click, or nothing when it
-// threw or the page went before it ran.
+// Whether ClickableScript or ClickMatchScript found an element to click, or
+// nothing when it threw or the page went before it ran.
 std::optional<bool> ClickedFrom(const base::Value& result);
 
 }  // namespace domicile

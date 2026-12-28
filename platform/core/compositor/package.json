@@ -188,9 +188,10 @@
       },
       "libc::prctl": {
         "files": {
+          "src/passphrase_check.rs": 1,
           "src/web_agents.rs": 1
         },
-        "why": "prctl(PR_SET_PDEATHSIG) so a child dies with its parent. Sets only this process's own parent-death signal."
+        "why": "PR_SET_PDEATHSIG so a child dies with its parent, and PR_SET_DUMPABLE so the passphrase check leaves no core dump. Each sets only this process's own."
       },
       "libc::prlimit": {
         "files": {
@@ -214,7 +215,7 @@
     "programs": {
       "{}": {
         "files": {
-          "src/chrome_connection.rs": 2,
+          "src/chrome_connection.rs": 3,
           "src/client_requests.rs": 1,
           "src/main.rs": 5,
           "src/portals/recording.rs": 1,
@@ -224,9 +225,10 @@
       },
       "/proc/self/exe": {
         "files": {
-          "src/graphics.rs": 1
+          "src/graphics.rs": 1,
+          "src/passphrase_check.rs": 1
         },
-        "why": "graphics.rs starts the compositor's own program again at startup, with one fixed flag. That process loads the graphics driver, writes what it can do to a pipe and ends, so the desktop doesn't keep the driver's memory."
+        "why": "graphics.rs starts the compositor's own program again at startup, with one fixed flag. That process loads the graphics driver, writes what it can do to a pipe and ends, so the desktop doesn't keep the driver's memory. passphrase_check.rs starts the compositor's own program again to check one passphrase with PAM, so a module that crashes doesn't take the desktop with it."
       },
       "D-Bus {}": {
         "files": {

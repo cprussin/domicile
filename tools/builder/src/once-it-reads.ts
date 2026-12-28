@@ -14,7 +14,7 @@ const CHECK_EVERY_MS = 250;
  * `read` runs again once one of those files changes or is made.
  */
 export const onceItReads = async <T>(
-  read: (file: ReadFile) => T,
+  read: (file: ReadFile) => Promise<T> | T,
   readFile: ReadFile,
   failed: (why: string) => void,
   wait: () => Promise<unknown> = () => sleep(CHECK_EVERY_MS),
@@ -22,7 +22,7 @@ export const onceItReads = async <T>(
   for (;;) {
     const tried = new Map<string, string | undefined>();
     try {
-      return read((file) => {
+      return await read((file) => {
         const text = readFile(file);
         tried.set(file, text);
         return text;

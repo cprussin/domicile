@@ -75,6 +75,18 @@ export type PortalDialogsDesktop = DialogDesktop &
     >;
   };
 
+/** The agents a shell starts itself. */
+export type OwnAgents = {
+  /**
+   * Whether `request` is one the user agreed to elsewhere, such as the desk's
+   * assistant, known by its body's `pass`. The same for one request until it
+   * is gone.
+   */
+  readonly vouches: (request: AgentRequest) => boolean;
+  /** Told each it vouched for, once that is let use the whole desk. */
+  readonly onLetIn: (request: AgentRequest) => void;
+};
+
 /** No chords or windows; one array, so the default is stable across renders. */
 const NONE: readonly string[] = [];
 
@@ -104,6 +116,8 @@ const MANGANESE: {
   [PortalKind.Usb]: UsbPortalDialog,
   [PortalKind.Wallpaper]: WallpaperPortalDialog,
 };
+
+type AgentRequest = Extract<PortalRequest, { kind: PortalKind.Agent }>;
 
 type Props = {
   /** The desktop `Shell` is handed. */
@@ -142,6 +156,8 @@ type Props = {
    * it. `undefined` uses `screen`.
    */
   screenOf?: ((appId: string) => string | undefined) | undefined;
+  /** The agents let use the whole desk without the dialog. */
+  ownAgents?: OwnAgents | undefined;
   /** The shell's own chords, which a global shortcuts review flags. */
   shellChords?: readonly string[] | undefined;
   /**
@@ -185,6 +201,7 @@ export const PortalDialogs = memo(
     microphones = NO_MICROPHONES,
     omitScreenCasts = false,
     omitAgents = false,
+    ownAgents,
     screen,
     screenOf,
     shellChords = NONE,
@@ -221,15 +238,32 @@ export const PortalDialogs = memo(
       }
     }, [requests]);
 
+    const vouched = useMemo(
+      () =>
+        requests.filter(
+          (request): request is Extract<typeof request, AgentRequest> =>
+            request.kind === PortalKind.Agent &&
+            ownAgents?.vouches(request) === true,
+        ),
+      [ownAgents, requests],
+    );
+    useEffect(() => {
+      for (const request of vouched) {
+        ownAgents?.onLetIn(request);
+        request.answer(PortalAnswer.Agent({ kind: "desk" }));
+      }
+    }, [ownAgents, vouched]);
+
     const asked = useMemo(
       () =>
         stacked(
           requests.filter(
             (request) =>
-              claims.get(request.id)?.kind !== CastClaimKind.Answered,
+              claims.get(request.id)?.kind !== CastClaimKind.Answered &&
+              !vouched.some(({ id }) => id === request.id),
           ),
         ),
-      [claims, requests],
+      [claims, requests, vouched],
     );
     const drawn = useHeldByLock(domicile, asked);
     // A dialog stays, closed, until it has animated out. One a cast to a TV

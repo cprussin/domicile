@@ -33,6 +33,7 @@
 #include "services/network/public/mojom/clear_data_filter.mojom.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
 #include "services/network/public/mojom/network_context.mojom.h"
+#include "url/origin.h"
 
 namespace domicile {
 
@@ -45,6 +46,29 @@ content::StoragePartition* StorageOf(const WebViewPartition& partition) {
   }
   return context->GetStoragePartition(content::StoragePartitionConfig::Create(
       context, kWebViewPartitionDomain, partition.name, !partition.persist));
+}
+
+std::optional<WebViewPartition> ElectronPartitionOf(
+    content::StoragePartition& storage) {
+  std::optional<WebViewPartition> partition =
+      ElectronPartitionOf(storage.GetConfig());
+  // Apps' storage is the shell's profile's: another profile may have a
+  // partition of the same name.
+  if (!partition.has_value() || StorageOf(*partition) != &storage) {
+    return std::nullopt;
+  }
+  return partition;
+}
+
+std::optional<WebViewPartition> ElectronPartitionOf(
+    const content::StoragePartitionConfig& config) {
+  WebViewPartition partition{.name = config.partition_name(),
+                             .persist = !config.in_memory()};
+  if (config.partition_domain() != kWebViewPartitionDomain ||
+      !IsElectronPartition(partition)) {
+    return std::nullopt;
+  }
+  return partition;
 }
 
 namespace {
@@ -309,6 +333,12 @@ void ClearElectronStorage(const WebViewPartition& partition,
   }
   const uint32_t mask = RemoveMaskOf(clear.storages);
   if (clear.origin.has_value()) {
+    // Nothing is kept under a URL without an origin, such as a data: one, and
+    // the partition refuses to look.
+    if (url::Origin::Create(*clear.origin).opaque()) {
+      std::move(done).Run();
+      return;
+    }
     storage->ClearDataForOrigin(mask, *clear.origin, std::move(done));
     return;
   }

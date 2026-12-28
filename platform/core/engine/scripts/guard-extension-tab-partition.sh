@@ -7,7 +7,7 @@
 #
 # Runs headless; nothing here is measured in pixels.
 #
-# WHY THIS EXISTS. DeskTabsCreateFunction asks the desk's active tab to open
+# WHY THIS EXISTS. DeskTabsCreateFunction asked the desk's active tab to open
 # the new one. With an app focused, such as Claude or Gmail, that tab is in
 # the app's own partition, and the new tab opened there too, where no
 # extension's content scripts run. Claude in Chrome opens its tabs this way,

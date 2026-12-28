@@ -81,6 +81,11 @@ describe("sensitivePathFindings", () => {
       "platform/app-runtimes/electron/src/uncaught-errors.ts",
       "platform/app-runtimes/electron/src/electron/process.ts",
       "platform/core/sandbox/src/host-globals.ts",
+      "platform/sdk/vite/src/sandbox/runtime/globals.ts",
+      "platform/sdk/vite/src/sandbox/runtime/host-window.ts",
+      "platform/sdk/vite/src/sandbox/runtime/page.ts",
+      "platform/sdk/vite/src/sandbox/runtime/who.ts",
+      "platform/sdk/vite/src/sandbox/runtime/window.ts",
       "platform/core/sandbox/src/run-graph.ts",
       "platform/core/sandbox/src/endowments.ts",
     ];
@@ -93,6 +98,33 @@ describe("sensitivePathFindings", () => {
         ].map((path) => ({ path })),
       ).map((finding) => finding.path),
     ).toEqual(held);
+  });
+
+  it("flags the page sandbox's checks, but not their tests", () => {
+    const held = [
+      "platform/sdk/vite/src/module-owners.ts",
+      "platform/sdk/vite/src/vite-shell.ts",
+      "platform/sdk/vite/src/sandbox/attribution.ts",
+      "platform/sdk/vite/src/sandbox/plugin.ts",
+      "platform/sdk/vite/src/sandbox/powers.ts",
+      "platform/sdk/vite/src/sandbox/stretches.ts",
+      "platform/sdk/vite/src/sandbox/runtime/check.ts",
+      "platform/sdk/vite/src/sandbox/runtime/desktop.ts",
+      "platform/sdk/vite/src/sandbox/runtime/frames.ts",
+      "platform/sdk/vite/src/sandbox/runtime/replace.ts",
+      "platform/sdk/vite/src/sandbox/runtime/added-later.ts",
+    ];
+    expect(
+      sensitivePathFindings(
+        [
+          ...held,
+          "platform/sdk/vite/src/module-owners.test.ts",
+          "platform/sdk/vite/src/sandbox/runtime/check.test.ts",
+          "platform/sdk/vite/src/sandbox/runtime/unit.fixture.ts",
+        ].map((path) => ({ path })),
+      ).map((finding) => finding.path),
+    ).toEqual(held);
+    expect(sensitiveKindOf(held[0] ?? "")).toBe("engine-checks");
   });
 
   it("flags a tsconfig or jsconfig, whose paths alias an import", () => {
@@ -285,6 +317,19 @@ describe("sensitivePathFindings", () => {
       "tools/npm-claim/apps.nix",
       "tools/auth/lib/auth.sh",
     ]);
+  });
+
+  it("flags a change to what decides which shells the gallery offers", () => {
+    expect(
+      sensitivePathFindings([
+        { path: "shells/gallery/src/check-shell.ts" },
+        { path: "shells/gallery/src/check-shell.test.ts" },
+        { path: "shells/gallery/src/describe.ts" },
+        { path: "shells/gallery/shells.json" },
+        { path: "site/src/shells/load.ts" },
+        { path: "site/src/shells/ShellPage.tsx" },
+      ]).map((finding) => finding.path),
+    ).toEqual(["shells/gallery/src/check-shell.ts", "site/src/shells/load.ts"]);
   });
 
   it("flags a change to what picks and unpacks the shipped engine", () => {

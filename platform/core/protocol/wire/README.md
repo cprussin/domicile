@@ -55,3 +55,18 @@ one per line, tagged by library.
   locked desktop runs each one.
 - **Each library's `lock-screen.test.ts`**: checks that the library sends
   exactly its lines.
+
+## `system-parts.jsonl`
+
+The other system requests those libraries make, which only an unlocked desktop
+runs, in the same form.
+
+- **`platform/core/host/tests/permissions.rs`**: checks that each one needs its
+  library's permission.
+- **`platform/core/host/tests/system_parts.rs`**: checks that a locked desktop
+  refuses it.
+- **Each library's `system-parts.test.ts`**: checks that the library sends
+  exactly its lines.
+- **Each library's other tests**: their stand-in buses and processes refuse a
+  call neither file has a record of (`onlyRecorded` in
+  `@domicile-desktop/test-support/lock-screen-readouts`).

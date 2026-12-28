@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "types": ["bun"]
+  },
+  "extends": "@cprussin/tsconfig/dom.json",
+  "include": ["src", "scripts"]
+}

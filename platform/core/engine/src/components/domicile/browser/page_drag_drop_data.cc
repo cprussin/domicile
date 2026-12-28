@@ -14,6 +14,7 @@ namespace domicile {
 
 PageDragContents ContentsOfDrop(const content::DropData& data) {
   PageDragContents contents;
+  contents.files = data.filenames;
   for (const auto& info : data.url_infos) {
     contents.links.push_back({info.url, info.title});
   }

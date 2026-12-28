@@ -634,9 +634,11 @@ export const createMenu = <Window>(dependencies: MenuDependencies<Window>) => {
       toolTip: item.toolTip,
       type: item.type,
       visible: Boolean(item.visible),
+      // `false` takes a role's away, as Logseq does.
       ...(typeof item.accelerator === "string"
         ? { accelerator: withShiftNamed(item.accelerator) }
         : {}),
+      ...(item.registerAccelerator ? {} : { register_accelerator: false }),
       ...(item.icon === undefined || item.icon.isEmpty()
         ? {}
         : { icon: item.icon.toDataURL() }),

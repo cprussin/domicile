@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A page in a <webview> has none of the APIs whose only UI is a Chrome sheet or
-# window (patch 0183 and domicile_chrome_dialogs.cc).
+# window (patches 0183 and 0491, and domicile_chrome_dialogs.cc).
 #
 #   nix develop .#full --command \
 #     ./platform/core/engine/scripts/guard-webview-chrome-sheets.sh /build/chromium/src
@@ -26,6 +26,7 @@
 #                                     absent API is the engine's doing and
 #                                     not the probe's (the control)
 #   no Payment Request               PaymentRequest is undefined
+#   no eyedropper                    EyeDropper is undefined
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -157,11 +158,12 @@ SAW_REPORT=$(saw "$REPORT_LINE")
 SAW_APIS=$(grep -F "$REPORT_LINE" "$HTTP_LOG" | grep -F "credentials=object" |
   grep -qF "docpip=object" && echo 1 || echo 0)
 SAW_NO_PAYMENT=$(saw "payment=undefined")
+SAW_NO_EYEDROPPER=$(saw "eyedropper=undefined")
 
 echo
 grep -F "$REPORT_LINE" "$HTTP_LOG" || true
 echo "shell=$SAW_SHELL report=$SAW_REPORT apis=$SAW_APIS"
-echo "no payment=$SAW_NO_PAYMENT"
+echo "no payment=$SAW_NO_PAYMENT eyedropper=$SAW_NO_EYEDROPPER"
 echo
 
 # The verdict: names the component to blame. Checks run in dependency order.
@@ -183,8 +185,12 @@ elif [ "$SAW_NO_PAYMENT" != "1" ]; then
   FAILURE="the page has PaymentRequest, whose only UI is Chrome's sheet. \
 OverrideWebPreferences did not turn payment_request_enabled off (Blink reads \
 that setting for PaymentRequest, over --disable-blink-features)"
+elif [ "$SAW_NO_EYEDROPPER" != "1" ]; then
+  FAILURE="the page has EyeDropper, whose only UI is a Chrome window, so every \
+pick is canceled at once. EyeDropperAPI is on in \
+runtime_enabled_features.json5 (patch 0491)"
 else
-  PASSED="a page in a <webview> has no Payment Request, and keeps the APIs \
+  PASSED="a page in a <webview> has no Payment Request and no eyedropper, and keeps the APIs \
 around it"
 fi
 

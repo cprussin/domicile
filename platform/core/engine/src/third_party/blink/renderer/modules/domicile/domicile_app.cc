@@ -120,6 +120,9 @@ void DomicileApp::Install(LocalDOMWindow& window) {
   // channel. See DomicileWebView in runtime_enabled_features.json5.
   window.GetOriginTrialContext()->AddFeature(
       mojom::blink::OriginTrialFeature::kDomicileWebView);
+  // DomicileAppHost, and none of the shell's interfaces.
+  window.GetOriginTrialContext()->AddFeature(
+      mojom::blink::OriginTrialFeature::kDomicileAppChannel);
   if (Supplement<LocalDOMWindow>::From<DomicileApp>(window)) {
     return;
   }

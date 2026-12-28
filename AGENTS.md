@@ -234,6 +234,8 @@ not rules, and carry no authority level. Read the one for the area you work in.
 | [/docs/architecture/A-DESKTOP-ON-A-TTY.md](/docs/architecture/A-DESKTOP-ON-A-TTY.md) | Running on a bare tty with Ozone DRM: building it, the embedder, DRM master, input, outputs, clipboard. Read before touching the DRM platform or `platform.rs`. |
 | [/docs/architecture/A-HEADLESS-DESKTOP.md](/docs/architecture/A-HEADLESS-DESKTOP.md) | A desktop with no display device or seat (WSL2): virtual monitors resized in place, frames out through display capture, input in through EIS. The plan. |
 | [/docs/architecture/ONE-PAGE-FOR-THE-DESK.md](/docs/architecture/ONE-PAGE-FOR-THE-DESK.md) | One shell page spanning every monitor on a tty, each at its own scale and refresh rate: presenters per CRTC and floats dragged across screens. |
+| [/docs/architecture/OWN-SCREEN.md](/docs/architecture/OWN-SCREEN.md) | Where Domicile asks what a shell may do: a screen of its own above the shell, which the shell cannot cover, answer or watch. |
+| [/docs/architecture/TRYING-A-SHELL.md](/docs/architecture/TRYING-A-SHELL.md) | Trying another shell with every window open: who holds the trial, the card over the shell, and what goes back. |
 | [/docs/architecture/DISPLAY-TILINGS.md](/docs/architecture/DISPLAY-TILINGS.md) | How cc keeps a tiling per monitor scale: regions, tilings, activation, raster order, draw, fallback, tile memory. |
 | [/docs/architecture/EXTENSIONS.md](/docs/architecture/EXTENSIONS.md) | Chrome extensions: installed from the config, actions in the shell's tray, every `<webview>` a tab to `chrome.tabs`. |
 | [/docs/architecture/SYSTEM-TRAY.md](/docs/architecture/SYSTEM-TRAY.md) | The compositor as StatusNotifierItem host; the shell draws the icons and their dbusmenu menus. |
@@ -249,6 +251,7 @@ not rules, and carry no authority level. Read the one for the area you work in.
 | [/docs/architecture/AD-BLOCKING.md](/docs/architecture/AD-BLOCKING.md) | The engine's ad and tracker blocking: adblock-rust in front of every website request, the config's lists kept up to date, standard, strict and off per profile, and the plan for the address-bar shield and cosmetic filters. |
 | [/docs/architecture/MOTION.md](/docs/architecture/MOTION.md) | Shader effects for shells (SkSL as a `filter` function run in viz) and the motion pass over manganese: springs, interruptible motion, per-surface changes. The plan. |
 | [/docs/architecture/RUNTIME-SANDBOX.md](/docs/architecture/RUNTIME-SANDBOX.md) | Holding each JavaScript package to its `policy` while it runs, in SES compartments: the host powers it is given, what the loader refuses, and how the builder and Electron host run in it. |
+| [/docs/architecture/SHELL-BUILD-CONFINEMENT.md](/docs/architecture/SHELL-BUILD-CONFINEMENT.md) | The box a shell's install and build run in: `domicile-confine`, Landlock and seccomp, what each step may reach, and what the box doesn't cover. |
 | [/docs/architecture/AGENT-SEATS.md](/docs/architecture/AGENT-SEATS.md) | A seat per agent: its own pointer, focus and clipboard, multiplexed onto each client's one `wl_seat`; the person wins a window both want. The plan. |
 
 [`/docs/KNOWN-GAPS.md`](/docs/KNOWN-GAPS.md) lists known gaps, each pointing at the doc
@@ -264,6 +267,7 @@ How to use, configure and debug Domicile. No authority level.
 | [/docs/INSTALL.md](/docs/INSTALL.md) | Installing Domicile on each distribution. |
 | [/docs/CLI.md](/docs/CLI.md) | Every `domicile` command. A test holds it to the command table. |
 | [/docs/AGENTS.md](/docs/AGENTS.md) | Agents that drive the desktop through `domicile mcp`: what the user allows, connecting from the web, and the relay. |
+| [/docs/ASSISTANT.md](/docs/ASSISTANT.md) | The built-in assistant: `domicile-assistant`, its D-Bus interface for shells, signing in with ChatGPT, what it sends and what it asks about. |
 | [/docs/contributing/LANDING.md](/docs/contributing/LANDING.md) | Landing small pull requests in groups, the `ready to land` and `full tests` labels, and what lands by itself. |
 | [/docs/contributing/RELEASING.md](/docs/contributing/RELEASING.md) | Branches, per-package versions, cutting a release, its secrets. |
 | [/docs/media/README.md](/docs/media/README.md) | Docs screenshots and videos: scenes, their helpers, retaking them on `crux`. |
@@ -272,6 +276,7 @@ How to use, configure and debug Domicile. No authority level.
 | [/docs/HISTORY.md](/docs/HISTORY.md) | The History app: how visits are recorded, how every desktop installs and opens it, and Domicile's own launcher entries. |
 | [/docs/SETTINGS.md](/docs/SETTINGS.md) | The Settings app: what it can change, the host it spawns, and how it lists site permissions. |
 | [/docs/SCANNING.md](/docs/SCANNING.md) | The Scanner app: the service it spawns, how pages become small searchable files, and where pages are kept. |
+| [/docs/FILES.md](/docs/FILES.md) | The Files app: what it needs, how it opens, the service it spawns, and where the trash and thumbnails are. |
 | [/docs/LAUNCHER.md](/docs/LAUNCHER.md) | Launcher config: `files.omit`, `applications.omit`, `X-Domicile-Preview`, bookmarks and their icons. |
 | [/docs/SHELL-QUICKSTART.md](/docs/SHELL-QUICKSTART.md) | A first shell in one file, in React, JavaScript or Rust. |
 | [/docs/SHELL-FROM-MANGANESE.md](/docs/SHELL-FROM-MANGANESE.md) | Building a desktop from manganese or its packages. |
@@ -287,7 +292,7 @@ How to use, configure and debug Domicile. No authority level.
 | [/docs/SHELL-PACKAGING.md](/docs/SHELL-PACKAGING.md) | Packaging a shell: required Vite settings, inlined CSS, avoiding a theme flash, distributing, building with `domicile`. |
 | [/docs/DISPLAYS.md](/docs/DISPLAYS.md) | Displays on a tty: display-list sources, profiles, which connectors light, pointer crossing, tablets, rotation, shell windows per CRTC, monitor names. |
 | [/docs/CASTING-TO-TVS.md](/docs/CASTING-TO-TVS.md) | Casting to TVs: Google Cast in the engine, `domicile-miracast` for Miracast, Extend onto a virtual monitor or Cast… through the share picker. |
-| [/docs/SPEECH.md](/docs/SPEECH.md) | Speech to text on this computer: `domicile-speech` and `domicile-speech-model`, their lines, the model and why it was picked. |
+| [/docs/SPEECH.md](/docs/SPEECH.md) | Speech to text and back on this computer: `domicile-speech`, `domicile-voice` and `domicile-speech-model`, their lines, the models and why they were picked. |
 | [/docs/IDLE.md](/docs/IDLE.md) | Idle blanking, `HostMessage::Idle`, idle inhibitors, sleeping the monitors on demand, and log lines to check on hardware. |
 | [/docs/LOCK.md](/docs/LOCK.md) | The screen lock: where it is enforced, request categories, ordering, verifiers, passphrase checks, fail-closed PAM, log lines. |
 | [/docs/TTY-SESSION.md](/docs/TTY-SESSION.md) | DRM master, console switching through logind, suspend, and input from logind. |
@@ -318,6 +323,7 @@ How to use, configure and debug Domicile. No authority level.
 | [/shells/manganese/shell/docs/CUSTOM-BAR-ITEMS.md](/shells/manganese/shell/docs/CUSTOM-BAR-ITEMS.md) | Styling custom bar items. |
 | [/shells/manganese/launcher/docs/LAUNCHER.md](/shells/manganese/launcher/docs/LAUNCHER.md) | Launcher row order, sources and previews. |
 | [/shells/manganese/clipboard/docs/CLIPBOARD.md](/shells/manganese/clipboard/docs/CLIPBOARD.md) | Clipboard history and the browser-window clipboard on tty vs nested. |
+| [/shells/manganese/assistant/docs/ASSISTANT.md](/shells/manganese/assistant/docs/ASSISTANT.md) | The assistant's card: which one shows when, the chord, and who has the keyboard. |
 | [/shells/manganese/dictation/docs/DICTATION.md](/shells/manganese/dictation/docs/DICTATION.md) | Dictation while a chord is held: its states, which window gets the text, and how it is typed. |
 | [/shells/manganese/wallpaper/docs/WALLPAPER.md](/shells/manganese/wallpaper/docs/WALLPAPER.md) | Wallpaper rotation, per-theme photos, crossfade, sources. |
 | [/shells/manganese/shell/docs/SOURCE.md](/shells/manganese/shell/docs/SOURCE.md) | How the root composes manganese's packages, and its source map. |

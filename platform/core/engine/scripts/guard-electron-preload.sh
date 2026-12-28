@@ -22,14 +22,15 @@
 #   delivered    the app's ipc_send reached the page's ipcRenderer listener
 #   ported       a port the app posted, and one the preload posted, each
 #                carried a message to the preload and its answer back, and
-#                one sent through the app's came back through it
+#                one sent through the app's came back through it, while data
+#                that only looks like a message naming a port arrived as data
 #   unpreloaded  the control: window 2, opened without a preload, has no API
 #   shaped       the preload's electron module has Electron's webFrame (its own
 #                top, by frameToken; insertCSS and removeInsertedCSS),
 #                webUtils and crashReporter, process.isMainFrame, the
 #                hello's Electron and resources in process,
 #                process.argv has the window's additionalArguments,
-#                webFrame keeps the zoom the app sets, and
+#                webFrame zooms the page as the app asks, and
 #                process is an EventEmitter that says loaded,
 #                document-start and document-end; require gives events,
 #                timers and url, Buffer and setImmediate are there,
@@ -45,12 +46,21 @@
 #                without it, was refused the answer
 #   shared       window 6's preload, with "context_isolation" false, ran in its
 #                page's own world, with a require the page doesn't get, and
-#                its page's script that gave undefined answered without an
-#                error, as one that threw didn't (patch 0423)
-#   local        window 7, a page from a public address opened with
-#                "web_security" false, showed a picture from this machine; the
-#                control, window 8, without it, was held to Local Network
-#                Access and didn't
+#                its page's scripts that gave undefined and null answered as
+#                each, without an error, as one that threw didn't (patch 0423)
+#   local        windows 7 and 8, pages from a public address with and without
+#                "web_security" false, showed a picture from this machine, and
+#                window 12, a secure one, opened a WebSocket and a frame there
+#                too; the control, the same pages in browser windows, were held
+#                to Local Network Access and didn't
+#   framed       window 9's preload, with "preload_in_frames", ran in its
+#                page's frame from another origin too, which zoomed its page
+#                with webFrame, and the app's ipc_send
+#                to that frame reached that frame; the control, window 10,
+#                without the key, ran its preload in the page alone
+#   leaving      window 11's page sent from its pagehide, once another site's had
+#                replaced it, and each kind of message said which page sent it;
+#                the control, what either sent while shown, didn't
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -170,11 +180,12 @@ sleep 1
 # it hears, then what it measured.
 python3 - "$ELECTRON" "$PAGE" "$FOR_SECONDS" \
   "$SCRIPTS/guard-electron-preload-app" \
-  "http://guard.test:$PUBLIC_PORT/local.html" >"$APP_LOG" 2>&1 <<'PY'
-import base64, json, os, socket, sys, time
+  "http://guard.test:$PUBLIC_PORT/local.html" "$COMMAND" "$ENGINE_LOG" \
+  >"$APP_LOG" 2>&1 <<'PY'
+import base64, hashlib, json, os, re, socket, sys, threading, time
 
-path, page, seconds, app_dir, public = (
-    sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4], sys.argv[5])
+path, page, seconds, app_dir, public, command, engine_log = (
+    sys.argv[1], sys.argv[2], float(sys.argv[3]), *sys.argv[4:])
 with open(app_dir + "/preload.js", encoding="utf-8") as preload_file:
     preload = preload_file.read()
 heard = []
@@ -235,7 +246,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0 0 0 0 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 reader = connection.makefile("r", encoding="utf-8")
 
@@ -258,26 +269,36 @@ def on_port(name):
     return lambda e: (e.get("type") == "port_message" and
                       e.get("window") == 1 and e.get("port") == name)
 
-# The app's port: posted to the page, then a number on it.
-send({"type": "ipc_post", "window": 1, "channel": "port", "message": None,
-      "ports": ["m1"]})
-send({"type": "port_post", "window": 1, "port": "m1", "data": 1})
-from_mine = hear_until(on_port("m1"))
-# A port through that port, which the data holds too, and back.
+# Each message on a port, as wire-values.ts has it: its data, and the names of
+# the ports sent with it.
 def through(data, names):
     return {"$domicileValue": ["message", [data, names]]}
 
+# The app's port: posted to the page, then a number on it.
+send({"type": "ipc_post", "window": 1, "channel": "port", "message": None,
+      "ports": ["m1"]})
+send({"type": "port_post", "window": 1, "port": "m1",
+      "data": through(1, [])})
+from_mine = hear_until(on_port("m1"))
+# A port through that port, which the data holds too, and back.
 FIRST_PORT = {"$domicileValue": ["port", 0]}
 if from_mine is not None:
     heard.remove(from_mine)
 send({"type": "port_post", "window": 1, "port": "m1",
       "data": through({"port": FIRST_PORT}, ["m2"])})
 returned = hear_until(on_port("m1"))
+# Data that looks like a message with a port, on which the page sent none.
+if returned is not None:
+    heard.remove(returned)
+send({"type": "port_post", "window": 1, "port": "m1",
+      "data": through("a lookalike", [])})
+lookalike = hear_until(on_port("m1"))
 # The preload's port: it posted one as the page started.
 posted = hear_until(lambda e: e.get("type") == "ipc_post" and
                     e.get("window") == 1 and e.get("channel") == "mine")
 theirs = (posted or {}).get("ports") or [""]
-send({"type": "port_post", "window": 1, "port": theirs[0], "data": 5})
+send({"type": "port_post", "window": 1, "port": theirs[0],
+      "data": through(5, [])})
 from_theirs = hear_until(on_port(theirs[0]))
 # Bytes both ways, as VS Code's IPC is: the preload's arrive as base64 beside
 # the JSON, and the app's go back the same way, to arrive as a Uint8Array.
@@ -315,31 +336,161 @@ send({"type": "execute_javascript", "window": 6, "call": 1,
       "code": "`${window.left} ${typeof require}`", "user_gesture": False})
 shared = hear_until(lambda e: e.get("type") == "javascript_result" and
                     e.get("window") == 6)
-# One that gives undefined ran, unlike one that threw (patch 0423).
+# One that gives undefined ran, unlike one that threw, and it isn't null (patch
+# 0423).
 given = {}
-for call, code in ((2, "undefined"), (3, "throw 1")):
+for call, code in ((2, "undefined"), (3, "throw 1"), (4, "null")):
     send({"type": "execute_javascript", "window": 6, "call": call,
           "code": code, "user_gesture": False})
     given[call] = hear_until(lambda e: e.get("type") == "javascript_result" and
                              e.get("call") == call)
 print("shared: %s, %s, %s" % (here, shared, given), flush=True)
 
-# A picture on this machine, shown by a page from a public address.
-picture = "?picture=" + page.replace("index.html", "picture.svg")
+# What a page from a public address reaches on this machine: a picture, and,
+# from a secure page, a WebSocket and a frame, which a page that isn't secure
+# can't ask for.
+def take_sockets(listener):
+    """Answers each WebSocket's handshake, and holds it open."""
+    held = []
+    while True:
+        taken = listener.accept()[0]
+        asked = b""
+        while b"\r\n\r\n" not in asked:
+            read = taken.recv(4096)
+            if not read:
+                break
+            asked += read
+        key = re.search(rb"(?i)sec-websocket-key: *(\S+)", asked)
+        if key:
+            accept = base64.b64encode(hashlib.sha1(
+                key[1] + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest())
+            taken.sendall(b"HTTP/1.1 101 Switching Protocols\r\n"
+                          b"Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                          b"Sec-WebSocket-Accept: " + accept + b"\r\n\r\n")
+        held.append(taken)
 
-def shows(window, keys):
-    send({"type": "open_window", "window": window, "url": public + picture,
-          **keys})
+listener = socket.create_server(("127.0.0.1", 0))
+threading.Thread(target=take_sockets, args=(listener,), daemon=True).start()
+plain = public + "?picture=" + page.replace("index.html", "picture.svg")
+secure = (plain.replace("guard.test", "localhost", 1) +
+          "&socket=ws://127.0.0.1:%d/" % listener.getsockname()[1] +
+          "&frame=" + page.replace("index.html", "local-frame.html"))
+
+def reaches(window, url, keys):
+    send({"type": "open_window", "window": window, "url": url, **keys})
     titled = hear_until(lambda e: e.get("type") == "title_changed" and
                         e.get("window") == window and
                         e.get("title", "").startswith("local "))
     return titled["title"] if titled else None
 
-let_through = shows(7, {"web_security": False})
-held_back = shows(8, {})
-print("local: %s, %s" % (let_through, held_back), flush=True)
+def reaches_in_browser(name, url):
+    """The same, in a browser window: the page logs it, to the engine's log."""
+    with socket.socket(socket.AF_UNIX) as asking:
+        asking.settimeout(10)
+        asking.connect(command)
+        asking.sendall((json.dumps({"type": "open_url", "version": 1,
+                                    "url": url + "&as=" + name}) +
+                        "\n").encode())
+        print("open_url: %s" % asking.makefile().readline().strip(), flush=True)
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        with open(engine_log, encoding="utf-8", errors="replace") as log:
+            said = re.search(r'"GUARD %s (local [^"]*)"' % name, log.read())
+        if said:
+            return said[1]
+        time.sleep(0.25)
+    return None
 
-print("measured: %d %d %d %d %d %d %d %d %d %d %d %d %d" % (
+reached = [reaches(7, plain, {"web_security": False}), reaches(8, plain, {}),
+           reaches(12, secure, {})]
+in_browser = [reaches_in_browser("plain", plain),
+              reaches_in_browser("secure", secure)]
+print("local: %s, %s" % (reached, in_browser), flush=True)
+
+# The same preload in each page, which says where it ran and what it heard.
+FRAMES = """{
+  const { ipcRenderer, webFrame } = require("electron");
+  ipcRenderer.on("to", (_event, value) => ipcRenderer.send("heard", value));
+  ipcRenderer.send("ran", process.isMainFrame);
+  if (!process.isMainFrame) webFrame.setZoomLevel(1);
+}"""
+frames = page.replace("index.html", "frames.html")
+
+def ran(window, keys):
+    """Opens a page with a frame, and gives each place its preload ran."""
+    send({"type": "open_window", "window": window, "preload": FRAMES,
+          "url": frames + "?inside=" + frames.replace("guard.test",
+                                                      "localhost"), **keys})
+    if hear_until(lambda e: e.get("type") == "title_changed" and
+                  e.get("window") == window and
+                  e.get("title") == "framed") is None:
+        return None
+    return [(e["args"][0], e.get("frame")) for e in heard
+            if message(window, "ran")(e)]
+
+framed = ran(9, {"preload_in_frames": True})
+if framed is not None and len(framed) < 2:
+    # The frame's own pipe is behind its page's title.
+    hear_until(lambda e: message(9, "ran")(e) and "frame" in e)
+    framed = [(e["args"][0], e.get("frame")) for e in heard
+              if message(9, "ran")(e)]
+inner = next((frame for _, frame in framed or [] if frame is not None), None)
+echoed = None
+if inner is not None:
+    send({"type": "ipc_send", "window": 9, "frame": inner, "channel": "to",
+          "args": ["frame"]})
+    echoed = hear_until(message(9, "heard"))
+unframed = ran(10, {})
+print("framed: %s, %s, %s" % (framed, echoed, unframed), flush=True)
+
+# A page that sends each way it can as another site's replaces it: its pagehide
+# runs once that one has committed.
+def of_leaving(kind, **keys):
+    return lambda e: (e.get("type") == kind and e.get("window") == 11 and
+                      all(e.get(key) == value for key, value in keys.items()))
+
+next_page = page.replace("guard.test", "localhost")
+send({"type": "open_window", "window": 11, "url": page, "preload":
+      "const { ipcRenderer } = require('electron');"
+      "ipcRenderer.send('shown', location.href);"
+      "addEventListener('pagehide', () => {"
+      "  ipcRenderer.send('left', 1);"
+      "  ipcRenderer.postMessage('left', 2);"
+      "  ipcRenderer.invoke('double', 3);"
+      "  ipcRenderer.sendSync('echo', 4);"
+      "});"})
+shown_first = hear_until(of_leaving("ipc_message", args=[page]))
+first = hear_until(of_leaving("navigation_committed", url=page)) or {}
+send({"type": "load_url", "window": 11, "url": next_page})
+hear_until(of_leaving("navigation_committed", url=next_page))
+last_words = [hear_until(of_leaving(kind, channel=channel))
+              for kind, channel in (("ipc_message", "left"),
+                                    ("ipc_post", "left"),
+                                    ("ipc_invoke", "double"),
+                                    ("ipc_send_sync", "echo"))]
+shown_next = hear_until(of_leaving("ipc_message", args=[next_page]))
+left = {"frame": first.get("frame"), "origin": first.get("origin"),
+        "url": page}
+print("leaving: %s, %s" % (left, last_words), flush=True)
+
+SHAPE = {
+    "argv": True, "awaited": "awaited",
+    "awaitedUndefined": True,
+    "blob": True, "crash": "kept", "element": True,
+    "electron": "45.2.1", "executed": "2 undefined undefined",
+    "kinds": True, "modules": True,
+    "pathless": True, "ran": "objectundefined",
+    "mainFrame": True, "resources": "/opt/guard/resources",
+    "routingId": True, "token": True,
+    "top": True, "webUtils": "function", "zoom": 1, "zoomRead": True, "zooms": True,
+    "heard": ["loaded", "document-start", "document-end"],
+    "styled": True, "unstyled": True, "uncarried": "refused"}
+shape = (shaped or {}).get("args", [{}])[0]
+print("misshaped: %s" % {
+    key: (shape.get(key), SHAPE.get(key)) for key in {**SHAPE, **shape}
+    if shape.get(key) != SHAPE.get(key)}, flush=True)
+
+print("measured: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     said is not None,
     seen == {"earlySecond": True, "require": "undefined",
@@ -347,24 +498,16 @@ print("measured: %d %d %d %d %d %d %d %d %d %d %d %d %d" % (
     answered is not None and answered.get("args") == [4],
     synced is not None and synced.get("args") == [9],
     pinged is not None,
-    from_mine is not None and from_mine.get("data") == 2 and
+    from_mine is not None and from_mine.get("data") == through(2, []) and
     returned is not None and returned["data"] in [
         through({"back": FIRST_PORT, "same": True}, ["r%d" % n])
         for n in range(1, 9)] and
+    lookalike is not None and
+    lookalike["data"] == through(through("hi", ["r1"]), []) and
     posted is not None and posted.get("message") == "a port" and
-    from_theirs is not None and from_theirs.get("data") == 50,
+    from_theirs is not None and from_theirs.get("data") == through(50, []),
     control is not None,
-    shaped is not None and shaped.get("args") == [{
-        "argv": True, "awaited": "awaited", "awaitedUndefined": None,
-        "blob": True, "crash": "kept", "element": True,
-        "electron": "45.2.1", "executed": "2 undefined undefined",
-        "kinds": True, "modules": True,
-        "pathless": True, "ran": "objectundefined",
-        "mainFrame": True, "resources": "/opt/guard/resources",
-        "routingId": True, "token": True,
-        "top": True, "webUtils": "function", "zoom": 1, "zoomKept": True,
-        "heard": ["loaded", "document-start", "document-end"],
-        "styled": True, "unstyled": True, "uncarried": "refused"}],
+    shaped is not None and shape == SHAPE,
     bytes_sent is not None and
     bytes_sent.get("args") == [{"$domicileBytes": "AQL/"}] and
     bytes_back is not None and bytes_back.get("args") == ["1,2,255"],
@@ -373,24 +516,37 @@ print("measured: %d %d %d %d %d %d %d %d %d %d %d %d %d" % (
     here is not None and here.get("args") == ["function"] and
     shared is not None and shared.get("result") == "left undefined" and
     given[2] is not None and "error" not in given[2] and
+    "result" not in given[2] and
+    given[4] is not None and given[4].get("result", "none") is None and
     given[3] is not None and "error" in given[3],
-    let_through == "local loaded" and held_back == "local blocked"),
+    reached == ["local loaded", "local loaded",
+                "local loaded loaded loaded"] and
+    in_browser == ["local blocked", "local blocked blocked blocked"],
+    inner is not None and
+    sorted(framed, key=lambda at: at[0]) == [(False, inner), (True, None)] and
+    echoed is not None and echoed.get("frame") == inner and
+    echoed.get("args") == ["frame"] and unframed == [(True, None)],
+    all(word is not None and word.get("leaving") == left
+        for word in last_words) and
+    shown_first is not None and "leaving" not in shown_first and
+    shown_next is not None and "leaving" not in shown_next),
     flush=True)
 PY
 
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (ready preloaded isolated invoked synced delivered ported unpreloaded shaped bytes reads shared local)"
+echo "  (ready preloaded isolated invoked synced delivered ported unpreloaded shaped bytes reads shared local framed leaving)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-preload-guard.sh`
 # runs this block directly. MEASURED is "<ready> <preloaded> <isolated>
 # <invoked> <synced> <delivered> <ported> <unpreloaded> <shaped> <bytes>
-# <reads> <shared> <local>".
+# <reads> <shared> <local>
+# <framed> <leaving>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1 1 1 1 1 1 1 1")
+"1 1 1 1 1 1 1 1 1 1 1 1 1 1 1")
   PASSED="an Electron window's preload ran before its page in its own world, \
 its exposed API reached the app with send, invoke and sendSync, the app's \
 send reached the page, ports carried messages both ways, a window \
@@ -398,8 +554,10 @@ without a preload had none, the preload had Electron's webFrame, \
 webUtils, crashReporter, the window's additionalArguments and process's \
 document events, bytes crossed both ways, only a page from a file or \
 without web_security read another origin's answer, one without \
-context_isolation shared its world with its preload, and only one without \
-web_security reached this machine from a public address"
+context_isolation shared its world with its preload, one from a public \
+address reached this machine as no browser window's did, one with \
+preload_in_frames ran it in its page's frame, which the app reached by name, and \
+what a page sent as another replaced it said which page sent it"
   ;;
 "0 "*)
   FAILURE="the Electron socket did not take the app's hello -- \
@@ -436,8 +594,9 @@ ElectronPageOf, ElectronPage::Deliver, or ElectronPreload::Deliver"
 "1 1 1 1 1 1 0 "*)
   FAILURE="a message port did not carry a message both ways: ipc_post and \
 ElectronPage::DeliverPost, the bootstrap's relay, port_post and \
-ElectronPreload::DeliverToPort, or ElectronFrameHost PostToPort -- the app's \
-log has what it heard"
+ElectronPreload::DeliverToPort, or ElectronFrameHost PostToPort, or a page's \
+data named a port the page never sent, as each message's names must be apart \
+from its data (the bootstrap's relay) -- the app's log has what it heard"
   ;;
 "1 1 1 1 1 1 1 0 "*)
   FAILURE="A WINDOW OPENED WITHOUT A PRELOAD GOT ONE, or its page never \
@@ -447,7 +606,8 @@ when the app gave one"
 "1 1 1 1 1 1 1 1 0 "*)
   FAILURE="the preload's electron module is not shaped as Electron's: \
 webFrame (its frameToken, top, insertCSS and removeInsertedCSS, \
-getZoomFactor, and setZoomLevel and setZoomFactor keeping the app's zoom), \
+getZoomFactor, and setZoomLevel and setZoomFactor zooming the page: \
+ElectronPreload::SetZoomLevel, ElectronFrameHost SetZoomLevel), \
 webUtils, crashReporter or process.isMainFrame in the \
 bootstrap in electron_preload.cc, process.versions.electron or \
 process.resourcesPath without the hello's (ElectronHello, ElectronPage, \
@@ -479,12 +639,27 @@ require: \"context_isolation\" false must reach ElectronPreload::Run \
 (ElectronOpenWindow, ElectronPage, ElectronFrame's Preload), which then runs \
 the preload in the main world, inside a function"
   ;;
-"1 1 1 1 1 1 1 1 1 1 1 1 0")
-  FAILURE="LOCAL NETWORK ACCESS HELD THE WRONG PAGE: one from a public address \
-opened with \"web_security\" false must reach this machine \
+"1 1 1 1 1 1 1 1 1 1 1 1 0 "*)
+  FAILURE="LOCAL NETWORK ACCESS HELD THE WRONG PAGE: an Electron window's from \
+a public address must reach this machine with a picture \
 (ElectronPage::OverrideURLLoaderFactoryParams, \
-local_network_access_request_policy), and one without must not, or this \
-measures nothing -- the app's log has what each showed"
+local_network_access_request_policy), a WebSocket and a frame \
+(CheckedByAppFor in domicile_permissions.cc), and a browser window's must not, \
+or this measures nothing -- the app's log has what each reached"
+  ;;
+"1 1 1 1 1 1 1 1 1 1 1 1 1 0 "*)
+  FAILURE="A PRELOAD DID NOT RUN IN ITS PAGE'S FRAME, or ran in one it was not \
+asked for: \"preload_in_frames\" must reach ElectronPage (ElectronOpenWindow), \
+whose FrameReadyToCommit sends Preload to each frame only with it, and an \
+event's and ipc_send's \"frame\" must name that frame, whose \
+webFrame.setZoomLevel zooms its page (ElectronPage::Document::SetZoomLevel) \
+-- the app's log has where each ran"
+  ;;
+"1 1 1 1 1 1 1 1 1 1 1 1 1 1 0")
+  FAILURE="A REPLACED PAGE SENT AS THE ONE THAT REPLACED IT, or a page shown \
+was taken for one replaced: each message a document's unload sends must have \
+\"leaving\", with that document's frame, origin and URL \
+(ElectronPage::Document::Left) -- the app's log has what each said"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"

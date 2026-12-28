@@ -1,6 +1,6 @@
 // The framing of the programs app modules spawn, such as
-// `domicile-app-host`, on their stdin and stdout: each message is a 4-byte little-endian length, then that
-// many bytes of UTF-8 JSON.
+// `domicile-app-host`, on their stdin and stdout: each message is a 4-byte
+// little-endian length, then that many bytes of UTF-8 JSON.
 
 /** The bytes of the length before each message. */
 const LENGTH_BYTES = 4;
@@ -20,36 +20,47 @@ export const encodeFrame = (message: unknown): Uint8Array => {
  * from JSON.
  */
 export const frameDecoder = () => {
-  let buffered: Uint8Array = new Uint8Array();
+  // Joined only once a whole message is in them: joining on each chunk would
+  // copy the start of a large message hundreds of times.
+  let chunks: Uint8Array[] = [];
+  let held = 0;
+  let wanted = LENGTH_BYTES;
   return (chunk: Uint8Array): unknown[] => {
-    buffered = joined(buffered, chunk);
+    chunks.push(chunk);
+    held += chunk.length;
     const messages: unknown[] = [];
-    for (
-      let length = lengthOf(buffered);
-      length !== undefined && buffered.length >= LENGTH_BYTES + length;
-      length = lengthOf(buffered)
-    ) {
-      const body = buffered.subarray(LENGTH_BYTES, LENGTH_BYTES + length);
-      messages.push(JSON.parse(new TextDecoder().decode(body)));
-      buffered = buffered.slice(LENGTH_BYTES + length);
+    if (held >= wanted) {
+      let rest = joined(chunks, held);
+      wanted = wantedOf(rest);
+      while (rest.length >= wanted) {
+        const body = rest.subarray(LENGTH_BYTES, wanted);
+        messages.push(JSON.parse(new TextDecoder().decode(body)));
+        rest = rest.subarray(wanted);
+        wanted = wantedOf(rest);
+      }
+      chunks = [rest.slice()];
+      held = rest.length;
     }
     return messages;
   };
 };
 
-/** The length `buffered` starts with, or `undefined` before all of it came. */
-const lengthOf = (buffered: Uint8Array): number | undefined =>
-  buffered.length < LENGTH_BYTES
-    ? undefined
-    : new DataView(
-        buffered.buffer,
-        buffered.byteOffset,
-        LENGTH_BYTES,
-      ).getUint32(0, true);
+/** The bytes to have before more of what starts `bytes` can be read. */
+const wantedOf = (bytes: Uint8Array): number =>
+  bytes.length < LENGTH_BYTES
+    ? LENGTH_BYTES
+    : LENGTH_BYTES +
+      new DataView(bytes.buffer, bytes.byteOffset, LENGTH_BYTES).getUint32(
+        0,
+        true,
+      );
 
-const joined = (first: Uint8Array, second: Uint8Array): Uint8Array => {
-  const both = new Uint8Array(first.length + second.length);
-  both.set(first);
-  both.set(second, first.length);
-  return both;
+const joined = (chunks: readonly Uint8Array[], length: number): Uint8Array => {
+  const all = new Uint8Array(length);
+  let at = 0;
+  for (const chunk of chunks) {
+    all.set(chunk, at);
+    at += chunk.length;
+  }
+  return all;
 };

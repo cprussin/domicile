@@ -13,6 +13,9 @@
 # - outline() then says where the button is, and again once a click moves it.
 # - Once picking has stopped, a press elsewhere reaches the page, so the
 #   silence before it was not a dead mouse.
+# - A history entry the page pushes at its own address fires no
+#   `domicile-document-change`; a form it posts there fires one, which is how a
+#   shell knows to drop what it picked.
 # - Headless: boxes come from layout, not pixels.
 # - Control (`NEGATIVE=1`): the shell never starts picking. The same press must
 #   reach the page and pick nothing.
@@ -53,6 +56,9 @@ BUTTON_X=90
 BUTTON_Y=65
 EMPTY_X=500
 EMPTY_Y=400
+# The middle of the submit button of the page's form.
+SUBMIT_X=550
+SUBMIT_Y=225
 
 # A run and its control keep separate logs so a failure can compare them.
 WHICH=""
@@ -157,6 +163,10 @@ else
   mouse --x "$EMPTY_X" --y "$EMPTY_Y"
   wait_for_line 40 "GUARD guest-mousedown x=$EMPTY_X" "$ENGINE_LOG" ||
     echo "the page never heard the press after picking" >&2
+  # 5. That press pushed a history entry. Now a form posts to the same address.
+  mouse --x "$SUBMIT_X" --y "$SUBMIT_Y"
+  wait_for_line 40 "GUARD document " "$ENGINE_LOG" ||
+    echo "the shell never heard of the new document" >&2
 fi
 
 saw() { # $1 pattern
@@ -182,6 +192,10 @@ PAGE_HEARD_BUTTON=0
 [ "$(saw "GUARD guest-mousedown x=$BUTTON_X y=$BUTTON_Y trusted=true")" = "1" ] && PAGE_HEARD_BUTTON=1
 [ "$(saw "GUARD guest-mousemove x=$BUTTON_X")" = "1" ] && PAGE_HEARD_BUTTON=1
 PAGE_HEARD_AFTER=$(saw "GUARD guest-mousedown x=$EMPTY_X")
+SAW_PUSHED=$(saw "GUARD guest-pushed")
+SAW_POSTED=$(grep -qF '"POST /pick' "$HTTP_LOG" && echo 1 || echo 0)
+DOCUMENTS=$(grep -cF "GUARD document " "$ENGINE_LOG")
+SAME_ADDRESS=$(saw "GUARD document same-address=true")
 WANT_AT="GUARD at tag=button role=button name=Buy box=40,40,100,50 ancestors=body,html"
 
 echo
@@ -190,6 +204,8 @@ echo "selectors=[$UNIQUE] found again=$SAW_SAME nothing off the page=$SAW_OUTSID
 echo "hover=$SAW_HOVER picked=$SAW_PICKED same=$SAW_PICKED_SAME \
 outlined=$SAW_OUTLINED moved=$SAW_MOVED"
 echo "page heard the button's mouse=$PAGE_HEARD_BUTTON heard one after=$PAGE_HEARD_AFTER"
+echo "pushed=$SAW_PUSHED posted=$SAW_POSTED documents=$DOCUMENTS \
+same address=$SAME_ADDRESS"
 read_line "failed "
 echo
 
@@ -241,9 +257,23 @@ not look again once the page drew"
 elif [ "$PAGE_HEARD_AFTER" != "1" ]; then
   FAILURE="the page heard no press after stopPicking(): the mouse was never \
 given back"
+elif [ "$SAW_PUSHED" != "1" ] || [ "$SAW_POSTED" != "1" ]; then
+  FAILURE="the page never pushed a history entry or never posted its form: \
+the harness gave the shell no new document to hear of"
+elif [ "$DOCUMENTS" = "0" ]; then
+  FAILURE="no domicile-document-change for a form posted to the page's own \
+address: WebViewGuest::PrimaryPageChanged did not send DocumentChanged, or the \
+element dropped it"
+elif [ "$DOCUMENTS" != "1" ]; then
+  FAILURE="$DOCUMENTS domicile-document-change events for one new document: a \
+navigation within the document counted as one"
+elif [ "$SAME_ADDRESS" != "1" ]; then
+  FAILURE="the form's new document is at another address, so the harness never \
+tested one at the same address"
 else
-  PASSED="the button is found, hovered, picked and outlined as it moves, and \
-the page hears the mouse only once picking stops"
+  PASSED="the button is found, hovered, picked and outlined as it moves, the \
+page hears the mouse only once picking stops, and a form posted to the page's \
+own address is a new document"
 fi
 
 if [ -n "$PASSED" ]; then

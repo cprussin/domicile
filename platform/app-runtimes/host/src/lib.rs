@@ -19,6 +19,7 @@
 //! is their schema, which the apps' client is generated from
 //! (`platform/app-runtimes/client/src/wire-schemas.ts` and `wire-types.ts`).
 
+pub mod assistant;
 pub mod folder_chooser;
 mod history_import;
 mod shell_options;
@@ -28,6 +29,7 @@ use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use assistant::{AssistantAccount, AssistantProvider};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use domicile_config::Config;
@@ -51,14 +53,21 @@ use domicile_control::{
     site_data::SiteData,
     site_permissions::{SitePermission, SiteSettings},
     site_privacy::{SitePrivacy, SitePrivacyChange},
-    {ExportTo, Request, Response, SettingsFiles},
+    {ExportTo, Request, Response, SettingsFiles, ShellTrial},
 };
+use domicile_host::made_desktops;
 use domicile_mcp::web::WebStatus;
 use domicile_mcp::SignedIn;
 use domicile_protocol::{
-    ConfigKey, ConfigOverride, HostMessage, KnownAgents, LogLevel, LogLevels, MonitorInfo,
+    ConfigKey, ConfigOverride, HostMessage, KnownAgents, KnownShell, LogLevel, LogLevels,
+    MonitorInfo, ShellPermissionChange,
 };
 use domicile_xdg::icon_theme::{installed, Named};
+
+/// Domicile's own shell, as `domicile` runs it.
+const MANGANESE: &str = "@domicile-desktop/manganese";
+/// Keeps an API key, or forgets the one there is.
+pub type SetAssistantKey<'a> = dyn Fn(AssistantProvider, Option<&str>) -> Result<(), String> + 'a;
 
 /// What the host reaches outside itself, injected for tests.
 pub struct Host<'a> {
@@ -98,8 +107,22 @@ pub struct Host<'a> {
     /// The file that says setup opens at the next login
     /// ([`domicile_xdg::base_dirs::setup_pending`]), if anywhere.
     pub setup_pending: Option<&'a Path>,
+    /// Who is signed in to the assistant, or `None` where it is not installed.
+    /// [`assistant::account`] outside tests.
+    pub assistant_account: &'a dyn Fn() -> Result<Option<AssistantAccount>, String>,
+    /// [`assistant::sign_out`] outside tests.
+    pub sign_out_assistant: &'a dyn Fn() -> Result<(), String>,
+    /// [`assistant::keys`] outside tests.
+    pub assistant_keys: &'a dyn Fn() -> Result<Vec<AssistantProvider>, String>,
+    /// [`assistant::set_key`] outside tests.
+    pub set_assistant_key: &'a SetAssistantKey<'a>,
     /// Opens a folder as `domicile open` does.
     pub open: &'a dyn Fn(&Path) -> Result<(), String>,
+    /// Builds a package, named with its version, or a desktop's entry, and has
+    /// the desktop try it, as `domicile try-shell` does.
+    pub try_shell: &'a dyn Fn(&str) -> Result<(), String>,
+    /// Where the desktops the assistant wrote are, if there is a home.
+    pub desktops: Option<&'a Path>,
     /// Where History's import looks and writes, if there is a home.
     pub imports: Option<&'a ImportPlaces>,
     pub now: &'a dyn Fn() -> SystemTime,
@@ -154,8 +177,10 @@ pub fn answer(message: &Value, host: &Host) -> Value {
 
 /// Whether `message` asks for what may take minutes, which the host answers
 /// beside the requests after it: the folder picker, open until the user
-/// chooses, a log export, an import of a history, its removal and clearing
-/// browsing data.
+/// chooses, a log export, an import of a history, its removal, clearing
+/// browsing data, a switch of shells, which may build one and ask the user
+/// about it, and a change to what the keyring keeps, which may ask the user to
+/// unlock it.
 pub fn takes_long(message: &Value) -> bool {
     matches!(
         serde_json::from_value(message.clone()),
@@ -163,7 +188,13 @@ pub fn takes_long(message: &Value) -> bool {
             | AppRequest::ExportLogs { .. }
             | AppRequest::ImportHistory { .. }
             | AppRequest::RemoveImportedHistory
-            | AppRequest::ClearBrowsingData(_))
+            | AppRequest::ClearBrowsingData(_)
+            | AppRequest::TryShell { .. }
+            | AppRequest::LeaveShell
+            | AppRequest::TryMadeDesktop { .. }
+            | AppRequest::UseManganese
+            | AppRequest::SignOutAssistant
+            | AppRequest::SetAssistantKey { .. })
     )
 }
 
@@ -281,6 +312,11 @@ enum AppRequest {
     RestartEngine,
     Monitors,
     DeskKeys,
+    /// Every shell running or agreed to, with what each may use.
+    Shells,
+    SetShellPermission {
+        change: ShellPermissionChange,
+    },
     Agents,
     StopAgent {
         session: u32,
@@ -301,6 +337,33 @@ enum AppRequest {
         client: String,
     },
     RetryWebAgents,
+    Assistant,
+    SignOutAssistant,
+    /// Whether the desktop's shell is the configured one, on trial or kept.
+    ShellTrial,
+    /// Try an npm package's shell. Only an exact version, so what runs is the
+    /// one the user read about.
+    TryShell {
+        package: String,
+        version: String,
+    },
+    LeaveShell,
+    /// The desktops the assistant wrote.
+    MadeDesktops,
+    TryMadeDesktop {
+        name: String,
+    },
+    /// Opens the folder a desktop's files are in.
+    OpenMadeDesktop {
+        name: String,
+    },
+    /// Run Domicile's own shell from now on, in place of any other.
+    UseManganese,
+    SetAssistantKey {
+        provider: AssistantProvider,
+        /// None forgets it.
+        key: Option<String>,
+    },
 }
 
 /// Which file a write replaces.
@@ -394,6 +457,9 @@ enum AppReply {
     /// Every shortcut the shell and apps hold; extensions' are the engine's
     /// to list.
     DeskKeys(DeskKeys),
+    Shells {
+        shells: Vec<KnownShell>,
+    },
     Agents {
         agents: KnownAgents,
     },
@@ -403,6 +469,12 @@ enum AppReply {
         status: Option<WebStatus>,
         signed_in: Vec<SignedIn>,
     },
+    Assistant {
+        /// None where the assistant is not installed.
+        account: Option<AssistantAccount>,
+        /// Whose API keys it has.
+        keys: Vec<AssistantProvider>,
+    },
     /// Whether everything logs at debug or more.
     DetailedLogging {
         on: bool,
@@ -411,6 +483,11 @@ enum AppReply {
         path: PathBuf,
         /// What could not be hidden, and why, if anything.
         unhidden: Option<String>,
+    },
+    /// The desktop's shell, after the request.
+    ShellTrial(ShellTrial),
+    MadeDesktops {
+        desktops: Vec<MadeDesktop>,
     },
     /// The host could not do the request, and why.
     Refused {
@@ -436,6 +513,14 @@ struct HostFile {
     text: String,
     /// Whether this user may write it.
     writable: bool,
+}
+
+/// A desktop the assistant wrote.
+#[derive(Serialize, JsonSchema)]
+struct MadeDesktop {
+    name: String,
+    /// A picture of it as a `data:` URL, or none before it was first shown.
+    picture: Option<String>,
 }
 
 /// An installed extension with its icon, which a page's sandbox cannot read
@@ -680,6 +765,16 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
             Response::DeskKeys(keys) => Ok(AppReply::DeskKeys(keys)),
             other => Err(refusal_or_surprise(other)),
         },
+        AppRequest::Shells => match (host.ask)(&Request::Shells)? {
+            Response::Shells { shells } => Ok(AppReply::Shells { shells }),
+            other => Err(refusal_or_surprise(other)),
+        },
+        AppRequest::SetShellPermission { change } => {
+            match (host.ask)(&Request::SetShellPermission { change })? {
+                Response::Stored => Ok(AppReply::Stored),
+                other => Err(refusal_or_surprise(other)),
+            }
+        }
         AppRequest::Agents => match (host.ask)(&Request::Agents)? {
             Response::Agents { agents } => Ok(AppReply::Agents { agents }),
             other => Err(refusal_or_surprise(other)),
@@ -769,6 +864,22 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
                 None => Ok(AppReply::Done),
             }
         }
+        AppRequest::Assistant => {
+            let account = (host.assistant_account)()?;
+            let keys = match account {
+                Some(_) => (host.assistant_keys)()?,
+                None => Vec::new(),
+            };
+            Ok(AppReply::Assistant { account, keys })
+        }
+        AppRequest::SetAssistantKey { provider, key } => {
+            (host.set_assistant_key)(provider, key.as_deref())?;
+            Ok(AppReply::Done)
+        }
+        AppRequest::SignOutAssistant => {
+            (host.sign_out_assistant)()?;
+            Ok(AppReply::Done)
+        }
         AppRequest::RetryWebAgents => {
             let path = host
                 .web_status
@@ -776,6 +887,36 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
             domicile_mcp::web::retry_now(path)
                 .map_err(|why| format!("could not ask the desk to try again: {why}"))?;
             Ok(AppReply::Done)
+        }
+        AppRequest::ShellTrial => trial(host, &Request::ShellTrial),
+        AppRequest::TryShell { package, version } => {
+            (host.try_shell)(&released(&package, &version)?)?;
+            trial(host, &Request::ShellTrial)
+        }
+        AppRequest::LeaveShell => trial(host, &Request::LeaveShell),
+        AppRequest::MadeDesktops => {
+            let desktops = made_desktops(host)?
+                .into_iter()
+                .map(|(name, project)| MadeDesktop {
+                    name,
+                    picture: icon_data_url(&project.join(made_desktops::PICTURE), host),
+                })
+                .collect();
+            Ok(AppReply::MadeDesktops { desktops })
+        }
+        AppRequest::TryMadeDesktop { name } => {
+            let entry = made_desktop(host, &name)?.join(made_desktops::ENTRY);
+            let entry = entry.to_str().ok_or("its path is not text")?;
+            (host.try_shell)(entry)?;
+            trial(host, &Request::ShellTrial)
+        }
+        AppRequest::OpenMadeDesktop { name } => {
+            (host.open)(&made_desktop(host, &name)?)?;
+            Ok(AppReply::Opened)
+        }
+        AppRequest::UseManganese => {
+            (host.try_shell)(MANGANESE)?;
+            trial(host, &Request::KeepShell)
         }
     }
 }
@@ -810,6 +951,63 @@ fn overrides(host: &Host, request: &Request) -> Result<AppReply, String> {
     match (host.ask)(request)? {
         Response::ConfigOverrides { overrides } => Ok(AppReply::ConfigOverrides { overrides }),
         other => Err(refusal_or_surprise(other)),
+    }
+}
+
+/// The desktops the assistant wrote, and their projects.
+fn made_desktops(host: &Host) -> Result<Vec<(String, PathBuf)>, String> {
+    let Some(directory) = host.desktops else {
+        return Ok(Vec::new());
+    };
+    let names = made_desktops::names(directory)
+        .map_err(|why| format!("cannot read {}: {why}", directory.display()))?;
+    Ok(names
+        .into_iter()
+        .map(|name| (name.clone(), directory.join(name)))
+        .collect())
+}
+
+/// The project of the desktop `name`. Only one in the list, so an app can't
+/// name a file elsewhere.
+fn made_desktop(host: &Host, name: &str) -> Result<PathBuf, String> {
+    made_desktops(host)?
+        .into_iter()
+        .find_map(|(listed, project)| (listed == name).then_some(project))
+        .ok_or_else(|| format!("there is no desktop named {name}"))
+}
+
+/// The desktop's shell after `request`.
+fn trial(host: &Host, request: &Request) -> Result<AppReply, String> {
+    match (host.ask)(request)? {
+        Response::ShellTrial(trial) => Ok(AppReply::ShellTrial(trial)),
+        other => Err(refusal_or_surprise(other)),
+    }
+}
+
+/// `package` at `version` as `domicile try-shell` takes it, refused unless it
+/// can only name a release on npm: not a file, an option or a moving tag.
+fn released(package: &str, version: &str) -> Result<String, String> {
+    let word = |text: &str| {
+        text.starts_with(|first: char| first.is_ascii_alphanumeric())
+            && text
+                .chars()
+                .all(|one| one.is_ascii_alphanumeric() || "-._~".contains(one))
+    };
+    let named = match package.strip_prefix('@') {
+        Some(scoped) => scoped
+            .split_once('/')
+            .is_some_and(|(scope, name)| word(scope) && word(name)),
+        None => word(package),
+    };
+    let exact = version.starts_with(|first: char| first.is_ascii_digit())
+        && version
+            .chars()
+            .all(|one| one.is_ascii_alphanumeric() || "-.+".contains(one));
+    match named && exact {
+        true => Ok(format!("{package}@{version}")),
+        false => Err(format!(
+            "{package}@{version} is not a package and the exact version of it to try"
+        )),
     }
 }
 

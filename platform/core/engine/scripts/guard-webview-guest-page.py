@@ -24,12 +24,19 @@ a count change.
 At /pick it serves the same page with a button at 40,40, 100 by 50, for
 guard-webview-pick.sh. The page says `GUARD guest-mousemove x=… y=…` for each
 move that reaches it, and a click on the button moves it to 40,240. Beside it,
-at 300,40, is a frame of the same process, as big.
+at 300,40, is a frame of the same process, as big. At 500,200 is the submit
+button of a form that posts to the page's own address, which answers with the
+page again. Each press the page hears pushes a history entry at that address
+first, a navigation within the document, and says `GUARD guest-pushed`.
+
+At /link it serves the same page with a link to /page, for
+guard-webview-click-match.sh to follow and go back from.
 
 At /login it serves a login form, with fields a password manager must leave
 alone, that says what each field hears and holds, for guard-webview-login.sh.
 At /login-framed it is the same, with a password field in a focused frame that
-the button removes.
+the button removes. At /login-shadow the username is in a component's shadow
+tree and the password beside it, in one form.
 
 With --cert and --key it serves https, for the untrusted certificate guard.
 """
@@ -45,6 +52,8 @@ PATH = "/page"
 GROWS = "/grows"
 # The same page, with a button that moves when it is clicked.
 PICK = "/pick"
+# The same page, with a link to PATH.
+LINK = "/link"
 
 # A login form. Its search field, its hidden field and the one below its
 # password are not the login's.
@@ -91,6 +100,38 @@ LOGIN_FRAMED_PAGE = LOGIN_PAGE.replace(
     </script>
   </body>""",
 )
+
+# A form whose username alone is in a shadow tree, under a search field that is
+# in no form.
+LOGIN_SHADOW = "/login-shadow"
+LOGIN_SHADOW_PAGE = """<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>a login form of components</title>
+  </head>
+  <body>
+    <p><input name="search" /></p>
+    <form>
+      <p id="user"></p>
+      <p><input name="secret" type="password" /></p>
+    </form>
+    <script>
+      const shadow = document
+        .querySelector("#user")
+        .attachShadow({ mode: "open" });
+      shadow.innerHTML = '<input name="user" />';
+      for (const root of [document, shadow]) {
+        for (const field of root.querySelectorAll("input")) {
+          field.addEventListener("input", () => {
+            console.log(`GUARD page-heard input ${field.name}=${field.value}`);
+          });
+        }
+      }
+    </script>
+  </body>
+</html>
+"""
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -166,10 +207,29 @@ PAGE = """<!doctype html>
         frame.srcdoc = "<p>inside</p>";
         frame.style.cssText =
           "position: absolute; left: 300px; top: 40px; width: 100px; height: 50px; border: 0;";
-        document.body.append(button, frame);
+        const form = document.createElement("form");
+        form.method = "post";
+        const submit = document.createElement("input");
+        submit.type = "submit";
+        submit.style.cssText =
+          "position: absolute; left: 500px; top: 200px; width: 100px; height: 50px;";
+        form.append(submit);
+        document.body.append(button, frame, form);
+        addEventListener("mousedown", () => {
+          history.pushState(null, "");
+          say("guest-pushed");
+        });
         addEventListener("mousemove", (event) => {
           say(`guest-mousemove x=${event.clientX} y=${event.clientY}`);
         });
+      }
+
+      // At /link, a link for the shell to follow.
+      if (location.pathname === "/link") {
+        const link = document.createElement("a");
+        link.href = "/page";
+        link.textContent = "the next page";
+        document.body.append(link);
       }
 
       say("guest-loaded");
@@ -180,16 +240,34 @@ PAGE = """<!doctype html>
 
 
 class ShowsWhatItWasGiven(BaseHTTPRequestHandler):
-    """Answers PATH, GROWS and PICK with the page, LOGIN with the login form,
-    LOGIN_FRAMED with it and its frame, and everything else with a 404."""
+    """Answers PATH, GROWS, PICK and LINK with the page, LOGIN with the login form,
+    LOGIN_FRAMED with it and its frame, LOGIN_SHADOW with the one of components,
+    a form posted to PICK with the page again, and everything else with a
+    404."""
 
     def do_GET(self):  # noqa: N802 - the name is BaseHTTPRequestHandler's
-        served = (PATH, GROWS, PICK, LOGIN, LOGIN_FRAMED)
+        served = (PATH, GROWS, PICK, LINK, LOGIN, LOGIN_FRAMED, LOGIN_SHADOW)
         if self.path not in served:
             self.send_error(404, "this server has " + ", ".join(served))
             return
 
-        login_pages = {LOGIN: LOGIN_PAGE, LOGIN_FRAMED: LOGIN_FRAMED_PAGE}
+        self.answer()
+
+    def do_POST(self):  # noqa: N802 - the name is BaseHTTPRequestHandler's
+        if self.path != PICK:
+            self.send_error(404, "only " + PICK + " takes a form")
+            return
+
+        # Read, so closing the connection does not reset it.
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.answer()
+
+    def answer(self):
+        login_pages = {
+            LOGIN: LOGIN_PAGE,
+            LOGIN_FRAMED: LOGIN_FRAMED_PAGE,
+            LOGIN_SHADOW: LOGIN_SHADOW_PAGE,
+        }
         body = login_pages.get(self.path, PAGE).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")

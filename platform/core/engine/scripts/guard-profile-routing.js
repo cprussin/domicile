@@ -5,6 +5,11 @@
 // - `?settle=` is the ms between the first page showing and the navigation,
 //   and between the navigation and saying settled.
 //
+// With `?slow=`, once settled, it takes the window there, and `?settle=` ms
+// after that moved the window to another profile, back to `?from=`. Then it
+// takes the window twice to `?file=`, a download from a site of the other
+// profile, and saves it as `saved` in the home.
+//
 // It logs to the console, which the engine writes to its log:
 //
 //   GUARD shell-loaded     this module ran
@@ -13,6 +18,10 @@
 //   GUARD profile=ID       the window's profile, as the list says, on every
 //                          change of it
 //   GUARD settled          `?settle=` ms after navigating
+//   GUARD left-slow        `?settle=` ms after going back to `?from=`
+//   GUARD downloading      the shell set `src` to `?file=`
+//   GUARD downloaded       the desk lists the download as complete
+//   GUARD download-settled twice `?settle=` ms after the second `downloading`
 //
 // The page logs where it is and its visibility itself; see
 // guard-profile-routing-server.py.
@@ -49,9 +58,57 @@ export const HostShell = (_root, desktop) => {
   const parameters = new URLSearchParams(location.search);
   const from = required(parameters, "from");
   const to = required(parameters, "to");
+  const slow = parameters.get("slow");
+  const file = slow === null ? null : required(parameters, "file");
   const settle = Number(required(parameters, "settle"));
 
   document.body.style.margin = "0";
+
+  // Takes the window to `url`, as the address bar does.
+  const go = (view, url) => {
+    view.src = url;
+  };
+
+  // Runs once, as the window's profile next changes.
+  let moved = null;
+
+  const download = (view, done) => {
+    say("downloading");
+    go(view, file);
+    setTimeout(() => {
+      done();
+    }, 2 * settle);
+  };
+
+  document.addEventListener("domicile-file-chooser", (event) => {
+    event.preventDefault();
+    event.choose(["saved"]);
+  });
+
+  host.addEventListener("downloadschanged", () => {
+    if (host.downloads.some(({ state }) => state === "complete")) {
+      say("downloaded");
+    }
+  });
+
+  // `slow` answers nothing, so its page is still on its way as the window
+  // leaves for `from`.
+  const leaveSlow = (view) => {
+    moved = () => {
+      setTimeout(() => {
+        go(view, from);
+        setTimeout(() => {
+          say("left-slow");
+          download(view, () => {
+            download(view, () => {
+              say("download-settled");
+            });
+          });
+        }, settle);
+      }, settle);
+    };
+    go(view, slow);
+  };
 
   // A full-size <webview> for window `id`. `window` is set before the element
   // enters the document, when it asks for its page.
@@ -71,9 +128,14 @@ export const HostShell = (_root, desktop) => {
         navigated = true;
         say("attached");
         setTimeout(() => {
-          view.src = to;
+          go(view, to);
           say("navigated");
-          setTimeout(() => say("settled"), settle);
+          setTimeout(() => {
+            say("settled");
+            if (slow !== null) {
+              leaveSlow(view);
+            }
+          }, settle);
         }, settle);
       }
     });
@@ -101,6 +163,9 @@ export const HostShell = (_root, desktop) => {
       if (windows[0].profile !== profile) {
         profile = windows[0].profile;
         say(`profile=${profile}`);
+        const next = moved;
+        moved = null;
+        next?.();
       }
     }
   });

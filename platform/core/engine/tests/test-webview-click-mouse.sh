@@ -121,6 +121,13 @@ expect(
 )
 # Answers are matched by id, so reusing an id would match the wrong reply.
 expect("each asking under its own id", [1, 2], [message["id"] for message in sent])
+expect("with no key held", [0, 0], [message["params"]["modifiers"] for message in sent])
+
+for identifier in (1, 2):
+    server.sendall(server_frame(json.dumps({"id": identifier}).encode()))
+driver.click(client, 1, 2, modifiers=driver.CTRL)
+sent = [read_client_frame(server), read_client_frame(server)]
+expect("or Ctrl held through both", [2, 2], [message["params"]["modifiers"] for message in sent])
 client.close()
 server.close()
 

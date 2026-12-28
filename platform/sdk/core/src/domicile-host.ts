@@ -552,6 +552,13 @@ export type DomicileBrowserWindow = {
    */
   readonly opener: string | null;
   /**
+   * Whether what opened this window asked for it to stay behind the one the
+   * user is in, as Chrome opens a tab: a middle or Ctrl click on a link, or an
+   * extension's tabs.create with `active` false. Open it without taking the
+   * user's focus.
+   */
+  readonly opensBehind: boolean;
+  /**
    * The agent seat that opened this window (`domicile open --agent`), as
    * `agent-<session>`, so the shell opens it without taking the user's focus.
    * Null for none. Who holds it from then on is the desk's seats'.
@@ -736,6 +743,11 @@ export type DomicileDownload = {
   readonly window: string;
   /** The address of the page that started it. */
   readonly page: string;
+  /**
+   * True when a private (off-the-record) page started it. The shell marks a
+   * private download so agents can't see it, even one with no window.
+   */
+  readonly offTheRecord: boolean;
 };
 
 /**
@@ -895,6 +907,11 @@ export type DomicileHostEventMap = {
   idlechanged: Event;
   lockedchanged: Event;
   watchedpointerchanged: Event;
+  /**
+   * `passphraseLength` or `checkingPassphrase` changed. After a refusal it
+   * fires after `lockedchanged`.
+   */
+  passphrasechanged: Event;
   themechanged: Event;
   windowsthemechanged: Event;
   modifierschanged: Event;
@@ -1075,8 +1092,8 @@ export type DomicileHost = {
    */
   replyToNotification(id: number, text: string): void;
   /**
-   * Which window has the keyboard: the compositor's seat, and where the keys
-   * this page hears are sent. focusChrome() takes it back to the page.
+   * Which window has the keyboard, and so the keys. focusChrome() takes it
+   * back to the page.
    */
   focusApp(appId: string): void;
   focusChrome(): void;
@@ -1196,11 +1213,16 @@ export type DomicileHost = {
    */
   setTheme(theme: DomicileTheme): void;
   /**
-   * Offer a passphrase at a locked desk.
+   * Offer what is typed at the locked desk, as Enter does.
    *
-   * While the desk is locked, the compositor passes nothing this page forwards
-   * to the Wayland seat, and this call is the only way to unlock it. The page
-   * still gets its own keys, so a lock screen can take a passphrase.
+   * While the desk is locked, this page hears no key that types: the browser
+   * keeps them, and `passphraseLength` says how many characters it has.
+   * Answered like unlock().
+   */
+  unlockTyped(): void;
+  /**
+   * Offer a passphrase of the page's own at a locked desk, from an on-screen
+   * keyboard it draws. One typed on a real keyboard goes by unlockTyped().
    *
    * Answered with `lockedchanged` to every chrome, and only when the desk
    * unlocked. A wrong passphrase produces no event; the compositor logs it,
@@ -1228,8 +1250,8 @@ export type DomicileHost = {
    * name: `grabShortcut("Meta+Shift+l")`, in sway's grammar. The
    * engine finds the key the keysym is on, from the keyboard the compositor
    * describes, and finds it again whenever the layout changes. The press comes
-   * back as a `shortcut` event whose `chord` is this string -- pressed in a
-   * `<webview>` or on this page, where it is taken from the page.
+   * back as a `shortcut` event whose `chord` is this string, whichever window
+   * has the keyboard. Pressed on this page, it is taken from the page.
    *
    * Throws a SyntaxError for a chord written wrong, and a NotFoundError for a
    * keysym the keyboard cannot type; before any keyboard is described, that
@@ -1259,8 +1281,8 @@ export type DomicileHost = {
    * is a no-op. Throws a SyntaxError for a chord written wrong.
    *
    * While the window with the keyboard holds a shortcuts inhibitor
-   * (`DomicileWindow.inhibitsShortcuts`), a grabbed chord pressed on this
-   * page is its key, not a `shortcut`, unless a grab of it passed
+   * (`DomicileWindow.inhibitsShortcuts`), a grabbed chord is that window's
+   * key, not a `shortcut`, unless a grab of it passed
    * `whileInhibited`, as sway's `bindsym --inhibited` does.
    */
   ungrabShortcut(chord: string): void;
@@ -1453,10 +1475,10 @@ export type DomicileHost = {
   /**
    * Presses the element `ref`, one of browserWindowHintTargets()', in browser
    * window `id`'s page with the mouse's main button, as the user's own click
-   * does: the page hears trusted events. `newWindow` holds Ctrl, which opens a
-   * link in a new window. Resolves whether it was pressed: false once the
-   * element went, moved out of view or was covered. Rejects with
-   * InvalidStateError for an unknown window.
+   * does: the page hears trusted events. `newWindow` holds Ctrl and Shift,
+   * which opens a link in a new window, in front. Resolves whether it was
+   * pressed: false once the element went, moved out of view or was covered.
+   * Rejects with InvalidStateError for an unknown window.
    */
   pressBrowserWindowTarget(
     id: string,
@@ -1762,11 +1784,20 @@ export type DomicileHost = {
    * watches it (`watchPointer`). Null off the desk, and while not watching.
    */
   readonly watchedPointer: DOMPointReadOnly | null;
+  /**
+   * How many characters are typed at the locked desk, for the lock screen to
+   * draw. What they are is never told. Kept while they are checked.
+   */
+  readonly passphraseLength: number;
+  /**
+   * Whether the compositor is checking a passphrase. Keys typed meanwhile are
+   * dropped.
+   */
+  readonly checkingPassphrase: boolean;
   readonly theme: DomicileTheme | null;
   readonly windowsTheme: DomicileTheme | null;
   /**
-   * The compositor seat's modifiers, which count only keys forwarded to a
-   * client. Read a page's own key events instead; see "Reading held
+   * The modifiers held, whichever window has the keyboard. See "Reading held
    * modifiers" in platform/sdk/core/docs/ELEMENTS.md.
    */
   readonly altKey: boolean | null;
@@ -2179,6 +2210,12 @@ export type DomicileWindow = {
    * names the parent's own parent.
    */
   readonly transientFor: string | null;
+  /**
+   * The window was open before this page started: the page heard of it in
+   * the compositor's catch-up, as after a reload, and not as it opened. A
+   * shell that gives each new window the keyboard leaves this one alone.
+   */
+  readonly alreadyOpen: boolean;
   /**
    * The page anchor the client asked to lay the window out at
    * (domicile_toplevel_anchor_v1), following every change; null for none, and

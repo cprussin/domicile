@@ -4,6 +4,7 @@
 #include "components/domicile/browser/control_channel.h"
 
 #include <algorithm>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <set>
@@ -22,19 +23,25 @@
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/logging.h"
+#include "base/memory/raw_ptr.h"
 #include "base/no_destructor.h"
 #include "base/notreached.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/synchronization/lock.h"
 #include "base/task/bind_post_task.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/thread_annotations.h"
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "components/domicile/browser/desk_lock.h"
+#include "components/domicile/browser/desk_passphrase.h"
 #include "components/domicile/browser/desk_pointer_hiding.h"
+#include "components/domicile/browser/desk_serial.h"
 #include "components/domicile/browser/extension_settings.h"
 #include "components/domicile/browser/input_method_lines.h"
 #include "components/domicile/browser/page_drag.h"
 #include "components/domicile/browser/portal_request.h"
+#include "components/domicile/browser/shell_package.h"
 #include "components/domicile/browser/shell_swap.h"
 #include "components/domicile/browser/system_call.h"
 #include "components/domicile/common/cursor_shape.h"
@@ -49,15 +56,112 @@
 namespace domicile {
 namespace {
 
+// `deliver`, posted to this sequence with the desk's serial read where the
+// browser matched the input, before the hop: a press numbered in between must
+// not count as handled when the page next asks for the keys.
+template <typename... Args>
+base::RepeatingCallback<void(Args...)> PostWithSerial(
+    base::RepeatingCallback<void(Args..., uint64_t)> deliver) {
+  return base::BindRepeating(
+      [](scoped_refptr<base::SequencedTaskRunner> runner,
+         const base::RepeatingCallback<void(Args..., uint64_t)>& deliver,
+         Args... args) {
+        runner->PostTask(FROM_HERE, base::BindOnce(deliver, args...,
+                                                   DeskSerial::Current()));
+      },
+      base::SequencedTaskRunner::GetCurrentDefault(), std::move(deliver));
+}
+
 // Storage for SetBrowserProfilesSink's callback.
 BrowserProfilesSink& BrowserProfilesSlot() {
   static base::NoDestructor<BrowserProfilesSink> sink;
   return *sink;
 }
 
+// Storage for SetDeskLockedSink's callback.
+DeskLockedSink& DeskLockedSlot() {
+  static base::NoDestructor<DeskLockedSink> sink;
+  return *sink;
+}
+
+// Storage for SetDeskFocusSink's callback.
+DeskFocusSink& DeskFocusSlot() {
+  static base::NoDestructor<DeskFocusSink> sink;
+  return *sink;
+}
+
+// Every channel alive, oldest first, for ControlChannel::ForPage. Touched on
+// the channels' own sequence only.
+std::vector<ControlChannel*>& LiveChannels() {
+  static base::NoDestructor<std::vector<ControlChannel*>> channels;
+  return *channels;
+}
+
+// A send the desk's focus owner queued for a page's channel.
+struct OwnerSend {
+  Page page;
+  uint64_t mark = 0;
+  // When to drop it unsent.
+  std::optional<base::TimeTicks> expires;
+  base::OnceCallback<void(ControlChannel*)> send;
+};
+
+// What the owner queued and no channel took yet, oldest first. The owner
+// queues on the UI thread; the channels take on their own sequence.
+struct OwnerSendQueue {
+  base::Lock lock;
+  std::vector<OwnerSend> sends GUARDED_BY(lock);
+};
+
+OwnerSendQueue& QueuedOwnerSends() {
+  static base::NoDestructor<OwnerSendQueue> queue;
+  return *queue;
+}
+
+// Removes and returns the sends queued for `page`, oldest first, without the
+// expired ones.
+std::vector<OwnerSend> TakeQueued(const Page& page) {
+  OwnerSendQueue& queue = QueuedOwnerSends();
+  base::AutoLock hold(queue.lock);
+  auto mine = std::stable_partition(
+      queue.sends.begin(), queue.sends.end(),
+      [&](const OwnerSend& each) { return !(each.page == page); });
+  std::vector<OwnerSend> taken(std::make_move_iterator(mine),
+                               std::make_move_iterator(queue.sends.end()));
+  queue.sends.erase(mine, queue.sends.end());
+  std::erase_if(taken, [now = base::TimeTicks::Now()](const OwnerSend& each) {
+    return each.expires.has_value() && *each.expires < now;
+  });
+  return taken;
+}
+
+// Storage for SetShellQuestionSink's callback.
+ShellQuestionSink& ShellQuestionSlot() {
+  static base::NoDestructor<ShellQuestionSink> sink;
+  return *sink;
+}
+
+// Storage for SetAppRequestSink's callback.
+AppRequestSink& AppRequestSlot() {
+  static base::NoDestructor<AppRequestSink> sink;
+  return *sink;
+}
+
+// Storage for SetDeskLockSink's callback.
+DeskLockSink& DeskLockSlot() {
+  static base::NoDestructor<DeskLockSink> sink;
+  return *sink;
+}
+
 // Storage for SetSpellcheckSink's callback.
 SpellcheckSink& SpellcheckSlot() {
   static base::NoDestructor<SpellcheckSink> sink;
+  return *sink;
+}
+
+// Storage for SetWindowDragSink's callback.
+WindowDragSink& WindowDragSlot() {
+  static base::NoDestructor<WindowDragSink> sink;
   return *sink;
 }
 
@@ -96,6 +200,14 @@ base::DictValue DeskCursorMessage(const ui::DeskCursorImage& image) {
                  base::checked_cast<uint32_t>(image.size.height())}};
   }
   return wire::WriteLine(line);
+}
+
+// Whether `line` is one of what TellTheCursor and TellTheTextField say.
+bool IsHeldWithTheCompositor(std::string_view line) {
+  const std::optional<base::DictValue> message =
+      base::JSONReader::ReadDict(line, base::JSON_PARSE_RFC);
+  const std::string* type = message ? message->FindString("type") : nullptr;
+  return type && (*type == "desk_cursor" || *type == "text_input");
 }
 
 ui::NativeGestureKind GestureKindFromMojo(mojom::GestureKind kind) {
@@ -207,6 +319,21 @@ GestureGrab GestureGrabFromMojo(const mojom::GestureGrab& grab) {
 
 }  // namespace
 
+class ControlChannel::OwnerSendsFirst : public mojo::MessageFilter {
+ public:
+  explicit OwnerSendsFirst(ControlChannel* channel) : channel_(channel) {}
+
+  bool WillDispatch(mojo::Message* message) override {
+    channel_->TakeQueuedSends();
+    return true;
+  }
+
+  void DidDispatchOrReject(mojo::Message* message, bool accepted) override {}
+
+ private:
+  const raw_ptr<ControlChannel> channel_;
+};
+
 ControlChannel::ControlChannel(
     const std::string& socket_path,
     mojo::PendingReceiver<mojom::ControlChannel> receiver,
@@ -217,7 +344,9 @@ ControlChannel::ControlChannel(
     ExtensionsSink extensions_sink,
     CursorThemeSink cursor_theme_sink,
     ForceDarkSink force_dark_sink,
-    const Page& page)
+    const Page& page,
+    std::optional<wire::ShellPackage> shell,
+    ShellPermissionsSink shell_permissions_sink)
     : socket_path_(socket_path),
       keymap_sink_(std::move(keymap_sink)),
       warp_sink_(std::move(warp_sink)),
@@ -227,9 +356,15 @@ ControlChannel::ControlChannel(
       cursor_theme_sink_(std::move(cursor_theme_sink)),
       force_dark_sink_(std::move(force_dark_sink)),
       page_(page),
+      shell_(std::move(shell)),
+      allowed_(AllowedUnasked(shell_)),
+      shell_permissions_sink_(std::move(shell_permissions_sink)),
       receiver_(this, std::move(receiver)),
       read_buffer_(
           base::MakeRefCounted<net::IOBufferWithSize>(kReadBufferSize)) {
+  LiveChannels().push_back(this);
+  receiver_.SetFilter(std::make_unique<OwnerSendsFirst>(this));
+  TellDeskFocus({.kind = DeskFocusLine::Kind::kChannelBound});
   // The page going away takes this with it; nothing else owns it.
   receiver_.set_disconnect_handler(
       base::BindOnce([](ControlChannel* self) { delete self; },
@@ -240,7 +375,7 @@ ControlChannel::ControlChannel(
   // here, where `client_` is bound and where this object may be touched at all.
   channel_ = ShortcutRegistry::Get().AddChannel(
       page,
-      base::BindPostTaskToCurrentDefault(base::BindRepeating(
+      PostWithSerial<Chord>(base::BindRepeating(
           &ControlChannel::DeliverShortcut, weak_factory_.GetWeakPtr())),
       base::BindPostTaskToCurrentDefault(base::BindRepeating(
           &ControlChannel::DeliverRelease, weak_factory_.GetWeakPtr())),
@@ -253,13 +388,22 @@ ControlChannel::ControlChannel(
       base::BindPostTaskToCurrentDefault(base::BindRepeating(
           &ControlChannel::FaultFound, weak_factory_.GetWeakPtr())));
   gestures_ = DeskGestures::Get().AddChannel(
-      base::BindPostTaskToCurrentDefault(base::BindRepeating(
+      PostWithSerial<const ui::NativeGesture&>(base::BindRepeating(
           &ControlChannel::DeliverGesture, weak_factory_.GetWeakPtr())),
       base::BindPostTaskToCurrentDefault(base::BindRepeating(
           &ControlChannel::ForwardGesture, weak_factory_.GetWeakPtr())));
   taps_ = DeskModifierTaps::Get().AddChannel(
-      base::BindPostTaskToCurrentDefault(base::BindRepeating(
+      PostWithSerial<TapModifier, base::TimeDelta>(base::BindRepeating(
           &ControlChannel::DeliverModifierTap, weak_factory_.GetWeakPtr())));
+  DeskPassphrase::Channel passphrase;
+  passphrase.offer = base::BindPostTaskToCurrentDefault(base::BindRepeating(
+      &ControlChannel::OfferPassphrase, weak_factory_.GetWeakPtr()));
+  passphrase.lock = base::BindPostTaskToCurrentDefault(
+      base::BindRepeating(&ControlChannel::LockAndAnswer,
+                          weak_factory_.GetWeakPtr()));
+  passphrase.changed = base::BindPostTaskToCurrentDefault(base::BindRepeating(
+      &ControlChannel::DeliverPassphrase, weak_factory_.GetWeakPtr()));
+  passphrase_ = DeskPassphrase::Get().AddChannel(std::move(passphrase));
   pointer_ = DeskPointer::Get().AddListener(
       base::BindPostTaskToCurrentDefault(base::BindRepeating(
           &ControlChannel::DeskPointerMoved, weak_factory_.GetWeakPtr())));
@@ -274,14 +418,23 @@ ControlChannel::ControlChannel(
       base::BindPostTaskToCurrentDefault(base::BindRepeating(
           &ControlChannel::SendKeyForInputMethod,
           weak_factory_.GetWeakPtr())));
+  cursor_held_ = compositor_.Hold(base::BindRepeating(
+      &ControlChannel::TellTheCursor, base::Unretained(this)));
+  text_field_held_ = compositor_.Hold(base::BindRepeating(
+      &ControlChannel::TellTheTextField, base::Unretained(this)));
   give_up_at_ = base::TimeTicks::Now() + kReachFor;
   Connect();
+  // What the owner sent while the page reloaded.
+  TakeQueuedSends();
 }
 
 ControlChannel::~ControlChannel() {
+  FinishSends();
+  std::erase(LiveChannels(), this);
   ui::DeskInputMethod::Get().RemoveChannel(input_method_);
   ui::DeskCursorImageSource::Get().RemoveListener(cursor_);
   DeskPointer::Get().RemoveListener(pointer_);
+  DeskPassphrase::Get().RemoveChannel(passphrase_);
   DeskModifierTaps::Get().RemoveChannel(taps_);
   DeskGestures::Get().RemoveChannel(gestures_);
   DeskFaults::Get().RemoveListener(faults_);
@@ -312,20 +465,20 @@ void ControlChannel::OnConnect(int result) {
   const bool replacing = ever_connected_;
   ever_connected_ = true;
 
+  // `hello`, then what each compositor is told, then what the page said while
+  // there was none.
+  std::vector<std::string> waiting;
+  waiting.swap(pending_);
   // The handshake, which the page used to send and the browser now owns. A
   // compositor that disagrees about the version says so in `welcome`, and that
   // is the check this exists for.
   // A checked build is much slower; the compositor tells the person.
-  std::vector<std::string> greeting = {Line(wire::WriteLine(
+  pending_.push_back(Line(wire::WriteLine(
       wire::ChromeLineHello{.checked = DCHECK_IS_ON(),
-                            .protocol_version = kProtocolVersion}))};
-  // Then the pointer as it is, which the compositor otherwise hears only
-  // when it next changes.
-  if (const std::optional<ui::DeskCursorImage> cursor =
-          ui::DeskCursorImageSource::Get().current()) {
-    greeting.push_back(Line(DeskCursorMessage(*cursor)));
-  }
-  pending_.insert(pending_.begin(), greeting.begin(), greeting.end());
+                            .protocol_version = kProtocolVersion,
+                            .shell = shell_})));
+  compositor_.ServiceUp();
+  pending_.insert(pending_.end(), waiting.begin(), waiting.end());
 
   // A config change made while no compositor was there was asked of the one
   // that hung up, so the new compositor must not answer it: the page hears it
@@ -335,12 +488,16 @@ void ControlChannel::OnConnect(int result) {
       return ConfigChangeLine(line).has_value();
     });
     RefuseTheUnansweredConfigChanges();
+    DeskPassphrase::Get().AskAgain(passphrase_);
   }
   // Before anything the new compositor says, so the page resubscribes against
   // the desk state that follows. A page with no client yet has nothing to
   // resubscribe.
   if (replacing && client_) {
     client_->CompositorReplaced();
+  }
+  if (replacing) {
+    TellDeskFocus({.kind = DeskFocusLine::Kind::kCompositorReplaced});
   }
 
   ReadLoop();
@@ -349,6 +506,7 @@ void ControlChannel::OnConnect(int result) {
 
 void ControlChannel::OnHungUp() {
   connected_ = false;
+  compositor_.ServiceGone();
   // The input method went with the compositor. A key held for it is never
   // passed back, so the window's next key is no longer held behind it.
   ui::DeskInputMethod::Get().SetComposing(false);
@@ -362,8 +520,10 @@ void ControlChannel::OnHungUp() {
   // compositor must not answer either.
   // Everything else the page said still goes: a line about a window the next
   // compositor never had is one it ignores.
+  // Nor may it hear the pointer or the field as they were: OnConnect tells it
+  // both as they are, before this queue.
   std::erase_if(pending_, [](const std::string& line) {
-    return IsAskedOfOneCompositor(line);
+    return IsAskedOfOneCompositor(line) || IsHeldWithTheCompositor(line);
   });
 
   for (const std::string& line : calls_.EndAll()) {
@@ -420,6 +580,11 @@ void ControlChannel::SetClient(
   held.swap(held_);
   for (const std::string& line : held) {
     DispatchLine(line, /*from_compositor=*/false);
+  }
+  // A page that reloaded while a passphrase was being typed.
+  if (const DeskPassphrase::Typed typed = DeskPassphrase::Get().Now();
+      typed != DeskPassphrase::Typed()) {
+    DeliverPassphrase(typed);
   }
 }
 
@@ -510,16 +675,20 @@ bool ForThisProcess(const wire::HostLine& line) {
          std::holds_alternative<wire::HostLineSpellcheck>(line) ||
          std::holds_alternative<wire::HostLineInputMethod>(line) ||
          std::holds_alternative<wire::HostLineAgentInput>(line) ||
+         std::holds_alternative<wire::HostLineAskAboutShell>(line) ||
+         std::holds_alternative<wire::HostLineShellPermissions>(line) ||
+         std::holds_alternative<wire::HostLineWindowDrag>(line) ||
          std::holds_alternative<wire::HostLineComposition>(line) ||
          std::holds_alternative<wire::HostLineKeyPassed>(line) ||
+         std::holds_alternative<wire::HostLineLockAnswered>(line) ||
          std::holds_alternative<wire::HostLineExtensions>(line) ||
          std::holds_alternative<wire::HostLineBrowserProfiles>(line);
 }
 
 }  // namespace
 
-void ControlChannel::FocusApp(const std::string& app_id) {
-  SendMessage(ForApp("focus_app", app_id));
+void ControlChannel::FocusApp(const std::string& app_id, uint64_t serial) {
+  AskForKeys(app_id, serial);
 }
 
 // Words to match and nothing else: the message asks the compositor what in
@@ -648,8 +817,21 @@ void ControlChannel::ReplyToNotification(uint32_t id,
   SendMessage(std::move(message));
 }
 
-void ControlChannel::FocusChrome() {
-  SendMessage(Typed("focus_chrome"));
+void ControlChannel::FocusChrome(uint64_t serial) {
+  AskForKeys(std::string(), serial);
+}
+
+// The owner decides an ask by the input it follows and sends what it grants
+// itself, after the keys and focus it decided before. With no owner the ask
+// goes as it is.
+void ControlChannel::AskForKeys(const std::string& window, uint64_t serial) {
+  if (DeskFocusSlot().is_null()) {
+    SendFocus(window);
+    return;
+  }
+  TellDeskFocus({.kind = DeskFocusLine::Kind::kRequested,
+                 .window = window,
+                 .serial = serial});
 }
 
 void ControlChannel::SyncFrames() {
@@ -769,7 +951,20 @@ void ControlChannel::SetTheme(mojom::Theme theme) {
 // desk, and it must not: the lock is the compositor refusing to inject input
 // into the seat, so the verdict belongs where the seat is. What comes back up is
 // `locked` to every chrome.
+//
+// From an on-screen keyboard a page draws: one typed on a real keyboard never
+// reaches the page (see DeskPassphrase).
 void ControlChannel::Unlock(const std::string& passphrase) {
+  DeskPassphrase::Get().PageOffered();
+  OfferPassphrase(passphrase);
+}
+
+// Comes back through OfferPassphrase on whichever channel DeskPassphrase picks.
+void ControlChannel::UnlockTyped() {
+  DeskPassphrase::Get().Offer();
+}
+
+void ControlChannel::OfferPassphrase(const std::string& passphrase) {
   base::DictValue message = Typed("unlock");
   message.Set("passphrase", passphrase);
   SendMessage(std::move(message));
@@ -781,28 +976,55 @@ void ControlChannel::Lock() {
   SendMessage(Typed("lock"));
 }
 
+// Ahead of anything waiting to go, so a page that keeps the channel busy cannot
+// hold the lock up.
+void ControlChannel::LockAndAnswer(uint32_t ask) {
+  pending_.insert(
+      pending_.begin(),
+      Line(wire::WriteLine(wire::ChromeLineLockAndAnswer{.ask = ask})));
+  FlushQueue();
+}
+
 void ControlChannel::ThemeCaptured(mojom::Theme theme) {
   base::DictValue message = Typed("theme_captured");
   message.Set("theme", std::string(ThemeToWire(theme)));
   SendMessage(std::move(message));
 }
 
-void ControlChannel::GrabShortcut(mojom::ShortcutPtr shortcut) {
+void ControlChannel::GrabShortcut(mojom::ShortcutPtr shortcut,
+                                  bool while_inhibited) {
   // Recorded here, not relayed. A browser window is a `<webview>` whose page
   // is a guest; DOM focus moves into it, and its keys reach neither the
   // shell's document nor -- since the shell is what forwards them -- the
   // compositor. This process is the only layer above a focused guest, so the
   // set lives here and `WebViewGuest::PreHandleKeyboardEvent` matches against
   // it.
-  ShortcutRegistry::Get().Grab(
-      channel_, Chord{shortcut->keycode, shortcut->alt, shortcut->ctrl,
-                      shortcut->shift, shortcut->meta});
+  const Chord chord{shortcut->keycode, shortcut->alt, shortcut->ctrl,
+                    shortcut->shift, shortcut->meta};
+  if (TypesText(chord)) {
+    ForgetTextKey(chord);
+    text_keys_.push_back({chord, while_inhibited});
+    const std::optional<std::string> refusal =
+        ShellRefusal(shell_, allowed_, wire::Permission::kPlainKeys);
+    if (refusal.has_value()) {
+      LOG(ERROR) << "domicile: refused a shortcut on a key that types text: "
+                 << *refusal << ".";
+      return;
+    }
+  }
+  ShortcutRegistry::Get().Grab(channel_, chord, while_inhibited);
+}
+
+void ControlChannel::ForgetTextKey(const Chord& chord) {
+  std::erase_if(text_keys_,
+                [&](const TextKey& key) { return key.chord == chord; });
 }
 
 void ControlChannel::UngrabShortcut(mojom::ShortcutPtr shortcut) {
-  ShortcutRegistry::Get().Ungrab(
-      channel_, Chord{shortcut->keycode, shortcut->alt, shortcut->ctrl,
-                      shortcut->shift, shortcut->meta});
+  const Chord chord{shortcut->keycode, shortcut->alt, shortcut->ctrl,
+                    shortcut->shift, shortcut->meta};
+  ForgetTextKey(chord);
+  ShortcutRegistry::Get().Ungrab(channel_, chord);
 }
 
 void ControlChannel::GrabGesture(mojom::GestureGrabPtr grab) {
@@ -828,30 +1050,10 @@ void ControlChannel::UngrabModifierTap(mojom::TapModifier modifier) {
   DeskModifierTaps::Get().Ungrab(taps_, TapModifierFromMojo(modifier));
 }
 
-void ControlChannel::KeyboardWindowInhibitsShortcuts(bool inhibits) {
+void ControlChannel::SetKeyboardWindowInhibits(bool inhibits) {
   // Recorded here, for GrabGesture's reason.
   DeskGestures::Get().SetInhibited(gestures_, inhibits);
   DeskModifierTaps::Get().SetInhibited(taps_, inhibits);
-}
-
-void ControlChannel::Key(const std::string& app_id,
-                         uint32_t keycode,
-                         bool pressed,
-                         mojom::KeyModifiersPtr modifiers) {
-  base::DictValue message = ForApp("key", app_id);
-  message.Set("keycode", static_cast<int>(keycode));
-  message.Set("pressed", pressed);
-  if (modifiers) {
-    message.Set("modifiers", base::DictValue()
-                                 .Set("alt", modifiers->alt)
-                                 .Set("alt_gr", modifiers->alt_gr)
-                                 .Set("caps_lock", modifiers->caps_lock)
-                                 .Set("ctrl", modifiers->ctrl)
-                                 .Set("logo", modifiers->logo)
-                                 .Set("num_lock", modifiers->num_lock)
-                                 .Set("shift", modifiers->shift));
-  }
-  SendMessage(std::move(message));
 }
 
 void ControlChannel::PointerMotion(const std::string& app_id,
@@ -1079,27 +1281,37 @@ void ControlChannel::RequeueTheLineInFlight() {
   writing_ = false;
 }
 
-void ControlChannel::DeliverShortcut(Chord chord) {
-  if (client_) {
-    client_->ShortcutPressed(mojom::Shortcut::New(
-        chord.keycode, chord.alt, chord.ctrl, chord.shift, chord.meta));
+// With no page to hear it, nobody handles the chord: the keys after it go.
+void ControlChannel::DeliverShortcut(Chord chord, uint64_t serial) {
+  if (!client_) {
+    TellDeskFocus({.kind = DeskFocusLine::Kind::kEventHandled,
+                   .serial = serial});
+    return;
   }
+  client_->ShortcutPressed(mojom::Shortcut::New(chord.keycode, chord.alt,
+                                                chord.ctrl, chord.shift,
+                                                chord.meta),
+                           serial);
 }
 
-void ControlChannel::DeliverGesture(const ui::NativeGesture& gesture) {
+void ControlChannel::DeliverGesture(const ui::NativeGesture& gesture,
+                                    uint64_t serial) {
   if (client_) {
-    client_->GesturePerformed(mojom::Gesture::New(
-        GestureKindToMojo(gesture.kind), GesturePhaseToMojo(gesture.phase),
-        gesture.fingers, gesture.dx, gesture.dy, gesture.scale,
-        gesture.rotation, gesture.canceled,
-        GestureEdgeToMojo(gesture.edge)));
+    client_->GesturePerformed(
+        mojom::Gesture::New(
+            GestureKindToMojo(gesture.kind), GesturePhaseToMojo(gesture.phase),
+            gesture.fingers, gesture.dx, gesture.dy, gesture.scale,
+            gesture.rotation, gesture.canceled,
+            GestureEdgeToMojo(gesture.edge)),
+        serial);
   }
 }
 
 void ControlChannel::DeliverModifierTap(TapModifier modifier,
-                                        base::TimeDelta held) {
+                                        base::TimeDelta held,
+                                        uint64_t serial) {
   if (client_) {
-    client_->ModifierTapped(TapModifierToMojo(modifier), held);
+    client_->ModifierTapped(TapModifierToMojo(modifier), held, serial);
   }
 }
 
@@ -1143,6 +1355,13 @@ void ControlChannel::DeliverModifiers(Modifiers modifiers) {
   if (client_) {
     client_->Modifiers(modifiers.alt, modifiers.ctrl, modifiers.shift,
                        modifiers.meta);
+  }
+}
+
+void ControlChannel::DeliverPassphrase(DeskPassphrase::Typed typed) {
+  if (client_) {
+    client_->PassphraseTyped(static_cast<uint32_t>(typed.length),
+                             typed.checking);
   }
 }
 
@@ -1199,9 +1418,23 @@ void ControlChannel::DeskCursorChanged(const ui::DeskCursorImage& image) {
   }
 }
 
+void ControlChannel::TellTheCursor() {
+  if (const std::optional<ui::DeskCursorImage> cursor =
+          ui::DeskCursorImageSource::Get().current()) {
+    pending_.push_back(Line(DeskCursorMessage(*cursor)));
+  }
+}
+
 void ControlChannel::SendTextField(const ui::DeskTextField& field) {
   if (connected_) {
     SendMessage(TextInputMessage(field));
+  }
+}
+
+void ControlChannel::TellTheTextField() {
+  if (const std::optional<ui::DeskTextField> field =
+          ui::DeskInputMethod::Get().FieldSentBy(input_method_)) {
+    pending_.push_back(Line(TextInputMessage(*field)));
   }
 }
 
@@ -1251,6 +1484,15 @@ void ControlChannel::Track(const wire::HostLine& line) {
   } else if (const auto* closed =
                  std::get_if<wire::HostLineAppClosed>(&line)) {
     open_apps_.erase(closed->app_id);
+  } else if (const auto* locked = std::get_if<wire::HostLineLocked>(&line)) {
+    // Before the page hears it, which may wait for SetClient: the home is shut
+    // to domicile://home/, what is typed is kept, and Domicile's own screen
+    // stops asking for websites, no later than the desk locks.
+    DeskLock::Set(locked->locked);
+    DeskPassphrase::Get().SetLocked(passphrase_, locked->locked);
+    if (DeskLockSlot()) {
+      DeskLockSlot().Run(locked->locked);
+    }
   }
 }
 
@@ -1366,6 +1608,73 @@ void ControlChannel::Handle(wire::HostLineAgentInput line) {
                                              weak_factory_.GetWeakPtr())));
 }
 
+// DOMICILE'S OWN SCREEN'S, for this process like `keymap`: a question about the
+// shell, which the shell's page must not hear. See
+// chrome/browser/domicile/domicile_own_screen.h.
+template <>
+void ControlChannel::Handle(wire::HostLineAskAboutShell line) {
+  if (ShellQuestionSlot().is_null()) {
+    // //chrome sets the sink before the shell can bind a channel, as
+    // `agent_input`'s.
+    LOG(ERROR) << "domicile: the compositor sent `ask_about_shell` and this "
+                  "engine has no screen to ask on.";
+    return;
+  }
+  ShellQuestionSlot().Run(
+      std::move(line.question),
+      base::BindPostTask(base::SequencedTaskRunner::GetCurrentDefault(),
+                         base::BindRepeating(&ControlChannel::SendMessage,
+                                             weak_factory_.GetWeakPtr())));
+}
+
+void ControlChannel::AskForApp(base::DictValue line) {
+  if (AppRequestSlot().is_null()) {
+    LOG(ERROR) << "domicile: the compositor sent `ask_for_app` and this engine "
+                  "has no screen to ask on.";
+    return;
+  }
+  const bool asks = line.FindDict("request") != nullptr;
+  AppRequestSlot().Run(
+      asks ? std::make_optional(std::move(line)) : std::nullopt,
+      base::BindPostTask(base::SequencedTaskRunner::GetCurrentDefault(),
+                         base::BindRepeating(&ControlChannel::SendMessage,
+                                             weak_factory_.GetWeakPtr())));
+}
+
+// What the shell may use, for this process like the question that changed it.
+// The page asks with `permissions` instead. A page binds its keys as it loads,
+// often before this comes, so those waiting on "plain-keys" are claimed now.
+template <>
+void ControlChannel::Handle(wire::HostLineShellPermissions line) {
+  allowed_ = line;
+  if (ShellRefusal(shell_, allowed_, wire::Permission::kPlainKeys)
+          .has_value()) {
+    ShortcutRegistry::Get().UngrabTyping(channel_);
+  } else {
+    for (const TextKey& key : text_keys_) {
+      ShortcutRegistry::Get().Grab(channel_, key.chord, key.while_inhibited);
+    }
+  }
+  shell_permissions_sink_.Run(std::move(line));
+}
+
+// A native window's drag, for this process like `keymap`: the browser runs a
+// drag of its own beside the window's, so a page can take what it carries.
+// Every page's channel hears it, and the sink keeps the first of each serial.
+// Nothing goes on to the page, which hears the browser's drag. See
+// chrome/browser/domicile/domicile_window_drag.h.
+template <>
+void ControlChannel::Handle(wire::HostLineWindowDrag line) {
+  if (WindowDragSlot().is_null()) {
+    // //chrome sets the sink before the shell can bind a channel, as
+    // `spellcheck`'s.
+    LOG(ERROR) << "domicile: the compositor sent `window_drag` and this "
+                  "engine has nowhere to put it.";
+    return;
+  }
+  WindowDragSlot().Run(line.serial, WindowDragContentsOf(line));
+}
+
 // The input method's too: what was composed in the field focused on the desk's
 // input method. Every page's channel hears these, and the desk's input method
 // keeps the first of each serial. Nothing goes on to the page: what was
@@ -1408,17 +1717,26 @@ void ControlChannel::Handle(wire::HostLineAppDesktopId line) {
 
 template <>
 void ControlChannel::Handle(wire::HostLineAppInhibitsShortcuts line) {
+  TellDeskFocus({.kind = DeskFocusLine::Kind::kInhibits,
+                 .window = line.app_id,
+                 .inhibits = line.inhibits});
   client_->AppInhibitsShortcuts(line.app_id, line.inhibits);
 }
 
-// The desktop id is null when the client set none, like the title.
+// The desktop id is null when the client set none, like the title. A window
+// that opened is an input: the page's ask for its keys answers it, so a press
+// before it does not make that ask stale. One heard again on hello is none.
 template <>
 void ControlChannel::Handle(wire::HostLineAppAppeared line) {
+  const bool already_open = line.already_open.value_or(false);
+  const uint64_t serial = already_open ? 0 : ShellEvent();
   client_->AppAppeared(line.app_id, line.title.value_or(std::string()),
                        line.desktop_id.value_or(std::string()), line.size[0],
                        line.size[1], line.dialog, line.client_frame,
                        OwnerOf(std::move(line.owner)), line.toplevel_id,
-                       line.frame.value_or(0));
+                       line.frame.value_or(0),
+                       line.transient_for.value_or(std::string()),
+                       already_open, serial);
 }
 
 template <>
@@ -1473,7 +1791,8 @@ void ControlChannel::Handle(wire::HostLineAppUrgent line) {
 
 template <>
 void ControlChannel::Handle(wire::HostLineAppClosed line) {
-  client_->AppClosed(line.app_id);
+  TellDeskFocus({.kind = DeskFocusLine::Kind::kClosed, .window = line.app_id});
+  client_->AppClosed(line.app_id, ShellEvent());
 }
 
 // A cursor the client drew itself is passed on as the compositor encoded it;
@@ -1537,11 +1856,10 @@ void ControlChannel::Handle(wire::HostLineAppSuspended line) {
   client_->AppSuspended(line.app_id, line.suspended);
 }
 
-// `logo` is what Wayland calls the key the web calls Meta.
+// The compositor's own keyboard misses the keys it is never sent. The engine
+// hears every key, and tells the shell itself (ShortcutRegistry).
 template <>
-void ControlChannel::Handle(wire::HostLineModifiers line) {
-  DeliverModifiers(Modifiers{line.alt, line.ctrl, line.shift, line.logo});
-}
+void ControlChannel::Handle(wire::HostLineModifiers) {}
 
 // Sent on even when it lists none, because an empty desktop is an answer: a
 // page told nothing and a page told there are no screens are different
@@ -1731,22 +2049,31 @@ void ControlChannel::Handle(wire::HostLineIdle line) {
 
 template <>
 void ControlChannel::Handle(wire::HostLineLocked line) {
-  // Written down before the page hears it, so the home is shut to
-  // domicile://home/ no later than the page learns the desk is locked.
-  DeskLock::Set(line.locked);
+  // The shell page's focus owner hears it before the page does, so no browser
+  // window's page keeps the keys at a locked desk. `Track` wrote it down.
+  if (!DeskLockedSlot().is_null()) {
+    DeskLockedSlot().Run(page_, line.locked);
+  }
   client_->Locked(line.locked);
+}
+
+template <>
+void ControlChannel::Handle(wire::HostLineLockAnswered line) {
+  DeskPassphrase::Get().Answered(passphrase_, line.ask, line.locked);
 }
 
 // No app means the chrome itself has focus, which is a state rather than a
 // missing field.
 template <>
 void ControlChannel::Handle(wire::HostLineFocusChanged line) {
+  TellDeskFocus({.kind = DeskFocusLine::Kind::kCompositorFocused,
+                 .window = line.app_id.value_or(std::string())});
   client_->FocusChanged(line.app_id.value_or(std::string()));
 }
 
 template <>
 void ControlChannel::Handle(wire::HostLineFocusRequested line) {
-  client_->FocusRequested(line.app_id);
+  client_->FocusRequested(line.app_id, ShellEvent());
 }
 
 void ControlChannel::DispatchLine(const std::string& line,
@@ -1810,6 +2137,13 @@ void ControlChannel::DispatchLine(const std::string& line,
     return;
   }
 
+  // For Domicile's own screen, like `ask_about_shell`: the shell's page must
+  // not hear it.
+  if (*type == "ask_for_app") {
+    AskForApp(std::move(*parsed));
+    return;
+  }
+
   // Everything below is relayed to the page as it arrived, so it is held
   // until SetClient for the reason the lines above are.
   if (!client_) {
@@ -1858,6 +2192,11 @@ void SetBrowserProfilesSink(BrowserProfilesSink sink) {
   BrowserProfilesSlot() = std::move(sink);
 }
 
+void SetWindowDragSink(WindowDragSink sink) {
+  CHECK(WindowDragSlot().is_null() || sink.is_null());
+  WindowDragSlot() = std::move(sink);
+}
+
 void SetAgentInputSink(AgentInputSink sink) {
   CHECK(AgentInputSlot().is_null() || sink.is_null());
   AgentInputSlot() = std::move(sink);
@@ -1866,6 +2205,195 @@ void SetAgentInputSink(AgentInputSink sink) {
 void SetAgentHoldsSink(AgentHoldsSink sink) {
   CHECK(AgentHoldsSlot().is_null() || sink.is_null());
   AgentHoldsSlot() = std::move(sink);
+}
+
+void SetDeskFocusSink(DeskFocusSink sink) {
+  CHECK(DeskFocusSlot().is_null() || sink.is_null());
+  DeskFocusSlot() = std::move(sink);
+}
+
+// static
+// The newest: a reloading shell's new channel can bind before the old one
+// goes.
+ControlChannel* ControlChannel::ForPage(const Page& page) {
+  const std::vector<ControlChannel*>& channels = LiveChannels();
+  for (auto it = channels.rbegin(); it != channels.rend(); ++it) {
+    if ((*it)->page_ == page) {
+      return *it;
+    }
+  }
+  return nullptr;
+}
+
+// static
+void ControlChannel::QueueFromOwner(
+    const Page& page,
+    uint64_t mark,
+    base::OnceCallback<void(ControlChannel*)> send,
+    std::optional<base::TimeTicks> expires) {
+  OwnerSendQueue& queue = QueuedOwnerSends();
+  base::AutoLock hold(queue.lock);
+  queue.sends.push_back(OwnerSend{.page = page,
+                                  .mark = mark,
+                                  .expires = expires,
+                                  .send = std::move(send)});
+}
+
+// static
+void ControlChannel::FinishOwnerSends(const Page& page) {
+  if (ControlChannel* channel = ForPage(page)) {
+    channel->FinishSends();
+  }
+}
+
+// static
+void ControlChannel::MoveOwnerSends(const Page& from, const Page& to) {
+  OwnerSendQueue& queue = QueuedOwnerSends();
+  base::AutoLock hold(queue.lock);
+  for (OwnerSend& each : queue.sends) {
+    if (each.page == from) {
+      each.page = to;
+      each.mark = 0;
+    }
+  }
+}
+
+// static
+void ControlChannel::DropOwnerSends(const Page& page) {
+  TakeQueued(page);
+}
+
+// static
+void ControlChannel::TakeOwnerSends(const Page& page) {
+  if (ControlChannel* channel = ForPage(page)) {
+    channel->TakeQueuedSends();
+  }
+}
+
+void ControlChannel::TakeQueuedSends() {
+  if (ForPage(page_) != this) {
+    return;
+  }
+  for (OwnerSend& each : TakeQueued(page_)) {
+    owner_sends_.emplace_back(each.mark, std::move(each.send));
+  }
+  RunOwnerSends();
+}
+
+void ControlChannel::FinishSends() {
+  if (!connected_ || owner_sends_.empty()) {
+    return;
+  }
+  for (const auto& [mark, send] : owner_sends_) {
+    marked_ = std::max(marked_, mark);
+  }
+  RunOwnerSends();
+}
+
+void ControlChannel::InputMark(uint64_t mark) {
+  marked_ = std::max(marked_, mark);
+  RunOwnerSends();
+  TellDeskFocus({.kind = DeskFocusLine::Kind::kInputMarked, .serial = mark});
+}
+
+void ControlChannel::RunOwnerSends() {
+  while (!owner_sends_.empty() && owner_sends_.front().first <= marked_) {
+    base::OnceCallback<void(ControlChannel*)> send =
+        std::move(owner_sends_.front().second);
+    owner_sends_.pop_front();
+    std::move(send).Run(this);
+  }
+  if (owner_sends_.empty()) {
+    mark_overdue_.Stop();
+  } else if (!mark_overdue_.IsRunning()) {
+    mark_overdue_.Start(FROM_HERE, kMarkTime,
+                        base::BindOnce(&ControlChannel::OwnerMarkOverdue,
+                                       base::Unretained(this)));
+  }
+}
+
+void ControlChannel::OwnerMarkOverdue() {
+  LOG(WARNING) << "domicile: the shell did not say input mark "
+               << owner_sends_.front().first
+               << " in time; the keys waiting for it go";
+  marked_ = owner_sends_.front().first;
+  RunOwnerSends();
+  TellDeskFocus({.kind = DeskFocusLine::Kind::kMarkOverdue});
+}
+
+void ControlChannel::SendFocus(const std::string& app_id) {
+  SendMessage(app_id.empty() ? Typed("focus_chrome")
+                             : ForApp("focus_app", app_id));
+}
+
+void ControlChannel::SendKey(const std::string& app_id,
+                             uint32_t keycode,
+                             bool pressed,
+                             const std::optional<KeyModifiers>& modifiers) {
+  base::DictValue message = ForApp("key", app_id);
+  message.Set("keycode", static_cast<int>(keycode));
+  message.Set("pressed", pressed);
+  if (modifiers) {
+    message.Set("modifiers", base::DictValue()
+                                 .Set("alt", modifiers->held.alt)
+                                 .Set("alt_gr", modifiers->alt_gr)
+                                 .Set("caps_lock", modifiers->caps_lock)
+                                 .Set("ctrl", modifiers->held.ctrl)
+                                 .Set("logo", modifiers->held.meta)
+                                 .Set("num_lock", modifiers->num_lock)
+                                 .Set("shift", modifiers->held.shift));
+  }
+  SendMessage(std::move(message));
+}
+
+void ControlChannel::TellKeyDelivered(const std::string& app_id) {
+  if (client_) {
+    client_->WindowKeyDelivered(app_id);
+  }
+}
+
+void ControlChannel::TellFocusRefused(const std::string& app_id) {
+  if (client_) {
+    client_->FocusRefused(app_id);
+  }
+}
+
+// The keys after an event the page hears wait until it handled it
+// (EventHandled), so they go where it sends the focus in answer.
+uint64_t ControlChannel::ShellEvent() {
+  const uint64_t serial = DeskSerial::Next();
+  TellDeskFocus({.kind = DeskFocusLine::Kind::kShellEvent, .serial = serial});
+  return serial;
+}
+
+void ControlChannel::EventHandled(uint64_t serial) {
+  TellDeskFocus({.kind = DeskFocusLine::Kind::kEventHandled, .serial = serial});
+}
+
+void ControlChannel::TellDeskFocus(const DeskFocusLine& line) {
+  if (!DeskFocusSlot().is_null()) {
+    DeskFocusSlot().Run(page_, line);
+  }
+}
+
+void SetDeskLockedSink(DeskLockedSink sink) {
+  CHECK(DeskLockedSlot().is_null() || sink.is_null());
+  DeskLockedSlot() = std::move(sink);
+}
+
+void SetShellQuestionSink(ShellQuestionSink sink) {
+  CHECK(ShellQuestionSlot().is_null() || sink.is_null());
+  ShellQuestionSlot() = std::move(sink);
+}
+
+void SetAppRequestSink(AppRequestSink sink) {
+  CHECK(AppRequestSlot().is_null() || sink.is_null());
+  AppRequestSlot() = std::move(sink);
+}
+
+void SetDeskLockSink(DeskLockSink sink) {
+  CHECK(DeskLockSlot().is_null() || sink.is_null());
+  DeskLockSlot() = std::move(sink);
 }
 
 void SetSpellcheckSink(SpellcheckSink sink) {
@@ -1881,7 +2409,9 @@ void BindControlChannel(mojo::PendingReceiver<mojom::ControlChannel> receiver,
                         ExtensionsSink extensions_sink,
                         CursorThemeSink cursor_theme_sink,
                         ForceDarkSink force_dark_sink,
-                        const Page& page) {
+                        const Page& page,
+                        std::optional<wire::ShellPackage> shell,
+                        ShellPermissionsSink shell_permissions_sink) {
   const std::string socket_path =
       base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
           kDomicileControlSocketSwitch);
@@ -1900,7 +2430,7 @@ void BindControlChannel(mojo::PendingReceiver<mojom::ControlChannel> receiver,
                      std::move(warp_sink), std::move(confine_sink),
                      std::move(theme_sink), std::move(extensions_sink),
                      std::move(cursor_theme_sink), std::move(force_dark_sink),
-                     page);
+                     page, std::move(shell), std::move(shell_permissions_sink));
 }
 
 }  // namespace domicile

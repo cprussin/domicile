@@ -3,8 +3,11 @@
 /// The samples in a second of sound, everywhere in this crate.
 pub const RATE: usize = 16_000;
 
-/// The samples each level covers: 15 levels a second.
-const COVERS: usize = RATE / 15;
+/// The levels in a second of sound.
+pub const LEVELS: usize = 15;
+
+/// The samples each level covers.
+const COVERS: usize = RATE / LEVELS;
 
 /// The quietest a level tells apart from silence, in decibels below full
 /// scale. Room noise sits under it, and speech into a microphone turned low

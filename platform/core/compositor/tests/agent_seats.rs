@@ -8,12 +8,12 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 
 use domicile_protocol::{
-    touch::Touch, AgentPageInput, ChromeMessage, EmulatedInput, HostMessage, Passphrase,
-    PointerAxisSource, PointerButton, ShellCommandHelp, SystemEvent, SystemReply, SystemRequest,
-    TextField,
+    touch::Touch, AgentPageInput, AgentReach, ChromeMessage, EmulatedInput, HostMessage,
+    Passphrase, PointerAxisSource, PointerButton, ShellCommandHelp, SystemEvent, SystemReply,
+    SystemRequest, TextField,
 };
 
-use crate::running::agents::{an_agent_let_in, let_in};
+use crate::running::agents::{an_agent_let_in, an_agent_let_reach, let_in};
 use crate::running::{Client, Compositor, THE_PASSPHRASE};
 
 const ONE_DISPLAY: &str = r#"
@@ -495,6 +495,63 @@ fn an_agents_shell_command_on_a_window_it_does_not_hold_is_refused() {
             desk.users.1
         )
     );
+}
+
+/// An agent let reach some windows acts on them by ref, through its tools. It
+/// has no seat to reach any window with, one the user shared or not, whichever
+/// id names it.
+#[test]
+fn an_agent_let_reach_one_window_has_no_input_on_any() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut desk = two_windows(&compositor);
+    let shared = desk.other_listed.clone();
+    let (_held, session) = an_agent_let_reach(&compositor, &mut desk.chrome, &shared);
+
+    let not_the_seat = |did: &str, refused: Option<String>| {
+        assert_eq!(
+            refused.as_deref(),
+            Some(
+                "the user let this agent reach some windows, by ref: not the pointer or the \
+                 keyboard"
+            ),
+            "{did}"
+        );
+    };
+    for window in [&desk.users.1, &desk.other.1, &shared] {
+        for input in [
+            EmulatedInput::Focus {
+                window: window.clone(),
+            },
+            EmulatedInput::Hold {
+                window: window.clone(),
+            },
+        ] {
+            let did = format!("{input:?}");
+            not_the_seat(&did, as_the_agent(&compositor, session, vec![input]));
+        }
+        not_the_seat(
+            &format!("asked for {window}"),
+            asking_for(&compositor, session, window)
+                .join()
+                .expect("the agent's call ends"),
+        );
+        let sent = shell_command_as_the_agent(&compositor, session, Some(window), &["kill"]);
+        let SystemReply::Failed { error } = sent.join().expect("the agent's call ends") else {
+            panic!("the agent's command on {window} was sent");
+        };
+        assert!(
+            error.message.contains("your seat doesn't hold window"),
+            "{}",
+            error.message
+        );
+    }
+    for (did, input) in [
+        ("clicked in the user's window", click_at(10.0, 10.0)),
+        ("clicked in the shared one", click_at(1010.0, 10.0)),
+        ("typed", tap("a")),
+    ] {
+        not_the_seat(did, as_the_agent(&compositor, session, input));
+    }
 }
 
 /// The agent clicks and types in the other window while the user's pointer
@@ -2005,6 +2062,41 @@ fn a_window_an_agent_starts_takes_its_keyboard_from_the_pages() {
     assert_eq!(as_the_agent(&compositor, session, tap("a")), None);
 }
 
+/// A shell that starts again hears each agent's seat before the windows open
+/// then, so it hears an agent's window held as it hears of it, as at the
+/// window's first frame.
+#[test]
+fn a_shell_that_starts_again_hears_an_agents_window_held_before_it_hears_of_it() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut desk = two_windows(&compositor);
+    let (_held, session) = an_agent_let_in(&compositor, &mut desk.chrome);
+    assert_eq!(the_agent_starts(&compositor, session, "started"), None);
+    // Announced after the seat that holds it. A shell that joins in between hears
+    // the window's first announcement alone.
+    desk.chrome
+        .wait_for(|message| {
+            matches!(
+                message,
+                HostMessage::AppAppeared { title: Some(t), .. } if t == "started"
+            )
+        })
+        .expect("the started program's window is announced");
+
+    let mut again = compositor.chrome();
+    let first = again
+        .wait_for(|message| {
+            matches!(
+                message,
+                HostMessage::AppAppeared { title: Some(t), .. } if t == "started"
+            ) || matches!(message, HostMessage::Seats { seats } if !seats.is_empty())
+        })
+        .expect("the shell that started again hears of the agent's window");
+    assert!(
+        matches!(first, HostMessage::Seats { .. }),
+        "the shell heard of the agent's window before it was held: {first:?}"
+    );
+}
+
 /// Agent session `session`'s seat as the shell was last told it, once
 /// `until` holds for it.
 fn told_seat(
@@ -2788,7 +2880,7 @@ fn a_window_an_agent_types_in_is_held_by_no_other_seat() {
 fn a_script_stops_when_the_config_turns_debugging_off() {
     let compositor = Compositor::started_with(r#"{ "agents": { "debugging": true } }"#);
     let mut chrome = compositor.chrome();
-    let (held, _) = let_in(&compositor, &mut chrome, true);
+    let (held, _) = let_in(&compositor, &mut chrome, true, |_| AgentReach::Desk);
 
     compositor.reconfigure(r#"{ "agents": { "debugging": false } }"#);
 
@@ -2810,6 +2902,7 @@ fn a_script_is_refused_without_debugging_in_the_config() {
             agent: "Playwright".to_string(),
             sign_in: None,
             debugging: true,
+            pass: None,
         },
     })
     .unwrap();

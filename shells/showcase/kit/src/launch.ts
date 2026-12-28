@@ -66,8 +66,9 @@ export const launching = (
             Err: (error) => {
               log.error("nothing opens the home folder", error);
             },
-            Ok: ({ openers: [first] }) => {
-              if (first === undefined) {
+            Ok: ({ known, openers: [first] }) => {
+              // With none known, these are every application.
+              if (first === undefined || !known) {
                 terminal();
               } else {
                 launch(first.command, "shell");

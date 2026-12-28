@@ -30,6 +30,21 @@
 #   attached twice               once at first, and once for the new page
 #   visible at localhost         the new page's last state
 #
+# Then the shell takes the window to `slow.test`, in profile `third`, whose page
+# never comes, and from there back to 127.0.0.1. Asserted:
+#
+#   the shell left it            the window moved to `third`, then settled
+#   localhost never loaded again the page the window had left loads again only
+#                                when nothing else took its place
+#
+# Last, it takes the window from 127.0.0.1 to a download at localhost, twice: the
+# second time from a page that moved back. Asserted each time:
+#
+#   the browser moved the window to `work`, where the download belongs
+#   the download was saved       though the page that started it is gone
+#   127.0.0.1 loaded again       the page the window had, not a blank one
+#   the list says `default`      in the profile it was in
+#
 # HOW IT CAN FAIL. NEGATIVE=1 runs the control: the same profiles with no
 # sites. The same navigation must keep the window in `default`, attached once,
 # with the page at localhost visible -- so the claim's move is the sites'.
@@ -56,7 +71,7 @@ fi
 # NEGATIVE=1 names no sites. See the header.
 NEGATIVE="${NEGATIVE:-0}"
 MODE="routed"
-SITES='{"localhost": "work"}'
+SITES='{"localhost": "work", "slow.test": "third"}'
 [ "$NEGATIVE" = "1" ] && MODE="unrouted" && SITES='{}'
 
 OUT="${OUT:-out/Domicile}"
@@ -66,6 +81,7 @@ BROKER="${BROKER:-/tmp/domicile-profile-routing$WHICH-broker}"
 CONTROL="${CONTROL:-/tmp/domicile-profile-routing$WHICH-control}"
 PROFILE="${PROFILE:-/tmp/domicile-profile-routing$WHICH-profile}"
 ENGINE_LOG="${ENGINE_LOG:-/tmp/domicile-profile-routing$WHICH-engine.log}"
+HOME_DIR="${HOME_DIR:-/tmp/domicile-profile-routing$WHICH-home}"
 SOCKET_LOG="${SOCKET_LOG:-/tmp/domicile-profile-routing$WHICH-socket.log}"
 HTTP_LOG="${HTTP_LOG:-/tmp/domicile-profile-routing$WHICH-http.log}"
 FOR_SECONDS="${FOR_SECONDS:-90}"
@@ -83,6 +99,7 @@ cleanup() {
     kill "${STARTED[@]}" 2>/dev/null
   fi
   remove_profile "$PROFILE"
+  rm -rf "$HOME_DIR"
 }
 trap cleanup EXIT
 
@@ -97,7 +114,7 @@ command -v python3 >/dev/null || {
 
 fresh_broker
 rm -f "$CONTROL"
-rm -rf "$PROFILE"; mkdir -p "$PROFILE"
+rm -rf "$PROFILE" "$HOME_DIR"; mkdir -p "$PROFILE" "$HOME_DIR"
 
 wait_for_line() { # $1 tries, $2 pattern, $3 file
   for _ in $(seq 1 "$1"); do
@@ -127,6 +144,8 @@ PROFILES="{\"profiles\": [\
 \"private\": false, \"extensions\": null}, \
 {\"id\": \"work\", \"name\": \"Work\", \"color\": \"#d97706\", \
 \"private\": false, \"extensions\": null}, \
+{\"id\": \"third\", \"name\": \"Third\", \"color\": \"#2563eb\", \
+\"private\": false, \"extensions\": null}, \
 {\"id\": \"private\", \"name\": \"Private\", \"color\": \"#a78bfa\", \
 \"private\": true, \"extensions\": null}], \
 \"default_profile\": \"default\", \"default_private_profile\": \"private\", \
@@ -144,13 +163,15 @@ wait_for_line 240 "listening on" "$SOCKET_LOG" || {
 #    an encoded `:` and `/` keep out of the shell's.
 FROM="http%3A%2F%2F127.0.0.1%3A$PORT%2Fpage"
 TO="http%3A%2F%2Flocalhost%3A$PORT%2Fpage"
+LEAVE=""
+[ "$NEGATIVE" = "1" ] || LEAVE="&slow=http%3A%2F%2Fslow.test%3A$PORT%2Fslow&file=http%3A%2F%2Flocalhost%3A$PORT%2Ffile"
 rm -f "$ENGINE_LOG"
-"$CHROMIUM/$OUT/chrome" \
+HOME="$HOME_DIR" "$CHROMIUM/$OUT/chrome" \
   --ozone-platform=headless \
   --disable-gpu \
-  --host-resolver-rules="MAP localhost 127.0.0.1" \
+  --host-resolver-rules="MAP localhost 127.0.0.1, MAP slow.test 127.0.0.1" \
   --window-size="$WIDTH,$HEIGHT" \
-  --app="domicile://shell/?settle=$SETTLE_MS&from=$FROM&to=$TO" \
+  --app="domicile://shell/?settle=$SETTLE_MS&from=$FROM&to=$TO$LEAVE" \
   --domicile-shell-root="$SCRIPTS" \
   --domicile-shell-module="guard-profile-routing.js" \
   --domicile-control-socket="$CONTROL" \
@@ -160,20 +181,45 @@ rm -f "$ENGINE_LOG"
   --domicile-broker-socket="$BROKER" >"$ENGINE_LOG" 2>&1 &
 STARTED+=($!)
 
-# 4. Wait for the shell to settle after navigating.
+# 4. Wait for the shell to settle after its last navigation.
 TRIES=$((FOR_SECONDS * 4))
-wait_for_line "$TRIES" "GUARD settled" "$ENGINE_LOG" ||
+LAST_STEP="GUARD download-settled"
+[ "$NEGATIVE" = "1" ] && LAST_STEP="GUARD settled"
+wait_for_line "$TRIES" "$LAST_STEP" "$ENGINE_LOG" ||
   echo "the shell never settled; the verdict below says what that means" >&2
 
 # Whether the shell ran, the first page loaded at 127.0.0.1, the shell
 # navigated and settled, the browser moved the window, the window's last
 # profile as listed (`none` for none), how many times the browser attached the
-# window, and the last state of the page at localhost (`none` for none).
+# window, and the last state of the page at localhost (`none` for none), all as
+# the shell settled. Then whether it left the slow page, and how many times the
+# page at localhost began to load again. Then, of the download: whether the
+# browser moved the window to work, whether the download was saved, whether the
+# page at 127.0.0.1 loaded again, and the window's last profile: of the second,
+# or of the first if that one did not go home.
 READ="$(awk '
   /GUARD shell-loaded/ { shell = 1 }
   /GUARD page-loaded at=127\.0\.0\.1/ { first = 1 }
   /GUARD navigated/ { navigated = 1 }
-  /GUARD settled/ { settled = 1 }
+  /GUARD settled/ { settled = 1; next }
+  settled && /GUARD left-slow/ { left = 1 }
+  /GUARD downloading/ {
+    if (downloading && !(away && saved && home && last == "default")) { exit }
+    downloading = 1; away = 0; home = 0; last = ""
+  }
+  downloading && /domicile: moved browser window [0-9]+ to browser profile work/ {
+    away = 1
+  }
+  downloading && /GUARD downloaded/ { saved = 1 }
+  downloading && /GUARD page-loaded at=127\.0\.0\.1/ { home = 1 }
+  downloading && match($0, /GUARD profile=[a-z0-9-]*/) {
+    last = substr($0, RSTART + 14, RLENGTH - 14)
+  }
+  downloading { next }
+  settled && (/GUARD page-loaded at=localhost/ || /loads its old page again/) {
+    again++
+  }
+  settled { next }
   /domicile: moved browser window [0-9]+ to browser profile work/ { moved = 1 }
   match($0, /GUARD profile=[a-z0-9-]*/) {
     profile = substr($0, RSTART + 14, RLENGTH - 14)
@@ -183,27 +229,30 @@ READ="$(awk '
     state = substr($0, RSTART + 12, RLENGTH - 12 - 13)
   }
   END {
-    printf "%d %d %d %d %s %d %s\n", shell, first, (navigated && settled),
+    printf "%d %d %d %d %s %d %s %d %d %d %d %d %s\n", shell, first, (navigated && settled),
       moved, (profile == "" ? "none" : profile), attaches,
-      (state == "" ? "none" : state)
+      (state == "" ? "none" : state), left, again, away, saved, home,
+      (last == "" ? "none" : last)
   }' "$ENGINE_LOG" 2>/dev/null)"
 
 MEASURED="$MODE $READ"
 echo
 echo "measured: $MEASURED"
-echo "  (mode shell first-page navigated-and-settled moved profile attaches last-state-at-localhost)"
+echo "  (mode shell first-page navigated-and-settled moved profile attaches last-state-at-localhost left-slow loaded-again download-moved saved home-again last-profile)"
 
 # Which end to blame. `platform/core/engine/tests/test-profile-routing-guard.sh`
 # runs the reading and this block directly.
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"routed 1 1 1 1 work 2 visible")
+"routed 1 1 1 1 work 2 visible 1 0 1 1 1 default")
   PASSED="a browser window taken to another profile's site moved there in \
 place: the list says its new profile, its <webview> was given the new page, \
-and that page shows"
+and that page shows; and a window that moves on before its page comes leaves \
+the old one unloaded; and a window that moved for a download saved it and \
+went back to its page and profile"
   ;;
-"unrouted 1 1 1 0 default 1 visible")
+"unrouted 1 1 1 0 default 1 visible 0 0 0 0 0 none")
   PASSED="the control is sharp: with no sites, the same navigation left the \
 window in the default profile, attached once, with the page at localhost \
 shown -- so the claim's move is the sites'"
@@ -240,6 +289,30 @@ from its context (BrowserProfileRegistry::IdOf)"
 browser attached the window once, so the element was not told its page was \
 replaced, or did not ask again from a new placeholder \
 (WebViewGuest::Replaced, HTMLWebViewElement::Replaced)"
+  ;;
+"routed 1 1 1 1 work 2 visible 0 "*)
+  FAILURE="the window never moved to profile third for slow.test, or the shell \
+did not settle after leaving it, so nothing says what it loads on the way"
+  ;;
+"routed 1 1 1 1 work 2 visible 1 0 0 "*)
+  FAILURE="the window never moved to profile work for the download at \
+localhost, so nothing says where it goes afterward"
+  ;;
+"routed 1 1 1 1 work 2 visible 1 0 1 0 "*)
+  FAILURE="THE DOWNLOAD THAT MOVED THE WINDOW WAS LOST: it asked where to go in \
+the page that started it, which the window no longer had \
+(WebViewGuest::ChooseDownloadPath)"
+  ;;
+"routed 1 1 1 1 work 2 visible 1 0 1 1 "*)
+  FAILURE="THE WINDOW DID NOT GO BACK AFTER ITS DOWNLOAD: its old page did not \
+load again in its own profile, default (WebViewGuest::LoadMovedPage), or the \
+window closed (WebViewGuest::CloseIfNothingLoaded)"
+  ;;
+"routed 1 1 1 1 work 2 visible 1 "*)
+  FAILURE="THE WINDOW LOADED THE PAGE IT HAD LEFT, unseen and in the wrong \
+profile, as it moved on from a page that never came: \
+WebViewGuest::LoadMovedPage ran in the guest WebViewGuest::MoveToProfile \
+replaced"
   ;;
 "routed 1 1 1 1 work "*)
   FAILURE="the window moved and was attached again, but the page at \

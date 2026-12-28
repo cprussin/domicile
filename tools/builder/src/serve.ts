@@ -3,7 +3,6 @@
 // serves them to the page over `domicile://shell/`, so no TCP port is open.
 // See docs/WRITING-A-SHELL.md#hot-module-replacement.
 
-import { chmodSync, rmSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer as createHttpServer } from "node:http";
 import path from "node:path";
@@ -20,16 +19,11 @@ import { createServer, DevEnvironment } from "vite";
 import { z } from "zod";
 
 import { fromDomicile } from "./bundle";
+import { DEV_MODULE } from "./dev-module";
 import { postcssConfigLoads } from "./postcss-config";
 import { manganeseIn } from "./project";
 import { stylesheets } from "./stylesheets";
 import { withViteConfig } from "./vite-config";
-
-/**
- * The module the engine's shell document imports. Only unreserved characters:
- * the engine escapes the rest in the document, and Vite would not undo it.
- */
-export const DEV_MODULE = "domicile-dev-shell.js";
 
 /** Where the page's HMR transport reads updates from and sends messages to. */
 export const HMR_PATH = "/@domicile/hmr";
@@ -519,7 +513,7 @@ export type Served = {
   readonly domicile: string;
   /** Vite's dependency cache. */
   readonly cache: string;
-  /** The unix socket to serve on, made readable only by this user. */
+  /** The unix socket to serve on, where only this user may reach it. */
   readonly socket: string;
 };
 
@@ -579,15 +573,12 @@ export const serve = async ({
       vite.middlewares(request, response);
     });
   });
-  rmSync(socket, { force: true });
   await new Promise<void>((resolve, reject) => {
     http.once("error", reject);
     http.listen(socket, () => {
       resolve();
     });
   });
-  // Only this user may ask the server for the shell's sources.
-  chmodSync(socket, 0o600);
   return {
     close: async () => {
       hmr.disconnect();

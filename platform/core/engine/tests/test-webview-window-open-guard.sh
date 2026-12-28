@@ -54,6 +54,10 @@ judge() { # $1 NEGATIVE, then NAME=value overrides
     SAW_CHILD=1
     SAW_MESSAGE=1
     SAW_ANY=1
+    SAW_GOING=1
+    SAW_WROTE=1
+    SAW_BLANK=1
+    WRITTEN=0
     NEGATIVE="$1"
     shift
     for override in "$@"; do
@@ -103,6 +107,17 @@ expect "no press in the page is the control's failure too" "fail" \
   "$(control SAW_PRESS=0)"
 
 echo
+echo "a window its opener writes into while it loads"
+written() { verdict 0 WRITTEN=1 SAW_LISTED=0 SAW_CHILD=0 SAW_MESSAGE=0 "$@"; }
+expect "one listed with no address once written into is the pass" "pass" \
+  "$(written)"
+expect "one never listed where it was going is a failure" "fail" \
+  "$(written SAW_GOING=0)"
+expect "one never written into is a failure" "fail" "$(written SAW_WROTE=0)"
+expect "one still listed where it was going blames AddressOf" "yes" \
+  "$(blames "AddressOf" 0 WRITTEN=1 SAW_BLANK=0)"
+
+echo
 echo "the positive run — the open button"
 expect "a window opened and scripted is the pass" "pass" "$(verdict 0)"
 expect "a browser that made no window blames patch 0115" "yes" \
@@ -141,7 +156,7 @@ listed_after_wait() { # $1 seconds until the shell lists the window
     ENGINE_LOG="$WORK/engine.log"
     INPUT_LOG="$WORK/input.log"
     SITE="http://127.0.0.1:1"
-    NEGATIVE=0 TRIES=40 WINDOW_X=0 BUTTON_Y=0
+    NEGATIVE=0 WRITTEN=0 TRIES=40 WINDOW_X=0 BUTTON_Y=0
     click() { :; }
     echo '"GUARD page-message hello"' >"$ENGINE_LOG"
     (sleep "$1" && echo "\"GUARD new-window url=$SITE/child\"" >>"$ENGINE_LOG") &

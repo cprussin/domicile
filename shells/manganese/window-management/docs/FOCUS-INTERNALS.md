@@ -61,6 +61,5 @@ How manganese implements the focus behavior in
 - The pointer over a window goes to its client. While the modifier is held,
   windows get `pointer-events: none` and a transparent sheet on top catches
   the drag.
-- The page reads modifiers from its own key events while a Wayland window has
-  focus. While a `<webview>` has focus it uses the engine's `modifiers`
-  message (`src/keyboard/useModifiers.ts`).
+- The engine says which modifiers are held, whichever window has the keys
+  (`src/keyboard/useModifiers.ts`).

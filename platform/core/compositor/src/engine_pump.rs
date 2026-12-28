@@ -189,10 +189,7 @@ impl DomicileCompositor {
                             self.latency_run.waited_frame_taken(&app_id);
                             self.frame_pacing.callbacks.submitted(&app_id, frame);
                         }
-                        Some(Err(refused)) => {
-                            error!(%app_id, "the engine would not take the frame that waited for this window");
-                            self.returned(refused.buffer);
-                        }
+                        Some(Err(refused)) => self.waiting_frame_refused(&app_id, refused),
                         Some(Ok(None)) | None => {}
                     }
                     // A popup's size comes from its positioner, not the page,
@@ -233,6 +230,7 @@ impl DomicileCompositor {
                         crate::scale::zoomed(scale.unwrap_or(self.device_pixel_ratio), zoom),
                     );
                     tracing::debug!(%app_id, width, height, ?number, "engine configure -> client");
+                    self.tile_unless_a_shell_says(&app_id);
                     match number {
                         Some(number) => {
                             let resize = Resize {
@@ -636,6 +634,7 @@ impl DomicileCompositor {
                 // and shows none of the old one's frames.
                 self.hub.host.lock().unwrap().windows.engine_replaced();
                 self.configure_answers.clear();
+                self.kept_frames_outlive_the_engine();
                 self.shown.clear();
                 self.presentations.clear();
                 // The new engine does not know the profile, and

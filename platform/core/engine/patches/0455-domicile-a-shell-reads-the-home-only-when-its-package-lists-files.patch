@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a shell reads the home only when its package lists
+ files
+
+domicile://home/ serves the user's files to the shell's page. The factory
+now asks whether that page's package lists "files", for its loads and for
+the frames it shows (docs/SHELL-PERMISSIONS.md). A worker has no page to
+ask about, so it gets none.
+---
+ chrome/browser/chrome_content_browser_client.cc | 12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index e7eaa51..e99e710 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -10,6 +10,7 @@
+ #include "chrome/browser/domicile/domicile_electron_page.h"
+ #include "chrome/browser/domicile/domicile_identity_dialog.h"
+ #include "chrome/browser/domicile/domicile_picture_in_picture.h"
++#include "chrome/browser/domicile/domicile_shell_package.h"
+ #include "chrome/browser/domicile/domicile_tab_helpers.h"
+ #include "components/domicile/browser/electron_app_schemes.h"
+ #include "components/domicile/browser/force_dark.h"
+@@ -6911,7 +6912,9 @@ ChromeContentBrowserClient::CreateNonNetworkNavigationURLLoaderFactory(
+   // point resolves a Profile first, and a scheme that does not need one should
+   // not inherit the ways that can fail.
+   if (scheme == domicile::kDomicileScheme) {
+-    return domicile::ShellURLLoaderFactory::Create(DomicileShellRoot());
++    return domicile::ShellURLLoaderFactory::Create(
++        DomicileShellRoot(),
++        domicile::MayNavigationReadFiles(frame_tree_node_id));
+   }
+ 
+   // Domicile's engine fork. An Electron app window's page loads file: and
+@@ -7034,7 +7037,8 @@ void ChromeContentBrowserClient::
+   // same file works. ShellURLLoaderFactory serves it only to its own origin.
+   factories->emplace(
+       domicile::kDomicileScheme,
+-      domicile::ShellURLLoaderFactory::Create(DomicileShellRoot()));
++      domicile::ShellURLLoaderFactory::Create(
++          DomicileShellRoot(), /*shell_may_read_files=*/base::NullCallback()));
+ 
+ #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX) || \
+     BUILDFLAG(IS_CHROMEOS)
+@@ -7356,7 +7360,9 @@ void ChromeContentBrowserClient::
+       request_initiator_origin->scheme() == domicile::kDomicileScheme) {
+     factories->emplace(domicile::kDomicileScheme,
+                        domicile::ShellURLLoaderFactory::CreateForPage(
+-                           DomicileShellRoot(), *request_initiator_origin));
++                           DomicileShellRoot(), *request_initiator_origin,
++                           domicile::MayPageReadFiles(render_process_id,
++                                                      render_frame_id)));
+   }
+   // And an Electron app window's page loads file: and the app's own schemes
+   // from the app. Its file: loader replaces content's, which reads any file.

@@ -55,6 +55,9 @@ class Desk {
   virtual void AmendTab(content::WebContents& contents,
                         api::tabs::Tab& tab) = 0;
 
+  // Whether a page is opening `contents` now. See IsOpening.
+  virtual bool IsOpening(content::WebContents& contents) = 0;
+
   virtual void ForEachTab(
       const base::RepeatingCallback<void(content::WebContents*)>& callback) = 0;
 };
@@ -78,6 +81,10 @@ bool IsTab(content::WebContents& contents);
 // Whether `contents` is a desk tab: a <webview> that chrome.tabs counts as a
 // tab of a desk's window. Off a desk nothing is.
 bool IsDeskTab(content::WebContents& contents);
+// Whether a page's link is opening desk tab `contents` now, and its first load
+// starts before webNavigation tells that it was opened: onBeforeNavigate waits
+// for that, as for a tab in no tab strip yet.
+bool IsOpening(content::WebContents& contents);
 void ForEachTab(
     const base::RepeatingCallback<void(content::WebContents*)>& callback);
 

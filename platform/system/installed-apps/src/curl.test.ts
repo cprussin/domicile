@@ -45,6 +45,16 @@ describe("curlFetch", () => {
       }),
     );
 
+    expect(await fetch("https://a.example/")).toStrictEqual(Ok(None()));
+  });
+
+  it("runs nothing for another scheme", async () => {
+    const fetch = curlFetch(
+      fakeDesktop({}, () => {
+        throw new Error("ran curl");
+      }),
+    );
+
     expect(await fetch("file:///etc/passwd")).toStrictEqual(Ok(None()));
   });
 

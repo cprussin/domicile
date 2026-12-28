@@ -51,6 +51,7 @@ verdict() { # $1 NEGATIVE, then NAME=value overrides
     SAW_FOCUS=1
     SAW_RELAY=0
     SAW_SHORTCUT=1
+    SAW_REPEAT=0
     SAW_RELEASE=1
     SAW_MODIFIERS=1
     SAW_HOOK=1
@@ -58,10 +59,11 @@ verdict() { # $1 NEGATIVE, then NAME=value overrides
     SAW_DOCUMENT_KEY=0
     SAW_GUEST_KEY=0
     SAW_GUEST_CHORD=1
+    SAW_FUNCTION_KEY=1
     SAW_PLAIN_CHORD=0
     SAW_ZOOM=1
     SAW_ZOOM_DRAWN=1
-    DELIVERED=2
+    DELIVERED=3
     SAW_ALT_UP=1
     SAW_PLAIN_UP=0
     NEGATIVE="$1"
@@ -89,6 +91,7 @@ reason() { # $1 NEGATIVE, then NAME=value overrides
     SAW_FOCUS=1
     SAW_RELAY=0
     SAW_SHORTCUT=1
+    SAW_REPEAT=0
     SAW_RELEASE=1
     SAW_MODIFIERS=1
     SAW_HOOK=1
@@ -96,10 +99,11 @@ reason() { # $1 NEGATIVE, then NAME=value overrides
     SAW_DOCUMENT_KEY=0
     SAW_GUEST_KEY=0
     SAW_GUEST_CHORD=1
+    SAW_FUNCTION_KEY=1
     SAW_PLAIN_CHORD=0
     SAW_ZOOM=1
     SAW_ZOOM_DRAWN=1
-    DELIVERED=2
+    DELIVERED=3
     SAW_ALT_UP=1
     SAW_PLAIN_UP=0
     NEGATIVE="$1"
@@ -155,6 +159,9 @@ expect "an empty window names the guest" "yes" \
 expect "no chord is a failure" "fail" "$(verdict 0 SAW_SHORTCUT=0)"
 expect "no chord blames the hook" "yes" \
   "$(blames "PreHandleKeyboardEvent" 0 SAW_SHORTCUT=0)"
+expect "a repeat the page heard is a failure" "fail" "$(verdict 0 SAW_REPEAT=1)"
+expect "a repeat the page heard blames the hook" "yes" \
+  "$(blames "TakesRepeat" 0 SAW_REPEAT=1)"
 expect "no release is a failure" "fail" "$(verdict 0 SAW_RELEASE=0)"
 expect "no release blames its leg back" "yes" \
   "$(blames "ShortcutReleased" 0 SAW_RELEASE=0)"
@@ -186,6 +193,10 @@ expect "a chord never handed back is a failure" "fail" \
   "$(verdict 0 SAW_GUEST_CHORD=0)"
 expect "a chord never handed back blames the guest's delegate" "yes" \
   "$(blames "HandleKeyboardEvent" 0 SAW_GUEST_CHORD=0)"
+expect "a function key never handed back is a failure" "fail" \
+  "$(verdict 0 SAW_FUNCTION_KEY=0)"
+expect "a function key never handed back blames the guest's delegate" "yes" \
+  "$(blames "HandleKeyboardEvent" 0 SAW_FUNCTION_KEY=0)"
 # Privacy: handing back plain keys would copy every keystroke, passwords
 # included, into the shell's document.
 expect "a plain key handed back is a failure" "fail" \
@@ -211,9 +222,9 @@ expect "no key delivered blames the delegate" "yes" \
   "$(blames "KeyDelivered" 0 DELIVERED=0)"
 # A claimed chord is the shell's own key, not typing in the page.
 expect "the claimed chord delivered is a failure" "fail" \
-  "$(verdict 0 DELIVERED=3)"
+  "$(verdict 0 DELIVERED=4)"
 expect "the claimed chord delivered names the chord" "yes" \
-  "$(blames "claimed chord" 0 DELIVERED=3)"
+  "$(blames "claimed chord" 0 DELIVERED=4)"
 expect "no key delivered is not the control's business" "pass" \
   "$(verdict 1 SAW_SHORTCUT=0 DELIVERED=0)"
 

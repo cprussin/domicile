@@ -34,6 +34,8 @@ More:
 - [SHELL-SHADER-EFFECTS.md](SHELL-SHADER-EFFECTS.md): your own SkSL over
   windows and elements, for close effects, meshes and glass.
 - [SHELL-PACKAGING.md](SHELL-PACKAGING.md): bundling and distributing a shell.
+- [SHELL-PERMISSIONS.md](SHELL-PERMISSIONS.md): what a shell may do, and
+  listing it.
 
 ## What a shell is
 
@@ -83,10 +85,14 @@ domicile ./my-desktop/dist/shell.js
 
 - The module path is the whole interface. Name the file what you like.
 - Domicile serves the directory the module is in, over `domicile://`.
-- Every shell has the origin `domicile://shell`, so all shells share
-  localStorage, IndexedDB, Cache Storage and cookies. A shell loaded later,
-  or a new version of yours, reads what earlier ones stored. Prefix your keys
-  and database names, and handle data in an older format.
+- A shell that lists its [permissions](SHELL-PERMISSIONS.md) has an origin of
+  its own, `domicile://shell-<id>`, so no other shell reads its localStorage,
+  IndexedDB or Cache Storage. `<id>` comes from its package, so a new version
+  reads what earlier ones stored. Handle data in an older format.
+- A shell with no list, and Domicile's own, share the origin
+  `domicile://shell`. Prefix your keys and database names.
+- The origin changes when you add the list, so the shell starts with nothing
+  stored.
 
 To load a rebuilt bundle, run `domicile load-shell ./dist/shell.js` in a
 terminal inside the desktop. Any shell works, and windows stay put
@@ -240,6 +246,50 @@ the severity you logged them. `logger("name")` from
 `@domicile-desktop/sdk/logger` names the part of the shell that said each line
 ([A shell's logs](LOGGING.md#a-shells-logs)). Invalid calls (an empty argv, a keycode of zero, a malformed chord)
 throw, because they are bugs in the page.
+
+### Dependencies and what they may use
+
+A shell built by `domicile` or `shellBuild` runs its npm dependencies without
+the desktop, the network or what the shell stored, so a bad update of one
+can't use them. Your own code gets everything. The console says once which
+package wanted what:
+
+```
+domicile-sandbox: refused: some-weather@2.1.0 uses network fetch
+```
+
+Grant a dependency the network by name, in your `package.json`:
+
+```json
+{
+  "dependencies": { "some-weather": "2.1.0" },
+  "policy": {
+    "dependencies": {
+      "some-weather": { "network": { "why": "Fetches the forecast." } }
+    }
+  }
+}
+```
+
+- A refused call throws. A member of the window or the navigator that a
+  dependency may not use, such as `localStorage` or `navigator.clipboard`, reads
+  as `undefined`, so one that looks for it first goes on without it. If a
+  feature is missing, look in the console.
+- A dependency has the network through `fetch`, `WebSocket` and
+  `EventSource`. `XMLHttpRequest`, WebRTC and `window.open` are refused.
+- To let one use the desktop, call the desktop yourself and pass it what it
+  needs, or a function that does the one thing.
+- List more than `dependencies` in your policy, and your own code is held to
+  [it](PACKAGE-POLICY.md) too.
+- The page's built-ins are frozen: a polyfill that writes to
+  `Array.prototype` throws.
+- A CommonJS package can change what it exports, as `dayjs.extend` does, but
+  not replace a function or an object there: `moment.tz` throws. Your own code
+  and other packages can't change it: `moment.defaultFormat = …` throws.
+- `domicile dev` doesn't sandbox, so try the built shell before you ship it.
+
+How it works:
+[The shell page](architecture/RUNTIME-SANDBOX.md#the-shell-page).
 
 ## With React
 
@@ -680,8 +730,13 @@ await domicile.windows.setStates(appId, [
   starts and drop it when the drag ends, beside the window's other states.
 - Each call replaces the states the shell set and configures the client. The
   compositor's own states (`activated`, `suspended`) are kept.
+- **Unset:** a window whose states you don't set within 250 ms of its
+  `<app>`'s first box is told it is tiled on every edge, so a video player
+  fills the box rather than keep its film's shape and be stretched. For a
+  floating window, set `[]` when it opens.
 - States outlive a shell reload. Set them again for every window you lay out;
-  setting the same states configures nothing.
+  setting the same states configures nothing. To a different shell, every
+  window counts as one whose states were never set.
 - A client bound below `xdg_wm_base` version 2 has no tiled states. Given any
   tiled state and no `Fullscreen`, it gets `maximized` instead, as in sway, so
   it drops its shadows and takes its box's size. A client asking to unmaximize
@@ -783,9 +838,8 @@ document.addEventListener(APP_FOCUS_REQUESTED_EVENT, (event) => {
 
 <!-- /tabs -->
 
-Key events go to `document`, and the engine forwards them to the focused
-client. `domicile.windows.focus` moves both the compositor's seat and where the
-page's keys go.
+The engine sends keys to the window with the keyboard, and your page never sees
+them. `domicile.windows.focus` moves the keyboard.
 
 ### Taking the keyboard for your own UI
 
@@ -802,49 +856,42 @@ domicile.windows.focusShell();
   effect in `AppWindow` asks for the keyboard whenever it is elsewhere, which
   also restores it when a panel closes.
 
+### A press on your own UI
+
+A press on the shell moves the keyboard focus only when it lands on something
+that takes it:
+
+- a text field or an editable region;
+- an `<app>`;
+- an element marked `domicile-focus="takes"`, such as a list the arrow keys
+  move through, or a button whose click opens a popup to type into.
+
+A press on the background, a plain button or a toolbar leaves the focus where
+it was: in a native window, in a browser window's page, or in your own text
+field. So a bar button that acts on the focused window, such as one that moves
+it, finds that window still focused. Mark an element
+`domicile-focus="keeps"` to stop it taking the focus, such as a text field you
+only show. The nearest element that decides, at or above the one pressed,
+decides. What is drawn on top where the press lands decides, so a press on a
+menu drawn over a window or a field gives neither the keys.
+
+Keys typed while a press is still settling wait for it, and go where it sends
+the focus. A shell that has not handled a press after a second keeps the focus
+where it was, and the keys go there. An ask for the keyboard
+(`domicile.windows.focus`, `domicile.windows.focusShell`) made before the
+person's newest press that moved the focus is refused: the keys stay where that
+press put them. So a click handler that ran late cannot take the keys from a
+page the person clicked into since.
+
 ### A click on your window decorations
 
-The engine treats a press outside every `<app>` as the page taking the
-keyboard. That is wrong for a title bar or drag handle you drew for a window.
-Before taking it, the engine fires a cancelable `domicile-focus-release-requested` on the
-`<app>` that holds the keyboard. Cancel it to keep focus on the window:
-
-<!-- tab: React -->
-
-```tsx
-import type { AppFocusReleaseRequest } from "@domicile-desktop/sdk/app-element";
-import { APP_FOCUS_RELEASE_REQUESTED_EVENT } from "@domicile-desktop/sdk/app-element";
-
-useEffect(() => {
-  const asked = (event: CustomEvent<AppFocusReleaseRequest>) => {
-    const { appId, pressed } = event.detail;
-    if (isChromeFor(appId, pressed)) {
-      event.preventDefault();
-    }
-  };
-  document.addEventListener(APP_FOCUS_RELEASE_REQUESTED_EVENT, asked);
-  return () =>
-    document.removeEventListener(APP_FOCUS_RELEASE_REQUESTED_EVENT, asked);
-}, []);
-```
-
-<!-- tab: JavaScript -->
-
-```js
-import { APP_FOCUS_RELEASE_REQUESTED_EVENT } from "@domicile-desktop/sdk/app-element";
-
-document.addEventListener(APP_FOCUS_RELEASE_REQUESTED_EVENT, (event) => {
-  const { appId, pressed } = event.detail;
-  if (isChromeFor(appId, pressed)) {
-    event.preventDefault();
-  }
-});
-```
-
-<!-- /tabs -->
-
-`shell-manganese` tags each floating window's bar and drag sheet with its
-window and checks that here.
+A title bar or drag handle you draw for a window takes no focus, so a press on
+it leaves the window its keys. A decoration that takes the focus, such as a
+title you rename in place, takes the keys from the window, as your own text
+field does. Before the keys move, the engine fires
+`domicile-focus-release-requested` on the `<app>` that holds the keyboard. It
+is a notice: it cannot be canceled. To keep the keys with the window, do not
+make the element take the focus, or mark it `domicile-focus="keeps"`.
 
 **JSX:** `<app>` has no hyphen, so React treats it as a plain HTML element and
 ignores unknown `on…` props. Bind these events with `addEventListener` on a
@@ -1067,7 +1114,8 @@ bindKeys(
 - `bindKeys` grabs every chord by name (`domicile.keyboard.grab`), handles each
   `shortcut` by its `chord` whether the press landed on the page or in a
   `<webview>`, handles `Mode` itself, starts every `Exec` (as `domicile exec`
-  does; a program that does not start is a notification), and passes every
+  does; a program that does not start is a notification), runs every `Run` from
+  the config's [`commands`](SHELL-CONFIG.md#commands), and passes every
   `SendShell` to `onCommand`.
 - `KeyAction.Hold(press, release)` runs `press` on the chord's press and
   `release` on its release, once per press. The release runs whatever mode the
@@ -1152,7 +1200,7 @@ claimed.match({
 - The page that claimed a scheme last gets its links. `stop()` gives them
   back to the apps.
 - `http`, `https`, `file` and `domicile` can't be claimed, since `domicile
-  open` opens them itself: `links` fails `SystemErrorKind.InvalidInput`.
+  open` opens them itself: `links` fails `SystemErrorKind.InvalidInput`. Nor can Domicile's own `domicile` and `domicile-shell`.
 
 ## The configuration
 
@@ -1222,7 +1270,7 @@ watchShellOptions(domicile, options, (values) => {
   label and a default. `defineOptions` throws on a default that its own
   choices or limits refuse.
 - `onPage(page, entry)` puts an option or a group on the Settings page it goes
-  with: `appearance`, `apps`, `displays`, `keyboard`, `pointer` or `power`. The
+  with: `appearance`, `apps`, `assistant`, `displays`, `keyboard`, `pointer` or `power`. The
   rest are on **Desktop options**, which Appearance opens.
 - Export it from the shell's entry as `options`. The builder writes it to
   `options.json` beside `shell.js`. A prebuilt shell passes it to `shellBuild`

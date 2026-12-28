@@ -9,6 +9,7 @@
 
 #include "base/check.h"
 #include "base/logging.h"
+#include "chrome/browser/domicile/domicile_own_screen.h"
 #include "components/domicile/browser/pointer_warp.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/render_frame_host.h"
@@ -80,6 +81,12 @@ void ConfinePointerIn(content::GlobalRenderFrameHostId frame_id,
                       const std::vector<gfx::RectF>& boxes,
                       base::OnceCallback<void(bool confined)> confined) {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  // The screen let go of the pointer as it came up, and no page may hold it
+  // away from the question.
+  if (OwnScreenWindow() != nullptr && !boxes.empty()) {
+    std::move(confined).Run(false);
+    return;
+  }
   content::RenderFrameHost* frame = content::RenderFrameHost::FromID(frame_id);
   // The frame closed before this ran; whatever it held, it let go.
   if (frame == nullptr) {

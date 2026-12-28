@@ -25,6 +25,9 @@ const modeSchema = z.enum(WEBVIEW_FILE_CHOOSER_MODES).transform((mode) => {
     case "open-folder": {
       return ChooserMode.OpenFolder;
     }
+    case "upload-folder": {
+      return ChooserMode.UploadFolder;
+    }
     case "save": {
       return ChooserMode.Save;
     }
@@ -39,6 +42,18 @@ const folderSchema = z
   .string()
   .optional()
   .transform((folder) => (folder === "" ? undefined : folder));
+
+/**
+ * Reads the host that asked: `""` and `file://`, for a page with none, and an
+ * engine without the attribute all name none.
+ */
+const siteSchema = z
+  .string()
+  .optional()
+  .transform((origin) => {
+    const host = origin === undefined ? "" : (URL.parse(origin)?.host ?? "");
+    return host === "" ? undefined : host;
+  });
 
 /** The `FileRequest` for a page's file chooser event, browsing `folders`. */
 export const fileRequestOf = (
@@ -56,5 +71,6 @@ export const fileRequestOf = (
   folders,
   home: event.home,
   mode: modeSchema.parse(event.mode),
+  site: siteSchema.parse(event.origin),
   suggestedName: event.suggestedName,
 });

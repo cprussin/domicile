@@ -2,9 +2,10 @@
 // who asks for something.
 
 import type { Option } from "@cprussin/option-result";
-import { Result } from "@cprussin/option-result";
+import { Err, None, Ok, Result } from "@cprussin/option-result";
 import { readIconTheme } from "@domicile-desktop/sdk/icon-theme";
 import type { SystemError } from "@domicile-desktop/sdk/system";
+import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import { appIcons } from "./app-icons";
 import type { AppsDesktop } from "./apps-desktop";
 
@@ -21,6 +22,7 @@ export type DescribedApp = {
 /**
  * Each of `ids`, in order, named and drawn by its installed desktop entry, as
  * `domicile.apps.names` finds it, with its icon from the config's icon theme.
+ * A shell that may not read the theme (`icon-theme`) gets `hicolor`'s.
  */
 export const describeApps = async (
   domicile: Pick<AppsDesktop, "apps" | "dbus">,
@@ -28,7 +30,7 @@ export const describeApps = async (
 ): Promise<Result<DescribedApp[], SystemError>> => {
   const [names, theme] = await Promise.all([
     domicile.apps.names(ids),
-    readIconTheme(domicile),
+    readIconTheme(domicile).then(orHicolor),
   ]);
   return names.andThenAsync((named) =>
     theme.andThenAsync(async (themed) => {
@@ -52,3 +54,13 @@ export const describeApps = async (
     }),
   );
 };
+
+/** No theme in place of one the shell may not read. */
+const orHicolor = (
+  theme: Result<Option<string>, SystemError>,
+): Result<Option<string>, SystemError> =>
+  theme.match<Result<Option<string>, SystemError>>({
+    Err: (error) =>
+      error.kind === SystemErrorKind.PermissionDenied ? Ok(None()) : Err(error),
+    Ok: (found) => Ok(found),
+  });

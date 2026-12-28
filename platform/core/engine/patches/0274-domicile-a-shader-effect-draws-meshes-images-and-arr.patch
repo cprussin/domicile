@@ -273,7 +273,7 @@ index d6162f4..606af1d 100644
  
   private:
 diff --git a/components/viz/service/display/skia_renderer.cc b/components/viz/service/display/skia_renderer.cc
-index 8b30571..4ac00d2 100644
+index 9aa0f5d..46073cf 100644
 --- a/components/viz/service/display/skia_renderer.cc
 +++ b/components/viz/service/display/skia_renderer.cc
 @@ -2123,6 +2123,11 @@ std::optional<const DrawQuad*> SkiaRenderer::CanPassBeDrawnDirectly(

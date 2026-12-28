@@ -262,11 +262,11 @@ base::expected<ElectronPageMethod, std::string> ElectronPageMethodOf(
     electron_wire::RequestPageCallMethod method);
 
 // The answer to window `window`'s page call `call`: what it gave (null for
-// nothing), or why it gave nothing.
+// nothing, and none for a script's undefined), or why it gave nothing.
 std::string ElectronPageResult(
     int window,
     int call,
-    const base::expected<base::Value, std::string>& result);
+    const base::expected<std::optional<base::Value>, std::string>& result);
 
 // An event of one of a page's DevTools clients.
 struct ElectronDevToolsMessage {

@@ -22,6 +22,7 @@
 #include "components/domicile/browser/shell_source.h"
 #include "components/domicile/browser/site_privacy.h"
 #include "components/domicile/common/command_replies.h"
+#include "components/domicile/common/written_lines.h"
 #include "components/domicile/mojom/browser_windows.mojom-shared.h"
 #include "components/domicile/mojom/web_view_guest.mojom-shared.h"
 #include "components/domicile/mojom/web_view_names.mojom-shared.h"
@@ -46,7 +47,10 @@ namespace domicile {
 // Domicile's own methods for the file choosers an agent opens. A private
 // window is never driven. `params` defaults to {}. `agent` names the agent
 // seat it is sent for: a page it presses or keys in copies to and pastes from
-// that seat's own clipboard.
+// that seat's own clipboard. `site` is an origin, such as
+// "https://example.com", for an agent the user let reach only some windows: the
+// method is refused once the page is off it, and what the method sets off
+// can't take the page to another.
 // `set_log_levels` is `domicile set-log-level`: `min_level` is Chromium's
 // minimum severity (0 INFO to 3 FATAL) and `vmodule` its `--vmodule`, in every
 // engine process until the engine exits.
@@ -89,6 +93,7 @@ using LoadShell =
                            const std::string& module,
                            ShellFiles files,
                            const std::vector<std::string>& origins,
+                           const wire::ShellPackage& package,
                            ShellLoaded loaded)>;
 
 // Runs once with whether `run_app` opened its window: false if there is no
@@ -544,13 +549,24 @@ using DisableWhileTyping =
 
 // Domicile's own `devtools` methods, which the engine answers itself: a file
 // request an agent's press or key set off waits for the agent, not the shell;
-// whether a page still loads, which DevTools answers only as events; and
-// closing a browser window as the shell's close does.
+// the `alert()`, `confirm()`, `prompt()` or `beforeunload` the shell shows for
+// a page, which answers nothing else until it is closed; pressing an element
+// of the shell's that something covers; whether a page still loads, which
+// DevTools answers only as events; and closing a browser window as the shell's
+// close does.
 //
-//   Domicile.fileChooser -> {"chooser":{"mode":"open-multiple",
+//   Domicile.fileChooser -> {"chooser":{"origin":"https://example.com",
+//                            "mode":"open-multiple",
 //                            "accept":["mp4"],"suggestedName":"",
 //                            "folder":""}}, or {} when none waits
 //   Domicile.chooseFiles {"files":["/abs/path"]} or {"cancel":true} -> {}
+//   Domicile.dialog -> {"dialog":{"type":"prompt","message":"Name?",
+//                      "defaultValue":"Ann"}}, or {} when none is shown
+//   Domicile.answerDialog {"accept":true,"text":"Bob"} -> {}; `text` is a
+//                         prompt's, empty when left out
+//   Domicile.press {"backendNodeId":7,"x":10,"y":20} -> {"pressed":true}, or
+//                  false, and nothing pressed, when the shell's element is
+//                  what a click at that point of its page would reach
 //   Domicile.loading -> {"loading":true}, from a navigation's start until
 //                       its page and frames stop loading
 //   Domicile.close -> {}, then the window closes once its page agrees
@@ -558,10 +574,14 @@ using DisableWhileTyping =
 //                     user's keyboard, unless it decides not to. Refused for
 //                     an agent, whose keyboard is its own seat's.
 //
-// `mode` and the rest are the `domicile-file-chooser` event's. See
+// `mode` and the rest are the `domicile-file-chooser` event's, and a
+// dialog's are the `domicile-dialog` event's. See
 // docs/architecture/AGENT-SEATS.md.
 inline constexpr char kFileChooserMethod[] = "Domicile.fileChooser";
 inline constexpr char kChooseFilesMethod[] = "Domicile.chooseFiles";
+inline constexpr char kDialogMethod[] = "Domicile.dialog";
+inline constexpr char kAnswerDialogMethod[] = "Domicile.answerDialog";
+inline constexpr char kPressMethod[] = "Domicile.press";
 inline constexpr char kLoadingMethod[] = "Domicile.loading";
 inline constexpr char kCloseMethod[] = "Domicile.close";
 inline constexpr char kFocusMethod[] = "Domicile.focus";
@@ -572,11 +592,14 @@ inline constexpr char kFocusMethod[] = "Domicile.focus";
 // it only for a window the user let the agent reach, the shell's page only
 // with the whole desk, which runs any program anyway.
 inline constexpr std::string_view kDevToolsMethods[] = {
+    kAnswerDialogMethod,
     kChooseFilesMethod,
     kCloseMethod,
+    kDialogMethod,
     kFileChooserMethod,
     kFocusMethod,
     kLoadingMethod,
+    kPressMethod,
     "Accessibility.getFullAXTree",
     "Accessibility.getPartialAXTree",
     "Accessibility.queryAXTree",
@@ -608,17 +631,29 @@ inline constexpr std::string_view kDevToolsMethods[] = {
 bool GivesUserActivation(std::string_view method,
                          const base::DictValue& params);
 
+// Whether `devtools` sending `method` can set off a navigation: input, a
+// script, what a page's own script hears (a focus, a scroll), or a navigation
+// itself. A read can't.
+bool CanNavigate(std::string_view method);
+// Whether `method` can run a page's own handlers for input, focus or scrolling:
+// a hover, inserted text and a focus as well as a press.
+bool RunsPageHandlers(std::string_view method);
+
 // Runs once with a `devtools` method's result, or why there is none: no such
 // window, a private one, or the method's own error.
 using DevToolsAnswered =
     base::OnceCallback<void(base::expected<base::DictValue, std::string>)>;
 
 // Carries out `devtools`: sends `method` with `params` to browser window
-// `window`'s page, for agent seat `agent` when one is named. Runs `answered`
-// once, possibly after returning.
+// `window`'s page, for agent seat `agent` when one is named, kept on `site`
+// when one is. `only_shared` is for an agent the user shared only some windows
+// with, which reaches no other local file from one. Runs `answered` once,
+// possibly after returning.
 using SendDevTools =
     base::FunctionRef<void(const std::string& window,
                            const std::optional<std::string>& agent,
+                           const std::optional<url::Origin>& site,
+                           bool only_shared,
                            const std::string& method,
                            base::DictValue params,
                            DevToolsAnswered answered)>;
@@ -674,6 +709,22 @@ using PrivateAreasFound = base::OnceCallback<void(
 // window's title. Runs `found` once, possibly after returning.
 using FindPrivateAreas = base::FunctionRef<void(PrivateAreasFound found)>;
 
+// The card over a shell the user is trying.
+using TrialCard = command_wire::CommandShowTrialCard;
+
+// Runs once with what the user picked or that the card is gone, or why the
+// engine can't show it.
+using TrialCardAnswered = base::OnceCallback<void(
+    base::expected<command_wire::ReplyTrialCard, std::string> answer)>;
+
+// Carries out `show_trial_card`, in place of any older card that is up. Runs
+// `answered` as late as the user likes.
+using ShowTrialCardOver =
+    base::FunctionRef<void(const TrialCard& card, TrialCardAnswered answered)>;
+
+// Carries out `hide_trial_card`, for any card older than `revision`.
+using HideTrialCardNow = base::FunctionRef<void(uint32_t revision)>;
+
 // Carries out `set_log_levels`: logs at `min_level` and VLOGs at `vmodule` in
 // every engine process, and in those started later.
 using SetLogLevels =
@@ -717,6 +768,8 @@ struct CommandActions {
   SetLogLevels set_log_levels;
   ListBrowserWindowLayouts list_browser_windows;
   FindPrivateAreas find_private_areas;
+  ShowTrialCardOver show_trial_card;
+  HideTrialCardNow hide_trial_card;
 };
 
 // Receives the reply line, including its trailing newline.
@@ -727,10 +780,18 @@ using CommandReply = base::OnceCallback<void(std::string)>;
 // `load_unpacked`, `browser_profiles`, `site_privacy`, `history`, `visits`,
 // `delete_history`, `import_visits`, `remove_imported_visits`,
 // `clear_browsing_data`, `site_data`, `clear_site_data`, `devtools`,
-// `open_devtools` and `private_areas`, which answer once their action is done.
+// `open_devtools` and `private_areas`, which answer once their action is done,
+// and `show_trial_card`, which answers once the user
+// picks something on the card or it is gone.
+//
+// AwaitsTheUser says which lines are the last kind.
 void AnswerCommand(std::string_view line,
                    const CommandActions& actions,
                    CommandReply reply);
+
+// Whether `line` is a request answered once the user acts, however long they
+// take, as `show_trial_card` is.
+bool AwaitsTheUser(std::string_view line);
 
 // Returns the refusal reply line for `why`.
 //

@@ -17,6 +17,8 @@
 //   GUARD outlined top=… matches=… total=…
 //                                    each `domicile-outlines` for the button
 //   GUARD stopped                    no longer picking
+//   GUARD document same-address=…    each `domicile-document-change` after
+//                                    `ready`
 //   GUARD failed why=…               a call rejected or threw
 
 import { showPage } from "./guard-webview-count-matches.js";
@@ -90,6 +92,9 @@ export const HostShell = () => {
     };
 
     const listen = (ref) => {
+      view.addEventListener("domicile-document-change", () => {
+        say(`document same-address=${view.url === src}`);
+      });
       view.addEventListener("domicile-pick-hover", () => {
         const hover = view.pickHover();
         say(`hover tag=${hover === null ? "none" : hover.tag}`);

@@ -124,6 +124,9 @@ class COMPONENT_EXPORT(DESK_INPUT_METHOD) DeskInputMethod {
   // stands goes to a channel that becomes the first.
   ChannelId AddChannel(FieldSent field, KeySent key);
   void RemoveChannel(ChannelId channel);
+  // The field as it stands, for a channel whose compositor is new. Unset
+  // before the first, and for a channel that does not send.
+  std::optional<DeskTextField> FieldSentBy(ChannelId channel);
 
   // From a compositor. A channel that loses its compositor says
   // `SetComposing(false)`, so keys are not sent to an input method that is
@@ -138,6 +141,12 @@ class COMPONENT_EXPORT(DESK_INPUT_METHOD) DeskInputMethod {
   void SendField(DeskTextField field);
   // Whether a channel took it.
   bool SendKey(uint32_t evdev_code, bool pressed);
+
+  // Whether the desk's keys go to a native window, from the desk's focus owner.
+  // The browser's fields compose none of them then: the window has the
+  // compositor's input method.
+  void SetWindowHasKeys(bool has);
+  bool WindowHasKeys();
 
   // Back to new, for tests of the process's.
   void ResetForTesting();
@@ -158,6 +167,7 @@ class COMPONENT_EXPORT(DESK_INPUT_METHOD) DeskInputMethod {
   Editor editor_ GUARDED_BY(lock_);
   bool composing_ GUARDED_BY(lock_) = false;
   std::optional<uint64_t> last_serial_ GUARDED_BY(lock_);
+  bool window_has_keys_ GUARDED_BY(lock_) = false;
   std::optional<DeskTextField> field_ GUARDED_BY(lock_);
 };
 

@@ -4,8 +4,9 @@
 //! `docs/PORTALS.md`.
 
 use domicile_protocol::{
-    ChromeMessage, ColorMode, Media, Orientation, PageRange, PortalAnswer, PortalKind, PrintDialog,
-    PrintOptions, PrintQuality, Printer, Sides,
+    ChromeMessage, ColorMode, HostMessage, Media, Orientation, PageRange, PortalAnswer, PortalKind,
+    PrintDialog, PrintOptions, PrintPreview, PrintQuality, PrintedPage, Printer, Sides,
+    SystemReply, SystemRequest,
 };
 
 fn options() -> PrintOptions {
@@ -42,6 +43,7 @@ fn dialog() -> PrintDialog {
         printer: Some("office".into()),
         home: "/home/me".into(),
         pdf: pdf(),
+        preview: None,
     }
 }
 
@@ -187,4 +189,99 @@ fn a_print_dialog_saves_a_pdf_only_to_an_absolute_path_and_real_pages() {
     assert!(print.accepts(&save("/home/me/Report.pdf", 1)));
     assert!(!print.accepts(&save("Report.pdf", 1)));
     assert!(!print.accepts(&save("/home/me/Report.pdf", 3)));
+}
+
+#[test]
+fn a_print_dialog_says_how_its_pages_can_be_seen() {
+    let spelled = |preview| {
+        let dialog = PrintDialog {
+            preview: Some(preview),
+            ..dialog()
+        };
+        serde_json::to_value(dialog).expect("it serializes")["preview"].clone()
+    };
+
+    assert_eq!(spelled(PrintPreview::Live), "live");
+    assert_eq!(spelled(PrintPreview::Document), "document");
+    assert_eq!(spelled(PrintPreview::Prepared), "prepared");
+    assert_eq!(spelled(PrintPreview::Offered), "offered");
+}
+
+#[test]
+fn a_preview_is_asked_for_only_where_it_is_offered() {
+    let dialog = |preview| {
+        PortalKind::Print(PrintDialog {
+            preview,
+            ..dialog()
+        })
+    };
+    let on = |printer: Option<&str>| PortalAnswer::PreviewPrint {
+        printer: printer.map(Into::into),
+        options: options(),
+    };
+    let offered = dialog(Some(PrintPreview::Offered));
+
+    assert!(offered.accepts(&on(Some("office"))));
+    assert!(offered.accepts(&on(None)), "saving to a PDF");
+    assert!(!offered.accepts(&on(Some("elsewhere"))));
+    for preview in [
+        None,
+        Some(PrintPreview::Live),
+        Some(PrintPreview::Document),
+        Some(PrintPreview::Prepared),
+    ] {
+        assert!(!dialog(preview).accepts(&on(None)), "{preview:?}");
+    }
+    assert_eq!(on(None).response(), 0);
+}
+
+#[test]
+fn a_print_dialogs_pages_are_drawn_then_fetched_one_by_one() {
+    let sent = |line: &str| serde_json::from_str::<ChromeMessage>(line).expect("the SDK's form");
+    let told = |id, reply| {
+        serde_json::to_string(&HostMessage::SystemReply { id, reply }).expect("it serializes")
+    };
+
+    assert_eq!(
+        sent(concat!(
+            r#"{"type":"system_request","id":1,"request":{"call":"draw_print","dialog":4,"#,
+            r#""options":{"copies":1,"pages":[]}}}"#
+        )),
+        ChromeMessage::SystemRequest {
+            id: 1,
+            request: SystemRequest::DrawPrint {
+                dialog: 4,
+                options: pdf().initial,
+            },
+        }
+    );
+    assert_eq!(
+        told(
+            1,
+            SystemReply::PrintDrawn {
+                document: 2,
+                pages: vec![PrintedPage {
+                    width: 1275,
+                    height: 1650,
+                }],
+            }
+        ),
+        concat!(
+            r#"{"type":"system_reply","id":1,"reply":{"kind":"print_drawn","document":2,"#,
+            r#""pages":[{"width":1275,"height":1650}]}}"#
+        )
+    );
+    assert_eq!(
+        sent(
+            r#"{"type":"system_request","id":2,"request":{"call":"print_page","dialog":4,"document":2,"page":1}}"#
+        ),
+        ChromeMessage::SystemRequest {
+            id: 2,
+            request: SystemRequest::PrintPage {
+                dialog: 4,
+                document: 2,
+                page: 1,
+            },
+        }
+    );
 }

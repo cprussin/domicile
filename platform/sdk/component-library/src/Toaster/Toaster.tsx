@@ -4,6 +4,7 @@ import { Toast as BaseToast } from "@base-ui/react/toast";
 import type { CSSProperties, PointerEvent, ReactNode } from "react";
 import { useRef } from "react";
 import { css } from "../../styled-system/css";
+import { Button } from "../Button/Button";
 import type { ExtendProps } from "../extend-props";
 import { SPRINGS, springEasing } from "../springs";
 import type { PointerSample } from "./fling";
@@ -196,22 +197,39 @@ export const Toaster = Object.assign(ToasterComponent, {
   Title,
 });
 
+/** The `data` of a {@link TextToaster}'s toast. */
+export type TextToastData = {
+  /** A button, such as Undo. Pressing it leaves the toast open. */
+  action?: { label: string; onClick: () => void } | undefined;
+};
+
 /**
  * A toaster of toasts that say only a title and, under it, an optional
- * description, in the top trailing corner of the window.
+ * description, beside a button for an optional action, in the top trailing corner of the window.
  */
 export const TextToaster = ({ label }: { label: string }) => (
   <div className={textAreaStyles}>
-    <ToasterComponent label={label}>
+    <ToasterComponent<TextToastData> label={label}>
       {(toast) => (
         <div className={textStyles}>
-          <span className={textTitleStyles}>
-            <Title>{toast.title}</Title>
-          </span>
-          {toast.description !== undefined && (
-            <span className={textDescriptionStyles}>
-              <Description>{toast.description}</Description>
+          <div className={textWordsStyles}>
+            <span className={textTitleStyles}>
+              <Title>{toast.title}</Title>
             </span>
+            {toast.description !== undefined && (
+              <span className={textDescriptionStyles}>
+                <Description>{toast.description}</Description>
+              </span>
+            )}
+          </div>
+          {toast.data?.action !== undefined && (
+            <Button
+              onClick={toast.data.action.onClick}
+              size="sm"
+              variant="outline"
+            >
+              {toast.data.action.label}
+            </Button>
           )}
         </div>
       )}
@@ -228,12 +246,21 @@ const textAreaStyles = css({
 });
 
 const textStyles = css({
+  alignItems: "center",
+  display: "flex",
+  gap: 3,
+  paddingBlock: 3,
+  paddingInline: 4,
+});
+
+const textWordsStyles = css({
   alignItems: "flex-start",
   display: "flex",
   flexDirection: "column",
+  flexGrow: 1,
   gap: 0.5,
-  paddingBlock: 3,
-  paddingInline: 4,
+  minInlineSize: 0,
+  overflowWrap: "anywhere",
 });
 
 const textTitleStyles = css({

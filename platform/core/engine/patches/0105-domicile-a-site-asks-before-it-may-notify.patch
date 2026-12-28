@@ -67,7 +67,7 @@ index ac24bc1..ab55c36 100644
      "//components/safe_browsing/content/browser/notification_content_detection",
      "//components/safe_browsing/core/browser:safe_browsing_metrics_collector",
 diff --git a/chrome/browser/notifications/notification_permission_context.cc b/chrome/browser/notifications/notification_permission_context.cc
-index 3cd761b..f212274 100644
+index 3cd761b..68a4e27 100644
 --- a/chrome/browser/notifications/notification_permission_context.cc
 +++ b/chrome/browser/notifications/notification_permission_context.cc
 @@ -21,6 +21,7 @@
@@ -86,7 +86,7 @@ index 3cd761b..f212274 100644
 +  // prompt to ask through, and content settings are not stored for
 +  // domicile://.
 +  if (requesting_origin.SchemeIs(domicile::kDomicileScheme) &&
-+      requesting_origin.host() == domicile::kDomicileShellHost) {
++      domicile::IsShellHost(requesting_origin.host())) {
 +    return CONTENT_SETTING_ALLOW;
 +  }
 +

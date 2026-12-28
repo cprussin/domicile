@@ -30,6 +30,10 @@ namespace domicile {
 //     "avoid_closing_connections" and "origin_matching_mode"
 //     ("third-parties-included" or "origin-in-all-contexts")
 //   "clear_auth_cache"
+//   "clear_host_resolver_cache", "close_all_connections" and
+//     "force_reload_proxy_config"
+//   "resolve_proxy", with "url" -> "PROXY a.test:8080;DIRECT", or "" when it
+//     could not be
 //   "clear_code_caches", with optional "urls"
 //   "resolve_host", with "host" and optional "query_type" (A, AAAA),
 //     "source" (any, system, dns, mdns, localOnly), "cache_usage" (allowed,
@@ -72,6 +76,24 @@ struct ElectronClearData {
 struct ElectronClearAuthCache {
   friend bool operator==(const ElectronClearAuthCache&,
                          const ElectronClearAuthCache&) = default;
+};
+struct ElectronClearHostResolverCache {
+  friend bool operator==(const ElectronClearHostResolverCache&,
+                         const ElectronClearHostResolverCache&) = default;
+};
+struct ElectronCloseAllConnections {
+  friend bool operator==(const ElectronCloseAllConnections&,
+                         const ElectronCloseAllConnections&) = default;
+};
+struct ElectronForceReloadProxyConfig {
+  friend bool operator==(const ElectronForceReloadProxyConfig&,
+                         const ElectronForceReloadProxyConfig&) = default;
+};
+struct ElectronResolveProxy {
+  GURL url;
+
+  friend bool operator==(const ElectronResolveProxy&,
+                         const ElectronResolveProxy&) = default;
 };
 struct ElectronClearCodeCaches {
   // Only these scripts' caches; empty is all.
@@ -145,7 +167,11 @@ using ElectronNetworkCall = std::variant<ElectronClearData,
                                          ElectronSetCodeCachePath,
                                          ElectronClearSharedDictionaries,
                                          ElectronGetSharedDictionaryInfo,
-                                         ElectronGetSharedDictionaryUsage>;
+                                         ElectronGetSharedDictionaryUsage,
+                                         ElectronClearHostResolverCache,
+                                         ElectronCloseAllConnections,
+                                         ElectronForceReloadProxyConfig,
+                                         ElectronResolveProxy>;
 
 // Report each change to the session's service workers from now on, as
 // service_worker events. Watching twice is watching once.

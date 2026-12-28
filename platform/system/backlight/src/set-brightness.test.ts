@@ -7,10 +7,13 @@ import type {
   SystemError,
 } from "@domicile-desktop/sdk/system";
 import { Bus, SystemErrorKind } from "@domicile-desktop/sdk/system";
+import { onlyRecorded } from "@domicile-desktop/test-support/lock-screen-readouts";
 
 import type { Devices } from "./fake-system";
 import { fakeSysfs, panel, THINKPAD } from "./fake-system";
 import { brightnessSetter, SetOutcome } from "./set-brightness";
+
+const checkRecorded = onlyRecorded("system-backlight");
 
 /** What logind's `SetBrightness` returns: nothing. */
 const RETURNED: DbusBody = { body: [], signature: "" };
@@ -30,6 +33,7 @@ const machine = (devices: Devices | undefined) => {
     dbus: {
       call: (call: DbusCall) =>
         new Promise<Result<DbusBody, SystemError>>((answer) => {
+          checkRecorded(call);
           const next = { answer, call };
           asked.push(next);
           waiting.shift()?.(next);

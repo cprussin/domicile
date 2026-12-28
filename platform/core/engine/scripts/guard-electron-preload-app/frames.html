@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- The page guard-electron-preload.sh opens to see whose preload runs in a
+page's frame: this page again, from another origin, in a frame of it. -->
+<meta charset="utf-8">
+<title>Electron frames guard</title>
+<p>An Electron app's window.</p>
+<script type="module">
+  const inside = new URLSearchParams(location.search).get("inside");
+  if (inside === null) {
+    parent.postMessage("here", "*");
+  } else {
+    addEventListener("message", () => {
+      document.title = "framed";
+    });
+    const frame = document.createElement("iframe");
+    frame.src = inside;
+    document.body.append(frame);
+  }
+</script>

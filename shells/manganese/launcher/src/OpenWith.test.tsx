@@ -22,12 +22,13 @@ const DRAWING = "/home/me/Art/drawing.kra";
  * neither opens, which offers both.
  */
 const desktop = () =>
-  fakeDesktop({}, opened, undefined, {
+  fakeDesktop({}, undefined, undefined, {
     defaults: { "text/plain": ["pager.desktop"] },
     installed: [app("Editor"), app("Pager")],
     openers: {
       "Art/drawing.kra": {
         contentType: "application/x-krita",
+        known: false,
         openers: [
           { app: app("Editor"), command: ["editor", DRAWING] },
           { app: app("Pager"), command: ["pager", DRAWING] },
@@ -35,6 +36,7 @@ const desktop = () =>
       },
       "Notes/today.txt": {
         contentType: "text/plain",
+        known: true,
         openers: [
           { app: app("Pager"), command: ["pager", FILE] },
           { app: app("Editor"), command: ["editor", FILE] },
@@ -43,16 +45,8 @@ const desktop = () =>
     },
   });
 
-/** What `domicile open --which` answers: the pager, but nothing for `.kra`. */
-const opened = (argv: readonly string[]) =>
-  argv.at(-1)?.endsWith(".kra") === true
-    ? { code: 1, stderr: "", stdout: "" }
-    : { code: 0, stderr: "", stdout: "pager.desktop\n" };
-
-/** What the dialog answered: an argv, or `undefined` when closed. */
-const answered = (
-  path = "Notes/today.txt",
-): Promise<readonly string[] | undefined> =>
+/** What the dialog answered: a desktop file ID, or `undefined` when closed. */
+const answered = (path = "Notes/today.txt"): Promise<string | undefined> =>
   new Promise((resolve) => {
     render(
       <OpenWith
@@ -76,7 +70,7 @@ describe("OpenWith", () => {
       screen.getByRole("dialog", { name: "Choose an app to open today.txt" }),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Open" }));
-    expect(await answer).toStrictEqual(["pager", "/home/me/Notes/today.txt"]);
+    expect(await answer).toBe("pager.desktop");
   });
 
   it("runs the application picked with the file", async () => {
@@ -85,7 +79,7 @@ describe("OpenWith", () => {
       await screen.findByRole("option", { name: "Editor" }),
     );
 
-    expect(await answer).toStrictEqual(["editor", "/home/me/Notes/today.txt"]);
+    expect(await answer).toBe("editor.desktop");
   });
 
   it("says when no app is set up for the file, and filters every app", async () => {
@@ -100,7 +94,7 @@ describe("OpenWith", () => {
       screen.getByRole("combobox", { name: "Filter apps" }),
       "pag{Enter}",
     );
-    expect(await answer).toStrictEqual(["pager", DRAWING]);
+    expect(await answer).toBe("pager.desktop");
   });
 
   it("neither explains nor filters the apps that open the file", async () => {

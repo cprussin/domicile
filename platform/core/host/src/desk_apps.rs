@@ -1,6 +1,7 @@
 //! The applications installed on the desk, which open a file, and how each is
-//! named and drawn, for a shell's `SystemRequest::Apps`, `Openers`,
-//! `DefaultApps`, `AppNames`, `Icons` and `DeskTerminal`.
+//! named and drawn, for a shell's `SystemRequest::Apps`, `OpenApp`,
+//! `OpenTerminal`, `Openers`, `DefaultApps`, `AppNames`, `Icons` and
+//! `DeskTerminal`.
 //!
 //! Read from the desktop entries, `mimeapps.list` and shared MIME info under
 //! the XDG directories of the environment the desk's processes start in,
@@ -14,9 +15,10 @@ use domicile_protocol::{AppName, FoundIcon, InstalledApp, Opener, SystemReply};
 use domicile_xdg::app_names;
 use domicile_xdg::desktop_entry::{installed, DesktopEntry};
 use domicile_xdg::mime_apps::defaults;
-use domicile_xdg::opening::{openers, Places};
+use domicile_xdg::opening::{handler, hands_back, openers, Places};
 
 use crate::named_icons::IconSearch;
+use crate::uri::scheme;
 
 /// Every application on the desk at `places` that has a command to run.
 pub fn apps(places: &Places) -> SystemReply {
@@ -33,6 +35,7 @@ pub fn opening(path: &Path, places: &Places) -> io::Result<SystemReply> {
     let found = openers(path, places)?;
     Ok(SystemReply::Openers {
         content_type: found.content_type,
+        known: found.known,
         openers: found
             .apps
             .into_iter()
@@ -44,6 +47,85 @@ pub fn opening(path: &Path, places: &Places) -> io::Result<SystemReply> {
             })
             .collect(),
     })
+}
+
+/// The command that starts the application `id`.
+pub fn command(id: &str, places: &Places) -> io::Result<Vec<String>> {
+    installed(&places.application_dirs())
+        .iter()
+        .find(|entry| entry.id == id)
+        .and_then(|entry| entry.command(places.terminal.as_deref()))
+        .ok_or_else(|| not_found(format!("no application {id} to start")))
+}
+
+/// The command that starts the terminal the desk's config names.
+pub fn terminal(places: &Places) -> io::Result<Vec<String>> {
+    places
+        .terminal
+        .clone()
+        .ok_or_else(|| not_found("the config names no terminal".into()))
+}
+
+/// The command that opens the file or folder at the absolute `path`: with
+/// what `domicile open` runs, or with `app`, one of its openers.
+pub fn file_command(path: &Path, app: Option<&str>, places: &Places) -> io::Result<Vec<String>> {
+    let found = openers(path, places)?;
+    found
+        .apps
+        .into_iter()
+        // With none known, the openers are every application, to pick from.
+        .find(|opener| app.map_or(found.known, |app| opener.entry.id == app))
+        .map(|opener| opener.command)
+        .ok_or_else(|| {
+            not_found(match app {
+                Some(app) => format!("{app} does not open {}", path.display()),
+                None => format!("no application opens {}", path.display()),
+            })
+        })
+}
+
+/// The command that shows the file or folder at the absolute `path` in its
+/// folder.
+pub fn in_folder_command(path: &Path) -> io::Result<Vec<String>> {
+    path.symlink_metadata()?;
+    let path = path.to_str().ok_or(io::ErrorKind::InvalidFilename)?;
+    Ok(["domicile", "open", "--in-folder", path]
+        .map(Into::into)
+        .to_vec())
+}
+
+/// The command that opens the address `url`.
+pub fn address_command(url: &str) -> io::Result<Vec<String>> {
+    address_scheme(url)?;
+    Ok(["domicile", "open", url].map(Into::into).to_vec())
+}
+
+/// The application that opens the address `url`.
+pub fn address_opener(url: &str, places: &Places) -> io::Result<SystemReply> {
+    let id = match address_scheme(url)?.as_str() {
+        "http" | "https" | "domicile" => None,
+        scheme => handler(&[&format!("x-scheme-handler/{scheme}")], places)
+            .ok()
+            .filter(|found| found.command(url).is_some_and(|argv| !hands_back(&argv)))
+            .map(|found| found.id),
+    };
+    Ok(SystemReply::AddressOpener { id })
+}
+
+/// `url`'s scheme. A path is no address, and a `file:` one is a file's.
+fn address_scheme(url: &str) -> io::Result<String> {
+    scheme(url)
+        .filter(|scheme| scheme != "file")
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{url} is not the address of a page or an application"),
+            )
+        })
+}
+
+fn not_found(message: String) -> io::Error {
+    io::Error::new(io::ErrorKind::NotFound, message)
 }
 
 /// The ids `mimeapps.list` sets as `content_type`'s default.

@@ -33,6 +33,7 @@
 #include "chrome/browser/domicile/domicile_agent_input.h"
 #include "chrome/browser/domicile/domicile_browser_windows.h"
 #include "chrome/browser/domicile/domicile_devtools.h"
+#include "components/domicile/browser/command_protocol.h"
 #include "components/domicile/browser/debug_pipe_rules.h"
 #include "components/domicile/browser/desk_lock.h"
 #include "components/domicile/browser/shell_origin.h"
@@ -494,11 +495,19 @@ class DebuggedDesk : public content::DevToolsAgentHostClient {
         NoteAgentDrove(*guest, pipe_.agent);
       }
     }
+    // The script may go anywhere, so what it sets off may too.
+    if (CanNavigate(message.method) ||
+        message.method == "Page.handleJavaScriptDialog" ||
+        message.method == "Runtime.callFunctionOn") {
+      if (WebViewGuest* guest = WebViewGuest::FromWebContents(page)) {
+        guest->LetAgentLeave();
+      }
+    }
     Session& session = *sessions_.at(message.session);
     if (NeedsPageRunning(message) && !session.running) {
       session.running = page->IncrementCapturerCount(
           /*capture_size=*/gfx::Size(), /*stay_hidden=*/false,
-          /*stay_awake=*/true, /*is_activity=*/false);
+          /*stay_awake=*/false, /*is_activity=*/false);
     }
   }
 

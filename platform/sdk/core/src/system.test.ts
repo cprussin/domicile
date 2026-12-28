@@ -5,7 +5,9 @@ import type { SystemHost } from "./desktop/system-calls";
 import { system } from "./desktop/system-calls";
 import { InhibitorAction } from "./inhibitor-action";
 import { KeymapChoice } from "./keymap-choice";
+import { Orientation } from "./portal";
 import { PreviewedWindow } from "./previewed-window";
+import { SoundSource } from "./sound-source";
 import type { SystemError } from "./system";
 import {
   Bus,
@@ -265,6 +267,7 @@ describe("apps", () => {
     host.reply(1, {
       content_type: "text/plain",
       kind: "openers",
+      known: true,
       openers: [{ app: EDITOR, command: ["editor", "/home/me/a.txt"] }],
     });
 
@@ -272,6 +275,7 @@ describe("apps", () => {
     expect(await naming).toStrictEqual(
       Ok({
         contentType: "text/plain",
+        known: true,
         openers: [{ app: editor, command: ["editor", "/home/me/a.txt"] }],
       }),
     );
@@ -890,6 +894,282 @@ describe("window previews", () => {
     expect(host.calls).toStrictEqual([
       [1, { call: "preview_window", window: { id: "7", type: "browser" } }],
     ]);
+  });
+});
+
+describe("print dialogs' pages", () => {
+  it("draws the document for the options, then fetches a page", async () => {
+    const host = new FakeHost();
+    const calls = system(host);
+    const drawing = calls.drawPrint(4, {
+      colorMode: undefined,
+      copies: 1,
+      media: "iso_a4_210x297mm",
+      orientation: Orientation.Landscape,
+      pages: [],
+      quality: undefined,
+      sides: undefined,
+    });
+    const pages = [{ height: 1240, width: 1754 }];
+    host.reply(1, { document: 2, kind: "print_drawn", pages });
+    const page = calls.printPage(4, 2, 1);
+    host.reply(2, { frame: "data:image/png;base64,AA==", kind: "preview" });
+
+    expect(host.calls).toStrictEqual([
+      [
+        1,
+        {
+          call: "draw_print",
+          dialog: 4,
+          options: {
+            copies: 1,
+            media: "iso_a4_210x297mm",
+            orientation: "landscape",
+            pages: [],
+          },
+        },
+      ],
+      [2, { call: "print_page", dialog: 4, document: 2, page: 1 }],
+    ]);
+    expect(await drawing).toStrictEqual(Ok({ document: 2, pages }));
+    expect(await page).toStrictEqual(Ok("data:image/png;base64,AA=="));
+  });
+});
+
+describe("starting applications", () => {
+  it("names the application, and where the launch started", async () => {
+    const host = new FakeHost();
+    const opening = system(host).openApp("editor.desktop", "launcher");
+    host.reply(1, { kind: "launched" });
+    const missing = system(host).openApp("gone.desktop");
+    const error = { kind: "not_found", message: "no application" } as const;
+    host.reply(2, { error, kind: "failed" });
+
+    expect(await opening).toStrictEqual(Ok("opened"));
+    expect(await missing).toStrictEqual(
+      Err({ kind: SystemErrorKind.NotFound, message: "no application" }),
+    );
+    expect(host.calls).toStrictEqual([
+      [1, { call: "open_app", from: "launcher", id: "editor.desktop" }],
+      [2, { call: "open_app", id: "gone.desktop" }],
+    ]);
+  });
+
+  it("opens a file, with an application of its openers when asked", async () => {
+    const host = new FakeHost();
+    const opening = system(host).openFile("notes.txt");
+    host.reply(1, { kind: "launched" });
+    const openingWith = system(host).openFile("notes.txt", {
+      app: "editor.desktop",
+      from: "launcher",
+    });
+    host.reply(2, { kind: "launched" });
+
+    expect(await opening).toStrictEqual(Ok("opened"));
+    expect(await openingWith).toStrictEqual(Ok("opened"));
+    expect(host.calls).toStrictEqual([
+      [1, { call: "open_file", path: "notes.txt" }],
+      [
+        2,
+        {
+          app: "editor.desktop",
+          call: "open_file",
+          from: "launcher",
+          path: "notes.txt",
+        },
+      ],
+    ]);
+  });
+
+  it("shows a file in its folder", async () => {
+    const host = new FakeHost();
+    const showing = system(host).showInFolder("a.zip");
+    host.reply(1, { kind: "launched" });
+
+    expect(await showing).toStrictEqual(Ok("opened"));
+    expect(host.calls).toStrictEqual([
+      [1, { call: "show_in_folder", path: "a.zip" }],
+    ]);
+  });
+
+  it("opens an address, and names the application that would", async () => {
+    const host = new FakeHost();
+    const opening = system(host).openAddress("zoommtg:x");
+    host.reply(1, { kind: "launched" });
+    const named = system(host).addressOpener("zoommtg:x");
+    host.reply(2, { id: "zoom.desktop", kind: "address_opener" });
+    const none = system(host).addressOpener("https://example.com");
+    host.reply(3, { kind: "address_opener" });
+
+    expect(await opening).toStrictEqual(Ok("opened"));
+    expect(await named).toStrictEqual(Ok(Some("zoom.desktop")));
+    expect(await none).toStrictEqual(Ok(None()));
+    expect(host.calls).toStrictEqual([
+      [1, { call: "open_address", url: "zoommtg:x" }],
+      [2, { call: "address_opener", url: "zoommtg:x" }],
+      [3, { call: "address_opener", url: "https://example.com" }],
+    ]);
+  });
+
+  it("runs a command of the config by its name", async () => {
+    const host = new FakeHost();
+    const running = system(host).runCommand("music", "bar");
+    host.reply(1, { kind: "launched" });
+
+    expect(await running).toStrictEqual(Ok("opened"));
+    expect(host.calls).toStrictEqual([
+      [1, { call: "run_command", from: "bar", name: "music" }],
+    ]);
+  });
+
+  it("starts the config's terminal", async () => {
+    const host = new FakeHost();
+    const opening = system(host).openTerminal();
+    host.reply(1, { kind: "launched" });
+
+    expect(await opening).toStrictEqual(Ok("opened"));
+    expect(host.calls).toStrictEqual([[1, { call: "open_terminal" }]]);
+  });
+});
+
+describe("Wi-Fi", () => {
+  it("sets whether a saved network is joined by itself", async () => {
+    const host = new FakeHost();
+    const profile = "/org/freedesktop/NetworkManager/Settings/1";
+    const setting = system(host).setWifiAutoJoin(profile, false);
+    host.reply(1, { kind: "set" });
+
+    expect(await setting).toStrictEqual(Ok("set"));
+    expect(host.calls).toStrictEqual([
+      [1, { auto_join: false, call: "wifi_auto_join", profile }],
+    ]);
+  });
+});
+
+describe("permissions", () => {
+  it("asks the user, with the shell's reason", async () => {
+    const host = new FakeHost();
+    const asking = system(host).askPermission("screen", {
+      reason: "For the Record button",
+    });
+    host.reply(1, { allowed: false, kind: "permitted" });
+
+    expect(await asking).toStrictEqual(Ok(false));
+    expect(host.calls).toStrictEqual([
+      [
+        1,
+        {
+          call: "ask_permission",
+          permission: "screen",
+          reason: "For the Record button",
+        },
+      ],
+    ]);
+  });
+
+  it("asks for a folder, with the shell's reason", async () => {
+    const host = new FakeHost();
+    const { askForFolder, pickedFolders } = system(host);
+    const asking = askForFolder({ reason: "Pictures for your desktop" });
+    host.reply(1, { kind: "folder", path: "/home/ada/Lake" });
+    const refused = askForFolder();
+    host.reply(2, { kind: "folder" });
+    const picked = pickedFolders();
+    host.reply(3, { kind: "folders", paths: ["/home/ada/Lake"] });
+
+    expect(await asking).toStrictEqual(Ok(Some("/home/ada/Lake")));
+    expect(await refused).toStrictEqual(Ok(None()));
+    expect(await picked).toStrictEqual(Ok(["/home/ada/Lake"]));
+    expect(host.calls).toStrictEqual([
+      [1, { call: "ask_folder", reason: "Pictures for your desktop" }],
+      [2, { call: "ask_folder" }],
+      [3, { call: "folders" }],
+    ]);
+  });
+
+  it.each([
+    { allowed: ["sound", "screen"], may: true },
+    { allowed: ["sound"], may: false },
+    // Everything.
+    { allowed: null, may: true },
+  ] as const)("reads $allowed", async ({ allowed, may }) => {
+    const host = new FakeHost();
+    const reading = system(host).allowsPermission("screen");
+    host.reply(1, { allowed, kind: "permissions" });
+
+    expect(await reading).toStrictEqual(Ok(may));
+    expect(host.calls).toStrictEqual([[1, { call: "permissions" }]]);
+  });
+
+  it("asks for one website, by any of its addresses", async () => {
+    const host = new FakeHost();
+    const asking = system(host).askPermission("signed-in-pages", {
+      site: "https://mail.google.com/mail/u/0",
+    });
+    host.reply(1, { allowed: true, kind: "permitted" });
+
+    expect(await asking).toStrictEqual(Ok(true));
+    expect(host.calls).toStrictEqual([
+      [
+        1,
+        {
+          call: "ask_permission",
+          permission: "signed-in-pages",
+          site: "https://mail.google.com",
+        },
+      ],
+    ]);
+  });
+
+  it.each([
+    { allowed: [], may: true, site: "https://mail.google.com/" },
+    { allowed: [], may: false, site: "https://bank.example" },
+    { allowed: [], may: false, site: undefined },
+    // Every website.
+    { allowed: ["signed-in-pages"], may: true, site: "https://bank.example" },
+  ] as const)("reads $allowed for $site", async ({ allowed, may, site }) => {
+    const host = new FakeHost();
+    const reading = system(host).allowsPermission("signed-in-pages", { site });
+    host.reply(1, {
+      allowed,
+      kind: "permissions",
+      sites: [{ site: "https://mail.google.com" }],
+    });
+
+    expect(await reading).toStrictEqual(Ok(may));
+  });
+});
+
+describe("loudness", () => {
+  it("streams how loud a microphone is, from 0 to 1", async () => {
+    const host = new FakeHost();
+    const metering = system(host).loudness(SoundSource.Device("mic"));
+    host.reply(1, { kind: "started" });
+    const meter = started(await metering);
+    host.event(1, { kind: "loudness", peak: 250 });
+    host.event(1, { kind: "loudness", peak: 1000 });
+    meter.stop();
+    host.end(1, { kind: "stopped" });
+
+    expect(await Array.fromAsync(meter.items)).toStrictEqual([0.25, 1]);
+    expect(host.calls).toStrictEqual([
+      [1, { call: "loudness", source: { kind: "device", name: "mic" } }],
+      [1, { call: "unwatch" }],
+    ]);
+  });
+
+  it("names a stream by its index, and fails without a recorder", async () => {
+    const host = new FakeHost();
+    const metering = system(host).loudness(SoundSource.Stream(4));
+    const error = { kind: "not_found", message: "no parec" } as const;
+    host.reply(1, { error, kind: "failed" });
+
+    expect(host.calls).toStrictEqual([
+      [1, { call: "loudness", source: { index: 4, kind: "stream" } }],
+    ]);
+    expect(await metering).toStrictEqual(
+      Err({ kind: SystemErrorKind.NotFound, message: "no parec" }),
+    );
   });
 });
 

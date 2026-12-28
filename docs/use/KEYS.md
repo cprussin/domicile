@@ -48,6 +48,8 @@ your extensions' and apps' too, and says when two things want the same keys.
 | Meta+Space, Meta+D, Meta+T, spreading three fingers | [The launcher](LAUNCHER.md) |
 | Meta+Return | The [terminal](FIRST-STEPS.md#open-a-terminal) your config names |
 | Meta+Shift+T | Bring back the window you closed last, where it was |
+| Meta+I | [The assistant](ASSISTANT.md): type what you want done, or hold and say it |
+| Meta+Shift+I | Talk with the assistant [hands-free](ASSISTANT.md#hands-free), or stop |
 | Meta+M, held | [Dictation](DICTATION.md): talk, and let go to have it typed |
 | Meta+C | [Label everything you can press](BROWSER.md#press-links-from-the-keyboard), to press it from the keyboard |
 | Meta+Shift+C | Label the page's links, to open one in a new window |
@@ -55,6 +57,7 @@ your extensions' and apps' too, and says when two things want the same keys.
 | Meta+Shift+Space | Open the copied address, or search for the copied text |
 | Your password manager's own, such as Ctrl+Shift+L for Bitwarden | [Fill in a login](PASSWORDS.md), in an app or a web page |
 | Meta+Shift+Return | Lock |
+| Ctrl+Alt+Delete | Lock, or start your password over. [Check that a lock screen is real](LOCK-AND-IDLE.md#check-that-a-lock-screen-is-real) |
 | Print | [Screenshot](SCREENSHOTS.md) |
 | Volume, mute and brightness keys | Step the level, shown in a small notice |
 | Play/Pause, Stop, Next and Previous keys | Control what is playing, in a web page or an app, or else what played last. They work on the lock screen too |
@@ -66,7 +69,9 @@ your extensions' and apps' too, and says when two things want the same keys.
 |---|---|
 | Ctrl+L, Alt+D | Type in the address field, its text selected. Escape goes back to the page |
 | Alt+Left / Alt+Right | Back / forward |
-| Ctrl+R, Ctrl+F5 | Reload |
+| Ctrl+R, F5 | Reload |
+| Ctrl+Shift+R, Ctrl+F5, Shift+F5 | Reload, fetching everything again rather than from the cache |
+| F11 | Fullscreen on this monitor |
 | Ctrl+F | Find in the page |
 | Ctrl+Shift+A | Find an [open page](LAUNCHER.md#your-open-pages), on any workspace |
 | Ctrl+Plus / Ctrl+Minus / Ctrl+0 | Zoom in / out / reset |

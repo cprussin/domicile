@@ -13,11 +13,15 @@ export enum BrowserCommand {
   Find = "Find",
   FocusAddress = "FocusAddress",
   Forward = "Forward",
+  /** Fills the screen with the window, or puts it back. */
+  Fullscreen = "Fullscreen",
   Inspect = "Inspect",
   /** Turns the pick mode on or off. See `PagePicker`. */
   Pick = "Pick",
   Print = "Print",
   Reload = "Reload",
+  /** Reloads with everything fetched again, not taken from the cache. */
+  ReloadIgnoringCache = "ReloadIgnoringCache",
   SearchPages = "SearchPages",
   ZoomIn = "ZoomIn",
   ZoomOut = "ZoomOut",
@@ -63,8 +67,33 @@ export const browserCommandFor = (press: Press): BrowserCommand | undefined => {
     return altCommandFor(caseFolded(shortcutKey(press)));
   } else if (press.ctrlKey && !press.altKey && !press.metaKey) {
     return ctrlCommandFor(caseFolded(shortcutKey(press)), press.shiftKey);
+  } else if (!press.ctrlKey && !press.altKey && !press.metaKey) {
+    return functionKeyCommandFor(press.key, press.shiftKey);
   } else {
     return undefined;
+  }
+};
+
+/** Whether a press is of F1 to F24, with anything held. */
+export const isFunctionKey = ({ key }: Pick<Press, "key">): boolean =>
+  /^F\d+$/u.test(key);
+
+const functionKeyCommandFor = (
+  key: string,
+  shiftKey: boolean,
+): BrowserCommand | undefined => {
+  switch (key) {
+    case "F5": {
+      return shiftKey
+        ? BrowserCommand.ReloadIgnoringCache
+        : BrowserCommand.Reload;
+    }
+    case "F11": {
+      return shiftKey ? undefined : BrowserCommand.Fullscreen;
+    }
+    default: {
+      return undefined;
+    }
   }
 };
 
@@ -87,8 +116,8 @@ const altCommandFor = (key: string): BrowserCommand | undefined => {
 
 /**
  * The Ctrl command for a case-folded key. Inspect, Pick, Print and SearchPages
- * need Shift, Ctrl+L and Ctrl+F5 need it released, and the rest ignore it, as
- * Chrome accepts both `=` and `+`, Ctrl+R and Ctrl+Shift+R.
+ * need Shift, Ctrl+L and Ctrl+F5 need it released, Ctrl+R skips the cache with
+ * it, and the rest ignore it, as Chrome accepts both `=` and `+`.
  */
 const ctrlCommandFor = (
   key: string,
@@ -122,12 +151,13 @@ const ctrlCommandFor = (
       return shiftKey ? BrowserCommand.Print : undefined;
     }
     case "r": {
-      return BrowserCommand.Reload;
+      return shiftKey
+        ? BrowserCommand.ReloadIgnoringCache
+        : BrowserCommand.Reload;
     }
-    // Chrome's reload past the cache, which the engine has no call for. F5
-    // alone never gets here: the engine reports only chords.
+    // Chrome's other key for it. Ctrl+Shift+F5 is none of Chrome's.
     case "F5": {
-      return shiftKey ? undefined : BrowserCommand.Reload;
+      return shiftKey ? undefined : BrowserCommand.ReloadIgnoringCache;
     }
     case "+":
     case "=": {

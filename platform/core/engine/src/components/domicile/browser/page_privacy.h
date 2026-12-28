@@ -18,6 +18,7 @@
 #include "content/public/browser/web_contents_user_data.h"
 #include "content/public/common/referrer.h"
 #include "url/gurl.h"
+#include "url/origin.h"
 
 class PrefService;
 
@@ -70,6 +71,8 @@ struct BlockedPopup {
   int id = 0;
   GURL url;
   content::Referrer referrer;
+  // The site of the frame that asked for it.
+  std::optional<url::Origin> initiator_origin;
   Reason reason = Reason::kNoClick;
 };
 
@@ -91,6 +94,7 @@ class BlockedPopupList {
   // a URL past kLongestUrl.
   bool Add(const GURL& url,
            const content::Referrer& referrer,
+           const std::optional<url::Origin>& initiator_origin,
            BlockedPopup::Reason reason);
 
   // Takes popup `id` off the list, or none when it is not listed.
@@ -146,6 +150,7 @@ class PagePrivacy : public content::WebContentsObserver,
   // Lists one more, unless its URL is too long.
   void AddBlockedPopup(const GURL& url,
                        const content::Referrer& referrer,
+                       const std::optional<url::Origin>& initiator_origin,
                        BlockedPopup::Reason reason);
 
   // Takes blocked popup `id` off the list, for the shell to open, or none

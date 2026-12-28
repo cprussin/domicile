@@ -161,14 +161,14 @@ fn icon_bytes(icon_v: &OwnedVariant) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::mpsc::{channel, Receiver};
+    use std::sync::mpsc::Receiver;
     use std::thread;
     use std::time::Duration;
 
     use domicile_protocol::PortalRequest;
     use zbus::ObjectPath;
 
-    use domicile_portal::testing::connected;
+    use domicile_portal::testing::{connected, queue_of_dialogs};
 
     const PATH: &str = "/org/freedesktop/portal/desktop";
     const INTERFACE: &str = "org.freedesktop.impl.portal.DynamicLauncher";
@@ -182,15 +182,7 @@ mod tests {
     }
 
     fn served() -> Served {
-        let queue = Arc::<Queue>::default();
-        let (publish, published) = channel();
-        queue.listen(
-            move |items, _| {
-                let _ = publish.send(items);
-            },
-            || true,
-            |_| None,
-        );
+        let (queue, published) = queue_of_dialogs();
         let serving = Arc::clone(&queue);
         let (server, client) =
             connected(move |builder| builder.serve_at(PATH, DynamicLauncher { queue: serving }));

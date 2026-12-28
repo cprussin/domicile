@@ -189,8 +189,18 @@ two frame sinks, so the page needs a new token for it.
   (`control_channel.cc`). Before it does, the page hears every window of the
   old one close and every open system call end with `compositor_gone`. Then
   `DomicileHost` sends the page's size and density again and fires
-  `compositorreplaced`, and the new compositor's state follows. The SDK sends each watch and D-Bus match again,
-  and streams `Listened.Missed()` once the new compositor starts it.
+  `compositorreplaced`, and the new compositor's state follows.
+- What the engine holds with a service that restarts is a hold in `Renewals`
+  (`components/domicile/common/renewals.h`). It runs when it is made and with
+  each new service: the page's size, density, `syncFrames()` and unanswered
+  file search in `DomicileHost`, the pointer's image and the focused text field
+  in the control channel.
+  `BusServiceRenewals` is the same for a D-Bus name, told by its owner's
+  changes: the notification bridge closes a server's notifications as it goes,
+  and a screen wake lock is taken again from the next screen saver. The lock's
+  cookie is released only at the service that gave it, by its unique name.
+- The SDK sends each watch and D-Bus match again, and streams
+  `Listened.Missed()` once the new compositor starts it.
 - Each agent's seat ends with the old compositor: its keys and buttons come up
   in the pages it used, and its clipboard goes (`domicile_agent_input.cc`).
 - An app module's channel (`app_channel.cc`) ends its calls the same way and

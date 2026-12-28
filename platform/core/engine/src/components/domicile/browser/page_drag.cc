@@ -75,6 +75,13 @@ PageDragContents& PageDragContents::operator=(PageDragContents&&) = default;
 PageDragContents::~PageDragContents() = default;
 
 base::ListValue PageDragItems(const PageDragContents& contents) {
+  if (!contents.files.empty()) {
+    base::ListValue files;
+    files.Append(
+        Item({ui::kMimeTypeUriList},
+             base::as_byte_span(ui::FileInfosToURIList(contents.files))));
+    return files;
+  }
   std::u16string titled;
   bool text_is_a_link = false;
   std::string addresses;

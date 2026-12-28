@@ -16,11 +16,13 @@ mod changes;
 mod http;
 mod http_server;
 mod oauth;
+mod risk;
 mod said;
 mod validity;
 pub mod web;
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, BufRead, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::OnceLock;
@@ -33,6 +35,7 @@ use browser::Browser;
 pub use http::{serve_http, Web, IDLE_MS};
 pub use http_server::Limits;
 pub use oauth::{sign_out, signed_in, Answer, Asks, Said, SignedIn, ASK_MS, SIGNED_IN_FILE};
+pub use risk::{Kind, Step};
 pub use said::{say_through, Say};
 
 use domicile_protocol::{named_window, AgentReach, DeskShot, WindowKind};
@@ -114,12 +117,44 @@ struct Session {
     /// Each window's outline, by id, as the agent last read it, to answer
     /// an act with what it changed.
     read: HashMap<String, String>,
-    /// For a window-limited agent, the origin each shared browser window
-    /// showed when the agent first reached it, read live from `list-windows`:
-    /// `Some(origin)` pins the window to that site, `None` marks one that
-    /// showed no `scheme://host` then (an unheld window). Captured once per
-    /// window so the pin can't drift as the agent navigates.
-    sites: HashMap<String, Option<String>>,
+    /// The sites the grant's shared windows were on.
+    sites: Sites,
+}
+
+/// For a window-limited agent, the origin each page it reached showed the
+/// first time, and is held to. Read once per page, so the pin can't drift as
+/// the agent navigates. A page with no origin is held too, as an app's own file
+/// is: see [`kept_on_site`].
+#[derive(Default)]
+struct Sites {
+    /// Each shared browser window's own page, by window, from `list-windows`.
+    pages: HashMap<String, Option<String>>,
+    /// The shared browser windows that are the user's tabs, not an app's.
+    tabs: HashSet<String>,
+    /// Each view those windows hold, by window and view, and each page with no
+    /// site in `pages`: from its history.
+    held: HashMap<(String, Option<String>), Site>,
+}
+
+/// Where a page or view is held.
+#[derive(Clone)]
+enum Site {
+    On(String),
+    /// Its address has no origin, as an app's own `file:` one.
+    Nameless(String),
+    /// A blank tab the user shared, which goes anywhere.
+    Anywhere,
+}
+
+impl Sites {
+    /// Forgets windows not among `windows`, so one shared again later is held
+    /// to the site it is on then.
+    fn keep(&mut self, windows: &[domicile_protocol::AgentWindow]) {
+        let shared = |id: &str| windows.iter().any(|window| window.id == id);
+        self.pages.retain(|window, _| shared(window));
+        self.tabs.retain(|window| shared(window));
+        self.held.retain(|(window, _), _| shared(window));
+    }
 }
 
 impl Session {
@@ -130,6 +165,13 @@ impl Session {
             _ => None,
         }
     }
+
+    /// Drops the grant, and the sites its windows were shared on: the next
+    /// one shares them anew.
+    fn end_grant(&mut self) {
+        self.grant = None;
+        self.sites = Sites::default();
+    }
 }
 
 /// Runs the `domicile` binary with the arguments it is given.
@@ -137,6 +179,9 @@ type Runs<'a> = dyn FnMut(&[String]) -> io::Result<Ran> + 'a;
 
 /// Asks the user to let the agent it names in.
 type Admits<'a> = dyn FnMut(&str) -> Result<Grant, NotLetIn> + 'a;
+
+/// Asks whether a step may run.
+type Allows<'a> = dyn FnMut(&Step) -> io::Result<bool> + 'a;
 
 /// Which desktop the tools drive, for a server that may outlive it: an agent's
 /// app outlives a desktop restarted under it, and its server keeps the
@@ -173,6 +218,8 @@ pub struct Agent<'a> {
     domicile: Box<Runs<'a>>,
     admit: Box<Admits<'a>>,
     desktops: Box<dyn Desktops + 'a>,
+    /// `None` runs every step without asking.
+    asks: Option<Box<Allows<'a>>>,
 }
 
 impl<'a> Agent<'a> {
@@ -190,12 +237,20 @@ impl<'a> Agent<'a> {
                 titles: HashMap::new(),
                 view: None,
                 read: HashMap::new(),
-                sites: HashMap::new(),
+                sites: Sites::default(),
             },
             domicile: Box::new(domicile),
             admit: Box::new(admit),
             desktops: Box::new(ThisDesktop),
+            asks: None,
         }
+    }
+
+    /// This agent with each step that sends, pays or deletes, or that can't
+    /// be read, run only once `asks` allows it.
+    pub fn asking(mut self, asks: impl FnMut(&Step) -> io::Result<bool> + 'a) -> Agent<'a> {
+        self.asks = Some(Box::new(asks));
+        self
     }
 
     /// This agent with its tools driving the desktop `desktops` picks, rather
@@ -212,6 +267,7 @@ impl<'a> Agent<'a> {
             &mut self.domicile,
             &mut self.admit,
             self.desktops.as_mut(),
+            &mut self.asks,
             &mut self.session,
         )
     }
@@ -224,7 +280,7 @@ impl<'a> Agent<'a> {
     fn let_go_idle(&mut self) {
         if let Some(Ok(grant)) = &self.session.grant {
             if !(grant.stopped)() {
-                self.session.grant = None;
+                self.session.end_grant();
             }
         }
     }
@@ -259,20 +315,96 @@ pub fn serve(
     admit: impl FnMut(&str) -> Result<Grant, NotLetIn>,
     let_go_after: Duration,
 ) -> io::Result<()> {
-    serve_following(input, output, domicile, admit, ThisDesktop, let_go_after)
+    serve_following(
+        input,
+        output,
+        domicile,
+        admit,
+        ThisDesktop,
+        let_go_after,
+        false,
+    )
 }
 
-/// [`serve`], its tools driving the desktop `desktops` picks.
+/// [`serve`], its tools driving the desktop `desktops` picks. With
+/// `ask_first`, its client is asked with `elicitation/create` before each step
+/// that sends, pays or deletes, or that can't be read: `_meta`'s
+/// `com.domicile-desktop/step` says which, `known` or `unread`. Only `accept`
+/// runs it.
 pub fn serve_following(
     input: impl BufRead + Send + 'static,
-    mut output: impl Write,
+    output: impl Write,
     domicile: impl FnMut(&[String]) -> io::Result<Ran>,
     admit: impl FnMut(&str) -> Result<Grant, NotLetIn>,
     desktops: impl Desktops,
     let_go_after: Duration,
+    ask_first: bool,
 ) -> io::Result<()> {
+    let read = lines_of(input);
+    let output = RefCell::new(output);
+    let waiting = RefCell::default();
+    let mut asked = 0;
+    let agent = Agent::new(domicile, admit).following(desktops);
+    let agent = match ask_first {
+        false => agent,
+        true => agent.asking(|step| {
+            asked += 1;
+            let id = format!("ask-{asked}");
+            written(&output, &ask(step, &id))?;
+            allowed(&read, &waiting, &id)
+        }),
+    };
+    served(&read, &output, &waiting, agent, let_go_after)
+}
+
+/// Asks the client whether `step` may run, as `id`.
+fn ask(step: &Step, id: &str) -> Value {
+    let kind = match step.kind {
+        Kind::Known => "known",
+        Kind::Unread => "unread",
+        Kind::Carries => "carries",
+    };
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "elicitation/create",
+        "params": {
+            "message": step.what,
+            "requestedSchema": {"type": "object", "properties": {}},
+            "_meta": {
+                "com.domicile-desktop/step": kind,
+                "com.domicile-desktop/again": step.again,
+            },
+        },
+    })
+}
+
+/// Whether the client allows the step asked about as `id`, keeping what else
+/// it sends meanwhile in `waiting`. Canceling the call, or going away, is a
+/// no.
+fn allowed(
+    read: &Receiver<io::Result<String>>,
+    waiting: &RefCell<VecDeque<String>>,
+    id: &str,
+) -> io::Result<bool> {
+    while let Ok(line) = read.recv() {
+        let line = line?;
+        let message: Value = serde_json::from_str(&line).unwrap_or_default();
+        if message["id"] == id && message.get("method").is_none() {
+            return Ok(message["result"]["action"] == "accept");
+        }
+        if message["method"] == "notifications/cancelled" {
+            return Ok(false);
+        }
+        waiting.borrow_mut().push_back(line);
+    }
+    Ok(false)
+}
+
+/// `input`'s lines, read on a thread of its own, so the agent can let go
+/// while it waits.
+fn lines_of(input: impl BufRead + Send + 'static) -> Receiver<io::Result<String>> {
     let (lines, read) = mpsc::channel();
-    // Read on a thread of its own, so the agent can let go while it waits.
     thread::spawn(move || {
         for line in input.split(b'\n') {
             // A line that is not text is answered as one that is not JSON.
@@ -282,18 +414,37 @@ pub fn serve_following(
             }
         }
     });
-    let mut agent = Agent::new(domicile, admit).following(desktops);
-    answered_until_idle(&read, let_go_after, &mut agent, |agent, line| {
-        let line = line?;
-        if line.trim().is_empty() {
-            return Ok(());
-        }
-        if let Some(reply) = agent.answer_line(&line) {
-            writeln!(output, "{reply}")?;
-            output.flush()?;
+    read
+}
+
+/// Answers each line of `read` on `output` as `agent`, and after each, those
+/// it kept in `waiting`.
+fn served(
+    read: &Receiver<io::Result<String>>,
+    output: &RefCell<impl Write>,
+    waiting: &RefCell<VecDeque<String>>,
+    mut agent: Agent<'_>,
+    let_go_after: Duration,
+) -> io::Result<()> {
+    answered_until_idle(read, let_go_after, &mut agent, |agent, line| {
+        let mut next = Some(line?);
+        while let Some(line) = next {
+            if !line.trim().is_empty() {
+                if let Some(reply) = agent.answer_line(&line) {
+                    written(output, &reply)?;
+                }
+            }
+            next = waiting.borrow_mut().pop_front();
         }
         Ok(())
     })
+}
+
+/// Writes `message` on `output` as a line.
+fn written(output: &RefCell<impl Write>, message: &Value) -> io::Result<()> {
+    let mut output = output.borrow_mut();
+    writeln!(output, "{message}")?;
+    output.flush()
 }
 
 /// Hands `agent` each of `asked` to `answer`, until `asked` ends, letting go
@@ -319,6 +470,7 @@ fn answer(
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
     admit: &mut impl FnMut(&str) -> Result<Grant, NotLetIn>,
     desktops: &mut dyn Desktops,
+    asks: &mut Option<Box<Allows<'_>>>,
     session: &mut Session,
 ) -> Option<Value> {
     let id = message.get("id")?;
@@ -337,8 +489,15 @@ fn answer(
                     if moved.is_some() {
                         forget(session);
                     }
-                    let (mut answered, _) =
-                        tried(tool, &params["arguments"], domicile, admit, session, false);
+                    let (mut answered, _) = or_said(guarded(
+                        tool,
+                        &params["arguments"],
+                        domicile,
+                        admit,
+                        asks,
+                        session,
+                        false,
+                    ));
                     if let (Some(moved), Some(content)) =
                         (moved, answered["content"].as_array_mut())
                     {
@@ -378,11 +537,10 @@ fn moved(
 /// restarted: the grant, which ends its `domicile agent` there, and what it
 /// saw and read.
 fn forget(session: &mut Session) {
-    session.grant = None;
+    session.end_grant();
     session.view = None;
     session.read.clear();
     session.titles.clear();
-    session.sites.clear();
 }
 
 /// `initialize`'s result: the client's protocol version when this server
@@ -565,7 +723,7 @@ struct View {
 const FIT: u32 = 1280;
 
 /// Each tool, by name, in the order `tools/list` gives them.
-const TOOLS: [(&str, Tool); 40] = [
+const TOOLS: [(&str, Tool); 41] = [
     ("list_windows", Tool::Listing("list-windows")),
     ("list_displays", Tool::Listing("list-displays")),
     ("list_inputs", Tool::Listing("list-inputs")),
@@ -598,6 +756,10 @@ const TOOLS: [(&str, Tool); 40] = [
     ("browser_navigate", Tool::Browser(Browser::Navigate)),
     ("browser_screenshot", Tool::Browser(Browser::Screenshot)),
     ("browser_choose_files", Tool::Browser(Browser::ChooseFiles)),
+    (
+        "browser_answer_dialog",
+        Tool::Browser(Browser::AnswerDialog),
+    ),
     ("browser_eval", Tool::Browser(Browser::Evaluate)),
     ("app_snapshot", Tool::AppSnapshot),
     ("app_click", Tool::AppAct("click")),
@@ -829,18 +991,11 @@ fn described(tool: Tool) -> (&'static str, Value, Vec<&'static str>) {
     }
 }
 
-/// [`guarded`], answering why a tool could not run, such as with more text
-/// than an argument holds, so the server goes on and a batch says which step it was.
-fn tried(
-    tool: Tool,
-    arguments: &Value,
-    domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
-    admit: &mut impl FnMut(&str) -> Result<Grant, NotLetIn>,
-    session: &mut Session,
-    quiet: bool,
-) -> (Value, Option<String>) {
-    guarded(tool, arguments, domicile, admit, session, quiet)
-        .unwrap_or_else(|why| (said(false, why.to_string()), None))
+/// What [`guarded`] answered, or why the tool could not run, such as with more
+/// text than an argument holds, so the server goes on and a batch says which
+/// step it was.
+fn or_said(ran: io::Result<(Value, Option<String>)>) -> (Value, Option<String>) {
+    ran.unwrap_or_else(|why| (said(false, why.to_string()), None))
 }
 
 /// `tools/call`'s result for `tool` with `arguments`, once the user lets the
@@ -852,6 +1007,7 @@ fn guarded(
     arguments: &Value,
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
     admit: &mut impl FnMut(&str) -> Result<Grant, NotLetIn>,
+    asks: &mut Option<Box<Allows<'_>>>,
     session: &mut Session,
     quiet: bool,
 ) -> io::Result<(Value, Option<String>)> {
@@ -872,15 +1028,21 @@ fn guarded(
     match tool {
         Tool::AskToUse => return alone(asked_again(admit, session)),
         Tool::StopUsing => return alone(let_go(session)),
-        Tool::Batch => return alone(batched(arguments, domicile, admit, session)?),
+        Tool::Batch => return alone(batched(arguments, domicile, admit, asks, session)?),
         _ => {}
     }
     let grant = match admitted(admit, &name, &mut session.grant) {
         Ok(grant) => grant,
-        Err(why) => return alone(said(false, why)),
+        Err(why) => {
+            return alone(match session.grant {
+                Some(Err(_)) => kept_out(why),
+                // It could not ask the user, and may next time.
+                _ => said(false, why),
+            });
+        }
     };
     if (grant.stopped)() {
-        return alone(said(false, stopped(&name)));
+        return alone(kept_out(stopped(&name)));
     }
     match (grant.locked)() {
         Ok(false) => {}
@@ -898,7 +1060,13 @@ fn guarded(
         }
         Err(why) => return alone(said(false, why)),
     };
-    if let AgentReach::Windows { windows } = &reach {
+    let shared = match &reach {
+        AgentReach::Desk => None,
+        AgentReach::Windows { windows } => Some(windows),
+    };
+    // With the whole desk, no page is held to a site.
+    session.sites.keep(shared.map_or(&[], Vec::as_slice));
+    if let Some(windows) = shared {
         if let Err(why) = within(tool, arguments, windows, &name) {
             return alone(said(false, why));
         }
@@ -914,22 +1082,61 @@ fn guarded(
                 .or_insert_with(|| window.title.clone());
         }
     }
+    if let Some(asks) = asks {
+        let mut allowed = None;
+        let mut yeses = 0;
+        // Read again after a yes: a page can change while the user reads, and
+        // the yes is for what they read.
+        loop {
+            match risk::risky(tool, arguments, grant.session, domicile)? {
+                Ok(step) if step == allowed => break,
+                Ok(None) => break,
+                Ok(Some(step)) if yeses == MOST_YESES => {
+                    return alone(said(
+                        false,
+                        format!(
+                            "This step keeps changing, so no yes of the user's holds for it: \
+                             it is now {}. Tell the user, who can do it themselves.",
+                            step.what
+                        ),
+                    ));
+                }
+                Ok(Some(step)) => {
+                    if !asks(&step)? {
+                        return alone(said(
+                            false,
+                            format!(
+                                "The user did not allow this step: {}. Don't try it another \
+                                 way; say what you wanted to do and why.",
+                                step.what
+                            ),
+                        ));
+                    }
+                    // They may have stopped the agent while it waited.
+                    if (grant.stopped)() {
+                        return alone(kept_out(stopped(&name)));
+                    }
+                    yeses += 1;
+                    allowed = Some(step);
+                }
+                Err(why) => return alone(said(false, why)),
+            }
+        }
+    }
     let mut answered = called(
         tool,
         arguments,
         grant.session,
         reach == AgentReach::Desk,
-        domicile,
+        &mut kept_on_site(shared.map(|_| &mut session.sites), domicile),
         &mut session.view,
         &mut session.read,
         &mut session.titles,
         quiet,
     )?;
-    if answered["isError"] == json!(false) {
-        if let AgentReach::Windows { .. } = &reach {
-            if let Err(why) = still_on_the_shared_site(tool, arguments, &session.sites, domicile)? {
-                answered = said(false, why);
-            }
+    if shared.is_some() && answered["isError"] == json!(false) {
+        if let Err(why) = still_on_the_shared_site(tool, arguments, &session.sites, domicile)? {
+            answered = said(false, why);
         }
     }
     if answered["isError"] == json!(false) {
@@ -941,6 +1148,11 @@ fn guarded(
     let window = arguments.get("window").and_then(Value::as_str);
     Ok((answered, window.map(str::to_string)))
 }
+
+/// Why a call by an agent the user shared only some windows with is refused
+/// when it names no window.
+const NAME_THE_WINDOW: &str =
+    "Name the window: the user shared only some windows with you, and list_windows lists them.";
 
 /// `arguments` with the window seat `seat`'s keyboard is in, for a tool that
 /// reads or drives a window by ref and names none, or `None` when they need
@@ -959,10 +1171,7 @@ fn your_focus(
         return Ok(Ok(None));
     }
     if let AgentReach::Windows { .. } = reach {
-        return Ok(Err(
-            "Name the window: the user shared only some windows with you, and list_windows lists them."
-                .to_string(),
-        ));
+        return Ok(Err(NAME_THE_WINDOW.to_string()));
     }
     let ran = domicile(&["list-windows".to_string(), "--json".to_string()])?;
     if !ran.success {
@@ -978,6 +1187,10 @@ fn your_focus(
     )
 }
 
+/// How many yeses a step gets while its page changes what it says, as a button
+/// that counts down does, before it is refused.
+const MOST_YESES: u32 = 3;
+
 /// The most steps a batch takes.
 const MOST_STEPS: usize = 20;
 
@@ -988,6 +1201,7 @@ fn batched(
     arguments: &Map<String, Value>,
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
     admit: &mut impl FnMut(&str) -> Result<Grant, NotLetIn>,
+    asks: &mut Option<Box<Allows<'_>>>,
     session: &mut Session,
 ) -> io::Result<Value> {
     let steps = match stepped(arguments) {
@@ -996,6 +1210,7 @@ fn batched(
     };
     let mut content = Vec::new();
     let mut failed = false;
+    let mut meta = Value::Null;
     // Each window a step acted on, in order, whether it is a browser's, and
     // where in it steps pressed or keyed: its page, or a view.
     let mut acted: Vec<(String, bool, Vec<Option<String>>)> = Vec::new();
@@ -1008,7 +1223,9 @@ fn batched(
             std::thread::sleep(changes::SETTLE);
             unsettled = false;
         }
-        let (answer, window) = tried(*tool, arguments, domicile, admit, session, true);
+        let (answer, window) = or_said(guarded(
+            *tool, arguments, domicile, admit, asks, session, true,
+        ));
         // Each step's text numbered, with its images after it.
         for part in answer["content"].as_array().into_iter().flatten() {
             match part["text"].as_str() {
@@ -1020,6 +1237,7 @@ fn batched(
         }
         if answer["isError"] != json!(false) {
             failed = true;
+            meta = answer["_meta"].clone();
             let (next, last) = (number + 2, steps.len());
             match next.cmp(&last) {
                 std::cmp::Ordering::Less => content.push(
@@ -1054,6 +1272,7 @@ fn batched(
     }
     // Read again only what the user still lets the agent reach.
     let reach = session.held().map(|grant| (grant.reach)());
+    let only_shared = matches!(reach, Some(AgentReach::Windows { .. }));
     acted.retain(|(window, _, _)| match &reach {
         Some(AgentReach::Desk) => true,
         Some(AgentReach::Windows { windows }) => windows.iter().any(|shared| shared.id == *window),
@@ -1062,23 +1281,29 @@ fn batched(
     if !acted.is_empty() {
         std::thread::sleep(changes::SETTLE);
     }
+    let mut sites = match &reach {
+        Some(AgentReach::Windows { .. }) => Some(&mut session.sites),
+        Some(AgentReach::Desk) | None => None,
+    };
     for (window, browser, pressed) in acted {
         // A browser window a window-limited agent pinned may have left its
         // site since the step's own check — the act set off a navigation that
         // the settle above let finish. Withhold the whole consolidated read,
         // so off-site content can't come back through the batch.
         if browser {
-            if let Some(pinned) = session.sites.get(&window).cloned().flatten() {
+            let pinned = sites.as_ref().and_then(|sites| sites.pages.get(&window));
+            if let Some(pinned) = pinned.cloned().flatten() {
                 if let Err(note) = off_the_shared_site(&window, &pinned, domicile)? {
                     content.push(json!({"type": "text", "text": format!("In {window}: {note}")}));
                     continue;
                 }
             }
         }
+        let domicile = &mut kept_on_site(sites.as_deref_mut(), domicile);
         let mut notes = String::new();
         for view in pressed {
             let place = view.as_ref().map(|view| format!("In view {view}: "));
-            if let Some(note) = browser::chooser_note(&window, view, domicile)? {
+            if let Some(note) = browser::chooser_note(&window, view, only_shared, domicile)? {
                 notes.push_str(&format!("{}{note}\n", place.unwrap_or_default()));
             }
         }
@@ -1090,7 +1315,11 @@ fn batched(
             json!({"type": "text", "text": format!("In {window}: {notes}{}", changes.trim_end())}),
         );
     }
-    Ok(json!({"content": one_text_a_line(content), "isError": failed}))
+    let mut answer = json!({"content": one_text_a_line(content), "isError": failed});
+    if !meta.is_null() {
+        answer["_meta"] = meta;
+    }
+    Ok(answer)
 }
 
 /// The view a browser act that ran with `arguments` acted in, or none for its
@@ -1177,12 +1406,21 @@ fn admitted<'g>(
                     "{name} is not in yet: the desktop could not ask the user ({}). Try again \
                      in a moment.",
                     why.trim()
-                ))
+                ));
             }
         });
     }
     let asked = grant.as_mut().expect("it was asked for above");
     asked.as_mut().map_err(|why| why.clone())
+}
+
+/// A tool's failure as the desktop let no tool run, for a client that ends
+/// its work there rather than leave that to its model: `_meta`'s
+/// `com.domicile-desktop/kept-out`.
+fn kept_out(why: String) -> Value {
+    let mut answer = said(false, why);
+    answer["_meta"] = json!({"com.domicile-desktop/kept-out": true});
+    answer
 }
 
 fn stopped(name: &str) -> String {
@@ -1230,7 +1468,7 @@ fn asked_again(
             }
         };
     }
-    session.grant = None;
+    session.end_grant();
     match admitted(admit, &name, &mut session.grant) {
         Ok(_) => said(true, format!("The user let {name} use this desktop.")),
         Err(why) => said(false, why),
@@ -1256,7 +1494,7 @@ fn let_go(session: &mut Session) -> Value {
         None => false,
     };
     if !refused {
-        session.grant = None;
+        session.end_grant();
     }
     said
 }
@@ -1281,7 +1519,7 @@ fn within(
             return Err(format!(
                 "The user shared only some windows with {name}, and choosing files takes the \
                  whole desktop. Cancel the chooser, or ask the user to choose."
-            ))
+            ));
         }
         Tool::Browser(_) | Tool::AppSnapshot | Tool::AppAct(_) => arguments.get("window"),
         _ => {
@@ -1289,7 +1527,7 @@ fn within(
                 "The user shared only some windows with {name}, and this tool reaches the \
                  whole desktop. Use list_windows, then the browser_ and app_ tools on the \
                  windows it lists."
-            ))
+            ));
         }
     };
     match window.and_then(Value::as_str) {
@@ -1297,8 +1535,9 @@ fn within(
         Some(id) => Err(format!(
             "The user did not share window {id} with {name}. list_windows lists the ones they did."
         )),
-        // The tool says what it lacks.
-        None => Ok(()),
+        // Not the one its keyboard is in: that may be one from before the user
+        // narrowed what it reaches.
+        None => Err(NAME_THE_WINDOW.to_string()),
     }
 }
 
@@ -1311,6 +1550,19 @@ fn window_origin(
     id: &str,
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
 ) -> io::Result<Option<String>> {
+    Ok(listed_window(id, domicile)?.and_then(origin))
+}
+
+fn origin(window: domicile_protocol::ListedWindow) -> Option<String> {
+    domicile_protocol::pinned_origin(&window.url?)
+}
+
+/// Window `id` as `list-windows` lists it, or `None` when it is gone or the
+/// list can't be read.
+fn listed_window(
+    id: &str,
+    domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
+) -> io::Result<Option<domicile_protocol::ListedWindow>> {
     let ran = domicile(&["list-windows".to_string(), "--json".to_string()])?;
     if !ran.success {
         return Ok(None);
@@ -1319,11 +1571,7 @@ fn window_origin(
     else {
         return Ok(None);
     };
-    Ok(windows
-        .into_iter()
-        .find(|window| window.id == id)
-        .and_then(|window| window.url)
-        .and_then(|url| domicile_protocol::pinned_origin(&url)))
+    Ok(windows.into_iter().find(|window| window.id == id))
 }
 
 /// Why a browser tool a window-limited agent names can't run, or `Ok` when
@@ -1340,7 +1588,7 @@ fn on_the_shared_site(
     tool: Tool,
     arguments: &Map<String, Value>,
     windows: &[domicile_protocol::AgentWindow],
-    sites: &mut HashMap<String, Option<String>>,
+    sites: &mut Sites,
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
 ) -> io::Result<Result<(), String>> {
     let Tool::Browser(browser) = tool else {
@@ -1360,14 +1608,21 @@ fn on_the_shared_site(
     if !windows.iter().any(|shared| shared.id == id) {
         return Ok(Ok(()));
     }
-    if !sites.contains_key(id) {
-        let origin = window_origin(id, domicile)?;
-        sites.insert(id.to_string(), origin);
+    if !sites.pages.contains_key(id) {
+        let window = listed_window(id, domicile)?;
+        if window
+            .as_ref()
+            .is_some_and(|window| window.app.is_none() && window.views.is_empty())
+        {
+            sites.tabs.insert(id.to_string());
+        }
+        sites.pages.insert(id.to_string(), window.and_then(origin));
     }
-    let Some(pinned) = sites[id].clone() else {
+    let Some(pinned) = sites.pages[id].clone() else {
         return Ok(Ok(()));
     };
-    if browser == Browser::Navigate {
+    // A view goes only within its own site: see kept_on_site.
+    if browser == Browser::Navigate && !arguments.contains_key("view") {
         let target = arguments
             .get("url")
             .and_then(Value::as_str)
@@ -1393,6 +1648,119 @@ fn off_the_shared_site(
     })
 }
 
+/// A new tab's address, before it shows anything.
+const BLANK: &str = "about:blank";
+
+/// `domicile`, telling the engine which of `sites` each page and view has to
+/// be on, so the engine refuses one that is elsewhere and stops what a call
+/// sets off before it loads another site. With no `sites`, for an agent with
+/// the whole desk, it tells none.
+///
+/// The engine can't hold a page with no origin, such as an app's `file:` one,
+/// so this refuses to navigate it, and refuses it once it shows a site. Only a
+/// blank tab goes anywhere: an app's blank page or view is still loading, and
+/// is held to what it loads.
+fn kept_on_site<'a>(
+    mut sites: Option<&'a mut Sites>,
+    domicile: &'a mut impl FnMut(&[String]) -> io::Result<Ran>,
+) -> impl FnMut(&[String]) -> io::Result<Ran> + 'a {
+    move |args| {
+        let window = args.iter().position(|arg| arg == "--window");
+        let (Some(sites), Some(at), "agent-pipe") =
+            (sites.as_deref_mut(), window, args[0].as_str())
+        else {
+            return domicile(args);
+        };
+        let (window, after) = (&args[at + 1], at + 2);
+        let (view, after) = match args[after].as_str() {
+            "--view" => (Some(&args[after + 1]), after + 2),
+            _ => (None, after),
+        };
+        let page = match view {
+            Some(_) => None,
+            None => sites.pages.get(window).cloned().flatten(),
+        };
+        let key = (window.clone(), view.cloned());
+        let site = match page.map(Site::On).or_else(|| sites.held.get(&key).cloned()) {
+            Some(site) => site,
+            None => {
+                let now = match address(window, view, domicile)? {
+                    Ok(now) => now,
+                    Err(refused) => return Ok(refused),
+                };
+                let tab = view.is_none() && sites.tabs.contains(window);
+                let loading = !tab && now == BLANK;
+                let site = match domicile_protocol::pinned_origin(&now) {
+                    Some(origin) => Site::On(origin),
+                    None if tab && now == BLANK => Site::Anywhere,
+                    None => Site::Nameless(now),
+                };
+                if !loading {
+                    sites.held.insert(key, site.clone());
+                }
+                site
+            }
+        };
+        match site {
+            Site::Anywhere => domicile(args),
+            Site::On(site) => {
+                let mut kept = args.to_vec();
+                kept.splice(after..after, ["--site".to_string(), site]);
+                domicile(&kept)
+            }
+            Site::Nameless(first) => {
+                let goes = ["Page.navigate", "Page.navigateToHistoryEntry"]
+                    .contains(&args[after].as_str());
+                if !goes {
+                    match address(window, view, domicile)? {
+                        Ok(now) if domicile_protocol::pinned_origin(&now).is_none() => {
+                            return domicile(args);
+                        }
+                        Ok(_) => {}
+                        Err(refused) => return Ok(refused),
+                    }
+                }
+                Ok(Ran {
+                    success: false,
+                    stdout: String::new(),
+                    stderr: went_off_site(window, &first),
+                })
+            }
+        }
+    }
+}
+
+/// The address the page of `window`, or its view `view`, shows now, or how the
+/// engine refused to say.
+fn address(
+    window: &str,
+    view: Option<&String>,
+    domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
+) -> io::Result<Result<String, Ran>> {
+    let mut args = ["agent-pipe", "--window", window]
+        .map(String::from)
+        .to_vec();
+    args.extend(
+        view.iter()
+            .flat_map(|view| ["--view".to_string(), view.to_string()]),
+    );
+    args.extend(["Page.getNavigationHistory", "{}"].map(String::from));
+    let ran = domicile(&args)?;
+    if !ran.success {
+        return Ok(Err(ran));
+    }
+    let history: Value = serde_json::from_str(&ran.stdout)?;
+    history["currentIndex"]
+        .as_u64()
+        .and_then(|current| history["entries"][usize::try_from(current).ok()?]["url"].as_str())
+        .map(|url| Ok(url.to_string()))
+        .ok_or_else(|| {
+            io::Error::other(format!(
+                "window {window} answered {history}, which is no history"
+            ))
+        })
+}
+
 /// Why a browser tool's result is withheld because the window it read or
 /// acted on is no longer on the origin it was pinned to — a navigation that
 /// finished between the check and the result — or `Ok` when it stayed. Reads
@@ -1401,7 +1769,7 @@ fn off_the_shared_site(
 fn still_on_the_shared_site(
     tool: Tool,
     arguments: &Map<String, Value>,
-    sites: &HashMap<String, Option<String>>,
+    sites: &Sites,
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
 ) -> io::Result<Result<(), String>> {
     let Tool::Browser(_) = tool else {
@@ -1410,7 +1778,7 @@ fn still_on_the_shared_site(
     let Some(id) = arguments.get("window").and_then(Value::as_str) else {
         return Ok(Ok(()));
     };
-    let Some(Some(pinned)) = sites.get(id) else {
+    let Some(Some(pinned)) = sites.pages.get(id) else {
         return Ok(Ok(()));
     };
     off_the_shared_site(id, pinned, domicile)
@@ -1533,6 +1901,9 @@ fn what_it_did(
         Tool::Browser(Browser::ChooseFiles) => {
             format!("Answered a file chooser in {}", window("window"))
         }
+        Tool::Browser(Browser::AnswerDialog) => {
+            format!("Answered a dialog in {}", window("window"))
+        }
         Tool::AppAct(_) => format!("Moved the focus in {}", window("window")),
         Tool::AskToUse | Tool::StopUsing | Tool::Batch => {
             unreachable!("guarded answers ask_to_use_desktop, stop_using_desktop and batch itself")
@@ -1585,7 +1956,15 @@ fn called(
         Tool::Browser(browser) => {
             let hold = held.is_some().then_some(seat);
             let answer = browser::called(
-                browser, arguments, seat, hold, domicile, read, titles, quiet,
+                browser,
+                arguments,
+                seat,
+                hold,
+                !on_the_desk,
+                domicile,
+                read,
+                titles,
+                quiet,
             )?;
             return holding(tool, arguments, seat, domicile, answer);
         }

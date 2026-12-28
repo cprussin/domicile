@@ -1,0 +1,10 @@
+{
+  "background": {
+    "service_worker": "background.js"
+  },
+  "description": "Shows one notification, for guard-extension-notification.sh.",
+  "manifest_version": 3,
+  "name": "Domicile notification guard",
+  "permissions": ["notifications"],
+  "version": "1"
+}

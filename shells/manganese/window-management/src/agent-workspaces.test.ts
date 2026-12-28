@@ -64,6 +64,7 @@ const browserListing = (id: string) => ({
   menuBarVisible: true,
   messageBox: undefined,
   opener: undefined,
+  opensBehind: false,
   parent: undefined,
   partition: "",
   pid: undefined,

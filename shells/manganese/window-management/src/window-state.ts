@@ -22,6 +22,7 @@ import {
   movedTo,
   sizeAround,
   sizeAroundPage,
+  sizedTo,
 } from "./floating/float";
 import type { MediaKey } from "./keyboard/media-key";
 import { treeLoaded } from "./load-tree";
@@ -571,9 +572,13 @@ export enum WindowActionKind {
   AppMinSize,
   AppTitled,
   AppLaunched,
+  AssistantHandsFree,
+  AssistantPressed,
+  AssistantReleased,
   BrowserDescribed,
   BrowserIconChanged,
   BrowserOpened,
+  BoundsRequested,
   BrowserWindowsListed,
   ChildFocused,
   ClipboardDismissed,
@@ -784,11 +789,11 @@ export const WindowAction = {
   }),
 
   /**
-   * The user picked an application in the launcher. The compositor runs
-   * `command`; the reducer only closes the launcher.
+   * The user picked an application in the launcher, by its desktop file ID.
+   * `useWindows` starts it; the reducer only closes the launcher.
    */
-  AppLaunched: (command: readonly string[]) => ({
-    command,
+  AppLaunched: (desktopFileId: string) => ({
+    desktopFileId,
     kind: WindowActionKind.AppLaunched as const,
   }),
 
@@ -816,6 +821,36 @@ export const WindowAction = {
     appId,
     kind: WindowActionKind.AppTitled as const,
     title,
+  }),
+
+  /** `assistant hands-free`: talk with it, or stop, for the shell to do. */
+  AssistantHandsFree: () => ({
+    kind: WindowActionKind.AssistantHandsFree as const,
+  }),
+
+  /**
+   * `assistant start`, the assistant chord's press. The shell opens it, and
+   * listens once the chord is held; see
+   * `@domicile-desktop/manganese-assistant`.
+   */
+  AssistantPressed: () => ({
+    kind: WindowActionKind.AssistantPressed as const,
+  }),
+
+  /** `assistant stop`, the assistant chord's release. */
+  AssistantReleased: () => ({
+    kind: WindowActionKind.AssistantReleased as const,
+  }),
+
+  /**
+   * Popup `id`'s page asked for its window to move and grow `by` this much
+   * (`moveTo`, `resizeTo`). A float moves and grows, on its screen. A tile
+   * stays, as Chrome keeps a tab's window.
+   */
+  BoundsRequested: (id: string, by: Rect) => ({
+    by,
+    id,
+    kind: WindowActionKind.BoundsRequested as const,
   }),
 
   /**
@@ -926,14 +961,14 @@ export const WindowAction = {
   }),
 
   /**
-   * The user picked a file in the launcher; the compositor opens it with the
-   * default application.
+   * The user picked a file in the launcher; the compositor opens it with
+   * `app`, a desktop file ID, or the default application.
    *
    * Only closes the launcher; the app's window arrives from the host. `path`
-   * is relative to the home directory or absolute (see
-   * `open-command.ts`).
+   * is relative to the home directory or absolute.
    */
-  FileOpened: (path: string) => ({
+  FileOpened: (path: string, app?: string) => ({
+    app,
     kind: WindowActionKind.FileOpened as const,
     path,
   }),
@@ -1147,12 +1182,12 @@ export const WindowAction = {
    * the launcher.
    */
   /**
-   * A control on the strip that holds tab `id` ran `domicile <args>`, such as
-   * `open <url>`. Focuses the strip's open tab, so a window the command opens
+   * A control on the strip that holds tab `id` ran `command`, one the desk's
+   * config names. Focuses the strip's open tab, so a window the command opens
    * joins the strip beside it. `useWindows` runs it.
    */
-  NewTabRun: (id: string, args: readonly string[]) => ({
-    args,
+  NewTabRun: (id: string, command: string) => ({
+    command,
     id,
     kind: WindowActionKind.NewTabRun as const,
   }),
@@ -1845,6 +1880,7 @@ const reduceAction = (
         state,
         action.agent,
         (on) => openApp(state, action.appId, action.title, action.opener, on),
+        false,
         true,
       );
     }
@@ -2179,6 +2215,12 @@ const reduceAction = (
       // The compositor locks it and the host says so.
       return state;
     }
+    case WindowActionKind.AssistantHandsFree:
+    case WindowActionKind.AssistantPressed:
+    case WindowActionKind.AssistantReleased: {
+      // The shell opens it and listens; no window changes.
+      return state;
+    }
     case WindowActionKind.DictationStarted:
     case WindowActionKind.DictationStopped: {
       // The shell hears and types; no window changes.
@@ -2304,6 +2346,28 @@ const reduceAction = (
       return ON_A_WINDOW.has(action.action.kind)
         ? actedOn(state, action.id, action.action)
         : state;
+    }
+    case WindowActionKind.BoundsRequested: {
+      const workspace = workspaceHolding(state, action.id);
+      const float =
+        workspace === undefined ? undefined : floatOn(workspace, action.id);
+      // A float of several windows is no popup's own.
+      if (
+        workspace === undefined ||
+        float === undefined ||
+        windowsIn(float.root).length > 1
+      ) {
+        return state;
+      } else {
+        const box = grownWithin(
+          float,
+          action.by,
+          screenFor(state, workspace.name),
+        );
+        return onWorkspace(state, workspace.name, (found) =>
+          floatSized(found, action.id, box),
+        );
+      }
     }
     case WindowActionKind.WindowResized: {
       const workspace = workspaceHolding(state, action.id);
@@ -2519,12 +2583,13 @@ const actedOn = (
 // isn't on (`unseenWorkspace`), which stays its own: an agent that forgets to
 // choose one still keeps out of the user's way. One the user opened, an
 // agent's that asked to stay with the user, or one with no workspace left,
-// opens where the user is (`focusKept`). `open` opens it on the workspace it
-// names.
+// opens where the user is, `behind` their window if it was asked for there
+// (`focusKept`). `open` opens it on the workspace it names.
 const openedFor = (
   before: WindowState,
   agent: string | undefined,
   open: (on: string) => WindowState,
+  behind = false,
   apart = false,
 ): WindowState => {
   const here = currentHere(before);
@@ -2535,7 +2600,8 @@ const openedFor = (
       ? undefined
       : (chosen ?? unseenWorkspace(before));
   if (agent === undefined || own === undefined || own === here) {
-    return focusKept(before, open(here), agent !== undefined, apart);
+    const held = agent !== undefined;
+    return focusKept(before, open(here), held || behind, held && apart);
   }
   const opened = open(own);
   return chosen !== undefined || opened === before
@@ -2560,20 +2626,21 @@ const unseenWorkspace = (state: WindowState): string | undefined => {
   );
 };
 
-// A window an agent holds opens without taking the user's focus: the window
-// focused `before` keeps it, so the shell never hands the user's keyboard to
-// the agent's window. A tiled one opens `apart`, in a group of its own beside
-// the user's, so it shows rather than waiting behind their tab. On an empty
+// A window an agent holds, or one asked for behind the user's, opens without
+// taking the user's focus (`kept`): the window focused `before` keeps it, so
+// the shell never hands the user's keyboard to the agent's window. An agent's
+// tiled one opens `apart`, in a group of its own beside the user's, so it shows
+// rather than waiting behind their tab. On an empty
 // workspace the user's keyboard has nowhere else to be, so the new window
 // keeps the focus it opened with.
 const focusKept = (
   before: WindowState,
   opened: WindowState,
-  held: boolean,
+  kept: boolean,
   apart = false,
 ): WindowState => {
   const focused = activeIdOf(before);
-  return held &&
+  return kept &&
     opened !== before &&
     focused !== undefined &&
     currentHere(opened) === currentHere(before)
@@ -2665,10 +2732,15 @@ const listBrowsers = (
               opening,
               entry.agent,
               (on) => openWindow(opening, window, on),
+              entry.opensBehind,
               true,
             )
-          : openedFor(opening, entry.agent, (on) =>
-              openPopupWindow(opening, window, entry.width, entry.height, on),
+          : openedFor(
+              opening,
+              entry.agent,
+              (on) =>
+                openPopupWindow(opening, window, entry.width, entry.height, on),
+              entry.opensBehind,
             );
       },
       appsHidOrShowed(
@@ -2944,6 +3016,22 @@ const openHidden = (state: WindowState, window: ShellWindow): WindowState => ({
   background: [...state.background, window.id],
   windows: [...state.windows, window],
 });
+
+// The box of `float` moved and grown `by` this much, no larger than `screen` and
+// all on it.
+const grownWithin = (float: Float, by: Rect, screen: Rect): Rect => {
+  const { height, width } = sizedTo(
+    float,
+    Math.min(float.width + by.width, screen.width),
+    Math.min(float.height + by.height, screen.height),
+  );
+  return {
+    height,
+    width,
+    x: Math.max(0, Math.min(float.x + by.x, screen.width - width)),
+    y: Math.max(0, Math.min(float.y + by.y, screen.height - height)),
+  };
+};
 
 // The engine's id behind background window `id`, which is always a browser's.
 const engineIdOf = (id: string): string => {

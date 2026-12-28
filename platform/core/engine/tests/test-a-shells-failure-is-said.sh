@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks the page says why a shell's `Shell` failed: one that throws, and an
-# async one that rejects, before and after it drew.
+# async one that rejects, before and after it drew. What was thrown names where.
 #
 # Runs `kRunShell` out of domicile_shell.cc on a document of its own, so it
 # needs no engine.
@@ -22,6 +22,11 @@ import { runShell } from "./run-shell.mjs";
 
 const work = process.argv[2];
 let failed = 0;
+// `said` without its stack, whose first frame must be in `module`.
+const headline = (said, module) => {
+  const [first, frame] = said.split("\n");
+  return frame?.includes(`${module}:1:`) ? `${first} (with where)` : said;
+};
 const check = async (name, shell, { screen, log }) => {
   const drawn = [];
   const logged = [];
@@ -41,7 +46,15 @@ const check = async (name, shell, { screen, log }) => {
     runShell(module, {}, { desktop: () => ({}) }, ran);
   });
   await Bun.sleep(0);
-  const ok = Bun.deepEquals(drawn, screen) && Bun.deepEquals(logged, log);
+  const ok =
+    Bun.deepEquals(
+      drawn.map((said) => headline(said, module)),
+      screen,
+    ) &&
+    Bun.deepEquals(
+      logged.map((said) => headline(said, module)),
+      log,
+    );
   console.log(`  ${ok ? "ok   " : "FAIL "} ${name}`);
   if (!ok) {
     console.log(`    drew ${JSON.stringify(drawn)}, logged ${JSON.stringify(logged)}`);
@@ -49,8 +62,8 @@ const check = async (name, shell, { screen, log }) => {
   }
 };
 
-const threw = "domicile: the shell's Shell threw: Error: no";
-const rejected = "domicile: the shell's Shell rejected: Error: no";
+const threw = "domicile: the shell's Shell threw: Error: no (with where)";
+const rejected = "domicile: the shell's Shell rejected: Error: no (with where)";
 await check("a Shell that throws", `() => { throw new Error("no"); }`, {
   log: [threw],
   screen: [threw],
@@ -64,6 +77,11 @@ await check(
   `async (body) => { body.append({ textContent: "a desktop" }); throw new Error("no"); }`,
   { log: [rejected], screen: ["a desktop"] },
 );
+const string = "domicile: the shell's Shell threw: no";
+await check("a Shell that throws a string", `() => { throw "no"; }`, {
+  log: [string],
+  screen: [string],
+});
 await check("an async Shell that works", "async () => {}", { log: [], screen: [] });
 process.exit(failed);
 JAVASCRIPT

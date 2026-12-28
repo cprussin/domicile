@@ -15,6 +15,7 @@ import {
 import { useNotificationsDrawer } from "@domicile-desktop/manganese-notifications/notifications-context";
 import { grabCursorStyles } from "@domicile-desktop/manganese-window-management/grab-cursor-styles";
 import {
+  assistant,
   DEFAULT_KEYBINDINGS,
   dictation,
 } from "@domicile-desktop/manganese-window-management/keyboard/commands";
@@ -559,19 +560,30 @@ const warpedTo = (): readonly [x: number, y: number] => {
   }
 };
 
-/** Sets the page's held modifiers. Meta held hands the shell the pointer. */
-const pageHolds = (held: { meta?: boolean; shift?: boolean }): void => {
-  const meta = held.meta ?? false;
-  (meta ? fireEvent.keyDown : fireEvent.keyUp)(document, {
-    code: "MetaLeft",
-    key: "Meta",
-    metaKey: meta,
-    shiftKey: held.shift ?? false,
+/** Sets the held modifiers. Meta held hands the shell the pointer. */
+const userHolds = (held: { meta?: boolean; shift?: boolean }): void => {
+  act(() => {
+    domicile.fake.set({
+      keyboard: {
+        modifiers: {
+          alt: false,
+          ctrl: false,
+          meta: held.meta ?? false,
+          shift: held.shift ?? false,
+        },
+      },
+    });
   });
 };
 
 /** Lets the calls just answered reach the shell. */
 const settled = () => new Promise((done) => setTimeout(done, 0));
+
+/** What each call of `method` the shell made was given. */
+const asked = (method: string): unknown[][] =>
+  domicile.calls
+    .filter(([name]) => name === method)
+    .map(([, ...given]) => given);
 
 /** The visible windows, by app ID or window label. */
 const windowsOnScreen = (container: HTMLElement): string[] =>
@@ -1328,11 +1340,12 @@ describe("Shell", () => {
     });
 
     it("reads the date and the time down to the second", async () => {
-      await renderShell();
+      const { container } = await renderShell();
 
-      expect(
-        screen.getByText(/^\w+ \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/),
-      ).toBeInTheDocument();
+      const clock = container.querySelector("header time");
+      expect(clock?.textContent).toMatch(/^\w+ \d{4}-\d{2}-\d{2} \d{2}:\d{2}:/);
+      // The two digits of the seconds.
+      expect(clock?.querySelectorAll("[data-shown=true]")).toHaveLength(2);
     });
 
     it("shows the workspace on screen and the ones with windows on them", async () => {
@@ -2936,22 +2949,16 @@ describe("Shell", () => {
       ).toBeVisible();
     });
 
-    it("runs the domicile command the config's new-tab button names", async () => {
+    it("runs the command the config's new-tab button names", async () => {
       const user = userEvent.setup();
       await renderingShell([LEFT], undefined, MANGANESE_KEYS, undefined, true, {
-        afterTabs: [
-          <NewTabButton key="new" run={["open", "file:///start.html"]} />,
-        ],
+        afterTabs: [<NewTabButton key="new" run="start" />],
       });
       clientAppears("term");
 
       await user.click(screen.getByRole("button", { name: "New tab" }));
 
-      expect(
-        domicile.calls.flatMap(([kind, argv]) =>
-          kind === "processes.launch" ? [argv] : [],
-        ),
-      ).toEqual([["domicile", "open", "file:///start.html"]]);
+      expect(asked("apps.runCommand")).toEqual([["start"]]);
       expect(
         screen.queryByRole("combobox", {
           name: "Open an app, a file, a URL, or search",
@@ -3766,6 +3773,73 @@ describe("Shell", () => {
       );
     });
 
+    it("opens the assistant on Meta+I, which asks its service on D-Bus", async () => {
+      const service = "com.domicile_desktop.Assistant";
+      const toService = () =>
+        domicile.calls.flatMap((call) =>
+          call[0] === "dbus.call" && call[1].destination === service
+            ? [call[1]]
+            : [],
+        );
+      const state = JSON.stringify({
+        account: { email: null, kind: "signed-in" },
+        ask: null,
+        call: null,
+        entries: [],
+        failure: null,
+        keys: [],
+        phase: "idle",
+      });
+      await renderingShell([LEFT], undefined, {
+        ...MANGANESE_KEYS,
+        keybindings: { "Meta+i": assistant() },
+      });
+      domicile.fake.answer("dbus.match", fakeListening<never>().answer);
+      domicile.fake.answer("dbus.call", ({ destination, member }) =>
+        destination === service && member === "State"
+          ? Ok({ body: [state], signature: "s" })
+          : new Promise<never>(() => undefined),
+      );
+      act(() => {
+        domicile.fake.set({
+          shell: { options: { assistant: { model: "claude" } } },
+        });
+      });
+      // Nothing starts the service before it is opened.
+      expect(toService()).toEqual([]);
+
+      await act(async () => {
+        press("i");
+        domicile.fake.emit("keyboard.shortcutrelease", {
+          altKey: false,
+          chord: "Meta+i",
+          ctrlKey: false,
+          keycode: 0,
+          metaKey: true,
+          shiftKey: false,
+        });
+        await settled();
+      });
+      expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
+      await userEvent.keyboard("Move it{Enter}");
+
+      const asked = toService().at(-1);
+      expect(asked?.member).toBe("Ask");
+      expect(JSON.parse(String(asked?.body?.[0]))).toEqual({
+        model: "claude",
+        pass: expect.any(String),
+        programs: true,
+        text: "Move it",
+        withheld: [],
+      });
+
+      await act(async () => {
+        domicile.fake.set({ session: { locked: true } });
+        await settled();
+      });
+      expect(screen.queryByRole("region", { name: "Assistant" })).toBeNull();
+    });
+
     it("listens only while Meta+M is held, and never when locked", async () => {
       const settled = () => new Promise((done) => setTimeout(done, 0));
       const did: string[] = [];
@@ -4394,25 +4468,20 @@ describe("Shell", () => {
       press("Tab", true);
 
       // The floating chord held the modifier; release it first.
-      pageHolds({});
+      userHolds({});
       expect(grabSheets(container)).toHaveLength(0);
 
-      pageHolds({ meta: true });
+      userHolds({ meta: true });
       expect(grabSheets(container)).toHaveLength(1);
     });
 
     it("takes the sheet down when Meta comes up", async () => {
-      // Chromium on Wayland reports Meta's release with `metaKey` still set,
-      // so the flag alone would leave the modifier stuck.
       const { container } = await renderShell();
       clientAppears("term");
       press("Tab", true);
+      userHolds({ meta: true });
 
-      fireEvent.keyUp(document, {
-        code: "MetaLeft",
-        key: "Meta",
-        metaKey: true,
-      });
+      userHolds({});
 
       expect(grabSheets(container)).toHaveLength(0);
     });
@@ -4437,7 +4506,7 @@ describe("Shell", () => {
       const { container } = await renderShell();
       clientAppears("term");
       press("Tab", true);
-      pageHolds({ meta: true, shift: true });
+      userHolds({ meta: true, shift: true });
       const [sheet] = grabSheets(container);
 
       fireEvent.pointerDown(sheet as HTMLElement, {
@@ -4453,7 +4522,7 @@ describe("Shell", () => {
       const { container } = await renderShell();
       clientAppears("term");
       press("Tab", true);
-      pageHolds({});
+      userHolds({});
       const was = Number.parseFloat(floatShadow(container).style.inlineSize);
 
       fireEvent.pointerDown(rightBorder(container), {
@@ -4477,7 +4546,7 @@ describe("Shell", () => {
       const { container } = await renderShell();
       clientAppears("term");
       press("Tab", true);
-      pageHolds({});
+      userHolds({});
 
       fireEvent.pointerDown(rightBorder(container), {
         clientX: 100,
@@ -4511,7 +4580,7 @@ describe("Shell", () => {
         const { container } = await renderShell();
         clientAppears("term");
         press("Tab", true);
-        pageHolds({});
+        userHolds({});
 
         fireEvent.pointerDown(rightBorder(container), {
           clientX: 100,
@@ -4552,7 +4621,7 @@ describe("Shell", () => {
       const { container } = await renderShell();
       clientAppears("term");
       press("Tab", true);
-      pageHolds({});
+      userHolds({});
       // A window plays its motion out before it settles.
       motionsPlayOut(container);
 
@@ -5109,7 +5178,7 @@ describe("Shell", () => {
         clientAppears("one");
         clientAppears("two");
         press("Tab", true);
-        pageHolds({ meta: true });
+        userHolds({ meta: true });
         return container;
       };
 
@@ -5709,23 +5778,20 @@ describe("the launcher", () => {
     unmount();
   });
 
-  it("opens a file nothing claims with xdg-open and puts the panel away", async () => {
-    // The compositor starts it in the home, which the path is relative to.
-    // See window management's `open-command.ts`.
+  it("opens a file with what opens it and puts the panel away", async () => {
     await renderShell();
     answerOpening(domicile.fake);
     press("space");
     await homeHolds("Notes/today.org");
 
     await userEvent.setup().click(screen.getByRole("option"));
-    // First asks `domicile open --which`, then opens it once the panel has
+    // First asks whether anything opens it, then opens it once the panel has
     // gone.
     await launched();
     await act(settled);
 
-    expect(domicile.calls).toContainEqual([
-      "processes.launch",
-      ["xdg-open", "./Notes/today.org"],
+    expect(asked("apps.openFile")).toEqual([
+      ["Notes/today.org", { app: undefined }],
     ]);
     expect(launcherBox()).toBeNull();
   });
@@ -5736,6 +5802,7 @@ describe("the launcher", () => {
     domicile.fake.answer("apps.openers", () =>
       Ok({
         contentType: "text/plain",
+        known: true,
         openers: [{ app: EDITOR, command: ["editor", "/home/me/todo.txt"] }],
       }),
     );
@@ -5754,9 +5821,8 @@ describe("the launcher", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Open" }));
 
-    expect(domicile.calls).toContainEqual([
-      "processes.launch",
-      ["editor", "/home/me/todo.txt"],
+    expect(asked("apps.openFile")).toEqual([
+      ["todo.txt", { app: "editor.desktop" }],
     ]);
     expect(screen.queryByRole("dialog", { name: /todo\.txt/u })).toBeNull();
   });

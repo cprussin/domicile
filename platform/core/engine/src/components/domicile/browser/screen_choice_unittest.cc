@@ -70,12 +70,13 @@ class FakePicker : public PortalPicker,
 
 class ScreenChoiceTest : public testing::Test {
  protected:
-  // A choice for a page asking for `audio`, whose desktop says the pick is
+  // A choice for a page that may hear `sound`, whose desktop says the pick is
   // `pick`. Returned by value to live on the stack: `portal_.observer` outlives
   // it, which a raw_ptr allows only of memory PartitionAlloc does not own.
-  ScreenChoice Choose(std::optional<PortalPick> pick, bool audio = false) {
+  ScreenChoice Choose(std::optional<PortalPick> pick,
+                      ScreenSound sound = ScreenSound::kNone) {
     return ScreenChoice(
-        std::make_unique<FakePicker>(portal_, 7), audio,
+        std::make_unique<FakePicker>(portal_, 7), sound,
         base::BindOnce(
             [](uint32_t* asked, std::optional<PortalPick> pick, uint32_t node,
                ToldWhatThePortalPicked told) {
@@ -123,7 +124,7 @@ TEST_F(ScreenChoiceTest, APickAnswersWithTheSourceItsTokenIsKeptUnder) {
 TEST_F(ScreenChoiceTest, AWindowIsAnsweredAsAWindowWithItsSound) {
   ScreenChoice choice = Choose(
       PortalPick{.source_type = 2, .sound = "domicile-sound-window-app-3"},
-      /*audio=*/true);
+      ScreenSound::kAny);
   portal_.observer->OnSelection();
 
   const auto [devices, result] = answer_.Take();

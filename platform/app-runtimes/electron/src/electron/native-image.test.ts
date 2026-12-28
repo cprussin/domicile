@@ -192,6 +192,11 @@ describe("nativeImage", () => {
     expect(
       nativeImage.createFromBuffer(Buffer.alloc(16 * 16 * 4), size).getSize(),
     ).toEqual(size);
+    expect(
+      nativeImage
+        .createFromBuffer(Buffer.alloc(16 * 16 * 4 + 1), size)
+        .getSize(),
+    ).toEqual(size);
     expect(nativeImage.createFromBuffer(Buffer.alloc(10), size).isEmpty()).toBe(
       true,
     );
@@ -200,12 +205,14 @@ describe("nativeImage", () => {
     );
   });
 
-  it("reads a data URL with parameters or in capitals", () => {
+  it("reads a data URL with parameters, in capitals or percent-encoded", () => {
     const png = RED_BLUE_PNG.toString("base64");
     for (const url of [
       `data:image/png;charset=utf-8;base64,${png}`,
       `data:IMAGE/PNG;base64,${png}`,
       `data:image/png;base64,${png}\n`,
+      `data:image/png;base64,${encodeURIComponent(png)}`,
+      `data:image/png,${RED_BLUE_PNG.toString("hex").replaceAll(/../g, "%$&")}`,
     ]) {
       expect(
         Buffer.compare(

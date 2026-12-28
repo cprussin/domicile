@@ -6,8 +6,9 @@ import { css } from "../../styled-system/css";
 import { ContextMenu, chooseByMnemonic } from "../ContextMenu/ContextMenu";
 import { popupStyles, positionerStyles } from "../ContextMenu/menu-popup";
 import type { ExtendProps } from "../extend-props";
-import { usePopupBoundary } from "../PopupBoundary/PopupBoundary";
+import { WithinBoundary } from "../PopupBoundary/PopupBoundary";
 import { useClosedWithScene } from "../PopupScene/PopupScene";
+import { STYLED_ROOT } from "../styled-root";
 import "../stylesheet";
 
 type Props = ExtendProps<
@@ -58,7 +59,6 @@ const Menu = ({
   mnemonic,
   ...rootProps
 }: MenuProps) => {
-  const { boundary } = usePopupBoundary(false);
   const ownActions = useRef<BaseMenu.Root.Actions | null>(null);
   const actions = rootProps.actionsRef ?? ownActions;
   const heard = useClosedWithScene(actions, rootProps);
@@ -80,21 +80,25 @@ const Menu = ({
           </>
         )}
       </BaseMenu.Trigger>
-      <BaseMenu.Portal>
-        <BaseMenu.Positioner
-          align="start"
-          className={positionerStyles}
-          collisionBoundary={boundary}
-          sideOffset={2}
-        >
-          <BaseMenu.Popup
-            aria-label={label}
-            className={popupStyles}
-            onKeyDown={chooseByMnemonic}
-          >
-            {children}
-          </BaseMenu.Popup>
-        </BaseMenu.Positioner>
+      <BaseMenu.Portal {...STYLED_ROOT}>
+        <WithinBoundary>
+          {(boundary) => (
+            <BaseMenu.Positioner
+              align="start"
+              className={positionerStyles}
+              collisionBoundary={boundary}
+              sideOffset={2}
+            >
+              <BaseMenu.Popup
+                aria-label={label}
+                className={popupStyles}
+                onKeyDown={chooseByMnemonic}
+              >
+                {children}
+              </BaseMenu.Popup>
+            </BaseMenu.Positioner>
+          )}
+        </WithinBoundary>
       </BaseMenu.Portal>
     </BaseMenu.Root>
   );

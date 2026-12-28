@@ -5,6 +5,7 @@ import { DownloadState } from "./downloads";
 
 const running = {
   id: "8b0c7a1e-0000-4000-8000-000000000001",
+  offTheRecord: false,
   page: "https://mail.google.com/mail/u/0/",
   path: "/home/me/Downloads/invoice.pdf",
   receivedBytes: 10,
@@ -42,6 +43,19 @@ describe("downloads", () => {
     fake.set({ downloads: [{ ...running, window: "" }] });
 
     expect(desktop(fake.host).downloads.list?.[0]?.window).toBeUndefined();
+  });
+
+  it("reads whether a download is private", () => {
+    const fake = new FakeDomicileHost();
+    fake.set({
+      downloads: [running, { ...running, id: "b", offTheRecord: true }],
+    });
+
+    expect(
+      desktop(fake.host).downloads.list?.map(
+        (download) => download.offTheRecord,
+      ),
+    ).toStrictEqual([false, true]);
   });
 
   it("throws on a download it cannot draw", () => {

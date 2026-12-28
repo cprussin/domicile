@@ -106,14 +106,20 @@ const COMPILED_STYLES = new Set([
  *
  * An import that starts with `/` is from `root`, as Vite has it, or a path a
  * plugin makes up, which names no file. Any other import is of the file `find`
- * answers, or else of a package.
+ * answers, or else of a package. A file in an installed package is a leaf: what
+ * it imports is that package's own. A file a build wrote leads only to others a
+ * build wrote: a package may have written it, and what is reached here is
+ * opened to the build.
  *
  * Throws on a relative import that names no file. The bundler would reject it
  * too, but later and less clearly.
+ *
+ * @param isOutput - Whether a build may have written a file.
  */
 export const importGraph = (
   entry: string,
   read: ReadFile,
+  isOutput: (file: string) => boolean,
   root: string = path.dirname(path.resolve(entry)),
   find: FindFile = () => undefined,
 ): Graph => {
@@ -128,9 +134,10 @@ export const importGraph = (
     }
     files.set(file, text);
     const directory = path.dirname(file);
-    const imports = importsOf(file, text);
+    const imports = isInstalled(root, file) ? [] : importsOf(file, text);
+    const written = isOutput(file);
     for (const specifier of imports.filter(
-      (one) => !(isRelative(one) || one.startsWith("/")),
+      (one) => !(written || isRelative(one) || one.startsWith("/")),
     )) {
       const found = find(specifier, directory);
       if (found === undefined) {
@@ -152,8 +159,10 @@ export const importGraph = (
               fileAt(specifier, read);
             return file === undefined ? [] : [file];
           }),
-        ...mentioned(file, text).filter((one) => read(one) !== undefined),
-      ].filter((found) => !files.has(found)),
+        ...(isInstalled(root, file)
+          ? []
+          : mentioned(file, text).filter((one) => read(one) !== undefined)),
+      ].filter((found) => !files.has(found) && (!written || isOutput(found))),
     );
   }
   return { files, packages };
@@ -222,6 +231,10 @@ export const packageOf = (specifier: string): string => {
     ? parts.slice(0, 2).join("/")
     : (parts[0] ?? specifier);
 };
+
+/** Whether `file` is in a package installed in or above `root`. */
+const isInstalled = (root: string, file: string): boolean =>
+  path.relative(root, file).split(path.sep).includes("node_modules");
 
 const isRelative = (specifier: string): boolean =>
   specifier.startsWith("./") || specifier.startsWith("../");

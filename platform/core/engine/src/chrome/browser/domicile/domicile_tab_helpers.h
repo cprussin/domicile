@@ -57,6 +57,17 @@ void AttachAppTabHelpers(content::WebContents& guest);
 // chrome.tabs, scripting, webNavigation and debugger never find it.
 void AttachElectronTabHelpers(content::WebContents& guest);
 
+// AttachTabHelpers in two parts, for a page that loads before it has a window
+// and may never get one: the first as it is made, the second as it is shown,
+// which makes it a tab.
+void AttachHeldPageHelpers(content::WebContents& guest);
+void AttachShownPageHelpers(content::WebContents& guest);
+
+// AttachTabHelpers for an extension's side panel, which is no tab, as in
+// Chrome: tabs.query() from it finds the page the user is on. Like an action
+// popup it gets only its view type.
+void AttachSidePanelHelpers(content::WebContents& guest);
+
 // Whether `frame`, which may be null, is in an Electron app's page. Its
 // requests skip extensions' webRequest and declarativeNetRequest. Content
 // scripts need no check: the page is in its app's partition, and Chrome sends

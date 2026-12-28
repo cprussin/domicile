@@ -9,6 +9,7 @@
     "rootDir": "src",
     "types": ["bun"]
   },
-  "exclude": ["src/**/*.test.ts"],
-  "extends": "./tsconfig.json"
+  "exclude": ["src/**/*.test.ts", "src/**/*.fixture.ts"],
+  "extends": "./tsconfig.json",
+  "include": ["src"]
 }

@@ -1,0 +1,126 @@
+{
+  "description": "The desk's built-in assistant: signs in to ChatGPT, and works the desk through `domicile mcp` for what the user asks",
+  "devDependencies": {
+    "@domicile-desktop/sdk-react": "workspace:*"
+  },
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "license": "MIT",
+  "name": "@domicile-desktop/assistant",
+  "policy": {
+    "endpoints": {
+      "http://{}": {
+        "files": {
+          "src/http.rs": 1
+        },
+        "kind": "not-fetched",
+        "why": "A test's own server on this computer, at a port the system picks: it stops half way through an answer. The program never asks for it."
+      },
+      "http://127.0.0.1:{}/auth/callback": {
+        "files": {
+          "src/signin.rs": 1
+        },
+        "kind": "not-fetched",
+        "why": "Where the browser brings the ChatGPT sign-in's answer: this program's own loopback port. Domicile listens there and never fetches it."
+      },
+      "https://api.anthropic.com/v1/messages": {
+        "kind": "fetched",
+        "why": "Anthropic's Messages API: what the user asks the assistant, and the windows it reads for them, once they add their own API key."
+      },
+      "https://api.openai.com/v1": {
+        "kind": "not-fetched",
+        "why": "Names what a ChatGPT sign-in's token is for (OAuth's `resource`). Sent as a parameter, never fetched."
+      },
+      "https://api.openai.com/v1/responses": {
+        "kind": "fetched",
+        "why": "OpenAI's Responses API: what the user asks the assistant, and the windows it reads for them, once they sign in."
+      },
+      "https://auth.openai.com/api/accounts/authorize": {
+        "kind": "not-fetched",
+        "why": "The ChatGPT sign-in page, opened in the user's browser when they press Sign in."
+      },
+      "https://auth.openai.com/api/accounts/oauth/revoke": {
+        "kind": "fetched",
+        "why": "Ends the ChatGPT sign-in when the user signs out."
+      },
+      "https://auth.openai.com/api/accounts/oauth/token": {
+        "kind": "fetched",
+        "why": "Trades the ChatGPT sign-in's code, and later its refresh token, for an access token."
+      },
+      "https://generativelanguage.googleapis.com/v1beta/models": {
+        "kind": "fetched",
+        "why": "Google's Gemini API: the same, with the user's Gemini key."
+      },
+      "https://openrouter.ai/api/v1/responses": {
+        "kind": "fetched",
+        "why": "OpenRouter's Responses API: the same, with the user's OpenRouter key."
+      },
+      "ws://{}": {
+        "files": {
+          "src/live.rs": 1
+        },
+        "kind": "not-fetched",
+        "why": "A test's own server on this computer, at a port the system picks: it takes a call and never starts it. The program never asks for it."
+      },
+      "wss://api.openai.com/v1/live/sessions": {
+        "kind": "fetched",
+        "why": "OpenAI's Live API: the user's voice and the assistant's answers during a call, once they turn on live voice and add an OpenAI key."
+      }
+    },
+    "env": {
+      "PATH": {
+        "files": {
+          "src/hidden_desk.rs": 1
+        },
+        "why": "All of the environment that a new desktop gets while it is tried on a hidden desk: where `domicile` finds its own programs."
+      }
+    },
+    "layer": "platform",
+    "layerExceptions": {
+      "@domicile-desktop/sdk-react": "`guide/index.tsx` is the example desktop the assistant learns from, which the crate holds as text. Nothing here runs it."
+    },
+    "native": {
+      "libc::kill": {
+        "files": {
+          "src/tryout.rs": 1
+        },
+        "why": "Asks the desktop it started, for a try, to stop: its own child, not yet waited for."
+      }
+    },
+    "network": {
+      "files": {
+        "guide/index.tsx": 1,
+        "src/http.rs": 2,
+        "src/live.rs": 31,
+        "src/signin.rs": 6,
+        "src/tryout.rs": 5
+      },
+      "why": "The assistant: asks the models of the provider the user picked over HTTPS, talks to OpenAI's Live API over a WebSocket during a call, and listens on a loopback port while the user signs in for the browser to bring back the answer. While a desktop it wrote is tried, a loopback proxy serves it sample pages and reaches nothing. `guide/index.tsx` is the example it learns from, which shows websites' windows."
+    },
+    "programs": {
+      "{}": {
+        "files": {
+          "src/desk.rs": 1,
+          "src/hidden_desk.rs": 2
+        },
+        "why": "Takes the user's session out of the environment of the `domicile` that a new desktop is tried with. The file starts nothing: the gate counts setting a program's environment."
+      },
+      "domicile": {
+        "files": {
+          "src/desk.rs": 1,
+          "src/main.rs": 1
+        },
+        "why": "Runs `domicile mcp --ask-first`, the same server other agents use, to work the desk within what the user allows. Runs a desktop the assistant wrote on a hidden desk, and `domicile try-shell` to show it."
+      },
+      "domicile-voice": {
+        "files": {
+          "src/phone.rs": 1
+        },
+        "why": "Plays a live call's sound and records the user's voice for it."
+      }
+    }
+  },
+  "private": true,
+  "version": "0.0.0"
+}

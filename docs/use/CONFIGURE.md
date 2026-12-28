@@ -23,6 +23,7 @@ your config file, which the first change creates.
 | Privacy | [What sites can learn about you](BROWSER.md#privacy), and [what they may do and store](BROWSER.md#history-and-site-data) |
 | Extensions | [Browser extensions](BROWSER.md#extensions) |
 | Agents | [Agents](AGENTS.md) that can use the desktop |
+| What shells can do | [What a shell you installed may use](#what-shells-can-do) |
 | Advanced | The config file, in a text editor, and [logs to send with a bug report](TROUBLESHOOTING.md#still-stuck) |
 
 ### Chromium flags
@@ -34,6 +35,15 @@ for one, choose an option, then press **Restart browser**. Your apps stay open.
   say why.
 - If a flag stops the browser from starting, the desktop starts without your
   flags, and Settings says so. Reset the one at fault there.
+
+### What shells can do
+
+Domicile asks before a shell you installed first runs, with a switch for each
+private thing it wants. A shell that needs only some websites, such as your
+mail's, has a switch for each of them. To change your mind, open Settings › Privacy › What
+shells can do. A switch works right away, and the shell keeps running.
+
+Domicile's own shells don't ask.
 
 ## The config file
 
@@ -57,6 +67,22 @@ windows stay open.
   until the desktop restarts or the file changes that setting. Settings marks
   each one, with **Reset**.
 
+### Shells from npm
+
+A shell stays at the version you first ran.
+
+- One you ran by its version, such as `domicile my-shell@2.4.0` from the
+  website, updates when you run a newer one the same way.
+- `domicile update-shell` lists the ones with an update.
+- `domicile update-shell my-shell` shows what the update changes, then asks
+  before it switches.
+- Domicile says which project published a shell, if its author signed it. That's
+  where the shell came from, not a promise that it does no harm.
+- If an update comes from someone else than before, ask the author before you
+  switch. Someone may have taken over their account.
+- `"min_release_age": 7` in the config file waits until a version has been out
+  for 7 days.
+
 ### A config module
 
 Keys, the top bar and floating rules are set in code. Rename the file to
@@ -71,8 +97,7 @@ export const Shell = runManganese({
 });
 ```
 
-- Log out and in once after you rename it. The desktop then reloads it when you
-  save.
+- The desktop loads it when you rename it, and again whenever you save.
 - Keep one config. With two, the desktop starts on the last settings that
   worked, and a notification names the files.
 - Each export other than `Shell` is a section of the JSON.

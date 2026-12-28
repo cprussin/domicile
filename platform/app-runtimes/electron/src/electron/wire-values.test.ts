@@ -67,6 +67,30 @@ describe(fromWire, () => {
     expect(Buffer.isBuffer((got as { deep: unknown[] }).deep[0])).toBe(true);
   });
 
+  it("gives bytes named `__proto__` back as a member of that name", () => {
+    const got = fromWire(JSON.parse('{"__proto__":{"$domicileBytes":"AQL/"}}'));
+
+    expect(Object.values(got as object)).toEqual([Buffer.from([1, 2, 255])]);
+  });
+
+  it("gives a Map's and a Set's bytes back as Buffers, in order", () => {
+    const bytes = Buffer.from([1]);
+    const map = new Map<unknown, unknown>([
+      ["a", new Uint8Array([1])],
+      [new Uint8Array([1]), "b"],
+    ]);
+    const set = new Set<unknown>(["a", new Uint8Array([1]), "b"]);
+    const [gotMap, gotSet, odd] = fromWire(
+      toWire([map, set, { $domicileValue: ["odd", new Uint8Array([1])] }]),
+    ) as [Map<unknown, unknown>, Set<unknown>, unknown];
+    expect([...gotMap]).toStrictEqual([
+      ["a", bytes],
+      [bytes, "b"],
+    ]);
+    expect([...gotSet]).toStrictEqual(["a", bytes, "b"]);
+    expect(odd).toStrictEqual({ $domicileValue: ["odd", bytes] });
+  });
+
   it("leaves an object with more than the one key as it is", () => {
     expect(fromWire({ $domicileBytes: "AQL/", other: 1 })).toEqual({
       $domicileBytes: "AQL/",

@@ -19,6 +19,7 @@ import { enginePinFindings, PIN, VERSION } from "./engine-pin";
 import { fileModes } from "./file-modes";
 import { fileWriteFindings, mayWriteFiles } from "./file-writes";
 import type { Finding, Findings } from "./finding";
+import { galleryShellFindings, SHELLS } from "./gallery-shells";
 import { generatedFindings } from "./generated";
 import { hiddenTextFindings } from "./hidden-text";
 import { inPackage, packageOf } from "./package-of";
@@ -260,6 +261,9 @@ export const findingsBetween = async (
       ...seriesLayoutFindings(files),
       ...enginePinFindings(
         await changedContents(from, to, [{ path: PIN }, { path: VERSION }]),
+      ),
+      ...galleryShellFindings(
+        await changedContents(from, to, [{ path: SHELLS }]),
       ),
       ...patchCode.filter(({ rule }) => rule !== "hidden-text"),
       ...engineFootprintFindings(

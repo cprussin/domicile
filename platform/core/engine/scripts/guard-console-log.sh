@@ -2,6 +2,7 @@
 # A `console` message is one line of the engine's log, and only a
 # `domicile://` page's says it came from `DOMICILE_CONSOLE`. The launcher tells
 # the shell's messages apart by that, so a page must not be able to write it.
+# An object the shell logs has its contents there.
 #
 #   nix develop .#full --command \
 #     ./platform/core/engine/scripts/guard-console-log.sh /build/chromium/src
@@ -82,7 +83,7 @@ rm -f "$ENGINE_LOG"
   --domicile-broker-socket="$BROKER" >"$ENGINE_LOG" 2>&1 &
 STARTED+=($!)
 
-wait_for_line "GUARD shell" "$ENGINE_LOG" || {
+wait_for_line "GUARD shell object" "$ENGINE_LOG" || {
   annotate_from "guard-console-log: the shell never logged" "$ENGINE_LOG"
   exit 1
 }
@@ -117,6 +118,10 @@ expect() {
 
 expect "the shell's message of two lines is not one line from DOMICILE_CONSOLE" \
   -E '^\[[^]]*:DOMICILE_CONSOLE:[0-9]+\] "GUARD shell first␊GUARD shell second", source: domicile://shell/'
+expect "the shell's message does not name its line and column" \
+  -E '", source: domicile://shell/[^ :]+:5:[0-9]+ \(5\)$'
+expect "the shell's object is not written out, or not named by its own line" \
+  -E 'DOMICILE_CONSOLE:6\] "GUARD shell object \{"at":\[1,2\]\}", source: domicile://shell/[^ :]+:6:[0-9]+ \(6\)$'
 expect "a page's message of two lines is not one line" \
   -E '^\[[^]]*:CONSOLE:[0-9]+\] "GUARD page lines␊.*GUARD page forged'
 expect "a script's name kept its quote, so it can write a source of its own" \

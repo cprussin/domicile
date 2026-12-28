@@ -7,6 +7,7 @@ import { DONE_MS, FULL_MS, ItemPhase, useFinish } from "./useFinish";
 
 const download = (state: DownloadState, id = "a"): Download => ({
   id,
+  offTheRecord: false,
   page: "",
   path: `/home/me/Downloads/${id}`,
   receivedBytes: 1,

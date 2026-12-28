@@ -27,6 +27,7 @@
   },
   "exports": {
     "./Dictation": "./src/Dictation.tsx",
+    "./programs": "./src/programs.ts",
     "./useDictation": "./src/useDictation.ts"
   },
   "files": [
@@ -52,17 +53,17 @@
         },
         "why": "Types what was said with `domicile type`, in a window whose editor takes no text input, such as a game or an X11 app."
       },
-      "domicile-speech": {
-        "files": {
-          "src/programs.ts": 1
-        },
-        "why": "Listens to the microphone while the dictation chord is held, and says what was said."
-      },
       "domicile-speech-model": {
         "files": {
           "src/programs.ts": 1
         },
-        "why": "Downloads the speech model, once the user asks for it on the set-up card."
+        "why": "Downloads the speech model, once the user asks for it on the set-up card, and the voice, once they ask for it on the assistant's."
+      },
+      "domicile-voice": {
+        "files": {
+          "src/programs.ts": 1
+        },
+        "why": "Reads the assistant's answers aloud to a user who talked to it."
       }
     }
   },

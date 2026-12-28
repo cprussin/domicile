@@ -9,6 +9,10 @@
 # (no EGL) cannot copy to. The frame shows only if it is kept for the
 # fallback.
 #
+# The browser is then killed. The engine that replaces it is on the GPU until
+# it falls back too, so it refuses the frame foot drew into memory, and shows
+# it once it has fallen back.
+#
 # Runs the pinned engine, as `tty-on-a-card-with-no-3d.nix` does.
 { pkgs, ttyDesktopTest, ... }:
 ttyDesktopTest {

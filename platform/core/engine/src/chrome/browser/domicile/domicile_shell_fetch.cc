@@ -18,6 +18,7 @@
 #include "base/strings/string_util.h"
 #include "base/time/time.h"
 #include "chrome/browser/domicile/domicile_browser_profiles.h"
+#include "chrome/browser/domicile/domicile_shell_package.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/domicile/browser/browser_profiles.h"
 #include "components/domicile/browser/desk_lock.h"
@@ -71,6 +72,12 @@ constexpr net::NetworkTrafficAnnotationTag kTrafficAnnotation =
       })");
 
 using FetchCallback = mojom::ShellFetch::FetchCallback;
+using MayCallback = base::RepeatingCallback<bool(const PermissionUse&)>;
+
+// Fetching from `origin` as the user.
+PermissionUse SignedInTo(const url::Origin& origin) {
+  return PermissionUse(wire::Permission::kSignedInPages, origin);
+}
 
 // What the page asked to send, as checked by ShellFetchRefusal and
 // ShellFetchMethodRefusal.
@@ -95,10 +102,11 @@ class PendingFetch {
   // initiator, as a navigation the user typed, so it may be redirected to
   // another site's sign-in.
   // `authorization` is a SAPISIDHASH, or empty. See ShellFetchFollowsRedirects
-  // for which requests may be redirected.
+  // for which requests may be redirected, and `may` for where.
   static void Start(network::SharedURLLoaderFactory& factory,
                     Asked asked,
                     const std::string& authorization,
+                    MayCallback may,
                     FetchCallback callback) {
     const url::Origin origin = url::Origin::Create(asked.url);
     auto request = std::make_unique<network::ResourceRequest>();
@@ -126,7 +134,7 @@ class PendingFetch {
     // Deletes itself in Finish().
     PendingFetch* fetch =
         new PendingFetch(std::move(request), std::move(asked.headers),
-                         std::move(callback));
+                         std::move(may), std::move(callback));
     if (asked.body.has_value()) {
       // The page's `Content-Type` header stays: none is given here.
       fetch->loader_->AttachStringForUpload(std::move(*asked.body));
@@ -140,10 +148,12 @@ class PendingFetch {
  private:
   PendingFetch(std::unique_ptr<network::ResourceRequest> request,
                std::vector<mojom::ShellFetchHeaderPtr> headers,
+               MayCallback may,
                FetchCallback callback)
       : loader_(network::SimpleURLLoader::Create(std::move(request),
                                                  kTrafficAnnotation)),
         headers_(std::move(headers)),
+        may_(std::move(may)),
         callback_(std::move(callback)) {
     loader_->SetAllowHttpErrorResults(true);
     loader_->SetTimeoutDuration(kShellFetchTimeout);
@@ -152,7 +162,8 @@ class PendingFetch {
         &PendingFetch::Redirected, base::Unretained(this)));
   }
 
-  // Refuses a redirect off https, and drops the page's headers on one that
+  // Refuses a redirect off https or to a site the shell may not be signed in
+  // to, before it is followed, and drops the page's headers on one that
   // leaves the origin they were written for. See shell_fetch.h.
   void Redirected(const GURL& url_before_redirect,
                   const net::RedirectInfo& redirect_info,
@@ -160,6 +171,12 @@ class PendingFetch {
                   std::vector<std::string>* removed_headers) {
     std::optional<std::string> refusal =
         ShellFetchRedirectRefusal(redirect_info.new_url);
+    const url::Origin to = url::Origin::Create(redirect_info.new_url);
+    // The origin alone: the rest can hold a secret of the site's.
+    if (!refusal.has_value() && !may_.Run(SignedInTo(to))) {
+      refusal = base::StrCat({"redirected to ", to.Serialize(),
+                              ", which the shell may not use as the user"});
+    }
     if (refusal.has_value()) {
       // Deletes the loader, which the callback may do.
       Finish(nullptr, *refusal);
@@ -180,6 +197,11 @@ class PendingFetch {
     // A desk that locked while this was in flight gets nothing.
     if (DeskLock::IsLocked()) {
       Finish(nullptr, "the desk is locked");
+      return;
+    }
+    // Nor does a shell the user stopped meanwhile.
+    if (!may_.Run(SignedInTo(url::Origin::Create(loader_->GetFinalURL())))) {
+      Finish(nullptr, "the shell may no longer use this site as the user");
       return;
     }
     std::optional<uint16_t> status =
@@ -206,6 +228,7 @@ class PendingFetch {
   const std::unique_ptr<network::SimpleURLLoader> loader_;
   // The page's headers, for what a redirect drops.
   const std::vector<mojom::ShellFetchHeaderPtr> headers_;
+  const MayCallback may_;
   FetchCallback callback_;
 };
 
@@ -231,8 +254,12 @@ class ShellFetchService final
              const std::optional<std::string>& sapisid_hash_origin,
              const std::string& profile,
              FetchCallback callback) override {
-    std::optional<std::string> refusal = ShellFetchRefusal(
-        url, headers, sapisid_hash_origin, DeskLock::IsLocked());
+    std::optional<std::string> refusal =
+        PermissionRefusal(url, sapisid_hash_origin);
+    if (!refusal.has_value()) {
+      refusal = ShellFetchRefusal(url, headers, sapisid_hash_origin,
+                                  DeskLock::IsLocked());
+    }
     if (!refusal.has_value()) {
       refusal = ShellFetchMethodRefusal(method, body);
     }
@@ -261,7 +288,8 @@ class ShellFetchService final
   }
 
   // Fetch, once its profile has loaded (BrowserProfileRegistry::WhenLoaded).
-  // The desk can drop the profile meanwhile, so it is checked again.
+  // The desk can drop the profile meanwhile, and the user stop the shell, so
+  // both are checked again.
   void FetchLoaded(const GURL& url,
                    const std::string& method,
                    std::vector<mojom::ShellFetchHeaderPtr> headers,
@@ -269,7 +297,12 @@ class ShellFetchService final
                    const std::optional<std::string>& sapisid_hash_origin,
                    const std::string& profile,
                    FetchCallback callback) {
-    if (std::optional<std::string> refusal = ProfileRefusal(profile)) {
+    std::optional<std::string> refusal =
+        PermissionRefusal(url, sapisid_hash_origin);
+    if (!refusal.has_value()) {
+      refusal = ProfileRefusal(profile);
+    }
+    if (refusal.has_value()) {
       std::move(callback).Run(nullptr, *refusal);
       return;
     }
@@ -297,6 +330,7 @@ class ShellFetchService final
     if (!sapisid_hash_origin.has_value()) {
       PendingFetch::Start(*partition->GetURLLoaderFactoryForBrowserProcess(),
                           std::move(asked), std::string(),
+                          WhatTheShellMayDo(render_frame_host()),
                           std::move(callback));
       return;
     }
@@ -308,6 +342,22 @@ class ShellFetchService final
         base::BindOnce(&ShellFetchService::Hash, weak_factory_.GetWeakPtr(),
                        std::move(asked), *sapisid_hash_origin, profile,
                        std::move(callback)));
+  }
+
+  // Why the shell may not send `url` a request as the user, or one hashed for
+  // `sapisid_hash_origin`, or nothing.
+  std::optional<std::string> PermissionRefusal(
+      const GURL& url,
+      const std::optional<std::string>& sapisid_hash_origin) {
+    std::optional<std::string> refusal = WhyTheShellMayNot(
+        render_frame_host(), SignedInTo(url::Origin::Create(url)));
+    // A hash says the request comes from a page of that origin.
+    if (!refusal.has_value() && sapisid_hash_origin.has_value()) {
+      refusal = WhyTheShellMayNot(
+          render_frame_host(),
+          SignedInTo(url::Origin::Create(GURL(*sapisid_hash_origin))));
+    }
+    return refusal;
   }
 
   // Why the page may not fetch with browser profile `profile`'s cookies, or
@@ -350,6 +400,12 @@ class ShellFetchService final
             FetchCallback callback,
             const net::CookieAccessResultList& cookies,
             const net::CookieAccessResultList& /*excluded*/) {
+    // The user may have stopped the shell while the cookies were read.
+    if (std::optional<std::string> refusal =
+            PermissionRefusal(asked.url, origin)) {
+      std::move(callback).Run(nullptr, *refusal);
+      return;
+    }
     std::vector<std::pair<std::string, std::string>> named;
     for (const net::CookieWithAccessResult& cookie : cookies) {
       named.emplace_back(cookie.cookie.Name(), cookie.cookie.Value());
@@ -373,7 +429,7 @@ class ShellFetchService final
     PendingFetch::Start(
         *partition->GetURLLoaderFactoryForBrowserProcess(), std::move(asked),
         SapisidHash(*sapisid, origin, base::Time::Now().ToTimeT()),
-        std::move(callback));
+        WhatTheShellMayDo(render_frame_host()), std::move(callback));
   }
 
   // Owned by the browser context, which outlives every document in it.

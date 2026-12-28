@@ -69,6 +69,10 @@ void HeadlessDeskInput::Inject(const DomicileDeskInput& input) {
   }
 }
 
+void HeadlessDeskInput::WarpPointer(const gfx::PointF& to) {
+  pointer_ = to;
+}
+
 void HeadlessDeskInput::MovePointer(const gfx::PointF& to) {
   pointer_ = to;
   MouseEvent event(buttons_ ? EventType::kMouseDragged : EventType::kMouseMoved,

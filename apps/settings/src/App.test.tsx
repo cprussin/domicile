@@ -1,6 +1,7 @@
 import { describe, expect, it, setDefaultTimeout } from "bun:test";
 import type { Options } from "@domicile-desktop/sdk/options";
 import { defineOptions, onPage, option } from "@domicile-desktop/sdk/options";
+import type { GalleryIndex } from "@domicile-desktop/shell-gallery/gallery-index";
 import { loadEmittedStylesheet } from "@domicile-desktop/test-support/emitted-stylesheet";
 import {
   act,
@@ -17,14 +18,18 @@ import { hostExtensions } from "./extensions";
 import type { FakeHostState } from "./fake-host";
 import { fakeHost } from "./fake-host";
 import type {
+  AssistantAccess,
   BrowserProfiles,
   DeskKeys,
   EngineFlags,
   InstalledExtension,
   InstalledThemes,
   KnownAgents,
+  KnownShell,
+  MadeDesktop,
   Monitor,
   SettingsFiles,
+  ShellTrial,
   SitePrivacy,
   SystemKeyboard,
   WebAgents,
@@ -203,29 +208,42 @@ const renderApp = async (
   page: string,
   {
     agents,
+    assistant,
     chosen = "/home/me/src/my-extension",
     config = {},
     configExtensions = [],
     deskKeys,
     flags,
+    gallery = () => Promise.resolve(GALLERY),
     heldKeys,
     installed = INSTALLED,
     monitors,
     options,
     profiles,
+    madeDesktops,
     refuse,
+    shells,
     sitePrivacy,
     systemKeyboard,
     themes,
+    trial,
     webAgents,
     writable = true,
   }: {
+    /** The desktops the assistant wrote; none by default. */
+    madeDesktops?: MadeDesktop[];
+    /** The desktop's shell; Manganese by default. */
+    trial?: ShellTrial;
+    /** Reads the shell gallery. */
+    gallery?: () => Promise<GalleryIndex>;
     /** The sites with their own ad blocking; none by default. */
     sitePrivacy?: SitePrivacy[];
     /** Agents on the web; none by default. */
     /** The installed icon and cursor themes; none by default. */
     themes?: InstalledThemes;
     webAgents?: WebAgents;
+    /** The assistant's sign-in and API keys; not installed by default. */
+    assistant?: AssistantAccess;
     /** The agents in now and remembered; none by default. */
     agents?: KnownAgents;
     /** The browser profiles the engine runs. */
@@ -244,6 +262,8 @@ const renderApp = async (
     installed?: InstalledExtension[];
     /** The lit monitors; none by default. */
     monitors?: Monitor[];
+    /** The shells running and agreed to; none by default. */
+    shells?: KnownShell[];
     /** What the shell declares; none by default. */
     options?: Options;
     refuse?: string;
@@ -254,6 +274,7 @@ const renderApp = async (
 ) => {
   const host = fakeHost({
     agents: structuredClone(agents),
+    assistant: structuredClone(assistant),
     chosen: chosen ?? undefined,
     configExtensions,
     deskKeys: structuredClone(deskKeys),
@@ -261,14 +282,17 @@ const renderApp = async (
     flags: structuredClone(flags),
     heldKeys,
     installed: structuredClone(installed),
+    madeDesktops,
     media: structuredClone(MEDIA),
     monitors,
     profiles: structuredClone(profiles),
     refuse,
+    shells,
     siteData: structuredClone(SITE_DATA),
     sitePrivacy: structuredClone(sitePrivacy),
     sites: structuredClone(SITES),
     themes,
+    trial,
     webAgents: structuredClone(webAgents),
   });
   const user = userEvent.setup();
@@ -276,6 +300,7 @@ const renderApp = async (
     <App
       clock={() => NOW}
       extensions={hostExtensions(host.host)}
+      gallery={gallery}
       host={host.host}
     />,
   );
@@ -288,12 +313,47 @@ const renderApp = async (
   return { host, user };
 };
 
+const GALLERY: GalleryIndex = {
+  held: [],
+  shells: [
+    ["Harbor", "A dock on the left and a calm view.", "floating"] as const,
+    ["Night Jar", "An amber terminal, even the photos.", "tiling"] as const,
+  ].map(([name, about, layout]) => ({
+    about,
+    commit: "c0ffee1234567890c0ffee1234567890c0ffee12",
+    integrity: "sha512-aa",
+    layouts: [layout],
+    license: "MIT",
+    name,
+    package: `${name.toLowerCase().replace(" ", "-")}-shell`,
+    permissions: ["screen", "sound"],
+    pictures: {
+      dark: `https://media.domicile-desktop.com/1/${name}-dark.png`,
+      light: `https://media.domicile-desktop.com/2/${name}-light.png`,
+    },
+    published: "2026-12-20T10:00:00.000Z",
+    read: "2.1.0",
+    repository: "https://github.com/harbor-desktop/harbor-shell",
+    slug: name.toLowerCase().replace(" ", "-"),
+    version: "2.4.0",
+  })),
+  takenDown: [
+    {
+      name: "Magpie",
+      package: "magpie",
+      slug: "magpie",
+      why: "It sent what people copied to its maker.",
+    },
+  ],
+};
+
 /** The page each page not in the sidebar opens from. */
 const PARENTS: Readonly<Record<string, string>> = {
   "Chromium flags": "Advanced",
   "Desktop options": "Appearance",
   "Site data": "Privacy",
   "Site permissions": "Privacy",
+  "What shells can do": "Privacy",
 };
 
 /** The config the app last wrote. */
@@ -457,6 +517,7 @@ describe(App, () => {
       ).toEqual([
         [
           "Appearance",
+          "Shells",
           "Displays",
           "Keyboard",
           "Touchpad & mouse",
@@ -464,7 +525,7 @@ describe(App, () => {
           "Apps",
         ],
         ["Profiles", "Privacy", "Extensions"],
-        ["Agents", "Advanced"],
+        ["Assistant", "Agents", "Advanced"],
       ]);
     });
 
@@ -2882,6 +2943,434 @@ describe(App, () => {
     });
   });
 
+  describe("what shells can do", () => {
+    const HARBOR: KnownShell = {
+      bundled: false,
+      name: "Harbor",
+      permissions: [
+        { allowed: true, permission: "screen", site: undefined },
+        { allowed: false, permission: "programs", site: undefined },
+      ],
+      running: true,
+      spec: "github:harbor/shell",
+    };
+    const TIDEPOOL: KnownShell = {
+      bundled: false,
+      name: undefined,
+      permissions: [
+        { allowed: true, permission: "files", site: undefined },
+        { allowed: false, permission: "clipboard-history", site: undefined },
+      ],
+      running: false,
+      spec: "tidepool-shell",
+    };
+
+    it("turns off something the running shell may do", async () => {
+      const { host, user } = await renderApp("What shells can do", {
+        shells: [HARBOR],
+      });
+      const harbor = await screen.findByRole("region", { name: "Harbor" });
+      expect(harbor.textContent).toContain("Harbor keeps running");
+      const seeing = within(harbor).getByRole("switch", {
+        name: "See your screen",
+      });
+      expect(seeing.getAttribute("aria-checked")).toBe("true");
+      await user.click(seeing);
+      await waitFor(() => {
+        expect(seeing.getAttribute("aria-checked")).toBe("false");
+      });
+      expect(host.state.shells?.[0]?.permissions[0]?.allowed).toBe(false);
+    });
+
+    it("shows what the user answered on Domicile's own screen meanwhile", async () => {
+      const { host } = await renderApp("What shells can do", {
+        shells: [HARBOR],
+      });
+      await screen.findByRole("region", { name: "Harbor" });
+      host.state.shells = [{ ...TIDEPOOL, running: true }];
+      act(() => {
+        dispatchEvent(new Event("focus"));
+      });
+      const now = await screen.findByRole("region", { name: "tidepool-shell" });
+      expect(within(now).getByText("Your desktop now")).toBeInTheDocument();
+    });
+
+    it("names a desktop the user made, and says where it is", async () => {
+      const spec = "/home/ada/.local/share/domicile/desktops/rainy-library";
+      await renderApp("What shells can do", {
+        shells: [{ ...TIDEPOOL, spec }],
+      });
+      expect(await screen.findByText("Rainy library")).toBeInTheDocument();
+      expect(screen.getByText(`Allowed 1 of 2 · ${spec}`)).toBeInTheDocument();
+    });
+
+    it("switches what a shell may do on one website, and on no other", async () => {
+      const uses = (site: string) => ({
+        allowed: true,
+        permission: "signed-in-pages" as const,
+        site,
+      });
+      const { host, user } = await renderApp("What shells can do", {
+        shells: [
+          {
+            ...HARBOR,
+            permissions: [uses("https://a.example"), uses("https://b.example")],
+          },
+        ],
+      });
+      await user.click(
+        await screen.findByRole("switch", {
+          name: "Use b.example as you",
+        }),
+      );
+      await waitFor(() => {
+        expect(
+          host.state.shells?.[0]?.permissions.map(({ allowed }) => allowed),
+        ).toEqual([true, false]);
+      });
+    });
+
+    it("takes back a folder a shell may see", async () => {
+      const lake = "/home/ada/Pictures/Lake";
+      const { host, user } = await renderApp("What shells can do", {
+        shells: [{ ...HARBOR, folders: [lake, "/home/ada/Garden"] }],
+      });
+      await screen.findByText("See the folder “Lake”");
+      expect(screen.getByText(lake)).toBeVisible();
+      await user.click(
+        screen.getByRole("button", { name: `Take back ${lake}` }),
+      );
+      await waitFor(() => {
+        expect(screen.queryByText(lake)).toBeNull();
+      });
+      expect(host.state.shells?.[0]?.folders).toEqual(["/home/ada/Garden"]);
+    });
+
+    it("shows a folder of a shell that asks for nothing else", async () => {
+      const { user } = await renderApp("What shells can do", {
+        shells: [
+          { ...TIDEPOOL, folders: ["/home/ada/Garden"], permissions: [] },
+        ],
+      });
+      await screen.findByText("Sees 1 folder you picked");
+      await user.click(
+        await screen.findByRole("button", { name: "Show tidepool-shell" }),
+      );
+      await screen.findByText("See the folder “Garden”");
+    });
+
+    it("shows a change that holds though it could not be saved", async () => {
+      const { user } = await renderApp("What shells can do", {
+        refuse: "the disk is full",
+        shells: [HARBOR],
+      });
+      const seeing = await screen.findByRole("switch", {
+        name: "See your screen",
+      });
+      await user.click(seeing);
+      await screen.findByText("the disk is full");
+      expect(seeing.getAttribute("aria-checked")).toBe("false");
+    });
+
+    it("opens another shell's switches from how much it may do", async () => {
+      const { user } = await renderApp("What shells can do", {
+        shells: [HARBOR, TIDEPOOL],
+      });
+      await screen.findByText("Allowed 1 of 2");
+      await user.click(
+        screen.getByRole("button", { name: "Show tidepool-shell" }),
+      );
+      await screen.findByRole("switch", { name: "See what you copy" });
+    });
+
+    it("says why a shell isn't asked", async () => {
+      await renderApp("What shells can do", {
+        shells: [
+          {
+            bundled: true,
+            name: "Manganese",
+            permissions: [],
+            running: true,
+            spec: "@domicile-desktop/manganese",
+          },
+        ],
+      });
+      await screen.findByText("Comes with Domicile, so it doesn't ask.");
+      expect(screen.queryByText(/keeps running/)).toBeNull();
+    });
+  });
+
+  describe("shells", () => {
+    const renderAt = async (
+      hash: string,
+      heading: string,
+      trial?: ShellTrial,
+    ) => {
+      location.hash = hash;
+      const { host } = fakeHost({
+        chosen: undefined,
+        configExtensions: [],
+        files: files({}),
+        installed: [],
+        media: structuredClone(MEDIA),
+        siteData: [],
+        sites: structuredClone(SITES),
+        trial,
+      });
+      render(
+        <App
+          extensions={hostExtensions(host)}
+          gallery={() => Promise.resolve(GALLERY)}
+          host={host}
+        />,
+      );
+      location.hash = "";
+      await screen.findByRole("heading", { level: 1, name: heading });
+    };
+
+    const names = () =>
+      screen
+        .getAllByRole("button", { name: /^(?:Harbor|Night Jar)/ })
+        .map((card) => card.textContent);
+
+    it("shows each shell with what it's like", async () => {
+      await renderApp("Shells");
+      await screen.findByRole("button", { name: /Harbor/ });
+      expect(names()).toEqual([
+        "HarborA dock on the left and a calm view.",
+        "Night JarAn amber terminal, even the photos.",
+      ]);
+      expect(screen.queryByText("Magpie")).toBeNull();
+    });
+
+    it("shows each shell's pictures, dark and light, on its card and page", async () => {
+      const { user } = await renderApp("Shells");
+      const card = await screen.findByRole("button", { name: /Harbor/ });
+      const taken = [
+        "https://media.domicile-desktop.com/1/Harbor-dark.png",
+        "https://media.domicile-desktop.com/2/Harbor-light.png",
+      ];
+      const shown = (within: Element) =>
+        [...within.querySelectorAll("[data-picture] img")].map((picture) =>
+          picture.getAttribute("src"),
+        );
+      expect(shown(card)).toEqual(taken);
+      await user.click(card);
+      await screen.findByRole("heading", { level: 1, name: "Harbor" });
+      expect(shown(document.body)).toEqual(taken);
+    });
+
+    it("finds one by its name or what it's like", async () => {
+      const { user } = await renderApp("Shells");
+      await user.type(
+        await screen.findByRole("searchbox", { name: "Search shells" }),
+        "amber",
+      );
+      expect(names()).toHaveLength(1);
+      await user.type(
+        screen.getByRole("searchbox", { name: "Search shells" }),
+        "z",
+      );
+      expect(screen.getByText("No shell matches")).toBeInTheDocument();
+    });
+
+    it("shows only one kind when asked", async () => {
+      const { user } = await renderApp("Shells");
+      await user.click(await screen.findByRole("button", { name: "Tiling" }));
+      expect(names()).toEqual(["Night JarAn amber terminal, even the photos."]);
+      await user.click(screen.getByRole("button", { name: "Tiling" }));
+      expect(names()).toHaveLength(2);
+    });
+
+    it("opens a shell on what it asks for and where it comes from", async () => {
+      const { user } = await renderApp("Shells");
+      await user.click(await screen.findByRole("button", { name: /Harbor/ }));
+      await screen.findByRole("heading", { level: 1, name: "Harbor" });
+      expect(screen.getByText(/By harbor-desktop/)).toBeInTheDocument();
+      const asks = screen.getByRole("region", { name: "It will ask to" });
+      expect(within(asks).getByText("See your screen")).toBeInTheDocument();
+      const facts = screen.getByRole("region", { name: "Where it comes from" });
+      expect(
+        within(facts).getByText("2.4.0, December 20, 2026"),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Back" }));
+      await screen.findByRole("heading", { level: 1, name: "Shells" });
+    });
+
+    const desktop = () => screen.findByRole("region", { name: "Your desktop" });
+
+    it("tries a shell, and leaves keeping it to the desktop's own card", async () => {
+      const { host, user } = await renderApp("Shells");
+      expect(
+        within(await desktop()).getByText("Manganese"),
+      ).toBeInTheDocument();
+      await user.click(await screen.findByRole("button", { name: /Harbor/ }));
+      await user.click(await screen.findByRole("button", { name: "Try it" }));
+      expect(host.tried).toEqual(["harbor-shell@2.4.0"]);
+      await user.click(await screen.findByRole("button", { name: "Back" }));
+      expect(
+        await within(await desktop()).findByText(/the card on your screen/),
+      ).toBeInTheDocument();
+      expect(within(await desktop()).queryByRole("button")).toBeNull();
+    });
+
+    it("goes back from a shell the user kept", async () => {
+      const { host, user } = await renderApp("Shells", {
+        trial: { backTo: "Manganese", shell: "Harbor", state: "kept" },
+      });
+      await user.click(
+        await screen.findByRole("button", { name: "Back to Manganese" }),
+      );
+      expect(
+        await within(await desktop()).findByText("Manganese"),
+      ).toBeInTheDocument();
+      expect(host.state.trial?.state).toBe("configured");
+    });
+
+    it("says why a shell can't be tried", async () => {
+      const { user } = await renderApp("Shells", {
+        refuse: "harbor-shell has no entry",
+      });
+      await user.click(await screen.findByRole("button", { name: /Harbor/ }));
+      await user.click(await screen.findByRole("button", { name: "Try it" }));
+      await screen.findByText(/harbor-shell has no entry/);
+      expect(screen.getByRole("button", { name: "Try it" })).toBeEnabled();
+    });
+
+    it("sees a shell kept or left on the desktop's own card", async () => {
+      const { host } = await renderApp("Shells", {
+        trial: { backTo: "Manganese", shell: "Harbor", state: "trying" },
+      });
+      await within(await desktop()).findByText("Harbor");
+      await host.host.leaveShell();
+      act(() => {
+        dispatchEvent(new Event("focus"));
+      });
+      expect(
+        await within(await desktop()).findByText("Manganese"),
+      ).toBeInTheDocument();
+    });
+
+    it("lists the desktops the assistant made, with no connection too", async () => {
+      const { host, user } = await renderApp("Shells", {
+        gallery: () => Promise.reject(new Error("offline")),
+        madeDesktops: [
+          { name: "rainy-library", picture: "data:image/png;base64,cG5n" },
+          { name: "harbor", picture: undefined },
+        ],
+      });
+      await screen.findByText("Couldn't load the shells");
+      const made = within(
+        await screen.findByRole("region", { name: "Desktops you made" }),
+      );
+      expect(made.getByText("Rainy library")).toBeInTheDocument();
+      const [files] = made.getAllByRole("button", { name: "Show files" });
+      const [, harbor] = made.getAllByRole("button", { name: "Try it" });
+      if (files === undefined || harbor === undefined) {
+        throw new Error("each desktop has both buttons");
+      }
+      await user.click(files);
+      expect(host.foldersOpened).toEqual(["rainy-library"]);
+      await user.click(harbor);
+      expect(host.tried).toEqual(["harbor"]);
+      expect(
+        await within(await desktop()).findByText(/the card on your screen/),
+      ).toBeInTheDocument();
+    });
+
+    it("has no list of made desktops before the first", async () => {
+      await renderApp("Shells");
+      await screen.findByRole("button", { name: /Harbor/ });
+      expect(screen.queryByText("Desktops you made")).toBeNull();
+    });
+
+    it("opens its code in a browser window", async () => {
+      const { host, user } = await renderApp("Shells");
+      await user.click(await screen.findByRole("button", { name: /Harbor/ }));
+      await user.click(
+        await screen.findByRole("button", {
+          name: "harbor-desktop/harbor-shell",
+        }),
+      );
+      expect(host.opened).toEqual([
+        "https://github.com/harbor-desktop/harbor-shell/tree/c0ffee1234567890c0ffee1234567890c0ffee12",
+      ]);
+    });
+
+    it("opens on the shell its address names", async () => {
+      await renderAt("#shells/harbor", "Harbor");
+    });
+
+    it("says why a shell its address names was taken down", async () => {
+      await renderAt("#shells/magpie", "Magpie");
+      expect(
+        screen.getByText(/It sent what people copied to its maker\./),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Switch to Manganese" }),
+      ).toBeNull();
+    });
+
+    it("offers a way off a shell that was taken down", async () => {
+      await renderAt("#shells/magpie", "Magpie", {
+        backTo: "Manganese",
+        shell: "Magpie",
+        state: "kept",
+      });
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Switch to Manganese" }),
+      );
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("button", { name: "Switch to Manganese" }),
+        ).toBeNull();
+      });
+    });
+
+    it("says when the shell its address names isn't there", async () => {
+      await renderAt("#shells/nothing", "Shells");
+      await screen.findByText("That shell isn't in the gallery.");
+    });
+
+    it("says when the gallery can't be read, and tries again", async () => {
+      let fails = true;
+      const { user } = await renderApp("Shells", {
+        gallery: () =>
+          fails
+            ? Promise.reject(new Error("no network"))
+            : Promise.resolve(GALLERY),
+      });
+      await screen.findByText("Couldn't load the shells");
+      fails = false;
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      await screen.findByRole("button", { name: /Harbor/ });
+    });
+
+    it("reads the gallery again on focus, keeping it when it can't", async () => {
+      let gallery = () => Promise.resolve(GALLERY);
+      await renderApp("Shells", { gallery: () => gallery() });
+      await screen.findByRole("button", { name: /Harbor/ });
+      const focus = () =>
+        act(async () => {
+          dispatchEvent(new Event("focus"));
+          await Promise.resolve();
+        });
+      gallery = () => Promise.reject(new Error("no network"));
+      await focus();
+      expect(screen.getByRole("button", { name: /Harbor/ })).toBeVisible();
+      gallery = () => Promise.resolve({ ...GALLERY, shells: [] });
+      await focus();
+      expect(await screen.findByText("No shells yet")).toBeVisible();
+    });
+
+    it("says when there are none yet", async () => {
+      await renderApp("Shells", {
+        gallery: () => Promise.resolve({ ...GALLERY, shells: [] }),
+      });
+      await screen.findByText("No shells yet");
+    });
+  });
+
   describe("site permissions", () => {
     it("lists the sites with a permission and changes one", async () => {
       const { host, user } = await renderApp("Site permissions");
@@ -3396,6 +3885,127 @@ describe(App, () => {
         expect(screen.queryByText("claude.ai")).toBeNull();
       });
       expect(host.state.webAgents?.signedIn).toEqual([]);
+    });
+  });
+
+  describe("the assistant", () => {
+    const ASSISTANT_OPTIONS = defineOptions({
+      assistant: onPage("assistant", {
+        programs: option.toggle("Run programs", true),
+      }),
+      clock: { seconds: option.toggle("Show seconds", true) },
+    });
+
+    it("says whose plan it uses, and signs out", async () => {
+      const { user } = await renderApp("Assistant", {
+        assistant: {
+          account: { email: "you@example.com", kind: "signed-in" },
+          keys: [],
+        },
+      });
+      expect(
+        await screen.findByText(
+          "Signed in as you@example.com. Uses your ChatGPT plan.",
+        ),
+      ).toBeVisible();
+      await user.click(
+        screen.getByRole("button", { name: "Sign out of ChatGPT" }),
+      );
+      expect(
+        await screen.findByText(
+          "Not signed in. Open the assistant to sign in.",
+        ),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: "Sign out of ChatGPT" }),
+      ).toBeNull();
+    });
+
+    it("takes an API key for another model, and forgets it", async () => {
+      const { host, user } = await renderApp("Assistant", {
+        assistant: { account: { kind: "signed-out" }, keys: ["openai"] },
+      });
+      await user.click(
+        await screen.findByRole("button", { name: "Add a key" }),
+      );
+      const dialog = within(await screen.findByRole("dialog"));
+      const add = dialog.getByRole("button", { name: "Add" });
+      expect(add).toBeDisabled();
+      const key = dialog.getByLabelText("API key");
+      expect(key).toHaveAttribute("type", "password");
+      expect(key).toHaveFocus();
+      await user.type(key, " sk-1 ");
+      await user.click(add);
+      await user.click(
+        await screen.findByRole("button", { name: "Remove your Claude key" }),
+      );
+      await waitFor(() => {
+        expect(host.state.assistant?.keys).toEqual(["openai"]);
+      });
+    });
+
+    it("sets up live voice with an OpenAI key", async () => {
+      const { host, user } = await renderApp("Assistant", {
+        assistant: {
+          account: { email: undefined, kind: "signed-in" },
+          keys: [],
+        },
+      });
+      await user.click(
+        await screen.findByRole("button", { name: "Set up live voice" }),
+      );
+      const dialog = within(await screen.findByRole("dialog"));
+      await user.type(dialog.getByLabelText("API key"), "sk-1");
+      await user.click(dialog.getByRole("button", { name: "Add" }));
+      await waitFor(() => {
+        expect(host.state.assistant?.keys).toEqual(["openai"]);
+      });
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("button", { name: "Set up live voice" }),
+        ).toBeNull();
+      });
+    });
+
+    it("says when it isn't installed", async () => {
+      await renderApp("Assistant");
+      expect(
+        await screen.findByText(
+          "The assistant isn't installed on this desktop.",
+        ),
+      ).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Add a key" })).toBeNull();
+    });
+
+    it("has the shell's options for it, which Desktop options leaves out", async () => {
+      const { host, user } = await renderApp("Assistant", {
+        options: ASSISTANT_OPTIONS,
+      });
+      expect(screen.queryByText("Show seconds")).toBeNull();
+      await user.click(screen.getByRole("switch", { name: "Run programs" }));
+      await waitFor(() => {
+        expect(written(host.writes).shell_options).toEqual({
+          assistant: { programs: false },
+        });
+      });
+      await user.click(screen.getByRole("button", { name: "Appearance" }));
+      await user.click(screen.getByRole("button", { name: "Desktop options" }));
+      expect(screen.getByText("Show seconds")).toBeVisible();
+      expect(screen.queryByText("Run programs")).toBeNull();
+    });
+
+    it("counts its temporary changes on its own page alone", async () => {
+      const { user } = await renderApp("Assistant", {
+        options: ASSISTANT_OPTIONS,
+        writable: false,
+      });
+      await user.click(screen.getByRole("switch", { name: "Run programs" }));
+      expect(
+        await screen.findByRole("button", { name: "Reset all" }),
+      ).toBeVisible();
+      await user.click(screen.getByRole("button", { name: "Appearance" }));
+      await user.click(screen.getByRole("button", { name: "Desktop options" }));
+      expect(screen.queryByRole("button", { name: "Reset all" })).toBeNull();
     });
   });
 

@@ -1,6 +1,6 @@
+import { NavItem } from "@domicile-desktop/sdk-component-library/NavItem";
 import { SearchField } from "@domicile-desktop/sdk-component-library/SearchField";
-
-import { flex, hstack } from "../styled-system/patterns";
+import { flex } from "../styled-system/patterns";
 import { PageIcon } from "./PageIcon";
 import type { PageId } from "./pages";
 import { PAGES, SIDEBAR } from "./pages";
@@ -33,18 +33,16 @@ export const Sidebar = ({ onPage, onQuery, onReveal, page, query }: Props) => (
       >
         {pages.map((id) => (
           <li key={id}>
-            <button
-              aria-current={isIn(page, id) ? "page" : undefined}
-              className={itemStyles}
+            <NavItem
+              current={isIn(page, id)}
               data-lists={id}
+              icon={<PageIcon page={id} />}
               onClick={() => {
                 onPage(id);
               }}
-              type="button"
             >
-              <PageIcon page={id} />
               {PAGES[id].title}
-            </button>
+            </NavItem>
           </li>
         ))}
       </ul>
@@ -67,39 +65,16 @@ const sidebarStyles = flex({
   padding: 3,
 });
 
+// A narrow window lists the pages with none beside them, so marks none.
 const listStyles = flex({
-  // A narrow window shows what a search finds in their place.
-  [NARROW]: { "&[data-searching]": { display: "none" } },
+  [NARROW]: {
+    "& [aria-current=page]": { backgroundColor: "transparent" },
+    // A narrow window shows what a search finds in their place.
+    "&[data-searching]": { display: "none" },
+  },
   direction: "column",
   gap: 0.5,
   listStyle: "none",
   margin: 0,
   padding: 0,
-});
-
-// A narrow window lists the pages with none beside them, so marks none.
-const itemStyles = hstack({
-  [NARROW]: { "&[aria-current=page]": { backgroundColor: "transparent" } },
-  _focusVisible: {
-    outline: "{spacing.0.5} solid {colors.accent}",
-    outlineOffset: -0.5,
-  },
-  "& svg": { color: "muted", flexShrink: 0 },
-  "&[aria-current=page]": {
-    backgroundColor: "accentTint",
-    fontWeight: "medium",
-  },
-  "&[aria-current=page] svg": { color: "accent" },
-  backgroundColor: { _hover: "fillSubtle", base: "transparent" },
-  blockSize: 8.5,
-  borderRadius: "lg",
-  borderStyle: "none",
-  color: "foreground",
-  cursor: "pointer",
-  font: "inherit",
-  fontSize: "ui",
-  gap: 2.5,
-  inlineSize: "100%",
-  paddingInline: 2.5,
-  textAlign: "start",
 });

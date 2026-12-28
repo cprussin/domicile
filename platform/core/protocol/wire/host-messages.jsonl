@@ -1,7 +1,8 @@
 {"type":"welcome","protocol_version":1}
 {"type":"modifiers","alt":true,"ctrl":false,"shift":true,"logo":false}
 {"type":"app_appeared","app_id":"app-1","title":null,"desktop_id":null,"size":[400.0,300.0],"dialog":true,"client_frame":true,"owner":{"pid":4242,"uid":1000,"gid":1000,"pidfd_inode":null,"sandbox":null},"toplevel_id":"Vb1vFz0gXrYJ8Kq2sLmN4tPw6dHc9eRa"}
-{"type":"app_appeared","app_id":"app-2","title":"kitty","desktop_id":"kitty","size":[800.0,600.0],"dialog":false,"client_frame":false,"owner":{"pid":4343,"uid":1000,"gid":100,"pidfd_inode":5021,"sandbox":{"engine":"org.flatpak","app_id":"org.gnome.Nautilus","instance_id":"3"}},"toplevel_id":"kD3mQ7nW1zT5yB8vC2xF6hJ9pL4sR0gA","frame":3}
+{"type":"app_appeared","app_id":"app-2","title":"kitty","desktop_id":"kitty","size":[800.0,600.0],"dialog":false,"client_frame":false,"owner":{"pid":4343,"uid":1000,"gid":100,"pidfd_inode":5021,"sandbox":{"engine":"org.flatpak","app_id":"org.gnome.Nautilus","instance_id":"3"}},"toplevel_id":"kD3mQ7nW1zT5yB8vC2xF6hJ9pL4sR0gA","frame":3,"already_open":true}
+{"type":"app_appeared","app_id":"app-3","title":null,"desktop_id":null,"size":[240.0,236.0],"dialog":true,"client_frame":false,"owner":{"pid":4242,"uid":1000,"gid":1000,"pidfd_inode":null,"sandbox":null},"toplevel_id":"Qe5rT8yU1iO4pA7sD0fG3hJ6kL9zX2cV","transient_for":"app-2"}
 {"type":"browser_toplevel_ids","toplevel_ids":{"3":"Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE","7":"aU2iO9pE4rT7yW1qZ5xC8vB3nM6lK0jH"}}
 {"type":"app_titled","app_id":"app-2","title":"~/src"}
 {"type":"app_desktop_id","app_id":"app-2","desktop_id":"org.wezfurlong.wezterm"}
@@ -47,6 +48,18 @@
 {"type":"executed","refused":"kitty is not on the desktop's PATH; give its full path"}
 {"type":"keymap","keymap":"xkb_keymap {\n  xkb_keycodes { include \"evdev+aliases(qwerty)\" };\n};\n"}
 {"type":"extensions","web_store":["ddkjiahejlhfcafbddmgiahcphecmpfh"],"unpacked":["/home/you/src/my-extension"],"settings":{"ddkjiahejlhfcafbddmgiahcphecmpfh":{"file_access":false,"site_access":["github.com","*.example.com"]},"eimadpbcbfnmbkopoojfekhnkhdbieeh":{"user_scripts":true,"site_access":"on_click"}}}
+{"type":"ask_about_shell","question":{"id":7,"name":"Harbor","shell":"github:harbor/shell","publisher":{"repository":"https://github.com/harborline/harbor-shell"},"first_use":true,"permissions":[{"permission":"clipboard-history","reason":"For the clipboard list"},{"permission":"programs"}]}}
+{"type":"ask_about_shell","question":null}
+{"type":"ask_for_app","asker":"Call","request":{"id":3,"app_id":"org.example.Call","kind":"usb","body":{"devices":[]}}}
+{"type":"ask_for_app","apps":{"org.example.Notes":"Notes"},"request":{"id":4,"app_id":"","kind":"agent","body":{"agent":"Codex","windows":[{"id":"w1","kind":"native","title":"Boat trip","app":"org.example.Notes"}]}}}
+{"type":"ask_for_app","asker":"Call","offers":[{"pick":{"type":"monitor","name":"DP-1"},"title":"Dell U2720Q","picture":"data:image/png;base64,AA=="},{"pick":{"type":"window","id":"app-3"},"title":"Boat trip","app":"Notes"}],"request":{"id":5,"app_id":"org.example.Call","kind":"screen_cast","body":{"multiple":false,"sources":[],"region":false,"browser_windows":true}}}
+{"type":"ask_for_app","request":null}
+{"type":"shell_permissions","allowed":["sound","clipboard-history"]}
+{"type":"shell_permissions","allowed":null}
+{"type":"shell_settled","answer":"agreed"}
+{"type":"known_shells","shells":[{"spec":"github:harbor/shell","name":"Harbor","running":true,"bundled":false,"permissions":[{"permission":"screen","allowed":true},{"permission":"programs","allowed":false}]},{"spec":"tidepool-shell","running":false,"bundled":false,"permissions":[]}]}
+{"type":"shell_permission_set"}
+{"type":"shell_permission_set","refused":"the disk is full"}
 {"type":"force_dark","sites":["mail.google.com"]}
 {"type":"spellcheck","enabled":true,"languages":["en-US","de-DE"]}
 {"type":"input_method","composing":true}
@@ -74,8 +87,10 @@
 {"type":"agent_input","serial":1764040000000007,"seat":"agent-3","input":{"kind":"blur"},"quiet":true}
 {"type":"agent_input","serial":1764040000000008,"seat":"agent-3","input":{"kind":"let_go"},"quiet":true}
 {"type":"agent_input","serial":1764040000000009,"seat":"agent-3","input":{"kind":"gone"},"quiet":true}
+{"type":"window_drag","serial":1764040000000010,"items":[{"mime_types":["text/uri-list"],"data":"ZmlsZTovLy9ob21lL3UvYS5wZGY="}]}
 {"type":"idle","idle":true}
 {"type":"locked","locked":true}
+{"type":"lock_answered","ask":7,"locked":true}
 {"type":"tray","items":[{"id":":1.42/StatusNotifierItem","title":"Network","icon":"data:image/png;base64,iVBORw0KGgo=","bus":":1.42","menu":"/MenuBar","item_is_menu":false},{"id":"org.kde.StatusNotifierItem-4071-1/StatusNotifierItem","title":"Syncthing","bus":"org.kde.StatusNotifierItem-4071-1","item_is_menu":true}]}
 {"type":"shell_config","keys":{"Return":[28],"XF86AudioPlay":[164,207],"l":[25],"parenleft":[6]},"options":"{\"clock\":{\"format\":\"12h\"}}"}
 {"type":"notifications","items":[{"id":7,"app_name":"Firefox","summary":"New message","body":"Ada: lunch?","icon":"data:image/png;base64,iVBORw0KGgo=","urgency":"normal","actions":[{"key":"reply","label":"Reply"}],"clickable":true,"time":1790000000000},{"id":8,"app_name":"","summary":"Battery low","body":"","urgency":"critical","actions":[],"clickable":false,"timeout_ms":0,"time":1790000060000}]}

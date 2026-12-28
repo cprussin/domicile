@@ -210,6 +210,9 @@ fi
 # `--domicile-shell-root`, then the compositor once the engine's broker socket
 # is up. The compositor searches the browser's window for one color.
 #
+# `DOMICILE_PAGE` names the module as the user's own, so nobody is asked whether
+# it may run. The page that would ask is another guard's.
+#
 # `DOMICILE_ENGINE_ARGS`:
 # - `--log-level=0` keeps the renderer's INFO lines, such as
 #   `domicile: embedding`, and the page's console lines, which show whether
@@ -219,13 +222,15 @@ fi
 #   `platform/core/engine/docs/GUARDS.md`.
 DOMICILE_ENGINE="$CHROMIUM/$OUT" \
 DOMICILE_COMPOSITOR="$COMPOSITOR" \
+DOMICILE_OWN_SCREEN="$ROOT/platform/core/engine/scripts/guard-own-screen-page" \
+DOMICILE_PAGE="$MODULE" \
 DOMICILE_ENGINE_ARGS="--no-sandbox --disable-component-update --log-level=0 --window-size=$WIDTH,$HEIGHT" \
 OZONE=wayland \
 XDG_CONFIG_HOME="$NO_CONFIG" \
 XDG_STATE_HOME="$STATE" \
 RUST_LOG="${RUST_LOG:-info,domicile_compositor=debug}" \
 DOMICILE_SPIKE_FIND="$COLOR" \
-  "$DOMICILE" "$MODULE" > >(split_the_run) 2>&1 &
+  "$DOMICILE" "$SHELL_NAME" > >(split_the_run) 2>&1 &
 DOMICILE_PID=$!
 STARTED+=("$DOMICILE_PID")
 

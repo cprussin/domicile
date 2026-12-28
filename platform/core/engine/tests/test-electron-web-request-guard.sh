@@ -56,37 +56,50 @@ says() { # $1 MEASURED, $2 what the sentence must contain
   esac
 }
 
-# MEASURED is "<ready> <canceled> <redirected> <sent> <received> <told>".
+# MEASURED is "<ready> <canceled> <redirected> <sent> <received> <told>
+# <workers> <sockets> <headers>".
 echo "the claim — an app's webRequest listeners see and change its page's requests"
 expect "every listener doing its part is the pass" "pass" \
-  "$(verdict "1 1 1 1 1 1")"
-expect "no hello is a failure" "fail" "$(verdict "0 0 0 0 0 0")"
+  "$(verdict "1 1 1 1 1 1 1 1 1")"
+expect "no hello is a failure" "fail" "$(verdict "0 0 0 0 0 0 0 0 0")"
 expect "and points at the socket's guard" "yes" \
-  "$(says "0 0 0 0 0 0" "guard-electron-socket.sh")"
+  "$(says "0 0 0 0 0 0 0 0 0" "guard-electron-socket.sh")"
 expect "a canceled request that loaded is a failure" "fail" \
-  "$(verdict "1 0 1 1 1 1")"
+  "$(verdict "1 0 1 1 1 1 1 1 0")"
 expect "and names where the cancel is kept" "yes" \
-  "$(says "1 0 1 1 1 1" "ERR_BLOCKED_BY_CLIENT")"
+  "$(says "1 0 1 1 1 1 1 1 0" "ERR_BLOCKED_BY_CLIENT")"
 expect "listeners that changed nothing are a failure" "fail" \
-  "$(verdict "1 0 0 0 0 0")"
+  "$(verdict "1 0 0 0 0 0 0 0 0")"
 expect "and names the factory in front of the network" "yes" \
-  "$(says "1 0 0 0 0 0" "ProxyElectronNetworkLoads")"
+  "$(says "1 0 0 0 0 0 0 0 0" "ProxyElectronNetworkLoads")"
 expect "a redirect that never reached the page is a failure" "fail" \
-  "$(verdict "1 1 0 1 1 1")"
+  "$(verdict "1 1 0 1 1 1 1 1 0")"
 expect "and names the redirect" "yes" \
-  "$(says "1 1 0 1 1 1" "RedirectFromTheApp")"
+  "$(says "1 1 0 1 1 1 1 1 0" "RedirectFromTheApp")"
 expect "a header the server never saw is a failure" "fail" \
-  "$(verdict "1 1 1 0 1 1")"
+  "$(verdict "1 1 1 0 1 1 1 1 0")"
 expect "and names onBeforeSendHeaders' step" "yes" \
-  "$(says "1 1 1 0 1 1" "AfterBeforeSendHeaders")"
+  "$(says "1 1 1 0 1 1 1 1 0" "AfterBeforeSendHeaders")"
 expect "a header the page never read is a failure" "fail" \
-  "$(verdict "1 1 1 1 0 1")"
+  "$(verdict "1 1 1 1 0 1 1 1 0")"
 expect "and names onHeadersReceived's step" "yes" \
-  "$(says "1 1 1 1 0 1" "AfterHeadersReceived")"
+  "$(says "1 1 1 1 0 1 1 1 0" "AfterHeadersReceived")"
 expect "events the app never heard are a failure" "fail" \
-  "$(verdict "1 1 1 1 1 0")"
+  "$(verdict "1 1 1 1 1 0 1 1 0")"
 expect "and names where they are told" "yes" \
-  "$(says "1 1 1 1 1 0" "ResourceTypeOf")"
+  "$(says "1 1 1 1 1 0 1 1 0" "ResourceTypeOf")"
+expect "a worker that loaded what the app canceled is a failure" "fail" \
+  "$(verdict "1 1 1 1 1 1 0 1 0")"
+expect "and names what finds a worker's session" "yes" \
+  "$(says "1 1 1 1 1 1 0 0 0" "ProxyElectronWorkerLoads")"
+expect "a canceled WebSocket that opened is a failure" "fail" \
+  "$(verdict "1 1 1 1 1 1 1 0 0")"
+expect "and names where a WebSocket meets the app" "yes" \
+  "$(says "1 1 1 1 1 1 1 0 0" "WillInterceptWebSocket")"
+expect "headers only the network sees, kept from the app, are a failure" \
+  "fail" "$(verdict "1 1 1 1 1 1 1 1 0")"
+expect "and names what asks the app about them" "yes" \
+  "$(says "1 1 1 1 1 1 1 1 0" "ElectronRequestHeaders")"
 expect "an empty measurement is a failure" "fail" "$(verdict "")"
 
 [ "$FAILED" -eq 0 ] && echo "all ok"

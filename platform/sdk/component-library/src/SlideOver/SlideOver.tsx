@@ -7,6 +7,7 @@ import { flex } from "../../styled-system/patterns";
 import { Button } from "../Button/Button";
 import type { ExtendProps } from "../extend-props";
 import { useScreenRegion } from "../Screen/DisplayProvider";
+import { STYLED_ROOT } from "../styled-root";
 import "../stylesheet";
 
 export const { createHandle } = BaseDialog;
@@ -57,7 +58,7 @@ const SlideOverComponent = ({
   return (
     <BaseDialog.Root {...rootProps}>
       {trigger !== undefined && <BaseDialog.Trigger render={trigger} />}
-      <BaseDialog.Portal keepMounted={keepMounted}>
+      <BaseDialog.Portal {...STYLED_ROOT} keepMounted={keepMounted}>
         {/*
         On the panel's screen only, as in `ModalDialog`. Data attribute for
         tests.

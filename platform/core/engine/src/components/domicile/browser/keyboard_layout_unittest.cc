@@ -43,6 +43,43 @@ constexpr char kOnWhereQwertyHasS[] = R"(xkb_keymap {
 };
 )";
 
+// The Alt and Super keys as most layouts have them: Alt is Meta_L with Shift.
+// `<LWIN>` is swapped onto the other Alt's place, as altwin:swap_alt_win does.
+constexpr char kAltIsMetaWithShift[] = R"(xkb_keymap {
+  xkb_keycodes "domicile" {
+    minimum = 8;
+    maximum = 255;
+    <LFSH> = 50;
+    <LALT> = 64;
+    <RALT> = 108;
+    <LWIN> = 133;
+  };
+  xkb_types "domicile" {
+    virtual_modifiers NumLock;
+    type "ONE_LEVEL" {
+      modifiers = none;
+      level_name[Level1] = "Any";
+    };
+    type "TWO_LEVEL" {
+      modifiers = Shift;
+      map[Shift] = Level2;
+      level_name[Level1] = "Base";
+      level_name[Level2] = "Shift";
+    };
+  };
+  xkb_compatibility "domicile" { };
+  xkb_symbols "domicile" {
+    key <LFSH> { type = "ONE_LEVEL", [ Shift_L ] };
+    key <LALT> { type = "TWO_LEVEL", [ Alt_L, Meta_L ] };
+    key <RALT> { type = "ONE_LEVEL", [ Super_L ] };
+    key <LWIN> { type = "ONE_LEVEL", [ Meta_L ] };
+    modifier_map Shift { <LFSH> };
+    modifier_map Mod1 { <LALT> };
+    modifier_map Mod4 { <RALT>, <LWIN> };
+  };
+};
+)";
+
 // The layout engine's result for one key press.
 struct Decoded {
   bool answered;
@@ -50,10 +87,11 @@ struct Decoded {
   ui::KeyboardCode code;
 };
 
-Decoded Press(const ui::KeyboardLayoutEngine& engine, ui::DomCode code) {
+Decoded Press(const ui::KeyboardLayoutEngine& engine,
+              ui::DomCode code,
+              int flags = ui::EF_NONE) {
   Decoded decoded = {false, ui::DomKey::NONE, ui::VKEY_UNKNOWN};
-  decoded.answered =
-      engine.Lookup(code, ui::EF_NONE, &decoded.key, &decoded.code);
+  decoded.answered = engine.Lookup(code, flags, &decoded.key, &decoded.code);
   return decoded;
 }
 
@@ -92,6 +130,33 @@ TEST(DomicileKeyboardLayoutTest, AKeymapXkbRefusesIsRefusedHere) {
   ui::XkbKeyboardLayoutEngine engine(evdev_codes);
 
   EXPECT_FALSE(ApplyKeymap(&engine, "xkb_keymap { this is not one };"));
+}
+
+// The shell reads a held Meta as Super and takes the pointer to move windows.
+TEST(DomicileKeyboardLayoutTest, AltWithShiftHeldIsNotSuper) {
+  ui::XkbEvdevCodes evdev_codes;
+  ui::XkbKeyboardLayoutEngine engine(evdev_codes);
+  ASSERT_TRUE(ApplyKeymap(&engine, kAltIsMetaWithShift));
+
+  const Decoded pressed =
+      Press(engine, ui::DomCode::ALT_LEFT, ui::EF_SHIFT_DOWN);
+
+  ASSERT_TRUE(pressed.answered);
+  EXPECT_EQ(ui::DomKey::ALT, pressed.key);
+  EXPECT_EQ(ui::VKEY_MENU, pressed.code);
+}
+
+// By what the layout makes them, not their place: Super on an Alt key
+// (altwin:swap_alt_win) and Meta on the Super key (altwin:meta_win).
+TEST(DomicileKeyboardLayoutTest, ARemappedSuperIsSuperWithShiftHeld) {
+  ui::XkbEvdevCodes evdev_codes;
+  ui::XkbKeyboardLayoutEngine engine(evdev_codes);
+  ASSERT_TRUE(ApplyKeymap(&engine, kAltIsMetaWithShift));
+
+  EXPECT_EQ(ui::DomKey::META,
+            Press(engine, ui::DomCode::ALT_RIGHT, ui::EF_SHIFT_DOWN).key);
+  EXPECT_EQ(ui::DomKey::META,
+            Press(engine, ui::DomCode::META_LEFT, ui::EF_SHIFT_DOWN).key);
 }
 
 // Nested, the process's engine holds the host seat's keymap, here a stub's

@@ -64,6 +64,10 @@ mkdir -p "$WORK/first" "$WORK/second"
 : >"$WORK/first/shell.js"
 : >"$WORK/second/shell.js"
 
+# The user agreed to both before, so nothing is asked.
+mkdir -p "$WORK/state/domicile"
+printf '{"shells":{"%s":{},"%s":{}}}' "$WORK/first/shell.js" "$WORK/second/shell.js" >"$WORK/state/domicile/shell-answers.json"
+
 # The engine: creates the broker socket it is given, then stays alive.
 mkdir -p "$WORK/engine"
 cat >"$WORK/engine/chrome" <<'ENGINE'
@@ -109,6 +113,8 @@ run_domicile() {
       XDG_RUNTIME_DIR="$WORK/runtime" \
       DOMICILE_ENGINE="$WORK/engine" \
       DOMICILE_COMPOSITOR="$WORK/domicile-compositor" \
+      DOMICILE_OWN_SCREEN="$WORK/own-screen" \
+      XDG_STATE_HOME="$WORK/state" \
       "$DOMICILE" "$@"
 }
 

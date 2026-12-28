@@ -33,6 +33,7 @@ describe("browser", () => {
         menuBarVisible: true,
         messageBox: undefined,
         opener: undefined,
+        opensBehind: false,
         parent: undefined,
         partition: "",
         pid: undefined,
@@ -52,6 +53,16 @@ describe("browser", () => {
         y: 0,
       },
     ]);
+  });
+
+  it("lists which windows were asked for behind the user's", () => {
+    const fake = new FakeDomicileHost();
+    fake.openBrowser("https://a.example/");
+    fake.openBrowser("https://b.example/", { opensBehind: true });
+
+    expect(
+      desktop(fake.host).browser.windows?.map(({ opensBehind }) => opensBehind),
+    ).toStrictEqual([false, true]);
   });
 
   it("lists the window whose page opened each one", () => {

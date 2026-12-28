@@ -40,4 +40,20 @@ describe(frameDecoder, () => {
     ]);
     expect(decode(next.slice(6))).toEqual([{ id: 2 }]);
   });
+
+  it("joins a large message only once", () => {
+    const decode = frameDecoder();
+    // 27 MB of JSON.
+    const sent = Array.from({ length: 3_500_000 }, (_, index) => index);
+    const frame = encodeFrame(sent);
+    const start = performance.now();
+    const decoded: unknown[] = [];
+    for (let at = 0; at < frame.length; at += 4096) {
+      decoded.push(...decode(frame.subarray(at, at + 4096)));
+    }
+    expect(decoded).toHaveLength(1);
+    expect(decoded[0]).toHaveLength(sent.length);
+    // Joining on each chunk would copy 90 GB.
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
 });

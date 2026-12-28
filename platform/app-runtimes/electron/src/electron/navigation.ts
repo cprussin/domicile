@@ -116,9 +116,10 @@ export const loadError = (
   errno: number,
   code: string,
   url: string,
+  options?: ErrorOptions,
 ): LoadError =>
   Object.assign(
-    new Error(`${code} (${errno}) loading '${url.slice(0, 2048)}'`),
+    new Error(`${code} (${errno}) loading '${url.slice(0, 2048)}'`, options),
     {
       code,
       errno,
@@ -279,7 +280,11 @@ const loadFailed = <Frame>(
   page: NavigatingPage<Frame>,
   event: Extract<NavigationEvent, { type: "load_failed" }>,
 ) => {
-  page.frame(event.frame, event.main_frame);
+  const frame = page.frame(event.frame, event.main_frame);
+  if (event.provisional) {
+    // Its error page is the frame's document, of no origin a page can name.
+    page.committed(frame, event.main_frame, event.url, "null", false);
+  }
   const failure = [
     event.error_code,
     event.error_description,

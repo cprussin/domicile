@@ -422,8 +422,8 @@ names, replace any list:
 - `tabRail.end`: at the strip's far end. Defaults to `FloatGroupButton` and
   `MaximizeGroupButton`.
 - A tab's controls read it with `useTab()` (`tab-context.ts`); a strip's with
-  `useTabRail()` (`tab-rail-context.ts`). `run(args)` focuses the strip's
-  open tab, as "+" does, and starts `domicile <args>` (`NewTabRun`), so a
+  `useTabRail()` (`tab-rail-context.ts`). `run(command)` focuses the strip's
+  open tab, as "+" does, and runs one of the config's `commands` (`NewTabRun`), so a
   window the command opens joins the strip. `NewTabButton`'s `run` calls it.
 - The strip keeps 72px past its last tab (`STRIP_END` in `tree/frames.ts`)
   whatever its controls are.

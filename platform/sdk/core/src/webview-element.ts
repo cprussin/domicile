@@ -52,6 +52,16 @@ export const WEBVIEW_LOAD_PROGRESS_CHANGE_EVENT =
 export const WEBVIEW_PAGE_CHANGE_EVENT = "domicile-page-change";
 
 /**
+ * Fired when the view shows a new document, even at the same address: a link,
+ * a form, a reload, or a step back or forward to another page. Carries no
+ * payload. Bubbles.
+ *
+ * Every element of the last document is gone, so drop its refs. Same-document
+ * navigations (fragments, `pushState`) and an embedded frame's do not fire it.
+ */
+export const WEBVIEW_DOCUMENT_CHANGE_EVENT = "domicile-document-change";
+
+/**
  * The connection security levels a `<webview>` can report.
  *
  * Derived from `security_state::GetSecurityLevel`, as Chrome's omnibox lock
@@ -146,13 +156,13 @@ export const WEBVIEW_WILL_NAVIGATE_EVENT = "domicile-will-navigate";
 export const WEBVIEW_FOCUS_REQUEST_EVENT = "domicile-focus-request";
 
 /**
- * A `KeyboardEvent` fired for a Ctrl, Alt or Meta chord the page did not
- * `preventDefault`. Bubbles.
+ * A `KeyboardEvent` fired for a Ctrl, Alt or Meta chord or a function key the
+ * page did not `preventDefault`. Bubbles.
  *
  * Guest keys never reach the shell's document, so this is how a shell sees
  * them. The page handles the key first, as in Chrome. The keys of an
  * extension's command come to neither. It is not named
- * `keydown` so existing `keydown` listeners do not see it. Plain keys are
+ * `keydown` so existing `keydown` listeners do not see it. Other keys are
  * never forwarded, so typed text such as passwords stays in the guest.
  */
 export const WEBVIEW_GUEST_KEYDOWN_EVENT = "domicile-guest-keydown";
@@ -232,6 +242,15 @@ export const WEBVIEW_ZOOM_OUT_REQUEST_EVENT = "domicile-zoom-out-request";
  * resets the counts, as in Chrome.
  */
 export const WEBVIEW_FIND_CHANGE_EVENT = "domicile-find-change";
+
+/**
+ * Fired when the page of a popup it opened, or an extension's popup window,
+ * moves or resizes its window (`moveTo()`, `resizeTo()` and the like).
+ * {@link HTMLWebViewElement.requestedBounds} is where it asks to be. Bubbles.
+ *
+ * The shell may give the view that box, some of it, or nothing.
+ */
+export const WEBVIEW_BOUNDS_REQUEST_EVENT = "domicile-bounds-request";
 
 /**
  * Fired when {@link HTMLWebViewElement.contentWidth} or
@@ -332,13 +351,16 @@ export const WEBVIEW_FILE_CHOOSER_EVENT = "domicile-file-chooser";
  *
  * - `open`: one existing file.
  * - `open-multiple`: one or more existing files.
- * - `open-folder`: one existing directory, whose contents the browser reads.
+ * - `open-folder`: one existing directory.
+ * - `upload-folder`: one existing directory, whose every file, in folders too,
+ *   goes to the site that asked.
  * - `save`: one path to write, which need not exist yet.
  */
 export const WEBVIEW_FILE_CHOOSER_MODES = [
   "open",
   "open-multiple",
   "open-folder",
+  "upload-folder",
   "save",
 ] as const;
 
@@ -407,6 +429,9 @@ export type WebViewMediaType = (typeof WEBVIEW_MEDIA_TYPES)[number];
 /**
  * Fired when the page asks for a permission its site has no stored choice
  * for, such as the camera in a video call. Bubbles.
+ *
+ * Not fired for a shell that may not use `app-requests`: Domicile asks the user
+ * itself.
  *
  * The browser draws no prompt. Call `preventDefault()` to handle it, then
  * answer with {@link DomicilePermissionRequestEvent.allow},
@@ -643,7 +668,7 @@ export const WEBVIEW_EXTERNAL_APP_EVENT = "domicile-external-app";
 
 /**
  * Fired when a newer {@link WEBVIEW_EXTERNAL_APP_EVENT} replaces the one still
- * unanswered, which then opens nothing. Answering it afterward throws. Carries
+ * unanswered, or the page goes to another site. It then opens nothing. Answering it afterward throws. Carries
  * no payload. Bubbles.
  */
 export const WEBVIEW_EXTERNAL_APP_WITHDRAWN_EVENT =
@@ -672,7 +697,8 @@ export const WEBVIEW_SIGN_IN_WITHDRAWN_EVENT = "domicile-sign-in-withdrawn";
  * to answer a question the browser would otherwise ask with a dialog of its
  * own: letting a site view or edit a file, picking a certificate to sign in
  * with, pairing a Bluetooth device, or granting an extension permissions. See
- * {@link WEBVIEW_PROMPT_KINDS}. The request waits until it is answered.
+ * {@link WEBVIEW_PROMPT_KINDS}. The request waits until it is answered, and the
+ * page's next one waits for it.
  * Bubbles.
  *
  * The browser draws no dialog. Call `preventDefault()` to handle it, then
@@ -684,7 +710,7 @@ export const WEBVIEW_PROMPT_EVENT = "domicile-prompt";
 
 /**
  * Fired when the browser drops the unanswered {@link WEBVIEW_PROMPT_EVENT},
- * for example because the page navigated, or a newer one replaces it.
+ * for example because the page navigated.
  * Answering it afterward throws. Carries no payload. Bubbles.
  */
 export const WEBVIEW_PROMPT_WITHDRAWN_EVENT = "domicile-prompt-withdrawn";
@@ -1029,6 +1055,12 @@ declare global {
     /** The 1-based index of the selected match, or 0 if none. */
     readonly findActiveMatch: number;
     /**
+     * The box the page last asked for with `moveTo()` or `resizeTo()`, in this
+     * document's client coordinates, on its screen and at least 100x100. Null
+     * before it asks. See {@link WEBVIEW_BOUNDS_REQUEST_EVENT}.
+     */
+    readonly requestedBounds: DOMRectReadOnly | null;
+    /**
      * The size an `extensionpopup` view's page sized itself to, in CSS pixels,
      * as Chrome sizes its toolbar popup: between 25x25 and 800x600, growing
      * while the page loads. Size the view to it. Both 0 before the first
@@ -1119,6 +1151,7 @@ declare global {
      * {@link WEBVIEW_SITE_PERMISSIONS_CHANGE_EVENT}. Throws a `TypeError` for
      * an unknown name, and an `InvalidStateError` when
      * {@link HTMLWebViewElement.sitePermissions} is empty.
+     * Storing `allow` does nothing for a shell that may not use `app-requests`.
      */
     setSitePermission(
       permission: WebViewPermission,
@@ -1378,6 +1411,11 @@ declare global {
     goToHistoryEntryInNewWindow(id: number): void;
     stop(): void;
     reload(): void;
+    /**
+     * As {@link HTMLWebViewElement.reload}, fetching the page and everything
+     * on it from the network, not the cache: Chrome's Ctrl+Shift+R.
+     */
+    reloadIgnoringCache(): void;
   }
 
   // biome-ignore lint/style/useConsistentTypeDefinitions: declaration merging onto a built-in type is what `interface` is for and what a type alias cannot do
@@ -1459,6 +1497,12 @@ declare global {
    */
   interface DomicileFileChooserEvent extends Event {
     /**
+     * The site that asked, such as `https://example.com`: the one of the frame
+     * with the input, which may not be the page's. For a download, the page's.
+     * `""` for none. `undefined` from an engine without it.
+     */
+    readonly origin: string | undefined;
+    /**
      * One of {@link WEBVIEW_FILE_CHOOSER_MODES}. A `string` because it is
      * external data; parse it at the boundary.
      */
@@ -1474,7 +1518,8 @@ declare global {
     readonly home: string;
     /**
      * The absolute folder a picker starts in, or `""` for `home`: a download
-     * starts in the download folder. `undefined` from an engine without it.
+     * starts in the download folder, and an `<input type="file">` where its
+     * profile last picked. `undefined` from an engine without it.
      */
     readonly currentFolder: string | undefined;
     /**

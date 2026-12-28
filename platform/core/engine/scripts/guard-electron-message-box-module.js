@@ -1,8 +1,9 @@
 // The shell for guard-electron-message-box.sh. It reads the message box each
 // browser window lists, says what it read, and answers the guard's boxes as a
 // user would: "Quit?" with Quit and its checkbox checked, pressed twice before
-// the window lists the next box, "Second?" with Cancel, and "Third?" not at
-// all, so the guard can close its window under it.
+// the window lists the next box, "Second?" with Cancel, and "Put away?" and
+// "Third?" not at all, so the guard can close the one and the window under the
+// other.
 //
 //   GUARD shell-loaded                                  this module ran
 //   GUARD box id=… <message> buttons=… default=… cancel=… checkbox=…

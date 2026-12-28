@@ -30,6 +30,7 @@ pub(super) enum Browser {
     Navigate,
     Screenshot,
     ChooseFiles,
+    AnswerDialog,
     Evaluate,
 }
 
@@ -139,7 +140,7 @@ pub(super) fn described(tool: Browser) -> (&'static str, Value, Vec<&'static str
             vec!["at", "by"],
         ),
         Browser::Type => (
-            "Type text into a browser window's page or view: into the element with ref, focusing it first, or where its focus is. A date or time field takes the text as it shows it, such as 10:30 AM. Never into the window the user is typing in. Answers what it changed in the window.",
+            "Type text into a browser window's page or view: into the element with ref, focusing it first, or where its focus is. A date or time field takes the text as it shows it, such as 10:30 AM. Press Enter with browser_key, not a line break. Never into the window the user is typing in. Answers what it changed in the window.",
             json!({"window": window, "ref": element, "view": view, "text": {"type": "string"}}),
             vec!["text"],
         ),
@@ -163,7 +164,7 @@ pub(super) fn described(tool: Browser) -> (&'static str, Value, Vec<&'static str
             vec![],
         ),
         Browser::Evaluate => (
-            "Run JavaScript in a browser window's page or view, or in the shell's own page as window \"shell\" when you reach the whole desktop and no private window is open, and answer its value as JSON, once a promise it gives settles. Prefer the other browser tools: use this only for what they can't do, such as reading a page's state or calling its own functions. Answers what it changed in the window.",
+            "Run JavaScript in a browser window's page or view, or in the shell's own page as window \"shell\" when you reach the whole desktop and no private window is open, and answer its value as JSON, once a promise it gives settles. Prefer the other browser tools: use this only for what they can't do, such as reading a page's state or calling its own functions. Refused on a local file when the user shared only some windows. Answers what it changed in the window.",
             json!({"window": window, "view": view, "expression": {"type": "string", "description": "The JavaScript to run, such as document.title. Its last expression's value is the answer."}}),
             vec!["expression"],
         ),
@@ -177,6 +178,16 @@ pub(super) fn described(tool: Browser) -> (&'static str, Value, Vec<&'static str
             }),
             vec![],
         ),
+        Browser::AnswerDialog => (
+            "Answer the alert(), confirm(), prompt() or \"leave this page?\" question a browser window's page or view waits on: `accept` is true for OK, Yes or Leave and false for Cancel. Until it is answered the page answers nothing else, and the other browser tools say what it asks. Answers what it changed in the window.",
+            json!({
+                "window": window,
+                "view": view,
+                "accept": {"type": "boolean", "description": "true presses OK, false Cancel."},
+                "text": {"type": "string", "description": "What to enter in a prompt()."},
+            }),
+            vec!["accept"],
+        ),
     }
 }
 
@@ -186,13 +197,15 @@ pub(super) fn described(tool: Browser) -> (&'static str, Value, Vec<&'static str
 /// read notes the title of the page the window shows in `titles`. Its methods
 /// are sent for agent session `seat`, so a page it drives copies to and pastes
 /// from that agent's own clipboard. With `hold`, the agent session's seat
-/// holds the window before the page is sent anything.
+/// holds the window before the page is sent anything. `only_shared` says the
+/// user shared only some windows with it.
 #[allow(clippy::too_many_arguments)] // Each is a separate part of the session.
 pub(super) fn called(
     tool: Browser,
     arguments: &Map<String, Value>,
     seat: u32,
     hold: Option<u32>,
+    only_shared: bool,
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
     read: &mut HashMap<String, String>,
     titles: &mut HashMap<String, String>,
@@ -210,10 +223,12 @@ pub(super) fn called(
     let mut page = Page {
         window,
         agent: Some(seat),
+        only_shared,
         view,
         domicile,
         title: None,
         hold,
+        refused: false,
     };
     let answer = carried_out(tool, arguments, element, &mut page);
     if let Some(title) = page.title.take() {
@@ -221,7 +236,7 @@ pub(super) fn called(
     }
     let answer = match answer? {
         Ok(answer) => answer,
-        Err(why) => return Ok(said(false, why)),
+        Err(why) => return Ok(said(false, dialog_or(&mut page, why)?)),
     };
     if quiet || !acts(tool) {
         // A part of the page is no outline to answer the next act's changes
@@ -239,7 +254,7 @@ pub(super) fn called(
         .expect("a browser tool answers text");
     std::thread::sleep(SETTLE);
     let did = match presses(tool) {
-        true => match chooser_note(&page.window, page.view.clone(), page.domicile)? {
+        true => match chooser_note(&page.window, page.view.clone(), only_shared, page.domicile)? {
             Some(note) => format!("{did}\n{note}"),
             None => did.to_string(),
         },
@@ -278,6 +293,7 @@ pub(super) fn acts(tool: Browser) -> bool {
         | Browser::Key
         | Browser::Navigate
         | Browser::ChooseFiles
+        | Browser::AnswerDialog
         | Browser::Evaluate => true,
     }
 }
@@ -293,20 +309,24 @@ pub(super) fn presses(tool: Browser) -> bool {
 
 /// That browser window `window`'s page, or its view `view`, waits on a file
 /// chooser, or that whether it does could not be read, if either.
+/// `only_shared` is as [`called`] has it.
 pub(super) fn chooser_note(
     window: &str,
     view: Option<String>,
+    only_shared: bool,
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
 ) -> io::Result<Option<String>> {
     let mut page = Page {
         window: window.to_string(),
         agent: None,
+        only_shared: false,
         view,
         domicile,
         title: None,
         hold: None,
+        refused: false,
     };
-    Ok(match waiting_chooser(&mut page)? {
+    Ok(match waiting_chooser(&mut page, only_shared)? {
         Ok(chooser) => chooser,
         Err(why) => Some(format!(
             "Whether it opened a file chooser could not be read: {why}"
@@ -325,14 +345,16 @@ pub(super) fn read_again(
     let mut page = Page {
         window: window.to_string(),
         agent: None,
+        only_shared: false,
         view: None,
         domicile,
         title: None,
         hold: None,
+        refused: false,
     };
     let after = match outline_of(&mut page, &Listing::default())? {
         Ok(after) => after,
-        Err(why) => return Ok(format!("It could not be read again: {why}")),
+        Err(why) => return dialog_or(&mut page, format!("It could not be read again: {why}")),
     };
     if let Some(title) = page.title.take() {
         titles.insert(window.to_string(), title);
@@ -353,6 +375,9 @@ struct Page<'a, D> {
     /// The agent session its input methods are sent for, for an act; none
     /// for a read.
     agent: Option<u32>,
+    /// Whether the user shared only some windows with the agent. The engine
+    /// then keeps it on the local file the page shows.
+    only_shared: bool,
     view: Option<String>,
     domicile: &'a mut D,
     /// The title of the window's page as last read, if it was.
@@ -361,6 +386,9 @@ struct Page<'a, D> {
     /// method is sent, once all the act's arguments are read: see
     /// `held_first`.
     hold: Option<u32>,
+    /// Whether the engine refused a method, as it does while the page waits on
+    /// a dialog.
+    refused: bool,
 }
 
 impl<D: FnMut(&[String]) -> io::Result<Ran>> Page<'_, D> {
@@ -384,6 +412,7 @@ impl<D: FnMut(&[String]) -> io::Result<Ran>> Page<'_, D> {
             .filter(|_| method.starts_with("Input."))
             .into_iter()
             .flat_map(|agent| ["--agent".to_string(), agent.to_string()]);
+        let only_shared = self.only_shared.then(|| "--only-shared".to_string());
         let view = self
             .view
             .iter()
@@ -391,12 +420,14 @@ impl<D: FnMut(&[String]) -> io::Result<Ran>> Page<'_, D> {
         let ran = (self.domicile)(
             &std::iter::once("agent-pipe".to_string())
                 .chain(agent)
+                .chain(only_shared)
                 .chain(["--window".to_string(), self.window.clone()])
                 .chain(view)
                 .chain([method.to_string(), params.to_string()])
                 .collect::<Vec<_>>(),
         )?;
         if !ran.success {
+            self.refused = true;
             return Ok(Err(ran.stderr));
         }
         serde_json::from_str(&ran.stdout).map(Ok).map_err(|why| {
@@ -607,9 +638,11 @@ fn frames_of(snapshot: &Value) -> HashMap<u64, String> {
 }
 
 /// The file chooser the page or view waits on for the agent, said for the
-/// agent, or nothing when none waits. The shell's own page asks no agent.
+/// agent, or nothing when none waits. The shell's own page asks no agent. An
+/// agent the user shared only some windows with may only cancel it.
 fn waiting_chooser<D: FnMut(&[String]) -> io::Result<Ran>>(
     page: &mut Page<'_, D>,
+    only_shared: bool,
 ) -> io::Result<Result<Option<String>, String>> {
     if page.window == SHELL {
         return Ok(Ok(None));
@@ -623,11 +656,12 @@ fn waiting_chooser<D: FnMut(&[String]) -> io::Result<Ran>>(
         Some("open") => "a file",
         Some("open-multiple") => "one or more files",
         Some("open-folder") => "a folder",
+        Some("upload-folder") => "a folder to upload everything in",
         Some("save") => "where to save",
         _ => {
             return Ok(Err(format!(
                 "the engine described a chooser it can't: {chooser}"
-            )))
+            )));
         }
     };
     let Some(accept) = chooser["accept"].as_array().and_then(|accept| {
@@ -641,6 +675,15 @@ fn waiting_chooser<D: FnMut(&[String]) -> io::Result<Ran>>(
         )));
     };
     let mut said = format!("The page waits on a file chooser for {asks}");
+    match chooser["origin"].as_str() {
+        Some("") => {}
+        Some(origin) => said.push_str(&format!(", asked by {origin}")),
+        None => {
+            return Ok(Err(format!(
+                "the engine described a chooser it can't: {chooser}"
+            )));
+        }
+    }
     if !accept.is_empty() {
         said.push_str(&format!(", accepting {}", accept.join(", ")));
     }
@@ -650,11 +693,60 @@ fn waiting_chooser<D: FnMut(&[String]) -> io::Result<Ran>>(
         None => {
             return Ok(Err(format!(
                 "the engine described a chooser it can't: {chooser}"
-            )))
+            )));
         }
     }
-    said.push_str(": answer it with browser_choose_files.");
+    said.push_str(if only_shared {
+        ": cancel it with browser_choose_files, or ask the user to choose."
+    } else {
+        ": answer it with browser_choose_files."
+    });
     Ok(Ok(Some(said)))
+}
+
+/// The dialog the page or view waits on, said for the agent, in place of `why`
+/// the engine refused it something. `why` when it waits on none, or whether it
+/// does can't be read.
+fn dialog_or<D: FnMut(&[String]) -> io::Result<Ran>>(
+    page: &mut Page<'_, D>,
+    why: String,
+) -> io::Result<String> {
+    if !page.refused || page.window == SHELL {
+        return Ok(why);
+    }
+    let Ok(answer) = page.send("Domicile.dialog", json!({}))? else {
+        return Ok(why);
+    };
+    let dialog = &answer["dialog"];
+    if dialog.is_null() {
+        return Ok(why);
+    }
+    let (Some(kind), Some(message), Some(suggested)) = (
+        dialog["type"].as_str(),
+        dialog["message"].as_str(),
+        dialog["defaultValue"].as_str(),
+    ) else {
+        return Ok(format!(
+            "the engine described a dialog it can't: {dialog}. {why}"
+        ));
+    };
+    let asks = match (kind, suggested) {
+        ("beforeunload", _) => {
+            "a question whether to leave it, as changes made there may not be saved".to_string()
+        }
+        ("prompt", suggested) if !suggested.is_empty() => {
+            format!(
+                "a prompt() that says {:?}, suggesting {:?}",
+                shortened(message),
+                shortened(suggested)
+            )
+        }
+        ("alert", _) => format!("an alert() that says {:?}", shortened(message)),
+        (kind, _) => format!("a {kind}() that says {:?}", shortened(message)),
+    };
+    Ok(format!(
+        "The page waits on {asks}: answer it with browser_answer_dialog."
+    ))
 }
 
 /// Once the page or view stops loading, or [`LOADS_WITHIN`] passes, that it
@@ -672,13 +764,13 @@ fn loaded<D: FnMut(&[String]) -> io::Result<Ran>>(
                 return Ok(Ok(Some(format!(
                     "It still loads after {} s, so it may show more when read again.",
                     LOADS_WITHIN.as_secs()
-                ))))
+                ))));
             }
             Some(true) => std::thread::sleep(ASKS_EVERY),
             None => {
                 return Ok(Err(format!(
                     "the engine answered {LOADING} with {answer}, not whether the page loads"
-                )))
+                )));
             }
         }
     }
@@ -762,13 +854,22 @@ fn outline_of<D: FnMut(&[String]) -> io::Result<Ran>>(
     };
     for view in views {
         page.view = Some(view.id.clone());
-        let tree = read_tree!(page);
+        let tree = whole_tree(page)?;
         let [x, y] = view.position;
         let [width, height] = view.size;
         lines.push_str(&format!(
             "- view {}, at {x},{y}, {width}x{height}\n",
             view.id
         ));
+        // The page and the other views still read, as when an app took this
+        // one to another site.
+        let tree = match tree {
+            Ok(tree) => tree,
+            Err(why) => {
+                lines.push_str(&format!("  - can't be read: {}\n", why.trim()));
+                continue;
+            }
+        };
         lines.push_str(&outline(
             &tree,
             listing,
@@ -1174,7 +1275,7 @@ pub(super) fn showed(
                 return Ok(Opened {
                     window: None,
                     said: format!("Its window could not be listed: {why}"),
-                })
+                });
             }
         };
         if let Some(window) = windows.into_iter().find(|window| {
@@ -1214,16 +1315,21 @@ pub(super) fn opened(
     let mut page = Page {
         window: id.clone(),
         agent: None,
+        only_shared: false,
         view: None,
         domicile,
         title: None,
         hold: None,
+        refused: false,
     };
     let note = match loaded(&mut page)? {
         Ok(None) => match shows_an_error(&mut page)? {
             Ok(false) => "It loaded.".to_string(),
             Ok(true) => "It did not load: the window shows an error page.".to_string(),
-            Err(why) => format!("Whether it loaded could not be read: {why}"),
+            Err(why) => dialog_or(
+                &mut page,
+                format!("Whether it loaded could not be read: {why}"),
+            )?,
         },
         Ok(Some(note)) => note,
         Err(why) => format!("Whether it loaded could not be read: {why}"),
@@ -1262,6 +1368,217 @@ pub(super) fn listed(
             "domicile list-windows printed {:?}, which is not its windows: {why}",
             ran.stdout
         ))
+    })
+}
+
+/// An element's role and name, as Chromium gives them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Element {
+    pub role: String,
+    pub name: String,
+}
+
+/// Which element [`elements_at`] reads.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Aim {
+    /// The one with this ref.
+    Element(u64),
+    /// Those drawn at this point, in browser_screenshot's pixels.
+    Point(f64, f64),
+    /// Those drawn where a click on the one with this ref lands, but for it
+    /// and what it is in. Without one, a frame that can't be read there, which
+    /// may be the one with this ref.
+    Over(u64),
+}
+
+/// The element `aim` names in browser window `window`'s page or its view
+/// `view`, then each it is in, innermost first, read as the page is now.
+/// Empty when it can't be read. An element in a frame is in what shows the
+/// frame too. At a point, only an element `wanted` is found: asking where
+/// every one is drawn would take a run each.
+pub(super) fn elements_at(
+    window: &str,
+    view: Option<String>,
+    aim: Aim,
+    wanted: &dyn Fn(&Element) -> bool,
+    domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
+) -> io::Result<Vec<Element>> {
+    let mut page = page_to_read(window, view, domicile);
+    let Ok(tree) = whole_tree(&mut page)? else {
+        return Ok(Vec::new());
+    };
+    let nodes = nodes_of(&tree);
+    let found = match aim {
+        Aim::Element(element) => nodes
+            .iter()
+            .find(|node| node["backendDOMNodeId"].as_u64() == Some(element)),
+        Aim::Point(x, y) => {
+            let Ok(scale) = page.scale()? else {
+                return Ok(Vec::new());
+            };
+            drawn_at(&mut page, &nodes, (x / scale, y / scale), &|node| {
+                wanted(&element_of(node))
+            })?
+        }
+        Aim::Over(element) => {
+            let Some(aimed) = nodes
+                .iter()
+                .find(|node| node["backendDOMNodeId"].as_u64() == Some(element))
+            else {
+                return Ok(Vec::new());
+            };
+            let Ok(Place { point, .. }) = pointed_at(&mut page, "", &Map::new(), Some(element))?
+            else {
+                // Nor can it be clicked.
+                return Ok(Vec::new());
+            };
+            let holds_it: Vec<&Value> = above(aimed, &nodes).map(|node| &node["nodeId"]).collect();
+            let over = drawn_at(&mut page, &nodes, point, &|node| {
+                !holds_it.contains(&&node["nodeId"]) && wanted(&element_of(node))
+            })?;
+            match over {
+                Some(over) => Some(over),
+                None => {
+                    let unread: Vec<&Value> = nodes
+                        .iter()
+                        .filter(|node| node["name"]["value"] == UNREAD_FRAME)
+                        .map(|node| &node["parentId"])
+                        .collect();
+                    drawn_at(&mut page, &nodes, point, &|node| {
+                        is_a_frame(&element_of(node)) && unread.contains(&&node["nodeId"])
+                    })?
+                }
+            }
+        }
+    };
+    Ok(found.map_or_else(Vec::new, |node| chain_from(node, &nodes)))
+}
+
+/// Whether `element` shows a frame.
+pub(super) fn is_a_frame(element: &Element) -> bool {
+    element.role.starts_with("Iframe")
+}
+
+/// The first of `nodes` that is `wanted` and drawn at the point, in the page's
+/// CSS pixels.
+fn drawn_at<'a, D: FnMut(&[String]) -> io::Result<Ran>>(
+    page: &mut Page<'_, D>,
+    nodes: &'a [&'a Value],
+    (x, y): (f64, f64),
+    wanted: &dyn Fn(&Value) -> bool,
+) -> io::Result<Option<&'a &'a Value>> {
+    for node in nodes.iter().filter(|node| wanted(node)) {
+        let Some(element) = node["backendDOMNodeId"].as_u64() else {
+            continue;
+        };
+        let quads = page.send("DOM.getContentQuads", json!({"backendNodeId": element}))?;
+        if quads.is_ok_and(|quads| covers(&quads, x, y)) {
+            return Ok(Some(node));
+        }
+    }
+    Ok(None)
+}
+
+/// Each element that may have the keyboard in browser window `window`'s page
+/// or its view `view`, then each it is in, innermost first. Every document
+/// says what it focuses, whichever frame has the keyboard, so there can be
+/// several. `None` when the page can't be read.
+pub(super) fn focused_in(
+    window: &str,
+    view: Option<String>,
+    domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
+) -> io::Result<Option<Vec<Vec<Element>>>> {
+    let mut page = page_to_read(window, view, domicile);
+    let Ok(tree) = whole_tree(&mut page)? else {
+        return Ok(None);
+    };
+    let nodes = nodes_of(&tree);
+    let focused = |node: &&&Value| {
+        node["properties"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|property| property["name"] == "focused" && property["value"]["value"] == true)
+    };
+    let focused: Vec<&Value> = nodes.iter().filter(focused).copied().collect();
+    // A page is focused with what it holds, and so is what shows a frame.
+    let holds_another = |node: &Value| {
+        focused.iter().any(|other| {
+            above(other, &nodes)
+                .skip(1)
+                .any(|above| above["nodeId"] == node["nodeId"])
+        })
+    };
+    Ok(Some(
+        focused
+            .iter()
+            .filter(|node| !holds_another(node))
+            .map(|node| chain_from(node, &nodes))
+            .collect(),
+    ))
+}
+
+/// The page of `window`, or its view `view`, for reading it alone.
+fn page_to_read<'a, D: FnMut(&[String]) -> io::Result<Ran>>(
+    window: &str,
+    view: Option<String>,
+    domicile: &'a mut D,
+) -> Page<'a, D> {
+    Page {
+        window: window.to_string(),
+        agent: None,
+        only_shared: false,
+        view,
+        domicile,
+        title: None,
+        hold: None,
+        refused: false,
+    }
+}
+
+fn nodes_of(tree: &Value) -> Vec<&Value> {
+    tree["nodes"].as_array().into_iter().flatten().collect()
+}
+
+fn element_of(node: &Value) -> Element {
+    Element {
+        role: node["role"]["value"].as_str().unwrap_or("").to_string(),
+        name: node["name"]["value"].as_str().unwrap_or("").to_string(),
+    }
+}
+
+/// `node` of `nodes`, then each it is in, innermost first.
+fn above<'a>(node: &'a Value, nodes: &'a [&'a Value]) -> impl Iterator<Item = &'a Value> {
+    std::iter::successors(Some(node), |node| {
+        let parent = node["parentId"].as_str()?;
+        nodes.iter().find(|node| node["nodeId"] == parent).copied()
+    })
+    // A tree that loops back on itself would never end.
+    .take(nodes.len())
+}
+
+/// The elements of [`above`] that the tree doesn't ignore.
+fn chain_from(node: &Value, nodes: &[&Value]) -> Vec<Element> {
+    above(node, nodes)
+        .filter(|node| !node["ignored"].as_bool().unwrap_or(false))
+        .map(element_of)
+        .collect()
+}
+
+/// Whether any of DOM.getContentQuads's boxes holds the point.
+fn covers(quads: &Value, x: f64, y: f64) -> bool {
+    quads["quads"].as_array().into_iter().flatten().any(|quad| {
+        let corners: Vec<f64> = quad
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_f64)
+            .collect();
+        let span = |offset: usize| {
+            let along = || corners.iter().skip(offset).step_by(2).copied();
+            along().fold(f64::INFINITY, f64::min)..=along().fold(f64::NEG_INFINITY, f64::max)
+        };
+        corners.len() == 8 && span(0).contains(&x) && span(1).contains(&y)
     })
 }
 
@@ -1319,6 +1636,14 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                     Ok(pointed) => pointed,
                     Err(why) => return Ok(Err(why)),
                 };
+            let plain = (button, count, modifiers) == ("left", 1, 0);
+            if let Some(element) = element.filter(|_| plain && page.window == SHELL) {
+                match pressed_if_covered(page, element, point)? {
+                    Ok(true) => return Ok(Ok(said(true, format!("clicked {named}")))),
+                    Ok(false) => {}
+                    Err(why) => return Ok(Err(why)),
+                }
+            }
             if let Err(why) = pressed(page, point, button, count, modifiers)? {
                 return Ok(Err(why));
             }
@@ -1396,6 +1721,17 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                 Ok(None) => return Ok(Err("browser_type takes text".to_string())),
                 Err(why) => return Ok(Err(why)),
             };
+            // A line break alone, or as a key in a field in parts, is Enter,
+            // which can send a form. Only browser_key asks as that does.
+            let enter = || {
+                "browser_type can't press Enter: leave out the line break, and press it with \
+                 browser_key"
+                    .to_string()
+            };
+            let breaks = |letter: char| matches!(letter, '\n' | '\r');
+            if !text.is_empty() && text.chars().all(breaks) {
+                return Ok(Err(enter()));
+            }
             if let Some(element) = element {
                 sent!(page, "DOM.focus", json!({"backendNodeId": element}));
             }
@@ -1403,6 +1739,9 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                 Ok(keyed) => keyed,
                 Err(why) => return Ok(Err(why)),
             };
+            if keyed && text.contains(breaks) {
+                return Ok(Err(enter()));
+            }
             if !keyed {
                 sent!(page, "Input.insertText", json!({"text": text}));
                 return Ok(Ok(said(true, "typed".to_string())));
@@ -1494,7 +1833,7 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                 _ => {
                     return Ok(Err(
                         "browser_navigate takes a url, or a way to go".to_string()
-                    ))
+                    ));
                 }
             };
             let navigated = sent!(page, "Page.navigate", json!({"url": url}));
@@ -1544,6 +1883,34 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                 )),
             }
         }
+        Browser::AnswerDialog => {
+            let accept = match arguments.get("accept") {
+                Some(Value::Bool(accept)) => *accept,
+                other => {
+                    return Ok(Err(format!(
+                        "browser_answer_dialog takes accept, true or false, not {}",
+                        other.unwrap_or(&Value::Null)
+                    )));
+                }
+            };
+            let text = match string(arguments, "text") {
+                Ok(text) => text,
+                Err(why) => return Ok(Err(why)),
+            };
+            let mut answer = json!({"accept": accept});
+            if let Some(text) = text {
+                answer["text"] = json!(text);
+            }
+            sent!(page, "Domicile.answerDialog", answer);
+            Ok(Ok(said(
+                true,
+                match accept {
+                    true => "accepted the dialog",
+                    false => "canceled the dialog",
+                }
+                .to_string(),
+            )))
+        }
         Browser::Evaluate => {
             let expression = match string(arguments, "expression") {
                 Ok(Some(expression)) => expression,
@@ -1558,7 +1925,7 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                         return Ok(Err(
                             "browser_eval in the shell is refused while a private window is open"
                                 .to_string(),
-                        ))
+                        ));
                     }
                     Ok(_) => {}
                     Err(why) => return Ok(Err(why)),
@@ -1792,6 +2159,25 @@ fn held_at_scale<D: FnMut(&[String]) -> io::Result<Ran>>(
         Err(why) => return Ok(Err(why)),
     };
     Ok(page.scale()?.map(|scale| (modifiers, scale)))
+}
+
+/// Whether the engine pressed the shell's `element` itself, since a click at
+/// `(x, y)`, its middle, would reach what is drawn over it. The shell lays a
+/// window on a workspace nobody sees out behind the desk, with its dialogs and
+/// menus.
+fn pressed_if_covered<D: FnMut(&[String]) -> io::Result<Ran>>(
+    page: &mut Page<'_, D>,
+    element: u64,
+    (x, y): (f64, f64),
+) -> io::Result<Result<bool, String>> {
+    let answer = sent!(
+        page,
+        "Domicile.press",
+        json!({"backendNodeId": element, "x": x, "y": y})
+    );
+    Ok(answer["pressed"].as_bool().ok_or_else(|| {
+        format!("the engine answered Domicile.press with {answer}, not whether it pressed it")
+    }))
 }
 
 /// A click of `button` at `(x, y)` in the page's CSS pixels, `count` times,
@@ -2461,7 +2847,9 @@ impl PrivateMarks {
 /// under their hosts.
 fn private_nodes(snapshot: &Value) -> Result<HashSet<u64>, String> {
     let unreadable = |what: &str| {
-        format!("the shell's page answered a DOM snapshot with {what}, so what it shows of private windows can't be hidden")
+        format!(
+            "the shell's page answered a DOM snapshot with {what}, so what it shows of private windows can't be hidden"
+        )
     };
     let mark = snapshot["strings"]
         .as_array()

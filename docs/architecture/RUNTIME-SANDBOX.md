@@ -4,7 +4,8 @@ The [package policy](../PACKAGE-POLICY.md) gate reads what code could do. The
 runtime sandbox makes the running code match: each file of Domicile's own
 packages, and each dependency, runs in its own
 [SES](https://github.com/endojs/endo/tree/master/packages/ses) compartment,
-which gets only what its policy lists.
+which gets only what its policy lists. A shell's page has a sandbox of its
+own: see [The shell page](#the-shell-page).
 
 ## Where it runs
 
@@ -35,6 +36,25 @@ on Node, with its file chooser, safe-storage and utility-process children.
   unsandboxed.
 - A process whose entry has no graph (an Electron app's own scripts,
   `bun -e`) runs as Bun runs it.
+
+## Native programs
+
+Compartments hold JavaScript only. A native program that doesn't need the
+network, or to start programs, drops them with
+`domicile_drop_privileges::drop_privileges` once it has loaded its drivers and
+plugins. It installs a system call filter (seccomp) on every thread, which
+nothing takes off.
+
+- **Refused**, with `EPERM`: sockets other than Unix and netlink ones, running
+  a program, and the calls that reach either another way (`ptrace` and its
+  like, io_uring, another architecture's call numbers). A program that only
+  answers drops `connect` too, so it can't point a connection it holds at a new
+  address.
+- **Not limited**: files and Unix sockets, which are enough to have something
+  else start a program, such as the session bus. Nor `/proc/<pid>/mem` of the
+  user's other processes, where the kernel would allow `ptrace`.
+- **Not the compositor**: it starts the user's apps, which would inherit the
+  filter.
 
 ## Compartments
 
@@ -273,6 +293,30 @@ of what a policy names is checked against its grants:
 follows what such a `require` loads by a written-out name, so a bundle's
 `require` shim loads through the graph too.
 
+### What an app adds to built-ins
+
+An Electron app's own code runs outside every compartment but shares their
+frozen built-ins, and some apps add members to them. `additions.ts` lets them,
+for the built-ins it lists:
+
+- Each stays frozen. A proxy just past it on its prototype chain answers for
+  what was added.
+- Only the app's own files (those outside the graph) see it, themselves or
+  through native code they call (`JSON.stringify`). To a compartment it isn't
+  there: one of the app's functions would run what a package gave it as the
+  app.
+- Only an assignment or an `Object.defineProperty` that one of those files
+  makes itself adds: the frame just past the proxy must be the file's, not
+  native code's (`Object.assign`), a bound function's or one a package handed
+  over. An `Object.defineProperty` called on another object
+  (`es5.defineProperty(…)`) adds nothing, since a proxy's trap, which has no
+  frame, is called so.
+- A member the built-in already has can't be replaced, and an added one isn't
+  its own (`hasOwn`) and can't be deleted.
+- Left open: app code that writes a member to an object, or calls
+  `Object.defineProperty` with what a package gave it, adds that member for the
+  app when the object is one of the built-ins.
+
 ### Refuse mode
 
 The default. A use its grants don't cover is reported (below), then refused
@@ -407,6 +451,151 @@ Known differences from plain Bun, besides frozen built-ins:
   `http` request's `path` can't change once it is made; a request head set
   as `_header` for another path or host, or a `Host` header that names
   another host than the URL's, is `{}`.
+
+## The shell page
+
+A shell is one bundle in one page, whose packages share a DOM and React, so
+compartments can't part them. `shellBuild`
+([`platform/sdk/vite/src/sandbox/`](/platform/sdk/vite/src/sandbox/plugin.ts))
+puts its own code ahead of every package's instead, in shells and app modules
+alike:
+
+- **Shared things are frozen.** SES's `lockdown` freezes the language's
+  built-ins, and the sandbox the page's classes and the window's members. What a
+  CommonJS module exports is fixed for every package but its own once it has
+  run ([below](#what-a-module-exports)).
+- **Powers are checked.** The desktop, `fetch`, sockets, workers, storage and
+  the like are replaced by views that ask who is calling. `powers.ts` lists the
+  window's.
+- **Who is calling** is the package of the innermost frame on the stack, by
+  V8's call sites. The build writes which package each stretch of the bundle
+  came from into its first line, from the source maps. A map a dependency ships
+  is not read, so don't add a plugin that loads them: a package could then name
+  another's file as its own.
+
+What each package gets:
+
+| Use | A tree package | A dependency |
+|---|---|---|
+| The desktop, storage, `<webview>` and frames, most of `navigator` | Yes | No |
+| Starting a program | Those in its `programs` | Those granted, and only through a function it was handed |
+| Opening an address in a window | With `network`; Domicile's own pages without | No |
+| `fetch`, `WebSocket`, `EventSource` | Its `endpoints`, with `network` | With `network` granted |
+| The bundle's own files | Yes | Yes |
+| `XMLHttpRequest`, WebRTC, WebTransport | No | No |
+| `window.open`, `documentPictureInPicture`, `fetchLater` | No | No |
+
+- A policy that lists its uses by file grants each to that file alone.
+- A project with no policy, or one that lists only `dependencies`, is the
+  user's own code, and may use anything a window has.
+- Handing on a desktop function lends it, as `onClear={downloads.clear}` does.
+  Where a call takes a program, app, file, command or address, its caller needs
+  the grant too, since the caller chooses which. A shader effect's images are
+  such addresses: `effects.register` loads what its caller may `fetch`.
+- Opening an app, a file or one of the config's commands needs the desktop
+  alone: none names a program to start.
+- Code no package owns, or a stack too deep to tell, may use nothing.
+- A refused use logs `domicile-sandbox: refused: …`, once for each package and
+  use:
+  - Calling, constructing or writing what a package may not use throws.
+  - Reading a member of the window or the navigator that a package may not use,
+    such as `localStorage` or `navigator.clipboard`, or a value of the desktop,
+    such as `clipboard.entries`, gives `undefined`, as in a browser without it.
+    So a package that looks for one first, as xterm.js does, goes on without
+    it.
+
+Not covered here:
+
+- The DOM and React's own state, which every package shares. So once the shell
+  draws a frame, every package reaches that frame: its element, and its window
+  until its page loads. React makes the elements for all packages, and a call
+  to `createElement` doesn't say whose JSX it is for, so a frame of the same
+  tag passes too.
+- What the page's elements load: the page's Content-Security-Policy bounds
+  that.
+- A worker, which starts with none of this. Only a tree package may start
+  one, on the bundle's own files.
+- Files and D-Bus: policies don't name them, so every tree package has them.
+- `domicile dev`, and a module built without `shellBuild`.
+
+The security gate reads what the tree's packages use before they merge, so for
+them this is a second check. For a dependency, whose code no review reads, it
+is the only one.
+
+### What a module exports
+
+Every package that imports a CommonJS module shares the object it exports.
+Many packages change theirs after they load: `dayjs.extend` adds members,
+`Decimal.set` sets a precision. So once a module has run, `exports.ts` fixes
+that object, in place, for all but the package the module is part of:
+
+| To the exports | Its own package | Another package |
+|---|---|---|
+| Change a member that holds a number, text or `true`, to another of those | Yes | No |
+| Swap a list for another list | Yes | No |
+| Empty one of either, and fill it again with the same kind | Yes | No |
+| Give anything to a member that has held nothing yet | Yes | No |
+| Add a member to an exported function | Yes, by assignment | No |
+| Change a function or an object, even one added later | No | No |
+| Set `__esModule`, `default`, `then`, `toJSON` or a symbol | No | No |
+| Add a member to an exported object, or delete one | No | No |
+
+Its own package may also set any member to what it already is, as highlight.js
+does.
+
+- The object is the module's own, not a copy or a view, as packages hand out
+  their own (`dayjs.extend` passes it to the plugin). So `===`, `instanceof`,
+  private fields and classes made from it work as ever.
+- Each member is an accessor, whose setter asks who writes. What a package adds
+  to a function is on a proxy just past it on its prototype chain, so it isn't
+  the function's own: `Object.keys` leaves it out.
+- The writer is the frame that makes the assignment. Native code
+  (`Reflect.set`, `Object.assign`) may run for anyone, so it adds nothing.
+- A module is named by its file, without the query its importer chose. The build
+  fails when two share a name.
+- A module no package owns, and a list, are frozen for all.
+- When modules export the same object, it belongs to the first of them to run.
+
+**What another package can still do.** It can ask a package to change itself: by
+`Decimal.set`, by a `_.set(_, name, value)` that sets what it's told to, or by a
+setter read off the exports and handed back as a callback. By those it can:
+
+- Change a number, text or `true`, such as a precision.
+- Give its own function or object to a new member, or to one that has held
+  nothing. Whoever calls that member runs its code, with its own grants. React
+  reads names such as `defaultProps` off a component.
+- Swap a list for its own.
+
+It needs no such help to change what the exports hold, since only the exports
+themselves are fixed: a list's or an object's members, `dayjs.prototype`, or a
+function an ES module exports.
+
+### Whose code is whose
+
+The build decides which package owns each module
+([`module-owners.ts`](/platform/sdk/vite/src/module-owners.ts)):
+
+- A file under `node_modules` belongs to its dependency, which gets only what
+  the tree's packages and the project grant it by name, whatever its own
+  policy says. Domicile's packages have their own policy where the build
+  depends on them, or one of them does.
+- The project is the nearest `package.json` at or above the real path of the
+  build's root.
+- Every `package.json` is a package's, whether it names one or not, so a
+  dependency can't leave its name out to pass as the package above it.
+- A file in the project belongs to the nearest `package.json` above it. One
+  that isn't the project's is a dependency unless a trusted workspace (below)
+  lists it: a package manager may link one in from a cache there.
+- A file a link under the project leads to, as home-manager or stow links a
+  desk config, is the project's as the link is. No package above a link's
+  target is read.
+- Any other file belongs to the nearest named package above it only if a
+  trusted workspace lists that package: the `workspaces` of a `package.json`
+  at or above the project, as a monorepo's, or of the Domicile install the
+  builder builds with. Hidden directories are left out, as bun leaves them. A
+  module's own path never adds a workspace, so anything else, such as a
+  dependency linked in from bun's cache, fails the build.
+- The build fails on a module no package owns.
 
 ## Testing a sandboxed entry
 

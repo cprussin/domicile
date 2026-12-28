@@ -240,7 +240,8 @@ settings; headless and EIS input do not pass through libinput.
 ## Engine flags
 
 `DOMICILE_ENGINE_ARGS` adds switches to the engine's command line, split on
-whitespace: `DOMICILE_ENGINE_ARGS='--log-level=0 --enable-features=Vulkan'`.
+whitespace: `DOMICILE_ENGINE_ARGS='--log-level=0 --enable-features=Vulkan'`. Put
+one that has spaces in double quotes: `"--host-resolver-rules=MAP * ~NOTFOUND"`.
 
 - Its `--enable-features` and `--disable-features` values join the launcher's,
   so the built-in `LibinputHandleTouchpad,LibinputHandleMouse` stay on. A
@@ -385,6 +386,8 @@ It provides:
   `users.users.<you>.extraGroups = ["domicile"]` and log in again.
 - **UPower**, which the battery readout reads. Without it, manganese shows no
   battery. Set `services.upower.enable = false` to opt out.
+- **UDisks**, which Files mounts USB sticks and other drives with. Set
+  `services.udisks2.enable = false` to opt out.
 - **Casting to Miracast TVs**: TCP port 7236 open, which a TV connects back
   to, and Avahi, which finds TVs on the LAN. TVs over Wi-Fi Direct also need
   NetworkManager with `wpa_supplicant`, NixOS's default. Set

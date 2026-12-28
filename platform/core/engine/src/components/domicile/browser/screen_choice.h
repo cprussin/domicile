@@ -53,11 +53,11 @@ class ScreenChoice : public webrtc::DesktopCapturer::Callback,
       base::OnceCallback<blink::mojom::StreamDevicesSetPtr(
           const std::string& window)>;
 
-  // Opens the portal through `picker`. `audio` is whether the page asks for
-  // sound. `answer` runs once, from a posted task, so it may destroy this;
-  // that ends the picker's own portal session.
+  // Opens the portal through `picker`. `sound` is what the page may hear of a
+  // pick that is no tab. `answer` runs once, from a posted task, so it may
+  // destroy this; that ends the picker's own portal session.
   ScreenChoice(std::unique_ptr<PortalPicker> picker,
-               bool audio,
+               ScreenSound sound,
                Ask ask,
                CaptureBrowserWindow capture_browser_window,
                Answer answer);
@@ -89,7 +89,7 @@ class ScreenChoice : public webrtc::DesktopCapturer::Callback,
                  blink::mojom::MediaStreamRequestResult result);
 
   std::unique_ptr<PortalPicker> picker_;
-  const bool audio_;
+  const ScreenSound sound_;
   Ask ask_;
   CaptureBrowserWindow capture_browser_window_;
   Answer answer_;

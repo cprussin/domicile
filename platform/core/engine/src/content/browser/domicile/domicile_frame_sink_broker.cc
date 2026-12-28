@@ -31,6 +31,8 @@
 #include "components/domicile/browser/external_surface_provider.h"
 #include "components/domicile/browser/frame_sink_broker.h"
 #include "components/domicile/browser/shell_origin.h"
+#include "components/domicile/browser/shortcut_registry.h"
+#include "components/domicile/browser/window_left_page.h"
 #include "components/domicile/mojom/frame_sink_broker.mojom.h"
 #include "content/browser/compositor/surface_utils.h"
 #include "content/browser/domicile/domicile_desk.h"
@@ -39,6 +41,7 @@
 #include "components/viz/common/gpu/raster_context_provider.h"
 #include "components/viz/common/resources/shared_image_format.h"
 #include "content/public/browser/browser_thread.h"
+#include "content/public/browser/global_routing_id.h"
 #include "content/public/browser/gpu_data_manager_observer.h"
 #include "content/public/browser/gpu_utils.h"
 #include "content/public/browser/render_frame_host.h"
@@ -448,7 +451,9 @@ void RedrawDisplay(int64_t display_id) {
 // display no window shows has nothing to draw.
 //
 // The cursor plane skips that matrix, so the pointer on the display is warmed
-// by its gains too. The night light's matrix is diagonal.
+// by its gains too. The night light's matrix is diagonal. It skips viz's HDR
+// encoding as well, so the pointer is told that too: the compositor sends every
+// display's matrix after each display report, so with each turn of HDR.
 void SetColorMatrix(int64_t display_id,
                     const domicile::FrameSinkBroker::ColorMatrix& m) {
   const std::vector<display::Display> displays =
@@ -456,8 +461,11 @@ void SetColorMatrix(int64_t display_id,
   const auto display =
       std::ranges::find(displays, display_id, &display::Display::id);
   if (display != displays.end()) {
+    const gfx::DisplayColorSpaces& drawn = display->GetColorSpaces();
     ui::OzonePlatform::GetInstance()->SetDomicileCursorTint(
-        display_id, display->bounds(), {m[0], m[4], m[8]});
+        display_id, display->bounds(), {m[0], m[4], m[8]},
+        drawn.SupportsHDR() ? std::optional(drawn.GetSDRMaxLuminanceNits())
+                            : std::nullopt);
   }
   const std::optional<viz::FrameSinkId> target =
       DisplayCaptureTarget(display_id);
@@ -621,6 +629,8 @@ class DomicileBrowserService : public content::GpuDataManagerObserver,
     // NoDestructor.
     ui::DeviceDataManager::GetInstance()->AddObserver(this);
     InputDevicesChanged();
+    // The desk's focus owner takes the keys from a window nobody sees.
+    broker_.SetLeftPageCallback(base::BindRepeating(&domicile::WindowLeftPage));
     const base::CommandLine& command_line =
         *base::CommandLine::ForCurrentProcess();
     // Only on DRM or a headless desk. A nested run's screen is the host's
@@ -663,8 +673,9 @@ class DomicileBrowserService : public content::GpuDataManagerObserver,
 
   void Bind(
       mojo::PendingReceiver<domicile::mojom::ExternalSurfaceProvider> receiver,
-      uint32_t renderer_client_id) {
-    provider_.Bind(std::move(receiver), renderer_client_id);
+      uint32_t renderer_client_id,
+      const domicile::Page& page) {
+    provider_.Bind(std::move(receiver), renderer_client_id, page);
   }
 
  private:
@@ -783,9 +794,11 @@ void BindDomicileExternalSurfaceProvider(
   } else {
     // A frame sink's client id is its renderer's process id; see
     // RenderProcessHostImpl::CreateEmbeddedFrameSinkProvider.
+    const GlobalRenderFrameHostId id = frame->GetGlobalId();
     GetDomicileBrowserService().Bind(
         std::move(receiver),
-        base::checked_cast<uint32_t>(frame->GetProcess()->GetDeprecatedID()));
+        base::checked_cast<uint32_t>(frame->GetProcess()->GetDeprecatedID()),
+        domicile::Page{id.child_id.value(), id.frame_routing_id});
   }
 }
 

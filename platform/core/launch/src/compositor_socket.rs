@@ -16,10 +16,10 @@ use std::time::Duration;
 use domicile_host::system::DisplayPower;
 use domicile_protocol::{
     AgentReach, ChromeMessage, ConfigOverride, DeskRect, DeskShot, DesktopStatus, DisplayChange,
-    EmulatedInput, GlobalShortcut, HostMessage, KnownAgents, ListedDisplay, ListedInput,
-    ListedWindow, LogLevels, MonitorInfo, ScriptedRecording, ShellBinding, ShellCommandHelp,
-    SystemError, SystemErrorKind, SystemEvent, SystemReply, SystemRequest, Theme, WatchTopic,
-    WindowAct,
+    EmulatedInput, GlobalShortcut, HostMessage, KnownAgents, KnownShell, ListedDisplay,
+    ListedInput, ListedWindow, LogLevels, MonitorInfo, ScriptedRecording, Settled, ShellBinding,
+    ShellCommandHelp, ShellPackage, ShellPermissionChange, SystemError, SystemErrorKind,
+    SystemEvent, SystemReply, SystemRequest, Theme, WatchTopic, WindowAct,
 };
 
 use crate::cli::MonitorMode;
@@ -337,6 +337,75 @@ pub fn ask_for_window(
     }
 }
 
+/// Asks the user, through the compositor at `socket`, to let `shell` run,
+/// unless they did before. Waits until they answer, however long that takes.
+pub fn ask_to_run_shell(
+    socket: &Path,
+    shell: &ShellPackage,
+    starting: bool,
+) -> Result<Settled, CompositorError> {
+    settled(
+        socket,
+        ChromeMessage::AskToRunShell {
+            shell: shell.clone(),
+            starting,
+        },
+    )
+}
+
+/// Asks the user, through the compositor at `socket`, whether to stop using
+/// `shell`, which was taken down for `why`. Waits until they answer, however
+/// long that takes, or takes the question back once the shell no longer `runs`,
+/// which it looks at `every` so often.
+pub fn ask_to_leave_shell(
+    socket: &Path,
+    shell: &ShellPackage,
+    why: &str,
+    every: Duration,
+    runs: &dyn Fn() -> bool,
+) -> Result<Option<Settled>, CompositorError> {
+    let stream = connected(socket, Some(every))?;
+    let question = ChromeMessage::AskToLeaveShell {
+        shell: shell.clone(),
+        why: why.to_string(),
+    };
+    sent(socket, &stream, &[question])?;
+    let mut reader = BufReader::new(&stream);
+    // Outlives a read that times out, which may leave half a line in it.
+    let mut said = Vec::new();
+    while runs() {
+        match reader.read_until(b'\n', &mut said) {
+            Ok(_) => return answer_in(socket, String::from_utf8_lossy(&said).trim()).map(Some),
+            Err(why)
+                if matches!(
+                    why.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
+            Err(why) => return Err(unreachable(socket, &why)),
+        }
+    }
+    Ok(None)
+}
+
+/// What the user answers to `question` about a shell.
+fn settled(socket: &Path, question: ChromeMessage) -> Result<Settled, CompositorError> {
+    answer_in(socket, &exchanged(socket, &[question], None)?)
+}
+
+/// The user's answer in `said`, a line from the compositor, which is empty when
+/// it hung up.
+fn answer_in(socket: &Path, said: &str) -> Result<Settled, CompositorError> {
+    let path = socket.display().to_string();
+    match serde_json::from_str::<HostMessage>(said) {
+        Ok(HostMessage::ShellSettled { answer }) => Ok(answer),
+        _ if said.is_empty() => Err(CompositorError::NoAnswer { path }),
+        _ => Err(CompositorError::Unreadable {
+            path,
+            said: said.to_string(),
+        }),
+    }
+}
+
 /// Tells the compositor at `socket` to make `change` to the monitor
 /// `display`. The outer error is the compositor's; the inner, why it refused.
 pub fn configure_display(
@@ -445,6 +514,46 @@ pub fn monitors(
     let said = exchanged(socket, &[ChromeMessage::WhichMonitors], patience)?;
     match serde_json::from_str::<HostMessage>(&said) {
         Ok(HostMessage::Monitors { monitors }) => Ok(monitors),
+        _ => Err(CompositorError::Unreadable {
+            path: socket.display().to_string(),
+            said,
+        }),
+    }
+}
+
+/// Asks the compositor at `socket` for every shell that is running or that the
+/// user agreed to run, with what each may use.
+pub fn shells(
+    socket: &Path,
+    patience: Option<Duration>,
+) -> Result<Vec<KnownShell>, CompositorError> {
+    let said = exchanged(socket, &[ChromeMessage::WhichShells], patience)?;
+    match serde_json::from_str::<HostMessage>(&said) {
+        Ok(HostMessage::KnownShells { shells }) => Ok(shells),
+        _ => Err(CompositorError::Unreadable {
+            path: socket.display().to_string(),
+            said,
+        }),
+    }
+}
+
+/// Has the compositor at `socket` make the user's `change` to what a shell may
+/// use.
+pub fn set_shell_permission(
+    socket: &Path,
+    change: ShellPermissionChange,
+    patience: Option<Duration>,
+) -> Result<(), CompositorError> {
+    let said = exchanged(
+        socket,
+        &[ChromeMessage::SetShellPermission { change }],
+        patience,
+    )?;
+    match serde_json::from_str::<HostMessage>(&said) {
+        Ok(HostMessage::ShellPermissionSet { refused: None }) => Ok(()),
+        Ok(HostMessage::ShellPermissionSet { refused: Some(why) }) => {
+            Err(CompositorError::Refused { why })
+        }
         _ => Err(CompositorError::Unreadable {
             path: socket.display().to_string(),
             said,
@@ -818,7 +927,7 @@ impl HeldAgent {
 
 /// Asks the compositor at `socket` to let agent `agent` in, by `sign_in` if it
 /// signed in, which asks the user, and holds it until [`HeldAgent::give_back`]
-/// or the drop. `patience` covers the user deciding.
+/// or the drop. The shell reads `pass`. `patience` covers the user deciding.
 /// [`CompositorError::Refused`] is the user's refusal alone,
 /// or for a `debugging` script, the config's too.
 pub fn agent(
@@ -826,12 +935,14 @@ pub fn agent(
     agent: &str,
     sign_in: Option<String>,
     debugging: bool,
+    pass: Option<String>,
     patience: Option<Duration>,
 ) -> Result<HeldAgent, CompositorError> {
     let request = SystemRequest::Agent {
         agent: agent.to_owned(),
         sign_in,
         debugging,
+        pass,
     };
     let stream = connected(socket, patience)?;
     sent(

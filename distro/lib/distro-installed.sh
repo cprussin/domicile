@@ -85,7 +85,7 @@ done
 
 check "the session runs /usr/bin/domicile" \
   grep -qxF Exec=/usr/bin/domicile /usr/share/wayland-sessions/domicile.desktop
-for unit in domicile-session.target domicile-session-shutdown.target domicile-miracast.service; do
+for unit in domicile-session.target domicile-session-shutdown.target domicile-assistant.service domicile-miracast.service; do
   check "$unit is installed" test -f "/usr/lib/systemd/user/$unit"
 done
 check "the portal backend is installed" \
@@ -94,7 +94,7 @@ check "the portal routing is installed" \
   test -f /usr/share/xdg-desktop-portal/domicile-portals.conf
 check "the default-browser file is installed" \
   test -f /usr/share/applications/domicile-mimeapps.list
-for entry in history settings scanner screenshot shutdown reboot logout; do
+for entry in history settings scanner files screenshot shutdown reboot logout; do
   check "the $entry launcher entry is installed" \
     test -f "/usr/share/applications/domicile-$entry.desktop"
 done

@@ -79,15 +79,17 @@ plus.addEventListener("click", () => {
   window also has `popupWindow`, and a tab an extension moved into a window of
   its own has `extensionWindow` ([SHELL-EXTENSIONS.md](SHELL-EXTENSIONS.md)).
   `width` and `height` are the size an extension's popup window or a page's
-  `window.open()` asked for, such as a call's small window; 0 on an axis it
-  left unset. Manganese floats a window with either at that size.
+  `window.open()` or document picture-in-picture asked for, such as a call's
+  small window; 0 on an axis it left unset. Manganese floats a window with either at that size.
 - **`browser.open(url)` and `browser.close(id)`** are for your own
   UI. The result arrives in the next list. Other windows open without you
   ([New windows](#new-windows)). A page may ask to stay before it closes
   ([Close requests](#close-requests)).
 - **`browser.restoreClosed(id)`** opens closed window `id` again, as a
   browser's reopen closed tab does: a new window, with a new id, in the
-  profile, partition and app it was in, with its back and forward history.
+  profile, partition and app it was in, with its back and forward history and
+  the text typed in its pages, other than passwords. A page a form answered
+  opens again by its address.
   It resolves the new id, listed next, or `undefined` for a window the engine
   kept nothing of: one never closed or restored already, past the 25 newest,
   private, an extension's popup window, DevTools, an Electron app's or app
@@ -117,7 +119,7 @@ plus.addEventListener("click", () => {
   covered or disabled does not. Ask again after the page scrolls or changes.
 - **`browser.pressTarget(id, ref, { newWindow })`** presses one of those as the
   user's own click does, and resolves whether it was still there. `newWindow`
-  opens a link in a new browser window.
+  opens a link in a new browser window, in front.
 - **Set `window` before the view enters the document.** The engine reads it
   once, when the view connects. A window shows in one view at a time: a second
   view naming it stays empty, so never remount the view drawing it.
@@ -213,8 +215,12 @@ view.startPicking();
 - An element has its `ref`, `role`, accessible `name`, `tag` and `box`, up to
   ten `ancestors` with the same, up to six CSS `selectors` that each match it
   alone, and `similar`, a selector for it and the others like it, or `""`. A
-  `ref` is good until the page navigates, and is the one agents' browser tools
-  take.
+  `ref` is good until the page shows a new document, and is the one agents'
+  browser tools take.
+- **`domicile-document-change`** (`WEBVIEW_DOCUMENT_CHANGE_EVENT`) says the page
+  shows a new document, even at the same address, as after a reload or a form
+  that posts to its own page. Drop the elements you picked. Same-document
+  navigations and an embedded frame's do not fire it.
 - **`startPicking()`** keeps the mouse's moves and presses from the page until
   `stopPicking()`, through navigations. The wheel, keys and touches still reach
   it. The engine draws nothing: your shell draws the highlight over the view.
@@ -437,7 +443,8 @@ user's and every other partition, like a separate browser profile:
   main document that matches a CSS selector, as a press of the mouse's main
   button on it does: scrolled into view, it gets `pointerdown`, `mousedown`,
   `pointerup`, `mouseup` and `click`, which the page hears as untrusted events.
-  A hidden page is clicked too. It resolves whether an element matched, throws
+  It counts as the user's own press, so Back returns from a link it follows and
+  a link to a new window opens. A hidden page is clicked too. It resolves whether an element matched, throws
   and rejects as `countMatches` does.
 
 ### Logins
@@ -501,6 +508,7 @@ stale state.
 | `tooltip`, `tooltipX`, `tooltipY` | `domicile-tooltip-change` | The tooltip under the pointer, such as a `title`, cut to 4096 bytes, or `""`, and where the pointer was when it appeared, in the element's CSS pixels. A new one appears after Chrome's 500 ms delay. The engine draws no tooltip; manganese's is `shells/manganese/browser/src/PageTooltip.tsx` |
 | `findMatches`, `findActiveMatch` | `domicile-find-change` | Find-in-page results |
 | `contentWidth`, `contentHeight` | `domicile-content-size-change` | The size an `extensionpopup` view's page sized itself to |
+| `requestedBounds` | `domicile-bounds-request` | The box a popup's page asked for with `moveTo()` or `resizeTo()`, in your document's CSS pixels, on its screen and at least 100x100. Only for a window a page opened as a popup or an extension's popup window. Manganese moves the popup if it floats |
 | `pageFullscreen` | `domicile-page-fullscreen-change` | Whether the page is fullscreen; see [Fullscreen](#fullscreen) |
 | `wakeLock` | `domicile-wake-lock-change` | Whether the page keeps the screens on: its own `navigator.wakeLock`, or a video playing. Manganese's keep awake eye names the site |
 | `renderProcessGone`, `renderProcessExitCode` | `domicile-render-process-change` | Why the page's renderer went away, or `""`; see [Crashed pages](#crashed-pages) |
@@ -605,8 +613,10 @@ keyboard focus to and from them:
   Otherwise the last focused client keeps receiving keys. See
   [Taking the keyboard](WRITING-A-SHELL.md#taking-the-keyboard-for-your-own-ui).
 - **Give it back:** blur the focused element in the browser window when the
-  user switches away. While a guest page has focus, keys never reach your
-  document, so `windows.focus` cannot forward them and other windows get no keys.
+  user switches away. While a guest page has focus, it gets every key, and other
+  windows get none.
+- **Keep the frame:** `focus()` on the `<webview>` gives the keyboard back to
+  the frame of the page that had it, such as an editor's.
 - **Keep the caret:** do not focus the page if the window already has focus.
   The click that activated the window may have been in the address bar.
 
@@ -620,7 +630,8 @@ The guest has no built-in browser behavior:
 Bind browser keys yourself:
 
 - `domicile-guest-keydown`: a `KeyboardEvent` for each chord (Ctrl, Alt or
-  Meta held) the page did not `preventDefault`. Plain keys never arrive, nor do
+  Meta held) and function key, such as F5, the page did not `preventDefault`.
+  Other keys never arrive, so what a user types stays in the page, nor do
   the keys of an [extension's command](SHELL-EXTENSIONS.md#commands).
 - `domicile-guest-keyup`: a `KeyboardEvent` for each modifier (Alt, Control,
   Meta or Shift) let go of that the page did not `preventDefault`. With
@@ -638,9 +649,9 @@ Bind browser keys yourself:
 - `view.find(text, backward)` searches; the same text again goes to the next
   match. `view.stopFinding()` ends it. A navigation ends it too. Matches are
   counted across all frames.
-- `view.print()` prints the page through the desktop's print dialog, as
-  Chrome's Ctrl+Shift+P does. A page's `window.print()` uses the same dialog.
-  There is no Print Preview.
+- `view.print()` prints the page through the shell's print dialog, which
+  previews it. A page's `window.print()` uses the same dialog.
+  [Portals](PORTALS.md#key-decisions).
 - Manganese's `BrowserWindow.tsx` binds Chrome's default keys, including
   Ctrl+F, Ctrl+Shift+I and Ctrl+Shift+P. Ctrl+Shift+C starts its pick mode.
 
@@ -698,6 +709,11 @@ A page's new window is the window it asked for: `window.open` returns it, and
 the opener, the window name and a form's POST body are kept. It is listed once
 the page shows it, at the address it opens. A middle click opens the link with
 no opener, as in Chrome.
+
+A window with `opensBehind` was asked for behind the one the user is in: by a
+middle or Ctrl click on a link, or an extension's `tabs.create` with `active`
+false. Open it without taking the user's focus. Ctrl+Shift+click asks for one
+in front.
 
 The new window's `opener` is the `id` of the browser window whose page opened
 it, so you can open it from there, or `undefined` for a window nothing opened
@@ -882,7 +898,8 @@ shell draws over the window's page, as it draws a page's
   asked another. An answer to a box the window no longer shows does nothing, so
   a double click can't answer the next one. Without `box`, the answer is to
   whichever box shows.
-- A window that closes under a box answers it with `cancelId`.
+- A window that closes under a box answers it with `cancelId`. The app can put
+  its box away too: `messageBox` then changes with no answer from the shell.
 - **`@domicile-desktop/sdk/message-box`**'s `messageBox` reads the JSON into
   what to draw, with no default or checkbox as `undefined`.
 
@@ -1043,7 +1060,9 @@ retry.addEventListener("click", () => view.reload());
 
 `window.close()` in a browser window's page, or an extension's
 `chrome.tabs.remove`, closes the window. It leaves the next `browser.on("change")`.
-`window.close()` works only when the page's history has a single entry.
+`window.close()` works only when the page's history has a single entry. While
+a download of the page's is asking where to go, the window stays until it is
+answered.
 
 `browser.close(id)` runs the page's `beforeunload` first, as closing a
 Chrome tab does:
@@ -1052,6 +1071,8 @@ Chrome tab does:
 - A handler that asks to stay fires a `beforeunload` dialog
   ([Dialogs](#dialogs)). Leave (`accept()`) closes the window; Cancel
   (`dismiss()`) keeps it, and it stays in the list.
+- Calling `browser.close(id)` again while a `beforeunload` dialog is open does
+  nothing: the window waits for the answer.
 - Chrome lets a page ask only after the user has interacted with it.
 
 In a view of your own (a `<webview src>` with no `window`), the element fires
@@ -1134,18 +1155,26 @@ frame.addEventListener(WEBVIEW_FILE_CHOOSER_EVENT, (event) => {
   dispatch returns.
 - **`event.home`** is the absolute home directory.
 - **`event.currentFolder`** is the absolute folder to start in, or `""` for
-  the home. A download starts in the download folder (`XDG_DOWNLOAD_DIR`).
+  the home. A download starts in the download folder (`XDG_DOWNLOAD_DIR`),
+  and an `<input type="file">` where its profile last picked a file.
 - **Listing directories:** `domicile.files.readDir` and `files.stat`
   ([SHELL-SYSTEM-ACCESS.md](/docs/SHELL-SYSTEM-ACCESS.md)).
   They are refused while the desktop is locked.
 - **Paths** are absolute or relative to home (`""` is home). `..` throws a
   `TypeError`.
-- **`mode`** is `open`, `open-multiple`, `open-folder` or `save`. `accept`
-  lists extensions without the dot (empty means any). `suggestedName` is for
-  saves.
+- **`mode`** is `open`, `open-multiple`, `open-folder`, `upload-folder` or
+  `save`. `accept` lists extensions without the dot (empty means any).
+  `suggestedName` is for saves.
+- **`upload-folder`** hands the site every file in the folder, in folders
+  inside it too. Say so, and name the site, before you answer.
+- **`event.origin`** is the site that asked, such as `https://example.com`: the
+  frame's with the input, which may not be the page's. For a download, the
+  page's. `""` for none.
 - **Downloads:** every download asks, in `save` mode, except an
   extension's with `saveAs: false`, which saves to the download folder.
-  Canceling saves nothing. The download is then listed in `domicile.downloads`; see
+  Canceling saves nothing. One whose window closed before its file came asks
+  through the desktop's FileChooser portal, with no `domicile-file-chooser`.
+  The download is then listed in `domicile.downloads`; see
   [Downloads](#downloads).
 - **A ready-made picker:** `@domicile-desktop/sdk-component-library/FilePicker`
   takes a `FileRequest`. Manganese builds one from the event in
@@ -1155,7 +1184,7 @@ frame.addEventListener(WEBVIEW_FILE_CHOOSER_EVENT, (event) => {
 ## Downloads
 
 `domicile.downloads` lists the desk's downloads, oldest first: every download
-a browser window's page started while the engine runs. A download stays listed
+a browser window's page or an extension started while the engine runs. A download stays listed
 after its window closes. The list is the engine's, so every shell document
 sees the same one.
 
@@ -1168,10 +1197,12 @@ sees the same one.
   `@domicile-desktop/sdk/desktop/downloads`: `InProgress`, `Complete` or
   `Failed`),
   `path`, `receivedBytes`, `totalBytes` (0 when the server sent no size),
-  `window` (the browser window that started it, or `undefined`) and `page`.
+  `window` (the browser window that started it, or `undefined`) and `page`
+  (empty for an extension's worker).
 - **`cancel(id)`** stops a download in progress; it leaves the list.
 - **`remove(id)`** and **`clear()`** take finished and failed downloads off
-  the list. The files stay.
+  the list. A finished file stays; what a failed one left on the disk is
+  deleted.
 - A finished download leaves the list once nothing is at its path: its file
   was moved, renamed or deleted. The engine watches the path with inotify.
 - **`on("change")`** fires on every change, including progress.
@@ -1182,7 +1213,9 @@ Manganese draws the list as a bar item: `@domicile-desktop/manganese-bar-module-
 ## Permissions
 
 The browser draws no permission prompt. A site asking for a permission it has
-no stored choice for fires `domicile-permission-request`:
+no stored choice for fires `domicile-permission-request`, if your shell may
+[answer for the user](SHELL-PERMISSIONS.md) (`app-requests`). Without it,
+Domicile asks the user itself.
 
 <!-- tab: React -->
 
@@ -1234,8 +1267,10 @@ frame.addEventListener(WEBVIEW_PERMISSION_REQUEST_EVENT, (event) => {
 - **Site settings:** `view.sitePermissions()` maps each permission to `ask`,
   `allow` or `block` for the page's site, `{}` for a page that is not `http`,
   `https` or `chrome-extension`. An extension's pages share one origin, so a
-  choice made in a browser window holds in its action popup. `view.setSitePermission(permission, setting)` stores one, and
-  lets a site ask again that Chrome blocked for unanswered requests.
+  choice made in a browser window holds in its action popup.
+  `view.setSitePermission(permission, setting)` stores one, and lets a site ask
+  again that Chrome blocked for unanswered requests. Storing `allow` needs
+  `app-requests`.
   `domicile-site-permissions-change` signals a change.
 - **Camera and microphone device:** `view.mediaDevices()` resolves with
   `{cameras, microphones}`, each `{id, name}`, most preferred first. A page
@@ -1505,7 +1540,8 @@ frame.addEventListener(WEBVIEW_EXTERNAL_APP_EVENT, (event) => {
   that claims `mailto:` gets it from `domicile.shell.links`
   ([Links](WRITING-A-SHELL.md#links)).
 - **One at a time.** A newer one replaces the open one, which opens nothing
-  and fires `domicile-external-app-withdrawn`.
+  and fires `domicile-external-app-withdrawn`. So does the open one when the
+  page goes to another site.
 
 Manganese asks over the page, naming the application from its desktop entry
 (`shells/manganese/page-requests/src/ExternalAppAsk.tsx`).
@@ -1613,9 +1649,10 @@ frame.addEventListener(WEBVIEW_PROMPT_EVENT, (event) => {
 - **`accept(choice, text)`:** yes. `choice` is the picked certificate;
   `text` the typed Bluetooth PIN. **`dismiss()`:** no. For a certificate, no
   continues without one.
-- **One at a time.** A newer one replaces the open one, which is answered no
-  and fires `domicile-prompt-withdrawn`, as does one the browser drops. An
-  `unresponsive` prompt is withdrawn when the page responds again.
+- **One at a time.** The next one waits until you answer. One the browser drops
+  is answered no and fires `domicile-prompt-withdrawn`: a page's own when the
+  page goes, `unresponsive` when it responds again, `resend-form` when it is
+  reloaded again.
 
 Manganese asks over the page (`shells/manganese/page-requests/src/PromptAsk.tsx`).
 

@@ -2,7 +2,8 @@
 //!
 //! One JSON request line in, one response line out, per connection. This uses
 //! the same newline-delimited JSON framing as the host protocol. The one
-//! exceptions are [`Request::VirtualMonitor`], [`Request::Subscribe`] and
+//! exceptions are [`Request::VirtualMonitor`], [`Request::Subscribe`],
+//! [`Request::TakeChanges`] and
 //! [`Request::Agent`], whose connections are held: see
 //! [`crate::monitor_lending`], [`crate::subscription`] and
 //! [`crate::agent_lending`].
@@ -16,16 +17,17 @@ use std::time::{Duration, Instant};
 use domicile_control::desk_keys::DeskKeys;
 use domicile_control::engine_flags::{EngineFlags, FlagChoice};
 use domicile_control::{
-    to_line, AppReuse, ExportTo, Request, Response, SettingsFiles, Switch, ThemeChange,
+    to_line, AppReuse, ExportTo, Request, Response, SettingsFiles, ShellTrial, Switch, ThemeChange,
 };
 use domicile_host::system::DisplayPower;
 use domicile_protocol::{
     focused_window, AgentReach, ChromeMessage, ConfigOverride, DeskRect, DeskShot, DesktopStatus,
-    DisplayChange, EmulatedInput, KnownAgents, ListedDisplay, ListedInput, ListedWindow, LogLevels,
-    MonitorInfo, ScriptedRecording, ShellBinding, ShellCommandHelp, Theme, WatchTopic, WindowAct,
-    WindowKind, SHELL_WINDOW,
+    DisplayChange, EmulatedInput, KnownAgents, KnownShell, ListedDisplay, ListedInput,
+    ListedWindow, LogLevels, MonitorInfo, ScriptedRecording, ShellBinding, ShellCommandHelp,
+    ShellPermissionChange, Theme, WatchTopic, WindowAct, WindowKind, SHELL_WINDOW,
 };
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 use crate::command::{BrowserWindowLayout, PrivateArea};
 use crate::command_socket::CommandError;
@@ -52,7 +54,62 @@ pub const OPTIONS: &str = "options.json";
 /// Tells the engine to serve a shell.
 ///
 /// [`crate::command_socket::load_shell`] in a desktop; a closure in tests.
-pub type LoadShell<'a> = &'a dyn Fn(&Shell) -> Result<(), CommandError>;
+pub type LoadShell<'a> = &'a dyn Fn(&Shell) -> Result<(), NotLoaded>;
+
+/// Why the desktop does not run a shell it was told to.
+#[derive(Debug, Error)]
+pub enum NotLoaded {
+    #[error("{why}")]
+    NotAgreed { why: String },
+    #[error(transparent)]
+    Engine(#[from] CommandError),
+}
+
+impl NotLoaded {
+    /// Whether the engine may take the shell when asked again. One that took
+    /// it and never answered may be frozen or dying, so the engine that
+    /// replaces it is starting too.
+    fn engine_is_starting(&self) -> bool {
+        match self {
+            Self::NotAgreed { .. } => false,
+            Self::Engine(why) => {
+                why.engine_is_starting() || matches!(why, CommandError::NoAnswer { .. })
+            }
+        }
+    }
+}
+
+/// Serves a shell until the user keeps it or goes back; the second argument
+/// is what to run if they keep it.
+///
+/// [`crate::trial::Trials::try_shell`] in a desktop; a closure in tests.
+pub type TryShell<'a> = &'a dyn Fn(&Shell, &str) -> Result<(), NotTried>;
+
+/// Why a shell is not being tried.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotTried {
+    /// The user turned it down.
+    Declined {
+        why: String,
+    },
+    Failed {
+        why: String,
+    },
+}
+
+impl NotTried {
+    /// What to tell the user.
+    pub fn why(self) -> String {
+        match self {
+            NotTried::Declined { why } | NotTried::Failed { why } => why,
+        }
+    }
+}
+
+/// Keeps the shell being tried, or leaves it.
+///
+/// [`crate::trial::Trials`] in a desktop; a closure in tests.
+pub type EndTrial<'a> = &'a dyn Fn() -> Result<(), String>;
 
 /// Tells the engine to open an address in the shell, in a browser profile or
 /// with none in the one its site opens in, for an agent session if one is
@@ -319,10 +376,18 @@ pub type AskingForAWindow<'a> = &'a dyn Fn(u32, &str, &str) -> Result<(), String
 /// Sends a DevTools Protocol method to a browser window, by its id in the
 /// engine, and returns its result. The second argument is the agent session
 /// it is sent for, if any: a page it drives copies to that seat's clipboard.
+/// The third is the origin the page is kept on, if any.
+/// The third is whether the user shared only some windows with that agent.
 ///
 /// [`crate::command_socket::devtools`] in a desktop; a closure in tests.
-pub type SendDevTools<'a> =
-    &'a dyn Fn(&str, Option<u32>, &str, &serde_json::Value) -> Result<serde_json::Value, String>;
+pub type SendDevTools<'a> = &'a dyn Fn(
+    &str,
+    Option<u32>,
+    Option<&str>,
+    bool,
+    &str,
+    &serde_json::Value,
+) -> Result<serde_json::Value, String>;
 
 /// Opens Chrome DevTools for the user on a browser window's page, by its id in
 /// the engine, or the shell's page.
@@ -350,6 +415,17 @@ pub type ReadingLogs<'a> = &'a dyn Fn() -> Result<Vec<Said>, String>;
 ///
 /// [`crate::compositor_socket::monitors`] in a desktop; a closure in tests.
 pub type ListMonitors<'a> = &'a dyn Fn() -> Result<Vec<MonitorInfo>, String>;
+
+/// Asks the compositor for every shell it knows, with what each may use.
+///
+/// [`crate::compositor_socket::shells`] in a desktop; a closure in tests.
+pub type ListShells<'a> = &'a dyn Fn() -> Result<Vec<KnownShell>, String>;
+
+/// Has the compositor change what a shell may use.
+///
+/// [`crate::compositor_socket::set_shell_permission`] in a desktop; a closure
+/// in tests.
+pub type SettingAShellPermission<'a> = &'a dyn Fn(ShellPermissionChange) -> Result<(), String>;
 
 /// Sends the compositor a request of the temporary changes to the config, and
 /// returns them after it.
@@ -446,6 +522,10 @@ pub struct Desktop<'a> {
     pub shell: &'a Shell,
     pub files: &'a SettingsFiles,
     pub load: LoadShell<'a>,
+    pub try_shell: TryShell<'a>,
+    pub keep_shell: EndTrial<'a>,
+    pub leave_shell: EndTrial<'a>,
+    pub trial: &'a dyn Fn() -> ShellTrial,
     pub open: OpenUrl<'a>,
     pub open_app: OpenApp<'a>,
     pub run_app: RunApp<'a>,
@@ -500,6 +580,8 @@ pub struct Desktop<'a> {
     pub logs_in_the_journal: bool,
     pub logs: ReadingLogs<'a>,
     pub monitors: ListMonitors<'a>,
+    pub shells: ListShells<'a>,
+    pub set_shell_permission: SettingAShellPermission<'a>,
     pub config_overrides: ChangingTheConfig<'a>,
     pub displays: ListDisplays<'a>,
     pub windows: ListWindows<'a>,
@@ -538,6 +620,7 @@ pub struct Admission {
     pub agent: String,
     /// The sign-in it comes by, if it signed in.
     pub sign_in: Option<String>,
+    pub pass: Option<String>,
     /// The client's lines after the request.
     pub lines: std::io::BufReader<std::os::unix::net::UnixStream>,
     /// Where the client hears back.
@@ -566,6 +649,16 @@ pub struct Subscription {
     pub client: std::os::unix::net::UnixStream,
 }
 
+/// A [`Request::TakeChanges`] and the connection it came on, which
+/// [`crate::control_socket::serve_one`] lends to
+/// [`crate::trial_changes::Changes::take`].
+pub struct Changer {
+    /// The client's lines after the request.
+    pub lines: std::io::BufReader<std::os::unix::net::UnixStream>,
+    /// Where the client hears back.
+    pub client: std::os::unix::net::UnixStream,
+}
+
 /// How a screenshot the compositor took ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Shot {
@@ -584,6 +677,7 @@ fn serving(shell: &Shell) -> Response {
         root: shell.root.clone(),
         dev_server: shell.files == ShellFiles::DevServer,
         origins: shell.origins.clone(),
+        package: shell.package.clone(),
     }
 }
 
@@ -598,6 +692,7 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
             module,
             dev_server,
             origins,
+            package,
         }) => {
             let shell = Shell {
                 files: if dev_server {
@@ -607,24 +702,42 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
                 },
                 module,
                 origins,
+                package,
                 root,
             };
             to_line(&match (desktop.load)(&shell) {
                 Ok(()) => serving(&shell),
-                // One that took the shell and never answered may be frozen or
-                // dying, so the engine that replaces it is starting too.
-                Err(why)
-                    if why.engine_is_starting() || matches!(why, CommandError::NoAnswer { .. }) =>
-                {
-                    Response::EngineStarting {
-                        why: why.to_string(),
-                    }
-                }
+                Err(why) if why.engine_is_starting() => Response::EngineStarting {
+                    why: why.to_string(),
+                },
                 Err(why) => Response::Refused {
                     why: why.to_string(),
                 },
             })
         }
+        Ok(Request::TryShell {
+            root,
+            module,
+            origins,
+            package,
+            named,
+        }) => {
+            let shell = Shell {
+                files: ShellFiles::Directory,
+                module,
+                origins,
+                package,
+                root,
+            };
+            to_line(&match (desktop.try_shell)(&shell, &named) {
+                Ok(()) => on_trial(desktop, Ok(())),
+                Err(NotTried::Declined { why }) => Response::Declined { why },
+                Err(NotTried::Failed { why }) => Response::Refused { why },
+            })
+        }
+        Ok(Request::KeepShell) => to_line(&on_trial(desktop, (desktop.keep_shell)())),
+        Ok(Request::LeaveShell) => to_line(&on_trial(desktop, (desktop.leave_shell)())),
+        Ok(Request::ShellTrial) => to_line(&on_trial(desktop, Ok(()))),
         Ok(Request::OpenUrl {
             url,
             profile,
@@ -836,6 +949,16 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
             Ok(monitors) => Response::Monitors { monitors },
             Err(why) => Response::Refused { why },
         }),
+        Ok(Request::Shells) => to_line(&match (desktop.shells)() {
+            Ok(shells) => Response::Shells { shells },
+            Err(why) => Response::Refused { why },
+        }),
+        Ok(Request::SetShellPermission { change }) => {
+            to_line(&match (desktop.set_shell_permission)(change) {
+                Ok(()) => Response::Stored,
+                Err(why) => Response::Refused { why },
+            })
+        }
         Ok(Request::SetConfigOverride { path, value }) => to_line(&overridden(
             desktop,
             ChromeMessage::SetConfigOverride { path, value },
@@ -944,14 +1067,18 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
         Ok(Request::DevTools {
             window,
             agent,
+            only_shared,
             view,
+            site,
             method,
             params,
         }) => to_line(&match driven(
             desktop,
             window.as_deref(),
             agent,
+            only_shared,
             view.as_deref(),
+            site.as_deref(),
             &method,
             &params,
         ) {
@@ -1022,6 +1149,12 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
         // Lent the connection by `serve_one` too.
         Ok(Request::Subscribe { .. }) => to_line(&Response::Refused {
             why: "a subscription lasts as long as its connection, which this desktop \
+                  was not lent"
+                .to_string(),
+        }),
+        // Lent the connection by `serve_one` too.
+        Ok(Request::TakeChanges) => to_line(&Response::Refused {
+            why: "changes are taken for as long as a connection lasts, which this desktop \
                   was not lent"
                 .to_string(),
         }),
@@ -1164,7 +1297,7 @@ fn told_of_a_browser_window(
     method: &str,
 ) -> Result<(), String> {
     unlocked(desktop)?;
-    (desktop.devtools)(engine_id, None, method, &serde_json::json!({})).map(|_| ())
+    (desktop.devtools)(engine_id, None, None, false, method, &serde_json::json!({})).map(|_| ())
 }
 
 /// Refuses while the desktop is locked.
@@ -1194,7 +1327,9 @@ fn shot_of_the_desk(
         return (desktop.shoot_desk)(file, fit, area);
     }
     let unknown = |why: String| {
-        format!("no screenshot: where private windows are drawn is unknown, so they can't be hidden: {why}")
+        format!(
+            "no screenshot: where private windows are drawn is unknown, so they can't be hidden: {why}"
+        )
     };
     let unwritten =
         |why: std::io::Error| format!("cannot write the shot {}: {why}", file.display());
@@ -1405,11 +1540,14 @@ fn powered(power: DisplayPower, display: Option<String>, set: PowerDisplays) -> 
 /// `window`, or to its view `view`, or to the shell's own page as window
 /// [`SHELL_WINDOW`], while the desktop is unlocked. A listed window must not be
 /// private.
+#[allow(clippy::too_many_arguments)] // Each is a separate part of the command.
 fn driven(
     desktop: &Desktop,
     window: Option<&str>,
     agent: Option<u32>,
+    only_shared: bool,
     view: Option<&str>,
+    site: Option<&str>,
     method: &str,
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
@@ -1420,7 +1558,7 @@ fn driven(
             page.window
         ));
     }
-    (desktop.devtools)(&page.id, agent, method, params)
+    (desktop.devtools)(&page.id, agent, site, only_shared, method, params)
 }
 
 /// Opens Chrome DevTools for the user on the page [`engine_page`] finds for
@@ -1481,18 +1619,18 @@ fn engine_page(
             Some(view) => {
                 return Err(format!(
                     "window {window} holds no view {view}; list-windows lists its views"
-                ))
+                ));
             }
         },
         (WindowKind::Browser, None) => {
             return Err(format!(
                 "the compositor listed browser window {window} without its id in the engine"
-            ))
+            ));
         }
         (WindowKind::Native, _) => {
             return Err(format!(
                 "window {window} is a native window; DevTools reaches browser windows"
-            ))
+            ));
         }
     };
     Ok(EnginePage {
@@ -1500,6 +1638,15 @@ fn engine_page(
         private: listed.private,
         window,
     })
+}
+
+/// The answer to a request about the shell being tried: how it is now that
+/// the desktop has `done` it.
+fn on_trial(desktop: &Desktop, done: Result<(), String>) -> Response {
+    match done {
+        Ok(()) => Response::ShellTrial((desktop.trial)()),
+        Err(why) => Response::Refused { why },
+    }
 }
 
 /// Carries out `to` with `set`. A toggle asks first, since the engine keeps the

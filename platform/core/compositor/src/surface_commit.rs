@@ -142,6 +142,11 @@ pub struct LastBuffer {
 }
 
 impl LastBuffer {
+    /// See [`Mapping::pixels_a_point`].
+    pub fn pixels_a_point(&self) -> (f64, f64) {
+        self.mapping.pixels_a_point(self.size)
+    }
+
     /// The surface's logical size while it shows this buffer.
     pub fn logical_size(&self) -> (f64, f64) {
         let (width, height) = surface_size(

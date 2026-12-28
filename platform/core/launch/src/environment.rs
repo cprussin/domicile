@@ -16,6 +16,7 @@ pub fn process_env(name: &str) -> Option<String> {
         "DOMICILE_COMPOSITOR" => std::env::var("DOMICILE_COMPOSITOR"),
         "DOMICILE_ELECTRON_HOST" => std::env::var("DOMICILE_ELECTRON_HOST"),
         "DOMICILE_ENGINE" => std::env::var("DOMICILE_ENGINE"),
+        "DOMICILE_OWN_SCREEN" => std::env::var("DOMICILE_OWN_SCREEN"),
         "DOMICILE_PERFETTO" => std::env::var("DOMICILE_PERFETTO"),
         "DOMICILE_SHELLS" => std::env::var("DOMICILE_SHELLS"),
         // How the desktop starts.

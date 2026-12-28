@@ -21,6 +21,7 @@ use domicile_protocol::Passphrase;
 
 use crate::lock::{CouldNotCheck, Verdict, Verifier};
 use crate::pam::{Pam, SERVICES};
+use crate::passphrase_check::stay_out_of_core_dumps;
 
 /// What to check with.
 pub struct Asked {
@@ -56,6 +57,8 @@ pub fn check(asked: &Asked) -> ExitCode {
 }
 
 fn verdict(asked: &Asked) -> Verdict {
+    stay_out_of_core_dumps()
+        .map_err(|why| CouldNotCheck(format!("could not keep the passphrase private: {why}")))?;
     let mut typed = String::new();
     std::io::stdin()
         .read_to_string(&mut typed)

@@ -6,6 +6,8 @@ import { stat } from "node:fs/promises";
 import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { Cookies } from "./follow.ts";
+import { fetchFollowing } from "./follow.ts";
 import type { Network } from "./network.ts";
 
 /** The files this module answered with, so protocol.ts hands the engine the path. */
@@ -79,13 +81,17 @@ export const fileResponse = async (
   return response;
 };
 
-/** Electron's `net.fetch`: the app's `fetch`, with `file:` URLs read from disk. */
+/**
+ * Electron's `net.fetch`: the app's `fetch`, with `file:` URLs read from disk,
+ * and the cookies `cookiesOf` its request gives.
+ */
 export const fetchWithFiles = async (
   network: Network,
-  input: string | URL | Request,
+  input: string | Request,
   init?: RequestInit,
+  cookiesOf?: (request: Request) => Cookies,
 ): Promise<Response> => {
-  const url = input instanceof Request ? input.url : String(input);
+  const url = typeof input === "string" ? input : input.url;
   if (url.startsWith("file:")) {
     const answer = await fileResponse(fileURLToPath(url));
     if (answer === undefined) {
@@ -94,7 +100,7 @@ export const fetchWithFiles = async (
     }
     return answer;
   }
-  return await network.fetch(input, init);
+  return await fetchFollowing(network, input, init, cookiesOf);
 };
 
 /** The file a response of `fileResponse` reads, while unchanged. */

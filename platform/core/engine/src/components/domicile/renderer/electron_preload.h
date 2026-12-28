@@ -44,14 +44,14 @@ class ElectronNodeEnvironment;
 // the preload from its file, in the isolated world or, without context
 // isolation, in the page's own. See electron_node.h.
 //
-// Every main frame has one; only those the browser sends a preload to do
-// anything.
+// Every frame has one; only those the browser sends a preload to do anything:
+// main frames, and the frames of a page with nodeIntegrationInSubFrames.
 class ElectronPreload final
     : public content::RenderFrameObserver,
       public content::RenderFrameObserverTracker<ElectronPreload>,
       public mojom::ElectronFrame {
  public:
-  // Gives `frame` one when it is a main frame. The frame owns it.
+  // Gives `frame` one. The frame owns it.
   static void Attach(content::RenderFrame* frame);
 
   // Runs `frame`'s preload, if the browser sent one for the document just
@@ -78,6 +78,8 @@ class ElectronPreload final
   void OnDestruct() override;
 
   // mojom::ElectronFrame:
+  void SetBlinkFeatures(const std::vector<std::string>& on,
+                        const std::vector<std::string>& off) override;
   void Preload(
       const std::string& source,
       bool context_isolation,
@@ -137,11 +139,12 @@ class ElectronPreload final
                 double id,
                 bool ok,
                 const std::string& answer);
-  // Gets what the last script gave, a promise awaited, or nothing when it
-  // threw or the document went, and when the scripts started: null when the
-  // document went first, or before a promise settled.
+  // Gets what the last script gave, a promise awaited, in a list that undefined
+  // leaves empty, or none when it threw or the document went; and when the
+  // scripts started: null when the document went first, or before a promise
+  // settled.
   using ScriptsDone =
-      base::OnceCallback<void(std::optional<base::Value>, base::TimeTicks)>;
+      base::OnceCallback<void(std::optional<base::ListValue>, base::TimeTicks)>;
   // Runs `sources` in Electron's world `world`. A script may end the frame,
   // and this with it.
   void RunScripts(int32_t world,
@@ -152,7 +155,7 @@ class ElectronPreload final
   // Answers webFrame's executeJavaScript `id`, unless its document went.
   void ScriptsRan(uint64_t document,
                   double id,
-                  std::optional<base::Value> result,
+                  std::optional<base::ListValue> result,
                   base::TimeTicks started);
 
   // The preload's natives, which the bootstrap wraps.
@@ -170,7 +173,8 @@ class ElectronPreload final
   static void InsertCss(const v8::FunctionCallbackInfo<v8::Value>& info);
   static void RemoveInsertedCss(
       const v8::FunctionCallbackInfo<v8::Value>& info);
-  static void DeviceScale(const v8::FunctionCallbackInfo<v8::Value>& info);
+  static void ZoomLevel(const v8::FunctionCallbackInfo<v8::Value>& info);
+  static void SetZoomLevel(const v8::FunctionCallbackInfo<v8::Value>& info);
   static void SetPageScaleLimits(
       const v8::FunctionCallbackInfo<v8::Value>& info);
   static void RunPreloadScripts(
@@ -179,6 +183,9 @@ class ElectronPreload final
   static void CpuSeconds(const v8::FunctionCallbackInfo<v8::Value>& info);
   static void HeapStatistics(const v8::FunctionCallbackInfo<v8::Value>& info);
   static void SystemVersion(const v8::FunctionCallbackInfo<v8::Value>& info);
+  static void DefineWebview(const v8::FunctionCallbackInfo<v8::Value>& info);
+  // The one native the page's own world gets, for its <webview> class alone.
+  static void ShowWebview(const v8::FunctionCallbackInfo<v8::Value>& info);
 
   // webFrame.routingId: this frame's number in its renderer.
   const int routing_id_;

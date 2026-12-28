@@ -10,8 +10,13 @@
     RuntimeEnabled=DomicileWebView,
     Exposed=Window
 ] interface DomicileFileChooserEvent : Event {
-  // "open", "open-multiple", "open-folder" or "save". A DOMString, not an IDL
-  // enum, as for HTMLWebViewElement's `security`.
+  // The site that asked, such as "https://example.com": the one of the frame
+  // with the input, which may not be the page's. For a download, the page's.
+  // Empty for none.
+  readonly attribute USVString origin;
+
+  // "open", "open-multiple", "open-folder", "upload-folder" or "save". A
+  // DOMString, not an IDL enum, as for HTMLWebViewElement's `security`.
   readonly attribute DOMString mode;
 
   // Accepted extensions, lower case without the dot. Empty accepts anything.

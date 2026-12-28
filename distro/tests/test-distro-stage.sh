@@ -162,14 +162,17 @@ done
 for shell in manganese/shell simple splash; do
   put "$WORKSPACE/shells/$shell/.vite/renderer/main_window/shell.js" "${shell%/shell}"
 done
-for app in history settings scanner; do
+for app in history settings scanner files; do
   manifest "apps/$app" "app-$app"
   put "$WORKSPACE/apps/$app/icons/$app.svg" "$app"
   put "$WORKSPACE/apps/$app/icons/$app-preview.svg" "$app"
 done
 put "$WORKSPACE/apps/history/.vite/app/history.js" 'export const main = () => {};'
 put "$WORKSPACE/apps/scanner/.vite/app/scanner.js" 'export const main = () => {};'
+put "$WORKSPACE/apps/files/.vite/app/files.js" 'export const main = () => {};'
 put "$WORKSPACE/apps/settings/.vite/app/settings.js" 'export const main = () => {};'
+manifest apps/own-screen own-screen
+put "$WORKSPACE/apps/own-screen/.vite/page/index.html" own-screen
 # The distribution package's manifest, whose version `--version` prints.
 put "$WORKSPACE/platform/core/domicile/package.json" '{"name":"domicile","private":true,"version":"0.0.0"}'
 # The checked engine pin, so a commit is `main` (`distro/version-file.sh`).
@@ -226,7 +229,7 @@ for shell in manganese simple splash; do
     ok "the $shell shell is prebuilt" ||
     fail "the $shell shell is prebuilt" "no $LIBEXEC/shells/$shell/shell.js"
 done
-for module in settings history scanner; do
+for module in settings history scanner files; do
   [ -f "$LIBEXEC/app-modules/$module/$module.js" ] &&
     ok "the $module app module is installed" ||
     fail "the $module app module is installed" "no $LIBEXEC/app-modules/$module/$module.js"
@@ -234,13 +237,19 @@ for module in settings history scanner; do
     ok "the $module app is not installed as an extension" ||
     fail "the $module app is not installed as an extension" "$LIBEXEC/apps/$module exists"
 done
+[ -f "$LIBEXEC/own-screen/index.html" ] &&
+  ok "the page of Domicile's own screen is installed" ||
+  fail "the page of Domicile's own screen is installed" "no $LIBEXEC/own-screen/index.html"
 
 PRELOADED="preloaded $LIBEXEC/workspace/platform/core/sandbox/src/loader.ts"
 NODE_PRELOADED="preloaded $LIBEXEC/workspace/platform/core/sandbox/dist/loader.js"
 echo "the builder runs the bundled bun against the bundled workspace, sandboxed"
 expect "the builder's command line" \
-  "$(printf '%s\n%s' "$PRELOADED" "$LIBEXEC/workspace/tools/builder/src/main.ts --domicile $LIBEXEC/workspace --entry desk.tsx")" \
+  "$(printf '%s\n%s' "$PRELOADED" "$LIBEXEC/workspace/tools/builder/src/main.ts --domicile $LIBEXEC/workspace --confine $LIBEXEC/../../bin/domicile-confine --entry desk.tsx")" \
   "$("$LIBEXEC/builder" --entry desk.tsx 2>&1)"
+expect "the builder runs with none of the system's programs in PATH" \
+  "$("$LIBEXEC/builder" --entry desk.tsx 2>&1)" \
+  "$(PATH="$USR/bin" "$LIBEXEC/builder" --entry desk.tsx 2>&1)"
 put "$WORK/desk/ahead.ts" 'console.log("ahead of the sandbox");'
 in_the_project() { (cd "$WORK/desk" && "$LIBEXEC/builder" 2>&1 | head -n 1); }
 put "$WORK/desk/bunfig.toml" 'preload = ["./ahead.ts"]'
@@ -249,6 +258,12 @@ rm "$WORK/desk/bunfig.toml"
 put "$WORK/desk/tsconfig.json" '{ "compilerOptions": { "paths": { "*.ts": ["./ahead.ts"] } } }'
 expect "the project's tsconfig.json replaces none of it" "$PRELOADED" "$(in_the_project)"
 rm "$WORK/desk/tsconfig.json"
+DOWNLOADED="$(mktemp -d)"
+put "$DOWNLOADED/bunfig.toml" 'preload = ["./ran.ts"]'
+put "$DOWNLOADED/ran.ts" 'console.log("ran");'
+expect "the builder runs nothing the directory it starts in names" \
+  "$("$LIBEXEC/builder" --entry desk.tsx 2>&1)" \
+  "$(cd "$DOWNLOADED" && "$LIBEXEC/builder" --entry desk.tsx 2>&1)"
 echo "electron-host runs the engine as Node against the bundled workspace, sandboxed"
 expect "electron-host's command line" \
   "$(printf '%s\n%s' "$NODE_PRELOADED" "node $LIBEXEC/workspace/platform/app-runtimes/electron/src/main.ts /opt/Slack/resources -u")" \
@@ -313,6 +328,13 @@ holds_line "D-Bus starts Miracast as a unit" "$USR/share/dbus-1/services/com.dom
   "SystemdService=domicile-miracast.service"
 holds_line "the Miracast unit runs domicile-miracast" "$MIRACAST" "ExecStart=/usr/bin/domicile-miracast"
 holds_line "the Miracast unit ends with the desk" "$MIRACAST" "PartOf=graphical-session.target"
+ASSISTANT="$USR/lib/systemd/user/domicile-assistant.service"
+holds_line "D-Bus starts the assistant as a unit" "$USR/share/dbus-1/services/com.domicile_desktop.Assistant.service" \
+  "SystemdService=domicile-assistant.service"
+holds_line "the assistant's unit runs domicile-assistant" "$ASSISTANT" "ExecStart=/usr/bin/domicile-assistant"
+holds_line "the assistant works the desk with the domicile beside it" "$ASSISTANT" "Environment=PATH=/usr/bin"
+holds_line "an assistant that crashed starts again" "$ASSISTANT" "Restart=on-failure"
+holds_line "the assistant ends with the desk" "$ASSISTANT" "PartOf=graphical-session.target"
 for unit in domicile-session.target domicile-session-shutdown.target; do
   cmp -s "$ROOT/distro/share/$unit" "$USR/lib/systemd/user/$unit" &&
     ok "$unit is distro/share's" ||
@@ -336,9 +358,15 @@ holds_line "and is the default for https" \
 holds_line "and for PDFs" \
   "$USR/share/applications/domicile-mimeapps.list" \
   "application/pdf=domicile-open-url.desktop"
+holds_line "and Files shows folders" \
+  "$USR/share/applications/domicile-mimeapps.list" \
+  "inode/directory=domicile-open-folder.desktop"
+holds_line "Settings opens the website's links to a shell" \
+  "$USR/share/applications/domicile-settings.desktop" \
+  "MimeType=x-scheme-handler/domicile-shell;"
 
 echo "the launcher's entries"
-for entry in history settings scanner screenshot screen-record shutdown reboot logout; do
+for entry in history settings scanner files screenshot screen-record shutdown reboot logout; do
   file="$USR/share/applications/domicile-$entry.desktop"
   icon="$(sed -n 's/^Icon=//p' "$file" 2>/dev/null)"
   preview="$(sed -n 's/^X-Domicile-Preview=//p' "$file" 2>/dev/null)"
@@ -351,6 +379,10 @@ for entry in history settings scanner screenshot screen-record shutdown reboot l
 done
 holds_line "Scanner runs domicile open" \
   "$USR/share/applications/domicile-scanner.desktop" "Exec=/usr/bin/domicile open --app domicile://scanner"
+holds_line "Files runs domicile open" \
+  "$USR/share/applications/domicile-files.desktop" "Exec=/usr/bin/domicile open --app domicile://files"
+holds_line "a folder opens in Files" \
+  "$USR/share/applications/domicile-open-folder.desktop" "Exec=/usr/bin/domicile open --app %f"
 holds_line "Screenshot runs domicile screenshot" \
   "$USR/share/applications/domicile-screenshot.desktop" "Exec=/usr/bin/domicile screenshot"
 holds_line "Screen Record runs domicile screen-record" \

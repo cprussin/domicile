@@ -48,8 +48,8 @@ class CORE_EXPORT DomicilePromptEvent final : public Event {
   void accept(int32_t choice, const String& text, ExceptionState&);
   void dismiss(ExceptionState&);
 
-  // Called by the element for an unclaimed event, a withdrawn one and one a
-  // newer prompt replaced. Answers no.
+  // Called by the element for an unclaimed event and a withdrawn one. Answers
+  // no.
   void DismissIfUnanswered();
 
   const AtomicString& InterfaceName() const override;

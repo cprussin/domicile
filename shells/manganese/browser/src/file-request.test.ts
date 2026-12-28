@@ -20,6 +20,7 @@ const asking = (mode: string, answers: string[] = []) =>
     currentFolder: "/home/someone/Scratch" as string | undefined,
     home: "/home/someone",
     mode,
+    origin: "https://photos.example.com" as string | undefined,
     suggestedName: "photo.png",
   });
 
@@ -36,13 +37,14 @@ const listed: Folders = {
 describe("fileRequestOf", () => {
   it("reads each of the engine's modes", () => {
     expect(
-      ["open", "open-multiple", "open-folder", "save"].map(
+      ["open", "open-multiple", "open-folder", "upload-folder", "save"].map(
         (mode) => fileRequestOf(asking(mode), listed).mode,
       ),
     ).toStrictEqual([
       ChooserMode.Open,
       ChooserMode.OpenMultiple,
       ChooserMode.OpenFolder,
+      ChooserMode.UploadFolder,
       ChooserMode.Save,
     ]);
   });
@@ -58,6 +60,26 @@ describe("fileRequestOf", () => {
     expect(request.accept).toStrictEqual(["png", "jpg"]);
     expect(request.suggestedName).toBe("photo.png");
     expect(request.home).toBe("/home/someone");
+  });
+
+  it("names the site that asked", () => {
+    expect(fileRequestOf(asking("upload-folder"), listed).site).toBe(
+      "photos.example.com",
+    );
+  });
+
+  // An engine without the attribute sends none; a page with no site, "", or
+  // "file://" for a file of the user's own.
+  it("names no site for a page with none", () => {
+    expect(
+      [undefined, "", "file://"].map(
+        (origin) =>
+          fileRequestOf(
+            Object.assign(asking("upload-folder"), { origin }),
+            listed,
+          ).site,
+      ),
+    ).toStrictEqual([undefined, undefined, undefined]);
   });
 
   // A download starts in the download folder.

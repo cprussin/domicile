@@ -26,7 +26,7 @@ use std::ffi::OsString;
 use std::fs::Permissions;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::process::ExitStatusExt;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
@@ -36,16 +36,16 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use domicile_protocol::{
     named_window, AgentReach, Bus, DirEntry, FileType, FilledPassword, FilledUsername, HostMessage,
-    InhibitorAction, KeymapChoice, KnownAgents, PreviewedWindow, Scale, ScriptedRecording, Signal,
-    Stream, SystemEnd, SystemError, SystemErrorKind, SystemEvent, SystemReply, SystemRequest,
-    TextField, WindowState,
+    InhibitorAction, KeymapChoice, KnownAgents, PreviewedWindow, PrintOptions, PrintedPage, Scale,
+    ScriptedRecording, Signal, SoundSource, Stream, SystemEnd, SystemError, SystemErrorKind,
+    SystemEvent, SystemReply, SystemRequest, TextField, WindowState,
 };
 use domicile_xdg::base_dirs::process_env;
 use domicile_xdg::opening::Places;
 use notify::{EventKindMask, RecursiveMode, Watcher};
 use serde::Deserialize;
 use zbus::export::ordered_stream::OrderedStreamExt;
-use zbus::{Connection, DBusError, MessageStream, Signature, Structure};
+use zbus::{Connection, DBusError, MatchRule, MessageStream, OwnedMatchRule, Signature, Structure};
 
 use crate::bells::Bells;
 use crate::dbus_json::{self, NotABody};
@@ -56,14 +56,17 @@ use crate::idle_holds::{self, IdleHolds};
 use crate::idle_watches::{IdleWatches, Mark};
 use crate::keymaps::Keymaps;
 use crate::links::{claimable, Links};
-use crate::lock_screen_readouts::is_a_readout;
+use crate::loudness::{self, LoudnessMeter};
 use crate::open_files;
+use crate::permissions::Grant;
 use crate::priority;
 use crate::screen_keyboard::{self, Claim, ScreenKeyboard, Type, Typed};
 use crate::sessions;
 use crate::shell_commands::{Heard, Sent, ShellCommands};
+use crate::system_parts::{is_in_sys, runs_while_locked};
 use crate::unlock_refusals::UnlockRefusals;
 use crate::white_point::{white_point, WhitePoint, NEUTRAL, WARMEST};
+use crate::wifi_profile::set_auto_join;
 use crate::window_requests::WindowRequests;
 use crate::AppId;
 use base64::engine::general_purpose::STANDARD;
@@ -103,19 +106,45 @@ impl StartEnvironment {
     }
 }
 
+/// How the desk's processes start.
+struct Starts {
+    /// See [`System::with_live_environment`].
+    environment: StartEnvironment,
+    /// What processes start at, rather than the spawning thread's nice
+    /// value; see [`crate::priority::starting_at`].
+    nice: i32,
+}
+
+impl Starts {
+    /// `program`, started as the desktop's processes are.
+    fn command(&self, program: &str) -> Command {
+        let mut command = Command::new(program);
+        for (name, value) in self.environment.changes() {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
+        // Its own session, so a kill reaches what it started too, and a prompt
+        // on the compositor's tty can't stop the compositor.
+        sessions::in_its_own_session(&mut command);
+        priority::starting_at(&mut command, self.nice);
+        open_files::as_started_with(&mut command);
+        command
+    }
+}
+
 /// The calls one chrome connection has running.
 ///
 /// Dropping it kills its processes and ends its watches, so a page that goes
 /// away leaves nothing behind.
 pub struct System {
     home: PathBuf,
-    /// See [`System::with_live_environment`].
-    environment: StartEnvironment,
-    /// What processes start at, rather than the spawning thread's nice
-    /// value; see [`crate::priority::starting_at`].
-    nice: i32,
+    starts: Starts,
     tell: Tell,
     running: Arc<Mutex<HashMap<u32, Running>>>,
+    /// What let each running call start. See [`System::end_ungranted`].
+    grants: Mutex<HashMap<u32, Grant>>,
     connect: Connect,
     /// The connection each bus's calls share, once one was made.
     buses: Arc<Mutex<HashMap<Bus, Connection>>>,
@@ -125,6 +154,8 @@ pub struct System {
     screen_record: Option<ScreenRecord>,
     /// Draws window previews; `None` on a system that draws none.
     preview: Option<Preview>,
+    /// Draws print dialogs' pages; `None` on a system that prints nothing.
+    prints: Option<Arc<dyn PrintPages>>,
     /// Finds and fills login forms; `None` on a system that reaches no apps.
     logins: Option<Arc<dyn Logins>>,
     /// The pages that hear a `SystemRequest::SendShell`.
@@ -162,6 +193,8 @@ pub struct System {
     /// Lets agents in; `None` on a system that lets none in.
     agents: Option<Arc<dyn Agents>>,
     /// Sets every monitor's white point; `None` on a system that sets none.
+    launch: Option<Launch>,
+    named_command: Option<NamedCommand>,
     set_white_point: Option<SetWhitePoint>,
     /// Turns the monitors off and on; `None` on a system that powers none.
     power_displays: Option<PowerDisplays>,
@@ -218,6 +251,13 @@ fn fills_no_logins() -> SystemError {
     }
 }
 
+fn shows_no_prints() -> SystemError {
+    SystemError {
+        kind: SystemErrorKind::Other,
+        message: "this desktop shows no printed pages".into(),
+    }
+}
+
 fn no_agents() -> SystemError {
     SystemError {
         kind: SystemErrorKind::Other,
@@ -252,6 +292,7 @@ pub trait Agents: Send + Sync {
         &self,
         agent: AskingAgent,
         debugging: bool,
+        pass: Option<String>,
         told: AgentTold,
     ) -> Result<LetIn, SystemError>;
     /// The agents let in now and those remembered. See
@@ -304,6 +345,13 @@ pub type ShortcutsInhibitor = Arc<dyn Fn(InhibitorAction) -> Result<(), SystemEr
 pub type SetWindowStates =
     Arc<dyn Fn(AppId, Vec<WindowState>) -> Result<(), SystemError> + Send + Sync>;
 
+/// Starts a program (argv) as the shell's own launches are, saying where the
+/// launch started, if anywhere.
+pub type Launch = Arc<dyn Fn(Vec<String>, Option<String>) + Send + Sync>;
+
+/// The program (argv) the config names, by its name in `commands`.
+pub type NamedCommand = Arc<dyn Fn(&str) -> Option<Vec<String>> + Send + Sync>;
+
 /// Sets the white point one display draws with, by name, or every display
 /// with `None`.
 pub type SetWhitePoint =
@@ -333,6 +381,21 @@ pub type ScreenRecord =
 /// Draws a window as it last drew itself, as a `data:` URL of a PNG. Blocks
 /// until it is drawn.
 pub type Preview = Arc<dyn Fn(PreviewedWindow) -> Result<String, SystemError> + Send + Sync>;
+
+/// The pages print dialogs show. Each call blocks until the engine has drawn
+/// what it asks for.
+pub trait PrintPages: Send + Sync {
+    /// Draws print dialog `dialog`'s document, and lists its pages. Returns
+    /// the drawing's number too. See [`SystemRequest::DrawPrint`].
+    fn draw(
+        &self,
+        dialog: u32,
+        options: &PrintOptions,
+    ) -> Result<(u32, Vec<PrintedPage>), SystemError>;
+    /// Page `page` of drawing `document`, as a `data:` URL of a PNG. See
+    /// [`SystemRequest::PrintPage`].
+    fn page(&self, dialog: u32, document: u32, page: u32) -> Result<String, SystemError>;
+}
 
 /// Finds and fills the login forms of client windows. Each call blocks until
 /// the app answers.
@@ -378,6 +441,8 @@ enum Running {
     Watch(notify::RecommendedWatcher),
     /// A watch of the kernel's device changes, which ends when it drops.
     Devices(DeviceWatch),
+    /// A sound source's meter, which stops recording when it drops.
+    Loudness(LoudnessMeter),
     /// A D-Bus match, on a connection of its own so closing it ends the match.
     Match(Connection),
     /// The page hears shell commands, the lock's refusals, window requests,
@@ -436,7 +501,7 @@ pub enum Reach {
 /// [`Reach::Acts`].
 ///
 /// A spawn or D-Bus call is a [`Reach::Readout`] only when it is one of the
-/// calls `crate::lock_screen_readouts` lists.
+/// calls `crate::system_parts` lists for a locked desktop.
 pub fn reach(request: &SystemRequest) -> Reach {
     match request {
         SystemRequest::Unwatch
@@ -446,20 +511,23 @@ pub fn reach(request: &SystemRequest) -> Reach {
         SystemRequest::ReadFile { path, .. }
         | SystemRequest::ReadDir { path }
         | SystemRequest::Stat { path }
-        | SystemRequest::Watch { path } => {
-            let path = Path::new(path);
-            let kernel = path.starts_with("/sys")
-                && path
-                    .components()
-                    .all(|part| !matches!(part, Component::ParentDir));
-            match kernel {
-                true => Reach::ReadsTheKernel,
-                false => Reach::Acts,
-            }
-        }
+        | SystemRequest::Watch { path } => match is_in_sys(path) {
+            true => Reach::ReadsTheKernel,
+            false => Reach::Acts,
+        },
         SystemRequest::WatchDevices { .. } => Reach::ReadsTheKernel,
+        SystemRequest::WifiAutoJoin { .. } => Reach::Acts,
+        // A microphone's would let a locked desktop hear when someone speaks.
+        SystemRequest::Loudness { .. } => Reach::Acts,
         // They read files anywhere the data directories say.
         SystemRequest::Apps
+        | SystemRequest::OpenApp { .. }
+        | SystemRequest::OpenTerminal { .. }
+        | SystemRequest::RunCommand { .. }
+        | SystemRequest::OpenFile { .. }
+        | SystemRequest::ShowInFolder { .. }
+        | SystemRequest::OpenAddress { .. }
+        | SystemRequest::AddressOpener { .. }
         | SystemRequest::Openers { .. }
         | SystemRequest::DefaultApps { .. }
         | SystemRequest::AppNames { .. }
@@ -467,7 +535,7 @@ pub fn reach(request: &SystemRequest) -> Reach {
         | SystemRequest::DeskTerminal => Reach::Acts,
         SystemRequest::Spawn { .. }
         | SystemRequest::DbusCall { .. }
-        | SystemRequest::DbusMatch { .. } => match is_a_readout(request) {
+        | SystemRequest::DbusMatch { .. } => match runs_while_locked(request) {
             true => Reach::Readout,
             false => Reach::Acts,
         },
@@ -482,6 +550,8 @@ pub fn reach(request: &SystemRequest) -> Reach {
         | SystemRequest::WindowRequests
         | SystemRequest::Bells
         | SystemRequest::Keymaps
+        | SystemRequest::Permissions
+        | SystemRequest::Folders
         | SystemRequest::ScreenKeyboard => Reach::Listens,
         SystemRequest::SetWindowStates { .. } | SystemRequest::ResizeVirtualMonitor { .. } => {
             Reach::Arranges
@@ -505,21 +575,41 @@ pub fn reach(request: &SystemRequest) -> Reach {
         | SystemRequest::SendShell { .. }
         | SystemRequest::CompleteShell { .. }
         | SystemRequest::OpenLink { .. }
+        | SystemRequest::DrawPrint { .. }
+        | SystemRequest::PrintPage { .. }
         | SystemRequest::VirtualMonitor { .. }
         | SystemRequest::Agent { .. }
         | SystemRequest::AgentDid { .. }
         | SystemRequest::Agents
-        | SystemRequest::ForgetAgent { .. } => Reach::Acts,
+        | SystemRequest::ForgetAgent { .. }
+        // Asked of whoever unlocked it, not whoever finds it locked.
+        | SystemRequest::AskPermission { .. }
+        | SystemRequest::AskFolder { .. } => Reach::Acts,
     }
 }
 
 /// What the page is told when the lock refuses `request`.
 ///
-/// A call that would start something fails with
-/// [`SystemErrorKind::Locked`], so the page's promise settles. A call that
-/// drives something running gets nothing, since only events and the end may
-/// follow a start.
+/// A call that would start something fails with [`SystemErrorKind::Locked`],
+/// so the page's promise settles. See [`refused`].
 pub fn locked_out(id: u32, request: &SystemRequest) -> Option<HostMessage> {
+    refused(
+        id,
+        request,
+        SystemErrorKind::Locked,
+        "the desktop is locked",
+    )
+}
+
+/// What the page is told when `request` is not acted on, or nothing for a call
+/// that drives something running, since only events and the end may follow a
+/// start.
+pub fn refused(
+    id: u32,
+    request: &SystemRequest,
+    kind: SystemErrorKind,
+    why: &str,
+) -> Option<HostMessage> {
     match request {
         SystemRequest::ReadFile { .. }
         | SystemRequest::WriteFile { .. }
@@ -527,6 +617,13 @@ pub fn locked_out(id: u32, request: &SystemRequest) -> Option<HostMessage> {
         | SystemRequest::ReadDir { .. }
         | SystemRequest::Stat { .. }
         | SystemRequest::Apps
+        | SystemRequest::OpenApp { .. }
+        | SystemRequest::OpenTerminal { .. }
+        | SystemRequest::RunCommand { .. }
+        | SystemRequest::OpenFile { .. }
+        | SystemRequest::ShowInFolder { .. }
+        | SystemRequest::OpenAddress { .. }
+        | SystemRequest::AddressOpener { .. }
         | SystemRequest::Openers { .. }
         | SystemRequest::DefaultApps { .. }
         | SystemRequest::AppNames { .. }
@@ -534,12 +631,16 @@ pub fn locked_out(id: u32, request: &SystemRequest) -> Option<HostMessage> {
         | SystemRequest::DeskTerminal
         | SystemRequest::Watch { .. }
         | SystemRequest::WatchDevices { .. }
+        | SystemRequest::Loudness { .. }
+        | SystemRequest::WifiAutoJoin { .. }
         | SystemRequest::Spawn { .. }
         | SystemRequest::DbusCall { .. }
         | SystemRequest::DbusMatch { .. }
         | SystemRequest::Screenshot { .. }
         | SystemRequest::ScreenRecord { .. }
         | SystemRequest::PreviewWindow { .. }
+        | SystemRequest::DrawPrint { .. }
+        | SystemRequest::PrintPage { .. }
         | SystemRequest::LoginForm { .. }
         | SystemRequest::FillLogin { .. }
         | SystemRequest::ShellCommands { .. }
@@ -568,11 +669,11 @@ pub fn locked_out(id: u32, request: &SystemRequest) -> Option<HostMessage> {
         | SystemRequest::ScreenKeyboard
         | SystemRequest::ScreenKeyboardInput { .. }
         | SystemRequest::ScreenKeyboardKey { .. }
-        | SystemRequest::ShortcutsInhibitor { .. } => Some(refusal(
-            id,
-            SystemErrorKind::Locked,
-            "the desktop is locked",
-        )),
+        | SystemRequest::AskPermission { .. }
+        | SystemRequest::AskFolder { .. }
+        | SystemRequest::Permissions
+        | SystemRequest::Folders
+        | SystemRequest::ShortcutsInhibitor { .. } => Some(refusal(id, kind, why)),
         SystemRequest::Unwatch
         | SystemRequest::Stdin { .. }
         | SystemRequest::CloseStdin
@@ -596,6 +697,8 @@ pub fn refused_to_an_app(id: u32, request: &SystemRequest) -> Option<HostMessage
         | SystemRequest::Stat { .. }
         | SystemRequest::Watch { .. }
         | SystemRequest::WatchDevices { .. }
+        | SystemRequest::Loudness { .. }
+        | SystemRequest::WifiAutoJoin { .. }
         | SystemRequest::Unwatch
         | SystemRequest::Spawn { .. }
         | SystemRequest::Stdin { .. }
@@ -609,11 +712,20 @@ pub fn refused_to_an_app(id: u32, request: &SystemRequest) -> Option<HostMessage
         | SystemRequest::ScreenKeyboardKey { .. }
         // The desk's applications are the launcher's, which an app is not.
         | SystemRequest::Apps
+        | SystemRequest::OpenApp { .. }
+        | SystemRequest::OpenTerminal { .. }
+        | SystemRequest::RunCommand { .. }
+        | SystemRequest::OpenFile { .. }
+        | SystemRequest::ShowInFolder { .. }
+        | SystemRequest::OpenAddress { .. }
+        | SystemRequest::AddressOpener { .. }
         | SystemRequest::Openers { .. }
         | SystemRequest::DefaultApps { .. }
         | SystemRequest::AppNames { .. }
         | SystemRequest::Icons { .. }
         | SystemRequest::DeskTerminal
+        | SystemRequest::DrawPrint { .. }
+        | SystemRequest::PrintPage { .. }
         | SystemRequest::Screenshot { .. }
         | SystemRequest::ScreenRecord { .. }
         | SystemRequest::PreviewWindow { .. }
@@ -644,6 +756,11 @@ pub fn refused_to_an_app(id: u32, request: &SystemRequest) -> Option<HostMessage
         | SystemRequest::ForgetAgent { .. }
         | SystemRequest::Keymaps
         | SystemRequest::SelectKeymap { .. }
+        // An app has what its user starts it with, not what a shell may do.
+        | SystemRequest::AskPermission { .. }
+        | SystemRequest::AskFolder { .. }
+        | SystemRequest::Permissions
+        | SystemRequest::Folders
         | SystemRequest::ShortcutsInhibitor { .. } => Some(refusal(
             id,
             SystemErrorKind::PermissionDenied,
@@ -665,13 +782,16 @@ impl System {
     ) -> System {
         System {
             home,
-            environment: StartEnvironment {
-                fixed: environment,
-                live: None,
+            starts: Starts {
+                environment: StartEnvironment {
+                    fixed: environment,
+                    live: None,
+                },
+                nice,
             },
-            nice,
             tell: Arc::new(tell),
             running: Arc::new(Mutex::new(HashMap::new())),
+            grants: Mutex::new(HashMap::new()),
             connect: Arc::new(|bus| match bus {
                 Bus::Session => zbus::block_on(Connection::session()),
                 Bus::System => zbus::block_on(Connection::system()),
@@ -680,6 +800,7 @@ impl System {
             screenshot: None,
             screen_record: None,
             preview: None,
+            prints: None,
             logins: None,
             shell_commands: ShellCommands::default(),
             links: Links::default(),
@@ -697,6 +818,8 @@ impl System {
             claim_screen_keyboard: None,
             type_on_screen: None,
             shortcuts_inhibitor: None,
+            launch: None,
+            named_command: None,
             set_white_point: None,
             power_displays: None,
         }
@@ -742,6 +865,12 @@ impl System {
         self
     }
 
+    /// This system, drawing print dialogs' pages through `prints`.
+    pub fn drawing_prints_with(mut self, prints: Arc<dyn PrintPages>) -> System {
+        self.prints = Some(prints);
+        self
+    }
+
     /// This system, finding and filling login forms through `logins`.
     pub fn filling_logins_with(mut self, logins: impl Logins + 'static) -> System {
         self.logins = Some(Arc::new(logins));
@@ -755,7 +884,7 @@ impl System {
         mut self,
         live: impl Fn() -> Environment + Send + Sync + 'static,
     ) -> System {
-        self.environment.live = Some(Arc::new(live));
+        self.starts.environment.live = Some(Arc::new(live));
         self
     }
 
@@ -869,6 +998,24 @@ impl System {
         self
     }
 
+    /// This system, starting applications through `launch`.
+    pub fn launching_with(
+        mut self,
+        launch: impl Fn(Vec<String>, Option<String>) + Send + Sync + 'static,
+    ) -> System {
+        self.launch = Some(Arc::new(launch));
+        self
+    }
+
+    /// This system, running the config's commands, which `named` reads.
+    pub fn running_commands_of(
+        mut self,
+        named: impl Fn(&str) -> Option<Vec<String>> + Send + Sync + 'static,
+    ) -> System {
+        self.named_command = Some(Arc::new(named));
+        self
+    }
+
     /// This system, setting a display's white point, or every display's,
     /// through `set`.
     pub fn setting_white_points_with(
@@ -900,6 +1047,48 @@ impl System {
                 message: why.to_string(),
             }),
         })
+    }
+
+    /// Keep the `grant` the call about to run under `id` takes, for
+    /// [`System::end_ungranted`].
+    pub fn note(&self, id: u32, grant: Grant) {
+        let running = self.running.lock().unwrap();
+        // Then the call drives it, or is refused for its id.
+        if !running.contains_key(&id) {
+            let mut grants = self.grants.lock().unwrap();
+            // An agent runs only once the user lets it in.
+            grants.retain(|id, grant| running.contains_key(id) || grant.is_for_an_agent());
+            grants.insert(id, grant);
+        }
+    }
+
+    /// End each running call whose grant `holds` no more, as when its page goes
+    /// away.
+    pub fn end_ungranted(&self, holds: impl Fn(&Grant) -> bool) {
+        let ungranted: Vec<u32> = self
+            .grants
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, grant)| !holds(grant))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in ungranted {
+            let is_process = matches!(
+                self.running.lock().unwrap().get(&id),
+                Some(Running::Process { .. })
+            );
+            self.handle(
+                id,
+                if is_process {
+                    SystemRequest::Kill {
+                        signal: Signal::Kill,
+                    }
+                } else {
+                    SystemRequest::Unwatch
+                },
+            );
+        }
     }
 
     /// Run `request` under the page's `id`.
@@ -979,6 +1168,38 @@ impl System {
                 let places = self.places();
                 self.on_a_thread(id, move |_| Ok::<_, io::Error>(desk_apps::apps(&places)))
             }
+            SystemRequest::OpenApp { id: app, from } => {
+                self.launching(id, from, move |_, places| desk_apps::command(&app, places))
+            }
+            SystemRequest::OpenTerminal { from } => {
+                self.launching(id, from, |_, places| desk_apps::terminal(places))
+            }
+            SystemRequest::RunCommand { name, from } => {
+                let named = self.named_command.clone();
+                self.launching(id, from, move |_, _| {
+                    named.and_then(|named| named(&name)).ok_or_else(|| {
+                        io::Error::new(
+                            io::ErrorKind::NotFound,
+                            format!("the config's `commands` has no {name}"),
+                        )
+                    })
+                })
+            }
+            SystemRequest::OpenFile { path, app, from } => {
+                self.launching(id, from, move |home, places| {
+                    desk_apps::file_command(&home.join(path), app.as_deref(), places)
+                })
+            }
+            SystemRequest::ShowInFolder { path } => self.launching(id, None, move |home, _| {
+                desk_apps::in_folder_command(&home.join(path))
+            }),
+            SystemRequest::OpenAddress { url } => {
+                self.launching(id, None, move |_, _| desk_apps::address_command(&url))
+            }
+            SystemRequest::AddressOpener { url } => {
+                let places = self.places();
+                self.on_a_thread(id, move |_| desk_apps::address_opener(&url, &places))
+            }
             SystemRequest::Openers { path } => {
                 let places = self.places();
                 self.on_a_thread(id, move |home| {
@@ -1020,6 +1241,9 @@ impl System {
             SystemRequest::WatchDevices { subsystems } => {
                 self.starting(id, |system| Ok(system.watched_devices(id, subsystems)?))
             }
+            SystemRequest::Loudness { source } => {
+                self.starting(id, |system| Ok(system.metered(id, &source)?))
+            }
             SystemRequest::Spawn {
                 argv,
                 cwd,
@@ -1029,13 +1253,7 @@ impl System {
                 let (program, args) = argv
                     .split_first()
                     .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "an empty argv"))?;
-                let mut command = Command::new(program);
-                for (name, value) in system.environment.changes() {
-                    match value {
-                        Some(value) => command.env(name, value),
-                        None => command.env_remove(name),
-                    };
-                }
+                let mut command = system.starts.command(program);
                 command
                     .args(args)
                     .current_dir(system.home.join(cwd.unwrap_or_default()))
@@ -1043,11 +1261,6 @@ impl System {
                     .stdin(if stdin { Stdio::piped() } else { Stdio::null() })
                     .stdout(Stdio::piped())
                     .stderr(Stdio::piped());
-                // Its own session, so a kill reaches what it started too, and
-                // a prompt on the compositor's tty can't stop the compositor.
-                sessions::in_its_own_session(&mut command);
-                priority::starting_at(&mut command, system.nice);
-                open_files::as_started_with(&mut command);
                 Ok(system.spawned(id, command.spawn()?)?)
             }),
             SystemRequest::DbusCall {
@@ -1094,6 +1307,14 @@ impl System {
                     Ok(SystemReply::Returned { signature, body })
                 })
             }
+            SystemRequest::WifiAutoJoin { profile, auto_join } => {
+                let (connect, buses) = (self.connect.clone(), self.buses.clone());
+                self.on_a_thread(id, move |_| -> Result<SystemReply, Failure> {
+                    let system_bus = shared(&connect, &buses, Bus::System)?;
+                    zbus::block_on(set_auto_join(&system_bus, &profile, auto_join))?;
+                    Ok(SystemReply::Set)
+                })
+            }
             SystemRequest::DbusMatch {
                 bus,
                 sender,
@@ -1101,20 +1322,12 @@ impl System {
                 interface,
                 member,
             } => self.starting(id, |system| {
-                let rule = [
-                    ("sender", sender),
-                    ("path", path),
-                    ("interface", interface),
-                    ("member", member),
-                ]
-                .into_iter()
-                .filter_map(|(field, value)| value.map(|value| format!(",{field}='{value}'")))
-                .fold("type='signal'".to_string(), |rule, field| rule + &field);
+                let rule = signals_of(sender, path, interface, member)?;
                 let connect = system.connect.clone();
                 let join = move || -> zbus::Result<(Connection, MessageStream)> {
                     let connection = connect(bus)?;
                     let signals = zbus::block_on(MessageStream::for_match_rule(
-                        rule.as_str(),
+                        rule.clone(),
                         &connection,
                         None,
                     ))?;
@@ -1194,6 +1407,15 @@ impl System {
                             end: SystemEnd::Stopped,
                         });
                         drop(watch);
+                        Handled::Done
+                    }
+                    Some(Running::Loudness(meter)) => {
+                        // Under the lock, so no peak is told after the end.
+                        (self.tell)(HostMessage::SystemEnd {
+                            id,
+                            end: SystemEnd::Stopped,
+                        });
+                        drop(meter);
                         Handled::Done
                     }
                     Some(process) => {
@@ -1292,6 +1514,28 @@ impl System {
                     })?;
                     Ok(SystemReply::Preview {
                         frame: preview(window)?,
+                    })
+                })
+            }
+            SystemRequest::DrawPrint { dialog, options } => {
+                let prints = self.prints.clone();
+                self.on_a_thread(id, move |_| -> Result<SystemReply, SystemError> {
+                    let (document, pages) =
+                        prints.ok_or_else(shows_no_prints)?.draw(dialog, &options)?;
+                    Ok(SystemReply::PrintDrawn { document, pages })
+                })
+            }
+            SystemRequest::PrintPage {
+                dialog,
+                document,
+                page,
+            } => {
+                let prints = self.prints.clone();
+                self.on_a_thread(id, move |_| -> Result<SystemReply, SystemError> {
+                    Ok(SystemReply::Preview {
+                        frame: prints
+                            .ok_or_else(shows_no_prints)?
+                            .page(dialog, document, page)?,
                     })
                 })
             }
@@ -1522,6 +1766,7 @@ impl System {
                 agent,
                 sign_in,
                 debugging,
+                pass,
             } => self.letting_in(
                 id,
                 AskingAgent {
@@ -1529,6 +1774,7 @@ impl System {
                     sign_in,
                 },
                 debugging,
+                pass,
             ),
             SystemRequest::Agents => {
                 let reply = match &self.agents {
@@ -1769,6 +2015,12 @@ impl System {
                 (self.tell)(HostMessage::SystemReply { id, reply });
                 Handled::Done
             }
+            SystemRequest::AskPermission { .. }
+            | SystemRequest::Permissions
+            | SystemRequest::AskFolder { .. }
+            | SystemRequest::Folders => {
+                unreachable!("the page's connection answers these: it knows the shell")
+            }
             SystemRequest::ShortcutsInhibitor { action } => {
                 let reply = match &self.shortcuts_inhibitor {
                     Some(switch) => match switch(action) {
@@ -1790,7 +2042,7 @@ impl System {
     /// environment its processes start in: this process's, changed by the
     /// fixed and then the live [`Environment`], as a spawn's is.
     fn places(&self) -> Places {
-        let changed = self.environment.changes();
+        let changed = self.starts.environment.changes();
         Places::from_env(
             &|name| match changed.iter().rev().find(|(changed, _)| changed == name) {
                 Some((_, value)) => value
@@ -1820,6 +2072,24 @@ impl System {
             })
         });
         Handled::Done
+    }
+
+    /// Starts what `command` finds under the home and the desk's places.
+    fn launching(
+        &self,
+        id: u32,
+        from: Option<String>,
+        command: impl FnOnce(&Path, &Places) -> io::Result<Vec<String>> + Send + 'static,
+    ) -> Handled {
+        let (places, launch) = (self.places(), self.launch.clone());
+        self.on_a_thread(id, move |home| -> Result<SystemReply, SystemError> {
+            let launch = launch.ok_or_else(|| SystemError {
+                kind: SystemErrorKind::Other,
+                message: "this desktop starts no applications".into(),
+            })?;
+            launch(command(home, &places).map_err(error_of)?, from);
+            Ok(SystemReply::Launched)
+        })
     }
 
     /// Turn the monitor named `display`, or every one, `power`, and reply
@@ -1917,7 +2187,13 @@ impl System {
 
     /// Ask the user to let agent `agent` in, on a thread, and hold it under
     /// `id` while it is in.
-    fn letting_in(&self, id: u32, agent: AskingAgent, debugging: bool) -> Handled {
+    fn letting_in(
+        &self,
+        id: u32,
+        agent: AskingAgent,
+        debugging: bool,
+        pass: Option<String>,
+    ) -> Handled {
         let fail = |message: String, kind| {
             (self.tell)(HostMessage::SystemReply {
                 id,
@@ -1977,6 +2253,7 @@ impl System {
             let let_in = match agents.let_in(
                 agent,
                 debugging,
+                pass,
                 AgentTold {
                     stopped: stop,
                     changed,
@@ -2157,6 +2434,44 @@ impl System {
         Ok((Running::Devices(watch), Box::new(|| {})))
     }
 
+    fn metered(&self, id: u32, source: &SoundSource) -> io::Result<(Running, Box<dyn FnOnce()>)> {
+        let tell = self.tell.clone();
+        let running = Arc::downgrade(&self.running);
+        let meter = loudness::meter(
+            self.starts.command(loudness::PROGRAM),
+            source,
+            move |heard| {
+                let Some(running) = running.upgrade() else {
+                    return;
+                };
+                // Under the lock, so nothing is told after `Unwatch` ends it.
+                let mut running = running.lock().unwrap();
+                if !matches!(running.get(&id), Some(Running::Loudness(_))) {
+                    return;
+                }
+                match heard {
+                    loudness::Heard::Peak(peak) => tell(HostMessage::SystemEvent {
+                        id,
+                        event: SystemEvent::Loudness { peak },
+                    }),
+                    loudness::Heard::Ended(message) => {
+                        running.remove(&id);
+                        tell(HostMessage::SystemEnd {
+                            id,
+                            end: SystemEnd::Failed {
+                                error: SystemError {
+                                    kind: SystemErrorKind::Other,
+                                    message,
+                                },
+                            },
+                        });
+                    }
+                }
+            },
+        )?;
+        Ok((Running::Loudness(meter), Box::new(|| {})))
+    }
+
     /// Register `child`, and return what starts its output and its waiter.
     fn spawned(&self, id: u32, mut child: Child) -> io::Result<(Running, Box<dyn FnOnce()>)> {
         let group = libc::pid_t::try_from(child.id()).expect("a pid fits a pid_t");
@@ -2226,6 +2541,7 @@ impl Drop for System {
                 }
                 Running::Watch(watcher) => drop(watcher),
                 Running::Devices(watch) => drop(watch),
+                Running::Loudness(meter) => drop(meter),
                 // The match's iterator holds the connection too, so it must be
                 // closed rather than dropped. An error is a connection already
                 // gone.
@@ -2482,6 +2798,30 @@ fn body_of(message: &zbus::Message) -> zbus::Result<(String, String)> {
     Ok((signature.to_string_no_parens(), dbus_json::written(&values)))
 }
 
+/// The rule for the signals these name. Each is checked to be a name: the shell
+/// chose it, and one with a quote in it could add fields to the rule.
+fn signals_of(
+    sender: Option<String>,
+    path: Option<String>,
+    interface: Option<String>,
+    member: Option<String>,
+) -> zbus::Result<OwnedMatchRule> {
+    let mut rule = MatchRule::builder().msg_type(zbus::message::Type::Signal);
+    if let Some(sender) = sender {
+        rule = rule.sender(sender);
+    }
+    if let Some(path) = path {
+        rule = rule.path(path);
+    }
+    if let Some(interface) = interface {
+        rule = rule.interface(interface);
+    }
+    if let Some(member) = member {
+        rule = rule.member(member);
+    }
+    rule.build().map(OwnedMatchRule::from)
+}
+
 /// Tell each signal `signals` yields as an event of match `id`, until the
 /// match is stopped or its connection breaks.
 fn matched(
@@ -2574,7 +2914,9 @@ fn rejoined(
 fn error_of(err: io::Error) -> SystemError {
     let kind = match err.kind() {
         io::ErrorKind::NotFound => SystemErrorKind::NotFound,
-        io::ErrorKind::PermissionDenied => SystemErrorKind::PermissionDenied,
+        io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
+            SystemErrorKind::PermissionDenied
+        }
         io::ErrorKind::AlreadyExists => SystemErrorKind::AlreadyExists,
         io::ErrorKind::NotADirectory => SystemErrorKind::NotADirectory,
         io::ErrorKind::IsADirectory => SystemErrorKind::IsADirectory,

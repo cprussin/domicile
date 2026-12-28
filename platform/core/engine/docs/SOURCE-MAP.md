@@ -109,6 +109,21 @@ and shader effects animating on the compositor.
 `DomicileHost.registerShaderEffect` and `shadereffectlost` are in
 `modules/domicile/`.
 
+## Domicile's own screen
+
+Design: [OWN-SCREEN.md](/docs/architecture/OWN-SCREEN.md).
+
+| File | Role |
+|---|---|
+| `chrome/browser/domicile/domicile_own_screen.{h,cc}` | the screen: puts a question over the desk, keeps it on top and focused, and takes it down |
+| `chrome/browser/domicile/domicile_trial_card.{h,cc}` | the card over a shell the user is trying: keeps it above the shell, and hides it while locked |
+| `chrome/browser/domicile/domicile_own_screen_page.{h,cc}` | serves both pages at `chrome://domicile-own-screen/` and carries their messages |
+| `components/domicile/browser/own_screen_input.{h,cc}` | which of the user's input goes on while a question is up |
+| `components/domicile/browser/own_screen_queue.{h,cc}` | which question is up: the compositor's, or a website's once the desk is unlocked |
+| `components/domicile/browser/own_screen_folders.{h,cc}` | what the page of a file dialog may ask of the user's folders |
+| `components/domicile/browser/own_screen_answer.{h,cc}` | a question as the page is given it, and the page's answer, checked against it |
+| `components/domicile/browser/trial_card.{h,cc}` | where the card goes, and what its page may answer |
+
 ## Tests
 
 - Unit tests: `frame_sink_broker_unittest.cc` (the broker and its provider,

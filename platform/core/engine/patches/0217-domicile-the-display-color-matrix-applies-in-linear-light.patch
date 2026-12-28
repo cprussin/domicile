@@ -8,7 +8,8 @@ output's encoding. Domicile sets one for a night light on a display
 driven in HDR, where the output is PQ: a matrix there would bend the
 curve the panel decodes rather than warm the light. SkiaRenderer now
 applies it in linear sRGB, as a gamma ramp on an SDR display does in
-effect.
+effect. It is unclamped: in linear sRGB, 1 is SDR white, so Skia's default
+clamp to 0..1 would cut every HDR highlight and every color outside sRGB.
 
 Verified: not built. This repository cannot build Chromium; the engine
 job builds it on `crux`.
@@ -17,19 +18,19 @@ job builds it on `crux`.
  1 file changed, 5 insertions(+), 1 deletion(-)
 
 diff --git a/components/viz/service/display/skia_renderer.cc b/components/viz/service/display/skia_renderer.cc
-index b8757b1..20112d2 100644
+index b8757b1..daaa71c 100644
 --- a/components/viz/service/display/skia_renderer.cc
 +++ b/components/viz/service/display/skia_renderer.cc
 @@ -3103,8 +3103,12 @@ sk_sp<SkColorFilter> SkiaRenderer::GetContentColorFilter() {
        current_frame()->current_render_pass == current_frame()->root_render_pass;
  
    if (is_root && output_surface_->color_matrix() != SkM44()) {
-+    // domicile: in linear light, so the matrix scales light whatever the
-+    // output encodes. A night light on a display driven in HDR would
-+    // otherwise bend the PQ curve the panel decodes.
++    // domicile: in linear light, whatever the output encodes (PQ in HDR), and
++    // unclamped, since HDR highlights and wide colors are outside 0 to 1 there.
      color_transform =
 -        SkColorFilters::Matrix(ToColorMatrix(output_surface_->color_matrix()));
-+        SkColorFilters::Matrix(ToColorMatrix(output_surface_->color_matrix()))
++        SkColorFilters::Matrix(ToColorMatrix(output_surface_->color_matrix()),
++                               SkColorFilters::Clamp::kNo)
 +            ->makeWithWorkingColorSpace(SkColorSpace::MakeSRGBLinear());
    }
  

@@ -28,6 +28,7 @@ const asks = (
       currentFolder: "",
       home: "/home/someone",
       mode,
+      origin: "",
       suggestedName: "",
     },
   );

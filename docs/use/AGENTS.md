@@ -58,7 +58,7 @@ let it in:
   you're signed in to. Only give it to agents you trust.
 - **Only these windows**: just the windows you check. The agent never moves
   your pointer or types anywhere else, and can't choose files to upload or
-  save.
+  save. In a window that shows a file of yours, it can't open another.
 - **Remember**, with full control, lets it in from then on without
   asking.
 

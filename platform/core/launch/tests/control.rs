@@ -18,12 +18,13 @@ use domicile_control::shell_origin::ShellOrigin;
 use domicile_control::site_data::SiteData;
 use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
 use domicile_control::site_privacy::{SitePrivacy, SitePrivacyChange, SiteProtection};
-use domicile_control::{parse_response, AppReuse, Response, SettingsFiles};
+use domicile_control::{parse_response, AppReuse, Response, SettingsFiles, ShellTrial, TrialState};
 use domicile_host::system::DisplayPower;
 use domicile_launch::command::{BrowserWindowLayout, PrivateArea};
 use domicile_launch::command_socket::CommandError;
 use domicile_launch::control::{
-    answer, Desktop, IdleTimes, LoadShell, OpenUrl, Screenshot, SendShell, Shot,
+    answer, Desktop, IdleTimes, LoadShell, NotLoaded, NotTried, OpenUrl, Screenshot, SendShell,
+    Shot,
 };
 use domicile_launch::recent_log::Said;
 use domicile_launch::shell_path::{Shell, ShellFiles};
@@ -31,9 +32,9 @@ use domicile_log::journal::Priority;
 use domicile_protocol::{
     focused_window, AdaptiveSync, ChromeMessage, ConfigKey, ConfigOverride, DeskRect, DeskShot,
     DesktopStatus, DisplayChange, DisplayHdr, DisplayInfo, DisplayTransform, EmulatedInput,
-    InputConnection, InputKind, ListedDisplay, ListedInput, ListedView, ListedWindow, LogLevel,
-    LogLevels, MonitorInfo, RecordedSource, ScriptedRecording, ShellBinding, ShellCommandHelp,
-    Subsystem, Theme, WindowAct, WindowKind,
+    InputConnection, InputKind, KnownShell, ListedDisplay, ListedInput, ListedView, ListedWindow,
+    LogLevel, LogLevels, MonitorInfo, RecordedSource, ScriptedRecording, ShellBinding,
+    ShellCommandHelp, ShellPackage, ShellPermissionChange, Subsystem, Theme, WindowAct, WindowKind,
 };
 
 #[test]
@@ -50,6 +51,7 @@ fn a_desktop_says_which_shell_it_is_running() {
             module: PathBuf::from("/desktops/mine/shell.js"),
             root: PathBuf::from("/desktops/mine"),
             dev_server: false,
+            package: ShellPackage::unlisted("/desktops/mine"),
             origins: Vec::new(),
         }
     );
@@ -65,6 +67,7 @@ fn a_desktop_says_when_its_shell_comes_from_a_dev_server() {
             &Desktop {
                 shell: &Shell {
                     files: ShellFiles::DevServer,
+                    package: ShellPackage::unlisted("/desktops/mine"),
                     origins: Vec::new(),
                     module: PathBuf::from("domicile-dev-shell.js"),
                     root: PathBuf::from("/run/dev.sock"),
@@ -76,6 +79,7 @@ fn a_desktop_says_when_its_shell_comes_from_a_dev_server() {
             module: PathBuf::from("/run/dev.sock/domicile-dev-shell.js"),
             root: PathBuf::from("/run/dev.sock"),
             dev_server: true,
+            package: ShellPackage::unlisted("/desktops/mine"),
             origins: Vec::new(),
         }
     );
@@ -88,7 +92,8 @@ fn a_desktop_told_to_load_a_shell_tells_the_engine_and_says_what_it_serves() {
     let told = Cell::new(None);
     let answered = answered(
         "{\"type\":\"load_shell\",\"root\":\"/desktops/other\",\"module\":\"shell.js\",\
-         \"origins\":[\"https://api.example.com\"]}",
+         \"origins\":[\"https://api.example.com\"],\
+         \"package\":{\"spec\":\"/desktops/mine\"}}",
         Path::new("/desktops/mine/shell.js"),
         &|shell| {
             told.set(Some(shell.clone()));
@@ -102,6 +107,7 @@ fn a_desktop_told_to_load_a_shell_tells_the_engine_and_says_what_it_serves() {
             root: PathBuf::from("/desktops/other"),
             module: PathBuf::from("shell.js"),
             files: ShellFiles::Directory,
+            package: ShellPackage::unlisted("/desktops/mine"),
             origins: vec![
                 ShellOrigin::try_from("https://api.example.com".to_string()).expect("an origin")
             ],
@@ -114,6 +120,7 @@ fn a_desktop_told_to_load_a_shell_tells_the_engine_and_says_what_it_serves() {
             module: PathBuf::from("/desktops/other/shell.js"),
             root: PathBuf::from("/desktops/other"),
             dev_server: false,
+            package: ShellPackage::unlisted("/desktops/mine"),
             origins: vec![
                 ShellOrigin::try_from("https://api.example.com".to_string()).expect("an origin")
             ],
@@ -127,7 +134,8 @@ fn a_desktop_told_to_load_a_shell_from_a_dev_server_tells_the_engine_so() {
     let told = Cell::new(None);
     answered(
         "{\"type\":\"load_shell\",\"root\":\"/run/user/1000/domicile-dev.7.sock\",\
-         \"module\":\"domicile-dev-shell.js\",\"dev_server\":true}",
+         \"module\":\"domicile-dev-shell.js\",\"dev_server\":true,\
+         \"package\":{\"spec\":\"/desktops/mine\"}}",
         Path::new("/desktops/mine/shell.js"),
         &|shell| {
             told.set(Some(shell.clone()));
@@ -141,6 +149,7 @@ fn a_desktop_told_to_load_a_shell_from_a_dev_server_tells_the_engine_so() {
             root: PathBuf::from("/run/user/1000/domicile-dev.7.sock"),
             module: PathBuf::from("domicile-dev-shell.js"),
             files: ShellFiles::DevServer,
+            package: ShellPackage::unlisted("/desktops/mine"),
             origins: Vec::new(),
         })
     );
@@ -151,12 +160,14 @@ fn an_engine_that_refused_the_shell_is_quoted_to_whoever_typed_the_command() {
     // Pass the engine's reason through verbatim; the user cannot see the
     // engine's log.
     let Response::Refused { why } = answered(
-        "{\"type\":\"load_shell\",\"root\":\"/desktops/other\",\"module\":\"shell.js\"}",
+        "{\"type\":\"load_shell\",\"root\":\"/desktops/other\",\"module\":\"shell.js\",\
+         \"package\":{\"spec\":\"/desktops/other\"}}",
         Path::new("/desktops/mine/shell.js"),
         &|_| {
             Err(CommandError::Refused {
                 why: "the module has no Shell export".to_string(),
-            })
+            }
+            .into())
         },
     ) else {
         panic!("an engine that refused the shell is not a desktop that loaded it");
@@ -176,15 +187,34 @@ fn a_shell_asked_for_while_the_engine_restarts_may_be_asked_for_again() {
         CommandError::NoAnswer { path },
     ] {
         let answered = answered(
-            "{\"type\":\"load_shell\",\"root\":\"/desktops/other\",\"module\":\"shell.js\"}",
+            "{\"type\":\"load_shell\",\"root\":\"/desktops/other\",\"module\":\"shell.js\",\
+             \"package\":{\"spec\":\"/desktops/other\"}}",
             Path::new("/desktops/mine/shell.js"),
-            &|_| Err(lost.clone()),
+            &|_| Err(lost.clone().into()),
         );
         let Response::EngineStarting { why } = answered else {
             panic!("a missing engine is not a refused shell: {answered:?}");
         };
         assert!(why.contains("/run/command.sock"), "{why}");
     }
+}
+
+#[test]
+fn a_shell_the_user_turned_down_is_not_asked_about_again() {
+    let answered = answered(
+        "{\"type\":\"load_shell\",\"root\":\"/desktops/other\",\"module\":\"shell.js\",\
+         \"package\":{\"spec\":\"/desktops/other\"}}",
+        Path::new("/desktops/mine/shell.js"),
+        &|_| {
+            Err(NotLoaded::NotAgreed {
+                why: "you kept your desktop".to_string(),
+            })
+        },
+    );
+    let Response::Refused { why } = answered else {
+        panic!("a shell turned down may not be asked for again: {answered:?}");
+    };
+    assert_eq!(why, "you kept your desktop");
 }
 
 #[test]
@@ -1080,6 +1110,71 @@ fn a_temporary_change_to_the_config_goes_to_the_compositor() {
 }
 
 #[test]
+fn a_desktop_asked_its_shells_asks_the_compositor() {
+    let harbor = KnownShell {
+        spec: "github:harbor/shell".to_string(),
+        name: Some("Harbor".to_string()),
+        running: true,
+        bundled: false,
+        permissions: vec![],
+        folders: vec!["/home/ada/Lake".to_string()],
+    };
+    assert_eq!(
+        reply_to(
+            "{\"type\":\"shells\"}",
+            &Desktop {
+                shells: &|| Ok(vec![harbor.clone()]),
+                ..nothing_dialed()
+            },
+        ),
+        Response::Shells {
+            shells: vec![harbor.clone()]
+        }
+    );
+}
+
+#[test]
+fn a_desktop_changes_what_a_shell_may_use_and_says_when_it_could_not() {
+    let said = "{\"type\":\"set_shell_permission\",\"change\":{\
+                \"kind\":\"switch\",\"shell\":\"github:harbor/shell\",\"permission\":\"screen\",\"allowed\":false}}";
+    let asked = RefCell::new(vec![]);
+    assert_eq!(
+        reply_to(
+            said,
+            &Desktop {
+                set_shell_permission: &|change| {
+                    asked.borrow_mut().push(change);
+                    Ok(())
+                },
+                ..nothing_dialed()
+            },
+        ),
+        Response::Stored
+    );
+    assert_eq!(
+        asked.into_inner(),
+        [ShellPermissionChange::Switch {
+            shell: "github:harbor/shell".to_string(),
+            permission: domicile_protocol::Permission::Screen,
+            site: None,
+            allowed: false,
+        }]
+    );
+    assert_eq!(
+        reply_to(
+            said,
+            &Desktop {
+                set_shell_permission: &|_| Err("the disk is full".to_string()),
+                ..nothing_dialed()
+            },
+        ),
+        Response::Refused {
+            why: "the disk is full".to_string()
+        }
+    );
+}
+
+#[test]
 fn a_desktop_asked_its_monitors_asks_the_compositor() {
     let lit = MonitorInfo {
         names: vec!["drm-1".to_string()],
@@ -1139,6 +1234,67 @@ fn a_compositor_that_did_not_send_the_command_is_quoted() {
     assert!(
         why.contains("no page"),
         "the refusal did not carry the compositor's own words: {why}"
+    );
+}
+
+#[test]
+fn a_shell_is_tried_then_kept_or_left_by_a_request_each() {
+    let trying = ShellTrial {
+        state: TrialState::Trying,
+        shell: "Harbor".to_string(),
+        back_to: Some("Manganese".to_string()),
+    };
+    let asked = RefCell::new(Vec::new());
+    let did = |what: String| {
+        asked.borrow_mut().push(what);
+        Ok(())
+    };
+    let desktop = Desktop {
+        try_shell: &|page, named| {
+            did(format!("try {} as {named}", page.root.display()))
+                .map_err(|why| NotTried::Failed { why })
+        },
+        keep_shell: &|| did("keep".to_string()),
+        leave_shell: &|| did("leave".to_string()),
+        trial: &|| trying.clone(),
+        ..nothing_dialed()
+    };
+    for line in [
+        r#"{"type":"try_shell","root":"/shells/harbor","module":"shell.js","package":{"spec":"harbor-shell@2.4.0"},"named":"harbor-shell@2.4.0"}"#,
+        r#"{"type":"keep_shell"}"#,
+        r#"{"type":"leave_shell"}"#,
+        r#"{"type":"shell_trial"}"#,
+    ] {
+        assert_eq!(
+            answer(line, &desktop).trim(),
+            r#"{"type":"shell_trial","state":"trying","shell":"Harbor","back_to":"Manganese"}"#
+        );
+    }
+    assert_eq!(
+        asked.into_inner(),
+        ["try /shells/harbor as harbor-shell@2.4.0", "keep", "leave"]
+    );
+}
+
+#[test]
+fn a_shell_that_is_not_tried_says_why() {
+    let why = "Shell threw".to_string();
+    let answer = |not: NotTried| {
+        reply_to(
+            r#"{"type":"try_shell","root":"/x","module":"shell.js","package":{"spec":"x"},"named":"x"}"#,
+            &Desktop {
+                try_shell: &|_, _| Err(not.clone()),
+                ..nothing_dialed()
+            },
+        )
+    };
+    assert_eq!(
+        answer(NotTried::Failed { why: why.clone() }),
+        Response::Refused { why: why.clone() }
+    );
+    assert_eq!(
+        answer(NotTried::Declined { why: why.clone() }),
+        Response::Declined { why }
     );
 }
 
@@ -1902,6 +2058,10 @@ fn nothing_dialed() -> Desktop<'static> {
         files: &NO_FILES,
         history: &|_| panic!("only history searches the history"),
         load: &|_| panic!("only load_shell loads anything"),
+        try_shell: &|_, _| panic!("only try_shell tries a shell"),
+        keep_shell: &|| panic!("only keep_shell keeps one"),
+        leave_shell: &|| panic!("only leave_shell leaves one"),
+        trial: &|| panic!("only the trial's requests ask how it is"),
         load_unpacked: &|_| panic!("only load_unpacked loads an extension"),
         media_devices: &|| panic!("only media_devices lists media devices"),
         shell: Box::leak(Box::new(served_from("/shell.js"))),
@@ -1918,7 +2078,7 @@ fn nothing_dialed() -> Desktop<'static> {
         private_areas: &|| panic!("only shoot_desk hiding private windows asks where they are"),
         emulate: &|_, _| panic!("only emulate sends input"),
         ask_for_window: &|_, _, _| panic!("only ask_for_window asks for a window"),
-        devtools: &|_, _, _, _| panic!("only devtools sends DevTools methods"),
+        devtools: &|_, _, _, _, _, _| panic!("only devtools sends DevTools methods"),
         open_devtools: &|_| panic!("only open_devtools opens DevTools"),
         configure_display: &|_, _| panic!("only configure_display configures a display"),
         log_levels: &|| panic!("only the log level requests read the log levels"),
@@ -1927,6 +2087,8 @@ fn nothing_dialed() -> Desktop<'static> {
         logs_in_the_journal: false,
         logs: &|| panic!("only recent_logs and export_logs read the logs"),
         monitors: &|| panic!("only monitors lists the monitors"),
+        shells: &|| panic!("only shells lists the shells"),
+        set_shell_permission: &|_| panic!("only set_shell_permission changes one"),
         config_overrides: &|_| panic!("only the config override requests change the config"),
         displays: &|| panic!("only displays lists the displays"),
         windows: &|| panic!("only windows lists the windows"),
@@ -1983,6 +2145,7 @@ fn served_from(module: impl AsRef<Path>) -> Shell {
     let module = module.as_ref();
     Shell {
         files: ShellFiles::Directory,
+        package: ShellPackage::unlisted("/desktops/mine"),
         origins: Vec::new(),
         module: PathBuf::from(module.file_name().expect("a module is a file")),
         root: module.parent().expect("a module is in a directory").into(),
@@ -2377,10 +2540,16 @@ fn devtools_sends_to_a_browser_window_by_its_listed_id() {
             &Desktop {
                 windows: &three_windows,
                 status: &|| status(false),
-                devtools: &|window, agent, method, params| {
+                devtools: &|window, agent, _, only_shared, method, params| {
                     assert_eq!(
-                        (window, agent, method, params),
-                        ("3", None, "DOM.getBoxModel", &serde_json::json!({"backendNodeId": 4}))
+                        (window, agent, only_shared, method, params),
+                        (
+                            "3",
+                            None,
+                            false,
+                            "DOM.getBoxModel",
+                            &serde_json::json!({"backendNodeId": 4})
+                        )
                     );
                     Ok(serde_json::json!({"model": {}}))
                 },
@@ -2394,17 +2563,21 @@ fn devtools_sends_to_a_browser_window_by_its_listed_id() {
 }
 
 /// An agent session's method names its seat, so the page it drives copies to
-/// that seat's clipboard.
+/// that seat's clipboard, the site the page is kept on, and whether the user
+/// shared only some windows.
 #[test]
 fn devtools_sends_for_the_agent_session_it_names() {
     assert_eq!(
         reply_to(
-            "{\"type\":\"devtools\",\"window\":\"Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE\",\"agent\":7,\"method\":\"Page.reload\",\"params\":{}}",
+            "{\"type\":\"devtools\",\"window\":\"Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE\",\"agent\":7,\"site\":\"https://example.com\",\"only_shared\":true,\"method\":\"Page.reload\",\"params\":{}}",
             &Desktop {
                 windows: &three_windows,
                 status: &|| status(false),
-                devtools: &|_, agent, _, _| {
-                    assert_eq!(agent, Some(7));
+                devtools: &|_, agent, site, only_shared, _, _| {
+                    assert_eq!(
+                        (agent, site, only_shared),
+                        (Some(7), Some("https://example.com"), true)
+                    );
                     Ok(serde_json::json!({}))
                 },
                 ..nothing_dialed()
@@ -2424,7 +2597,7 @@ fn devtools_sends_to_a_view_the_window_holds() {
             &Desktop {
                 windows: &three_windows,
                 status: &|| status(false),
-                devtools: &|window, _, _, _| {
+                devtools: &|window, _, _, _, _, _| {
                     assert_eq!(window, "9");
                     Ok(serde_json::json!({}))
                 },
@@ -2459,7 +2632,9 @@ fn devtools_refuses_a_window_it_does_not_drive_saying_why() {
         ("nope", "no window nope"),
     ] {
         let reply = reply_to(
-            &format!("{{\"type\":\"devtools\",\"window\":\"{window}\",\"method\":\"Page.reload\",\"params\":{{}}}}"),
+            &format!(
+                "{{\"type\":\"devtools\",\"window\":\"{window}\",\"method\":\"Page.reload\",\"params\":{{}}}}"
+            ),
             &Desktop {
                 windows: &three_windows,
                 status: &|| status(false),
@@ -2478,9 +2653,18 @@ fn devtools_refuses_a_window_it_does_not_drive_saying_why() {
 #[test]
 fn open_devtools_opens_devtools_on_a_page_by_its_listed_id() {
     for (request, page) in [
-        ("{\"type\":\"open_devtools\",\"window\":\"Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE\"}", "3"),
-        ("{\"type\":\"open_devtools\",\"window\":\"Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE\",\"view\":\"9\"}", "9"),
-        ("{\"type\":\"open_devtools\",\"window\":\"aU2iO9pE4rT7yW1qZ5xC8vB3nM6lK0jH\"}", "7"),
+        (
+            "{\"type\":\"open_devtools\",\"window\":\"Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE\"}",
+            "3",
+        ),
+        (
+            "{\"type\":\"open_devtools\",\"window\":\"Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE\",\"view\":\"9\"}",
+            "9",
+        ),
+        (
+            "{\"type\":\"open_devtools\",\"window\":\"aU2iO9pE4rT7yW1qZ5xC8vB3nM6lK0jH\"}",
+            "7",
+        ),
         ("{\"type\":\"open_devtools\",\"window\":\"shell\"}", "shell"),
     ] {
         let opened = RefCell::new(Vec::new());
@@ -2538,7 +2722,7 @@ fn devtools_sends_window_shell_to_the_shells_own_page() {
             &Desktop {
                 windows: &three_windows,
                 status: &|| status(false),
-                devtools: &|window, _, method, _| {
+                devtools: &|window, _, _, _, method, _| {
                     assert_eq!((window, method), ("shell", "Accessibility.getFullAXTree"));
                     Ok(serde_json::json!({"nodes": []}))
                 },
@@ -2920,7 +3104,7 @@ fn closing_a_browser_window_asks_the_engine() {
         browser_layouts: &|| Ok(Vec::new()),
         status: &|| status(false),
         act_on_window: &|_, _| panic!("the compositor closes only native windows"),
-        devtools: &|window, agent, method, params| {
+        devtools: &|window, agent, _, _, method, params| {
             asked.borrow_mut().push((
                 window.to_string(),
                 agent,
@@ -2983,7 +3167,7 @@ fn focusing_a_browser_window_asks_the_engine() {
         windows: &three_windows,
         status: &|| status(false),
         act_on_window: &|_, _| panic!("the compositor focuses only native windows"),
-        devtools: &|window, agent, method, _| {
+        devtools: &|window, agent, _, _, method, _| {
             asked
                 .borrow_mut()
                 .push(format!("{method} {window} {agent:?}"));
@@ -3077,7 +3261,7 @@ fn input_into_a_named_browser_window_waits_for_the_keyboard() {
             }])
         },
         status: &|| status(false),
-        devtools: &|window, _, method, _| {
+        devtools: &|window, _, _, _, method, _| {
             done.borrow_mut().push(format!("{method} {window}"));
             Ok(serde_json::json!({}))
         },
@@ -3104,7 +3288,7 @@ fn input_into_a_browser_window_the_shell_does_not_focus_is_refused() {
         windows: &three_windows,
         browser_layouts: &|| Ok(Vec::new()),
         status: &|| status(false),
-        devtools: &|_, _, _, _| Ok(serde_json::json!({})),
+        devtools: &|_, _, _, _, _, _| Ok(serde_json::json!({})),
         focus_within: Duration::ZERO,
         ..nothing_dialed()
     };

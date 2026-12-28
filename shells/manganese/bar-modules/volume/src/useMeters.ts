@@ -1,4 +1,4 @@
-import type { Meter } from "@domicile-desktop/system-audio/audio";
+import type { SoundSource } from "@domicile-desktop/sdk/sound-source";
 import type {
   Levels,
   Meters,
@@ -19,7 +19,7 @@ const FLOOR_DB = -60;
 export const useMeters = (
   server: Pick<SoundServer, "meters">,
   ids: readonly string[],
-  sources: ReadonlyMap<string, Meter>,
+  sources: ReadonlyMap<string, SoundSource>,
 ): Levels => {
   const [levels, setLevels] = useState<Levels>(() => new Map());
   const [meters, setMeters] = useState<Meters | undefined>(undefined);

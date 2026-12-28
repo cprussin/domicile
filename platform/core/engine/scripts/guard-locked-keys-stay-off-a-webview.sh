@@ -6,12 +6,11 @@
 #
 # WHY THIS EXISTS. The browser process sends keys straight to a focused guest,
 # not through the shell's document. A locked desk's keys are the lock screen's,
-# so WebViewGuest::PreHandleKeyboardEvent keeps them from the guest. The sibling
+# so the lock gives them to the shell's page (DeskFocus::HoldPage). The sibling
 # guard-locked-keys-stay-on-the-page.sh covers <app>.
 #
 # WHAT IT ASSERTS. With the desk locked and a guest focused, a typed `a`
-# fires no `domicile-key-delivered`, and the engine logs an error that the key
-# is refused to the focused guest.
+# fires no `domicile-key-delivered`, and the shell's document hears it.
 #
 # HOW IT CAN FAIL. NEGATIVE=1 is the control: the same desk, unlocked. The key
 # must reach the guest (`domicile-key-delivered` fires), or the locked run
@@ -30,7 +29,8 @@ SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
 
 NAME="guard-locked-keys-stay-off-a-webview"
 # The compositor stand-in and the key driver are the <app> guard's: one answers
-# `hello` and reports the lock state, the other types `a` at the shell. The shell
+# `hello` and reports the lock state (here with no window holding the keyboard,
+# so the guest has it), the other types `a` at the shell. The shell
 # is guard-webview-keyboard.sh's, which holds the focus on a <webview>.
 COMPOSITOR="guard-locked-keys-stay-on-the-page-compositor.py"
 DRIVE="guard-locked-keys-stay-on-the-page-drive.py"
@@ -91,7 +91,8 @@ wait_for_line() { # $1 tries, $2 pattern, $3 file
 }
 
 rm -f "$SOCKET_LOG"
-python3 "$SCRIPTS/$COMPOSITOR" --socket "$CONTROL" "${UNLOCKED_FLAG[@]}" \
+python3 "$SCRIPTS/$COMPOSITOR" --socket "$CONTROL" --page-has-keys \
+  "${UNLOCKED_FLAG[@]}" \
   >"$SOCKET_LOG" 2>&1 &
 STARTED+=($!)
 wait_for_line 240 "listening on" "$SOCKET_LOG" || {
@@ -142,20 +143,21 @@ sleep 2
 
 # The closing quote is Chromium's and keeps each match on the message.
 PAGE=$(grep -oE '"GUARD [a-z-]+[^"]*"' "$ENGINE_LOG" | tr '\n' ' ')
-LOCKED_LINE='the desk is locked; the key is refused to the focused guest'
+# The key driver's `a`, as the shell's document hears it.
+HEARD='"GUARD document-keydown code=KeyA '
 
 FAILURE=""
 if [ "$NEGATIVE" = "1" ]; then
   if ! grep -qF '"GUARD key-delivered"' "$ENGINE_LOG"; then
     FAILURE="on an unlocked desk the key never reached the focused guest, so the locked run proves nothing ($PAGE)"
-  elif grep -qF "$LOCKED_LINE" "$ENGINE_LOG"; then
-    FAILURE="the engine refused the key on an unlocked desk ($PAGE)"
+  elif grep -qF "$HEARD" "$ENGINE_LOG"; then
+    FAILURE="on an unlocked desk the shell heard the focused guest's key ($PAGE)"
   fi
 else
   if grep -qF '"GUARD key-delivered"' "$ENGINE_LOG"; then
     FAILURE="the locked desk delivered the key to the focused guest ($PAGE)"
-  elif ! grep -qF "$LOCKED_LINE" "$ENGINE_LOG"; then
-    FAILURE="the engine kept the key off the guest without saying the desk was locked, so the desk may not have been ($PAGE)"
+  elif ! grep -qF "$HEARD" "$ENGINE_LOG"; then
+    FAILURE="the locked desk's key reached neither the guest nor the shell, so a lock screen could not be typed in ($PAGE)"
   fi
 fi
 

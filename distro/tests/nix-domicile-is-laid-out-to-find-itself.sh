@@ -39,6 +39,34 @@ grep -qE '^domicile [^|]+\|commit +[0-9a-f]{40}(-dirty)?\|engine +s[0-9a-f]{12},
   echo "domicile --version does not name the version, commit and engine: $version" >&2
   exit 1
 }
+# The programs are copied out of their own derivation. A reference back to it
+# installs every one of them twice.
+again="$(nix-store --query --references "$out" | grep -e '-domicile-binaries-' || true)"
+[ -z "$again" ] || {
+  echo "$out refers to $again, so the programs are installed twice:" >&2
+  grep -rlF "$again" "$out" >&2
+  exit 1
+}
+# A cast and a recording need about twenty GStreamer plugins. nixpkgs' packages
+# of them all bring 180 MiB that nothing here uses.
+whole="$(nix-store --query --requisites "$out" | grep -e '-gst-plugins-\(good\|bad\|ugly\)-' || true)"
+[ -z "$whole" ] || {
+  echo "$out installs all of the plugins in:" >&2
+  echo "$whole" >&2
+  exit 1
+}
+# The engine reads GTK's settings schemas and never loads GTK.
+gtk="$(nix-store --query --requisites "$out" | grep -e '-gtk+3-' || true)"
+[ -z "$gtk" ] || {
+  echo "$out installs $gtk, which nothing in it loads" >&2
+  exit 1
+}
+# Two scripts of xdg-utils need Perl, and an Electron app runs neither.
+perl="$(nix-store --query --requisites "$out" | grep -e '-perl-5' || true)"
+[ -z "$perl" ] || {
+  echo "$out installs $perl, which nothing in it needs" >&2
+  exit 1
+}
 # `electron-host` runs `main.ts` from the workspace beside it.
 [ -x "$out/libexec/domicile/electron-host" ] &&
   [ -f "$out/libexec/domicile/workspace/platform/app-runtimes/electron/src/main.ts" ] || {
@@ -73,10 +101,15 @@ for module in settings history; do
     exit 1
   }
 done
+[ -f "$out/libexec/domicile/own-screen/index.html" ] || {
+  echo "libexec/domicile/own-screen holds no index.html, so" >&2
+  echo "  domicile has no page to ask what a shell may do" >&2
+  exit 1
+}
 
 # Each launcher entry's program, icon and preview, which a launcher finds by
 # path.
-for entry in history settings screenshot shutdown reboot logout; do
+for entry in history settings files screenshot shutdown reboot logout; do
   file="$out/share/applications/domicile-$entry.desktop"
   [ -f "$file" ] || {
     echo "no launcher entry domicile-$entry.desktop" >&2

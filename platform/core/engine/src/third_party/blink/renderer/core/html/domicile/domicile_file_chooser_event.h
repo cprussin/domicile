@@ -36,6 +36,7 @@ class CORE_EXPORT DomicileFileChooserEvent final : public Event {
       FileChooserRequestedCallback;
 
   DomicileFileChooserEvent(const AtomicString& type,
+                           const String& origin,
                            domicile::mojom::blink::WebViewFileChooserMode mode,
                            const Vector<String>& accept,
                            const String& suggested_name,
@@ -45,6 +46,7 @@ class CORE_EXPORT DomicileFileChooserEvent final : public Event {
                            HTMLWebViewElement& owner);
   ~DomicileFileChooserEvent() override;
 
+  const String& origin() const { return origin_; }
   String mode() const;
   const Vector<String>& accept() const { return accept_; }
   const String& suggestedName() const { return suggested_name_; }
@@ -64,6 +66,7 @@ class CORE_EXPORT DomicileFileChooserEvent final : public Event {
  private:
   void Reply(const std::optional<Vector<String>>& paths);
 
+  String origin_;
   domicile::mojom::blink::WebViewFileChooserMode mode_;
   Vector<String> accept_;
   String suggested_name_;

@@ -12,7 +12,7 @@
 #
 #   held        the browser held the request for the agent, and the shell was
 #               never asked
-#   described   Domicile.fileChooser answers its mode, `open`
+#   described   Domicile.fileChooser answers its mode, `open`, and the site
 #   refused     Domicile.chooseFiles with a file that is not there is refused,
 #               and the request still waits
 #   read        Domicile.chooseFiles with a file reaches the page, which reads
@@ -142,7 +142,8 @@ PORT="$(served_port "$HTTP_LOG")" || {
   annotate_from "guard-agent-file-chooser: its page server never said which port it took" "$HTTP_LOG"
   exit 1
 }
-PAGE="http://127.0.0.1:$PORT/upload"
+SITE="http://127.0.0.1:$PORT"
+PAGE="$SITE/upload"
 
 # 2. The engine, with this guard's home.
 HOME="$HOME_DIR" "$CHROMIUM/$OUT/chrome" \
@@ -218,6 +219,7 @@ contains() { # $1 text, $2 pattern
   case "$1" in *"$2"*) echo 1 ;; *) echo 0 ;; esac
 }
 DESCRIBED=$(contains "$CHOOSER" '"mode":"open"')
+NAMED=$(contains "$CHOOSER" "\"origin\":\"$SITE\"")
 
 echo "opened: $OPENED, window $WINDOW"
 echo "pressed: ${PRESSED:0:200}"
@@ -248,6 +250,8 @@ elif [ "$SAW_HELD" != "1" ]; then
   FAILURE="the agent's press opened no file chooser the browser held: RunFileChooser never ran, or did not hold it for the agent"
 elif [ "$DESCRIBED" != "1" ]; then
   FAILURE="Domicile.fileChooser did not describe the held chooser in mode open: ${CHOOSER:0:200}"
+elif [ "$NAMED" != "1" ]; then
+  FAILURE="Domicile.fileChooser did not name the page's site, $SITE, as who asked: ${CHOOSER:0:200}"
 elif [ "$(contains "$MISSING" refused)" != "1" ] || [ "$(contains "$STILL" '"mode":"open"')" != "1" ]; then
   FAILURE="a file that is not there was not refused, or the refusal dropped the chooser (answered ${MISSING:0:200}, then ${STILL:0:200})"
 elif [ "$SAW_READ" != "1" ]; then

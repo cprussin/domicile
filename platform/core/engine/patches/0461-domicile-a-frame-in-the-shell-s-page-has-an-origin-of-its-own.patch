@@ -1,0 +1,128 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a frame in the shell's page has an origin of its own
+
+An empty, srcdoc or blob: frame, or one of the shell's own files, had the
+shell's origin, so what it held could reach the shell's page and the desktop.
+It gets an opaque origin instead, as from `CSP: sandbox`.
+
+The flag is on the document, not the frame. A frame's flags pass to every
+document it shows, and the PDF viewer, which the launcher shows a preview in,
+doesn't run under them. A frame inside such a document does get the flag. A PDF at domicile://home/ has that origin and is
+untouched.
+---
+ content/browser/renderer_host/navigation_request.cc    | 14 +++++++++++++-
+ .../browser/renderer_host/render_frame_host_impl.cc    |  7 +++++++
+ third_party/blink/renderer/core/BUILD.gn               |  4 ++++
+ .../blink/renderer/core/frame/web_local_frame_impl.cc  | 13 +++++++++++++
+ 4 files changed, 37 insertions(+), 1 deletion(-)
+
+diff --git a/content/browser/renderer_host/navigation_request.cc b/content/browser/renderer_host/navigation_request.cc
+index 9e00cdf..890a62d 100644
+--- a/content/browser/renderer_host/navigation_request.cc
++++ b/content/browser/renderer_host/navigation_request.cc
+@@ -51,6 +51,7 @@
+ #include "base/types/pass_key.h"
+ #include "build/build_config.h"
+ #include "build/buildflag.h"
++#include "components/domicile/browser/shell_origin.h"
+ #include "components/viz/host/host_frame_sink_manager.h"
+ #include "content/browser/agent_cluster_key.h"
+ #include "content/browser/back_forward_cache/back_forward_cache_impl.h"
+@@ -12467,9 +12468,20 @@ void NavigationRequest::ComputePoliciesToCommit() {
+             *this);
+   }
+ 
++  // Domicile's engine fork: a frame in the shell's page that would have the
++  // shell's origin gets an opaque one, as from `CSP: sandbox`. Set on the
++  // document and not the frame, whose flags the next document would inherit:
++  // the PDF viewer does not run under them.
++  network::mojom::WebSandboxFlags sandbox_flags =
++      commit_params_->frame_policy.sandbox_flags;
++  if (GetParentFrame() &&
++      domicile::IsShellOrigin(GetOriginForURLLoaderFactoryUnchecked())) {
++    sandbox_flags |= network::mojom::WebSandboxFlags::kOrigin;
++  }
++
+   policy_container_builder_->ComputePolicies(
+       this, GetInitiatorPolicyContainerPoliciesForInheritance(),
+-      IsMhtmlOrSubframe(), commit_params_->frame_policy.sandbox_flags,
++      IsMhtmlOrSubframe(), sandbox_flags,
+       is_credentialless(), commit_params_->is_secure_context_root);
+ }
+ 
+diff --git a/content/browser/renderer_host/render_frame_host_impl.cc b/content/browser/renderer_host/render_frame_host_impl.cc
+index 59b5c7c..1639c49 100644
+--- a/content/browser/renderer_host/render_frame_host_impl.cc
++++ b/content/browser/renderer_host/render_frame_host_impl.cc
+@@ -65,6 +65,7 @@
+ #include "base/types/optional_util.h"
+ #include "base/uuid.h"
+ #include "build/build_config.h"
++#include "components/domicile/browser/shell_origin.h"
+ #include "components/download/public/common/download_url_parameters.h"
+ #include "components/input/input_router.h"
+ #include "components/input/timeout_monitor.h"
+@@ -4517,6 +4518,12 @@ void RenderFrameHostImpl::InitializePolicyContainerHost(
+        policy_container_host->policies().content_security_policies) {
+     sandbox_flags_to_commit |= csp->sandbox;
+   }
++  // Domicile's engine fork: the empty document a frame in the shell's page
++  // starts on has an origin of its own. WebLocalFrameImpl::CreateChildFrame
++  // decides the same. See NavigationRequest::ComputePoliciesToCommit.
++  if (parent_ && domicile::IsShellOrigin(parent_->GetLastCommittedOrigin())) {
++    sandbox_flags_to_commit |= network::mojom::WebSandboxFlags::kOrigin;
++  }
+   policy_container_host->set_sandbox_flags(
+       sandbox_flags_to_commit, base::PassKey<RenderFrameHostImpl>());
+ 
+diff --git a/third_party/blink/renderer/core/BUILD.gn b/third_party/blink/renderer/core/BUILD.gn
+index 566ff47..20d92b6 100644
+--- a/third_party/blink/renderer/core/BUILD.gn
++++ b/third_party/blink/renderer/core/BUILD.gn
+@@ -416,6 +416,10 @@ component("core") {
+     # reads of it. See frame/domicile_device_details.h.
+     "//components/domicile:device_details",
+ 
++    # Domicile's engine fork: which frame is the shell's page. See
++    # WebLocalFrameImpl::CreateChildFrame.
++    "//components/domicile:common",
++
+     # Domicile's engine fork: the names <webview> and its events hand a shell,
+     # generated from the SDK's lists. See
+     # components/domicile/common/web_view_names.h.
+diff --git a/third_party/blink/renderer/core/frame/web_local_frame_impl.cc b/third_party/blink/renderer/core/frame/web_local_frame_impl.cc
+index 75736f0..a6fd906 100644
+--- a/third_party/blink/renderer/core/frame/web_local_frame_impl.cc
++++ b/third_party/blink/renderer/core/frame/web_local_frame_impl.cc
+@@ -106,6 +106,7 @@
+ #include "base/task/single_thread_task_runner.h"
+ #include "build/build_config.h"
+ #include "cc/base/features.h"
++#include "components/domicile/common/domicile_scheme.h"
+ #include "mojo/public/cpp/bindings/pending_associated_receiver.h"
+ #include "mojo/public/cpp/bindings/pending_associated_remote.h"
+ #include "services/metrics/public/cpp/ukm_source_id.h"
+@@ -2806,6 +2807,18 @@ LocalFrame* WebLocalFrameImpl::CreateChildFrame(
+   policy_container_data->sandbox_flags |= frame_policy.sandbox_flags;
+   frame_policy.sandbox_flags = policy_container_data->sandbox_flags;
+ 
++  // Domicile's engine fork: the empty document a frame in the shell's page
++  // starts on has an origin of its own. RenderFrameHostImpl::
++  // InitializePolicyContainerHost decides the same. Not on `frame_policy`: see
++  // NavigationRequest::ComputePoliciesToCommit.
++  const SecurityOrigin* parent_origin =
++      GetFrame()->DomWindow()->GetSecurityOrigin();
++  if (parent_origin->Protocol() == domicile::kDomicileScheme &&
++      domicile::IsShellHost(parent_origin->Host().Utf8())) {
++    policy_container_data->sandbox_flags |=
++        network::mojom::blink::WebSandboxFlags::kOrigin;
++  }
++
+   // No URL is associated with this frame, but we can still assign UKM events to
+   // this identifier.
+   ukm::SourceId document_ukm_source_id = ukm::NoURLSourceId();
+-- 
+2.51.0
+

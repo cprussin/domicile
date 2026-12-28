@@ -238,8 +238,18 @@ describe("Workspaces", () => {
     expect(workspace("1").className).toContain(
       css({ backgroundColor: "transparent" }),
     );
-    expect(workspace("1").className).toContain(
-      css({ color: "color-mix(in oklab, {colors.onPhoto} 85%, transparent)" }),
+    expect(workspace("1").className).toContain(css({ "--label": 0.85 }));
+    expect(workspace("2").className).toContain(css({ "--label": 1 }));
+  });
+
+  // A color fade would redraw the shell for each frame of the windows' slide.
+  it("fades a number by opacity, which needs no redraw", () => {
+    const { workspace } = switcher();
+    const [label] = workspace("1").children;
+
+    expect(label?.className).toContain(css({ opacity: "var(--label, 1)" }));
+    expect(label?.className).toContain(
+      css({ transition: "opacity {durations.fast} {easings.out}" }),
     );
   });
 

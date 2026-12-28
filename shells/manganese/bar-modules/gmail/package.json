@@ -61,6 +61,10 @@
         "kind": "fetched",
         "why": "The Gmail bar item: lists and reads the headers of unread mail."
       },
+      "https://gmail.googleapis.com/gmail/v1/users/me/messages/{}": {
+        "kind": "fetched",
+        "why": "Reads one unread email's sender, subject and time, for its notification."
+      },
       "https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs": {
         "kind": "fetched",
         "why": "The Gmail bar item: the user's From addresses for a reply."

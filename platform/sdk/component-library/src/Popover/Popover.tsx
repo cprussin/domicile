@@ -20,8 +20,13 @@ import { useEasedHeight } from "../_control/ease-height";
 import { PopupName } from "../_control/popup-name";
 import { useStableRef } from "../_control/useStableRef";
 import type { ExtendProps } from "../extend-props";
-import { usePopupBoundary } from "../PopupBoundary/PopupBoundary";
+import type { Box } from "../PopupBoundary/PopupBoundary";
+import {
+  useTriggerScreen,
+  WithinBoundary,
+} from "../PopupBoundary/PopupBoundary";
 import { useClosedWithScene } from "../PopupScene/PopupScene";
+import { STYLED_ROOT } from "../styled-root";
 import { Tooltip } from "../Tooltip/Tooltip";
 import "../stylesheet";
 
@@ -172,7 +177,7 @@ const PopoverComponent = ({
   const [popupRef, setPopupRef] = useStableRef<HTMLDivElement>();
   const attachPopup = useEasedHeight(setPopupRef);
   const [triggerRef, setTriggerRef] = useStableRef<HTMLElement>();
-  const { attach, boundary } = usePopupBoundary(spansWindows);
+  const { attach, screen } = useTriggerScreen();
   const attachTrigger = useCallback<RefCallback<HTMLElement>>(
     (element) => {
       attach(element);
@@ -232,78 +237,86 @@ const PopoverComponent = ({
           trigger={trigger}
         />
       )}
-      <BasePopover.Portal container={container} keepMounted={keepMounted}>
-        <BasePopover.Positioner
-          align={align}
-          anchor={anchor}
-          className={positionerStyles}
-          collisionBoundary={boundary}
-          onFocus={(event) => {
-            withinRef.current = event.nativeEvent;
-          }}
-          side={side}
-          sideOffset={tone === "overPhoto" ? 6 : 8}
-          style={screenCap(boundary, tall ? TALL_SHARE : SCREEN_SHARE)}
-        >
-          <BasePopover.Popup
-            // Only without a title, whose id base-ui sets here.
-            {...(title === undefined &&
-              (label === undefined
-                ? { "aria-labelledby": headings[0] }
-                : { "aria-label": label }))}
-            className={popupStyles}
-            data-flush={flush ? "" : undefined}
-            data-tone={tone}
-            data-wide={wide ? "" : undefined}
-            data-withheld={withheld ? "" : undefined}
-            finalFocus={returnsFocus}
-            // The keyboard lands on the first control; a pointer leaves
-            // focus on the panel, so no control shows a focus ring it
-            // didn't ask for. A quiet one opened by no interaction at all
-            // leaves focus alone.
-            initialFocus={(openType) => {
-              switch (openType) {
-                case "keyboard": {
-                  return true;
-                }
-                case "": {
-                  return quiet ? false : popupRef.current;
-                }
-                default: {
-                  return popupRef.current;
-                }
-              }
-            }}
-            onPointerEnter={() => {
-              onHoverChange?.(true);
-            }}
-            onPointerLeave={() => {
-              onHoverChange?.(false);
-            }}
-            ref={attachPopup}
-          >
-            {!persistent && (
-              <CloseOnFocusOut
-                actions={actions}
-                openedAt={openedAt}
-                opener={openerRef}
-                popup={popupRef}
-                trigger={triggerRef}
-                within={withinRef}
-              />
-            )}
-            {title !== undefined && (
-              <BasePopover.Title className={titleStyles}>
-                {title}
-              </BasePopover.Title>
-            )}
-            <div className={bodyStyles({ hasTitle: title !== undefined })}>
-              <PopoverReturnsFocus value>
-                <PopupName value={nameByHeading}>{children}</PopupName>
-              </PopoverReturnsFocus>
-            </div>
-          </BasePopover.Popup>
-        </BasePopover.Positioner>
+      <BasePopover.Portal
+        {...STYLED_ROOT}
+        container={container}
+        keepMounted={keepMounted}
+      >
+        <WithinBoundary screen={screen} spansWindows={spansWindows}>
+          {(boundary) => (
+            <BasePopover.Positioner
+              align={align}
+              anchor={anchor}
+              className={positionerStyles}
+              collisionBoundary={boundary}
+              onFocus={(event) => {
+                withinRef.current = event.nativeEvent;
+              }}
+              side={side}
+              sideOffset={tone === "overPhoto" ? 6 : 8}
+              style={screenCap(boundary, tall ? TALL_SHARE : SCREEN_SHARE)}
+            >
+              <BasePopover.Popup
+                // Only without a title, whose id base-ui sets here.
+                {...(title === undefined &&
+                  (label === undefined
+                    ? { "aria-labelledby": headings[0] }
+                    : { "aria-label": label }))}
+                className={popupStyles}
+                data-flush={flush ? "" : undefined}
+                data-tone={tone}
+                data-wide={wide ? "" : undefined}
+                data-withheld={withheld ? "" : undefined}
+                finalFocus={returnsFocus}
+                // The keyboard lands on the first control; a pointer leaves
+                // focus on the panel, so no control shows a focus ring it
+                // didn't ask for. A quiet one opened by no interaction at all
+                // leaves focus alone.
+                initialFocus={(openType) => {
+                  switch (openType) {
+                    case "keyboard": {
+                      return true;
+                    }
+                    case "": {
+                      return quiet ? false : popupRef.current;
+                    }
+                    default: {
+                      return popupRef.current;
+                    }
+                  }
+                }}
+                onPointerEnter={() => {
+                  onHoverChange?.(true);
+                }}
+                onPointerLeave={() => {
+                  onHoverChange?.(false);
+                }}
+                ref={attachPopup}
+              >
+                {!persistent && (
+                  <CloseOnFocusOut
+                    actions={actions}
+                    openedAt={openedAt}
+                    opener={openerRef}
+                    popup={popupRef}
+                    trigger={triggerRef}
+                    within={withinRef}
+                  />
+                )}
+                {title !== undefined && (
+                  <BasePopover.Title className={titleStyles}>
+                    {title}
+                  </BasePopover.Title>
+                )}
+                <div className={bodyStyles({ hasTitle: title !== undefined })}>
+                  <PopoverReturnsFocus value>
+                    <PopupName value={nameByHeading}>{children}</PopupName>
+                  </PopoverReturnsFocus>
+                </div>
+              </BasePopover.Popup>
+            </BasePopover.Positioner>
+          )}
+        </WithinBoundary>
       </BasePopover.Portal>
     </BasePopover.Root>
   );
@@ -345,7 +358,7 @@ const TALL_SHARE = 0.9;
  * its first measure, before base-ui knows the room, flips it over its trigger.
  */
 const screenCap = (
-  boundary: ReturnType<typeof usePopupBoundary>["boundary"],
+  boundary: Box | Element | undefined,
   share: number,
 ): CSSProperties | undefined =>
   boundary instanceof Element

@@ -37,12 +37,16 @@
 #include "third_party/blink/public/mojom/script/script_evaluation_params.mojom-shared.h"
 #include "third_party/blink/public/platform/scheduler/web_agent_group_scheduler.h"
 #include "third_party/blink/public/platform/web_isolated_world_info.h"
+#include "third_party/blink/public/platform/web_runtime_features.h"
 #include "third_party/blink/public/platform/web_string.h"
 #include "third_party/blink/public/platform/web_url.h"
 #include "third_party/blink/public/web/web_blob.h"
 #include "third_party/blink/public/web/web_console_message.h"
 #include "third_party/blink/public/web/web_css_origin.h"
+#include "third_party/blink/public/web/web_custom_element.h"
 #include "third_party/blink/public/web/web_document.h"
+#include "third_party/blink/public/web/web_element.h"
+#include "third_party/blink/public/web/web_frame.h"
 #include "third_party/blink/public/web/web_frame_widget.h"
 #include "third_party/blink/public/web/web_local_frame.h"
 #include "third_party/blink/public/web/web_script_execution_callback.h"
@@ -402,19 +406,18 @@ constexpr char kBootstrap[] = R"JS(
     relay(name, pipe.port1);
     return pipe.port2;
   });
-  // A message with ports of its own is VALUE, holding its data and their
-  // names, as electron-host's wire-values.ts has it.
-  const WITH_PORTS = /^\s*\{\s*"\$domicileValue"\s*:\s*\[\s*"message"/;
+  // A message on a port is VALUE, holding its data and the names of the ports
+  // sent with it, as electron-host's wire-values.ts has it. Always, even with
+  // no ports: a page's data can look like any wire form, so names are read
+  // only from this layer.
   const relay = (name, port) => {
     ports.set(name, port);
     port.onmessage = ({ data, ports: sent }) => {
       const json = toWire(data, sent) ?? 'null';
       native.portPost(
           name,
-          sent.length === 0
-              ? json
-              : `{"${VALUE}":["message",[${json},` +
-                `${JSON.stringify(give(sent))}]]}`);
+          `{"${VALUE}":["message",[${json},` +
+              `${JSON.stringify(give(sent))}]]}`);
     };
     port.addEventListener('close', () => {
       if (ports.get(name) === port) {
@@ -459,6 +462,12 @@ constexpr char kBootstrap[] = R"JS(
           throw new TypeError('ipcRenderer.postMessage transfers only ' +
                               'MessagePorts');
         }
+      }
+      if (transfer.length > 0 && !facts.isMainFrame) {
+        // Each frame's names would be the same, and the app knows a port by
+        // its window and its name.
+        throw new Error('ipcRenderer.postMessage transfers MessagePorts ' +
+                        "only from a page's main frame on Domicile yet");
       }
       const names = give([...transfer]);
       native.post(String(channel), toWire(message) ?? 'null', names);
@@ -510,15 +519,11 @@ constexpr char kBootstrap[] = R"JS(
     }
     return running;
   };
-  // Electron's webFrame for this frame, the window's main frame: the only
-  // frame a preload runs in on Domicile, so it is its own top.
+  // Electron's webFrame for this frame.
   const inserted = new Map();
-  // The zoom factor the app set with webFrame, if it set one.
-  let keptZoom;
   const webFrame = {
     routingId: facts.routingId,
     frameToken: facts.frameToken,
-    parent: null,
     opener: null,
     firstChild: null,
     nextSibling: null,
@@ -538,28 +543,32 @@ constexpr char kBootstrap[] = R"JS(
       inserted.delete(String(key));
       native.removeInsertedCSS(String(key), user);
     },
-    // The page's zoom, which Chromium folds into its devicePixelRatio over
-    // the screen's own scale, or the one the app last set: the shell zooms
-    // pages, so the app's zoom is kept, not applied, as its webContents'
-    // is in electron-host.
+    // The page's zoom, whether the app or the shell set it.
     getZoomFactor() {
-      return keptZoom ?? globalThis.devicePixelRatio / native.deviceScale();
+      // Chromium's zoom levels: each one is 1.2 times the last.
+      return Math.pow(1.2, native.zoomLevel());
     },
     setZoomFactor(factor) {
       if (typeof factor !== 'number' || !(factor > 0)) {
         throw new TypeError('webFrame.setZoomFactor takes a number above 0');
       }
-      keptZoom = factor;
+      native.setZoomLevel(Math.log(factor) / Math.log(1.2));
     },
     setZoomLevel(level) {
       if (typeof level !== 'number' || !Number.isFinite(level)) {
         throw new TypeError('webFrame.setZoomLevel takes a finite number');
       }
-      keptZoom = Math.pow(1.2, level);
+      native.setZoomLevel(level);
     },
     getZoomLevel() {
-      // Chromium's zoom levels: each one is 1.2 times the last.
-      return Math.log(webFrame.getZoomFactor()) / Math.log(1.2);
+      return native.zoomLevel();
+    },
+    // Domicile's own, for the app's host: `source`, a function the page's
+    // world runs with `hooks` and with what shows one of the app's windows in
+    // a frame (ShowWebview), defines <webview>. See webview-preload.cjs.
+    defineWebview(source, hooks) {
+      // A function's own source, never a string made up as it runs.
+      native.defineWebview(Function.prototype.toString.call(source), hooks);
     },
     findFrameByRoutingId(id) {
       return id === webFrame.routingId ? webFrame : null;
@@ -602,7 +611,15 @@ constexpr char kBootstrap[] = R"JS(
     getFrameForSelector: unsupported('webFrame.getFrameForSelector'),
     findFrameByName: unsupported('webFrame.findFrameByName'),
   };
-  webFrame.top = webFrame;
+  if (facts.isMainFrame) {
+    webFrame.parent = null;
+    webFrame.top = webFrame;
+  } else {
+    for (const name of ['parent', 'top']) {
+      Object.defineProperty(
+          webFrame, name, { get: unsupported(`a frame's webFrame.${name}`) });
+    }
+  }
   const webUtils = {
     // Where a File the page was given is, empty for one the page made.
     getPathForFile(file) {
@@ -1080,9 +1097,7 @@ constexpr char kBootstrap[] = R"JS(
     type: 'renderer',
     sandboxed: true,
     contextIsolated: true,
-    // A preload runs only in a window's main frame on Domicile. Claude's
-    // preloads set up nothing of theirs without this.
-    isMainFrame: true,
+    isMainFrame: facts.isMainFrame,
     env: {},
     // The renderer's program, then what the window asked for: an app looks
     // there for the switches it gave webPreferences.additionalArguments.
@@ -1138,13 +1153,9 @@ constexpr char kBootstrap[] = R"JS(
     toPort(name, json) {
       const port = ports.get(name);
       if (!port) return;
-      if (WITH_PORTS.test(json)) {
-        const [, [data, names]] = JSON.parse(json)[VALUE];
-        const given = take(names);
-        port.postMessage(fromWire(JSON.stringify(data), given), given);
-      } else {
-        port.postMessage(fromWire(json));
-      }
+      const [, [data, names]] = JSON.parse(json)[VALUE];
+      const given = take(names);
+      port.postMessage(fromWire(JSON.stringify(data), given), given);
     },
     closePort(name) {
       const port = ports.get(name);
@@ -1197,12 +1208,15 @@ v8::Isolate* IsolateOf(blink::WebLocalFrame& frame) {
   return frame.GetAgentGroupScheduler()->Isolate();
 }
 
+// undefined, as the bootstrap's `fromWire` reads it.
+constexpr char kUndefinedOnWire[] = R"({"$domicileValue":["undefined"]})";
+
 // `done` for a caller that wants only what the scripts gave.
-base::OnceCallback<void(std::optional<base::Value>, base::TimeTicks)>
-ResultOnly(base::OnceCallback<void(std::optional<base::Value>)> done) {
+base::OnceCallback<void(std::optional<base::ListValue>, base::TimeTicks)>
+ResultOnly(base::OnceCallback<void(std::optional<base::ListValue>)> done) {
   return base::BindOnce(
-      [](base::OnceCallback<void(std::optional<base::Value>)> done,
-         std::optional<base::Value> result,
+      [](base::OnceCallback<void(std::optional<base::ListValue>)> done,
+         std::optional<base::ListValue> result,
          base::TimeTicks) { std::move(done).Run(std::move(result)); },
       std::move(done));
 }
@@ -1211,9 +1225,7 @@ ResultOnly(base::OnceCallback<void(std::optional<base::Value>)> done) {
 
 // static
 void ElectronPreload::Attach(content::RenderFrame* frame) {
-  if (frame->IsMainFrame()) {
-    new ElectronPreload(frame);
-  }
+  new ElectronPreload(frame);
 }
 
 ElectronPreload::ElectronPreload(content::RenderFrame* frame)
@@ -1297,6 +1309,16 @@ void ElectronPreload::Preload(
                            .app = std::move(app),
                            .node = std::move(node)},
                .host = std::move(host)};
+}
+
+void ElectronPreload::SetBlinkFeatures(const std::vector<std::string>& on,
+                                       const std::vector<std::string>& off) {
+  for (const std::string& name : on) {
+    blink::WebRuntimeFeatures::EnableFeatureFromString(name, true);
+  }
+  for (const std::string& name : off) {
+    blink::WebRuntimeFeatures::EnableFeatureFromString(name, false);
+  }
 }
 
 void ElectronPreload::Deliver(const std::string& channel,
@@ -1404,9 +1426,19 @@ void ElectronPreload::RunScripts(
                    : blink::mojom::UserActivationOption::kDoNotActivate,
       timing, blink::mojom::LoadEventBlockingOption::kDoNotBlock,
       mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-          std::move(done), std::optional<base::Value>(), base::TimeTicks()),
+          base::BindOnce(
+              [](ScriptsDone done, std::optional<base::Value> result,
+                 base::TimeTicks started) {
+                std::move(done).Run(
+                    result.has_value()
+                        ? std::make_optional(std::move(*result).TakeList())
+                        : std::nullopt,
+                    started);
+              },
+              std::move(done)),
+          std::optional<base::Value>(), base::TimeTicks()),
       blink::BackForwardCacheAware::kAllow,
-      blink::mojom::WantResultOption::kWantResultUndefinedIsNone,
+      blink::mojom::WantResultOption::kWantResultInList,
       blink::mojom::PromiseResultOption::kAwait, blink::WebString());
 }
 
@@ -1488,13 +1520,15 @@ bool ElectronPreload::Run(ToRun to_run) {
   add("ready", &ElectronPreload::Ready);
   add("insertCSS", &ElectronPreload::InsertCss);
   add("removeInsertedCSS", &ElectronPreload::RemoveInsertedCss);
-  add("deviceScale", &ElectronPreload::DeviceScale);
+  add("zoomLevel", &ElectronPreload::ZoomLevel);
+  add("setZoomLevel", &ElectronPreload::SetZoomLevel);
   add("setPageScaleLimits", &ElectronPreload::SetPageScaleLimits);
   add("executeJavaScript", &ElectronPreload::RunPreloadScripts);
   add("getPathForFile", &ElectronPreload::GetPathForFile);
   add("cpuSeconds", &ElectronPreload::CpuSeconds);
   add("heapStatistics", &ElectronPreload::HeapStatistics);
   add("systemVersion", &ElectronPreload::SystemVersion);
+  add("defineWebview", &ElectronPreload::DefineWebview);
   // What the renderer knows of itself and this frame, for process and
   // webFrame.
   v8::Local<v8::Object> facts = v8::Object::New(isolate);
@@ -1514,6 +1548,7 @@ bool ElectronPreload::Run(ToRun to_run) {
        gin::StringToV8(isolate, std::string(version_info::GetVersionNumber())));
   fact("frameToken",
        gin::StringToV8(isolate, frame.GetLocalFrameToken().ToString()));
+  fact("isMainFrame", v8::Boolean::New(isolate, render_frame()->IsMainFrame()));
   fact("routingId", v8::Integer::New(isolate, routing_id_));
   // Made here, as crypto.randomUUID is for secure pages only.
   fact("contextId",
@@ -1599,7 +1634,7 @@ void ElectronPreload::Answered(uint64_t document,
 
 void ElectronPreload::ScriptsRan(uint64_t document,
                                  double id,
-                                 std::optional<base::Value> result,
+                                 std::optional<base::ListValue> result,
                                  base::TimeTicks started) {
   if (started.is_null()) {
     // As a task: a document that goes answers its scripts as it is torn down,
@@ -1614,8 +1649,8 @@ void ElectronPreload::ScriptsRan(uint64_t document,
   // At once, so what the preload awaits runs before the page's own scripts.
   std::optional<std::string> json;
   if (result.has_value()) {
-    // Undefined comes as a none value, which JSON writes as null.
-    json = base::WriteJson(*result);
+    json =
+        result->empty() ? kUndefinedOnWire : base::WriteJson(result->front());
   }
   // Blink keeps what a script threw for the page's console.
   Answered(document, id, json.has_value(),
@@ -1818,19 +1853,41 @@ void ElectronPreload::RemoveInsertedCss(
 }
 
 // static
-void ElectronPreload::DeviceScale(
+void ElectronPreload::ZoomLevel(
     const v8::FunctionCallbackInfo<v8::Value>& info) {
   v8::Isolate* isolate = info.GetIsolate();
   ElectronPreload* self = Of(isolate);
   blink::WebFrameWidget* widget =
-      self ? self->render_frame()->GetWebFrame()->FrameWidget() : nullptr;
+      self ? self->render_frame()->GetWebFrame()->LocalRoot()->FrameWidget()
+           : nullptr;
   if (widget == nullptr) {
     isolate->ThrowException(v8::Exception::Error(gin::StringToV8(
         isolate, "this window's page is gone, so it has no zoom")));
     return;
   }
-  info.GetReturnValue().Set(
-      v8::Number::New(isolate, widget->GetOriginalDeviceScaleFactor()));
+  info.GetReturnValue().Set(v8::Number::New(isolate, widget->GetZoomLevel()));
+}
+
+// static
+void ElectronPreload::SetZoomLevel(
+    const v8::FunctionCallbackInfo<v8::Value>& info) {
+  v8::Isolate* isolate = info.GetIsolate();
+  ElectronPreload* self = Of(isolate);
+  double level = 0;
+  // The bootstrap passes a number.
+  CHECK(gin::ConvertFromV8(isolate, info[0], &level));
+  blink::WebFrameWidget* widget =
+      self ? self->render_frame()->GetWebFrame()->LocalRoot()->FrameWidget()
+           : nullptr;
+  if (widget == nullptr || !self->host_.is_bound()) {
+    isolate->ThrowException(v8::Exception::Error(gin::StringToV8(
+        isolate, "this window's page is gone, so it has no zoom")));
+    return;
+  }
+  // As Electron: here first, so the page is zoomed before it draws and
+  // getZoomLevel says so, and in the browser, which else sets it back.
+  widget->SetZoomLevel(level);
+  self->host_->SetZoomLevel(widget->GetZoomLevel());
 }
 
 // static
@@ -1973,6 +2030,87 @@ void ElectronPreload::FunctionOfPage(
   if (FunctionOfWorld(isolate, world, page, source).ToLocal(&function)) {
     info.GetReturnValue().Set(function);
   }
+}
+
+// static
+void ElectronPreload::DefineWebview(
+    const v8::FunctionCallbackInfo<v8::Value>& info) {
+  v8::Isolate* isolate = info.GetIsolate();
+  ElectronPreload* self = Of(isolate);
+  std::string source;
+  // The bootstrap is the only caller, and it passes a string and an object.
+  CHECK(gin::ConvertFromV8(isolate, info[0], &source) && info[1]->IsObject());
+  if (self == nullptr) {
+    return;
+  }
+  blink::WebLocalFrame& frame = *self->render_frame()->GetWebFrame();
+  v8::Local<v8::Context> world = isolate->GetCurrentContext();
+  v8::Local<v8::Context> page = frame.MainWorldScriptContext();
+  v8::Local<v8::Value> hooks;
+  if (!CopyAcrossWorlds(isolate, world, page, info[1]).ToLocal(&hooks)) {
+    // The exception is pending, for the preload to see.
+    return;
+  }
+  // "webview" has no hyphen, so only the engine may define it.
+  blink::WebCustomElement::AddEmbedderCustomElementName(
+      blink::WebString::FromAscii("webview"));
+  const blink::WebCustomElement::EmbedderNamesAllowedScope allowed;
+  v8::Context::Scope scope(page);
+  v8::Local<v8::Value> define = frame.ExecuteScriptAndReturnValue(
+      blink::WebScriptSource(blink::WebString::FromUtf8(source),
+                             GURL("domicile-electron:///webview.js")));
+  if (define.IsEmpty() || !define->IsFunction()) {
+    // As for the preload without context isolation: see Run.
+    LOG(WARNING) << "domicile: an Electron window's page may not run script, "
+                    "so it has no <webview>.";
+    return;
+  }
+  v8::Local<v8::Value> argv[] = {
+      hooks,
+      v8::Function::New(page, &ElectronPreload::ShowWebview).ToLocalChecked()};
+  std::ignore = frame.CallFunctionEvenIfScriptDisabled(
+      define.As<v8::Function>(), v8::Undefined(isolate),
+      static_cast<int>(std::size(argv)), argv);
+}
+
+// static
+void ElectronPreload::ShowWebview(
+    const v8::FunctionCallbackInfo<v8::Value>& info) {
+  v8::Isolate* isolate = info.GetIsolate();
+  ElectronPreload* self = Of(isolate);
+  if (self == nullptr || !self->host_.is_bound()) {
+    return;
+  }
+  const blink::WebElement element =
+      blink::WebElement::FromV8Value(isolate, info[0]);
+  blink::WebFrame* shown =
+      element.IsNull() ? nullptr
+                       : blink::WebFrame::FromFrameOwnerElement(element);
+  // The element's class calls with its frame and its window's number, but in
+  // the page's world, whose scripts may have changed what either is.
+  int32_t window = 0;
+  if (!gin::ConvertFromV8(isolate, info[1], &window) || shown == nullptr ||
+      !shown->IsWebLocalFrame() ||
+      shown->Parent() != self->render_frame()->GetWebFrame()) {
+    isolate->ThrowException(v8::Exception::Error(gin::StringToV8(
+        isolate, "this <webview> has no frame of its own to show a page in")));
+    return;
+  }
+  self->host_->ShowWebview(
+      shown->ToWebLocalFrame()->GetLocalFrameToken(), window,
+      base::BindOnce(
+          [](base::WeakPtr<ElectronPreload> self, uint64_t document,
+             bool shown) {
+            if (!shown && self && self->document_ == document) {
+              self->render_frame()->GetWebFrame()->AddMessageToConsole(
+                  blink::WebConsoleMessage(
+                      blink::mojom::ConsoleMessageLevel::kError,
+                      blink::WebString::FromUtf8(
+                          "A <webview> can't show its page; Domicile's log "
+                          "says why.")));
+            }
+          },
+          self->weak_factory_.GetWeakPtr(), self->document_));
 }
 
 }  // namespace domicile

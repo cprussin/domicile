@@ -205,7 +205,8 @@ void HTMLAppElement::RemovedFrom(ContainerNode& insertion_point) {
   SetScrolling(false);
   // Keep the embedder: a moved element shows the same window. A new embedder
   // would wait for the producer to reconnect, which a running client never
-  // does.
+  // does. The report says whether the page still shows the window, and the
+  // browser takes the keys from one it shows nowhere.
   ScheduleShownReport();
   HTMLElement::RemovedFrom(insertion_point);
 }
@@ -532,6 +533,12 @@ void HTMLAppElement::ForwardInput(AppInputClient& client,
       const bool is_wheel =
           native.native_scroll_source == ui::NativeScrollSource::kWheel ||
           native.native_scroll_source == ui::NativeScrollSource::kWheelTilt;
+      // A mouse's delta is its 120ths of a detent times `mouse.scroll_factor`,
+      // which its ticks leave out.
+      const auto value120 = [&native](double delta, double ticks) {
+        return native.has_native_axis_distance ? delta
+                                               : ticks * kValue120PerDetent;
+      };
       client.AppPointerAxis(
           app_id,
           native.has_native_axis_distance
@@ -540,10 +547,12 @@ void HTMLAppElement::ForwardInput(AppInputClient& client,
           native.has_native_axis_distance
               ? -native.native_axis_distance_y
               : Rescale(wheel->deltaY(), kPixelsPerDetent, per_detent),
-          is_wheel ? RoundHalfUp(-native.wheel_ticks_x * kValue120PerDetent)
-                   : 0,
-          is_wheel ? RoundHalfUp(-native.wheel_ticks_y * kValue120PerDetent)
-                   : 0,
+          is_wheel
+              ? RoundHalfUp(-value120(native.delta_x, native.wheel_ticks_x))
+              : 0,
+          is_wheel
+              ? RoundHalfUp(-value120(native.delta_y, native.wheel_ticks_y))
+              : 0,
           native.native_scroll_source, native.axis_stop_x, native.axis_stop_y);
     }
     return;
@@ -572,7 +581,7 @@ void HTMLAppElement::ForwardInput(AppInputClient& client,
     // Asked first: a click is the user reaching for this window, and the
     // keyboard follows it unless the shell says otherwise. Then where the
     // press is, then the press.
-    client.AppPressed(*this, app_id);
+    pressed_takes_ = client.AppPressed(*this, app_id);
     if (!InAPage()) {
       return;
     }
@@ -665,7 +674,7 @@ void HTMLAppElement::ForwardTouch(AppInputClient& client,
     if (touches_.empty()) {
       // The first finger down is the user reaching for this window, as a
       // click is.
-      client.AppPressed(*this, app_id);
+      pressed_takes_ = client.AppPressed(*this, app_id);
       if (!InAPage()) {
         return;
       }

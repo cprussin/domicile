@@ -1151,6 +1151,7 @@ fn an_agent_is_remembered_only_with_the_whole_desk() {
         windows: vec![notes.clone()],
         current: None,
         remembered: false,
+        pass: None,
     });
     let answer = |reach, remember| PortalAnswer::Agent { reach, remember };
     assert!(dialog.accepts(&answer(AgentReach::Desk, true)));

@@ -81,6 +81,9 @@ const HOST_EVENTS: Record<keyof DomicileHostEventMap, Answer> = {
   notificationschanged: Answer.Unanswered(
     "shell-simple shows no notifications; they stay in `domicile.notifications`",
   ),
+  passphrasechanged: Answer.Shell(
+    "draws a dot for each character typed at the locked desktop",
+  ),
   pictureinpicturevideoschanged: Answer.Unanswered(NO_BROWSER_WINDOWS),
   portalrequests: Answer.Library("PortalDialogs"),
   seatschanged: Answer.Notice(),

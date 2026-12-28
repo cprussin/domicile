@@ -90,6 +90,15 @@ describe("Menu.buildFromTemplate", () => {
     expect(leave?.label).toBe("Leave");
   });
 
+  it("gives a role no accelerator where the app says false, as Logseq does", () => {
+    const { Menu, model } = setUp();
+    const template: object[] = [{ accelerator: false, role: "close" }];
+
+    const [close] = model(Menu.buildFromTemplate(template));
+    expect(close?.label).toBe("Close");
+    expect(close).not.toHaveProperty("accelerator");
+  });
+
   it("names the app in about, and hides roles only macOS has", () => {
     const { Menu, model } = setUp();
 
@@ -116,6 +125,23 @@ describe("Menu.buildFromTemplate", () => {
       "copy",
     ]);
     expect(did).toEqual(["copy"]);
+  });
+
+  it("says when an item's keys are only shown", () => {
+    const { Menu, model } = setUp();
+
+    const [shown, run] = model(
+      Menu.buildFromTemplate([
+        { accelerator: "Ctrl+B", label: "Bold", registerAccelerator: false },
+        { accelerator: "Ctrl+N", label: "New" },
+      ]),
+    );
+
+    expect(shown).toMatchObject({
+      accelerator: "Ctrl+B",
+      register_accelerator: false,
+    });
+    expect(run).not.toHaveProperty("register_accelerator");
   });
 
   it("draws no keys for an accelerator that isn't text, and any state as true or false, as Electron does", () => {

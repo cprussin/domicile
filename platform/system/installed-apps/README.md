@@ -38,8 +38,8 @@ const editors = findApps(apps, "edit", 50);
   unreadable file or directory is skipped, as the specs say.
 - `./curl` needs `curl` on the desktop's `PATH`. Domicile's Nix package adds
   it.
-- Launching stays with the shell: pass an application's `command`, or a
-  `domicile.apps.openers(path)` opener's `command`, to `spawn`.
+- Launching stays with the shell: `domicile.apps.open(id)`, or
+  `domicile.apps.openFile(path, { app })` with an opener's `id`.
 
 ## Test
 

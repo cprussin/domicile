@@ -29,6 +29,23 @@ export type UtilityMessage =
       readonly ports?: readonly string[];
     }
   | { readonly kind: "close"; readonly port: string }
+  /** The child asks which proxies its own request to `url` goes by. */
+  | {
+      readonly kind: "resolveProxy";
+      readonly ask: number;
+      readonly url: string;
+    }
+  /** They are `proxies`, or `error` says why there is no telling. */
+  | {
+      readonly kind: "proxyResolved";
+      readonly ask: number;
+      readonly proxies: string;
+    }
+  | {
+      readonly kind: "proxyFailed";
+      readonly ask: number;
+      readonly error: string;
+    }
   /** The child listens: a message sent before then would be lost. */
   | { readonly kind: "ready" };
 
@@ -72,13 +89,17 @@ export class UtilityProcess extends EventEmitter {
   /** What the app sent before the child listened, in order. */
   #waiting: UtilityMessage[] | undefined = [];
 
-  /** `gone` hears how the process went, when it didn't finish cleanly. */
+  /**
+   * `gone` hears how the process went, when it didn't finish cleanly, and
+   * `resolveProxy` gives the proxies its own requests go by: the app's.
+   */
   constructor(
     resourcesPath: string,
     modulePath: string,
     args: string[],
     options: ForkOptions,
     gone: (details: ChildProcessGoneDetails) => void,
+    resolveProxy: (url: string) => Promise<string>,
   ) {
     super();
     let next = 1;
@@ -131,6 +152,22 @@ export class UtilityProcess extends EventEmitter {
         }
         case "close": {
           this.#ports.closed(message.port);
+          break;
+        }
+        case "resolveProxy": {
+          const { ask, url } = message;
+          resolveProxy(url).then(
+            (proxies) => {
+              this.#deliver({ ask, kind: "proxyResolved", proxies });
+            },
+            (error: unknown) => {
+              this.#deliver({ ask, error: String(error), kind: "proxyFailed" });
+            },
+          );
+          break;
+        }
+        case "proxyResolved":
+        case "proxyFailed": {
           break;
         }
         case "ready": {
@@ -245,12 +282,20 @@ const reasonOf = (
 /**
  * Electron's `utilityProcess`. `gone` hears each process that went other
  * than cleanly, for `app`'s `child-process-gone`. `resourcesPath` is each
- * one's `process.resourcesPath`.
+ * one's `process.resourcesPath`, and `resolveProxy` `app`'s.
  */
 export const createUtilityProcess = (
   resourcesPath: string,
   gone: (details: ChildProcessGoneDetails) => void,
+  resolveProxy: (url: string) => Promise<string>,
 ) => ({
   fork: (modulePath: string, args: string[] = [], options: ForkOptions = {}) =>
-    new UtilityProcess(resourcesPath, modulePath, args, options, gone),
+    new UtilityProcess(
+      resourcesPath,
+      modulePath,
+      args,
+      options,
+      gone,
+      resolveProxy,
+    ),
 });

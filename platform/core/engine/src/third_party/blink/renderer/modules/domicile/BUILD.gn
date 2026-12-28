@@ -34,6 +34,8 @@ blink_modules_sources("domicile") {
     "domicile_cast_sink.h",
     "domicile_clipboard_entry.cc",
     "domicile_clipboard_entry.h",
+    "domicile_console.cc",
+    "domicile_console.h",
     "domicile_display.cc",
     "domicile_display.h",
     "domicile_download.cc",
@@ -52,6 +54,8 @@ blink_modules_sources("domicile") {
     "domicile_shell.cc",
     "domicile_shell.h",
     "domicile_shortcut_event.h",
+    "domicile_logged_text.cc",
+    "domicile_logged_text.h",
     "domicile_notification.cc",
     "domicile_notification.h",
     "domicile_notification_action.cc",
@@ -81,12 +85,11 @@ blink_modules_sources("domicile") {
     # browser parsed the compositor's JSON with is the one that names it here.
     "//components/domicile:cursor_shape",
     "//components/domicile:display_transform",
-    # Where each forwarded key's release goes. See DomicileHost::ForwardKeyUp.
-    "//components/domicile:focus_asks",
-    "//components/domicile:forwarded_keys",
     # The chords fired and not yet released. See DomicileHost::ReleaseChords.
     "//components/domicile:held_chords",
     "//components/domicile:playhead",
+    # What each compositor is told again. See DomicileHost::CompositorReplaced.
+    "//components/domicile:renewals",
     "//components/domicile:warp_landing",
     # And the wire names of the themes, for the same reason and in both
     # directions: `DomicileHost.theme` is a `DomicileTheme` where the

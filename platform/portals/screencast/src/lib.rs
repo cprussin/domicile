@@ -13,7 +13,8 @@
 //!   then for windows, then for both when the user clicks their own Share,
 //!   each in a new session; only the first needs the picker. A connection
 //!   that closes a session while its `Start` restores (Meet restarting a
-//!   page's capture) has its next ask without a token restore the same pick.
+//!   page's capture) has its next ask for the same cursor without a token
+//!   restore the same pick.
 //! - The capture is listed for the shell's sharing indicator until it ends.
 //!   Closing the session, the shell's stop, or every stream ending ends it.
 //!
@@ -76,7 +77,8 @@ const SAME_SHARE: Duration = Duration::from_secs(60);
 const AFTER_THE_PICK: Duration = Duration::from_millis(500);
 
 /// How long after a connection closed a session whose `Start` was restoring,
-/// before it answered, its next ask without a token restores the same pick.
+/// before it answered, its next ask for the same cursor without a token
+/// restores the same pick.
 /// The frontend deletes a token when it is used, and saves it again only from
 /// an answer. See `docs/PORTALS.md`.
 const RESTARTED: Duration = Duration::from_secs(2);
@@ -130,6 +132,8 @@ type CutShorts = Arc<Mutex<HashMap<String, CutShort>>>;
 struct CutShort {
     /// The restore token it restored with.
     token: String,
+    /// The cursor it asked for.
+    cursor: CursorMode,
     /// When it closed.
     closed: Instant,
 }
@@ -159,8 +163,9 @@ struct CastSession {
     capture: Option<u32>,
     /// What each stream `Start` answered with shows on that list.
     shown: Vec<(StreamId, Captured)>,
-    /// The restore token a running `Start` restores with.
-    restoring: Option<String>,
+    /// The restore token a running `Start` restores with, and the cursor it
+    /// asks for.
+    restoring: Option<(String, CursorMode)>,
 }
 
 /// What an application asked for in `SelectSources`.
@@ -331,11 +336,11 @@ impl ScreenCast {
         else {
             return (2, HashMap::new());
         };
-        let cut_short = self
-            .cut_short
-            .lock()
-            .unwrap()
-            .remove(&sender(&session_handle));
+        let cut_short = cut_short_as(
+            &mut self.cut_short.lock().unwrap(),
+            &sender(&session_handle),
+            selected.cursor,
+        );
         let selected = Selected {
             restore: resumed(selected.restore.as_deref(), cut_short, Instant::now()),
             ..selected
@@ -714,7 +719,10 @@ impl Restoring {
         selected: &Selected,
     ) -> Restoring {
         if let Some(session) = sessions.lock().unwrap().get_mut(handle) {
-            session.restoring.clone_from(&selected.restore);
+            session.restoring = selected
+                .restore
+                .clone()
+                .map(|token| (token, selected.cursor));
         }
         Restoring {
             sessions: Arc::clone(sessions),
@@ -749,11 +757,12 @@ impl Closing {
             return;
         };
         take_down(&self.asking, &self.handle);
-        if let Some(token) = session.restoring {
+        if let Some((token, cursor)) = session.restoring {
             self.cut_short.lock().unwrap().insert(
                 sender(&self.handle),
                 CutShort {
                     token,
+                    cursor,
                     closed: Instant::now(),
                 },
             );
@@ -975,6 +984,23 @@ fn same_share(types: u32, restore: Option<&str>, answered: Option<Instant>, now:
     restore.is_none()
         && types & WINDOW != 0
         && answered.is_some_and(|answered| now < answered + SAME_SHARE)
+}
+
+/// Takes the restore connection `sender` cut short, if it asked for `cursor`.
+/// An application restarts a capture as it started it. The engine asks for
+/// every page on one connection, and its picker asks for another cursor than
+/// its captures (`MakePortalPicker`), so a page's picker never takes another
+/// page's pick.
+fn cut_short_as(
+    cut_short: &mut HashMap<String, CutShort>,
+    sender: &str,
+    cursor: CursorMode,
+) -> Option<CutShort> {
+    cut_short
+        .get(sender)
+        .is_some_and(|cut| cut.cursor == cursor)
+        .then(|| cut_short.remove(sender))
+        .flatten()
 }
 
 /// The restore token an ask comes with: its own, else that of the restore
@@ -1392,7 +1418,7 @@ mod tests {
             move |items, capturing| {
                 let _ = publish.send((items, capturing));
             },
-            || true,
+            |_| true,
             |_| None,
         );
         let hold = Arc::new(AtomicBool::new(false));
@@ -2058,6 +2084,38 @@ mod tests {
         );
     }
 
+    /// The engine's own picker, for whichever page asks, comes on the
+    /// connection the capture was cut short on. It asks for another cursor,
+    /// and so for a pick of its own, and the capture still restarts.
+    #[test]
+    fn an_ask_for_another_cursor_does_not_take_a_restore_cut_short() {
+        let served = served(Grants::default());
+        let windows = |restore| kept(3, restore);
+        select_kept_notes(&served, &windows);
+        served.hold.store(true, Ordering::SeqCst);
+        let restoring = start(&served.client);
+        heard(&served.casts);
+        close(&served);
+        restoring.join().expect("Start returned");
+        heard(&served.casts);
+        heard(&served.casts);
+        let mut another = windows(None);
+        another.push(("cursor_mode", Variant::from(4u32)));
+        select(&served.client, another);
+
+        let starting = start(&served.client);
+        assert!(
+            (0..10).any(|_| !next(&served.published).0.is_empty()),
+            "the picker is up"
+        );
+        close(&served);
+        starting.join().expect("Start returned");
+        select(&served.client, windows(None));
+
+        assert_eq!(start(&served.client).join().expect("Start returned").0, 0);
+        assert_eq!(heard(&served.casts), r#"start Window("app-3") Hidden"#);
+    }
+
     /// Only a `Start` closed while it restored carries over: a session
     /// closed before it started asks again.
     #[test]
@@ -2084,6 +2142,7 @@ mod tests {
         let cut = |token: &str| {
             Some(CutShort {
                 token: token.to_string(),
+                cursor: CursorMode::Embedded,
                 closed,
             })
         };

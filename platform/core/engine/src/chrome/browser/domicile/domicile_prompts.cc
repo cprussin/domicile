@@ -3,6 +3,7 @@
 
 #include "chrome/browser/domicile/domicile_prompts.h"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string>
@@ -17,14 +18,17 @@
 #include "base/memory/raw_ref.h"
 #include "base/memory/weak_ptr.h"
 #include "base/strings/strcat.h"
+#include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/supports_user_data.h"
 #include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/bluetooth/chrome_bluetooth_delegate_impl_client.h"
+#include "chrome/browser/domicile/domicile_window_controller.h"
 #include "chrome/browser/extensions/extension_install_prompt.h"
 #include "chrome/browser/extensions/extension_install_prompt_show_params.h"
 #include "chrome/browser/file_system_access/chrome_file_system_access_permission_context.h"
 #include "chrome/browser/ssl/ssl_client_certificate_selector.h"
+#include "components/domicile/browser/desk_lock.h"
 #include "components/domicile/browser/file_access_asks.h"
 #include "components/domicile/browser/web_view_guest.h"
 #include "components/domicile/mojom/web_view_guest.mojom.h"
@@ -33,14 +37,25 @@
 #include "content/public/browser/client_certificate_delegate.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
+#include "extensions/browser/api/permissions/permissions_api.h"
+#include "extensions/browser/extension_function.h"
 #include "extensions/browser/install_prompt_data.h"
 #include "extensions/common/extension.h"
+#include "extensions/common/mojom/api_permission_id.mojom-shared.h"
+#include "extensions/common/permissions/api_permission.h"
+#include "extensions/common/permissions/api_permission_set.h"
+#include "extensions/common/permissions/permission_message.h"
+#include "extensions/common/permissions/permission_message_provider.h"
+#include "extensions/common/permissions/permission_set.h"
+#include "extensions/common/url_pattern.h"
+#include "extensions/common/url_pattern_set.h"
 #include "net/cert/x509_certificate.h"
 #include "net/ssl/client_cert_identity.h"
 #include "net/ssl/ssl_cert_request_info.h"
 #include "net/ssl/ssl_private_key.h"
 #include "url/gurl.h"
 #include "url/origin.h"
+#include "url/url_constants.h"
 
 namespace domicile {
 namespace {
@@ -78,8 +93,7 @@ WebViewGuest* GuestFor(content::WebContents* web_contents, Kind kind) {
 // File System Access ----------------------------------------------------------
 
 // A page's questions about files and folders: asked on a later task, so that
-// reading and writing one folder is one question, and one at a time, so that
-// none answers another.
+// reading and writing one folder is one question.
 class FileAccessQuestions : public base::SupportsUserData::Data {
  public:
   explicit FileAccessQuestions(content::WebContents& web_contents)
@@ -104,53 +118,46 @@ class FileAccessQuestions : public base::SupportsUserData::Data {
     asks_.Add(origin, path, write, std::move(answered));
     if (!asking_) {
       asking_ = true;
-      AskNextLater();
+      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE, base::BindOnce(&FileAccessQuestions::AskAll,
+                                    weak_factory_.GetWeakPtr()));
     }
   }
 
  private:
-  void AskNextLater() {
-    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-        FROM_HERE, base::BindOnce(&FileAccessQuestions::AskNext,
-                                  weak_factory_.GetWeakPtr()));
+  void AskAll() {
+    asking_ = false;
+    while (std::optional<FileAccessAsks::Ask> ask = asks_.TakeNext()) {
+      AskOne(*std::move(ask));
+    }
   }
 
-  void AskNext() {
-    std::optional<FileAccessAsks::Ask> ask = asks_.TakeNext();
-    if (!ask.has_value()) {
-      asking_ = false;
-      return;
-    }
-    const Kind kind = ask->write ? Kind::kFileEdit : Kind::kFileView;
+  void AskOne(FileAccessAsks::Ask ask) {
+    const Kind kind = ask.write ? Kind::kFileEdit : Kind::kFileView;
     WebViewGuest* guest = GuestFor(&*web_contents_, kind);
     if (!guest) {
-      std::move(*ask).Answer(permissions::PermissionAction::DISMISSED);
-      AskNextLater();
+      std::move(ask).Answer(permissions::PermissionAction::DISMISSED);
       return;
     }
     mojom::WebViewPromptPtr prompt =
-        MakePrompt(kind, ask->origin.GetURL(),
-                   ask->path.BaseName().AsUTF8Unsafe(),
-                   {ask->path.AsUTF8Unsafe()});
+        MakePrompt(kind, ask.origin.GetURL(),
+                   ask.path.BaseName().AsUTF8Unsafe(),
+                   {ask.path.AsUTF8Unsafe()});
     guest->AskPrompt(
         std::move(prompt),
         base::BindOnce(
-            [](base::WeakPtr<FileAccessQuestions> questions,
-               FileAccessAsks::Ask ask, bool accepted, int, std::string) {
+            [](FileAccessAsks::Ask ask, bool accepted, int, std::string) {
               std::move(ask).Answer(
                   accepted ? permissions::PermissionAction::GRANTED
                            : permissions::PermissionAction::DENIED);
-              if (questions) {
-                questions->AskNextLater();
-              }
             },
-            weak_factory_.GetWeakPtr(), *std::move(ask)));
+            std::move(ask)));
   }
 
   // Owns this.
   const raw_ref<content::WebContents> web_contents_;
   FileAccessAsks asks_;
-  // Whether a question is asked, or about to be.
+  // Whether AskAll is about to run.
   bool asking_ = false;
   base::WeakPtrFactory<FileAccessQuestions> weak_factory_{this};
 };
@@ -398,6 +405,104 @@ void AskAboutExtension(
           std::move(done)));
 }
 
+// Each permission in `asked`, in Chrome's words for it. Chrome's own list
+// folds some into others and leaves out those it has no warning for; this
+// names every one. The widest come first: the shell's list scrolls, and an
+// extension that asks for enough harmless ones could push the rest out of
+// sight.
+std::vector<std::string> PermissionLines(
+    const extensions::PermissionSet& asked) {
+  std::vector<std::string> lines;
+  const auto add = [&lines](std::string line) {
+    if (!std::ranges::contains(lines, line)) {
+      lines.push_back(std::move(line));
+    }
+  };
+  const auto add_messages = [&add](const extensions::PermissionIDSet& ids) {
+    const extensions::PermissionMessages messages =
+        extensions::PermissionMessageProvider::Get()->GetPermissionMessages(
+            ids);
+    for (const extensions::PermissionMessage& message : messages) {
+      std::u16string line = message.message();
+      if (!message.submessages().empty()) {
+        line = base::StrCat(
+            {line, u": ", base::JoinString(message.submessages(), u", ")});
+      }
+      add(base::UTF16ToUTF8(line));
+    }
+    return !messages.empty();
+  };
+
+  const bool every_site =
+      asked.ShouldWarnAllHosts(/*include_api_permissions=*/false);
+  if (every_site) {
+    add_messages({extensions::mojom::APIPermissionID::kHostsAll});
+  }
+  std::vector<std::string> features;
+  for (const extensions::APIPermission* permission : asked.apis()) {
+    if (!add_messages(permission->GetPermissions())) {
+      features.push_back(
+          base::StrCat({"Use the \"", permission->name(), "\" feature"}));
+    }
+  }
+  for (const URLPattern& pattern : asked.effective_hosts()) {
+    if (every_site && (pattern.MatchesScheme(url::kHttpScheme) ||
+                       pattern.MatchesScheme(url::kHttpsScheme))) {
+      continue;
+    }
+    extensions::PermissionIDSet host;
+    host.insert(extensions::mojom::APIPermissionID::kHostReadWrite,
+                base::UTF8ToUTF16(pattern.GetAsString()));
+    add_messages(host);
+  }
+  for (std::string& feature : features) {
+    add(std::move(feature));
+  }
+  return lines;
+}
+
+// The tab to ask `function`'s question on: the caller's own, or for a caller
+// in none, such as a worker or an action's popup, the profile's active tab.
+// Null with no tab, as an Electron app's window is none.
+WebViewGuest* TabToAskOn(ExtensionFunction& function) {
+  DomicileWindowController* desk =
+      DomicileWindowController::Find(function.browser_context());
+  if (!desk) {
+    return nullptr;
+  }
+  content::WebContents* sender = function.GetSenderWebContents();
+  content::WebContents* tab = sender && desk->WindowOf(*sender)
+                                  ? sender
+                                  : desk->CurrentWindow().GetActiveTab();
+  return tab ? WebViewGuest::FromWebContents(tab) : nullptr;
+}
+
+// chrome.permissions.request's AskOverride. Answers yes only for the shell's
+// accept() of this prompt, on an unlocked desk.
+bool AskForPermissions(ExtensionFunction& function,
+                       const extensions::PermissionSet& asked,
+                       base::OnceCallback<void(bool)> answered) {
+  WebViewGuest* guest = TabToAskOn(function);
+  if (!guest) {
+    return false;
+  }
+  // Prompts wait for each other, and an extension could queue any number.
+  if (DeskLock::IsLocked() || guest->IsAskingPrompt()) {
+    std::move(answered).Run(false);
+    return true;
+  }
+  guest->AskPrompt(
+      MakePrompt(Kind::kExtensionPermissions, function.extension()->url(),
+                 function.extension()->name(), PermissionLines(asked)),
+      base::BindOnce(
+          [](base::OnceCallback<void(bool)> answered, bool accepted, int,
+             std::string) {
+            std::move(answered).Run(accepted && !DeskLock::IsLocked());
+          },
+          std::move(answered)));
+  return true;
+}
+
 }  // namespace
 
 void UseTheShellForPrompts() {
@@ -411,6 +516,7 @@ void UseTheShellForPrompts() {
   ChromeBluetoothDelegateImplClient::SetPairPromptOverride(&AskToPair);
   ExtensionInstallPrompt::SetDefaultShowDialogOverride(
       base::BindRepeating(&AskAboutExtension));
+  extensions::PermissionsRequestFunction::SetAskOverride(&AskForPermissions);
 }
 
 }  // namespace domicile

@@ -8,6 +8,8 @@
     "@babel/parser": "catalog:",
     "@cprussin/tsconfig": "catalog:",
     "@endo/module-source": "catalog:",
+    "@types/babel__generator": "catalog:",
+    "@types/babel__traverse": "catalog:",
     "@types/bun": "catalog:",
     "typescript": "catalog:"
   },
@@ -264,6 +266,7 @@
     },
     "network": {
       "files": {
+        "src/additions.ts": 1,
         "src/bound.ts": 8,
         "src/compile-module.ts": 1,
         "src/endowments.ts": 68,
@@ -274,7 +277,7 @@
         "src/membrane.ts": 48,
         "src/run-graph.ts": 20
       },
-      "why": "Writes the reader can't pin, none to an element: run-graph.ts copies a module's exports by name into its compartment namespace (exports[name]), and a required ES module's members onto a fresh object, calls a CommonJS module's wrapper with its exports as this, reads the host's globals by name (Reflect.get), and puts each compartment's checked eval, Function and Compartment on its global object (Object.defineProperty), the checked Function and Compartment with the real one's prototype (checked.prototype), and the same on the global object of each compartment one makes, from options copied from its own (namingOptions). endowments.ts seals each checked class's constructor (above), copies the options of each spawn, request and shell command and sets their members it checked (env, argv0, cmd, proxy, unix, socketPath), and its views and environment write through to the real object by name (Reflect.set, Reflect.defineProperty, env[name]). bound.ts reads each member of what lockdown hardened by name (Reflect.getOwnPropertyDescriptor), to find lockdown's own functions, a bound function's own members for its proxy (Reflect.get), and instanceof on a bound function as the language answers it (Reflect.apply). files.ts calls each fs member it pins the files of (Reflect.apply), on the pinned paths in the call's place. file-handles.ts reads a FileHandle prototype's members by name (Reflect.getOwnPropertyDescriptor), puts its guarded methods back on it (Reflect.defineProperty), reads the kFd descriptor of what each is called on, calls each method as it was (Reflect.apply), and reads a handle's kFd descriptor when handed out and again to stop holding it once its close closed it. grants.ts reads a URL's parts by URL's own getters, taken before any package runs."
+      "why": "Writes the reader can't pin, none to an element: run-graph.ts copies a module's exports by name into its compartment namespace (exports[name]), and a required ES module's members onto a fresh object, calls a CommonJS module's wrapper with its exports as this, reads the host's globals by name (Reflect.get), and puts each compartment's checked eval, Function and Compartment on its global object (Object.defineProperty), the checked Function and Compartment with the real one's prototype (checked.prototype), and the same on the global object of each compartment one makes, from options copied from its own (namingOptions). endowments.ts seals each checked class's constructor (above), copies the options of each spawn, request and shell command and sets their members it checked (env, argv0, cmd, proxy, unix, socketPath), and its views and environment write through to the real object by name (Reflect.set, Reflect.defineProperty, env[name]). bound.ts reads each member of what lockdown hardened by name (Reflect.getOwnPropertyDescriptor), to find lockdown's own functions, a bound function's own members for its proxy (Reflect.get), and instanceof on a bound function as the language answers it (Reflect.apply). files.ts calls each fs member it pins the files of (Reflect.apply), on the pinned paths in the call's place. file-handles.ts reads a FileHandle prototype's members by name (Reflect.getOwnPropertyDescriptor), puts its guarded methods back on it (Reflect.defineProperty), reads the kFd descriptor of what each is called on, calls each method as it was (Reflect.apply), and reads a handle's kFd descriptor when handed out and again to stop holding it once its close closed it. grants.ts reads a URL's parts by URL's own getters, taken before any package runs. additions.ts's set trap passes on a write to a promise's or an error's own member, by whatever name the code writes."
     },
     "patchesShared": {
       "(real as { prototype?: unknown }).prototype": {
@@ -366,6 +369,12 @@
           "src/bound.ts": 1
         },
         "why": "bound.ts reads the stack as the engine's call sites (framesOnStack), never its text, where a function's name can forge frames: it sets Error.prepareStackTrace and stackTraceLimit for one read, then puts them back."
+      },
+      "Error.prototype": {
+        "files": {
+          "src/additions.ts": 1
+        },
+        "why": "In the list of built-ins an Electron app may add members to: see Object.setPrototypeOf."
       },
       "Error.stackTraceLimit = depth": {
         "files": {
@@ -494,6 +503,12 @@
         },
         "why": "A new view of binary data, of its kind and with its prototype, for the other side, so neither holds the other's typed array: a constructor that has that prototype, made once per prototype."
       },
+      "Object.create(parent)": {
+        "files": {
+          "src/additions.ts": 2
+        },
+        "why": "Makes the empty object an app's additions are kept in, and the frozen one its proxy stands on, each with the built-in's own prototype."
+      },
       "Object.create(Reflect.getPrototypeOf(value))": {
         "files": {
           "src/membrane.ts": 1
@@ -505,6 +520,12 @@
           "src/host-globals.ts": 1
         },
         "why": "Before any package runs, makes WebAssembly.compileStreaming and instantiateStreaming compile a response's bytes: V8 names WebAssembly compiled from a Response by its url, which a package can set to a file of the graph's, so the uses its imports make would be charged to that file. Compiled from bytes, it is named wasm://wasm/<hash>, no file."
+      },
+      "Object.defineProperty = defineAdditions": {
+        "files": {
+          "src/additions.ts": 1
+        },
+        "why": "Before lockdown freezes it: Object.defineProperty as it was, but that a call an Electron app's own file makes itself (on Object, or on nothing) may add a member to Promise.prototype, Error.prototype or Array.isArray, kept beside it, which only the app's files see. Any other call does what it did."
       },
       "Object.defineProperty(Buffer, \"poolSize\", { configurable: true, enumerable: true, get: () => +poolSize, set: (value: unknown) => { // Shared by every compartment: changing it is `patchesShared`, as any shared // host object's member is. onSet(); poolSize = Number(value); }, })": {
         "files": {
@@ -567,11 +588,29 @@
         },
         "why": "Reads Object.prototype's own methods that act on whatever they're called on (__defineGetter__, __lookupGetter__ and the like), before any package runs, so a view never calls them on the real object it stands for. Reads them; changes nothing."
       },
+      "Object.setPrototypeOf": {
+        "files": {
+          "src/additions.ts": 1
+        },
+        "why": "Before lockdown freezes them: puts the proxy that answers for the app's additions on the prototype chain of Promise.prototype, Error.prototype and Array.isArray. It adds only for an assignment an Electron app's own file makes itself, and shows what was added only to the app's files; its other writes meet a frozen target."
+      },
       "ownValue(prototype, \"constructor\")": {
         "files": {
           "src/membrane.ts": 1
         },
         "why": "Names and shares host classes and their prototypes (URL, URL.prototype), however a compartment reaches them (a constructor, __proto__, a member a prototype holds), so a write to one is checked; and answers instanceof across both sides. Reads prototypes and constructors; changes nothing."
+      },
+      "Promise.prototype": {
+        "files": {
+          "src/additions.ts": 1
+        },
+        "why": "In the list of built-ins an Electron app may add members to: see Object.setPrototypeOf."
+      },
+      "parent": {
+        "files": {
+          "src/additions.ts": 1
+        },
+        "why": "Passes on a write to a promise's or an error's own member, made on that promise or error, as the language does past the built-in's prototype."
       },
       "pending.push(Reflect.getPrototypeOf(value))": {
         "files": {

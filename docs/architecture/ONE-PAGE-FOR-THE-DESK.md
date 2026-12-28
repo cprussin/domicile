@@ -136,7 +136,9 @@ Details: [DISPLAY-TILINGS.md](DISPLAY-TILINGS.md).
 ### Client windows
 
 An `<app>` is one element wherever it is. The client draws at the scale of
-the display holding most of it, as in sway. Other monitors resample its buffer.
+the display holding most of it, as in sway, and viz shows its buffer there
+[pixel for pixel](WINDOW-COMPOSITING.md#pixel-for-pixel). Other monitors
+resample it.
 
 - The shell reports each window's box with the desktop's `setAppBounds`
   (`set_app_bounds` on the wire). Manganese's `AppWindow` sends it whenever the

@@ -47,6 +47,7 @@ def press(connection, identifier, arguments):
             # Callers pass evdev, the numbering desktop claims use.
             "nativeVirtualKeyCode": arguments.evdev + 8,
             "modifiers": modifiers,
+            "autoRepeat": arguments.repeat,
         },
     )
 
@@ -67,6 +68,9 @@ def main():
     parser.add_argument("--shift", action="store_true")
     parser.add_argument("--meta", action="store_true")
     parser.add_argument("--up", action="store_true", help="release the key")
+    parser.add_argument(
+        "--repeat", action="store_true", help="the key is held and repeats"
+    )
     arguments = parser.parse_args()
 
     connection = connect(shell_target(arguments.port))

@@ -5,7 +5,7 @@ use std::os::unix::fs::{symlink, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 use domicile_launch::electron_app::{
-    app_icon, app_name, electron_app, journal_name, ElectronApp, ElectronError,
+    app_icon, app_name, electron_app, journal_name, script_app, ElectronApp, ElectronError,
 };
 
 /// Writes `text` at `path` under `root`, making its directories.
@@ -162,6 +162,78 @@ fn a_wrapper_naming_the_unpacked_app_itself_leads_to_its_resources() {
         found.resources,
         canonical(root.path().join("logseq/share/logseq/resources"))
     );
+}
+
+#[test]
+fn a_wrapper_giving_electron_a_script_alone_leads_to_the_script() {
+    // As nixpkgs wraps Antares: Electron, given a script no package.json names.
+    let root = tempfile::tempdir().unwrap();
+    let main = write(root.path(), "antares/lib/antares/main.js", "");
+    script(root.path(), "electron/bin/electron", "\x7fELF");
+    let antares = script(
+        root.path(),
+        "antares/bin/antares",
+        &format!(
+            "#! /bin/bash -e\nexec \"{0}/electron/bin/electron\"  {0}/antares/lib/antares/main.js \"$@\" \n",
+            root.path().display()
+        ),
+    );
+
+    let found = electron_app(&antares.display().to_string(), &[], root.path(), &[], None).unwrap();
+
+    assert_eq!(found.resources, canonical(main));
+    assert_eq!(
+        journal_name(&antares.display().to_string(), &found.resources),
+        "antares"
+    );
+}
+
+#[test]
+fn an_app_that_is_one_script_goes_by_the_program_that_starts_it() {
+    // A store path changes with each update, and would leave its logins behind.
+    let root = tempfile::tempdir().unwrap();
+    write(root.path(), "antares-1.0/lib/antares/main.js", "");
+    script(root.path(), "electron/bin/electron", "\x7fELF");
+    let bin = root.path().join("antares-1.0/bin");
+    let antares = script(
+        root.path(),
+        "antares-1.0/bin/antares",
+        &format!(
+            "#! /bin/bash -e\nexec \"{0}/electron/bin/electron\"  {0}/antares-1.0/lib/antares/main.js \"$@\" \n",
+            root.path().display()
+        ),
+    );
+    write(
+        root.path(),
+        "applications/antares-sql.desktop",
+        &entry("antares %U"),
+    );
+    let applications = [root.path().join("applications")];
+    let named = |target: &str| {
+        let app = electron_app(
+            target,
+            &[],
+            root.path(),
+            &applications,
+            Some(bin.as_os_str()),
+        )
+        .unwrap();
+        script_app(target, &app)
+    };
+
+    assert_eq!(named("antares-sql.desktop"), Some("antares".to_string()));
+    assert_eq!(
+        named(&antares.display().to_string()),
+        Some("antares".to_string())
+    );
+}
+
+#[test]
+fn an_app_with_a_package_is_no_script_app() {
+    let root = tempfile::tempdir().unwrap();
+    let slack = bundled(root.path()).display().to_string();
+    let app = electron_app(&slack, &[], root.path(), &[], None).unwrap();
+    assert_eq!(script_app(&slack, &app), None);
 }
 
 #[test]

@@ -3,6 +3,7 @@
 
 #include "components/domicile/browser/file_choice.h"
 
+#include "base/check.h"
 #include "base/notreached.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
@@ -42,11 +43,21 @@ bool IsAnswerFor(mojom::WebViewFileChooserMode mode, size_t count) {
   switch (mode) {
     case mojom::WebViewFileChooserMode::kOpen:
     case mojom::WebViewFileChooserMode::kOpenFolder:
+    case mojom::WebViewFileChooserMode::kUploadFolder:
     case mojom::WebViewFileChooserMode::kSave:
       return count == 1;
     case mojom::WebViewFileChooserMode::kOpenMultiple:
       return count >= 1;
   }
+}
+
+base::FilePath PickedFolder(mojom::WebViewFileChooserMode mode,
+                            const std::vector<base::FilePath>& chosen) {
+  CHECK(!chosen.empty());
+  return mode == mojom::WebViewFileChooserMode::kOpenFolder ||
+                 mode == mojom::WebViewFileChooserMode::kUploadFolder
+             ? chosen.front()
+             : chosen.front().DirName();
 }
 
 std::vector<std::string> AcceptedExtensions(
@@ -72,9 +83,10 @@ mojom::WebViewFileChooserMode ModeForDialog(ui::SelectFileDialog::Type type) {
     case ui::SelectFileDialog::SELECT_OPEN_MULTI_FILE:
       return mojom::WebViewFileChooserMode::kOpenMultiple;
     case ui::SelectFileDialog::SELECT_FOLDER:
-    case ui::SelectFileDialog::SELECT_UPLOAD_FOLDER:
     case ui::SelectFileDialog::SELECT_EXISTING_FOLDER:
       return mojom::WebViewFileChooserMode::kOpenFolder;
+    case ui::SelectFileDialog::SELECT_UPLOAD_FOLDER:
+      return mojom::WebViewFileChooserMode::kUploadFolder;
     case ui::SelectFileDialog::SELECT_SAVEAS_FILE:
       return mojom::WebViewFileChooserMode::kSave;
     case ui::SelectFileDialog::SELECT_NONE:

@@ -21,6 +21,10 @@
         "kind": "not-fetched",
         "why": "`domicile mcp`: the base address of the agent server on the user's relay host, handed to the server to give to agents. Domicile never fetches or opens it."
       },
+      "https://domicile-desktop.com/v1/shells.json": {
+        "kind": "fetched",
+        "why": "takedown.rs reads the shell gallery's index once an hour while the desktop runs a shell from npm, to say when that shell was taken down. It sends nothing about the user, the shell's name included."
+      },
       "https://ui.perfetto.dev": {
         "kind": "not-fetched",
         "why": "Help text telling the user where to open a trace file. Never fetched."
@@ -50,6 +54,12 @@
           "src/environment.rs": 1
         },
         "why": "Tells whether it starts nested inside an X11 session."
+      },
+      "DOMICILE_AGENT_PASS": {
+        "files": {
+          "src/bin/domicile.rs": 1
+        },
+        "why": "The pass an agent's starter gave it, passed on to the shell to know the agent by. It runs nothing."
       },
       "DOMICILE_APP_MODULES": {
         "files": {
@@ -98,6 +108,12 @@
           "src/environment.rs": 1
         },
         "why": "Passes any Chromium switch the user sets on to the engine and its log, in every build, including ones that weaken it such as --no-sandbox or --remote-debugging-port. The VM tests and the engine's guards set it for logging and test switches. Like the other overrides, whoever sets the launcher's environment can already run any code as the user."
+      },
+      "DOMICILE_OWN_SCREEN": {
+        "files": {
+          "src/environment.rs": 1
+        },
+        "why": "Swaps in another page for Domicile's own screen, which asks what a shell may do, for the installed one (components.rs), read in every build, not only development ones: the engine's guards, the VM tests and a checkout's dev scripts point it at what they built. Whoever sets the launcher's environment can already run any code as the user (PATH, LD_PRELOAD), so it gives them nothing new."
       },
       "DOMICILE_PAGE": {
         "files": {
@@ -284,7 +300,7 @@
         "files": {
           "src/bin/domicile-xdg-email.rs": 1,
           "src/bin/domicile-xdg-open.rs": 1,
-          "src/bin/domicile.rs": 24,
+          "src/bin/domicile.rs": 28,
           "src/cli.rs": 1,
           "src/components.rs": 1,
           "src/compositor_socket.rs": 1,
@@ -300,7 +316,7 @@
         "files": {
           "src/bin/domicile.rs": 1
         },
-        "why": "Fetches a site's page to install it as an app, for domicile install. Only http and https, redirects included; the page may name any http host for its icons, loopback and the LAN included, fetched as a GET and saved only as the app's icon."
+        "why": "Fetches a site's page to install it as an app, for domicile install. Only http and https, redirects included; the page may name any http host for its icons, loopback and the LAN included, fetched as a GET and saved only as the app's icon. Also reads the shell gallery's index, from one fixed address."
       },
       "journalctl": {
         "files": {
@@ -308,6 +324,12 @@
           "src/recent_log.rs": 1
         },
         "why": "Reads the desktop's recent log for domicile log and bug reports."
+      },
+      "less": {
+        "files": {
+          "src/bin/domicile.rs": 1
+        },
+        "why": "Shows the changes of a shell's update, from a file the shell builder wrote, when the user asks for them in domicile update-shell."
       },
       "loginctl": {
         "files": {

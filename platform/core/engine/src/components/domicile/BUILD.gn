@@ -43,6 +43,13 @@ source_set("browser") {
     # Public for the same reason: //content gives a page an image dragged
     # from another page under the same view.
     ":dropped_image",
+    # Public for the same reason: //content names the shell frame an element
+    # is in, and tells the focus owner when a frame shows a window nowhere.
+    ":shortcut_registry",
+    ":window_left_page",
+    # Public for the same reason: //content gives another page the files an app
+    # drags to it.
+    ":dragged_files",
     # Public for the same reason: //content gives the shell's restriction
     # targets the id captures of the desk leave out.
     "//components/viz/service/display/domicile:hidden_from_captures_id",
@@ -224,9 +231,10 @@ source_set("electron_node_switches") {
 }
 
 # Electron apps' own schemes, which every process registers as it starts from
-# the switch the supervisor passes. Its own target beside :common, which is
+# the switch the browser passes. Its own target beside :common, which is
 # Domicile's scheme and nothing else: the browser, the renderer and
-# chrome/common's scheme registration all read it, and it needs //base.
+# chrome/common's scheme registration all read it, and it needs //base and
+# //url.
 source_set("electron_schemes") {
   sources = [
     "common/electron_schemes.cc",
@@ -234,6 +242,21 @@ source_set("electron_schemes") {
   ]
 
   public_deps = [ "//base" ]
+
+  deps = [ "//url" ]
+}
+
+# The Electron apps' schemes so far, in the browser. Its own target for the
+# reason :file_choice is one: it needs no browser, which is where its tests are.
+source_set("electron_app_schemes") {
+  sources = [
+    "browser/electron_app_schemes.cc",
+    "browser/electron_app_schemes.h",
+  ]
+
+  public_deps = [ ":electron_schemes" ]
+
+  deps = [ "//base" ]
 }
 
 # The cursors a client can ask for, and the codec between their wire names and
@@ -399,13 +422,36 @@ source_set("window_frame") {
     "common/window_frame.h",
   ]
 
-  public_deps = [ "//components/viz/common" ]
+  public_deps = [
+    "//components/viz/common",
+    "//ui/gfx/geometry",
+  ]
 }
 
-# Which of a page's focus asks the compositor has answered. Header-only and
-# without dependencies, so Blink can include it.
-source_set("focus_asks") {
-  sources = [ "common/focus_asks.h" ]
+# What is held with a service that can restart, made again with the next one.
+# Only //base, so Blink can include it.
+source_set("renewals") {
+  sources = [
+    "common/renewals.cc",
+    "common/renewals.h",
+  ]
+
+  public_deps = [ "//base" ]
+}
+
+# :renewals with whichever service has a name on D-Bus. A target of its own
+# because //chrome's notifications hold with one too.
+source_set("bus_service_renewals") {
+  sources = [
+    "browser/bus_service_renewals.cc",
+    "browser/bus_service_renewals.h",
+  ]
+
+  public_deps = [
+    ":renewals",
+    "//base",
+    "//dbus",
+  ]
 }
 
 # Where each forwarded key's release goes, and which presses were taken as
@@ -464,6 +510,24 @@ source_set("dropped_image") {
   ]
 }
 
+# The files an app's drag carries to another page. Its own target for
+# :web_view_url's reason: the rule needs no browser, so its tests need none
+# either.
+source_set("dragged_files") {
+  sources = [
+    "browser/dragged_files.cc",
+    "browser/dragged_files.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//ui/base/clipboard:file_info",
+    "//url",
+  ]
+
+  deps = [ ":common" ]
+}
+
 # What a page's drag offers a native window. Without //content, which the
 # control channel that sends it stays free of.
 source_set("page_drag") {
@@ -474,6 +538,7 @@ source_set("page_drag") {
 
   public_deps = [
     "//base",
+    "//ui/base/clipboard:file_info",
     "//url",
   ]
 
@@ -614,7 +679,33 @@ source_set("shell_source") {
 
   public_deps = [
     ":common",
+    ":written_lines",
     "//base",
+    "//url",
+  ]
+
+  deps = [ ":shell_package" ]
+}
+
+# The package a shell is and the permissions it lists, read off the command
+# line and the command socket. Its own target because :shell_source and
+# :command_protocol both read one.
+source_set("shell_package") {
+  sources = [
+    "browser/shell_package.cc",
+    "browser/shell_package.h",
+  ]
+
+  public_deps = [
+    ":written_lines",
+    "//base",
+    "//url",
+  ]
+
+  # A limited shell's host.
+  deps = [
+    ":app_roots",
+    ":common",
   ]
 }
 
@@ -644,6 +735,7 @@ source_set("shell_swap") {
 
   public_deps = [
     ":shell_source",
+    ":written_lines",
     "//base",
   ]
 }
@@ -691,6 +783,7 @@ source_set("command_protocol") {
     ":shell_source",
     # What a site changed, which `site_privacy` lists.
     ":site_privacy",
+    ":written_lines",
     "//base",
     "//components/domicile/mojom",
     "//ui/gfx/geometry",
@@ -701,6 +794,7 @@ source_set("command_protocol") {
   deps = [
     ":command_lines",
     ":shell_content_security_policy",
+    ":shell_package",
     ":site_permissions",
   ]
 }
@@ -786,6 +880,22 @@ source_set("shortcut_registry") {
   public_deps = [ "//base" ]
 }
 
+# Which modifiers a key leaves held, for a guest's keys and the shell's alike.
+source_set("held_modifiers") {
+  sources = [
+    "browser/held_modifiers.cc",
+    "browser/held_modifiers.h",
+  ]
+
+  public_deps = [ ":shortcut_registry" ]
+
+  deps = [
+    "//components/input",
+    "//third_party/blink/public/common:headers",
+    "//ui/events:dom_keycode_converter",
+  ]
+}
+
 # What a shell's answer to a <webview>'s file chooser means to the browser: a
 # home-relative path resolved, a count checked against what was asked, and an
 # `accept` list -- or a dialog's file types -- turned into the extensions a
@@ -830,6 +940,19 @@ source_set("portal_file_chooser") {
     "//net",
     "//url",
   ]
+}
+
+# Whether apps are asked to join the accessibility bus. Its own target so its
+# tests need no browser.
+source_set("accessibility_bus_watch") {
+  sources = [
+    "browser/accessibility_bus_watch.cc",
+    "browser/accessibility_bus_watch.h",
+  ]
+
+  public_deps = [ "//base" ]
+
+  deps = [ "//dbus" ]
 }
 
 # Asks rtkit to raise the engine's threads when the limits refuse.
@@ -961,6 +1084,17 @@ source_set("unfocused_web_views") {
   ]
 }
 
+# Whose question an app window's element shows, of the pages in it. Its own
+# target so its tests need no browser.
+source_set("web_view_turns") {
+  sources = [
+    "browser/web_view_turns.cc",
+    "browser/web_view_turns.h",
+  ]
+
+  public_deps = [ "//base" ]
+}
+
 # Edits at a named frame's selection, wherever the focus is, and the
 # renderer's half that does them. See browser/frame_edits.h.
 source_set("frame_edits") {
@@ -995,6 +1129,30 @@ source_set("frame_editor_agent") {
     "//third_party/blink/public:blink",
     "//third_party/blink/public/common",
   ]
+}
+
+# The desk's windows for Chrome's code below //chrome/browser/domicile. Its own
+# target so those targets need nothing of the guest's.
+source_set("desk_opener") {
+  sources = [
+    "browser/desk_opener.cc",
+    "browser/desk_opener.h",
+  ]
+
+  public_deps = [ "//url" ]
+
+  deps = [ "//base" ]
+}
+
+# Which addresses are a web app's. Its own target for the reason :file_choice is
+# one: it needs no browser, which is where its tests are.
+source_set("app_scope") {
+  sources = [
+    "browser/app_scope.cc",
+    "browser/app_scope.h",
+  ]
+
+  deps = [ "//url" ]
 }
 
 # Which of a page's icons is its favicon. Its own target for the reason
@@ -1040,9 +1198,14 @@ source_set("web_view_guest") {
     "browser/popup_blocking.h",
     "browser/web_view_guest.cc",
     "browser/web_view_guest.h",
+
+    # Nor this: the client of a guest in another guest's page.
+    "browser/web_view_in_page.cc",
+    "browser/web_view_in_page.h",
   ]
 
   public_deps = [
+    ":agent_site",
     # Which profile a page's new window opens in (NewWindowFrom).
     ":browser_profiles",
     # Whether a picked browser window shows views (ShowsViews).
@@ -1050,6 +1213,7 @@ source_set("web_view_guest") {
     ":context_menu",
     ":desk_downloads",
     ":desk_faults",
+    ":dragged_files",
     # Favicons as data: URLs, for the history menus.
     ":extension_tray_entry",
     ":favicon_bitmap",
@@ -1059,6 +1223,7 @@ source_set("web_view_guest") {
     # What the shell let the page capture (CheckMediaAccessPermission).
     ":given_captures",
     ":guest_dialogs",
+    ":held_modifiers",
     ":history_menu",
     ":login_page",
     ":newest_sender",
@@ -1066,15 +1231,22 @@ source_set("web_view_guest") {
     ":page_elements",
     ":page_matches",
     ":placeholder_stage",
+    # Where a download goes once its page closed.
+    ":portal_file_chooser",
     ":render_process",
     ":screen_capture",
+    ":screen_grant",
     ":shortcut_registry",
     ":page_privacy",
+    # What a shell may read (ReadingThePage).
+    ":shell_package",
     ":site_permissions",
     ":site_privacy",
     ":unfocused_web_views",
     ":web_view_partition",
+    ":web_view_turns",
     ":web_view_url",
+    ":written_lines",
     "//base",
     # The lists' `$popup` and `$popunder` rules (popup_blocking.h).
     "//components/domicile/ad_blocking",
@@ -1129,7 +1301,10 @@ source_set("guest_dialogs") {
     "browser/guest_dialogs.h",
   ]
 
-  deps = [ "//base" ]
+  public_deps = [
+    "//base",
+    "//components/domicile/mojom",
+  ]
 }
 
 # A site's "Sign in with" (FedCM) dialogs, asked of the shell. Its own target
@@ -1220,10 +1395,20 @@ source_set("site_permissions") {
   deps = [ "//components/content_settings/core/browser" ]
 }
 
+# What an Electron app lets a page capture. Its own target so :electron_app needs
+# no browser.
+source_set("screen_grant") {
+  sources = [ "browser/screen_grant.h" ]
+
+  public_deps = [ "//base" ]
+}
+
 # A <webview>'s answer to `getDisplayMedia()`, and the portal picker that
 # chooses it. Its own target beside :web_view_guest so its tests need no guest.
 source_set("screen_capture") {
   sources = [
+    "browser/picker_turns.cc",
+    "browser/picker_turns.h",
     "browser/portal_picker.cc",
     "browser/portal_picker.h",
     "browser/screen_capture.cc",
@@ -1247,6 +1432,28 @@ source_set("screen_capture") {
   deps = [
     "//components/dbus",
     "//dbus",
+  ]
+}
+
+# The desktop's print dialog, over the session bus, and how a page is drawn for
+# it. Its own target so its tests need no browser.
+source_set("print_portal") {
+  sources = [
+    "browser/print_portal.cc",
+    "browser/print_portal.h",
+    "browser/print_settings.cc",
+    "browser/print_settings.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//dbus",
+    "//ui/gfx/geometry",
+  ]
+  deps = [
+    "//components/dbus",
+    "//printing",
+    "//printing/mojom",
   ]
 }
 
@@ -1276,6 +1483,8 @@ source_set("browser_page_throttle") {
   public_deps = [ "//content/public/browser" ]
 
   deps = [
+    ":agent_local_files_throttle",
+    ":agent_site_throttle",
     ":app_navigation_throttle",
     ":browser_pages",
     ":link_tracking_throttle",
@@ -1299,6 +1508,7 @@ source_set("shell_navigation_throttle") {
 
   deps = [
     ":shell_origin",
+    ":shell_source",
     "//base",
     "//url",
   ]
@@ -1667,8 +1877,9 @@ source_set("electron_node") {
     "//components/version_info",
     "//gin",
 
-    # Node starts each page's environment from scratch, not from a snapshot.
-    "//third_party/electron_node:node_snapshot_stub",
+    # Node starts each page's environment from scratch. libnode needs one
+    # snapshot target, and this is the program's, as :run_as_node says.
+    "//third_party/electron_node:node_snapshot",
     "//third_party/blink/public:blink",
   ]
 }
@@ -1689,8 +1900,8 @@ source_set("run_as_node") {
     "//third_party/electron_node:libnode",
     "//third_party/icu",
 
-    # As the renderer: Node bootstraps from its sources, not a snapshot.
-    "//third_party/electron_node:node_snapshot_stub",
+    # Node's startup snapshot and its builtins' code cache.
+    "//third_party/electron_node:node_snapshot",
     "//v8",
   ]
 }
@@ -1824,9 +2035,159 @@ source_set("electron_app") {
 
   public_deps = [
     ":browser_window_listing",
+    ":electron_devices",
     ":electron_protocol",
+    ":screen_grant",
     "//base",
     "//components/domicile/mojom",
+    "//url",
+  ]
+
+  deps = [ "//net" ]
+}
+
+# Electron's names for permissions. Its own target so it is tested without a
+# browser.
+source_set("electron_permissions") {
+  sources = [
+    "browser/electron_permissions.cc",
+    "browser/electron_permissions.h",
+  ]
+
+  public_deps = [ "//third_party/blink/public/common" ]
+}
+
+# The devices an Electron app picks for its pages. Its own target so it is
+# tested without a browser.
+source_set("electron_devices") {
+  sources = [
+    "browser/electron_devices.cc",
+    "browser/electron_devices.h",
+  ]
+
+  public_deps = [
+    ":electron_events",
+    "//base",
+    "//url",
+  ]
+
+  deps = [
+    "//device/bluetooth/public/cpp",
+    "//services/device/public/mojom",
+    "//services/device/public/mojom:usb",
+  ]
+}
+
+# What checks an Electron app's certificates, in front of the engine's own
+# verifier. Its own target so it is tested without a browser.
+source_set("electron_cert_verifier") {
+  sources = [
+    "browser/electron_cert_verifier.cc",
+    "browser/electron_cert_verifier.h",
+  ]
+
+  public_deps = [
+    ":electron_events",
+    "//base",
+    "//mojo/public/cpp/bindings",
+    "//net",
+    "//services/network/public/mojom",
+  ]
+
+  deps = [
+    ":electron_app",
+    "//third_party/boringssl",
+  ]
+}
+
+# What tells an Electron app's network the proxy the app gave it, in front of
+# the engine's own settings. Its own target so it is tested without a browser.
+source_set("electron_proxy") {
+  sources = [
+    "browser/electron_proxy.cc",
+    "browser/electron_proxy.h",
+  ]
+
+  public_deps = [
+    ":electron_protocol",
+    "//base",
+    "//mojo/public/cpp/bindings",
+    "//net",
+    "//services/network/public/mojom",
+  ]
+
+  deps = [
+    ":electron_events",
+    "//components/proxy_config",
+  ]
+}
+
+# An Electron app's page's request, walked through its session's webRequest
+# listeners: what electron_web_request and electron_web_socket share.
+source_set("electron_listened_request") {
+  sources = [
+    "browser/electron_listened_request.cc",
+    "browser/electron_listened_request.h",
+  ]
+
+  public_deps = [
+    ":electron_app",
+    ":electron_protocol",
+    "//base",
+    "//mojo/public/cpp/bindings",
+    "//net",
+    "//services/network/public/cpp",
+    "//services/network/public/mojom",
+  ]
+
+  deps = [ "//url" ]
+}
+
+# An Electron app's pages' WebSockets, through its session's webRequest
+# listeners. Its own target so it is tested without a browser.
+source_set("electron_web_socket") {
+  sources = [
+    "browser/electron_web_socket.cc",
+    "browser/electron_web_socket.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//mojo/public/cpp/bindings",
+    "//services/network/public/mojom",
+    "//url",
+  ]
+
+  deps = [
+    ":electron_app",
+    ":electron_listened_request",
+    ":electron_protocol",
+    "//mojo/public/cpp/system",
+    "//net",
+    "//services/network/public/cpp",
+  ]
+}
+
+# An Electron app's pages' requests, through its session's webRequest
+# listeners. Its own target so it is tested without a browser.
+source_set("electron_web_request") {
+  sources = [
+    "browser/electron_web_request.cc",
+    "browser/electron_web_request.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//mojo/public/cpp/bindings",
+    "//net",
+    "//services/network/public/mojom",
+  ]
+
+  deps = [
+    ":electron_app",
+    ":electron_listened_request",
+    ":electron_protocol",
+    "//services/network/public/cpp",
     "//url",
   ]
 }
@@ -1934,6 +2295,68 @@ source_set("will_navigate") {
   ]
 
   public_deps = [ "//ui/base" ]
+}
+
+# Which navigations take a page off the site its agent is kept on. Its own
+# target for the reason :will_navigate is one.
+source_set("agent_site") {
+  sources = [
+    "browser/agent_site.cc",
+    "browser/agent_site.h",
+  ]
+
+  public_deps = [ "//url" ]
+}
+
+# The throttle that keeps an agent's page on its site. :browser_page_throttle
+# adds it.
+source_set("agent_site_throttle") {
+  sources = [
+    "browser/agent_site_throttle.cc",
+    "browser/agent_site_throttle.h",
+  ]
+
+  public_deps = [
+    "//content/public/browser",
+    "//url",
+  ]
+
+  deps = [
+    ":agent_site",
+    ":web_view_guest",
+    "//base",
+    "//third_party/blink/public/common",
+  ]
+}
+
+# Which navigations show a local file the page did not. Its own target beside
+# :agent_local_files_throttle for the reason :file_choice is one: it needs no
+# browser, which is where its tests are.
+source_set("agent_local_files") {
+  sources = [
+    "browser/agent_local_files.cc",
+    "browser/agent_local_files.h",
+  ]
+
+  deps = [ "//url" ]
+}
+
+# The throttle that keeps an agent the user shared only some windows with on
+# the local file a window shows. :browser_page_throttle adds it.
+source_set("agent_local_files_throttle") {
+  sources = [
+    "browser/agent_local_files_throttle.cc",
+    "browser/agent_local_files_throttle.h",
+  ]
+
+  public_deps = [ "//content/public/browser" ]
+
+  deps = [
+    ":agent_local_files",
+    ":web_view_guest",
+    "//base",
+    "//url",
+  ]
 }
 
 # The throttle that holds an app's page's navigation for the app's answer,
@@ -2054,6 +2477,26 @@ source_set("agent_input_lines") {
   ]
 
   deps = [ ":written_lines" ]
+}
+
+# What a native window's drag carries, its own target for
+# :input_method_lines' reason.
+source_set("window_drag") {
+  sources = [
+    "browser/window_drag.cc",
+    "browser/window_drag.h",
+  ]
+
+  public_deps = [
+    ":host_lines",
+    "//ui/base/clipboard:file_info",
+    "//url",
+  ]
+
+  deps = [
+    "//base",
+    "//ui/base/clipboard:clipboard_types",
+  ]
 }
 
 source_set("input_method_lines") {
@@ -2353,6 +2796,20 @@ source_set("engine_flags") {
   deps = [ "//base" ]
 }
 
+# Unpacks the spelling dictionaries the engine ships, for
+# //chrome/browser/spellchecker (patch 0246).
+source_set("spelling_dictionary") {
+  sources = [
+    "browser/spelling_dictionary.cc",
+    "browser/spelling_dictionary.h",
+  ]
+
+  deps = [
+    "//base",
+    "//third_party/zstd:decompress",
+  ]
+}
+
 # How a profile checks spelling: the config's `spellcheck`, in Chrome's prefs.
 # Its own target for :desktop_prefs' reason: a test reaches it with no profile.
 source_set("spellcheck_settings") {
@@ -2381,6 +2838,63 @@ source_set("desk_lock") {
     "browser/desk_lock.cc",
     "browser/desk_lock.h",
   ]
+
+  public_deps = [ "//base" ]
+}
+
+# Where the card over a shell being tried goes, and what its page may answer.
+source_set("trial_card") {
+  sources = [
+    "browser/trial_card.cc",
+    "browser/trial_card.h",
+  ]
+
+  public_deps = [
+    ":command_replies",
+    "//base",
+    "//ui/gfx/geometry",
+  ]
+}
+
+# The serial of the newest input the desk's focus owner numbered: written by
+# //chrome/browser/domicile, read by :control_channel. Its own target for
+# :desk_lock's reason.
+source_set("desk_serial") {
+  sources = [
+    "browser/desk_serial.cc",
+    "browser/desk_serial.h",
+  ]
+}
+
+# A shell page that shows a window nowhere any more, from //content's broker to
+# the focus owner in //chrome/browser/domicile. Its own target for
+# :desk_lock's reason.
+source_set("window_left_page") {
+  sources = [
+    "browser/window_left_page.cc",
+    "browser/window_left_page.h",
+  ]
+
+  public_deps = [
+    ":shortcut_registry",
+    "//base",
+  ]
+}
+
+# The passphrase typed at a locked desk, from the browser's own keys to the
+# compositor. Its own target for :desk_activity's reason.
+source_set("desk_passphrase") {
+  sources = [
+    "browser/desk_passphrase.cc",
+    "browser/desk_passphrase.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//ui/base/ime:ime_types",
+    "//ui/events:dom_keycode_converter",
+  ]
+  deps = [ "//ui/events" ]
 }
 
 # Somebody at the desk, from the browser's own input to every control channel.
@@ -2445,6 +2959,26 @@ source_set("desk_gestures") {
   deps = [ ":desk_modifier_taps" ]
 }
 
+# Where a desk's keys go: one owner of the focus, in input order. The owner
+# needs no browser, so a test drives it as content would.
+source_set("desk_focus") {
+  sources = [
+    "browser/desk_focus.cc",
+    "browser/desk_focus.h",
+    "browser/desk_focus_owner.cc",
+    "browser/desk_focus_owner.h",
+    "browser/window_keys.cc",
+    "browser/window_keys.h",
+  ]
+
+  public_deps = [
+    ":forwarded_keys",
+    ":shortcut_registry",
+    "//base",
+  ]
+  deps = [ ":desk_serial" ]
+}
+
 # The lone modifier taps the shell grabs (a tap of Super alone), from aura's
 # events to one control channel. Its own target for :desk_activity's reason.
 source_set("desk_modifier_taps") {
@@ -2458,6 +2992,60 @@ source_set("desk_modifier_taps") {
     "//ui/events",
     "//ui/events:dom_keycode_converter",
     "//ui/events/types:headers",
+  ]
+}
+
+# Which of the user's input goes on while Domicile's own screen is up, from
+# aura's events. Its own target for :desk_activity's reason.
+source_set("own_screen_input") {
+  sources = [
+    "browser/own_screen_input.cc",
+    "browser/own_screen_input.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//ui/events",
+    "//ui/events:dom_keycode_converter",
+    "//ui/events/types:headers",
+  ]
+}
+
+# The question Domicile's own page asks about a shell, and its answer.
+source_set("own_screen_answer") {
+  sources = [
+    "browser/own_screen_answer.cc",
+    "browser/own_screen_answer.h",
+  ]
+
+  public_deps = [
+    ":host_lines",
+    ":written_lines",
+    "//base",
+    "//components/domicile/mojom",
+  ]
+}
+
+# What the file dialog on Domicile's own screen asks of the user's folders.
+source_set("own_screen_folders") {
+  sources = [
+    "browser/own_screen_folders.cc",
+    "browser/own_screen_folders.h",
+  ]
+
+  public_deps = [ "//base" ]
+}
+
+# Which question Domicile's own screen shows.
+source_set("own_screen_queue") {
+  sources = [
+    "browser/own_screen_queue.cc",
+    "browser/own_screen_queue.h",
+  ]
+
+  public_deps = [
+    ":own_screen_answer",
+    "//base",
   ]
 }
 
@@ -2617,8 +3205,10 @@ source_set("control_channel") {
     ":desk_gestures",
     ":desk_lock",
     ":desk_modifier_taps",
+    ":desk_passphrase",
     ":desk_pointer",
     ":desk_pointer_hiding",
+    ":desk_serial",
     ":display_transform",
     ":extension_installer",
     ":host_lines",
@@ -2627,11 +3217,15 @@ source_set("control_channel") {
     ":line_framer",
     ":page_drag",
     ":portal_request",
+    ":renewals",
+    ":shell_package",
     ":shell_swap",
     ":shortcut_registry",
     ":spellcheck_settings",
     ":system_call",
     ":theme",
+    ":window_drag",
+    ":written_lines",
     "//base",
     "//components/domicile/mojom",
     "//mojo/public/cpp/bindings",
@@ -2644,19 +3238,19 @@ source_set("control_channel") {
     # DRM platform's cursor factory reads.
     "//ui/base/cursor/domicile:desk_cursor_theme",
   ]
-
-  deps = [ ":written_lines" ]
 }
 
 source_set("unit_tests") {
   testonly = true
 
   sources = [
+    "browser/accessibility_bus_watch_unittest.cc",
     "browser/app_channel_unittest.cc",
     "browser/app_roots_unittest.cc",
     "browser/browser_pages_unittest.cc",
     "browser/browser_window_capture_target_unittest.cc",
     "browser/browser_window_listing_unittest.cc",
+    "browser/bus_service_renewals_unittest.cc",
     "browser/color_scheme_unittest.cc",
     "browser/command_protocol_unittest.cc",
     "browser/command_server_unittest.cc",
@@ -2668,9 +3262,19 @@ source_set("unit_tests") {
     "browser/desk_activity_unittest.cc",
     "browser/desk_faults_unittest.cc",
     "browser/desk_gestures_unittest.cc",
+    "browser/desk_lock_unittest.cc",
     "browser/desk_modifier_taps_unittest.cc",
+    "browser/desk_passphrase_unittest.cc",
     "browser/desk_pointer_hiding_unittest.cc",
     "browser/desk_pointer_unittest.cc",
+    "browser/desk_focus_owner_unittest.cc",
+    "browser/desk_focus_unittest.cc",
+    "browser/window_keys_unittest.cc",
+    "browser/own_screen_answer_unittest.cc",
+    "browser/own_screen_folders_unittest.cc",
+    "browser/own_screen_input_unittest.cc",
+    "browser/own_screen_queue_unittest.cc",
+    "browser/trial_card_unittest.cc",
     "browser/desk_geometry_unittest.cc",
     "browser/desk_tabs_unittest.cc",
     "browser/desktop_prefs_unittest.cc",
@@ -2678,6 +3282,7 @@ source_set("unit_tests") {
     "browser/protection_settings_unittest.cc",
     "browser/site_privacy_unittest.cc",
     "browser/device_choices_unittest.cc",
+    "browser/electron_devices_unittest.cc",
     "browser/display_capture_target_unittest.cc",
     "browser/display_capture_unittest.cc",
     "browser/display_list_unittest.cc",
@@ -2689,8 +3294,10 @@ source_set("unit_tests") {
     "browser/electron_page_call_unittest.cc",
     "browser/electron_input_unittest.cc",
     "browser/electron_page_reports_unittest.cc",
+    "browser/electron_permissions_unittest.cc",
     "browser/electron_protocol_unittest.cc",
     "browser/electron_session_events_unittest.cc",
+    "browser/electron_app_schemes_unittest.cc",
     "browser/file_access_asks_unittest.cc",
     "common/electron_schemes_unittest.cc",
     "renderer/context_bridge_unittest.cc",
@@ -2708,17 +3315,21 @@ source_set("unit_tests") {
     "browser/socket_peer_unittest_util.cc",
     "browser/socket_peer_unittest_util.h",
     "browser/spellcheck_settings_unittest.cc",
+    "browser/spelling_dictionary_unittest.cc",
     "browser/favicon_bitmap_unittest.cc",
+    "browser/app_scope_unittest.cc",
     "browser/favicon_candidates_unittest.cc",
     "browser/file_choice_unittest.cc",
     "browser/frame_sink_broker_unittest.cc",
     "browser/given_captures_unittest.cc",
     "browser/guest_dialogs_unittest.cc",
     "browser/history_import_unittest.cc",
+    "browser/held_modifiers_unittest.cc",
     "browser/history_menu_unittest.cc",
     "browser/identity_dialog_unittest.cc",
     "browser/agent_clipboards_unittest.cc",
     "browser/agent_input_lines_unittest.cc",
+    "browser/agent_local_files_unittest.cc",
     "browser/agent_seat_takeover_unittest.cc",
     "browser/input_method_lines_unittest.cc",
     "browser/line_framer_unittest.cc",
@@ -2739,9 +3350,13 @@ source_set("unit_tests") {
     "browser/parsed_line.cc",
     "browser/parsed_line.h",
     "browser/portal_request_unittest.cc",
+    "browser/power_save_blocker_renewals_unittest.cc",
+    "browser/print_portal_unittest.cc",
+    "browser/print_settings_unittest.cc",
     "browser/private_pages_unittest.cc",
     "browser/render_process_unittest.cc",
     "browser/rtkit_unittest.cc",
+    "browser/picker_turns_unittest.cc",
     "browser/portal_picker_unittest.cc",
     "browser/portal_file_chooser_unittest.cc",
     "browser/screen_capture_unittest.cc",
@@ -2750,11 +3365,14 @@ source_set("unit_tests") {
     "browser/session_bus_hold_unittest.cc",
     "browser/shell_content_security_policy_unittest.cc",
     "browser/tab_share_unittest.cc",
+    "browser/shell_package_unittest.cc",
     "browser/shell_source_unittest.cc",
     "browser/shell_url_loader_factory_unittest.cc",
     "browser/shell_fetch_unittest.cc",
+    "browser/dragged_files_unittest.cc",
     "browser/dropped_image_unittest.cc",
     "browser/page_drag_unittest.cc",
+    "browser/window_drag_unittest.cc",
     "browser/shell_origin_unittest.cc",
     "browser/shell_death_unittest.cc",
     "browser/shell_oom_score_unittest.cc",
@@ -2769,13 +3387,14 @@ source_set("unit_tests") {
     "browser/unfocused_web_views_unittest.cc",
     "browser/waiting_bytes_unittest.cc",
     "browser/web_view_partition_unittest.cc",
+    "browser/web_view_turns_unittest.cc",
     "browser/web_view_url_unittest.cc",
     "browser/will_navigate_unittest.cc",
+    "browser/agent_site_unittest.cc",
     "common/cursor_shape_unittest.cc",
     "common/desk_scroll_unittest.cc",
     "common/display_transform_unittest.cc",
     "common/edge_swipe_unittest.cc",
-    "common/focus_asks_unittest.cc",
     "common/forwarded_keys_unittest.cc",
     "common/host_lines_unittest.cc",
     "common/held_chords_unittest.cc",
@@ -2786,6 +3405,7 @@ source_set("unit_tests") {
     "common/pinch_metadata_unittest.cc",
     "common/pointer_buttons_unittest.cc",
     "common/playhead_unittest.cc",
+    "common/renewals_unittest.cc",
     "common/scroll_metadata_unittest.cc",
     "common/synced_frame_unittest.cc",
     "common/theme_unittest.cc",
@@ -2806,6 +3426,7 @@ source_set("unit_tests") {
 
   deps = [
     "//components/domicile/ad_blocking:unit_tests",
+    ":accessibility_bus_watch",
     ":app_channel",
     ":app_roots",
     ":browser",
@@ -2813,6 +3434,7 @@ source_set("unit_tests") {
     ":browser_profiles",
     ":browser_window_capture_target",
     ":browser_window_listing",
+    ":bus_service_renewals",
     ":color_scheme",
     ":command_protocol",
     ":command_server",
@@ -2826,10 +3448,19 @@ source_set("unit_tests") {
     ":desk_activity",
     ":desk_activity_reporter",
     ":desk_faults",
+    ":desk_focus",
+    ":desk_serial",
     ":desk_geometry",
     ":desk_gestures",
+    ":desk_lock",
     ":desk_modifier_taps",
+    ":desk_passphrase",
     ":desk_pointer",
+    ":own_screen_answer",
+    ":own_screen_folders",
+    ":own_screen_input",
+    ":own_screen_queue",
+    ":trial_card",
     ":desk_pointer_hiding",
     ":desk_tabs",
     ":desktop_prefs",
@@ -2843,11 +3474,18 @@ source_set("unit_tests") {
     ":download_file_watch",
     ":download_list",
     ":electron_app",
+    ":electron_cert_verifier",
+    ":electron_devices",
     ":electron_downloads",
     ":electron_input",
     ":electron_line_socket",
+    ":electron_permissions",
     ":electron_protocol",
+    ":electron_app_schemes",
+    ":electron_proxy",
     ":electron_schemes",
+    ":electron_web_request",
+    ":electron_web_socket",
     ":file_access_asks",
     ":context_bridge",
     ":cosmetic_stylesheet",
@@ -2859,13 +3497,15 @@ source_set("unit_tests") {
     ":extension_settings",
     ":extension_tray_entry",
     ":favicon_bitmap",
+    ":app_scope",
     ":favicon_candidates",
     ":file_choice",
     ":force_dark",
+    ":held_modifiers",
     ":host_lines",
     ":engine_flags",
     ":spellcheck_settings",
-    ":focus_asks",
+    ":spelling_dictionary",
     ":forwarded_keys",
     ":given_captures",
     ":guest_dialogs",
@@ -2875,6 +3515,7 @@ source_set("unit_tests") {
     ":identity_dialog",
     ":agent_clipboards",
     ":agent_input_lines",
+    ":agent_local_files",
     ":agent_seat_takeover",
     ":input_method_lines",
     ":keyboard_layout",
@@ -2897,17 +3538,22 @@ source_set("unit_tests") {
     ":portal_file_chooser",
     ":rtkit",
     ":portal_request",
+    ":print_portal",
     ":private_pages",
     ":render_process",
+    ":renewals",
     ":screen_capture",
     ":shell_fetch",
+    ":dragged_files",
     ":dropped_image",
     ":page_drag",
     ":page_drag_drop_data",
+    ":window_drag",
     ":shell_origin",
     ":shell_death",
     ":shell_oom_score",
     ":shell_content_security_policy",
+    ":shell_package",
     ":shell_scheme",
     ":shell_source",
     ":shell_swap",
@@ -2927,8 +3573,10 @@ source_set("unit_tests") {
     ":warp_landing",
     ":web_view_names",
     ":web_view_partition",
+    ":web_view_turns",
     ":web_view_url",
     ":will_navigate",
+    ":agent_site",
     ":window_frame",
     "//cc/domicile:display_regions",
     "//cc/domicile:unit_tests",
@@ -2967,8 +3615,16 @@ source_set("unit_tests") {
     "//components/domicile/spike:window_diff",
     "//components/viz/service",
     "//components/viz/test:test_support",
-    # The compositor's reply to a portal pick, read by :screen_capture.
+    "//crypto",
+    # The compositor's reply to a portal pick, read by :screen_capture, and its
+    # print dialogs.
     "//dbus",
+    # MockBus: a service's name changing hands, and AT-SPI's bus launcher.
+    "//dbus:test_support",
+    # What Chrome's printing makes of :print_portal's settings.
+    "//printing",
+    "//services/device/public/mojom",
+    "//services/device/wake_lock/power_save_blocker",
 
     # TestSharedImageInterface, the broker's GPU in its buffer tests.
     # The context bridge's tests run two V8 worlds.
@@ -3024,12 +3680,18 @@ source_set("unit_tests") {
     # What the shell hides from captures of the desk and its shader effects,
     # beside the viz code that runs them.
     "//components/viz/service/display/domicile:unit_tests",
+    # How many screen buffers a still monitor keeps, beside the BufferQueue
+    # that frees them.
+    "//components/viz/service/display_embedder/domicile:unit_tests",
     # The browser's end of the shader effects, beside //components/viz/host.
     "//components/viz/host/domicile:unit_tests",
     # Patch 0304's begin frames, which never name a vsync ahead of them.
     "//components/viz/common/frame_sinks/domicile:unit_tests",
     # When patch 0255's starved frame sinks say so.
     "//components/viz/service/frame_sinks/domicile:unit_tests",
+    "//device/bluetooth/public/cpp",
+    "//services/device/public/mojom",
+    "//services/device/public/mojom:usb",
     # The locale fallback's test reads its strings through ResourceBundle.
     "//ui/base",
   ]

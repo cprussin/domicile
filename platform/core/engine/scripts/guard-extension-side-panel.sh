@@ -7,8 +7,8 @@
 # Why: from 26.37, Phantom answers a tray click with sidePanel.open() unless
 # its user picked the popup. Chrome's function opens the panel beside a browser
 # window's page, and a desk has no side panel, so nothing opened. The desk's
-# function opens the side panel's page as a popup window of its own, at a side
-# panel's size, which the shell draws as it draws any extension's popup window.
+# function opens the side panel's page in a window of its own, with no size,
+# which the shell tiles.
 # See EXTENSIONS.md.
 #
 # Headless, with guard-extension-open-popup.sh's fixture, shell module and
@@ -24,6 +24,8 @@
 # - the shell is given the panel's page icon as a PNG data: URL, which any
 #   page draws, though the fixture does not list it in
 #   web_accessible_resources, as Claude in Chrome's is not
+# - chrome.tabs.query() for the current tab, asked by the panel, finds the
+#   browser window's page and not the panel, which is no tab in Chrome
 #
 # Control: NEGATIVE=1 opens the window at `?nopanel`, where the listener turns
 # its side panel off before calling sidePanel.open(). Chrome refuses that, so
@@ -172,6 +174,7 @@ for _ in $(seq 1 "$TRIES"); do
 done
 if [ "$NEGATIVE" != "1" ]; then
   wait_for_line "$TRIES" '"GUARD icon ' "$ENGINE_LOG" || true
+  wait_for_line "$TRIES" '"GUARD current ' "$ENGINE_LOG" || true
 fi
 sleep 1
 
@@ -194,32 +197,36 @@ else
   REQUESTED=$(saw "\"GUARD window url=$PANEL size=$PANEL_SIZE\"")
 fi
 ANSWERED=$(saw "\"GUARD page url=${A}#$ANSWER\"")
-# The control opens no panel, so it has no icon to draw.
+# The control opens no panel, so it has no icon to draw and asks for no tab.
 if [ "$NEGATIVE" = "1" ]; then
   DRAWN=$(saw '"GUARD icon ')
+  FOUND=$(saw '"GUARD current ')
 else
   DRAWN=$(saw '"GUARD icon drawn"')
+  # The page alone, whatever answer its address has by then.
+  FOUND=$(saw "\"GUARD current tabs=$A")
 fi
 
-MEASURED="$LEG $SENT $CLEARED $CLICKED $REQUESTED $ANSWERED $DRAWN"
+MEASURED="$LEG $SENT $CLEARED $CLICKED $REQUESTED $ANSWERED $DRAWN $FOUND"
 echo
 echo "measured: $MEASURED"
 echo "what the shell heard, and what the fixture answered:"
 grep -F -e '"GUARD window ' -e '"GUARD popup ' -e '"GUARD page ' -e '"GUARD icon ' \
-  "$ENGINE_LOG" | tail -5 || true
+  -e '"GUARD current ' "$ENGINE_LOG" | tail -6 || true
 
 # WHICH END TO BLAME. `platform/core/engine/tests/test-extension-side-panel-guard.sh`
 # runs this block directly. MEASURED is "<leg> <sent> <cleared> <clicked>
-# <requested> <answered> <drawn>".
+# <requested> <answered> <drawn> <found>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"panel 1 1 1 1 1 1")
+"panel 1 1 1 1 1 1 1")
   PASSED="the fixture's sidePanel.open() gave the shell a popup window \
 showing its side panel's page with no size asked, answered without \
-an error, and the shell drew the panel's icon"
+an error, the shell drew the panel's icon, and the panel found the browser \
+window's page as the current tab"
   ;;
-"control 1 1 1 0 1 0")
+"control 1 1 1 0 1 0 0")
   PASSED="the control is sharp: sidePanel.open() with the side panel turned \
 off asked the shell for nothing and was refused with Chrome's error -- so the \
 claim's window is the panel the fixture names"
@@ -248,11 +255,16 @@ panel's size. The GUARD window and page lines say what it opened and answered"
   FAILURE="the shell got the window and sidePanel.open did not answer \
 \"opened\": the GUARD page lines say what it answered"
   ;;
-"panel 1 1 1 1 1 0")
+"panel 1 1 1 1 1 0 "*)
   FAILURE="the shell was not given the panel's page icon as a PNG data: URL: \
 the guest reported its chrome-extension:// address, which the shell may not load, \
 in place of the icon itself (WebViewGuest::DidUpdateFaviconURL), or \
 reported none. GUARD icon says which"
+  ;;
+"panel 1 1 1 1 1 1 0")
+  FAILURE="the panel asked chrome.tabs for the current tab and did not find the \
+browser window's page: the panel's own page is a tab (AttachSidePanelHelpers). \
+GUARD current says what it found"
   ;;
 "control 1 1 1 1 "*)
   FAILURE="sidePanel.open with the side panel turned off still reached the \
@@ -262,8 +274,8 @@ shell: the desk's function does not check the panel's options"
   FAILURE="sidePanel.open with the side panel turned off was not refused with \
 Chrome's error: the GUARD page lines say what it answered"
   ;;
-"control 1 1 1 0 1 1")
-  FAILURE="the shell drew an icon with the side panel turned off: something \
+"control 1 1 1 0 1 "*)
+  FAILURE="a panel's page ran with the side panel turned off: something \
 opened a page the control asked for nothing to open"
   ;;
 *)

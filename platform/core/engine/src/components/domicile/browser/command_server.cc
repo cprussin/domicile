@@ -98,9 +98,13 @@ class CommandServer::Connection {
   }
 
   void Answer(const std::string& line) {
-    deadline_.Start(FROM_HERE, kAnswerWithin,
-                    base::BindOnce(&Connection::RefuseUnansweredRequest,
-                                   base::Unretained(this)));
+    if (AwaitsTheUser(line)) {
+      deadline_.Stop();
+    } else {
+      deadline_.Start(FROM_HERE, kAnswerWithin,
+                      base::BindOnce(&Connection::RefuseUnansweredRequest,
+                                     base::Unretained(this)));
+    }
     // Posted, so the reply may come from any thread, and never from inside
     // this call.
     answer_.Run(line, base::BindPostTaskToCurrentDefault(base::BindOnce(

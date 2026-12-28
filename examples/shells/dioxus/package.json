@@ -1,4 +1,9 @@
 {
+  "domicile": {
+    "permissions": [
+      "programs"
+    ]
+  },
   "engines": {
     "bun": ">=1.4.2"
   },

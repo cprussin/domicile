@@ -7,10 +7,15 @@
 //   GUARD bad-selector name=…        what clickMatch("[") threw
 //   GUARD clicked matched=…          whether an element matched
 //   GUARD never-clicked why=…        the page never answered
+//   GUARD followed back=…            whether the page the link opened has a
+//                                    page to go back to
+//   GUARD went-back                  goBack() returned to the first page
+//   GUARD never-reached url=…        the link or goBack() led nowhere
 //
 // The page logs `GUARD guest-mousedown` when it hears the press.
 //
-// `?selector=` is the selector clicked.
+// `?selector=` is the selector clicked. When it matched, the page's link is
+// clicked next, then goBack() is called.
 
 export const HostShell = () => {
   const say = (what) => {
@@ -57,6 +62,30 @@ export const HostShell = () => {
       }
     };
 
+    // Whether the view shows a loaded page that `is` accepts, in time.
+    const reached = async (is, tries = 80) => {
+      if (!view.loading && is(view.url)) {
+        return true;
+      } else if (tries === 0) {
+        say(`never-reached url=${view.url} loading=${view.loading}`);
+        return false;
+      } else {
+        await wait(250);
+        return reached(is, tries - 1);
+      }
+    };
+
+    const followAndReturn = async () => {
+      await view.clickMatch("a");
+      if (await reached((url) => url !== src)) {
+        say(`followed back=${view.canGoBack}`);
+        view.goBack();
+        if (await reached((url) => url === src)) {
+          say("went-back");
+        }
+      }
+    };
+
     const run = async () => {
       try {
         await view.clickMatch("[");
@@ -67,6 +96,9 @@ export const HostShell = () => {
       const matched = await clicked(240, "never asked");
       if (matched !== undefined) {
         say(`clicked matched=${matched}`);
+      }
+      if (matched === true) {
+        await followAndReturn();
       }
     };
     run().catch((error) => {

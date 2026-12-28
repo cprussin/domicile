@@ -95,7 +95,7 @@ export const Shell = runManganese({
 
 ## Built-in entries
 
-The launcher also lists Settings, History, Scanner, Screenshot, Screen
+The launcher also lists Settings, History, Scanner, Files, Screenshot, Screen
 Record, Shutdown, Reboot and Logout. The last three ask first.
 
 More: [the launcher's design](../../shells/manganese/launcher/docs/LAUNCHER.md),

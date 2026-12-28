@@ -1,9 +1,15 @@
 import { describe, expect, it } from "bun:test";
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
+import {
+  lockScreenReadouts,
+  recordingHost,
+  unlockedCalls,
+} from "@domicile-desktop/test-support/lock-screen-readouts";
 
 import type { CastTarget, ResumedCast, Sending } from "./cast";
 import { CastMode } from "./cast";
+import { appDesktop } from "./desktop/app-desktop";
 import { FakeDomicileHost } from "./fake-host";
 import { miracastCast } from "./miracast";
 import type {
@@ -453,5 +459,51 @@ describe("miracastCast", () => {
     expect(await miracastCast(service).send("p2p:/peer/1", LOUD)).toStrictEqual(
       Err("the TV is gone"),
     );
+  });
+});
+
+describe("the Miracast backend", () => {
+  it("sends only the recorded calls", async () => {
+    const path = "/com/domicile_desktop/Miracast";
+    const { host, sent, signal } = recordingHost({
+      [`${path} Cast`]: ["cast-1"],
+      [`${path} Sinks`]: [[["p2p:/peer/1", "Living room"]]],
+      [`${path} Stop`]: [],
+    });
+    const cast = miracastCast({
+      ...appDesktop(host),
+      session: { locked: false, on: () => () => undefined },
+    });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const stop = cast.watchTargets(() => {
+      resolve();
+    });
+    await promise;
+    stop();
+    const sending = cast.send("p2p:/peer/1", LOUD);
+    while (!sent.some((call) => JSON.stringify(call).includes('"Cast"'))) {
+      await Promise.resolve();
+    }
+    signal("Started", ["cast-1"]);
+    (await sending).match({
+      Err: (why) => {
+        throw new Error(why);
+      },
+      Ok: ({ stop: end }) => {
+        end();
+      },
+    });
+
+    // Whether the service came or went is heard right after its TVs' changes,
+    // and after the cast's.
+    const names = lockScreenReadouts("miracast");
+    const calls = unlockedCalls("miracast");
+    expect(sent).toEqual([
+      ...calls.slice(0, 1),
+      ...names,
+      ...calls.slice(1, 4),
+      ...names,
+      ...calls.slice(4),
+    ]);
   });
 });

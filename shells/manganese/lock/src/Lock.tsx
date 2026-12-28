@@ -20,28 +20,6 @@ import type { Refused } from "./useLocked";
 /** The field's label, also used by tests to find it. */
 const PASSPHRASE = "Passphrase";
 
-/** How long a typed passphrase waits for the next key before it is dropped. */
-const DROPPED_AFTER_MS = 30_000;
-
-/**
- * One field and what is typed in it. Each lock and each attempt gets a new
- * one: see docs/SHELL-IDLE-AND-LOCK.md.
- */
-type Entry = {
-  /** The field's React key. */
-  id: number;
-  /** Whether anything was typed in it, even if it is empty again. */
-  touched: boolean;
-  typed: string;
-};
-
-/** The entry after `was`: an empty field that was never typed in. */
-const nextEntry = (was: Entry): Entry => ({
-  id: was.id + 1,
-  touched: false,
-  typed: "",
-});
-
 type Props = {
   /** Whether the compositor says the desktop is locked. */
   locked: boolean;
@@ -51,13 +29,15 @@ type Props = {
   refusals: number;
   /** Why the compositor last refused one, when it said; see `useLocked`. */
   refused?: Refused | undefined;
+  /** How many characters are typed; see `useLocked`. */
+  typed: number;
   /**
-   * Submit a passphrase to the compositor.
+   * Submit what is typed to the compositor, as Enter does.
    *
    * Success arrives as {@link locked} turning off; failure as {@link refusals}
    * going up.
    */
-  onUnlock: (passphrase: string) => void;
+  onUnlock: () => void;
   /** Drawn across the top of each screen, such as `LockBar`. */
   bar?: ((screen: string) => ReactNode) | undefined;
   /**
@@ -74,20 +54,24 @@ type Props = {
 /**
  * The lock screen: a full-desktop sheet with a passphrase field.
  *
+ * Domicile takes what is typed and this page hears only how much there is, so
+ * the field draws a dot for each character. Enter reaches the page only with
+ * nothing typed, for an account with no password.
+ *
  * The sheet catches input over the whole page, but only each screen is
  * blurred: a blur over the gaps between monitors costs as much as one over
  * the monitors themselves.
  *
  * The compositor holds the lock and stops injecting this page's input into the
  * Wayland seat while locked. This component holds no lock state; it only draws
- * over the desktop and sends the passphrase, so reloading the page cannot
+ * over the desktop, so reloading the page cannot
  * unlock it. See docs/LOCK.md.
  *
  * It stays mounted and is `inert` while unlocked so it can fade in and out;
  * once faded it is `display: none`, so it never catches clicks on the desktop.
  *
- * While locked, the field always has focus, since nothing else takes keys,
- * except while a panel `bar` opened is open. One guard enforces it; see
+ * While locked, the field always has focus, so no other control takes the keys
+ * the page still hears, except while a panel `bar` opened is open. One guard enforces it; see
  * `holdKeyboard`.
  *
  * Nothing dismisses it except unlocking: not Escape, an outside click or
@@ -104,25 +88,12 @@ export const Lock = memo(
     refusals,
     refused,
     screen,
+    typed,
   }: Props) => {
     const displays = useDisplays();
-    const [entry, setEntry] = useState<Entry>({
-      id: 0,
-      touched: false,
-      typed: "",
-    });
-    const [wrong, setWrong] = useState(false);
     // `null` is React's value for a ref with no element.
     const [field, setField] = useState<HTMLInputElement | null>(null);
     const [panels, setPanels] = useState<HTMLDivElement | null>(null);
-
-    // A new field on unlock: the sheet stays mounted to fade out.
-    useEffect(() => {
-      if (!locked) {
-        setEntry(nextEntry);
-        setWrong(false);
-      }
-    }, [locked]);
 
     // What had the keyboard as the desktop locked, such as the launcher's
     // search. A window is not that: it lets go before this runs, leaving the
@@ -139,34 +110,14 @@ export const Lock = memo(
       }
     }, [locked]);
 
-    // While locked, keep the keyboard in the field, and give it to each new one.
+    // While locked, keep the keyboard in the field.
     useEffect(
       () => (locked ? holdKeyboard(field, panels) : undefined),
       [field, locked, panels],
     );
 
-    // Drop what somebody typed and walked away from.
-    useEffect(() => {
-      if (entry.touched && !checking) {
-        const dropping = setTimeout(() => {
-          setEntry(nextEntry);
-        }, DROPPED_AFTER_MS);
-        return () => {
-          clearTimeout(dropping);
-        };
-      } else {
-        return undefined;
-      }
-    }, [checking, entry]);
-
-    // A new field on a refusal, so a wrong guess is not left on a locked
-    // screen.
-    useEffect(() => {
-      if (refusals > 0) {
-        setEntry(nextEntry);
-        setWrong(true);
-      }
-    }, [refusals]);
+    // Said until the next passphrase is started.
+    const wrong = refusals > 0 && typed === 0 && !checking;
 
     return (
       // biome-ignore lint/a11y/noStaticElementInteractions: the sheet is not a control and is not being made into one — these keep the focus in the field, which is the only thing on a locked desk to type into
@@ -223,30 +174,21 @@ export const Lock = memo(
                 // sent while the first is being checked, and refuses one sent
                 // during the wait unchecked.
                 if (!checking && secondsUntil(refused, now()) === 0) {
-                  onUnlock(entry.typed);
+                  onUnlock();
                 }
               }}
             >
               <Input
                 aria-label={PASSPHRASE}
-                key={entry.id}
-                name="passphrase"
-                onChange={(event) => {
-                  const typed = event.target.value;
-                  setEntry((was) => ({ id: was.id, touched: true, typed }));
-                  setWrong(false);
-                }}
                 placeholder={PASSPHRASE}
                 prefixIcon={<LockIcon />}
-                // Read-only while checking, so the screen shows what is being
-                // checked.
-                readOnly={checking}
+                // Domicile takes the keys.
+                readOnly
                 ref={setField}
                 rounded
                 size="lg"
-                // Keep the passphrase hidden from anyone looking at the screen.
                 type="password"
-                value={entry.typed}
+                value={"•".repeat(typed)}
               />
               <Button
                 label="Unlock"

@@ -1,0 +1,101 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: scripted input wakes a headless desk
+
+A blanked headless desk stayed blank after `domicile key` or `domicile
+pointer`. Chromium hears of the user's activity from its platform event
+source, and a headless desk's emulated input went straight to the window.
+It now goes through a source of its own, `HeadlessDeskEventSource`.
+
+Verified: type-checked at the pin, and its unit tests pass outside the
+engine build. Not built.
+---
+ ui/ozone/platform/headless/BUILD.gn                   |  4 ++++
+ ui/ozone/platform/headless/ozone_platform_headless.cc | 19 ++++++++++++++-----
+ 2 files changed, 18 insertions(+), 5 deletions(-)
+
+diff --git a/ui/ozone/platform/headless/BUILD.gn b/ui/ozone/platform/headless/BUILD.gn
+index 3946207..31fa8ee 100644
+--- a/ui/ozone/platform/headless/BUILD.gn
++++ b/ui/ozone/platform/headless/BUILD.gn
+@@ -24,6 +24,8 @@ source_set("headless") {
+     "domicile/headless_desk.h",
+     "domicile/headless_desk_cursors.cc",
+     "domicile/headless_desk_cursors.h",
++    "domicile/headless_desk_event_source.cc",
++    "domicile/headless_desk_event_source.h",
+     "domicile/headless_desk_input.cc",
+     "domicile/headless_desk_input.h",
+     "headless_screen.cc",
+@@ -109,6 +111,7 @@ source_set("headless_unittests") {
+   sources = [
+     "headless_surface_factory_unittest.cc",
+     "domicile/headless_desk_cursors_unittest.cc",
++    "domicile/headless_desk_event_source_unittest.cc",
+     "domicile/headless_desk_input_unittest.cc",
+     "domicile/headless_desk_unittest.cc",
+     "headless_window_unittest.cc",
+@@ -126,6 +129,7 @@ source_set("headless_unittests") {
+     "//ui/display:test_support",
+     "//ui/events:test_support",
+     "//ui/events/ozone/layout",
++    "//ui/events/platform",
+     "//ui/gfx",
+     "//ui/gfx/geometry",
+     "//ui/gl",
+diff --git a/ui/ozone/platform/headless/ozone_platform_headless.cc b/ui/ozone/platform/headless/ozone_platform_headless.cc
+index a4eb082..1fc7800 100644
+--- a/ui/ozone/platform/headless/ozone_platform_headless.cc
++++ b/ui/ozone/platform/headless/ozone_platform_headless.cc
+@@ -33,6 +33,7 @@
+ #include "ui/ozone/platform/headless/buildflags.h"
+ #include "ui/ozone/platform/headless/domicile/headless_desk.h"
+ #include "ui/ozone/platform/headless/domicile/headless_desk_cursors.h"
++#include "ui/ozone/platform/headless/domicile/headless_desk_event_source.h"
+ #include "ui/ozone/platform/headless/domicile/headless_desk_input.h"
+ #include "ui/ozone/platform/headless/headless_screen.h"
+ #include "ui/ozone/platform/headless/headless_surface_factory.h"
+@@ -227,11 +228,18 @@ class OzonePlatformHeadlessImpl : public OzonePlatformHeadless {
+             kDomicileHeadlessDesk);
+     window_manager_ = std::make_unique<HeadlessWindowManager>();
+     surface_factory_ = std::make_unique<HeadlessSurfaceFactory>(file_path_);
++    const bool desk = base::CommandLine::ForCurrentProcess()->HasSwitch(
++        kDomicileHeadlessDesk);
++    // DOMICILE: a desk's emulated input goes through a source of its own.
++    if (desk) {
++      // Unretained: the platform owns the source.
++      desk_event_source_ = std::make_unique<HeadlessDeskEventSource>(
++          base::BindRepeating(&OzonePlatformHeadlessImpl::DeliverToDesk,
++                              base::Unretained(this)));
++    }
+     // This unbreaks tests that create their own.
+     if (!PlatformEventSource::GetInstance())
+       platform_event_source_ = std::make_unique<HeadlessPlatformEventSource>();
+-    const bool desk = base::CommandLine::ForCurrentProcess()->HasSwitch(
+-        kDomicileHeadlessDesk);
+ #if BUILDFLAG(USE_XKBCOMMON)
+     // DOMICILE: a desk's keys type what the compositor's keymap says.
+     if (desk) {
+@@ -245,10 +253,10 @@ class OzonePlatformHeadlessImpl : public OzonePlatformHeadless {
+     KeyboardLayoutEngineManager::SetKeyboardLayoutEngine(
+         keyboard_layout_engine_.get());
+     if (desk) {
+-      // Unretained: the platform outlives every event it injects.
++      // Unretained: the source outlives every event the platform injects.
+       desk_input_ = std::make_unique<HeadlessDeskInput>(
+-          base::BindRepeating(&OzonePlatformHeadlessImpl::DeliverToDesk,
+-                              base::Unretained(this)),
++          base::BindRepeating(&HeadlessDeskEventSource::Send,
++                              base::Unretained(desk_event_source_.get())),
+           keyboard_layout_engine_.get());
+     }
+ 
+@@ -336,6 +344,7 @@ class OzonePlatformHeadlessImpl : public OzonePlatformHeadless {
+   // DOMICILE: the shell's window, and the desk's emulated pointer and keyboard,
+   // made by `InitializeUI` with the desk switch.
+   gfx::AcceleratedWidget desk_host_ = gfx::kNullAcceleratedWidget;
++  std::unique_ptr<HeadlessDeskEventSource> desk_event_source_;
+   std::unique_ptr<HeadlessDeskInput> desk_input_;
+ };
+ 

@@ -660,6 +660,7 @@ export const configSchema = z.strictObject({
       "https://github.com/cprussin/domicile-builds/releases/download/ublock-origin-resources-1.77.4/resources.json#sha256=17e4aeda8b883a862d33b420025c7358f6e30f91f372a10f75514c67b07489e1",
     sites: {},
   }),
+  commands: z.record(z.string(), z.array(z.string())).prefault({}),
   electron: electronConfigSchema.prefault({ apps: [] }),
   extensions: extensionsConfigSchema.prefault({
     settings: {},
@@ -718,6 +719,13 @@ export const configSchema = z.strictObject({
     disable_save_to_disk: false,
     disable_sound_output: false,
   }),
+  min_release_age: z
+    .number()
+    .int()
+    .min(0)
+    .max(4_294_967_295)
+    .nullish()
+    .transform((value) => value ?? undefined),
   output: outputConfigSchema.prefault({
     displays: [],
     max_scale: 2,

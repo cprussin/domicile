@@ -17,9 +17,8 @@ const client = () => {
   return {
     domicile: fake.domicile,
     get offered() {
-      return fake.calls.flatMap((call) =>
-        call[0] === "session.unlock" ? [call[1]] : [],
-      );
+      return fake.calls.filter(([method]) => method === "session.unlock")
+        .length;
     },
     refusals,
     /** The compositor refuses a passphrase. */
@@ -32,6 +31,12 @@ const client = () => {
     says: (locked: boolean) => {
       act(() => {
         fake.set({ session: { locked } });
+      });
+    },
+    /** How much is typed at the lock, and whether it is being checked. */
+    types: (passphraseLength: number, checkingPassphrase = false) => {
+      act(() => {
+        fake.set({ session: { checkingPassphrase, passphraseLength } });
       });
     },
   };
@@ -78,17 +83,26 @@ describe("useLocked", () => {
   });
 
   describe("a passphrase", () => {
-    it("is handed to the compositor and checked until it answers", () => {
+    it("is offered as typed, which the page never hears", () => {
       const host = client();
       const { result } = renderHook(() => useLocked(host.domicile));
       host.says(true);
 
-      act(() => {
-        result.current.unlock("open sesame");
-      });
+      result.current.unlock();
 
-      expect(host.offered).toStrictEqual(["open sesame"]);
-      expect(result.current.checking).toBe(true);
+      expect(host.offered).toBe(1);
+    });
+
+    it("is as long as what is typed, and checked while Domicile says so", () => {
+      const host = client();
+      const { result } = renderHook(() => useLocked(host.domicile));
+      host.says(true);
+
+      host.types(4);
+      expect(result.current).toMatchObject({ checking: false, typed: 4 });
+
+      host.types(4, true);
+      expect(result.current).toMatchObject({ checking: true, typed: 4 });
     });
 
     it("is refused by the compositor saying the desk is still locked", () => {
@@ -97,9 +111,7 @@ describe("useLocked", () => {
       const host = client();
       const { result } = renderHook(() => useLocked(host.domicile));
       host.says(true);
-      act(() => {
-        result.current.unlock("wrong");
-      });
+      host.types(5, true);
 
       host.says(true);
 
@@ -114,9 +126,7 @@ describe("useLocked", () => {
       const host = client();
       const { result } = renderHook(() => useLocked(host.domicile));
       host.says(true);
-      act(() => {
-        result.current.unlock("open sesame");
-      });
+      host.types(5, true);
 
       host.says(false);
 
@@ -132,13 +142,9 @@ describe("useLocked", () => {
       const host = client();
       const { result } = renderHook(() => useLocked(host.domicile));
       host.says(true);
-      act(() => {
-        result.current.unlock("wrong");
-      });
+      host.types(5, true);
       host.says(true);
-      act(() => {
-        result.current.unlock("open sesame");
-      });
+      host.types(5, true);
 
       host.says(false);
       host.says(true);

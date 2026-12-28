@@ -18,7 +18,7 @@ const wheel = () => {
     clock,
     notch: (deltaY: number) => {
       act(() => {
-        result.current(deltaY);
+        result.current(deltaY, undefined);
       });
     },
     sound,

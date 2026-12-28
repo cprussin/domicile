@@ -29,6 +29,10 @@ struct Chord {
   friend bool operator==(const Chord&, const Chord&) = default;
 };
 
+// Whether `chord` types a character: a letter, digit, symbol or space with no
+// Alt, Ctrl or Super held. A page that claims one hears the user's typing.
+bool TypesText(const Chord& chord);
+
 // Which modifiers the keyboard holds.
 //
 // Resolved booleans rather than XKB masks, because a page cannot read a mask
@@ -40,6 +44,17 @@ struct Modifiers {
   bool meta = false;
 
   friend bool operator==(const Modifiers&, const Modifiers&) = default;
+};
+
+// The modifiers a native window hears with a key: `Modifiers`, and those only a
+// layout reads.
+struct KeyModifiers {
+  Modifiers held;
+  bool alt_gr = false;
+  bool caps_lock = false;
+  bool num_lock = false;
+
+  friend bool operator==(const KeyModifiers&, const KeyModifiers&) = default;
 };
 
 // A shell page, identified by render process id and frame id. Plain ints
@@ -104,41 +119,67 @@ class ShortcutRegistry {
   void ShellChanged();
 
   // Claims `chord` for the desktop on behalf of `channel`. Idempotent, so the
-  // shell can re-run its claims.
-  void Grab(ChannelId channel, const Chord& chord);
+  // shell can re-run its claims. A claim `while_inhibited` holds in a window
+  // with a shortcuts inhibitor too; a second grab sets it anew.
+  void Grab(ChannelId channel,
+            const Chord& chord,
+            bool while_inhibited = false);
 
   // Drops `channel`'s claim on `chord`, and any claim on it a closed page left
   // over: a page letting go is the shell letting go. Another open page's claim
   // stays. Idempotent.
   void Ungrab(ChannelId channel, const Chord& chord);
 
-  // Handles a key press in a `<webview>` of `page`. If `chord` is claimed,
-  // notifies that page's channels and returns true; the caller must then
-  // swallow the key.
-  bool Press(const Chord& chord, const Page& page);
+  // Drops `channel`'s claims on chords that type text, and those a closed page
+  // left over: its shell may no longer hear the user's typing.
+  void UngrabTyping(ChannelId channel);
+
+  // Handles a key press in a `<webview>` of `page`, or in a window of its
+  // desk. If `chord` is claimed, notifies that page's channels and returns
+  // true; the caller must then swallow the key. In a window that holds a
+  // shortcuts inhibitor (`inhibited`), only a claim `while_inhibited` counts.
+  bool Press(const Chord& chord, const Page& page, bool inhibited = false);
+
+  // Whether an auto-repeat of `chord` in a `<webview>` is the desktop's too: a
+  // claimed chord's, or that of a key whose press Press took, even once its
+  // modifiers are let go. The caller must then swallow it; nobody is told.
+  bool TakesRepeat(const Chord& chord);
 
   // Handles a key release in a `<webview>` of `page`: `chord` is the key that
   // came up and the modifiers still held, and `modifier` whether the layout
   // makes that key a modifier. Tells that page's channels when the key is a
-  // claimed chord's or a modifier, either of which can let go of a chord the
-  // page holds; the page pairs it with the press. The key is not swallowed.
+  // modifier, or a claimed chord's while that chord's modifiers are held:
+  // either can let go of a chord the page holds; the page pairs it with the
+  // press. Any other key is what the user types, which the page isn't told.
+  // The key is not swallowed.
   void Release(const Chord& chord, bool modifier, const Page& page);
 
   // Reports the held modifiers. Delivered only on change (and the first
   // time), so holding Alt while typing does not repeat it per key.
   void SetModifiers(const Modifiers& modifiers);
 
- private:
-  // Whether `chord` is claimed.
-  bool IsGrabbed(const Chord& chord) const EXCLUSIVE_LOCKS_REQUIRED(lock_);
+  // Run inside Press, on its caller's sequence and before Press returns, when
+  // a chord is claimed for a page with a channel: the page's focus owner
+  // holds the keys after it until the shell handled the chord. //chrome sets
+  // it once; a test sets one and gives it back with a null sink.
+  using ClaimedSink = base::RepeatingCallback<void(const Page&)>;
+  void SetClaimedSink(ClaimedSink sink);
 
-  // Whether a claimed chord is on `keycode`.
-  bool IsGrabbedKey(uint32_t keycode) const EXCLUSIVE_LOCKS_REQUIRED(lock_);
+ private:
+  // Whether `chord` is claimed, and `while_inhibited` if `inhibited`.
+  bool IsGrabbed(const Chord& chord, bool inhibited) const
+      EXCLUSIVE_LOCKS_REQUIRED(lock_);
+
+  // Whether `released` can let go of a claimed chord by its key: the chord's
+  // modifiers are still held, since one let go first already did.
+  bool LetsGoOfAGrab(const Chord& released) const
+      EXCLUSIVE_LOCKS_REQUIRED(lock_);
 
   // A page's claim on `chord`; `channel` is kLeftOver once its page is gone.
   struct Claim {
     Chord chord;
     ChannelId channel;
+    bool while_inhibited = false;
 
     friend bool operator==(const Claim&, const Claim&) = default;
   };
@@ -158,7 +199,10 @@ class ShortcutRegistry {
   std::vector<Claim> grabbed_ GUARDED_BY(lock_);
   std::vector<Channel> channels_ GUARDED_BY(lock_);
   std::optional<Modifiers> reported_ GUARDED_BY(lock_);
+  // The key of the last press Press took, until it is released.
+  std::optional<uint32_t> taken_ GUARDED_BY(lock_);
   ChannelId next_id_ GUARDED_BY(lock_) = 1;
+  ClaimedSink claimed_ GUARDED_BY(lock_);
 };
 
 }  // namespace domicile

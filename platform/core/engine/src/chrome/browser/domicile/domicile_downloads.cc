@@ -8,6 +8,7 @@
 
 #include "base/memory/self_deleting.h"
 #include "base/scoped_observation.h"
+#include "chrome/browser/domicile/domicile_shell_package.h"
 #include "components/domicile/browser/desk_downloads.h"
 #include "content/public/browser/document_service.h"
 #include "content/public/browser/render_frame_host.h"
@@ -66,8 +67,10 @@ class DownloadsService final : public content::DocumentService<mojom::Downloads>
 
 void BindDownloads(content::RenderFrameHost* frame,
                    mojo::PendingReceiver<mojom::Downloads> receiver) {
-  // Owns itself and dies with the document, like every DocumentService.
-  base::MakeSelfDeleting<DownloadsService>(*frame, std::move(receiver));
+  if (ShellIsTold(*frame, wire::Permission::kDownloads)) {
+    // Owns itself and dies with the document, like every DocumentService.
+    base::MakeSelfDeleting<DownloadsService>(*frame, std::move(receiver));
+  }
 }
 
 }  // namespace domicile

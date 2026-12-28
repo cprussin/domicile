@@ -86,6 +86,7 @@ expect "an empty directory is refused, in words that name what is missing" \
 launch() { # $1 MODULE
   (
     MODULE="$1"
+    SHELL_NAME=simple
     COLOR=19B36B
     CHROMIUM="$WORK/tree"
     OUT="out/Domicile"
@@ -107,6 +108,7 @@ launch() { # $1 MODULE
 echo "shell=$*"
 echo "engine=${DOMICILE_ENGINE:-unset}"
 echo "compositor=${DOMICILE_COMPOSITOR:-unset}"
+echo "page=${DOMICILE_PAGE:-unset}"
 echo "ozone=${OZONE:-unset}"
 echo "engine args=${DOMICILE_ENGINE_ARGS:-unset}"
 echo "config home=${XDG_CONFIG_HOME:-unset}"
@@ -133,9 +135,12 @@ STUB
 launch "$WORK/module/shell.js"
 RUN="$(cat "$WORK/handed")"
 
-expect "domicile is handed the module the guard resolved" \
-  "shell=$WORK/module/shell.js" \
+expect "domicile is told which shell it runs" "shell=simple" \
   "$(printf '%s\n' "$RUN" | grep '^shell=')"
+
+expect "and handed the module the guard resolved, as the user's own" \
+  "page=$WORK/module/shell.js" \
+  "$(printf '%s\n' "$RUN" | grep '^page=')"
 
 expect "the engine is the build under test" \
   "engine=$WORK/tree/out/Domicile" \

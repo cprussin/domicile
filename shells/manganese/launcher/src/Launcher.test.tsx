@@ -608,9 +608,7 @@ describe("Launcher", () => {
     await panel.rows();
     await panel.user.keyboard("{Enter}");
 
-    expect(panel.launched).toStrictEqual([
-      Launch.Ran(["gedit", "--new-window"]),
-    ]);
+    expect(panel.launched).toStrictEqual([Launch.Ran(EDITOR.id)]);
   });
 
   it("offers a bookmark above the files", async () => {

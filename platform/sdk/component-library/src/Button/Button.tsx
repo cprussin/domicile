@@ -224,6 +224,7 @@ const styles = cva({
     cursor: { _disabled: "not-allowed", _loading: "wait", base: "pointer" },
     filter: { _disabled: "saturate(0.6)", base: "none" },
     gap: 0,
+    maxInlineSize: "100%",
     opacity: { _disabled: "disabled", _loading: "pulseMin", base: 1 },
   },
   variants: {

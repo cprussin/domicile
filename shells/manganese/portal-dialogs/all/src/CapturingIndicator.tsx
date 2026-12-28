@@ -4,6 +4,7 @@ import type { Capturing } from "@domicile-desktop/sdk/portal";
 import { CapturingKind } from "@domicile-desktop/sdk/portal";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { useScreenRegion } from "@domicile-desktop/sdk-component-library/DisplayProvider";
+import { STYLED_ROOT } from "@domicile-desktop/sdk-component-library/styled-root";
 import type { App } from "@domicile-desktop/sdk-component-library/useApps";
 import { css } from "../styled-system/css";
 import { flex, hstack } from "../styled-system/patterns";
@@ -31,7 +32,7 @@ export const CapturingIndicator = ({
 }: Props) => {
   const region = useScreenRegion(screen);
   return sessions.length === 0 ? undefined : (
-    <div className={regionStyles} style={region}>
+    <div {...STYLED_ROOT} className={regionStyles} style={region}>
       <ul aria-label="Sharing and remote control" className={listStyles}>
         {sessions.map((session) => (
           <li className={itemStyles} key={session.id}>

@@ -403,6 +403,74 @@ export const deskKeysSchema = z.object({
   shell: z.array(shellKeySchema),
 });
 
+/**
+ * Something a shell may do beyond drawing the desktop, as its package lists
+ * it in `domicile.permissions`. See `docs/SHELL-PERMISSIONS.md`.
+ */
+export const permission2Schema = z.enum([
+  "battery",
+  "brightness",
+  "sound",
+  "bluetooth",
+  "network",
+  "commands",
+  "apps",
+  "casting",
+  "keep-awake",
+  "notify",
+  "web-pages",
+  "menus",
+  "icon-theme",
+  "media",
+  "hardware",
+  "displays",
+  "links",
+  "search-files",
+  "clipboard-history",
+  "notification-center",
+  "app-requests",
+  "agents",
+  "assistant",
+  "screen",
+  "screen-keyboard",
+  "dictation",
+  "fill-logins",
+  "browser",
+  "signed-in-pages",
+  "extensions",
+  "downloads",
+  "plain-keys",
+  "files",
+  "programs",
+  "dbus",
+]);
+
+/** Whether a shell may use `permission`. */
+export const permissionSwitchSchema = z.object({
+  allowed: z.boolean(),
+  permission: permission2Schema,
+  site: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+});
+
+/**
+ * A shell the user runs or ran, and what it may do beyond the everyday, for
+ * Settings.
+ */
+export const knownShellSchema = z.object({
+  bundled: z.boolean(),
+  folders: z.array(z.string()).optional(),
+  name: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  permissions: z.array(permissionSwitchSchema),
+  running: z.boolean(),
+  spec: z.string(),
+});
+
 /** An agent let in now. */
 export const connectedAgentSchema = z.object({
   agent: z.string(),
@@ -446,6 +514,59 @@ export const webStatusSchema = z.object({
     .nullish()
     .transform((value) => value ?? undefined),
   ready: z.boolean(),
+});
+
+/** Who is signed in. */
+export const assistantAccountSchema = z.union([
+  z.object({
+    kind: z.literal("unknown"),
+  }),
+  z.object({
+    kind: z.literal("signed-out"),
+  }),
+  z.object({
+    kind: z.literal("signing-in"),
+  }),
+  z.object({
+    email: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    kind: z.literal("signed-in"),
+  }),
+]);
+
+/** Who runs a model the user has an API key for. */
+export const assistantProviderSchema = z.enum([
+  "openai",
+  "claude",
+  "gemini",
+  "openrouter",
+]);
+
+/** Whose choice the shell a desktop serves is. */
+export const trialStateSchema = z.enum(["configured", "trying", "kept"]);
+
+/**
+ * The shell a desktop serves and what going back would serve, each by a name
+ * for a person to read.
+ */
+export const shellTrialSchema = z.object({
+  back_to: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  shell: z.string(),
+  state: trialStateSchema,
+});
+
+/** A desktop the assistant wrote. */
+export const madeDesktopSchema = z.object({
+  name: z.string(),
+  picture: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
 });
 
 /** The host's answer to one request, beside the request's `id`. */
@@ -571,6 +692,10 @@ export const appReplySchema = z.union([
     }).shape,
   ),
   z.object({
+    shells: z.array(knownShellSchema),
+    type: z.literal("shells"),
+  }),
+  z.object({
     agents: knownAgentsSchema,
     type: z.literal("agents"),
   }),
@@ -583,6 +708,13 @@ export const appReplySchema = z.union([
     type: z.literal("web_agents"),
   }),
   z.object({
+    account: assistantAccountSchema
+      .nullish()
+      .transform((value) => value ?? undefined),
+    keys: z.array(assistantProviderSchema),
+    type: z.literal("assistant"),
+  }),
+  z.object({
     on: z.boolean(),
     type: z.literal("detailed_logging"),
   }),
@@ -593,6 +725,15 @@ export const appReplySchema = z.union([
       .string()
       .nullish()
       .transform((value) => value ?? undefined),
+  }),
+  shellTrialSchema.extend(
+    z.object({
+      type: z.literal("shell_trial"),
+    }).shape,
+  ),
+  z.object({
+    desktops: z.array(madeDesktopSchema),
+    type: z.literal("made_desktops"),
   }),
   z.object({
     type: z.literal("refused"),

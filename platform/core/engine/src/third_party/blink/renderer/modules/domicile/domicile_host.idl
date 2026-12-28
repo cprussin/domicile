@@ -103,8 +103,8 @@
   [CallWith=ScriptState, RaisesException] undefined replyToNotification(
       unsigned long id, DOMString text);
 
-  // Which window has the keyboard: the compositor's seat, and where the keys
-  // this page hears are sent. focusChrome() takes it back to the page.
+  // Which window has the keyboard, and so the keys. focusChrome() takes it
+  // back to the page.
   [CallWith=ScriptState, RaisesException] undefined focusApp(DOMString appId);
   [CallWith=ScriptState, RaisesException] undefined focusChrome();
 
@@ -210,11 +210,15 @@
   [CallWith=ScriptState, RaisesException] undefined setTheme(
       DomicileTheme theme);
 
-  // Offer a passphrase at a locked desk.
+  // Offer what is typed at the locked desk, as Enter does.
   //
-  // While the desk is locked, the compositor passes nothing this page forwards
-  // to the Wayland seat, and this call is the only way to unlock it. The page
-  // still gets its own keys, so a lock screen can take a passphrase.
+  // While the desk is locked, this page hears no key that types: the browser
+  // keeps them, and `passphraseLength` says how many characters it has.
+  // Answered like unlock().
+  [CallWith=ScriptState, RaisesException] undefined unlockTyped();
+
+  // Offer a passphrase of the page's own at a locked desk, from an on-screen
+  // keyboard it draws. One typed on a real keyboard goes by unlockTyped().
   //
   // Answered with `lockedchanged` to every chrome, and only when the desk
   // unlocked. A wrong passphrase produces no event; the compositor logs it,
@@ -240,8 +244,8 @@
   // name: `grabShortcut("Meta+Shift+l")`, in sway's grammar. The
   // engine finds the key the keysym is on, from the keyboard the compositor
   // describes, and finds it again whenever the layout changes. The press comes
-  // back as a `shortcut` event whose `chord` is this string -- pressed in a
-  // `<webview>` or on this page, where it is taken from the page.
+  // back as a `shortcut` event whose `chord` is this string, whichever window
+  // has the keyboard. Pressed on this page, it is taken from the page.
   //
   // Throws a SyntaxError for a chord written wrong, and a NotFoundError for a
   // keysym the keyboard cannot type; before any keyboard is described, that
@@ -268,8 +272,8 @@
   // is a no-op. Throws a SyntaxError for a chord written wrong.
   //
   // While the window with the keyboard holds a shortcuts inhibitor
-  // (`DomicileWindow.inhibitsShortcuts`), a grabbed chord pressed on this
-  // page is its key, not a `shortcut`, unless a grab of it passed
+  // (`DomicileWindow.inhibitsShortcuts`), a grabbed chord is that window's
+  // key, not a `shortcut`, unless a grab of it passed
   // `whileInhibited`, as sway's `bindsym --inhibited` does.
   [CallWith=ScriptState, RaisesException] undefined ungrabShortcut(
       DOMString chord);
@@ -368,7 +372,7 @@
       uninstallExtension(DOMString id);
 
   // No input forwarding: an <app> sends its client what lands on it, and the
-  // page's keys go to the window with the keyboard. See HTMLAppElement.
+  // browser process sends it the keys (DeskFocusOwner).
 
   // A grabbed shortcut fired, as a DomicileShortcutEvent.
   attribute EventHandler onshortcut;
@@ -473,12 +477,20 @@
   // watches it (`watchPointer`). Null off the desk, and while not watching.
   readonly attribute DOMPointReadOnly? watchedPointer;
   attribute EventHandler onwatchedpointerchanged;
+  // How many characters are typed at the locked desk, for the lock screen to
+  // draw. What they are is never told. Kept while they are checked.
+  readonly attribute unsigned long passphraseLength;
+  // Whether the compositor is checking a passphrase. Keys typed meanwhile are
+  // dropped.
+  readonly attribute boolean checkingPassphrase;
+  // `passphraseLength` or `checkingPassphrase` changed. After a refusal it
+  // fires after `lockedchanged`.
+  attribute EventHandler onpassphrasechanged;
   readonly attribute DomicileTheme? theme;
   attribute EventHandler onthemechanged;
   readonly attribute DomicileTheme? windowsTheme;
   attribute EventHandler onwindowsthemechanged;
-  // The compositor seat's modifiers, which count only keys forwarded to a
-  // client. Read a page's own key events instead; see "Reading held
+  // The modifiers held, whichever window has the keyboard. See "Reading held
   // modifiers" in platform/sdk/core/docs/ELEMENTS.md.
   readonly attribute boolean? altKey;
   readonly attribute boolean? ctrlKey;
@@ -619,10 +631,10 @@
 
   // Presses the element `ref`, one of browserWindowHintTargets()', in browser
   // window `id`'s page with the mouse's main button, as the user's own click
-  // does: the page hears trusted events. `newWindow` holds Ctrl, which opens a
-  // link in a new window. Resolves whether it was pressed: false once the
-  // element went, moved out of view or was covered. Rejects with
-  // InvalidStateError for an unknown window.
+  // does: the page hears trusted events. `newWindow` holds Ctrl and Shift,
+  // which opens a link in a new window, in front. Resolves whether it was
+  // pressed: false once the element went, moved out of view or was covered.
+  // Rejects with InvalidStateError for an unknown window.
   [CallWith=ScriptState, RaisesException] Promise<boolean>
       pressBrowserWindowTarget(DOMString id, DOMString ref, boolean newWindow);
 
