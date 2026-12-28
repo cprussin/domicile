@@ -252,6 +252,9 @@ asks the shell instead (the sections above). `RefuseChromeDialogs`
 - Payment Request is off (`payment_request_enabled` in patch `0183`'s
   `OverrideWebPreferences`), since it asks with a Chrome sheet. A site falls
   back to its own checkout form.
+- `EyeDropper` is off, and the dropper in an `<input type="color">`'s popup
+  (patch `0491`): it draws in a Chrome window. A site falls back to its own
+  picker.
 - Picture-in-picture video is the shell's (patch `0213`,
   `domicile_picture_in_picture.cc`). Chrome floats it in a window of its own;
   here each video is listed in `DomicileHost.pictureInPictureVideos`, the

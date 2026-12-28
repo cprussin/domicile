@@ -207,6 +207,7 @@
     "tools/grit",
     "tools/nix",
     "ui/aura/client",
+    "ui/base",
     "ui/base/clipboard",
     "ui/base/cursor",
     "ui/base/resource",
