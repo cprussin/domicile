@@ -3343,6 +3343,7 @@ describe("BrowserWindow", () => {
         "ReloadCtrl+R",
         "Zoom inCtrl++",
         "Zoom outCtrl+−",
+        "Print…Ctrl+Shift+P",
         "Pick elements…Ctrl+Shift+C",
         "InspectCtrl+Shift+I",
       ]);
