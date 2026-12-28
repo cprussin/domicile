@@ -1950,14 +1950,13 @@ std::optional<std::string> ElectronApp::IdOf(ElectronWindow number) {
 
 base::WeakPtr<ElectronSession> ElectronSessionServing(
     const std::vector<base::WeakPtr<ElectronSession>>& sessions,
-    bool (ElectronSession::*listens)() const) {
-  const auto listening = std::ranges::find_if(
-      sessions, listens,
-      [](const base::WeakPtr<ElectronSession>& session) -> const auto& {
-        return *session;
+    base::FunctionRef<bool(const ElectronSession&)> serves) {
+  const auto serving = std::ranges::find_if(
+      sessions, [&](const base::WeakPtr<ElectronSession>& session) {
+        return serves(*session);
       });
-  if (listening != sessions.end()) {
-    return *listening;
+  if (serving != sessions.end()) {
+    return *serving;
   }
   return sessions.empty() ? nullptr : sessions.front();
 }

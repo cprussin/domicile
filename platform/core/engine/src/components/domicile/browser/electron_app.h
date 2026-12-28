@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "base/functional/callback.h"
+#include "base/functional/function_ref.h"
 #include "base/memory/raw_ref.h"
 #include "base/memory/weak_ptr.h"
 #include "base/types/expected.h"
@@ -239,8 +240,6 @@ class ElectronSession {
 
   // Whether the app handles `scheme`'s requests in this session.
   bool Handles(std::string_view scheme) const;
-  // Whether it handles any.
-  bool HandlesProtocols() const { return !schemes_.empty(); }
   // The schemes it handles that the network does not: file: and the app's
   // own, which a document needs a loader for before it asks. file: only for a
   // document that `reads_files`.
@@ -1041,11 +1040,11 @@ class ElectronApp {
 };
 
 // Which of `sessions`, one storage's in each of an app's connections, answers
-// for a load there: the first that `listens`, so a connection that doesn't
+// for a load there: the first that `serves`, so a connection that doesn't
 // never hides one that does, or else the first.
 base::WeakPtr<ElectronSession> ElectronSessionServing(
     const std::vector<base::WeakPtr<ElectronSession>>& sessions,
-    bool (ElectronSession::*listens)() const);
+    base::FunctionRef<bool(const ElectronSession&)> serves);
 
 }  // namespace domicile
 

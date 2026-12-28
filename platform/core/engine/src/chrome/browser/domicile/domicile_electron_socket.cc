@@ -8,6 +8,7 @@
 
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -567,9 +568,11 @@ void StartElectronSocket() {
                                                 kDomicileElectronSocketSwitch)));
 }
 
-base::WeakPtr<ElectronSession> ElectronSessionIn(
-    const WebViewPartition& partition,
-    bool (ElectronSession::*listens)() const) {
+namespace {
+
+// The running apps' sessions whose storage is `partition`.
+std::vector<base::WeakPtr<ElectronSession>> SessionsIn(
+    const WebViewPartition& partition) {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
   std::vector<base::WeakPtr<ElectronSession>> sessions;
   for (const AppOnUIThread* app : AppOnUIThread::Running()) {
@@ -577,7 +580,34 @@ base::WeakPtr<ElectronSession> ElectronSessionIn(
       sessions.push_back(std::move(session));
     }
   }
-  return ElectronSessionServing(sessions, listens);
+  return sessions;
+}
+
+}  // namespace
+
+base::WeakPtr<ElectronSession> ElectronSessionIn(
+    const WebViewPartition& partition,
+    bool (ElectronSession::*listens)() const) {
+  return ElectronSessionServing(
+      SessionsIn(partition),
+      [&](const ElectronSession& session) { return (session.*listens)(); });
+}
+
+base::WeakPtr<ElectronSession> ElectronSessionHandling(
+    const WebViewPartition& partition,
+    const std::string& scheme) {
+  return ElectronSessionServing(
+      SessionsIn(partition),
+      [&](const ElectronSession& session) { return session.Handles(scheme); });
+}
+
+std::set<std::string> ElectronLocalSchemesIn(const WebViewPartition& partition,
+                                             bool reads_files) {
+  std::set<std::string> schemes;
+  for (const base::WeakPtr<ElectronSession>& session : SessionsIn(partition)) {
+    schemes.insert_range(session->LocalSchemes(reads_files));
+  }
+  return schemes;
 }
 
 }  // namespace domicile

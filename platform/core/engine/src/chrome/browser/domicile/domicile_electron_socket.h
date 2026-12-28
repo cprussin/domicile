@@ -4,6 +4,9 @@
 #ifndef CHROME_BROWSER_DOMICILE_DOMICILE_ELECTRON_SOCKET_H_
 #define CHROME_BROWSER_DOMICILE_DOMICILE_ELECTRON_SOCKET_H_
 
+#include <set>
+#include <string>
+
 #include "base/memory/weak_ptr.h"
 
 namespace domicile {
@@ -25,6 +28,16 @@ void StartElectronSocket();
 base::WeakPtr<ElectronSession> ElectronSessionIn(
     const WebViewPartition& partition,
     bool (ElectronSession::*listens)() const);
+
+// The same, by which handles `scheme`.
+base::WeakPtr<ElectronSession> ElectronSessionHandling(
+    const WebViewPartition& partition,
+    const std::string& scheme);
+
+// Every scheme one of those sessions handles that the network does not. See
+// ElectronSession::LocalSchemes.
+std::set<std::string> ElectronLocalSchemesIn(const WebViewPartition& partition,
+                                             bool reads_files);
 
 }  // namespace domicile
 

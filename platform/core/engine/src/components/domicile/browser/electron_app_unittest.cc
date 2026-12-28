@@ -1958,11 +1958,9 @@ TEST_F(ElectronAppTest, ASessionHandlesWhatTheAppHandlesThere) {
   EXPECT_TRUE(own.Handles("file"));
   EXPECT_FALSE(own.Handles("app"));
   EXPECT_FALSE(own.Handles("http"));
-  EXPECT_TRUE(own.HandlesProtocols());
   EXPECT_EQ(own.LocalSchemes(/*reads_files=*/true),
             std::vector<std::string>{"file"});
   EXPECT_FALSE(other.Handles("https"));
-  EXPECT_FALSE(other.HandlesProtocols());
   EXPECT_TRUE(other.LocalSchemes(/*reads_files=*/true).empty());
 }
 
@@ -2197,12 +2195,24 @@ TEST_F(ElectronAppTest, AWorkersLoadMeetsTheSessionThatListens) {
   const base::WeakPtr<ElectronSession> listening =
       app_->SessionIn(*ElectronSessionPartition(
           {.name = "electron-claude", .persist = true}, "persist:cowork"));
-  const auto listens = &ElectronSession::ListensForWebRequests;
+  const auto listens = [](const ElectronSession& session) {
+    return session.ListensForWebRequests();
+  };
 
   EXPECT_EQ(ElectronSessionServing({silent, listening}, listens).get(),
             listening.get());
   EXPECT_EQ(ElectronSessionServing({silent}, listens).get(), silent.get());
   EXPECT_FALSE(ElectronSessionServing({}, listens));
+
+  // Each asks for a scheme by name: every session has a file: handler.
+  app_->Take(R"({"type":"handle_protocol","session":"","scheme":"file"})");
+  app_->Take(R"({"type":"handle_protocol","session":"persist:cowork",)"
+             R"("scheme":"app"})");
+  const auto handles_app = [](const ElectronSession& session) {
+    return session.Handles("app");
+  };
+  EXPECT_EQ(ElectronSessionServing({silent, listening}, handles_app).get(),
+            listening.get());
 }
 
 TEST_F(ElectronAppTest, AWaitingRequestIsAnsweredByTheApp) {

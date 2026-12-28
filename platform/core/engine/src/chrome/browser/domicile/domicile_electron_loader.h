@@ -48,8 +48,8 @@ ElectronNavigationLoaderFactory(const std::string& scheme,
 // in Electron. Only a document of file: origin, or any in a page without
 // webSecurity, gets it.
 //
-// With no such frame, the loads are a worker's, of the session whose storage
-// the renderer process has.
+// With no such frame, the loads are a worker's, of the session of a page in its
+// renderer process, or else of one whose storage that process has.
 void AddElectronSubresourceLoaderFactories(
     int render_process_id,
     int render_frame_id,
@@ -67,8 +67,9 @@ void AddElectronWorkerLoaderFactories(
 // request its session handles goes to the app, and any other to the
 // network as before.
 //
-// A shared or a service worker's loads have no `frame`: its session is the
-// one whose storage renderer process `render_process_id` has.
+// A shared or a service worker's loads have no `frame`: its session is that of
+// a page in renderer process `render_process_id`, or else one whose storage
+// that process has.
 //
 // Binds `header_client`, WillCreateURLLoaderFactory's, when there is one: the
 // network then asks the app's webRequest listeners about its loads' headers.

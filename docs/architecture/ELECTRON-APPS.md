@@ -697,7 +697,8 @@ over it, in a shadow root too, and in no other page.
   A page from a file reads the app's other files and any origin's answers,
   and starts workers from them, as Electron lets it. A worker loads what its
   page does: any worker the app's own schemes, and only a `file:` page's
-  worker files (patch 0427). A window with
+  worker files (patch 0427). It asks the run of the app its page belongs to. A
+  window with
   `webSecurity: false` (`open_window`'s `web_security`) does so from any
   address (patch 0399). One with `javascript: false` (`javascript`) runs none
   of its page's own scripts.
