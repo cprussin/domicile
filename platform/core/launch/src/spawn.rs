@@ -276,6 +276,14 @@ pub fn ask_with(engine: &mut Spawn, own_screen: &Path) {
         .push(format!("--domicile-own-screen-root={}", own_screen.display()).into());
 }
 
+/// Makes an [`engine`] load no Vulkan driver whose manifest's name matches
+/// `skipped`. See [`crate::vulkan_drivers`].
+pub fn skip_the_vulkan_drivers(engine: &mut Spawn, skipped: &str) {
+    engine
+        .env
+        .push((crate::vulkan_drivers::VARIABLE.to_string(), skipped.into()));
+}
+
 /// Makes an [`engine`] on drm composite on the CPU, for a card with no 3D.
 /// See [`crate::software_compositing`].
 pub fn composite_on_the_cpu(engine: &mut Spawn) {
