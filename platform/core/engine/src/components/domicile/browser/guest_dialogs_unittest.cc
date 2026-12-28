@@ -9,6 +9,7 @@
 
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
+#include "base/test/bind.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
 namespace domicile {
@@ -101,6 +102,33 @@ TEST(GuestDialogsTest, OnlyAnUnansweredUnloadQuestionAsksToUnload) {
   GuestDialogs::Closed alert_answer;
   EXPECT_TRUE(dialogs.Open(std::nullopt, Page(alert), Shell(alert_answer)));
   EXPECT_FALSE(dialogs.IsAskingToUnload());
+}
+
+// A window closed while its page asks about a reload closes with the page, and
+// stays if it stays.
+TEST(GuestDialogsTest, WhatWaitsForThePageToLeaveRunsOnlyIfItDoes) {
+  GuestDialogs dialogs;
+  bool left = false;
+  Result staying;
+  GuestDialogs::Closed stay;
+  dialogs.OpenUnload(std::nullopt, Page(staying), Shell(stay));
+  dialogs.WhenItLeaves(base::BindLambdaForTesting([&] { left = true; }));
+  std::move(stay).Run(false, u"");
+  EXPECT_FALSE(left);
+
+  Result leaving;
+  GuestDialogs::Closed leave;
+  dialogs.OpenUnload(std::nullopt, Page(leaving), Shell(leave));
+  std::move(leave).Run(true, u"");
+  EXPECT_FALSE(left);
+
+  dialogs.OpenUnload(std::nullopt, Page(leaving), Shell(leave));
+  dialogs.WhenItLeaves(base::BindLambdaForTesting([&] {
+    EXPECT_EQ(leaving, std::make_pair(true, std::u16string()));
+    left = true;
+  }));
+  std::move(leave).Run(true, u"");
+  EXPECT_TRUE(left);
 }
 
 // The caller withdraws the shell's dialog only when one was open.

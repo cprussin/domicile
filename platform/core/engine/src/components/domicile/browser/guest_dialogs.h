@@ -50,6 +50,10 @@ class GuestDialogs {
   // Whether an OpenUnload question waits for its answer.
   bool IsAskingToUnload() const;
 
+  // Runs `leaves` if the open OpenUnload question, of which there must be one,
+  // is answered with leaving, once the page has the answer.
+  void WhenItLeaves(base::OnceClosure leaves);
+
   // The dialog the shell shows, or nothing when it shows none.
   const std::optional<Shown>& shown() const { return shown_; }
 
@@ -70,6 +74,8 @@ class GuestDialogs {
   std::optional<Shown> shown_;
   // Whether `open_` is OpenUnload's.
   bool unload_ = false;
+  // See WhenItLeaves. Null for none.
+  base::OnceClosure leaves_;
   // Numbers each dialog, so an answer to an earlier one is ignored.
   int open_id_ = 0;
 

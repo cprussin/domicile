@@ -5,6 +5,7 @@
 
 #include <utility>
 
+#include "base/check.h"
 #include "base/functional/bind.h"
 
 namespace domicile {
@@ -45,12 +46,22 @@ bool GuestDialogs::IsAskingToUnload() const {
   return open_ && unload_;
 }
 
+void GuestDialogs::WhenItLeaves(base::OnceClosure leaves) {
+  CHECK(IsAskingToUnload());
+  leaves_ = std::move(leaves);
+}
+
 bool GuestDialogs::Answer(bool accepted, const std::u16string& user_input) {
   if (!open_) {
     return false;
   }
   shown_.reset();
+  base::OnceClosure leaves = std::move(leaves_);
+  // May destroy this.
   std::move(open_).Run(accepted, user_input);
+  if (accepted && leaves) {
+    std::move(leaves).Run();
+  }
   return true;
 }
 

@@ -5366,6 +5366,11 @@ void WebViewGuest::AskToClose() {
     // The beforeunload guard greps for this.
     LOG(INFO) << "domicile: a <webview>'s page is still asking to stay; its "
                  "window waits for the answer.";
+    // Another's question, such as a reload's, whose answer closes nothing.
+    if (!asked_to_close_) {
+      dialogs_.WhenItLeaves(
+          base::BindOnce(&WebViewGuest::Close, weak_factory_.GetWeakPtr()));
+    }
     return;
   }
   if (guest_contents_->NeedToFireBeforeUnload()) {
