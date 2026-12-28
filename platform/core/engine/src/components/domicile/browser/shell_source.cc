@@ -100,6 +100,8 @@ GURL ShellSource::Served(const GURL& address) const {
   const std::string host = Host();
   GURL::Replacements served;
   served.SetHostStr(host);
+  // The same address with a `#` is a jump within the page, which loads nothing.
+  served.ClearRef();
   return address.ReplaceComponents(served);
 }
 

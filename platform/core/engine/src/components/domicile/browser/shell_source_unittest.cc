@@ -104,6 +104,8 @@ TEST(ShellSourceTest, ServesEachLimitedShellAtItsOwnAddress) {
   const GURL shell("domicile://shell/?kind=a");
   ShellSource source(WithShell("/opt/domicile/shell", "shell.js"));
   EXPECT_EQ(source.Served(shell), shell);
+  // With its `#`, the navigation to a rebuilt shell would load nothing.
+  EXPECT_EQ(source.Served(GURL("domicile://shell/?kind=a#settings")), shell);
 
   source.Set(base::FilePath("/home/someone/desktop/dist"), "desktop.js",
              ShellFiles::kDirectory, {},

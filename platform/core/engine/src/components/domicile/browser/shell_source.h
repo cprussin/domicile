@@ -73,7 +73,8 @@ class ShellSource {
   // The host the shell is served from. See ShellHostFor.
   std::string Host() const;
 
-  // `address`, one of a shell's, on the host the shell is served from.
+  // `address`, one of a shell's, on the host the shell is served from, with no
+  // `#`: a page may have added one.
   GURL Served(const GURL& address) const;
 
   // Replaces the shell. Set all five together: a module only makes sense
