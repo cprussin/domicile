@@ -29,6 +29,7 @@
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "chrome/browser/domicile/domicile_browser_windows.h"
+#include "chrome/browser/domicile/domicile_window_controller.h"
 #include "components/domicile/browser/electron_downloads.h"
 #include "components/domicile/browser/electron_protocol.h"
 #include "components/domicile/browser/frame_edits.h"
@@ -982,6 +983,10 @@ void ElectronPage::DidStopLoading() {
 void ElectronPage::OnWebContentsFocused(
     content::RenderWidgetHost* render_widget_host) {
   focused_ = true;
+  // An agent's focus is beside the user's, as for a desk's tab.
+  if (web_contents()->ContainsOrIsFocusedWebContents()) {
+    DomicileWindowController::FocusLeft();
+  }
   NoteFocusedFrame();
   ReportState();
 }

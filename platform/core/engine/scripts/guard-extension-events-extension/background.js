@@ -3,6 +3,8 @@
 //
 //   GUARD page tab=<id> window=<id>    the first page loaded, in its tab
 //   GUARD child tab=<id>               the page it opened loaded, in its tab
+//   GUARD linked tab=<id>              the page its link opened loaded
+//   GUARD popup window=<id>            the popup window it made took the focus
 //   GUARD options                      it asks for its options page
 //   GUARD done                         every step ran; the extension reloads
 //   GUARD heard <event> …              an event, whenever it came
@@ -79,15 +81,22 @@
       heard(`opened tab=${tabId} by=${sourceTabId}`);
     },
   );
+  webNavigation.onBeforeNavigate.addListener(({ frameId, tabId, url }) => {
+    if (frameId === 0 && url.endsWith("/child")) {
+      heard(`before tab=${tabId}`);
+    }
+  });
 
   /** Runs `func` in the tab's page, as the page's own script. */
   const inPage = (tab, func) =>
     scripting.executeScript({ func, target: { tabId: tab }, world: "MAIN" });
 
   let childLoaded;
-  const child = new Promise((resolve) => {
-    childLoaded = resolve;
-  });
+  /** Resolves with the tab of the next page to load. */
+  const nextChild = () =>
+    new Promise((resolve) => {
+      childLoaded = resolve;
+    });
 
   const run = async (page) => {
     await hearing(`icon tab=${page} path=/icon.png`);
@@ -110,6 +119,7 @@
     await hearing(`grouped tab=${page}`);
 
     // As a click does: popup blocking stops a page that opens one with none.
+    const child = nextChild();
     await debug.attach({ tabId: page }, "1.3");
     await debug.sendCommand({ tabId: page }, "Runtime.evaluate", {
       expression: 'open("/child")',
@@ -120,8 +130,37 @@
     say(`child tab=${opened}`);
     await hearing(`opened tab=${opened} by=${page}`);
     await hearing(`activated tab=${opened}`);
+    said.delete(`activated tab=${page}`);
     await tabs.remove(opened);
     await hearing(`removed tab=${opened}`);
+    await hearing(`activated tab=${page}`);
+
+    // A Ctrl click on the page's link.
+    const link = nextChild();
+    await debug.attach({ tabId: page }, "1.3");
+    await debug.sendCommand({ tabId: page }, "Runtime.evaluate", {
+      expression:
+        'document.links[0].dispatchEvent(new MouseEvent("click", { ctrlKey: true }))',
+      userGesture: true,
+    });
+    await debug.detach({ tabId: page });
+    const linked = await link;
+    say(`linked tab=${linked}`);
+    await hearing(`opened tab=${linked} by=${page}`);
+    await hearing(`before tab=${linked}`);
+    await tabs.remove(linked);
+    await hearing(`removed tab=${linked}`);
+
+    const { url } = await tabs.get(page);
+    const popup = await windows.create({
+      type: "popup",
+      url: new URL("/child", url).href,
+    });
+    await hearing(`focus window=${popup.id}`);
+    said.delete("focus window=-1");
+    say(`popup window=${popup.id}`);
+    await windows.remove(popup.id);
+    await hearing("focus window=-1");
 
     say("options");
     await runtime.openOptionsPage();

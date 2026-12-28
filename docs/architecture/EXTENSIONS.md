@@ -238,7 +238,10 @@ one more window:
 - The tray's active tab is a private page only for an extension allowed in
   private windows.
 - `windows.onFocusChanged` names the window whose tab took focus. An extension
-  that can't see a private window hears `WINDOW_ID_NONE` for it.
+  that can't see a private window hears `WINDOW_ID_NONE` for it, and every one
+  does when the focus goes to an `<app>`, an Electron app or another browser
+  profile's page, or when the window it named closes. The shell taking the focus
+  tells them nothing: its launcher and menus do on every use.
 
 An extension that is switched off, removed or reloaded takes its pages with it,
 as in Chrome: the desk closes its options pages, popup windows and side panels,

@@ -446,6 +446,37 @@ DomicileWindowController* DomicileWindowController::Find(
 }
 
 // static
+void DomicileWindowController::FocusLeft() {
+  for (DomicileWindowController* desk : ProfilesDesks()) {
+    desk->BroadcastNoFocus();
+  }
+}
+
+// static
+void DomicileWindowController::FocusCameBack() {
+  for (DomicileWindowController* window : Live()) {
+    for (int i = 0; i < window->GetTabCount(); ++i) {
+      if (window->GetWebContentsAt(i)->ContainsOrIsFocusedWebContents()) {
+        For(window->profile()->GetOriginalProfile()).BroadcastFocus(*window);
+        return;
+      }
+    }
+  }
+}
+
+// static
+std::vector<DomicileWindowController*>
+DomicileWindowController::ProfilesDesks() {
+  std::vector<DomicileWindowController*> desks;
+  for (DomicileWindowController* window : Live()) {
+    if (window->IsDesk() && !window->profile()->IsOffTheRecord()) {
+      desks.push_back(window);
+    }
+  }
+  return desks;
+}
+
+// static
 std::vector<DomicileWindowController*> DomicileWindowController::All() {
   return Live();
 }
@@ -581,6 +612,10 @@ void DomicileWindowController::CloseWindow(int window_id) {
   if (last_focused_ == window_id) {
     last_focused_ = GetWindowId();
   }
+  DomicileWindowController* told = Find(profile()->GetOriginalProfile());
+  if (told != nullptr && told->told_focused_ == window_id) {
+    told->BroadcastNoFocus();
+  }
   if (last_focused_normal_ == window_id) {
     last_focused_normal_ = GetWindowId();
     NotifyActiveTabChanged();
@@ -623,9 +658,11 @@ void DomicileWindowController::MoveTab(int tab_id,
     std::unique_ptr<Tab> tab = from->Detach(tab_id);
     to.Attach(tab_id, std::move(tab), index, focused);
   }
-  // The focus came along, so no page takes it again.
-  if (last && focused_at_ != 0 && focused_at_ == FocusCount()) {
-    For(profile()->GetOriginalProfile()).BroadcastFocus(to);
+  // The focus came along, so no page takes it again. It may have left the
+  // window since for an <app>, and the tab moves without it.
+  DomicileWindowController& told = For(profile()->GetOriginalProfile());
+  if (last && told.told_focused_ == from_id) {
+    told.BroadcastFocus(to);
   }
   NotifyActiveTabChanged();
   if (!from->IsDesk() && from->GetTabCount() == 0) {
@@ -759,7 +796,14 @@ void DomicileWindowController::TookFocus(DomicileWindowController& window) {
   }
   VLOG(1) << "domicile: extension window " << GetWindowId()
           << " took focus, last focused " << last_focused_;
-  For(profile()->GetOriginalProfile()).BroadcastFocus(window);
+  // Another profile's extensions see none of this one's windows.
+  DomicileWindowController& told = For(profile()->GetOriginalProfile());
+  for (DomicileWindowController* other : ProfilesDesks()) {
+    if (other != &told) {
+      other->BroadcastNoFocus();
+    }
+  }
+  told.BroadcastFocus(window);
   // From another desk: a profile's desk and its private profile's take turns
   // as the active tab's, as this desk's normal windows do.
   if (!was_last || current != &CurrentWindow()) {
@@ -773,15 +817,32 @@ void DomicileWindowController::BroadcastFocus(
   if (told_focused_ == window.GetWindowId()) {
     return;
   }
-  told_focused_ = window.GetWindowId();
+  TellFocused(window.GetWindowId(), window.GetWindowTypeText(),
+              window.profile()->IsOffTheRecord());
+}
+
+void DomicileWindowController::BroadcastNoFocus() {
+  CHECK(IsDesk());
+  if (told_focused_ == extension_misc::kUnknownWindowId) {
+    return;
+  }
+  TellFocused(extension_misc::kUnknownWindowId,
+              extensions::api::tabs::ToString(
+                  extensions::api::tabs::WindowType::kNormal),
+              /*in_private=*/false);
+}
+
+void DomicileWindowController::TellFocused(int window_id,
+                                           const std::string& window_type,
+                                           bool in_private) {
+  told_focused_ = window_id;
   // No profile to keep it to, as in WindowsEventRouter: a private window's
   // focus is news to an extension that can't see it too.
   auto event = std::make_unique<extensions::Event>(
       extensions::events::WINDOWS_ON_FOCUS_CHANGED,
       extensions::api::windows::OnFocusChanged::kEventName, nullptr);
   event->will_dispatch_callback = base::BindRepeating(
-      &WillDispatchFocusChanged, window.GetWindowId(),
-      window.GetWindowTypeText(), window.profile()->IsOffTheRecord());
+      &WillDispatchFocusChanged, window_id, window_type, in_private);
   Broadcast(profile(), std::move(event));
 }
 

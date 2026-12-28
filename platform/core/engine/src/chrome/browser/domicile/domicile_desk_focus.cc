@@ -20,6 +20,7 @@
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "chrome/browser/domicile/domicile_browser_windows.h"
+#include "chrome/browser/domicile/domicile_window_controller.h"
 #include "components/domicile/browser/control_channel.h"
 #include "components/domicile/browser/desk_focus.h"
 #include "components/domicile/browser/desk_focus_owner.h"
@@ -359,6 +360,11 @@ class ShellPageFocus : public content::DomicileFocusOwner,
 
   void TellWindowHasKeys(bool has) override {
     ui::DeskInputMethod::Get().SetWindowHasKeys(has);
+    if (has) {
+      DomicileWindowController::FocusLeft();
+    } else {
+      DomicileWindowController::FocusCameBack();
+    }
   }
 
   void SendKey(const std::string& window,

@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/auto_reset.h"
 #include "base/check.h"
 #include "base/check_op.h"
 #include "base/containers/span.h"
@@ -164,6 +165,10 @@ constexpr char kNoLoginForm[] =
 
 // The desk's browser windows. See SetBrowserWindowHost.
 BrowserWindowHost* g_browser_window_host = nullptr;
+
+// The browser profile of the page whose link OpenURLFromTab is opening, or
+// null. See IsOpeningFromLink.
+content::BrowserContext* g_opening_from_link = nullptr;
 
 BrowserWindowHost& Host() {
   // //chrome sets it in StartDesk, before any profile can bind anything. A
@@ -5294,6 +5299,8 @@ content::WebContents* WebViewGuest::OpenURLFromTab(
       // Returned so extensions hear which page opened it
       // (webNavigation.onCreatedNavigationTarget), unless its site is another
       // browser profile's, whose extensions know nothing of this page.
+      const base::AutoReset<content::BrowserContext*> opening(
+          &g_opening_from_link, guest_contents_->GetBrowserContext());
       WebViewGuest* opened = ReportNewWindow(
           params.url, {.referrer = params.referrer,
                        .initiator_origin = params.url.SchemeIsHTTPOrHTTPS()
@@ -5559,6 +5566,11 @@ void WebViewGuest::EndPage() {
   owned_guest_contents_.reset();
   favicon_reads_.InvalidateWeakPtrs();
   weak_factory_.InvalidateWeakPtrs();
+}
+
+// static
+bool WebViewGuest::IsOpeningFromLink(content::WebContents& contents) {
+  return contents.GetBrowserContext() == g_opening_from_link;
 }
 
 // static

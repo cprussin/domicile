@@ -96,6 +96,10 @@ class DeskHooks final : public extensions::domicile_desk::Desk {
     }
   }
 
+  bool IsOpening(content::WebContents& contents) override {
+    return WebViewGuest::IsOpeningFromLink(contents);
+  }
+
   void ForEachTab(const base::RepeatingCallback<void(content::WebContents*)>&
                       callback) override {
     for (DomicileWindowController* window : DomicileWindowController::All()) {

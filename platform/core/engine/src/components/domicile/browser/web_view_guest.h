@@ -1050,6 +1050,10 @@ class WebViewGuest : public mojom::WebViewGuest,
   static WebViewGuest* RequestWindow(content::BrowserContext& context,
                                      const GURL& url);
 
+  // Whether OpenURLFromTab is making `contents` now. Content tells extensions
+  // which page opened it once that returns, after its first load started.
+  static bool IsOpeningFromLink(content::WebContents& contents);
+
   // Destroys the page of a shell's or an app's own <webview>, as its profile
   // is about to go, and tells the element. The page must not outlive the
   // profile, and its element would keep it. Destroys this if attached. A

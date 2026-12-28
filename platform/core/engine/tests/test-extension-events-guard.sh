@@ -71,18 +71,19 @@ blames() { # $1 what, $2 MEASURED, $3 what the sentence must contain
 # <removed> <options> <closed>", each 0 or 1, as the guard's header names them.
 echo "the verdict"
 expect "every event heard once is the pass" "pass" \
-  "$(verdict "1 1 1 1 1 1 1 1 1 1")"
-blames "a fixture never installed" "0 0 0 0 0 0 0 0 0 0" "installer"
-blames "a page never heard to open" "1 0 0 0 0 0 0 0 0 0" "open_url"
-blames "an icon never heard" "1 1 0 1 1 1 1 1 1 1" "icon"
-blames "a sound never heard" "1 1 1 0 1 1 1 1 1 1" "tone"
-blames "a change never heard" "1 1 1 1 0 1 1 1 1 1" "zoom"
-blames "an opener never heard" "1 1 1 1 1 0 1 1 1 1" "onCreatedNavigationTarget"
-blames "an active tab never heard" "1 1 1 1 1 1 0 1 1 1" "active tab"
-blames "a closing never heard" "1 1 1 1 1 1 1 0 1 1" "closing"
-blames "an options page not on the desk" "1 1 1 1 1 1 1 1 0 0" \
+  "$(verdict "1 1 1 1 1 1 1 1 1 1 1")"
+blames "a fixture never installed" "0 0 0 0 0 0 0 0 0 0 0" "installer"
+blames "a page never heard to open" "1 0 0 0 0 0 0 0 0 0 0" "open_url"
+blames "an icon never heard" "1 1 0 1 1 1 1 1 1 1 1" "icon"
+blames "a sound never heard" "1 1 1 0 1 1 1 1 1 1 1" "tone"
+blames "a change never heard" "1 1 1 1 0 1 1 1 1 1 1" "zoom"
+blames "an opener never heard" "1 1 1 1 1 0 1 1 1 1 1" "onCreatedNavigationTarget"
+blames "an active tab never heard" "1 1 1 1 1 1 0 1 1 1 1" "active tab"
+blames "a closing never heard" "1 1 1 1 1 1 1 0 1 1 1" "closing"
+blames "a focus never heard to leave" "1 1 1 1 1 1 1 1 0 1 1" "CloseWindow"
+blames "an options page not on the desk" "1 1 1 1 1 1 1 1 1 0 0" \
   "DeskRuntimeOpenOptionsPageFunction"
-blames "an options page left open" "1 1 1 1 1 1 1 1 1 0" "OnExtensionUnloaded"
+blames "an options page left open" "1 1 1 1 1 1 1 1 1 1 0" "OnExtensionUnloaded"
 expect "an empty measurement is a failure" "fail" "$(verdict "")"
 
 echo
@@ -100,7 +101,7 @@ has "opens its options page as a tab" '"open_in_tab": true' \
 has "plays the page's own tone" "guardPlay" "$WORKER"
 has "and the page has it" "guardPlay" "$SERVER"
 for event in created removed activated focus icon audible muted zoom grouped \
-  opened; do
+  opened before; do
   has "hears $event" "heard(\`$event " "$WORKER"
   has "and the guard reads it" "\"$event " "$GUARD"
 done
