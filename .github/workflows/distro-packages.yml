@@ -74,7 +74,7 @@ jobs:
     # it changes versions and changelogs, and stable.yml runs this after it merges.
     if: github.head_ref != 'changeset-release/main'
     runs-on: ubuntu-latest
-    container: debian:bookworm@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75 # bookworm
+    container: debian:bookworm@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6 # bookworm
     timeout-minutes: 45
     steps:
       - name: Install the build tools and the headers the compositor builds against
@@ -188,7 +188,7 @@ jobs:
         with:
           artifact-ids: ${{ needs.packages.outputs.packages }}
           path: distro-out/
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: builds
         with:
           client-id: ${{ vars.CI_APP_CLIENT_ID }}
