@@ -118,7 +118,9 @@ own type stripping runs the host's sources as they are.
   start deletes the mirrors no app has started from in 30 days, unless a host
   that still runs marks one in use (`<key>.host-<pid>`). An install with no
   archive runs where it is, with no mirror.
-- Runs `package.json`'s `main` from the mirror.
+- Runs `package.json`'s `main` from the mirror. An argument that names the
+  install's `app.asar` names the mirror's, which is a directory to Node's `fs`
+  as an archive is to Electron's.
 - Node's module hooks (`registerHooks`, in
   [`host-hand-offs.ts`](../../platform/app-runtimes/electron/src/host-hand-offs.ts))
   answer `require` and `import` of `electron` with the stand-in, which

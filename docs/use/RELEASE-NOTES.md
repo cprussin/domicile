@@ -65,7 +65,7 @@ Press Meta+I and say what you want done, or hold it and talk. The assistant does
 - Pages an app opens with form data, extra headers or a referrer load as it asked, and a question it takes back closes.
 - Electron apps that hand what their windows send them to a background worker work, instead of failing on it.
 - Electron apps that are a single script, such as Antares and Aonsoku from nixpkgs, open.
-- KopiaUI opens: an Electron app whose first address or script isn't there goes on, as on other desktops. Camunda Modeler opens too.
+- KopiaUI opens: an Electron app whose first address or script isn't there goes on, as on other desktops. Camunda Modeler opens too, with all its menus.
 - Standard Notes, Logseq, Netron, Delta Chat and YouTube Music Desktop open: an Electron app may add to JavaScript's built-in objects, or ask for a page feature that isn't there.
 - T3 Code from nixpkgs finds its server and opens. Other apps that nixpkgs runs on a shared Electron behave as they do on other desktops.
 - Goose from nixpkgs finds its server and opens: an Electron app may check the certificates of the servers it connects to itself, as on other desktops.

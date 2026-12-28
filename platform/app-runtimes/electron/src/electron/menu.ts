@@ -134,7 +134,8 @@ export type MenuItemOptions<Window> = {
   toolTip?: string;
   /** Electron takes anything here, `false` for none. */
   accelerator?: unknown;
-  icon?: NativeImage | string;
+  /** Camunda Modeler gives null for none. */
+  icon?: NativeImage | string | null;
   enabled?: boolean;
   visible?: boolean;
   checked?: boolean;
@@ -181,7 +182,7 @@ export type MenuItem<Window> = {
   readonly submenu: Menu<Window> | undefined;
   /** As the app gave it. */
   readonly accelerator: unknown;
-  readonly icon: NativeImage | undefined;
+  readonly icon: NativeImage | null;
   /** The ids of the items a template puts it before or after. */
   readonly before?: readonly string[];
   readonly after?: readonly string[];
@@ -361,8 +362,10 @@ export const createMenu = <Window>(dependencies: MenuDependencies<Window>) => {
     }
   };
 
-  const iconOf = (icon: NativeImage | string | undefined) =>
-    typeof icon === "string" ? nativeImage.createFromPath(icon) : icon;
+  const iconOf = (icon: NativeImage | string | null | undefined) =>
+    typeof icon === "string"
+      ? nativeImage.createFromPath(icon)
+      : (icon ?? null);
 
   /** A submenu given as a menu or a template, built if a template. */
   const submenuOf = (
@@ -382,7 +385,7 @@ export const createMenu = <Window>(dependencies: MenuDependencies<Window>) => {
     readonly type: MenuItemType;
     readonly submenu: Menu<Window> | undefined;
     readonly accelerator: unknown;
-    readonly icon: NativeImage | undefined;
+    readonly icon: NativeImage | null;
     readonly menus = new Set<Menu<Window>>();
     registerAccelerator: boolean;
     readonly #role: Role | undefined;
@@ -639,7 +642,7 @@ export const createMenu = <Window>(dependencies: MenuDependencies<Window>) => {
         ? { accelerator: withShiftNamed(item.accelerator) }
         : {}),
       ...(item.registerAccelerator ? {} : { register_accelerator: false }),
-      ...(item.icon === undefined || item.icon.isEmpty()
+      ...(item.icon === null || item.icon.isEmpty()
         ? {}
         : { icon: item.icon.toDataURL() }),
       ...(item.submenu === undefined ? {} : { submenu: model(item.submenu) }),

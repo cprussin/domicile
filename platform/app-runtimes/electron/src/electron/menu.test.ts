@@ -231,6 +231,15 @@ describe("Menu.buildFromTemplate", () => {
     ]);
   });
 
+  it("has no icon when given null, as Electron does", () => {
+    const { Menu, model } = setUp();
+    const menu = Menu.buildFromTemplate([{ icon: null, label: "Pic" }]);
+    const [entry] = model(menu);
+
+    expect(menu.items[0]?.icon).toBeNull();
+    expect(entry).not.toHaveProperty("icon");
+  });
+
   it("carries an icon as a PNG data: URL", () => {
     const { Menu, model } = setUp();
     const icon = nativeImage.createFromDataURL(

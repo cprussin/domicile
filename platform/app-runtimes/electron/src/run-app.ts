@@ -649,7 +649,18 @@ export const prepareApp = async (
         });
         // In place: the app freezes Node's own array, as WebCord does, and
         // can't freeze one the sandbox made.
-        process.argv.splice(0, process.argv.length, process.execPath, ...args);
+        process.argv.splice(
+          0,
+          process.argv.length,
+          process.execPath,
+          ...args.map((arg) =>
+            // A wrapper names the archive, as Camunda Modeler's does. It is a
+            // directory to Electron's fs and a file to Node's.
+            arg === join(resources, "app.asar")
+              ? join(mirror, "app.asar")
+              : arg,
+          ),
+        );
         // Electron's Chromium has made it before the app's main runs, and
         // apps write there at once: Slack's first local settings did not save.
         await mkdir(app.getPath("userData"), { recursive: true });

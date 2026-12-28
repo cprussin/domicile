@@ -379,6 +379,39 @@ describe("electron-host", () => {
     expect(seen.appPath).toBe(join(seen.resourcesPath, "app.asar"));
   });
 
+  it("names a folder to an app whose wrapper names its archive", async () => {
+    const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
+    const resources = join(home, "install/resources");
+    await writeAsar(join(resources, "app.asar"), {
+      "main.js": {
+        content: `const { app } = require("electron");
+const { statSync } = require("node:fs");
+const [, named, ...rest] = process.argv;
+console.log(JSON.stringify({ isApp: named === app.getAppPath(), isDirectory: statSync(named).isDirectory(), rest }));
+app.quit();`,
+      },
+      "package.json": {
+        content: `{"main":"main.js","name":"modeler","version":"5.54.0"}`,
+      },
+    });
+
+    engine = await startFakeEngine();
+    desktopBus = await startFakeDesktopBus({ colorScheme: 1, contrast: 0 });
+    const { code, stdout } = await run(
+      resources,
+      home,
+      [join(resources, "app.asar"), "a.bpmn"],
+      engine,
+    );
+
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout)).toEqual({
+      isApp: true,
+      isDirectory: true,
+      rest: ["a.bpmn"],
+    });
+  });
+
   it("runs an app given as its own directory, where it is, with arguments it can freeze", async () => {
     const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
     const app = join(home, "lib/webcord");
