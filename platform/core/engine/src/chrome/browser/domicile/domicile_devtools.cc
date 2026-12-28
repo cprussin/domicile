@@ -20,6 +20,7 @@
 #include "chrome/browser/devtools/devtools_ui_bindings.h"
 #include "chrome/browser/domicile/domicile_browser_windows.h"
 #include "components/domicile/browser/web_view_guest.h"
+#include "components/sessions/content/session_tab_helper.h"
 #include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/render_frame_host.h"
@@ -117,7 +118,18 @@ class WebViewDevToolsDelegate : public DevToolsUIBindings::Delegate {
   void SetWhitelistedShortcuts(const std::string& message) override {}
   void SetEyeDropperActive(bool active) override {}
   void OpenNodeFrontend() override {}
-  void OnLoadCompleted() override {}
+  // As Chrome's DevToolsWindow: chrome.devtools.inspectedWindow.tabId for the
+  // extensions with panels. The shell's page and an Electron app's are no tab.
+  void OnLoadCompleted() override {
+    if (!inspected_) {
+      return;
+    }
+    if (sessions::SessionTabHelper* tab =
+            sessions::SessionTabHelper::FromWebContents(inspected_.get())) {
+      bindings_->CallClientMethod("DevToolsAPI", "setInspectedTabId",
+                                  base::Value(tab->session_id().id()));
+    }
+  }
   // The engine draws no native menus, so DevTools draws its own HTML menu, as
   // Chrome on Android does. Sent here because the front end sends
   // readyForTest on every load after ContextMenu.initialize(), which drops an
