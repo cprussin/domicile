@@ -3,6 +3,7 @@ import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 import {
   lockScreenReadouts,
+  onlyRecorded,
   recordingHost,
   unlockedCalls,
 } from "@domicile-desktop/test-support/lock-screen-readouts";
@@ -37,6 +38,8 @@ const LOCKED: SystemError = {
   message: "the desktop is locked",
 };
 
+const checkRecorded = onlyRecorded("miracast");
+
 /**
  * The service on the session bus, whose signals the test sends. The desktop
  * refuses to reach it while `host` is locked.
@@ -62,6 +65,7 @@ class FakeService {
 
   readonly dbus = {
     call: (call: DbusCall): Promise<Result<DbusBody, SystemError>> => {
+      checkRecorded(call);
       this.calls.push(call);
       if (this.session.locked === true) {
         return Promise.resolve(Err(LOCKED));
@@ -89,10 +93,12 @@ class FakeService {
     },
     match: (
       match: DbusMatch,
-    ): Promise<Result<Listening<Listened<DbusSignal>>, SystemError>> =>
-      Promise.resolve(
+    ): Promise<Result<Listening<Listened<DbusSignal>>, SystemError>> => {
+      checkRecorded(match);
+      return Promise.resolve(
         this.session.locked === true ? Err(LOCKED) : Ok(this.#listen(match)),
-      ),
+      );
+    },
   };
 
   #listen(match: DbusMatch): Listening<Listened<DbusSignal>> {
@@ -467,6 +473,7 @@ describe("the Miracast backend", () => {
     const path = "/com/domicile_desktop/Miracast";
     const { host, sent, signal } = recordingHost({
       [`${path} Cast`]: ["cast-1"],
+      [`${path} Casts`]: [[]],
       [`${path} Sinks`]: [[["p2p:/peer/1", "Living room"]]],
       [`${path} Stop`]: [],
     });
@@ -493,6 +500,7 @@ describe("the Miracast backend", () => {
         end();
       },
     });
+    cast.resume?.(() => undefined);
 
     // Whether the service came or went is heard right after its TVs' changes,
     // and after the cast's.

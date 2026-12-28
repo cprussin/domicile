@@ -774,6 +774,16 @@ const PARTS: &[Listed] = &[
                 signature: "s",
                 body: &[Word::Name],
             },
+            // Those running, for a page that started none of them.
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Is(MIRACAST),
+                path: Word::Is(MIRACAST_PATH),
+                interface: MIRACAST_CALLS,
+                member: "Casts",
+                signature: "",
+                body: &[],
+            },
             ExactCall::Match {
                 bus: Bus::Session,
                 sender: None,
