@@ -1350,6 +1350,12 @@ TEST(ElectronProtocolTest, AJavaScriptResultIsTheWindowsOneLine) {
   EXPECT_EQ(ElectronJavaScriptResult(2, 5, base::Value(2)),
             "{\"call\":5,\"result\":2,\"type\":\"javascript_result\","
             "\"window\":2}\n");
+  // null is a value, and undefined none.
+  EXPECT_EQ(ElectronJavaScriptResult(2, 5, base::Value()),
+            "{\"call\":5,\"result\":null,\"type\":\"javascript_result\","
+            "\"window\":2}\n");
+  EXPECT_EQ(ElectronJavaScriptResult(2, 5, std::nullopt),
+            "{\"call\":5,\"type\":\"javascript_result\",\"window\":2}\n");
   EXPECT_EQ(ElectronJavaScriptResult(2, 6, base::unexpected("it threw")),
             "{\"call\":6,\"error\":\"it threw\",\"type\":"
             "\"javascript_result\",\"window\":2}\n");

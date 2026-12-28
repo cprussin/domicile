@@ -1566,11 +1566,11 @@ base::expected<ElectronRequest, ElectronRefusal> ParseElectronRequest(
 // The lines the engine sends, each ending in a newline.
 std::string ElectronReady(const ElectronEngineInfo& engine);
 // The answer to window `window`'s executeJavaScript `call`: what the code
-// gave, or why it gave nothing.
+// gave, undefined as none, or why it gave nothing.
 std::string ElectronJavaScriptResult(
     ElectronWindow window,
     int call,
-    const base::expected<base::Value, std::string>& result);
+    const base::expected<std::optional<base::Value>, std::string>& result);
 // The answer to session call `call`: its result (null when it has none), or
 // why it failed.
 std::string ElectronSessionResult(

@@ -1080,10 +1080,9 @@ void ElectronPage::SendSize(const gfx::Size& size) {
   }
 }
 
-void ElectronPage::ExecuteJavaScript(
-    const std::string& code,
-    bool user_gesture,
-    base::OnceCallback<void(base::expected<base::Value, std::string>)> done) {
+void ElectronPage::ExecuteJavaScript(const std::string& code,
+                                     bool user_gesture,
+                                     ElectronPageAnswer done) {
   if (!frame_.is_bound()) {
     std::move(done).Run(
         base::unexpected("the page has no document to run it in yet"));
@@ -1093,11 +1092,13 @@ void ElectronPage::ExecuteJavaScript(
       code, user_gesture,
       mojo::WrapCallbackWithDefaultInvokeIfNotRun(
           base::BindOnce(
-              [](base::OnceCallback<void(
-                     base::expected<base::Value, std::string>)> done,
-                 std::optional<base::Value> result) {
+              [](ElectronPageAnswer done,
+                 std::optional<base::ListValue> result) {
                 if (result.has_value()) {
-                  std::move(done).Run(std::move(*result));
+                  std::move(done).Run(
+                      result->empty()
+                          ? std::nullopt
+                          : std::make_optional(std::move(result->front())));
                 } else {
                   // Blink keeps the exception for the page's console.
                   std::move(done).Run(base::unexpected(
@@ -1106,7 +1107,7 @@ void ElectronPage::ExecuteJavaScript(
                 }
               },
               std::move(done)),
-          std::optional<base::Value>()));
+          std::optional<base::ListValue>()));
 }
 
 void ElectronPage::ReadyToCommitNavigation(

@@ -217,6 +217,9 @@ TEST(ElectronPageCallTest, ResultsAndDevToolsEventsAreLines) {
   EXPECT_EQ(ElectronPageResult(2, 5, base::Value()),
             "{\"call\":5,\"result\":null,\"type\":\"page_result\","
             "\"window\":2}\n");
+  // A script's undefined.
+  EXPECT_EQ(ElectronPageResult(2, 5, std::nullopt),
+            "{\"call\":5,\"type\":\"page_result\",\"window\":2}\n");
   EXPECT_EQ(ElectronPageResult(2, 6, base::unexpected("gone")),
             "{\"call\":6,\"error\":\"gone\",\"type\":\"page_result\","
             "\"window\":2}\n");

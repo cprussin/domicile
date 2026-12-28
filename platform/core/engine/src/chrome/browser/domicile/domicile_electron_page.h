@@ -173,10 +173,9 @@ class ElectronPage final : public content::WebContentsObserver,
                    const std::vector<std::string>& ports);
   // webContents.executeJavaScript, in the document now up: `done` runs once,
   // with what the code gave or why it gave nothing.
-  void ExecuteJavaScript(
-      const std::string& code,
-      bool user_gesture,
-      base::OnceCallback<void(base::expected<base::Value, std::string>)> done);
+  void ExecuteJavaScript(const std::string& code,
+                         bool user_gesture,
+                         ElectronPageAnswer done);
   // The user clicked entry `command` of the window's menu bar.
   void MenuClicked(int command);
   // The shell made the window `state`. The app hears only a change.

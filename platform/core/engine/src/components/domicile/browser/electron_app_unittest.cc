@@ -303,12 +303,10 @@ class FakeDesk final : public ElectronDesk {
                          : std::string()) +
                     " " + channel + " " + args_json);
   }
-  void ExecuteJavaScript(
-      const std::string& id,
-      const std::string& code,
-      bool user_gesture,
-      base::OnceCallback<void(base::expected<base::Value, std::string>)> done)
-      override {
+  void ExecuteJavaScript(const std::string& id,
+                         const std::string& code,
+                         bool user_gesture,
+                         ElectronPageAnswer done) override {
     calls.push_back("run " + id + " " + code +
                     (user_gesture ? " with a gesture" : ""));
     ran.push_back(std::move(done));
@@ -337,7 +335,7 @@ class FakeDesk final : public ElectronDesk {
   }
   void CallPage(const std::string& id,
                 ElectronPageMethod method,
-                ElectronAnswer done) override {
+                ElectronPageAnswer done) override {
     calls.push_back("page call " + id);
     page_methods.push_back(std::move(method));
     page_answers.push_back(std::move(done));
@@ -470,12 +468,10 @@ class FakeDesk final : public ElectronDesk {
   std::vector<ElectronCookie> cookies;
   std::optional<std::string> cookie_refusal;
   // Each ExecuteJavaScript's answer, oldest first.
-  std::vector<
-      base::OnceCallback<void(base::expected<base::Value, std::string>)>>
-      ran;
+  std::vector<ElectronPageAnswer> ran;
   // Each CallPage's method and answer, oldest first.
   std::vector<ElectronPageMethod> page_methods;
-  std::vector<ElectronAnswer> page_answers;
+  std::vector<ElectronPageAnswer> page_answers;
   // A ClearStorage that has not finished.
   base::OnceClosure waiting;
   // The held pages Adopt made windows of. Last, as each writes to `calls` as

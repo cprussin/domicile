@@ -46,8 +46,8 @@
 #                without it, was refused the answer
 #   shared       window 6's preload, with "context_isolation" false, ran in its
 #                page's own world, with a require the page doesn't get, and
-#                its page's script that gave undefined answered without an
-#                error, as one that threw didn't (patch 0423)
+#                its page's scripts that gave undefined and null answered as
+#                each, without an error, as one that threw didn't (patch 0423)
 #   local        windows 7 and 8, pages from a public address with and without
 #                "web_security" false, showed a picture from this machine, and
 #                window 12, a secure one, opened a WebSocket and a frame there
@@ -335,9 +335,10 @@ send({"type": "execute_javascript", "window": 6, "call": 1,
       "code": "`${window.left} ${typeof require}`", "user_gesture": False})
 shared = hear_until(lambda e: e.get("type") == "javascript_result" and
                     e.get("window") == 6)
-# One that gives undefined ran, unlike one that threw (patch 0423).
+# One that gives undefined ran, unlike one that threw, and it isn't null (patch
+# 0423).
 given = {}
-for call, code in ((2, "undefined"), (3, "throw 1")):
+for call, code in ((2, "undefined"), (3, "throw 1"), (4, "null")):
     send({"type": "execute_javascript", "window": 6, "call": call,
           "code": code, "user_gesture": False})
     given[call] = hear_until(lambda e: e.get("type") == "javascript_result" and
@@ -488,7 +489,8 @@ print("measured: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d" % (
     from_theirs is not None and from_theirs.get("data") == through(50, []),
     control is not None,
     shaped is not None and shaped.get("args") == [{
-        "argv": True, "awaited": "awaited", "awaitedUndefined": None,
+        "argv": True, "awaited": "awaited",
+        "awaitedUndefined": {"$domicileValue": ["undefined"]},
         "blob": True, "crash": "kept", "element": True,
         "electron": "45.2.1", "executed": "2 undefined undefined",
         "kinds": True, "modules": True,
@@ -506,6 +508,8 @@ print("measured: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d" % (
     here is not None and here.get("args") == ["function"] and
     shared is not None and shared.get("result") == "left undefined" and
     given[2] is not None and "error" not in given[2] and
+    "result" not in given[2] and
+    given[4] is not None and given[4].get("result", "none") is None and
     given[3] is not None and "error" in given[3],
     reached == ["local loaded", "local loaded",
                 "local loaded loaded loaded"] and

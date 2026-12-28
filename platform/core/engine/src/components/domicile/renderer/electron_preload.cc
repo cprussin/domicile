@@ -1213,12 +1213,15 @@ v8::Isolate* IsolateOf(blink::WebLocalFrame& frame) {
   return frame.GetAgentGroupScheduler()->Isolate();
 }
 
+// undefined, as the bootstrap's `fromWire` reads it.
+constexpr char kUndefinedOnWire[] = R"({"$domicileValue":["undefined"]})";
+
 // `done` for a caller that wants only what the scripts gave.
-base::OnceCallback<void(std::optional<base::Value>, base::TimeTicks)>
-ResultOnly(base::OnceCallback<void(std::optional<base::Value>)> done) {
+base::OnceCallback<void(std::optional<base::ListValue>, base::TimeTicks)>
+ResultOnly(base::OnceCallback<void(std::optional<base::ListValue>)> done) {
   return base::BindOnce(
-      [](base::OnceCallback<void(std::optional<base::Value>)> done,
-         std::optional<base::Value> result,
+      [](base::OnceCallback<void(std::optional<base::ListValue>)> done,
+         std::optional<base::ListValue> result,
          base::TimeTicks) { std::move(done).Run(std::move(result)); },
       std::move(done));
 }
@@ -1428,9 +1431,19 @@ void ElectronPreload::RunScripts(
                    : blink::mojom::UserActivationOption::kDoNotActivate,
       timing, blink::mojom::LoadEventBlockingOption::kDoNotBlock,
       mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-          std::move(done), std::optional<base::Value>(), base::TimeTicks()),
+          base::BindOnce(
+              [](ScriptsDone done, std::optional<base::Value> result,
+                 base::TimeTicks started) {
+                std::move(done).Run(
+                    result.has_value()
+                        ? std::make_optional(std::move(*result).TakeList())
+                        : std::nullopt,
+                    started);
+              },
+              std::move(done)),
+          std::optional<base::Value>(), base::TimeTicks()),
       blink::BackForwardCacheAware::kAllow,
-      blink::mojom::WantResultOption::kWantResultUndefinedIsNone,
+      blink::mojom::WantResultOption::kWantResultInList,
       blink::mojom::PromiseResultOption::kAwait, blink::WebString());
 }
 
@@ -1625,7 +1638,7 @@ void ElectronPreload::Answered(uint64_t document,
 
 void ElectronPreload::ScriptsRan(uint64_t document,
                                  double id,
-                                 std::optional<base::Value> result,
+                                 std::optional<base::ListValue> result,
                                  base::TimeTicks started) {
   if (started.is_null()) {
     // As a task: a document that goes answers its scripts as it is torn down,
@@ -1640,8 +1653,8 @@ void ElectronPreload::ScriptsRan(uint64_t document,
   // At once, so what the preload awaits runs before the page's own scripts.
   std::optional<std::string> json;
   if (result.has_value()) {
-    // Undefined comes as a none value, which JSON writes as null.
-    json = base::WriteJson(*result);
+    json =
+        result->empty() ? kUndefinedOnWire : base::WriteJson(result->front());
   }
   // Blink keeps what a script threw for the page's console.
   Answered(document, id, json.has_value(),

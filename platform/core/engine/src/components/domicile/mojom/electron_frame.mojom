@@ -77,10 +77,11 @@ interface ElectronFrame {
 
   // webContents.executeJavaScript: runs `code` in the document's main world,
   // as if the user had acted when `user_gesture`, and answers with what it
-  // gave once a promise it gives settles. No result when it threw or gave
-  // what has no JSON; the page's console says which.
+  // gave once a promise it gives settles: a list of it, empty for undefined.
+  // No list when it threw or gave what has no JSON; the page's console says
+  // which.
   ExecuteJavaScript(string code, bool user_gesture)
-      => (mojo_base.mojom.Value? result);
+      => (mojo_base.mojom.ListValue? result);
 
   // webContents.insertCSS: adds `css` to the document, as the user's style
   // sheet when `user`, and answers with its key for RemoveInsertedCSS.
@@ -96,7 +97,7 @@ interface ElectronFrame {
   ExecuteJavaScriptInWorld(int32 world,
                            array<ElectronScript> scripts,
                            bool user_gesture)
-      => (mojo_base.mojom.Value? result);
+      => (mojo_base.mojom.ListValue? result);
 };
 
 // One of executeJavaScriptInIsolatedWorld's scripts: its code, and the URL

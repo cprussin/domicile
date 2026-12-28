@@ -244,12 +244,10 @@ class ChromeElectronDesk final : public ElectronDesk {
       page->Deliver(channel, args_json, frame);
     }
   }
-  void ExecuteJavaScript(
-      const std::string& id,
-      const std::string& code,
-      bool user_gesture,
-      base::OnceCallback<void(base::expected<base::Value, std::string>)> done)
-      override {
+  void ExecuteJavaScript(const std::string& id,
+                         const std::string& code,
+                         bool user_gesture,
+                         ElectronPageAnswer done) override {
     if (ElectronPage* page = ElectronPageOf(id)) {
       page->ExecuteJavaScript(code, user_gesture, std::move(done));
     } else {
@@ -282,7 +280,7 @@ class ChromeElectronDesk final : public ElectronDesk {
   }
   void CallPage(const std::string& id,
                 ElectronPageMethod method,
-                ElectronAnswer done) override {
+                ElectronPageAnswer done) override {
     if (ElectronPage* page = ElectronPageOf(id)) {
       CallElectronPage(*page, std::move(method), std::move(done));
     } else {

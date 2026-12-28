@@ -15,7 +15,7 @@ class ElectronPage;
 // with what it gave or why it gave nothing. See electron_page_call.h.
 void CallElectronPage(ElectronPage& page,
                       ElectronPageMethod method,
-                      ElectronAnswer done);
+                      ElectronPageAnswer done);
 
 }  // namespace domicile
 

@@ -449,7 +449,9 @@ void ElectronApp::AnswerLine(std::string_view line) {
           *id, run->code, run->user_gesture,
           base::BindOnce(
               [](base::WeakPtr<ElectronApp> app, ElectronWindow window,
-                 int call, base::expected<base::Value, std::string> result) {
+                 int call,
+                 base::expected<std::optional<base::Value>, std::string>
+                     result) {
                 if (app) {
                   app->send_.Run(
                       ElectronJavaScriptResult(window, call, result));
@@ -852,7 +854,7 @@ void ElectronApp::CallPage(ElectronPageCall call) {
       window->second.id, std::move(call.method),
       base::BindOnce(
           [](base::WeakPtr<ElectronApp> app, ElectronWindow window, int number,
-             base::expected<base::Value, std::string> result) {
+             base::expected<std::optional<base::Value>, std::string> result) {
             if (app) {
               app->send_.Run(ElectronPageResult(window, number, result));
             }

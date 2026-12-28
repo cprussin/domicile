@@ -139,11 +139,12 @@ class ElectronPreload final
                 double id,
                 bool ok,
                 const std::string& answer);
-  // Gets what the last script gave, a promise awaited, or nothing when it
-  // threw or the document went, and when the scripts started: null when the
-  // document went first, or before a promise settled.
+  // Gets what the last script gave, a promise awaited, in a list that undefined
+  // leaves empty, or none when it threw or the document went; and when the
+  // scripts started: null when the document went first, or before a promise
+  // settled.
   using ScriptsDone =
-      base::OnceCallback<void(std::optional<base::Value>, base::TimeTicks)>;
+      base::OnceCallback<void(std::optional<base::ListValue>, base::TimeTicks)>;
   // Runs `sources` in Electron's world `world`. A script may end the frame,
   // and this with it.
   void RunScripts(int32_t world,
@@ -154,7 +155,7 @@ class ElectronPreload final
   // Answers webFrame's executeJavaScript `id`, unless its document went.
   void ScriptsRan(uint64_t document,
                   double id,
-                  std::optional<base::Value> result,
+                  std::optional<base::ListValue> result,
                   base::TimeTicks started);
 
   // The preload's natives, which the bootstrap wraps.

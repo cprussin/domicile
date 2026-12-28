@@ -36,6 +36,10 @@ namespace domicile {
 using ElectronAnswer =
     base::OnceCallback<void(base::expected<base::Value, std::string>)>;
 
+// What a script or a page call gave, undefined as none, or why it failed.
+using ElectronPageAnswer = base::OnceCallback<void(
+    base::expected<std::optional<base::Value>, std::string>)>;
+
 // What a window's page says to its app through its preload's ipcRenderer.
 // A page's new window that its opener keeps a handle on, held unshown while
 // the app decides: the desk adopts it as the app's window, and destroying it
@@ -576,12 +580,10 @@ class ElectronDesk {
   // `id`'s page, as if the user had acted when `user_gesture`, and runs
   // `done` once with what it gave, after a promise it gives settles, or why
   // it gave nothing, which a page that goes first is.
-  virtual void ExecuteJavaScript(
-      const std::string& id,
-      const std::string& code,
-      bool user_gesture,
-      base::OnceCallback<void(base::expected<base::Value, std::string>)>
-          done) = 0;
+  virtual void ExecuteJavaScript(const std::string& id,
+                                 const std::string& code,
+                                 bool user_gesture,
+                                 ElectronPageAnswer done) = 0;
   // webContents.postMessage: `message_json` on `channel`, and a port in the
   // page for each of `ports`.
   virtual void PostToPage(const std::string& id,
@@ -602,7 +604,7 @@ class ElectronDesk {
   // See electron_page_call.h.
   virtual void CallPage(const std::string& id,
                         ElectronPageMethod method,
-                        ElectronAnswer done) = 0;
+                        ElectronPageAnswer done) = 0;
   // Does `action` to window `id`'s page; see electron_page_reports.h. Returns
   // why the page refuses it, as for an answer to a question it never asked.
   // ElectronApp does set_page_user_agent itself, with SetUserAgent.

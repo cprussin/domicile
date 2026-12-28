@@ -1762,13 +1762,15 @@ bool ElectronCookieMatches(const ElectronCookie& cookie,
 std::string ElectronJavaScriptResult(
     ElectronWindow window,
     int call,
-    const base::expected<base::Value, std::string>& result) {
+    const base::expected<std::optional<base::Value>, std::string>& result) {
   electron_wire::EventJavascriptResult event{.call = call, .window = window};
   if (!result.has_value()) {
     event.error = result.error();
     return LineOf(event);
   }
-  event.result = result->Clone();
+  if (result->has_value()) {
+    event.result = (*result)->Clone();
+  }
   base::DictValue line = electron_wire::WriteLine(event);
   std::string written;
   if (base::JSONWriter::Write(line, &written)) {
