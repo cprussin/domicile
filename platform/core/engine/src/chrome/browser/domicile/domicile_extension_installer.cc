@@ -168,9 +168,23 @@ void OnUnpackedLoaded(base::WeakPtr<Profile> profile,
   ended.Run();
 }
 
+// Sets on `installer` those of `settings` that would reload the extension if
+// set once it is installed (ApplyConfigSettings). While it reloads, a page
+// opens without it.
+void InstallWith(const ExtensionSettings& settings,
+                 extensions::UnpackedInstaller& installer) {
+  if (settings.in_private.has_value()) {
+    installer.set_allow_incognito_access(*settings.in_private);
+  }
+  if (settings.file_access.has_value()) {
+    installer.set_allow_file_access(*settings.file_access);
+  }
+}
+
 void Reconcile(
     base::WeakPtr<Profile> profile,
     const ExtensionList& wanted,
+    const std::map<std::string, std::string>& unpacked_ids,
     base::OnceCallback<void(const std::vector<std::string>&)> reconciled,
     base::OnceClosure installed_all) {
   if (!profile) {
@@ -260,6 +274,10 @@ void Reconcile(
     installer->set_be_noisy_on_failure(false);
     installer->set_completion_callback(
         base::BindOnce(&OnUnpackedLoaded, profile, ended));
+    if (const auto settings = wanted.settings.find(unpacked_ids.at(directory));
+        settings != wanted.settings.end()) {
+      InstallWith(settings->second, *installer);
+    }
     installer->Load(base::FilePath(directory));
   }
 
@@ -285,6 +303,7 @@ void HandToBrowserProfiles(
 void ReconcileConfigExtensions(
     base::WeakPtr<Profile> profile,
     ExtensionList wanted,
+    std::map<std::string, std::string> unpacked_ids,
     base::OnceCallback<void(const std::vector<std::string>&)> reconciled,
     base::OnceClosure installed) {
   if (!profile) {
@@ -294,7 +313,8 @@ void ReconcileConfigExtensions(
       ->ready()
       .Post(FROM_HERE,
             base::BindOnce(&Reconcile, profile, std::move(wanted),
-                           std::move(reconciled), std::move(installed)));
+                           std::move(unpacked_ids), std::move(reconciled),
+                           std::move(installed)));
 }
 
 void LoadUnpackedInto(

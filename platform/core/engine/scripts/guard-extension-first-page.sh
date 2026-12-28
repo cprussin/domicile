@@ -211,7 +211,8 @@ never ran what waited for the private profile's extensions \
   ;;
 "10 "??)
   FAILURE="the first page ran without the extension still installing: \
-BrowserProfileRegistry::WhenLoaded must wait for ReconcileConfigExtensions. If \
+BrowserProfileRegistry::WhenLoaded must wait for ReconcileConfigExtensions, and \
+no setting may reload it once it is installed (InstallWith). If \
 guard-extension-in-private.sh fails too, it was never installed"
   ;;
 "11 10")

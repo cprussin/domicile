@@ -4,6 +4,7 @@
 #ifndef CHROME_BROWSER_DOMICILE_DOMICILE_EXTENSION_INSTALLER_H_
 #define CHROME_BROWSER_DOMICILE_DOMICILE_EXTENSION_INSTALLER_H_
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -60,11 +61,14 @@ void InstallExtensionsInto(base::WeakPtr<Profile> shell,
 // lists of extensions the user had installed. The diffs are
 // `ReconcileExtensions` and `ReconcileSettings`, which have the tests.
 //
+// `unpacked_ids` has the id of each of `wanted`'s directories.
+//
 // Posts `installed` once each directory has loaded, or would not. Never run
 // for a profile destroyed first.
 void ReconcileConfigExtensions(
     base::WeakPtr<Profile> profile,
     ExtensionList wanted,
+    std::map<std::string, std::string> unpacked_ids,
     base::OnceCallback<void(const std::vector<std::string>& listed)>
         reconciled,
     base::OnceClosure installed);

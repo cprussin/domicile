@@ -581,6 +581,7 @@ void BrowserProfileRegistry::InstallExtensionsOf(Profile& profile,
             << "no id for unpacked extension " << directory;
         return found->second;
       }),
+      unpacked_ids_,
       // The ones installed already. Each still installing is switched as it
       // installs (OnExtensionInstalled).
       base::BindOnce(&BrowserProfileRegistry::SwitchExtensions,
