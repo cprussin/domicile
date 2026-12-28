@@ -428,6 +428,18 @@ void HTMLAppElement::UnregisterContentsLayer(cc::Layer* layer) {
   SetNeedsCompositingUpdate();
 }
 
+void HTMLAppElement::ForwardButton(AppInputClient& client,
+                                   const String& app_id,
+                                   const domicile::ButtonChange& button) {
+  const wtf_size_t held = held_buttons_.Find(button.code);
+  if (button.pressed && held == kNotFound) {
+    held_buttons_.push_back(button.code);
+  } else if (!button.pressed && held != kNotFound) {
+    held_buttons_.EraseAt(held);
+  }
+  client.AppPointerButton(app_id, button.code, button.pressed);
+}
+
 // THE DEFAULT HANDLING, rather than a listener, which is what makes a page's
 // own handling come first. Every listener on the page has had the event --
 // a shell's container, its document, a React root -- before this runs, and a
@@ -575,7 +587,7 @@ void HTMLAppElement::ForwardInput(AppInputClient& client,
     ForwardMotion(client, app_id, *pointer);
     // A button that goes down or up while another is held is a move to a page.
     if (button) {
-      client.AppPointerButton(app_id, button->code, button->pressed);
+      ForwardButton(client, app_id, *button);
     }
   } else if (type == event_type_names::kPointerdown) {
     // Asked first: a click is the user reaching for this window, and the
@@ -587,7 +599,7 @@ void HTMLAppElement::ForwardInput(AppInputClient& client,
     }
     ForwardMotion(client, app_id, *pointer);
     if (button) {
-      client.AppPointerButton(app_id, button->code, true);
+      ForwardButton(client, app_id, {.code = button->code, .pressed = true});
       // The pointer stays with this element until every button is up, as a
       // Wayland seat keeps it on the pressed surface. Without it the release
       // lands on whatever is under the pointer, and a button let go over the
@@ -598,7 +610,16 @@ void HTMLAppElement::ForwardInput(AppInputClient& client,
     }
   } else if (type == event_type_names::kPointerup) {
     if (button) {
-      client.AppPointerButton(app_id, button->code, false);
+      ForwardButton(client, app_id, {.code = button->code, .pressed = false});
+    }
+  } else if (type == event_type_names::kLostpointercapture) {
+    // The release of a drag the window began and the browser ran: the first
+    // move after it has no button down, which ends the capture, so its
+    // `pointerup` lands on the page the drag was dropped on.
+    if (pointer->buttons() == 0) {
+      for (const uint32_t code : Vector<uint32_t>(held_buttons_)) {
+        ForwardButton(client, app_id, {.code = code, .pressed = false});
+      }
     }
   } else if (type == event_type_names::kPointerout) {
     // `pointerout` rather than `pointerleave`: the two differ only for a

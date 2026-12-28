@@ -690,7 +690,7 @@ impl DomicileCompositor {
                 tracing::debug!(button, pressed, "pointer button -> client");
                 let state = if pressed {
                     self.the_person_presses();
-                    self.let_go_of_lost_presses();
+                    self.let_go_of_lost_presses(button);
                     self.pointer.held_buttons.push(button);
                     ButtonState::Pressed
                 } else if self.pointer.held_buttons.contains(&button) {

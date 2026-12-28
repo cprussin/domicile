@@ -98,6 +98,43 @@ fn a_windows_drag_dropped_on_a_page_drops_on_no_window() {
     assert!(!to.trace().contains("drag dropped"), "{}", to.trace());
 }
 
+/// A drag whose release never came, as a page that took it may lose it. The
+/// next press ends it, dropping nothing on the window under it, and is that
+/// window's.
+#[test]
+fn a_press_after_a_drags_lost_release_is_only_a_press() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let mut from = compositor.client_with("from", &["--drag-out", "a word"]);
+    let from_app = appeared(&mut chrome);
+    let mut to = compositor.client_with("to", &["--take-drag", TEXT]);
+    let to_app = appeared(&mut chrome);
+    press(&mut chrome, &from_app);
+    traces(&mut from, "drag out handled");
+    point(&mut chrome, &to_app);
+    traces(&mut to, "drag entered: a word");
+
+    press(&mut chrome, &to_app);
+
+    traces(&mut to, "button(");
+    assert!(!to.trace().contains("drag dropped"), "{}", to.trace());
+}
+
+/// The same, pressing the window that was dragged from.
+#[test]
+fn a_window_whose_drags_release_was_lost_can_be_pressed_again() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let mut from = compositor.client_with("from", &["--drag-out", "a word"]);
+    let from_app = appeared(&mut chrome);
+    press(&mut chrome, &from_app);
+    traces(&mut from, "drag out handled");
+
+    press(&mut chrome, &from_app);
+
+    assert!(from.wait_for_trace("button(", 2), "{}", from.trace());
+}
+
 /// Locking ends the drag, and the window under it gets nothing.
 #[test]
 fn a_drag_over_a_window_when_the_desk_locks_drops_nothing() {

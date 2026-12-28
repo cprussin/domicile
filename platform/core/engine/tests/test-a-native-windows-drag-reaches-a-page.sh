@@ -37,6 +37,11 @@ check 'the window gets the release the drag took' \
   '*StartDragAndDrop(*ReleaseTheButton(\*alive)*' \
   'Nothing tells the <app> the button came up, so the window'\''s drag never ends.'
 
+check 'the window gets it once the pointer is no longer its own' \
+  "$(cat "$ENGINE/src/third_party/blink/renderer/core/html/domicile/html_app_element.cc")" \
+  '*kLostpointercapture*ForwardButton(client, app_id, {.code = code, .pressed = false})*' \
+  'The release lands on the page, and the window'\''s drag goes on until the next press.'
+
 check 'an app module is told where dropped files are' \
   "$(cat "$ENGINE/patches/"*.patch)" \
   '*+*domicile::MayKnowPaths(target)*' \

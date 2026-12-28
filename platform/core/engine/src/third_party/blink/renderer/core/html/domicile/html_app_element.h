@@ -25,6 +25,10 @@
 #include "ui/gfx/geometry/size_f.h"
 #include "ui/gfx/geometry/vector2d_f.h"
 
+namespace domicile {
+struct ButtonChange;
+}  // namespace domicile
+
 namespace blink {
 
 class DragEvent;
@@ -254,6 +258,11 @@ class CORE_EXPORT HTMLAppElement final
   void ForwardInput(AppInputClient& client,
                     const String& app_id,
                     const Event& event);
+  void ForwardButton(AppInputClient&,
+                     const String&,
+                     const domicile::ButtonChange&);
+  // The buttons down on the window, by their codes.
+  Vector<uint32_t> held_buttons_;
   // A finger, which is the window's as a touch, not a pointer.
   void ForwardTouch(AppInputClient&, const String&, const PointerEvent&);
   // Ends every point still down on the window, as a cancel.
