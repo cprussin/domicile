@@ -13,6 +13,7 @@ DESKTOP.set({
   downloads: {
     list: [
       ...Array.from({ length: 30 }, (_, index) => ({
+        canRetry: false,
         id: index.toString(),
         offTheRecord: false,
         page: "https://example.com/",
@@ -23,6 +24,7 @@ DESKTOP.set({
         window: undefined,
       })),
       {
+        canRetry: false,
         id: "going",
         offTheRecord: false,
         page: "https://example.com/",

@@ -81,6 +81,7 @@ An npm dependency in your shell can no longer use the desktop, the network or wh
 - A `<webview>`'s `domicile-document-change` event says when its page loads a new document, even at the same address, so a shell drops what it picked. [Page elements](SHELL-BROWSER-WINDOWS.md#page-elements)
 - Back returns from a link that `clickMatch()` followed. [Browser windows](SHELL-BROWSER-WINDOWS.md)
 - `offTheRecord` on a download says whether a private page started it. [Browser windows](SHELL-BROWSER-WINDOWS.md)
+- `domicile.downloads.retry(id)` starts a failed download again when its `canRetry` is true. [Browser windows](SHELL-BROWSER-WINDOWS.md)
 - A `<webview>`'s `filechooser` event names the site that asked in `origin`, and a site's folder upload has a mode of its own, `upload-folder`. [Browser windows](SHELL-BROWSER-WINDOWS.md)
 
 ### Application dialogs

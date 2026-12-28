@@ -689,8 +689,9 @@ class MODULES_EXPORT DomicileHost final
     return downloads_.Get();
   }
 
-  // Cancel or remove downloads. The next `downloadschanged` reflects it.
+  // Cancel, retry or remove downloads. The next `downloadschanged` reflects it.
   void cancelDownload(ScriptState*, const String& id, ExceptionState&);
+  void retryDownload(ScriptState*, const String& id, ExceptionState&);
   void removeDownload(ScriptState*, const String& id, ExceptionState&);
   void clearDownloads(ScriptState*, ExceptionState&);
 

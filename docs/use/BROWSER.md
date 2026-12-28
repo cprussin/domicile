@@ -49,8 +49,9 @@ Each browser window has one, with:
 - **Site permissions**: what this site may use, such as camera, microphone,
   notifications and location. Change them there.
 - **Zoom**: out, in, and the level, which resets to 100% when clicked.
-- **Downloads**, while there are any: how far each has come. A finished
-  download leaves the list once its file is moved, renamed or deleted.
+- **Downloads**, while there are any: how far each has come. **Retry** starts a
+  failed one again. A finished download leaves the list once its file is moved,
+  renamed or deleted.
 
 Right-click a page for its menu: open a link in a new window, copy or save an
 image, search for the selection, or print the page.

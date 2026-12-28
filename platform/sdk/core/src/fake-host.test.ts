@@ -90,6 +90,7 @@ describe("FakeDomicileHost", () => {
   it("clears every download not in progress, as the engine does", () => {
     const fake = new FakeDomicileHost();
     const download = (id: string, state: DomicileDownloadState) => ({
+      canRetry: false,
       id,
       offTheRecord: false,
       page: "https://example.com/",

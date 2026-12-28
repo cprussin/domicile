@@ -58,6 +58,12 @@ bool InProgress(const download::DownloadItem& item) {
   return item.GetState() == download::DownloadItem::IN_PROGRESS;
 }
 
+// Not CanResume alone, which is also true for a paused one.
+bool CanRetry(const download::DownloadItem& item) {
+  return item.GetState() == download::DownloadItem::INTERRUPTED &&
+         item.CanResume();
+}
+
 }  // namespace
 
 // static
@@ -137,7 +143,8 @@ std::vector<mojom::DownloadPtr> DeskDownloads::List() const {
     listed.push_back(mojom::Download::New(
         item.GetGuid(), StateOf(stage), item.GetTargetFilePath().AsUTF8Unsafe(),
         item.GetReceivedBytes(), item.GetTotalBytes(), entry.window,
-        item.GetTabUrl(), entry.off_the_record));
+        item.GetTabUrl(), entry.off_the_record,
+        CanRetry(item)));
   }
   return listed;
 }
@@ -149,6 +156,15 @@ void DeskDownloads::Cancel(const std::string& id) {
   if (entry != entries_.end() && InProgress(*entry->item)) {
     // Its update drops it.
     entry->item->Cancel(/*user_cancel=*/true);
+  }
+}
+
+void DeskDownloads::Retry(const std::string& id) {
+  auto entry = std::ranges::find_if(entries_, [&id](const Entry& entry) {
+    return entry.item->GetGuid() == id;
+  });
+  if (entry != entries_.end() && CanRetry(*entry->item)) {
+    entry->item->Resume(/*user_resume=*/true);
   }
 }
 
@@ -200,24 +216,26 @@ void DeskDownloads::OnDownloadUpdated(download::DownloadItem* item) {
 void DeskDownloads::AskIfInsecure(download::DownloadItem* item) {
   auto entry = std::ranges::find_if(
       entries_, [item](const Entry& entry) { return entry.item == item; });
-  if (!item->IsInsecure() || entry->ask_to_keep.is_null()) {
+  if (!item->IsInsecure() || entry->ask_to_keep.is_null() ||
+      entry->asking.has_value()) {
     return;
   }
   // Answered on a later task: this runs while the item tells its observers,
   // and keeping or canceling it tells them again. Not kept if the window closes
   // unanswered. Unretained: DeskDownloads is never destroyed.
+  entry->asking = ++questions_;
   auto keep = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
       base::BindPostTaskToCurrentDefault(
           base::BindOnce(&DeskDownloads::Keep, base::Unretained(this),
-                         item->GetGuid())),
+                         item->GetGuid(), *entry->asking)),
       false);
-  entry->question =
-      std::exchange(entry->ask_to_keep, {}).Run(*item, std::move(keep));
+  entry->question = entry->ask_to_keep.Run(*item, std::move(keep));
 }
 
 void DeskDownloads::TakeBackQuestion(download::DownloadItem* item) {
   auto entry = std::ranges::find_if(
       entries_, [item](const Entry& entry) { return entry.item == item; });
+  entry->asking.reset();
   entry->question.RunAndReset();
 }
 
@@ -236,16 +254,18 @@ void DeskDownloads::SettleIfAnswered(download::DownloadItem* item) {
   }
 }
 
-void DeskDownloads::Keep(const std::string& id, bool keep) {
+void DeskDownloads::Keep(const std::string& id, int question, bool keep) {
   auto entry = std::ranges::find_if(entries_, [&id](const Entry& entry) {
     return entry.item->GetGuid() == id;
   });
-  // Canceled or failed while the user was asked.
-  if (entry == entries_.end() || !InProgress(*entry->item)) {
+  // Canceled or failed while the user was asked. A failed one may have started
+  // again since.
+  if (entry == entries_.end() || entry->asking != question) {
     return;
   }
   LOG(INFO) << "domicile: an insecure download was "
             << (keep ? "kept." : "not kept.");
+  entry->asking.reset();
   std::ignore = entry->question.Release();
   if (keep) {
     entry->item->ValidateInsecureDownload();

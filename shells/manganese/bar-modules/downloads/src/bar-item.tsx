@@ -35,6 +35,7 @@ export const Downloads = () => {
         })
       }
       onRemove={domicile.downloads.remove}
+      onRetry={domicile.downloads.retry}
       onShowInFolder={(path) => {
         domicile.apps
           .showInFolder(path)

@@ -12,7 +12,8 @@ DomicileDownload::DomicileDownload(const String& id,
                                    int64_t total_bytes,
                                    const String& window,
                                    const String& page,
-                                   bool off_the_record)
+                                   bool off_the_record,
+                                   bool can_retry)
     : id_(id),
       state_(state),
       path_(path),
@@ -20,7 +21,8 @@ DomicileDownload::DomicileDownload(const String& id,
       total_bytes_(total_bytes),
       window_(window),
       page_(page),
-      off_the_record_(off_the_record) {}
+      off_the_record_(off_the_record),
+      can_retry_(can_retry) {}
 
 DomicileDownload::~DomicileDownload() = default;
 

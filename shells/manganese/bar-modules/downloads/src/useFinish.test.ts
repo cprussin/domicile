@@ -6,6 +6,7 @@ import { act, renderHook } from "@testing-library/react";
 import { DONE_MS, FULL_MS, ItemPhase, useFinish } from "./useFinish";
 
 const download = (state: DownloadState, id = "a"): Download => ({
+  canRetry: false,
   id,
   offTheRecord: false,
   page: "",

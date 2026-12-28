@@ -31,7 +31,7 @@ enum DownloadState {
 
 // One download.
 struct Download {
-  // The id Cancel and Remove take: the download's GUID.
+  // The id Cancel, Retry and Remove take: the download's GUID.
   string id;
   DownloadState state;
   // Where it is saved, as UTF-8.
@@ -50,6 +50,9 @@ struct Download {
   // name and site, as they do a private window's, even one from a <webview>
   // with no window id.
   bool off_the_record;
+  // Whether Retry starts it again: true for most failed ones. False for one a
+  // form sent, which would send the form again, and for one the server refused.
+  bool can_retry;
 };
 
 // Renderer -> browser, bound per document.
@@ -61,6 +64,11 @@ interface Downloads {
   // Cancels download `id`, which leaves the next list. An unknown id, or one
   // no longer in progress, is a cancel that raced its end, and does nothing.
   Cancel(string id);
+
+  // Starts failed download `id` again, from where it stopped if the server
+  // allows, to the same file. An unknown id, or one whose `can_retry` is false,
+  // is a retry that raced a change, and does nothing.
+  Retry(string id);
 
   // Removes download `id` from the list. A finished file stays, and what a
   // failed download left on the disk is deleted. A download in progress, or an unknown id, is a remove that raced a change, and does

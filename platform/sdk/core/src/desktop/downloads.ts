@@ -21,6 +21,8 @@ export enum DownloadState {
  * so a row is checked rather than trusted.
  */
 const downloadSchema = z.object({
+  /** Whether `retry` starts it again: true for most failed ones. */
+  canRetry: z.boolean(),
   id: z.string(),
   /** True when a private (off-the-record) page started it. */
   offTheRecord: z.boolean(),
@@ -66,6 +68,11 @@ export type Downloads = {
   /** Cancel download `id`. It leaves the list. */
   cancel: (id: string) => void;
   /**
+   * Start failed download `id` again, to the same file. Does nothing unless its
+   * `canRetry` is true.
+   */
+  retry: (id: string) => void;
+  /**
    * Take finished or failed download `id` off the list. A finished file stays;
    * what a failed one left on the disk is deleted.
    */
@@ -83,6 +90,7 @@ export type DownloadsHost = Pick<
   | "downloads"
   | "removeDownload"
   | "removeEventListener"
+  | "retryDownload"
 >;
 
 export const downloads = (host: DownloadsHost): Downloads => {
@@ -105,6 +113,9 @@ export const downloads = (host: DownloadsHost): Downloads => {
     }),
     remove: (id) => {
       host.removeDownload(id);
+    },
+    retry: (id) => {
+      host.retryDownload(id);
     },
   };
 };

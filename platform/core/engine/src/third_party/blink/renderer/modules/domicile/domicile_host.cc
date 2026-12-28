@@ -3244,6 +3244,18 @@ void DomicileHost::cancelDownload(ScriptState*,
   }
 }
 
+void DomicileHost::retryDownload(ScriptState*,
+                                 const String& id,
+                                 ExceptionState& exception_state) {
+  if (id.empty()) {
+    exception_state.ThrowTypeError("id must be a download's id");
+    return;
+  }
+  if (Ready(exception_state)) {
+    downloads_remote_->Retry(id);
+  }
+}
+
 void DomicileHost::removeDownload(ScriptState*,
                                   const String& id,
                                   ExceptionState& exception_state) {
@@ -3689,7 +3701,8 @@ void DomicileHost::DownloadsChanged(
     listed.push_back(MakeGarbageCollected<DomicileDownload>(
         download->id, DownloadStateOf(download->state), download->path,
         download->received_bytes, download->total_bytes, download->window,
-        download->page.GetString(), download->off_the_record));
+        download->page.GetString(), download->off_the_record,
+        download->can_retry));
   }
   downloads_ =
       MakeGarbageCollected<FrozenArray<DomicileDownload>>(std::move(listed));

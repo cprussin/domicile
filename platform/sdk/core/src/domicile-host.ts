@@ -728,7 +728,7 @@ export type DomicileDisplay = {
 };
 
 export type DomicileDownload = {
-  /** The id cancelDownload() and removeDownload() take. */
+  /** The id cancelDownload(), retryDownload() and removeDownload() take. */
   readonly id: string;
   readonly state: DomicileDownloadState;
   /** Where it is saved. */
@@ -748,6 +748,8 @@ export type DomicileDownload = {
    * private download so agents can't see it, even one with no window.
    */
   readonly offTheRecord: boolean;
+  /** Whether retryDownload() starts it again: true for most failed ones. */
+  readonly canRetry: boolean;
 };
 
 /**
@@ -1630,6 +1632,11 @@ export type DomicileHost = {
    * id, or one no longer in progress, does nothing.
    */
   cancelDownload(id: string): void;
+  /**
+   * Starts failed download `id` again, to the same file. An unknown id, or one
+   * whose `canRetry` is false, does nothing.
+   */
+  retryDownload(id: string): void;
   /**
    * Removes download `id` from `downloads`. The file stays. A download in
    * progress, or an unknown id, does nothing.

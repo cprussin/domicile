@@ -13,6 +13,7 @@ const at = (
   state = DownloadState.InProgress,
 ): readonly Download[] => [
   {
+    canRetry: false,
     id: ID,
     offTheRecord: false,
     page: "https://example.com/",

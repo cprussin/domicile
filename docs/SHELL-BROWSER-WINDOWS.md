@@ -1197,9 +1197,13 @@ sees the same one.
   `@domicile-desktop/sdk/desktop/downloads`: `InProgress`, `Complete` or
   `Failed`),
   `path`, `receivedBytes`, `totalBytes` (0 when the server sent no size),
-  `window` (the browser window that started it, or `undefined`) and `page`
-  (empty for an extension's worker).
+  `window` (the browser window that started it, or `undefined`), `page`
+  (empty for an extension's worker) and `canRetry`.
 - **`cancel(id)`** stops a download in progress; it leaves the list.
+- **`retry(id)`** starts a failed download again, to the same file, and goes on
+  from where it stopped if the server allows. Only when its `canRetry` is true:
+  not one that a form's answer or a page's own data made, or that the server
+  refused. An unencrypted one asks again.
 - **`remove(id)`** and **`clear()`** take finished and failed downloads off
   the list. A finished file stays; what a failed one left on the disk is
   deleted.

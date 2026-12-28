@@ -5,6 +5,7 @@
 #define COMPONENTS_DOMICILE_BROWSER_DESK_DOWNLOADS_H_
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -54,8 +55,9 @@ class DeskDownloads final : public download::DownloadItem::Observer {
   // even when it has no window.
   //
   // Chrome holds an insecure download at its end until the user keeps it.
-  // `ask_to_keep` runs once for one, as soon as it has a place to go. The
-  // question is taken back if the download ends first.
+  // `ask_to_keep` runs for one as soon as it has a place to go, and again if it
+  // is held again after starting again. The question is taken back if the
+  // download ends first.
   //
   // `settled` runs once `item` has nothing left to ask: it has a place to go
   // and is not held as insecure, or it ended. A private one's runs only once it
@@ -77,6 +79,7 @@ class DeskDownloads final : public download::DownloadItem::Observer {
 
   // See mojom::Downloads.
   void Cancel(const std::string& id);
+  void Retry(const std::string& id);
   void Remove(const std::string& id);
   void Clear();
 
@@ -88,8 +91,10 @@ class DeskDownloads final : public download::DownloadItem::Observer {
     raw_ptr<download::DownloadItem> item;
     std::string window;
     bool off_the_record;
-    // Null once it ran.
+    // Null for one that is never asked about.
     AskToKeep ask_to_keep;
+    // The open question's number, or none.
+    std::optional<int> asking;
     // Takes the open question back.
     base::ScopedClosureRunner question;
     // Null once it ran.
@@ -107,7 +112,7 @@ class DeskDownloads final : public download::DownloadItem::Observer {
   template <typename Predicate>
   void RemoveDone(Predicate drop);
 
-  // Asks whether to keep `item`, if it is insecure and was not asked about.
+  // Asks whether to keep `item`, if it is insecure and no question is open.
   void AskIfInsecure(download::DownloadItem* item);
 
   // Takes back the question about `item`, which ended.
@@ -116,8 +121,9 @@ class DeskDownloads final : public download::DownloadItem::Observer {
   // Runs the entry's `settled` once `item` has nothing left to ask.
   void SettleIfAnswered(download::DownloadItem* item);
 
-  // Finishes insecure download `id` or cancels it, as the user said.
-  void Keep(const std::string& id, bool keep);
+  // Finishes insecure download `id` or cancels it, as the user answered
+  // question `question`. Ignores a question that is no longer open.
+  void Keep(const std::string& id, int question, bool keep);
 
   // Watches the file of `item`'s entry, which finished. Watches again if its
   // path changed.
@@ -133,6 +139,8 @@ class DeskDownloads final : public download::DownloadItem::Observer {
   void Changed();
 
   std::vector<Entry> entries_;
+  // How many questions were asked.
+  int questions_ = 0;
   base::ScopedMultiSourceObservation<download::DownloadItem,
                                      download::DownloadItem::Observer>
       observations_{this};

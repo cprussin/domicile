@@ -16,6 +16,7 @@ import { DownloadsItem, OpenResult } from "./DownloadsItem";
 import { DONE_MS, FULL_MS } from "./useFinish";
 
 const download = (fields: Partial<Download> & { id: string }): Download => ({
+  canRetry: false,
   offTheRecord: false,
   page: "https://mail.google.com/mail/u/0/",
   path: `/home/me/Downloads/${fields.id}`,
@@ -41,6 +42,7 @@ type Calls = {
   onClear: () => void;
   onOpen: (path: string) => Promise<OpenResult>;
   onRemove: (id: string) => void;
+  onRetry: (id: string) => void;
   onShowInFolder: (path: string) => void;
 };
 
@@ -59,6 +61,7 @@ const itemOf = (
     onClear={calls.onClear ?? IGNORE}
     onOpen={calls.onOpen ?? OPENED}
     onRemove={calls.onRemove ?? IGNORE}
+    onRetry={calls.onRetry ?? IGNORE}
     onShowInFolder={calls.onShowInFolder ?? IGNORE}
     popsUp={popsUp}
   />
@@ -259,6 +262,27 @@ describe("DownloadsItem", () => {
       );
 
       expect(await removed).toBe(BROKEN.id);
+    });
+
+    it("tries a failed download again", async () => {
+      const retried = new Promise((resolve) => {
+        item([{ ...BROKEN, canRetry: true }], { onRetry: resolve });
+      });
+      await open();
+      await userEvent.click(
+        row("broken.iso").getByRole("button", { name: "Retry broken.iso" }),
+      );
+
+      expect(await retried).toBe(BROKEN.id);
+    });
+
+    it("offers no retry for a download that cannot start again", async () => {
+      item([BROKEN]);
+      await open();
+
+      expect(
+        row("broken.iso").queryByRole("button", { name: "Retry broken.iso" }),
+      ).not.toBeInTheDocument();
     });
 
     it("clears every download not in progress", async () => {

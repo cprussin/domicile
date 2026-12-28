@@ -121,6 +121,51 @@ TEST_F(DeskDownloadsTest, AFailedDownloadTakesItsQuestionBack) {
   EXPECT_EQ(taken_back_, 1);
 }
 
+TEST_F(DeskDownloadsTest, AFailedDownloadStartsAgain) {
+  Is(DownloadItem::INTERRUPTED);
+  EXPECT_FALSE(downloads_.List()[0]->can_retry);
+  ON_CALL(item_, CanResume()).WillByDefault(Return(true));
+  EXPECT_TRUE(downloads_.List()[0]->can_retry);
+
+  EXPECT_CALL(item_, Resume(/*user_resume=*/true));
+  downloads_.Retry(id_);
+  downloads_.Retry("another download");
+}
+
+TEST_F(DeskDownloadsTest, ADownloadThatCannotStartAgainDoesNot) {
+  EXPECT_CALL(item_, Resume(_)).Times(0);
+  Is(DownloadItem::INTERRUPTED);
+  downloads_.Retry(id_);
+
+  // A paused download can resume, and has not failed.
+  Is(DownloadItem::IN_PROGRESS);
+  ON_CALL(item_, CanResume()).WillByDefault(Return(true));
+  EXPECT_FALSE(downloads_.List()[0]->can_retry);
+  downloads_.Retry(id_);
+}
+
+TEST_F(DeskDownloadsTest, AnInsecureDownloadThatStartsAgainIsAskedAboutAgain) {
+  ArrivesInsecurely();
+  base::OnceCallback<void(bool)> first = std::move(answer_);
+  Is(DownloadItem::INTERRUPTED);
+  item_.NotifyObserversDownloadUpdated();
+
+  Is(DownloadItem::IN_PROGRESS);
+  item_.NotifyObserversDownloadUpdated();
+  EXPECT_EQ(asked_, 2);
+
+  // The first question's answer, late, says nothing about the second.
+  EXPECT_CALL(item_, Cancel(_)).Times(0);
+  EXPECT_CALL(item_, ValidateInsecureDownload()).Times(0);
+  std::move(first).Run(false);
+  task_environment_.RunUntilIdle();
+  testing::Mock::VerifyAndClearExpectations(&item_);
+
+  EXPECT_CALL(item_, ValidateInsecureDownload());
+  std::move(answer_).Run(true);
+  task_environment_.RunUntilIdle();
+}
+
 TEST_F(DeskDownloadsTest, AnInsecureDownloadNotKeptIsCanceled) {
   ArrivesInsecurely();
 

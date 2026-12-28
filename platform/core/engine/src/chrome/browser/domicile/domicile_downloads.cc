@@ -47,6 +47,8 @@ class DownloadsService final : public content::DocumentService<mojom::Downloads>
     DeskDownloads::Get().Cancel(id);
   }
 
+  void Retry(const std::string& id) override { DeskDownloads::Get().Retry(id); }
+
   void Remove(const std::string& id) override {
     DeskDownloads::Get().Remove(id);
   }

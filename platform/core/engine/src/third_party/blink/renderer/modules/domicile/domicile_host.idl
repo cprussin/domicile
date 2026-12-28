@@ -794,6 +794,11 @@
   [CallWith=ScriptState, RaisesException] undefined cancelDownload(
       DOMString id);
 
+  // Starts failed download `id` again, to the same file. An unknown id, or one
+  // whose `canRetry` is false, does nothing.
+  [CallWith=ScriptState, RaisesException] undefined retryDownload(
+      DOMString id);
+
   // Removes download `id` from `downloads`. The file stays. A download in
   // progress, or an unknown id, does nothing.
   [CallWith=ScriptState, RaisesException] undefined removeDownload(

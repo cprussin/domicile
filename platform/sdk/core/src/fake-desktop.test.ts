@@ -473,6 +473,7 @@ describe("FakeDesktop", () => {
   it("clears every download not in progress, as the engine does", () => {
     const fake = new FakeDesktop();
     const download = (id: string, state: DownloadState) => ({
+      canRetry: false,
       id,
       offTheRecord: false,
       page: "https://example.com/",

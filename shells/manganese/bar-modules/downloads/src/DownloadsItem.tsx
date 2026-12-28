@@ -60,6 +60,8 @@ type Props = {
   onOpen: (path: string) => Promise<OpenResult>;
   /** Forgets the download `id`. */
   onRemove: (id: string) => void;
+  /** Starts the failed download `id` again. */
+  onRetry: (id: string) => void;
   /** Opens the folder the file at `path` is in. */
   onShowInFolder: (path: string) => void;
   /** Whether its panel opens by itself as a download starts. See `Bar`. */
@@ -244,6 +246,7 @@ const DownloadsPanel = ({
   onClear,
   onOpen,
   onRemove,
+  onRetry,
   onShowInFolder,
   rows,
 }: Actions & {
@@ -319,6 +322,17 @@ const DownloadsPanel = ({
                           <FolderOpenIcon aria-hidden size={14} />
                         </IconButton>
                       </>
+                    )}
+                    {download.canRetry && (
+                      <Button
+                        label={`Retry ${name}`}
+                        onClick={() => {
+                          onRetry(download.id);
+                        }}
+                        size="xs"
+                      >
+                        Retry
+                      </Button>
                     )}
                     <IconButton
                       label={`Remove ${name} from list`}

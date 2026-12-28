@@ -175,6 +175,7 @@ const CALLS: {
   "downloads.cancel": Returns.Nothing,
   "downloads.clear": Returns.Nothing,
   "downloads.remove": Returns.Nothing,
+  "downloads.retry": Returns.Nothing,
   "effects.register": Returns.Promise,
   "extensions.activate": Returns.Nothing,
   "extensions.configure": Returns.Promise,
