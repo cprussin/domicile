@@ -2071,7 +2071,16 @@ fn a_shell_that_starts_again_hears_an_agents_window_held_before_it_hears_of_it()
     let mut desk = two_windows(&compositor);
     let (_held, session) = an_agent_let_in(&compositor, &mut desk.chrome);
     assert_eq!(the_agent_starts(&compositor, session, "started"), None);
-    told_seat(&mut desk.chrome, session, |seat| seat.focused.is_some());
+    // Announced after the seat that holds it. A shell that joins in between hears
+    // the window's first announcement alone.
+    desk.chrome
+        .wait_for(|message| {
+            matches!(
+                message,
+                HostMessage::AppAppeared { title: Some(t), .. } if t == "started"
+            )
+        })
+        .expect("the started program's window is announced");
 
     let mut again = compositor.chrome();
     let first = again
