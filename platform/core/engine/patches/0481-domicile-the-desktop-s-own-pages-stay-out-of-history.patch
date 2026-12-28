@@ -9,14 +9,19 @@ the permission reads, and in what suggests addresses from it.
 
 - CanAddURLToHistory refuses domicile: pages, as it does chrome: ones. An
   app module's window never recorded its own.
+- The history backend starts with the profile. Chromium puts that off until a
+  visit or a window's first frame, and a headless desk now has neither: the
+  site icon of the shell's own notification waited, and the notification with
+  it, until a web page opened.
 - Rows already recorded stay until they expire or the user clears them.
 
-Verified: not built. guard-extension-calls.sh asserts it at the next engine
-build.
+Verified: not built. guard-extension-calls.sh asserts the first and
+guard-notification-window.sh's control the second at the next engine build.
 ---
- chrome/browser/history/BUILD.gn         | 1 +
- chrome/browser/history/history_utils.cc | 7 +++++++
- 2 files changed, 8 insertions(+)
+ chrome/browser/history/BUILD.gn                 | 1 +
+ chrome/browser/history/chrome_history_client.cc | 7 +++++--
+ chrome/browser/history/history_utils.cc         | 7 +++++++
+ 3 files changed, 13 insertions(+), 2 deletions(-)
 
 diff --git a/chrome/browser/history/BUILD.gn b/chrome/browser/history/BUILD.gn
 index 0779a862b8ea6..c3818ce115124 100644
@@ -30,6 +35,24 @@ index 0779a862b8ea6..c3818ce115124 100644
      "//components/history/content/browser",
      "//components/history/core/browser",
      "//components/history/core/common",
+diff --git a/chrome/browser/history/chrome_history_client.cc b/chrome/browser/history/chrome_history_client.cc
+index 97864e0138d76..dd5f730a368d3 100644
+--- a/chrome/browser/history/chrome_history_client.cc
++++ b/chrome/browser/history/chrome_history_client.cc
+@@ -52,8 +52,11 @@ void ChromeHistoryClient::OnHistoryServiceCreated(
+ }
+ 
+ bool ChromeHistoryClient::CanDeferBackendInit() const {
+-  return !AfterStartupTaskUtils::IsBrowserStartupComplete() &&
+-         base::FeatureList::IsEnabled(history::kDeferHistoryBackendInit);
++  // Domicile's engine fork: the shell's page is no visit (CanAddURLToHistory),
++  // and a headless desk presents no window, so nothing would start the backend
++  // until a web page opened. A site icon asked of it waits, and so does the
++  // notification it is for.
++  return false;
+ }
+ 
+ void ChromeHistoryClient::Shutdown() {
 diff --git a/chrome/browser/history/history_utils.cc b/chrome/browser/history/history_utils.cc
 index e52cc4e0cba3b..5483acba01455 100644
 --- a/chrome/browser/history/history_utils.cc
