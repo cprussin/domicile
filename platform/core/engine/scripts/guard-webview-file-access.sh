@@ -211,7 +211,9 @@ SAW_SHELL=$(saw "GUARD shell-loaded")
 SAW_PAGE=$(saw "GUARD edit-loaded")
 SAW_CHROME=$(saw "GUARD chrome-mousedown")
 SAW_GUEST=$(saw "GUARD guest-mousedown")
-SAW_KINDS=$(saw " types=Notes:txt|.guard:guard|All files:")
+# Chromium adds the other extensions of a kind's MIME type, `text` here.
+SAW_KINDS=$(grep -qE " types=Notes:txt(,[a-z]+)*\|\.guard:guard\|All files:\"" \
+  "$ENGINE_LOG" && echo 1 || echo 0)
 SAW_OPENED=$(saw "GUARD opened name=$NAME")
 # Logged by WebViewGuest::AskPrompt. Separates "Chrome never asked the shell"
 # from "it asked and the element did not fire".

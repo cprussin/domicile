@@ -47,12 +47,14 @@ const typeTo = async (view, say) => {
     ])}`,
   );
 
+  // Entered while the fixture is typed to, which must not cancel it.
+  view.enterToExtension(id, "one");
+
   const nobody = "a".repeat(32);
   const none = await view.suggestFromExtension(nobody, "is");
   say(`nobody ${JSON.stringify(none.suggestions)}`);
   view.enterToExtension(nobody, "nobody");
 
-  view.enterToExtension(id, "one");
   await view.suggestFromExtension(id, "again");
   view.stopTypingToExtension();
   // The second has nobody to tell.

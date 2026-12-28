@@ -181,8 +181,10 @@ SLOW=$(saw '"GUARD slow []"')
 ENTERED=$(saw '"GUARD heard entered one currentTab"')
 ACTED=$(saw '"GUARD acted on a page for a content script"')
 LEFT=0
-[ "$(heard | grep -v '^entered nobody' | tail -4 | tr '\n' ';')" = \
-  "entered one currentTab;started;changed again;canceled;" ] && LEFT=1
+# Chromium sends onInputEntered once activeTab is granted, so it may come after
+# the next text's events.
+[ "$(heard | grep -v '^entered ' | tail -n +4 | tr '\n' ';')" = \
+  "started;changed again;canceled;" ] && LEFT=1
 NOBODY=0
 [ "$(saw '"GUARD nobody []"')" = 1 ] && ! heard | grep -q "nobody" && NOBODY=1
 

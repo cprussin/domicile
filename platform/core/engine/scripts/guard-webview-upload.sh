@@ -224,7 +224,7 @@ SAW_GUEST=$(saw "GUARD guest-mousedown")
 SAW_BROWSER=$(saw "domicile: a <webview>'s page asked for a file; asking the shell.")
 SAW_ASKED=$(saw "GUARD file-chooser mode=$ASKS ")
 SAW_SITE=$(grep -F "GUARD file-chooser" "$ENGINE_LOG" |
-  grep -qF "origin=$SITE\"" && echo 1 || echo 0)
+  grep -qF " origin=$SITE types=" && echo 1 || echo 0)
 SAW_ANSWERED=$(saw "GUARD answered")
 # Matches the contents too: reading them proves the browser granted the
 # renderer the file.

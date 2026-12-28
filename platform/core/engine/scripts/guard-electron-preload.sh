@@ -502,6 +502,9 @@ def sent_as_it_closed(window, how, more="", **keys):
           "addEventListener('pagehide', () => ipcRenderer.send('left'));" +
           more})
     shown = hear_until(message(window, "shown"))
+    # Blink runs no pagehide before the page's load event.
+    hear_until(lambda e: e.get("type") == "window_loaded" and
+               e.get("window") == window)
     send({"type": how, "window": window, **keys})
     closed = hear_until(lambda e: e.get("type") == "window_closed" and
                         e.get("window") == window)
