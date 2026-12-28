@@ -35,6 +35,31 @@ pub struct ShellAnswers {
     /// `None` when there is nowhere to keep them past this run.
     file: Option<PathBuf>,
     saved: Saved,
+    /// What `file` doesn't hold yet, as saving it failed. The next change goes
+    /// on top of these.
+    unsaved: Vec<Change>,
+}
+
+/// Something the user changed.
+#[derive(Debug)]
+enum Change {
+    Agree {
+        spec: String,
+        publisher: Option<ShellPublisher>,
+        answers: Answers,
+    },
+    Record {
+        shell: String,
+        answers: Answers,
+    },
+    GiveFolder {
+        shell: String,
+        folder: String,
+    },
+    TakeFolder {
+        shell: String,
+        folder: String,
+    },
 }
 
 /// What the file holds, by shell. A shell with a folder is not one the user
@@ -70,6 +95,7 @@ impl ShellAnswers {
         Ok(ShellAnswers {
             file: Some(file),
             saved,
+            unsaved: Vec::new(),
         })
     }
 
@@ -137,14 +163,10 @@ impl ShellAnswers {
         publisher: Option<ShellPublisher>,
         answers: Answers,
     ) -> io::Result<()> {
-        let key = kept_as(spec);
-        self.change(|saved| {
-            if saved.shells.insert(key.to_string(), answers).is_some() {
-                saved.folders.remove(key);
-            }
-            let spec = spec.to_string();
-            let agreed = Agreed { spec, publisher };
-            saved.agreed.insert(key.to_string(), agreed);
+        self.change(Change::Agree {
+            spec: spec.to_string(),
+            publisher,
+            answers,
         })
     }
 
@@ -155,57 +177,48 @@ impl ShellAnswers {
     /// The answers hold at once, even when saving them fails: a permission
     /// turned off is off, and the error says it may be back after a restart.
     pub fn record(&mut self, shell: &str, answers: Answers) -> io::Result<()> {
-        self.change(|saved| {
-            let kept = saved.shells.entry(kept_as(shell).to_string()).or_default();
-            kept.retain(|name, answer| {
-                *answer == Answer::Refused
-                    || name.parse::<Wanted>().ok().is_none_or(|wanted| {
-                        let every = Wanted::from(wanted.permission).to_string();
-                        wanted.site.is_none() || answers.get(&every) != Some(&Answer::Allowed)
-                    })
-            });
-            kept.extend(answers);
+        self.change(Change::Record {
+            shell: shell.to_string(),
+            answers,
         })
     }
 
     /// Record that the user picked `folder` for `shell`. It holds at once, as
     /// an answer does.
     pub fn give_folder(&mut self, shell: &str, folder: String) -> io::Result<()> {
-        self.change(|saved| {
-            saved
-                .folders
-                .entry(kept_as(shell).to_string())
-                .or_default()
-                .insert(folder);
+        self.change(Change::GiveFolder {
+            shell: shell.to_string(),
+            folder,
         })
     }
 
     /// Take `folder` back from `shell`, at once.
     pub fn take_folder(&mut self, shell: &str, folder: &str) -> io::Result<()> {
-        self.change(|saved| {
-            let key = kept_as(shell);
-            if let Some(folders) = saved.folders.get_mut(key) {
-                folders.remove(folder);
-                if folders.is_empty() {
-                    saved.folders.remove(key);
-                }
-            }
+        self.change(Change::TakeFolder {
+            shell: shell.to_string(),
+            folder: folder.to_string(),
         })
     }
 
-    /// Apply `change` to what is saved, and save it.
-    fn change(&mut self, change: impl FnOnce(&mut Saved)) -> io::Result<()> {
+    /// Apply `change` to what is saved, after those that weren't, and save it.
+    fn change(&mut self, change: Change) -> io::Result<()> {
         // Held until this is saved, so no other desktop saves in between.
         let lock = self.file.as_deref().map(locked).transpose();
         // Another desktop may have saved since this one read the file.
         let latest = self.file.as_deref().map(read).transpose();
         if let Ok(Some(latest)) = &latest {
             self.saved.clone_from(latest);
+            for unsaved in &self.unsaved {
+                self.saved.apply(unsaved);
+            }
         }
-        change(&mut self.saved);
+        self.saved.apply(&change);
+        self.unsaved.push(change);
         let _lock = lock?;
         latest?;
-        self.save()
+        self.save()?;
+        self.unsaved.clear();
+        Ok(())
     }
 
     /// Write every answer, through a temporary file so a reader never sees
@@ -224,6 +237,58 @@ impl ShellAnswers {
         writing.write_all(&serde_json::to_vec(&self.saved)?)?;
         writing.sync_all()?;
         fs::rename(&temporary, file)
+    }
+}
+
+impl Saved {
+    fn apply(&mut self, change: &Change) {
+        match change {
+            Change::Agree {
+                spec,
+                publisher,
+                answers,
+            } => {
+                let key = kept_as(spec);
+                if self
+                    .shells
+                    .insert(key.to_string(), answers.clone())
+                    .is_some()
+                {
+                    self.folders.remove(key);
+                }
+                let agreed = Agreed {
+                    spec: spec.clone(),
+                    publisher: publisher.clone(),
+                };
+                self.agreed.insert(key.to_string(), agreed);
+            }
+            Change::Record { shell, answers } => {
+                let kept = self.shells.entry(kept_as(shell).to_string()).or_default();
+                kept.retain(|name, answer| {
+                    *answer == Answer::Refused
+                        || name.parse::<Wanted>().ok().is_none_or(|wanted| {
+                            let every = Wanted::from(wanted.permission).to_string();
+                            wanted.site.is_none() || answers.get(&every) != Some(&Answer::Allowed)
+                        })
+                });
+                kept.extend(answers.clone());
+            }
+            Change::GiveFolder { shell, folder } => {
+                self.folders
+                    .entry(kept_as(shell).to_string())
+                    .or_default()
+                    .insert(folder.clone());
+            }
+            Change::TakeFolder { shell, folder } => {
+                let key = kept_as(shell);
+                if let Some(folders) = self.folders.get_mut(key) {
+                    folders.remove(folder);
+                    if folders.is_empty() {
+                        self.folders.remove(key);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -472,6 +537,59 @@ mod tests {
         assert_eq!(
             kept.answer(HARBOR, &wanted("screen")),
             Some(Answer::Refused)
+        );
+    }
+
+    #[test]
+    fn answers_that_were_not_saved_hold_through_later_ones_and_are_saved_with_them() {
+        let (_directory, file) = desk();
+        let in_the_way = file.with_extension("tmp");
+        let mut kept = ShellAnswers::load(file.clone()).expect("no file yet");
+        kept.record(HARBOR, answers(&[("screen", Answer::Allowed)]))
+            .expect("saved");
+        fs::create_dir(&in_the_way).expect("in the way");
+
+        kept.record(HARBOR, answers(&[("screen", Answer::Refused)]))
+            .expect_err("not saved");
+        kept.agree("reef@1.0.0", None, Answers::new())
+            .expect_err("not saved");
+        kept.give_folder(HARBOR, "/home/ada/Lake".into())
+            .expect_err("not saved");
+        let holds = |kept: &ShellAnswers| {
+            assert_eq!(
+                kept.answer(HARBOR, &wanted("screen")),
+                Some(Answer::Refused)
+            );
+            assert!(kept.shells().contains_key("reef"));
+            assert_eq!(kept.saved.agreed["reef"].spec, "reef@1.0.0");
+            assert_eq!(kept.folders(HARBOR).count(), 1);
+        };
+        holds(&kept);
+
+        // Another desktop saves meanwhile.
+        fs::remove_dir(&in_the_way).expect("out of the way");
+        let mut other = ShellAnswers::load(file.clone()).expect("read");
+        other
+            .record("github:tide/pool", answers(&[("files", Answer::Allowed)]))
+            .expect("saved");
+        kept.record(HARBOR, answers(&[("files", Answer::Refused)]))
+            .expect("saved");
+        let again = ShellAnswers::load(file.clone()).expect("read");
+        holds(&again);
+        assert_eq!(
+            again.answer("github:tide/pool", &wanted("files")),
+            Some(Answer::Allowed)
+        );
+
+        // Once saved, what another desktop answers after that stands.
+        let mut other = ShellAnswers::load(file.clone()).expect("read");
+        other
+            .record(HARBOR, answers(&[("screen", Answer::Allowed)]))
+            .expect("saved");
+        kept.record(HARBOR, Answers::new()).expect("saved");
+        assert_eq!(
+            kept.answer(HARBOR, &wanted("screen")),
+            Some(Answer::Allowed)
         );
     }
 
