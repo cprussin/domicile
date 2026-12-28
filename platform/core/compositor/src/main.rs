@@ -238,7 +238,7 @@ use crate::screens::{Advertised, Screens};
 use crate::spawning::{chrome_display, home_directory, start_client};
 use crate::subsurfaces::Subsurface;
 use crate::surface_commit::{LastBuffer, Role};
-use crate::windows::SizeLimits;
+use crate::windows::{SizeLimits, StatesFrom};
 use domicile_config::{ConfigError, ConfigStore, Written};
 use domicile_eis::barriers::Zone;
 use domicile_host::clipboard::History;
@@ -463,10 +463,10 @@ struct DomicileCompositor {
     /// Frame callbacks of the windows the page hides. See
     /// [`crate::held_frames`].
     held_frames: HeldFrames<WlCallback>,
-    /// The windows whose states a shell has set, or that were tiled because
-    /// none had. See [`tile_until_a_shell_says`](DomicileCompositor::tile_until_a_shell_says).
-    states_set: HashSet<String>,
-    /// The shell that ran last, which set the states in `states_set`.
+    /// Whether a shell set each window's states. See
+    /// [`tile_unless_a_shell_says`](DomicileCompositor::tile_unless_a_shell_says).
+    states: HashMap<String, StatesFrom>,
+    /// The shell that ran last, which set the states in `states`.
     states_shell: Option<String>,
     /// The windows marked `suspended`, so the chromes hear only changes.
     suspended: HashSet<String>,
@@ -1496,7 +1496,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         gamma: Default::default(),
         display_colors: color_management::DisplayColors::default(),
         held_frames: HeldFrames::new(),
-        states_set: HashSet::new(),
+        states: HashMap::new(),
         states_shell: None,
         suspended: HashSet::new(),
         presentations: Presentations::new(),

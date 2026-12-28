@@ -168,7 +168,7 @@ fn states_in_a_box_after(first: &str, next: &str) -> String {
     let mut chrome = compositor.chrome();
     run.composites_in_memory(true);
     runs(&mut chrome, first);
-    let client = compositor.client("app");
+    let mut client = compositor.client("app");
     let app_id = appeared(&mut chrome);
     set(&mut chrome, 1, &app_id, vec![]);
 
@@ -177,14 +177,47 @@ fn states_in_a_box_after(first: &str, next: &str) -> String {
     assert_eq!(appeared(&mut chrome), app_id);
     run.embeds(1, 1);
 
-    client
-        .states_after("configure(640, 480")
-        .unwrap_or_else(|| {
-            panic!(
-                "the client never heard of its box; it traced:\n{}",
-                client.trace()
-            )
-        })
+    settled_in_the_box(&mut client)
+}
+
+/// The states of `client` once its box has come and its shell's time to set
+/// states is over.
+fn settled_in_the_box(client: &mut Client) -> String {
+    assert!(
+        client.wait_for_trace("configure(640, 480", 1),
+        "the client never heard of its box; it traced:\n{}",
+        client.trace()
+    );
+    std::thread::sleep(Duration::from_millis(500));
+    last_states(client)
+}
+
+/// The box and the shell's states come on two sockets, so the box can be
+/// first. A client told it is tiled for a moment would draw itself twice.
+#[test]
+fn a_window_floated_just_after_its_box_is_never_tiled() {
+    let engine = FakeEngine::built();
+    let compositor = Compositor::started_on_an_engine(
+        ONE_DISPLAY,
+        &engine.socket(),
+        &[("LD_LIBRARY_PATH", &engine.library_path())],
+    );
+    let mut run = engine.joined();
+    let mut chrome = compositor.chrome();
+    run.composites_in_memory(true);
+    let mut client = compositor.client("app");
+    let app_id = appeared(&mut chrome);
+
+    run.embeds(1, 1);
+    assert!(client.wait_for_trace("configure(640, 480", 1));
+    set(&mut chrome, 1, &app_id, vec![]);
+
+    assert_eq!(settled_in_the_box(&mut client), "states()");
+    assert!(
+        !client.trace().contains("tiled"),
+        "the client was told it is tiled; it traced:\n{}",
+        client.trace()
+    );
 }
 
 /// A page of the shell `spec` starts.
