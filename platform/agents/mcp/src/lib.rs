@@ -1084,12 +1084,23 @@ fn guarded(
     }
     if let Some(asks) = asks {
         let mut allowed = None;
+        let mut yeses = 0;
         // Read again after a yes: a page can change while the user reads, and
         // the yes is for what they read.
         loop {
             match risk::risky(tool, arguments, grant.session, domicile)? {
                 Ok(step) if step == allowed => break,
                 Ok(None) => break,
+                Ok(Some(step)) if yeses == MOST_YESES => {
+                    return alone(said(
+                        false,
+                        format!(
+                            "This step keeps changing, so no yes of the user's holds for it: \
+                             it is now {}. Tell the user, who can do it themselves.",
+                            step.what
+                        ),
+                    ));
+                }
                 Ok(Some(step)) => {
                     if !asks(&step)? {
                         return alone(said(
@@ -1105,6 +1116,7 @@ fn guarded(
                     if (grant.stopped)() {
                         return alone(kept_out(stopped(&name)));
                     }
+                    yeses += 1;
                     allowed = Some(step);
                 }
                 Err(why) => return alone(said(false, why)),
@@ -1174,6 +1186,10 @@ fn your_focus(
         }),
     )
 }
+
+/// How many yeses a step gets while its page changes what it says, as a button
+/// that counts down does, before it is refused.
+const MOST_YESES: u32 = 3;
 
 /// The most steps a batch takes.
 const MOST_STEPS: usize = 20;

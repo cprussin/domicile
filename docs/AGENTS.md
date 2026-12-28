@@ -348,6 +348,8 @@ around, as `\u{202e}`.
 
 Each step names what one yes could cover from then on (`again`), or nothing for
 a known step. After a yes the step is read again, and asked again if it changed.
+One that changes after a third yes, such as a button that counts down, is
+refused.
 
 Limits:
 

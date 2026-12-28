@@ -114,7 +114,7 @@ page can't talk them round, since they read the window and not the model's word.
 | Anything else | It runs. |
 
 - After a yes, the step is read again. If the page changed what it does, the
-  user is asked again.
+  user is asked again. One that changes after a third yes is refused.
 - A yes can cover later steps, until the conversation is cleared: typing and
   addresses on one site, or the very same program, code or file. Never a send, a
   payment or a deletion: the same **Send** sends anything to anyone, and the

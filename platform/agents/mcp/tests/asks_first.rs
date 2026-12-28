@@ -38,6 +38,9 @@ struct Desk {
     app: &'static str,
     /// An element drawn over another, in the same box.
     over: Option<(u64, u64)>,
+    /// Whether every button's name counts down, one lower each time it is read.
+    counts_down: bool,
+    read: Cell<u32>,
 }
 
 impl Desk {
@@ -53,6 +56,8 @@ impl Desk {
             native: "",
             app: "gedit",
             over: None,
+            counts_down: false,
+            read: Cell::new(0),
         }
     }
 
@@ -65,9 +70,14 @@ impl Desk {
                 &self.frames.iter().find(shown).expect("a frame").1
             }
         };
+        self.read.set(self.read.get() + 1);
         let nodes: Vec<Value> = nodes
             .iter()
             .map(|(id, role, name, parent)| {
+                let name = match self.counts_down && *role == "button" {
+                    true => format!("{name} ({})", 100 - self.read.get()),
+                    false => name.to_string(),
+                };
                 let children: Vec<String> = nodes
                     .iter()
                     .filter(|(_, _, _, above)| above == id)
@@ -323,6 +333,32 @@ fn a_yes_is_for_the_page_it_was_read_on() {
     assert_eq!(said[0]["params"]["message"], "Click “Send” on mail.example");
     assert_eq!(said[1]["params"]["message"], "Click “Send” on bank.example");
     assert_eq!(said[2]["result"]["isError"], true);
+    assert!(!acted(&ran), "{ran:?}");
+}
+
+#[test]
+fn a_button_that_keeps_changing_is_given_up_on() {
+    let desk = Desk {
+        counts_down: true,
+        ..mail()
+    };
+    let yeses: Vec<Value> = (1..=9)
+        .map(|ask| json!({"jsonrpc": "2.0", "id": format!("ask-{ask}"), "result": {"action": "accept"}}))
+        .collect();
+    let (said, ran) = called_then(
+        &desk,
+        "browser_click",
+        json!({"window": "w1", "ref": "2"}),
+        &yeses,
+    );
+    let asks = said
+        .iter()
+        .filter(|message| message["method"] == "elicitation/create")
+        .count();
+    assert_eq!(asks, 3, "{said:?}");
+    assert_eq!(said[3]["result"]["isError"], true, "{said:?}");
+    let why = said[3]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(why.contains("keeps changing"), "{why}");
     assert!(!acted(&ran), "{ran:?}");
 }
 
