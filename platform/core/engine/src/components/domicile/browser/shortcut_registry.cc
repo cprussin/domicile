@@ -146,8 +146,13 @@ bool ShortcutRegistry::Press(const Chord& chord,
   {
     base::AutoLock held(lock_);
     if (!IsGrabbed(chord, inhibited)) {
+      // A key pressed again was released, wherever that was heard.
+      if (taken_ == chord.keycode) {
+        taken_.reset();
+      }
       return false;
     }
+    taken_ = chord.keycode;
     for (const Channel& channel : channels_) {
       if (channel.page == page) {
         tell.push_back(channel.on_shortcut);
@@ -176,12 +181,20 @@ void ShortcutRegistry::SetClaimedSink(ClaimedSink sink) {
   claimed_ = std::move(sink);
 }
 
+bool ShortcutRegistry::TakesRepeat(const Chord& chord) {
+  base::AutoLock held(lock_);
+  return taken_ == chord.keycode || IsGrabbed(chord, /*inhibited=*/false);
+}
+
 void ShortcutRegistry::Release(const Chord& chord,
                                bool modifier,
                                const Page& page) {
   std::vector<ShortcutCallback> tell;
   {
     base::AutoLock held(lock_);
+    if (taken_ == chord.keycode) {
+      taken_.reset();
+    }
     if (!LetsGoOfAGrab(chord) && !modifier) {
       return;
     }

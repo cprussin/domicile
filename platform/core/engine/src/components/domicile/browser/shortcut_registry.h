@@ -140,6 +140,11 @@ class ShortcutRegistry {
   // shortcuts inhibitor (`inhibited`), only a claim `while_inhibited` counts.
   bool Press(const Chord& chord, const Page& page, bool inhibited = false);
 
+  // Whether an auto-repeat of `chord` in a `<webview>` is the desktop's too: a
+  // claimed chord's, or that of a key whose press Press took, even once its
+  // modifiers are let go. The caller must then swallow it; nobody is told.
+  bool TakesRepeat(const Chord& chord);
+
   // Handles a key release in a `<webview>` of `page`: `chord` is the key that
   // came up and the modifiers still held, and `modifier` whether the layout
   // makes that key a modifier. Tells that page's channels when the key is a
@@ -194,6 +199,8 @@ class ShortcutRegistry {
   std::vector<Claim> grabbed_ GUARDED_BY(lock_);
   std::vector<Channel> channels_ GUARDED_BY(lock_);
   std::optional<Modifiers> reported_ GUARDED_BY(lock_);
+  // The key of the last press Press took, until it is released.
+  std::optional<uint32_t> taken_ GUARDED_BY(lock_);
   ChannelId next_id_ GUARDED_BY(lock_) = 1;
   ClaimedSink claimed_ GUARDED_BY(lock_);
 };

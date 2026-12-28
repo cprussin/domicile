@@ -22,6 +22,7 @@
 #                                        control socket: the browser process
 #                                        holds the claims
 #   the chord reached the shell         the main claim
+#   the page heard no repeat of it      or holding it types into the page
 #   the modifiers reached the shell     needed for Alt-dragging a float
 #   an ungrabbed key reached the guest  seen as a modifier change only the
 #     and not the shell's document      guest's hook reports
@@ -252,14 +253,21 @@ wait_for_line 20 "GUARD document-keydown code=$BEFORE_CODE" "$ENGINE_LOG" ||
 wait_for_line "$TRIES" "GUARD window-focused" "$ENGINE_LOG" ||
   echo "the element never became the shell document's activeElement" >&2
 
-# 7. The chord and its key's release, then an unclaimed key. In that order,
-#    the plain key reports the modifiers changing back, which is the only sign
-#    that the guest's hook ran for a key it did not match.
+# 7. The chord, held long enough to repeat, and its key's release, then an
+#    unclaimed key. In that order, the plain key reports the modifiers changing
+#    back, which is the only sign that the guest's hook ran for a key it did
+#    not match.
 python3 "$SCRIPTS/guard-webview-keyboard-key.py" \
   --port "$DEBUG_PORT" --code "$CHORD_CODE" --key "$CHORD_KEY" \
   --evdev "$CHORD_EVDEV" --windows-key-code "$CHORD_VKEY" --alt \
   >>"$KEY_LOG" 2>&1 ||
   echo "the chord could not be driven; see $KEY_LOG" >&2
+
+python3 "$SCRIPTS/guard-webview-keyboard-key.py" \
+  --port "$DEBUG_PORT" --code "$CHORD_CODE" --key "$CHORD_KEY" \
+  --evdev "$CHORD_EVDEV" --windows-key-code "$CHORD_VKEY" --alt --repeat \
+  >>"$KEY_LOG" 2>&1 ||
+  echo "the chord's repeat could not be driven; see $KEY_LOG" >&2
 
 python3 "$SCRIPTS/guard-webview-keyboard-key.py" \
   --port "$DEBUG_PORT" --code "$CHORD_CODE" --key "$CHORD_KEY" \
@@ -323,6 +331,7 @@ SAW_CLAIM=$(saw "GUARD claimed")
 SAW_PAGE=$(saw "GUARD guest-loaded")
 SAW_FOCUS=$(saw "GUARD window-focused")
 SAW_SHORTCUT=$(saw "GUARD shortcut keycode=$CHORD_EVDEV alt=true ctrl=false shift=false meta=false")
+SAW_REPEAT=$(saw "GUARD guest-keydown code=$CHORD_CODE")
 SAW_RELEASE=$(saw "GUARD release keycode=$CHORD_EVDEV alt=true ctrl=false shift=false meta=false")
 SAW_MODIFIERS=$(saw "GUARD modifiers alt=true ctrl=false shift=false meta=false")
 # The guest's hook running for a key it did not match. Only
@@ -346,7 +355,7 @@ echo
 echo "claimed=$SAW_CLAIM loaded=$SAW_PAGE focused=$SAW_FOCUS relayed=$SAW_RELAY"
 echo "shortcut=$SAW_SHORTCUT release=$SAW_RELEASE modifiers=$SAW_MODIFIERS hook-ran-unmatched=$SAW_HOOK"
 echo "the shell's document saw: before=$SAW_SHELL_KEY after=$SAW_DOCUMENT_KEY"
-echo "the page in the window saw: after=$SAW_GUEST_KEY"
+echo "the page in the window saw: after=$SAW_GUEST_KEY the chord's repeat=$SAW_REPEAT"
 echo "handed back: chord=$SAW_GUEST_CHORD function=$SAW_FUNCTION_KEY plain=$SAW_PLAIN_CHORD; zoom=$SAW_ZOOM drawn=$SAW_ZOOM_DRAWN"
 echo "delivered: $DELIVERED of 3"
 echo "let go: alt=$SAW_ALT_UP plain=$SAW_PLAIN_UP"
@@ -390,6 +399,10 @@ elif [ "$SAW_SHORTCUT" != "1" ]; then
 the claim was made, so this is the hook: either PreHandleKeyboardEvent did not \
 run on the guest's delegate, or it ran and did not match, or the press did not \
 come back down the control channel"
+elif [ "$SAW_REPEAT" = "1" ]; then
+  FAILURE="the page heard the chord repeat while it was held, so holding a \
+shortcut such as Meta+M types into the page. PreHandleKeyboardEvent did not \
+swallow the repeat of a chord it took (ShortcutRegistry::TakesRepeat)"
 elif [ "$SAW_RELEASE" != "1" ]; then
   FAILURE="the chord fired and its key coming up in the guest never let it \
 go, so an application's global shortcut stays activated. Either \

@@ -51,6 +51,7 @@ verdict() { # $1 NEGATIVE, then NAME=value overrides
     SAW_FOCUS=1
     SAW_RELAY=0
     SAW_SHORTCUT=1
+    SAW_REPEAT=0
     SAW_RELEASE=1
     SAW_MODIFIERS=1
     SAW_HOOK=1
@@ -90,6 +91,7 @@ reason() { # $1 NEGATIVE, then NAME=value overrides
     SAW_FOCUS=1
     SAW_RELAY=0
     SAW_SHORTCUT=1
+    SAW_REPEAT=0
     SAW_RELEASE=1
     SAW_MODIFIERS=1
     SAW_HOOK=1
@@ -157,6 +159,9 @@ expect "an empty window names the guest" "yes" \
 expect "no chord is a failure" "fail" "$(verdict 0 SAW_SHORTCUT=0)"
 expect "no chord blames the hook" "yes" \
   "$(blames "PreHandleKeyboardEvent" 0 SAW_SHORTCUT=0)"
+expect "a repeat the page heard is a failure" "fail" "$(verdict 0 SAW_REPEAT=1)"
+expect "a repeat the page heard blames the hook" "yes" \
+  "$(blames "TakesRepeat" 0 SAW_REPEAT=1)"
 expect "no release is a failure" "fail" "$(verdict 0 SAW_RELEASE=0)"
 expect "no release blames its leg back" "yes" \
   "$(blames "ShortcutReleased" 0 SAW_RELEASE=0)"

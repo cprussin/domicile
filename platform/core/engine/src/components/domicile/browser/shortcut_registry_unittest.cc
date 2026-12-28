@@ -289,6 +289,58 @@ TEST(ShortcutRegistryTest, TheNewShellsPagesStillLeaveTheirClaims) {
   EXPECT_TRUE(registry.Press(AltTab(), kLeft));
 }
 
+// The key of a chord held down repeats, and would type into the site.
+TEST(ShortcutRegistryTest, AClaimedChordsRepeatsAreTheDesktopsAndNotTold) {
+  ShortcutRegistry registry;
+  RecordingChannel channel(registry);
+  registry.Grab(channel.id(), AltTab());
+  registry.Press(AltTab(), kLeft);
+
+  EXPECT_TRUE(registry.TakesRepeat(AltTab()));
+  EXPECT_FALSE(registry.TakesRepeat(Chord{kA, /*alt=*/true, /*ctrl=*/false,
+                                          /*shift=*/false,
+                                          /*meta=*/false}));
+  EXPECT_EQ(1u, channel.presses().size());
+}
+
+// Pressed where no `<webview>` heard it, such as one that opened a window
+// which then has the keyboard.
+TEST(ShortcutRegistryTest, AClaimedChordsRepeatsAreTakenWithoutItsPress) {
+  ShortcutRegistry registry;
+  RecordingChannel channel(registry);
+  registry.Grab(channel.id(), AltTab());
+
+  EXPECT_TRUE(registry.TakesRepeat(AltTab()));
+}
+
+// The modifier is often let go first.
+TEST(ShortcutRegistryTest, ATakenKeysRepeatsAreTakenUntilItComesUp) {
+  ShortcutRegistry registry;
+  RecordingChannel channel(registry);
+  registry.Grab(channel.id(), AltTab());
+  constexpr Chord kTabAlone{kTab};
+  registry.Press(AltTab(), kLeft);
+
+  EXPECT_TRUE(registry.TakesRepeat(kTabAlone));
+
+  registry.Release(kTabAlone, /*modifier=*/false, kLeft);
+
+  EXPECT_FALSE(registry.TakesRepeat(kTabAlone));
+}
+
+// Its release can go to another window.
+TEST(ShortcutRegistryTest, ATakenKeyPressedAgainAloneIsTheSites) {
+  ShortcutRegistry registry;
+  RecordingChannel channel(registry);
+  registry.Grab(channel.id(), AltTab());
+  constexpr Chord kTabAlone{kTab};
+  registry.Press(AltTab(), kLeft);
+
+  EXPECT_FALSE(registry.Press(kTabAlone, kLeft));
+
+  EXPECT_FALSE(registry.TakesRepeat(kTabAlone));
+}
+
 // Every key typed into a site would otherwise cross to the shell.
 TEST(ShortcutRegistryTest, AnyOtherKeyComingUpIsNotTold) {
   ShortcutRegistry registry;

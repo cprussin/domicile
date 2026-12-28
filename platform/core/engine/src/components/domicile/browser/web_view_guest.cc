@@ -2960,7 +2960,8 @@ content::KeyboardEventProcessingResult WebViewGuest::PreHandleKeyboardEvent(
     return rest;
   }
 
-  // Chords match on the first press only: no auto-repeats.
+  // Chords match on the first press only. The page hears no repeat of one, or
+  // holding Meta+M would type "mmm" into it.
   const bool pressed =
       event.GetType() == blink::WebInputEvent::Type::kRawKeyDown ||
       event.GetType() == blink::WebInputEvent::Type::kKeyDown;
@@ -2970,9 +2971,11 @@ content::KeyboardEventProcessingResult WebViewGuest::PreHandleKeyboardEvent(
       (held.alt || held.ctrl || held.meta)) {
     run_extension_command = ExtensionKeys().Run(*guest_contents_, event);
   }
-  if (!pressed ||
-      (event.GetModifiers() & blink::WebInputEvent::kIsAutoRepeat) != 0) {
-    return run_extension_command
+  if (!pressed) {
+    return rest;
+  }
+  if ((event.GetModifiers() & blink::WebInputEvent::kIsAutoRepeat) != 0) {
+    return run_extension_command || ShortcutRegistry::Get().TakesRepeat(chord)
                ? content::KeyboardEventProcessingResult::HANDLED
                : rest;
   }
