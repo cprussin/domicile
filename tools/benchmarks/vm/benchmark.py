@@ -1141,20 +1141,28 @@ def thermal():
     package temperatures, and its CPUs' thermal throttle events so far
     (Intel's counts, every CPU's summed; None without them). Read only at a
     stretch's ends, outside it: the card's query runs nvidia-smi."""
-    result = subprocess.run(
-        ["/run/current-system/sw/bin/nvidia-smi", f"--query-gpu={GPU_HEAT_FIELDS}", "--format=csv,noheader,nounits"],
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    # A failed read is recorded, not raised: it runs at every stretch's ends,
-    # and the summary counts a run with one incomplete.
-    error = None if result.returncode == 0 else (result.stderr.strip() or f"exit {result.returncode}")
+    # A failed or hung read is recorded, not raised: it runs at every
+    # stretch's ends, and the summary counts a run with one incomplete.
+    try:
+        result = subprocess.run(
+            ["/run/current-system/sw/bin/nvidia-smi", f"--query-gpu={GPU_HEAT_FIELDS}", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        error = (
+            None
+            if result.returncode == 0
+            else masked(result.stderr.strip() or result.stdout.strip() or f"exit {result.returncode}")
+        )
+        stdout = result.stdout
+    except subprocess.TimeoutExpired:
+        error, stdout = "nvidia-smi timed out", ""
     counts = glob.glob("/sys/devices/system/cpu/cpu*/thermal_throttle/*_throttle_count")
     return {
         "gpus": [
             dict(zip(GPU_HEAT, (field.strip() for field in line.split(","))))
-            for line in (result.stdout.strip().splitlines() if error is None else [])
+            for line in (stdout.strip().splitlines() if error is None else [])
         ],
         # coretemp's "Package id N", or k10temp's "Tctl".
         "cpuPackageC": [
@@ -1272,7 +1280,7 @@ def pool_disks(pool):
     # A pool exported since it was listed (tank-backup, say) has no disks
     # to read: none, rather than failing a run over a reading.
     if status.returncode != 0:
-        return []
+        return None
     return sorted({os.path.basename(path) for path in re.findall(r"^\s+(/dev/\S+)", status.stdout, re.M)})
 
 
@@ -1304,7 +1312,7 @@ def host_io(pools):
         }
 
     return {
-        "pools": {pool: pool_io(pool_disks(pool)) for pool in pools},
+        "pools": {pool: pool_io(disks) for pool in pools if (disks := pool_disks(pool)) is not None},
         # Received and sent: QEMU's own traffic (the apps' pages) goes out
         # through the cards too.
         "netCardBytes": sum(

@@ -2411,6 +2411,10 @@ describe("audit gates", () => {
     expect(reasons(["slack-4.53.292", "sway-unwrapped-1.12"])).not.toContain(
       "versions",
     );
+    // One version under two names (a suffixed output) is one version.
+    expect(
+      reasons(["slack-4.53.292-fhs", "sway-unwrapped-1.12"]),
+    ).not.toContain("versions");
     expect(reasons(["slack-4.54.0", "sway-unwrapped-1.12"])).toContain(
       "A program ran at different versions (slack: 4.53.292, 4.54.0)",
     );

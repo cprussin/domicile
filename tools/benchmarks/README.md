@@ -148,7 +148,7 @@ editor side by side. The log prints the resulting `get-tree`.
   gets a 2D `virtio-gpu`, so every desktop renders on the CPU; a GPU run
   gets `virtio-vga-gl` (virgl), drawing on the host's GPU.
 - Once the desktop is up, the run waits until the guest uses under half a
-  core over 10 seconds (at most 5 minutes; one that never does is listed,
+  core over 10 seconds (at most 2 minutes; one that never does is listed,
   "Desktops that never went quiet before the settle"), so every desktop's
   settle starts from the same point, whatever its own sign that it is up.
   The desktop settles for 2 minutes, the apps start, then settle 2 more;
@@ -844,9 +844,10 @@ still differs, and which way it leans:
   the window, exactly the targets the workload opened: each app's page
   once, Domicile's shell once, and at most one Chromium omnibox popup
   (workers and frames left out). Anything else fails the
-  run, except that a different target set after the window is recorded
-  (`targetsAfter`) and makes the results not ones to publish, so the run's
-  measures are kept. Every other process that had run 90 seconds when the
+  run, except that a foreign page after the window, or a wrong count of
+  one, is recorded (`targetsAfter`) and makes the results not ones to
+  publish, so the run's measures are kept (a reloaded or second page of
+  the workload still fails the run, through its documents' check). Every other process that had run 90 seconds when the
   window began is checked too, alike on every desktop: a service systemd
   restarted on its own (`NRestarts`) makes the results not ones to
   publish; every one that ended is listed ("Lasting processes that ended
@@ -1024,8 +1025,8 @@ still differs, and which way it leans:
   names (that field is the one that would differ otherwise); the
   `summary.json` it writes there
   (the code is deterministic) matches the signed one, so a run left out
-  shows. A night is at most 5 runs per desktop, about 235 minutes a round
-  for six desktops: about 20 of the 23 hours the job may take (its GitHub
+  shows. A night is at most 5 runs per desktop, about 245 minutes a round
+  for six desktops: about 20.5 of the 23 hours the job may take (its GitHub
   tokens last 24). Builds and waits share the other 3, and the longest
   waits don't fit in them: up to 3 hours for the other runners to free, 30
   minutes for the heartbeat, 1 hour for crux's timed jobs to end, and 5

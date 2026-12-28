@@ -3097,14 +3097,15 @@ const unpublishable = (
       (program) => program.name,
     ),
   ]
-    .filter(([, programs]) => programs.length > 1)
     .map(
       ([name, programs]) =>
-        `${name}: ${programs
-          .map((program) => program.version)
-          .toSorted()
-          .join(", ")}`,
-    );
+        [
+          name,
+          [...new Set(programs.map((program) => program.version))],
+        ] as const,
+    )
+    .filter(([, versions]) => versions.length > 1)
+    .map(([name, versions]) => `${name}: ${versions.toSorted().join(", ")}`);
   const notCompared = rows.filter(
     (row) =>
       !(ALL_DESKTOPS as readonly string[]).includes(row.desktop) ||
