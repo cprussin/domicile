@@ -17,8 +17,8 @@ export const PICTURES_URL =
   "https://raw.githubusercontent.com/cprussin/domicile/main/docs/media/shell-gallery.json";
 
 /**
- * The gallery as npm and the listings have it now. A failure throws, so Next
- * goes on serving the last one.
+ * The gallery as npm and the listings have it now. A failure throws, so
+ * `keptGallery` goes on giving the last one.
  */
 export const loadGallery = async (
   fetcher: typeof fetch = fetch,

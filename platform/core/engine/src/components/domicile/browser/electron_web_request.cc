@@ -188,32 +188,25 @@ class ElectronWebRequestLoader final : public ElectronListenedRequest,
                                        public network::mojom::URLLoader,
                                        public network::mojom::URLLoaderClient {
  public:
-  ElectronWebRequestLoader(
-      base::WeakPtr<ElectronSession> session,
-      std::optional<std::string> window,
-      ElectronFrame frame,
-      bool main_frame,
-      mojo::PendingRemote<network::mojom::URLLoaderFactory> network,
-      scoped_refptr<ElectronRequestHeaders> headers,
-      int32_t request_id,
-      uint32_t options,
-      const network::ResourceRequest& request,
-      mojo::PendingReceiver<network::mojom::URLLoader> loader,
-      mojo::PendingRemote<network::mojom::URLLoaderClient> client,
-      const net::MutableNetworkTrafficAnnotationTag& traffic_annotation)
+  ElectronWebRequestLoader(base::WeakPtr<ElectronSession> session,
+                           std::optional<std::string> window,
+                           ElectronFrame frame,
+                           bool main_frame,
+                           const network::ResourceRequest& request,
+                           ElectronNetworkLoad load)
       : ElectronListenedRequest(std::move(session),
                                 std::move(window),
                                 frame,
                                 main_frame,
                                 ResourceTypeOf(request),
                                 request),
-        network_(std::move(network)),
-        headers_(std::move(headers)),
-        request_id_(request_id),
-        options_(options),
-        traffic_annotation_(traffic_annotation),
-        loader_receiver_(this, std::move(loader)),
-        client_(std::move(client)) {
+        network_(std::move(load.network)),
+        headers_(std::move(load.headers)),
+        request_id_(load.request_id),
+        options_(load.options),
+        traffic_annotation_(load.traffic_annotation),
+        loader_receiver_(this, std::move(load.loader)),
+        client_(std::move(load.client)) {
     loader_receiver_.set_disconnect_handler(
         base::BindOnce(&ElectronWebRequestLoader::Fail, base::Unretained(this),
                        net::ERR_ABORTED));
@@ -547,25 +540,18 @@ void ElectronRequestHeaders::OnLoaderFailedWithRemoteEndpoint(
   // Electron tells its listeners nothing of it.
 }
 
-void StartElectronWebRequest(
-    base::WeakPtr<ElectronSession> session,
-    std::optional<std::string> window,
-    ElectronFrame frame,
-    bool main_frame,
-    mojo::PendingRemote<network::mojom::URLLoaderFactory> network,
-    scoped_refptr<ElectronRequestHeaders> headers,
-    int32_t request_id,
-    uint32_t options,
-    const network::ResourceRequest& request,
-    mojo::PendingReceiver<network::mojom::URLLoader> loader,
-    mojo::PendingRemote<network::mojom::URLLoaderClient> client,
-    const net::MutableNetworkTrafficAnnotationTag& traffic_annotation) {
+void StartElectronWebRequest(base::WeakPtr<ElectronSession> session,
+                             std::optional<std::string> window,
+                             ElectronFrame frame,
+                             bool main_frame,
+                             const network::ResourceRequest& request,
+                             ElectronNetworkLoad load) {
+  if (load.request_id == 0) {
+    load.headers = nullptr;
+  }
   // Deletes itself.
   (new ElectronWebRequestLoader(std::move(session), std::move(window), frame,
-                                main_frame, std::move(network),
-                                request_id == 0 ? nullptr : std::move(headers),
-                                request_id, options, request, std::move(loader),
-                                std::move(client), traffic_annotation))
+                                main_frame, request, std::move(load)))
       ->BeforeRequest();
 }
 

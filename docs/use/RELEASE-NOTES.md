@@ -277,7 +277,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 ### Fixes
 
-- Electron apps that add to JavaScript's built-in objects open, such as Standard Notes, Logseq and Delta Chat. [Design](architecture/ELECTRON-APPS.md)
+- Electron apps that add to JavaScript's built-in objects open, such as Standard Notes, Logseq and Delta Chat. [Design](../architecture/ELECTRON-APPS.md)
+
 #### Electron apps
 
 For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):

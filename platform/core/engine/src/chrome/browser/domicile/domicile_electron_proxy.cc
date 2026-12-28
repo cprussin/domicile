@@ -13,12 +13,12 @@
 #include "base/no_destructor.h"
 #include "chrome/browser/domicile/domicile_browser_windows.h"
 #include "chrome/browser/domicile/domicile_electron_socket.h"
+#include "chrome/browser/domicile/domicile_electron_storage.h"
 #include "components/domicile/browser/electron_app.h"
 #include "components/domicile/browser/electron_protocol.h"
 #include "components/domicile/browser/electron_proxy.h"
 #include "components/domicile/browser/web_view_partition.h"
 #include "content/public/browser/browser_context.h"
-#include "content/public/browser/storage_partition_config.h"
 #include "services/network/public/mojom/network_context.mojom.h"
 
 namespace domicile {
@@ -56,18 +56,16 @@ ElectronProxy::Config ProxyOf(const content::BrowserContext* context,
 void FrontElectronProxy(content::BrowserContext& context,
                         const content::StoragePartitionConfig& config,
                         network::mojom::NetworkContextParams& params) {
-  const WebViewPartition partition{.name = config.partition_name(),
-                                   .persist = !config.in_memory()};
-  if (config.partition_domain() != kWebViewPartitionDomain ||
-      !IsElectronPartition(partition)) {
+  const std::optional<WebViewPartition> partition = ElectronPartitionOf(config);
+  if (!partition.has_value()) {
     return;
   }
   std::vector<Fronted>& all = AllFronted();
   std::erase_if(all, [](const Fronted& each) { return !each.proxy; });
   all.push_back(
       {.context = context.GetWeakPtr(),
-       .partition = partition,
-       .proxy = ElectronProxy::Front(params, ProxyOf(&context, partition))});
+       .partition = *partition,
+       .proxy = ElectronProxy::Front(params, ProxyOf(&context, *partition))});
 }
 
 void UseElectronProxy(const WebViewPartition& partition,

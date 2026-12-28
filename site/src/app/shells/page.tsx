@@ -1,9 +1,6 @@
 import { shared } from "../../page/shared";
-import { loadGallery } from "../../shells/load";
+import { keptGallery } from "../../shells/kept";
 import { ShellsPage } from "../../shells/ShellsPage";
-
-/** Checks npm and the listings again after ten minutes. */
-export const revalidate = 600;
 
 export const metadata = shared({
   description:
@@ -12,6 +9,6 @@ export const metadata = shared({
   title: "Shells for Domicile",
 });
 
-const Page = async () => <ShellsPage gallery={await loadGallery()} />;
+const Page = async () => <ShellsPage gallery={await keptGallery()} />;
 
 export default Page;

@@ -88,32 +88,36 @@ class ElectronRequestHeaders final
   std::map<int32_t, base::WeakPtr<ElectronWebRequestLoader>> loaders_;
 };
 
+// How a page asked for a request to load: what its loader factory was given
+// beside the request.
+struct ElectronNetworkLoad {
+  // A clone of the page's network loader, which the request loads through.
+  mojo::PendingRemote<network::mojom::URLLoaderFactory> network;
+  // With them the listeners see and change the headers as the network sends
+  // and gets them. As in Electron, a request without them, a download, or one
+  // numbered 0, shows only what the page sent and may read.
+  scoped_refptr<ElectronRequestHeaders> headers;
+  int32_t request_id = 0;
+  uint32_t options = 0;
+  mojo::PendingReceiver<network::mojom::URLLoader> loader;
+  mojo::PendingRemote<network::mojom::URLLoaderClient> client;
+  net::MutableNetworkTrafficAnnotationTag traffic_annotation;
+};
+
 // Starts `request`, an Electron app window's page's network load, through
 // its session's webRequest listeners (session.webRequest), as Electron
 // does: onBeforeRequest may cancel or redirect it, onBeforeSendHeaders may
 // replace its headers, onHeadersReceived may cancel it or replace the
-// response's headers, which may redirect it, and the rest hear how it went. It
-// loads through `network`, a clone of the page's network loader. `window` is
-// the desk window whose page made it, when one did, from its frame `frame`, the
-// page's main one when `main_frame`. See "Requests" in
+// response's headers, which may redirect it, and the rest hear how it went.
+// `window` is the desk window whose page made it, when one did, from its frame
+// `frame`, the page's main one when `main_frame`. See "Requests" in
 // docs/architecture/ELECTRON-APPS.md.
-//
-// With `headers` the listeners see and change the headers as the network sends
-// and gets them. As in Electron, a request without them, a download, or one
-// numbered 0, shows only what the page sent and may read.
-void StartElectronWebRequest(
-    base::WeakPtr<ElectronSession> session,
-    std::optional<std::string> window,
-    ElectronFrame frame,
-    bool main_frame,
-    mojo::PendingRemote<network::mojom::URLLoaderFactory> network,
-    scoped_refptr<ElectronRequestHeaders> headers,
-    int32_t request_id,
-    uint32_t options,
-    const network::ResourceRequest& request,
-    mojo::PendingReceiver<network::mojom::URLLoader> loader,
-    mojo::PendingRemote<network::mojom::URLLoaderClient> client,
-    const net::MutableNetworkTrafficAnnotationTag& traffic_annotation);
+void StartElectronWebRequest(base::WeakPtr<ElectronSession> session,
+                             std::optional<std::string> window,
+                             ElectronFrame frame,
+                             bool main_frame,
+                             const network::ResourceRequest& request,
+                             ElectronNetworkLoad load);
 
 }  // namespace domicile
 

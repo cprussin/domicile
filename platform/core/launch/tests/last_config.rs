@@ -349,6 +349,32 @@ fn a_config_module_that_appears_is_taken_up() {
     }
 }
 
+#[test]
+fn a_json_config_that_comes_back_is_taken_up() {
+    let started: [&[(&str, &str)]; 2] =
+        [&[("domicile.json", DARK)], &[("domicile.tsx", "export {}")]];
+    for files in started {
+        let mut login = Login::with_files(files, EVALUATES_SETTINGS, Some(LIGHT), &[]);
+        let said = login.compositor_said().expect("the compositor starts");
+        let config = Path::new(given(&said, "--config").expect("it is given a config"));
+        let json = login.at("config/domicile/domicile.json");
+        let module = login.at("config/domicile/domicile.tsx");
+        let within = Duration::from_secs(20);
+
+        if json.exists() {
+            std::fs::remove_file(&json).expect("it was there");
+            std::fs::write(&module, "export {}").expect("a config");
+        }
+        assert!(holds(config, "{}\n", within), "{files:?}");
+        std::fs::remove_file(&module).expect("it was there");
+        std::fs::write(&json, DARK).expect("a config");
+        assert!(holds(config, DARK, within), "{files:?}");
+
+        // The compositor reads later edits through the link.
+        assert_eq!(std::fs::read_link(config).expect("a link"), json);
+    }
+}
+
 /// Whether `file` comes to hold `text` `within` that long.
 fn holds(file: &Path, text: &str, within: Duration) -> bool {
     let asked = Instant::now();

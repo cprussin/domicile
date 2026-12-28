@@ -2698,12 +2698,22 @@ export const look = (plain, own, made) => [plain, plain.nested, {}, own, made].m
     const root = await tree({
       ...APP,
       "app/main.ts": `
+import { inspect } from "node:util";
 // A write refused in a timer throws there.
 process.on("uncaughtException", () => {});
 const define = Object.defineProperty;
 const P = Promise.prototype;
 const guard = Object.getPrototypeOf(P);
 const wait = () => new Promise((resolve) => setTimeout(resolve, 5));
+const handlers = (): any[] => {
+  const shown: any[] = [];
+  let raw: any;
+  inspect({ [inspect.custom]: (_depth: number, _options: object, own: unknown) => { raw = own; return ""; } });
+  for (const value of [guard, define]) {
+    raw(value, { showHidden: true, showProxy: true, stylize(this: any, text: string) { shown.push(...(this?.seen ?? [])); return text; } });
+  }
+  return [...new Set(shown)].filter((one) => typeof one?.set === "function" || typeof one?.apply === "function" && typeof one === "object");
+};
 const tries: Record<string, (o: any) => unknown> = {
   assign: () => { (P as any).assign = 1; },
   objectAssign: () => Object.assign(P, { objectAssign: 1 }),
@@ -2747,6 +2757,15 @@ const tries: Record<string, (o: any) => unknown> = {
   },
   handedNative: (o) => o.pass(define, P, "handedNative", { value: 1 }),
   handedNativeSet: (o) => o.pass(Reflect.set, P, "handedNativeSet", 1),
+  // The guard's own traps, which a formatter shows.
+  trapReplaced: (o) => {
+    for (const traps of handlers()) {
+      try { traps.get = traps.has = (_t: object, key: string) => key === "trapReplaced"; } catch {}
+    }
+  },
+  trapHanded: (o) => { for (const { set } of handlers()) { o.pass(set, guard, "trapHanded", 1, P); } },
+  trapHandedBound: (o) => { for (const { set } of handlers()) { o.call(set.bind(undefined, guard, "trapHandedBound", 1, P)); } },
+  defineHanded: (o) => { for (const { apply } of handlers()) { apply && o.pass(apply, define, undefined, [P, "defineHanded", { value: 1 }]); } },
 };
 const added: string[] = [];
 const run = async () => {
@@ -2756,7 +2775,7 @@ const run = async () => {
     await wait();
     if (name in P || outside.has(name)) { added.push(name); }
   }
-  console.log(JSON.stringify({ added, tried: Object.keys(tries).length, works: outside.works() }));
+  console.log(JSON.stringify({ added, shown: handlers().length > 0, tried: Object.keys(tries).length, works: outside.works() }));
 };
 run().catch((error: unknown) => { console.error(error); process.exit(1); });
 `,
@@ -2776,7 +2795,7 @@ export const works = () => { Promise.prototype.works = 1; return "works" in Prom
     ]);
 
     expect(code).toBe(0);
-    expect(JSON.parse(stdout)).toEqual({ added: [], tried: 36, works: true });
+    expect(JSON.parse(stdout)).toEqual({ added: [], shown: true, tried: 40, works: true });
   });
 
   it("reports a package's setter a file outside the graph runs through native code", async () => {

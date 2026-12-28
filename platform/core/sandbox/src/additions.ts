@@ -9,7 +9,7 @@
 // what was added: a compartment that could call one of the app's functions
 // would run what it likes as the app. See docs/architecture/RUNTIME-SANDBOX.md.
 
-import { framesOnStack } from "./bound.ts";
+import { addFrameless, framesOnStack } from "./bound.ts";
 
 const { apply, defineProperty, get, has, set } = Reflect;
 const { hasOwn } = Object;
@@ -37,6 +37,18 @@ const asker = (pastNative: boolean): string | undefined => {
 
 /** Enough to reach past this file's own frames, and `framesOnStack`'s. */
 const STACK_DEPTH = 10;
+
+/**
+ * `traps`, frozen, each running as whoever it is handed on by: a formatter
+ * shows a proxy's handler (`showProxy`), and a trap run by the app's own code
+ * acts for the app.
+ */
+const fixed = <T extends object>(traps: ProxyHandler<T>): ProxyHandler<T> => {
+  for (const trap of Object.values(traps)) {
+    addFrameless(Object.freeze(trap));
+  }
+  return Object.freeze(traps);
+};
 
 /** The built-ins an app may add members to, as they are before anything else runs. */
 const extendable = (): object[] => [
@@ -68,21 +80,24 @@ export const keepAdditions = (isApps: (file: string) => boolean) => {
     Object.setPrototypeOf(
       builtin,
       // Every write but `set`'s meets the target, which is frozen.
-      new Proxy(Object.freeze(Object.create(parent) as object), {
-        get: (_target, key, receiver) => get(seen(key), key, receiver),
-        has: (_target, key) => has(seen(key), key),
-        set: (_target, key, value, receiver) =>
-          receiver === builtin
-            ? mayAdd() &&
-              defineProperty(additions, key, {
-                configurable: true,
-                enumerable: true,
-                value,
-                writable: true,
-              })
-            : // A member of a promise's or an error's own.
-              set(seen(key), key, value, receiver),
-      }),
+      new Proxy(
+        Object.freeze(Object.create(parent) as object),
+        fixed({
+          get: (_target, key, receiver) => get(seen(key), key, receiver),
+          has: (_target, key) => has(seen(key), key),
+          set: (_target, key, value, receiver) =>
+            receiver === builtin
+              ? mayAdd() &&
+                defineProperty(additions, key, {
+                  configurable: true,
+                  enumerable: true,
+                  value,
+                  writable: true,
+                })
+              : // A member of a promise's or an error's own.
+                set(seen(key), key, value, receiver),
+        }),
+      ),
     );
   }
   const lookUp = added.get.bind(added);
@@ -92,26 +107,29 @@ export const keepAdditions = (isApps: (file: string) => boolean) => {
   // proxy, but its `this` is then the trap's handler: never undefined, and
   // `Object` only for a handler whose `defineProperty` trap this is, which
   // gets what the app itself defines.
-  const defineAdditions = new Proxy(Object.defineProperty, {
-    apply: (define, thisArg, args) => {
-      const [target, key, descriptor] = args as [
-        object,
-        PropertyKey,
-        PropertyDescriptor,
-      ];
-      const additions = lookUp(target);
-      if (
-        additions === undefined ||
-        hasOwn(target, key) ||
-        (thisArg !== Object && thisArg !== undefined) ||
-        !mayAdd()
-      ) {
-        return apply(define, thisArg, args) as unknown;
-      } else {
-        apply(define, thisArg, [additions, key, descriptor]);
-        return target;
-      }
-    },
-  });
+  const defineAdditions = new Proxy(
+    Object.defineProperty,
+    fixed({
+      apply: (define, thisArg, args) => {
+        const [target, key, descriptor] = args as [
+          object,
+          PropertyKey,
+          PropertyDescriptor,
+        ];
+        const additions = lookUp(target);
+        if (
+          additions === undefined ||
+          hasOwn(target, key) ||
+          (thisArg !== Object && thisArg !== undefined) ||
+          !mayAdd()
+        ) {
+          return apply(define, thisArg, args) as unknown;
+        } else {
+          apply(define, thisArg, [additions, key, descriptor]);
+          return target;
+        }
+      },
+    }),
+  );
   Object.defineProperty = defineAdditions;
 };

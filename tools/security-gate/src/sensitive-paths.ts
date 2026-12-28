@@ -239,7 +239,7 @@ const SENSITIVE: readonly {
   },
   {
     glob: new Bun.Glob(
-      "{shells/gallery/src/{check-shell,gallery,listing,package-files,registry}.ts,site/src/shells/load.ts,site/src/app/v1/shells.json/route.ts}",
+      "{shells/gallery/src/{check-shell,gallery,listing,package-files,permissions,registry,version}.ts,site/src/shells/{kept,load}.ts,site/src/app/v1/shells.json/route.ts}",
     ),
     kind: "gallery",
     why: "It decides which versions of the shells in shells/gallery/shells.json the gallery offers people, by what a maintainer signed for each.",

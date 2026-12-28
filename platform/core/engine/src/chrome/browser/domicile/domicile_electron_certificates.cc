@@ -16,6 +16,7 @@
 #include "chrome/browser/domicile/domicile_browser_windows.h"
 #include "chrome/browser/domicile/domicile_electron_page.h"
 #include "chrome/browser/domicile/domicile_electron_socket.h"
+#include "chrome/browser/domicile/domicile_electron_storage.h"
 #include "components/domicile/browser/electron_app.h"
 #include "components/domicile/browser/electron_cert_verifier.h"
 #include "components/domicile/browser/electron_protocol.h"
@@ -24,7 +25,6 @@
 #include "components/domicile/browser/web_view_partition.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/client_certificate_delegate.h"
-#include "content/public/browser/storage_partition_config.h"
 #include "content/public/browser/web_contents.h"
 #include "net/base/net_errors.h"
 #include "net/cert/x509_certificate.h"
@@ -186,19 +186,17 @@ void FrontElectronCertificates(
     content::BrowserContext& context,
     const content::StoragePartitionConfig& config,
     network::mojom::CertVerifierServiceRemoteParams& params) {
-  const WebViewPartition partition{.name = config.partition_name(),
-                                   .persist = !config.in_memory()};
-  if (config.partition_domain() != kWebViewPartitionDomain ||
-      !IsElectronPartition(partition)) {
+  const std::optional<WebViewPartition> partition = ElectronPartitionOf(config);
+  if (!partition.has_value()) {
     return;
   }
   std::vector<Fronted>& all = AllFronted();
   std::erase_if(all, [](const Fronted& each) { return !each.verifier; });
   all.push_back(
-      {.partition = partition,
+      {.partition = *partition,
        .verifier = ElectronCertVerifier::Front(
            params,
-           base::BindRepeating(&CheckerOf, context.GetWeakPtr(), partition))});
+           base::BindRepeating(&CheckerOf, context.GetWeakPtr(), *partition))});
 }
 
 void ForgetElectronCertificateResults(const WebViewPartition& partition) {

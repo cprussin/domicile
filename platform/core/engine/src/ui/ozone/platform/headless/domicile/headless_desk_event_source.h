@@ -38,6 +38,9 @@ class HeadlessDeskEventSource : public PlatformEventSource,
   uint32_t DispatchEvent(const PlatformEvent& event) override;
 
  private:
+  // Beside the dispatcher's, which would hide it.
+  using PlatformEventSource::DispatchEvent;
+
   const Deliver deliver_;
 };
 

@@ -587,10 +587,14 @@ class ElectronURLLoaderFactory final
     } else if (network_ && session && session->ListensForWebRequests()) {
       mojo::PendingRemote<network::mojom::URLLoaderFactory> network;
       network_->Clone(network.InitWithNewPipeAndPassReceiver());
-      StartElectronWebRequest(session, window_, frame_, main_frame_,
-                              std::move(network), headers_, request_id, options,
-                              request, std::move(loader), std::move(client),
-                              traffic_annotation);
+      StartElectronWebRequest(session, window_, frame_, main_frame_, request,
+                              {.network = std::move(network),
+                               .headers = headers_,
+                               .request_id = request_id,
+                               .options = options,
+                               .loader = std::move(loader),
+                               .client = std::move(client),
+                               .traffic_annotation = traffic_annotation});
     } else if (network_ && (session || !ends_with_its_app_)) {
       network_->CreateLoaderAndStart(std::move(loader), request_id, options,
                                      request, std::move(client),

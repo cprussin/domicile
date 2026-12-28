@@ -17,6 +17,7 @@
 
 namespace content {
 class StoragePartition;
+class StoragePartitionConfig;
 }  // namespace content
 
 namespace domicile {
@@ -28,6 +29,9 @@ content::StoragePartition* StorageOf(const WebViewPartition& partition);
 // The Electron partition whose storage `storage` is, if it is one's.
 std::optional<WebViewPartition> ElectronPartitionOf(
     content::StoragePartition& storage);
+// The one `config` names, in whichever profile.
+std::optional<WebViewPartition> ElectronPartitionOf(
+    const content::StoragePartitionConfig& config);
 
 // An Electron app session's storage: its cookies (session.cookies), its
 // sites' data (clearStorageData) and its HTTP cache, in `partition` of the

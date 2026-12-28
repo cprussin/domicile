@@ -3,6 +3,7 @@
   "tasks": {
     "test:e2e": {
       "cache": false,
+      "dependsOn": ["^build", "//#build", "^prepare", "prepare"],
       "passThroughEnv": ["*"]
     },
     "test:unit": {

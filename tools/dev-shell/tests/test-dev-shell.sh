@@ -352,6 +352,7 @@ chmod +x "$FIXTURE/bin/bunx" "$FIXTURE/bin/cargo" \
 expect "a shell rebuilt while the desktop runs is handed to that desktop" \
   "load-shell $FIXTURE/page/shell.js sock=/run/user/1000/domicile-ipc.4242.sock" \
   "$(head -1 "$FIXTURE/handed" 2>/dev/null)"
+[ -s "$FIXTURE/handed" ] || sed 's/^/    the run: /' "$FIXTURE/run.log"
 
 # A stop that lands during the cargo build must end the run, not only its
 # watchers. The desktop would otherwise start afterwards.

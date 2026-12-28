@@ -72,7 +72,7 @@ use domicile_launch::compositor_socket::{
 };
 use domicile_launch::config_check::check;
 use domicile_launch::config_notice::{ConfigNotice, DID_NOT_BUILD};
-use domicile_launch::config_path::{config_file, module_to_load, ConfigFile};
+use domicile_launch::config_path::{config_file, to_read, ConfigFile, ToRead};
 use domicile_launch::config_shell::shell_in;
 use domicile_launch::config_watch;
 use domicile_launch::console_lock::GuardedConsole;
@@ -3110,7 +3110,8 @@ fn desktop(
     // shell, rebuild and load it. A failure is reported and changes nothing.
     //
     // A JSON config is given to the compositor as a link, which a module that
-    // takes its place while the desktop runs is evaluated over.
+    // takes its place while the desktop runs is evaluated over, and which is
+    // put back when a JSON config takes the module's.
     //
     // The last config is copied too, as the compositor writes the original and
     // would take that for an edit.
@@ -3145,11 +3146,11 @@ fn desktop(
                 &binary,
                 &folder,
                 move || match looked_up {
-                    true => module_to_load(
+                    true => to_read(
                         started.as_deref(),
                         &config_file(None, &process_env, &|path| path.exists()),
                     ),
-                    false => started.clone(),
+                    false => started.clone().map(ToRead::Module),
                 },
                 read.clone(),
                 shell.is_none().then(|| Arc::clone(&switching)),
@@ -3158,7 +3159,7 @@ fn desktop(
                 (Ok(watching), _) => Some(watching),
                 (Err(why), Some(_)) => return Err(why),
                 (Err(why), None) => {
-                    launcher_log::error(&format!("a new config module goes unheard: {why}"));
+                    launcher_log::error(&format!("a new config goes unheard: {why}"));
                     None
                 }
             }
@@ -4269,15 +4270,20 @@ fn answer_a_command(
     }
 }
 
-/// A link at `link` to the JSON config `json`, for the compositor to read.
+/// A link at `link` to the JSON config `json`, for the compositor to read. It
+/// takes the place of what is there at once, so the compositor never finds
+/// nothing.
 fn linked_at(json: &Path, link: PathBuf) -> Result<PathBuf, String> {
-    std::os::unix::fs::symlink(json, &link)
+    let staged = link.with_extension("json.next");
+    std::os::unix::fs::symlink(json, &staged)
+        .and_then(|()| std::fs::rename(&staged, &link))
         .map(|()| link)
         .map_err(|why| format!("cannot link to {}: {why}", json.display()))
 }
 
-/// Watches `folder`, the config's, and on edits reloads the module `to_load`
-/// names, if any.
+/// Watches `folder`, the config's, and on edits reloads what `to_read` names,
+/// if anything. The compositor hears edits to a JSON config itself, so one is
+/// only linked at `evaluated` when it isn't yet.
 ///
 /// Re-evaluates into `evaluated`, which the compositor watches. With `shell`
 /// also rebuilds the config as the shell and loads it, or Domicile's own when
@@ -4285,14 +4291,24 @@ fn linked_at(json: &Path, link: PathBuf) -> Result<PathBuf, String> {
 fn watching_the_config(
     binary: &Path,
     folder: &Path,
-    to_load: impl Fn() -> Option<PathBuf> + Send + 'static,
+    to_read: impl Fn() -> Option<ToRead> + Send + 'static,
     evaluated: PathBuf,
     shell: Option<Arc<Switching>>,
 ) -> Result<config_watch::Watching, String> {
     let binary = binary.to_path_buf();
     config_watch::watch(folder, Duration::from_millis(250), move || {
-        let Some(module_config) = to_load() else {
-            return;
+        let module_config = match to_read() {
+            Some(ToRead::Module(module)) => module,
+            Some(ToRead::Json(json)) => {
+                if !std::fs::read_link(&evaluated).is_ok_and(|read| read == json) {
+                    match linked_at(&json, evaluated.clone()) {
+                        Ok(_) => launcher_log::info(&format!("{} loaded", json.display())),
+                        Err(why) => launcher_log::error(&why),
+                    }
+                }
+                return;
+            }
+            None => return,
         };
         let reloaded = reevaluated(&binary, &module_config, &evaluated).and_then(|exports_shell| {
             let Some(switching) = &shell else {
@@ -4485,36 +4501,30 @@ impl Switching {
     /// Serves a new build of the config's shell, unless the user loaded, tries
     /// or kept another. It can land while the engine restarts after a crash.
     fn reconfigured(&self, page: &Shell) -> Result<Replaced, String> {
-        self.serving.the_config_gave(page);
-        let replaced = Cell::new(Replaced::No);
-        self.trials.rebuilt(Own::Configured, page, &|page| {
-            serve_the_configs(
-                page,
-                &self.serving,
-                &|page| load_shell(&self.engine, page, LOAD_WITHIN),
-                &while_the_engine_starts(),
-                &mut || std::thread::sleep(ASK_EVERY),
-            )
-            .map(|done| replaced.set(done))
-            .map_err(|why| why.to_string())
-        })?;
-        Ok(replaced.get())
+        self.rebuilt(Own::Configured, page, None)
     }
 
     /// Serves the desktop's first shell in place of `shown`, the splash. A
     /// trial over the splash goes back to it.
     fn first(&self, shown: &Shell, page: &Shell) -> Result<Replaced, String> {
+        self.rebuilt(self.trials.own(), page, Some(shown))
+    }
+
+    /// Serves `page`, a new build of the desktop's `own` shell, in place of
+    /// `shown`, or of any shell the config gave.
+    fn rebuilt(&self, own: Own, page: &Shell, shown: Option<&Shell>) -> Result<Replaced, String> {
         self.serving.the_config_gave(page);
         let replaced = Cell::new(Replaced::No);
-        self.trials.rebuilt(self.trials.own(), page, &|page| {
-            serve_in_place_of(
-                shown,
-                page,
-                &self.serving,
-                &|page| load_shell(&self.engine, page, LOAD_WITHIN),
-                &while_the_engine_starts(),
-                &mut || std::thread::sleep(ASK_EVERY),
-            )
+        self.trials.rebuilt(own, page, &|page| {
+            let load = |page: &Shell| load_shell(&self.engine, page, LOAD_WITHIN);
+            let given_up = while_the_engine_starts();
+            let mut wait = || std::thread::sleep(ASK_EVERY);
+            match shown {
+                Some(shown) => {
+                    serve_in_place_of(shown, page, &self.serving, &load, &given_up, &mut wait)
+                }
+                None => serve_the_configs(page, &self.serving, &load, &given_up, &mut wait),
+            }
             .map(|done| replaced.set(done))
             .map_err(|why| why.to_string())
         })?;

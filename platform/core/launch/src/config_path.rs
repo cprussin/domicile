@@ -103,12 +103,22 @@ pub fn config_file(
     }
 }
 
-/// The config module a running desktop loads after an edit, with `there` in the
-/// config directory: the one there now, or else the one it `started` on.
-pub fn module_to_load(started: Option<&Path>, there: &ConfigFile) -> Option<PathBuf> {
+/// What a running desktop reads after an edit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToRead {
+    /// Evaluated into JSON first.
+    Module(PathBuf),
+    /// As it is.
+    Json(PathBuf),
+}
+
+/// What a running desktop reads after an edit, with `there` in the config
+/// directory: the config there now, or else the module it `started` on.
+pub fn to_read(started: Option<&Path>, there: &ConfigFile) -> Option<ToRead> {
     match there {
-        ConfigFile::Found(path) if is_module(path) => Some(path.clone()),
-        _ => started.map(Path::to_path_buf),
+        ConfigFile::Found(path) if is_module(path) => Some(ToRead::Module(path.clone())),
+        ConfigFile::Found(path) => Some(ToRead::Json(path.clone())),
+        _ => started.map(|module| ToRead::Module(module.to_path_buf())),
     }
 }
 

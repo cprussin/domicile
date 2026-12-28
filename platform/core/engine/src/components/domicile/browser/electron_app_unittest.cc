@@ -3605,6 +3605,54 @@ using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
 
+// A network that asks the app about a request's headers.
+class ElectronHeadersTest : public ElectronAppTest {
+ protected:
+  void Answer(const std::string& line) {
+    app_->Take(line);
+    environment_.RunUntilIdle();
+  }
+
+  // The network asks about the headers it is about to send to `url`.
+  void AskAboutSending(const GURL& url, const std::string& cookie) {
+    net::HttpRequestHeaders headers;
+    headers.SetHeader("Cookie", cookie);
+    network_headers_->OnBeforeSendHeaders(
+        url, headers,
+        base::BindLambdaForTesting(
+            [this](int32_t error,
+                   const std::optional<net::HttpRequestHeaders>& changed,
+                   std::optional<base::DictValue>) {
+              EXPECT_EQ(error, net::OK);
+              told_.push_back(changed->ToString());
+            }));
+    environment_.RunUntilIdle();
+  }
+
+  // The same for the headers it got, `lines`.
+  void AskAboutReceived(const std::string& lines) {
+    network_headers_->OnHeadersReceived(
+        net::HttpUtil::AssembleRawHeaders(lines), net::IPEndPoint(),
+        std::nullopt,
+        base::BindLambdaForTesting(
+            [this](int32_t error, const std::optional<std::string>& changed,
+                   const std::optional<GURL>&) {
+              EXPECT_EQ(error, net::OK);
+              told_.push_back(
+                  changed.has_value()
+                      ? net::HttpUtil::ConvertHeadersBackToHTTPResponse(
+                            *changed)
+                      : "as they were");
+            }));
+    environment_.RunUntilIdle();
+  }
+
+  base::test::TaskEnvironment environment_;
+  // What the network was told of the headers it asked about.
+  Lines told_;
+  mojo::Remote<network::mojom::TrustedHeaderClient> network_headers_;
+};
+
 // The page's end of a WebSocket: writes down how its handshake went.
 class FakePage final : public network::mojom::WebSocketHandshakeClient {
  public:
@@ -3636,7 +3684,7 @@ class FakePage final : public network::mojom::WebSocketHandshakeClient {
   mojo::Receiver<network::mojom::WebSocketHandshakeClient> receiver_{this};
 };
 
-class ElectronWebSocketTest : public ElectronAppTest {
+class ElectronWebSocketTest : public ElectronHeadersTest {
  protected:
   void Listen(const std::string& events) {
     Hello();
@@ -3654,44 +3702,9 @@ class ElectronWebSocketTest : public ElectronAppTest {
     environment_.RunUntilIdle();
   }
 
-  void Answer(const std::string& line) {
-    app_->Take(line);
-    environment_.RunUntilIdle();
-  }
-
-  // The network asks about the headers it is about to send.
-  void AskAboutSending() {
-    net::HttpRequestHeaders headers;
-    headers.SetHeader("Cookie", "id=1");
-    network_headers_->OnBeforeSendHeaders(
-        GURL("wss://a.test/live"), headers,
-        base::BindLambdaForTesting(
-            [this](int32_t error,
-                   const std::optional<net::HttpRequestHeaders>& changed,
-                   std::optional<base::DictValue>) {
-              EXPECT_EQ(error, net::OK);
-              told_.push_back(changed->ToString());
-            }));
-    environment_.RunUntilIdle();
-  }
-
-  // The same for the headers it got.
-  void AskAboutReceived() {
-    network_headers_->OnHeadersReceived(
-        net::HttpUtil::AssembleRawHeaders(
-            "HTTP/1.1 101 Switching Protocols\nx-server: b\n\n"),
-        net::IPEndPoint(), std::nullopt,
-        base::BindLambdaForTesting(
-            [this](int32_t error, const std::optional<std::string>& changed,
-                   const std::optional<GURL>&) {
-              EXPECT_EQ(error, net::OK);
-              told_.push_back(
-                  changed.has_value()
-                      ? net::HttpUtil::ConvertHeadersBackToHTTPResponse(
-                            *changed)
-                      : "as they were");
-            }));
-    environment_.RunUntilIdle();
+  void AskToOpen() { AskAboutSending(GURL("wss://a.test/live"), "id=1"); }
+  void AskAboutOpening() {
+    AskAboutReceived("HTTP/1.1 101 Switching Protocols\nx-server: b\n\n");
   }
 
   // The network's answer to the handshake.
@@ -3720,10 +3733,6 @@ class ElectronWebSocketTest : public ElectronAppTest {
     environment_.RunUntilIdle();
   }
 
-  base::test::TaskEnvironment environment_;
-  // What the network was told of the headers it asked about.
-  Lines told_;
-  mojo::Remote<network::mojom::TrustedHeaderClient> network_headers_;
   // The handshakes that reached the network, each its headers.
   Lines connected_;
   mojo::Remote<network::mojom::WebSocketHandshakeClient> network_;
@@ -3763,7 +3772,7 @@ TEST_F(ElectronWebSocketTest, OpensWithTheHeadersTheAppGivesIt) {
   EXPECT_THAT(connected_, ElementsAre("User-Agent=Claude/1.0;"));
 
   // The network's own headers, all of which the app replaces.
-  AskAboutSending();
+  AskToOpen();
   ASSERT_THAT(sent_.back(),
               AllOf(HasSubstr(R"("ask":2,"event":"before_send_headers")"),
                     HasSubstr(R"(["Cookie","id=1"])")));
@@ -3772,7 +3781,7 @@ TEST_F(ElectronWebSocketTest, OpensWithTheHeadersTheAppGivesIt) {
          R"("request_headers":[["x-app","a"]]})");
   EXPECT_THAT(told_, ElementsAre("x-app: a\r\n\r\n"));
 
-  AskAboutReceived();
+  AskAboutOpening();
   ASSERT_THAT(
       sent_.back(),
       AllOf(HasSubstr(R"("ask":3,"event":"headers_received")"),
@@ -3792,8 +3801,8 @@ TEST_F(ElectronWebSocketTest, TellsTheListenersThatOnlyHear) {
   Listen(R"("send_headers","response_started","completed")");
 
   Open();
-  AskAboutSending();
-  AskAboutReceived();
+  AskToOpen();
+  AskAboutOpening();
   EXPECT_THAT(told_, ElementsAre("Cookie: id=1\r\n\r\n", "as they were"));
   Accept();
 
@@ -3819,7 +3828,7 @@ TEST_F(ElectronWebSocketTest, FailsWhenTheAppCancelsItsHeaders) {
   Listen(R"("before_send_headers")");
 
   Open();
-  AskAboutSending();
+  AskToOpen();
   Answer(R"({"type":"web_request_answer","ask":1,"cancel":true})");
 
   EXPECT_THAT(told_, IsEmpty());
@@ -3830,7 +3839,7 @@ TEST_F(ElectronWebSocketTest, FailsWhenTheAppCancelsTheServersAnswer) {
   Listen(R"("headers_received")");
 
   Open();
-  AskAboutReceived();
+  AskAboutOpening();
   Answer(R"({"type":"web_request_answer","ask":1,"cancel":true})");
 
   EXPECT_THAT(page_.went, ElementsAre("net::ERR_BLOCKED_BY_CLIENT"));
@@ -3952,7 +3961,7 @@ class FakeNetwork final : public network::mojom::URLLoaderFactory,
   mojo::Receiver<network::mojom::URLLoader> loader_{this};
 };
 
-class ElectronWebRequestTest : public ElectronAppTest {
+class ElectronWebRequestTest : public ElectronHeadersTest {
  protected:
   void TearDown() override {
     // The page goes, and its request with it.
@@ -3986,54 +3995,22 @@ class ElectronWebRequestTest : public ElectronAppTest {
         network::ResourceRequestBody::CreateFromCopyOfBytes({});
     StartElectronWebRequest(
         Session(), "10", ElectronFrame{.process = 3, .routing = 4},
-        /*main_frame=*/true, network_.Remote(), headers_, request_id,
-        network::mojom::kURLLoadOptionNone, request,
-        loader_.BindNewPipeAndPassReceiver(), page_.Remote(),
-        net::MutableNetworkTrafficAnnotationTag(TRAFFIC_ANNOTATION_FOR_TESTS));
+        /*main_frame=*/true, request,
+        {.network = network_.Remote(),
+         .headers = headers_,
+         .request_id = request_id,
+         .options = network::mojom::kURLLoadOptionNone,
+         .loader = loader_.BindNewPipeAndPassReceiver(),
+         .client = page_.Remote(),
+         .traffic_annotation = net::MutableNetworkTrafficAnnotationTag(
+             TRAFFIC_ANNOTATION_FOR_TESTS)});
     // As a page that starts its last load and goes elsewhere.
     headers_.reset();
     environment_.RunUntilIdle();
   }
 
-  void Answer(const std::string& line) {
-    app_->Take(line);
-    environment_.RunUntilIdle();
-  }
-
-  // The network asks about the headers it is about to send. What it is told is
-  // in `told_`.
   void AskToSend(const std::string& cookie) {
-    net::HttpRequestHeaders headers;
-    headers.SetHeader("Cookie", cookie);
-    network_headers_->OnBeforeSendHeaders(
-        GURL("https://api.test/data"), headers,
-        base::BindLambdaForTesting(
-            [this](int32_t error,
-                   const std::optional<net::HttpRequestHeaders>& changed,
-                   std::optional<base::DictValue>) {
-              EXPECT_EQ(error, net::OK);
-              told_.push_back(changed->ToString());
-            }));
-    environment_.RunUntilIdle();
-  }
-
-  // The same for the headers it got, `lines`.
-  void AskAboutReceived(const std::string& lines) {
-    network_headers_->OnHeadersReceived(
-        net::HttpUtil::AssembleRawHeaders(lines), net::IPEndPoint(),
-        std::nullopt,
-        base::BindLambdaForTesting(
-            [this](int32_t error, const std::optional<std::string>& changed,
-                   const std::optional<GURL>&) {
-              EXPECT_EQ(error, net::OK);
-              told_.push_back(
-                  changed.has_value()
-                      ? base::MakeRefCounted<net::HttpResponseHeaders>(*changed)
-                            ->GetNormalizedHeader("access-control-allow-origin")
-                            .value_or("changed")
-                      : "unchanged");
-            }));
-    environment_.RunUntilIdle();
+    AskAboutSending(GURL("https://api.test/data"), cookie);
   }
 
   void Respond(const std::string& lines) {
@@ -4060,15 +4037,12 @@ class ElectronWebRequestTest : public ElectronAppTest {
     environment_.RunUntilIdle();
   }
 
-  base::test::TaskEnvironment environment_;
   scoped_refptr<ElectronRequestHeaders> headers_;
   mojo::Remote<network::mojom::TrustedURLLoaderHeaderClient>
       asks_about_headers_;
-  mojo::Remote<network::mojom::TrustedHeaderClient> network_headers_;
   mojo::Remote<network::mojom::URLLoader> loader_;
   FakeNetwork network_;
   FakeRequester page_;
-  Lines told_;
 };
 
 TEST_F(ElectronWebRequestTest, TheAppChangesWhatTheNetworkSendsAndGets) {
@@ -4096,7 +4070,7 @@ TEST_F(ElectronWebRequestTest, TheAppChangesWhatTheNetworkSendsAndGets) {
                     HasSubstr(R"(["Set-Cookie","c=d"])")));
   Answer(R"({"type":"web_request_answer","ask":2,"response_headers":)"
          R"([["access-control-allow-origin","*"],["x-app","a"]]})");
-  EXPECT_EQ(told_.back(), "*");
+  EXPECT_THAT(told_.back(), HasSubstr("access-control-allow-origin: *\r\n"));
 
   // The app's word stands, and it isn't asked twice.
   Respond("HTTP/1.1 200 OK\n\n");
@@ -4149,7 +4123,8 @@ TEST_F(ElectronWebRequestTest, ARedirectWhileTheAppAnswersIsHarmless) {
   Answer(R"({"type":"web_request_answer","ask":1,"response_headers":)"
          R"([["access-control-allow-origin","*"]]})");
 
-  EXPECT_THAT(told_, ElementsAre("*"));
+  EXPECT_THAT(told_,
+              ElementsAre(HasSubstr("access-control-allow-origin: *\r\n")));
 }
 
 TEST_F(ElectronWebRequestTest, AsksAgainAfterTheNetworksRedirect) {
@@ -4243,7 +4218,7 @@ TEST_F(ElectronWebRequestTest, TheAppAnswersAPreflight) {
   Answer(R"({"type":"web_request_answer","ask":2,)"
          R"("status_line":"HTTP/1.1 200 OK","response_headers":)"
          R"([["access-control-allow-origin","*"]]})");
-  EXPECT_EQ(told_.back(), "*");
+  EXPECT_THAT(told_.back(), HasSubstr("access-control-allow-origin: *\r\n"));
   EXPECT_THAT(sent_.back(), AllOf(HasSubstr(R"("event":"completed")"),
                                   HasSubstr(R"("status_code":200)")));
 
