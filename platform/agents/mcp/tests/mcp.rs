@@ -888,6 +888,26 @@ fn pointer_tools_take_the_last_screenshots_pixels_to_the_desks() {
 }
 
 #[test]
+fn pointing_outside_the_last_screenshot_is_refused_with_its_size() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[
+            call("screenshot", json!({})),
+            call("click", json!({"x": 1280, "y": 50})),
+            call("click", json!({"x": 100, "y": -1})),
+            call("drag", json!({"from": [10, 10], "to": [20, 360]})),
+        ],
+        desk(&mut ran),
+    );
+    for reply in &replies[1..] {
+        assert_eq!(reply["result"]["isError"], true);
+        let said = texts(reply);
+        assert!(said.contains("which is 1280 by 360 pixels"), "{said}");
+    }
+    assert!(ran.is_empty(), "{ran:?}");
+}
+
+#[test]
 fn a_screenshot_of_an_area_of_the_last_zooms_in_and_points_go_there() {
     let mut ran = Vec::new();
     let replies = served(
@@ -1992,9 +2012,11 @@ fn browser_type_focuses_the_element_then_inserts_the_text() {
 
 #[test]
 fn browser_type_into_a_time_field_presses_a_key_for_each_character() {
-    // The time input, and the focus in its hour.
+    // The time input, and the focus in its hour. The document has it too.
     let field = json!({"nodes": [
-        {"nodeId": "5", "ignored": false, "role": {"value": "InputTime"}, "childIds": ["6"], "backendDOMNodeId": 30},
+        {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "childIds": ["5"], "backendDOMNodeId": 1,
+         "properties": [{"name": "focused", "value": {"value": true}}]},
+        {"nodeId": "5", "parentId": "1", "ignored": false, "role": {"value": "InputTime"}, "childIds": ["6"], "backendDOMNodeId": 30},
         {"nodeId": "6", "ignored": false, "role": {"value": "SpinButton"}, "name": {"value": "Hours"}, "parentId": "5",
          "properties": [{"name": "focused", "value": {"value": true}}], "childIds": [], "backendDOMNodeId": 31}
     ]});
@@ -2034,6 +2056,37 @@ fn browser_type_into_a_time_field_presses_a_key_for_each_character() {
             "{arguments}"
         );
     }
+}
+
+#[test]
+fn browser_type_presses_keys_in_a_date_field_focused_in_a_frame() {
+    let mut methods = Vec::new();
+    let replies = served(
+        &[call("browser_type", json!({"window": "w1", "text": "1"}))],
+        |args: &[String]| {
+            if args[0] != "agent-pipe" {
+                return page(&[], &mut Vec::new())(args);
+            }
+            let args = for_the_agent(args);
+            methods.push(args[3].clone());
+            let params: Value = serde_json::from_str(&args[4]).unwrap();
+            if args[3] == "Accessibility.getFullAXTree" && params["frameId"] == "CARD" {
+                let focused = json!([{"name": "focused", "value": {"value": true}}]);
+                let tree = json!({"nodes": [
+                    {"nodeId": "1", "ignored": false, "role": {"value": "RootWebArea"}, "childIds": ["2"], "backendDOMNodeId": 20, "properties": focused},
+                    {"nodeId": "2", "parentId": "1", "ignored": false, "role": {"value": "Date"}, "childIds": ["3"], "backendDOMNodeId": 21},
+                    {"nodeId": "3", "parentId": "2", "ignored": false, "role": {"value": "spinbutton"}, "childIds": [], "backendDOMNodeId": 22, "properties": focused}
+                ]});
+                return printed(&format!("{tree}\n"));
+            }
+            page_with_frames(&args)
+        },
+    );
+    assert!(
+        texts(&replies[0]).starts_with("typed, a key for each character\n"),
+        "{replies:?}"
+    );
+    assert!(!methods.iter().any(|method| method == "Input.insertText"));
 }
 
 #[test]
@@ -3345,6 +3398,63 @@ fn a_stopped_agent_asks_again_only_through_ask_to_use_desktop() {
         text(&replies[4])
     );
     assert_eq!(asked.get(), 2, "it asks once more, when asked to");
+}
+
+/// Its first grant is of one window, and a second is of the desk or refused.
+fn asking_for_more(more: bool) -> (Vec<Value>, u32) {
+    let asked = Rc::new(Cell::new(0));
+    let asking = Rc::clone(&asked);
+    let replies = served_letting(
+        &[
+            call("status", json!({})),
+            call("ask_to_use_desktop", json!({})),
+            call("status", json!({})),
+            call("list_windows", json!({})),
+        ],
+        |args| match args[0].as_str() {
+            "list-windows" => printed("[]"),
+            _ => printed("{}"),
+        },
+        move |_| {
+            asking.set(asking.get() + 1);
+            let first = asking.get() == 1;
+            if !first && !more {
+                return Err(NotLetIn::Refused("not now".into()));
+            }
+            Ok(Grant {
+                session: 7,
+                reach: Box::new(move || match first {
+                    true => one_shared_browser_window(),
+                    false => AgentReach::Desk,
+                }),
+                stopped: Box::new(|| false),
+                locked: Box::new(|| Ok(false)),
+                gone: Box::new(|| false),
+                did: Box::new(|_| ()),
+            })
+        },
+    );
+    (replies, asked.get())
+}
+
+#[test]
+fn an_agent_with_some_windows_can_ask_for_the_desk() {
+    let (replies, asked) = asking_for_more(true);
+    assert_eq!(replies[0]["result"]["isError"], true);
+    assert_eq!(replies[1]["result"]["isError"], false);
+    assert_eq!(replies[2]["result"]["isError"], false, "{}", replies[2]);
+    assert_eq!(asked, 2);
+}
+
+#[test]
+fn an_agent_refused_the_desk_keeps_its_windows() {
+    let (replies, asked) = asking_for_more(false);
+    assert_eq!(replies[1]["result"]["isError"], true);
+    let said = texts(&replies[1]);
+    assert!(said.contains("still has the windows"), "{said}");
+    assert_eq!(replies[2]["result"]["isError"], true);
+    assert_eq!(replies[3]["result"]["isError"], false);
+    assert_eq!(asked, 2, "it is not asked for again");
 }
 
 #[test]

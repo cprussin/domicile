@@ -60,6 +60,7 @@ your extensions' and apps' too, and says when two things want the same keys.
 | Ctrl+Alt+Delete | Lock, or start your password over. [Check that a lock screen is real](LOCK-AND-IDLE.md#check-that-a-lock-screen-is-real) |
 | Print | [Screenshot](SCREENSHOTS.md) |
 | Volume, mute and brightness keys | Step the level, shown in a small notice |
+| Play/Pause, Stop, Next and Previous keys | Control what is playing, in a web page or an app, or else what played last. They work on the lock screen too |
 | Meta+pinch, Meta+two-finger scroll | Magnify the whole screen around the pointer |
 
 ## In a browser window
@@ -68,7 +69,7 @@ your extensions' and apps' too, and says when two things want the same keys.
 |---|---|
 | Ctrl+L, Alt+D | Type in the address field, its text selected. Escape goes back to the page |
 | Alt+Left / Alt+Right | Back / forward |
-| Ctrl+R | Reload |
+| Ctrl+R, Ctrl+F5 | Reload |
 | Ctrl+F | Find in the page |
 | Ctrl+Shift+A | Find an [open page](LAUNCHER.md#your-open-pages), on any workspace |
 | Ctrl+Plus / Ctrl+Minus / Ctrl+0 | Zoom in / out / reset |

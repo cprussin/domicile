@@ -813,8 +813,9 @@ answers: `window_list` (with `windows`), `display_list` (`displays`),
 `input_list` (`inputs`) or `status` (the fields of `status --json`'s
 `status`). A line is sent only when it differs from the last for its topic.
 Most changes arrive at once; what holds the screens on or captures the
-desktop may take up to five seconds. It ends when the desktop does, or
-when nothing reads its output, as when it is paused, for a few hundred lines.
+desktop may take up to five seconds. It ends when the desktop does, when
+what reads its output goes, or when nothing reads it, as when it is paused,
+for a few hundred lines.
 
 ## `domicile load-extension <directory>`
 
@@ -976,7 +977,7 @@ Each tool runs a verb and answers what it printed, or its error:
 | `browser_screenshot` | `agent-pipe --window <window> [--view <view>] Page.captureScreenshot`, answered as a WebP. `area`, in the pixels of the whole screenshot, takes only that part, as the method's `clip`. The engine refuses `shell` while it shows a private window |
 | `browser_choose_files` | `agent-pipe --window <window> [--view <view>] Domicile.chooseFiles` with `paths` or `cancel`: answers the file chooser the agent's press or key opened, which never reaches the shell. `browser_click`, `browser_drag` and `browser_key` ask `Domicile.fileChooser` after and say when the page waits on one |
 | `browser_answer_dialog` | `agent-pipe --window <window> [--view <view>] Domicile.answerDialog` with `accept` and, for a `prompt()`, `text`: answers the `alert()`, `confirm()`, `prompt()` or `beforeunload` the page waits on, and takes it off the shell. Until then the page answers no other tool, and each asks `Domicile.dialog` and says what the page asks |
-| `browser_eval` | `agent-pipe --window <window> [--view <view>] Runtime.evaluate` with `returnByValue` and `awaitPromise`, answered as the value's JSON, or what the script threw. Past 40,000 characters it is cut. With only some windows, only in those; `shell` only with the whole desktop, and refused there while a private window is open |
+| `browser_eval` | `agent-pipe --window <window> [--view <view>] Runtime.evaluate` with `returnByValue` and `awaitPromise`, answered as the value's JSON, or what the script threw. Past 40,000 characters it is cut. Only with the whole desktop, and in `shell` only while no private window is open |
 | `app_snapshot` | `accessibility --window <window>` |
 | `app_click`, `app_focus`, `app_set_text` | `accessibility-act --window <window> <ref> click\|focus\|set-text <text>` |
 | `ask_for_window` | `ask-for-window --agent <window> <why>` |

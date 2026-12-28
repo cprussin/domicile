@@ -1033,7 +1033,7 @@ describe("the tabs an extension moves between windows", () => {
 // `window.open()` with a size (such as Slack's huddle), which the engine lists
 // with that size and no extension popup window.
 describe("the windows a page asks for at a size", () => {
-  it("opens one floating in front, the size it asked for", () => {
+  it("opens one floating in front, its page the size it asked for", () => {
     const state = reduce(
       desktop("kitty"),
       WindowAction.BrowserWindowsListed([
@@ -1047,7 +1047,27 @@ describe("the windows a page asks for at a size", () => {
 
     expect(activeIdOf(state)).toBe(BROWSER("1"));
     expect(workspaceHere(state).floats).toEqual([
-      expect.objectContaining({ height: 420, width: 640 }),
+      // Around the page: an edge each side and under it, the title bar less
+      // its overlap, and the address bar.
+      expect.objectContaining({ height: 420 + 30 + 37, width: 640 + 2 }),
+    ]);
+  });
+
+  it("opens at a float's own size on an axis it did not ask about", () => {
+    const state = reduce(
+      desktop("kitty"),
+      WindowAction.ScreensDescribed(sideBySide("left")),
+      WindowAction.BrowserWindowsListed([
+        listed("1", "https://app.slack.com/huddle", {
+          height: 0,
+          popupWindow: 0,
+          width: 640,
+        }),
+      ]),
+    );
+
+    expect(workspaceHere(state).floats).toEqual([
+      expect.objectContaining({ height: 800, width: 642 }),
     ]);
   });
 
@@ -3315,6 +3335,87 @@ describe("back and forth over a workspace another screen shows", () => {
     expect(state.focused).toBe("left");
     expect(currentOn(state, "left")).toBe("3");
   });
+
+  it.each([
+    ["the pointer", WindowAction.ScreenHovered("left")],
+    ["`focus left`", WindowAction.FocusStepped(Direction.Left)],
+  ])("goes to the one %s left", (_, back) => {
+    const state = reduce(
+      desktop(),
+      WindowAction.ScreensDescribed(sideBySide("left", "right")),
+      WindowAction.WorkspaceSelected("3"),
+      WindowAction.WorkspaceSelected("1"),
+      WindowAction.WorkspaceSelected("2"),
+      back,
+      WindowAction.WorkspaceSelected("1"),
+    );
+
+    expect(state.focused).toBe("right");
+    expect(currentHere(state)).toBe("2");
+  });
+
+  it("goes to one that was hidden there, once the pointer left it", () => {
+    const state = reduce(
+      desktop(),
+      WindowAction.ScreensDescribed(sideBySide("left", "right")),
+      WindowAction.WorkspaceSelected("2"),
+      WindowAction.WorkspaceSelected("5"),
+      WindowAction.AppAppeared("term", "term"),
+      WindowAction.WorkspaceSelected("6"),
+      WindowAction.ScreenHovered("left"),
+      WindowAction.WorkspaceSelected("5"),
+      WindowAction.ScreenHovered("left"),
+      WindowAction.WorkspaceSelected("1"),
+    );
+
+    expect(state.focused).toBe("right");
+    expect(currentHere(state)).toBe("5");
+  });
+
+  it("goes to one from a monitor unplugged with the keyboard on it", () => {
+    const state = reduce(
+      desktop(),
+      WindowAction.ScreensDescribed(sideBySide("left", "right")),
+      WindowAction.ScreenHovered("right"),
+      WindowAction.ScreensDescribed(sideBySide("left")),
+    );
+    expect(currentHere(state)).toBe("1");
+
+    expect(
+      currentHere(reduce(state, WindowAction.WorkspaceSelected("1"))),
+    ).toBe("2");
+  });
+
+  it("stays as it was when the monitors go and come back", () => {
+    // With none, the desk shows the first listed one's workspace, 2.
+    const monitors = sideBySide("left", "right").reverse();
+    const state = reduce(
+      desktop(),
+      WindowAction.ScreensDescribed(monitors),
+      WindowAction.WorkspaceSelected("3"),
+      WindowAction.WorkspaceSelected("1"),
+      WindowAction.ScreensDescribed([]),
+      WindowAction.ScreensDescribed(monitors),
+    );
+
+    expect(currentHere(state)).toBe("1");
+    expect(state.previous).toBe("3");
+  });
+
+  it("stays as it was when a swap moves the keyboard's workspace", () => {
+    const state = reduce(
+      desktop("term"),
+      WindowAction.WorkspaceSelected("3"),
+      WindowAction.AppAppeared("editor", "editor"),
+      WindowAction.WorkspaceSelected("2"),
+      WindowAction.WorkspaceSelected("1"),
+      WindowAction.OverviewToggled(),
+      WindowAction.WorkspacesSwapped("1", "3"),
+    );
+
+    expect(currentHere(state)).toBe("3");
+    expect(state.previous).toBe("2");
+  });
 });
 
 describe("the buttons on a tab group's strip", () => {
@@ -4105,6 +4206,73 @@ describe("a client's limits on its size", () => {
     expect(floatOf(state).width).toBe(680 + 2 * EDGE);
   });
 
+  describe("bigger than the screen", () => {
+    const onLaptop = (...actions: readonly WindowAction[]) =>
+      floatOf(
+        reduce(
+          NO_WINDOWS,
+          WindowAction.ScreensDescribed([
+            { box: { height: 768, width: 1366, x: 0, y: 0 }, name: "laptop" },
+          ]),
+          ...actions,
+        ),
+      );
+
+    it("grow a float back from the screen's far edge", () => {
+      const float = onLaptop(
+        WindowAction.AppAppearedFloating("save", "gtk", [900, 740], false),
+        WindowAction.AppMinSize("save", [900, 740]),
+        WindowAction.AppMaxSize("save", [900, 740]),
+      );
+
+      expect(float).toMatchObject({
+        height: 740 + TITLE_BAR - SURFACE_TUCK + EDGE,
+        width: 900 + 2 * EDGE,
+        x: (1366 - 900 - 2 * EDGE) / 2,
+        y: 0,
+      });
+    });
+
+    it("grow one back that reopens there from a bigger screen", () => {
+      const state = reduce(
+        NO_WINDOWS,
+        WindowAction.ScreensDescribed([
+          { box: { height: 1440, width: 2560, x: 0, y: 0 }, name: "big" },
+          { box: { height: 768, width: 1024, x: 2560, y: 0 }, name: "small" },
+        ]),
+        WindowAction.ReopenStarted(
+          Reopening.App("save", { neighbor: undefined, workspace: "2" }, []),
+        ),
+        WindowAction.AppAppearedFloating("save", "save", [900, 740], false),
+        WindowAction.AppMinSize("save", [900, 740]),
+        WindowAction.AppDesktopIdChanged("save", "save"),
+      );
+
+      expect(state.focused).toBe("small");
+      expect(floatOf(state)).toMatchObject({
+        height: 740 + TITLE_BAR - SURFACE_TUCK + EDGE,
+        y: 0,
+      });
+    });
+
+    it.each([
+      ["far", { x: 1000, y: 500 }],
+      ["near", { x: -200, y: 0 }],
+    ])("leave a float the user put past the %s edge there", (_, at) => {
+      const float = onLaptop(
+        WindowAction.AppAppearedFloating("save", "gtk", [600, 400], false),
+        WindowAction.WindowResized(APP("save"), {
+          height: 400,
+          width: 600,
+          ...at,
+        }),
+        WindowAction.AppMinSize("save", [700, 500]),
+      );
+
+      expect(float).toMatchObject({ width: 700 + 2 * EDGE, ...at });
+    });
+  });
+
   it("stop a float being dragged past the largest its client will draw", () => {
     const floated = reduce(
       desktop("dialog"),
@@ -4502,6 +4670,29 @@ describe("the overview", () => {
     expect(state.overviewAim).toBe("2");
   });
 
+  it("keeps a float in view when a swap puts it on a smaller monitor", () => {
+    const state = reduce(
+      NO_WINDOWS,
+      WindowAction.ScreensDescribed([
+        { box: { height: 1080, width: 1920, x: 0, y: 0 }, name: "left" },
+        { box: { height: 768, width: 1024, x: 1920, y: 0 }, name: "right" },
+      ]),
+      WindowAction.AppAppearedFloating("mixer", "mixer", [300, 300], false),
+      WindowAction.WindowResized(APP("mixer"), {
+        height: 330,
+        width: 302,
+        x: 1500,
+        y: 900,
+      }),
+      WindowAction.OverviewToggled(),
+      WindowAction.WorkspacesSwapped("1", "2"),
+    );
+
+    expect(workspaceOn(state, "right").floats).toMatchObject([
+      { height: 330, width: 302, x: 1024 - 302, y: 768 - 330 },
+    ]);
+  });
+
   it("keeps the aim on its own monitor, and back-and-forth as it was, when a swap across empties what it followed", () => {
     // The left screen shows 1, empty; 4 is hidden on the right with a
     // window. Swapped, 4 is empty and hidden, so it leaves the overview: the
@@ -4521,7 +4712,7 @@ describe("the overview", () => {
     expect(windowsOn(workspaceNamed(state, "1"))).toStrictEqual([APP("foot")]);
     expect(state.overviewAim).toBe("1");
     // Back-and-forth goes where it went: the places stayed.
-    expect(state.previous).toBe("4");
+    expect(state.previous).toBe("2");
   });
 
   it.each([
@@ -5025,6 +5216,41 @@ describe("the windows closed lately", () => {
     expect(workspaceHere(state).floats).toMatchObject([
       { width: 400 + 2 * EDGE },
     ]);
+    expect(activeIdOf(state)).toBe(APP("3"));
+  });
+
+  it.each([
+    ["another workspace", "4"],
+    ["its workspace", "1"],
+  ])("puts a window that opens floating back in its tile, from %s", (_, on) => {
+    const calculator = (id: string) =>
+      WindowAction.AppAppearedFloating(id, "calculator", [400, 300], false);
+    const closed = reduce(
+      desktop("1"),
+      calculator("2"),
+      WindowAction.AppDesktopIdChanged("2", "calculator"),
+      WindowAction.FloatToggled(),
+      WindowAction.AppClosed("2"),
+    );
+    const slot = nextReopenedOf(closed)?.slot;
+    if (slot === undefined) {
+      throw new Error("nothing closed");
+    }
+
+    const state = reduce(
+      closed,
+      ...(on === "1" ? [] : [WindowAction.WorkspaceSelected(on)]),
+      WindowAction.ReopenStarted(Reopening.App("calculator", slot, [])),
+      calculator("3"),
+      WindowAction.AppDesktopIdChanged("3", "calculator"),
+    );
+
+    expect(currentHere(state)).toBe("1");
+    expect(windowsOf(workspaceHere(state).tiling)).toEqual([
+      APP("1"),
+      APP("3"),
+    ]);
+    expect(workspaceHere(state).floats).toEqual([]);
     expect(activeIdOf(state)).toBe(APP("3"));
   });
 

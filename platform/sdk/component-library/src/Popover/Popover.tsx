@@ -95,9 +95,22 @@ type Props = ExtendProps<
      * press on the trigger still focuses it.
      */
     quiet?: boolean | undefined;
+    /**
+     * Holds a question something waits on, such as a page's for a permission.
+     * It stays up as the user presses or focuses something else, and as its
+     * `PopupScene` changes. It closes on its trigger, its owner, and Escape
+     * unless that is pressed in something else. Its owner closes it as what it
+     * asks about goes out of sight.
+     */
+    persistent?: boolean | undefined;
     side?: Side | undefined;
     /** Let the panel leave its `PopupBoundary`, such as its window, for its screen. */
     spansWindows?: boolean | undefined;
+    /**
+     * Take nearly all of its screen's height, for content that bounds its
+     * own, such as an extension's popup.
+     */
+    tall?: boolean | undefined;
     title?: ReactNode | undefined;
     /**
      * `overPhoto` is a translucent pill with white text, for panels opened
@@ -127,14 +140,14 @@ type Props = ExtendProps<
  * Stays inside its `PopupBoundary`, else on the `<Screen>` region of the
  * trigger that opened it, so it never spans two windows or two monitors. It
  * grows no taller than the room there, nor than {@link SCREEN_SHARE} of a
- * screen, and its body scrolls the rest.
+ * screen, or {@link TALL_SHARE} when `tall`, and its body scrolls the rest.
  * Triggers elsewhere open it through a `handle` from `createHandle()`, as
  * `Popover.Trigger`.
  *
  * Closes on an outside press, Escape, or focus leaving it. The focus check
  * catches presses inside out-of-process frames, which the document can't
  * see. Portaled content such as a `Select` list counts as inside. Also
- * closes when its `PopupScene` changes.
+ * closes when its `PopupScene` changes. A `persistent` one closes on less.
  */
 const PopoverComponent = ({
   actionsRef,
@@ -146,9 +159,11 @@ const PopoverComponent = ({
   label,
   onHoverChange,
   onOpenChange,
+  persistent = false,
   quiet = false,
   side = "bottom",
   spansWindows = false,
+  tall = false,
   title,
   tone = "card",
   tooltip,
@@ -190,6 +205,16 @@ const PopoverComponent = ({
       open: boolean,
       details: BasePopover.Root.ChangeEventDetails,
     ) => {
+      if (
+        persistent &&
+        (LEAVING.includes(details.reason) ||
+          (details.reason === "escape-key" &&
+            !pressedIn(details.event, [popupRef.current, triggerRef.current])))
+      ) {
+        details.cancel();
+        details.allowPropagation();
+        return;
+      }
       if (open) {
         openedAt.current = performance.now();
       }
@@ -200,6 +225,7 @@ const PopoverComponent = ({
       onOpenChange?.(open, details);
     },
     open: rootProps.open,
+    persistent,
   });
   return (
     <BasePopover.Root actionsRef={actions} onOpenChange={heard} {...rootProps}>
@@ -228,7 +254,7 @@ const PopoverComponent = ({
               }}
               side={side}
               sideOffset={tone === "overPhoto" ? 6 : 8}
-              style={screenCap(boundary)}
+              style={screenCap(boundary, tall ? TALL_SHARE : SCREEN_SHARE)}
             >
               <BasePopover.Popup
                 // Only without a title, whose id base-ui sets here.
@@ -267,14 +293,16 @@ const PopoverComponent = ({
                 }}
                 ref={attachPopup}
               >
-                <CloseOnFocusOut
-                  actions={actions}
-                  openedAt={openedAt}
-                  opener={openerRef}
-                  popup={popupRef}
-                  trigger={triggerRef}
-                  within={withinRef}
-                />
+                {!persistent && (
+                  <CloseOnFocusOut
+                    actions={actions}
+                    openedAt={openedAt}
+                    opener={openerRef}
+                    popup={popupRef}
+                    trigger={triggerRef}
+                    within={withinRef}
+                  />
+                )}
                 {title !== undefined && (
                   <BasePopover.Title className={titleStyles}>
                     {title}
@@ -303,22 +331,40 @@ export const Popover = Object.assign(PopoverComponent, {
   Trigger: BasePopover.Trigger,
 });
 
+/** The ways a panel closes as the user turns to something else. */
+const LEAVING: readonly BasePopover.Root.ChangeEventReason[] = [
+  "focus-out",
+  "outside-press",
+];
+
+/** Whether a key was pressed in one of `elements`, or with nothing focused. */
+const pressedIn = (
+  { target }: Event,
+  elements: readonly (Element | null)[],
+): boolean =>
+  target === document.body ||
+  (target instanceof Node &&
+    elements.some((element) => element?.contains(target) === true));
+
 /** The most of its screen's height a panel takes. */
 const SCREEN_SHARE = 0.6;
 
+/** The most a `tall` one takes: what a bar at the screen's edge leaves. */
+const TALL_SHARE = 0.9;
+
 /**
- * Caps the panel at {@link SCREEN_SHARE} of `boundary`'s height when it is a
- * `<Screen>` region. A tall panel there would otherwise reach the screen's far
- * edge, and its first measure, before base-ui knows the room, flips it over
- * its trigger.
+ * Caps the panel at `share` of `boundary`'s height when it is a `<Screen>`
+ * region. A tall panel there would otherwise reach the screen's far edge, and
+ * its first measure, before base-ui knows the room, flips it over its trigger.
  */
 const screenCap = (
   boundary: Box | Element | undefined,
+  share: number,
 ): CSSProperties | undefined =>
   boundary instanceof Element
     ? ({
         "--screen-cap": `${String(
-          Math.floor(boundary.getBoundingClientRect().height * SCREEN_SHARE),
+          Math.floor(boundary.getBoundingClientRect().height * share),
         )}px`,
       } as CSSProperties)
     : undefined;
@@ -442,6 +488,11 @@ const bodyStyles = cva({
  *
  * Portaled content counts as inside: React focus events follow the component
  * tree and reach `within` before the document sees them.
+ *
+ * Focus coming back to what had it is not focus moving. While the keyboard is
+ * in a page, a press on the panel gives the document focus again, which says
+ * so on the page's `<webview>` before the press arrives. Closing on that would
+ * take the pressed button away.
  */
 /** Sooner than a person can move focus after a panel opens. */
 const SNATCHED_WITHIN_MS = 300;
@@ -472,10 +523,19 @@ const CloseOnFocusOut = ({
   within: RefObject<FocusEvent | undefined>;
 }) => {
   useEffect(() => {
+    // The document's focus before the next `focusin`: the element keeps it
+    // while the document is without the keyboard.
+    let held = document.activeElement;
+    const lost = () => {
+      held = document.activeElement;
+    };
     const left = (event: FocusEvent) => {
       const target = event.target;
+      const returned = target === held;
+      held = document.activeElement;
       if (
         target instanceof Node &&
+        !returned &&
         event !== within.current &&
         popup.current?.hasAttribute("data-open") === true &&
         popup.current?.contains(target) !== true &&
@@ -495,8 +555,10 @@ const CloseOnFocusOut = ({
       }
     };
     document.addEventListener("focusin", left);
+    document.addEventListener("focusout", lost);
     return () => {
       document.removeEventListener("focusin", left);
+      document.removeEventListener("focusout", lost);
     };
   }, [actions, openedAt, opener, popup, trigger, within]);
   return undefined;

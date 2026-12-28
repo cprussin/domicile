@@ -25,6 +25,7 @@ import { floatHolds } from "./floating/float";
 import { floatBordersOf } from "./floating/float-borders";
 import { castsFloatShadow, floatCovers } from "./floating/float-covers";
 import { ScratchpadBackdrop } from "./floating/ScratchpadBackdrop";
+import { fullscreenBoxesOf, underFullscreen } from "./fullscreen-cover";
 import { GrabbingSheet } from "./GrabbingSheet";
 import { GroupTitleBar } from "./GroupTitleBar";
 import { GroupWell } from "./GroupWell";
@@ -100,6 +101,8 @@ import {
 type Props = {
   /** The window the user is working in. */
   activeId: string | undefined;
+  /** Whether a dialog, such as the launcher, covers the desktop. */
+  behindDialog: boolean;
   /**
    * Whether a desktop panel, such as the launcher, is open over the windows
    * and holds the keyboard.
@@ -121,6 +124,8 @@ type Props = {
    * has it. Can differ from `activeId`: see `AppWindow`.
    */
   focusedId: string | undefined;
+  /** Every window fullscreen by itself. See `fullscreenAlone`. */
+  fullscreenIds: ReadonlySet<string>;
   /** Client windows' icon URLs, by desktop id. See `useClientIcons`. */
   clientIcons: ReadonlyMap<string, string>;
   /** Held modifiers, which decide who gets the pointer. */
@@ -200,6 +205,11 @@ type Props = {
   pickAsk: PickAsk | undefined;
   /** Client popups, drawn over their parent windows. */
   popups: readonly Popup[];
+  /**
+   * Whether the compositor has listed its windows. No window takes the
+   * keyboard before then. See `WindowState.replayed`.
+   */
+  replayed: boolean;
   /** Each screen's box. See `ScreenBoxesContext`. */
   screenBoxes: ScreenBoxes;
   /** Every screen and what it shows. */
@@ -237,11 +247,13 @@ type Props = {
 export const Stage = memo(
   ({
     activeId,
+    behindDialog,
     behindPanel,
     clientIcons,
     domicile,
     draggingId,
     focusedId,
+    fullscreenIds,
     handed,
     locked,
     modifiers: { meta, shift },
@@ -274,6 +286,7 @@ export const Stage = memo(
     overview,
     pickAsk,
     popups,
+    replayed,
     scratchpad,
     screenBoxes,
     screens,
@@ -581,6 +594,7 @@ export const Stage = memo(
                   window,
                 }) => (
                   <WindowContents
+                    behindDialog={behindDialog}
                     behindPanel={behindPanel}
                     // With the modifier held, the shell takes the pointer over every
                     // grabbable window so it can catch a drag. During a drag it takes
@@ -601,8 +615,11 @@ export const Stage = memo(
                     dragging={stretching || held.has(window.id)}
                     fillsScreen={desk.fullscreen.has(window.id)}
                     floating={desk.floats.has(window.id)}
-                    focused={focused && !lending.lent(window.id)}
-                    fullscreen={desk.fullscreen.get(window.id) === false}
+                    // A new page draws its first windows before the last page's
+                    // tree is back, so the focused one may be on a workspace the
+                    // user left. Keys typed then would reach it.
+                    focused={focused && replayed && !lending.lent(window.id)}
+                    fullscreen={fullscreenIds.has(window.id)}
                     hasKeyboard={window.id === focusedId}
                     heldByAnAgent={heldByAnAgent(seats, window.id)}
                     key={window.id}
@@ -644,6 +661,10 @@ export const Stage = memo(
                     screenBox={screenNamed(desk, screen)?.geometry.screen}
                     seen={seen}
                     travel={travels.get(window.id)}
+                    underFullscreen={underFullscreen(
+                      placement,
+                      desk.fullscreenBoxes,
+                    )}
                     window={window}
                   />
                 ),
@@ -1067,6 +1088,8 @@ type Desk = {
   floatsFocusing: ReadonlyMap<string, Float>;
   /** Each fullscreen window, and whether it is fullscreen in a group. */
   fullscreen: ReadonlyMap<string, boolean>;
+  /** The boxes those fill. */
+  fullscreenBoxes: readonly Rect[];
   screens: ReadonlyMap<string, StageScreen>;
   /** The visible tiled windows, which drag, drop and take the modifier grab. */
   targeted: ReadonlySet<string>;
@@ -1100,6 +1123,7 @@ const deskOf = (screens: readonly StageScreen[]): Desk => {
           : fullscreen.windows.map((id) => [id, fullscreen.group] as const),
       ),
     ),
+    fullscreenBoxes: fullscreenBoxesOf(screens),
     screens: new Map(screens.map((screen) => [screen.geometry.name, screen])),
     targeted: new Set(targets.map(({ id }) => id)),
   };
@@ -1130,6 +1154,8 @@ const useSeats = (domicile: Domicile): readonly Seat[] | undefined => {
 const NO_POPUPS: readonly WindowPopup[] = [];
 
 type WindowContentsProps = {
+  /** See `BrowserWindow`. */
+  behindDialog: boolean;
   behindPanel: boolean;
   /** Whether the desk is locked, so this window holds no keyboard. */
   locked: boolean;
@@ -1180,6 +1206,8 @@ type WindowContentsProps = {
   seen: Seen | undefined;
   /** Where it travels as it opens or leaves. See `useTravels`. */
   travel: Travel | undefined;
+  /** See `BrowserWindow`. */
+  underFullscreen: boolean;
   window: ShellWindow;
 };
 
@@ -1189,6 +1217,7 @@ type WindowContentsProps = {
  */
 const WindowContents = memo(
   ({
+    behindDialog,
     behindPanel,
     clickThrough,
     crossing,
@@ -1222,6 +1251,7 @@ const WindowContents = memo(
     screenBox,
     seen,
     travel,
+    underFullscreen,
     window,
   }: WindowContentsProps) => {
     const { id } = window;
@@ -1319,6 +1349,7 @@ const WindowContents = memo(
           ) : (
             <BrowserWindow
               barHiddenAt={window.barHiddenAt}
+              behindDialog={behindDialog}
               behindPanel={behindPanel}
               clickThrough={clickThrough}
               covered={placement?.behind !== undefined}
@@ -1346,6 +1377,7 @@ const WindowContents = memo(
               resizing={unheld}
               restack={restack}
               tab={placement?.bar}
+              underFullscreen={underFullscreen}
               unseen={pageUnseen(placement, seen)}
               window={engineWindowOf(id)}
             />

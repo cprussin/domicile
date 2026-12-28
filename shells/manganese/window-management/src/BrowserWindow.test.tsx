@@ -1,4 +1,4 @@
-import { describe, expect, it, jest, setSystemTime } from "bun:test";
+import { afterEach, describe, expect, it, jest, setSystemTime } from "bun:test";
 import { Ok } from "@cprussin/option-result";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import type { DomicilePointedElement } from "@domicile-desktop/sdk/domicile-host";
@@ -37,6 +37,7 @@ import {
   WEBVIEW_ZOOM_CHANGE_EVENT,
   WEBVIEW_ZOOM_OUT_REQUEST_EVENT,
 } from "@domicile-desktop/sdk/webview-element";
+import { PopupBoundary } from "@domicile-desktop/sdk-component-library/PopupBoundary";
 import {
   fakeDesktop,
   installedApp,
@@ -48,11 +49,18 @@ import {
   patchElements,
 } from "@domicile-desktop/test-support/patch-elements";
 import {
+  drawAt,
+  drawPopups,
+  popupLeft,
+  undrawPopups,
+} from "@domicile-desktop/test-support/popup-layout";
+import {
   act,
   fireEvent,
   render,
   screen,
   waitFor,
+  waitForElementToBeRemoved,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -2412,16 +2420,17 @@ describe("BrowserWindow", () => {
     type Kind = Pick<
       ComponentProps<typeof BrowserWindow>,
       "barHiddenAt" | "isPrivate" | "popupWindow"
-    >;
+    > &
+      Partial<Pick<ComponentProps<typeof BrowserWindow>, "domicile">>;
 
     const permissionsWindow = (kind: Kind = {}) => (
       <BrowserWindow
-        {...kind}
         behindPanel={false}
         clickThrough={false}
         covered={false}
         depth={0}
         domicile={silentDomicile}
+        {...kind}
         dragging={false}
         focused
         frame={FRAME}
@@ -2446,6 +2455,7 @@ describe("BrowserWindow", () => {
     const asksForTheCamera = (
       element: HTMLWebViewElement,
       answers: string[],
+      origin = "https://example.com",
     ): void => {
       fireEvent(
         element,
@@ -2457,12 +2467,45 @@ describe("BrowserWindow", () => {
             },
             deny: () => undefined,
             dismiss: () => undefined,
-            origin: "https://example.com",
+            origin,
             permissions: ["camera"],
           },
         ),
       );
     };
+
+    // Such as Vimium's, whose frame in a page asks for the clipboard.
+    it.each([
+      ["the address bar's panel", {}],
+      ["the request over the page", { popupWindow: 7 }],
+    ])("names an extension that asks in %s", async (_, kind) => {
+      const id = "dbepggeogbaibhgnhhndojpepiihcmeb";
+      const fake = new FakeDesktop();
+      fake.set({
+        extensions: {
+          installed: [
+            {
+              configured: [],
+              enabled: true,
+              fileAccess: undefined,
+              fromConfig: false,
+              icon: "",
+              id,
+              name: "Vimium",
+              optionsUrl: undefined,
+              siteAccess: undefined,
+              sites: [],
+              userScripts: undefined,
+            },
+          ],
+        },
+      });
+      const { container } = renderWindow({ ...kind, domicile: fake.domicile });
+      asksForTheCamera(view(container), [], `chrome-extension://${id}`);
+
+      expect(await screen.findByText("Vimium")).toBeInTheDocument();
+      expect(screen.queryByText(id)).toBeNull();
+    });
 
     it("answers the page's request from the panel it opens", async () => {
       const answers: string[] = [];
@@ -2475,6 +2518,62 @@ describe("BrowserWindow", () => {
       );
 
       expect(answers).toStrictEqual(["allow"]);
+    });
+
+    /** Refuses the page's request to download several files. */
+    const refusesDownloads = async (element: HTMLWebViewElement) => {
+      fireEvent(
+        element,
+        Object.assign(
+          new Event(WEBVIEW_PERMISSION_REQUEST_EVENT, { cancelable: true }),
+          {
+            allow: () => undefined,
+            deny: () => undefined,
+            dismiss: () => undefined,
+            origin: "https://example.com",
+            permissions: ["automatic-downloads"],
+          },
+        ),
+      );
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Block" }),
+      );
+      return screen.getByRole("button", { name: "Downloads blocked" });
+    };
+
+    it("allows a site's downloads again after refusing them", async () => {
+      const { container } = renderWindow();
+      const element = view(container);
+      const stored: string[][] = [];
+      element.setSitePermission = (...setting) => {
+        stored.push(setting);
+      };
+
+      await userEvent.click(await refusesDownloads(element));
+      await userEvent.click(
+        await screen.findByRole("button", {
+          name: "Always allow on this site",
+        }),
+      );
+
+      expect(stored).toStrictEqual([["automatic-downloads", "allow"]]);
+      expect(
+        screen.queryByRole("button", { name: "Downloads blocked" }),
+      ).toBeNull();
+    });
+
+    // A reload lets the page ask again.
+    it("no longer says downloads are blocked after a reload", async () => {
+      const { container } = renderWindow();
+      const element = view(container);
+      element.reload = () => undefined;
+      await refusesDownloads(element);
+
+      await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+
+      expect(
+        screen.queryByRole("button", { name: "Downloads blocked" }),
+      ).toBeNull();
     });
 
     // With no address bar there is no panel, and the page waited forever.
@@ -3318,6 +3417,7 @@ describe("BrowserWindow", () => {
         "ReloadCtrl+R",
         "Zoom inCtrl++",
         "Zoom outCtrl+−",
+        "Print…Ctrl+Shift+P",
         "Pick elements…Ctrl+Shift+C",
         "InspectCtrl+Shift+I",
       ]);
@@ -5511,6 +5611,121 @@ describe("the keyboard as a page comes, fails or asks", () => {
     expect(view(container)).not.toHaveFocus();
     await userEvent.click(allow);
     expect(answers).toStrictEqual(["allow"]);
+  });
+
+  describe("a permission question as its window goes out of sight", () => {
+    /** Past what the panel does with focus as it comes and goes. */
+    const settled = () =>
+      act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    const allow = () => screen.queryByRole("button", { name: "Allow" });
+
+    it.each<[string, Partial<ComponentProps<typeof BrowserWindow>>]>([
+      ["another tab covers it", { covered: true, focused: false }],
+      ["its workspace slides away", { motion: "leaving-to-start" }],
+      ["its workspace is away", { focused: false, rect: undefined }],
+      ["the overview shows it in a tile", { unseen: true }],
+      ["a dialog such as the launcher opens", { behindDialog: true }],
+      ["another window fills the screen", { underFullscreen: true }],
+      ["the desk locks", { locked: true }],
+    ])("goes as %s, and comes back unanswered", async (_, away) => {
+      const { container, rerender } = render(pageWindow());
+      const answers = asksToNotify(view(container));
+      await screen.findByRole("button", { name: "Allow" });
+
+      rerender(pageWindow(away));
+      await waitForElementToBeRemoved(allow);
+      rerender(pageWindow());
+
+      await screen.findByRole("button", { name: "Allow" });
+      await settled();
+      expect(answers).toStrictEqual([]);
+      expect(view(container)).toHaveFocus();
+    });
+
+    // Over the page and its question, which waits: the page is paused.
+    it("goes while the page's alert is up, and comes back unanswered", async () => {
+      const { container } = render(pageWindow());
+      const answers = asksToNotify(view(container));
+      await screen.findByRole("button", { name: "Allow" });
+
+      alerts(view(container));
+      await waitForElementToBeRemoved(allow);
+      await userEvent.click(screen.getByRole("button", { name: "OK" }));
+
+      await screen.findByRole("button", { name: "Allow" });
+      await settled();
+      expect(answers).toStrictEqual([]);
+      expect(view(container)).toHaveFocus();
+    });
+
+    // A press on the question raises its window, and must still land on it.
+    it("stays while the window is raised", async () => {
+      const { container, rerender } = render(pageWindow());
+      asksToNotify(view(container));
+      const button = await screen.findByRole("button", { name: "Allow" });
+
+      rerender(pageWindow({ motion: "restacking" }));
+      await settled();
+
+      expect(allow()).toBe(button);
+    });
+
+    // The launcher hands the keyboard to nothing as it closes.
+    it("comes back without the keyboard though nothing has it", async () => {
+      const { container, rerender } = render(pageWindow());
+      asksToNotify(view(container));
+      await screen.findByRole("button", { name: "Allow" });
+      rerender(pageWindow({ behindDialog: true, behindPanel: true }));
+      await waitForElementToBeRemoved(allow);
+      const field = typingElsewhere();
+      rerender(pageWindow());
+      await screen.findByRole("button", { name: "Allow" });
+
+      field.remove();
+
+      await waitFor(() => {
+        expect(view(container)).toHaveFocus();
+      });
+    });
+
+    it("leaves Escape in the address to the address", async () => {
+      const { container } = render(pageWindow());
+      const answers = asksToNotify(view(container));
+      await screen.findByRole("button", { name: "Allow" });
+
+      await userEvent.click(address());
+      await userEvent.keyboard("{Escape}");
+
+      expect(answers).toStrictEqual([]);
+      expect(allow()).toBeInTheDocument();
+      expect(view(container)).toHaveFocus();
+    });
+  });
+
+  describe("a permission question over a window too small for it", () => {
+    afterEach(undrawPopups);
+
+    it("reaches past the window rather than hide its answers", async () => {
+      const tiny = { height: 168, width: 240, x: 0, y: 0 };
+      const { container } = render(
+        <PopupBoundary box={tiny}>{pageWindow({ frame: tiny })}</PopupBoundary>,
+      );
+      drawAt(screen.getByRole("button", { name: "Site permissions" }), {
+        height: 28,
+        width: 28,
+        x: 200,
+        y: 40,
+      });
+      drawPopups("dialog", { height: 180, width: 286 });
+
+      asksToNotify(view(container));
+
+      // At its button, not pulled back into the window.
+      await screen.findByRole("button", { name: "Allow" });
+      await waitFor(() => {
+        expect(popupLeft("dialog")).toBe(200);
+      });
+    });
   });
 
   // Not to where the user was, such as another window's page.

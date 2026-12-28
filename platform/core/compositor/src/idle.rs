@@ -1705,6 +1705,10 @@ mod tests {
                 },
             ),
             (
+                "a client handing over nothing",
+                ClientRequest::CopierHandedOverNothing { replaced: 0 },
+            ),
+            (
                 "a window being closed",
                 ClientRequest::CloseApp {
                     app_id: "app-1".into(),
@@ -1730,10 +1734,6 @@ mod tests {
                     contents: domicile_host::clipboard::Contents::text("what was copied"),
                     replaced: 0,
                 },
-            ),
-            (
-                "a client handing over nothing",
-                ClientRequest::CopierHandedOverNothing { replaced: 0 },
             ),
             (
                 "the shell putting a copy back on the clipboard",

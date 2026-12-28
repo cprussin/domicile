@@ -17,6 +17,7 @@
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::io::{BufRead, BufReader, IsTerminal, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
@@ -27,7 +28,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Once, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use domicile_atspi::{self as accessibility, AtSpi, Element};
-use domicile_config::is_module;
+use domicile_config::{is_module, Written};
 use domicile_control::history::CLEAR_WITHIN;
 use domicile_control::socket::{
     address, advertised_in_env, answers, ask, hold, listen, running_desktops, this_desktop,
@@ -71,7 +72,7 @@ use domicile_launch::compositor_socket::{
     shells, shoot_desk, status, stop_agent, theme, windows, CompositorError,
 };
 use domicile_launch::config_check::check;
-use domicile_launch::config_notice::{ConfigNotice, DID_NOT_BUILD};
+use domicile_launch::config_notice::{ConfigNotice, ConfigNoticeUp, DID_NOT_BUILD};
 use domicile_launch::config_path::{config_file, to_read, ConfigFile, ToRead};
 use domicile_launch::config_shell::shell_in;
 use domicile_launch::config_watch;
@@ -2609,6 +2610,11 @@ fn admitted(name: String, sign_in: Option<String>) -> Result<ExitCode, String> {
 /// until it stops or stdout closes.
 fn subscribed(topics: Vec<WatchTopic>) -> Result<ExitCode, String> {
     let socket = this_desktop().map_err(|why| why.to_string())?;
+    // A desktop where nothing changes gives no line whose write would fail.
+    std::thread::spawn(|| {
+        until_reader_goes(&std::io::stdout());
+        std::process::exit(0);
+    });
     let mut code = ExitCode::SUCCESS;
     let mut stdout = std::io::stdout().lock();
     listen(
@@ -2639,6 +2645,26 @@ fn subscribed(topics: Vec<WatchTopic>) -> Result<ExitCode, String> {
     )
     .map_err(|why| why.to_string())?;
     Ok(code)
+}
+
+/// Waits until nothing can read what is written to `output`: its pipe's or
+/// socket's other end closed, or its terminal hung up. A file always can be.
+fn until_reader_goes(output: &impl AsRawFd) {
+    let mut gone = libc::pollfd {
+        fd: output.as_raw_fd(),
+        // `poll` reports an error or a hangup unasked.
+        events: 0,
+        revents: 0,
+    };
+    // SAFETY: `gone` is one live entry, and `output` holds its fd open.
+    while unsafe { libc::poll(&mut gone, 1, -1) } < 0 {
+        let why = std::io::Error::last_os_error();
+        assert_eq!(
+            why.kind(),
+            std::io::ErrorKind::Interrupted,
+            "polling the output failed: {why}"
+        );
+    }
 }
 
 /// Domicile's own shell, for a login whose config names one that does not
@@ -3029,6 +3055,7 @@ fn desktop(
             (splashed(&binary, &splash)?, Some(building))
         }
     };
+    let notice_up = Arc::new(ConfigNoticeUp::default());
     let places = Runtime {
         broker: runtime.join("broker"),
         chrome_socket: runtime.join("chrome.sock"),
@@ -3112,6 +3139,7 @@ fn desktop(
                 .then(|| config.path())
                 .flatten()
                 .map(|config| (config.to_path_buf(), places.session.clone())),
+            Arc::clone(&notice_up),
         );
     }
 
@@ -3166,6 +3194,7 @@ fn desktop(
                 },
                 read.clone(),
                 shell.is_none().then(|| Arc::clone(&switching)),
+                Arc::clone(&notice_up),
             );
             match (watching, started_module) {
                 (Ok(watching), _) => Some(watching),
@@ -3217,6 +3246,8 @@ fn desktop(
         config: compositor_config.as_deref().or(to_create.as_deref()),
         may_be_passed_over: last.as_ref().and(config.path().or(several.as_deref())),
         mistake: &mistake,
+        notice_up: &notice_up,
+        awaiting_the_fix: &Mutex::new(None),
         config_may_come_later: to_create.is_some(),
         env: &env,
         places: &places,
@@ -3298,6 +3329,10 @@ struct Desktop<'a> {
     /// Why the desktop started without the config, its module or its shell,
     /// until the desk has said so.
     mistake: &'a Mutex<Option<ConfigNotice>>,
+    /// What the desk says about the config.
+    notice_up: &'a Arc<ConfigNoticeUp>,
+    /// Takes that down once a config passed over loads.
+    awaiting_the_fix: &'a Mutex<Option<config_watch::Watching>>,
     /// Whether `config` is where Settings creates one, so may be missing.
     config_may_come_later: bool,
     env: &'a dyn Fn(&str) -> Option<String>,
@@ -3667,6 +3702,7 @@ fn start_a_compositor(
     if desktop.may_be_passed_over.is_some() {
         let_the_config_not_load(&mut spawn);
     }
+    desktop.notice_up.forget();
     if desktop.on_the_cpu {
         send_frames_in_memory(&mut spawn);
     }
@@ -3743,6 +3779,14 @@ fn start_a_compositor(
             .take();
         let notice = mistake.or_else(|| {
             passed_over(taken, &desktop.places.kept_config).map(|why| {
+                // `watching_the_config` watches a module.
+                if !is_module(written) {
+                    *desktop
+                        .awaiting_the_fix
+                        .lock()
+                        .expect("nothing panics holding the watch") =
+                        awaiting_the_fix(written, Arc::clone(desktop.notice_up));
+                }
                 launcher_log::error(&format!("{} has a mistake: {why}", written.display()));
                 ConfigNotice::mistake(
                     written,
@@ -3752,7 +3796,7 @@ fn start_a_compositor(
             })
         });
         if let Some(notice) = notice {
-            say_on_the_desk(&notice.summary, &notice.body);
+            say_of_the_config(desktop.notice_up, &notice);
         }
     }
     if std::io::stdout().is_terminal() {
@@ -4313,6 +4357,7 @@ fn watching_the_config(
     to_read: impl Fn() -> Option<ToRead> + Send + 'static,
     evaluated: PathBuf,
     shell: Option<Arc<Switching>>,
+    notice_up: Arc<ConfigNoticeUp>,
 ) -> Result<config_watch::Watching, String> {
     let binary = binary.to_path_buf();
     config_watch::watch(folder, Duration::from_millis(250), move || {
@@ -4350,33 +4395,75 @@ fn watching_the_config(
             switching.reconfigured(&page)
         });
         match reloaded {
-            Ok(Replaced::Yes) => {
-                launcher_log::info(&format!("{} reloaded", module_config.display()))
+            Ok(replaced) => {
+                launcher_log::info(&format!(
+                    "{} reloaded{}",
+                    module_config.display(),
+                    match replaced {
+                        Replaced::Yes => "",
+                        Replaced::No => ", and the shell loaded over its own stays",
+                    }
+                ));
+                take_back_the_notice(&notice_up);
             }
-            Ok(Replaced::No) => launcher_log::info(&format!(
-                "{} reloaded, and the shell loaded over its own stays",
-                module_config.display()
-            )),
             Err(why) => {
                 launcher_log::error(&format!(
                     "{} did not reload, and the desk is as it was: {why}",
                     module_config.display()
                 ));
-                let notice = ConfigNotice::did_not_reload(&module_config, &why);
-                say_on_the_desk(&notice.summary, &notice.body);
+                say_of_the_config(
+                    &notice_up,
+                    &ConfigNotice::did_not_reload(&module_config, &why),
+                );
             }
         }
     })
 }
 
+/// Reports what is wrong with a config as a notification, in place of the last
+/// one about it.
+fn say_of_the_config(up: &ConfigNoticeUp, notice: &ConfigNotice) {
+    said(notification::session_bus().and_then(|bus| up.say(&bus, notice)));
+}
+
 /// Reports a failure as a notification, since the user is not watching the
 /// terminal.
 fn say_on_the_desk(what: &str, why: &str) {
-    let said =
-        notification::session_bus().and_then(|bus| notification::notify(&bus, "", what, why));
+    said(
+        notification::session_bus()
+            .and_then(|bus| notification::notify(&bus, "", what, why))
+            .map(|_| ()),
+    );
+}
+
+/// Logs that a notification did not show.
+fn said(said: Result<(), zbus::Error>) {
     if let Err(unsaid) = said {
         launcher_log::error(&format!("cannot say so on the desk: {unsaid}"));
     }
+}
+
+/// Takes down what the desk says about the config, which loads now.
+fn take_back_the_notice(up: &ConfigNoticeUp) {
+    if let Err(why) = up.fixed(notification::session_bus) {
+        launcher_log::error(&format!(
+            "the notification about the config stays up, though it is fixed: {why}"
+        ));
+    }
+}
+
+/// Watches `config`, which the compositor passed over, and takes the
+/// notification about it down once it loads. The compositor takes up the
+/// edits, and says what is still wrong.
+fn awaiting_the_fix(config: &Path, up: Arc<ConfigNoticeUp>) -> Option<config_watch::Watching> {
+    let written = config.to_path_buf();
+    config_watch::watch(&beside(config), Duration::from_millis(250), move || {
+        if Written::load(&written).is_ok() {
+            take_back_the_notice(&up);
+        }
+    })
+    .inspect_err(|why| launcher_log::warn(why))
+    .ok()
 }
 
 /// Re-evaluates `config` into `evaluated` atomically, so the compositor never
@@ -4840,6 +4927,7 @@ fn replacing_the_splash(
     shown: Shell,
     switching: Arc<Switching>,
     named_by: Option<(PathBuf, PathBuf)>,
+    notice_up: Arc<ConfigNoticeUp>,
 ) {
     std::thread::spawn(move || {
         let built = match coming {
@@ -4906,7 +4994,7 @@ fn replacing_the_splash(
             while !session.exists() && !given_up() {
                 std::thread::sleep(ASK_EVERY);
             }
-            say_on_the_desk(&notice.summary, &notice.body);
+            say_of_the_config(&notice_up, &notice);
         }
     });
 }

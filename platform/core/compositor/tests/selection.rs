@@ -20,6 +20,7 @@ use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 use domicile_protocol::{ChromeMessage, HostMessage};
+use wayland_client::protocol::wl_data_source::WlDataSource;
 
 use crate::raw::Raw;
 use crate::running::Compositor;
@@ -55,14 +56,14 @@ fn the_middle_click_selection_and_the_clipboard_are_two_clipboards() {
     // so focus the copying client first, then the pasting one. The focus
     // moves only once the compositor has handled both `set_selection`
     // requests; moving it earlier would get them denied.
-    focus(&mut chrome, "copier");
+    focus(&compositor, &mut chrome, "copier");
     assert!(
         copier.wait_for_trace("copy handled", 1),
         "the client holding the keyboard could not copy; it traced:\n{}",
         copier.trace()
     );
 
-    focus(&mut chrome, "pasting");
+    focus(&compositor, &mut chrome, "pasting");
     assert!(
         pasting.wait_for_trace("clipboard: an explicit copy", 1),
         "the client holding the keyboard never read the clipboard; it traced:\n{}",
@@ -297,6 +298,207 @@ fn a_cleared_clipboard_stays_empty_once_its_app_closes() {
     drop(client);
 
     assert!(pastes_nothing(&compositor));
+}
+
+/// Qt and GTK 3 clear by setting no copy, then destroy the one they had.
+#[test]
+fn an_app_without_the_keyboard_clears_its_copy_with_none() {
+    an_app_without_the_keyboard_clears_its_copy(|client, copied| {
+        client.data_device().set_selection(None, 0);
+        copied.destroy();
+    });
+}
+
+/// GTK 4 destroys the copy it had, then sets one of no type.
+#[test]
+fn an_app_without_the_keyboard_clears_its_copy_with_an_empty_one() {
+    an_app_without_the_keyboard_clears_its_copy(|client, copied| {
+        copied.destroy();
+        client.copy_from_its_window(&[]);
+    });
+}
+
+/// An app copies, loses the keyboard, and clears its copy with `clear`, as a
+/// password manager does after a while. It stays cleared.
+fn an_app_without_the_keyboard_clears_its_copy(clear: impl FnOnce(&Raw, WlDataSource)) {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let (mut client, copied) = copied_from_its_window(&compositor, &mut chrome, "a secret");
+    let _other = compositor.client("other");
+    focus(&compositor, &mut chrome, "other");
+
+    clear(&client, copied);
+    client.roundtrip();
+
+    assert!(pastes_nothing(&compositor));
+    // The compositor looks for a copy to keep when a client leaves, as the
+    // first `wl-paste` did.
+    assert!(pastes_nothing(&compositor));
+}
+
+/// An app without the keyboard that offers something new is refused, and the
+/// copy the user made there stays: it pastes once the app is gone.
+#[test]
+fn an_app_without_the_keyboard_does_not_clear_its_copy_with_a_new_one() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let (mut client, copied) = copied_from_its_window(&compositor, &mut chrome, "kept");
+    let _other = compositor.client("other");
+    focus(&compositor, &mut chrome, "other");
+
+    client.copy_from_its_window(&["text/plain;charset=utf-8"]);
+    copied.destroy();
+    client.roundtrip();
+    drop(client);
+
+    assert_eq!(paste(&compositor), "kept");
+}
+
+/// Without the keyboard, an app clears no copy but its own.
+#[test]
+fn an_app_without_the_keyboard_leaves_another_apps_copy() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let (client, _copied) = copied_from_its_window(&compositor, &mut chrome, "kept");
+    let mut other = Raw::connected(&compositor);
+
+    other.data_device().set_selection(None, 0);
+    other.roundtrip();
+    drop(client);
+
+    assert_eq!(paste(&compositor), "kept");
+}
+
+/// kitty destroys its copy as it exits, then disconnects. That clears nothing,
+/// so the copy still pastes.
+#[test]
+fn a_copy_destroyed_as_its_app_exits_outlives_it() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let (mut client, copied) = copied_from_its_window(&compositor, &mut chrome, "kept");
+
+    copied.destroy();
+    client.roundtrip();
+    drop(client);
+
+    assert_eq!(paste(&compositor), "kept");
+}
+
+/// Browser windows don't middle-click paste a selection its app cleared,
+/// whether it set none, as Qt does, or an empty one, as GTK 4 does.
+#[test]
+fn a_cleared_middle_click_selection_leaves_browser_windows() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let mut client = with_the_keyboard(&compositor, &mut chrome);
+
+    selected(&compositor, &mut client, &["text/plain;charset=utf-8"], 1);
+    client.primary_device().set_selection(None, 0);
+    client.roundtrip();
+    compositor.wait_for_log_times(NO_MIDDLE_CLICK_PASTE, 1);
+
+    selected(&compositor, &mut client, &["text/plain;charset=utf-8"], 2);
+    client.select_in_its_window(&[]);
+    client.roundtrip();
+    compositor.wait_for_log_times(NO_MIDDLE_CLICK_PASTE, 2);
+}
+
+/// Nor does it need the keyboard to clear it.
+#[test]
+fn an_app_without_the_keyboard_clears_its_middle_click_selection() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let mut client = with_the_keyboard(&compositor, &mut chrome);
+    selected(&compositor, &mut client, &["text/plain;charset=utf-8"], 1);
+    let _other = compositor.client("other");
+    focus(&compositor, &mut chrome, "other");
+
+    client.primary_device().set_selection(None, 0);
+    client.roundtrip();
+
+    compositor.wait_for_log(NO_MIDDLE_CLICK_PASTE);
+}
+
+/// Something new it selects there is refused, and leaves the one before it.
+#[test]
+fn an_app_without_the_keyboard_does_not_clear_its_middle_click_selection_with_a_new_one() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let mut client = with_the_keyboard(&compositor, &mut chrome);
+    let text = ["text/plain;charset=utf-8"];
+    selected(&compositor, &mut client, &text, 1);
+    let _other = compositor.client("other");
+    focus(&compositor, &mut chrome, "other");
+
+    client.select_in_its_window(&text);
+    // A clipboard manager's copy, whose line comes after any the selection
+    // caused.
+    client.copy(&text);
+    client
+        .paste()
+        .write_all(b"copied after")
+        .expect("the copy is handed over");
+    compositor.wait_for_log("browser windows paste the copy on Copy");
+
+    assert!(!compositor.complaint().contains(NO_MIDDLE_CLICK_PASTE));
+}
+
+/// A password on the middle-click selection goes with its app, as one on the
+/// clipboard does.
+#[test]
+fn a_password_on_the_middle_click_selection_does_not_outlive_its_app() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let mut client = with_the_keyboard(&compositor, &mut chrome);
+    let password = ["text/plain;charset=utf-8", "x-kde-passwordManagerHint"];
+    selected(&compositor, &mut client, &password, 1);
+
+    drop(client);
+
+    compositor.wait_for_log(NO_MIDDLE_CLICK_PASTE);
+}
+
+/// What the compositor logs once browser windows middle-click paste nothing.
+/// They paste what it holds, and no engine runs here to ask.
+const NO_MIDDLE_CLICK_PASTE: &str = "browser windows paste nothing from Primary";
+
+/// `client` selects something offered as `mimes`, for the `nth` time, and
+/// browser windows can paste it.
+fn selected(compositor: &Compositor, client: &mut Raw, mimes: &[&str], nth: usize) {
+    client.select_in_its_window(mimes);
+    client
+        .paste()
+        .write_all(b"a secret")
+        .expect("the selection is handed over");
+    compositor.wait_for_log_times("browser windows paste the copy on Primary", nth);
+}
+
+/// An app with a window, which has the keyboard, and the copy of `text` it
+/// made there.
+fn copied_from_its_window(
+    compositor: &Compositor,
+    chrome: &mut test_chrome::Chrome,
+    text: &str,
+) -> (Raw, WlDataSource) {
+    let mut client = with_the_keyboard(compositor, chrome);
+    let copied = client.copy_from_its_window(&["text/plain;charset=utf-8"]);
+    client
+        .paste()
+        .write_all(text.as_bytes())
+        .expect("the copy is handed over");
+    chrome
+        .wait_for(|message| shows_row(message, text, true))
+        .expect("the copy tops the shell's history");
+    (client, copied)
+}
+
+/// An app with a window, which has the keyboard.
+fn with_the_keyboard(compositor: &Compositor, chrome: &mut test_chrome::Chrome) -> Raw {
+    let mut client = Raw::connected(compositor);
+    client.drawn_window((100, 100));
+    client.roundtrip();
+    focus(compositor, chrome, "raw");
+    client
 }
 
 /// An app that clears the clipboard, as a password manager does after a while,
@@ -549,8 +751,9 @@ fn a_copied_image_is_a_row_and_pastes_back_whole() {
 /// Give the keyboard to the window with this title, and wait until it has it.
 ///
 /// Selections are offered to the client with the keyboard, so the move must
-/// be complete first.
-fn focus(chrome: &mut test_chrome::Chrome, title: &str) {
+/// be complete first. The chrome hears of a move before the keyboard makes it,
+/// which the log tells.
+fn focus(compositor: &Compositor, chrome: &mut test_chrome::Chrome, title: &str) {
     let named = chrome
         .wait_for(|message| {
             matches!(message, HostMessage::AppAppeared { title: Some(named), .. } if named == title)
@@ -569,6 +772,7 @@ fn focus(chrome: &mut test_chrome::Chrome, title: &str) {
             matches!(message, HostMessage::FocusChanged { app_id: Some(moved) } if *moved == app_id)
         })
         .expect("the keyboard moves to the window the chrome named");
+    compositor.wait_for_log(&format!("keyboard focus -> client app_id={app_id}"));
 }
 
 /// What `wl-paste` reads from the clipboard.

@@ -30,6 +30,7 @@ import { css } from "../styled-system/css";
 import { hstack } from "../styled-system/patterns";
 import { BlockedPopups } from "./BlockedPopups";
 import { ConnectionIndicator } from "./ConnectionIndicator";
+import { DownloadsBlocked } from "./DownloadsBlocked";
 import { HistoryButton } from "./HistoryButton";
 import type { MediaDeviceChoice } from "./media-devices";
 import { ProfileMenu } from "./ProfileMenu";
@@ -59,6 +60,8 @@ type Props = {
   address: string;
   canGoBack: boolean;
   canGoForward: boolean;
+  /** Whether the page may not download. See `useRefusedDownloads`. */
+  downloadsBlocked: boolean;
   /**
    * The page's history, for Back's and Forward's menus, or nothing from an
    * engine without history entries.
@@ -66,6 +69,10 @@ type Props = {
   history: PageHistoryChoice | undefined;
   /** Keeps the zoom controls at 100%, while the zoom popup hangs from them. */
   holdZoom: boolean;
+  /** Whether the window is too small for a question. See `SitePermissions`. */
+  cramped?: boolean | undefined;
+  /** Whether the user sees the window. See `SitePermissions`. */
+  inSight?: boolean | undefined;
   /**
    * The cameras and microphones the site permissions panel picks from, or
    * nothing from an engine without them.
@@ -119,6 +126,8 @@ type Props = {
   onZoomIn: () => void;
   onZoomOut: () => void;
   onZoomReset: () => void;
+  /** The name of the extension that asks {@link Props.permissionRequest}. */
+  permissionAsker?: string | undefined;
   /** The permission request the page is waiting on, if any. */
   permissionRequest: PermissionRequest | undefined;
   /** The site permissions panel while it asks {@link Props.permissionRequest}. */
@@ -152,8 +161,11 @@ export const AddressBar = ({
   address,
   canGoBack,
   canGoForward,
+  downloadsBlocked,
   history,
   holdZoom,
+  cramped,
+  inSight,
   isPrivate,
   loadProgress,
   loading,
@@ -176,6 +188,7 @@ export const AddressBar = ({
   onZoomIn,
   onZoomOut,
   onZoomReset,
+  permissionAsker,
   permissionRequest,
   permissionRequestRef,
   privacy,
@@ -285,7 +298,10 @@ export const AddressBar = ({
           <>
             <ConnectionIndicator security={security} url={address} />
             <SitePermissions
+              asker={permissionAsker}
+              cramped={cramped}
               devices={mediaDevices}
+              inSight={inSight}
               onSet={onSetSitePermission}
               permissions={sitePermissions}
               request={permissionRequest}
@@ -299,33 +315,43 @@ export const AddressBar = ({
         spellCheck={false}
         // At the field's end, where Brave keeps its Shields.
         suffixButtons={
-          privacy === undefined ? undefined : (
-            <>
-              {privacy.blockedPopups.length > 0 && (
-                <BlockedPopups
-                  onAllowSite={() => {
-                    onSetPrivacyProtection("blockPopups", false, "site");
-                    for (const popup of privacy.blockedPopups) {
-                      if (popup.reason === "noClick") {
-                        onOpenBlockedPopup(popup.id);
-                      }
-                    }
-                  }}
-                  onOpen={onOpenBlockedPopup}
-                  popups={privacy.blockedPopups}
-                  site={privacy.site}
-                />
-              )}
-              <SiteShield
-                onOpenSettings={onOpenPrivacySettings}
-                onReload={onReload}
-                onSet={onSetAdBlocking}
-                onSetProtection={onSetPrivacyProtection}
-                onShowHidden={onShowHidden}
-                privacy={privacy}
+          <>
+            {downloadsBlocked && (
+              <DownloadsBlocked
+                onAllowSite={() => {
+                  onSetSitePermission("automatic-downloads", "allow");
+                }}
+                url={address}
               />
-            </>
-          )
+            )}
+            {privacy !== undefined && (
+              <>
+                {privacy.blockedPopups.length > 0 && (
+                  <BlockedPopups
+                    onAllowSite={() => {
+                      onSetPrivacyProtection("blockPopups", false, "site");
+                      for (const popup of privacy.blockedPopups) {
+                        if (popup.reason === "noClick") {
+                          onOpenBlockedPopup(popup.id);
+                        }
+                      }
+                    }}
+                    onOpen={onOpenBlockedPopup}
+                    popups={privacy.blockedPopups}
+                    site={privacy.site}
+                  />
+                )}
+                <SiteShield
+                  onOpenSettings={onOpenPrivacySettings}
+                  onReload={onReload}
+                  onSet={onSetAdBlocking}
+                  onSetProtection={onSetPrivacyProtection}
+                  onShowHidden={onShowHidden}
+                  privacy={privacy}
+                />
+              </>
+            )}
+          </>
         }
         suggestions={suggestionsFor(typed, visited)}
         value={typed}

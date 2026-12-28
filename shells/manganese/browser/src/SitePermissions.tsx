@@ -25,11 +25,23 @@ import type { MediaDeviceChoice, MediaDevices } from "./media-devices";
 const log = logger("browser");
 
 type Props = {
+  /** The name of the extension that asks {@link Props.request}, if one does. */
+  asker?: string | undefined;
+  /**
+   * Whether the window is too small to show a request's answers, such as a
+   * site's own little popup. The panel then reaches past it, as Chrome's does.
+   */
+  cramped?: boolean | undefined;
   /**
    * The cameras and microphones, to pick the one a page that names none
    * gets. Nothing from an engine without them.
    */
   devices?: MediaDeviceChoice | undefined;
+  /**
+   * Whether the user sees the window. The panel goes with it, and a request
+   * it asks comes back with it.
+   */
+  inSight?: boolean | undefined;
   /** Stores `setting` for `permission` on the page's site. */
   onSet: (
     permission: WebViewPermission,
@@ -57,13 +69,18 @@ type Props = {
  *
  * The engine draws no prompt, so a request opens the panel. Closing it
  * without an answer dismisses the request, as closing Chrome's prompt does.
+ * As in Chrome, turning to something else leaves it up, and it goes and comes
+ * back with its window.
  *
  * Under the camera and microphone, the device a page gets when it names none.
  * The choice is the profile's, so the panel lists the devices each time it
  * opens.
  */
 export const SitePermissions = ({
+  asker,
+  cramped = false,
   devices,
+  inSight = true,
   onSet,
   permissions,
   request,
@@ -72,7 +89,10 @@ export const SitePermissions = ({
 }: Props) => {
   // Whether the user opened the panel. A request opens it regardless.
   const [browsing, setBrowsing] = useState(false);
-  const open = browsing || request !== undefined;
+  if (browsing && !inSight) {
+    setBrowsing(false);
+  }
+  const open = inSight && (browsing || request !== undefined);
   const [listed, prefer] = useMediaDevices(devices, open);
 
   const changeOpen = (open: boolean) => {
@@ -87,9 +107,13 @@ export const SitePermissions = ({
       align="start"
       onOpenChange={changeOpen}
       open={open}
+      // Pressing Save on the first of several downloads must not refuse the
+      // rest, which the page asks for beside it.
+      persistent={request !== undefined}
       // A page asks at any time, such as while the user types.
       quiet={!browsing}
       side="bottom"
+      spansWindows={cramped && request !== undefined}
       title={
         <span className={headingStyles}>
           <span className={hostStyles}>{hostOf(url)}</span>
@@ -113,9 +137,10 @@ export const SitePermissions = ({
             // The heading names the page's site, so only another site is
             // named again.
             asker={
-              hostOf(request.origin) === hostOf(url)
+              asker ??
+              (hostOf(request.origin) === hostOf(url)
                 ? "This site"
-                : hostOf(request.origin)
+                : hostOf(request.origin))
             }
             request={request}
           />

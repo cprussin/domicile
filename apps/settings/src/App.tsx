@@ -111,7 +111,8 @@ export type Opened = Place & {
 
 /**
  * The Settings app: the sidebar, and the page it picks or what its search
- * finds. In a narrow window the two take turns.
+ * finds. In a narrow window the two take turns, but for the search field,
+ * which stays over what it finds.
  */
 export const App = ({
   clock = Date.now,
@@ -153,6 +154,10 @@ export const App = ({
     setOpened({ ...place, setting });
     setQuery("");
   }, []);
+  const openList = () => {
+    setOpened(undefined);
+    setQuery("");
+  };
   const open = useCallback(
     (next: PageId, setting?: string) => {
       openPlace({ page: next }, setting);
@@ -273,14 +278,19 @@ export const App = ({
   return (
     <Toaster.Provider toastManager={toasts}>
       <div className={windowStyles}>
-        <div className={layoutStyles} ref={layout}>
+        <div
+          className={layoutStyles}
+          data-searching={searching ? "" : undefined}
+          ref={layout}
+        >
           <div
             className={paneStyles}
-            data-away={opened === undefined ? undefined : ""}
+            data-away={opened === undefined || searching ? undefined : ""}
           >
             <Sidebar
               onPage={open}
               onQuery={setQuery}
+              onReveal={openList}
               page={searching ? undefined : page}
               query={query}
             />
@@ -288,14 +298,13 @@ export const App = ({
           <main
             className={mainStyles}
             data-away={opened === undefined && !searching ? "" : undefined}
+            // So each page opens at its top.
+            key={searching ? "search" : page}
           >
             <div className={homeStyles}>
               <Button
                 beforeIcon={<ArrowLeftIcon size={14} />}
-                onClick={() => {
-                  setOpened(undefined);
-                  setQuery("");
-                }}
+                onClick={openList}
                 size="sm"
                 variant="ghost"
               >
@@ -708,7 +717,11 @@ const windowStyles = css({
 });
 
 const layoutStyles = grid({
-  [NARROW]: { gridTemplateColumns: "minmax(0, 1fr)" },
+  [NARROW]: {
+    // The field over what it finds.
+    "&[data-searching]": { gridTemplateRows: "auto minmax(0, 1fr)" },
+    gridTemplateColumns: "minmax(0, 1fr)",
+  },
   blockSize: "100%",
   gap: 0,
   gridTemplateColumns: "{spacing.60} minmax(0, 1fr)",

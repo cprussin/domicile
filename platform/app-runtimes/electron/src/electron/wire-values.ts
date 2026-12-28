@@ -23,66 +23,11 @@ export const allToWire = (values: readonly unknown[]): unknown[] =>
 /**
  * `value` as a page sent it, each Uint8Array in it a Buffer, as Electron's
  * main process gets a page's bytes.
- *
- * Made by the host's own `structuredClone`: an object the sandbox makes
- * reaches the app as a proxy, which Node's type checks and an app's own clone
- * (a worker's `postMessage`) refuse.
  */
 export const fromWire = (value: unknown): unknown => {
-  const holders: object[] = [];
-  const read = untaggedIn(value, holders);
-  if (!isObject(read) || Buffer.isBuffer(read)) {
-    return read;
-  }
-  // A clone keeps an object that is in it twice one object: what holds bytes
-  // is found with no walk through the rest.
-  const [own, ownHolders] = structuredClone([read, holders] as const);
-  for (const holder of ownHolders) {
-    holdBuffers(holder);
-  }
-  return own;
-};
-
-const isObject = (value: unknown): value is object =>
-  typeof value === "object" && value !== null;
-
-/** Makes each Uint8Array `holder` holds a Buffer again, which a clone doesn't keep. */
-const holdBuffers = (holder: object) => {
-  if (holder instanceof Map) {
-    const entries = [...holder];
-    holder.clear();
-    for (const [key, each] of entries) {
-      holder.set(asBuffer(key), asBuffer(each));
-    }
-  } else if (holder instanceof Set) {
-    const members = [...holder];
-    holder.clear();
-    for (const each of members) {
-      holder.add(asBuffer(each));
-    }
-  } else {
-    for (const [key, each] of Object.entries(holder)) {
-      if (each instanceof Uint8Array) {
-        // Not set: a page may name a member `__proto__`.
-        Object.defineProperty(holder, key, { value: asBuffer(each) });
-      }
-    }
-  }
-};
-
-const asBuffer = (value: unknown) =>
-  value instanceof Uint8Array
-    ? Buffer.from(value.buffer, value.byteOffset, value.byteLength)
-    : value;
-
-/** `value` with what is tagged in it read, each object that holds bytes added to `holders`. */
-const untaggedIn = (value: unknown, holders: object[]): unknown => {
   if (Array.isArray(value)) {
-    return holding(
-      value.map((each) => untaggedIn(each, holders)),
-      holders,
-    );
-  } else if (isObject(value)) {
+    return value.map(fromWire);
+  } else if (value !== null && typeof value === "object") {
     const entries = Object.entries(value);
     const [only] = entries;
     if (entries.length === 1 && only !== undefined) {
@@ -90,46 +35,23 @@ const untaggedIn = (value: unknown, holders: object[]): unknown => {
       if (key === BYTES && typeof held === "string") {
         return Buffer.from(held, "base64");
       } else if (key === VALUE && Array.isArray(held)) {
-        const read = held.map((each) => untaggedIn(each, holders));
+        const read = held.map(fromWire);
         try {
-          const made = untagged(read);
-          return made instanceof Map || made instanceof Set
-            ? holding(made, holders)
-            : made;
+          return untagged(read);
         } catch {
           // No tag of ours: a page's own object that looks like one, which
           // must not stop the engine's other events. Its parts are read once
           // for both: again at each depth, a small one would take hours.
-          return { [VALUE]: holding(read, holders) };
+          return { [VALUE]: read };
         }
       }
     }
-    return holding(
-      Object.fromEntries(
-        entries.map(([key, each]) => [key, untaggedIn(each, holders)]),
-      ),
-      holders,
+    return Object.fromEntries(
+      entries.map(([key, each]) => [key, fromWire(each)]),
     );
   } else {
     return value;
   }
-};
-
-/**
- * `made`, added to `holders` if it holds a Buffer itself. `instanceof`, not
- * Node's checks: the sandbox hands those a proxy of what is made in it.
- */
-const holding = (made: object, holders: object[]) => {
-  const held =
-    made instanceof Map
-      ? [...made].flat()
-      : made instanceof Set
-        ? [...made]
-        : Object.values(made);
-  if (held.some((each) => each instanceof Uint8Array)) {
-    holders.push(made);
-  }
-  return made;
 };
 
 /**

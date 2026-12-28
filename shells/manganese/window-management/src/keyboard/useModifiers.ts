@@ -61,12 +61,13 @@ export const useModifiers = (
 
   // Keep the same object when nothing changed, to avoid a re-render per
   // keystroke.
-  const settle = useCallback((next: Down) => {
-    setHeld((last) =>
-      same(last.down, next)
+  const settle = useCallback((after: (last: Down) => Down) => {
+    setHeld((last) => {
+      const next = after(last.down);
+      return same(last.down, next)
         ? last
-        : { down: next, spent: last.spent && next.shift },
-    );
+        : { down: next, spent: last.spent && next.shift };
+    });
   }, []);
 
   // Spend only a Shift that is held: marking one spent after its release would
@@ -78,7 +79,7 @@ export const useModifiers = (
   useEffect(() => {
     const { keyboard } = domicile;
     return keyboard.on("modifierschange", () => {
-      settle(keyboard.modifiers ?? NONE);
+      settle(() => keyboard.modifiers ?? NONE);
     });
   }, [domicile, settle]);
 
@@ -88,10 +89,10 @@ export const useModifiers = (
   // correct it. Capture phase, so nothing under the pointer can stop them.
   useEffect(() => {
     const released = () => {
-      settle(NONE);
+      settle(() => NONE);
     };
     const pointed = (event: PointerEvent) => {
-      settle(heldAt(event));
+      settle(() => heldAt(event));
     };
     window.addEventListener("blur", released);
     document.addEventListener("pointermove", pointed, { capture: true });

@@ -624,9 +624,12 @@ The host carries out the webContents members that act on the page with
   `Set`, `BigInt`, error, `undefined` or number JSON lacks is
   `$domicileValue`, its kind and its parts
   ([`wire-values.ts`](../../platform/app-runtimes/electron/src/electron/wire-values.ts)).
-  The host has its own `structuredClone` make what the app gets, bytes as
-  Buffers: an object the sandbox makes would reach the app as a proxy, which
-  `util.types` and a worker's `postMessage` refuse.
+  The app gets a structured clone of what the host read, made outside the
+  sandbox's compartments, as the app is: plain objects it can post to a worker
+  or clone, where an object of the host's would reach it as a proxy
+  ([`app-owned.ts`](../../platform/app-runtimes/electron/src/electron/app-owned.ts)).
+  A port's messages, `executeJavaScript`'s result and what the debugger says
+  come the same way.
 - **Message ports:** each port the main process holds an end of is a relay.
   The preload's world keeps the page-side end of a pipe and forwards what
   arrives on it over the socket as `port_message`; the host's `port_post`
@@ -1054,7 +1057,8 @@ place, so a gap is plain the first time it's hit.
   closes it, and a host the app relaunched that gives up shows "<app>
   couldn't open" too. So nothing the host starts may outlive it holding its
   stderr: its idle hold runs `domicile inhibit-idle -- cat`, which ends when
-  its stdin closes.
+  its stdin closes, and `domicile subscribe` ends when the reader of its
+  stdout goes.
 
 ### Every API
 

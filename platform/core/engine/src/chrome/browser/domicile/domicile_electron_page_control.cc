@@ -354,10 +354,6 @@ class ElectronPageControl final
 
 WEB_CONTENTS_USER_DATA_KEY_IMPL(ElectronPageControl);
 
-namespace {
-
-// `done` for a renderer's answer of what a script gave, as electron_frame.mojom
-// says it: nothing when its document went first, too.
 base::OnceCallback<void(std::optional<base::ListValue>)> ScriptAnswer(
     ElectronPageAnswer done) {
   return mojo::WrapCallbackWithDefaultInvokeIfNotRun(
@@ -379,6 +375,8 @@ base::OnceCallback<void(std::optional<base::ListValue>)> ScriptAnswer(
           std::move(done)),
       std::optional<base::ListValue>());
 }
+
+namespace {
 
 // The system's printers, as getPrintersAsync gives them. Blocks on CUPS.
 base::expected<base::Value, std::string> Printers(

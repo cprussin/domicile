@@ -12,8 +12,13 @@ use std::time::{Duration, Instant};
 
 use wayland_client::backend::protocol::{Argument, Message};
 use wayland_client::protocol::{
-    wl_buffer, wl_callback, wl_compositor, wl_output, wl_pointer, wl_registry, wl_seat, wl_shm,
-    wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface,
+    wl_buffer, wl_callback, wl_compositor,
+    wl_data_device::{self, WlDataDevice},
+    wl_data_device_manager::WlDataDeviceManager,
+    wl_data_offer::WlDataOffer,
+    wl_data_source::{self, WlDataSource},
+    wl_output, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_subcompositor,
+    wl_subsurface, wl_surface,
 };
 use wayland_client::{
     event_created_child, Connection, Dispatch, DispatchError, EventQueue, Proxy, QueueHandle,
@@ -26,6 +31,12 @@ use wayland_protocols::ext::data_control::v1::client::{
 };
 use wayland_protocols::wp::idle_inhibit::zv1::client::{
     zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1, zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1,
+};
+use wayland_protocols::wp::primary_selection::zv1::client::{
+    zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1,
+    zwp_primary_selection_device_v1::{self, ZwpPrimarySelectionDeviceV1},
+    zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1,
+    zwp_primary_selection_source_v1::{self, ZwpPrimarySelectionSourceV1},
 };
 use wayland_protocols::wp::text_input::zv3::client::{
     zwp_text_input_manager_v3::ZwpTextInputManagerV3,
@@ -71,6 +82,8 @@ struct Heard {
     entered: Option<u32>,
     wm_base: Option<xdg_wm_base::XdgWmBase>,
     data_control: Option<ExtDataControlManagerV1>,
+    data_devices: Option<WlDataDeviceManager>,
+    primary_devices: Option<ZwpPrimarySelectionDeviceManagerV1>,
     text_inputs: Option<ZwpTextInputManagerV3>,
     idle_inhibit: Option<ZwpIdleInhibitManagerV1>,
     xdg_outputs: Option<ZxdgOutputManagerV1>,
@@ -364,6 +377,61 @@ impl Raw {
             .set_selection(Some(&source));
     }
 
+    /// Offers `mimes` as the clipboard, as a window's app does: refused
+    /// without the keyboard.
+    pub fn copy_from_its_window(&self, mimes: &[&str]) -> WlDataSource {
+        let source = self
+            .data_devices()
+            .create_data_source(&self.queue.handle(), ());
+        for mime in mimes {
+            source.offer((*mime).to_string());
+        }
+        self.data_device().set_selection(Some(&source), 0);
+        source
+    }
+
+    pub fn data_device(&self) -> WlDataDevice {
+        self.data_devices().get_data_device(
+            self.heard.seat.as_ref().expect("wl_seat"),
+            &self.queue.handle(),
+            (),
+        )
+    }
+
+    fn data_devices(&self) -> &WlDataDeviceManager {
+        self.heard
+            .data_devices
+            .as_ref()
+            .expect("wl_data_device_manager")
+    }
+
+    /// Offers `mimes` as the middle-click selection: refused without the
+    /// keyboard.
+    pub fn select_in_its_window(&self, mimes: &[&str]) {
+        let source = self
+            .primary_devices()
+            .create_source(&self.queue.handle(), ());
+        for mime in mimes {
+            source.offer((*mime).to_string());
+        }
+        self.primary_device().set_selection(Some(&source), 0);
+    }
+
+    pub fn primary_device(&self) -> ZwpPrimarySelectionDeviceV1 {
+        self.primary_devices().get_device(
+            self.heard.seat.as_ref().expect("wl_seat"),
+            &self.queue.handle(),
+            (),
+        )
+    }
+
+    fn primary_devices(&self) -> &ZwpPrimarySelectionDeviceManagerV1 {
+        self.heard
+            .primary_devices
+            .as_ref()
+            .expect("zwp_primary_selection_device_manager_v1")
+    }
+
     /// Empties the clipboard, with no window focused.
     pub fn clear_the_clipboard(&self) {
         let handle = self.queue.handle();
@@ -424,6 +492,12 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Heard {
                 "xdg_wm_base" => heard.wm_base = Some(registry.bind(name, 3, handle, ())),
                 "ext_data_control_manager_v1" => {
                     heard.data_control = Some(registry.bind(name, 1, handle, ()));
+                }
+                "wl_data_device_manager" => {
+                    heard.data_devices = Some(registry.bind(name, 3, handle, ()));
+                }
+                "zwp_primary_selection_device_manager_v1" => {
+                    heard.primary_devices = Some(registry.bind(name, 1, handle, ()));
                 }
                 "zwp_text_input_manager_v3" => {
                     heard.text_inputs = Some(registry.bind(name, 1, handle, ()));
@@ -581,6 +655,68 @@ impl Dispatch<ExtDataControlSourceV1, ()> for Heard {
     }
 }
 
+impl Dispatch<WlDataSource, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &WlDataSource,
+        event: wl_data_source::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_data_source::Event::Send { fd, .. } = event {
+            heard.pastes.push(File::from(fd));
+        }
+    }
+}
+
+impl Dispatch<WlDataDevice, ()> for Heard {
+    fn event(
+        _: &mut Self,
+        _: &WlDataDevice,
+        _: wl_data_device::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+
+    event_created_child!(Heard, WlDataDevice, [
+        wl_data_device::EVT_DATA_OFFER_OPCODE => (WlDataOffer, ()),
+    ]);
+}
+
+impl Dispatch<ZwpPrimarySelectionSourceV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &ZwpPrimarySelectionSourceV1,
+        event: zwp_primary_selection_source_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zwp_primary_selection_source_v1::Event::Send { fd, .. } = event {
+            heard.pastes.push(File::from(fd));
+        }
+    }
+}
+
+impl Dispatch<ZwpPrimarySelectionDeviceV1, ()> for Heard {
+    fn event(
+        _: &mut Self,
+        _: &ZwpPrimarySelectionDeviceV1,
+        _: zwp_primary_selection_device_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+
+    event_created_child!(Heard, ZwpPrimarySelectionDeviceV1, [
+        zwp_primary_selection_device_v1::EVT_DATA_OFFER_OPCODE => (ZwpPrimarySelectionOfferV1, ()),
+    ]);
+}
+
 impl Dispatch<ExtDataControlDeviceV1, ()> for Heard {
     fn event(
         _: &mut Self,
@@ -607,6 +743,10 @@ wayland_client::delegate_noop!(Heard: ignore wl_output::WlOutput);
 wayland_client::delegate_noop!(Heard: ignore xdg_positioner::XdgPositioner);
 wayland_client::delegate_noop!(Heard: ignore xdg_toplevel::XdgToplevel);
 wayland_client::delegate_noop!(Heard: ignore xdg_popup::XdgPopup);
+wayland_client::delegate_noop!(Heard: ignore WlDataDeviceManager);
+wayland_client::delegate_noop!(Heard: ignore WlDataOffer);
+wayland_client::delegate_noop!(Heard: ignore ZwpPrimarySelectionDeviceManagerV1);
+wayland_client::delegate_noop!(Heard: ignore ZwpPrimarySelectionOfferV1);
 wayland_client::delegate_noop!(Heard: ignore ExtDataControlManagerV1);
 wayland_client::delegate_noop!(Heard: ignore ExtDataControlOfferV1);
 wayland_client::delegate_noop!(Heard: ignore ZwpTextInputManagerV3);

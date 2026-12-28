@@ -4,6 +4,10 @@
 #ifndef CHROME_BROWSER_DOMICILE_DOMICILE_ELECTRON_PAGE_CONTROL_H_
 #define CHROME_BROWSER_DOMICILE_DOMICILE_ELECTRON_PAGE_CONTROL_H_
 
+#include <optional>
+
+#include "base/functional/callback_forward.h"
+#include "base/values.h"
 #include "components/domicile/browser/electron_app.h"
 #include "components/domicile/browser/electron_page_call.h"
 
@@ -16,6 +20,11 @@ class ElectronPage;
 void CallElectronPage(ElectronPage& page,
                       ElectronPageMethod method,
                       ElectronPageAnswer done);
+
+// `done` for a renderer's answer of what a script gave, as electron_frame.mojom
+// says it: nothing when its document went first, too.
+base::OnceCallback<void(std::optional<base::ListValue>)> ScriptAnswer(
+    ElectronPageAnswer done);
 
 }  // namespace domicile
 

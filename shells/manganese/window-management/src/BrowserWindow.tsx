@@ -48,6 +48,7 @@ import { useAppWindowLooks } from "@domicile-desktop/manganese-browser/useAppWin
 import { useAppWindowState } from "@domicile-desktop/manganese-browser/useAppWindowState";
 import {
   useBrowserProfile,
+  useExtensionName,
   usePinnedSite,
   useProfileExtensions,
 } from "@domicile-desktop/manganese-browser/useBrowserProfile";
@@ -64,6 +65,7 @@ import { usePageFullscreen } from "@domicile-desktop/manganese-browser/usePageFu
 import { usePageIcon } from "@domicile-desktop/manganese-browser/usePageIcon";
 import { usePageMenu } from "@domicile-desktop/manganese-browser/usePageMenu";
 import { usePageProblem } from "@domicile-desktop/manganese-browser/usePageProblem";
+import { useRefusedDownloads } from "@domicile-desktop/manganese-browser/useRefusedDownloads";
 import { useShownPage } from "@domicile-desktop/manganese-browser/useShownPage";
 import { useSitePermissions } from "@domicile-desktop/manganese-browser/useSitePermissions";
 import { useSitePrivacy } from "@domicile-desktop/manganese-browser/useSitePrivacy";
@@ -88,6 +90,7 @@ import { useDialogRequest } from "@domicile-desktop/manganese-page-requests/useD
 import { useExternalAppRequest } from "@domicile-desktop/manganese-page-requests/useExternalAppRequest";
 import { useIdentityRequest } from "@domicile-desktop/manganese-page-requests/useIdentityRequest";
 import { useLinkOpener } from "@domicile-desktop/manganese-page-requests/useLinkOpener";
+import type { PermissionRequest } from "@domicile-desktop/manganese-page-requests/usePermissionRequest";
 import { usePermissionRequest } from "@domicile-desktop/manganese-page-requests/usePermissionRequest";
 import { usePickerRequest } from "@domicile-desktop/manganese-page-requests/usePickerRequest";
 import { usePromptRequest } from "@domicile-desktop/manganese-page-requests/usePromptRequest";
@@ -155,6 +158,11 @@ import {
 const log = logger("windows");
 
 type Props = {
+  /**
+   * Whether a dialog covers the desktop, such as the launcher or a portal's.
+   * What a page asks from its address bar goes out of sight behind it.
+   */
+  behindDialog?: boolean | undefined;
   /**
    * Whether a desktop panel, such as the launcher, covers the desktop. Opening
    * one hands the page the keyboard, and the engine then refocuses the last
@@ -296,6 +304,8 @@ type Props = {
   restack?: Restack | undefined;
   /** Eases the window into a new box; see `useSettling`. */
   settler?: Settler | undefined;
+  /** Whether a fullscreen window covers it. See `fullscreen-cover.ts`. */
+  underFullscreen?: boolean | undefined;
   /**
    * Whether nobody sees the page where it is drawn: behind another tab, under
    * the wallpaper on a hidden workspace, or in the overview. Sets the
@@ -319,6 +329,7 @@ type Props = {
  */
 export const BrowserWindow = ({
   barHiddenAt,
+  behindDialog = false,
   behindPanel,
   clickThrough,
   covered,
@@ -348,6 +359,7 @@ export const BrowserWindow = ({
   restack,
   settler,
   tab,
+  underFullscreen = false,
   unseen = false,
   window,
 }: Props) => {
@@ -449,7 +461,15 @@ export const BrowserWindow = ({
   const sitePermissions = useSitePermissions(view);
   // What the page blocks, for the address bar's protections button.
   const privacy = useSitePrivacy(view);
-  const permissionRequest = usePermissionRequest(view);
+  const {
+    forget: forgetRefusal,
+    refused: downloadsBlocked,
+    request: permissionRequest,
+  } = useRefusedDownloads(
+    usePermissionRequest(view),
+    shown.url,
+    sitePermissions,
+  );
   // The address bar's panel while it asks that request. It leaves the keyboard
   // where the user types, and is focused only as the window gets it.
   const [permissionBox, setPermissionBox] = useState<HTMLElement | null>(null);
@@ -460,6 +480,30 @@ export const BrowserWindow = ({
   // paused on, and the element in it to focus. The engine draws no dialog.
   const dialogRequest = useDialogRequest(view);
   const [dialogBox, setDialogBox] = useState<HTMLElement | null>(null);
+  // Whether the user sees the window and its page isn't paused on a dialog. The
+  // panel is drawn over both, so it is up only then. A window raised over
+  // others stays in sight, since a press on the panel raises its window.
+  const inSight =
+    rect !== undefined &&
+    !(
+      behindDialog ||
+      covered ||
+      dialogRequest !== undefined ||
+      leaving ||
+      locked ||
+      underFullscreen ||
+      unseen ||
+      isSlidingIn(motion)
+    );
+  // The request whose panel was last out of sight. As it comes back the
+  // keyboard is the page's, so what the user types answers nothing.
+  const [unseenRequest, setUnseenRequest] =
+    useState<typeof permissionRequest>(undefined);
+  if (!inSight && unseenRequest !== permissionRequest) {
+    setUnseenRequest(permissionRequest);
+  }
+  const permissionFocus =
+    permissionRequest === unseenRequest ? null : permissionBox;
   // The message box an Electron app asks over this window, and the button
   // in it to focus. The engine draws no dialog.
   const appBox = useAppMessageBox(domicile, window);
@@ -690,6 +734,7 @@ export const BrowserWindow = ({
             break;
           }
           case BrowserCommand.Reload: {
+            forgetRefusal();
             view.reload();
             break;
           }
@@ -712,7 +757,7 @@ export const BrowserWindow = ({
         }
       }
     },
-    [addressBox, findBox, focusOwn, onSearchPages, view, zoomBy],
+    [addressBox, findBox, focusOwn, forgetRefusal, onSearchPages, view, zoomBy],
   );
 
   // An Electron app's menu bar, the menu open on it, and whether Alt showed a
@@ -821,14 +866,14 @@ export const BrowserWindow = ({
   // - Focuses the file picker or the page's dialog instead while one is open,
   //   since the page is waiting on it. A failed load waits on nothing, so it
   //   leaves an address being typed alone.
-  // - Focuses the site permissions panel while it asks, since focus going to
-  //   the page would shut it and dismiss the request.
+  // - Focuses the site permissions panel while it asks, unless it was out of
+  //   sight.
   // - Runs in layout effects, as AppWindow's ask: a passive one can run after
   //   the shell said it handled the chord that brought the window back, and
   //   the key after the chord then reaches the shell's document.
   const giveKeyboard = (
     waiting: HTMLElement | null,
-    permissionBox: HTMLElement | null,
+    permissionFocus: HTMLElement | null,
   ) => {
     if (holdsKeyboard && pageFocus !== undefined) {
       domicile.windows.focusShell();
@@ -837,14 +882,14 @@ export const BrowserWindow = ({
       if (waiting !== null && !(waiting === problemBox && typesAddress)) {
         focusOwn(waiting);
       } else if (!holdsFocus(element.current)) {
-        focusOwn(permissionBox ?? pageFocus);
+        focusOwn(permissionFocus ?? pageFocus);
       }
     }
   };
   // As the window gets the keyboard, or another of its pages does. Even behind
   // a desktop panel: a page opened from an extension's popup shuts the popup.
   const windowReached = useEffectEvent(() => {
-    giveKeyboard(waiting, permissionBox);
+    giveKeyboard(waiting, permissionFocus);
   });
   useLayoutEffect(() => {
     if (holdsKeyboard && pageFocus !== undefined) {
@@ -855,20 +900,20 @@ export const BrowserWindow = ({
   // Leaves the keyboard in a desktop panel, such as the launcher, until it
   // closes.
   const pageAsks = useEffectEvent(
-    (waiting: HTMLElement | null, permissionBox: HTMLElement | null) => {
+    (waiting: HTMLElement | null, permissionFocus: HTMLElement | null) => {
       if (!behindPanel) {
-        giveKeyboard(waiting, permissionBox);
+        giveKeyboard(waiting, permissionFocus);
       }
     },
   );
   useLayoutEffect(() => {
-    pageAsks(waiting, permissionBox);
-  }, [permissionBox, waiting]);
+    pageAsks(waiting, permissionFocus);
+  }, [permissionFocus, waiting]);
   // As that panel closes, since the page may have taken the keyboard behind it.
   // `useReclaimFocus` gives a page that waits on nothing its own back.
   const panelClosed = useEffectEvent(() => {
     if (waiting !== null) {
-      giveKeyboard(waiting, permissionBox);
+      giveKeyboard(waiting, permissionFocus);
     }
   });
   useLayoutEffect(() => {
@@ -908,7 +953,7 @@ export const BrowserWindow = ({
   // is open. Not behind a panel or the lock screen, whose keys must not reach
   // the page.
   useReclaimFocus<HTMLElement>(
-    waiting ?? permissionBox ?? pageFocus ?? null,
+    waiting ?? permissionFocus ?? pageFocus ?? null,
     holdsKeyboard && !behindPanel,
     focusOwn,
   );
@@ -1081,9 +1126,19 @@ export const BrowserWindow = ({
             address={address}
             canGoBack={canGoBack}
             canGoForward={canGoForward}
+            cramped={
+              frame !== undefined &&
+              (frame.height < QUESTION_ROOM.height ||
+                frame.width < QUESTION_ROOM.width)
+            }
             domicile={domicile}
+            downloadsBlocked={downloadsBlocked}
             focusOwn={focusOwn}
+            forgetRefusal={forgetRefusal}
             holdZoom={zoomShown}
+            // Only while it matters, since it changes with each workspace
+            // switch. A panel the user opened closes with its `PopupScene`.
+            inSight={inSight || permissionRequest === undefined}
             isPrivate={isPrivate}
             loading={loading}
             loadProgress={loadProgress}
@@ -1285,8 +1340,8 @@ export const BrowserWindow = ({
             <div className={asksStyles}>
               {askedOverPage !== undefined && (
                 <div className={askStyles}>
-                  <PermissionAsk
-                    asker={siteOf(askedOverPage.origin)}
+                  <PermissionAskOverPage
+                    domicile={domicile}
                     request={askedOverPage}
                   />
                 </div>
@@ -1375,12 +1430,38 @@ export const BrowserWindow = ({
   );
 };
 
+/** The page's permission request, in a window with no address bar to ask it. */
+const PermissionAskOverPage = ({
+  domicile,
+  request,
+}: {
+  domicile: Domicile;
+  request: PermissionRequest;
+}) => {
+  const extension = useExtensionName(domicile, request.origin);
+  return (
+    <PermissionAsk
+      asker={extension ?? siteOf(request.origin)}
+      request={request}
+    />
+  );
+};
+
+/**
+ * The smallest window, in CSS pixels, whose frame holds the address bar's
+ * panel down to a question's answers.
+ */
+const QUESTION_ROOM = { height: 260, width: 300 };
+
 type PageAddressBarProps = Pick<
   ComponentProps<typeof AddressBar>,
   | "address"
   | "canGoBack"
   | "canGoForward"
+  | "cramped"
+  | "downloadsBlocked"
   | "holdZoom"
+  | "inSight"
   | "isPrivate"
   | "loading"
   | "loadProgress"
@@ -1396,6 +1477,8 @@ type PageAddressBarProps = Pick<
   domicile: Domicile;
   /** Focuses an element in the window; see `BrowserWindow`. */
   focusOwn: (target: HTMLElement) => void;
+  /** Lets the page download again; see `useRefusedDownloads`. */
+  forgetRefusal: () => void;
   view: HTMLWebViewElement | null;
   /** The engine's browser window id. */
   window: string;
@@ -1415,6 +1498,7 @@ const PageAddressBar = memo(
     address,
     domicile,
     focusOwn,
+    forgetRefusal,
     view,
     window,
     zoomBy,
@@ -1423,6 +1507,10 @@ const PageAddressBar = memo(
     const profile = useBrowserProfile(domicile, window);
     const pinned = usePinnedSite(domicile, address);
     const extensions = useProfileExtensions(domicile, profile?.profile);
+    const permissionAsker = useExtensionName(
+      domicile,
+      page.permissionRequest?.origin,
+    );
     // The camera and microphone a page that names none gets, picked in the
     // site permissions panel.
     const mediaDevices = useMemo(
@@ -1435,6 +1523,7 @@ const PageAddressBar = memo(
     };
 
     const navigate = (url: string) => {
+      forgetRefusal();
       withView((loaded) => {
         // The attribute works without engine support; on a browser without
         // `<webview>` the property would not update the DOM.
@@ -1476,6 +1565,7 @@ const PageAddressBar = memo(
           openSettings(domicile, "privacy");
         }}
         onReload={drive((loaded) => {
+          forgetRefusal();
           loaded.reload();
         })}
         onSetAdBlocking={(mode, scope) => {
@@ -1504,6 +1594,9 @@ const PageAddressBar = memo(
         }}
         onSetSitePermission={(permission, setting) => {
           withView((loaded) => {
+            if (permission === "automatic-downloads" && setting !== "block") {
+              forgetRefusal();
+            }
             loaded.setSitePermission(permission, setting);
           });
         }}
@@ -1529,6 +1622,7 @@ const PageAddressBar = memo(
         onZoomReset={() => {
           zoomBy(unzoomed);
         }}
+        permissionAsker={permissionAsker}
         profile={
           profile === undefined
             ? undefined

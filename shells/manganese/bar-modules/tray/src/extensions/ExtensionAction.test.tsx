@@ -5,15 +5,20 @@ import type {
   Extension,
   ExtensionPopup,
 } from "@domicile-desktop/sdk/extension";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import {
   WEBVIEW_CLOSE_EVENT,
   WEBVIEW_CONTENT_SIZE_CHANGE_EVENT,
+  WEBVIEW_CONTEXT_MENU_EVENT,
   WEBVIEW_DEVICE_REQUEST_EVENT,
   WEBVIEW_DIALOG_EVENT,
+  WEBVIEW_FILE_CHOOSER_EVENT,
   WEBVIEW_LOADING_CHANGE_EVENT,
   WEBVIEW_PERMISSION_REQUEST_EVENT,
+  WEBVIEW_PICKER_EVENT,
 } from "@domicile-desktop/sdk/webview-element";
 import { patchElements } from "@domicile-desktop/test-support/patch-elements";
+import { drawAt } from "@domicile-desktop/test-support/popup-layout";
 import {
   fireEvent,
   render,
@@ -134,6 +139,26 @@ const askCamera = (view: HTMLWebViewElement, answers: string[]) => {
   );
 };
 
+/** Blocker's popup asks for a file to import, recording the answers. */
+const askFile = (view: HTMLWebViewElement, answers: string[]) => {
+  fireEvent(
+    view,
+    Object.assign(new Event(WEBVIEW_FILE_CHOOSER_EVENT, { cancelable: true }), {
+      accept: [],
+      cancel: () => {
+        answers.push("cancel");
+      },
+      choose: (paths: readonly string[]) => {
+        answers.push(`choose ${paths.join(",")}`);
+      },
+      currentFolder: "",
+      home: "/home/someone",
+      mode: "open",
+      suggestedName: "",
+    }),
+  );
+};
+
 /** Counter's action menu: one item. */
 const COUNTER_MENU = [
   {
@@ -161,6 +186,55 @@ const menuDomicile = (ran: number[], menu: unknown = COUNTER_MENU): Domicile =>
       },
     },
   }) as unknown as Domicile;
+
+/**
+ * Starts every view as the engine's starts: nothing loading, no size. On the
+ * prototype, because the view reads them as it mounts.
+ */
+const startUnloaded = () => {
+  unpatches.push(
+    patchElements("contentHeight", () => ({ value: 0 })),
+    patchElements("contentWidth", () => ({ value: 0 })),
+    patchElements("loading", () => ({ value: false })),
+  );
+};
+
+/** Tells `view`'s popup its page has loaded and sized itself. */
+const finishLoading = (view: HTMLWebViewElement) => {
+  Object.defineProperties(view, {
+    contentHeight: { configurable: true, value: 170 },
+    contentWidth: { configurable: true, value: 230 },
+    loading: { configurable: true, value: false },
+  });
+  fireEvent(view, new Event(WEBVIEW_LOADING_CHANGE_EVENT));
+};
+
+/** Blocker's popup, still loading, with focus on its panel. */
+const renderLoading = async (
+  domicile: Domicile = new FakeDesktop().domicile,
+  onOpen: (popup: ExtensionPopup | undefined) => void = () => undefined,
+) => {
+  startUnloaded();
+  render(
+    <>
+      <input aria-label="Elsewhere" />
+      <ExtensionAction
+        domicile={domicile}
+        extension={blocker}
+        onActivate={() => undefined}
+        onOpen={onOpen}
+        opened={OPEN}
+      />
+    </>,
+  );
+  const view = await popupView();
+  // The test DOM knows no `<webview>`, which the engine makes focusable.
+  view.tabIndex = 0;
+  await waitFor(() => {
+    expect(screen.getByRole("dialog")).toHaveFocus();
+  });
+  return view;
+};
 
 describe("ExtensionAction", () => {
   describe("its menu", () => {
@@ -336,6 +410,36 @@ describe("ExtensionAction", () => {
       expect(screen.getByRole("dialog")).toHaveAttribute("data-flush");
     });
 
+    it("has room for Chrome's 600 pixels on a small laptop's screen", async () => {
+      const action = (opened: ExtensionPopup | undefined) => (
+        <div data-screen="DP-1" data-testid="screen">
+          <ExtensionAction
+            domicile={NO_DOMICILE}
+            extension={blocker}
+            onActivate={() => undefined}
+            onOpen={() => undefined}
+            opened={opened}
+          />
+        </div>
+      );
+      const { rerender } = render(action(undefined));
+      drawAt(screen.getByTestId("screen"), {
+        height: 768,
+        width: 1366,
+        x: 0,
+        y: 0,
+      });
+
+      rerender(action(OPEN));
+      await popupView();
+
+      expect(
+        screen
+          .getByRole("dialog")
+          .parentElement?.style.getPropertyValue("--screen-cap"),
+      ).toBe("691px");
+    });
+
     it("sizes the popup's view to its content once the page says what that is", async () => {
       render(
         <ExtensionAction
@@ -365,13 +469,7 @@ describe("ExtensionAction", () => {
       });
     });
     it("shows the popup only once its page has loaded and sized itself, as Chrome does", async () => {
-      // A fresh view, as the engine's starts: nothing loading, no size. On the
-      // prototype, because the view reads them as it mounts.
-      unpatches.push(
-        patchElements("contentHeight", () => ({ value: 0 })),
-        patchElements("contentWidth", () => ({ value: 0 })),
-        patchElements("loading", () => ({ value: false })),
-      );
+      startUnloaded();
       render(
         <ExtensionAction
           domicile={NO_DOMICILE}
@@ -412,6 +510,78 @@ describe("ExtensionAction", () => {
       await waitFor(() => {
         expect(withheld()).toBe(false);
       });
+    });
+  });
+
+  describe("the keyboard", () => {
+    it("goes to the popup's page once it shows, as in Chrome", async () => {
+      const view = await renderLoading();
+
+      finishLoading(view);
+
+      await waitFor(() => {
+        expect(view).toHaveFocus();
+      });
+    });
+
+    it("stays with what took it while the popup loaded", async () => {
+      const view = await renderLoading();
+      const elsewhere = screen.getByRole("textbox", {
+        hidden: true,
+        name: "Elsewhere",
+      });
+      elsewhere.focus();
+
+      finishLoading(view);
+
+      expect(elsewhere).toHaveFocus();
+    });
+
+    it("closes the popup on Escape, which its page would keep", async () => {
+      const fake = new FakeDesktop();
+      const asked: (ExtensionPopup | undefined)[] = [];
+      const view = await renderLoading(fake.domicile, (popup) => {
+        asked.push(popup);
+      });
+      finishLoading(view);
+      await waitFor(() => {
+        expect(view).toHaveFocus();
+      });
+
+      fake.press("Escape");
+
+      expect(asked).toStrictEqual([undefined]);
+    });
+
+    it("gives Escape back as focus goes to something over the page, which the engine says no blur for", async () => {
+      const fake = new FakeDesktop();
+      const view = await renderLoading(fake.domicile);
+      finishLoading(view);
+      await waitFor(() => {
+        expect(view).toHaveFocus();
+      });
+
+      fireEvent.focusIn(screen.getByRole("dialog"));
+
+      expect(fake.calls).toContainEqual(["keyboard.ungrab", "Escape"]);
+    });
+
+    it("gives Escape back as the page loses the keyboard", async () => {
+      const fake = new FakeDesktop();
+      const view = await renderLoading(fake.domicile);
+      finishLoading(view);
+      await waitFor(() => {
+        expect(view).toHaveFocus();
+      });
+
+      view.blur();
+
+      expect(
+        fake.calls.filter(([call]) => call.startsWith("keyboard.")),
+      ).toStrictEqual([
+        ["keyboard.grab", "Escape"],
+        ["keyboard.ungrab", "Escape"],
+      ]);
     });
   });
 
@@ -692,6 +862,107 @@ describe("ExtensionAction", () => {
       );
 
       expect(answers).toStrictEqual(["dismiss"]);
+    });
+  });
+
+  // A popup's Import and Export buttons.
+  describe("a file request from the popup", () => {
+    it("asks over the popup, and gives the keyboard back once answered", async () => {
+      const answers: string[] = [];
+      const closed: (ExtensionPopup | undefined)[] = [];
+      const view = await renderLoading(new FakeDesktop().domicile, (popup) => {
+        closed.push(popup);
+      });
+      finishLoading(view);
+
+      askFile(view, answers);
+      const box = await screen.findByRole("combobox", {
+        name: "Filter or go to a path",
+      });
+      await waitFor(() => {
+        expect(box).toHaveFocus();
+      });
+      await userEvent.keyboard("{Escape}");
+
+      expect(answers).toStrictEqual(["cancel"]);
+      expect(closed).toStrictEqual([]);
+      expect(view).toHaveFocus();
+    });
+  });
+
+  describe("a form control's picker from the popup", () => {
+    it("chooses its value over the popup", async () => {
+      const answers: string[] = [];
+      const view = await renderLoading();
+      fireEvent(
+        view,
+        Object.assign(new Event(WEBVIEW_PICKER_EVENT, { cancelable: true }), {
+          anchorHeight: 20,
+          anchorWidth: 80,
+          anchorX: 10,
+          anchorY: 40,
+          cancel: () => undefined,
+          choose: (value: string) => {
+            answers.push(value);
+          },
+          kind: "list",
+          labels: ["", ""],
+          max: "",
+          min: "",
+          options: ["Blink", "Gecko"],
+          step: "",
+          value: "",
+        }),
+      );
+
+      await userEvent.click(
+        await screen.findByRole("option", { name: "Gecko" }),
+      );
+
+      expect(answers).toStrictEqual(["Gecko"]);
+    });
+  });
+
+  describe("a right click in the popup", () => {
+    it("opens its page's menu, without what a browser window does", async () => {
+      const ran: string[] = [];
+      const view = await renderLoading();
+      fireEvent(
+        view,
+        Object.assign(new Event(WEBVIEW_CONTEXT_MENU_EVENT), {
+          canCopy: false,
+          canCut: false,
+          canDelete: false,
+          canPaste: false,
+          canPictureInPicture: false,
+          canRedo: false,
+          canSelectAll: false,
+          canUndo: false,
+          extensionItems: "[]",
+          hasImageContents: false,
+          inPictureInPicture: false,
+          isEditable: false,
+          linkUrl: "https://example.com/",
+          mediaType: "none",
+          misspelledWord: "",
+          run: (action: string) => {
+            ran.push(action);
+          },
+          selectionText: "",
+          spellingSuggestions: [],
+          srcUrl: "",
+          x: 10,
+          y: 10,
+        }),
+      );
+
+      const copy = await screen.findByRole("menuitem", {
+        name: "Copy link address",
+      });
+      expect(screen.getAllByRole("menuitem")).toHaveLength(2);
+      await userEvent.click(copy);
+
+      expect(ran).toStrictEqual(["copy-link-address"]);
     });
   });
 });

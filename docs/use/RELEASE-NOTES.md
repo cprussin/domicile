@@ -329,6 +329,8 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Apps that show a site from the web and talk to a server on your computer, such as Stremio Enhanced, reach it.
 - An app's background workers run in more apps, such as those that ship packed in one file.
 - An app hears why one of its pages stopped, such as running out of memory, and `domicile logs` says so too.
+- Bruno creates and saves requests, and other apps that hand what a window sends to a background worker no longer fail.
+- Quitting an Electron app leaves nothing of it running. A small helper stayed behind each time.
 
 #### Browser
 
@@ -346,6 +348,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Text, links and files drag from one native app to another.
 - Something you drag with a finger in a native app is no longer dropped when the screen locks or you touch another window.
 - Ctrl+Shift+I and Ctrl+Shift+P work with Caps Lock on.
+- **Print…** is in a page's right-click menu.
 - Typing `@prussin.net` or `what is example.com` in the launcher or an address bar searches for it, instead of opening a site.
 - Password managers such as Bitwarden offer a site's logins as soon as you click its login field.
 - History's list is up to date after clearing or importing history fails partway, and a search of only spaces lists every page.
@@ -358,17 +361,29 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - A network that blocks the sign-in check, as some offices' do, no longer opens a sign-in page each time you join it.
 - The Wi-Fi sign-in page opens privately, without your browser's cookies. A network that remembered your sign-in may ask again.
 - A web app or extension window asks before a site uses your camera, microphone or location, instead of leaving the page waiting forever.
+- Allow on a site's question allows it. While you were typing in the page, the press closed the question instead, and the site was refused.
+- A site's question waits while you look at another tab, workspace or the launcher, and is there when you come back. The site was refused before, and blocked after three times. Escape in the address bar no longer answers it either.
+- A page's alert is no longer hidden behind the site's question. The question comes back once you close the alert.
+- A site's question shows its buttons in a very small window.
+- The first paste with a site's own Paste button works once you allow it, instead of failing until you press the button again.
 - Sites that notify often, such as Google Messages, keep their permission to show notifications.
 - Agents can press a page's buttons and checkboxes with Space.
+- Agents can fill in a page's date and time fields.
+- PDFs no longer show Chromium's **Save to Google Drive** button. It doesn't work here, and pressing it closed every browser window.
 - A page that downloads several files at once asks where to save each, one after the other. Only the last was saved before.
+- A video you play fullscreen stays fullscreen when you go to another workspace and come back.
+- When a page's downloads are blocked, **Downloads blocked** in the address bar says why and lets you allow them. The page's download links did nothing before.
 - Apps and games hear every mouse button, so you can aim with one and fire with another, and a button no longer sticks.
 - Clicking while you compose Japanese, Chinese or Korean no longer types the same text again.
 - Text you copy from a web page keeps its links, tables and formatting when you paste it into another page.
+- The keyboard's Play/Pause, Stop, Next and Previous keys control what is playing, in a web page or an app, on the lock screen too.
+- Holding Shift and then Alt with the address bar or the launcher in use no longer covers your windows as if you were holding Meta.
 - Num Lock works in web pages and the desktop's own text fields when you log in to Domicile directly, so the number pad types digits.
 - Downloads from `http://` sites, such as your router's, finish. Domicile asks before it saves one, since someone could have changed it on the way.
 - Allowing a site to edit a folder or file you open works: it used to be refused half of what you allowed.
 - IP addresses, such as `192.168.1.1`, open from the launcher and the address bar.
 - A window another page opens shows `about:blank` in its address bar until its own page loads.
+- A "Sign in with" popup, or another window a page opens at a size, shows its whole page. It was about 70 pixels short before, so some pages had to be scrolled.
 - A "Sign in with" popup, or another window a page opens, no longer crashes the browser when it is dark or goes fullscreen right away. [#4250](https://github.com/cprussin/domicile/issues/4250)
 - Typing in a site's prompt replaces the text it starts with.
 - The time picker counts hours the way the site's field does, and no longer scrolls sideways.
@@ -377,6 +392,11 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Fill in a login on sites that build their sign-in form from web components.
 - Filling in a login on a page that asks only for your password no longer types your username in the site's search box.
 - An agent that copies a link from a page's menu leaves your clipboard alone.
+- An extension's popup shows at its full height on a small screen, so Bitwarden's **Log in** no longer sits below the edge.
+- An extension's popup takes the keyboard as it opens, so you can type into it without clicking it first. Escape closes it, even after a click in it.
+- Buttons in an extension's popup that open or save a file work, as do its date and color fields. A right click on a field, link or picture there opens its menu.
+- A permission question from an extension, such as Vimium's for the clipboard, gives the extension's name instead of its ID.
+- Ctrl+F5 reloads the page, as Ctrl+R does.
 - Extensions that open a tab in a chosen place, such as GoFullPage, OneTab, Tampermonkey and Vimium, open it, instead of doing nothing.
 - AdGuard's settings open in front of the page you were on, not behind it.
 - An extension that needs another permission asks you for it by name, instead of failing. It gets none until you choose **Allow**. [Extensions](BROWSER.md#extensions)
@@ -412,6 +432,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Shift and other keys no longer stay held in an app after an input method opens.
 - With an input method running, the first Enter you press in an app you just opened from the launcher works.
 - With an input method running, a page hears a shortcut key such as `/` come up after it opened a text field.
+- A tooltip or menu of a native app takes the pointer only where it is. While one showed, the rest of the window heard no clicks or scrolling, and clicking a window an agent had a menu open in didn't take it over.
 - Google Chrome and similar apps no longer freeze. [#2458](https://github.com/cprussin/domicile/issues/2458)
 - Windows no longer tear or show their popups a frame early.
 - After a graphics crash, app windows and every screen come back instead of staying blank.
@@ -452,8 +473,10 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - A dialog bigger than your screen opens small enough to fit it, so its buttons are in reach.
 - Dialogs are sharp: they open at the size their app drew, not two pixels narrower.
 - Dialogs have an even edge and round corners on every side.
+- Pressing the number of the workspace you're on goes back to the last one you were on, also when that's on another monitor and you left it with the pointer. [Windows and workspaces](WINDOWS.md#workspaces)
 - `focus` stays among the windows you can see: within a fullscreen group, and with a lone window on each screen.
 - A floating window comes back in view when you move to a smaller screen, and stays floating after its app was fullscreen.
+- A floating window stays in view when you swap its workspace onto a smaller monitor in the overview, instead of ending up past its edge.
 - The pointer no longer jumps as you drag onto a video or preview inside a native app's window.
 - Drag a window by its app's own title bar with a finger.
 - A video that leaves fullscreen in a fullscreen tab group leaves the group fullscreen.
@@ -508,6 +531,8 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Meta+two-finger scroll zooms the screen smoothly, instead of springing back as you go.
 - Scrolling in apps such as Brave and Firefox follows your fingers with less delay.
 - An agent already using your desktop can't do anything on it while it's locked. It could still list your windows, change the theme and open pages. [Agents](AGENTS.md)
+- An agent you shared some windows with can ask for Full control. The desktop asks you again, and refusing keeps the windows you shared. It was told you had already let it in.
+- An agent's click outside its last screenshot is refused, instead of landing where its pointer already was.
 - `domicile agent` on a locked desktop says it's locked, instead of that the desktop isn't answering.
 - A `domicile` command piped into one that stops reading, such as `domicile logs | head -1`, ends quietly instead of with a crash message.
 - `domicile status` names the agents using your desktop, instead of leaving a blank.
@@ -615,6 +640,9 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Settings saves a color as you close its picker, and changing a setting no longer reorders your config file.
 - Settings keeps every change when you make several quickly, and puts back a field whose change the desktop refused.
 - The desktop and Settings pick up edits to a config that is a link, as in a dotfiles folder, whether it is JSON or a module such as `domicile.tsx`. Settings also keeps working while its folder picker is open or logs are being saved.
+- In a narrow Settings window, / and Ctrl+F open the search from any page. Each page opens at its top, not where you had scrolled the last one.
+- The notification about a mistake in your config goes away once you fix it, also when it came up as you logged in.
+- Files open when `XDG_DATA_DIRS` names a folder you may not read, instead of saying they may have been moved or deleted.
 - Search in Settings finds every setting, such as Print, Play sound and Remove tracking from links.
 - Settings lists the pointer themes in the folders `XCURSOR_PATH` names.
 - Adding `localhost:3000` in Settings, under Site permissions, adds it as http.
@@ -676,6 +704,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Right-clicking a tray icon whose app names a menu it doesn't have, such as Steam under Wine, opens the app's own menu instead of "Menu unavailable".
 - With Input Leap or Deskflow, what you type while the pointer is on the other computer goes there, instead of into the window here.
 - After the shell reloads or the browser restarts, a game holds the pointer again, the window under the pointer gets its own cursor back, and a mouse button you held doesn't stay down.
+- What you type in a window as the shell reloads no longer goes to a page on another workspace, and you stay on the workspace you were on.
 - The tray menu's warning about an extension is gone the next time you open the menu.
 - With `keymap.hideDefault`, the keymap list no longer opens by itself when you switch keymaps.
 - Asking for another file's apps from the launcher shows that file's apps, not the last one's.
@@ -693,12 +722,12 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - A Playwright script driving your browser windows can copy and paste.
 - A page an agent worked in knows it is out of focus once the agent leaves, so a chat no longer marks new messages read.
 - A search you were typing in the launcher as the desktop recovered from a crash still finds files.
-
-Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl) & [yanbab](https://github.com/yanbab)
 - Clicks work while the theme changes. They used to do nothing until the change finished, about a second and a half.
-- What you copied still pastes in every app after the app you copied it from closes. [Clipboard](CLIPBOARD.md)
+- What you copied still pastes after the app you copied it from closes. [Clipboard](CLIPBOARD.md)
 - When an app clears the clipboard, browser windows stop pasting what was on it too, and the clipboard history lets you pick it again. [Clipboard](CLIPBOARD.md)
 - A password stays out of the clipboard history when the app you copied it from marks it as one. [Clipboard](CLIPBOARD.md)
+- Middle click in a browser window no longer pastes what an app cleared, or a password after the app you copied it from closes. [Clipboard](CLIPBOARD.md)
+- While Caps Lock is on, remote control apps that send only the letter, without Shift, type the right case.
 - A phone tethered over USB shows as connected in the bar.
 - The wheel over the volume or brightness icon moves it one step a notch, and a touchpad moves it as far as you scroll.
 - Apps that offer only a menu, such as some VPN clients, open it from the tray menu.
@@ -708,6 +737,8 @@ Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.
 - A sandboxed editor can save the file it opened.
 - In Scanner, what the scanner's button scans stays set when you choose a preset, and Split facing pages works for a book lying sideways.
 - `domicile virtual-monitor add` is refused when no workspace is left for it, instead of ending the desktop.
+
+Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl), [yanbab](https://github.com/yanbab) & [gettbitgirl](https://github.com/gettbitgirl)
 
 ## 1.3.0
 

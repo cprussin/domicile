@@ -21,6 +21,7 @@ import {
   limitedTo,
   movedTo,
   sizeAround,
+  sizeAroundPage,
 } from "./floating/float";
 import type { MediaKey } from "./keyboard/media-key";
 import { treeLoaded } from "./load-tree";
@@ -265,7 +266,8 @@ export type WindowState = {
    */
   agentsWithUser: readonly string[];
   /**
-   * The previously shown workspace, for `workspaceAutoBackAndForth`.
+   * The workspace the keyboard was on before this one, for
+   * `workspaceAutoBackAndForth`. See `leftNoted`.
    */
   previous: string | undefined;
   /**
@@ -1643,11 +1645,39 @@ export const reduceWindows = (
           rehomed(
             limited(
               state,
-              regrouped(placedReopened(reduceAction(state, action))),
+              regrouped(
+                leftNoted(
+                  state,
+                  action,
+                  placedReopened(reduceAction(state, action)),
+                ),
+              ),
             ),
           ),
         ),
       );
+
+/**
+ * The state with {@link WindowState.previous} the workspace the keyboard left,
+ * however it left, as in sway. A swap or a change of screens moves workspaces
+ * under the keyboard, so one of those counts only if it brought the previous
+ * one there, which would leave nowhere to go back to.
+ */
+const leftNoted = (
+  before: WindowState,
+  action: WindowAction,
+  after: WindowState,
+): WindowState =>
+  currentHere(before) === currentHere(after) ||
+  (MOVES_WORKSPACES.has(action.kind) && after.previous !== currentHere(after))
+    ? after
+    : { ...after, previous: currentHere(before) };
+
+/** What moves workspaces under the keyboard. See {@link leftNoted}. */
+const MOVES_WORKSPACES: ReadonlySet<WindowActionKind> = new Set([
+  WindowActionKind.ScreensDescribed,
+  WindowActionKind.WorkspacesSwapped,
+]);
 
 /**
  * The state with its focused window first in {@link WindowState.recent}, and
@@ -2366,7 +2396,7 @@ const reduceAction = (
       return selectWorkspace(state, action.name);
     }
     case WindowActionKind.WorkspacesSwapped: {
-      const after = swapped(state, action.from, action.to);
+      const after = floatsOnScreens(swapped(state, action.from, action.to));
       return {
         ...after,
         // Following the windows, unless they left nothing to follow: an
@@ -2464,9 +2494,9 @@ const stepWindow = (state: WindowState, direction: Direction): WindowState => {
 
 // Runs `action`, a command on the focused window, on window `id` as if it had
 // the keyboard, then puts back what the user sees: each screen's workspace,
-// the previous one, the focused screen, and where their windows are still
-// there, the open tabs that hid `id` and each workspace's focus or `focus
-// parent` selection. Does nothing for a window on no workspace.
+// the focused screen, and where their windows are still there, the open tabs
+// that hid `id` and each workspace's focus or `focus parent` selection. Does
+// nothing for a window on no workspace.
 const actedOn = (
   state: WindowState,
   id: string,
@@ -2485,7 +2515,6 @@ const actedOn = (
     ...acted,
     focused: state.focused,
     overviewAim: state.overviewAim,
-    previous: state.previous,
     screens: acted.screens.map((screen) => {
       const was = state.screens.find(({ name }) => name === screen.name);
       return was === undefined || was.current === screen.current
@@ -2894,11 +2923,12 @@ const pagesShown = (
 
 // Extension popup windows and pages' windows opened at a size (`window.open()`
 // with `width` or `height`) float at that size, as sway floats dialogs; a tile
-// would ignore the size the page was designed for. One that asked for no size,
-// such as an extension's side panel, tiles.
+// would ignore the size the page was designed for. As in Chrome, an extension
+// asks for the size of the window and a page for that of the page in it. One
+// that asked for no size, such as an extension's side panel, tiles.
 const openPopupWindow = (
   state: WindowState,
-  window: ShellWindow,
+  window: BrowserRecord,
   width: number,
   height: number,
   on: string,
@@ -2907,7 +2937,14 @@ const openPopupWindow = (
     { ...state, windows: [...state.windows, window] },
     on,
     (workspace) =>
-      openedFloating(workspace, window.id, screenFor(state, on), width, height),
+      openedFloating(
+        workspace,
+        window.id,
+        screenFor(state, on),
+        ...(window.popupWindow === undefined
+          ? sizeAroundPage(width, height)
+          : ([width, height] as const)),
+      ),
   );
 
 // New windows tile on workspace `on` and take its focus, as in sway.
@@ -3107,10 +3144,14 @@ const putBack = (
   id: string,
   { neighbor, workspace }: Slot,
 ): WindowState => {
-  const shown = reachWindow(
-    workspace === undefined ? state : broughtTo(state, id, workspace),
+  // One with a neighbor closed tiled, so it is tiled again.
+  const wasTiled = neighbor !== undefined;
+  const moved = wasTiled ? moveToWorkspace : broughtTo;
+  const reachedThere = reachWindow(
+    workspace === undefined ? state : moved(state, id, workspace),
     id,
   );
+  const shown = wasTiled ? tiledAgain(reachedThere, id) : reachedThere;
   return neighbor === undefined || !tiledBeside(shown, id, neighbor.target)
     ? shown
     : reachWindow(
@@ -3124,6 +3165,15 @@ const putBack = (
         id,
       );
 };
+
+// Tiles focused window `id` if it floats, as one does that opened floating on
+// the workspace it goes back to.
+const tiledAgain = (state: WindowState, id: string): WindowState =>
+  onWorkspaceWith(state, id, (workspace) =>
+    floatOn(workspace, id) === undefined
+      ? workspace
+      : windowFloatToggled(workspace, id, screenHere(state)),
+  );
 
 // Moves window `id` to workspace `name`: into the middle of its screen if it
 // floats by itself, else tiled. One that opened in a floating group leaves the
@@ -3271,13 +3321,12 @@ const showWorkspace = (state: WindowState, name: string): WindowState => {
     return floatsOnScreens({
       ...state,
       focused: home,
-      previous: currentHere(state),
       screens: state.screens.map((screen) =>
         screen.name === home ? { ...screen, current: name } : screen,
       ),
     });
   } else {
-    return { ...state, focused: shown, previous: currentHere(state) };
+    return { ...state, focused: shown };
   }
 };
 
@@ -4031,6 +4080,11 @@ const limitedFloats = (
   after: WindowState,
   workspace: Workspace,
 ): Workspace => {
+  const shownOn =
+    screenShowing(after, workspace.name) ?? after.homes[workspace.name];
+  const box = after.screens.find(({ name }) => name === shownOn)?.box;
+  // A screen not described yet has no size to fit.
+  const room = box?.width === 0 ? undefined : box;
   const floats = workspace.floats.map((float) => {
     const [only, ...others] = windowsIn(float.root);
     const window =
@@ -4043,6 +4097,7 @@ const limitedFloats = (
           floatBefore(before, window.id),
           window.minSize,
           window.maxSize,
+          room,
         )
       : float;
   });

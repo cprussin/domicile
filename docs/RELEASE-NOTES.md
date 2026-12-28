@@ -143,7 +143,7 @@ Keep working while an AI agent uses your desktop. Each agent gets its own pointe
 For shells, `domicile.seats` lists each agent's seat and the windows it holds, hands windows over, and answers an agent that asks for one.
 
 - Commands and MCP tools that act on a window use the focused one, or the one you name with `--window <id>` or `window`. `focus-window`, `hold-window` and `ask-for-window` take the id itself, and MCP `focus_window` takes `id`. Input commands take `--agent <session>` to act as that agent.
-- New MCP tools: `browser_text`, `browser_find`, `browser_choose_files`, `browser_drag`, `browser_scroll`, `browser_eval`, `ask_for_window` and `batch`. `browser_eval` runs JavaScript in a window the agent reaches, and in the shell with the whole desktop. Browser tools now wait for pages to load and can hold modifier keys.
+- New MCP tools: `browser_text`, `browser_find`, `browser_choose_files`, `browser_drag`, `browser_scroll`, `browser_eval`, `ask_for_window` and `batch`. `browser_eval` runs JavaScript in a window or the shell, with the whole desktop. Browser tools now wait for pages to load and can hold modifier keys.
 - `domicile --agents-full-control` lets every agent in with full control, unasked, for a desk nobody can answer the dialog on. Shells read it as `domicile.portals.agentsFullControl` and should show it the whole time.
 - Agents read less of a long page and do more on it: `browser_snapshot` takes `interactive`, `depth` and `limit`, `browser_find` a `role`, `browser_text` a `ref`, `browser_navigate` goes back, forward and reloads with `go`, `browser_screenshot` takes an `area`, and `browser_hover` is new.
 - An agent that signs in, such as one on the web, goes by the name it signed in with and its site: "Claude (claude.ai)". Remember holds for that sign-in, so one you remembered before asks once more.
@@ -367,6 +367,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - `domicile dev` keeps updating your shell after 30 seconds, after an edit to its `.env`, once you fix an edit that broke its entry, and once you fix an import that was broken when it started. [Hot module replacement](WRITING-A-SHELL.md#hot-module-replacement)
 - Saving a config module no longer replaces the shell you put on with `domicile dev` or `domicile load-shell`. [Reloading](SHELL-CONFIG.md#reloading)
 - A command your shell's `onCommand` throws on fails with the reason, and your shell still hears the next. One throw stopped every later `domicile send-shell`.
+- A shell that exports `options` builds when it imports a file's address or text, such as `./later.css?url`, without a Vite config.
 - A shell that exports `options` builds when it imports a CSS module's classes by name, such as `import { desk } from "./desk.module.css"`.
 - A built shell finds the images and fonts its CSS names, a lazy `import()` of a module with its own CSS loads, and source maps have the right lines. [Shell packaging](SHELL-PACKAGING.md)
 - A stylesheet your shell imports with `?url`, to link when it wants it, stays a file of its own. It was applied from the start, and its address led nowhere.

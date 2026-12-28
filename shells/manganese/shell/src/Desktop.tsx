@@ -109,6 +109,7 @@ import { popupSceneOf } from "@domicile-desktop/manganese-window-management/scre
 import { shownWindowsOf } from "@domicile-desktop/manganese-window-management/screens/shown-windows";
 import type { StageScreen } from "@domicile-desktop/manganese-window-management/screens/stage-screens";
 import {
+  fullscreenAlone,
   screenBoxesOf,
   workspaceBoxesOf,
 } from "@domicile-desktop/manganese-window-management/screens/stage-screens";
@@ -180,6 +181,7 @@ import {
   deskBacklight,
   useAutoBrightness,
 } from "@domicile-desktop/system-backlight/react";
+import { deskPlayers } from "@domicile-desktop/system-media/react";
 import type { ReactNode } from "react";
 import {
   useCallback,
@@ -222,6 +224,7 @@ import { TourCard } from "./tour/TourCard";
 import { useTour } from "./tour/useTour";
 import { useLauncherPicks } from "./useLauncherPicks";
 import { Overlay, useOverlays } from "./useOverlays";
+import { usePlayerKeys } from "./usePlayerKeys";
 import { deskVirtualMonitors } from "./virtual-monitors";
 
 const log = logger("desktop");
@@ -516,6 +519,10 @@ export const Desktop = ({
     () => unseenOf(windows, screens, drawing),
     [drawing, screens, windows],
   );
+  const fullscreenIds = useMemo(
+    () => fullscreenAlone(windows.workspaces),
+    [windows.workspaces],
+  );
   // With no screen there is no backdrop to end the closing fade.
   useEffect(() => {
     if (overviewPhase === "closing" && overviews?.length === 0) {
@@ -568,6 +575,7 @@ export const Desktop = ({
   const audio = useAudio();
   const microphones = useMemo(() => recordingMicrophones(audio), [audio]);
   const brightnessKeys = useBrightnessKeys(deskBacklight(domicile));
+  const playerKeys = usePlayerKeys(domicile, deskPlayers(domicile));
   useAutoBrightness(domicile, shellOptions.brightness.automatic);
   useNightLight(domicile, shellOptions.nightLight);
   usePointerLock(domicile.windows);
@@ -716,7 +724,11 @@ export const Desktop = ({
         }
         case WindowActionKind.MediaKeyPressed: {
           const level = pressMediaKey(
-            { brightness: brightnessKeys, volume: volumeKeys },
+            {
+              brightness: brightnessKeys,
+              player: playerKeys,
+              volume: volumeKeys,
+            },
             action.key,
           );
           if (level !== undefined) {
@@ -856,6 +868,7 @@ export const Desktop = ({
       openNotifications,
       overlays.held,
       overviews,
+      playerKeys,
       pointed,
       spendShift,
       startTour,
@@ -918,17 +931,19 @@ export const Desktop = ({
   // While a desktop panel is open the page keeps the keyboard; see
   // `AppWindow`. Extension popups, dialogs, the assistant's text box, the
   // labels to press from the keyboard and the lock screen count.
-  const behindPanel =
-    assistantTyping ||
+  const behindDialog =
     windows.launcherOpen ||
-    windows.overviewOpen ||
     windows.clipboardOpen ||
     asks ||
     openingWith !== undefined ||
+    overlays.held;
+  const behindPanel =
+    assistantTyping ||
+    behindDialog ||
+    windows.overviewOpen ||
     opened !== undefined ||
     notificationsOpen ||
     heldPanels > 0 ||
-    overlays.held ||
     hints !== undefined ||
     lock.locked;
   useDictationFocus(dictation, behindPanel ? undefined : windows.activeId);
@@ -1237,11 +1252,13 @@ export const Desktop = ({
         {screens.length > 0 && (
           <Stage
             activeId={windows.activeId}
+            behindDialog={behindDialog}
             behindPanel={behindPanel}
             clientIcons={clientIcons}
             domicile={domicile}
             draggingId={windows.draggingId}
             focusedId={windows.focusedId}
+            fullscreenIds={fullscreenIds}
             handed={windows.handed}
             locked={lock.locked}
             modifiers={modifiers}
@@ -1249,6 +1266,7 @@ export const Desktop = ({
             overview={sight}
             pickAsk={windows.pickAsk}
             popups={windows.popups}
+            replayed={windows.replayed}
             scratchpad={windows.scratchpad}
             screenBoxes={screenBoxes}
             screens={screens}

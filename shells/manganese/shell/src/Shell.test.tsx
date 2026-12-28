@@ -352,6 +352,10 @@ const renderingShell = async (
       { reactStrictMode: strict },
     ),
   );
+  if (desktop !== undefined) {
+    // The handshake's last message says who has the keyboard: here, the chrome.
+    domicile.set({ windows: { focused: undefined } });
+  }
   return rendered;
 };
 
@@ -1100,6 +1104,24 @@ describe("Shell", () => {
       domicile.describes([LEFT]);
 
       expect(appBox(container, "term")).not.toHaveAttribute("hidden");
+    });
+
+    it("gives no window the keyboard until the compositor says who has it", async () => {
+      // A reloaded chrome learns of windows one by one, so the first may be on
+      // a workspace the user left. Keys typed then must not reach it.
+      const { container } = await renderUndescribedShell();
+      domicile.describes([LEFT]);
+      domicile.engineOpens("https://example.com");
+      const page = container.querySelector("webview");
+      expect(page).not.toBeNull();
+      expect(page).not.toHaveFocus();
+      clientAppears("term");
+      expect(domicile.calls).not.toContainEqual(["windows.focus", "term"]);
+      expect(domicile.calls).not.toContainEqual(["windows.focusShell"]);
+
+      domicile.set({ windows: { focused: undefined } });
+
+      expect(domicile.calls).toContainEqual(["windows.focus", "term"]);
     });
 
     it("follows the desktop when it changes", async () => {
@@ -3411,6 +3433,33 @@ describe("Shell", () => {
 
       fullscreens(false);
       expect(boxOf(browserWindow(container))).toEqual(tiled);
+    });
+
+    it("keeps a page fullscreen on a workspace the user leaves and comes back to", async () => {
+      const { container } = await renderShell();
+      domicile.engineOpens("https://example.com");
+      const view = container.querySelector("webview");
+      if (view === null) {
+        throw new Error("test: no browser window");
+      }
+      const left: string[] = [];
+      view.exitPageFullscreen = () => {
+        left.push("fullscreen");
+      };
+      Object.defineProperty(view, "pageFullscreen", { value: true });
+      act(() => {
+        view.dispatchEvent(new Event(WEBVIEW_PAGE_FULLSCREEN_CHANGE_EVENT));
+      });
+
+      press("parenright");
+      motionsPlayOut(container);
+      press("parenleft");
+
+      expect(left).toEqual([]);
+      expect(boxOf(browserWindow(container))).toMatchObject({
+        height: "1080px",
+        y: "0px",
+      });
     });
 
     // `window.close()` or `chrome.tabs.remove`: the engine closes the window,

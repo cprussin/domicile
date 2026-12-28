@@ -317,7 +317,7 @@
         "src/electron/web-socket.ts": 1,
         "src/electron/webview-preload.cjs": 5,
         "src/electron/webviews.ts": 2,
-        "src/electron/wire-values.ts": 2,
+        "src/electron/wire-values.ts": 1,
         "src/engine.ts": 1,
         "src/host-hand-offs.node-test.ts": 2,
         "src/host-hand-offs.ts": 2,

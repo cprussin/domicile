@@ -29,6 +29,7 @@
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "chrome/browser/domicile/domicile_browser_windows.h"
+#include "chrome/browser/domicile/domicile_electron_page_control.h"
 #include "chrome/browser/domicile/domicile_window_controller.h"
 #include "components/domicile/browser/electron_downloads.h"
 #include "components/domicile/browser/electron_protocol.h"
@@ -1088,26 +1089,8 @@ void ElectronPage::ExecuteJavaScript(const std::string& code,
         base::unexpected("the page has no document to run it in yet"));
     return;
   }
-  frame_->ExecuteJavaScript(
-      code, user_gesture,
-      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-          base::BindOnce(
-              [](ElectronPageAnswer done,
-                 std::optional<base::ListValue> result) {
-                if (result.has_value()) {
-                  std::move(done).Run(
-                      result->empty()
-                          ? std::nullopt
-                          : std::make_optional(std::move(result->front())));
-                } else {
-                  // Blink keeps the exception for the page's console.
-                  std::move(done).Run(base::unexpected(
-                      "the script threw, or gave what can't be carried to "
-                      "the app; the page's console says which"));
-                }
-              },
-              std::move(done)),
-          std::optional<base::ListValue>()));
+  frame_->ExecuteJavaScript(code, user_gesture,
+                            ScriptAnswer(std::move(done)));
 }
 
 void ElectronPage::ReadyToCommitNavigation(
