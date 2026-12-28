@@ -719,7 +719,7 @@ void SendDevToolsNow(const std::string& window,
           ? base::ScopedClosureRunner()
           : page->IncrementCapturerCount(
                 /*capture_size=*/gfx::Size(), /*stay_hidden=*/false,
-                /*stay_awake=*/true, /*is_activity=*/false);
+                /*stay_awake=*/false, /*is_activity=*/false);
   // A page its shell does not lay out, as on a workspace nobody is looking
   // at, presents no frame for Page.captureScreenshot to wait for. A picture
   // of it lists it as captured until it answers, as the desktop's own
