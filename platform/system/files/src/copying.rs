@@ -310,10 +310,11 @@ mod tests {
         let at = |name: &str| folder.path().join(name);
         create_dir(at("from")).expect("a folder");
         write(at("from/a"), "a").expect("a file");
-        set_permissions(at("from/a"), Permissions::from_mode(0o400)).expect("a mode");
         for name in ["from", "from/a"] {
             setxattr(at(name), "user.xdg.tags", b"red", XattrFlags::empty()).expect("a tag");
         }
+        // Last, as only the superuser tags a file that can't be written.
+        set_permissions(at("from/a"), Permissions::from_mode(0o400)).expect("a mode");
         copy(&at("from"), &at("to"), &mut |_| true).expect("it copies");
         for name in ["to", "to/a"] {
             let mut tag = [0; 8];
