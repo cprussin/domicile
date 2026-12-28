@@ -2115,6 +2115,10 @@ class WebViewGuest : public mojom::WebViewGuest,
   // ChooseDownloadPath was answered.
   void DownloadAnswered();
 
+  // Whether a page opened this window as a popup, which may move and resize it.
+  // See SetContentsBounds.
+  bool opened_as_popup_ = false;
+
   // See window_id().
   const std::string window_id_;
 

@@ -1,7 +1,8 @@
 // Shell for guard-webview-page-window.sh: draws each browser window the engine
 // lists 320x200, the first at (40, 30) and the next to its right. Makes the
 // first 360x220 once its page and frame have read that, which the page says
-// with its title.
+// with its title. Gives a window the box its page asks for, and says which
+// windows have asked.
 //
 // The first window is at `?src=`. It is opened once the engine lists the
 // windows, none yet: before that, there is no list to add it to.
@@ -15,6 +16,7 @@ export const HostShell = (root, desktop) => {
   };
 
   const views = new Map();
+  const asked = new Set();
   const draw = (id) => {
     const view = document.createElement("webview");
     view.style.position = "absolute";
@@ -25,6 +27,15 @@ export const HostShell = (root, desktop) => {
     view.style.border = "0";
     // Before the view enters the document, which reads it once.
     view.setAttribute("window", id);
+    view.addEventListener("domicile-bounds-request", () => {
+      const { height, width, x, y } = view.requestedBounds;
+      view.style.insetInlineStart = `${x}px`;
+      view.style.insetBlockStart = `${y}px`;
+      view.style.inlineSize = `${width}px`;
+      view.style.blockSize = `${height}px`;
+      asked.add(new URL(view.url).pathname);
+      say(`asked=${[...asked].join()}`);
+    });
     root.append(view);
     return view;
   };

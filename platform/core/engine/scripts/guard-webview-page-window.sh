@@ -11,8 +11,9 @@
 # The shell draws a browser window 320x200 at (40, 30), then makes it 360x220
 # where it is. The page, and a frame of another site in it, print
 # `GUARD <page> <what it reads>` for each new reading. An app window, as
-# `domicile open --app` opens, is drawn beside it. A new claim is a line in
-# CLAIMS and a reading in guard-webview-page-window-server.py.
+# `domicile open --app` opens, is drawn beside it. A press on it opens a popup,
+# which resizes and moves itself. A new claim is a line in CLAIMS and a reading
+# in guard-webview-page-window-server.py.
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -35,6 +36,9 @@ CLAIMS=(
   "frame-resized|frame window=360x220+40+30|CrossProcessFrameConnector::SynchronizeVisualProperties tells no frame the window's new size (patch 0490)"
   "tab-display-mode|page display-mode=browser|WebViewGuest::GetDisplayMode calls an ordinary window an app's"
   "app-display-mode|app display-mode=standalone|WebViewGuest::GetDisplayMode does not say an app window is one: DeskWindows::Make calls ShowAsWebApp"
+  "popup-resized|popup window=300x180+840+30|the popup's resizeTo() never reached the shell: WebViewGuest::SetContentsBounds, or HTMLWebViewElement::BoundsRequested"
+  "popup-moved|popup window=300x180+500+400|the popup's moveTo() never reached the shell, or asked for another place: WebViewGuest::SetContentsBounds"
+  "popup-only|asked=/popup|WebViewGuest::SetContentsBounds moved a window that is no popup, or none asked"
 )
 
 CHROMIUM="${1:-}"
@@ -47,6 +51,7 @@ OUT="${OUT:-out/Domicile}"
 BROKER="${BROKER:-/tmp/domicile-webview-page-window-broker}"
 COMMAND="${COMMAND:-/tmp/domicile-webview-page-window-command}"
 PROFILE="${PROFILE:-/tmp/domicile-webview-page-window-profile}"
+INPUT_LOG="${INPUT_LOG:-/tmp/domicile-webview-page-window-input.log}"
 ENGINE_LOG="${ENGINE_LOG:-/tmp/domicile-webview-page-window-engine.log}"
 HTTP_LOG="${HTTP_LOG:-/tmp/domicile-webview-page-window-http.log}"
 FOR_SECONDS="${FOR_SECONDS:-60}"
@@ -104,6 +109,8 @@ rm -f "$ENGINE_LOG"
   --disable-gpu \
   --window-position=0,0 \
   --window-size=1280,800 \
+  --ozone-override-screen-size=1280,800 \
+  --remote-debugging-port=0 \
   --app="domicile://shell/?src=http://127.0.0.1:$PORT/page" \
   --host-resolver-rules="MAP localhost 127.0.0.1" \
   --domicile-shell-root="$SCRIPTS" \
@@ -141,7 +148,20 @@ wait_for_line "$TRIES" '"GUARD shell-resized"' "$ENGINE_LOG" ||
   echo "the shell never resized the window" >&2
 open_url "{\"url\": \"http://127.0.0.1:$PORT/app\", \"app\": true}"
 
-# 4. Each claim, given a while from the last.
+# 4. A press on the app's page, which opens the popup. Hit testing needs the
+#    page's first frame, which comes some time after the page runs.
+wait_for_line "$TRIES" '"GUARD app ready"' "$ENGINE_LOG" ||
+  echo "the app's page never ran" >&2
+sleep 3
+if DEBUG_PORT="$(devtools_port "$PROFILE" "$TRIES")"; then
+  python3 "$SCRIPTS/guard-webview-click-mouse.py" \
+    --port "$DEBUG_PORT" --x 600 --y 130 >"$INPUT_LOG" 2>&1 ||
+    echo "the press could not be driven; see $INPUT_LOG" >&2
+else
+  echo "the engine never said which debugging port it took" >&2
+fi
+
+# 5. Each claim, given a while from the last.
 WRONG=""
 for claim in "${CLAIMS[@]}"; do
   IFS='|' read -r name line _ <<<"$claim"

@@ -244,6 +244,15 @@ export const WEBVIEW_ZOOM_OUT_REQUEST_EVENT = "domicile-zoom-out-request";
 export const WEBVIEW_FIND_CHANGE_EVENT = "domicile-find-change";
 
 /**
+ * Fired when the page of a popup it opened, or an extension's popup window,
+ * moves or resizes its window (`moveTo()`, `resizeTo()` and the like).
+ * {@link HTMLWebViewElement.requestedBounds} is where it asks to be. Bubbles.
+ *
+ * The shell may give the view that box, some of it, or nothing.
+ */
+export const WEBVIEW_BOUNDS_REQUEST_EVENT = "domicile-bounds-request";
+
+/**
  * Fired when {@link HTMLWebViewElement.contentWidth} or
  * {@link HTMLWebViewElement.contentHeight} changes. Carries no payload.
  * Bubbles.
@@ -1045,6 +1054,12 @@ declare global {
     readonly findMatches: number;
     /** The 1-based index of the selected match, or 0 if none. */
     readonly findActiveMatch: number;
+    /**
+     * The box the page last asked for with `moveTo()` or `resizeTo()`, in this
+     * document's client coordinates, on its screen and at least 100x100. Null
+     * before it asks. See {@link WEBVIEW_BOUNDS_REQUEST_EVENT}.
+     */
+    readonly requestedBounds: DOMRectReadOnly | null;
     /**
      * The size an `extensionpopup` view's page sized itself to, in CSS pixels,
      * as Chrome sizes its toolbar popup: between 25x25 and 800x600, growing

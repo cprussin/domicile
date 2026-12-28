@@ -4,9 +4,11 @@
   /page    a page with /frame in it, from another site (`localhost`). Its title
            becomes `read` once both have read their window.
   /frame   the frame.
-  /app     the page of an app window.
+  /app     the page of an app window. A press on it calls resizeTo() on its own
+           window, then opens /popup.
+  /popup   resizes its window, then moves it once it has the new size.
 
-Each prints `GUARD <page|frame|app> window=<outer size>+<screenX>+<screenY>`,
+Each prints `GUARD <page|frame|app|popup> window=<outer size>+<screenX>+<screenY>`,
 and again whenever that changes. /page and /app print `display-mode=<mode>`, the
 one of the modes a site tests for that matches.
 """
@@ -80,6 +82,25 @@ PAGE = """
 """
 
 
+# Asks for its own window first: Chrome lets only the popup move.
+APP = """
+    <script>
+      addEventListener("mousedown", () => {
+        resizeTo(700, 500);
+        open("/popup", "_blank", "width=240,height=160");
+      });
+      say("ready");
+    </script>
+"""
+
+# Each step waits for the page to read the box it had before.
+POPUP = """if (reading.startsWith("window=320x200")) {
+            resizeTo(300, 180);
+          } else if (reading.startsWith("window=300x180") && screenX !== 500) {
+            moveTo(500, 400);
+          }"""
+
+
 def body_of(path, port):
     """The body of the page at `path`, or None for a path with none."""
     if path == "/page":
@@ -87,7 +108,9 @@ def body_of(path, port):
     if path == "/frame":
         return WINDOW % {"then": 'parent.postMessage("read", "*");'}
     if path == "/app":
-        return WINDOW % {"then": ""} + DISPLAY_MODE
+        return WINDOW % {"then": ""} + DISPLAY_MODE + APP
+    if path == "/popup":
+        return WINDOW % {"then": POPUP}
     return None
 
 

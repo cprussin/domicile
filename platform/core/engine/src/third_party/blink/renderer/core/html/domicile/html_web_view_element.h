@@ -22,6 +22,7 @@
 #include "third_party/blink/renderer/platform/weborigin/kurl.h"
 #include "third_party/blink/renderer/platform/wtf/text/wtf_string.h"
 #include "third_party/blink/renderer/platform/wtf/vector.h"
+#include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
 
 namespace blink {
@@ -44,6 +45,7 @@ class DomicileLoginForm;
 class DomicileLoginRequest;
 class DomicileMediaDevices;
 class DomicilePermissionRequestEvent;
+class DOMRectReadOnly;
 class ExceptionState;
 class ScriptState;
 
@@ -156,6 +158,9 @@ class CORE_EXPORT HTMLWebViewElement final
   // The content's preferred size, from ContentSizeChanged.
   int32_t contentWidth() const { return content_width_; }
   int32_t contentHeight() const { return content_height_; }
+
+  // See BoundsRequested in web_view_guest.mojom.
+  DOMRectReadOnly* requestedBounds() const { return requested_bounds_.Get(); }
 
   // Opens DevTools on the guest's page. See WebViewGuest.Inspect.
   void inspect();
@@ -605,6 +610,10 @@ class CORE_EXPORT HTMLWebViewElement final
   // window. The shell decides window order.
   void FocusRequested() override;
 
+  // Dispatches `domicile-bounds-request` when a popup's page moves or resizes
+  // its window.
+  void BoundsRequested(const gfx::Rect& bounds) override;
+
   // The `window` attribute for CreateGuest, or a null String if absent.
   String BrowserWindow() const;
 
@@ -655,6 +664,9 @@ class CORE_EXPORT HTMLWebViewElement final
   // See
   // PointerMoved.
   Member<NativeEventListener> pointer_listener_;
+
+  // See requestedBounds().
+  Member<DOMRectReadOnly> requested_bounds_;
   // What the shell asked for, which a page that replaces this one is asked for
   // too.
   bool picking_ = false;

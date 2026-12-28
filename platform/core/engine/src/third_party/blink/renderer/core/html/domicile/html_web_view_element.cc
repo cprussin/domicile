@@ -38,6 +38,7 @@
 #include "third_party/blink/renderer/core/frame/local_frame.h"
 #include "third_party/blink/renderer/core/frame/remote_frame.h"
 #include "third_party/blink/renderer/core/frame/remote_frame_view.h"
+#include "third_party/blink/renderer/core/geometry/dom_rect_read_only.h"
 #include "third_party/blink/renderer/core/html/domicile/domicile_context_menu_event.h"
 #include "third_party/blink/renderer/core/html/domicile/domicile_device_request_event.h"
 #include "third_party/blink/renderer/core/html/domicile/domicile_dialog_event.h"
@@ -63,6 +64,7 @@
 #include "third_party/blink/renderer/platform/weborigin/kurl.h"
 #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
 #include "third_party/blink/renderer/platform/wtf/functional.h"
+#include "ui/gfx/geometry/rect_f.h"
 
 namespace blink {
 
@@ -186,6 +188,8 @@ constexpr char kWillNavigateEvent[] = "domicile-will-navigate";
 constexpr char kCloseEvent[] = "domicile-close";
 // An extension asked to raise this window.
 constexpr char kFocusRequestEvent[] = "domicile-focus-request";
+// A popup's page asked to move or resize its window.
+constexpr char kBoundsRequestEvent[] = "domicile-bounds-request";
 
 // Marks the <webview> as an extension action popup, so its guest is a popup
 // rather than a tab. Read once, on requesting the guest; only presence
@@ -269,6 +273,7 @@ void HTMLWebViewElement::Trace(Visitor* visitor) const {
   visitor->Trace(identity_);
   visitor->Trace(picker_);
   visitor->Trace(pointer_listener_);
+  visitor->Trace(requested_bounds_);
   HTMLFrameElementBase::Trace(visitor);
 }
 
@@ -2013,6 +2018,11 @@ void HTMLWebViewElement::CloseRequested() {
 // Bubbles, like CloseRequested.
 void HTMLWebViewElement::FocusRequested() {
   DispatchEvent(*Event::CreateBubble(AtomicString(kFocusRequestEvent)));
+}
+
+void HTMLWebViewElement::BoundsRequested(const gfx::Rect& bounds) {
+  requested_bounds_ = DOMRectReadOnly::FromRectF(gfx::RectF(bounds));
+  DispatchEvent(*Event::CreateBubble(AtomicString(kBoundsRequestEvent)));
 }
 
 void HTMLWebViewElement::FileChooserAnswered(DomicileFileChooserEvent& event) {

@@ -130,6 +130,9 @@ once, when the view connects. The SDK provides types only.
   - `domicile-focus-request`: the page called `window.focus()` or
     `client.focus()` (how a site answers a click on its notification), or an
     extension asked for the tab. The shell raises the view.
+  - `domicile-bounds-request`: a popup's page called `moveTo()` or
+    `resizeTo()`. `requestedBounds` is the box it asks for. The shell moves
+    the view, or leaves it.
   - `domicile-context-menu`: a right click the page left alone, with what was
     under it. The shell draws the menu; `event.run(action)` does the browser's
     part of an item.

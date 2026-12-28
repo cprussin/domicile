@@ -22,6 +22,7 @@ import {
   movedTo,
   sizeAround,
   sizeAroundPage,
+  sizedTo,
 } from "./floating/float";
 import type { MediaKey } from "./keyboard/media-key";
 import { treeLoaded } from "./load-tree";
@@ -576,6 +577,7 @@ export enum WindowActionKind {
   BrowserDescribed,
   BrowserIconChanged,
   BrowserOpened,
+  BoundsRequested,
   BrowserWindowsListed,
   ChildFocused,
   ClipboardDismissed,
@@ -837,6 +839,17 @@ export const WindowAction = {
   /** `assistant stop`, the assistant chord's release. */
   AssistantReleased: () => ({
     kind: WindowActionKind.AssistantReleased as const,
+  }),
+
+  /**
+   * Popup `id`'s page asked for its window to move and grow `by` this much
+   * (`moveTo`, `resizeTo`). A float moves and grows, on its screen. A tile
+   * stays, as Chrome keeps a tab's window.
+   */
+  BoundsRequested: (id: string, by: Rect) => ({
+    by,
+    id,
+    kind: WindowActionKind.BoundsRequested as const,
   }),
 
   /**
@@ -2333,6 +2346,28 @@ const reduceAction = (
         ? actedOn(state, action.id, action.action)
         : state;
     }
+    case WindowActionKind.BoundsRequested: {
+      const workspace = workspaceHolding(state, action.id);
+      const float =
+        workspace === undefined ? undefined : floatOn(workspace, action.id);
+      // A float of several windows is no popup's own.
+      if (
+        workspace === undefined ||
+        float === undefined ||
+        windowsIn(float.root).length > 1
+      ) {
+        return state;
+      } else {
+        const box = grownWithin(
+          float,
+          action.by,
+          screenFor(state, workspace.name),
+        );
+        return onWorkspace(state, workspace.name, (found) =>
+          floatSized(found, action.id, box),
+        );
+      }
+    }
     case WindowActionKind.WindowResized: {
       const workspace = workspaceHolding(state, action.id);
       // The drag outlives a `floating toggle`, which tiles the window under it.
@@ -2980,6 +3015,22 @@ const openHidden = (state: WindowState, window: ShellWindow): WindowState => ({
   background: [...state.background, window.id],
   windows: [...state.windows, window],
 });
+
+// The box of `float` moved and grown `by` this much, no larger than `screen` and
+// all on it.
+const grownWithin = (float: Float, by: Rect, screen: Rect): Rect => {
+  const { height, width } = sizedTo(
+    float,
+    Math.min(float.width + by.width, screen.width),
+    Math.min(float.height + by.height, screen.height),
+  );
+  return {
+    height,
+    width,
+    x: Math.max(0, Math.min(float.x + by.x, screen.width - width)),
+    y: Math.max(0, Math.min(float.y + by.y, screen.height - height)),
+  };
+};
 
 // The engine's id behind background window `id`, which is always a browser's.
 const engineIdOf = (id: string): string => {

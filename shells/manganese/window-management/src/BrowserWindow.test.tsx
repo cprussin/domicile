@@ -4,6 +4,7 @@ import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import type { DomicilePointedElement } from "@domicile-desktop/sdk/domicile-host";
 import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import {
+  WEBVIEW_BOUNDS_REQUEST_EVENT,
   WEBVIEW_CONTEXT_MENU_EVENT,
   WEBVIEW_DEVICE_REQUEST_EVENT,
   WEBVIEW_DEVICE_REQUEST_WITHDRAWN_EVENT,
@@ -70,6 +71,7 @@ import { css } from "../styled-system/css";
 import { BrowserWindow } from "./BrowserWindow";
 import { CROSSING } from "./placement";
 import { recordedSettles } from "./recorded-settles.fixture";
+import type { Rect } from "./rect";
 import { SlidingScreen } from "./sliding-screen";
 
 /** A desktop whose system calls these tests never answer. */
@@ -370,6 +372,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="leaving-to-start"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -403,6 +406,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -436,6 +440,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -472,6 +477,7 @@ describe("BrowserWindow", () => {
         frame={FRAME}
         fullscreen={false}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
@@ -503,6 +509,7 @@ describe("BrowserWindow", () => {
         frame={FRAME}
         fullscreen={false}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
@@ -533,6 +540,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -584,6 +592,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion={motion}
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -620,6 +629,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -666,6 +676,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -698,6 +709,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -734,6 +746,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -770,6 +783,7 @@ describe("BrowserWindow", () => {
       frame: FRAME,
       fullscreen: false,
       motion: "resting",
+      onBoundsRequest: () => undefined,
       onDescription: noDescription,
       onFocusRequest: () => undefined,
       onIcon: noIcon,
@@ -827,6 +841,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -870,6 +885,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={fullscreen}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -958,6 +974,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -996,6 +1013,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -1035,6 +1053,7 @@ describe("BrowserWindow", () => {
           fullscreen={false}
           isPrivate
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -1080,6 +1099,7 @@ describe("BrowserWindow", () => {
       frame: FRAME,
       fullscreen: false,
       motion: "resting",
+      onBoundsRequest: () => undefined,
       onDescription: noDescription,
       onFocusRequest: () => undefined,
       onIcon: noIcon,
@@ -1230,6 +1250,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -1267,6 +1288,7 @@ describe("BrowserWindow", () => {
             frame={FRAME}
             fullscreen={false}
             motion="resting"
+            onBoundsRequest={() => undefined}
             onDescription={noDescription}
             onFocusRequest={() => undefined}
             onIcon={noIcon}
@@ -1324,6 +1346,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -1359,6 +1382,7 @@ describe("BrowserWindow", () => {
           fullscreen={false}
           locked
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -1388,6 +1412,7 @@ describe("BrowserWindow", () => {
         frame: FRAME,
         fullscreen: false,
         motion: "resting",
+        onBoundsRequest: () => undefined,
         onDescription: noDescription,
         onFocusRequest: () => undefined,
         onIcon: noIcon,
@@ -1426,6 +1451,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -1456,6 +1482,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -1490,6 +1517,7 @@ describe("BrowserWindow", () => {
         frame: FRAME,
         fullscreen: false,
         motion: "resting",
+        onBoundsRequest: () => undefined,
         onDescription: noDescription,
         onFocusRequest: () => undefined,
         onIcon: noIcon,
@@ -1524,6 +1552,7 @@ describe("BrowserWindow", () => {
         frame: FRAME,
         fullscreen: false,
         motion: "resting",
+        onBoundsRequest: () => undefined,
         onDescription: noDescription,
         onFocusRequest: () => undefined,
         onIcon: noIcon,
@@ -1560,6 +1589,7 @@ describe("BrowserWindow", () => {
         frame: FRAME,
         fullscreen: false,
         motion: "resting",
+        onBoundsRequest: () => undefined,
         onDescription: noDescription,
         onFocusRequest: () => undefined,
         onIcon: noIcon,
@@ -1595,6 +1625,7 @@ describe("BrowserWindow", () => {
         frame: FRAME,
         fullscreen: false,
         motion: "resting",
+        onBoundsRequest: () => undefined,
         onDescription: noDescription,
         onFocusRequest: () => undefined,
         onIcon: noIcon,
@@ -1636,6 +1667,7 @@ describe("BrowserWindow", () => {
             frame={FRAME}
             fullscreen={false}
             motion="resting"
+            onBoundsRequest={() => undefined}
             onDescription={noDescription}
             onFocusRequest={() => undefined}
             onIcon={noIcon}
@@ -1668,6 +1700,7 @@ describe("BrowserWindow", () => {
             frame={FRAME}
             fullscreen={false}
             motion="resting"
+            onBoundsRequest={() => undefined}
             onDescription={noDescription}
             onFocusRequest={() => undefined}
             onIcon={noIcon}
@@ -1708,6 +1741,7 @@ describe("BrowserWindow", () => {
             frame={FRAME}
             fullscreen={false}
             motion="resting"
+            onBoundsRequest={() => undefined}
             onDescription={noDescription}
             onFocusRequest={() => undefined}
             onIcon={noIcon}
@@ -1746,6 +1780,7 @@ describe("BrowserWindow", () => {
             frame={FRAME}
             fullscreen={false}
             motion="resting"
+            onBoundsRequest={() => undefined}
             onDescription={noDescription}
             onFocusRequest={() => undefined}
             onIcon={noIcon}
@@ -1782,6 +1817,7 @@ describe("BrowserWindow", () => {
             frame={FRAME}
             fullscreen={false}
             motion="resting"
+            onBoundsRequest={() => undefined}
             onDescription={noDescription}
             onFocusRequest={() => {
               resolve();
@@ -1802,6 +1838,47 @@ describe("BrowserWindow", () => {
       });
     });
 
+    it("passes on how far its page asked its window to move and grow", () => {
+      const asked: Rect[] = [];
+      const { container } = render(
+        <BrowserWindow
+          behindPanel={false}
+          clickThrough={false}
+          covered={false}
+          depth={0}
+          domicile={silentDomicile}
+          dragging={false}
+          focused
+          frame={FRAME}
+          fullscreen={false}
+          motion="resting"
+          onBoundsRequest={(by) => {
+            asked.push(by);
+          }}
+          onDescription={noDescription}
+          onFocusRequest={() => undefined}
+          onIcon={noIcon}
+          onMotionEnded={nothingEnded}
+          onPageFullscreen={noFullscreen}
+          onReach={() => undefined}
+          onSearchPages={() => undefined}
+          rect={ON_SCREEN}
+          resizing={false}
+          window="1"
+        />,
+      );
+      const page = view(container);
+      page.getBoundingClientRect = () => new DOMRect(110, 90, 400, 300);
+      Object.defineProperty(page, "requestedBounds", {
+        value: new DOMRect(100, 100, 700, 500),
+      });
+      page.dispatchEvent(
+        new Event(WEBVIEW_BOUNDS_REQUEST_EVENT, { bubbles: true }),
+      );
+
+      expect(asked).toEqual([{ height: 200, width: 300, x: -10, y: 10 }]);
+    });
+
     it("says nothing when the shell put the focus there itself", () => {
       // Programmatic focus of the page fires the same event as a click. If it
       // counted as a reach, moving the pointer across windows would restack
@@ -1817,6 +1894,7 @@ describe("BrowserWindow", () => {
         frame: FRAME,
         fullscreen: false,
         motion: "resting",
+        onBoundsRequest: () => undefined,
         onDescription: noDescription,
         onFocusRequest: () => undefined,
         onIcon: noIcon,
@@ -1863,6 +1941,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -1912,6 +1991,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -1944,6 +2024,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -1975,6 +2056,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -2032,6 +2114,7 @@ describe("BrowserWindow", () => {
             frame={FRAME}
             fullscreen={false}
             motion="resting"
+            onBoundsRequest={() => undefined}
             onDescription={noDescription}
             onFocusRequest={() => undefined}
             onIcon={noIcon}
@@ -2087,6 +2170,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -2121,6 +2205,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -2161,6 +2246,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -2210,6 +2296,7 @@ describe("BrowserWindow", () => {
         frame={FRAME}
         fullscreen={fullscreen}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
@@ -2485,6 +2572,7 @@ describe("BrowserWindow", () => {
         frame={FRAME}
         fullscreen={false}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
@@ -2741,6 +2829,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -2809,6 +2898,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -2883,6 +2973,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -2942,6 +3033,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -3007,6 +3099,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -3128,6 +3221,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -3193,6 +3287,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -3256,6 +3351,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -3326,6 +3422,7 @@ describe("BrowserWindow", () => {
             frame={FRAME}
             fullscreen={false}
             motion="arriving-from-end"
+            onBoundsRequest={() => undefined}
             onDescription={noDescription}
             onFocusRequest={() => undefined}
             onIcon={noIcon}
@@ -3377,6 +3474,7 @@ describe("BrowserWindow", () => {
             frame={FRAME}
             fullscreen={false}
             motion="resting"
+            onBoundsRequest={() => undefined}
             onDescription={noDescription}
             onFocusRequest={resolve}
             onIcon={noIcon}
@@ -3434,6 +3532,7 @@ describe("BrowserWindow", () => {
           fullscreen={false}
           isPrivate={isPrivate}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -3628,6 +3727,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -3668,6 +3768,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -3708,6 +3809,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -3848,6 +3950,7 @@ describe("BrowserWindow", () => {
         frame={FRAME}
         fullscreen={false}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
@@ -3879,6 +3982,7 @@ describe("BrowserWindow", () => {
       frame: FRAME,
       fullscreen: false,
       motion: "resting",
+      onBoundsRequest: () => undefined,
       onDescription: noDescription,
       onFocusRequest: () => undefined,
       onIcon: noIcon,
@@ -4149,6 +4253,7 @@ describe("an Electron app's menu bar", () => {
         frame={FRAME}
         fullscreen={false}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
@@ -4384,6 +4489,7 @@ describe("an Electron app's views and the keyboard", () => {
       frame: FRAME,
       fullscreen: false,
       motion: "resting",
+      onBoundsRequest: () => undefined,
       onDescription: noDescription,
       onFocusRequest: () => {
         requests.push("focus");
@@ -4567,6 +4673,7 @@ describe("an Electron app's message box", () => {
         frame={FRAME}
         fullscreen={false}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
@@ -4654,6 +4761,7 @@ describe("a menu an agent opens", () => {
       fullscreen={false}
       heldByAnAgent={heldByAnAgent}
       motion="resting"
+      onBoundsRequest={() => undefined}
       onDescription={noDescription}
       onFocusRequest={() => undefined}
       onIcon={noIcon}
@@ -4871,6 +4979,7 @@ describe("an Electron app's popup menu", () => {
         frame={FRAME}
         fullscreen={false}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
@@ -4946,6 +5055,7 @@ describe("an Electron app's window looks and input", () => {
         frame={FRAME}
         fullscreen={false}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
@@ -5075,6 +5185,7 @@ describe("the address bar's controls and the page behind them", () => {
         fullscreen={false}
         isPrivate={isPrivate}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
@@ -5467,6 +5578,7 @@ describe("the keyboard as a page comes, fails or asks", () => {
       frame={FRAME}
       fullscreen={false}
       motion="resting"
+      onBoundsRequest={() => undefined}
       onDescription={noDescription}
       onFocusRequest={() => undefined}
       onIcon={noIcon}
@@ -5860,6 +5972,7 @@ describe("BrowserWindow's pick mode", () => {
       frame={FRAME}
       fullscreen={false}
       motion="resting"
+      onBoundsRequest={() => undefined}
       onDescription={noDescription}
       onFocusRequest={() => undefined}
       onIcon={noIcon}
@@ -5941,6 +6054,7 @@ describe("a request that replaces another before it is drawn", () => {
         frame={FRAME}
         fullscreen={false}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}

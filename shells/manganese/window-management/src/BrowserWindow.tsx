@@ -104,6 +104,7 @@ import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import { logger } from "@domicile-desktop/sdk/logger";
 import { PreviewedWindow } from "@domicile-desktop/sdk/previewed-window";
 import {
+  WEBVIEW_BOUNDS_REQUEST_EVENT,
   WEBVIEW_DIALOG_EVENT,
   WEBVIEW_FOCUS_REQUEST_EVENT,
   WEBVIEW_GUEST_FOCUS_EVENT,
@@ -246,6 +247,12 @@ type Props = {
    */
   onIcon: (window: string, icon: string) => void;
   /**
+   * Called when a popup's page moves or resizes its window (`moveTo`,
+   * `resizeTo`), with how far from its box now. See
+   * `WEBVIEW_BOUNDS_REQUEST_EVENT`.
+   */
+  onBoundsRequest: (by: Rect) => void;
+  /**
    * The page entered or left fullscreen, as a video's fullscreen button does.
    * The window should fill its screen while it is. See `usePageFullscreen`.
    */
@@ -346,6 +353,7 @@ export const BrowserWindow = ({
   folders: foldersOf = desktopFolders,
   locked = false,
   motion,
+  onBoundsRequest,
   onDescription,
   onFocusRequest,
   onIcon,
@@ -652,6 +660,32 @@ export const BrowserWindow = ({
       };
     }
   }, [behindPanel, focusOwn, holdsKeyboard, onFocusRequest, page, view]);
+
+  // By how far, since the window's bars are no part of what the page asked for.
+  useEffect(() => {
+    if (view === null) {
+      return undefined;
+    } else {
+      const asked = () => {
+        const wanted = view.requestedBounds;
+        const now = view.getBoundingClientRect();
+        if (wanted === null) {
+          throw new Error("browser window: a bounds request with no bounds");
+        } else {
+          onBoundsRequest({
+            height: wanted.height - now.height,
+            width: wanted.width - now.width,
+            x: wanted.x - now.x,
+            y: wanted.y - now.y,
+          });
+        }
+      };
+      view.addEventListener(WEBVIEW_BOUNDS_REQUEST_EVENT, asked);
+      return () => {
+        view.removeEventListener(WEBVIEW_BOUNDS_REQUEST_EVENT, asked);
+      };
+    }
+  }, [onBoundsRequest, view]);
 
   // A page asking to stay is closing, perhaps behind a tab. Raise it so the
   // user sees the question, as Chrome switches to the tab.

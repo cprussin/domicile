@@ -3064,7 +3064,18 @@ void WebViewGuest::SetContentsBounds(content::WebContents* source,
                                      const gfx::Rect& bounds) {
   if (app_page_) {
     app_page_->ContentsBoundsAsked(bounds);
+    return;
   }
+  content::WebContents* shell = guest_contents_->GetOuterWebContents();
+  if ((!opened_as_popup_ && !popup_window_.has_value()) || shell == nullptr) {
+    return;
+  }
+  // From the screen's coordinates to the shell's document's.
+  const gfx::Point corner = shell->GetContainerBounds().origin();
+  const gfx::Rect in_shell = bounds - corner.OffsetFromOrigin();
+  LOG(INFO) << "domicile: a popup's page asked for its window at "
+            << in_shell.ToString() << ".";
+  client_->BoundsRequested(in_shell);
 }
 
 bool WebViewGuest::HandleContextMenu(
@@ -5356,6 +5367,10 @@ content::WebContents* WebViewGuest::AddNewContents(
     window_opening_.Run(std::move(request), std::move(new_contents));
     return nullptr;
   }
+  WebViewGuest* opened = FromWebContents(new_contents.get());
+  CHECK(opened);
+  opened->opened_as_popup_ =
+      disposition == ui::mojom::WindowOpenDisposition::kNewPopup;
   // A website's popup, and the page that opened it, are watched for what
   // popup blocking stops.
   WatchPopup(*guest_contents_, *new_contents);

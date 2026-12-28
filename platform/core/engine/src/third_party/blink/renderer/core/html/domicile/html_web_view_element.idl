@@ -119,6 +119,11 @@
   readonly attribute long contentWidth;
   readonly attribute long contentHeight;
 
+  // Where a popup's page asked its window to be, with moveTo(), resizeTo() and
+  // the like, in this document's client coordinates. Null before it asks.
+  // `domicile-bounds-request` signals each request; the shell decides.
+  readonly attribute DOMRectReadOnly? requestedBounds;
+
   // Whether the page is fullscreen, as a video's fullscreen button makes it.
   // The page fills the element's box; the shell decides whether the element
   // fills the screen. `domicile-page-fullscreen-change` signals a change.

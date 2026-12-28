@@ -3009,6 +3009,55 @@ describe("the pointer", () => {
   });
 });
 
+describe("a popup whose page moves or resizes its window", () => {
+  const SMALL = { height: 700, width: 900, x: 100, y: 0 };
+  const floated = reduce(
+    desktop("kitty"),
+    WindowAction.ScreensDescribed([{ box: SMALL, name: "small" }]),
+    WindowAction.FloatToggled(),
+    WindowAction.WindowResized(APP("kitty"), {
+      height: 300,
+      width: 400,
+      x: 50,
+      y: 40,
+    }),
+  );
+  const asked = (state: WindowState, x: number, y: number, by: number) =>
+    reduceWindows(
+      state,
+      WindowAction.BoundsRequested(APP("kitty"), {
+        height: by,
+        width: by,
+        x,
+        y,
+      }),
+    );
+
+  it("moves and grows by what it asked", () => {
+    expect(workspaceHere(asked(floated, 20, -10, 100)).floats[0]).toMatchObject(
+      { height: 400, width: 500, x: 70, y: 30 },
+    );
+  });
+
+  it("stays whole on its screen", () => {
+    expect(
+      workspaceHere(asked(floated, 2000, -500, 0)).floats[0],
+    ).toMatchObject({ height: 300, width: 400, x: 500, y: 0 });
+    expect(workspaceHere(asked(floated, 0, 0, 5000)).floats[0]).toMatchObject({
+      height: 700,
+      width: 900,
+      x: 0,
+      y: 0,
+    });
+  });
+
+  it("leaves a tile alone", () => {
+    const tiled = desktop("kitty");
+
+    expect(asked(tiled, 20, 20, 100)).toBe(tiled);
+  });
+});
+
 // The drag follows the pointer on `window`, so it goes on after the window
 // changes layers under it.
 describe("a drag of a window that changed layers since the press", () => {

@@ -1761,6 +1761,9 @@ const stageActionsOf = (
   onBarPress: (id: string) => {
     act(WindowAction.WindowBarPressed(id));
   },
+  onBoundsRequest: (id: string, by: Rect) => {
+    act(WindowAction.BoundsRequested(id, by));
+  },
   onClose: (...closed: Parameters<typeof WindowAction.WindowClosed>) => {
     act(WindowAction.WindowClosed(...closed));
   },
