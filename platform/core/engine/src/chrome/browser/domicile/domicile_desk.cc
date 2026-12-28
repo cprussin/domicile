@@ -32,9 +32,13 @@
 #include "chrome/browser/extensions/domicile_desk_hooks.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/common/extensions/api/tabs.h"
+#include "components/dbus/thread_linux/dbus_thread_linux.h"
+#include "components/domicile/browser/accessibility_bus_watch.h"
 #include "components/domicile/browser/session_bus_hold.h"
 #include "components/domicile/browser/web_view_guest.h"
 #include "content/public/browser/web_contents.h"
+#include "dbus/bus.h"
+#include "ui/accessibility/platform/ax_platform_node_auralinux.h"
 
 namespace domicile {
 namespace {
@@ -123,6 +127,15 @@ void StartDesk(Profile* profile) {
     // Before a key reads GNOME's settings: the desktop outlives its session
     // bus.
     KeepSessionBus();
+    // Chromium looks for a screen reader only as its first window opens. Not
+    // before that: ATK joins the accessibility bus once, with the root there
+    // is by then.
+    WatchAccessibilityBus(
+        *dbus_thread_linux::GetSharedSessionBus(), base::BindRepeating([] {
+          if (ui::AXPlatformNodeAuraLinux::application()) {
+            ui::AXPlatformNodeAuraLinux::StaticInitialize();
+          }
+        }));
     // Browser windows: tabs opened by guests and shown by <webview window>.
     StartBrowserWindows();
     // Browser profiles, which the compositor names on the control channel.

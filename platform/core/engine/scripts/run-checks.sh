@@ -236,6 +236,7 @@ TOGETHER=(
   guard-notification-window
   guard-worker-open-window
   guard-session-bus-restart
+  guard-screen-reader-late
   guard-extension-kept-key
   guard-webview-media-devices
   guard-webview-count-matches
@@ -346,6 +347,7 @@ ONCE=(
   guard-popup-blocking
   guard-portal-requests
   guard-session-bus-restart
+  guard-screen-reader-late
   guard-shell-handover
   guard-shell-frames
   guard-shell-pdf

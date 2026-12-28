@@ -117,6 +117,10 @@ Press Meta+I and say what you want done, or hold it and talk. The assistant does
 
 - The screens of a locked desktop go dark while an agent is still in a page.
 
+#### Accessibility
+
+- A screen reader you turn on for the first time reads the desktop at once, instead of after your next login.
+
 ## 1.4.0
 
 _December 28, 2026_

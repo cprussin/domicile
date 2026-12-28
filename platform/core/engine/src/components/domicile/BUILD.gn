@@ -942,6 +942,19 @@ source_set("portal_file_chooser") {
   ]
 }
 
+# Whether apps are asked to join the accessibility bus. Its own target so its
+# tests need no browser.
+source_set("accessibility_bus_watch") {
+  sources = [
+    "browser/accessibility_bus_watch.cc",
+    "browser/accessibility_bus_watch.h",
+  ]
+
+  public_deps = [ "//base" ]
+
+  deps = [ "//dbus" ]
+}
+
 # Asks rtkit to raise the engine's threads when the limits refuse.
 source_set("rtkit") {
   sources = [
@@ -3231,6 +3244,7 @@ source_set("unit_tests") {
   testonly = true
 
   sources = [
+    "browser/accessibility_bus_watch_unittest.cc",
     "browser/app_channel_unittest.cc",
     "browser/app_roots_unittest.cc",
     "browser/browser_pages_unittest.cc",
@@ -3412,6 +3426,7 @@ source_set("unit_tests") {
 
   deps = [
     "//components/domicile/ad_blocking:unit_tests",
+    ":accessibility_bus_watch",
     ":app_channel",
     ":app_roots",
     ":browser",
@@ -3604,7 +3619,7 @@ source_set("unit_tests") {
     # The compositor's reply to a portal pick, read by :screen_capture, and its
     # print dialogs.
     "//dbus",
-    # MockBus, a service's name changing hands.
+    # MockBus: a service's name changing hands, and AT-SPI's bus launcher.
     "//dbus:test_support",
     # What Chrome's printing makes of :print_portal's settings.
     "//printing",
