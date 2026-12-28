@@ -9,7 +9,7 @@ import { PopoverContainer } from "@domicile-desktop/sdk-component-library/Popove
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr/ArrowRight";
 import { LockIcon } from "@phosphor-icons/react/dist/ssr/Lock";
 import type { ReactNode } from "react";
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 
 import { css, cva } from "../styled-system/css";
 import { hstack, vstack } from "../styled-system/patterns";
@@ -94,6 +94,21 @@ export const Lock = memo(
     // `null` is React's value for a ref with no element.
     const [field, setField] = useState<HTMLInputElement | null>(null);
     const [panels, setPanels] = useState<HTMLDivElement | null>(null);
+
+    // What had the keyboard as the desktop locked, such as the launcher's
+    // search. A window is not that: it lets go before this runs, leaving the
+    // body, and takes its keyboard back itself (see `BrowserWindow`).
+    const kept = useRef<Element | null>(null);
+    useEffect(() => {
+      if (locked) {
+        kept.current = document.activeElement;
+      } else if (
+        kept.current instanceof HTMLElement &&
+        kept.current !== document.body
+      ) {
+        kept.current.focus({ preventScroll: true });
+      }
+    }, [locked]);
 
     // While locked, keep the keyboard in the field.
     useEffect(

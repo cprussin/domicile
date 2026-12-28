@@ -315,7 +315,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Clicking a notification from an app that has a window open no longer starts the app a second time.
 - An app's tray icon uses its high-resolution picture when it has one.
 - Claude desktop 18.19841.1 and later open again.
-- Extensions run in editors built on an older VS Code, such as Antigravity, instead of never starting.
+- Extensions run in editors built on an older VS Code, such as Antigravity, instead of never starting, and their pages and previews open.
 - Antigravity's AI sidebar loads, instead of staying blank.
 - An app that keeps sign-ins in your keyring, such as one started with `--password-store=gnome-libsecret`, asks you to make a keyring when you have none, instead of forgetting them at every start.
 - Apps that play protected media open, such as TIDAL Hi-Fi.
@@ -445,6 +445,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - A site you give a browser profile in your configuration opens there even if you write it with capitals (`GitHub.com`) or accents (`example.com/café`).
 - A floating video shows the right time after you unlock, instead of the time it was locked at.
 - A site you let see your monitors no longer counts the one it is on twice, so "present on another screen" is offered only when there is another.
+- Clearing the address bar lists the pages you visited in that window, instead of nothing until you press Down.
 
 #### Windows
 
@@ -497,6 +498,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - `focus` stays among the windows you can see: within a fullscreen group, and with a lone window on each screen.
 - A floating window comes back in view when you move to a smaller screen, and stays floating after its app was fullscreen.
 - A floating window stays in view when you swap its workspace onto a smaller monitor in the overview, instead of ending up past its edge.
+- A window that can't resize, such as a small dialog, keeps its size in the middle of its tile instead of being stretched over it.
 - The pointer no longer jumps as you drag onto a video or preview inside a native app's window.
 - Drag a window by its app's own title bar with a finger.
 - A video that leaves fullscreen in a fullscreen tab group leaves the group fullscreen.
@@ -557,6 +559,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - `domicile agent` on a locked desktop says it's locked, instead of that the desktop isn't answering.
 - A `domicile` command piped into one that stops reading, such as `domicile logs | head -1`, ends quietly instead of with a crash message.
 - `domicile status` names the agents using your desktop, instead of leaving a blank.
+- `domicile type --window` and `key --window` type into an app's window while a page has the keyboard, instead of losing the text.
 - `domicile inhibit-idle` stops its command when it's stopped, instead of leaving the command running.
 - Intel Haswell graphics, such as a Surface Pro 3, show the desk instead of a black screen.
 - A laptop with an NVIDIA card beside its Intel or AMD one draws the desktop and its apps on the card its monitors are on, instead of on the CPU with blank app windows. Its graphics no longer crash about two minutes after it starts.
@@ -564,12 +567,25 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Notifications clear when you switch to the window they came from, Claude Desktop's included.
 - Pressing a new-mail notification shows Gmail, also when it's already on your inbox behind other windows.
 - Escape in a notification's reply closes the reply and keeps what you wrote, instead of closing the notification.
+- Programs you installed with Wine start from the launcher.
+- The launcher shows the title and cover of more songs: MP3s with only the older kind of tags, tags as old versions of iTunes wrote them, and covers up to 8 MB.
 - Running out of memory closes a page, not the whole desktop.
 - Many notifications waiting, or coming at once, no longer freeze the desktop.
 - Notifications that come while the desktop starts show once it's up, instead of only waiting under the bell.
 - A full disk no longer empties your config, or makes the desktop forget the agents and apps you allowed.
+- Settings says when the desktop started without your config module because of a mistake in it, instead of showing the last working copy as if it were yours.
+- Apps that open at startup run once when you log in. They no longer run again, one more copy each time, when the desktop recovers from a crash.
 - Save to PDF no longer names a file `Bill.pdf.pdf`.
+- Printing a scan prints the page, instead of Scanner's own window.
+- Scanning paper as white as the scanner's lid keeps its title and margins, instead of cutting the page down to its block of text. Dust on the glass no longer stops Scanner from finding a page.
+- Adding files to Scanner adds every one it can read, and names those it can't, instead of adding none.
+- Reading a scan's text takes seconds while your computer is busy, instead of minutes.
+- Scanner turns a page you laid upside down or sideways the right way up by itself when you scan a document or a receipt.
+- Deleting the only page in Scanner can be undone with Ctrl+Z, and the keyboard stays usable after an Undo. The "Drop here for a new document" box no longer stays lit after you drag past it.
+- Settings names the lock's password check in plain words, instead of "PAM service".
+- The Wi-Fi and Bluetooth icons show at full strength when their service has failed, instead of faded.
 - Picking another printer in the Print dialog keeps the pages and copies you typed, instead of printing everything.
+- Printing 3 copies from an app prints 3, instead of 9.
 - Choosing a file in a short window, or on a small monitor beside a tall one, no longer hides Open and Cancel.
 - A laptop's cellular modem no longer shows as a wired connection in quick settings.
 - The Wi-Fi panel keeps the password you're typing when the network changes, and joins WPA3-only networks.
@@ -583,7 +599,11 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - The lock screen's passphrase field keeps focus, also after you close the lid, switch monitors or click a window as it locks.
 - A locked desktop that crashes comes back locked, and with your own wallpaper once you unlock.
 - If the system's login service fails or restarts, the desktop still locks before your computer sleeps.
-- Locking while you hold a mouse button lets go of it, so nothing is still being dragged when you unlock.
+- Locking while you hold a mouse button lets go of it, so nothing goes on being dragged, a window by its title bar included.
+- The launcher or a file dialog left open while the desktop was locked has the keyboard once you unlock, without a click.
+- The volume keys, mute and the bar's volume follow the sound on Ubuntu 24.04, instead of stepping from the volume you logged in with.
+- Turning the wheel quickly over the volume icon counts every notch.
+- Escape and the arrow keys go on working in the overview after you drag a workspace's only window to another workspace.
 - File pickers and other dialogs no longer stop until your next login if the screen locks just as an app, such as a video player, asks to keep it awake.
 - The screen still locks when `lock.pam_service` names a service this computer lacks. [Locking and sleep](LOCK-AND-IDLE.md)
 - Switching workspaces right after login sticks.
@@ -630,11 +650,15 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Offline, the screenshot and screen sharing pickers show a plain icon for a site whose icon can't load, instead of a broken image.
 - A file dialog still opens your file when another app asks for something, or a screen share starts or ends, while it is up.
 - File dialogs keep an app's "All files (*.*)" filter, start its options at their first choice, and save files whose names aren't UTF-8 under their own names.
-- An area you select for a screenshot stays on the desktop, also when a monitor joins meanwhile, so Save always saves it.
+- An area you select for a screenshot stays on the desktop, also when a monitor joins meanwhile, so Save always saves it. Unplugging a monitor meanwhile no longer squeezes the picture you select on.
 - Sandboxed apps' notifications show formatted text instead of an empty body, and can carry their own icons.
 - The file picker keeps the file you clicked when the folder changes, as while a download finishes, or when you show hidden files. It could open another file.
 - Double-clicking a file to upload, after clicking another, uploads the one you double-clicked too. It uploaded only the first.
+- Double-clicking a folder in a file picker opens the folder. It could go on to upload or open the first file inside. In a Save dialog, the name keeps the keyboard, so Enter saves.
+- A file picker in a narrow window shows the files' names. Your folders move above the list.
+- Typing in a Save dialog that asks to replace a file changes the name, and never replaces a file. Letters were lost, and a space pressed Replace.
 - Double-clicking a folder in a file picker opens the folder. It could go on to upload or open the first file inside.
+- Saving several files at once keeps the Save button in the dialog however long their names are, and Enter saves instead of going up a folder.
 - Changing the name in a Save dialog that asks to replace a file never replaces another file you type past. A space could press Replace for it.
 - Typing a name with an accent in a file dialog finds files that came from a Mac.
 - Saving works in an app that suggests a file name without a folder, which used to save nothing.

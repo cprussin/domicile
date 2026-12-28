@@ -97,7 +97,8 @@ const offersFile = (
       return takes(accept, name.toLowerCase());
     }
     case ChooserMode.OpenFolder:
-    case ChooserMode.UploadFolder: {
+    case ChooserMode.UploadFolder:
+    case ChooserMode.SaveInFolder: {
       return false;
     }
     case ChooserMode.Save: {

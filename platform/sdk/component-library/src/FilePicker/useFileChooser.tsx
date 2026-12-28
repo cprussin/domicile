@@ -36,7 +36,7 @@ export const useFileChooser = ({
   );
   return {
     accept: [],
-    acceptLabel: body.acceptLabel ?? acceptOf(body.mode),
+    acceptLabel: body.acceptLabel,
     cancel: onCancel,
     choose: (paths, filter) => {
       onChoose({ choices, currentFilter: filter, paths });
@@ -46,6 +46,7 @@ export const useFileChooser = ({
         {body.mode === FileChooserMode.SaveFiles && (
           <span
             className={savesStyles}
+            title={body.files.join(", ")}
           >{`Saves ${body.files.join(", ")}`}</span>
         )}
         {body.choices.map((choice) => (
@@ -117,7 +118,7 @@ const chooserModeOf = (body: FileChooserBody): ChooserMode => {
     case FileChooserMode.Save:
       return ChooserMode.Save;
     case FileChooserMode.SaveFiles:
-      return ChooserMode.OpenFolder;
+      return ChooserMode.SaveInFolder;
   }
 };
 
@@ -129,10 +130,6 @@ const openModeOf = (body: FileChooserBody): ChooserMode => {
   }
 };
 
-/** `SaveFiles` picks a folder, but the user is saving. */
-const acceptOf = (mode: FileChooserMode): string | undefined =>
-  mode === FileChooserMode.SaveFiles ? "Save" : undefined;
-
 const choiceStyles = hstack({
   color: "muted",
   fontSize: "sm",
@@ -140,4 +137,12 @@ const choiceStyles = hstack({
   whiteSpace: "nowrap",
 });
 
-const savesStyles = css({ color: "muted", fontSize: "sm" });
+// Cut short, so the buttons beside it stay in the dialog.
+const savesStyles = css({
+  color: "muted",
+  fontSize: "sm",
+  maxInlineSize: 60,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+});

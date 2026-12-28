@@ -12,6 +12,8 @@ export enum ChooserMode {
   /** A folder whose every file, in folders too, goes to `site`. */
   UploadFolder,
   Save,
+  /** Picks the folder to save several files in. */
+  SaveInFolder,
 }
 
 /** A named group of accepted extensions, such as "Images". */

@@ -436,7 +436,7 @@ struct DomicileCompositor {
     /// Whether clients start in their own systemd scopes; see
     /// [`crate::app_scope`].
     scope_clients: bool,
-    /// The clients launched from the chrome, kept for the next compositor;
+    /// The clients this desktop launched, kept for the next compositor;
     /// see [`crate::launches`]. `None` when started without `--launches`.
     launched: Option<Arc<launches::Launches>>,
     /// Where the entries that run `electron.apps` on the engine go; see
@@ -970,6 +970,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(launches::Launches::new(
             path,
             socket_name.to_string_lossy().into_owned(),
+            left.startup_ran,
         ))
     });
     // A second socket for the chrome, which identifies it; see
@@ -1411,7 +1412,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             warn!(
                 %why,
                 "monitors will be named the way their EDID spells them — `DEL DELL U3219Q \
-                 2ZLS413` rather than `Dell Inc. DELL U3219Q 2ZLS413`. An output.profiles \
+                 1234567` rather than `Dell Inc. DELL U3219Q 1234567`. An output.profiles \
                  entry matches either spelling, so a profile written against either one \
                  still applies; set DOMICILE_PNP_IDS to a copy of hwdata's table to get the \
                  longer one back"
@@ -1885,17 +1886,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         },
         &arguments.session,
     )?;
-    // Startup commands, once the desktop is live. Not run on reload; see
-    // `StartupConfig`. Not recorded in `launched`: every compositor runs them.
-    for command in &config.startup.commands {
-        start_client(
-            command,
-            &socket_name,
-            arguments.scope_clients,
-            child_nice,
-            None,
-            None,
-        );
+    // Startup commands, once the desktop is live. Not run on reload, nor by a
+    // compositor that replaces one that ran them; see `StartupConfig`.
+    if !left.startup_ran {
+        for command in &config.startup.commands {
+            start_client(
+                command,
+                &socket_name,
+                arguments.scope_clients,
+                child_nice,
+                None,
+                launched.as_ref(),
+            );
+        }
+        if let Some(launched) = &launched {
+            launched.startup_ran();
+        }
     }
     data.state.web_agents.set(config.agents.web);
     data.state

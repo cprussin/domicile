@@ -1349,6 +1349,7 @@ const WindowContents = memo(
               frame={placement?.frame}
               fullscreen={fullscreen}
               hasKeyboard={hasKeyboard}
+              maxSize={window.maxSize}
               motion={motion}
               onMotionEnded={ended}
               popups={popups}

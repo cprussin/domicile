@@ -96,8 +96,8 @@ type NewFolder = { failure: string | undefined; name: string };
  * path like a shell (see `walked`).
  * Opening, a click or arrow key selects a file; Enter, a double click or the
  * button chooses it. Saving, the arrows pick a folder to enter and Enter
- * saves, asking first before replacing a file. Uploading a folder asks first
- * too. Clicking a directory enters it.
+ * saves, asking first before replacing a file, which a second Enter does.
+ * Uploading a folder asks first too. Clicking a directory enters it.
  *
  * Keys: arrows move, Enter opens, Backspace in an empty box goes up,
  * Ctrl+Enter confirms, Ctrl+H shows hidden files, Escape cancels, and Tab marks a file in multi-select, as in fzf.
@@ -123,8 +123,7 @@ export const FilePicker = ({ ref, request, scrim = true }: Props) => {
   const [marks, setMarks] = useState<readonly string[]>([]);
   const [name, setName] = useState(request.suggestedName);
   // Whether the user is asked to confirm replacing a file or uploading a
-  // folder. Typing or a new folder ends the question, or it could come back with
-  // Replace focused under the user's typing.
+  // folder. Typing or a new folder ends the question.
   const [confirming, setConfirming] = useState(false);
   // Whether dotfiles show without a dot typed.
   const [hidden, setHidden] = useState(false);
@@ -153,7 +152,11 @@ export const FilePicker = ({ ref, request, scrim = true }: Props) => {
     [accept, directory, entries, query, hidden, mode],
   );
   const page = useScrolledPage(results, list, rows.length);
-  const highlighted = highlightOf(rows, saving, stepped);
+  const highlighted = highlightOf(
+    rows,
+    saving || (mode === ChooserMode.SaveInFolder && query === ""),
+    stepped,
+  );
   const current = highlighted === undefined ? undefined : rows[highlighted];
   const multiple = request.mode === ChooserMode.OpenMultiple;
   const picked = answerOf({
@@ -185,10 +188,15 @@ export const FilePicker = ({ ref, request, scrim = true }: Props) => {
   };
 
   // Chooses the answer, asking first if it replaces a file or uploads a folder.
+  // A file's name keeps the keyboard, so what is typed past the question goes to
+  // it, not to Replace. Only the question's button uploads a folder.
   const confirm = () => {
     if (answer !== undefined) {
-      if (asksFirst) {
+      if (request.mode === ChooserMode.UploadFolder) {
         setConfirming(true);
+      } else if (clash === Clash.File && !asking) {
+        setConfirming(true);
+        box.current?.focus();
       } else {
         choose(answer);
       }
@@ -246,7 +254,8 @@ export const FilePicker = ({ ref, request, scrim = true }: Props) => {
   const openFile = (row: Row) => {
     switch (request.mode) {
       case ChooserMode.Open:
-      case ChooserMode.OpenFolder: {
+      case ChooserMode.OpenFolder:
+      case ChooserMode.SaveInFolder: {
         choose([row.path]);
         break;
       }
@@ -533,13 +542,18 @@ export const FilePicker = ({ ref, request, scrim = true }: Props) => {
           <div className={resultsStyles} ref={results}>
             <div aria-hidden className={columnsStyles}>
               <span>Name</span>
-              <span>Kind</span>
+              <span className={kindHeadingStyles}>Kind</span>
             </div>
             <div
               aria-label={`Contents of ${shownPath(directory, request.home)}`}
               aria-multiselectable={multiple}
               className={listStyles}
               id={listId}
+              // The keyboard stays in the box, also from the empty space below
+              // the rows, where a double click on a folder can end.
+              onMouseDown={(event) => {
+                event.preventDefault();
+              }}
               ref={list}
               role="listbox"
               style={{ blockSize: placeOf(rows.length) }}
@@ -579,10 +593,6 @@ export const FilePicker = ({ ref, request, scrim = true }: Props) => {
                       if (!entered.current) {
                         doubleClick(row);
                       }
-                    }}
-                    // Keeps focus in the box.
-                    onMouseDown={(event) => {
-                      event.preventDefault();
                     }}
                     ref={at === highlighted ? keepInView : undefined}
                     role="option"
@@ -672,6 +682,9 @@ export const FilePicker = ({ ref, request, scrim = true }: Props) => {
   );
 };
 
+/** Too narrow for the sidebar beside the list. */
+const NARROW = "@container (max-width: 42rem)";
+
 // Covers the parent so it cannot be clicked while it waits for an answer. Uses
 // the library's glass scrim (see `ModalDialog`) and resets the native
 // `dialog` box.
@@ -688,6 +701,8 @@ const coverStyles = css({
   blockSize: "auto",
   border: "none",
   color: "foreground",
+  // The panel lays out by the box it covers, a window or a screen.
+  containerType: "inline-size",
   display: "grid",
   // The panel keeps to the box and scrolls inside, so its buttons stay in it.
   gridTemplateRows: "minmax(0, 1fr)",
@@ -706,6 +721,10 @@ const coverStyles = css({
 // The library's glass surface (see `ModalDialog`). A header and footer across
 // two columns, places and folder.
 const panelStyles = grid({
+  [NARROW]: {
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gridTemplateRows: "auto auto minmax(0, 1fr) auto",
+  },
   _before: {
     background:
       "linear-gradient(90deg, transparent, {colors.glassSheen}, transparent)",
@@ -781,7 +800,16 @@ const titleStyles = css({
   overflowWrap: "anywhere",
 });
 
+// A strip over the list when narrow.
 const sidebarStyles = flex({
+  [NARROW]: {
+    borderBlockEnd: "1px solid {colors.border}",
+    borderInlineEnd: "none",
+    overflowX: "auto",
+    paddingBlock: 1.5,
+    scrollbarColor: "{colors.border} transparent",
+    scrollbarWidth: "thin",
+  },
   backgroundColor: "fillSubtle",
   borderInlineEnd: "1px solid {colors.border}",
   direction: "column",
@@ -792,6 +820,10 @@ const sidebarStyles = flex({
 });
 
 const placesStyles = flex({
+  [NARROW]: {
+    "& > button": { flexShrink: 0, inlineSize: "auto" },
+    flexDirection: "row",
+  },
   "& > button": {
     fontSize: "sm",
     gap: 2.5,
@@ -859,7 +891,7 @@ const crumbSeparatorStyles = css({
   marginInline: 0.5,
 });
 
-const resultsStyles = css({
+const resultsStyles = flex({
   // Near white in light mode, as a document is.
   backgroundColor: {
     _light: "color-mix(in oklab, {colors.background} 80%, transparent)",
@@ -867,6 +899,7 @@ const resultsStyles = css({
   },
   border: "1px solid {colors.border}",
   borderRadius: "lg",
+  direction: "column",
   flex: "1 1 auto",
   minBlockSize: 40,
   overflowY: "auto",
@@ -879,6 +912,7 @@ const resultsStyles = css({
 });
 
 const columnsStyles = grid({
+  [NARROW]: { gridTemplateColumns: "minmax(0, 1fr)" },
   backdropFilter: "blur({spacing.3})",
   backgroundColor: "color-mix(in oklab, {colors.card} 70%, transparent)",
   color: "textFaint",
@@ -899,13 +933,20 @@ const columnsStyles = grid({
   zIndex: 1,
 });
 
+const kindHeadingStyles = css({
+  [NARROW]: { display: "none" },
+});
+
 const listStyles = css({
   // A row's height, and the gap below it.
   "--row-pitch": "calc({spacing.10} + {spacing.0.5})",
+  // Fills what the rows leave.
+  flex: "1 0 auto",
   position: "relative",
 });
 
 const rowStyles = grid({
+  [NARROW]: { gridTemplateColumns: "auto minmax(0, 1fr)" },
   _hoverEnabled: {
     backgroundColor: "fillSubtle",
   },
@@ -963,6 +1004,7 @@ const rowNameStyles = css({
 });
 
 const rowKindStyles = css({
+  [NARROW]: { display: "none" },
   color: "muted",
   fontSize: "sm",
   overflow: "hidden",
@@ -1133,7 +1175,8 @@ const ModeGlyph = ({ mode }: { mode: ChooserMode }) => {
     case ChooserMode.UploadFolder: {
       return <FolderOpenIcon size={20} weight="fill" />;
     }
-    case ChooserMode.Save: {
+    case ChooserMode.Save:
+    case ChooserMode.SaveInFolder: {
       return <FloppyDiskIcon size={20} weight="fill" />;
     }
   }
@@ -1155,8 +1198,8 @@ const NameGlyph = ({ name }: { name: string }) => {
 
 type Asked = {
   note: string;
-  /** Whether Enter says yes at once. If not, it goes back, and yes waits. */
-  startsOnYes: boolean;
+  /** Whether Enter goes back, and yes waits. */
+  guarded: boolean;
   title: string;
   /** The label of the button that goes ahead. */
   yes: string;
@@ -1170,11 +1213,11 @@ const YES_WAITS_MS = 1000;
 
 /** The footer that asks before it goes ahead. */
 const Question = ({
+  guarded,
   note,
   noteId,
   onBack,
   onYes,
-  startsOnYes,
   title,
   titleId,
   yes,
@@ -1195,7 +1238,7 @@ const Question = ({
           onBack();
         }
       }}
-      ref={startsOnYes ? undefined : focusOnAttach}
+      ref={guarded ? focusOnAttach : undefined}
       variant="ghost"
     >
       Go back
@@ -1207,11 +1250,10 @@ const Question = ({
         const now = performance.now();
         const waited = now - pressedAt.current >= YES_WAITS_MS;
         pressedAt.current = now;
-        if (detail < 2 && (startsOnYes || waited)) {
+        if (detail < 2 && (!guarded || waited)) {
           onYes();
         }
       }}
-      ref={startsOnYes ? focusOnAttach : undefined}
       variant="danger"
     >
       {yes}
@@ -1235,15 +1277,15 @@ const Question = ({
           {note}
         </span>
       </div>
-      {startsOnYes ? (
+      {guarded ? (
         <div className={actionsStyles}>
-          {back}
           {goAhead}
+          {back}
         </div>
       ) : (
         <div className={actionsStyles}>
-          {goAhead}
           {back}
+          {goAhead}
         </div>
       )}
     </footer>
@@ -1431,7 +1473,8 @@ const Selection = ({
       <>
         <span className={selectionGlyphStyles}>
           {mode === ChooserMode.OpenFolder ||
-          mode === ChooserMode.UploadFolder ? (
+          mode === ChooserMode.UploadFolder ||
+          mode === ChooserMode.SaveInFolder ? (
             <FolderIcon size={ICON_SIZE} weight="fill" />
           ) : (
             <CheckIcon size={ICON_SIZE} weight="bold" />
@@ -1486,15 +1529,16 @@ const firstOf = (rows: readonly Row[]): number =>
 
 /**
  * The row to highlight: `stepped`, the path of the one stepped to, or none if
- * it is gone, so another file isn't opened in its place.
+ * it is gone, so another file isn't opened in its place. With none stepped to,
+ * none if Enter `saves`, and else the first.
  */
 const highlightOf = (
   rows: readonly Row[],
-  saving: boolean,
+  saves: boolean,
   stepped: string | undefined,
 ): number | undefined => {
   if (stepped === undefined) {
-    return saving ? undefined : highlightIn(rows.length, firstOf(rows));
+    return saves ? undefined : highlightIn(rows.length, firstOf(rows));
   } else {
     const at = rows.findIndex(({ path }) => path === stepped);
     return at === -1 ? undefined : at;
@@ -1534,7 +1578,8 @@ const answerOf = ({
       return marks.length > 0 ? marks : file;
     }
     case ChooserMode.OpenFolder:
-    case ChooserMode.UploadFolder: {
+    case ChooserMode.UploadFolder:
+    case ChooserMode.SaveInFolder: {
       return [directory];
     }
     case ChooserMode.Save: {
@@ -1632,6 +1677,9 @@ const titleOf = ({ mode, site }: FileRequest): string => {
     case ChooserMode.Save: {
       return "Save as";
     }
+    case ChooserMode.SaveInFolder: {
+      return "Save in a folder";
+    }
   }
 };
 
@@ -1655,7 +1703,8 @@ const confirmOf = (mode: ChooserMode): string => {
     case ChooserMode.UploadFolder: {
       return "Upload";
     }
-    case ChooserMode.Save: {
+    case ChooserMode.Save:
+    case ChooserMode.SaveInFolder: {
       return "Save";
     }
   }
@@ -1669,15 +1718,15 @@ const questionOf = (
 ): Asked =>
   mode === ChooserMode.UploadFolder
     ? {
+        // A held or repeated Enter uploads nothing.
+        guarded: true,
         note: "The site gets a copy of every file in it, and in the folders inside it.",
-        // Enter goes back, so a held or repeated one uploads nothing.
-        startsOnYes: false,
         title: `Upload everything in ${folderCalled(directory, home)} to ${site ?? UNKNOWN_SITE}?`,
         yes: "Upload everything",
       }
     : {
+        guarded: false,
         note: `It is already in ${shownPath(directory, home)}. Its contents will be lost.`,
-        startsOnYes: true,
         title: `Replace “${name}”?`,
         yes: "Replace",
       };

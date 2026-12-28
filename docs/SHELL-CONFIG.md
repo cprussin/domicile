@@ -117,7 +117,7 @@ export const Shell = runManganese();
     settings.output.profiles = [{
       name = "desk";
       displays = [
-        {display = "DEL DELL U3219Q 2ZLS413"; scale = 1.2; transform = "rotate-270";}
+        {display = "DEL DELL U3219Q 1234567"; scale = 1.2; transform = "rotate-270";}
       ];
     }];
   };
@@ -217,8 +217,9 @@ An edit applies to the running desktop, and windows stay open:
   in `my-shell@2.5.0`, skips the wait for the shell but not for its packages.
   Shells already installed keep running. See
   [CLI.md](CLI.md#domicile-update-shell-shell).
-- `startup.commands`: commands run once when the compositor starts. Each is an
-  argv: `[["emacs", "--daemon"], ["sh", "-c", "…"]]`.
+- `startup.commands`: commands run once when the desktop starts. Each is an
+  argv: `[["emacs", "--daemon"], ["sh", "-c", "…"]]`. After a compositor crash,
+  only those the crash took run again.
 - `files`: what the launcher's file index leaves out. See
   [LAUNCHER.md](LAUNCHER.md).
 - `electron.apps`: desktop file ids of installed Electron apps that run on
@@ -653,7 +654,7 @@ Text fields in pages, web apps and Electron apps underline misspelled words.
         "displays": [
           { "display": "drm-1", "enabled": false },
           {
-            "display": "DEL DELL U3219Q 2ZLS413",
+            "display": "DEL DELL U3219Q 1234567",
             "mode": [3840, 2160],
             "position": [0, 0],
             "scale": 1.2,
@@ -680,9 +681,9 @@ Any of these match:
   for a monitor with no EDID make, model or serial
 - the connector, e.g. `DP-1` or `eDP-1`
 - the EDID description `"<MAKE> <MODEL> <SERIAL>"`, e.g.
-  `DEL DELL U3219Q 2ZLS413`
+  `DEL DELL U3219Q 1234567`
 - the description with the maker's full name from hwdata's `pnp.ids`, e.g.
-  `Dell Inc. DELL U3219Q 2ZLS413`, as kanshi and sway use
+  `Dell Inc. DELL U3219Q 1234567`, as kanshi and sway use
 
 A monitor with no EDID make, model or serial has an empty description.
 

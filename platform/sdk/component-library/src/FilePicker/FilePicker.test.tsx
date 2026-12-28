@@ -804,6 +804,30 @@ describe("FilePicker", () => {
     });
   });
 
+  describe("saving several files in a folder", () => {
+    it("saves in the folder it is in with Enter", async () => {
+      const answered = picker(ChooserMode.SaveInFolder);
+      await rows();
+
+      await userEvent.type(box(), "Pictures/{Enter}");
+
+      expect(await answered).toStrictEqual([`${HOME}/Pictures`]);
+    });
+
+    it("enters the folder typed or stepped to", async () => {
+      const answered = picker(ChooserMode.SaveInFolder);
+      await rows();
+
+      await userEvent.type(box(), "pic{Enter}");
+      expect(await rows()).toStrictEqual(["..", "trips"]);
+      await userEvent.type(box(), "{ArrowDown}{Enter}");
+      expect(await rows()).toStrictEqual([".."]);
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(await answered).toStrictEqual([`${HOME}/Pictures/trips`]);
+    });
+  });
+
   describe("saving", () => {
     it("names the file in its only box, and saves it where it is", async () => {
       const answered = picker(ChooserMode.Save, { suggestedName: "photo.png" });
@@ -892,6 +916,21 @@ describe("FilePicker", () => {
       await cancel(answered);
     });
 
+    // As the second click of a double click on a folder does, once the folder
+    // it entered lists less.
+    it("keeps the keyboard in the name when the empty part of the list is clicked", async () => {
+      const answered = picker(ChooserMode.Save, { suggestedName: "photo.png" });
+      await rows();
+      act(() => {
+        nameBox().focus();
+      });
+
+      await userEvent.click(screen.getByRole("listbox"));
+
+      expect(nameBox()).toHaveFocus();
+      await cancel(answered);
+    });
+
     it("saves nothing without a name", async () => {
       const answered = picker(ChooserMode.Save);
       await rows();
@@ -932,11 +971,40 @@ describe("FilePicker", () => {
       const asking = screen.getByRole("alertdialog", {
         name: "Replace “notes.txt”?",
       });
-      expect(
+      await userEvent.click(
         within(asking).getByRole("button", { name: "Replace" }),
-      ).toHaveFocus();
-      await userEvent.keyboard("{Enter}");
+      );
       expect(await answered).toStrictEqual([`${HOME}/notes.txt`]);
+    });
+
+    it("replaces it on a second Enter", async () => {
+      const answered = picker(ChooserMode.Save, { suggestedName: "notes.txt" });
+      await rows();
+
+      await userEvent.type(nameBox(), "{Enter}");
+      await userEvent.keyboard("{Enter}");
+
+      expect(await answered).toStrictEqual([`${HOME}/notes.txt`]);
+    });
+
+    it("takes what is typed on as the name", async () => {
+      const answered = picker(ChooserMode.Save, { suggestedName: "notes.txt" });
+      await rows();
+
+      await userEvent.type(nameBox(), "{Enter}");
+      await userEvent.keyboard("my list{Enter}");
+
+      expect(await answered).toStrictEqual([`${HOME}/my list.txt`]);
+    });
+
+    it("takes what is typed after pressing Save as the name", async () => {
+      const answered = picker(ChooserMode.Save, { suggestedName: "notes.txt" });
+      await rows();
+
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await userEvent.keyboard("my list{Enter}");
+
+      expect(await answered).toStrictEqual([`${HOME}/my list.txt`]);
     });
 
     it("saves nothing until the folder is listed", async () => {
@@ -987,7 +1055,6 @@ describe("FilePicker", () => {
 
       await userEvent.clear(nameBox());
       await userEvent.type(nameBox(), "notes.txt");
-      // The space would press a focused Replace.
       await userEvent.keyboard(" copy{Enter}");
 
       expect(await answered).toStrictEqual([`${HOME}/notes.txt copy`]);
@@ -1227,6 +1294,7 @@ describe("FilePicker", () => {
     [ChooserMode.OpenFolder, "Choose a folder"],
     [ChooserMode.UploadFolder, "Upload a folder to this site"],
     [ChooserMode.Save, "Save as"],
+    [ChooserMode.SaveInFolder, "Save in a folder"],
   ])("says what it is asking for", async (mode, title) => {
     const answered = picker(mode);
     await rows();
