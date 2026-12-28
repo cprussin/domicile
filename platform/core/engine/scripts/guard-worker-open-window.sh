@@ -163,7 +163,7 @@ wait_for_line "$FOR_SECONDS" '"GUARD answer inside ' "$ENGINE_LOG"
 wait_for_line 10 '"GUARD answer outside ' "$ENGINE_LOG"
 # The list reaches the shell apart from the worker's answer.
 sleep 1
-NOTIFIED="$(both "$(saw "APP inside " "$SERVER_LOG")" "$(saw "APP outside " "$SERVER_LOG")")"
+NOTIFIED="$(both "$(saw "NOTIFY inside " "$SERVER_LOG")" "$(saw "NOTIFY outside " "$SERVER_LOG")")"
 IN_APP="$(saw "\"GUARD window url=$SITE/app/opened app=guard-app\"" "$ENGINE_LOG")"
 IN_BROWSER="$(saw "\"GUARD window url=$SITE/opened app=none\"" "$ENGINE_LOG")"
 LOADED="$(both "$(saw '"GUARD opened /app/opened"' "$ENGINE_LOG")" "$(saw '"GUARD opened /opened"' "$ENGINE_LOG")")"
