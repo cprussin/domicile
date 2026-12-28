@@ -45,6 +45,7 @@
 #include "ui/compositor/layer_type.h"
 #include "ui/events/event.h"
 #include "ui/events/event_handler.h"
+#include "ui/events/types/event_type.h"
 #include "ui/gfx/geometry/point.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
@@ -180,6 +181,12 @@ class Showing : public OwnScreenPageListener,
     if (!input_.Passes(*event, /*at_screen=*/true, base::TimeTicks::Now())) {
       event->SetHandled();
       event->StopPropagation();
+    }
+    // The desk focused the card before this heard of the press. A key can be
+    // queued right behind it, ahead of a posted task.
+    if (!card_.changes && (event->type() == ui::EventType::kMousePressed ||
+                           event->type() == ui::EventType::kGestureBegin)) {
+      GiveKeyboardBack();
     }
   }
 
