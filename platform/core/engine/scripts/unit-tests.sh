@@ -47,8 +47,8 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # DeskPointerHiding 2, PointerHiding 8, InputMethodLines 7,
 # AgentInputLines 6, AgentSeatTakeover 5, AgentClipboards 9,
 # DeskModifierTaps 13, TapModifierOf 1, IdentityDialog 11,
-# PictureInPictureVideos 15, BufferColor 4, ElectronProtocol 111,
-# ElectronApp 145, ElectronSessionEvents 1, ElectronPageCall 6,
+# PictureInPictureVideos 15, BufferColor 4, ElectronProtocol 112,
+# ElectronApp 146, ElectronSessionEvents 1, ElectronPageCall 6,
 # ElectronPageReports 16, ElectronInput 13, ElectronSchemes 9,
 # ContextBridge 18, ContextMenu 17, UnacceleratedMotion 5, WarpLanding 4,
 # PointerConfinementBoxes 4, BrowserProfiles 30, UnfocusedWebViews 10,
@@ -86,6 +86,8 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # Renewals 7, BusServiceRenewals 4,
 # PowerSaveBlockerRenewals 9.
 #
+# 2294, and it was 2292 — a replaced page named as its own sender is one
+# ElectronProtocol and one ElectronApp case. Before that
 # 2292, and it was 2290 — the focused field told to the next compositor is two
 # ControlChannel cases. Before that
 # 2290, and it was 2273 — a screen wake lock taken again from the next screen
@@ -568,7 +570,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=2292
+FLOOR=2294
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.

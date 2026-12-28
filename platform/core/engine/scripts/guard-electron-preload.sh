@@ -56,6 +56,9 @@
 #                page's frame from another origin too, and the app's ipc_send
 #                to that frame reached that frame; the control, window 10,
 #                without the key, ran its preload in the page alone
+#   leaving      window 11's page sent from its pagehide, once another site's had
+#                replaced it, and each kind of message said which page sent it;
+#                the control, what either sent while shown, didn't
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -240,7 +243,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0 0 0 0 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 reader = connection.makefile("r", encoding="utf-8")
 
@@ -389,7 +392,37 @@ if inner is not None:
 unframed = ran(10, {})
 print("framed: %s, %s, %s" % (framed, echoed, unframed), flush=True)
 
-print("measured: %d %d %d %d %d %d %d %d %d %d %d %d %d %d" % (
+# A page that sends each way it can as another site's replaces it: its pagehide
+# runs once that one has committed.
+def of_leaving(kind, **keys):
+    return lambda e: (e.get("type") == kind and e.get("window") == 11 and
+                      all(e.get(key) == value for key, value in keys.items()))
+
+next_page = page.replace("guard.test", "localhost")
+send({"type": "open_window", "window": 11, "url": page, "preload":
+      "const { ipcRenderer } = require('electron');"
+      "ipcRenderer.send('shown', location.href);"
+      "addEventListener('pagehide', () => {"
+      "  ipcRenderer.send('left', 1);"
+      "  ipcRenderer.postMessage('left', 2);"
+      "  ipcRenderer.invoke('double', 3);"
+      "  ipcRenderer.sendSync('echo', 4);"
+      "});"})
+shown_first = hear_until(of_leaving("ipc_message", args=[page]))
+first = hear_until(of_leaving("navigation_committed", url=page)) or {}
+send({"type": "load_url", "window": 11, "url": next_page})
+hear_until(of_leaving("navigation_committed", url=next_page))
+last_words = [hear_until(of_leaving(kind, channel=channel))
+              for kind, channel in (("ipc_message", "left"),
+                                    ("ipc_post", "left"),
+                                    ("ipc_invoke", "double"),
+                                    ("ipc_send_sync", "echo"))]
+shown_next = hear_until(of_leaving("ipc_message", args=[next_page]))
+left = {"frame": first.get("frame"), "origin": first.get("origin"),
+        "url": page}
+print("leaving: %s, %s" % (left, last_words), flush=True)
+
+print("measured: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     said is not None,
     seen == {"earlySecond": True, "require": "undefined",
@@ -430,24 +463,28 @@ print("measured: %d %d %d %d %d %d %d %d %d %d %d %d %d %d" % (
     inner is not None and
     sorted(framed, key=lambda at: at[0]) == [(False, inner), (True, None)] and
     echoed is not None and echoed.get("frame") == inner and
-    echoed.get("args") == ["frame"] and unframed == [(True, None)]),
+    echoed.get("args") == ["frame"] and unframed == [(True, None)],
+    all(word is not None and word.get("leaving") == left
+        for word in last_words) and
+    shown_first is not None and "leaving" not in shown_first and
+    shown_next is not None and "leaving" not in shown_next),
     flush=True)
 PY
 
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (ready preloaded isolated invoked synced delivered ported unpreloaded shaped bytes reads shared local framed)"
+echo "  (ready preloaded isolated invoked synced delivered ported unpreloaded shaped bytes reads shared local framed leaving)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-preload-guard.sh`
 # runs this block directly. MEASURED is "<ready> <preloaded> <isolated>
 # <invoked> <synced> <delivered> <ported> <unpreloaded> <shaped> <bytes>
 # <reads> <shared> <local>
-# <framed>".
+# <framed> <leaving>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1 1 1 1 1 1 1 1 1")
+"1 1 1 1 1 1 1 1 1 1 1 1 1 1 1")
   PASSED="an Electron window's preload ran before its page in its own world, \
 its exposed API reached the app with send, invoke and sendSync, the app's \
 send reached the page, ports carried messages both ways, a window \
@@ -456,8 +493,9 @@ webUtils, crashReporter, the window's additionalArguments and process's \
 document events, bytes crossed both ways, only a page from a file or \
 without web_security read another origin's answer, one without \
 context_isolation shared its world with its preload, only one without \
-web_security reached this machine from a public address, and one with \
-preload_in_frames ran it in its page's frame, which the app reached by name"
+web_security reached this machine from a public address, one with \
+preload_in_frames ran it in its page's frame, which the app reached by name, and \
+what a page sent as another replaced it said which page sent it"
   ;;
 "0 "*)
   FAILURE="the Electron socket did not take the app's hello -- \
@@ -538,19 +576,25 @@ require: \"context_isolation\" false must reach ElectronPreload::Run \
 (ElectronOpenWindow, ElectronPage, ElectronFrame's Preload), which then runs \
 the preload in the main world, inside a function"
   ;;
-"1 1 1 1 1 1 1 1 1 1 1 1 0 1")
+"1 1 1 1 1 1 1 1 1 1 1 1 0 "*)
   FAILURE="LOCAL NETWORK ACCESS HELD THE WRONG PAGE: one from a public address \
 opened with \"web_security\" false must reach this machine \
 (ElectronPage::OverrideURLLoaderFactoryParams, \
 local_network_access_request_policy), and one without must not, or this \
 measures nothing -- the app's log has what each showed"
   ;;
-"1 1 1 1 1 1 1 1 1 1 1 1 1 0")
+"1 1 1 1 1 1 1 1 1 1 1 1 1 0 "*)
   FAILURE="A PRELOAD DID NOT RUN IN ITS PAGE'S FRAME, or ran in one it was not \
 asked for: \"preload_in_frames\" must reach ElectronPage (ElectronOpenWindow), \
 whose FrameReadyToCommit sends Preload to each frame only with it, and an \
 event's and ipc_send's \"frame\" must name that frame -- the app's log has \
 where each ran"
+  ;;
+"1 1 1 1 1 1 1 1 1 1 1 1 1 1 0")
+  FAILURE="A REPLACED PAGE SENT AS THE ONE THAT REPLACED IT, or a page shown \
+was taken for one replaced: each message a document's unload sends must have \
+\"leaving\", with that document's frame, origin and URL \
+(ElectronPage::Document::Left) -- the app's log has what each said"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"

@@ -295,6 +295,9 @@ namespace domicile {
 //                                           waits until then)
 //   {"type":"ipc_post","window":1,"channel":"c","message":...,
 //    "ports":["r1"]}                       (ipcRenderer.postMessage)
+//     Each of the four has "leaving":{"frame":{"process":4,"routing":1},
+//     "origin":"https://a.test","url":"https://a.test/"} when the document
+//     that sent it was replaced: its unload still sends.
 //   {"type":"port_message","window":1,"port":"m1","data":...}
 //   {"type":"port_closed","window":1,"port":"m1"}
 //   {"type":"page_gone","window":1}        (a new document replaced the
@@ -903,6 +906,18 @@ struct ElectronFrame {
   int routing = 0;
 
   friend auto operator<=>(const ElectronFrame&, const ElectronFrame&) = default;
+};
+
+// A page's document another has replaced, which its unload still sends from.
+struct ElectronLeavingPage {
+  // The frame that held it.
+  ElectronFrame frame;
+  std::string url;
+  // As Chromium serializes it.
+  std::string origin;
+
+  friend bool operator==(const ElectronLeavingPage&,
+                         const ElectronLeavingPage&) = default;
 };
 
 // webContents.send: `args` on `channel` to window `window`'s page.
@@ -1617,26 +1632,34 @@ std::string ElectronMessageBoxAnswered(ElectronWindow window,
                                        int response,
                                        bool checkbox_checked);
 
-// Each names the frame that sent it, or none for the main frame.
-std::string ElectronIpcMessage(ElectronWindow window,
-                               std::string_view channel,
-                               const base::ListValue& args,
-                               const std::optional<ElectronFrame>& frame);
-std::string ElectronIpcInvoke(ElectronWindow window,
-                              int invoke,
-                              std::string_view channel,
-                              const base::ListValue& args,
-                              const std::optional<ElectronFrame>& frame);
-std::string ElectronIpcSendSync(ElectronWindow window,
-                                int invoke,
-                                std::string_view channel,
-                                const base::ListValue& args,
-                                const std::optional<ElectronFrame>& frame);
+// Each names the frame that sent it, or none for the main frame, and the
+// document that did when another has replaced it.
+std::string ElectronIpcMessage(
+    ElectronWindow window,
+    std::string_view channel,
+    const base::ListValue& args,
+    const std::optional<ElectronFrame>& frame,
+    const std::optional<ElectronLeavingPage>& leaving);
+std::string ElectronIpcInvoke(
+    ElectronWindow window,
+    int invoke,
+    std::string_view channel,
+    const base::ListValue& args,
+    const std::optional<ElectronFrame>& frame,
+    const std::optional<ElectronLeavingPage>& leaving);
+std::string ElectronIpcSendSync(
+    ElectronWindow window,
+    int invoke,
+    std::string_view channel,
+    const base::ListValue& args,
+    const std::optional<ElectronFrame>& frame,
+    const std::optional<ElectronLeavingPage>& leaving);
 std::string ElectronIpcPost(ElectronWindow window,
                             std::string_view channel,
                             const base::Value& message,
                             const std::vector<std::string>& ports,
-                            const std::optional<ElectronFrame>& frame);
+                            const std::optional<ElectronFrame>& frame,
+                            const std::optional<ElectronLeavingPage>& leaving);
 std::string ElectronPortMessage(ElectronWindow window,
                                 std::string_view port,
                                 const base::Value& data);

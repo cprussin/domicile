@@ -1156,6 +1156,10 @@
               "$ref": "#/$defs/Frame",
               "description": "The frame it came from, one with a preload of its own (preload_in_frames). Left out for the main frame."
             },
+            "leaving": {
+              "$ref": "#/$defs/LeavingPage",
+              "description": "The document that sent it, when another has replaced it; left out for the page the window shows."
+            },
             "type": {
               "const": "ipc_message",
               "type": "string"
@@ -1189,6 +1193,10 @@
               "description": "Names the call in its ipc_reply, from 1.",
               "format": "int32",
               "type": "integer"
+            },
+            "leaving": {
+              "$ref": "#/$defs/LeavingPage",
+              "description": "The document that sent it, when another has replaced it; left out for the page the window shows."
             },
             "type": {
               "const": "ipc_invoke",
@@ -1224,6 +1232,10 @@
               "format": "int32",
               "type": "integer"
             },
+            "leaving": {
+              "$ref": "#/$defs/LeavingPage",
+              "description": "The document that sent it, when another has replaced it; left out for the page the window shows."
+            },
             "type": {
               "const": "ipc_send_sync",
               "type": "string"
@@ -1247,6 +1259,10 @@
             "frame": {
               "$ref": "#/$defs/Frame",
               "description": "The frame it came from, one with a preload of its own (preload_in_frames). Left out for the main frame."
+            },
+            "leaving": {
+              "$ref": "#/$defs/LeavingPage",
+              "description": "The document that sent it, when another has replaced it; left out for the page the window shows."
             },
             "message": true,
             "ports": {
@@ -6106,6 +6122,25 @@
       "description": "before-input-event's kinds of key event.",
       "enum": ["keyDown", "keyUp"],
       "type": "string"
+    },
+    "LeavingPage": {
+      "description": "A page's document as it leaves, once another has replaced it: its unload can still send.",
+      "properties": {
+        "frame": {
+          "$ref": "#/$defs/Frame",
+          "description": "The frame that held it."
+        },
+        "origin": {
+          "description": "Its origin, as Chromium serializes it: file:// for a file, null for an opaque one.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Its URL.",
+          "type": "string"
+        }
+      },
+      "required": ["frame", "origin", "url"],
+      "type": "object"
     },
     "LoadOptions": {
       "description": "What a load carries besides its address: loadURL's options.",

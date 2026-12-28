@@ -46,29 +46,34 @@ class ElectronHeldPage {
 
 struct ElectronPageCalls {
   // ipcRenderer.send. `frame` is the one that sent it, here and in the next
-  // three; none for the main frame.
+  // three; none for the main frame. `leaving` is the document that did, when
+  // another has replaced it.
   base::RepeatingCallback<void(std::string channel,
                                base::ListValue args,
-                               std::optional<ElectronFrame> frame)>
+                               std::optional<ElectronFrame> frame,
+                               std::optional<ElectronLeavingPage> leaving)>
       sent;
   // ipcRenderer.invoke. `answer` runs once, with a failure when the page goes
   // or its window closes first, or is dropped when the app goes.
   base::RepeatingCallback<void(std::string channel,
                                base::ListValue args,
                                std::optional<ElectronFrame> frame,
+                               std::optional<ElectronLeavingPage> leaving,
                                ElectronAnswer answer)>
       invoked;
   // ipcRenderer.sendSync: as invoked, while the page waits.
   base::RepeatingCallback<void(std::string channel,
                                base::ListValue args,
                                std::optional<ElectronFrame> frame,
+                               std::optional<ElectronLeavingPage> leaving,
                                ElectronAnswer answer)>
       sent_sync;
   // ipcRenderer.postMessage, with the names of the page's ports that went.
   base::RepeatingCallback<void(std::string channel,
                                base::Value message,
                                std::vector<std::string> ports,
-                               std::optional<ElectronFrame> frame)>
+                               std::optional<ElectronFrame> frame,
+                               std::optional<ElectronLeavingPage> leaving)>
       posted;
   // A message on one of the page's ports, and the page closing one.
   base::RepeatingCallback<void(std::string port, base::Value data)> port_posted;
@@ -134,8 +139,7 @@ struct ElectronPageCalls {
   // The desk's id of the app's window `window`, which the page's desktop
   // getUserMedia() captures when it names it as win.getMediaSourceId does;
   // nothing when `window` names none of the app's windows, or a view.
-  base::RepeatingCallback<std::optional<std::string>(int window)>
-      window_source;
+  base::RepeatingCallback<std::optional<std::string>(int window)> window_source;
   // The desk's id of the app's window `window`, which the page may show in an
   // element of its own: nothing unless the app opened it for this page's
   // <webview>.
@@ -313,9 +317,10 @@ class ElectronSession {
                    ElectronSignInAsks::LoginAnswered answered);
   // Asks its `certificate-error` listeners whether to trust a certificate the
   // engine could not verify; a refusal when the app goes first.
-  void AskAboutCertificateError(const std::string& window,
-                                const ElectronCertificateErrorAsk& error,
-                                ElectronSignInAsks::CertificateAnswered answered);
+  void AskAboutCertificateError(
+      const std::string& window,
+      const ElectronCertificateErrorAsk& error,
+      ElectronSignInAsks::CertificateAnswered answered);
   // Asks its `select-client-certificate` listeners which of the offered
   // certificates to sign in with; none when the app goes first.
   void AskForClientCertificate(
@@ -848,19 +853,22 @@ class ElectronApp {
   void PageSent(ElectronWindow number,
                 std::string channel,
                 base::ListValue args,
-                std::optional<ElectronFrame> frame);
+                std::optional<ElectronFrame> frame,
+                std::optional<ElectronLeavingPage> leaving);
   // ipcRenderer.invoke and sendSync, which differ only in their event.
   void PageInvoked(ElectronWindow number,
                    bool sync,
                    std::string channel,
                    base::ListValue args,
                    std::optional<ElectronFrame> frame,
+                   std::optional<ElectronLeavingPage> leaving,
                    ElectronAnswer answer);
   void PagePosted(ElectronWindow number,
                   std::string channel,
                   base::Value message,
                   std::vector<std::string> ports,
-                  std::optional<ElectronFrame> frame);
+                  std::optional<ElectronFrame> frame,
+                  std::optional<ElectronLeavingPage> leaving);
   void PagePortPosted(ElectronWindow number,
                       std::string port,
                       base::Value data);

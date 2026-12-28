@@ -461,6 +461,20 @@ struct EventPageGone {
   friend bool operator==(const EventPageGone&, const EventPageGone&) = default;
 };
 
+// A page's document as it leaves, once another has replaced it: its unload can
+// still send.
+struct LeavingPage {
+  // The frame that held it.
+  Frame frame;
+  // Its origin, as Chromium serializes it: file:// for a file, null for an
+  // opaque one.
+  std::string origin;
+  // Its URL.
+  std::string url;
+
+  friend bool operator==(const LeavingPage&, const LeavingPage&) = default;
+};
+
 // ipcRenderer.send in the page.
 struct EventIpcMessage {
   // Its arguments, as the page's structured clone made them JSON.
@@ -470,6 +484,9 @@ struct EventIpcMessage {
   // The frame it came from, one with a preload of its own (preload_in_frames).
   // Left out for the main frame.
   std::optional<Frame> frame;
+  // The document that sent it, when another has replaced it; left out for the
+  // page the window shows.
+  std::optional<LeavingPage> leaving;
   // The window, numbered by the host from 1.
   int32_t window = 0;
 
@@ -488,6 +505,9 @@ struct EventIpcInvoke {
   std::optional<Frame> frame;
   // Names the call in its ipc_reply, from 1.
   int32_t invoke = 0;
+  // The document that sent it, when another has replaced it; left out for the
+  // page the window shows.
+  std::optional<LeavingPage> leaving;
   // The window, numbered by the host from 1.
   int32_t window = 0;
 
@@ -506,6 +526,9 @@ struct EventIpcSendSync {
   std::optional<Frame> frame;
   // Names the call in its ipc_reply, from 1.
   int32_t invoke = 0;
+  // The document that sent it, when another has replaced it; left out for the
+  // page the window shows.
+  std::optional<LeavingPage> leaving;
   // The window, numbered by the host from 1.
   int32_t window = 0;
 
@@ -520,6 +543,9 @@ struct EventIpcPost {
   // The frame it came from, one with a preload of its own (preload_in_frames).
   // Left out for the main frame.
   std::optional<Frame> frame;
+  // The document that sent it, when another has replaced it; left out for the
+  // page the window shows.
+  std::optional<LeavingPage> leaving;
   base::Value message;
   // The page's ports that go with it, each "r" then a number.
   std::vector<std::string> ports;

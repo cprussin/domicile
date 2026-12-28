@@ -11,6 +11,7 @@ import { format, pathToFileURL } from "node:url";
 import type {
   EditCommand,
   Engine,
+  EngineEvent,
   EngineRequest,
   OpenKeys,
   PageNode,
@@ -26,7 +27,7 @@ import type { ElectronApp } from "./app.ts";
 import type { ContextMenuAsked } from "./context-menu.ts";
 import { contextMenuParams } from "./context-menu.ts";
 import { Debugger } from "./debugger.ts";
-import { createFrames, SubFrame } from "./frames.ts";
+import { createFrames, leavingFrame, SubFrame } from "./frames.ts";
 import type { createIpcMain } from "./ipc-main.ts";
 import { IpcMain } from "./ipc-main.ts";
 import type { LoadURLOptions } from "./load-options.ts";
@@ -1835,7 +1836,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
             this.webContents,
             event.channel,
             allFromWire(event.args),
-            this.#senderOf(event.frame),
+            this.#senderOf(event),
           );
           break;
         }
@@ -1848,7 +1849,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
                 this.webContents,
                 event.channel,
                 args,
-                this.#senderOf(event.frame),
+                this.#senderOf(event),
               ),
           );
           break;
@@ -1862,7 +1863,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
                 this.webContents,
                 event.channel,
                 args,
-                this.#senderOf(event.frame),
+                this.#senderOf(event),
               ),
           );
           break;
@@ -1873,7 +1874,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
             event.channel,
             fromWire(event.message),
             ports.take(this.id, event.ports),
-            this.#senderOf(event.frame),
+            this.#senderOf(event),
           );
           break;
         }
@@ -2171,9 +2172,18 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     };
 
     /** The frame that sent a message of `frame`'s; none for the main frame. */
-    readonly #senderOf = (frame: WireFrame | undefined) => {
+    readonly #senderOf = ({
+      frame,
+      leaving,
+    }: Pick<
+      Extract<EngineEvent, { type: "ipc_message" }>,
+      "frame" | "leaving"
+    >) => {
       const found = this.webContents.frames.frame(frame, false);
-      return found instanceof SubFrame ? found : undefined;
+      return (
+        leavingFrame({ leaving }, this) ??
+        (found instanceof SubFrame ? found : undefined)
+      );
     };
 
     /** Answers invoke or sendSync `invoke` with `answer`, once it settles. */

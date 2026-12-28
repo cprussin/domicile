@@ -520,16 +520,14 @@ TEST_F(ElectronAppTest, HelloIsAnsweredReady) {
 TEST_F(ElectronAppTest, ItsLinesWaitUntilItsSchemesAreRegistered) {
   app_->Take(kHello);
 
-  app_->Take(
-      R"({"type":"register_schemes","schemes":[)"
-      R"({"scheme":"app","privileges":["standard","secure"]}]})");
+  app_->Take(R"({"type":"register_schemes","schemes":[)"
+             R"({"scheme":"app","privileges":["standard","secure"]}]})");
   app_->Take(R"({"type":"handle_protocol","session":"","scheme":"app"})");
   app_->Take(R"({"type":"open_window","window":1,"url":"app://notes/"})");
 
-  EXPECT_EQ(desk_.registering, (std::vector<ElectronScheme>{
-                                   {.scheme = "app",
-                                    .standard = true,
-                                    .secure = true}}));
+  EXPECT_EQ(desk_.registering,
+            (std::vector<ElectronScheme>{
+                {.scheme = "app", .standard = true, .secure = true}}));
   EXPECT_TRUE(desk_.calls.empty());
 
   std::move(desk_.registered).Run();
@@ -539,12 +537,10 @@ TEST_F(ElectronAppTest, ItsLinesWaitUntilItsSchemesAreRegistered) {
 
 TEST_F(ElectronAppTest, ALineHeldBehindOneRegistrationWaitsForTheNext) {
   app_->Take(kHello);
-  app_->Take(
-      R"({"type":"register_schemes","schemes":[)"
-      R"({"scheme":"app","privileges":[]}]})");
-  app_->Take(
-      R"({"type":"register_schemes","schemes":[)"
-      R"({"scheme":"media","privileges":[]}]})");
+  app_->Take(R"({"type":"register_schemes","schemes":[)"
+             R"({"scheme":"app","privileges":[]}]})");
+  app_->Take(R"({"type":"register_schemes","schemes":[)"
+             R"({"scheme":"media","privileges":[]}]})");
   app_->Take(R"({"type":"open_window","window":1,"url":"https://a.test/"})");
 
   std::move(desk_.registered).Run();
@@ -775,8 +771,7 @@ TEST_F(ElectronAppTest, OnlyItsOwnWindowsDomReadiesAreReported) {
   app_->DomReady("10");
   app_->DomReady("11");
 
-  EXPECT_EQ(sent_,
-            Lines{"{\"type\":\"window_dom_ready\",\"window\":2}\n"});
+  EXPECT_EQ(sent_, Lines{"{\"type\":\"window_dom_ready\",\"window\":2}\n"});
 }
 
 TEST_F(ElectronAppTest, AnAppThatGoesClosesItsWindows) {
@@ -1000,13 +995,12 @@ TEST_F(ElectronAppTest, APagesStateReachesTheAppAndItsHistoryMoves) {
                         .index = 0,
                         .focused = true,
                         .pid = 5});
-  EXPECT_EQ(sent_,
-            Lines{"{\"entries\":[{\"title\":"
-                  "\"A\",\"url\":\"https://a.test/\"}],\"focused\":"
-                  "true,\"frame_token\":\"\",\"index\":0,"
-                  "\"loading\":false,\"pid\":5,\"process_id\":0,"
-                  "\"routing_id\":0,\"type\":\"page_state\","
-                  "\"waiting\":false,\"window\":3}\n"});
+  EXPECT_EQ(sent_, Lines{"{\"entries\":[{\"title\":"
+                         "\"A\",\"url\":\"https://a.test/\"}],\"focused\":"
+                         "true,\"frame_token\":\"\",\"index\":0,"
+                         "\"loading\":false,\"pid\":5,\"process_id\":0,"
+                         "\"routing_id\":0,\"type\":\"page_state\","
+                         "\"waiting\":false,\"window\":3}\n"});
 
   app_->Take(R"({"type":"go_to_index","window":3,"index":0})");
   app_->Take(R"({"type":"clear_history","window":3})");
@@ -1196,8 +1190,7 @@ TEST_F(ElectronAppTest, APageDownloadsWhatTheAppAsks) {
 
   app_->Take(R"({"type":"download_url","window":3,)"
              R"("url":"https://a.test/x.zip","headers":[["Accept","*/*"]]})");
-  EXPECT_EQ(desk_.calls,
-            Lines{"download 10 https://a.test/x.zip Accept=*/*"});
+  EXPECT_EQ(desk_.calls, Lines{"download 10 https://a.test/x.zip Accept=*/*"});
 }
 
 TEST_F(ElectronAppTest, APageEditsAndFindsAsTheAppAsks) {
@@ -1282,7 +1275,8 @@ TEST_F(ElectronAppTest, AWindowHasItsOwnTitleAndMayHide) {
                    "open\",\"window\":9}\n"}));
 }
 
-TEST_F(ElectronAppTest, AWindowAsksForAttentionLetsThePointerThroughAndIsShaped) {
+TEST_F(ElectronAppTest,
+       AWindowAsksForAttentionLetsThePointerThroughAndIsShaped) {
   Hello();
   app_->Take(R"({"type":"open_window","window":1,"url":"https://a.test/"})");
   app_->Take(R"({"type":"open_window","window":2,"url":"https://a.test/",)"
@@ -1298,11 +1292,12 @@ TEST_F(ElectronAppTest, AWindowAsksForAttentionLetsThePointerThroughAndIsShaped)
   app_->Take(R"({"type":"flash_frame","window":1,"flash":false})");
   app_->Take(R"({"type":"set_shape","window":2,"rects":[]})");
 
-  EXPECT_EQ(desk_.calls, (Lines{"urgent 10", "pointer through 10",
-                                "shape 10 1,2 30x40 50,60 7x8",
-                                "not urgent 10"}));
-  EXPECT_EQ(sent_, Lines{"{\"type\":\"window_refused\",\"why\":\"window 2 is a "
-                         "view, and only a window has a shape\",\"window\":2}\n"});
+  EXPECT_EQ(desk_.calls,
+            (Lines{"urgent 10", "pointer through 10",
+                   "shape 10 1,2 30x40 50,60 7x8", "not urgent 10"}));
+  EXPECT_EQ(sent_,
+            Lines{"{\"type\":\"window_refused\",\"why\":\"window 2 is a "
+                  "view, and only a window has a shape\",\"window\":2}\n"});
 }
 
 TEST_F(ElectronAppTest, AWindowOpensTheEnginesOwnBlankAndDataPages) {
@@ -1538,7 +1533,7 @@ TEST_F(ElectronAppTest, APagesSendReachesTheApp) {
   app_->Take(R"({"type":"open_window","window":2,"url":"https://a.test/"})");
   sent_.clear();
 
-  desk_.pages.at("10").sent.Run("ping", OneAndA(), std::nullopt);
+  desk_.pages.at("10").sent.Run("ping", OneAndA(), std::nullopt, std::nullopt);
 
   EXPECT_EQ(sent_, Lines{R"({"args":[1,"a"],"channel":"ping",)"
                          R"("type":"ipc_message","window":2})"
@@ -1554,17 +1549,20 @@ TEST_F(ElectronAppTest, AFrameWithAPreloadOfItsOwnTalksToTheAppByName) {
   const ElectronFrame frame{.process = 4, .routing = 2};
   Answer answer;
 
-  desk_.pages.at("10").sent.Run("ping", base::ListValue(), frame);
+  desk_.pages.at("10").sent.Run("ping", base::ListValue(), frame, std::nullopt);
   desk_.pages.at("10").invoked.Run("get", base::ListValue(), frame,
-                                   Into(answer));
-  desk_.pages.at("10").posted.Run("port", base::Value(1), {}, frame);
+                                   std::nullopt, Into(answer));
+  desk_.pages.at("10").posted.Run("port", base::Value(1), {}, frame,
+                                  std::nullopt);
   app_->Take(R"({"type":"ipc_send","window":2,"channel":"pong","args":[],)"
              R"("frame":{"process":4,"routing":2}})");
 
-  EXPECT_EQ(sent_,
-            (Lines{ElectronIpcMessage(2, "ping", base::ListValue(), frame),
-                   ElectronIpcInvoke(2, 1, "get", base::ListValue(), frame),
-                   ElectronIpcPost(2, "port", base::Value(1), {}, frame)}));
+  EXPECT_EQ(sent_, (Lines{ElectronIpcMessage(2, "ping", base::ListValue(),
+                                             frame, std::nullopt),
+                          ElectronIpcInvoke(2, 1, "get", base::ListValue(),
+                                            frame, std::nullopt),
+                          ElectronIpcPost(2, "port", base::Value(1), {}, frame,
+                                          std::nullopt)}));
   EXPECT_EQ(desk_.calls, Lines{"send 10's frame 2 pong []"});
 }
 
@@ -1575,9 +1573,10 @@ TEST_F(ElectronAppTest, APagesInvokeIsAnsweredByTheAppsReply) {
   Answer first;
   Answer second;
 
-  desk_.pages.at("10").invoked.Run("get", OneAndA(), std::nullopt, Into(first));
+  desk_.pages.at("10").invoked.Run("get", OneAndA(), std::nullopt, std::nullopt,
+                                   Into(first));
   desk_.pages.at("10").invoked.Run("get", base::ListValue(), std::nullopt,
-                                   Into(second));
+                                   std::nullopt, Into(second));
   app_->Take(R"({"type":"ipc_reply","invoke":2,"error":"no handler"})");
   app_->Take(R"({"type":"ipc_reply","invoke":1,"result":{"v":7}})");
 
@@ -1610,8 +1609,9 @@ TEST_F(ElectronAppTest, AnInvokeFromAClosedWindowFails) {
   sent_.clear();
   Answer answer;
 
-  page.invoked.Run("get", base::ListValue(), std::nullopt, Into(answer));
-  page.sent.Run("ping", base::ListValue(), std::nullopt);
+  page.invoked.Run("get", base::ListValue(), std::nullopt, std::nullopt,
+                   Into(answer));
+  page.sent.Run("ping", base::ListValue(), std::nullopt, std::nullopt);
 
   ASSERT_TRUE(answer.has_value());
   EXPECT_EQ(*answer, base::unexpected("the window is closed"));
@@ -1625,9 +1625,9 @@ TEST_F(ElectronAppTest, APageThatGoesFailsItsInvokesAndNoOthers) {
   Answer going;
   Answer staying;
   desk_.pages.at("10").invoked.Run("get", base::ListValue(), std::nullopt,
-                                   Into(going));
+                                   std::nullopt, Into(going));
   desk_.pages.at("11").invoked.Run("get", base::ListValue(), std::nullopt,
-                                   Into(staying));
+                                   std::nullopt, Into(staying));
   sent_.clear();
 
   desk_.pages.at("10").gone.Run();
@@ -1650,9 +1650,9 @@ TEST_F(ElectronAppTest, AWindowThatClosesFailsItsPagesInvokes) {
   Answer invoke;
   Answer sync;
   desk_.pages.at("10").invoked.Run("get", base::ListValue(), std::nullopt,
-                                   Into(invoke));
+                                   std::nullopt, Into(invoke));
   desk_.pages.at("10").sent_sync.Run("get", base::ListValue(), std::nullopt,
-                                     Into(sync));
+                                     std::nullopt, Into(sync));
 
   app_->Listed({});
 
@@ -1701,7 +1701,7 @@ TEST_F(ElectronAppTest, APagesSendSyncIsAnsweredByTheAppsReply) {
   Answer answer;
 
   desk_.pages.at("10").sent_sync.Run("get", OneAndA(), std::nullopt,
-                                     Into(answer));
+                                     std::nullopt, Into(answer));
   app_->Take(R"({"type":"ipc_reply","invoke":1,"result":"v"})");
 
   EXPECT_EQ(sent_, Lines{R"({"args":[1,"a"],"channel":"get","invoke":1,)"
@@ -1717,7 +1717,8 @@ TEST_F(ElectronAppTest, APagesPortsReachTheApp) {
   sent_.clear();
   const ElectronPageCalls& page = desk_.pages.at("10");
 
-  page.posted.Run("port", base::Value("hi"), {"r1"}, std::nullopt);
+  page.posted.Run("port", base::Value("hi"), {"r1"}, std::nullopt,
+                  std::nullopt);
   page.port_posted.Run("r1", base::Value(3));
   page.port_closed.Run("r1");
   page.gone.Run();
@@ -1734,6 +1735,32 @@ TEST_F(ElectronAppTest, APagesPortsReachTheApp) {
                    "\n"}));
 }
 
+TEST_F(ElectronAppTest, AReplacedPagesLastMessagesSayItSentThem) {
+  Hello();
+  app_->Take(R"({"type":"open_window","window":2,"url":"https://a.test/"})");
+  sent_.clear();
+  const ElectronPageCalls& page = desk_.pages.at("10");
+  const ElectronLeavingPage leaving{.frame = {.process = 5, .routing = 7},
+                                    .url = "https://a.test/b",
+                                    .origin = "https://a.test"};
+  Answer invoke;
+  Answer sync;
+
+  page.sent.Run("c", base::ListValue(), std::nullopt, leaving);
+  page.invoked.Run("c", base::ListValue(), std::nullopt, leaving, Into(invoke));
+  page.sent_sync.Run("c", base::ListValue(), std::nullopt, leaving, Into(sync));
+  page.posted.Run("c", base::Value("hi"), {}, std::nullopt, leaving);
+
+  EXPECT_EQ(sent_, (Lines{ElectronIpcMessage(2, "c", base::ListValue(),
+                                             std::nullopt, leaving),
+                          ElectronIpcInvoke(2, 1, "c", base::ListValue(),
+                                            std::nullopt, leaving),
+                          ElectronIpcSendSync(2, 2, "c", base::ListValue(),
+                                              std::nullopt, leaving),
+                          ElectronIpcPost(2, "c", base::Value("hi"), {},
+                                          std::nullopt, leaving)}));
+}
+
 TEST_F(ElectronAppTest, AClosedWindowsPortsSayNothing) {
   Hello();
   app_->Take(R"({"type":"open_window","window":2,"url":"https://a.test/"})");
@@ -1742,8 +1769,9 @@ TEST_F(ElectronAppTest, AClosedWindowsPortsSayNothing) {
   sent_.clear();
   Answer answer;
 
-  page.sent_sync.Run("get", base::ListValue(), std::nullopt, Into(answer));
-  page.posted.Run("port", base::Value(), {}, std::nullopt);
+  page.sent_sync.Run("get", base::ListValue(), std::nullopt, std::nullopt,
+                     Into(answer));
+  page.posted.Run("port", base::Value(), {}, std::nullopt, std::nullopt);
   page.port_posted.Run("r1", base::Value());
   page.port_closed.Run("r1");
   page.gone.Run();
@@ -3138,12 +3166,13 @@ TEST_F(ElectronAppTest, ANewWindowItsOpenerHoldsSaysSo) {
   desk_.pages.at("10").window_opening.Run(
       AskedDetails(), std::make_unique<FakeHeldPage>("popup", desk_.calls));
 
-  EXPECT_EQ(sent_,
-            Lines{R"({"ask":1,"disposition":"new-window","features":"width=500",)"
-                  R"("frame_name":"popup","keeps_opener":true,)"
-                  R"("referrer":"https://a.test/",)"
-                  R"("type":"window_open","url":"https://b.test/","window":1})"
-                  "\n"});
+  EXPECT_EQ(
+      sent_,
+      Lines{R"({"ask":1,"disposition":"new-window","features":"width=500",)"
+            R"("frame_name":"popup","keeps_opener":true,)"
+            R"("referrer":"https://a.test/",)"
+            R"("type":"window_open","url":"https://b.test/","window":1})"
+            "\n"});
 }
 
 TEST_F(ElectronAppTest, ADeniedWindowClosesAndNothingOpens) {
@@ -3313,9 +3342,10 @@ TEST_F(ElectronAppTest, APagesOwnUserAgentOutlastsItsSessionsAndTheFallback) {
   app_->Take(R"({"type":"open_window","window":1,"url":"https://a.test/",)"
              R"("user_agent":"Mine/1"})");
   app_->Take(R"({"type":"open_window","window":2,"url":"https://a.test/"})");
-  EXPECT_EQ(desk_.calls,
-            (Lines{"open https://a.test/ as com.anthropic.Claude as agent Mine/1",
-                   "open https://a.test/ as com.anthropic.Claude"}));
+  EXPECT_EQ(
+      desk_.calls,
+      (Lines{"open https://a.test/ as com.anthropic.Claude as agent Mine/1",
+             "open https://a.test/ as com.anthropic.Claude"}));
   desk_.calls.clear();
 
   app_->Take(R"({"type":"session_call","call":5,"session":"",)"
@@ -3355,22 +3385,20 @@ TEST_F(ElectronAppTest, ASignInIsAnsweredByTheAppsListeners) {
   std::optional<ElectronLoginAnswer> page;
   std::optional<ElectronLoginAnswer> proxy;
 
-  desk_.sessions.at("10")->AskToSignIn(
-      "10",
-      {.url = GURL("https://a.test/"),
-       .scheme = "basic",
-       .host = "a.test",
-       .port = 443,
-       .realm = "r"},
-      IntoAny(page));
-  desk_.sessions.at("10")->AskToSignIn(
-      std::nullopt,
-      {.url = GURL("https://b.test/"),
-       .is_proxy = true,
-       .scheme = "basic",
-       .host = "proxy.test",
-       .port = 3128},
-      IntoAny(proxy));
+  desk_.sessions.at("10")->AskToSignIn("10",
+                                       {.url = GURL("https://a.test/"),
+                                        .scheme = "basic",
+                                        .host = "a.test",
+                                        .port = 443,
+                                        .realm = "r"},
+                                       IntoAny(page));
+  desk_.sessions.at("10")->AskToSignIn(std::nullopt,
+                                       {.url = GURL("https://b.test/"),
+                                        .is_proxy = true,
+                                        .scheme = "basic",
+                                        .host = "proxy.test",
+                                        .port = 3128},
+                                       IntoAny(proxy));
   app_->Take(R"({"type":"login_answer","ask":2,"action":"default"})");
   app_->Take(R"({"type":"login_answer","ask":1,"action":"sign_in",)"
              R"("username":"me","password":"pw"})");
@@ -3390,7 +3418,8 @@ TEST_F(ElectronAppTest, AnAnswerOfTheWrongKindOrForNothingIsRefused) {
   app_->Take(kOpenOwn);
   std::optional<bool> allowed;
   desk_.sessions.at("10")->AskAboutCertificateError(
-      "10", {.url = GURL("https://a.test/"), .error = "net::ERR_CERT_DATE_INVALID"},
+      "10",
+      {.url = GURL("https://a.test/"), .error = "net::ERR_CERT_DATE_INVALID"},
       IntoAny(allowed));
   sent_.clear();
 
@@ -3423,7 +3452,8 @@ TEST_F(ElectronAppTest, AClientCertificateNeverOfferedGoesOnWithNone) {
   EXPECT_EQ(sent_, Lines{R"({"type":"refused","why":"answer 1 chose )"
                          R"(certificate 1 of 1 offered"})"
                          "\n"});
-  EXPECT_EQ(chosen, std::optional<std::optional<int>>(std::in_place, std::nullopt));
+  EXPECT_EQ(chosen,
+            std::optional<std::optional<int>>(std::in_place, std::nullopt));
 }
 
 TEST_F(ElectronAppTest, AnAppThatGoesCancelsItsSignInsAndRefusesCertificates) {
@@ -3444,7 +3474,8 @@ TEST_F(ElectronAppTest, AnAppThatGoesCancelsItsSignInsAndRefusesCertificates) {
   EXPECT_EQ(login,
             (ElectronLoginAnswer{.action = ElectronLoginAction::kCancel}));
   EXPECT_EQ(allowed, false);
-  EXPECT_EQ(chosen, std::optional<std::optional<int>>(std::in_place, std::nullopt));
+  EXPECT_EQ(chosen,
+            std::optional<std::optional<int>>(std::in_place, std::nullopt));
 }
 
 TEST_F(ElectronAppTest, AWindowThatClosesDropsItsPagesQuestions) {
@@ -3498,7 +3529,8 @@ TEST_F(ElectronAppTest, ANetworkSessionCallIsTheDesksToAnswer) {
                          "\n"});
 }
 
-TEST_F(ElectronAppTest, AWatchOnServiceWorkersGivesTheRunningOnesThenEachChange) {
+TEST_F(ElectronAppTest,
+       AWatchOnServiceWorkersGivesTheRunningOnesThenEachChange) {
   Hello();
   desk_.running_workers = {{.version_id = 2,
                             .scope = GURL("https://a.test/"),
@@ -3533,9 +3565,8 @@ TEST_F(ElectronAppTest, APageCallReachesTheDeskAndItsAnswerTheApp) {
   sent_.clear();
   desk_.calls.clear();
 
-  app_->Take(
-      R"({"type":"page_call","window":3,"call":1,"method":"insert_css",)"
-      R"("css":"a{}","user":true})");
+  app_->Take(R"({"type":"page_call","window":3,"call":1,"method":"insert_css",)"
+             R"("css":"a{}","user":true})");
   app_->Take(R"({"type":"page_call","window":3,"call":2,)"
              R"("method":"reload_ignoring_cache"})");
   ASSERT_EQ(desk_.calls, (Lines{"page call 10", "page call 10"}));
@@ -3761,12 +3792,12 @@ TEST_F(ElectronWebSocketTest, OpensWithTheHeadersTheAppGivesIt) {
   Listen(R"("before_request","before_send_headers","headers_received")");
 
   Open();
-  ASSERT_THAT(
-      sent_, ElementsAre(AllOf(HasSubstr(R"("ask":1,"event":"before_request")"),
-                               HasSubstr(R"("frame":{"process":4,"routing":2})"),
-                               HasSubstr(R"("main_frame":true)"),
-                               HasSubstr(R"("resource_type":"webSocket")"),
-                               HasSubstr(R"("url":"wss://a.test/live")"))));
+  ASSERT_THAT(sent_, ElementsAre(AllOf(
+                         HasSubstr(R"("ask":1,"event":"before_request")"),
+                         HasSubstr(R"("frame":{"process":4,"routing":2})"),
+                         HasSubstr(R"("main_frame":true)"),
+                         HasSubstr(R"("resource_type":"webSocket")"),
+                         HasSubstr(R"("url":"wss://a.test/live")"))));
   EXPECT_THAT(connected_, IsEmpty());
   Answer(R"({"type":"web_request_answer","ask":1})");
   EXPECT_THAT(connected_, ElementsAre("User-Agent=Claude/1.0;"));
@@ -4310,7 +4341,8 @@ class FakeCertNetwork final
   void StopWaiting() { receiver_.reset(); }
 
   // cert_verifier::mojom::CertVerifierRequest:
-  void Complete(const net::CertVerifyResult& given, int32_t net_error) override {
+  void Complete(const net::CertVerifyResult& given,
+                int32_t net_error) override {
     result = given;
     error = net_error;
   }
@@ -4333,8 +4365,9 @@ scoped_refptr<net::X509Certificate> SelfSigned() {
       crypto::keypair::PrivateKey::GenerateEcP256();
   std::string der;
   CHECK(net::x509_util::CreateSelfSignedCert(
-      key.key(), net::x509_util::DIGEST_SHA256, "CN=a.test", /*serial_number=*/7,
-      base::Time::UnixEpoch(), base::Time::UnixEpoch() + base::Days(1),
+      key.key(), net::x509_util::DIGEST_SHA256, "CN=a.test",
+      /*serial_number=*/7, base::Time::UnixEpoch(),
+      base::Time::UnixEpoch() + base::Days(1),
       /*extension_specs=*/{}, &der));
   return net::X509Certificate::CreateFromBytes(base::as_byte_span(der));
 }
@@ -4348,8 +4381,8 @@ class ElectronCertVerifierTest : public ElectronAppTest {
     params->cert_verifier_service = engine_.Bind();
     params->cert_verifier_service_client_receiver =
         engine_changes_.BindNewPipeAndPassReceiver();
-    verifier_ = ElectronCertVerifier::Front(
-        *params, base::BindLambdaForTesting([this] {
+    verifier_ =
+        ElectronCertVerifier::Front(*params, base::BindLambdaForTesting([this] {
           return app_.has_value() ? app_->SessionIn(kOwn) : nullptr;
         }));
     network_.emplace(*params);
@@ -4400,14 +4433,14 @@ TEST_F(ElectronCertVerifierTest, TheAppRefusesACertificateTheEngineTrusts) {
   Check(true);
   Verify();
   EXPECT_EQ(network_->error, std::nullopt);
-  EXPECT_THAT(sent_, ElementsAre(AllOf(
-                         HasSubstr(R"("type":"certificate_check")"),
-                         HasSubstr(R"("hostname":"a.test")"),
-                         HasSubstr(R"("error":"net::OK")"),
-                         HasSubstr(R"("error_code":0)"),
-                         HasSubstr(R"("known_root":true)"),
-                         HasSubstr(R"("subjectName":"a.test")"),
-                         HasSubstr("BEGIN CERTIFICATE"))));
+  EXPECT_THAT(sent_,
+              ElementsAre(AllOf(HasSubstr(R"("type":"certificate_check")"),
+                                HasSubstr(R"("hostname":"a.test")"),
+                                HasSubstr(R"("error":"net::OK")"),
+                                HasSubstr(R"("error_code":0)"),
+                                HasSubstr(R"("known_root":true)"),
+                                HasSubstr(R"("subjectName":"a.test")"),
+                                HasSubstr("BEGIN CERTIFICATE"))));
 
   Answer(1, net::ERR_FAILED);
   EXPECT_EQ(network_->error, net::ERR_FAILED);
@@ -4512,9 +4545,9 @@ TEST_F(ElectronAppTest, ANewCertificateCheckStartsAfresh) {
   Hello();
   app_->Take(R"({"type":"certificate_check_handler",)"
              R"("session":"persist:cowork","handle":true})");
-  EXPECT_THAT(desk_.calls,
-              ElementsAre(
-                  "forget certificate results in electron-claude:cowork"));
+  EXPECT_THAT(
+      desk_.calls,
+      ElementsAre("forget certificate results in electron-claude:cowork"));
 }
 
 TEST_F(ElectronAppTest, ASessionsProxyIsTheAppsAndStaysWithItsPages) {

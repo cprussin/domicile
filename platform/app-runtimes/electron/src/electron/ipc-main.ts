@@ -8,6 +8,12 @@ import { Err, Ok } from "@cprussin/option-result";
 import { apart, throwApart } from "../apart.ts";
 import type { MessagePortMain } from "./message-port-main.ts";
 
+/** A frame an event names as its sender's. */
+type SenderFrame = {
+  readonly processId: number;
+  readonly routingId: number;
+};
+
 /** The page a message came from: its window's `webContents`. */
 export type IpcSender = {
   readonly id: number;
@@ -22,10 +28,7 @@ export type IpcSender = {
    * sent it. Apps check it before they answer (Slack drops a message without
    * one).
    */
-  readonly mainFrame?: {
-    readonly processId: number;
-    readonly routingId: number;
-  };
+  readonly mainFrame?: SenderFrame;
   /**
    * The page's `webContents` as an emitter: it says `ipc-message` and
    * `ipc-message-sync` ahead of every other listener, as in Electron.

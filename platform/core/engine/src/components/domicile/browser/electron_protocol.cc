@@ -232,8 +232,7 @@ base::expected<ElectronNode, std::string> NodeOf(electron_wire::Node node) {
   if (!std::ranges::all_of(preloads, [](const std::string& preload) {
         return base::FilePath(preload).IsAbsolute();
       })) {
-    return base::unexpected(
-        "\"node\"'s \"preloads\" must be absolute paths");
+    return base::unexpected("\"node\"'s \"preloads\" must be absolute paths");
   }
   ElectronNode made{.preloads = std::move(preloads),
                     .integration = node.integration,
@@ -714,8 +713,7 @@ Read Convert(electron_wire::RequestPopupMenu line) {
   if (line.popup < 1) {
     return Refuse("\"popup\" must be a whole number from 1", line.window);
   } else if (line.menu.empty()) {
-    return Refuse("\"menu\" must be a list of entries, not empty",
-                  line.window);
+    return Refuse("\"menu\" must be a list of entries, not empty", line.window);
   } else if (line.x.has_value() != line.y.has_value()) {
     return Refuse("\"x\" and \"y\" must both be given, or both be left out",
                   line.window);
@@ -736,8 +734,7 @@ Read Convert(electron_wire::RequestShowMessageBox line) {
   if (line.box < 1) {
     return Refuse("\"box\" must be a whole number from 1", line.window);
   } else if (line.buttons.empty() || line.buttons.size() > kMostButtons) {
-    return Refuse("\"buttons\" must be a list of 1 to 16 labels",
-                  line.window);
+    return Refuse("\"buttons\" must be a list of 1 to 16 labels", line.window);
   }
   const int count = static_cast<int>(line.buttons.size());
   if (line.default_id < -1 || line.default_id >= count) {
@@ -1535,6 +1532,17 @@ std::optional<electron_wire::Frame> WireFrame(
                               .routing = frame->routing};
 }
 
+std::optional<electron_wire::LeavingPage> WireLeavingPage(
+    const std::optional<ElectronLeavingPage>& page) {
+  if (!page.has_value()) {
+    return std::nullopt;
+  }
+  return electron_wire::LeavingPage{
+      .frame = {.process = page->frame.process, .routing = page->frame.routing},
+      .origin = page->origin,
+      .url = page->url};
+}
+
 // An event of `navigation` of `window`'s page, with its own keys to set.
 template <typename Wire>
 Wire NavigationEvent(ElectronWindow window,
@@ -1988,47 +1996,61 @@ std::string ElectronMessageBoxAnswered(ElectronWindow window,
       .window = window});
 }
 
-std::string ElectronIpcMessage(ElectronWindow window,
-                               std::string_view channel,
-                               const base::ListValue& args,
-                               const std::optional<ElectronFrame>& frame) {
-  return LineOf(electron_wire::EventIpcMessage{.args = ValuesOf(args),
-                                               .channel = std::string(channel),
-                                               .frame = WireFrame(frame),
-                                               .window = window});
+std::string ElectronIpcMessage(
+    ElectronWindow window,
+    std::string_view channel,
+    const base::ListValue& args,
+    const std::optional<ElectronFrame>& frame,
+    const std::optional<ElectronLeavingPage>& leaving) {
+  return LineOf(
+      electron_wire::EventIpcMessage{.args = ValuesOf(args),
+                                     .channel = std::string(channel),
+                                     .frame = WireFrame(frame),
+                                     .leaving = WireLeavingPage(leaving),
+                                     .window = window});
 }
 
-std::string ElectronIpcInvoke(ElectronWindow window,
-                              int invoke,
-                              std::string_view channel,
-                              const base::ListValue& args,
-                              const std::optional<ElectronFrame>& frame) {
-  return LineOf(electron_wire::EventIpcInvoke{.args = ValuesOf(args),
-                                              .channel = std::string(channel),
-                                              .frame = WireFrame(frame),
-                                              .invoke = invoke,
-                                              .window = window});
+std::string ElectronIpcInvoke(
+    ElectronWindow window,
+    int invoke,
+    std::string_view channel,
+    const base::ListValue& args,
+    const std::optional<ElectronFrame>& frame,
+    const std::optional<ElectronLeavingPage>& leaving) {
+  return LineOf(
+      electron_wire::EventIpcInvoke{.args = ValuesOf(args),
+                                    .channel = std::string(channel),
+                                    .frame = WireFrame(frame),
+                                    .invoke = invoke,
+                                    .leaving = WireLeavingPage(leaving),
+                                    .window = window});
 }
 
-std::string ElectronIpcSendSync(ElectronWindow window,
-                                int invoke,
-                                std::string_view channel,
-                                const base::ListValue& args,
-                                const std::optional<ElectronFrame>& frame) {
-  return LineOf(electron_wire::EventIpcSendSync{.args = ValuesOf(args),
-                                                .channel = std::string(channel),
-                                                .frame = WireFrame(frame),
-                                                .invoke = invoke,
-                                                .window = window});
+std::string ElectronIpcSendSync(
+    ElectronWindow window,
+    int invoke,
+    std::string_view channel,
+    const base::ListValue& args,
+    const std::optional<ElectronFrame>& frame,
+    const std::optional<ElectronLeavingPage>& leaving) {
+  return LineOf(
+      electron_wire::EventIpcSendSync{.args = ValuesOf(args),
+                                      .channel = std::string(channel),
+                                      .frame = WireFrame(frame),
+                                      .invoke = invoke,
+                                      .leaving = WireLeavingPage(leaving),
+                                      .window = window});
 }
 
 std::string ElectronIpcPost(ElectronWindow window,
                             std::string_view channel,
                             const base::Value& message,
                             const std::vector<std::string>& ports,
-                            const std::optional<ElectronFrame>& frame) {
+                            const std::optional<ElectronFrame>& frame,
+                            const std::optional<ElectronLeavingPage>& leaving) {
   return LineOf(electron_wire::EventIpcPost{.channel = std::string(channel),
                                             .frame = WireFrame(frame),
+                                            .leaving = WireLeavingPage(leaving),
                                             .message = message.Clone(),
                                             .ports = ports,
                                             .window = window});
@@ -2042,8 +2064,8 @@ std::string ElectronPortMessage(ElectronWindow window,
 }
 
 std::string ElectronPortClosed(ElectronWindow window, std::string_view port) {
-  return LineOf(
-      electron_wire::EventPortClosed{.port = std::string(port), .window = window});
+  return LineOf(electron_wire::EventPortClosed{.port = std::string(port),
+                                               .window = window});
 }
 
 std::string ElectronPageGone(ElectronWindow window) {

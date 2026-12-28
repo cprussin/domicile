@@ -274,6 +274,13 @@ export const frameSchema = z.object({
   routing: z.number().int().min(-2_147_483_648).max(2_147_483_647),
 });
 
+/** A page's document as it leaves, once another has replaced it: its unload can still send. */
+export const leavingPageSchema = z.object({
+  frame: frameSchema,
+  origin: z.string(),
+  url: z.string(),
+});
+
 /** A session.webRequest event, in the order a request meets them. */
 export const webRequestEventSchema = z.enum([
   "before_request",
@@ -571,6 +578,7 @@ export const electronEventSchema = z.union([
     args: z.array(z.unknown()),
     channel: z.string(),
     frame: frameSchema.optional(),
+    leaving: leavingPageSchema.optional(),
     type: z.literal("ipc_message"),
     window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
   }),
@@ -579,6 +587,7 @@ export const electronEventSchema = z.union([
     channel: z.string(),
     frame: frameSchema.optional(),
     invoke: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    leaving: leavingPageSchema.optional(),
     type: z.literal("ipc_invoke"),
     window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
   }),
@@ -587,12 +596,14 @@ export const electronEventSchema = z.union([
     channel: z.string(),
     frame: frameSchema.optional(),
     invoke: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    leaving: leavingPageSchema.optional(),
     type: z.literal("ipc_send_sync"),
     window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
   }),
   z.object({
     channel: z.string(),
     frame: frameSchema.optional(),
+    leaving: leavingPageSchema.optional(),
     message: z.unknown(),
     ports: z.array(z.string()),
     type: z.literal("ipc_post"),
