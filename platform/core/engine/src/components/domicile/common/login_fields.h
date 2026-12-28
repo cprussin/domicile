@@ -32,10 +32,10 @@ struct LoginFields {
 
 // The login form among `fields`, or nothing. The password is the focused
 // password field, else the topmost, and the username the nearest field above
-// it, in its form when it has one: a page's search box is above it too. With no
-// password field, a focused field is a username asked for on its own.
-// `domicile_atspi::login` finds a native window's by the same rules, less the
-// forms, which it has none of.
+// it, in its form when it has one: a page's search box is above it too. A
+// focused field above it counts in any form. With no password field, it is a
+// username asked for on its own. `domicile_atspi::login` finds a native
+// window's by the same rules, less the forms, which it has none of.
 std::optional<LoginFields> FindLoginFields(base::span<const ShownField> fields);
 
 }  // namespace domicile
