@@ -283,6 +283,35 @@ struct WebViewHistory {
   array<WebViewHistoryEntry> forward;
 };
 
+// An extension's address bar keyword (chrome.omnibox), as
+// WebViewGuest.ListExtensionKeywords lists it.
+struct WebViewExtensionKeyword {
+  // The extension's id.
+  string id;
+  // The extension's short name.
+  string name;
+  // As its manifest writes it.
+  string keyword;
+  // What it says it does with the text typed after the keyword, whose place
+  // `%s` marks, or empty when it says nothing.
+  string description;
+};
+
+// What an extension offers for the text typed after its keyword.
+struct WebViewExtensionSuggestion {
+  // The text it hears when the user takes this one.
+  string content;
+  // What the user sees, without its markup.
+  string description;
+};
+
+struct WebViewExtensionSuggestions {
+  // WebViewExtensionKeyword.description now: it may change with the text.
+  string description;
+  // In the extension's order.
+  array<WebViewExtensionSuggestion> suggestions;
+};
+
 // A camera or microphone, as WebViewGuest.ListMediaDevices lists it.
 struct WebViewMediaDevice {
   // The system's id for it, which SetMediaDevice takes.
@@ -987,6 +1016,30 @@ interface WebViewGuest {
   // gets it, as Chrome's camera and microphone settings do. Answers why not
   // when no connected device of that kind has the id.
   SetMediaDevice(WebViewMediaDeviceKind kind, string id) => (string? refusal);
+
+  // The address bar keywords of the extensions in this page's profile, the
+  // newest extension first, as Chrome gives it a keyword two want. None for a
+  // page no extension sees as a tab, and for a shell without
+  // wire.Permission.kExtensions, whose three calls below then do nothing. A
+  // private page lists only the extensions allowed there.
+  ListExtensionKeywords() => (array<WebViewExtensionKeyword> keywords);
+
+  // Tells extension `id` that `text` is typed after its keyword
+  // (omnibox.onInputStarted for the first, and onInputChanged), and answers
+  // with what it suggests. It may take its time or never answer: the next of
+  // these calls answers this one with no suggestions. As in Chrome, it answers
+  // each text once. No suggestions for an extension the list does not have.
+  SuggestFromExtension(string id, string text)
+      => (WebViewExtensionSuggestions suggestions);
+
+  // Hands extension `id` the text the user pressed Enter on, or a suggestion's
+  // `content` (omnibox.onInputEntered). It gets activeTab on this page, as for
+  // a click on its action. Dropped for an extension the list does not have.
+  EnterToExtension(string id, string text);
+
+  // The user left the keyword or the address bar without Enter
+  // (omnibox.onInputCancelled). Does nothing when no extension was typed to.
+  StopTypingToExtension();
 
   // How many elements in the page's main document match the CSS `selector`,
   // read in Chrome's internal isolated world, so the page's own script cannot

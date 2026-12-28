@@ -1,0 +1,11 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+// An extension's answer to HTMLWebViewElement.suggestFromExtension().
+dictionary DomicileExtensionSuggestions {
+  // DomicileExtensionKeyword.description now: it may change with the text.
+  required DOMString description;
+
+  // In the extension's order.
+  required sequence<DomicileExtensionSuggestion> suggestions;
+};

@@ -312,6 +312,32 @@ using ExtensionMenusCallback =
         content::WebContents& page,
         const content::ContextMenuParams& params)>;
 
+// Runs once with an extension's answer.
+using ExtensionSuggested =
+    base::OnceCallback<void(mojom::WebViewExtensionSuggestionsPtr)>;
+
+// One page's extensions with an address bar keyword, and the user's typing
+// after one. Provided by //chrome, which owns chrome.omnibox: see
+// //chrome/browser/domicile/domicile_extension_keywords.h.
+class GuestExtensionKeywords {
+ public:
+  virtual ~GuestExtensionKeywords() = default;
+
+  // As WebViewGuest's calls of the same names.
+  virtual std::vector<mojom::WebViewExtensionKeywordPtr> List() = 0;
+  virtual void Suggest(const std::string& id,
+                       const std::string& text,
+                       ExtensionSuggested suggested) = 0;
+  virtual void Enter(const std::string& id, const std::string& text) = 0;
+  virtual void Stop() = 0;
+};
+
+// The keywords of the extensions in `page`'s profile. Never null, and gone
+// before the page is.
+using ExtensionKeywordsCallback =
+    base::RepeatingCallback<std::unique_ptr<GuestExtensionKeywords>(
+        content::WebContents& page)>;
+
 // What runs the command a key press in `page` is bound to, of an extension in
 // the page's profile. Null for a key bound to none. Provided by //chrome, which
 // owns extensions' keys.
@@ -674,6 +700,10 @@ class WebViewGuest : public mojom::WebViewGuest,
   // the shell draws. See ExtensionMenusCallback.
   static void SetExtensionMenus(ExtensionMenusCallback menus);
 
+  // Set once by //chrome, before any guest exists. Runs for each page whose
+  // address bar asks for them. See ExtensionKeywordsCallback.
+  static void SetExtensionKeywords(ExtensionKeywordsCallback keywords);
+
   // Set once by //chrome, before any guest exists. Runs for each chord pressed
   // in a page. See ExtensionKeysCallback.
   static void SetExtensionKeys(ExtensionKeysCallback keys);
@@ -927,6 +957,10 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // Whether the shell showing this page may do what `permission` allows.
   bool ShellMay(wire::Permission permission) const;
+
+  // This page's extension keywords, or null for a shell that may not use
+  // extensions.
+  GuestExtensionKeywords* ExtensionKeywords();
 
   // Reading or clicking in the page shown now, as MayCallback asks of it.
   PermissionUse ReadingThePage() const;
@@ -1327,6 +1361,13 @@ class WebViewGuest : public mojom::WebViewGuest,
                             mojom::WebViewContextMenuAction action) override;
   void ReplaceMisspelling(int32_t menu, const std::string& word) override;
   void RunContextMenuExtensionItem(int32_t menu, int32_t item) override;
+  void ListExtensionKeywords(ListExtensionKeywordsCallback callback) override;
+  void SuggestFromExtension(const std::string& id,
+                            const std::string& text,
+                            SuggestFromExtensionCallback callback) override;
+  void EnterToExtension(const std::string& id,
+                        const std::string& text) override;
+  void StopTypingToExtension() override;
   void Inspect() override;
   void Print() override;
   void SavePage() override;
@@ -2237,6 +2278,9 @@ class WebViewGuest : public mojom::WebViewGuest,
   content::WeakDocumentPtr context_menu_document_;
   std::optional<content::ContextMenuParams> context_menu_params_;
   std::unique_ptr<GuestExtensionMenu> context_menu_extensions_;
+
+  // Null until the address bar first asks. See ExtensionKeywords().
+  std::unique_ptr<GuestExtensionKeywords> extension_keywords_;
 
   // Whether an agent's input, not a person's, last pressed or keyed in this
   // page. See NoteAgentInput.

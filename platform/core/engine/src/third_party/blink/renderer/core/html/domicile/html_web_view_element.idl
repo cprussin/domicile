@@ -293,6 +293,30 @@
   [CallWith=ScriptState, RaisesException]
   Promise<undefined> setMediaDevice(DOMString kind, DOMString id);
 
+  // The address bar keywords of the extensions in the page's profile
+  // (chrome.omnibox), the newest extension first: it gets a keyword two want.
+  // Empty for a page no extension sees as a tab, and for a shell without the
+  // `extensions` permission. Rejects with InvalidStateError before the element
+  // has a page, and when the page went first.
+  [CallWith=ScriptState, RaisesException]
+  Promise<sequence<DomicileExtensionKeyword>> extensionKeywords();
+
+  // Tells extension `id` that `text` is typed after its keyword, and resolves
+  // with what it suggests. The extension may take its time: the next call
+  // resolves this one with no suggestions. Rejects as extensionKeywords().
+  [CallWith=ScriptState, RaisesException]
+  Promise<DomicileExtensionSuggestions> suggestFromExtension(DOMString id,
+                                                             DOMString text);
+
+  // Hands extension `id` the text the user pressed Enter on, or a suggestion's
+  // `content`. The extension may then act on the page, as for a click on its
+  // button. Throws InvalidStateError before the element has a page.
+  [RaisesException] undefined enterToExtension(DOMString id, DOMString text);
+
+  // Tells the extension typed to that the user left without Enter. Does
+  // nothing when there is none.
+  undefined stopTypingToExtension();
+
   // How many elements in the page's main document match the CSS `selector`.
   // The page's own script cannot change the answer, and a hidden page
   // answers. Throws SyntaxError for a selector that does not parse. Rejects

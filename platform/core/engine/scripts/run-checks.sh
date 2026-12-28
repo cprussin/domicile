@@ -189,6 +189,7 @@ TOGETHER=(
   guard-webview-activate
   guard-webview-popup-window
   guard-extension-events
+  guard-extension-keyword
   guard-extension-move-tab
   guard-extension-search
   guard-webview-private
@@ -337,6 +338,7 @@ ONCE=(
   guard-electron-window-open
   guard-extension-events
   guard-extension-listed
+  guard-extension-keyword
   guard-extension-move-tab
   guard-extension-search
   guard-first-question

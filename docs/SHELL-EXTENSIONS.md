@@ -213,6 +213,29 @@ domicile.extensions.on("commandPressed", ({ id, name, profile }) => {
 - `_execute_action` runs the action as Chrome's key does: nothing when it is
   disabled, and `extensions.on("popup")` when it has a popup.
 
+## Address bar keywords
+
+An extension can take what the user types after a keyword of its own
+(`chrome.omnibox`), such as `gh`. Your address bar hands it over through the
+page's `<webview>`:
+
+- `await view.extensionKeywords()` lists each extension's `id`, `name`,
+  `keyword` and `description`, which says what it does with the text, whose
+  place `%s` marks. Of two with one keyword, the first counts. Ask each time the
+  user starts to type.
+- For a line that starts with a keyword and a space, call
+  `await view.suggestFromExtension(id, text)` with what follows, on each change.
+  It gives a new `description` and the `suggestions`, each with a `description`
+  to show. An extension may never answer: the next call resolves the last one
+  with none.
+- On Enter, call `view.enterToExtension(id, text)`, or give it a taken
+  suggestion's `content`. The extension may then act on the page.
+- When the user leaves without Enter, call `view.stopTypingToExtension()`.
+
+These need the `extensions` permission: without it the list is empty. A private
+page lists only the extensions allowed there. Suggestions may hold the user's
+own data, so mark them `data-domicile-private`.
+
 ## Menus
 
 - **The action's menu:** `await extensions.menu(id)` gives the items the

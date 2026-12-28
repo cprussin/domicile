@@ -947,6 +947,101 @@ describe("AddressBar", () => {
     });
   });
 
+  describe("a line for an extension", () => {
+    const setup = () => {
+      const heard: string[][] = [];
+      const typing = {
+        enter: (id: string, text: string) => {
+          heard.push(["enter", id, text]);
+        },
+        list: () =>
+          Promise.resolve([
+            { description: "", id: "gh-id", keyword: "gh", name: "GitHub" },
+          ]),
+        stop: () => {
+          heard.push(["stop"]);
+        },
+        suggest: (id: string, text: string) => {
+          heard.push(["suggest", id, text]);
+          return Promise.resolve({
+            description: "Search GitHub for %s",
+            suggestions:
+              text === "is"
+                ? [{ content: "issues/12", description: "Issue 12" }]
+                : [],
+          });
+        },
+      };
+      const sent: string[] = [];
+      let left = 0;
+      render(
+        <AddressBar
+          {...BAR}
+          extensionTyping={typing}
+          onLeave={() => {
+            left += 1;
+          }}
+          onNavigate={(url) => {
+            sent.push(url);
+          }}
+        />,
+      );
+      return { heard, left: () => left, sent };
+    };
+
+    const typeLine = async (line: string) => {
+      await userEvent.clear(address());
+      await userEvent.type(address(), line);
+    };
+
+    it("goes to the extension letter by letter, and on Enter, not to a search", async () => {
+      const { heard, left, sent } = setup();
+
+      await typeLine("gh is");
+      expect(await screen.findByText("Search GitHub for is")).toBeVisible();
+      await userEvent.keyboard("{Enter}");
+
+      expect(heard).toStrictEqual([
+        ["suggest", "gh-id", ""],
+        ["suggest", "gh-id", "i"],
+        ["suggest", "gh-id", "is"],
+        ["enter", "gh-id", "is"],
+        ["stop"],
+      ]);
+      expect(sent).toStrictEqual([]);
+      expect(left()).toBe(1);
+      expect(address()).toHaveValue(BAR.address);
+    });
+
+    it("offers what the extension suggests, hidden from an agent's screenshot", async () => {
+      const { heard } = setup();
+
+      await typeLine("gh is");
+      const issue = await screen.findByText("Issue 12");
+      expect(issue).toHaveAttribute("data-domicile-private");
+      await userEvent.click(issue);
+
+      expect(heard.slice(3)).toStrictEqual([
+        ["enter", "gh-id", "issues/12"],
+        ["stop"],
+      ]);
+      expect(address()).toHaveValue(BAR.address);
+    });
+
+    it("tells the extension when the user leaves its keyword", async () => {
+      const { heard, sent } = setup();
+
+      await typeLine("gh i");
+      await screen.findByText("Search GitHub for i");
+      await userEvent.keyboard("{Escape}");
+
+      expect(heard.at(-1)).toStrictEqual(["stop"]);
+      await typeLine("ghost{Enter}");
+      expect(sent).toStrictEqual(["https://google.com/search?q=ghost"]);
+      expect(heard.at(-1)).toStrictEqual(["stop"]);
+    });
+  });
+
   describe("Escape", () => {
     // base-ui's own Escape empties the field.
     it("puts the address back and hands the page the keyboard", async () => {

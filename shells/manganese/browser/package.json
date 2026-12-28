@@ -33,6 +33,7 @@
     "./AppPopupMenu": "./src/AppPopupMenu.tsx",
     "./app-origin": "./src/app-origin.ts",
     "./browser-command": "./src/browser-command.ts",
+    "./extension-keywords": "./src/extension-keywords.ts",
     "./FindBar": "./src/FindBar.tsx",
     "./FullscreenNotice": "./src/FullscreenNotice.tsx",
     "./LinkTarget": "./src/LinkTarget.tsx",

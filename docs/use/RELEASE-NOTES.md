@@ -105,6 +105,7 @@ Press Meta+I and say what you want done, or hold it and talk. The assistant does
 - The night light keeps HDR highlights and wide colors on a monitor in HDR.
 - The pointer on a monitor in HDR is as bright as the white of a page, not as bright as the monitor goes.
 - The address bar and the launcher offer pages you have visited as you type, by title or address. A private window offers none. [The address bar](BROWSER.md#the-address-bar)
+- Extensions' keywords work in the address bar: type the word, a space and your text, and the extension suggests and takes it. [The address bar](BROWSER.md#the-address-bar)
 - A space typed in the address bar as the page loads is no longer lost.
 - Save a whole page: **Save page as…** in its right-click menu, or Ctrl+S when the page has no use for the key. [Keys](KEYS.md)
 - A mail link says when no app on your computer opens mail, instead of doing nothing.

@@ -418,6 +418,12 @@ ExtensionMenusCallback& ExtensionMenusSlot() {
   return *menus;
 }
 
+// Storage for SetExtensionKeywords's callback.
+ExtensionKeywordsCallback& ExtensionKeywordsSlot() {
+  static base::NoDestructor<ExtensionKeywordsCallback> keywords;
+  return *keywords;
+}
+
 // Storage for SetExtensionKeys's callback.
 ExtensionKeysCallback& ExtensionKeysSlot() {
   static base::NoDestructor<ExtensionKeysCallback> keys;
@@ -1521,6 +1527,12 @@ void WebViewGuest::SetAddToDictionary(AddToDictionaryCallback add) {
 void WebViewGuest::SetExtensionMenus(ExtensionMenusCallback menus) {
   CHECK(ExtensionMenusSlot().is_null());
   ExtensionMenusSlot() = std::move(menus);
+}
+
+// static
+void WebViewGuest::SetExtensionKeywords(ExtensionKeywordsCallback keywords) {
+  CHECK(ExtensionKeywordsSlot().is_null());
+  ExtensionKeywordsSlot() = std::move(keywords);
 }
 
 // static
@@ -3373,6 +3385,51 @@ void WebViewGuest::RunContextMenuExtensionItem(int32_t menu, int32_t item) {
     return;
   }
   context_menu_extensions_->Run(item, *guest_contents_, *frame);
+}
+
+GuestExtensionKeywords* WebViewGuest::ExtensionKeywords() {
+  CHECK(guest_contents_);
+  if (!ShellMay(wire::Permission::kExtensions)) {
+    return nullptr;
+  }
+  if (!extension_keywords_) {
+    // //chrome sets it in StartDesk, with the window host.
+    CHECK(!ExtensionKeywordsSlot().is_null());
+    extension_keywords_ = ExtensionKeywordsSlot().Run(*guest_contents_);
+  }
+  return extension_keywords_.get();
+}
+
+void WebViewGuest::ListExtensionKeywords(
+    ListExtensionKeywordsCallback callback) {
+  GuestExtensionKeywords* keywords = ExtensionKeywords();
+  std::move(callback).Run(
+      keywords == nullptr ? std::vector<mojom::WebViewExtensionKeywordPtr>()
+                          : keywords->List());
+}
+
+void WebViewGuest::SuggestFromExtension(const std::string& id,
+                                        const std::string& text,
+                                        SuggestFromExtensionCallback callback) {
+  GuestExtensionKeywords* keywords = ExtensionKeywords();
+  if (keywords == nullptr) {
+    std::move(callback).Run(mojom::WebViewExtensionSuggestions::New());
+  } else {
+    keywords->Suggest(id, text, std::move(callback));
+  }
+}
+
+void WebViewGuest::EnterToExtension(const std::string& id,
+                                    const std::string& text) {
+  if (GuestExtensionKeywords* keywords = ExtensionKeywords()) {
+    keywords->Enter(id, text);
+  }
+}
+
+void WebViewGuest::StopTypingToExtension() {
+  if (GuestExtensionKeywords* keywords = ExtensionKeywords()) {
+    keywords->Stop();
+  }
 }
 
 bool WebViewGuest::IsNewestContextMenu(int32_t menu) {
@@ -6171,6 +6228,7 @@ void WebViewGuest::WebContentsDestroyed() {
   download_manager_observation_.Reset();
   favicon_reports_.Stop();
   description_reads_.Stop();
+  extension_keywords_.reset();
   guest_contents_ = nullptr;
   if (private_context_) {
     // The host ends the profile on a later task, not under this page.

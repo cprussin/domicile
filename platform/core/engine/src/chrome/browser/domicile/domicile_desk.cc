@@ -19,6 +19,7 @@
 #include "chrome/browser/domicile/domicile_device_chooser.h"
 #include "chrome/browser/domicile/domicile_devtools.h"
 #include "chrome/browser/domicile/domicile_electron_socket.h"
+#include "chrome/browser/domicile/domicile_extension_keywords.h"
 #include "chrome/browser/domicile/domicile_extension_menus.h"
 #include "chrome/browser/domicile/domicile_external_apps.h"
 #include "chrome/browser/domicile/domicile_permissions.h"
@@ -160,6 +161,8 @@ void StartDesk(Profile* profile) {
     StartWindowDrags();
     // The extension items of the shell's context menus.
     UseChromeForGuestExtensionMenus();
+    // Extensions' keywords in the shell's address bars.
+    UseChromeForGuestExtensionKeywords();
     // Camera and microphone requests, asked through the shell's prompt.
     UseChromeForGuestMedia();
     // WebHID, WebUSB and Web Serial choosers, drawn by the shell.

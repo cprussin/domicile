@@ -1,0 +1,19 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+// An extension's address bar keyword, as HTMLWebViewElement.extensionKeywords()
+// lists it.
+dictionary DomicileExtensionKeyword {
+  // The extension's id, which `suggestFromExtension()` takes.
+  required DOMString id;
+
+  // The extension's short name.
+  required DOMString name;
+
+  // As its manifest writes it: "gh".
+  required DOMString keyword;
+
+  // What it does with the text typed after the keyword, whose place "%s"
+  // marks, or empty when it does not say.
+  required DOMString description;
+};

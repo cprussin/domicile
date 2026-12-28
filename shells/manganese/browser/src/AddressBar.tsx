@@ -26,13 +26,16 @@ import { ClockCounterClockwiseIcon } from "@phosphor-icons/react/dist/ssr/ClockC
 import { DetectiveIcon } from "@phosphor-icons/react/dist/ssr/Detective";
 import { GlobeSimpleIcon } from "@phosphor-icons/react/dist/ssr/GlobeSimple";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
+import { PuzzlePieceIcon } from "@phosphor-icons/react/dist/ssr/PuzzlePiece";
 import type { CSSProperties, FormEvent, Ref, RefCallback } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { css } from "../styled-system/css";
 import { hstack } from "../styled-system/patterns";
 import { BlockedPopups } from "./BlockedPopups";
 import { ConnectionIndicator } from "./ConnectionIndicator";
 import { DownloadsBlocked } from "./DownloadsBlocked";
+import type { ExtensionTyping } from "./extension-keywords";
+import { extensionDoes } from "./extension-keywords";
 import { HistoryButton } from "./HistoryButton";
 import type { MediaDeviceChoice } from "./media-devices";
 import { ProfileMenu } from "./ProfileMenu";
@@ -42,6 +45,7 @@ import { SitePermissions } from "./SitePermissions";
 import type { ShieldScope } from "./SiteShield";
 import { SiteShield } from "./SiteShield";
 import { useAddressDrop } from "./useAddressDrop";
+import { useExtensionLine } from "./useExtensionLine";
 import { useSelectOnFirstClick } from "./useSelectOnFirstClick";
 import type { SitePrivacy } from "./useSitePrivacy";
 import {
@@ -67,6 +71,12 @@ type Props = {
   canGoForward: boolean;
   /** Whether the page may not download. See `useRefusedDownloads`. */
   downloadsBlocked: boolean;
+  /**
+   * The page's extensions with a keyword, which take what is typed after it,
+   * or nothing from an engine without them. Must keep its identity until the
+   * page changes.
+   */
+  extensionTyping?: ExtensionTyping | undefined;
   /**
    * The page's history, for Back's and Forward's menus, or nothing from an
    * engine without history entries.
@@ -172,6 +182,7 @@ export const AddressBar = ({
   canGoBack,
   canGoForward,
   downloadsBlocked,
+  extensionTyping,
   history,
   holdZoom,
   cramped,
@@ -212,16 +223,27 @@ export const AddressBar = ({
 }: Props) => {
   // Typing is discarded when the address changes. Reset during render, not in
   // an effect, to avoid a frame showing stale text over the new page.
-  const [edit, setEdit] = useState({ address, typed: address });
+  const [edit, setEdit] = useState<Edit>({ address, typed: address });
   if (edit.address !== address) {
     setEdit({ address, typed: address });
   }
   const typed = edit.address === address ? edit.typed : address;
   const found = useVisitedPages(suggestPages, typed);
+  const toExtension = useExtensionLine(
+    extensionTyping,
+    typed === address ? undefined : typed,
+  );
 
   const type = (next: string) => {
-    setEdit({ address, typed: next });
+    setEdit((last) => (last.handedOver ? last : { address, typed: next }));
   };
+  // The user may type again.
+  const { handedOver } = edit;
+  useEffect(() => {
+    if (handedOver) {
+      setEdit({ address, typed: address });
+    }
+  }, [address, handedOver]);
   const drop = useAddressDrop(type);
   const selectOnFirstClick = useSelectOnFirstClick();
 
@@ -229,8 +251,26 @@ export const AddressBar = ({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const action = typedAddress(typed);
-    if (action !== undefined) {
-      onNavigate(action.url);
+    if (toExtension !== undefined) {
+      take(Taken.ToExtension(toExtension.extension.id, toExtension.text));
+    } else if (action !== undefined) {
+      take(Taken.Page(action.url));
+    }
+  };
+
+  const take = (taken: Taken) => {
+    switch (taken.kind) {
+      case TakenKind.Page: {
+        onNavigate(taken.url);
+        break;
+      }
+      case TakenKind.ToExtension: {
+        extensionTyping?.enter(taken.id, taken.text);
+        // The line is done with, whether or not the extension opens a page.
+        setEdit({ address, handedOver: true, typed: address });
+        onLeave();
+        break;
+      }
     }
   };
 
@@ -307,7 +347,7 @@ export const AddressBar = ({
             onLeave();
           }
         }}
-        onSuggestionTaken={onNavigate}
+        onSuggestionTaken={take}
         onValueChange={type}
         prefixButtons={
           <>
@@ -372,7 +412,11 @@ export const AddressBar = ({
           </>
         }
         // A private window offers nothing visited, its own pages included.
-        suggestions={suggestionsFor(typed, isPrivate ? [] : visited, found)}
+        suggestions={
+          toExtension === undefined
+            ? suggestionsFor(typed, isPrivate ? [] : visited, found)
+            : extensionSuggestions(toExtension, typed)
+        }
         value={typed}
       />
       {/* What Enter in the field presses when no suggestion takes it. A form
@@ -444,12 +488,73 @@ const filledTo = (
   "--load-progress": String(progress),
 });
 
+/** What the user has done to the field over the page at `address`. */
+type Edit = {
+  address: string;
+  /**
+   * Whether an extension just took the line. The field, which is filled with a
+   * suggestion only after it is taken, must not bring the line back.
+   */
+  handedOver?: true;
+  typed: string;
+};
+
+enum TakenKind {
+  Page,
+  ToExtension,
+}
+
+/** What Enter or a suggestion does. */
+const Taken = {
+  /** Loads `url`. */
+  Page: (url: string) => ({ kind: TakenKind.Page as const, url }),
+  /** Hands `text` to extension `id`. */
+  ToExtension: (id: string, text: string) => ({
+    id,
+    kind: TakenKind.ToExtension as const,
+    text,
+  }),
+};
+
+type Taken = ReturnType<(typeof Taken)[keyof typeof Taken]>;
+
+/** The most of an extension's own suggestions the list shows. */
+const MOST_FROM_EXTENSION = 5;
+
+/** The list for a line an extension takes: the line itself, then its own. */
+const extensionSuggestions = (
+  {
+    description,
+    extension,
+    suggestions,
+    text,
+  }: NonNullable<ReturnType<typeof useExtensionLine>>,
+  typed: string,
+): readonly Suggestion<Taken>[] => [
+  {
+    description: extension.name,
+    icon: <PuzzlePieceIcon size={14} />,
+    label: extensionDoes(description, text),
+    text: typed,
+    value: Taken.ToExtension(extension.id, text),
+  },
+  ...suggestions
+    .slice(0, MOST_FROM_EXTENSION)
+    .map(({ content, description: label }) => ({
+      icon: <PuzzlePieceIcon size={14} />,
+      // It may come from the user's own pages or accounts.
+      label: <span data-domicile-private="">{label}</span>,
+      text: `${extension.keyword} ${content}`,
+      value: Taken.ToExtension(extension.id, content),
+    })),
+];
+
 /** The suggestion list for the typed text. */
 const suggestionsFor = (
   typed: string,
   visited: readonly string[],
   found: readonly VisitedPage[],
-): readonly Suggestion<string>[] =>
+): readonly Suggestion<Taken>[] =>
   addressSuggestions(typed, visited, found).map((suggestion) =>
     lineFor(suggestion, typed),
   );
@@ -464,7 +569,7 @@ const suggestionsFor = (
 const lineFor = (
   suggestion: AddressSuggestion,
   typed: string,
-): Suggestion<string> => {
+): Suggestion<Taken> => {
   switch (suggestion.kind) {
     case AddressSuggestionKind.Search: {
       return {
@@ -472,7 +577,7 @@ const lineFor = (
         icon: <MagnifyingGlassIcon size={14} />,
         label: suggestion.query,
         text: typed,
-        value: suggestion.url,
+        value: Taken.Page(suggestion.url),
       };
     }
     case AddressSuggestionKind.Site: {
@@ -481,7 +586,7 @@ const lineFor = (
         icon: <GlobeSimpleIcon size={14} />,
         label: suggestion.url,
         text: typed,
-        value: suggestion.url,
+        value: Taken.Page(suggestion.url),
       };
     }
     case AddressSuggestionKind.Visited: {
@@ -496,7 +601,7 @@ const lineFor = (
           </span>
         ),
         text: suggestion.url,
-        value: suggestion.url,
+        value: Taken.Page(suggestion.url),
       };
     }
   }

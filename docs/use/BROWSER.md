@@ -48,15 +48,20 @@ Each browser window has one, with:
   Click it for why.
 - **Site permissions**: what this site may use, such as camera, microphone,
   notifications and location. Change them there.
+- **Zoom**: out, in, and the level, which resets to 100% when clicked.
+- **Downloads**, while there are any: how far each has come. **Retry** starts a
+  failed one again. A finished download leaves the list once its file is moved,
+  renamed or deleted.
 
 As you type, it offers pages you have visited whose title or address starts a
 word with what you typed, the ones you go to most first. Press Down or click to
 open one. Enter opens or searches for what you typed. Each profile offers only
 its own pages, and an agent's screenshots leave them out.
-- **Zoom**: out, in, and the level, which resets to 100% when clicked.
-- **Downloads**, while there are any: how far each has come. **Retry** starts a
-  failed one again. A finished download leaves the list once its file is moved,
-  renamed or deleted.
+
+Some extensions take what you type after a word of theirs, such as `gh`. Type
+the word, a space and your text: the extension's own suggestions show under it,
+and Enter hands it the text instead of searching. In a private window, only an
+extension you allowed there does.
 
 Right-click a page for its menu: open a link in a new window, copy or save an
 image, search for the selection, or print the page.

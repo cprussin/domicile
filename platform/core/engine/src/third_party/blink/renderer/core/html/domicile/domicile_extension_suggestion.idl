@@ -1,0 +1,11 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+// What an extension offers for the text typed after its keyword.
+dictionary DomicileExtensionSuggestion {
+  // What `enterToExtension()` hands it when the user takes this one.
+  required DOMString content;
+
+  // What to show the user.
+  required DOMString description;
+};

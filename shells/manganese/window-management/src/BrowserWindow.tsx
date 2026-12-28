@@ -20,6 +20,7 @@ import {
   browserCommandFor,
   isFunctionKey,
 } from "@domicile-desktop/manganese-browser/browser-command";
+import { extensionTypingFor } from "@domicile-desktop/manganese-browser/extension-keywords";
 import { FindBar } from "@domicile-desktop/manganese-browser/FindBar";
 import { FullscreenNotice } from "@domicile-desktop/manganese-browser/FullscreenNotice";
 import { LinkTarget } from "@domicile-desktop/manganese-browser/LinkTarget";
@@ -1624,6 +1625,10 @@ const PageAddressBar = memo(
       () => (view === null ? undefined : mediaDeviceChoiceFor(view)),
       [view],
     );
+    const extensionTyping = useMemo(
+      () => (view === null ? undefined : extensionTypingFor(view)),
+      [view],
+    );
     const withView = driverOf(view);
     const drive = (command: (view: HTMLWebViewElement) => void) => () => {
       withView(command);
@@ -1644,6 +1649,7 @@ const PageAddressBar = memo(
       <AddressBar
         {...page}
         address={address}
+        extensionTyping={extensionTyping}
         // Cheap, so read each render rather than memoized with the view.
         history={view === null ? undefined : pageHistoryFor(view)}
         mediaDevices={mediaDevices}

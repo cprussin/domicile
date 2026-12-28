@@ -38,6 +38,8 @@ class DomicilePointedElement;
 class DomicileIdentityEvent;
 class DomicilePromptEvent;
 class DomicileSignInEvent;
+class DomicileExtensionKeyword;
+class DomicileExtensionSuggestions;
 class DomicileFileChooserEvent;
 class DomicileHistory;
 class DomicileLogin;
@@ -272,6 +274,18 @@ class CORE_EXPORT HTMLWebViewElement final
                                              const String& kind,
                                              const String& id,
                                              ExceptionState&);
+  ScriptPromise<IDLSequence<DomicileExtensionKeyword>> extensionKeywords(
+      ScriptState*,
+      ExceptionState&);
+  ScriptPromise<DomicileExtensionSuggestions> suggestFromExtension(
+      ScriptState*,
+      const String& id,
+      const String& text,
+      ExceptionState&);
+  void enterToExtension(const String& id,
+                        const String& text,
+                        ExceptionState&);
+  void stopTypingToExtension();
   ScriptPromise<IDLLong> countMatches(ScriptState*,
                                       const String& selector,
                                       ExceptionState&);

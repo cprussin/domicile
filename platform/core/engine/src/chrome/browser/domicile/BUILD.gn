@@ -99,6 +99,8 @@ source_set("domicile") {
     "domicile_extension_installer.h",
     "domicile_extension_keys.cc",
     "domicile_extension_keys.h",
+    "domicile_extension_keywords.cc",
+    "domicile_extension_keywords.h",
     "domicile_extension_menus.cc",
     "domicile_extension_menus.h",
     "domicile_extension_settings.cc",
@@ -407,6 +409,10 @@ source_set("domicile") {
     # Guests as tabs of the desk's one window for chrome.tabs and
     # chrome.windows.
     "//chrome/common/extensions/api",
+    "//chrome/common/extensions",
+    # Extensions' address bar keywords.
+    "//chrome/browser/extensions/api/omnibox",
+    "//chrome/browser/omnibox",
     "//components/domicile:desk_tabs",
     "//components/domicile:web_view_guest",
     # A site's "Sign in with" dialogs, asked of the guest's element.

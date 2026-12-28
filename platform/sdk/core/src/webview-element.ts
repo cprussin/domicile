@@ -1300,6 +1300,34 @@ declare global {
      */
     setMediaDevice(kind: WebViewMediaDeviceKind, id: string): Promise<void>;
     /**
+     * The address bar keywords of the extensions in the page's profile
+     * (`chrome.omnibox`), the newest extension first: it gets a keyword two
+     * want. Empty without the `extensions` permission. Rejects with an
+     * `InvalidStateError` before the view has a page.
+     *
+     * External data; parse it at the boundary.
+     */
+    extensionKeywords(): Promise<readonly DomicileExtensionKeyword[]>;
+    /**
+     * Tell extension `id` that `text` is typed after its keyword, and get what
+     * it suggests. The extension answers in its own time, or never: the next
+     * call resolves this one with no suggestions. Rejects as
+     * {@link HTMLWebViewElement.extensionKeywords}. External data.
+     */
+    suggestFromExtension(
+      id: string,
+      text: string,
+    ): Promise<DomicileExtensionSuggestions>;
+    /**
+     * Hand extension `id` the text the user pressed Enter on, or a
+     * suggestion's `content`. The extension may then act on the page, as for a
+     * click on its button. Throws an `InvalidStateError` before the view has a
+     * page.
+     */
+    enterToExtension(id: string, text: string): void;
+    /** Tell the extension typed to that the user left without Enter. */
+    stopTypingToExtension(): void;
+    /**
      * How many elements in the page's main document match the CSS
      * `selector`. The page's own script cannot change the answer, and a
      * hidden page answers. Throws a `SyntaxError` for a selector that does
@@ -1601,6 +1629,31 @@ declare global {
     deny(): void;
     dismiss(): void;
   }
+
+  /** An extension's address bar keyword. */
+  type DomicileExtensionKeyword = {
+    /** The extension's id, which `suggestFromExtension()` takes. */
+    readonly id: string;
+    /** The extension's name. */
+    readonly name: string;
+    readonly keyword: string;
+    /**
+     * What it does with the text typed after the keyword, whose place `%s`
+     * marks, or `""` when it does not say.
+     */
+    readonly description: string;
+  };
+
+  /** What an extension offers for the text typed after its keyword. */
+  type DomicileExtensionSuggestions = {
+    /** {@link DomicileExtensionKeyword.description} for this text. */
+    readonly description: string;
+    readonly suggestions: readonly {
+      /** What `enterToExtension()` hands it when this one is taken. */
+      readonly content: string;
+      readonly description: string;
+    }[];
+  };
 
   /** A camera or microphone, as `mediaDevices()` lists it. */
   type DomicileMediaDevice = {

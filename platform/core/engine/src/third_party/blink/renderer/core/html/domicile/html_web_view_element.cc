@@ -21,6 +21,9 @@
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_history.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_blocked_popup.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_history_entry.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_domicile_extension_keyword.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_domicile_extension_suggestion.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_domicile_extension_suggestions.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_login.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_login_form.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_login_request.h"
@@ -863,6 +866,37 @@ void SettleMediaDevice(ScriptPromiseResolver<IDLUndefined>* resolver,
   }
 }
 
+void ResolveExtensionKeywords(
+    ScriptPromiseResolver<IDLSequence<DomicileExtensionKeyword>>* resolver,
+    Vector<domicile::mojom::blink::WebViewExtensionKeywordPtr> keywords) {
+  HeapVector<Member<DomicileExtensionKeyword>> listed;
+  for (const auto& keyword : keywords) {
+    auto* each = DomicileExtensionKeyword::Create();
+    each->setId(keyword->id);
+    each->setName(keyword->name);
+    each->setKeyword(keyword->keyword);
+    each->setDescription(keyword->description);
+    listed.push_back(each);
+  }
+  resolver->Resolve(listed);
+}
+
+void ResolveExtensionSuggestions(
+    ScriptPromiseResolver<DomicileExtensionSuggestions>* resolver,
+    domicile::mojom::blink::WebViewExtensionSuggestionsPtr answer) {
+  HeapVector<Member<DomicileExtensionSuggestion>> listed;
+  for (const auto& suggestion : answer->suggestions) {
+    auto* each = DomicileExtensionSuggestion::Create();
+    each->setContent(suggestion->content);
+    each->setDescription(suggestion->description);
+    listed.push_back(each);
+  }
+  auto* suggestions = DomicileExtensionSuggestions::Create();
+  suggestions->setDescription(answer->description);
+  suggestions->setSuggestions(std::move(listed));
+  resolver->Resolve(suggestions);
+}
+
 void SettleCount(ScriptPromiseResolver<IDLLong>* resolver,
                  std::optional<int32_t> count) {
   if (count.has_value()) {
@@ -932,6 +966,63 @@ ScriptPromise<IDLUndefined> HTMLWebViewElement::setMediaDevice(
           BindOnce(&SettleMediaDevice, WrapPersistent(resolver)),
           BindOnce(&RejectUnanswered, WrapPersistent(resolver))));
   return promise;
+}
+
+ScriptPromise<IDLSequence<DomicileExtensionKeyword>>
+HTMLWebViewElement::extensionKeywords(ScriptState* script_state,
+                                      ExceptionState& exception_state) {
+  if (!guest_.is_bound()) {
+    exception_state.ThrowDOMException(DOMExceptionCode::kInvalidStateError,
+                                      "This <webview> has no page yet.");
+    return EmptyPromise();
+  }
+  auto* resolver = MakeGarbageCollected<
+      ScriptPromiseResolver<IDLSequence<DomicileExtensionKeyword>>>(
+      script_state, exception_state.GetContext());
+  auto promise = resolver->Promise();
+  guest_->ListExtensionKeywords(mojo::WrapCallbackWithDropHandler(
+      BindOnce(&ResolveExtensionKeywords, WrapPersistent(resolver)),
+      BindOnce(&RejectUnanswered, WrapPersistent(resolver))));
+  return promise;
+}
+
+ScriptPromise<DomicileExtensionSuggestions>
+HTMLWebViewElement::suggestFromExtension(ScriptState* script_state,
+                                         const String& id,
+                                         const String& text,
+                                         ExceptionState& exception_state) {
+  if (!guest_.is_bound()) {
+    exception_state.ThrowDOMException(DOMExceptionCode::kInvalidStateError,
+                                      "This <webview> has no page yet.");
+    return EmptyPromise();
+  }
+  auto* resolver =
+      MakeGarbageCollected<ScriptPromiseResolver<DomicileExtensionSuggestions>>(
+          script_state, exception_state.GetContext());
+  auto promise = resolver->Promise();
+  guest_->SuggestFromExtension(
+      id, text,
+      mojo::WrapCallbackWithDropHandler(
+          BindOnce(&ResolveExtensionSuggestions, WrapPersistent(resolver)),
+          BindOnce(&RejectUnanswered, WrapPersistent(resolver))));
+  return promise;
+}
+
+void HTMLWebViewElement::enterToExtension(const String& id,
+                                          const String& text,
+                                          ExceptionState& exception_state) {
+  if (!guest_.is_bound()) {
+    exception_state.ThrowDOMException(DOMExceptionCode::kInvalidStateError,
+                                      "This <webview> has no page yet.");
+    return;
+  }
+  guest_->EnterToExtension(id, text);
+}
+
+void HTMLWebViewElement::stopTypingToExtension() {
+  if (guest_.is_bound()) {
+    guest_->StopTypingToExtension();
+  }
 }
 
 // The selector is parsed here first, against the shell's own document, so a
