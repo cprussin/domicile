@@ -612,6 +612,11 @@ class DeskTabsCreateFunction : public ExtensionFunction {
     if (!tab.has_value()) {
       return RespondNow(Error(std::move(tab.error())));
     }
+    // In front before this answers, as in Chrome, not once the shell focuses
+    // it: AdGuard then asks for the window's focus, which its active tab gets.
+    if (create.active.value_or(create.selected.value_or(true))) {
+      window->Activate(**tab);
+    }
     return RespondNow(WithArguments(TabValue(*this, **tab)));
   }
 };
