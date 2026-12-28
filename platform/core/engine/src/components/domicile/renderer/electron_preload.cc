@@ -1858,7 +1858,8 @@ void ElectronPreload::ZoomLevel(
   v8::Isolate* isolate = info.GetIsolate();
   ElectronPreload* self = Of(isolate);
   blink::WebFrameWidget* widget =
-      self ? self->render_frame()->GetWebFrame()->FrameWidget() : nullptr;
+      self ? self->render_frame()->GetWebFrame()->LocalRoot()->FrameWidget()
+           : nullptr;
   if (widget == nullptr) {
     isolate->ThrowException(v8::Exception::Error(gin::StringToV8(
         isolate, "this window's page is gone, so it has no zoom")));
@@ -1876,7 +1877,8 @@ void ElectronPreload::SetZoomLevel(
   // The bootstrap passes a number.
   CHECK(gin::ConvertFromV8(isolate, info[0], &level));
   blink::WebFrameWidget* widget =
-      self ? self->render_frame()->GetWebFrame()->FrameWidget() : nullptr;
+      self ? self->render_frame()->GetWebFrame()->LocalRoot()->FrameWidget()
+           : nullptr;
   if (widget == nullptr || !self->host_.is_bound()) {
     isolate->ThrowException(v8::Exception::Error(gin::StringToV8(
         isolate, "this window's page is gone, so it has no zoom")));

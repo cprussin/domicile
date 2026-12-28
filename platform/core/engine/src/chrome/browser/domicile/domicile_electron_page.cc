@@ -301,11 +301,13 @@ class ElectronPage::Document final : public mojom::ElectronFrameHost {
       receiver_.ReportBadMessage("ElectronFrameHost: no such zoom level");
       return;
     }
-    // Null once a leaving page's frame has gone.
+    // Null once a leaving page's frame has gone. A page zooms whole, from any
+    // frame in it.
     if (content::RenderFrameHost* frame =
             content::RenderFrameHost::FromID(frame_)) {
-      content::HostZoomMap::Get(frame->GetSiteInstance())
-          ->SetTemporaryZoomLevel(frame_, level);
+      content::RenderFrameHost* page = frame->GetOutermostMainFrame();
+      content::HostZoomMap::Get(page->GetSiteInstance())
+          ->SetTemporaryZoomLevel(page->GetGlobalId(), level);
     }
   }
 

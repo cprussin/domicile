@@ -54,7 +54,8 @@
 #                too; the control, the same pages in browser windows, were held
 #                to Local Network Access and didn't
 #   framed       window 9's preload, with "preload_in_frames", ran in its
-#                page's frame from another origin too, and the app's ipc_send
+#                page's frame from another origin too, which zoomed its page
+#                with webFrame, and the app's ipc_send
 #                to that frame reached that frame; the control, window 10,
 #                without the key, ran its preload in the page alone
 #   leaving      window 11's page sent from its pagehide, once another site's had
@@ -408,9 +409,10 @@ print("local: %s, %s" % (reached, in_browser), flush=True)
 
 # The same preload in each page, which says where it ran and what it heard.
 FRAMES = """{
-  const { ipcRenderer } = require("electron");
+  const { ipcRenderer, webFrame } = require("electron");
   ipcRenderer.on("to", (_event, value) => ipcRenderer.send("heard", value));
   ipcRenderer.send("ran", process.isMainFrame);
+  if (!process.isMainFrame) webFrame.setZoomLevel(1);
 }"""
 frames = page.replace("index.html", "frames.html")
 
@@ -643,8 +645,9 @@ or this measures nothing -- the app's log has what each reached"
   FAILURE="A PRELOAD DID NOT RUN IN ITS PAGE'S FRAME, or ran in one it was not \
 asked for: \"preload_in_frames\" must reach ElectronPage (ElectronOpenWindow), \
 whose FrameReadyToCommit sends Preload to each frame only with it, and an \
-event's and ipc_send's \"frame\" must name that frame -- the app's log has \
-where each ran"
+event's and ipc_send's \"frame\" must name that frame, whose \
+webFrame.setZoomLevel zooms its page (ElectronPage::Document::SetZoomLevel) \
+-- the app's log has where each ran"
   ;;
 "1 1 1 1 1 1 1 1 1 1 1 1 1 1 0")
   FAILURE="A REPLACED PAGE SENT AS THE ONE THAT REPLACED IT, or a page shown \
