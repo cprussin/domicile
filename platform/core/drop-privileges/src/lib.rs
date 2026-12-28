@@ -1,10 +1,10 @@
-//! Lets a running program give up powers it doesn't need, for good, so a bug
+//! Lets a running program drop privileges it doesn't need, for good, so a bug
 //! in it can't use them.
 //!
-//! [`give_up`] installs a system call filter (seccomp) on every thread of the
-//! process. Each refused call fails with `EPERM`. A program started afterwards
-//! inherits the filter, so a process that starts the user's programs can't use
-//! this.
+//! [`drop_privileges`] installs a system call filter (seccomp) on every thread
+//! of the process. Each refused call fails with `EPERM`. A program started
+//! afterwards inherits the filter, so a process that starts the user's programs
+//! can't use this.
 //!
 //! What it doesn't limit:
 //!
@@ -14,20 +14,20 @@
 //!   from another file. The kernel allows it wherever it would allow `ptrace`:
 //!   with Yama's `ptrace_scope` at 1, for the program's descendants and those
 //!   that name it as their tracer.
-//! - Internet sockets the program already has open. Giving up
-//!   [`Power::Connecting`] keeps it from pointing a connected one at a new
+//! - Internet sockets the program already has open. Dropping
+//!   [`Privilege::Connecting`] keeps it from pointing a connected one at a new
 //!   address, but a UDP socket still sends anywhere.
 
 mod filter;
 
 use std::io;
 
-pub use filter::Power;
+pub use filter::Privilege;
 
-/// Why the filter isn't on. The program still has its powers, so it should
+/// Why the filter isn't on. The program still has its privileges, so it should
 /// stop.
 #[derive(Debug, thiserror::Error)]
-pub enum GiveUpError {
+pub enum DropPrivilegesError {
     #[error("could not rule out new privileges: {0}")]
     NewPrivileges(io::Error),
     #[error("could not install the system call filter: {0}")]
@@ -36,12 +36,12 @@ pub enum GiveUpError {
     Thread(libc::c_long),
 }
 
-/// Takes `powers` from this process, in every thread it has and will have.
+/// Takes `privileges` from this process, in every thread it has and will have.
 ///
 /// Call it once the program has loaded what it needs: a graphics driver or a
 /// GStreamer registry may start a helper as it loads.
-pub fn give_up(powers: &[Power]) -> Result<(), GiveUpError> {
-    let filter = filter::filter(powers);
+pub fn drop_privileges(privileges: &[Privilege]) -> Result<(), DropPrivilegesError> {
+    let filter = filter::filter(privileges);
     let program = libc::sock_fprog {
         len: filter
             .len()
@@ -53,7 +53,9 @@ pub fn give_up(powers: &[Power]) -> Result<(), GiveUpError> {
     // by running a setuid program.
     // SAFETY: this option reads no pointer.
     if unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) } != 0 {
-        return Err(GiveUpError::NewPrivileges(io::Error::last_os_error()));
+        return Err(DropPrivilegesError::NewPrivileges(
+            io::Error::last_os_error(),
+        ));
     }
     // SAFETY: `program` points at `filter`, which outlives the call, and the
     // kernel copies it.
@@ -67,7 +69,7 @@ pub fn give_up(powers: &[Power]) -> Result<(), GiveUpError> {
     };
     match installed {
         0 => Ok(()),
-        -1 => Err(GiveUpError::Install(io::Error::last_os_error())),
-        thread => Err(GiveUpError::Thread(thread)),
+        -1 => Err(DropPrivilegesError::Install(io::Error::last_os_error())),
+        thread => Err(DropPrivilegesError::Thread(thread)),
     }
 }

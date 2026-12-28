@@ -273,6 +273,10 @@
         "@domicile-desktop/shell-splash": "workspace:*",
       },
     },
+    "platform/core/drop-privileges": {
+      "name": "@domicile-desktop/drop-privileges",
+      "version": "0.0.0",
+    },
     "platform/core/eis": {
       "name": "@domicile-desktop/eis",
       "version": "0.0.0",
@@ -286,10 +290,6 @@
     },
     "platform/core/engine-abi": {
       "name": "@domicile-desktop/engine-abi",
-      "version": "0.0.0",
-    },
-    "platform/core/give-up": {
-      "name": "@domicile-desktop/give-up",
       "version": "0.0.0",
     },
     "platform/core/host": {
@@ -2840,6 +2840,8 @@
 
     "@domicile-desktop/distro": ["@domicile-desktop/distro@workspace:distro"],
 
+    "@domicile-desktop/drop-privileges": ["@domicile-desktop/drop-privileges@workspace:platform/core/drop-privileges"],
+
     "@domicile-desktop/eis": ["@domicile-desktop/eis@workspace:platform/core/eis"],
 
     "@domicile-desktop/engine": ["@domicile-desktop/engine@workspace:platform/core/engine"],
@@ -2849,8 +2851,6 @@
     "@domicile-desktop/example-shell-effects": ["@domicile-desktop/example-shell-effects@workspace:examples/shells/effects"],
 
     "@domicile-desktop/files": ["@domicile-desktop/files@workspace:platform/system/files"],
-
-    "@domicile-desktop/give-up": ["@domicile-desktop/give-up@workspace:platform/core/give-up"],
 
     "@domicile-desktop/host": ["@domicile-desktop/host@workspace:platform/core/host"],
 

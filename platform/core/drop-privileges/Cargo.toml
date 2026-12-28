@@ -1,6 +1,6 @@
 [package]
-name = "domicile-give-up"
-description = "Lets a native program give up the network and starting programs, with a system call filter it can't take back"
+name = "domicile-drop-privileges"
+description = "Lets a native program drop the network and starting programs, with a system call filter it can't take back"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

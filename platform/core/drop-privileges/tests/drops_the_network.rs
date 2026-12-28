@@ -1,9 +1,9 @@
-//! See `gives_up_the_network_and_programs.rs` on one test a file.
+//! See `drops_the_network_and_programs.rs` on one test a file.
 
 use std::net::TcpListener;
 use std::process::Command;
 
-use domicile_give_up::{give_up, Power};
+use domicile_drop_privileges::{drop_privileges, Privilege};
 
 #[test]
 fn a_started_program_has_no_network_either() {
@@ -17,7 +17,7 @@ fn a_started_program_has_no_network_either() {
     };
     assert!(reaches());
 
-    give_up(&[Power::Network]).expect("the kernel has seccomp");
+    drop_privileges(&[Privilege::Network]).expect("the kernel has seccomp");
 
     assert!(!reaches());
     assert!(TcpListener::bind("127.0.0.1:0").is_err());

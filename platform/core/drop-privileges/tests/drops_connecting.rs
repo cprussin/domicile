@@ -1,10 +1,10 @@
-//! See `gives_up_the_network_and_programs.rs` on one test a file.
+//! See `drops_the_network_and_programs.rs` on one test a file.
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
 
-use domicile_give_up::{give_up, Power};
+use domicile_drop_privileges::{drop_privileges, Privilege};
 
 /// Points `socket`, already connected, at `address`: the kernel first lets go
 /// of the old one, asked with an address of no family.
@@ -45,7 +45,7 @@ fn a_server_answers_but_points_no_socket_elsewhere() {
     let (pointed, _) = listener.accept().expect("the other client");
     pointed_at(&pointed, new).expect("without the filter, a socket points anywhere");
 
-    give_up(&[Power::Network, Power::Connecting]).expect("the kernel has seccomp");
+    drop_privileges(&[Privilege::Network, Privilege::Connecting]).expect("the kernel has seccomp");
 
     let refused = pointed_at(&accepted, new).expect_err("the filter refuses it");
     assert_eq!(refused.kind(), ErrorKind::PermissionDenied);

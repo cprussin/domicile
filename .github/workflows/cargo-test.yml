@@ -24,9 +24,9 @@ on:
       - platform/core/config/**
       - platform/core/confine/**
       - platform/core/control/**
+      - platform/core/drop-privileges/**
       - platform/core/eis/**
       - platform/core/engine-abi/**
-      - platform/core/give-up/**
       - platform/core/host/**
       - platform/core/launch/**
       - platform/core/log/**

@@ -10,7 +10,7 @@ on:
     branches: [main]
     paths:
       - platform/agents/relay/**
-      - platform/core/give-up/**
+      - platform/core/drop-privileges/**
       - Cargo.lock
       - .github/workflows/relay.yml
   workflow_dispatch:

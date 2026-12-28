@@ -8,7 +8,7 @@ use std::process::Command;
 use std::sync::mpsc;
 use std::thread;
 
-use domicile_give_up::{give_up, Power};
+use domicile_drop_privileges::{drop_privileges, Privilege};
 
 fn refused<T: std::fmt::Debug>(result: std::io::Result<T>) -> bool {
     matches!(result, Err(why) if why.kind() == ErrorKind::PermissionDenied)
@@ -73,7 +73,7 @@ fn every_thread_loses_the_network_and_programs() {
     assert!(TcpListener::bind("127.0.0.1:0").is_ok());
     assert!(Command::new("true").status().is_ok());
 
-    give_up(&[Power::Network, Power::Programs]).expect("the kernel has seccomp");
+    drop_privileges(&[Privilege::Network, Privilege::Programs]).expect("the kernel has seccomp");
 
     now.send(()).expect("the thread waits");
     assert!(running.join().expect("the thread ends"));

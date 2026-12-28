@@ -2,9 +2,9 @@
 
 use libc::{c_long, sock_filter};
 
-/// What a program can give up.
+/// What a program can drop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Power {
+pub enum Privilege {
     /// Opening a socket that reaches the network. Unix sockets, and netlink,
     /// which udev uses, still open.
     Network,
@@ -30,7 +30,7 @@ const NUMBER: u32 = 0;
 const ARCH: u32 = 4;
 const FIRST_ARGUMENT: u32 = 16;
 
-/// Calls that reach a given-up power another way: through another process's
+/// Calls that reach a dropped privilege another way: through another process's
 /// memory or file descriptors, or through io_uring, which filters don't see.
 const AROUND: [c_long; 5] = [
     libc::SYS_ptrace,
@@ -47,18 +47,18 @@ const STARTS_A_PROGRAM: [c_long; 2] = [libc::SYS_execve, libc::SYS_execveat];
 /// The socket families that stay on this machine.
 const LOCAL_FAMILIES: [libc::c_int; 2] = [libc::AF_UNIX, libc::AF_NETLINK];
 
-/// The program that refuses `powers` with `EPERM` and allows the rest.
-pub fn filter(powers: &[Power]) -> Vec<sock_filter> {
-    let calls = |power, calls: &'static [c_long]| {
-        powers
-            .contains(&power)
+/// The program that refuses `privileges` with `EPERM` and allows the rest.
+pub fn filter(privileges: &[Privilege]) -> Vec<sock_filter> {
+    let calls = |privilege, calls: &'static [c_long]| {
+        privileges
+            .contains(&privilege)
             .then_some(calls)
             .into_iter()
             .flatten()
             .copied()
     };
-    let sockets = powers
-        .contains(&Power::Network)
+    let sockets = privileges
+        .contains(&Privilege::Network)
         .then(only_local_sockets)
         .into_iter()
         .flatten();
@@ -67,8 +67,8 @@ pub fn filter(powers: &[Power]) -> Vec<sock_filter> {
         .chain(
             AROUND
                 .into_iter()
-                .chain(calls(Power::Connecting, &CONNECTS))
-                .chain(calls(Power::Programs, &STARTS_A_PROGRAM))
+                .chain(calls(Privilege::Connecting, &CONNECTS))
+                .chain(calls(Privilege::Programs, &STARTS_A_PROGRAM))
                 .flat_map(|call| [unless(number(call), 1), refuse()]),
         )
         .chain(sockets)

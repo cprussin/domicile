@@ -1,7 +1,7 @@
 //! A recording under the recorder's filter, which covers its whole process,
 //! so this file holds one test.
 
-use domicile_give_up::{give_up, Power};
+use domicile_drop_privileges::{drop_privileges, Privilege};
 use domicile_recorder::pipeline::{description, Sources};
 use domicile_recorder::recording::{encoder, Recording};
 
@@ -17,7 +17,7 @@ fn a_recording_starts_and_finishes_without_the_network_or_programs() {
     };
     let encoder = encoder().expect("GStreamer starts");
 
-    give_up(&[Power::Network, Power::Programs]).expect("the kernel has seccomp");
+    drop_privileges(&[Privilege::Network, Privilege::Programs]).expect("the kernel has seccomp");
 
     Recording::start(&description(&sources, encoder, &file))
         .expect("the recording starts")

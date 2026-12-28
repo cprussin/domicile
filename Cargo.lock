@@ -871,6 +871,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "domicile-drop-privileges"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "thiserror",
+]
+
+[[package]]
 name = "domicile-eis"
 version = "0.0.0"
 dependencies = [
@@ -911,14 +919,6 @@ dependencies = [
  "tempfile",
  "thiserror",
  "zip",
-]
-
-[[package]]
-name = "domicile-give-up"
-version = "0.0.0"
-dependencies = [
- "libc",
- "thiserror",
 ]
 
 [[package]]
@@ -1264,7 +1264,7 @@ dependencies = [
 name = "domicile-recorder"
 version = "0.0.0"
 dependencies = [
- "domicile-give-up",
+ "domicile-drop-privileges",
  "gstreamer",
  "gstreamer-check",
  "tempfile",
@@ -1275,7 +1275,7 @@ dependencies = [
 name = "domicile-relay"
 version = "0.0.0"
 dependencies = [
- "domicile-give-up",
+ "domicile-drop-privileges",
  "ed25519-dalek",
  "serde",
  "serde_json",
