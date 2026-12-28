@@ -30,6 +30,7 @@ namespace {
 using ::testing::HasSubstr;
 
 constexpr char kPolicy[] = "default-src 'none'; script-src 'self'";
+constexpr char kConnections[] = "(response-origin)";
 
 network::ResourceRequest Asking(const std::string& url) {
   network::ResourceRequest request;
@@ -69,7 +70,8 @@ TEST(ShellDevServerTest, SendsThePagesMessageAsTheBody) {
 
 TEST(ShellDevServerTest, WaitsForTheWholeHead) {
   const auto parsed =
-      ParseDevServerHead("HTTP/1.1 200 OK\r\nContent-Type: text/javascript", kPolicy);
+      ParseDevServerHead("HTTP/1.1 200 OK\r\nContent-Type: text/javascript",
+                         kPolicy, kConnections);
   ASSERT_TRUE(parsed.has_value());
   EXPECT_FALSE(parsed->has_value());
 }
@@ -80,7 +82,8 @@ TEST(ShellDevServerTest, ReadsTheTypeAndWhereTheBodyStarts) {
       "Content-Type: text/javascript; charset=utf-8\r\n"
       "Cache-Control: no-cache\r\n"
       "\r\n";
-  const auto parsed = ParseDevServerHead(head + "export {};", kPolicy);
+  const auto parsed =
+      ParseDevServerHead(head + "export {};", kPolicy, kConnections);
   ASSERT_TRUE(parsed.has_value());
   ASSERT_TRUE(parsed->has_value());
   const DevServerHead& read = **parsed;
@@ -96,31 +99,39 @@ TEST(ShellDevServerTest, ReadsTheTypeAndWhereTheBodyStarts) {
 
 TEST(ShellDevServerTest, KeepsTheDevServersStatus) {
   // A module Vite cannot find fails to load in the page, with its status.
-  const auto parsed = ParseDevServerHead("HTTP/1.1 404 Not Found\r\n\r\n", kPolicy);
+  const auto parsed = ParseDevServerHead("HTTP/1.1 404 Not Found\r\n\r\n",
+                                         kPolicy, kConnections);
   ASSERT_TRUE(parsed.has_value() && parsed->has_value());
   EXPECT_EQ((*parsed)->head->headers->response_code(), 404);
 }
 
 TEST(ShellDevServerTest, SendsTheShellsPolicyInPlaceOfTheServers) {
   const auto parsed = ParseDevServerHead(
-      "HTTP/1.1 200 OK\r\nContent-Security-Policy: script-src *\r\n\r\n",
-      kPolicy);
+      "HTTP/1.1 200 OK\r\nContent-Security-Policy: script-src *\r\n"
+      "Connection-Allowlist: (\"*\")\r\n\r\n",
+      kPolicy, kConnections);
   ASSERT_TRUE(parsed.has_value() && parsed->has_value());
   EXPECT_EQ((*parsed)
                 ->head->headers->GetNormalizedHeader("Content-Security-Policy")
                 .value_or(""),
             kPolicy);
+  EXPECT_EQ((*parsed)
+                ->head->headers->GetNormalizedHeader("Connection-Allowlist")
+                .value_or(""),
+            kConnections);
 }
 
 TEST(ShellDevServerTest, RefusesWhatIsNotHttp) {
-  const auto parsed = ParseDevServerHead("{\"step\":\"serving\"}\n", kPolicy);
+  const auto parsed =
+      ParseDevServerHead("{\"step\":\"serving\"}\n", kPolicy, kConnections);
   ASSERT_FALSE(parsed.has_value());
   EXPECT_THAT(parsed.error(), HasSubstr("{\"step\""));
 }
 
 TEST(ShellDevServerTest, GivesUpOnAHeadThatNeverEnds) {
   const auto parsed = ParseDevServerHead(
-      "HTTP/1.1 200 OK\r\nX: " + std::string(128 * 1024, 'x'), kPolicy);
+      "HTTP/1.1 200 OK\r\nX: " + std::string(128 * 1024, 'x'), kPolicy,
+      kConnections);
   ASSERT_FALSE(parsed.has_value());
   EXPECT_THAT(parsed.error(), HasSubstr("still going"));
 }
@@ -136,7 +147,7 @@ class ShellDevServerLoadTest : public testing::Test {
 
   // Asks for `url` and takes the dev server's end of the connection.
   void Load(const std::string& url) {
-    LoadFromDevServer(socket_, Asking(url), kPolicy,
+    LoadFromDevServer(socket_, Asking(url), kPolicy, kConnections,
                       loader_.BindNewPipeAndPassReceiver(),
                       client_.CreateRemote());
     server_end_.Accept(server_);
@@ -264,7 +275,8 @@ TEST(ShellDevServerGoneTest, FailsWhenNoDevServerListens) {
 
   LoadFromDevServer(dir.GetPath().Append("gone.sock"),
                     Asking("domicile://shell/src/shell.ts"), kPolicy,
-                    loader.BindNewPipeAndPassReceiver(), client.CreateRemote());
+                    kConnections, loader.BindNewPipeAndPassReceiver(),
+                    client.CreateRemote());
   client.RunUntilComplete();
 
   EXPECT_NE(client.completion_status().error_code, net::OK);

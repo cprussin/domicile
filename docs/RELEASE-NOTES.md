@@ -4,6 +4,131 @@ What's new for shells and apps built on Domicile, in each release. What's new
 in the manganese desktop is in
 [manganese's release notes](use/RELEASE-NOTES.md).
 
+## 1.5.0
+
+_Unreleased_
+
+### Narrow access to the system
+
+Reach one part of the system instead of running a program for it, so a shell can do its job with less power over the desk.
+
+- `domicile.sound.loudness(source)` streams how loud a microphone, output or application is, for a mixer's meters, without giving your shell its sound. [Page API](SHELL-SYSTEM-ACCESS.md#page-api)
+- `domicile.network.setAutoJoin(profile, autoJoin)` sets whether NetworkManager joins a saved Wi-Fi network by itself, and nothing else about it. [Page API](SHELL-SYSTEM-ACCESS.md#page-api)
+- `domicile.apps.open(id)` starts an installed application, and `domicile.apps.openTerminal()` the config's terminal, without naming a program to run. [Page API](SHELL-SYSTEM-ACCESS.md#page-api)
+- `domicile.apps.openFile(path)` and `domicile.apps.openLink(url)` open what the user picks, and `domicile.apps.linkOpener(url)` names the app a link opens, without running `xdg-open`. [Page API](SHELL-SYSTEM-ACCESS.md#page-api)
+- Name programs in the config's `commands`, and bind one with `KeyAction.Run("music")`, manganese's `run("music")` or `domicile.apps.runCommand("music")`. [The config file](SHELL-CONFIG.md#commands)
+- Manganese opens apps, files, Settings and History through these calls. **Breaking:** `NewTabButton`'s `run` and `useTabRail().run` name one of the config's `commands` instead of a `domicile` command. [Windows](use/WINDOWS.md)
+
+### Keyboard focus
+
+- **Breaking:** a press on your shell moves the keyboard focus only onto a text field, an editable region, an `<app>` or an element marked `domicile-focus="takes"`. `domicile-focus="keeps"` stops an element taking it. Drop any `mousedown` handler that only kept a button from taking the focus. [A press on your own UI](WRITING-A-SHELL.md#a-press-on-your-own-ui)
+- **Breaking:** `domicile-focus-release-requested` can't be canceled. Mark a decoration that must leave its window the keys `domicile-focus="keeps"`.
+- **Breaking:** your page hears no `keydown` for a native window's keys. A chord you grab still comes first, as `shortcut`. Listen for `modifierschange` on `domicile.keyboard` to know which modifiers are held, wherever the keys go.
+- A key typed right after a click or a chord goes to the window it focused, however busy your shell is.
+- `DomicileWindow.alreadyOpen` says a window was open before your page loaded, as after a reload.
+
+### Ask before using something private
+
+Reading the clipboard's history, recording the screen or starting any program now needs the user's yes, for a shell they installed. Domicile asks on a screen of its own, which no shell can cover or answer.
+
+- **Breaking:** Domicile asks before it runs a shell from npm, GitHub or a path for the first time, with a switch, off to begin with, for each private thing its package lists. What it lists that needs no yes is shown too, folded. A package that lists no `permissions` is allowed none. Your own config's shell runs as before. [Before your shell first runs](SHELL-PERMISSIONS.md#before-your-shell-first-runs)
+- An updated shell keeps your answers. Before it runs, Domicile asks only about what it newly lists. [Before your shell first runs](SHELL-PERMISSIONS.md#before-your-shell-first-runs)
+- **Breaking:** what a shell stores is its own. One that lists its `permissions`, or comes from npm, GitHub or a path, no longer reads what another shell stored. [Running it](WRITING-A-SHELL.md#running-it)
+- Publish with `npm publish --provenance`, and Domicile tells people which project your shell came from. Without it, it says nobody can tell. [Distributing](SHELL-PACKAGING.md#distributing)
+- Say why your shell wants something with `"reasons"` beside `"permissions"`. [Before your shell first runs](SHELL-PERMISSIONS.md#before-your-shell-first-runs)
+- **Breaking:** `signed-in-pages` covers `read-pages`, which is gone: a shell that can click in a signed-in page can do what its cookies can.
+- List a website in `sites` to use it as the user, without asking for every website. [One site at a time](SHELL-PERMISSIONS.md#one-site-at-a-time)
+- **Breaking:** a `<webview>`'s `findMatches` and `findActiveMatch` stay 0 for a shell without `signed-in-pages`. The page still marks what it finds. [One site at a time](SHELL-PERMISSIONS.md#one-site-at-a-time)
+- `domicile.permissions.ask("screen", { reason })` asks the user, once, and resolves with their answer. [Ask for more later](SHELL-PERMISSIONS.md#ask-for-more-later)
+- `domicile.permissions.allows("screen")` says whether your shell may use it now, without asking. [Ask for more later](SHELL-PERMISSIONS.md#ask-for-more-later)
+- Settings › Privacy › **What shells can do** changes a choice later, for each shell the user has agreed to run. It holds at once, so check `allows` each time. [What the user changes later](SHELL-PERMISSIONS.md#what-the-user-changes-later)
+
+### Try a shell before you keep it
+
+`domicile try-shell <shell>` switches to another shell with every window still open. Keep it with `domicile keep-shell`, or go back with `domicile leave-shell` or by logging out. A shell that breaks takes you back by itself. Settings does the same for a shell in the gallery, with **Try it**, and the website's **Open in Domicile** opens a shell there. If the shell you use is taken out of the gallery, Domicile says why on its own screen, and offers Manganese.
+
+- A small card over the shell you are trying keeps it or goes back. No shell can cover it or press its buttons.
+- The card takes changes too, from a program that makes them: type what should be different, stop it, or undo the last one. [Trying a shell](architecture/TRYING-A-SHELL.md)
+
+[Commands](CLI.md) · [Design](architecture/TRYING-A-SHELL.md)
+
+### Describe a desktop, and get it
+
+Tell the assistant what you want your desktop to look like. It writes one, tests it out of sight, and shows it to you with your windows still open. Then type what to change on its card. Settings lists the ones you made, to go back to later. [Making a desktop](ASSISTANT.md#making-a-desktop)
+
+- `"installs": false` under `domicile` in a shell's `package.json` stops its build from installing anything, and `"outside": false` from opening files outside its directory. [Packaging](SHELL-PACKAGING.md#distributing)
+
+### A shell's dependencies run with only what you grant
+
+An npm dependency in your shell can no longer use the desktop, the network or what your shell stored, so a bad update of one can't either. Your own code still can.
+
+- Grant a dependency the network by name in your `package.json`'s `policy`.
+- The page's built-ins are frozen, so a polyfill that writes to them throws.
+- A module `shellBuild` or `domicile` builds is sandboxed. `domicile dev` isn't.
+
+[Dependencies and what they may use](WRITING-A-SHELL.md#dependencies-and-what-they-may-use) · [The shell page](architecture/RUNTIME-SANDBOX.md#the-shell-page)
+
+### Lock screens
+
+- **Breaking:** a lock screen no longer gets the keys that type the passphrase; Domicile takes them. Draw it from `session.passphraseLength` and `session.checkingPassphrase`, or `usePassphrase()` in React, and call `session.unlock()` to offer it. [Drawing the lock screen](SHELL-IDLE-AND-LOCK.md#drawing-the-lock-screen)
+
+### The `domicile` command
+
+- `domicile pointer` clicks the side buttons: `back-click` and `forward-click`.
+
+### Browser windows
+
+- A `<webview>`'s `domicile-document-change` event says when its page loads a new document, even at the same address, so a shell drops what it picked. [Page elements](SHELL-BROWSER-WINDOWS.md#page-elements)
+- Back returns from a link that `clickMatch()` followed. [Browser windows](SHELL-BROWSER-WINDOWS.md)
+- `offTheRecord` on a download says whether a private page started it. [Browser windows](SHELL-BROWSER-WINDOWS.md)
+- `domicile.downloads.retry(id)` starts a failed download again when its `canRetry` is true. [Browser windows](SHELL-BROWSER-WINDOWS.md)
+- A `<webview>`'s `filechooser` event names the site that asked in `origin`, and a site's folder upload has a mode of its own, `upload-folder`. [Browser windows](SHELL-BROWSER-WINDOWS.md)
+- A `<webview>`'s `playingSound` and `soundMuted` say whether its page makes sound and is muted, and `setSiteMuted()` mutes its site. [State](SHELL-BROWSER-WINDOWS.md#state-history-loading-address)
+- An extension popup's `<webview>` fires `domicile-guest-keydown` for an Escape its page did not use. Close the popup on it, and stop grabbing Escape: a grab keeps the key from the page. [Extensions](SHELL-EXTENSIONS.md)
+- `domicile.browser.suggestPages(text, { profile })` finds visited pages for what the user types, ranked as in Chrome's address bar, and `useVisitedPages` asks it as they type. [Browser profiles](SHELL-BROWSER-WINDOWS.md)
+- A `<webview>` hands an extension what the user types after its address bar keyword (`chrome.omnibox`): `extensionKeywords()`, `suggestFromExtension()`, `enterToExtension()` and `stopTypingToExtension()`. [Address bar keywords](SHELL-EXTENSIONS.md#address-bar-keywords)
+- A `<webview>`'s `savePage()` saves its page and what it shows. [Browser windows](SHELL-BROWSER-WINDOWS.md)
+- `DomicileFileChooserEvent.types()` lists the kinds of file a page's `showOpenFilePicker({ types })` names, for a picker to switch between. [File pickers](SHELL-BROWSER-WINDOWS.md#file-pickers)
+
+### Application dialogs
+
+- `<PortalDialogs />` styles only its dialogs. It used to reset your whole page. [Application dialogs](SHELL-DESKTOP-EVENTS.md#application-dialogs)
+- Show a document before it prints: a print request says how in `preview`, `portals.drawPrint` draws it, `portals.printPage` gives each page's picture, and `PortalAnswer.PreviewPrint` asks an app for its document first. [Portals](PORTALS.md#key-decisions)
+
+### Agents
+
+- An agent that opens a page's `alert()`, `confirm()`, `prompt()` or "leave this page?" question hears what it says, and answers it with the new MCP tool `browser_answer_dialog`. The page used to stop answering it. [Agents](AGENTS.md)
+- An agent can press the dialogs and menus your shell draws in a window on a workspace nobody sees.
+
+### Desktops without a screen
+
+- `pointer.warp()` moves the pointer on `OZONE=headless`.
+- `domicile key` and `domicile pointer` wake a blanked `OZONE=headless` desktop.
+- `domicile-permission-request` fires on `OZONE=headless`, so you can test your shell's prompt in CI. A site's request used to be blocked without asking.
+
+### Interfaces
+
+- **Breaking:** `DomicileHost`, `DomicileWindow` and Domicile's other interfaces are on your shell's window only. An app module has `DomicileAppHost` alone, and a page in a `<webview>` has none.
+
+### Finding your mistakes
+
+- An error names your own file and line, not the built shell's, in `domicile logs` and in `domicile load-shell`'s answer. [A shell's logs](LOGGING.md#a-shells-logs)
+- A misspelled import of one of Domicile's packages says which file has it. [Packaging](SHELL-PACKAGING.md)
+- `console.log` of an object in a shell prints what is in it, not `[object Object]`. [A shell's logs](LOGGING.md#a-shells-logs)
+
+### Fixes
+
+- A page's questions, `domicile-prompt`, wait for each other. A second one used to answer the first no before the user could. One about a page goes when the page does. [Browser windows](SHELL-BROWSER-WINDOWS.md)
+- Reloading a page a form posted to twice, then saying yes to send the form again, reloads it.
+- A window whose states your shell never sets fills its `<app>` box. A video player no longer stretches its film over it. [Window states](WRITING-A-SHELL.md#window-states)
+
+### Other changes
+
+- The component library styles your page only inside its `Provider`. If you use its components without one, add it. [With the component library](SHELL-DESKTOP-EVENTS.md#with-the-component-library)
+- Sharing or recording a large monitor with an app that can't take frames on the GPU no longer holds up the desktop: the compositor reads and copies those frames beside its main thread.
+- **Breaking:** an `<iframe>` in your page has an origin of its own, even an empty one, a `srcdoc`, a `blob:` or a file of your shell's, so neither can reach into the other. Draw what is yours in the page. [Network](SHELL-PACKAGING.md#network)
+- `bun create @domicile-desktop/shell my-desktop` starts a shell project you can build, type-check and publish. [Packaging a shell](SHELL-PACKAGING.md#bundling)
+
 ## 1.4.0
 
 _December 28, 2026_
@@ -195,7 +320,8 @@ Every pull request passes a security gate that refuses code using more than its 
 - `domicile.pointer.warp` requires an `onlyOver` list of boxes. [Writing a shell](WRITING-A-SHELL.md#focus-follows-the-mouse)
 - D-Bus names moved to `com.domicile_desktop.*`. [Casting to TVs](CASTING-TO-TVS.md)
 - `@domicile-desktop/system-audio`'s `Timing` requires `reopenMaxMs`.
-- `domicile devtools <window> <method>` is now `domicile agent-pipe --window <id> <method>`; `domicile devtools` opens the user's DevTools. [`domicile agent-pipe`](CLI.md#domicile-agent-pipe---agent-session---window-id---view-view-method-params)
+- `domicile devtools <window> <method>` is now `domicile agent-pipe --window <id> <method>`; `domicile devtools` opens the user's DevTools. [`domicile agent-pipe`](CLI.md#domicile-agent-pipe---agent-session---only-shared---window-id---view-view---site-origin-method-params)
+- `domicile devtools <window> <method>` is now `domicile agent-pipe --window <id> <method>`; `domicile devtools` opens the user's DevTools. [`domicile agent-pipe`](CLI.md#domicile-agent-pipe---agent-session---only-shared---window-id---view-view---site-origin-method-params)
 - Package repositories and the Nix cache are signed with a new key: get it before you update. [How](use/RELEASE-NOTES.md#before-you-update)
 - `@domicile-desktop/sdk-react`'s `watchPresence` is gone: use `followDevices`, which rereads only when the kernel reports a change.
 - `FakeDomicileHost` (`@domicile-desktop/sdk/fake-host`) is gone: test with `FakeDesktop`, whose names and values are `domicile`'s own; `<FakeDomicile fake>` takes one too. `@domicile-desktop/system-backlight`'s `answerSystemCalls` is `answerBacklight`. [Tests](WRITING-A-SHELL.md#tests)

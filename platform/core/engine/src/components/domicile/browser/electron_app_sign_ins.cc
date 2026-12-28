@@ -11,6 +11,8 @@
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "base/strings/strcat.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "components/domicile/browser/electron_app.h"
@@ -18,6 +20,8 @@
 #include "components/domicile/browser/electron_protocol.h"
 #include "components/domicile/browser/electron_sign_ins.h"
 #include "components/domicile/browser/web_view_partition.h"
+#include "components/domicile/common/electron_events.h"
+#include "components/domicile/common/electron_lines.h"
 
 namespace domicile {
 
@@ -48,6 +52,55 @@ void ElectronSession::AskForClientCertificate(
   const int ask = app_->sign_ins_.Add(asker, std::move(answered),
                                       static_cast<int>(select.chains.size()));
   app_->send_.Run(ElectronClientCertificateAsked(ask, asker, name_, select));
+}
+
+void ElectronSession::AskToCheckCertificate(
+    electron_wire::EventCertificateCheck check,
+    base::OnceCallback<void(int result)> answered) {
+  check.ask = app_->next_certificate_check_++;
+  check.session = name_;
+  app_->certificate_checks_.emplace(check.ask, std::move(answered));
+  app_->send_.Run(ElectronCertificateCheckAsked(check));
+}
+
+void ElectronApp::HandleCertificateChecks(
+    const electron_wire::RequestCertificateCheckHandler& handler) {
+  // Checked as handle_protocol's session is.
+  base::expected<WebViewPartition, std::string> partition =
+      ElectronSessionPartition(hello_->partition, handler.session);
+  if (!partition.has_value()) {
+    send_.Run(ElectronRefused(partition.error()));
+    return;
+  }
+  // A certificate already asked about still waits for its answer.
+  SessionNamed(handler.session).checks_certificates_ = handler.handle;
+  desk_->CertificateChecksChanged(*partition);
+}
+
+void ElectronApp::SetSslConfig(electron_wire::RequestSetSslConfig config) {
+  // Checked as handle_protocol's session is.
+  base::expected<WebViewPartition, std::string> partition =
+      ElectronSessionPartition(hello_->partition, config.session);
+  if (!partition.has_value()) {
+    send_.Run(ElectronRefused(partition.error()));
+    return;
+  }
+  SessionNamed(config.session).ssl_config_ = std::move(config);
+  desk_->SslConfigChanged(*partition);
+}
+
+void ElectronApp::AnswerCertificateCheck(
+    const electron_wire::RequestCertificateCheckAnswer& answer) {
+  auto found = certificate_checks_.find(answer.ask);
+  if (found == certificate_checks_.end()) {
+    send_.Run(ElectronRefused(
+        base::StrCat({"no certificate is waiting for answer ",
+                      base::NumberToString(answer.ask)})));
+    return;
+  }
+  base::OnceCallback<void(int result)> answered = std::move(found->second);
+  certificate_checks_.erase(found);
+  std::move(answered).Run(answer.result);
 }
 
 void ElectronApp::AnswerSignIn(const ElectronSignInReply& reply) {

@@ -8,10 +8,12 @@
 // 4. A site, if the query is a URL. A full URL is almost always meant as one.
 // 5. Matching applications and bookmarks, as one list.
 // 6. Open windows whose title or source holds every word, title matches first.
-// 7. A path, if the query is spelled like one.
-// 8. Matching files. Applications rank above files because they are asked
+// 7. Pages the user has visited, as the browser ranks them, under whatever
+//    Enter would otherwise take.
+// 8. A path, if the query is spelled like one.
+// 9. Matching files. Applications rank above files because they are asked
 //    for more often.
-// 9. A Google search for the query, always, as the fallback.
+// 10. A Google search for the query, always, as the fallback.
 //
 // The site and the search each have a row beside them for every profile but
 // the default one, in the desk's order, such as one in Private. Until the desk
@@ -29,6 +31,7 @@
 // `typedAddress` decides site vs. search, so this box and a browser window's
 // address bar agree.
 
+import { isSamePage } from "@domicile-desktop/manganese-address/address-suggestions";
 import type {
   TaggedSearch,
   TaggedSite,
@@ -45,7 +48,10 @@ import {
   TypedAddressKind,
   typedAddress,
 } from "@domicile-desktop/manganese-address/typed-address";
-import type { BrowserProfile } from "@domicile-desktop/sdk/desktop/browser";
+import type {
+  BrowserProfile,
+  VisitedPage,
+} from "@domicile-desktop/sdk/desktop/browser";
 import { fileRow } from "./file-row";
 import type { Bookmark, DesktopEntry } from "./found-apps";
 import { Launch } from "./launch";
@@ -69,6 +75,7 @@ export enum ChoiceKind {
   Tag,
   TaggedSearch,
   TaggedSite,
+  Visited,
   Window,
 }
 
@@ -160,6 +167,13 @@ export const Choice = {
     profile,
     ...site,
   }),
+  /** A page the user has visited, which opens in `profile` as a web row does. */
+  Visited: (page: VisitedPage, profile?: BrowserProfile) => ({
+    isPrivate: false,
+    kind: ChoiceKind.Visited as const,
+    profile,
+    ...page,
+  }),
   /** An open window, which Enter switches to. */
   Window: (window: OpenWindow) => ({
     kind: ChoiceKind.Window as const,
@@ -191,15 +205,12 @@ export const choicesFor = (
   bookmarks: readonly Bookmark[],
   profiles: readonly BrowserProfile[],
   windows: readonly OpenWindow[],
+  visited: readonly VisitedPage[],
 ): Choice[] => {
   const tags = profileTagsOf(profiles);
   const privateProfile = profiles.find((each) => each.isDefaultPrivate);
   const words = wordsOf(query);
-  const typed = words
-    .filter(
-      (word) => word !== PRIVATE_TAG && word !== PAGES_TAG && !tags.has(word),
-    )
-    .join(" ");
+  const typed = untagged(words, tags);
   const isPrivateTagged = words.some((word) => isPrivateTag(word, tags));
   const named = tags.get(
     words.find((word) => tags.has(word) && !isPrivateTag(word, tags)) ?? "",
@@ -233,7 +244,7 @@ export const choicesFor = (
         : [
             ...tagged,
             ...(isWebOnly
-              ? webChoicesFor(typed, isPrivate, profile)
+              ? webChoicesFor(typed, isPrivate, profile, visited)
               : plainChoicesFor(
                   query,
                   found,
@@ -241,11 +252,46 @@ export const choicesFor = (
                   bookmarks,
                   profiles,
                   windows,
+                  visited,
                 )),
           ]),
     ];
   }
 };
+
+/**
+ * What to search the history for under `query`, and the id of the browser
+ * profile to search: the one its rows open in, or the default for `undefined`.
+ * An empty `text` for a query with no visited rows: a private one, which offers
+ * none, or one for the open pages.
+ */
+export const visitedQueryOf = (
+  query: string,
+  profiles: readonly BrowserProfile[],
+): { profile: string | undefined; text: string } => {
+  const tags = profileTagsOf(profiles);
+  const words = wordsOf(query);
+  const isPrivate = words.some((word) => isPrivateTag(word, tags));
+  const named = tags.get(
+    words.find((word) => tags.has(word) && !isPrivateTag(word, tags)) ?? "",
+  );
+  const offersNone =
+    offersPages(query) || (named?.isPrivate ?? isPrivate) === true;
+  return offersNone
+    ? { profile: undefined, text: "" }
+    : { profile: named?.id, text: untagged(words, tags) };
+};
+
+/** `words` without the tags that pick a profile or the open pages. */
+const untagged = (
+  words: readonly string[],
+  tags: ReadonlyMap<string, BrowserProfile>,
+): string =>
+  words
+    .filter(
+      (word) => word !== PRIVATE_TAG && word !== PAGES_TAG && !tags.has(word),
+    )
+    .join(" ");
 
 /** Whether `query` has `!t`, so its rows are the open pages. */
 export const offersPages = (query: string): boolean =>
@@ -280,7 +326,10 @@ const isPrivateTag = (
 export const launchOf = (choice: Launchable): Launch => {
   switch (choice.kind) {
     case ChoiceKind.App: {
-      return Launch.Ran(choice.entry.command);
+      const { id, webApp } = choice.entry;
+      return webApp === undefined
+        ? Launch.Ran(id)
+        : Launch.WebAppOpened(webApp);
     }
     case ChoiceKind.File: {
       return Launch.Opened(choice.row.path);
@@ -291,7 +340,8 @@ export const launchOf = (choice: Launchable): Launch => {
     case ChoiceKind.Site:
     case ChoiceKind.Search:
     case ChoiceKind.TaggedSearch:
-    case ChoiceKind.TaggedSite: {
+    case ChoiceKind.TaggedSite:
+    case ChoiceKind.Visited: {
       return Launch.Browsed(choice.url, choice.isPrivate, choice.profile?.id);
     }
     case ChoiceKind.Window: {
@@ -366,21 +416,55 @@ const taggedChoicesFor = (
   ];
 };
 
-/** The site `typed` names, if it is one, then a search for it. */
+/**
+ * The site `typed` names, if it is one, and a search for it, with the visited
+ * pages after the first of them.
+ */
 const webChoicesFor = (
   typed: string,
   isPrivate: boolean,
   profile: BrowserProfile | undefined,
+  visited: readonly VisitedPage[],
 ): Choice[] => {
   const address = typedAddress(typed);
   return address === undefined
     ? []
-    : [
-        ...(address.kind === TypedAddressKind.Site
+    : withVisited(
+        address.kind === TypedAddressKind.Site
           ? [Choice.Site(address.url, isPrivate, profile)]
-          : []),
-        Choice.Search(typed, googleUrl(typed), isPrivate, profile),
-      ];
+          : [],
+        visitedFor(address.url, visited, profile),
+        [Choice.Search(typed, googleUrl(typed), isPrivate, profile)],
+      );
+};
+
+/** The `visited` pages but the one at `typedUrl`, which has a row already. */
+const visitedFor = (
+  typedUrl: string,
+  visited: readonly VisitedPage[],
+  profile?: BrowserProfile,
+): Choice[] =>
+  visited
+    .filter(({ url }) => !isSamePage(url, typedUrl))
+    .map((page) => Choice.Visited(page, profile));
+
+/**
+ * `visited` between `above` and `below`, or under the first of `below` when
+ * nothing is above: Enter takes the first row, and a visited page is only ever
+ * walked to.
+ */
+const withVisited = (
+  above: readonly Choice[],
+  visited: readonly Choice[],
+  below: readonly Choice[],
+): Choice[] => {
+  const first = above.length === 0 ? 1 : 0;
+  return [
+    ...above,
+    ...below.slice(0, first),
+    ...visited,
+    ...below.slice(first),
+  ];
 };
 
 const plainChoicesFor = (
@@ -390,6 +474,7 @@ const plainChoicesFor = (
   bookmarks: readonly Bookmark[],
   profiles: readonly BrowserProfile[],
   windows: readonly OpenWindow[],
+  visited: readonly VisitedPage[],
 ): Choice[] => {
   const typed = query.trim();
   const others = otherProfilesOf(profiles);
@@ -401,24 +486,29 @@ const plainChoicesFor = (
   const files = found.map((path) => Choice.File(path));
   return address === undefined
     ? [...applications, ...files]
-    : [
-        ...(address.kind === TypedAddressKind.Site
-          ? [
-              Choice.Site(address.url, false),
-              ...others.map(({ isPrivate, profile }) =>
-                Choice.Site(address.url, isPrivate, profile),
-              ),
-            ]
-          : []),
-        ...applications,
-        ...windowsFor(typed, windows),
-        ...typedPath(typed, found),
-        ...files,
-        Choice.Search(typed, googleUrl(typed), false),
-        ...others.map(({ isPrivate, profile }) =>
-          Choice.Search(typed, googleUrl(typed), isPrivate, profile),
-        ),
-      ];
+    : withVisited(
+        [
+          ...(address.kind === TypedAddressKind.Site
+            ? [
+                Choice.Site(address.url, false),
+                ...others.map(({ isPrivate, profile }) =>
+                  Choice.Site(address.url, isPrivate, profile),
+                ),
+              ]
+            : []),
+          ...applications,
+          ...windowsFor(typed, windows),
+        ],
+        visitedFor(address.url, visited),
+        [
+          ...typedPath(typed, found),
+          ...files,
+          Choice.Search(typed, googleUrl(typed), false),
+          ...others.map(({ isPrivate, profile }) =>
+            Choice.Search(typed, googleUrl(typed), isPrivate, profile),
+          ),
+        ],
+      );
 };
 
 /**

@@ -89,6 +89,8 @@ TEST(FileChoiceTest, EachModeTakesItsOwnCount) {
   EXPECT_FALSE(IsAnswerFor(mojom::WebViewFileChooserMode::kOpenMultiple, 0));
   EXPECT_TRUE(IsAnswerFor(mojom::WebViewFileChooserMode::kOpenFolder, 1));
   EXPECT_FALSE(IsAnswerFor(mojom::WebViewFileChooserMode::kOpenFolder, 0));
+  EXPECT_TRUE(IsAnswerFor(mojom::WebViewFileChooserMode::kUploadFolder, 1));
+  EXPECT_FALSE(IsAnswerFor(mojom::WebViewFileChooserMode::kUploadFolder, 2));
   EXPECT_TRUE(IsAnswerFor(mojom::WebViewFileChooserMode::kSave, 1));
   EXPECT_FALSE(IsAnswerFor(mojom::WebViewFileChooserMode::kSave, 2));
 }
@@ -119,9 +121,27 @@ TEST(FileChoiceTest, EachDialogIsThePickerThatAnswersIt) {
   EXPECT_EQ(ModeForDialog(ui::SelectFileDialog::SELECT_FOLDER),
             mojom::WebViewFileChooserMode::kOpenFolder);
   EXPECT_EQ(ModeForDialog(ui::SelectFileDialog::SELECT_UPLOAD_FOLDER),
-            mojom::WebViewFileChooserMode::kOpenFolder);
+            mojom::WebViewFileChooserMode::kUploadFolder);
   EXPECT_EQ(ModeForDialog(ui::SelectFileDialog::SELECT_EXISTING_FOLDER),
             mojom::WebViewFileChooserMode::kOpenFolder);
+}
+
+TEST(FileChoiceTest, ThePickedFolderIsWhereTheFirstFileIs) {
+  EXPECT_EQ(PickedFolder(mojom::WebViewFileChooserMode::kOpen,
+                         {base::FilePath("/home/someone/Photos/cat.png")}),
+            base::FilePath("/home/someone/Photos"));
+  EXPECT_EQ(PickedFolder(mojom::WebViewFileChooserMode::kOpenMultiple,
+                         {base::FilePath("/home/someone/Photos/cat.png"),
+                          base::FilePath("/mnt/usb/dog.png")}),
+            base::FilePath("/home/someone/Photos"));
+}
+
+TEST(FileChoiceTest, AFolderPickedIsThePickedFolder) {
+  for (const auto mode : {mojom::WebViewFileChooserMode::kOpenFolder,
+                          mojom::WebViewFileChooserMode::kUploadFolder}) {
+    EXPECT_EQ(PickedFolder(mode, {base::FilePath("/home/someone/Photos")}),
+              base::FilePath("/home/someone/Photos"));
+  }
 }
 
 TEST(FileChoiceTest, ADialogsFileTypesAreItsExtensions) {
@@ -141,6 +161,48 @@ TEST(FileChoiceTest, ADialogThatAlsoTakesAllFilesTakesAnything) {
 
 TEST(FileChoiceTest, ADialogWithNoFileTypesTakesAnything) {
   EXPECT_THAT(DialogExtensions(nullptr), IsEmpty());
+  EXPECT_THAT(DialogTypes(nullptr), IsEmpty());
+}
+
+TEST(FileChoiceTest, ADialogOffersEachKindOfFileItNames) {
+  // showOpenFilePicker({types}) with its "accept all" choice left on.
+  ui::SelectFileDialog::FileTypeInfo types(
+      std::vector<FileExtensions>{{"PNG", "jpg"}, {"txt"}});
+  types.extension_description_overrides = {u"Pictures", u""};
+  types.include_all_files = true;
+
+  const std::vector<mojom::WebViewFileTypePtr> offered = DialogTypes(&types);
+
+  ASSERT_EQ(offered.size(), 3u);
+  EXPECT_EQ(offered[0]->name, "Pictures");
+  EXPECT_THAT(offered[0]->extensions, ElementsAre("png", "jpg"));
+  EXPECT_EQ(offered[1]->name, ".txt");
+  EXPECT_THAT(offered[1]->extensions, ElementsAre("txt"));
+  EXPECT_EQ(offered[2]->name, "All files");
+  EXPECT_THAT(offered[2]->extensions, IsEmpty());
+}
+
+TEST(FileChoiceTest, ADialogForOnlyItsKindsOffersNoOtherFiles) {
+  // No descriptions at all, as from `excludeAcceptAllOption` and bare types.
+  ui::SelectFileDialog::FileTypeInfo types(
+      std::vector<FileExtensions>{{"htm", "html"}});
+
+  const std::vector<mojom::WebViewFileTypePtr> offered = DialogTypes(&types);
+
+  ASSERT_EQ(offered.size(), 1u);
+  EXPECT_EQ(offered[0]->name, ".htm, .html");
+}
+
+TEST(FileChoiceTest, AKindWithNoNameIsNamedByItsFirstExtensions) {
+  ui::SelectFileDialog::FileTypeInfo types(
+      std::vector<FileExtensions>{{"png", "jpg", "gif", "webp"}});
+  EXPECT_EQ(DialogTypes(&types)[0]->name, ".png, .jpg, .gif, …");
+}
+
+TEST(FileChoiceTest, ADialogForAnyFileOffersNoKinds) {
+  ui::SelectFileDialog::FileTypeInfo types;
+  types.include_all_files = true;
+  EXPECT_THAT(DialogTypes(&types), IsEmpty());
 }
 
 }  // namespace

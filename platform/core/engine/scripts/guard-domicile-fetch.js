@@ -3,11 +3,11 @@
 // in a <webview>, whose page tries to read both. See
 // guard-domicile-fetch-server.py.
 //
-// The SVG is a document of the shell's origin that is not HTML, which
+// The SVG is a file of the shell's that is not HTML, which
 // DomicileShell::Install must leave alone. If it kills the shell, nothing below
-// is reported.
+// is reported. guard-shell-frames.sh checks what the frame shows.
 //
-//   GUARD framed svg=<shown|refused>
+//   GUARD framed
 //   GUARD shell own=<read|empty|refused> home=<read|empty|refused>
 //
 // Domicile calls `HostShell` once the module loads.
@@ -16,8 +16,8 @@ const FIXTURE = "guard-domicile-fetch-file.txt";
 
 export const HostShell = (root) => {
   framing(root)
-    .then((svg) => {
-      console.log(`GUARD framed svg=${svg}`);
+    .then(() => {
+      console.log("GUARD framed");
       return Promise.all([
         reading(() => fetch(FIXTURE)),
         reading(() => fetch(`domicile://home/${FIXTURE}`)),
@@ -32,14 +32,13 @@ export const HostShell = (root) => {
     });
 };
 
-/** Whether an <iframe> of the shell's shows the SVG beside it. */
+/** Loads the SVG beside the shell in an <iframe>. */
 const framing = (root) =>
   new Promise((resolve) => {
     const frame = document.createElement("iframe");
     frame.addEventListener("load", () => {
-      const shown = frame.contentDocument?.documentElement.localName === "svg";
       frame.remove();
-      resolve(shown ? "shown" : "refused");
+      resolve();
     });
     frame.src = "guard-domicile-fetch.svg";
     root.append(frame);

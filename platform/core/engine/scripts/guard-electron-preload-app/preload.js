@@ -79,14 +79,26 @@
       webFrame.top.frameToken === webFrame.frameToken,
     webUtils: typeof webUtils.getPathForFile,
     zoom: webFrame.getZoomFactor(),
-    // The shell zooms pages, so a zoom the app sets is kept, not applied, as
-    // VS Code's preload sets one before anything else.
-    zoomKept: (() => {
+    // VS Code's preload zooms before anything else, and reads it back.
+    zoomRead: (() => {
       webFrame.setZoomLevel(1);
-      const kept = Math.abs(webFrame.getZoomFactor() - 1.2) < 1e-9;
+      const read = Math.abs(webFrame.getZoomFactor() - 1.2) < 1e-9;
       webFrame.setZoomFactor(1);
-      return kept;
+      return read;
     })(),
+  };
+
+  // Whether the page draws 1.2 times as large once the app zooms it, still
+  // does once the browser has heard of it, and draws as before once let go.
+  const zooms = async () => {
+    const was = devicePixelRatio;
+    const soon = () => new Promise((resolve) => setTimeout(resolve, 500));
+    webFrame.setZoomLevel(1);
+    await soon();
+    const now = devicePixelRatio;
+    webFrame.setZoomFactor(1);
+    await soon();
+    return Math.abs(now / was - 1.2) < 0.01 && devicePixelRatio === was;
   };
 
   contextBridge.exposeInMainWorld("guard", {
@@ -102,14 +114,18 @@
     send: (channel, value) => ipcRenderer.send(channel, value),
     shaped,
     unstyle: () => webFrame.removeInsertedCSS(styled),
+    zooms,
   });
 
   // A port the app hands over: each number on it comes back one more, and a
-  // port sent through it goes back through it, still what the data holds.
+  // port sent through it goes back through it, still what the data holds. Asked
+  // for a lookalike, it sends data in the form that names a port.
   ipcRenderer.on("port", (event) => {
     const [port] = event.ports;
     port.onmessage = ({ data, ports: [through] }) => {
-      if (through === undefined) {
+      if (data === "a lookalike") {
+        port.postMessage({ $domicileValue: ["message", ["hi", ["r1"]]] });
+      } else if (through === undefined) {
         port.postMessage(data + 1);
       } else {
         port.postMessage({ back: data.port, same: data.port === through }, [

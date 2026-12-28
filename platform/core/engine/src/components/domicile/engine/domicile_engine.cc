@@ -581,8 +581,8 @@ class Surface : public mojom::SurfaceObserver,
         !last_sent_.has_value() || last_sent_->children != submit.children;
     const bool whole = damage.IsEmpty() || children_changed || redraw;
     auto pass = viz::CompositorRenderPass::Create();
-    pass->SetNew(viz::CompositorRenderPassId{1}, rect, whole ? rect : damage,
-                 gfx::Transform());
+    pass->SetNew(viz::CompositorRenderPassId{1}, rect,
+                 whole ? rect : WindowDamage(damage, rect), gfx::Transform());
     std::vector<viz::SurfaceRange> embedded;
     // Viz draws a pass's quads front to back, so the subsurfaces over the
     // window come first and those under it last.
@@ -602,8 +602,8 @@ class Surface : public mojom::SurfaceObserver,
                        /*fast_rounded_corner=*/false);
 
     // Sample only the window, excluding any client-drawn shadow.
-    const gfx::RectF uv =
-        CropToUv(crop, iter->second.shared_image->size());
+    const gfx::Size buffer_size = iter->second.shared_image->size();
+    const gfx::RectF uv = CropToUv(crop, buffer_size);
     viz::TextureDrawQuad* quad =
         pass->CreateAndAppendDrawQuad<viz::TextureDrawQuad>();
     quad->SetNew(quad_state, placed.rect, placed.rect,
@@ -613,6 +613,7 @@ class Surface : public mojom::SurfaceObserver,
                  /*nearest_neighbor=*/false, /*secure_output_only=*/false,
                  gfx::ProtectedVideoType::kClear,
                  /*is_tex_coords_normalized=*/true);
+    quad->domicile_texels = crop.IsEmpty() ? buffer_size : crop.size();
     AppendChildren(*pass, submit.children, shown.scale * shown.zoom,
                    /*above=*/false, embedded);
 

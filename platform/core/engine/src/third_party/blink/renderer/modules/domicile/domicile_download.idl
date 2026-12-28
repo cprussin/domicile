@@ -12,7 +12,7 @@ enum DomicileDownloadState { "in-progress", "complete", "failed" };
     Exposed=Window,
     RuntimeEnabled=DomicileControlChannel
 ] interface DomicileDownload {
-  // The id cancelDownload() and removeDownload() take.
+  // The id cancelDownload(), retryDownload() and removeDownload() take.
   readonly attribute DOMString id;
 
   readonly attribute DomicileDownloadState state;
@@ -31,4 +31,11 @@ enum DomicileDownloadState { "in-progress", "complete", "failed" };
 
   // The address of the page that started it.
   readonly attribute USVString page;
+
+  // True when a private (off-the-record) page started it. The shell marks a
+  // private download so agents can't see it, even one with no window.
+  readonly attribute boolean offTheRecord;
+
+  // Whether retryDownload() starts it again: true for most failed ones.
+  readonly attribute boolean canRetry;
 };

@@ -255,6 +255,14 @@ struct WebViewDevice {
   string name;
 };
 
+// A kind of file a page's picker offers, such as "Pictures".
+struct WebViewFileType {
+  // From the page, or its extensions when the page named none.
+  string name;
+  // Lower case, without the dot. Empty for any file.
+  array<string> extensions;
+};
+
 // A page in a guest's history, as WebViewGuest.ListHistory lists it.
 struct WebViewHistoryEntry {
   // The entry's NavigationEntry unique id, which GoToHistoryEntry takes. Never
@@ -273,6 +281,35 @@ struct WebViewHistoryEntry {
 struct WebViewHistory {
   array<WebViewHistoryEntry> back;
   array<WebViewHistoryEntry> forward;
+};
+
+// An extension's address bar keyword (chrome.omnibox), as
+// WebViewGuest.ListExtensionKeywords lists it.
+struct WebViewExtensionKeyword {
+  // The extension's id.
+  string id;
+  // The extension's short name.
+  string name;
+  // As its manifest writes it.
+  string keyword;
+  // What it says it does with the text typed after the keyword, whose place
+  // `%s` marks, or empty when it says nothing.
+  string description;
+};
+
+// What an extension offers for the text typed after its keyword.
+struct WebViewExtensionSuggestion {
+  // The text it hears when the user takes this one.
+  string content;
+  // What the user sees, without its markup.
+  string description;
+};
+
+struct WebViewExtensionSuggestions {
+  // WebViewExtensionKeyword.description now: it may change with the text.
+  string description;
+  // In the extension's order.
+  array<WebViewExtensionSuggestion> suggestions;
 };
 
 // A camera or microphone, as WebViewGuest.ListMediaDevices lists it.
@@ -412,15 +449,26 @@ interface WebViewGuestClient {
   // against the last pair sent. A fresh guest sends nothing.
   PageChanged(url.mojom.Url url, WebViewSecurity security);
 
-  // A key with Ctrl, Alt or Meta that the page did not handle, for browser
-  // shortcuts. Not one bound to an extension's command, which neither gets.
+  // The guest shows a new document, even at the same URL: a navigation, a
+  // reload, or a page back from the back/forward cache or activated from a
+  // prerender. The last document's elements and refs are gone.
+  //
+  // From PrimaryPageChanged, so not sent for same-document navigations or an
+  // embedded frame's. A replaced page (Replaced) sends none; the element
+  // tells the shell itself.
+  DocumentChanged();
+
+  // A key with Ctrl, Alt or Meta, or a function key (F1 to F24), that the page
+  // did not handle, for browser shortcuts. Not one bound to an extension's
+  // command, which neither gets.
   //
   // Unhandled guest keys stop at the guest's WebContentsDelegate, so the shell
   // cannot see them otherwise. Comes from HandleKeyboardEvent, which runs only
   // if the page did not call preventDefault, so sites keep their own chords.
   //
-  // Chords only, so ordinary typing, including passwords, is not copied into
-  // the shell's document.
+  // No others, so ordinary typing, including passwords, is not copied into
+  // the shell's document. But for Escape in an extension's popup, which closes
+  // it: one the page did not handle, or answered nothing to for a second.
   //
   // `key` and `code` are KeyboardEvent values.
   UnhandledKeyDown(string key, string code, bool alt_key, bool ctrl_key,
@@ -471,17 +519,26 @@ interface WebViewGuestClient {
   //
   // The shell draws the picker, because the shell owns all desktop UI.
   //
+  // `origin` is the site that asked, the one of the frame with the input, or the
+  // page's for a download, or an empty URL for none: a picker names it before it
+  // sends that site a folder.
   // `accept` is lower-case extensions without the dot; the browser expands
-  // MIME types like `image/*`. Empty accepts anything. `suggested_name` is set
+  // MIME types like `image/*`. Empty accepts anything. `types` are the kinds of
+  // file a dialog such as showOpenFilePicker's lets the user switch between,
+  // starting on the first; empty when there is no choice, and then `accept`
+  // holds alone. `suggested_name` is set
   // only for saves. `home` is the absolute home directory, which the renderer
   // cannot learn otherwise. `folder` is the absolute folder to start in, or
-  // empty for the home: a download starts in the download folder.
+  // empty for the home: a download starts in the download folder, and a page's
+  // own chooser where the profile last picked.
   //
   // `paths` are absolute or home-relative. See
   // components/domicile/browser/file_choice.h. Null cancels, as does an
   // unhandled event or a closed pipe.
-  FileChooserRequested(WebViewFileChooserMode mode,
+  FileChooserRequested(url.mojom.Url origin,
+                       WebViewFileChooserMode mode,
                        array<string> accept,
+                       array<WebViewFileType> types,
                        string suggested_name,
                        string home,
                        string folder)
@@ -513,6 +570,17 @@ interface WebViewGuestClient {
   // {focused: true})`. The shell decides window order, so the browser only
   // asks. See //chrome/browser/domicile/domicile_desk.h.
   FocusRequested();
+
+  // A popup's page moved or resized its window: `window.moveTo()`,
+  // `resizeTo()` and the like. `bounds` is the box it asks for, in the shell
+  // document's client coordinates, whole on its screen and at least 100x100,
+  // as Chrome limits it. The shell places windows, so the browser only asks.
+  //
+  // Sent only for a window a page opened as a popup (`window.open()` with a
+  // size) or as its picture-in-picture window, which content lets it resize on
+  // a click only, and an extension's popup window: Chrome moves no window with
+  // tabs.
+  BoundsRequested(gfx.mojom.Rect bounds);
 
   // The size an extension popup's page sized itself to, in CSS pixels: Blink's
   // auto-resize, between 25x25 and 800x600, as in Chrome's toolbar popup. While
@@ -597,6 +665,10 @@ interface WebViewGuestClient {
                        bool may_remember)
       => (bool open, bool remember);
 
+  // The browser dropped the unanswered ExternalAppRequested, because the page
+  // went to another site. Its answer, if one is sent, is ignored.
+  ExternalAppWithdrawn();
+
   // A site or a proxy asked for a user name and password (HTTP
   // authentication), so the shell must ask the user. `url` is the server or
   // proxy that asked, such as https://example.com. `realm` is its name for
@@ -622,8 +694,8 @@ interface WebViewGuestClient {
   // shell's window. See WebViewPromptKind for what each answer means.
   //
   // `accepted` is yes; `choice` and `text` are read only for the kinds that
-  // say so. An unhandled event or a closed pipe is no. A newer prompt
-  // replaces an older, unanswered one, which is answered no.
+  // say so. An unhandled event or a closed pipe is no. The next prompt
+  // waits until this one is answered or withdrawn.
   PromptRequested(WebViewPrompt prompt)
       => (bool accepted, int32 choice, string text);
 
@@ -666,6 +738,12 @@ interface WebViewGuestClient {
   // playing video) or turned off its last. Sent only when it changes; a fresh
   // guest sends nothing.
   WakeLockChanged(bool held);
+
+  // Whether the page makes sound, or did in the last 2 seconds as Chrome's tab
+  // icon counts it, and whether it is muted: by WebViewGuest.SetSiteMuted, or
+  // by an extension. A muted page still counts as playing. Sent only when
+  // either changes; a fresh guest sends nothing.
+  SoundChanged(bool playing, bool muted);
 
   // The page's site's permission settings, one per WebViewPermission. Empty
   // for a page that is not http, https or an extension's, which has none.
@@ -792,6 +870,10 @@ interface WebViewGuest {
   // yet; see ROADMAP.md.
   Reload();
 
+  // As Reload, fetching the page and all it loads from the network rather than
+  // the cache.
+  ReloadIgnoringCache();
+
   // Sets the zoom factor; 1 is 100%. Applied through HostZoomMap, so it zooms
   // the whole site, as in Chrome. Reported back as
   // WebViewGuestClient.ZoomChanged.
@@ -862,6 +944,11 @@ interface WebViewGuest {
   // print dialog. See //chrome/browser/domicile/domicile_printing.h.
   Print();
 
+  // Saves the page as Chrome's "Save page as" does, with what it shows beside
+  // it. The element is asked where first, by FileChooserRequested in kSave
+  // mode. A page Chrome cannot save so, such as a PDF, is downloaded.
+  SavePage();
+
   // The shell's document saw the pointer move off the element, so the link
   // and tooltip under it are cleared until the pointer is back over the page.
   // See WebViewGuestClient.TargetUrlChanged and TooltipChanged.
@@ -872,6 +959,11 @@ interface WebViewGuest {
   // not fullscreen.
   ExitPageFullscreen();
 
+  // Mutes the page's site, or lets it be heard, as Chrome's "Mute site" does:
+  // in each of the profile's pages, and from then on. Dropped, and logged,
+  // when the page has no site, as SetSitePermission is.
+  SetSiteMuted(bool muted);
+
   // Loads the page a warning (WebViewPageFailure.can_proceed) stopped, as
   // Chrome's "Proceed anyway" does. Does nothing when no warning can be
   // passed.
@@ -879,7 +971,8 @@ interface WebViewGuest {
 
   // Stores `setting` for `permission` on the page's site. Reported back as
   // WebViewGuestClient.SitePermissionsChanged. Dropped, and logged, when the
-  // page has no site, which happens when it navigates as the shell sends.
+  // page has no site, which happens when it navigates as the shell sends, or
+  // when it allows one and the shell may not answer what is asked of the user.
   SetSitePermission(WebViewPermission permission,
                     WebViewPermissionSetting setting);
 
@@ -924,6 +1017,30 @@ interface WebViewGuest {
   // when no connected device of that kind has the id.
   SetMediaDevice(WebViewMediaDeviceKind kind, string id) => (string? refusal);
 
+  // The address bar keywords of the extensions in this page's profile, the
+  // newest extension first, as Chrome gives it a keyword two want. None for a
+  // page no extension sees as a tab, and for a shell without
+  // wire.Permission.kExtensions, whose three calls below then do nothing. A
+  // private page lists only the extensions allowed there.
+  ListExtensionKeywords() => (array<WebViewExtensionKeyword> keywords);
+
+  // Tells extension `id` that `text` is typed after its keyword
+  // (omnibox.onInputStarted for the first, and onInputChanged), and answers
+  // with what it suggests. It may take its time or never answer: the next of
+  // these calls answers this one with no suggestions. As in Chrome, it answers
+  // each text once. No suggestions for an extension the list does not have.
+  SuggestFromExtension(string id, string text)
+      => (WebViewExtensionSuggestions suggestions);
+
+  // Hands extension `id` the text the user pressed Enter on, or a suggestion's
+  // `content` (omnibox.onInputEntered). It gets activeTab on this page, as for
+  // a click on its action. Dropped for an extension the list does not have.
+  EnterToExtension(string id, string text);
+
+  // The user left the keyword or the address bar without Enter
+  // (omnibox.onInputCancelled). Does nothing when no extension was typed to.
+  StopTypingToExtension();
+
   // How many elements in the page's main document match the CSS `selector`,
   // read in Chrome's internal isolated world, so the page's own script cannot
   // change the answer. Works while the page is hidden. Null when the page
@@ -946,8 +1063,9 @@ interface WebViewGuest {
   // CSS `selector`, as a press of the mouse's main button on its middle does:
   // scrolled into view, it gets pointerdown, mousedown, pointerup, mouseup and
   // click. Run in Chrome's internal isolated world, as CountMatches is; the
-  // events are the page's to hear, but not trusted ones. Works while the page
-  // is hidden. Whether an element matched; null when the page gave no answer:
+  // events are the page's to hear, but not trusted ones. The page has the user's
+  // activation for them, as from a press, so Back returns from a link it
+  // follows. Works while the page is hidden. Whether an element matched; null when the page gave no answer:
   // it navigated before the click ran, or the selector is not valid there. The
   // element rejects a selector it cannot parse first.
   ClickMatch(string selector) => (bool? clicked);

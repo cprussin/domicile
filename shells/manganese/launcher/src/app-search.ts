@@ -17,7 +17,7 @@ import { findApps } from "@domicile-desktop/system-apps/find-apps";
 import { installedApps } from "@domicile-desktop/system-apps/installed";
 import { omitting } from "@domicile-desktop/system-apps/omit";
 import type { ApplicationsConfig } from "./applications-config";
-import type { Bookmark, DesktopEntry, FoundApps } from "./found-apps";
+import type { Bookmark, DesktopEntry, FoundApps, WebApp } from "./found-apps";
 
 const log = logger("launcher");
 
@@ -31,22 +31,6 @@ export type AppSearch = {
   reread: () => Promise<void>;
   /** What matches `query`, from what was read last. */
   search: (query: string) => Promise<FoundApps>;
-};
-
-/**
- * A site the launcher offers as an application: it opens or brings up the
- * site's one app window, app `appId`'s, as `domicile open --app --id` does.
- * Drawn with its site's icon.
- */
-export type WebApp = {
-  appId: string;
-  name: string;
-  url: string;
-  /**
-   * The id of the browser profile its window opens in, such as `work`. By
-   * default, the one its site opens in.
-   */
-  profile?: string | undefined;
 };
 
 /** What is installed, as last read. */
@@ -69,7 +53,7 @@ export const appSearch = (
   webApps: readonly WebApp[] = [],
 ): AppSearch => {
   const omits = omitting(config.omit);
-  const sites = new Map(webApps.map((app) => [webAppId(app), app.url]));
+  const sites = new Map(webApps.map((app) => [webAppId(app), app]));
   let installed: Promise<Installed> | undefined;
   const search = async (query: string): Promise<FoundApps> => {
     icons
@@ -86,16 +70,17 @@ export const appSearch = (
       apps: await Promise.all(
         findApps([...entries, ...webApps.map(webAppEntry)], query, FOUND).map(
           (entry) => {
-            const site = sites.get(entry.id);
-            return site === undefined
+            const webApp = sites.get(entry.id);
+            return webApp === undefined
               ? drawn(entry, icon)
               : {
                   command: entry.command,
                   comment: entry.comment ?? "",
-                  icon: orUndefined(icons.icon(site)),
+                  icon: orUndefined(icons.icon(webApp.url)),
                   id: entry.id,
                   name: entry.name,
                   preview: undefined,
+                  webApp,
                 };
           },
         ),
@@ -127,17 +112,7 @@ export const webAppId = ({ appId }: Pick<WebApp, "appId">): string =>
 
 /** `app` as a desktop entry would offer it. */
 const webAppEntry = (app: WebApp): InstalledApp => ({
-  command: [
-    "domicile",
-    "open",
-    "--app",
-    "--id",
-    app.appId,
-    "--reuse",
-    "focus",
-    ...(app.profile === undefined ? [] : ["--profile", app.profile]),
-    app.url,
-  ],
+  command: [],
   comment: undefined,
   genericName: undefined,
   icon: undefined,

@@ -4,8 +4,9 @@ use std::fs;
 use std::path::Path;
 
 use domicile_launch::open::{
-    app_opening, check_own_app, claimable, opener, opening, own_app, AppOpening, OpenError,
-    Opening, OwnApp, Places,
+    app_opening, check_own_app, claimable, folders_open_in_files, in_folder, opener, opening,
+    opening_with, own_app, settings_page, terminal_in, AppOpening, OpenError, Opening, OwnApp,
+    Places,
 };
 
 /// A directory holding `files`, as relative paths and text.
@@ -62,6 +63,24 @@ fn a_web_address_opens_in_a_browser_window() {
 }
 
 #[test]
+fn a_file_opens_with_the_app_named() {
+    let desk = desk();
+    let places = places(desk.path(), "");
+    let with = |app: &str| opening_with(app, "a.png", Path::new("/home/me"), &places);
+
+    assert_eq!(
+        with("editor.desktop"),
+        Ok(vec!["editor".into(), "-c".into(), "/home/me/a.png".into()])
+    );
+    assert_eq!(
+        with("paint.desktop"),
+        Err(OpenError::NoSuchApp {
+            id: "paint.desktop".to_string()
+        })
+    );
+}
+
+#[test]
 fn a_file_opens_with_its_types_default_by_its_absolute_path() {
     let desk = desk();
     let home = written(&[("notes/a b.png", "")]);
@@ -98,6 +117,99 @@ fn text_and_folders_open_with_what_text_plain_and_folders_default_to() {
                 home.path().join(target).display().to_string()
             ]
         );
+    }
+}
+
+#[test]
+fn showing_in_a_folder_picks_the_item_in_files() {
+    let desk = written(&[(
+        "applications/domicile-open-folder.desktop",
+        &app("domicile open --app %f", "inode/directory;"),
+    )]);
+    let home = written(&[("a b?.txt", "hi"), ("dir/x", "")]);
+    let places = places(desk.path(), "");
+    let page = |name: &str| {
+        Ok(Opening::OwnApp(OwnApp {
+            name: "files",
+            page: Some(format!("{}/{name}?pick", home.path().display())),
+        }))
+    };
+
+    assert_eq!(
+        in_folder("a b?.txt", home.path(), &places),
+        page("a%20b%3F.txt")
+    );
+    assert_eq!(
+        in_folder(
+            &format!("file://{}/dir/", home.path().display()),
+            Path::new("/"),
+            &places
+        ),
+        page("dir")
+    );
+    assert!(folders_open_in_files(&places));
+}
+
+#[test]
+fn showing_in_a_folder_opens_the_users_other_app_for_folders() {
+    let desk = desk();
+    let home = written(&[("a.txt", "hi")]);
+    let places = places(desk.path(), "inode/directory=editor.desktop\n");
+
+    assert_eq!(
+        in_folder("a.txt", home.path(), &places),
+        Ok(Opening::Run(vec![
+            "editor".into(),
+            "-c".into(),
+            home.path().display().to_string()
+        ]))
+    );
+    assert!(!folders_open_in_files(&places));
+}
+
+#[test]
+fn only_a_file_that_is_there_is_shown_in_its_folder() {
+    let desk = desk();
+    let places = places(desk.path(), "inode/directory=editor.desktop\n");
+
+    assert!(matches!(
+        in_folder("gone.txt", desk.path(), &places),
+        Err(OpenError::Unreadable { .. })
+    ));
+    assert_eq!(
+        in_folder("https://example.com/a", desk.path(), &places),
+        Err(OpenError::NotAFile {
+            target: "https://example.com/a".into()
+        })
+    );
+}
+
+#[test]
+fn a_terminal_opens_in_a_folder() {
+    let home = written(&[("my code/a.txt", "hi")]);
+    let folder = home.path().canonicalize().unwrap().join("my code");
+    let mut places = places(home.path(), "");
+
+    assert_eq!(
+        terminal_in("my code", home.path(), &places),
+        Err(OpenError::NoTerminal)
+    );
+
+    places.terminal = Some(vec!["kitty".into(), "--".into()]);
+    assert_eq!(
+        terminal_in("my code", home.path(), &places),
+        Ok(vec![
+            "env".into(),
+            format!("--chdir={}", folder.display()),
+            "kitty".into(),
+            "--".into()
+        ])
+    );
+    for no_folder in ["gone", "my code/a.txt"] {
+        assert!(matches!(
+            terminal_in(no_folder, home.path(), &places),
+            Err(OpenError::Unreadable { .. })
+        ));
     }
 }
 
@@ -381,8 +493,8 @@ mod as_an_app {
     }
 
     #[test]
-    fn a_module_runs_and_a_page_or_folder_opens_by_address() {
-        let home = written(&[("app.js", ""), ("page.html", ""), ("site/index.html", "")]);
+    fn a_module_runs_and_a_page_opens_by_address() {
+        let home = written(&[("app.js", ""), ("page.html", "")]);
         let here = home.path();
         let address = |name: &str| format!("file://{}/{name}", here.display());
 
@@ -397,10 +509,29 @@ mod as_an_app {
             app_opening("page.html", here),
             Ok(AppOpening::Address(address("page.html")))
         );
+    }
+
+    #[test]
+    fn a_folder_opens_in_files() {
+        let home = written(&[("My 50% #1/a", ""), ("b/c", "")]);
+        let here = home.path();
+        let files = |path: &str| {
+            Ok(AppOpening::OwnApp(OwnApp {
+                name: "files",
+                page: Some(path.into()),
+            }))
+        };
+        let folder = |name: &str| format!("{}/{name}", here.display());
+
         assert_eq!(
-            app_opening("site", here),
-            Ok(AppOpening::Address(address("site")))
+            app_opening("My 50% #1", here),
+            files(&folder("My%2050%25%20%231"))
         );
+        assert_eq!(app_opening("./b", here), files(&folder("b")));
+        assert_eq!(app_opening("b/../b", here), files(&folder("b")));
+        // As a shell completes its name.
+        assert_eq!(app_opening("b/", here), files(&folder("b")));
+        assert_eq!(app_opening("/", here), files("/"));
     }
 
     #[test]
@@ -523,6 +654,8 @@ fn a_shell_may_claim_a_link_but_not_a_web_address_a_file_or_domiciles_own() {
     assert!(!claimable("notes.md"));
     assert!(!claimable("domicile://settings/privacy"));
     assert!(!claimable("DOMICILE://shell/"));
+    // The gallery's links open Settings, whatever shell is running.
+    assert!(!claimable("domicile-shell:harbor"));
 }
 
 mod own_apps {
@@ -565,12 +698,34 @@ mod own_apps {
                 page: None
             }))
         );
+        assert_eq!(
+            own_app("domicile://files/home/me/My%20Pictures/"),
+            Ok(Some(OwnApp {
+                name: "files",
+                page: Some("/home/me/My%20Pictures".into())
+            }))
+        );
+        assert_eq!(
+            own_app("domicile://files"),
+            Ok(Some(OwnApp {
+                name: "files",
+                page: None
+            }))
+        );
         // An address's scheme and host are not case-sensitive.
         assert_eq!(
             own_app("DOMICILE://Settings/site-data/"),
             Ok(Some(OwnApp {
                 name: "settings",
                 page: Some("site-data".into())
+            }))
+        );
+        // A shell's page, in Settings' gallery.
+        assert_eq!(
+            own_app("domicile://settings/shells/night-jar"),
+            Ok(Some(OwnApp {
+                name: "settings",
+                page: Some("shells/night-jar".into())
             }))
         );
         // A query or fragment is no part of the page.
@@ -603,6 +758,8 @@ mod own_apps {
             "domicile://settings/%",
             "domicile://settings/%70rivacy",
             "domicile://settings/privacy/more",
+            "domicile://settings/shells/night-jar/more",
+            "domicile://settings/shells/Night%20Jar",
             "domicile://history/yesterday",
             "domicile://scanner/receipt",
         ] {
@@ -612,6 +769,23 @@ mod own_apps {
                     target: target.into()
                 })
             );
+        }
+    }
+
+    #[test]
+    fn a_gallery_link_opens_the_shells_page_and_nothing_else() {
+        assert_eq!(settings_page("privacy"), "privacy");
+        assert_eq!(settings_page("domicile-shell:harbor-2"), "shells/harbor-2");
+        assert_eq!(settings_page("DOMICILE-SHELL:harbor"), "shells/harbor");
+        // Any site can write one of these links.
+        for link in [
+            "domicile-shell:",
+            "domicile-shell:harbor/more",
+            "domicile-shell://harbor",
+            "domicile-shell:%68arbor",
+            "domicile-shell:harbor#privacy",
+        ] {
+            assert_eq!(settings_page(link), "shells", "{link}");
         }
     }
 

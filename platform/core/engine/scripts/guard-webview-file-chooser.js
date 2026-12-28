@@ -6,6 +6,9 @@
 //
 //   ?answer=choose&pick=<path>   choose <path>, absolute or relative to home
 //   ?answer=cancel               cancel (the control)
+//   ?page=<path>                 with ?answer=choose: once the first request
+//                                has its answer, save the whole page, and
+//                                choose <path> for that; optional
 //   ?hold=first                  never answer the first request, as a
 //                                hidden window's picker; optional
 //   ?later=<path>                with ?hold=first: choose <path> for the held
@@ -13,6 +16,9 @@
 //                                removed; optional
 //   ?prompt=accept               accept each prompt; optional
 //   ?prompt=dismiss              dismiss each prompt (the control)
+//   ?meanwhile=reload            reload the page while its first prompt is up,
+//                                answer that prompt a second later, and
+//                                dismiss the one about the reload; optional
 //   ?picker=choose&value=<value> choose <value> in each picker; optional
 //   ?picker=cancel               cancel each picker (the control)
 //
@@ -21,12 +27,15 @@
 //   GUARD shell-loaded           the module ran
 //   GUARD chrome-mousedown       a press reached the shell's document
 //   GUARD file-chooser mode=…    the element asked, and for what
-//     suggested=…
+//     suggested=… origin=… types=…
 //   GUARD held                   the first request was held unanswered
 //   GUARD answered               the answer did not throw
+//   GUARD page-answered          nor did the one for the whole page
+//   GUARD save-page-failed …     savePage() threw
 //   GUARD prompt kind=… origin=… a prompt reached the shell, and what it
 //     subject=… details=…        carries
 //   GUARD prompt-answered        its answer did not throw
+//   GUARD prompt-withdrawn       a prompt went without this page's answer
 //   GUARD picker kind=… value=…  a picker reached the shell, and what it
 //     options=… anchor=…         carries
 //   GUARD picker-answered        its answer did not throw
@@ -76,36 +85,68 @@ export const HostShell = (_root, host) => {
   strip.style.blockSize = stripHeight;
   strip.style.background = "#204060";
 
+  /** The kinds of file `event` offers; an engine without them offers none. */
+  const kinds = (event) =>
+    (event.types?.() ?? [])
+      .map(({ extensions, name }) => `${name}:${extensions.join(",")}`)
+      .join("|");
+
   // Call `preventDefault()` in both runs so the control differs only in the
   // answer, not by falling back to the element's default cancel.
   const hold = parameters.get("hold");
   if (hold !== null && hold !== "first") {
     throw new Error(`guard-webview-file-chooser: ?hold=${hold} is not one`);
   }
+  // Where the whole page goes, once it was asked to be saved.
+  const page = parameters.get("page");
+  let isSavingPage = false;
+  /** Saves the page once the first save is through. */
+  const savePage = () => {
+    isSavingPage = true;
+    setTimeout(() => {
+      try {
+        view.savePage();
+      } catch (error) {
+        say(`save-page-failed ${error}`);
+      }
+    }, 3000);
+  };
   // The request held unanswered, kept so it is never collected.
   let held;
   document.addEventListener("domicile-file-chooser", (event) => {
     say(
-      `file-chooser mode=${event.mode} suggested=${event.suggestedName} accept=${event.accept.join(",")} folder=${event.currentFolder}`,
+      `file-chooser mode=${event.mode} suggested=${event.suggestedName} accept=${event.accept.join(",")} folder=${event.currentFolder} origin=${event.origin} types=${kinds(event)}`,
     );
     event.preventDefault();
     if (hold === "first" && held === undefined) {
       held = event;
       say("held");
+    } else if (isSavingPage) {
+      event.choose([page]);
+      say("page-answered");
     } else {
       answerIt(event);
+      if (page !== null) {
+        savePage();
+      }
     }
   });
 
   // Prompts are answered only when `?prompt=` says how. Claimed in both runs,
   // as above.
   const prompt = parameters.get("prompt");
+  const meanwhile = parameters.get("meanwhile");
+  if (meanwhile !== null && meanwhile !== "reload") {
+    throw new Error(
+      `guard-webview-file-chooser: ?meanwhile=${meanwhile} is not one`,
+    );
+  }
   if (prompt !== null) {
-    document.addEventListener("domicile-prompt", (event) => {
-      say(
-        `prompt kind=${event.kind} origin=${event.origin} subject=${event.subject} details=${event.details.join(",")}`,
-      );
-      event.preventDefault();
+    document.addEventListener("domicile-prompt-withdrawn", () => {
+      say("prompt-withdrawn");
+    });
+    /** Answers `event` as `?prompt=` says and logs it. */
+    const answerPrompt = (event) => {
       if (prompt === "accept") {
         event.accept();
       } else if (prompt === "dismiss") {
@@ -116,6 +157,22 @@ export const HostShell = (_root, host) => {
         );
       }
       say("prompt-answered");
+    };
+    document.addEventListener("domicile-prompt", (event) => {
+      say(
+        `prompt kind=${event.kind} origin=${event.origin} subject=${event.subject} details=${event.details.join(",")}`,
+      );
+      event.preventDefault();
+      if (meanwhile === null) {
+        answerPrompt(event);
+      } else if (event.kind === "resend-form") {
+        event.dismiss();
+      } else {
+        view.reload();
+        setTimeout(() => {
+          answerPrompt(event);
+        }, 1000);
+      }
     });
   }
 

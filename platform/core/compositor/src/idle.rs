@@ -494,6 +494,7 @@ pub fn somebody_is_here(
         | ClientRequest::TouchOwnerGone { .. }
         | ClientRequest::DragContents { .. }
         | ClientRequest::DragOwnerGone
+        | ClientRequest::WindowDragRead { .. }
         | ClientRequest::KeyboardFocus { .. }
         | ClientRequest::SetOutputScale { .. }
         | ClientRequest::SetOutputSize { .. }
@@ -520,11 +521,13 @@ pub fn somebody_is_here(
         | ClientRequest::CloseApp { .. }
         | ClientRequest::Spawn { .. }
         | ClientRequest::ChromeHello { .. }
+        | ClientRequest::TellTheClipboard
         // Clients can copy without input, and a real Ctrl+C was already
         // counted as a `Key`. Clipboard history picks, like the other shell
         // actions below, come from clicks on the shell's own page, which do
         // not pass through here.
         | ClientRequest::ClipboardCopied { .. }
+        | ClientRequest::CopierHandedOverNothing { .. }
         | ClientRequest::CopyClipboardEntry { .. }
         | ClientRequest::RemoveClipboardEntry { .. }
         | ClientRequest::ActivateTrayItem { .. }
@@ -559,6 +562,7 @@ pub fn somebody_is_here(
         // The lock chord landed on the shell, and locking must not light the
         // screens.
         | ClientRequest::Lock
+        | ClientRequest::LockAndAnswer { .. }
         // A page, not a hand.
         | ClientRequest::IdleWatched => None,
         // The browser restates a still pointer after a window changes, and
@@ -657,7 +661,7 @@ mod tests {
         StillThere,
     };
     use crate::client_requests::ClientRequest;
-    use crate::engine::{AdaptiveSync, Clipboard, Connector, Display};
+    use crate::engine::{AdaptiveSync, Connector, Display};
     use crate::lock::LOCK_SCREEN_DRAWS_WITHIN;
     use crate::tray::TokenHanded;
     use domicile_config::IdleConfig;
@@ -1701,6 +1705,10 @@ mod tests {
                 },
             ),
             (
+                "a client handing over nothing",
+                ClientRequest::CopierHandedOverNothing { replaced: 0 },
+            ),
+            (
                 "a window being closed",
                 ClientRequest::CloseApp {
                     app_id: "app-1".into(),
@@ -1715,17 +1723,10 @@ mod tests {
                     agent: None,
                 },
             ),
-            (
-                "a page saying hello",
-                ClientRequest::ChromeHello { served_by: None },
-            ),
+            ("a page saying hello", ClientRequest::a_page_saying_hello()),
             (
                 "a client putting something on the clipboard",
-                ClientRequest::ClipboardCopied {
-                    clipboard: Clipboard::Copy,
-                    contents: domicile_host::clipboard::Contents::text("what was copied"),
-                    replaced: 0,
-                },
+                ClientRequest::a_client_copying(),
             ),
             (
                 "the shell putting a copy back on the clipboard",

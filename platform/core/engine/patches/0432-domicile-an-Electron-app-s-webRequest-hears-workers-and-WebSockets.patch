@@ -1,0 +1,147 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: an Electron app's webRequest hears workers and
+ WebSockets
+
+An app's `session.webRequest` listeners heard its frames' loads only. As in
+Electron, they now hear:
+
+- its shared and service workers' loads, found by the worker's process
+  (`ProxyElectronNetworkLoads`);
+- a service worker's own script, which the browser fetches with no frame and
+  no process, through a new `DomicileWillFetchServiceWorker` hook
+  (`ProxyElectronWorkerLoads`);
+- the WebSockets of its pages and their dedicated workers
+  (`WillInterceptWebSocket`, `OpenElectronWebSocket`).
+
+Verified: not built. This repository cannot build Chromium; the engine
+job builds it on `crux`.
+---
+ chrome/browser/chrome_content_browser_client.cc    | 23 +++++++++++++++++++++-
+ chrome/browser/chrome_content_browser_client.h     |  3 +++
+ .../service_worker_context_wrapper.cc              |  3 +++
+ content/public/browser/content_browser_client.cc   |  4 ++++
+ content/public/browser/content_browser_client.h    |  8 ++++++++
+ 5 files changed, 40 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index eb51ad3..e76a527 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -6868,6 +6868,14 @@ void ChromeContentBrowserClient::DomicileWillFetchWorkerScript(
+   domicile::AddElectronWorkerLoaderFactories(storage, factories);
+ }
+ 
++void ChromeContentBrowserClient::DomicileWillFetchServiceWorker(
++    content::StoragePartition& storage,
++    network::URLLoaderFactoryBuilder& factory_builder) {
++  // Domicile's engine fork. As WillCreateURLLoaderFactory does for every load
++  // that has a frame or a renderer.
++  domicile::ProxyElectronWorkerLoads(storage, factory_builder);
++}
++
+ bool ChromeContentBrowserClient::MayGuestLoadUnsafeScheme(
+     content::WebContents* guest,
+     const GURL& url) {
+@@ -7475,7 +7483,8 @@ void ChromeContentBrowserClient::WillCreateURLLoaderFactory(
+   // Domicile's engine fork. First, so an Electron app's protocol.handle
+   // for http or https answers its page's request before anything else sees
+   // it, as in Electron.
+-  domicile::ProxyElectronNetworkLoads(frame, factory_builder);
++  domicile::ProxyElectronNetworkLoads(frame, render_process_id,
++                                      factory_builder);
+   // Then ad blocking, so a request it blocks reaches no extension's
+   // webRequest, as in Brave. An Electron app's only as the config asks.
+   domicile::ProxyAdBlocking(frame, factory_builder);
+@@ -7665,6 +7674,11 @@ ChromeContentBrowserClient::
+ bool ChromeContentBrowserClient::WillInterceptWebSocket(
+     content::RenderFrameHost* frame,
+     content::BrowserContext* browser_context) {
++  // Domicile's engine fork: an Electron app's webRequest listeners hear its
++  // pages' WebSockets. See chrome/browser/domicile/domicile_electron_loader.h.
++  if (domicile::ListensForElectronWebSockets(frame)) {
++    return true;
++  }
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+   // Domicile's engine fork: extensions don't see an Electron app's requests.
+   if (!frame || domicile::IsHiddenFromExtensions(frame)) {
+@@ -7708,6 +7722,13 @@ void ChromeContentBrowserClient::CreateWebSocket(
+     mojo::PendingRemote<network::mojom::WebSocketHandshakeClient>
+         handshake_client,
+     content::ContentBrowserClient::WebSocketOptions options) {
++  // Domicile's engine fork: as WillInterceptWebSocket says.
++  if (domicile::ListensForElectronWebSockets(frame)) {
++    domicile::OpenElectronWebSocket(*frame, std::move(factory), url, user_agent,
++                                    std::move(handshake_client),
++                                    std::move(options.header_client));
++    return;
++  }
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+   // TODO(crbug.com/40195467): Request w/o a frame also should be proxied.
+   if (!frame) {
+diff --git a/chrome/browser/chrome_content_browser_client.h b/chrome/browser/chrome_content_browser_client.h
+index 2a02d73..6eb7951 100644
+--- a/chrome/browser/chrome_content_browser_client.h
++++ b/chrome/browser/chrome_content_browser_client.h
+@@ -723,6 +723,9 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
+   void DomicileWillFetchWorkerScript(
+       content::StoragePartition& storage,
+       NonNetworkURLLoaderFactoryMap* factories) override;
++  void DomicileWillFetchServiceWorker(
++      content::StoragePartition& storage,
++      network::URLLoaderFactoryBuilder& factory_builder) override;
+   bool MayGuestLoadUnsafeScheme(content::WebContents* guest,
+                                  const GURL& url) override;
+   bool IsCrossOriginIsolatedByEmbedder(content::BrowserContext* browser_context,
+diff --git a/content/browser/service_worker/service_worker_context_wrapper.cc b/content/browser/service_worker/service_worker_context_wrapper.cc
+index a47df8c..fe0bd63 100644
+--- a/content/browser/service_worker/service_worker_context_wrapper.cc
++++ b/content/browser/service_worker/service_worker_context_wrapper.cc
+@@ -2009,6 +2009,9 @@ ServiceWorkerContextWrapper::GetLoaderFactoryForBrowserInitiatedRequest(
+   network::mojom::URLLoaderFactoryOverridePtr* factory_override_ptr =
+       enable_orb ? &factory_override : nullptr;
+ 
++  // Domicile's engine fork: the call below can't say whose storage it is.
++  GetContentClient()->browser()->DomicileWillFetchServiceWorker(
++      *storage_partition_, factory_builder);
+   GetContentClient()->browser()->WillCreateURLLoaderFactory(
+       storage_partition_->browser_context(), /*frame=*/nullptr,
+       ChildProcessHost::kInvalidUniqueID,
+diff --git a/content/public/browser/content_browser_client.cc b/content/public/browser/content_browser_client.cc
+index 40fb451..b7fe6e6 100644
+--- a/content/public/browser/content_browser_client.cc
++++ b/content/public/browser/content_browser_client.cc
+@@ -1822,6 +1822,10 @@ void ContentBrowserClient::DomicileWillFetchWorkerScript(
+     StoragePartition& storage,
+     NonNetworkURLLoaderFactoryMap* factories) {}
+ 
++void ContentBrowserClient::DomicileWillFetchServiceWorker(
++    StoragePartition& storage,
++    network::URLLoaderFactoryBuilder& factory_builder) {}
++
+ bool ContentBrowserClient::MayGuestLoadUnsafeScheme(WebContents* guest,
+                                                     const GURL& url) {
+   return false;
+diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
+index dee6e0e..0a8c4c9 100644
+--- a/content/public/browser/content_browser_client.h
++++ b/content/public/browser/content_browser_client.h
+@@ -3092,6 +3092,14 @@ class CONTENT_EXPORT ContentBrowserClient {
+       StoragePartition& storage,
+       NonNetworkURLLoaderFactoryMap* factories);
+ 
++  // Domicile's engine fork. The browser is about to fetch a service worker's
++  // script for `storage`, to register the worker or to check it for an update,
++  // through `factory_builder`. WillCreateURLLoaderFactory, called next, has no
++  // frame or renderer to say whose worker it is. By default, does nothing.
++  virtual void DomicileWillFetchServiceWorker(
++      StoragePartition& storage,
++      network::URLLoaderFactoryBuilder& factory_builder);
++
+   // Domicile's engine fork. Whether `guest`, a guest's page, may navigate to
+   // `url`, whose scheme is not web-safe. Guests otherwise load web-safe
+   // schemes only (see NavigationControllerImpl). By default, false.
+-- 
+2.51.0
+

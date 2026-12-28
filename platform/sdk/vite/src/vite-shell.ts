@@ -20,9 +20,13 @@ import type { Options } from "@domicile-desktop/sdk/options";
 import type { Plugin, Rollup } from "vite";
 import { z } from "zod";
 
-import type { Link } from "./module-policies";
-import { policiesFile } from "./module-policies";
+import { knownImports } from "./known-imports";
+import type { Link } from "./module-owners";
+import { moduleOwners } from "./module-owners";
+import { asciiLiteral, prependLines, sandbox } from "./sandbox/plugin";
 import { sharedStyling } from "./shared-styling";
+
+export { noSuchImport } from "./known-imports";
 
 /** Vite's name for the one stylesheet it extracts from the whole build. */
 const EXTRACTED = "style.css";
@@ -48,7 +52,7 @@ const cssInTheModule = (): Plugin => ({
     },
   }),
   enforce: "post",
-  generateBundle(_options, bundle) {
+  generateBundle: (_options, bundle) => {
     const styles = stylesIn(bundle);
     if (styles.length === 0) {
       return;
@@ -66,19 +70,11 @@ const cssInTheModule = (): Plugin => ({
       }
     }
     // Prepend so the styles are in place before the shell reads its theme.
-    const install = `${installStyles(styles.map((style) => style.css).join("\n"))}\n`;
-    entry.code = `${install}${entry.code}`;
-    const map = Object.values(bundle).find(
-      ({ fileName }) => fileName === `${entry.fileName}.map`,
+    prependLines(
+      bundle,
+      entry,
+      installStyles(styles.map((style) => style.css).join("\n")),
     );
-    if (map?.type === "asset") {
-      delete bundle[map.fileName];
-      this.emitFile({
-        fileName: map.fileName,
-        source: movedDown(String(map.source), install.split("\n").length - 1),
-        type: "asset",
-      });
-    }
   },
   name: "domicile:css-in-the-module",
 });
@@ -118,38 +114,15 @@ const stylesIn = (bundle: Rollup.OutputBundle) => {
       );
 };
 
-/** The source map `map`, for its module moved down by `lines`. */
-const movedDown = (map: string, lines: number): string => {
-  const { mappings, ...rest } = sourceMap.parse(JSON.parse(map));
-  return JSON.stringify({
-    ...rest,
-    mappings: `${";".repeat(lines)}${mappings}`,
-  });
-};
-
-/** The part of a source map read here: a `;` in `mappings` ends each line. */
-const sourceMap = z.looseObject({ mappings: z.string() });
-
 /** Code that adds `css` to the document as a `<style>`. */
 const installStyles = (css: string): string =>
   [
     "(() => {",
     `  const style = document.createElement("style");`,
-    `  style.textContent = ${asciiString(css)};`,
+    `  style.textContent = ${asciiLiteral(css)};`,
     "  document.head.append(style);",
     "})();",
   ].join("\n");
-
-/**
- * `text` as a JavaScript string literal in ASCII, as the bundler writes the
- * rest of the module.
- */
-const asciiString = (text: string): string =>
-  JSON.stringify(text).replace(
-    /[\u0080-\uffff]/g,
-    (character) =>
-      `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
-  );
 
 /** Options for {@link shellBuild}. */
 export type ShellBuild = {
@@ -165,8 +138,8 @@ export type ShellBuild = {
   readonly options?: Options;
   /**
    * Monorepo roots, besides those at or above the build, whose `workspaces`
-   * own the files outside the build that `policies.json` grants: the
-   * builder's Domicile install. See docs/PACKAGE-POLICY.md#at-run-time.
+   * own files outside the build: the builder's Domicile install. See
+   * docs/architecture/RUNTIME-SANDBOX.md#whose-code-is-whose.
    */
   readonly workspaces?: readonly string[];
 };
@@ -187,6 +160,12 @@ export const shellBuild = ({
     // assets keep vite's size rule.
     assetsInlineLimit: (file: string, _content: Buffer): true | undefined =>
       file.endsWith(".woff2") ? true : undefined,
+    // A preload is a `<link>` in the page, which the sandbox lets no
+    // dependency add, so one that loads parts of itself later would fail. The
+    // parts are local files, which gain nothing from it.
+    //
+    // Not `false`, which has Vite's helper make a `<link>` as it loads.
+    modulePreload: { resolveDependencies: (): string[] => [] },
     // No content hash, so configs and packages can name the module path.
     //
     // Keep the entry's exports. Vite's app default drops them, which removes
@@ -202,45 +181,63 @@ export const shellBuild = ({
     sourcemap: true,
   },
   plugins: [
+    knownImports(),
     sharedStyling(),
     cssInTheModule(),
-    policiesFile(readManifest, readLinks, workspaces),
-    originsFile(),
+    sandbox((root) =>
+      moduleOwners(
+        realpathSync(root),
+        readManifest,
+        readLinks,
+        workspaces.map((workspace) => realpathSync(workspace)),
+      ),
+    ),
+    allowedFile(),
     ...(options === undefined ? [] : [shellOptions(options)]),
   ],
 });
 
 /**
- * Writes the origins the shell's `package.json` names to a `package.json`
- * beside the module, so the build's directory can be moved without its
- * project. See docs/SHELL-PACKAGING.md#network.
+ * Writes the origins and permissions the shell's `package.json` lists, and why it
+ * wants them, to a `package.json` beside the module, so the build's directory can be moved
+ * without its project. See docs/SHELL-PACKAGING.md#network and
+ * docs/SHELL-PERMISSIONS.md.
  */
-const originsFile = (): Plugin => {
+const allowedFile = (): Plugin => {
   let root = "";
   return {
     configResolved(config) {
       root = config.root;
     },
     generateBundle() {
-      const { origins } = originsSchema.parse(
+      const { origins, permissions, reasons, sites } = allowedSchema.parse(
         JSON.parse(readManifest(root) ?? "{}"),
       ).domicile;
-      if (origins.length > 0) {
+      if (
+        origins.length > 0 ||
+        permissions !== undefined ||
+        sites !== undefined
+      ) {
         this.emitFile({
           fileName: "package.json",
-          source: `${JSON.stringify({ domicile: { origins } })}\n`,
+          source: `${JSON.stringify({ domicile: { origins, permissions, reasons, sites } })}\n`,
           type: "asset",
         });
       }
     },
-    name: "domicile:origins",
+    name: "domicile:allowed",
   };
 };
 
-/** What {@link originsFile} reads of a `package.json`. */
-const originsSchema = z.looseObject({
+/** What {@link allowedFile} reads of a `package.json`. */
+const allowedSchema = z.looseObject({
   domicile: z
-    .looseObject({ origins: z.array(z.string()).default([]) })
+    .looseObject({
+      origins: z.array(z.string()).default([]),
+      permissions: z.array(z.string()).optional(),
+      reasons: z.record(z.string(), z.string()).optional(),
+      sites: z.record(z.string(), z.unknown()).optional(),
+    })
     .default({ origins: [] }),
 });
 

@@ -54,6 +54,14 @@ void DeskInputMethod::RemoveChannel(ChannelId channel) {
   }
 }
 
+std::optional<DeskTextField> DeskInputMethod::FieldSentBy(ChannelId channel) {
+  base::AutoLock hold(lock_);
+  if (channels_.empty() || channels_.front().id != channel) {
+    return std::nullopt;
+  }
+  return field_;
+}
+
 void DeskInputMethod::SetComposing(bool composing) {
   base::RepeatingCallback<void(bool)> tell;
   {
@@ -137,6 +145,16 @@ bool DeskInputMethod::SendKey(uint32_t evdev_code, bool pressed) {
   return true;
 }
 
+void DeskInputMethod::SetWindowHasKeys(bool has) {
+  base::AutoLock hold(lock_);
+  window_has_keys_ = has;
+}
+
+bool DeskInputMethod::WindowHasKeys() {
+  base::AutoLock hold(lock_);
+  return window_has_keys_;
+}
+
 void DeskInputMethod::ResetForTesting() {
   base::AutoLock hold(lock_);
   next_id_ = 1;
@@ -145,6 +163,7 @@ void DeskInputMethod::ResetForTesting() {
   composing_ = false;
   last_serial_.reset();
   field_.reset();
+  window_has_keys_ = false;
 }
 
 bool DeskInputMethod::Fresh(uint64_t serial) {

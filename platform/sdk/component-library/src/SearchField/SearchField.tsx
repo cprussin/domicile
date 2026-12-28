@@ -1,5 +1,6 @@
 import { shortcutKey } from "@domicile-desktop/sdk/shortcut-key";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { flushSync } from "react-dom";
 
@@ -13,12 +14,18 @@ type Props = {
   hotkey?: boolean | undefined;
   /** Its name, such as "Search history". */
   label: string;
+  /** Hears a key before it does; one whose default it prevents stops there. */
+  onKeyDown?:
+    | ((event: ReactKeyboardEvent<HTMLInputElement>) => void)
+    | undefined;
   /** Shows the field, for a key that goes to it while it is hidden. */
   onReveal?: (() => void) | undefined;
   onSearch: (search: string) => void;
   /** What it shows while empty, unless its name says enough. */
   placeholder?: string | undefined;
   search: string;
+  /** Whether `hotkey` takes `/`, unless the app uses that for something else. */
+  slash?: boolean | undefined;
 };
 
 /**
@@ -28,10 +35,12 @@ type Props = {
 export const SearchField = ({
   hotkey = false,
   label,
+  onKeyDown,
   onReveal,
   onSearch,
   placeholder = label,
   search,
+  slash = true,
 }: Props) => {
   const input = useRef<HTMLInputElement>(null);
   const reveal = useEffectEvent(() => {
@@ -41,7 +50,7 @@ export const SearchField = ({
   });
   useEffect(() => {
     const focusSearch = (event: KeyboardEvent) => {
-      if (isSearchKey(event)) {
+      if (isSearchKey(event, slash)) {
         event.preventDefault();
         reveal();
         input.current?.focus();
@@ -54,7 +63,7 @@ export const SearchField = ({
     return () => {
       document.removeEventListener("keydown", focusSearch);
     };
-  }, [hotkey]);
+  }, [hotkey, slash]);
   return (
     <div className={rootStyles}>
       <Input
@@ -65,7 +74,8 @@ export const SearchField = ({
           onSearch(event.target.value);
         }}
         onKeyDown={(event) => {
-          if (event.key === "Escape") {
+          onKeyDown?.(event);
+          if (event.key === "Escape" && !event.defaultPrevented) {
             event.preventDefault();
             if (search === "") {
               event.currentTarget.blur();
@@ -79,22 +89,30 @@ export const SearchField = ({
         ref={input}
         role="searchbox"
         spellCheck={false}
-        suffixIcon={hotkey && search === "" ? <Kbd>/</Kbd> : undefined}
+        suffixIcon={
+          hotkey && search === "" ? (
+            <Kbd>{slash ? "/" : "Ctrl F"}</Kbd>
+          ) : undefined
+        }
         value={search}
       />
     </div>
   );
 };
 
-/** `/` outside a text field, or Ctrl+F anywhere. */
-const isSearchKey = (event: KeyboardEvent): boolean =>
-  (shortcutKey(event) === "f" && (event.ctrlKey || event.metaKey)) ||
-  (event.key === "/" &&
-    !(event.target instanceof HTMLTextAreaElement) &&
-    !(
-      event.target instanceof HTMLInputElement &&
-      !UNTYPED.has(event.target.type)
-    ));
+/** `/` outside a text field, or Ctrl+F anywhere but in a menu or dialog. */
+const isSearchKey = (event: KeyboardEvent, slash: boolean): boolean =>
+  event.target instanceof Element &&
+  event.target.closest("[role=menu], [role=dialog]:not([data-toast])") ===
+    null &&
+  ((shortcutKey(event) === "f" && (event.ctrlKey || event.metaKey)) ||
+    (slash &&
+      event.key === "/" &&
+      !(event.target instanceof HTMLTextAreaElement) &&
+      !(
+        event.target instanceof HTMLInputElement &&
+        !UNTYPED.has(event.target.type)
+      )));
 
 /** The inputs that take no text, so `/` isn't typed into them. */
 const UNTYPED: ReadonlySet<string> = new Set(["checkbox", "radio", "range"]);

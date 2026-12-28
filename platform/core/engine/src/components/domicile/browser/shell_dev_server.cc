@@ -59,11 +59,13 @@ class DevServerURLLoader final : public network::mojom::URLLoader {
       const base::FilePath& socket,
       const network::ResourceRequest& request,
       const std::string& policy,
+      const std::string& connections,
       mojo::PendingReceiver<network::mojom::URLLoader> loader,
       mojo::PendingRemote<network::mojom::URLLoaderClient> client)
       : socket_path_(socket),
         url_(request.url),
         policy_(policy),
+        connections_(connections),
         receiver_(this, std::move(loader)),
         client_(std::move(client)) {
     // A page that stops listening cancels its request, and with it the
@@ -106,6 +108,8 @@ class DevServerURLLoader final : public network::mojom::URLLoader {
   const GURL url_;
   // The Content-Security-Policy the answer is served with.
   const std::string policy_;
+  // The Connection-Allowlist it is served with.
+  const std::string connections_;
   mojo::Receiver<network::mojom::URLLoader> receiver_;
   mojo::Remote<network::mojom::URLLoaderClient> client_;
 
@@ -227,7 +231,7 @@ void DevServerURLLoader::OnRead(int result) {
 
   received_.append(bytes);
   base::expected<std::optional<DevServerHead>, std::string> parsed =
-      ParseDevServerHead(received_, policy_);
+      ParseDevServerHead(received_, policy_, connections_);
   if (!parsed.has_value()) {
     LOG(ERROR) << "domicile: the shell's dev server answered "
                << url_.possibly_invalid_spec()
@@ -312,7 +316,8 @@ std::string DevServerRequest(const network::ResourceRequest& request,
 
 base::expected<std::optional<DevServerHead>, std::string> ParseDevServerHead(
     std::string_view received,
-    const std::string& policy) {
+    const std::string& policy,
+    const std::string& connections) {
   // HttpResponseHeaders takes anything for a status line, so check it here.
   constexpr std::string_view kVersion = "HTTP/1.";
   if (!kVersion.starts_with(received.substr(0, kVersion.size()))) {
@@ -340,6 +345,8 @@ base::expected<std::optional<DevServerHead>, std::string> ParseDevServerHead(
   // A worker takes its policy from its own script's response.
   headers->RemoveHeader("content-security-policy");
   headers->AddHeader("Content-Security-Policy", policy);
+  headers->RemoveHeader("connection-allowlist");
+  headers->AddHeader("Connection-Allowlist", connections);
 
   auto head = network::mojom::URLResponseHead::New();
   headers->GetMimeTypeAndCharset(&head->mime_type, &head->charset);
@@ -351,11 +358,12 @@ void LoadFromDevServer(
     const base::FilePath& socket,
     const network::ResourceRequest& request,
     const std::string& policy,
+    const std::string& connections,
     mojo::PendingReceiver<network::mojom::URLLoader> loader,
     mojo::PendingRemote<network::mojom::URLLoaderClient> client) {
   // Deletes itself.
-  (new DevServerURLLoader(socket, request, policy, std::move(loader),
-                          std::move(client)))
+  (new DevServerURLLoader(socket, request, policy, connections,
+                          std::move(loader), std::move(client)))
       ->Start(request);
 }
 

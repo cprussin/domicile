@@ -49,6 +49,27 @@ TEST(ShellContentSecurityPolicyTest, SkipsWhatIsNotAnOrigin) {
             ShellContentSecurityPolicy({}));
 }
 
+TEST(ShellConnectionAllowlistTest, NamesTheShellTheHomeAndItsOrigins) {
+  EXPECT_EQ(ShellConnectionAllowlist({}),
+            "(response-origin \"domicile://home\");redirects=allow");
+  EXPECT_EQ(ShellConnectionAllowlist(
+                {"https://api.example.com", "wss://live.example.com:8443"}),
+            "(response-origin \"domicile://home\" \"https://api.example.com\" "
+            "\"https://live.example.com:8443\");redirects=allow");
+}
+
+TEST(ShellConnectionAllowlistTest, ListsAWebSocketByItsHttpAddress) {
+  EXPECT_EQ(ShellConnectionAllowlist({"ws://127.0.0.1:8123"}),
+            "(response-origin \"domicile://home\" \"http://127.0.0.1:8123\");"
+            "redirects=allow");
+}
+
+TEST(ShellConnectionAllowlistTest, SkipsWhatIsNotAnOrigin) {
+  EXPECT_EQ(ShellConnectionAllowlist(
+                {"*", "https://*.a.test", "https://a.test\");webrtc=allow"}),
+            ShellConnectionAllowlist({}));
+}
+
 TEST(ShellContentSecurityPolicyTest, TakesOnlyAWholeOrigin) {
   EXPECT_TRUE(IsShellOrigin("https://api.example.com"));
   EXPECT_TRUE(IsShellOrigin("http://127.0.0.1:8123"));

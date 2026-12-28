@@ -113,6 +113,7 @@ mod engine_session;
 mod engine_surfaces;
 mod engine_waiting;
 mod file_indexing;
+mod file_manager;
 mod foreign_toplevels;
 mod frame_callbacks;
 mod frame_descriptor;
@@ -147,7 +148,9 @@ mod outbound;
 mod outputs;
 mod page_drag;
 mod pam;
+mod passphrase_check;
 mod peer_process;
+mod pictured_offers;
 mod pinch;
 mod pnp_ids;
 mod pointer_constraints;
@@ -229,6 +232,7 @@ use crate::lock::{Lock, Verdict, Verifier};
 use crate::modifiers::Held;
 use crate::once_per_window::OncePerWindow;
 use crate::outputs::{advertise_output, screens_at_startup, LiveOutput};
+use crate::passphrase_check::CheckedApart;
 use crate::portals::{shell_appearance, Selection};
 use crate::screens::{Advertised, Screens};
 use crate::spawning::{chrome_display, home_directory, start_client};
@@ -239,10 +243,12 @@ use domicile_config::{ConfigError, ConfigStore, Written};
 use domicile_eis::barriers::Zone;
 use domicile_host::clipboard::History;
 use domicile_host::keymaps::Listed;
+use domicile_host::shell_answers::{self, ShellAnswers};
 use domicile_host::{open_files, priority};
 use domicile_launch::arguments::arguments;
 use domicile_launch::handshake::{silence, Handshake, WAIT_FOR_A_PAGE};
 use domicile_launch::kept_lock::{LockKeeper, Starts};
+use domicile_launch::open::{folders_open_in_files, Places};
 use domicile_launch::session::{publish, Session};
 use domicile_protocol::WindowRequest;
 use domicile_xdg::data_dirs::data_dirs;
@@ -460,6 +466,8 @@ struct DomicileCompositor {
     /// Whether a shell set each window's states. See
     /// [`tile_unless_a_shell_says`](DomicileCompositor::tile_unless_a_shell_says).
     states: HashMap<String, StatesFrom>,
+    /// The shell that ran last, which set the states in `states`.
+    states_shell: Option<String>,
     /// The windows marked `suspended`, so the chromes hear only changes.
     suspended: HashSet<String>,
     /// Which frame of each window the chromes hear was presented. See
@@ -516,8 +524,8 @@ struct DomicileCompositor {
     /// Clients whose shm frame could not be copied, already logged. Logged once
     /// per client, not per frame.
     shm_refused: OncePerWindow,
-    /// Shm frames an engine on the GPU could not take, kept for when it falls
-    /// back to the CPU. See [`frame_publishing::KeptFrame`].
+    /// Each window's shm frame the engine did not take, kept until it does. See
+    /// [`frame_publishing::KeptFrame`].
     kept_frames: HashMap<String, frame_publishing::KeptFrame>,
     /// The buffers shm frames are copied into: GPU buffers, so the engine gets
     /// a dmabuf, or memfds for an engine on the CPU. See [`crate::uploads`].
@@ -696,12 +704,41 @@ fn main() -> ExitCode {
             }
         };
     }
-    match run() {
+    let ran = match passphrase_check::asked_for(std::env::args_os().skip(1)) {
+        // With logging, which PAM's modules report to.
+        Some((service, confdir)) => start_logging(std::io::stdout)
+            .and_then(|_filter| passphrase_check::check(&service, &confdir)),
+        None => run(),
+    };
+    match ran {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("domicile-compositor: {why}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Go by the answers the user gave about shells before.
+fn keep_the_answers_about_shells(hub: &ChromeHub) {
+    let state = domicile_xdg::base_dirs::domicile_state(&domicile_xdg::base_dirs::process_env);
+    let answers = match state {
+        Some(state) => ShellAnswers::load(shell_answers::saved_file(state)),
+        None => {
+            warn!(
+                "neither XDG_STATE_HOME nor HOME is an absolute path; what the user lets \
+                 a shell do is asked again after a restart"
+            );
+            return;
+        }
+    };
+    match answers {
+        Ok(answers) => hub.shell_permissions.keep(answers),
+        // Never replaced: the user can still mend the file.
+        Err(why) => error!(
+            %why,
+            "cannot read what the user lets each shell do, so every shell asks again"
+        ),
     }
 }
 
@@ -959,25 +996,30 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // Whether this desk queues behind its host's bus names. See `bus_names`.
     let in_a_window = bus_names::in_a_window(std::env::var_os("WAYLAND_DISPLAY").as_deref());
+    // Starts what a press or an application on the bus asks for.
+    let start = {
+        let display = socket_name.clone();
+        let scoped = arguments.scope_clients;
+        let launched = launched.clone();
+        Arc::new(move |command: &[String], token: Option<&str>| {
+            start_client(
+                command,
+                &display,
+                scoped,
+                child_nice,
+                token,
+                launched.as_ref(),
+            )
+        })
+    };
     // Notifications, from the bus and from the portal. Published once the hub
     // exists. See `notifications`.
     let notification_server = notifications::serve(
         data_dirs(&domicile_xdg::base_dirs::process_env),
         config.theme.icon_theme.clone(),
         {
-            let display = socket_name.clone();
-            let scoped = arguments.scope_clients;
-            let launched = launched.clone();
-            Box::new(move |command, token| {
-                start_client(
-                    command,
-                    &display,
-                    scoped,
-                    child_nice,
-                    Some(token),
-                    launched.as_ref(),
-                )
-            })
+            let start = Arc::clone(&start);
+            Box::new(move |command, token| start(command, Some(token)))
         },
         in_a_window,
     );
@@ -1020,8 +1062,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             },
         ),
     );
+    keep_the_answers_about_shells(&hub);
     // Before any chrome connects, so a page that asks hears them at once and
     // there is none to tell.
+    *hub.commands.lock().unwrap() = config.commands.clone();
     let _ = hub.keymaps.list(Listed {
         keymaps: listed_keymaps(&keymaps),
         active: keyboard.name.clone(),
@@ -1140,6 +1184,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             // A stop that ends full control also ends the agent's session,
             // which is told here, so the bar drops its pill with it.
             let full_control = publishing.portals.agents().has_full_control();
+            let requests = items.clone();
             let mut host = publishing.host.lock().unwrap();
             let ended = host.desktop.set_agents_full_control(full_control);
             let told = host.desktop.set_portal_requests(items, capturing).or(ended);
@@ -1147,8 +1192,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(message) = told {
                 publishing.broadcast(message);
             }
+            publishing.on_own_screen(|screen| screen.requests(&requests));
         },
-        move || !asking.chromes.lock().unwrap().is_empty(),
+        move |kind| asking.can_answer(kind),
         move |parent_window| {
             resolving
                 .host
@@ -1179,6 +1225,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     screen_saver::serve(in_a_window, move |by, change| {
         waking.send_request(ClientRequest::HeldAwakeByTheScreenSaver { by, change });
     });
+    // Applications' "Show in folder", unless the user opens folders elsewhere.
+    if folders_open_in_files(&Places::of_this_process()) {
+        file_manager::serve(in_a_window, Box::new(move |command| start(command, None)));
+    }
     // The chords applications hold, which ride on the portal requests.
     let publishing = Arc::clone(&hub);
     hub.portals.listen_for_shortcuts(move |shortcuts| {
@@ -1214,7 +1264,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .pam_confdir
         .clone()
         .unwrap_or_else(|| PathBuf::from(pam::SERVICES));
-    let verifier = pam::for_the_desk(config.lock.service(), &pam_confdir)?;
+    let verifier = CheckedApart::for_the_desk(config.lock.service(), &pam_confdir)?;
     let checks_passphrases = verifier.checks_passphrases();
     let lock = Lock::held_by(Box::new(verifier), move |verdict| {
         verdicts
@@ -1416,6 +1466,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             primary_is_secret: false,
             primary_offers: HashSet::new(),
             client_left: Arc::default(),
+            read_as: Vec::new(),
         },
         page_drag: page_drag::PageDrag::default(),
         window_drag: window_drag::WindowDrag::default(),
@@ -1446,6 +1497,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         display_colors: color_management::DisplayColors::default(),
         held_frames: HeldFrames::new(),
         states: HashMap::new(),
+        states_shell: None,
         suspended: HashSet::new(),
         presentations: Presentations::new(),
         frame_pacing: frame_pacing::FramePacing {

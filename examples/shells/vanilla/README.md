@@ -7,7 +7,8 @@ JavaScript:
 - A box at the bottom that runs the command typed in it, such as `firefox`.
 - Meta+Enter opens `kitty`.
 
-`shell.js` is the whole shell. [`react-shell`](/examples/shells/react) is the
+`shell.js` is the whole shell. `package.json` lists
+`programs`, for starting apps: turn it on when Domicile asks. [`react-shell`](/examples/shells/react) is the
 same shell in React, and [`dioxus-shell`](/examples/shells/dioxus) in Rust.
 
 ```sh

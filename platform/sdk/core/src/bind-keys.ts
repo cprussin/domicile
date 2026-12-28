@@ -17,6 +17,7 @@
 
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
+import type { Apps } from "./desktop/apps";
 import type { Gestures } from "./desktop/gestures";
 import type { Keyboard } from "./desktop/keyboard";
 import type { Processes } from "./desktop/processes";
@@ -106,6 +107,7 @@ export type KeyBinding = {
 
 /** The part of the desktop that `bindKeys` uses. */
 export type KeyDesktop = {
+  readonly apps: Pick<Apps, "runCommand">;
   readonly gestures: Pick<Gestures, "grab" | "on" | "ungrab">;
   readonly keyboard: Pick<Keyboard, "grab" | "on" | "ungrab">;
   readonly processes: Pick<Processes, "launch">;
@@ -167,6 +169,10 @@ export const bindKeys = (
         domicile.processes.launch(action.argv);
         break;
       }
+      case KeyActionKind.Run: {
+        runCommand(domicile.apps, action.name, reportRefusal);
+        break;
+      }
       case KeyActionKind.Mode: {
         enter(action.name);
         break;
@@ -190,6 +196,7 @@ export const bindKeys = (
       }
       case KeyActionKind.SendShell:
       case KeyActionKind.Exec:
+      case KeyActionKind.Run:
       case KeyActionKind.Mode:
       case undefined: {
         run(action);
@@ -280,6 +287,27 @@ export const bindKeys = (
   };
 };
 
+/** Runs the config's command `name`, reporting one it does not have. */
+const runCommand = (
+  apps: Pick<Apps, "runCommand">,
+  name: string,
+  reportRefusal: (why: string) => void,
+) => {
+  apps
+    .runCommand(name)
+    .then((ran) => {
+      ran.match({
+        Err: (error) => {
+          reportRefusal(`cannot run ${name}: ${error.message}`);
+        },
+        Ok: () => undefined,
+      });
+    })
+    .catch((error: unknown) => {
+      reportRefusal(`cannot run ${name}: ${String(error)}`);
+    });
+};
+
 /**
  * The action gesture `written` runs. A gesture runs its binding once it ends,
  * so it has no press and release to hold an action between.
@@ -293,6 +321,7 @@ const gestureAction = (written: string, action: KeyAction): OneKeyAction => {
     }
     case KeyActionKind.SendShell:
     case KeyActionKind.Exec:
+    case KeyActionKind.Run:
     case KeyActionKind.Mode: {
       return action;
     }
@@ -343,6 +372,9 @@ const actionWords = (action: KeyAction): string => {
     }
     case KeyActionKind.Exec: {
       return ["exec", ...action.argv].join(" ");
+    }
+    case KeyActionKind.Run: {
+      return `run ${action.name}`;
     }
     case KeyActionKind.Mode: {
       return `mode ${action.name}`;

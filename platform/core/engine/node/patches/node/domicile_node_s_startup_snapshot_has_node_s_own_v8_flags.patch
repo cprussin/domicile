@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: Node's startup snapshot has Node's own V8 flags
+
+V8 rejects a code cache made under other flags. Electron runs Node with
+--no-js-source-phase-imports, so it builds the snapshot with it. The
+engine runs as Node through node::Start, which turns those imports on,
+as Node's own program does.
+---
+ unofficial.gni | 8 +++-----
+ 1 file changed, 3 insertions(+), 5 deletions(-)
+
+diff --git a/unofficial.gni b/unofficial.gni
+index fd471cd..6ddaeb8 100644
+--- a/unofficial.gni
++++ b/unofficial.gni
+@@ -421,11 +421,9 @@ template("node_gn_build") {
+           "./" +
+               rebase_path(mksnapshot_dir + "/node_mksnapshot", root_build_dir),
+ 
+-          # V8 flags that Node would otherwise default differently must match
+-          # the runtime isolate, or the builtins' code cache embedded here is
+-          # rejected on its flags hash (see NodeBindings::ParseNodeCliFlags).
+-          # Node options go before the positional output path.
+-          "--no-js-source-phase-imports",
++          # With Node's own V8 flags, which chrome runs as Node with: the
++          # builtins' code cache embedded here is rejected on another flags
++          # hash.
+           rebase_path("$target_gen_dir/node_snapshot.cc", root_build_dir),
+ 
+           # Electron's V8 has external startup data, so node_mksnapshot must

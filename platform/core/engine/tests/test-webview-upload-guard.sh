@@ -39,10 +39,13 @@ run_block() { # $1 NEGATIVE, then NAME=value overrides
   SAW_GUEST=1
   SAW_BROWSER=1
   SAW_ASKED=1
+  SAW_SITE=1
+  ASKS=open
   SAW_ANSWERED=1
   SAW_PICKED=1
   SAW_ANY_PICK=1
   SAW_NOTHING=0
+  STARTS=picked
   NEGATIVE="$1"
   shift
   for override in "$@"; do
@@ -74,7 +77,7 @@ blames() { # $1 word, then the args verdict takes
 }
 
 # Control run readings: the shell canceled, so no file and a cancel event.
-CONTROL="SAW_PICKED=0 SAW_ANY_PICK=0 SAW_NOTHING=1"
+CONTROL="SAW_PICKED=0 SAW_ANY_PICK=0 SAW_NOTHING=1 STARTS=home"
 
 echo "a run that never got as far as measuring anything"
 expect "a shell that never ran is a failure" "fail" "$(verdict 0 SAW_SHELL=0)"
@@ -94,6 +97,10 @@ expect "a browser never asked says so" "yes" \
   "$(blames "NEVER ASKED" 0 SAW_BROWSER=0 SAW_ASKED=0)"
 expect "a browser asked and a shell not told says so" "yes" \
   "$(blames "SHELL WAS NOT" 0 SAW_ASKED=0)"
+expect "a shell told no site says so" "yes" \
+  "$(blames "NO SITE" 0 SAW_SITE=0)"
+expect "a folder asked for as another mode names the mode" "yes" \
+  "$(blames "in upload-folder mode" 0 ASKS=upload-folder SAW_ASKED=0)"
 expect "an answer that threw blames this guard's page" "yes" \
   "$(blames "threw" 0 SAW_ANSWERED=0)"
 
@@ -109,6 +116,13 @@ expect "a cancel instead of the file says the answer became one" "yes" \
 expect "silence is a failure" "fail" \
   "$(verdict 0 SAW_PICKED=0 SAW_ANY_PICK=0)"
 
+expect "a next chooser that starts in the home is a failure" "fail" \
+  "$(verdict 0 STARTS=home)"
+expect "it says the folder was forgotten" "yes" \
+  "$(blames "FORGOT THE FOLDER" 0 STARTS=home)"
+expect "a second press that opened nothing is a failure" "fail" \
+  "$(verdict 0 STARTS=none)"
+
 echo
 echo "the control run — a shell that cancels"
 # shellcheck disable=SC2086
@@ -119,6 +133,38 @@ expect "a file after a cancel is the failure" "fail" \
 # shellcheck disable=SC2086
 expect "a cancel the page never heard is a failure" "fail" \
   "$(verdict 1 $CONTROL SAW_NOTHING=0)"
+
+# shellcheck disable=SC2086
+expect "a folder remembered from a cancel is a failure" "fail" \
+  "$(verdict 1 $CONTROL STARTS=other)"
+
+echo
+echo "where the second chooser starts, read from the shell's own line"
+READ="$(awk '/^SECOND=/,/^fi$/' "$GUARD")"
+LINE="$(grep -oE 'file-chooser mode=.*`' \
+  "$ROOT/platform/core/engine/scripts/guard-webview-file-chooser.js")"
+starts() { # $1 the mode asked for, $2 what the shell answers, $3 the folder
+  (
+    ASKS="$1" PICK="$2"
+    HOME_DIR=/home/guard PICKED=/home/guard/picked/file.txt
+    ENGINE_LOG="$(mktemp)"
+    trap 'rm -f "$ENGINE_LOG"' EXIT
+    # The template the shell logs, filled in.
+    said="$(sed -e "s|\${event.mode}|$1|" -e "s|\${event.currentFolder}|$3|" \
+      -e "s|\${event.origin}|http://127.0.0.1:1|" -e 's|\${[^}]*}||g' \
+      -e 's|`$||' <<<"$LINE")"
+    printf '"GUARD %s", source: x\n' "$said" "$said" >"$ENGINE_LOG"
+    eval "$READ"
+    echo "$STARTS"
+  )
+}
+expect "in the folder of the file picked" "picked" \
+  "$(starts open /home/guard/picked/file.txt /home/guard/picked)"
+expect "in the folder picked" "picked" \
+  "$(starts upload-folder /home/guard/picked /home/guard/picked)"
+expect "in the home" "home" "$(starts open /home/guard/picked/file.txt "")"
+expect "anywhere else" "other" \
+  "$(starts open /home/guard/picked/file.txt /mnt/usb)"
 
 echo
 if [ "$FAILED" -eq 0 ]; then

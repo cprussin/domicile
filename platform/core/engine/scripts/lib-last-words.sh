@@ -6,8 +6,9 @@
 # of forty-odd frames and its registers. A plain `tail -40` keeps the bottom of
 # that stack and cuts the line and the frames that say which check it was.
 
-# Where a crash starts: Chromium's fatal log line, or the signal handler's.
-DOMICILE_CRASH_START=':FATAL:|Received signal'
+# Where a crash starts: Chromium's fatal log line, V8's, or the signal
+# handler's. V8 names the failed check on the line after its own.
+DOMICILE_CRASH_START=':FATAL:|^# Fatal error|Received signal'
 
 # How far back a crash is looked for. A stack is about sixty lines.
 DOMICILE_CRASH_REACH=200

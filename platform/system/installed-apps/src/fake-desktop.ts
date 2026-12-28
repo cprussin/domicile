@@ -2,7 +2,7 @@
 // shell's tests.
 
 import type { Result } from "@cprussin/option-result";
-import { Err, None, Ok, Some } from "@cprussin/option-result";
+import { Err, None, Ok, Option, Some } from "@cprussin/option-result";
 import type { AppDomicile } from "@domicile-desktop/sdk/desktop/app-desktop";
 import type { Apps } from "@domicile-desktop/sdk/desktop/apps";
 import type {
@@ -34,7 +34,7 @@ export type Spawned = {
   code: number;
 };
 
-export type FakeDesktop = AppDomicile & {
+export type FakeDesktop = Pick<AppDomicile, "dbus" | "files" | "processes"> & {
   readonly apps: Apps;
   /** Every path read, listed or statted, in order. */
   touched: string[];
@@ -52,6 +52,8 @@ export type FakeDesktop = AppDomicile & {
 export type FakeApps = {
   installed?: readonly InstalledApp[];
   openers?: Readonly<Record<string, Openers>>;
+  /** The desktop file ID that opens each address. Another has none. */
+  linkOpeners?: Readonly<Record<string, string>>;
   defaults?: Readonly<Record<string, readonly string[]>>;
   names?: Readonly<Record<string, Omit<AppName, "id">>>;
   /** A `data:` URL, or one with `symbolic` set. */
@@ -148,8 +150,11 @@ export const fakeDesktop = (
         );
       },
       installed: () => Promise.resolve(Ok([...(apps.installed ?? [])])),
+      linkOpener: (url) =>
+        Promise.resolve(Ok(Option.wrap(apps.linkOpeners?.[url]))),
       names: (ids) =>
         Promise.resolve(Ok(ids.map((id) => ({ id, ...nameOf(apps, id) })))),
+      open: unexpected,
       openers: (path) => {
         const found = apps.openers?.[path];
         return Promise.resolve(
@@ -158,6 +163,11 @@ export const fakeDesktop = (
             : Ok(found),
         );
       },
+      openFile: unexpected,
+      openLink: unexpected,
+      openTerminal: unexpected,
+      runCommand: unexpected,
+      showInFolder: unexpected,
       terminal: () =>
         Promise.resolve(
           Ok(apps.terminal === undefined ? None() : Some([...apps.terminal])),

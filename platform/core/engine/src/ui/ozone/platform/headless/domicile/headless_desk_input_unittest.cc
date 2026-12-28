@@ -79,6 +79,18 @@ TEST_F(HeadlessDeskInputTest, ThePointerMovesToThePoint) {
   EXPECT_EQ(Mouse(0).root_location_f(), gfx::PointF(100, 50));
 }
 
+TEST_F(HeadlessDeskInputTest, AWarpedPointerPressesWhereItWasPut) {
+  input_.WarpPointer(gfx::PointF(100, 300));
+
+  EXPECT_EQ(input_.pointer(), gfx::PointF(100, 300));
+  ASSERT_TRUE(heard_.empty()) << "aura synthesizes a warp's move";
+
+  input_.Inject(Button(kBtnLeft, true));
+
+  ASSERT_EQ(heard_.size(), 1u);
+  EXPECT_EQ(Mouse(0).location_f(), gfx::PointF(100, 300));
+}
+
 TEST_F(HeadlessDeskInputTest, AButtonPressesAndReleasesWhereThePointerIs) {
   input_.Inject(PointerAt(10, 20));
   input_.Inject(Button(kBtnLeft, true));

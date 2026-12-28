@@ -14,7 +14,8 @@
 # PromptRequested, as resend-form, and continues or cancels the reload.
 #
 # The pages are guard-webview-resend-form-server.py's: /form posts itself to
-# /posted as it loads, and the shell then reloads /posted once.
+# /posted as it loads, and the shell then reloads /posted. It reloads once more
+# while the question is up, as a second press of a reload button does.
 #
 # Assertions, in order; each is meaningful only if the previous one holds:
 #
@@ -25,11 +26,13 @@
 #                                     said so
 #   the browser asked the shell      WebViewGuest logged the prompt
 #   the shell heard it               as resend-form, titled "Order placed"
+#   the shell heard the second       the first question's place was taken
 #   the browser got the answer       WebViewGuest logged it
 #   the form was posted again        the main claim
 #
 # NEGATIVE=1 is the control: the shell says no. The form must be posted once
-# only, or the positive run's second post could come from the reload alone.
+# only, or the positive run's second post could come from the reload alone. The
+# shell then reloads and moves on, and the question must go with its page.
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -173,13 +176,17 @@ SAW_POSTED=$(saw "posted 1" "$HTTP_LOG")
 SAW_RELOADING=$(saw "GUARD reloading")
 SAW_ASKED=$(saw "$ASKED_LINE")
 SAW_HEARD=$(saw "GUARD prompt kind=resend-form origin=$SITE subject=Order placed")
+SAW_HEARD_AGAIN=0
+[ "$(grep -cF "GUARD prompt kind=resend-form" "$ENGINE_LOG")" = "$((2 + NEGATIVE))" ] &&
+  SAW_HEARD_AGAIN=1
+SAW_GONE=$(saw "GUARD prompt-gone")
 SAW_ANSWERED=$(saw "$ANSWERED_LINE")
 SAW_POSTED_AGAIN=$(saw "posted 2" "$HTTP_LOG")
 
 echo
 echo "shell=$SAW_SHELL posted=$SAW_POSTED reloading=$SAW_RELOADING"
-echo "prompt: asked=$SAW_ASKED heard=$SAW_HEARD answered=$SAW_ANSWERED"
-echo "posted again=$SAW_POSTED_AGAIN"
+echo "prompt: asked=$SAW_ASKED heard=$SAW_HEARD again=$SAW_HEARD_AGAIN answered=$SAW_ANSWERED"
+echo "posted again=$SAW_POSTED_AGAIN; gone with its page=$SAW_GONE"
 echo
 
 # The verdict: names the component to blame. Checks run in dependency order.
@@ -205,6 +212,10 @@ elif [ "$SAW_HEARD" != "1" ]; then
   FAILURE="the browser asked and the shell never heard it as resend-form for \
 the page's title. PromptRequested did not reach the element, or \
 DomicilePromptEvent named it wrong"
+elif [ "$SAW_HEARD_AGAIN" != "1" ]; then
+  FAILURE="the shell reloaded again while the question was up and did not \
+hear it asked again each time. WebViewGuest::ShowRepostFormWarningDialog did not \
+withdraw the first question and ask the second"
 elif [ "$SAW_ANSWERED" != "1" ]; then
   FAILURE="the shell heard the prompt and the browser never got the answer. \
 The element's answer did not reach AskPrompt's callback"
@@ -213,13 +224,17 @@ elif [ "$NEGATIVE" = "1" ]; then
     FAILURE="the shell said no and the form was sent again anyway, so the \
 positive run's second post may come from the reload alone. \
 CancelPendingReload did not stop it"
+  elif [ "$SAW_GONE" != "1" ]; then
+    FAILURE="the page went and its question stayed, where the next page's \
+questions wait behind it. WebViewGuest::PrimaryPageChanged did not withdraw it"
   else
     PASSED="the control is sharp: the shell's no kept the form from being \
 sent again"
   fi
 elif [ "$SAW_POSTED_AGAIN" != "1" ]; then
   FAILURE="the shell said yes and the form was never sent again. \
-ContinuePendingReload did not run, or a navigation replaced the reload"
+ContinuePendingReload did not run, a navigation replaced the reload, or the \
+first question's no canceled the second reload"
 else
   PASSED="reloading a posted page asked the shell, in place of Chrome's \
 dialog, and the shell's yes sent the form again"

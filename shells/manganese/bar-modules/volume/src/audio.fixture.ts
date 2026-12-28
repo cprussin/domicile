@@ -1,5 +1,6 @@
 import type { Result } from "@cprussin/option-result";
 import { Ok } from "@cprussin/option-result";
+import { SoundSource } from "@domicile-desktop/sdk/sound-source";
 import { sharedWatch } from "@domicile-desktop/sdk-react/shared-watch";
 import { Asked } from "@domicile-desktop/system-audio/asked";
 import type {
@@ -7,7 +8,6 @@ import type {
   AudioDevice,
   AudioStream,
 } from "@domicile-desktop/system-audio/audio";
-import { Meter } from "@domicile-desktop/system-audio/audio";
 import type { AudioError } from "@domicile-desktop/system-audio/audio-error";
 import type {
   Levels,
@@ -72,12 +72,12 @@ export const laptop: Audio = {
       volume: 0.3,
     }),
   ],
-  meters: new Map<string, Meter>([
-    ["output:speakers", Meter.Source("speakers.monitor")],
-    ["output:hdmi", Meter.Source("hdmi.monitor")],
-    ["input:speakers.monitor", Meter.Source("speakers.monitor")],
-    ["input:mic", Meter.Source("mic")],
-    ["playback:42", Meter.Stream(42)],
+  meters: new Map<string, SoundSource>([
+    ["output:speakers", SoundSource.Device("speakers.monitor")],
+    ["output:hdmi", SoundSource.Device("hdmi.monitor")],
+    ["input:speakers.monitor", SoundSource.Device("speakers.monitor")],
+    ["input:mic", SoundSource.Device("mic")],
+    ["playback:42", SoundSource.Stream(42)],
   ]),
   outputs: [
     device({

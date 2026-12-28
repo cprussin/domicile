@@ -99,6 +99,10 @@
       "types": "./dist/use-shell-options.d.ts",
       "default": "./dist/use-shell-options.js"
     },
+    "./use-visited-pages": {
+      "types": "./dist/use-visited-pages.d.ts",
+      "default": "./dist/use-visited-pages.js"
+    },
     "./use-watch": {
       "types": "./dist/use-watch.d.ts",
       "default": "./dist/use-watch.js"

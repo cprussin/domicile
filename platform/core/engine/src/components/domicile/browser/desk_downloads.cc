@@ -5,14 +5,18 @@
 
 #include <algorithm>
 #include <memory>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/logging.h"
 #include "base/no_destructor.h"
 #include "base/notreached.h"
 #include "base/task/bind_post_task.h"
+#include "base/task/sequenced_task_runner.h"
 #include "components/domicile/browser/download_list.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "url/gurl.h"
@@ -54,6 +58,12 @@ bool InProgress(const download::DownloadItem& item) {
   return item.GetState() == download::DownloadItem::IN_PROGRESS;
 }
 
+// Not CanResume alone, which is also true for a paused one.
+bool CanRetry(const download::DownloadItem& item) {
+  return item.GetState() == download::DownloadItem::INTERRUPTED &&
+         item.CanResume();
+}
+
 }  // namespace
 
 // static
@@ -77,17 +87,48 @@ void DeskDownloads::Drop(Predicate drop) {
   Changed();
 }
 
+template <typename Predicate>
+void DeskDownloads::RemoveDone(Predicate drop) {
+  std::vector<download::DownloadItem*> failed;
+  for (const Entry& entry : entries_) {
+    if (entry.item->GetState() == download::DownloadItem::INTERRUPTED &&
+        drop(*entry.item)) {
+      failed.push_back(entry.item);
+    }
+  }
+  Drop([&drop](const download::DownloadItem& item) {
+    return !InProgress(item) && drop(item);
+  });
+  // Off the list first: removing an item updates and destroys it.
+  for (download::DownloadItem* item : failed) {
+    item->Remove();
+  }
+}
+
 void DeskDownloads::Add(download::DownloadItem* item,
                         const std::string& window,
-                        AskToKeep ask_to_keep) {
+                        bool off_the_record,
+                        AskToKeep ask_to_keep,
+                        base::OnceClosure settled) {
   entries_.push_back({.item = item,
                       .window = window,
-                      .ask_to_keep = std::move(ask_to_keep)});
+                      .off_the_record = off_the_record,
+                      .ask_to_keep = std::move(ask_to_keep),
+                      .settled = std::move(settled)});
   observations_.AddObservation(item);
   // Logged for guard-webview-download.sh.
   LOG(INFO) << "domicile: the desk listed a download from browser window \""
             << window << "\".";
   Changed();
+}
+
+void DeskDownloads::AddFromExtension(download::DownloadItem* item,
+                                     bool off_the_record) {
+  if (!observations_.IsObservingSource(item)) {
+    // Chrome trusts an extension's downloads, so none is held to be kept.
+    Add(item, /*window=*/std::string(), off_the_record, AskToKeep(),
+        base::DoNothing());
+  }
 }
 
 std::vector<mojom::DownloadPtr> DeskDownloads::List() const {
@@ -102,7 +143,8 @@ std::vector<mojom::DownloadPtr> DeskDownloads::List() const {
     listed.push_back(mojom::Download::New(
         item.GetGuid(), StateOf(stage), item.GetTargetFilePath().AsUTF8Unsafe(),
         item.GetReceivedBytes(), item.GetTotalBytes(), entry.window,
-        item.GetTabUrl()));
+        item.GetTabUrl(), entry.off_the_record,
+        CanRetry(item)));
   }
   return listed;
 }
@@ -117,14 +159,22 @@ void DeskDownloads::Cancel(const std::string& id) {
   }
 }
 
-void DeskDownloads::Remove(const std::string& id) {
-  Drop([&id](const download::DownloadItem& item) {
-    return item.GetGuid() == id && !InProgress(item);
+void DeskDownloads::Retry(const std::string& id) {
+  auto entry = std::ranges::find_if(entries_, [&id](const Entry& entry) {
+    return entry.item->GetGuid() == id;
   });
+  if (entry != entries_.end() && CanRetry(*entry->item)) {
+    entry->item->Resume(/*user_resume=*/true);
+  }
+}
+
+void DeskDownloads::Remove(const std::string& id) {
+  RemoveDone(
+      [&id](const download::DownloadItem& item) { return item.GetGuid() == id; });
 }
 
 void DeskDownloads::Clear() {
-  Drop([](const download::DownloadItem& item) { return !InProgress(item); });
+  RemoveDone([](const download::DownloadItem&) { return true; });
 }
 
 void DeskDownloads::AddObserver(Observer* observer) {
@@ -136,20 +186,24 @@ void DeskDownloads::RemoveObserver(Observer* observer) {
 }
 
 void DeskDownloads::OnDownloadUpdated(download::DownloadItem* item) {
+  // First, because a canceled download's entry goes below.
+  SettleIfAnswered(item);
   switch (item->GetState()) {
     case download::DownloadItem::IN_PROGRESS:
       AskIfInsecure(item);
       Changed();
       break;
     case download::DownloadItem::INTERRUPTED:
+      TakeBackQuestion(item);
       Changed();
       break;
     case download::DownloadItem::COMPLETE:
+      TakeBackQuestion(item);
       WatchFile(item);
       Changed();
       break;
     case download::DownloadItem::CANCELLED:
-      // Never listed again, so not kept.
+      // Never listed again, so not kept. Its question goes with its entry.
       Drop([item](const download::DownloadItem& listed) {
         return &listed == item;
       });
@@ -162,30 +216,57 @@ void DeskDownloads::OnDownloadUpdated(download::DownloadItem* item) {
 void DeskDownloads::AskIfInsecure(download::DownloadItem* item) {
   auto entry = std::ranges::find_if(
       entries_, [item](const Entry& entry) { return entry.item == item; });
-  if (!item->IsInsecure() || entry->ask_to_keep.is_null()) {
+  if (!item->IsInsecure() || entry->ask_to_keep.is_null() ||
+      entry->asking.has_value()) {
     return;
   }
   // Answered on a later task: this runs while the item tells its observers,
   // and keeping or canceling it tells them again. Not kept if the window closes
   // unanswered. Unretained: DeskDownloads is never destroyed.
+  entry->asking = ++questions_;
   auto keep = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
       base::BindPostTaskToCurrentDefault(
           base::BindOnce(&DeskDownloads::Keep, base::Unretained(this),
-                         item->GetGuid())),
+                         item->GetGuid(), *entry->asking)),
       false);
-  std::exchange(entry->ask_to_keep, {}).Run(*item, std::move(keep));
+  entry->question = entry->ask_to_keep.Run(*item, std::move(keep));
 }
 
-void DeskDownloads::Keep(const std::string& id, bool keep) {
+void DeskDownloads::TakeBackQuestion(download::DownloadItem* item) {
+  auto entry = std::ranges::find_if(
+      entries_, [item](const Entry& entry) { return entry.item == item; });
+  entry->asking.reset();
+  entry->question.RunAndReset();
+}
+
+void DeskDownloads::SettleIfAnswered(download::DownloadItem* item) {
+  auto entry = std::ranges::find_if(
+      entries_, [item](const Entry& entry) { return entry.item == item; });
+  if (InProgress(*item) && (item->GetTargetFilePath().empty() ||
+                            item->IsInsecure() || entry->off_the_record)) {
+    return;
+  }
+  if (!entry->settled.is_null()) {
+    // On a later task: this runs while the item tells its observers, and the
+    // closure may close the page that started it.
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, std::move(entry->settled));
+  }
+}
+
+void DeskDownloads::Keep(const std::string& id, int question, bool keep) {
   auto entry = std::ranges::find_if(entries_, [&id](const Entry& entry) {
     return entry.item->GetGuid() == id;
   });
-  // Canceled or failed while the user was asked.
-  if (entry == entries_.end() || !InProgress(*entry->item)) {
+  // Canceled or failed while the user was asked. A failed one may have started
+  // again since.
+  if (entry == entries_.end() || entry->asking != question) {
     return;
   }
   LOG(INFO) << "domicile: an insecure download was "
             << (keep ? "kept." : "not kept.");
+  entry->asking.reset();
+  std::ignore = entry->question.Release();
   if (keep) {
     entry->item->ValidateInsecureDownload();
   } else {

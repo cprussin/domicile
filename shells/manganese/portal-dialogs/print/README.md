@@ -1,6 +1,6 @@
 # @domicile-desktop/manganese-portal-dialog-print
 
-The dialog for the Print portal: picks a printer, or a PDF to save, and the print settings.
+The dialog for the Print portal: previews the pages, and picks a printer, or a PDF to save, and the print settings.
 
 ## Exports
 

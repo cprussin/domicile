@@ -181,7 +181,92 @@ pub const COMMANDS: &[Command] = &[
         ],
         sections: &[],
         examples: &["domicile load-shell ./my-desktop/dist/shell.js"],
-        see_also: &["which-shell", "dev"],
+        see_also: &["which-shell", "try-shell", "update-shell", "dev"],
+    },
+    Command {
+        name: "try-shell",
+        group: Group::Shell,
+        takes: "<shell>",
+        summary: "Try another shell, with a way back",
+        forms: &[],
+        about: &[
+            "Serves another shell in the running desktop until you keep it or go \
+             back. Windows stay open. It takes the same shells as `domicile [shell]`.",
+            "Logging out goes back too, as does a crash. Trying a second shell \
+             still goes back to the one before the first.",
+        ],
+        sections: &[Section {
+            title: "Exit status",
+            entries: &[
+                ("0", "You are trying it"),
+                ("1", "It does not build or run, saying why"),
+                ("3", "You were asked about it first, and said no"),
+            ],
+        }],
+        examples: &["domicile try-shell harbor-shell"],
+        see_also: &["keep-shell", "leave-shell", "load-shell"],
+    },
+    Command {
+        name: "take-changes",
+        group: Group::Shell,
+        takes: "",
+        summary: "Make changes to a tried shell",
+        forms: &[],
+        about: &[
+            "For a program that changes the shell being tried, such as the desk's assistant. \
+             While it runs, the card takes changes, and has Undo and Stop.",
+            "Prints a JSON line for each thing you ask on the card, and shows each JSON line of \
+             its stdin there, until the trial ends.",
+        ],
+        sections: &[],
+        examples: &[],
+        see_also: &["try-shell"],
+    },
+    Command {
+        name: "keep-shell",
+        group: Group::Shell,
+        takes: "",
+        summary: "Keep the shell you're trying",
+        forms: &[],
+        about: &[
+            "Runs the shell you're trying from now on, in place of the one your \
+             config names. Naming another shell in the config wins over it.",
+        ],
+        sections: &[],
+        examples: &[],
+        see_also: &["try-shell", "leave-shell"],
+    },
+    Command {
+        name: "leave-shell",
+        group: Group::Shell,
+        takes: "",
+        summary: "Go back from a tried or kept shell",
+        forms: &[],
+        about: &[
+            "Serves the shell from before the one you're trying. From a shell you \
+             kept, serves the one your config names.",
+        ],
+        sections: &[],
+        examples: &[],
+        see_also: &["try-shell", "keep-shell"],
+    },
+    Command {
+        name: "update-shell",
+        group: Group::Shell,
+        takes: "[shell]",
+        summary: "Update a shell from npm or GitHub",
+        forms: &[],
+        about: &[
+            "Shows what the newest version of a shell changes, and switches to it if \
+             you say so. With no `[shell]`, it lists every shell from npm or GitHub \
+             you have used, and the version each can update to.",
+            "Name a version, as in `my-shell@2.5.0`, to switch to that one. If \
+             `min_release_age` is set in your config, newer versions than that are \
+             skipped unless you name one.",
+        ],
+        sections: &[],
+        examples: &["domicile update-shell", "domicile update-shell my-shell"],
+        see_also: &["load-shell"],
     },
     Command {
         name: "dev",
@@ -269,7 +354,9 @@ pub const COMMANDS: &[Command] = &[
         takes: "[--json]",
         summary: "List the shell's keys and gestures",
         forms: &[],
-        about: &["Prints the running shell's keys and gestures in each binding mode, and what each runs."],
+        about: &[
+            "Prints the running shell's keys and gestures in each binding mode, and what each runs.",
+        ],
         sections: &[JSON],
         examples: &[],
         see_also: &["send-shell"],
@@ -285,6 +372,9 @@ pub const COMMANDS: &[Command] = &[
             "open --profile <id> <url>",
             "open --app [<option>...] <url|module>",
             "open --which <file|url>",
+            "open --with <app> <file|folder>",
+            "open --in-folder <file|folder>",
+            "open --terminal <folder>",
             "open --electron <entry|path> [-- <command>...]",
         ],
         about: &[
@@ -301,9 +391,13 @@ pub const COMMANDS: &[Command] = &[
                 ),
                 (
                     "--app",
-                    "Open a site or app module as an app: its own window, without an address bar",
+                    "Open a site or app module as an app: its own window, without an address bar. \
+                     Open a folder in Files",
                 ),
-                ("--id <id>", "With `--app`, make a site's window app `<id>`'s"),
+                (
+                    "--id <id>",
+                    "With `--app`, make a site's window app `<id>`'s",
+                ),
                 (
                     "--reuse new|focus|navigate",
                     "With `--id`, bring app `<id>`'s open window to the front, \
@@ -313,6 +407,15 @@ pub const COMMANDS: &[Command] = &[
                     "--which",
                     "Print the app `open` would use, or nothing if Domicile \
                      opens it itself, as it does a link. Opens nothing",
+                ),
+                (
+                    "--with <app>",
+                    "Open with that app, by its desktop file id, as `--which` prints it",
+                ),
+                ("--in-folder", "Show a file in its folder, picked in Files"),
+                (
+                    "--terminal",
+                    "Open the terminal your config names in that folder",
                 ),
                 (
                     "--agent <session>",
@@ -577,7 +680,10 @@ pub const COMMANDS: &[Command] = &[
         group: Group::Input,
         takes: "<x>,<y> [click]",
         summary: "Move the pointer, then click",
-        forms: &["pointer <x>,<y> [click|double-click|right-click|middle-click]"],
+        forms: &[
+            "pointer <x>,<y> [click|double-click|right-click|middle-click]",
+            "pointer <x>,<y> back-click|forward-click",
+        ],
         about: &[
             "Moves the pointer to `<x>,<y>`, in logical pixels from the desk's \
              top-left corner, then clicks there.",
@@ -830,7 +936,10 @@ pub const COMMANDS: &[Command] = &[
                 ),
             ],
         }],
-        examples: &["domicile screenshot", "domicile screenshot --fit 1280 desk.png"],
+        examples: &[
+            "domicile screenshot",
+            "domicile screenshot --fit 1280 desk.png",
+        ],
         see_also: &["screen-record", "pointer"],
     },
     Command {
@@ -901,7 +1010,10 @@ pub const COMMANDS: &[Command] = &[
             title: "Options",
             entries: &[
                 ("--seconds <n>", "Record for `<n>` seconds instead of 20"),
-                ("--category <c>", "Also record trace category `<c>`; repeatable"),
+                (
+                    "--category <c>",
+                    "Also record trace category `<c>`; repeatable",
+                ),
             ],
         }],
         examples: &["domicile trace switch.pftrace"],
@@ -973,7 +1085,7 @@ pub const COMMANDS: &[Command] = &[
         takes: "[--http <address> | --relay]",
         summary: "Serve the Model Context Protocol",
         forms: &[
-            "mcp",
+            "mcp [--ask-first]",
             "mcp --http <address> [--url <url>]",
             "mcp --relay [<relay>]",
         ],
@@ -987,10 +1099,17 @@ pub const COMMANDS: &[Command] = &[
             title: "Options",
             entries: &[
                 (
+                    "--ask-first",
+                    "Ask the agent's app before a step that sends, pays or deletes",
+                ),
+                (
                     "--http <address>",
                     "Serve it over HTTP, for agents that sign in",
                 ),
-                ("--url <url>", "The address agents reach it at, if not `<address>`"),
+                (
+                    "--url <url>",
+                    "The address agents reach it at, if not `<address>`",
+                ),
                 (
                     "--relay [<relay>]",
                     "Serve it to agents on the web, such as claude.ai, through a relay",
@@ -1146,6 +1265,11 @@ pub const COMMANDS: &[Command] = &[
                      use that agent's own clipboard",
                 ),
                 (
+                    "--only-shared",
+                    "Send it for an agent the user shared only some windows with: from a \
+                     local file it reaches no other",
+                ),
+                (
                     "--window <id>",
                     "Send it to that window, by its `list-windows` id, or `shell`. Left \
                      out, the window the keyboard is in: with `--agent`, that agent's own",
@@ -1153,6 +1277,12 @@ pub const COMMANDS: &[Command] = &[
                 (
                     "--view <view>",
                     "Send it to one of the window's views, by its `list-windows --json` id",
+                ),
+                (
+                    "--site <origin>",
+                    "Send it only while the page is on that site, such as \
+                     `https://example.com`. A link, form or redirect it sets off then \
+                     can't take the page to another site, until someone uses the page",
                 ),
             ],
         }],
@@ -1300,11 +1430,27 @@ pub fn meant(word: &str) -> Option<&'static str> {
                 .map(|part| distance(word, part))
                 .min()
                 .expect("a name has a word");
+            // Words both names share say nothing: `my-shell` is a shell's name.
+            let whole = match word_by_word(word, command.name) {
+                true => whole,
+                false => usize::MAX,
+            };
             (whole.min(part + 1), command.name)
         })
         .filter(|(distance, name)| *distance <= (name.len().min(word.len()) / 3).max(1))
         .min_by_key(|(distance, _)| *distance)
         .map(|(_, name)| name)
+}
+
+/// Whether each word of `said` is near the one in its place in `name`. True of
+/// names with more or fewer words, which can't be paired.
+fn word_by_word(said: &str, name: &str) -> bool {
+    let (said, name): (Vec<_>, Vec<_>) = (said.split('-').collect(), name.split('-').collect());
+    said.len() != name.len()
+        || said
+            .iter()
+            .zip(&name)
+            .all(|(said, name)| distance(said, name) <= (said.len().min(name.len()) / 2).max(1))
 }
 
 /// The Levenshtein distance between `a` and `b`.

@@ -29,6 +29,7 @@
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "components/domicile/browser/shell_content_security_policy.h"
+#include "components/domicile/browser/shell_package.h"
 #include "components/domicile/browser/site_permissions.h"
 #include "components/domicile/browser/site_privacy.h"
 #include "components/domicile/common/command_lines.h"
@@ -317,11 +318,26 @@ void Answer(const command_wire::CommandLoadShell& command,
     }
   }
 
+  std::vector<std::string> sites;
+  for (const command_wire::ListedSite& listed : command.package.sites.value_or(
+           std::vector<command_wire::ListedSite>())) {
+    sites.push_back(listed.site);
+  }
+  const base::expected<wire::ShellPackage, std::string> package =
+      ShellPackageListing(wire::ShellPackage{.bundled = command.package.bundled,
+                                             .name = command.package.name,
+                                             .spec = command.package.spec},
+                          command.package.permissions, sites);
+  if (!package.has_value()) {
+    std::move(reply).Run(RefusedCommand(package.error()));
+    return;
+  }
+
   // The root and module are not checked here. `domicile load-shell` validates
   // the path first (`shell_path` in domicile-launch), and a module that fails
   // to run is refused once the page says so.
   actions.load_shell(
-      shell_root, command.module, files, origins,
+      shell_root, command.module, files, origins, *package,
       base::BindOnce(
           [](CommandReply reply, base::expected<void, std::string> loaded) {
             std::move(reply).Run(DoneOr<command_wire::ReplyLoaded>(loaded));
@@ -1145,6 +1161,16 @@ void Answer(const command_wire::CommandDevtools& command,
         "\"agent-3\", or left out"));
     return;
   }
+  std::optional<url::Origin> site;
+  if (command.site.has_value()) {
+    site = url::Origin::Create(GURL(*command.site));
+    if (site->opaque()) {
+      std::move(reply).Run(RefusedCommand(
+          "devtools's \"site\" is the origin the page is kept on, such as "
+          "\"https://example.com\", or left out"));
+      return;
+    }
+  }
   if (!std::ranges::contains(kDevToolsMethods, command.method)) {
     std::move(reply).Run(RefusedCommand(base::StrCat(
         {"\"", command.method, "\" is not a method agents get; devtools sends ",
@@ -1177,7 +1203,8 @@ void Answer(const command_wire::CommandDevtools& command,
     return;
   }
   actions.send_devtools(
-      command.window, command.agent, command.method, std::move(params),
+      command.window, command.agent, site, command.only_shared.value_or(false),
+      command.method, std::move(params),
       base::BindOnce(
           [](CommandReply reply,
              base::expected<base::DictValue, std::string> answered) {
@@ -1203,6 +1230,28 @@ void Answer(const command_wire::CommandDebugPipe& command,
   actions.start_debug_pipe(
       {.agent = command.agent, .shell = command.shell.value_or(false)});
   std::move(reply).Run(Line(command_wire::ReplyDebugPipe()));
+}
+
+void Answer(const command_wire::CommandShowTrialCard& command,
+            const CommandActions& actions,
+            CommandReply reply) {
+  actions.show_trial_card(
+      command,
+      base::BindOnce(
+          [](CommandReply reply,
+             base::expected<command_wire::ReplyTrialCard, std::string> answer) {
+            std::move(reply).Run(answer.has_value()
+                                     ? Line(answer.value())
+                                     : RefusedCommand(answer.error()));
+          },
+          std::move(reply)));
+}
+
+void Answer(const command_wire::CommandHideTrialCard& command,
+            const CommandActions& actions,
+            CommandReply reply) {
+  actions.hide_trial_card(command.revision);
+  std::move(reply).Run(Line(command_wire::ReplySet()));
 }
 
 void Answer(const command_wire::CommandOpenDevtools& command,
@@ -1231,6 +1280,15 @@ void Answer(const command_wire::CommandOpenDevtools& command,
 
 }  // namespace
 
+bool CanNavigate(std::string_view method) {
+  // A page goes on with its script once its dialog is answered.
+  return method == kAnswerDialogMethod || method.starts_with("Input.") ||
+         method == "DOM.focus" ||
+         method == "DOM.scrollIntoViewIfNeeded" || method == "Page.navigate" ||
+         method == "Page.navigateToHistoryEntry" || method == "Page.reload" ||
+         method == "Runtime.evaluate";
+}
+
 bool GivesUserActivation(std::string_view method,
                          const base::DictValue& params) {
   if (method == "Input.synthesizeTapGesture" ||
@@ -1244,6 +1302,12 @@ bool GivesUserActivation(std::string_view method,
   return (method == "Input.dispatchMouseEvent" && *type == "mousePressed") ||
          (method == "Input.dispatchKeyEvent" &&
           (*type == "keyDown" || *type == "rawKeyDown"));
+}
+
+bool RunsPageHandlers(std::string_view method) {
+  return method.starts_with("Input.") || method == "DOM.focus" ||
+         method == "DOM.scrollIntoViewIfNeeded" ||
+         method == "DOM.setFileInputFiles";
 }
 
 ListedBrowserProfile::ListedBrowserProfile() = default;
@@ -1296,6 +1360,14 @@ SitePrivacyChange::~SitePrivacyChange() = default;
 
 std::string RefusedCommand(std::string_view why) {
   return Line(command_wire::ReplyRefused{.why = std::string(why)});
+}
+
+bool AwaitsTheUser(std::string_view line) {
+  const std::optional<base::DictValue> request =
+      base::JSONReader::ReadDict(line, base::JSON_PARSE_RFC);
+  const std::string* type = request ? request->FindString("type") : nullptr;
+  return type != nullptr &&
+         *type == command_wire::kTypeOf<command_wire::CommandShowTrialCard>;
 }
 
 void AnswerCommand(std::string_view line,

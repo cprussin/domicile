@@ -16,7 +16,8 @@ import { wireInhibitorAction } from "../inhibitor-action";
 import type { KeymapChoice, Keymaps } from "../keymap-choice";
 import { wireKeymapChoice } from "../keymap-choice";
 import type { FilledLogin, LoginForm } from "../login-form";
-import type { KnownAgents } from "../portal";
+import type { Permission } from "../permission";
+import type { DrawnPrint, KnownAgents, PrintOptions } from "../portal";
 import type { PreviewedWindow } from "../previewed-window";
 import { PreviewedWindowKind } from "../previewed-window";
 import type { KeyboardField, ScreenTyping } from "../screen-keyboard";
@@ -28,6 +29,8 @@ import type {
   ShellCommand,
   ShellCommandHelp,
 } from "../shell-command";
+import type { SoundSource } from "../sound-source";
+import { SoundSourceKind } from "../sound-source";
 import type {
   AppName,
   ByteRange,
@@ -69,7 +72,7 @@ import type {
 import { parseSystemMessage } from "../system-message";
 import type { Bell, WindowState } from "../window-state";
 import { ResizeEdge, WindowRequest, wireWindowState } from "../window-state";
-import { readAgentReach } from "./portal-wire";
+import { readAgentReach, wireOptions } from "./portal-wire";
 
 /**
  * The calls. A relative path starts at the home. The compositor runs each in
@@ -104,6 +107,22 @@ export type System = {
   watchDevices: (
     subsystems: string[],
   ) => Promise<Result<Listening<Listened<string>>, SystemError>>;
+  /**
+   * How loud `source` is, from 0 to 1, about twenty times a second: the
+   * loudest it was since the last item. A microphone shows as in use while it
+   * is metered, so stop when no meter shows. Refused while the desktop is locked.
+   */
+  loudness: (
+    source: SoundSource,
+  ) => Promise<Result<Listening<number>, SystemError>>;
+  /**
+   * Sets whether NetworkManager joins the Wi-Fi network saved as `profile`, its
+   * object path, by itself. Refused while the desktop is locked.
+   */
+  setWifiAutoJoin: (
+    profile: string,
+    autoJoin: boolean,
+  ) => Promise<Result<"set", SystemError>>;
   /**
    * The applications installed on the desk, by desktop file ID, from the
    * desktop entries in the XDG data directories: an ID in an earlier
@@ -143,6 +162,54 @@ export type System = {
    * an argv put after it. None when it names none.
    */
   deskTerminal: () => Promise<Result<Option<string[]>, SystemError>>;
+  /**
+   * Starts the application whose desktop file id is `id`, `.desktop` included,
+   * as {@link apps} lists it. `from` names where the launch started, such as
+   * `"launcher"`; the window that answers it says so in its `launchedFrom`.
+   * Resolves once it is starting: the desktop itself says when one cannot.
+   */
+  openApp: (
+    id: string,
+    from?: string,
+  ) => Promise<Result<"opened", SystemError>>;
+  /**
+   * Opens the file or folder at `path`, relative to the home or absolute, with
+   * the application `domicile open` runs for it, or with `app`, the desktop
+   * file ID of one {@link openers} lists. `from` is as in {@link openApp}.
+   * `NotFound` when nothing opens it.
+   */
+  openFile: (
+    path: string,
+    options?: { app?: string | undefined; from?: string | undefined },
+  ) => Promise<Result<"opened", SystemError>>;
+  /**
+   * Shows the file or folder at `path`, relative to the home or absolute, in
+   * its folder: picked in Files, or the folder alone in the application the
+   * user opens folders with. `NotFound` when there is no such file.
+   */
+  showInFolder: (path: string) => Promise<Result<"opened", SystemError>>;
+  /**
+   * Opens the address `url` as `domicile open` does: in a browser window, in
+   * the page that claims its scheme, or with the application for it. A `file:`
+   * address is refused; {@link openFile} opens files.
+   */
+  openAddress: (url: string) => Promise<Result<"opened", SystemError>>;
+  /**
+   * The desktop file ID of the application that opens the address `url`: none
+   * when nothing installed does, or when it opens in a browser window or one
+   * of Domicile's own apps.
+   */
+  addressOpener: (url: string) => Promise<Result<Option<string>, SystemError>>;
+  /**
+   * Runs the program the config's `commands` names `name`. `from` is as in
+   * {@link openApp}. `NotFound` when the config has no such command.
+   */
+  runCommand: (
+    name: string,
+    from?: string,
+  ) => Promise<Result<"opened", SystemError>>;
+  /** Starts the terminal the desk's config names; `NotFound` when it names none. */
+  openTerminal: (from?: string) => Promise<Result<"opened", SystemError>>;
   /** Run `argv` directly, with no shell; `argv[0]` is looked up on `PATH`. */
   spawn: (
     argv: readonly string[],
@@ -181,6 +248,24 @@ export type System = {
    */
   previewWindow: (
     window: PreviewedWindow,
+  ) => Promise<Result<string, SystemError>>;
+  /**
+   * Draw print dialog `dialog`'s document as `options` print it, every page
+   * whatever its `pages`. Fails `Canceled` when asked again first, or once
+   * the dialog closes.
+   */
+  drawPrint: (
+    dialog: number,
+    options: PrintOptions,
+  ) => Promise<Result<DrawnPrint, SystemError>>;
+  /**
+   * The picture of `page`, counted from 1, of drawing `document`, as a
+   * `data:` URL of a PNG. Fails once a later drawing replaced it.
+   */
+  printPage: (
+    dialog: number,
+    document: number,
+    page: number,
   ) => Promise<Result<string, SystemError>>;
   /**
    * Hear each command `domicile send-shell` sends. Every page listening hears
@@ -295,6 +380,22 @@ export type System = {
    * docs/IDLE.md#sleeping-on-demand.
    */
   sleepDisplays: (display?: string) => Promise<Result<"set", SystemError>>;
+  /** Whether the shell may use `permission` now, on `site` if one is given. */
+  allowsPermission: (
+    permission: Permission,
+    options?: { site?: string | undefined },
+  ) => Promise<Result<boolean, SystemError>>;
+  /** Ask the user to let the shell use `permission`; whether they do. */
+  askPermission: (
+    permission: Permission,
+    options?: { reason?: string | undefined; site?: string | undefined },
+  ) => Promise<Result<boolean, SystemError>>;
+  /** Ask the user for a folder the shell may read; the one they picked. */
+  askForFolder: (options?: {
+    reason?: string | undefined;
+  }) => Promise<Result<Option<string>, SystemError>>;
+  /** The folders the user picked for the shell. */
+  pickedFolders: () => Promise<Result<readonly string[], SystemError>>;
   /** The agents let in now, and those let in without asking. */
   agents: () => Promise<Result<KnownAgents, SystemError>>;
   /**
@@ -385,6 +486,12 @@ export type SystemHost = Pick<DomicileHost, "callSystem"> & {
 export const system = (host: SystemHost): System => {
   const calls = callsOn(host);
   return {
+    addressOpener: (url) =>
+      oneShot(calls, { call: "address_opener", url }, (reply) =>
+        reply.kind === "address_opener"
+          ? someIfSet(reply.id)
+          : unexpected(reply),
+      ),
     addVirtualMonitor: (mode) => addVirtualMonitor(calls, mode),
     agents: () =>
       oneShot(calls, { call: "agents" }, (reply) =>
@@ -402,6 +509,18 @@ export const system = (host: SystemHost): System => {
             }
           : unexpected(reply),
       ),
+    allowsPermission: (permission, options) => {
+      const site = originOf(options?.site);
+      return oneShot(calls, { call: "permissions" }, (reply) =>
+        reply.kind === "permissions"
+          ? // Left out when it may use everything.
+            (reply.allowed?.includes(permission) ?? true) ||
+            (reply.sites ?? []).some(
+              (on) => on.site === site && permission === "signed-in-pages",
+            )
+          : unexpected(reply),
+      );
+    },
     answerShellCommand: (sent, ran) =>
       oneShot(
         calls,
@@ -426,6 +545,25 @@ export const system = (host: SystemHost): System => {
         reply.kind === "apps"
           ? reply.apps.map(installedApp)
           : unexpected(reply),
+      ),
+    askForFolder: (options) =>
+      oneShot(
+        calls,
+        { call: "ask_folder", ...optional("reason", options?.reason) },
+        (reply) =>
+          reply.kind === "folder" ? someIfSet(reply.path) : unexpected(reply),
+      ),
+    askPermission: (permission, options) =>
+      oneShot(
+        calls,
+        {
+          call: "ask_permission",
+          permission,
+          ...optional("reason", options?.reason),
+          ...optional("site", originOf(options?.site)),
+        },
+        (reply) =>
+          reply.kind === "permitted" ? reply.allowed : unexpected(reply),
       ),
     bells: () =>
       listening(calls, { call: "bells" }, (event) =>
@@ -507,6 +645,15 @@ export const system = (host: SystemHost): System => {
           ? someIfSet(reply.argv)
           : unexpected(reply),
       ),
+    drawPrint: (dialog, options) =>
+      oneShot(
+        calls,
+        { call: "draw_print", dialog, options: wireOptions(options) },
+        (reply) =>
+          reply.kind === "print_drawn"
+            ? { document: reply.document, pages: reply.pages }
+            : unexpected(reply),
+      ),
     fillLogin: (appId, { username, password }) =>
       oneShot(
         calls,
@@ -569,11 +716,22 @@ export const system = (host: SystemHost): System => {
       oneShot(calls, { app_id: appId, call: "login_form" }, (reply) =>
         reply.kind === "login_form" ? loginFormOf(reply) : unexpected(reply),
       ),
+    loudness: (source) =>
+      listening(
+        calls,
+        { call: "loudness", source: wireSoundSource(source) },
+        (event) =>
+          event.kind === "loudness" ? event.peak / 1000 : unexpected(event),
+      ),
+    openAddress: (url) => opening(calls, { call: "open_address", url }),
+    openApp: (id, from) =>
+      opening(calls, { call: "open_app", id, ...optional("from", from) }),
     openers: (path) =>
       oneShot(calls, { call: "openers", path }, (reply) =>
         reply.kind === "openers"
           ? {
               contentType: reply.content_type,
+              known: reply.known,
               openers: reply.openers.map(({ app, command }) => ({
                 app: installedApp(app),
                 command,
@@ -581,11 +739,28 @@ export const system = (host: SystemHost): System => {
             }
           : unexpected(reply),
       ),
+    openFile: (path, options) =>
+      opening(calls, {
+        call: "open_file",
+        path,
+        ...optional("app", options?.app),
+        ...optional("from", options?.from),
+      }),
+    openTerminal: (from) =>
+      opening(calls, { call: "open_terminal", ...optional("from", from) }),
+    pickedFolders: () =>
+      oneShot(calls, { call: "folders" }, (reply) =>
+        reply.kind === "folders" ? reply.paths : unexpected(reply),
+      ),
     previewWindow: (window) =>
       oneShot(
         calls,
         { call: "preview_window", window: wirePreviewedWindow(window) },
         (reply) => (reply.kind === "preview" ? reply.frame : unexpected(reply)),
+      ),
+    printPage: (dialog, document, page) =>
+      oneShot(calls, { call: "print_page", dialog, document, page }, (reply) =>
+        reply.kind === "preview" ? reply.frame : unexpected(reply),
       ),
     readDir: (path) =>
       oneShot(calls, { call: "read_dir", path }, (reply) =>
@@ -610,6 +785,8 @@ export const system = (host: SystemHost): System => {
         ]);
         return exited.map((exit) => ({ ...exit, stderr, stdout }));
       }),
+    runCommand: (name, from) =>
+      opening(calls, { call: "run_command", name, ...optional("from", from) }),
     screenKeyboard: () =>
       listening(calls, { call: "screen_keyboard" }, (event) =>
         event.kind === "keyboard_field"
@@ -640,6 +817,12 @@ export const system = (host: SystemHost): System => {
         },
         (reply) => (reply.kind === "set" ? "set" : unexpected(reply)),
       ),
+    setWifiAutoJoin: (profile, autoJoin) =>
+      oneShot(
+        calls,
+        { auto_join: autoJoin, call: "wifi_auto_join", profile },
+        (reply) => (reply.kind === "set" ? "set" : unexpected(reply)),
+      ),
     setWindowStates: (appId, states) =>
       oneShot(
         calls,
@@ -662,6 +845,7 @@ export const system = (host: SystemHost): System => {
         },
         readShellCommand,
       ),
+    showInFolder: (path) => opening(calls, { call: "show_in_folder", path }),
     sleepDisplays: (display) =>
       oneShot(
         calls,
@@ -851,6 +1035,15 @@ const oneShot = <T extends NonNullable<unknown>>(
       },
     });
   });
+
+/** Starts an application. */
+const opening = (
+  calls: Calls,
+  request: object,
+): Promise<Result<"opened", SystemError>> =>
+  oneShot(calls, request, (reply) =>
+    reply.kind === "launched" ? "opened" : unexpected(reply),
+  );
 
 const readFile = (
   calls: Calls,
@@ -1159,6 +1352,16 @@ const stopOf = (end: End): Result<"stopped", SystemError> => {
   }
 };
 
+/** `source` as a `loudness` call names it. */
+const wireSoundSource = (source: SoundSource) => {
+  switch (source.kind) {
+    case SoundSourceKind.Device:
+      return { kind: "device", name: source.name };
+    case SoundSourceKind.Stream:
+      return { index: source.index, kind: "stream" };
+  }
+};
+
 /** An answer the protocol does not allow at this point: a compositor bug. */
 /** `window` as a `preview_window` call names it. */
 const wirePreviewedWindow = (
@@ -1354,6 +1557,10 @@ const busName = (bus: Bus): string => {
     }
   }
 };
+
+/** The origin of any of a website's addresses, as its package lists it. */
+const originOf = (address: string | undefined): string | undefined =>
+  address === undefined ? undefined : new URL(address).origin;
 
 /** `{ [name]: value }`, or nothing when `value` is absent. */
 const optional = (name: string, value: string | number | undefined) =>

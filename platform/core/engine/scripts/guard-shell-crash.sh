@@ -21,6 +21,12 @@
 #   the engine exited           with a nonzero status, after the crash
 #   the FATAL line              names the shell, the bug and "crashed"
 #
+# LOADING=1 kills the renderer before the shell's first page commits, when the
+# window has no page yet to name: `--renderer-startup-dialog` stops each new
+# renderer before it runs anything, and this kills it there. Without
+# `DieIfTheShellDiedLoading` the engine stays up with an empty window for good.
+# It asserts the same, but that the shell page never ran.
+#
 # Control: NEGATIVE=1 crashes nothing. The engine must still be running, with
 # no FATAL line, so the claim's death is the crash's doing.
 set -u
@@ -47,12 +53,16 @@ fi
 
 # NEGATIVE=1 crashes nothing. See the header.
 NEGATIVE="${NEGATIVE:-0}"
+# LOADING=1 kills it before its page commits. See the header.
+LOADING="${LOADING:-0}"
 MODE="crash"
+[ "$LOADING" = "1" ] && MODE="loading"
 [ "$NEGATIVE" = "1" ] && MODE="still"
 
 OUT="${OUT:-out/Domicile}"
 WHICH=""
-[ "$NEGATIVE" = "1" ] && WHICH="-negative"
+[ "$LOADING" = "1" ] && WHICH="-loading"
+[ "$NEGATIVE" = "1" ] && WHICH="$WHICH-negative"
 BROKER="${BROKER:-/tmp/domicile-shell-crash$WHICH-broker}"
 PROFILE="${PROFILE:-/tmp/domicile-shell-crash$WHICH-profile}"
 ENGINE_LOG="${ENGINE_LOG:-/tmp/domicile-shell-crash$WHICH-engine.log}"
@@ -61,6 +71,7 @@ FOR_SECONDS="${FOR_SECONDS:-90}"
 
 # The engine's last line for a dead shell. See ShellDeathMessage.
 FATAL_LINE="the Domicile shell's renderer died (crashed, exit code"
+[ "$MODE" = "loading" ] && FATAL_LINE="the Domicile shell's renderer died while loading domicile://shell/"
 BUG_LINE="This is a bug in Domicile"
 
 ENGINE=""
@@ -89,6 +100,9 @@ wait_for_line() { # $1 tries, $2 pattern, $3 file
   return 1
 }
 
+STOP_RENDERERS=()
+[ "$MODE" = "loading" ] && STOP_RENDERERS=(--renderer-startup-dialog)
+
 rm -f "$ENGINE_LOG"
 "$CHROMIUM/$OUT/chrome" \
   --ozone-platform=headless \
@@ -98,6 +112,7 @@ rm -f "$ENGINE_LOG"
   --domicile-shell-root="$SCRIPTS" \
   --domicile-shell-module="guard-shell-crash.js" \
   --remote-debugging-port=0 \
+  ${STOP_RENDERERS[@]+"${STOP_RENDERERS[@]}"} \
   --no-sandbox --password-store=basic --no-first-run --disable-component-update \
   --user-data-dir="$PROFILE" \
   --enable-logging=stderr --log-level=0 \
@@ -105,17 +120,38 @@ rm -f "$ENGINE_LOG"
 ENGINE=$!
 
 TRIES=$((FOR_SECONDS * 4))
-wait_for_line "$TRIES" "GUARD shell-loaded" "$ENGINE_LOG" ||
-  echo "the shell page never ran; the verdict below says what that means" >&2
+if [ "$MODE" = "loading" ]; then
+  wait_for_line "$TRIES" "paused waiting for debugger" "$ENGINE_LOG" ||
+    echo "no renderer stopped as it started; the verdict below says what that means" >&2
+else
+  wait_for_line "$TRIES" "GUARD shell-loaded" "$ENGINE_LOG" ||
+    echo "the shell page never ran; the verdict below says what that means" >&2
+fi
 DEBUG_PORT="$(devtools_port "$PROFILE" "$TRIES")" || {
   annotate_from "guard-shell-crash: the engine never said which debugging port it took" "$ENGINE_LOG"
   exit 1
+}
+
+# Kills every renderer the engine has said is stopped. One can die before the
+# shell's page is ready for it, and the engine then starts another, so each look
+# below calls this again.
+KILLED=" "
+kill_stopped_renderers() {
+  local renderer
+  for renderer in $(sed -n 's/.* Renderer (\([0-9]*\)) paused.*/\1/p' "$ENGINE_LOG"); do
+    if [[ "$KILLED" != *" $renderer "* ]]; then
+      KILLED="$KILLED$renderer "
+      kill -KILL "$renderer" 2>>"$DRIVE_LOG" && echo "killed renderer $renderer" >>"$DRIVE_LOG"
+    fi
+  done
 }
 
 rm -f "$DRIVE_LOG"
 if [ "$MODE" = "crash" ]; then
   python3 "$SCRIPTS/guard-shell-crash-drive.py" --port "$DEBUG_PORT" \
     >>"$DRIVE_LOG" 2>&1 || echo "the shell could not be crashed; see $DRIVE_LOG" >&2
+  LOOKS="$FOR_SECONDS"
+elif [ "$MODE" = "loading" ]; then
   LOOKS="$FOR_SECONDS"
 else
   # The control waits for a death that must not come. See
@@ -127,6 +163,7 @@ fi
 WAITED=0
 for _ in $(seq 1 "$LOOKS"); do
   kill -0 "$ENGINE" 2>/dev/null || break
+  [ "$MODE" = "loading" ] && kill_stopped_renderers
   sleep 1
   WAITED=$((WAITED + 1))
 done
@@ -161,6 +198,20 @@ case "$MEASURED" in
   PASSED="a crashed shell ended the engine with status $STATUS and a FATAL \
 line saying the shell's renderer died and that this is a bug in Domicile"
   ;;
+"loading 0 1 1")
+  PASSED="a shell whose renderer died before its page committed ended the \
+engine with status $STATUS and a FATAL line saying that this is a bug in \
+Domicile"
+  ;;
+"loading 1 "*)
+  FAILURE="the shell page ran, so no renderer was stopped as it started and \
+none died while the page loaded"
+  ;;
+"loading 0 0 "*)
+  FAILURE="THE SHELL DIED WHILE LOADING AND THE ENGINE KEPT RUNNING, with an \
+empty window: SadTabHelper did not hand the page to DieIfTheShellDiedLoading \
+(patch 0124), or no renderer was killed ($DRIVE_LOG)"
+  ;;
 "still 1 0 0")
   PASSED="the control is sharp: a shell left alone kept the engine running \
 with no FATAL line, so the claim's death is the crash's doing"
@@ -174,7 +225,7 @@ did not load, or it threw, and the engine log has its console"
 hand the page to DieIfTheShellDied (patch 0124), or the crash never landed \
 ($DRIVE_LOG)"
   ;;
-"crash 1 1 0")
+"crash 1 1 0" | "loading 0 1 0")
   FAILURE="the engine died, but not with the shell's FATAL line: it died of \
 something else, or ShellDeathMessage no longer says what this guard reads \
 ($FATAL_LINE ... $BUG_LINE)"

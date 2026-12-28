@@ -10,6 +10,7 @@ import type {
   DomicileHintTarget,
   DomicileHost,
   DomicilePointedElement,
+  DomicileVisitedPage,
 } from "../domicile-host";
 import type { ConfigNamespace } from "./config";
 import { changedExtensions, resetInConfig, switchInConfig } from "./config";
@@ -67,6 +68,9 @@ export type FetchInit = {
 
 /** A link or control a window's page shows, for a shell to label. */
 export type HintTarget = DomicileHintTarget;
+
+/** A page the user has visited. See {@link Browser.suggestPages}. */
+export type VisitedPage = DomicileVisitedPage;
 
 /** How {@link Browser.pressTarget} presses. */
 export type PressOptions = {
@@ -153,6 +157,19 @@ export type Browser = {
    * `url`.
    */
   siteFor: (url: string) => Promise<string | undefined>;
+  /**
+   * The web pages the user has visited in browser profile `profile`, or in the
+   * default one, that match `text`: at most 6, best first, as Chrome's address
+   * bar ranks them. Words may be unfinished, and match a page's title or
+   * address. A private profile has none. The first call for a profile finds
+   * nothing yet, as it only then reads the history, so call it with an empty
+   * `text` before the user types. Rejects for a profile the desk does not have,
+   * and for a shell without the `signed-in-pages` permission for every site.
+   */
+  suggestPages: (
+    text: string,
+    options?: { profile?: string | undefined },
+  ) => Promise<readonly VisitedPage[]>;
   /**
    * Open `site` in browser profile `profile` from now on, kept across
    * restarts; the default profile unpins it. `site` is a host, `*.host`, or a
@@ -348,6 +365,7 @@ export type BrowserHost = Pick<
   | "setBrowserProfileExtensionEnabled"
   | "setBrowserWindowState"
   | "stopSharingBrowserWindow"
+  | "suggestVisitedPages"
 >;
 
 /** What the shell made a window, as `setWindowState` reports it. */
@@ -468,6 +486,8 @@ export const browser = (
     stopSharing: (id) => {
       host.stopSharingBrowserWindow(id);
     },
+    suggestPages: (text, { profile = "" } = {}) =>
+      host.suggestVisitedPages(text, profile),
     get views() {
       return viewsOf(host.browserWindows);
     },

@@ -10,6 +10,7 @@ import type { ElectronRequest } from "../engine-wire-types.ts";
 import type { BodyFlow } from "./body-flow.ts";
 import { createBodyFlow } from "./body-flow.ts";
 import { fileOf, fileResponse } from "./file-fetch.ts";
+import { fetchFollowing } from "./follow.ts";
 import type { Network } from "./network.ts";
 
 /** What the host asks the engine about a session's protocols. */
@@ -97,7 +98,7 @@ const NEVER_ASKED: ReadonlySet<string> = new Set([
  */
 export const createProtocols = (
   send: (request: ProtocolRequest) => void,
-  network: Network,
+  networkOf: (session: string) => Network,
   warn: (why: string) => void,
 ) => {
   const sessions = new Map<string, SessionHandlers>();
@@ -183,7 +184,7 @@ export const createProtocols = (
       },
       unintercept: (scheme) => remove(interceptors, scheme),
     };
-    return withLegacyProtocols(protocol, network);
+    return withLegacyProtocols(protocol, networkOf(session));
   };
 
   /** Answers `incoming`, with the error when nothing gives a response. */
@@ -556,7 +557,11 @@ export const legacyResponse = async (
     if (options.url === undefined) {
       throw new Error("the handler answered with no url");
     } else {
-      return network.fetch(options.url, httpRequest(request, options));
+      return fetchFollowing(
+        network,
+        options.url,
+        httpRequest(request, options),
+      );
     }
   } else if (isStream(data)) {
     const { Readable } = await import("node:stream");

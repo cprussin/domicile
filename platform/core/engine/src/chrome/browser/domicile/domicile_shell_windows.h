@@ -19,6 +19,11 @@ namespace domicile {
 // profile and URL.
 void StartShellWindows();
 
+// Domicile's own screen came up or went (`OwnScreenWindow`): it is on the
+// host's display alone, so the others go black under it. Does nothing when
+// nested, where the desk is one window.
+void OwnScreenChanged();
+
 }  // namespace domicile
 
 #endif  // CHROME_BROWSER_DOMICILE_DOMICILE_SHELL_WINDOWS_H_

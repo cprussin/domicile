@@ -18,6 +18,10 @@
 # its `devicePixelRatio`, from a page that asked for neither. The density is
 # forced to 2 so a report of the default 1 cannot pass by coincidence.
 #
+# The window opens at 800x600 and is 900x700 before the page binds. Chromium
+# fires that `resize` before the page's size changes, and only once, so a desk
+# nested in another desktop could stay the size its window opened with (#4815).
+#
 # And the page has the whole window: `--no-sandbox` raises Chrome's
 # "unsupported command-line flag" infobar, and a shell window that laid it out
 # would hand the desktop a page 56px shorter than the window (patch 0095).
@@ -88,7 +92,8 @@ rm -f "$ENGINE_LOG"
 "$CHROMIUM/$OUT/chrome" \
   --ozone-platform=headless \
   --disable-gpu \
-  --window-size=900,700 \
+  --window-size=800,600 \
+  --ozone-override-screen-size=2560,1600 \
   --force-device-scale-factor=2 \
   --app="domicile://shell/" \
   --domicile-shell-root="$SCRIPTS" \
@@ -108,6 +113,7 @@ wait_for_line "$TRIES" "GUARD listening" "$ENGINE_LOG" || {
 }
 wait_for_line "$TRIES" "set_device_pixel_ratio" "$SOCKET_LOG"
 wait_for_line "$TRIES" "set_desktop_size" "$SOCKET_LOG"
+wait_for_line "$TRIES" "GUARD geometry" "$ENGINE_LOG"
 sleep 1
 
 # The page's own numbers, off its last console line: the window can shrink

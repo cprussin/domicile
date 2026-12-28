@@ -12,7 +12,9 @@ The engine has two channels to the rest of Domicile:
   `DomicileShell` runs the module the shell document names, builds the
   SDK's `Domicile` over the host with the bundled layer (`domicile_layer.js`)
   and passes it into `Shell(root, domicile)`. There is no
-  `navigator.domicile` or `window.domicile`. A guard exports `HostShell` to
+  `navigator.domicile` or `window.domicile`. Its interfaces are on the
+  shell's window only (`DomicileControlChannel`, patch `0439`), so a site
+  can't tell from them that it runs in Domicile. A guard exports `HostShell` to
   be handed the host itself ([GUARDS.md](GUARDS.md)).
 - The browser process speaks the wire protocol (JSON lines to the
   compositor). The page sees typed WebIDL values, so it cannot send a
@@ -48,7 +50,7 @@ The engine has two channels to the rest of Domicile:
   `app_urgent`, `app_launched_from`, `app_inhibits_shortcuts`,
   `app_pointer_constraint`, `app_anchored`, `input_method`, `composition`,
   `key_passed`, `agent_input`, `browser_profiles`,
-  `browser_toplevel_ids`, `modifiers`,
+  `browser_toplevel_ids`, `modifiers` (unused),
   `found_files`,
   `clipboard`, `seats`, `theme`,
   `windows_theme`, `appearance`, `focus_changed`, `focus_requested`,
@@ -59,6 +61,17 @@ The engine has two channels to the rest of Domicile:
   `ShellRan`/`ShellFailed`, which
   `DomicileShell` sends once the shell's module ran or did not, for
   `load_shell` (below).
+- **Kept from the page:** what is typed at a locked desk. `UnlockTyped` has the
+  browser send it as `unlock`, and `PassphraseTyped` tells the page its length
+  and whether it is being checked. Ctrl+Alt+Delete goes as `lock_and_answer`,
+  and its `lock_answered` stops there. See
+  [LOCK.md](/docs/LOCK.md#who-has-the-passphrase).
+- **Between the compositor and the browser, never the page:**
+  `ask_about_shell` and `answer_about_shell`, the question on Domicile's own
+  screen ([OWN-SCREEN.md](/docs/architecture/OWN-SCREEN.md)), and
+  `shell_permissions`, what the shell may use, on every site (`allowed`) and on
+  one each (`sites`), sent after `hello` and each time
+  the user changes it.
 - **Not from the compositor:** `browserwindowschanged`, the desk's browser
   windows, which the browser owns
   (`components/domicile/mojom/browser_windows.mojom`),
@@ -91,6 +104,10 @@ The engine has two channels to the rest of Domicile:
   Before a new drag's first one the browser sends **`drag_contents`**, each
   item's MIME types and base64 bytes, which the page never has. See
   `components/domicile/browser/page_drag.h`.
+- **`window_drag`** is the compositor's: what a native window drags, as
+  `drag_contents`' items, for a drag the browser runs beside it. The browser
+  keeps it, and starts one drag for each `serial`. See
+  `components/domicile/browser/window_drag.h`.
 - **`call_system`** and **`system`** carry the shell's system calls. The
   browser wraps the page's request as a `system_request` line and relays
   `system_reply`, `system_event` and `system_end` lines whole, as a
@@ -135,11 +152,15 @@ The engine has two channels to the rest of Domicile:
 - **`spellcheck`** stops in the browser process. It is the desk's
   `spellcheck`: whether pages check spelling, and in which languages. Every
   profile takes it (`chrome/browser/domicile/domicile_spellcheck.h`). The
-  dictionaries ship in the engine's `dictionaries/` folder and are never
-  downloaded (patch 0246).
+  dictionaries ship packed in the engine's `dictionaries/` folder, are unpacked
+  into the user data folder as languages are used, and are never downloaded
+  (patch 0246).
+- **`key`**: the browser process writes it (`DeskFocusOwner`), so the shell's page
+  sees no key typed into a native window. See
+  [KEYBINDINGS.md](/docs/architecture/KEYBINDINGS.md#key-decisions).
 - **`grab_shortcut`**: the browser holds the grabbed set and matches it in
-  `WebViewGuest::PreHandleKeyboardEvent`. The compositor cannot do this: keys
-  typed into a `<webview>` guest never reach it. A match comes back as a
+  `WebViewGuest::PreHandleKeyboardEvent` and `DeskFocusOwner`. The compositor cannot
+  do this: keys typed into a `<webview>` guest never reach it. A match comes back as a
   `shortcut` event. A guest's release of a grabbed key or a modifier comes
   back as `ShortcutReleased`, which the page pairs with the press as
   `shortcutrelease`. Chromium drops key-ups after a key-down the delegate
@@ -280,8 +301,8 @@ The engine has two channels to the rest of Domicile:
 
 - **Sizes are `double`.** The compositor sends `f64`, so `800.0` arrives with
   a decimal point. Reading it as an integer gives zero.
-- **Modifiers** are `altKey`, `ctrlKey`, `shiftKey`, `metaKey`. The compositor
-  has already resolved xkb's masks against the keymap.
+- **Modifiers** are `altKey`, `ctrlKey`, `shiftKey`, `metaKey`, from the
+  browser process, which hears every key (`ShortcutRegistry`).
 - **Shortcuts** are grabbed by chord name, `grabShortcut("Meta+Shift+l")`. A
   `shortcut` event carries the `chord`, `keycode`, `altKey`, `ctrlKey`,
   `shiftKey` and `metaKey`. `keycode` is an evdev code.
@@ -312,7 +333,7 @@ The engine has two channels to the rest of Domicile:
 The supervisor connects, sends one JSON line, reads one reply, and closes.
 
 ```
-{"type":"load_shell","version":1,"root":"/x/dist","module":"shell.js"}
+{"type":"load_shell","version":1,"root":"/x/dist","module":"shell.js","package":{"spec":"my-shell"}}
 {"type":"loaded"}   |   {"type":"refused","why":"…"}
 
 {"type":"run_app","version":1,"root":"/opt/notes","module":"notes.js"}
@@ -419,6 +440,12 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
 
 {"type":"private_areas","version":1}
 {"type":"private_areas","areas":[{"x":100,"y":50,"width":1280,"height":720}]}   |   {"type":"refused","why":"…"}
+
+{"type":"show_trial_card","version":1,"revision":1,"trying":"Harbor","back_to":"Manganese","changes":null}
+{"type":"trial_card","picked":"keep","change":null}   |   {"type":"refused","why":"…"}
+
+{"type":"hide_trial_card","version":1,"revision":2}
+{"type":"set"}
 ```
 
 - Without the switch, the engine binds nothing. Every desktop `domicile`
@@ -426,7 +453,7 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
 - Requests are served side by side, up to 32 at once; further clients wait
   their turn. A client has 10 seconds to send its line and 10 to read the
   reply. A command that has not answered in 2 minutes is refused, and may
-  still be carried out. See `components/domicile/browser/command_server.h`.
+  still be carried out. `show_trial_card` has no limit. See `components/domicile/browser/command_server.h`.
 - `load_shell`, `run_app` and `open_url` that arrive while the shell window's
   first page is loading wait up to 3 seconds for it to commit, then refuse.
   With no shell window at all, they refuse at once. The 3 seconds is under the
@@ -571,7 +598,7 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
   given, and replies with whether they do. Off a tty it is refused: the host
   compositor reads the touchpad.
 - `devtools` is `domicile agent-pipe`
-  ([CLI.md](/docs/CLI.md#domicile-agent-pipe---agent-session---window-id---view-view-method-params)), which
+  ([CLI.md](/docs/CLI.md#domicile-agent-pipe---agent-session---only-shared---window-id---view-view---site-origin-method-params)), which
   `domicile mcp` drives browser windows with. `window` is the engine's id for
   a browser window, or `shell` for the shell's page, which refuses
   `Page.navigate`, `navigateToHistoryEntry` and `reload`, and
@@ -580,7 +607,8 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
   method and detaches once answered, so DevTools the user has open keeps
   working. Only `kDevToolsMethods` in `command_protocol.h` go through, and
   `Page.navigate` only to http and https; a private window is refused, and so
-  is a page that does not answer within 10 seconds. A DevTools front end is
+  is a page that does not answer within 10 seconds, or at once when it waits on
+  a dialog the shell shows. A DevTools front end is
   refused too, as agent seats' input into one is: it runs script in the page
   it inspects.
 - `debug_pipe` gives the connection to a script, such as Playwright, that
@@ -630,6 +658,14 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
   their shadows and outlines, cut where an in-flow ancestor clips them, and
   nothing under `opacity: 0` or `visibility: hidden`. Refused when the shell's page goes
   before it answers. None without a shell.
+- `show_trial_card` puts a card over the shell the user is trying
+  ([TRYING-A-SHELL.md](/docs/architecture/TRYING-A-SHELL.md)), or changes what
+  the one that is up says. It answers the first thing the user presses: `keep`,
+  `back`, `change` with their words in `change`, `undo` or `stop`. It answers
+  `hidden` once `hide_trial_card` or a newer `show_trial_card` takes its place.
+  After `change`, `undo` and `stop` the card stays up for the next
+  `show_trial_card`. `revision` says which request is newer, since two can
+  arrive out of order.
 - It is its own socket because the compositor has no part in choosing the
   shell. The supervisor also passes it at
   launch as `--domicile-shell-root` and `--domicile-shell-module`. See

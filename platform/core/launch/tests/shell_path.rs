@@ -1,5 +1,6 @@
 //! Resolving a shell argument to a module and the directory it is served from.
 
+use std::io;
 use std::path::{Path, PathBuf};
 
 use domicile_launch::shell_path::{shell_module, ShellPathError};
@@ -23,8 +24,8 @@ fn tree(entries: &'static [(&'static str, bool)]) -> impl Fn(&Path) -> Option<bo
 }
 
 /// A filesystem with no file contents to read.
-fn no_files(_: &Path) -> Option<String> {
-    None
+fn no_files(_: &Path) -> io::Result<String> {
+    Err(io::ErrorKind::NotFound.into())
 }
 
 #[test]
@@ -226,6 +227,7 @@ fn a_directory_whose_package_json_names_a_prebuilt_shell_serves_it() {
     let read = |path: &Path| {
         (path == Path::new("/work/desk/package.json"))
             .then(|| r#"{"name":"desk","domicile":{"shell":"dist/shell.js"}}"#.to_string())
+            .ok_or_else(|| io::ErrorKind::NotFound.into())
     };
     let shell = shell_module(
         "./desk",
@@ -243,7 +245,7 @@ fn a_directory_whose_package_json_names_a_prebuilt_shell_serves_it() {
 #[test]
 fn a_prebuilt_shell_a_package_json_names_must_be_there() {
     let fs = tree(&[("/work/desk", true)]);
-    let read = |_: &Path| Some(r#"{"domicile":{"shell":"dist/shell.js"}}"#.to_string());
+    let read = |_: &Path| Ok(r#"{"domicile":{"shell":"dist/shell.js"}}"#.to_string());
     assert_eq!(
         shell_module(
             "./desk",
@@ -263,7 +265,7 @@ fn a_prebuilt_shell_a_package_json_names_must_be_there() {
 #[test]
 fn a_prebuilt_shell_a_package_json_names_must_be_a_file() {
     let fs = tree(&[("/work/desk", true), ("/work/desk/dist", true)]);
-    let read = |_: &Path| Some(r#"{"domicile":{"shell":"dist"}}"#.to_string());
+    let read = |_: &Path| Ok(r#"{"domicile":{"shell":"dist"}}"#.to_string());
     assert_eq!(
         shell_module(
             "./desk",
@@ -283,7 +285,7 @@ fn a_prebuilt_shell_a_package_json_names_must_be_a_file() {
 #[test]
 fn a_package_json_that_does_not_parse_is_refused() {
     let fs = tree(&[("/work/desk", true)]);
-    let read = |_: &Path| Some(r#"{"domicile":{"shell":3}}"#.to_string());
+    let read = |_: &Path| Ok(r#"{"domicile":{"shell":3}}"#.to_string());
     assert!(matches!(
         shell_module(
             "./desk",

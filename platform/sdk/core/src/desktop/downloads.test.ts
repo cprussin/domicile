@@ -4,7 +4,9 @@ import { desktop } from "./desktop";
 import { DownloadState } from "./downloads";
 
 const running = {
+  canRetry: false,
   id: "8b0c7a1e-0000-4000-8000-000000000001",
+  offTheRecord: false,
   page: "https://mail.google.com/mail/u/0/",
   path: "/home/me/Downloads/invoice.pdf",
   receivedBytes: 10,
@@ -44,6 +46,30 @@ describe("downloads", () => {
     expect(desktop(fake.host).downloads.list?.[0]?.window).toBeUndefined();
   });
 
+  it("reads whether a download is private", () => {
+    const fake = new FakeDomicileHost();
+    fake.set({
+      downloads: [running, { ...running, id: "b", offTheRecord: true }],
+    });
+
+    expect(
+      desktop(fake.host).downloads.list?.map(
+        (download) => download.offTheRecord,
+      ),
+    ).toStrictEqual([false, true]);
+  });
+
+  it("reads whether a failed download can start again", () => {
+    const fake = new FakeDomicileHost();
+    fake.set({
+      downloads: [running, { ...running, canRetry: true, state: "failed" }],
+    });
+
+    expect(
+      desktop(fake.host).downloads.list?.map(({ canRetry }) => canRetry),
+    ).toStrictEqual([false, true]);
+  });
+
   it("throws on a download it cannot draw", () => {
     const fake = new FakeDomicileHost();
     fake.set({
@@ -53,15 +79,17 @@ describe("downloads", () => {
     expect(() => desktop(fake.host).downloads.list).toThrow();
   });
 
-  it("cancels, removes and clears", () => {
+  it("cancels, retries, removes and clears", () => {
     const fake = new FakeDomicileHost();
     const { downloads } = desktop(fake.host);
     downloads.cancel("a");
+    downloads.retry("c");
     downloads.remove("b");
     downloads.clear();
 
     expect(fake.calls).toStrictEqual([
       ["cancelDownload", "a"],
+      ["retryDownload", "c"],
       ["removeDownload", "b"],
       ["clearDownloads"],
     ]);

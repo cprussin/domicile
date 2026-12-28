@@ -6,7 +6,8 @@ use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
-use domicile_app_host::{answer, downloads, edited, replace, watched, Host, Rereads};
+use domicile_app_host::assistant::{AssistantAccount, AssistantProvider};
+use domicile_app_host::{answer, downloads, edited, replace, takes_long, watched, Host, Rereads};
 use domicile_config::{AdBlocking, SystemKeyboard};
 use domicile_control::browser_profiles::{
     BrowserProfileList, ListedBrowserProfile, ListedBrowserSite, ProfileExtension,
@@ -21,7 +22,7 @@ use domicile_control::media_devices::{MediaDevice, MediaDevices, MediaKind};
 use domicile_control::site_data::SiteData;
 use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
 use domicile_control::site_privacy::{HiddenElement, SitePrivacy, SitePrivacyChange};
-use domicile_control::{ExportTo, Request, Response, SettingsFiles};
+use domicile_control::{ExportTo, Request, Response, SettingsFiles, ShellTrial, TrialState};
 use domicile_protocol::{
     DesktopStatus, DisplayHdr, HostMessage, LogLevel, LogLevels, MonitorInfo, ShellCommandHelp,
     Theme,
@@ -414,6 +415,34 @@ fn themes_are_those_installed() {
 }
 
 #[test]
+fn what_a_shell_may_use_is_the_desktops_to_say_and_change() {
+    let host = a_host(FILES.clone());
+    assert_eq!(
+        host.answer(&json!({"id": 20, "type": "shells"})),
+        json!({
+            "id": 20,
+            "type": "shells",
+            "shells": [{
+                "spec": "github:harbor/shell",
+                "name": "Harbor",
+                "running": true,
+                "bundled": false,
+                "permissions": [{"permission": "screen", "allowed": true}],
+                "folders": ["/home/ada/Lake"],
+            }],
+        })
+    );
+    assert_eq!(
+        host.answer(&json!({
+            "id": 21,
+            "type": "set_shell_permission",
+            "change": {"kind": "switch", "shell": "github:harbor/shell", "permission": "screen", "allowed": false},
+        })),
+        json!({"id": 21, "type": "stored"})
+    );
+}
+
+#[test]
 fn the_monitors_are_the_desktops() {
     let host = a_host(FILES.clone());
     assert_eq!(
@@ -502,6 +531,44 @@ fn try_again_touches_the_retry_file_beside_the_status() {
         json!({"id": 24, "type": "done"})
     );
     assert!(dir.path().join("domicile/web-agents.retry").exists());
+}
+
+#[test]
+fn the_assistant_says_who_is_signed_in_until_it_is_signed_out() {
+    let host = a_host(FILES.clone());
+    let account = || host.answer(&json!({"id": 26, "type": "assistant"}));
+    assert_eq!(
+        account(),
+        json!({"id": 26, "type": "assistant", "account": null, "keys": []})
+    );
+    host.assistant.replace(Some(AssistantAccount::SignedIn {
+        email: Some("you@example.com".to_string()),
+    }));
+    assert_eq!(
+        account()["account"],
+        json!({"kind": "signed-in", "email": "you@example.com"})
+    );
+    assert_eq!(
+        host.answer(&json!({"id": 27, "type": "sign_out_assistant"})),
+        json!({"id": 27, "type": "done"})
+    );
+    assert_eq!(account()["account"], json!({"kind": "signed-out"}));
+}
+
+#[test]
+fn the_assistant_is_given_an_api_key_and_forgets_it() {
+    let host = a_host(FILES.clone());
+    host.assistant.replace(Some(AssistantAccount::SignedOut));
+    let keys = || host.answer(&json!({"id": 28, "type": "assistant"}))["keys"].clone();
+    let set = |key: Option<&str>| {
+        host.answer(
+            &json!({"id": 29, "type": "set_assistant_key", "provider": "claude", "key": key}),
+        )
+    };
+    assert_eq!(set(Some("a key")), json!({"id": 29, "type": "done"}));
+    assert_eq!(keys(), json!(["claude"]));
+    assert_eq!(set(None), json!({"id": 29, "type": "done"}));
+    assert_eq!(keys(), json!([]));
 }
 
 #[test]
@@ -1188,11 +1255,19 @@ struct Fake {
     setup_pending: Option<PathBuf>,
     /// The commands the shell runs.
     shell_commands: Vec<&'static str>,
+    assistant: RefCell<Option<AssistantAccount>>,
+    assistant_keys: RefCell<Vec<AssistantProvider>>,
     downloads: Option<PathBuf>,
     icon_dirs: Vec<PathBuf>,
     system_keyboard: Option<SystemKeyboard>,
     cursor_dirs: Vec<PathBuf>,
     opened: RefCell<Vec<PathBuf>>,
+    /// Where the desktops the assistant wrote are.
+    desktops: Option<PathBuf>,
+    /// Each shell `domicile try-shell` was run with.
+    tried: RefCell<Vec<String>>,
+    /// Why `domicile try-shell` fails, if it does.
+    broken: Option<String>,
 }
 
 fn a_host(files: SettingsFiles) -> Fake {
@@ -1209,6 +1284,8 @@ impl Fake {
             written: RefCell::new(Vec::new()),
             web_status: None,
             signed_in: None,
+            assistant: RefCell::new(None),
+            assistant_keys: RefCell::default(),
             setup_pending: None,
             shell_commands: vec!["tour", "fullscreen toggle [global]"],
             downloads: None,
@@ -1216,6 +1293,9 @@ impl Fake {
             system_keyboard: None,
             cursor_dirs: Vec::new(),
             opened: RefCell::new(Vec::new()),
+            desktops: None,
+            tried: RefCell::new(Vec::new()),
+            broken: None,
         }
     }
 
@@ -1390,6 +1470,21 @@ impl Fake {
                                 description: "Mute".to_string(),
                             }],
                         }),
+                        Request::Shells => Response::Shells {
+                            shells: vec![domicile_protocol::KnownShell {
+                                spec: "github:harbor/shell".to_string(),
+                                name: Some("Harbor".to_string()),
+                                running: true,
+                                bundled: false,
+                                permissions: vec![domicile_protocol::PermissionSwitch {
+                                    permission: domicile_protocol::Permission::Screen,
+                                    site: None,
+                                    allowed: true,
+                                }],
+                                folders: vec!["/home/ada/Lake".to_string()],
+                            }],
+                        },
+                        Request::SetShellPermission { .. } => Response::Stored,
                         Request::Agents => Response::Agents {
                             agents: domicile_protocol::KnownAgents {
                                 connected: vec![],
@@ -1412,6 +1507,17 @@ impl Fake {
                                 written: "\"dark\"".to_string(),
                             }],
                         },
+                        Request::ShellTrial | Request::KeepShell | Request::LeaveShell => {
+                            Response::ShellTrial(ShellTrial {
+                                state: match request {
+                                    Request::KeepShell => TrialState::Kept,
+                                    Request::LeaveShell => TrialState::Configured,
+                                    _ => TrialState::Trying,
+                                },
+                                shell: "harbor-shell".to_string(),
+                                back_to: Some("manganese".to_string()),
+                            })
+                        }
                         other => panic!("the host never asks {other:?}"),
                     })
                 },
@@ -1433,7 +1539,7 @@ impl Fake {
                 },
                 read_bytes: &|path| match path.to_str() {
                     Some(ICON) => Ok(vec![0x89, b'P', b'N', b'G']),
-                    _ => Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
+                    _ => std::fs::read(path),
                 },
                 home: Some(Path::new("/home/me")),
                 choose_folder: &|| Ok(self.chosen.clone()),
@@ -1448,6 +1554,18 @@ impl Fake {
                 signed_in: self.signed_in.as_deref(),
                 setup_pending: self.setup_pending.as_deref(),
                 clock: &|| 10,
+                assistant_account: &|| Ok(self.assistant.borrow().clone()),
+                assistant_keys: &|| Ok(self.assistant_keys.borrow().clone()),
+                set_assistant_key: &|provider, key| {
+                    let mut keys = self.assistant_keys.borrow_mut();
+                    keys.retain(|kept| *kept != provider);
+                    keys.extend(key.map(|_| provider));
+                    Ok(())
+                },
+                sign_out_assistant: &|| {
+                    self.assistant.replace(Some(AssistantAccount::SignedOut));
+                    Ok(())
+                },
                 downloads: self.downloads.as_deref(),
                 icon_dirs: &self.icon_dirs,
                 system_keyboard: &|| self.system_keyboard.clone(),
@@ -1456,6 +1574,11 @@ impl Fake {
                     self.opened.borrow_mut().push(folder.to_path_buf());
                     Ok(())
                 },
+                try_shell: &|shell| {
+                    self.tried.borrow_mut().push(shell.to_string());
+                    self.broken.clone().map_or(Ok(()), Err)
+                },
+                desktops: self.desktops.as_deref(),
                 imports: None,
                 now: &|| panic!("only an import asks the time"),
                 tell: &|_| panic!("only an import tells the app of an event"),
@@ -1490,6 +1613,154 @@ fn detailed_logging_is_everything_at_debug_until_turned_off() {
             Request::ResetLogLevels,
         ]
     );
+}
+
+#[test]
+fn a_shell_is_tried_and_left() {
+    let host = a_host(FILES.clone());
+    let trial = |id: u32, state: &str| {
+        json!({
+            "id": id,
+            "type": "shell_trial",
+            "state": state,
+            "shell": "harbor-shell",
+            "back_to": "manganese",
+        })
+    };
+    assert_eq!(
+        host.answer(&json!({
+            "id": 30,
+            "type": "try_shell",
+            "package": "@harbor/shell",
+            "version": "2.4.0",
+        })),
+        trial(30, "trying")
+    );
+    assert_eq!(host.tried.take(), ["@harbor/shell@2.4.0"]);
+    assert_eq!(
+        host.answer(&json!({"id": 32, "type": "leave_shell"})),
+        trial(32, "configured")
+    );
+    assert_eq!(
+        host.answer(&json!({"id": 33, "type": "shell_trial"})),
+        trial(33, "trying")
+    );
+}
+
+#[test]
+fn manganese_takes_over_from_any_shell_and_stays() {
+    let host = a_host(FILES.clone());
+    assert_eq!(
+        host.answer(&json!({"id": 36, "type": "use_manganese"}))["state"],
+        "kept"
+    );
+    assert_eq!(host.tried.take(), ["@domicile-desktop/manganese"]);
+    assert_eq!(host.asked.take(), [Request::KeepShell]);
+}
+
+/// Each may build a shell, and wait for the user to agree to it.
+#[test]
+fn changing_what_the_keyring_keeps_takes_long() {
+    for request in [
+        json!({"id": 1, "type": "sign_out_assistant"}),
+        json!({"id": 2, "type": "set_assistant_key", "provider": "claude", "key": "k"}),
+    ] {
+        assert!(takes_long(&request), "{request}");
+    }
+}
+
+#[test]
+fn switching_shells_takes_long() {
+    for request in [
+        json!({"id": 1, "type": "try_shell", "package": "harbor-shell", "version": "2.4.0"}),
+        json!({"id": 2, "type": "try_made_desktop", "name": "rainy-library"}),
+        json!({"id": 3, "type": "leave_shell"}),
+        json!({"id": 4, "type": "use_manganese"}),
+    ] {
+        assert!(takes_long(&request), "{request}");
+    }
+    assert!(!takes_long(&json!({"id": 5, "type": "shell_trial"})));
+}
+
+#[test]
+fn a_shell_that_does_not_run_says_why() {
+    let mut host = a_host(FILES.clone());
+    host.broken = Some("harbor-shell has no entry".to_string());
+    assert_eq!(
+        host.answer(&json!({
+            "id": 34,
+            "type": "try_shell",
+            "package": "harbor-shell",
+            "version": "2.4.0",
+        })),
+        json!({"id": 34, "type": "refused", "why": "harbor-shell has no entry"})
+    );
+    assert!(host.asked.take().is_empty());
+}
+
+#[test]
+fn only_a_package_at_a_version_can_be_tried() {
+    // An app names a listed package, never a file or an option.
+    let host = a_host(FILES.clone());
+    for (package, version) in [
+        ("--help", "2.4.0"),
+        ("/home/me/shell.ts", "2.4.0"),
+        ("../shell", "2.4.0"),
+        ("@harbor/shell/evil", "2.4.0"),
+        ("", "2.4.0"),
+        ("harbor-shell", "latest"),
+        ("harbor-shell", "file:/home/me"),
+        ("harbor-shell", ""),
+    ] {
+        let reply = host.answer(&json!({
+            "id": 35,
+            "type": "try_shell",
+            "package": package,
+            "version": version,
+        }));
+        assert_eq!(reply["type"], "refused", "{package}@{version}: {reply}");
+    }
+    assert!(host.tried.take().is_empty());
+}
+
+#[test]
+fn desktops_the_assistant_wrote_are_listed_tried_and_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["rainy-library", "harbor"] {
+        std::fs::create_dir(dir.path().join(name)).unwrap();
+        std::fs::write(dir.path().join(name).join("package.json"), "{}").unwrap();
+    }
+    std::fs::write(dir.path().join("harbor/picture.png"), "png").unwrap();
+    std::fs::create_dir(dir.path().join("not-one")).unwrap();
+    let mut host = a_host(FILES.clone());
+    assert_eq!(
+        host.answer(&json!({"id": 36, "type": "made_desktops"})),
+        json!({"id": 36, "type": "made_desktops", "desktops": []})
+    );
+
+    host.desktops = Some(dir.path().to_path_buf());
+    assert_eq!(
+        host.answer(&json!({"id": 37, "type": "made_desktops"})),
+        json!({"id": 37, "type": "made_desktops", "desktops": [
+            {"name": "harbor", "picture": "data:image/png;base64,cG5n"},
+            {"name": "rainy-library", "picture": null},
+        ]})
+    );
+    let reply = host.answer(&json!({"id": 38, "type": "try_made_desktop", "name": "harbor"}));
+    assert_eq!(reply["type"], "shell_trial");
+    let entry = dir.path().join("harbor/src/index.tsx");
+    assert_eq!(host.tried.take(), [entry.to_str().unwrap()]);
+    host.answer(&json!({"id": 39, "type": "open_made_desktop", "name": "harbor"}));
+    assert_eq!(host.opened.take(), [dir.path().join("harbor")]);
+
+    for name in ["../harbor", "", "not-one", "/etc", "harbor/src"] {
+        for ask in ["try_made_desktop", "open_made_desktop"] {
+            let reply = host.answer(&json!({"id": 40, "type": ask, "name": name}));
+            assert_eq!(reply["type"], "refused", "{ask} {name:?}: {reply}");
+        }
+    }
+    assert!(host.tried.take().is_empty());
+    assert!(host.opened.take().is_empty());
 }
 
 #[test]

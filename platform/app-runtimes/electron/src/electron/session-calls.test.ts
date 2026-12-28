@@ -25,6 +25,16 @@ const setUp = () => {
   return { calls, sent };
 };
 
+/** The call sent last. */
+const lastOf = (sent: readonly SessionCallMessage[]) => {
+  const last = sent.at(-1);
+  if (last === undefined) {
+    throw new Error("nothing was sent");
+  } else {
+    return last;
+  }
+};
+
 describe(createSessionCalls, () => {
   it("asks the engine for a session's cookies in Electron's names", async () => {
     const { calls, sent } = setUp();
@@ -282,6 +292,94 @@ describe(createSessionCalls, () => {
     expect(await resolved).toEqual({
       endpoints: [{ address: "::1", family: "ipv6" }],
     });
+  });
+
+  it("gives a session's proxy to the engine as Electron reads it", async () => {
+    const { calls, sent } = setUp();
+    const session = calls.forSession("persist:a");
+    const script = "https://a.test/a.pac";
+    const servers = { bypass_rules: "", mode: "fixed_servers" } as const;
+
+    // Each as Electron 45 itself takes it.
+    for (const [config, proxy] of [
+      [undefined, { ...servers, proxy_rules: "" }],
+      [{}, { ...servers, proxy_rules: "" }],
+      [
+        { proxyRules: "a.test:8080" },
+        { ...servers, proxy_rules: "a.test:8080" },
+      ],
+      [
+        { proxyBypassRules: "b.test", proxyRules: "a.test:8080" },
+        { ...servers, bypass_rules: "b.test", proxy_rules: "a.test:8080" },
+      ],
+      [
+        { pacScript: script, proxyRules: "a.test:8080" },
+        { mode: "pac_script", pac_script: script },
+      ],
+      [{ mode: "direct", proxyRules: "a.test:8080" }, { mode: "direct" }],
+      [{ mode: "system" }, { mode: "system" }],
+      [{ mode: "auto_detect" }, { mode: "auto_detect" }],
+    ] as const) {
+      const set = session.setProxy(config);
+      const { call, ...line } = lastOf(sent);
+
+      expect(line).toEqual({
+        ...proxy,
+        method: "set_proxy",
+        session: "persist:a",
+        type: "session_call",
+      });
+      calls.hear({ call, result: null, type: "session_result" });
+      await expect(set).resolves.toBeUndefined();
+    }
+  });
+
+  it("refuses a proxy mode Electron doesn't know", async () => {
+    const { calls, sent } = setUp();
+
+    await expect(
+      // @ts-expect-error -- an app is JavaScript
+      calls.forSession("").setProxy({ mode: "nope" }),
+    ).rejects.toThrow("Invalid mode, must be one of direct, auto_detect");
+    expect(sent).toEqual([]);
+  });
+
+  it("asks the engine which proxy a request would use", async () => {
+    const { calls, sent } = setUp();
+
+    const resolved = calls.forSession("").resolveProxy("https://a.test/");
+    const { call, ...line } = lastOf(sent);
+
+    expect(line).toEqual({
+      method: "resolve_proxy",
+      session: "",
+      type: "session_call",
+      url: "https://a.test/",
+    });
+    calls.hear({
+      call,
+      result: "PROXY b.test:1;DIRECT",
+      type: "session_result",
+    });
+    expect(await resolved).toBe("PROXY b.test:1;DIRECT");
+  });
+
+  it("has the engine drop its connections, hosts and PAC script", async () => {
+    const { calls, sent } = setUp();
+    const session = calls.forSession("");
+
+    for (const [method, run] of [
+      ["close_all_connections", session.closeAllConnections],
+      ["clear_host_resolver_cache", session.clearHostResolverCache],
+      ["force_reload_proxy_config", session.forceReloadProxyConfig],
+    ] as const) {
+      const done = run();
+      const { call, method: asked } = lastOf(sent);
+
+      expect(asked).toBe(method);
+      calls.hear({ call, result: null, type: "session_result" });
+      await expect(done).resolves.toBeUndefined();
+    }
   });
 
   it("refuses a preconnect of more sockets than Electron allows", () => {

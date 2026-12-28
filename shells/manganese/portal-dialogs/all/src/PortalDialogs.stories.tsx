@@ -1,3 +1,4 @@
+import { Err, Ok } from "@cprussin/option-result";
 import type { DialogDesktop } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import { ShownWindow } from "@domicile-desktop/manganese-portal-dialog/shown-windows";
 import type { BrowserWindow } from "@domicile-desktop/sdk/desktop/browser";
@@ -21,11 +22,13 @@ import {
   LauncherType,
   Orientation,
   PortalRequest,
+  PrintPreview,
   PrintQuality,
   SHELL_APP_ID,
   Sides,
   WallpaperTarget,
 } from "@domicile-desktop/sdk/portal";
+import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import type { FakeDesktop as DialogsFakeDesktop } from "@domicile-desktop/system-apps/fake-desktop";
 import {
   fakeDesktop,
@@ -36,7 +39,9 @@ import type { PortalDialogsDesktop } from "./PortalDialogs";
 import { PortalDialogs } from "./PortalDialogs";
 
 /** `fake` with captures that never draw, for dialogs that preview nothing. */
-const dialogDesktop = (fake: DialogsFakeDesktop): DialogDesktop => ({
+const dialogDesktop = (
+  fake: DialogsFakeDesktop,
+): Omit<DialogDesktop, "portals"> => ({
   ...fake,
   capture: {
     preview: () =>
@@ -46,16 +51,12 @@ const dialogDesktop = (fake: DialogsFakeDesktop): DialogDesktop => ({
   },
 });
 
-/**
- * A desktop where applications ask `requests` and hold `capturing`, with
- * `browserWindows` open. Answers go to the console; nothing goes away,
- * since no compositor takes it away.
- */
-const pushing = (
+/** The desktop {@link pushing} hands out, to answer more of its calls. */
+const pushingFake = (
   requests: readonly PortalRequest[],
   capturing: readonly CapturingSession[] = [],
   browserWindows?: readonly BrowserWindow[],
-): Domicile => {
+): FakeDesktop => {
   const fake = new FakeDesktop();
   fake.answer("portals.answer", (id, answer) => {
     // biome-ignore lint/suspicious/noConsole: the story shows its answers in the console
@@ -65,8 +66,16 @@ const pushing = (
     browser: { windows: browserWindows },
     portals: { capturing, requests },
   });
-  return fake.domicile;
+  return fake;
 };
+
+/**
+ * A desktop where applications ask `requests` and hold `capturing`, with
+ * `browserWindows` open. Answers go to the console; nothing goes away,
+ * since no compositor takes it away.
+ */
+const pushing = (...asked: Parameters<typeof pushingFake>): Domicile =>
+  pushingFake(...asked).domicile;
 
 /** What every request `id` from `appId` carries. */
 const from = (appId: string, id: number): PortalRequestBase => ({
@@ -78,7 +87,7 @@ const from = (appId: string, id: number): PortalRequestBase => ({
 /** `domicile` reading its files and drawing its previews through `dialogs`. */
 const reading = (
   domicile: Domicile,
-  dialogs: () => DialogDesktop,
+  dialogs: () => Omit<DialogDesktop, "portals">,
 ): PortalDialogsDesktop => ({
   ...domicile,
   ...dialogs(),
@@ -195,15 +204,57 @@ const pdfPrinter: Printer = {
   sides: [],
 };
 
-const print = (printers: readonly Printer[]) =>
+const print = (printers: readonly Printer[], preview?: PrintPreview) =>
   PortalRequest.Print(from("org.example.Editor", 9), {
     acceptLabel: undefined,
     home: "/home/u",
     pdf: pdfPrinter,
+    preview,
     printer: "office",
     printers,
     title: "Quarterly report",
   });
+
+/**
+ * Prints a document of `pages` pages, shown as `preview` says, or one that
+ * cannot be drawn.
+ */
+const printing = (
+  preview: PrintPreview,
+  pages: number | undefined,
+): Domicile => {
+  const fake = pushingFake([print([officePrinter], preview)]);
+  fake.answer("portals.drawPrint", (_dialog, { orientation }) =>
+    Promise.resolve(
+      pages === undefined
+        ? Err({ kind: SystemErrorKind.Other, message: "no pages" })
+        : Ok({
+            document: 1,
+            pages: Array.from({ length: pages }, () =>
+              orientation === Orientation.Landscape
+                ? { height: 1240, width: 1754 }
+                : { height: 1754, width: 1240 },
+            ),
+          }),
+    ),
+  );
+  fake.answer("portals.printPage", (_dialog, _document, page) =>
+    Promise.resolve(Ok(pagePicture(page))),
+  );
+  return fake.domicile;
+};
+
+/** A page with its number for a heading, over lines of text. */
+const pagePicture = (page: number): string => {
+  const lines = Array.from(
+    { length: 18 },
+    (_, line) =>
+      `<rect x="12" y="${String(38 + line * 6)}" width="${String(line % 5 === 4 ? 52 : 86)}" height="2" fill="silver"/>`,
+  );
+  return `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 110 156"><text x="12" y="26" font-size="12" font-family="serif" fill="teal">Part ${String(page)}</text>${lines.join("")}</svg>`,
+  )}`;
+};
 
 /** Two installed applications; the browser is the default for PDFs. */
 const installed = () =>
@@ -536,6 +587,38 @@ export const Usb: Story = {
 export const Print: Story = {
   args: {
     domicile: pushing([print([officePrinter])]),
+    screen: undefined,
+    screenOf: undefined,
+  },
+};
+
+export const PrintWithPages: Story = {
+  args: {
+    domicile: printing(PrintPreview.Live, 3),
+    screen: undefined,
+    screenOf: undefined,
+  },
+};
+
+export const PrintOffersPreview: Story = {
+  args: {
+    domicile: pushing([print([officePrinter], PrintPreview.Offered)]),
+    screen: undefined,
+    screenOf: undefined,
+  },
+};
+
+export const PrintLaidOut: Story = {
+  args: {
+    domicile: printing(PrintPreview.Prepared, 1),
+    screen: undefined,
+    screenOf: undefined,
+  },
+};
+
+export const PrintPagesFailed: Story = {
+  args: {
+    domicile: printing(PrintPreview.Live, undefined),
     screen: undefined,
     screenOf: undefined,
   },

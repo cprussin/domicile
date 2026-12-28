@@ -8,6 +8,7 @@
 
 #include "base/no_destructor.h"
 #include "chrome/browser/domicile/domicile_browser_windows.h"
+#include "chrome/browser/domicile/domicile_own_screen.h"
 #include "components/domicile/browser/desk_pointer.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/web_contents.h"
@@ -24,7 +25,9 @@ namespace domicile {
 // The inverse of `PointerWarpTarget`.
 std::optional<gfx::PointF> ShellPointOf(const ui::LocatedEvent& event) {
   content::WebContents* shell = DeskShellContents();
-  if (shell == nullptr) {
+  // Over Domicile's own screen the pointer is not on the shell, which must not
+  // learn what it points at there.
+  if (shell == nullptr || OwnScreenWindow() != nullptr) {
     return std::nullopt;
   }
   gfx::NativeView view = shell->GetNativeView();

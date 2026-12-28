@@ -137,13 +137,51 @@ fn every_wrapper_in_a_chain_has_its_say() {
     )
     .unwrap();
 
-    // The archive is the app, not one of its arguments.
+    // As Electron's own process.argv has it.
+    assert!(launch.unpackaged);
     assert_eq!(
         launch.args,
-        vec!["--ozone-platform-hint=auto".to_string(), "--hidden".into()]
+        vec![
+            root.path()
+                .join("element/share/element/app.asar")
+                .display()
+                .to_string(),
+            "--ozone-platform-hint=auto".into(),
+            "--hidden".into()
+        ]
     );
     assert_eq!(env_of(&launch, "LD_PRELOAD"), Some("/lib/libsqlcipher.so"));
     assert_eq!(env_of(&launch, "CHROME_DEVEL_SANDBOX"), Some("/sandbox"));
+}
+
+#[test]
+fn a_generic_electron_told_the_app_is_packaged_runs_it_so() {
+    // As nixpkgs wraps Signal.
+    let root = tempfile::tempdir().unwrap();
+    let app = write(root.path(), "signal/share/signal/app.asar", "asar");
+    let electron = write(root.path(), "electron/bin/electron", "\x7fELF never run");
+    let wrapper = write(
+        root.path(),
+        "signal/bin/signal-desktop",
+        &format!(
+            "#! {} -e\nexport ELECTRON_FORCE_IS_PACKAGED=1\nexec \"{}\" {} \"$@\"\n",
+            bash(),
+            electron.display(),
+            app.display(),
+        ),
+    );
+
+    let launch = through_wrappers(
+        &[wrapper.display().to_string(), "--hidden".into()],
+        app.parent().unwrap(),
+        Path::new(env!("CARGO_BIN_EXE_domicile")),
+        WAIT,
+    )
+    .unwrap();
+
+    // The archive is the app, not one of its arguments.
+    assert!(!launch.unpackaged);
+    assert_eq!(launch.args, vec!["--hidden".to_string()]);
 }
 
 #[test]

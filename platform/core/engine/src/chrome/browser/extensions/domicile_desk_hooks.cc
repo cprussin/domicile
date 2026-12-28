@@ -57,6 +57,10 @@ bool IsDeskTab(content::WebContents& contents) {
          found == &contents;
 }
 
+bool IsOpening(content::WebContents& contents) {
+  return g_desk && g_desk->IsOpening(contents);
+}
+
 void ForEachTab(
     const base::RepeatingCallback<void(content::WebContents*)>& callback) {
   if (g_desk) {

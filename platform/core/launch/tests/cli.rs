@@ -174,6 +174,27 @@ fn load_shell_is_the_verb_that_takes_a_shell() {
 }
 
 #[test]
+fn update_shell_takes_a_shell_or_none_for_every_one() {
+    assert_eq!(
+        run(&["update-shell", "harbor-shell@2.5.0"]).unwrap(),
+        Invocation::UpdateShell {
+            shell: Some("harbor-shell@2.5.0".to_string())
+        }
+    );
+    assert_eq!(
+        run(&["update-shell"]).unwrap(),
+        Invocation::UpdateShell { shell: None }
+    );
+    assert_eq!(
+        run(&["update-shell", "one", "two"]),
+        Err(CliError::Extra {
+            verb: "update-shell".to_string(),
+            extra: "two".to_string()
+        })
+    );
+}
+
+#[test]
 fn dev_is_the_verb_that_serves_a_shells_source() {
     // Kept as typed, like load-shell's shell: it is relative to where it was
     // typed.
@@ -198,6 +219,34 @@ fn dev_serves_one_entry_and_the_extra_word_is_named() {
             extra: "./src/other.tsx".to_string()
         })
     );
+}
+
+#[test]
+fn try_shell_takes_one_shell_and_ends_with_a_verb_of_its_own() {
+    assert_eq!(
+        run(&["try-shell", "harbor-shell@2.4.0"]).unwrap(),
+        Invocation::Try {
+            shell: "harbor-shell@2.4.0".to_string()
+        }
+    );
+    assert_eq!(
+        run(&["try-shell"]),
+        Err(CliError::NotOneShellToTry { extra: None })
+    );
+    assert_eq!(
+        run(&["try-shell", "harbor-shell", "slate-shell"]),
+        Err(CliError::NotOneShellToTry {
+            extra: Some("slate-shell".to_string())
+        })
+    );
+    for (verb, request) in [
+        ("keep-shell", Request::KeepShell),
+        ("leave-shell", Request::LeaveShell),
+    ] {
+        assert_eq!(run(&[verb]).unwrap(), Invocation::Ask { request });
+    }
+    assert_eq!(run(&["take-changes"]).unwrap(), Invocation::TakeChanges);
+    assert!(run(&["take-changes", "harbor-shell"]).is_err());
 }
 
 #[test]
@@ -345,6 +394,55 @@ fn open_with_which_asks_what_would_open_it() {
         }
     );
     assert_eq!(run(&["open", "--which"]), Err(CliError::NothingToOpen));
+}
+
+#[test]
+fn open_in_folder_takes_one_file() {
+    assert_eq!(
+        run(&["open", "--in-folder", "a.txt"]).unwrap(),
+        Invocation::OpenInFolder {
+            target: "a.txt".to_string()
+        }
+    );
+    assert_eq!(run(&["open", "--in-folder"]), Err(CliError::NothingToOpen));
+}
+
+#[test]
+fn open_terminal_takes_one_folder() {
+    assert_eq!(
+        run(&["open", "--terminal", "src"]).unwrap(),
+        Invocation::OpenTerminal {
+            folder: "src".to_string()
+        }
+    );
+    assert_eq!(run(&["open", "--terminal"]), Err(CliError::NothingToOpen));
+}
+
+#[test]
+fn open_with_an_app_takes_its_id_and_one_file() {
+    assert_eq!(
+        run(&["open", "--with", "gimp.desktop", "a.png"]).unwrap(),
+        Invocation::OpenWith {
+            app: "gimp.desktop".to_string(),
+            target: "a.png".to_string()
+        }
+    );
+    assert_eq!(
+        run(&["open", "--with"]),
+        Err(CliError::FlagWithoutValue {
+            flag: "--with".to_string()
+        })
+    );
+    assert_eq!(
+        run(&["open", "--with", "gimp"]),
+        Err(CliError::NothingToOpen)
+    );
+    assert_eq!(
+        run(&["open", "--with", "gimp", "a.png", "b.png"]),
+        Err(CliError::ExtraToOpen {
+            extra: "b.png".to_string()
+        })
+    );
 }
 
 #[test]
@@ -1078,6 +1176,11 @@ fn every_command_in_the_help_parses_as_a_verb() {
     let verbs = [
         "which-shell",
         "load-shell",
+        "try-shell",
+        "take-changes",
+        "keep-shell",
+        "leave-shell",
+        "update-shell",
         "load-extension",
         "dev",
         "open",
@@ -1688,6 +1791,8 @@ fn configure_display_names_what_it_could_not_read() {
 #[test]
 fn mcp_serves_agents_on_stdio_or_over_http() {
     assert_eq!(run(&["mcp"]), Ok(Invocation::Mcp { http: None }));
+    assert_eq!(run(&["mcp", "--ask-first"]), Ok(Invocation::McpAskingFirst));
+    assert!(run(&["mcp", "--ask-first", "--relay"]).is_err());
     assert_eq!(
         run(&["mcp", "--relay"]),
         Ok(Invocation::McpRelay { relay: None })
@@ -1884,6 +1989,25 @@ fn pointer_moves_then_clicks_presses_or_releases() {
             },
         ])
     );
+    for (word, button) in [
+        ("back-click", PointerButton::Back),
+        ("forward-click", PointerButton::Forward),
+    ] {
+        assert_eq!(
+            run(&["pointer", "10,20.5", word]),
+            emulated(vec![
+                to.clone(),
+                EmulatedInput::Button {
+                    button,
+                    pressed: true
+                },
+                EmulatedInput::Button {
+                    button,
+                    pressed: false
+                },
+            ])
+        );
+    }
     assert!(run(&["pointer", "ten,20"]).is_err());
     assert!(run(&["pointer", "10,20", "poke"]).is_err());
     // A press would be let go as the command ends; `drag` holds one.
@@ -2076,7 +2200,9 @@ fn agent_pipe_sends_a_method_and_its_params_to_a_window() {
             request: Request::DevTools {
                 window: Some("Xy7p".to_string()),
                 agent: None,
+                only_shared: false,
                 view: None,
+                site: None,
                 method: "DOM.getBoxModel".to_string(),
                 params,
             },
@@ -2109,7 +2235,9 @@ fn agent_pipe_sends_a_method_and_its_params_to_a_window() {
             request: Request::DevTools {
                 window: Some("Xy7p".to_string()),
                 agent: None,
+                only_shared: false,
                 view: Some("9".to_string()),
+                site: None,
                 method: "Page.reload".to_string(),
                 params: serde_json::json!({}),
             },
@@ -2130,7 +2258,9 @@ fn agent_pipe_sends_a_method_and_its_params_to_a_window() {
             request: Request::DevTools {
                 window: Some("Xy7p".to_string()),
                 agent: Some(3),
+                only_shared: false,
                 view: Some("9".to_string()),
+                site: None,
                 method: "Page.reload".to_string(),
                 params: serde_json::json!({}),
             },
@@ -2143,12 +2273,60 @@ fn agent_pipe_sends_a_method_and_its_params_to_a_window() {
             request: Request::DevTools {
                 window: None,
                 agent: Some(3),
+                only_shared: false,
                 view: None,
+                site: None,
                 method: "Page.reload".to_string(),
                 params: serde_json::json!({}),
             },
         })
     );
+    // For an agent the user shared only some windows with.
+    assert_eq!(
+        run(&[
+            "agent-pipe",
+            "--agent",
+            "3",
+            "--only-shared",
+            "--window",
+            "Xy7p",
+            "Page.reload"
+        ]),
+        Ok(Invocation::Ask {
+            request: Request::DevTools {
+                window: Some("Xy7p".to_string()),
+                agent: Some(3),
+                only_shared: true,
+                view: None,
+                site: None,
+                method: "Page.reload".to_string(),
+                params: serde_json::json!({}),
+            },
+        })
+    );
+    // Kept on a site.
+    assert_eq!(
+        run(&[
+            "agent-pipe",
+            "--window",
+            "Xy7p",
+            "--site",
+            "https://example.com",
+            "Page.reload"
+        ]),
+        Ok(Invocation::Ask {
+            request: Request::DevTools {
+                window: Some("Xy7p".to_string()),
+                agent: None,
+                only_shared: false,
+                view: None,
+                site: Some("https://example.com".to_string()),
+                method: "Page.reload".to_string(),
+                params: serde_json::json!({}),
+            },
+        })
+    );
+    assert!(run(&["agent-pipe", "--site"]).is_err());
     assert!(run(&["agent-pipe", "--agent", "three", "Page.reload"]).is_err());
     assert!(run(&["agent-pipe", "--view"]).is_err());
     assert!(run(&["agent-pipe", "--window", "Xy7p"]).is_err());

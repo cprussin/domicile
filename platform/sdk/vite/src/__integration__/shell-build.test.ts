@@ -88,7 +88,7 @@ describe("a shell build", () => {
     }
   });
 
-  it("carries the origins the shell's package.json names", async () => {
+  it("carries the origins and permissions the shell's package.json lists", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "shell-build-"));
     const manifestFor = async (domicile: object) => {
       await writeFile(
@@ -114,6 +114,18 @@ describe("a shell build", () => {
       const origins = ["https://api.example.com"];
       expect(await manifestFor({ origins, shell: "out/shell.js" })).toEqual({
         domicile: { origins },
+      });
+      // An empty list is not no list: it allows nothing.
+      expect(await manifestFor({ permissions: [] })).toEqual({
+        domicile: { origins: [], permissions: [] },
+      });
+      const asked = {
+        permissions: ["screen"],
+        reasons: { screen: "For the Record button" },
+        sites: { "https://a.example": { reason: "For mail" } },
+      };
+      expect(await manifestFor(asked)).toEqual({
+        domicile: { origins: [], ...asked },
       });
       expect(await manifestFor({ shell: "out/shell.js" })).toBeUndefined();
     } finally {
@@ -186,10 +198,9 @@ describe("a shell build", () => {
       await readFile(path.join(out, "shell.js.map"), "utf8"),
     );
     // A `;` ends each of the module's lines, and the CSS's lines map nowhere.
-    expect(
-      String(mappings)
-        .split(";")
-        .findIndex((line) => line !== ""),
-    ).toBe(lines.findIndex((line) => line.includes("boom")));
+    const mapped = String(mappings).split(";");
+    const at = lines.findIndex((line) => line.includes("boom"));
+    expect(mapped).toHaveLength(at + 1);
+    expect(mapped[at]).not.toBe("");
   });
 });

@@ -13,7 +13,9 @@ DESKTOP.set({
   downloads: {
     list: [
       ...Array.from({ length: 30 }, (_, index) => ({
+        canRetry: false,
         id: index.toString(),
+        offTheRecord: false,
         page: "https://example.com/",
         path: `/home/user/Downloads/report-${(index + 1).toString().padStart(2, "0")}.pdf`,
         receivedBytes: 1_000_000,
@@ -22,7 +24,9 @@ DESKTOP.set({
         window: undefined,
       })),
       {
+        canRetry: false,
         id: "going",
+        offTheRecord: false,
         page: "https://example.com/",
         path: "/home/user/Downloads/backup.zip",
         receivedBytes: 250_000,

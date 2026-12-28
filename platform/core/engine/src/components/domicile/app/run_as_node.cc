@@ -75,8 +75,8 @@ int NodeMain(int argc, char** argv) {
 
   // Node's own start, as its `node` program runs it
   // (node/patches/node/domicile_the_node_program_loads_v8_s_startup_snapshot.patch).
-  // The engine has no Node startup snapshot (the renderer links
-  // :node_snapshot_stub), so Node bootstraps each process from its sources.
+  // It starts from Node's embedded startup snapshot, :node_snapshot, which
+  // extends V8's.
   return node::Start(argc, argv);
 }
 

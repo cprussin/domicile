@@ -11,17 +11,18 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
+use crate::author_lines::AuthorLines;
 use crate::command::{
     browser_profiles_line, browser_windows_line, clear_browsing_data_line, clear_site_data_line,
     config_extensions_line, configure_extension_line, debug_pipe_line, delete_history_line,
-    devtools_line, disable_while_typing_line, engine_flags_line, extensions_line, history_line,
-    import_visits_line, load_shell_line, load_unpacked_line, media_devices_line, open_app_line,
-    open_devtools_line, open_url_line, pin_browser_site_line, private_areas_line,
-    remove_imported_visits_line, reply, reset_engine_flags_line, run_app_line,
+    devtools_line, disable_while_typing_line, engine_flags_line, extensions_line,
+    hide_trial_card_line, history_line, import_visits_line, load_shell_line, load_unpacked_line,
+    media_devices_line, open_app_line, open_devtools_line, open_url_line, pin_browser_site_line,
+    private_areas_line, remove_imported_visits_line, reply, reset_engine_flags_line, run_app_line,
     set_engine_flag_line, set_extension_enabled_line, set_log_levels_line, set_media_device_line,
-    set_site_permission_line, set_site_privacy_line, site_data_line, site_permissions_line,
-    site_privacy_line, uninstall_extension_line, visits_line, BrowserWindowLayout, PrivateArea,
-    Reply, NO_SHELL_WINDOW,
+    set_site_permission_line, set_site_privacy_line, show_trial_card_line, site_data_line,
+    site_permissions_line, site_privacy_line, uninstall_extension_line, visits_line,
+    BrowserWindowLayout, PrivateArea, Reply, TrialCard, TrialCardPick, NO_SHELL_WINDOW,
 };
 use crate::shell_path::Shell;
 use domicile_control::{
@@ -33,7 +34,7 @@ use domicile_control::{
     site_data::SiteData,
     site_permissions::{SitePermission, SiteSettings},
     site_privacy::{SitePrivacy, SitePrivacyChange},
-    AppReuse,
+    AppReuse, TrialAsk,
 };
 
 /// Why the engine did not carry out a command.
@@ -87,9 +88,57 @@ impl CommandError {
     }
 }
 
-/// Tells the engine at `socket` to serve `shell`.
+/// Tells the engine at `socket` to serve `shell`. A refusal names the lines its
+/// author wrote.
 pub fn load_shell(socket: &Path, shell: &Shell, patience: Duration) -> Result<(), CommandError> {
-    carry_out(socket, &load_shell_line(shell), Reply::Loaded, patience)
+    carry_out(socket, &load_shell_line(shell), Reply::Loaded, patience).map_err(|why| match why {
+        CommandError::Refused { why } => CommandError::Refused {
+            why: AuthorLines::default().named(&why, &shell.root),
+        },
+        why => why,
+    })
+}
+
+/// Shows the user `card` over the shell they are trying, and waits for them to
+/// pick something or for it to go, however long they take.
+pub fn show_trial_card(socket: &Path, card: &TrialCard) -> Result<CardPick, CommandError> {
+    let (said, _) = exchange(socket, &show_trial_card_line(card), None)?;
+    match understood(socket, &said)? {
+        Reply::TrialCard { picked, change } => match (picked, change) {
+            (TrialCardPick::Keep, None) => Ok(CardPick::Keep),
+            (TrialCardPick::Back, None) => Ok(CardPick::Back),
+            (TrialCardPick::Hidden, None) => Ok(CardPick::Hidden),
+            (TrialCardPick::Undo, None) => Ok(CardPick::Asks(TrialAsk::Undo)),
+            (TrialCardPick::Stop, None) => Ok(CardPick::Asks(TrialAsk::Stop)),
+            (TrialCardPick::Change, Some(text)) => Ok(CardPick::Asks(TrialAsk::Change { text })),
+            (picked, change) => Err(unexpected(socket, &Reply::TrialCard { picked, change })),
+        },
+        other => Err(unexpected(socket, &other)),
+    }
+}
+
+/// How the card over a tried shell ended, or what the user asked on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CardPick {
+    Keep,
+    Back,
+    /// The card stays up, and takes nothing until it is shown or hidden again.
+    Asks(TrialAsk),
+    Hidden,
+}
+
+/// Takes down any card older than `revision`.
+pub fn hide_trial_card(
+    socket: &Path,
+    revision: u32,
+    patience: Duration,
+) -> Result<(), CommandError> {
+    carry_out(
+        socket,
+        &hide_trial_card_line(revision),
+        Reply::Set,
+        patience,
+    )
 }
 
 /// Tells the engine at `socket` to open `url` in the shell, for agent session
@@ -476,18 +525,22 @@ pub fn disable_while_typing(
 
 /// Sends DevTools Protocol `method` with `params` to browser window `window`
 /// of the engine at `socket`, by its id there, for agent session `agent` when
-/// given, and returns the method's result.
+/// given, keeping the page on the origin `site` when given, and returns the
+/// method's result. `only_shared` is as [`devtools_line`] has it.
+#[allow(clippy::too_many_arguments)] // Each is a separate part of the command.
 pub fn devtools(
     socket: &Path,
     window: &str,
     agent: Option<u32>,
+    site: Option<&str>,
+    only_shared: bool,
     method: &str,
     params: &serde_json::Value,
     patience: Duration,
 ) -> Result<serde_json::Value, CommandError> {
     match answered(
         socket,
-        &devtools_line(window, agent, method, params),
+        &devtools_line(window, agent, site, only_shared, method, params),
         patience,
     )? {
         Reply::DevTools { result } => Ok(result),
@@ -505,7 +558,7 @@ pub fn debug_pipe(
     shell: bool,
     patience: Duration,
 ) -> Result<BufReader<UnixStream>, CommandError> {
-    let (said, stream) = exchange(socket, &debug_pipe_line(agent, shell), patience)?;
+    let (said, stream) = exchange(socket, &debug_pipe_line(agent, shell), Some(patience))?;
     match understood(socket, &said)? {
         Reply::DebugPipe => {
             stream
@@ -553,7 +606,7 @@ fn carry_out(
 
 /// Sends one command and reads the engine's reply, a refusal as an error.
 fn answered(socket: &Path, line: &str, patience: Duration) -> Result<Reply, CommandError> {
-    let (said, _) = exchange(socket, line, patience)?;
+    let (said, _) = exchange(socket, line, Some(patience))?;
     understood(socket, &said)
 }
 
@@ -578,12 +631,13 @@ fn unexpected(socket: &Path, reply: &Reply) -> CommandError {
     }
 }
 
-/// Writes one line to the engine and reads one line back. Returns that line
-/// and the connection, whatever follows it unread.
+/// Writes one line to the engine and reads one line back, waiting for as long
+/// as it takes with no `patience`. Returns that line and the connection,
+/// whatever follows it unread.
 fn exchange(
     socket: &Path,
     line: &str,
-    patience: Duration,
+    patience: Option<Duration>,
 ) -> Result<(String, BufReader<UnixStream>), CommandError> {
     let mut stream = UnixStream::connect(socket).map_err(|why| match why.kind() {
         // A missing socket, or a stale one left by a dead engine.
@@ -598,10 +652,10 @@ fn exchange(
         },
     })?;
     stream
-        .set_read_timeout(Some(patience))
+        .set_read_timeout(patience)
         .map_err(|why| unreachable_engine(socket, &why))?;
     stream
-        .set_write_timeout(Some(patience))
+        .set_write_timeout(patience)
         .map_err(|why| unreachable_engine(socket, &why))?;
     stream
         .write_all(line.as_bytes())

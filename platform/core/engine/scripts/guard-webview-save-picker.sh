@@ -28,6 +28,10 @@
 #   the shell answered                 its answer did not throw
 #   the file is where it said          the main claim: the page's bytes at the
 #                                      path the shell chose
+#   the shell was asked again, for     savePage(), the menu's "Save page as"
+#     the whole page
+#   the page and its picture are       saved complete, as Chrome does, and not
+#     where it said                    in no kind at all, which aborts
 #
 # NEGATIVE=1 is the control: the shell cancels. The page must get `AbortError`
 # (the dialog was answered, not left open), and nothing may land in the home.
@@ -79,6 +83,9 @@ FOR_SECONDS="${FOR_SECONDS:-90}"
 NAME="guard-save.txt"
 TEXT="a file a page saved where the shell said"
 PICK="saved/renamed-by-the-shell.txt"
+# Where the shell puts the whole page, and Chrome what it shows.
+PAGE_PICK="saved/whole.html"
+PICTURE="saved/whole_files/picture.svg"
 
 WHICH=""
 [ "$NEGATIVE" = "1" ] && WHICH="-negative"
@@ -87,7 +94,8 @@ HTTP_LOG="${HTTP_LOG:-/tmp/domicile-webview-save-picker$WHICH-http.log}"
 CLICK_LOG="${CLICK_LOG:-/tmp/domicile-webview-save-picker$WHICH-mouse.log}"
 
 ANSWER="choose"
-[ "$NEGATIVE" = "1" ] && ANSWER="cancel"
+SAVE_PAGE="&page=$PAGE_PICK"
+[ "$NEGATIVE" = "1" ] && ANSWER="cancel" && SAVE_PAGE=""
 
 STARTED=()
 cleanup() {
@@ -140,7 +148,7 @@ rm -f "$ENGINE_LOG"
 HOME="$HOME_DIR" "$CHROMIUM/$OUT/chrome" \
   --ozone-platform=headless \
   --disable-gpu \
-  --app="domicile://shell/?strip=$STRIP_HEIGHT&src=$SITE/save&answer=$ANSWER&pick=$PICK" \
+  --app="domicile://shell/?strip=$STRIP_HEIGHT&src=$SITE/save&answer=$ANSWER&pick=$PICK$SAVE_PAGE" \
   --domicile-shell-root="$SCRIPTS" \
   --domicile-shell-module="guard-webview-file-chooser.js" \
   --remote-debugging-port=0 \
@@ -202,6 +210,9 @@ SAW_ANSWERED=$(saw "GUARD answered")
 # The page received the cancel. A picker left open, the headless form of the
 # freeze, never sends one.
 SAW_REFUSED=$(saw "GUARD save-refused AbortError")
+SAW_PAGE_ANSWERED=$(saw "GUARD page-answered")
+SAVED_PAGE=$(grep -qs "whole_files/picture.svg" "$HOME_DIR/$PAGE_PICK" &&
+  grep -qs "<svg" "$HOME_DIR/$PICTURE" && echo 1 || echo 0)
 SAVED=$([ "$(cat "$HOME_DIR/$PICK" 2>/dev/null)" = "$TEXT" ] && echo 1 || echo 0)
 # Any file in the home holding the page's bytes, or a `.crswap` write file.
 # Matched by content, as in guard-webview-download.sh.
@@ -217,6 +228,8 @@ echo
 echo "shell=$SAW_SHELL page=$SAW_PAGE press=$SAW_CHROME guest=$SAW_GUEST"
 echo "the browser asked=$SAW_BROWSER; the shell was asked=$SAW_ASKED with the name=$SAW_SUGGESTED and answered=$SAW_ANSWERED; the page was refused=$SAW_REFUSED"
 echo "on the disk: where the shell said=$SAVED anywhere=$SAVED_ANYWHERE"
+echo "the whole page: asked and answered=$SAW_PAGE_ANSWERED saved with its picture=$SAVED_PAGE"
+grep -hoE "GUARD save-page-failed [^\"]*" "$ENGINE_LOG"
 [ -n "$FOUND" ] && printf '  %s\n' $FOUND
 echo "everything in the home, for the record:"
 find "$HOME_DIR" -type f 2>/dev/null | sed 's/^/  /'
@@ -269,10 +282,18 @@ That is the dialog's answer to its listener -- see ShellFileDialog::Answered"
 and nothing landed anywhere in the home. So what the positive run reads is \
 the shell's answer"
   fi
+elif [ "$SAVED" = "1" ] && [ "$SAW_PAGE_ANSWERED" != "1" ]; then
+  FAILURE="THE WHOLE PAGE WAS NOT SAVED: savePage() asked the shell for \
+nothing. That is WebViewGuest::SavePage, or an engine without it"
+elif [ "$SAVED" = "1" ] && [ "$SAVED_PAGE" != "1" ]; then
+  FAILURE="THE WHOLE PAGE DID NOT LAND: the shell chose $PAGE_PICK and the \
+page is not there with its picture in $PICTURE. Check ShellFileDialog::Answered \
+passes on the kind of file Chrome had selected, which it saves the page as"
 elif [ "$SAVED" = "1" ]; then
   PASSED="a page in a browser window asked for a save picker and the shell \
 was asked instead of a dialog drawn -- carrying the page's name for the file \
--- and the page's bytes landed at the path the shell answered with"
+-- and the page's bytes landed at the path the shell answered with; and the \
+whole page was saved with its picture"
 elif [ "$SAVED_ANYWHERE" = "1" ]; then
   FAILURE="THE FILE LANDED SOMEWHERE ELSE: the shell chose $PICK and the \
 page's bytes are elsewhere in the home. The path is resolved under the home in \

@@ -129,7 +129,8 @@ const useUses = (
   const titled = useSyncExternalStore(windowsChanged, () => windows.list);
   const pages = useSyncExternalStore(browserChanged, () => browser.windows);
   // Seats name a client window by its app id and a browser window by its own
-  // id. A page with no title goes by its address.
+  // id. A page with no title goes by its address,
+  // and one its opener wrote into has neither.
   const title = (appId: string): string => {
     const client = titled.find((window) => window.appId === appId);
     if (client !== undefined) {
@@ -139,7 +140,7 @@ const useUses = (
     if (page === undefined) {
       return "";
     }
-    return page.title === "" ? page.url : page.title;
+    return page.title || page.url || "Untitled window";
   };
   const uses = (agent: Agent): readonly Use[] => {
     const seat = list?.find(({ id }) => id === seatId(agent));

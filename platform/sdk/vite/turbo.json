@@ -1,0 +1,13 @@
+{
+  "extends": ["//"],
+  "tasks": {
+    "test:shell": {
+      "dependsOn": ["^build"],
+      "passThroughEnv": [
+        "DOMICILE_CHECK_LOG_DIR",
+        "DOMICILE_SANDBOX_CHROMIUM",
+        "PLAYWRIGHT_BROWSERS_PATH"
+      ]
+    }
+  }
+}

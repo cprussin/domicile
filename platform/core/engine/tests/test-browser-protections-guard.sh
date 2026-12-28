@@ -97,53 +97,70 @@ says() { # $1 MEASURED, $2 what the sentence must contain, $3 FELL_BACK
 }
 
 echo "reading the logs"
-expect "both profiles as configured" "1 true 1 blocked false 0 kept" \
+expect "both profiles as configured" "1 true 1 blocked named false 0 kept raw" \
   "$(reads shell-loaded header=default "gpc as=default value=true" \
-    "cookie as=default third-party=blocked" "gpc as=work value=false" \
-    "cookie as=work third-party=kept")"
-expect "a page that never reported" "1 none 0 none none 0 none" \
+    "cookie as=default third-party=blocked" "address as=default local=named" \
+    "gpc as=work value=false" "cookie as=work third-party=kept" \
+    "address as=work local=raw")"
+expect "a page that never reported" "1 none 0 none unsaid none 0 none unsaid" \
   "$(reads shell-loaded)"
-expect "an empty log reads nothing" "0 none 0 none none 0 none" "$(reads)"
-expect "a header for work counts for work only" "1 true 0 blocked false 1 kept" \
+expect "an empty log reads nothing" "0 none 0 none unsaid none 0 none unsaid" "$(reads)"
+expect "a header for work counts for work only" "1 true 0 blocked unsaid false 1 kept unsaid" \
   "$(reads shell-loaded header=work "gpc as=default value=true" \
     "cookie as=default third-party=blocked" "gpc as=work value=false" \
     "cookie as=work third-party=kept")"
 
 # MEASURED is "<shell> <default gpc> <default header> <default cookie>
-# <work gpc> <work header> <work cookie>".
+# <default address> <work gpc> <work header> <work cookie> <work address>".
 echo
 echo "the verdict"
 expect "default protected and work not is the pass" "pass" \
-  "$(verdict "1 true 1 blocked false 0 kept")"
+  "$(verdict "1 true 1 blocked named false 0 kept named")"
 expect "a shell that never ran is a failure" "fail" \
-  "$(verdict "0 none 0 none none 0 none")"
+  "$(verdict "0 none 0 none unsaid none 0 none unsaid")"
 expect "no GPC in the default profile is a failure" "fail" \
-  "$(verdict "1 false 0 blocked false 0 kept")"
+  "$(verdict "1 false 0 blocked named false 0 kept named")"
 expect "and names the feature" "yes" \
-  "$(says "1 false 0 blocked false 0 kept" "kUniversalOptOutSettings")"
+  "$(says "1 false 0 blocked named false 0 kept named" "kUniversalOptOutSettings")"
 expect "GPC on the page but not the wire is a failure" "fail" \
-  "$(verdict "1 true 0 blocked false 0 kept")"
+  "$(verdict "1 true 0 blocked named false 0 kept named")"
 expect "and names the network side" "yes" \
-  "$(says "1 true 0 blocked false 0 kept" "Sec-GPC")"
+  "$(says "1 true 0 blocked named false 0 kept named" "Sec-GPC")"
 expect "a third-party cookie kept in default is a failure" "fail" \
-  "$(verdict "1 true 1 kept false 0 kept")"
+  "$(verdict "1 true 1 kept named false 0 kept named")"
 expect "and names the cookie setting" "yes" \
-  "$(says "1 true 1 kept false 0 kept" "kCookieControlsMode")"
+  "$(says "1 true 1 kept named false 0 kept named" "kCookieControlsMode")"
 expect "work still asking for privacy is a failure" "fail" \
-  "$(verdict "1 true 1 blocked true 1 kept")"
+  "$(verdict "1 true 1 blocked named true 1 kept named")"
 expect "and says the setting is not the profile's" "yes" \
-  "$(says "1 true 1 blocked true 1 kept" "not the profile")"
+  "$(says "1 true 1 blocked named true 1 kept named" "not the profile")"
 expect "work blocking the cookie is a failure" "fail" \
-  "$(verdict "1 true 1 blocked false 0 blocked")"
+  "$(verdict "1 true 1 blocked named false 0 blocked named")"
 expect "and says the claim then proves nothing" "yes" \
-  "$(says "1 true 1 blocked false 0 blocked" "proves nothing")"
+  "$(says "1 true 1 blocked named false 0 blocked named" "proves nothing")"
+expect "no address in either profile is a machine with no network" "pass" \
+  "$(verdict "1 true 1 blocked unoffered false 0 kept unoffered")"
+expect "no address in default alone is a failure" "fail" \
+  "$(verdict "1 true 1 blocked unoffered false 0 kept named")"
+expect "and says calls can't connect" "yes" \
+  "$(says "1 true 1 blocked unoffered false 0 kept named" "CAN'T CONNECT")"
+expect "the address as it is in default is a failure" "fail" \
+  "$(verdict "1 true 1 blocked raw false 0 kept named")"
+expect "and names what hides it" "yes" \
+  "$(says "1 true 1 blocked raw false 0 kept named" "GetMdnsResponder")"
+expect "an address never said is a failure" "fail" \
+  "$(verdict "1 true 1 blocked named false 0 kept unsaid")"
+expect "and is not a frame that never loaded" "yes" \
+  "$(says "1 true 1 blocked unsaid false 0 kept named" "which address")"
+expect "a frame that never reported is a failure" "yes" \
+  "$(says "1 true 1 none named false 0 kept named" "never reported")"
 
 expect "a window that fell back to the default profile is a failure" "fail" \
-  "$(verdict "1 true 1 blocked true 1 blocked" 1)"
+  "$(verdict "1 true 1 blocked named true 1 blocked named" 1)"
 expect "and says the shell did not wait, not that work leaked" "yes" \
-  "$(says "1 true 1 blocked true 1 blocked" "did not wait" 1)"
+  "$(says "1 true 1 blocked named true 1 blocked named" "did not wait" 1)"
 expect "even when the numbers would pass" "fail" \
-  "$(verdict "1 true 1 blocked false 0 kept" 1)"
+  "$(verdict "1 true 1 blocked named false 0 kept named" 1)"
 
 echo
 if [ "$FAILED" -eq 0 ]; then

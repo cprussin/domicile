@@ -6,9 +6,12 @@ import { electronPaths } from "../paths.ts";
 import { createApp } from "./app.ts";
 import { createBrowserWindow } from "./browser-window.ts";
 import type { ContextMenuAsked } from "./context-menu.ts";
+import { createDevicePermissions } from "./device-permissions.ts";
+import { createDisplayMedia } from "./display-media.ts";
 import { createIpcMain } from "./ipc-main.ts";
 import { createMenu } from "./menu.ts";
-import type { Network } from "./network.ts";
+import type { AppNetwork } from "./network.ts";
+import { createSessionNetworks } from "./network.ts";
 import { createPermissions } from "./permissions.ts";
 import { createProtocols } from "./protocol.ts";
 import { createRendererModules } from "./renderer-modules.ts";
@@ -53,11 +56,22 @@ export const setUp = ({
   const refused = () => {
     throw new Error("no test here sends a request");
   };
-  const network: Network = { connect: refused, fetch: refused };
+  const network: AppNetwork = {
+    connect: refused,
+    fetch: refused,
+    reaches: refused,
+    through: () => network,
+  };
+  const networkFor = createSessionNetworks(
+    network,
+    () => Promise.resolve("DIRECT"),
+    () => undefined,
+    () => undefined,
+  );
   const sessions = createSessions(
     createProtocols(
       (request) => sent.push(request),
-      network,
+      networkFor,
       () => undefined,
     ),
     createWebRequests(
@@ -74,7 +88,12 @@ export const setUp = ({
       () => undefined,
     ),
     sessionCreated,
-    network,
+    networkFor,
+    createDisplayMedia((message) => sent.push(message), {
+      frameOf: () => null,
+      windowOf: () => undefined,
+    }),
+    createDevicePermissions((message) => sent.push(message)),
   );
   // The default session's file: handler, which every test would start with.
   sent.length = 0;
@@ -99,7 +118,6 @@ export const setUp = ({
     {
       browser: { chromeVersion: "160.0.8155.0", userAgent: "Chrome/160" },
       events,
-      schemes: [],
       send: (request) => sent.push(request),
     },
     app,

@@ -10,6 +10,14 @@ import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 import type { z } from "zod";
 import { apart, throwApart } from "./apart.ts";
+import type { IncomingCertificateCheck } from "./electron/certificates.ts";
+import type {
+  IncomingDeviceChange,
+  IncomingDeviceRequest,
+  IncomingDeviceRevoked,
+} from "./electron/device-choosers.ts";
+import type { IncomingDevicePermissionCheck } from "./electron/device-permissions.ts";
+import type { IncomingDisplayMediaRequest } from "./electron/display-media.ts";
 import type {
   IncomingDownloadUpdate,
   IncomingWillDownload,
@@ -19,7 +27,6 @@ import type {
   IncomingPermissionRequest,
 } from "./electron/permissions.ts";
 import type { IncomingRequest } from "./electron/protocol.ts";
-import type { RegisteredScheme } from "./electron/schemes.ts";
 import type { ServiceWorkerEvent } from "./electron/service-workers.ts";
 import type { CookieChanged, SessionResult } from "./electron/session-calls.ts";
 import type { IncomingSignIn } from "./electron/sign-ins.ts";
@@ -111,11 +118,6 @@ export type Engine = {
   readonly send: (request: EngineRequest) => void;
   readonly browser: EngineBrowser;
   /**
-   * The apps' own schemes the engine registered as it started, with the
-   * privileges it granted each, by Electron's names.
-   */
-  readonly schemes: readonly RegisteredScheme[];
-  /**
    * `window` for each window event, `refused` for a request the engine could
    * not take, and `lost` once the connection ends.
    */
@@ -144,6 +146,13 @@ export type Engine = {
     downloadUpdated: [update: IncomingDownloadUpdate];
     /** A sign-in or certificate question of a page's connection. */
     signIn: [question: IncomingSignIn];
+    /** A certificate a session's check is asked about. */
+    certificateCheck: [check: IncomingCertificateCheck];
+    displayMediaRequest: [request: IncomingDisplayMediaRequest];
+    deviceRequest: [request: IncomingDeviceRequest];
+    deviceChanged: [change: IncomingDeviceChange];
+    deviceRevoked: [revoked: IncomingDeviceRevoked];
+    devicePermissionCheck: [check: IncomingDevicePermissionCheck];
     /** A change to the service workers of a session the app watches. */
     serviceWorker: [event: ServiceWorkerEvent];
     /** A page's resource hint opened a connection, for its session. */
@@ -174,7 +183,7 @@ export const connectEngine = (
     const frame = createLineFramer();
     let ready = false;
 
-    const engine: Omit<Engine, "schemes" | "browser"> = {
+    const engine: Omit<Engine, "browser"> = {
       events,
       send: (request) => {
         socket.write(`${wellFormed(JSON.stringify(request))}\n`);
@@ -195,7 +204,6 @@ export const connectEngine = (
                   chromeVersion: parsed.data.chrome_version,
                   userAgent: parsed.data.user_agent,
                 },
-                schemes: parsed.data.schemes,
               })
             : Err(
                 `the engine refused this app: ${"why" in parsed.data ? parsed.data.why : parsed.data.type}`,
@@ -247,6 +255,18 @@ export const connectEngine = (
         parsed.data.type === "select_client_certificate"
       ) {
         events.emit("signIn", parsed.data);
+      } else if (parsed.data.type === "certificate_check") {
+        events.emit("certificateCheck", parsed.data);
+      } else if (parsed.data.type === "display_media_request") {
+        events.emit("displayMediaRequest", parsed.data);
+      } else if (parsed.data.type === "device_request") {
+        events.emit("deviceRequest", parsed.data);
+      } else if (parsed.data.type === "device_changed") {
+        events.emit("deviceChanged", parsed.data);
+      } else if (parsed.data.type === "device_revoked") {
+        events.emit("deviceRevoked", parsed.data);
+      } else if (parsed.data.type === "device_permission_check") {
+        events.emit("devicePermissionCheck", parsed.data);
       } else if ("window" in parsed.data) {
         events.emit("window", parsed.data);
       } else {

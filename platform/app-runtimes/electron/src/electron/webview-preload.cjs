@@ -1,6 +1,6 @@
 // Runs ahead of the preload of a page that has `<webview>`s, or is one's:
-// gives the page Electron's <webview>, whose page the host opens as a view of
-// the window and keeps where the element is (webviews.ts). See "<webview>" in
+// gives the page Electron's <webview>, whose page the host opens (webviews.ts)
+// and the engine shows in the frame the element has. See "<webview>" in
 // docs/architecture/ELECTRON-APPS.md.
 
 (() => {
@@ -8,74 +8,61 @@
 
   /** The channel the host answers itself, as webviews.ts names it. */
   const CHANNEL = "$domicile:webview";
-  /** A world's call on an element: see `install`. */
-  const CALL = "$domicile:webview-call";
-  /** Electron's own words for a call its element isn't ready for. */
-  const NOT_READY =
-    "The WebView must be attached to the DOM and the dom-ready event emitted before this method can be called.";
 
-  /** What each event carries, by its listener's arguments after the event. */
-  const EVENTS = {
-    "console-message": ["level", "message", "line", "sourceId"],
-    "context-menu": ["params"],
-    destroyed: [],
-    "did-attach": [],
-    "did-change-theme-color": ["themeColor"],
-    "did-fail-load": [
-      "errorCode",
-      "errorDescription",
-      "validatedURL",
-      "isMainFrame",
-    ],
-    "did-finish-load": [],
-    "did-frame-finish-load": ["isMainFrame"],
-    "did-frame-navigate": [
-      "url",
-      "httpResponseCode",
-      "httpStatusText",
-      "isMainFrame",
-    ],
-    "did-navigate": ["url", "httpResponseCode", "httpStatusText"],
-    "did-navigate-in-page": ["url", "isMainFrame"],
-    "did-redirect-navigation": ["url", "isInPlace", "isMainFrame"],
-    "did-start-loading": [],
-    "did-start-navigation": ["url", "isInPlace", "isMainFrame"],
-    "did-stop-loading": [],
-    "dom-ready": [],
-    "enter-html-full-screen": [],
-    "found-in-page": ["result"],
-    "ipc-message": ["channel", "args"],
-    "leave-html-full-screen": [],
-    "load-commit": ["url", "isMainFrame"],
-    "media-paused": [],
-    "media-started-playing": [],
-    "page-favicon-updated": ["favicons"],
-    "page-title-updated": ["title", "explicitSet"],
-    "render-process-gone": ["details"],
-    "update-target-url": ["url"],
-    "will-navigate": ["url"],
-  };
+  /**
+   * Defines <webview> in the page's own world, where its source runs, so it
+   * uses nothing from out here. `hooks` are the preload's; `show` has the
+   * engine show the page of window `id` in one of this page's frames.
+   */
+  const defineElement = (hooks, show) => {
+    /** Electron's own words for a call its element isn't ready for. */
+    const NOT_READY =
+      "The WebView must be attached to the DOM and the dom-ready event emitted before this method can be called.";
 
-  /** The attributes an app sets as properties too: each one's kind. */
-  const ATTRIBUTES = {
-    allowpopups: "flag",
-    disableblinkfeatures: "text",
-    disablewebsecurity: "flag",
-    enableblinkfeatures: "text",
-    httpreferrer: "text",
-    nodeintegration: "flag",
-    nodeintegrationinsubframes: "flag",
-    partition: "text",
-    plugins: "flag",
-    preload: "url",
-    src: "url",
-    useragent: "text",
-    webpreferences: "text",
-  };
+    /** What each event carries, by its listener's arguments after the event. */
+    const EVENTS = {
+      "console-message": ["level", "message", "line", "sourceId"],
+      "context-menu": ["params"],
+      destroyed: [],
+      "did-attach": [],
+      "did-change-theme-color": ["themeColor"],
+      "did-fail-load": [
+        "errorCode",
+        "errorDescription",
+        "validatedURL",
+        "isMainFrame",
+      ],
+      "did-finish-load": [],
+      "did-frame-finish-load": ["isMainFrame"],
+      "did-frame-navigate": [
+        "url",
+        "httpResponseCode",
+        "httpStatusText",
+        "isMainFrame",
+      ],
+      "did-navigate": ["url", "httpResponseCode", "httpStatusText"],
+      "did-navigate-in-page": ["url", "isMainFrame"],
+      "did-redirect-navigation": ["url", "isInPlace", "isMainFrame"],
+      "did-start-loading": [],
+      "did-start-navigation": ["url", "isInPlace", "isMainFrame"],
+      "did-stop-loading": [],
+      "dom-ready": [],
+      "enter-html-full-screen": [],
+      "found-in-page": ["result"],
+      "ipc-message": ["channel", "args", "frameId"],
+      "leave-html-full-screen": [],
+      "load-commit": ["url", "isMainFrame"],
+      "media-paused": [],
+      "media-started-playing": [],
+      "page-favicon-updated": ["favicons"],
+      "page-title-updated": ["title", "explicitSet"],
+      "render-process-gone": ["details"],
+      "update-target-url": ["url"],
+      "will-navigate": ["url"],
+    };
 
-  const METHODS = {
     /** Answered with a promise. */
-    async: [
+    const ASYNC_METHODS = [
       "executeJavaScript",
       "insertCSS",
       "insertText",
@@ -85,10 +72,11 @@
       "removeInsertedCSS",
       "send",
       "sendInputEvent",
+      "sendToFrame",
       "setVisualZoomLevelLimits",
-    ],
+    ];
     /** Answered at once, as the page waits. */
-    sync: [
+    const SYNC_METHODS = [
       "adjustSelection",
       "canGoBack",
       "canGoForward",
@@ -101,11 +89,9 @@
       "delete",
       "downloadURL",
       "findInPage",
-      "focus",
       "getTitle",
       "getURL",
       "getUserAgent",
-      "getWebContentsId",
       "getZoomFactor",
       "getZoomLevel",
       "goBack",
@@ -142,563 +128,412 @@
       "stopFindInPage",
       "undo",
       "unselect",
-    ],
-  };
+    ];
 
-  /**
-   * Gives one of the page's JavaScript worlds the element's members and events.
-   * Run in the preload's world and, as its source, in the page's own. A world
-   * sees another's elements and events, and copies of what those carry, so
-   * each calls the preload's `answer` by an event on the element.
-   */
-  const install = (events, attributes, methods, CALL, NOT_READY) => {
-    let next = 1;
-    const waiting = new Map();
-    // Before an element's own listeners: what each event carries, on it.
-    for (const name of Object.keys(events)) {
-      addEventListener(
-        name,
-        (event) => {
-          if (
-            event.target.localName === "webview" &&
-            event.detail?.domicileWebview !== undefined
-          ) {
-            // Each named, so none is one of the event's own.
-            const carried = event.detail.domicileWebview;
-            if ("args" in carried) {
-              event.args = carried.args;
-            }
-            if ("channel" in carried) {
-              event.channel = carried.channel;
-            }
-            if ("details" in carried) {
-              event.details = carried.details;
-            }
-            if ("errorCode" in carried) {
-              event.errorCode = carried.errorCode;
-            }
-            if ("errorDescription" in carried) {
-              event.errorDescription = carried.errorDescription;
-            }
-            if ("explicitSet" in carried) {
-              event.explicitSet = carried.explicitSet;
-            }
-            if ("favicons" in carried) {
-              event.favicons = carried.favicons;
-            }
-            if ("httpResponseCode" in carried) {
-              event.httpResponseCode = carried.httpResponseCode;
-            }
-            if ("httpStatusText" in carried) {
-              event.httpStatusText = carried.httpStatusText;
-            }
-            if ("isInPlace" in carried) {
-              event.isInPlace = carried.isInPlace;
-            }
-            if ("isMainFrame" in carried) {
-              event.isMainFrame = carried.isMainFrame;
-            }
-            if ("level" in carried) {
-              event.level = carried.level;
-            }
-            if ("line" in carried) {
-              event.line = carried.line;
-            }
-            if ("message" in carried) {
-              event.message = carried.message;
-            }
-            if ("params" in carried) {
-              event.params = carried.params;
-            }
-            if ("result" in carried) {
-              event.result = carried.result;
-            }
-            if ("sourceId" in carried) {
-              event.sourceId = carried.sourceId;
-            }
-            if ("themeColor" in carried) {
-              event.themeColor = carried.themeColor;
-            }
-            if ("title" in carried) {
-              event.title = carried.title;
-            }
-            if ("url" in carried) {
-              event.url = carried.url;
-            }
-            if ("validatedURL" in carried) {
-              event.validatedURL = carried.validatedURL;
-            }
-          }
-        },
-        true,
-      );
-    }
-    /**
-     * Calls `method` on the element that `send` dispatches an event on. Out of
-     * the document, its events reach nothing that answers.
-     */
-    const call = (send, isConnected, method, args, waits) => {
-      if (!isConnected) {
-        if (waits) {
-          throw new Error(NOT_READY);
-        } else {
-          return Promise.reject(new Error(NOT_READY));
-        }
-      }
-      const id = `${CALL}${waits ? "" : "-async"}${Math.random()}-${next++}`;
-      let settled;
-      const heard = (event) => {
-        const { error, result } = event.detail;
-        settled = { error, result };
-        waiting.get(id)?.();
-      };
-      addEventListener(id, heard, { capture: true, once: true });
-      send(
-        new CustomEvent(CALL, {
-          detail: { args, id, method, waits },
-        }),
-      );
-      const answer = () => {
-        if (settled.error === undefined) {
-          return settled.result;
-        } else {
-          throw new Error(settled.error);
-        }
-      };
-      if (waits) {
-        return answer();
-      } else if (settled === undefined) {
-        return new Promise((resolve) => {
-          waiting.set(id, resolve);
-        }).then(() => {
-          waiting.delete(id);
-          return answer();
-        });
-      } else {
-        return new Promise((resolve) => resolve(answer()));
-      }
+    /** A page's picture, as much of Electron's NativeImage as a page can be. */
+    const imageOf = ({ height, png, width }) => ({
+      getAspectRatio: () => (height === 0 ? 1 : width / height),
+      getSize: () => ({ height, width }),
+      isEmpty: () => png.length === 0,
+      toDataURL: () => `data:image/png;base64,${png.toBase64()}`,
+      toPNG: () => png.slice(),
+    });
+
+    /** What each attached element does with its page's events, by page. */
+    const heard = new Map();
+
+    /** Where `text` in an element's attribute points; as it is if nowhere. */
+    const urlOf = (text) =>
+      text && URL.canParse(text, document.baseURI)
+        ? new URL(text, document.baseURI).href
+        : (text ?? "");
+
+    /** The frame an element shows its page in, which nothing else loads. */
+    const makeFrame = () => {
+      const frame = document.createElement("iframe");
+      frame.style.border = "0";
+      frame.style.flex = "1 1 auto";
+      frame.style.width = "100%";
+      return frame;
     };
-    // A page's <webview> is an unknown element, there as soon as it is parsed
-    // or made, so its members are on every unknown element's prototype. On any
-    // other they are what the page set them to.
-    const define = (name, get, set) => {
-      const member = {
-        configurable: true,
-        get() {
-          if (this.localName === "webview") {
-            return get(
-              (attribute) => this.getAttribute(attribute),
-              (event) => this.dispatchEvent(event),
-              () => this.isConnected,
-            );
+
+    class WebViewElement extends HTMLElement {
+      static observedAttributes = ["partition", "src"];
+
+      #frame = makeFrame();
+      /** The page's number, once the host made it. */
+      #id;
+      /** The attach underway or done, which the element's next one replaces. */
+      #attaching;
+      /** Whether an attribute changes to say what is, which asks for nothing. */
+      #settles = false;
+
+      constructor() {
+        super();
+        // Not a <style>, which the page's content security policy may refuse.
+        const layout = new CSSStyleSheet();
+        layout.replaceSync(":host { display: flex; }");
+        const root = this.attachShadow({ mode: "open" });
+        root.adoptedStyleSheets = [layout];
+        root.append(this.#frame);
+      }
+
+      connectedCallback() {
+        this.#follow();
+      }
+
+      disconnectedCallback() {
+        const id = this.#id;
+        this.#reset();
+        if (id !== undefined) {
+          hooks.detach(id);
+        }
+      }
+
+      /** Has no page, so the next `src` in the document opens one. */
+      #reset() {
+        if (this.#id !== undefined) {
+          heard.delete(this.#id);
+        }
+        this.#attaching = undefined;
+        this.#id = undefined;
+        // A frame that showed a page can't show another.
+        const frame = makeFrame();
+        this.#frame.replaceWith(frame);
+        this.#frame = frame;
+      }
+
+      attributeChangedCallback(name, was, now) {
+        if (!this.#settles) {
+          if (name === "partition") {
+            this.#keepPartition(was, now);
+          } else if (!now && was) {
+            // An element that has a page keeps one.
+            this.#settle(() => {
+              this.setAttribute("src", was);
+            });
           } else {
-            return this.$domicileKept?.has(name)
-              ? this.$domicileKept.get(name)
-              : others[name];
+            // The same address again loads it again.
+            this.#follow();
           }
-        },
-        set(value) {
-          if (this.localName !== "webview") {
-            this.$domicileKept = new Map([
-              ...(this.$domicileKept ?? []),
-              [name, value],
-            ]);
-          } else if (attributes[name] !== undefined) {
-            const on = Boolean(value);
-            const text = String(value);
-            switch (name) {
-              case "allowpopups": {
-                this.toggleAttribute("allowpopups", on);
-                break;
-              }
-              case "disableblinkfeatures": {
-                this.setAttribute("disableblinkfeatures", text);
-                break;
-              }
-              case "disablewebsecurity": {
-                this.toggleAttribute("disablewebsecurity", on);
-                break;
-              }
-              case "enableblinkfeatures": {
-                this.setAttribute("enableblinkfeatures", text);
-                break;
-              }
-              case "httpreferrer": {
-                this.setAttribute("httpreferrer", text);
-                break;
-              }
-              case "nodeintegration": {
-                this.toggleAttribute("nodeintegration", on);
-                break;
-              }
-              case "nodeintegrationinsubframes": {
-                this.toggleAttribute("nodeintegrationinsubframes", on);
-                break;
-              }
-              case "partition": {
-                this.setAttribute("partition", text);
-                break;
-              }
-              case "plugins": {
-                this.toggleAttribute("plugins", on);
-                break;
-              }
-              case "preload": {
-                this.setAttribute("preload", text);
-                break;
-              }
-              case "src": {
-                this.setAttribute("src", text);
-                break;
-              }
-              case "useragent": {
-                this.setAttribute("useragent", text);
-                break;
-              }
-              case "webpreferences": {
-                this.setAttribute("webpreferences", text);
-                break;
-              }
-              default: {
-                throw new Error(`No attribute of a <webview>: ${name}`);
-              }
+        }
+      }
+
+      getWebContentsId() {
+        if (this.#id === undefined) {
+          throw new Error(NOT_READY);
+        }
+        return this.#id;
+      }
+
+      focus() {
+        this.#frame.focus();
+      }
+
+      async capturePage(...args) {
+        return imageOf(
+          await hooks.call(this.getWebContentsId(), "capturePage", args),
+        );
+      }
+
+      get allowpopups() {
+        return this.hasAttribute("allowpopups");
+      }
+      set allowpopups(value) {
+        this.toggleAttribute("allowpopups", Boolean(value));
+      }
+
+      get blinkfeatures() {
+        return this.getAttribute("blinkfeatures") ?? "";
+      }
+      set blinkfeatures(value) {
+        this.setAttribute("blinkfeatures", String(value ?? ""));
+      }
+
+      get disableblinkfeatures() {
+        return this.getAttribute("disableblinkfeatures") ?? "";
+      }
+      set disableblinkfeatures(value) {
+        this.setAttribute("disableblinkfeatures", String(value ?? ""));
+      }
+
+      get disablewebsecurity() {
+        return this.hasAttribute("disablewebsecurity");
+      }
+      set disablewebsecurity(value) {
+        this.toggleAttribute("disablewebsecurity", Boolean(value));
+      }
+
+      get enableblinkfeatures() {
+        return this.getAttribute("enableblinkfeatures") ?? "";
+      }
+      set enableblinkfeatures(value) {
+        this.setAttribute("enableblinkfeatures", String(value ?? ""));
+      }
+
+      get httpreferrer() {
+        return this.getAttribute("httpreferrer") ?? "";
+      }
+      set httpreferrer(value) {
+        this.setAttribute("httpreferrer", String(value ?? ""));
+      }
+
+      get nodeintegration() {
+        return this.hasAttribute("nodeintegration");
+      }
+      set nodeintegration(value) {
+        this.toggleAttribute("nodeintegration", Boolean(value));
+      }
+
+      get nodeintegrationinsubframes() {
+        return this.hasAttribute("nodeintegrationinsubframes");
+      }
+      set nodeintegrationinsubframes(value) {
+        this.toggleAttribute("nodeintegrationinsubframes", Boolean(value));
+      }
+
+      get partition() {
+        return this.getAttribute("partition") ?? "";
+      }
+      set partition(value) {
+        this.setAttribute("partition", String(value ?? ""));
+      }
+
+      get plugins() {
+        return this.hasAttribute("plugins");
+      }
+      set plugins(value) {
+        this.toggleAttribute("plugins", Boolean(value));
+      }
+
+      get useragent() {
+        return this.getAttribute("useragent") ?? "";
+      }
+      set useragent(value) {
+        this.setAttribute("useragent", String(value ?? ""));
+      }
+
+      get webpreferences() {
+        return this.getAttribute("webpreferences") ?? "";
+      }
+      set webpreferences(value) {
+        this.setAttribute("webpreferences", String(value ?? ""));
+      }
+
+      get preload() {
+        return urlOf(this.getAttribute("preload"));
+      }
+      set preload(value) {
+        this.setAttribute("preload", String(value ?? ""));
+      }
+
+      get src() {
+        return urlOf(this.getAttribute("src"));
+      }
+      set src(value) {
+        this.setAttribute("src", String(value ?? ""));
+      }
+
+      get audioMuted() {
+        return hooks.callNow(this.getWebContentsId(), "isAudioMuted", []);
+      }
+      set audioMuted(value) {
+        hooks.callNow(this.getWebContentsId(), "setAudioMuted", [value]);
+      }
+
+      get userAgent() {
+        return hooks.callNow(this.getWebContentsId(), "getUserAgent", []);
+      }
+      set userAgent(value) {
+        hooks.callNow(this.getWebContentsId(), "setUserAgent", [value]);
+      }
+
+      get zoomFactor() {
+        return hooks.callNow(this.getWebContentsId(), "getZoomFactor", []);
+      }
+      set zoomFactor(value) {
+        hooks.callNow(this.getWebContentsId(), "setZoomFactor", [value]);
+      }
+
+      get zoomLevel() {
+        return hooks.callNow(this.getWebContentsId(), "getZoomLevel", []);
+      }
+      set zoomLevel(value) {
+        hooks.callNow(this.getWebContentsId(), "setZoomLevel", [value]);
+      }
+
+      /** Puts the partition back as it was, once the page is in it. */
+      #keepPartition(was, now) {
+        if (this.#attaching !== undefined && was !== now) {
+          reportError(
+            new Error(
+              "The object has already navigated, so its partition cannot be changed.",
+            ),
+          );
+          this.#settle(() => {
+            if (was === null) {
+              this.removeAttribute("partition");
+            } else {
+              this.setAttribute("partition", was);
             }
-          } else if (set !== undefined) {
-            set(
-              value,
-              (event) => this.dispatchEvent(event),
-              () => this.isConnected,
-            );
-          }
-        },
-      };
-      Object.defineProperty(HTMLUnknownElement.prototype, name, member);
-    };
-    /** What the members an element has anyway are on the others. */
-    const others = { focus: HTMLElement.prototype.focus };
-    for (const [name, kind] of Object.entries(attributes)) {
-      define(name, (read) => {
-        const value = read(name);
-        if (kind === "flag") {
-          return value !== null;
-        } else if (kind === "url" && value) {
-          return URL.canParse(value, document.baseURI)
-            ? new URL(value, document.baseURI).href
-            : value;
-        } else {
-          return value ?? "";
+          });
         }
-      });
-    }
-    for (const [kind, names] of Object.entries(methods)) {
-      for (const name of names) {
-        define(
-          name,
-          (_read, send, isConnected) =>
-            (...args) =>
-              call(send, isConnected(), name, args, kind === "sync"),
-        );
       }
-    }
-    for (const [name, getter, setter] of [
-      ["audioMuted", "isAudioMuted", "setAudioMuted"],
-      ["userAgent", "getUserAgent", "setUserAgent"],
-      ["zoomFactor", "getZoomFactor", "setZoomFactor"],
-      ["zoomLevel", "getZoomLevel", "setZoomLevel"],
-    ]) {
-      define(
-        name,
-        (_read, send, isConnected) =>
-          call(send, isConnected(), getter, [], true),
-        (value, send, isConnected) =>
-          call(send, isConnected(), setter, [value], true),
-      );
-    }
-  };
 
-  /**
-   * Each connected element's page: `id` once the host opened it, `src` as last
-   * loaded, and `made`, which tells it from the element's next.
-   */
-  const guests = new Map();
-  /** Where each element's page was last put, as JSON. */
-  const placed = new Map();
+      #settle(change) {
+        this.#settles = true;
+        change();
+        this.#settles = false;
+      }
 
-  const change = (element, changed) => {
-    guests.set(element, { ...guests.get(element), ...changed });
-  };
-
-  const emit = (element, name, args) => {
-    element.dispatchEvent(
-      new CustomEvent(name, {
-        detail: {
-          domicileWebview: Object.fromEntries(
-            EVENTS[name].map((key, at) => [key, args[at]]),
-          ),
-        },
-      }),
-    );
-  };
-
-  /** The element's attributes the host opens its page by. */
-  const paramsOf = (element) =>
-    Object.fromEntries(
-      Object.entries(ATTRIBUTES).map(([name, kind]) => {
-        const value = element.getAttribute(name);
-        if (kind === "flag") {
-          return [name, value !== null];
-        } else if (kind === "url" && value) {
-          return [name, urlOf(value)];
-        } else {
-          return [name, value ?? ""];
+      /** Opens the element's page, or loads its `src` in the one it has. */
+      #follow() {
+        if (this.isConnected && this.src !== "") {
+          if (this.#attaching === undefined) {
+            this.#attach().catch(reportError);
+          } else if (this.#id !== undefined) {
+            this.#load(this.#id, this.src).catch(reportError);
+          }
         }
-      }),
-    );
+      }
 
-  /** Where `text` in an element's attribute points; as it is if nowhere. */
-  const urlOf = (text) =>
-    URL.canParse(text, document.baseURI)
-      ? new URL(text, document.baseURI).href
-      : text;
+      #load(id, src) {
+        return hooks.load(id, src, {
+          httpReferrer: this.httpreferrer,
+          userAgent: this.useragent,
+        });
+      }
 
-  const attach = (element) => {
-    const params = paramsOf(element);
-    const made = Symbol("page");
-    guests.set(element, { id: undefined, made, src: params.src });
-    ipcRenderer.invoke(CHANNEL, "attach", params).then(
-      (attached) => {
+      async #attach() {
+        const attaching = Symbol("attaching");
+        this.#attaching = attaching;
+        const params = {
+          allowpopups: this.allowpopups,
+          blinkfeatures: this.blinkfeatures,
+          disableblinkfeatures: this.disableblinkfeatures,
+          disablewebsecurity: this.disablewebsecurity,
+          enableblinkfeatures: this.enableblinkfeatures,
+          httpreferrer: this.httpreferrer,
+          nodeintegration: this.nodeintegration,
+          nodeintegrationinsubframes: this.nodeintegrationinsubframes,
+          partition: this.partition,
+          plugins: this.plugins,
+          preload: this.preload,
+          src: this.src,
+          useragent: this.useragent,
+          webpreferences: this.webpreferences,
+        };
+        const attached = await hooks.attach(params);
         if (attached === null) {
-          return;
-        }
-        const [id, src] = attached;
-        const guest = guests.get(element);
-        if (guest?.made === made) {
+          // The app refused it.
+          this.dispatchEvent(new Event("destroyed"));
+        } else if (this.#attaching === attaching) {
+          const [id, src] = attached;
           // The app may have changed it, unless the page has since.
-          const first = guest.src === params.src ? src : guest.src;
-          change(element, { id, src: first });
-          emit(element, "did-attach", []);
-          follow();
-          ipcRenderer.invoke(CHANNEL, "load", id, first);
+          await this.#take(id, this.src === params.src ? src : this.src);
         } else {
-          ipcRenderer.invoke(CHANNEL, "detach", id);
-        }
-      },
-      (error) => {
-        queueMicrotask(() => {
-          throw error;
-        });
-      },
-    );
-  };
-
-  const detach = (element, guest) => {
-    guests.delete(element);
-    placed.delete(element);
-    if (guest.id !== undefined) {
-      ipcRenderer.invoke(CHANNEL, "detach", guest.id);
-    }
-  };
-
-  /** Opens, loads and closes pages as the document's <webview>s stand now. */
-  const settle = (records) => {
-    // An app that sets the same src again reloads the page.
-    const reloaded = new Set(
-      records
-        .filter(({ attributeName }) => attributeName === "src")
-        .map(({ target }) => target),
-    );
-    for (const [element, guest] of [...guests]) {
-      if (!element.isConnected) {
-        detach(element, guest);
-      }
-    }
-    for (const element of document.querySelectorAll("webview")) {
-      const guest = guests.get(element);
-      const src = element.getAttribute("src");
-      if (guest === undefined) {
-        if (src) {
-          attach(element);
-        }
-      } else if (src) {
-        const url = urlOf(src);
-        if (url !== guest.src || reloaded.has(element)) {
-          change(element, { src: url });
-          if (guest.id !== undefined) {
-            ipcRenderer.invoke(CHANNEL, "load", guest.id, url);
-          }
+          // Taken out of the page meanwhile.
+          hooks.detach(attached[0]);
         }
       }
-    }
-    follow();
-  };
 
-  /** How finely an element is searched for what covers it, along each side. */
-  const SAMPLES = 5;
-  /** How many of those a cover may take before the page under it hides. */
-  const MOST_COVERED = 4;
+      /** Has page `id` as the element's own, and shows it once it loads `src`. */
+      async #take(id, src) {
+        this.#id = id;
+        heard.set(id, (name, args) => this.#hear(name, args));
+        this.#emit("did-attach", []);
+        await this.#load(id, src);
+        if (this.#id === id) {
+          show(this.#frame, id);
+        }
+      }
 
-  /**
-   * Whether the app shows something over `element`, such as a dialog or another
-   * <webview>: its page goes over the whole window's, so it hides under one. A
-   * small cover, such as a toast, stays under the page instead.
-   */
-  const isCovered = (element, { height, left, top, width }) => {
-    let covered = 0;
-    for (let row = 0; row < SAMPLES; row++) {
-      for (let column = 0; column < SAMPLES; column++) {
-        const over = document.elementFromPoint(
-          left + (width * (column + 0.5)) / SAMPLES,
-          top + (height * (row + 0.5)) / SAMPLES,
+      #hear(name, args) {
+        if (name === "focus") {
+          // The app's webContents.focus: no event of the element's.
+          this.focus();
+        } else {
+          this.#said(name, args);
+        }
+      }
+
+      /** Follows its page's event `name`, and emits it. */
+      #said(name, args) {
+        if (name === "did-navigate") {
+          // Where the page went, which is no new load.
+          this.#settle(() => {
+            this.setAttribute("src", args[0]);
+          });
+        } else if (name === "destroyed") {
+          // The page closed itself, or the app closed it.
+          this.#reset();
+        }
+        this.#emit(name, args);
+        if (name === "did-frame-navigate") {
+          const [url, , , isMainFrame] = args;
+          this.#emit("load-commit", [url, isMainFrame]);
+        }
+      }
+
+      #emit(name, args) {
+        this.dispatchEvent(
+          Object.assign(
+            new Event(name),
+            Object.fromEntries(EVENTS[name].map((key, at) => [key, args[at]])),
+          ),
         );
-        // Null out of the window's bounds.
-        if (over !== null && !over.contains(element)) {
-          covered++;
-        }
       }
     }
-    return covered > MOST_COVERED;
-  };
 
-  /** Where `element`'s page goes, or null while it doesn't show. */
-  const placeOf = (element) => {
-    const bounds = element.getBoundingClientRect();
-    const shows =
-      bounds.width > 0 &&
-      bounds.height > 0 &&
-      element.checkVisibility({
-        opacityProperty: true,
-        visibilityProperty: true,
-      }) &&
-      !isCovered(element, bounds);
-    return shows
-      ? {
-          height: bounds.height,
-          width: bounds.width,
-          x: bounds.x,
-          y: bounds.y,
-        }
-      : null;
-  };
-
-  /** The frames an element stays put for before its page is where it ends. */
-  const STILL_FRAMES = 20;
-  let framesLeft = 0;
-
-  const step = () => {
-    let moved = false;
-    for (const [element, guest] of guests) {
-      if (guest.id !== undefined) {
-        const place = placeOf(element);
-        // The host scales it by the page's zoom.
-        const key = JSON.stringify([place, webFrame.getZoomFactor()]);
-        if (key !== placed.get(element)) {
-          placed.set(element, key);
-          moved = true;
-          ipcRenderer.invoke(CHANNEL, "place", guest.id, place);
-        }
-      }
-    }
-    framesLeft = moved ? STILL_FRAMES : framesLeft - 1;
-    if (framesLeft > 0 && guests.size > 0) {
-      requestAnimationFrame(step);
-    } else {
-      framesLeft = 0;
-    }
-  };
-
-  /** Keeps the pages with their elements until those have been still a while. */
-  const follow = () => {
-    if (guests.size > 0) {
-      if (framesLeft === 0) {
-        requestAnimationFrame(step);
-      }
-      framesLeft = STILL_FRAMES;
-    }
-  };
-
-  const answer = (event) => {
-    const { args, id, method, waits } = event.detail;
-    const say = (answered) => {
-      // Not on the element, which the page may have taken out by now.
-      dispatchEvent(new CustomEvent(id, { detail: answered }));
-    };
-    const guest = [...guests].find(
-      ([element]) => element === event.target,
-    )?.[1];
-    const failed = (error) => {
-      say({ error: error instanceof Error ? error.message : String(error) });
-    };
-    if (guest?.id === undefined) {
-      say({ error: NOT_READY });
-    } else if (method === "getWebContentsId") {
-      say({ result: guest.id });
-    } else if (waits) {
-      try {
-        say({
-          result: ipcRenderer.sendSync(CHANNEL, "call", guest.id, method, args),
-        });
-      } catch (error) {
-        failed(error);
-      }
-    } else {
-      ipcRenderer
-        .invoke(CHANNEL, "call", guest.id, method, args)
-        .then((result) => say({ result }), failed);
-    }
-  };
-
-  const start = () => {
-    install(EVENTS, ATTRIBUTES, METHODS, CALL, NOT_READY);
-    if (process.contextIsolated) {
-      const given = [EVENTS, ATTRIBUTES, METHODS, CALL, NOT_READY].map((each) =>
-        JSON.stringify(each),
-      );
-      webFrame.executeJavaScript(`(${install})(${given.join(", ")});null`);
-    }
-    addEventListener(CALL, answer, true);
-    const observer = new MutationObserver(settle);
-    observer.observe(document, {
-      attributes: true,
-      childList: true,
-      subtree: true,
-    });
-    for (const name of [
-      "resize",
-      "scroll",
-      "transitionrun",
-      "animationstart",
+    for (const [names, ask] of [
+      [ASYNC_METHODS, hooks.call],
+      [SYNC_METHODS, hooks.callNow],
     ]) {
-      addEventListener(name, follow, { capture: true, passive: true });
-    }
-    ipcRenderer.on(CHANNEL, (_event, id, name, args) => {
-      for (const [element, guest] of [...guests]) {
-        if (guest.id === id) {
-          if (name === "did-navigate") {
-            // As Electron's element: where the page went, which is no new load.
-            const [src] = args;
-            settle(observer.takeRecords());
-            change(element, { src });
-            element.setAttribute("src", src);
-            observer.takeRecords();
-          }
-          emit(element, name, args);
-          if (name === "did-frame-navigate") {
-            const [url, , , isMainFrame] = args;
-            emit(element, "load-commit", [url, isMainFrame]);
-          }
-        }
+      for (const name of names) {
+        Object.defineProperty(WebViewElement.prototype, name, {
+          configurable: true,
+          value(...args) {
+            return ask(this.getWebContentsId(), name, args);
+          },
+          writable: true,
+        });
       }
-    });
-    ipcRenderer.invoke(CHANNEL, "start");
-    settle([]);
+    }
+
+    hooks.listen((id, name, args) => heard.get(id)?.(name, args));
+    customElements.define("webview", WebViewElement);
   };
 
-  if (process.argv.includes("--domicile-webview-tag")) {
-    start();
+  // Only a main frame has <webview>s, and only there may a page have Node,
+  // whose process says nothing of frames.
+  if (
+    process.argv.includes("--domicile-webview-tag") &&
+    process.isMainFrame !== false
+  ) {
+    ipcRenderer.invoke(CHANNEL, "start").catch(reportError);
+    webFrame.defineWebview(defineElement, {
+      attach: (params) => ipcRenderer.invoke(CHANNEL, "attach", params),
+      call: (id, method, args) =>
+        ipcRenderer.invoke(CHANNEL, "call", id, method, args),
+      callNow: (id, method, args) =>
+        ipcRenderer.sendSync(CHANNEL, "call", id, method, args),
+      detach: (id) => {
+        ipcRenderer.invoke(CHANNEL, "detach", id).catch(reportError);
+      },
+      listen: (hear) => {
+        ipcRenderer.on(CHANNEL, (_event, id, name, args) => {
+          hear(id, name, args);
+        });
+      },
+      load: (id, src, options) =>
+        ipcRenderer.invoke(CHANNEL, "load", id, src, options),
+    });
   }
   if (process.argv.includes("--domicile-webview-guest")) {
     ipcRenderer.sendToHost = (channel, ...args) => {
-      ipcRenderer.invoke(CHANNEL, "to-host", String(channel), args);
+      ipcRenderer
+        .invoke(CHANNEL, "to-host", String(channel), args)
+        .catch(reportError);
     };
   }
 })();

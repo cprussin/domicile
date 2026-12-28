@@ -13,7 +13,10 @@ await writeFile(script, "export {};");
 
 describe("fetchWithFiles", () => {
   it("answers a file: URL with the file and its type, as Electron's net.fetch does", async () => {
-    const response = await fetchWithFiles(NETWORK, pathToFileURL(script).href);
+    const response = await fetchWithFiles(
+      NETWORK,
+      new Request(pathToFileURL(script).href),
+    );
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe(
@@ -25,26 +28,38 @@ describe("fetchWithFiles", () => {
 
   it("fails a file: URL with no file, as a network error", async () => {
     await expect(
-      fetchWithFiles(NETWORK, pathToFileURL(join(folder, "gone.js")).href),
+      fetchWithFiles(
+        NETWORK,
+        new Request(pathToFileURL(join(folder, "gone.js")).href),
+      ),
     ).rejects.toThrow("fetch failed: no file at");
   });
 
   it("fails a file: URL naming a folder", async () => {
     await expect(
-      fetchWithFiles(NETWORK, pathToFileURL(folder).href),
+      fetchWithFiles(NETWORK, new Request(pathToFileURL(folder).href)),
     ).rejects.toThrow("fetch failed: no file at");
   });
 
   it("takes a URL object, as fetch does", async () => {
-    const file = await fetchWithFiles(NETWORK, pathToFileURL(script));
-    const other = await fetchWithFiles(NETWORK, new URL("data:text/plain,hi"));
+    const file = await fetchWithFiles(
+      NETWORK,
+      new Request(pathToFileURL(script).href),
+    );
+    const other = await fetchWithFiles(
+      NETWORK,
+      new Request("data:text/plain,hi"),
+    );
 
     expect(fileOf(file)).toBe(script);
     expect(await other.text()).toBe("hi");
   });
 
   it("leaves any other URL to fetch", async () => {
-    const response = await fetchWithFiles(NETWORK, "data:text/plain,hi");
+    const response = await fetchWithFiles(
+      NETWORK,
+      new Request("data:text/plain,hi"),
+    );
 
     expect(await response.text()).toBe("hi");
     expect(fileOf(response)).toBeUndefined();

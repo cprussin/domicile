@@ -1,5 +1,20 @@
+diff --git a/src/enable-property-overrides.js b/src/enable-property-overrides.js
+index 19915ba..99f0cfd 100644
+--- a/src/enable-property-overrides.js
++++ b/src/enable-property-overrides.js
+@@ -103,6 +103,10 @@ export default function enablePropertyOverrides(
+           },
+           set [prop](newValue) {
+             if (obj === this) {
++              if (newValue === value) {
++                // Changes nothing: `Date.now = Date.now || …`.
++                return;
++              }
+               throw TypeError(
+                 `Cannot assign to read only property '${String(
+                   prop,
 diff --git a/src/enablements.js b/src/enablements.js
-index 08b6db7..811ec6b 100644
+index 08b6db7..7805619 100644
 --- a/src/enablements.js
 +++ b/src/enablements.js
 @@ -98,6 +98,8 @@ export const moderateEnablements = {
@@ -11,12 +26,16 @@ index 08b6db7..811ec6b 100644
    },
  
    '%ErrorPrototype%': {
-@@ -162,6 +164,10 @@ export const moderateEnablements = {
+@@ -162,6 +164,14 @@ export const moderateEnablements = {
  
    '%TypedArrayPrototype%': '*', // set by https://github.com/feross/buffer
  
 +  '%StringPrototype%': {
 +    replaceAll: true, // set by "node-inspect-extracted", on its copy
++  },
++
++  '%SharedDate%': {
++    now: true, // set to itself by "bcryptjs" (`Date.now = Date.now || …`)
 +  },
 +
    '%Generator%': {

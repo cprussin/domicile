@@ -59,7 +59,8 @@ input method ──────────┤ input-method-v2  ◀──relay�
 - **Every page's channel hears it, and the first serial wins.** The shell and
   each app page have a control channel, and all of them hear every
   `HostMessage`. The engine keeps one desk input method per process, sends on
-  its first channel, and drops a serial it already applied.
+  its first channel, and drops a serial it already applied. That channel sends
+  the field as it is to each new compositor.
 - **The lock drops text rather than moving focus.** A native window keeps the
   seat's focus while the lock page takes keys, as before. Releases from a
   virtual keyboard still pass, so a key pressed before the lock comes up.
@@ -95,8 +96,8 @@ shell page ── `screen_keyboard_key` ───────────▶ a k
   `pointerdown` on its keys, so the field keeps the keyboard focus
   (shell presses that take no focus already leave keys where they are).
 - **The lock.** An input method's text reaches no editor while the desk is
-  locked, the lock's passphrase field included, and emulated keys are
-  refused while locked. How the keyboard types the passphrase is open.
+  locked, and emulated keys are refused. A lock screen that draws a keyboard
+  offers its text with `session.unlock(passphrase)`.
 
 ## Plan
 

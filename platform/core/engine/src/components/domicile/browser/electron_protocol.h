@@ -32,8 +32,8 @@ namespace domicile {
 // process and asks the engine for its windows. A connection is one app. Each
 // line is one JSON object, in both directions.
 //
-// platform/app-runtimes/electron/wire/electron.schema.json is the one source of the
-// lines it names: electron-host's types and the engine's reader
+// platform/app-runtimes/electron/wire/electron.schema.json is the one source of
+// the lines it names: electron-host's types and the engine's reader
 // (common/electron_lines.h) and writer (common/electron_events.h) are
 // generated from it, and its descriptions say what each field means. The
 // examples below show the conversation; where they and the schema differ, the
@@ -43,14 +43,11 @@ namespace domicile {
 //    "partition":"persist:electron-claude",
 //    "electron_version":"45.2.1",          (process.versions.electron in its
 //    "resources_path":"/abs"}               pages, and process.resourcesPath)
-//   -> {"type":"ready","schemes":[{"scheme":"app",
-//                                  "privileges":["standard","secure"]}],
+//   -> {"type":"ready",
 //       "user_agent":"Mozilla/5.0 ... Chrome/160.0.0.0 Safari/537.36",
 //       "chrome_version":"160.0.8155.0"}
-//        (the apps' own schemes the engine registered as it started; see
-//        components/domicile/common/electron_schemes.h. The engine's own
-//        user agent and Chrome version, which Electron's user agent is
-//        made from.)
+//        (the engine's own user agent and Chrome version, which Electron's
+//        user agent is made from.)
 //   -> {"type":"refused","why":"..."}
 //
 //   {"type":"open_window","window":1,"url":"https://claude.ai/",
@@ -69,6 +66,10 @@ namespace domicile {
 //                                           its session's)
 //    "web_security":false,                 (webSecurity: false; left out is
 //                                           held to the same-origin policy)
+//    "javascript":false,                   (javascript: false; left out runs
+//                                           the page's own scripts)
+//    "preload_in_frames":true,             (nodeIntegrationInSubFrames; left
+//                                           out is the main frame alone)
 //    "arguments":["--a=1"],                (additionalArguments, in the
 //                                           page's process.argv; left out
 //                                           for none)
@@ -90,7 +91,15 @@ namespace domicile {
 //                                           showing entry "index", whose
 //                                           address "url" is)
 //
-//   {"type":"load_url","window":1,"url":"https://claude.ai/new"}
+//   {"type":"load_url","window":1,"url":"https://claude.ai/new",
+//    "load":{"referrer":{"url":"https://a/","policy":"default"},
+//            "headers":[["pragma","no-cache"]],
+//            "post_data":"<base64>"}}       (webContents.loadURL and its
+//                                           options, which open_window takes
+//                                           for its first load; left out for
+//                                           none. A data: URL's has
+//                                           "base_url_for_data_url", not
+//                                           "post_data")
 //   {"type":"focus_window","window":1,"focused":true}
 //   {"type":"go_to_index","window":1,"index":0}
 //                                          (navigationHistory.goToIndex,
@@ -129,6 +138,9 @@ namespace domicile {
 //                                           clear_selection,
 //                                           keep_selection or
 //                                           activate_selection)
+//   {"type":"download_url","window":1,"url":"https://a/file.zip",
+//    "headers":[["Accept","*/*"]]}
+//                                          (webContents.downloadURL)
 //   {"type":"set_title","window":1,"title":"Claude"}
 //                                          (win.setTitle, and a page title
 //                                           the app let through)
@@ -164,10 +176,16 @@ namespace domicile {
 //                                           in it without them)
 //   {"type":"close_popup_menu","window":1,"popup":1}
 //                                          (Menu.closePopup)
+//   {"type":"close_message_box","window":1,"box":1}
+//                                          (the signal showMessageBox was
+//                                           given aborted: the box closes,
+//                                           answered with its cancel button)
 //   {"type":"close_window","window":1}     (the page may refuse)
 //   {"type":"destroy_window","window":1}   (closes without asking)
-//   {"type":"ipc_send","window":1,"channel":"c","args":[...]}
-//                                          (webContents.send)
+//   {"type":"ipc_send","window":1,"channel":"c","args":[...],
+//    "frame":{"process":4,"routing":2}}    (webContents.send, or a frame's
+//                                           with a preload of its own; left
+//                                           out is the main frame)
 //   {"type":"ipc_reply","invoke":3,"result":...}    (a handler's result)
 //   {"type":"ipc_reply","invoke":3,"error":"..."}   (or why it failed)
 //   {"type":"ipc_post","window":1,"channel":"c","message":...,
@@ -175,6 +193,11 @@ namespace domicile {
 //   {"type":"port_post","window":1,"port":"r1","data":...}
 //                                          (a port's postMessage)
 //   {"type":"port_close","window":1,"port":"m1"}
+//   {"type":"register_schemes","schemes":[{"scheme":"app",
+//                               "privileges":["standard","secure"]}]}
+//                              (protocol.registerSchemesAsPrivileged; every
+//                               process knows them before the app's next line
+//                               is read. See electron_app_schemes.h)
 //   {"type":"handle_protocol","session":"","scheme":"app"}
 //   {"type":"unhandle_protocol","session":"","scheme":"app"}
 //                                          (protocol.handle and unhandle)
@@ -259,8 +282,10 @@ namespace domicile {
 //                                           its CSS pixels: Electron's
 //                                           context-menu. The engine draws
 //                                           none, as Electron draws none)
-//   {"type":"ipc_message","window":1,"channel":"c","args":[...]}
-//                                          (ipcRenderer.send)
+//   {"type":"ipc_message","window":1,"channel":"c","args":[...],
+//    "frame":{"process":4,"routing":2}}    (ipcRenderer.send; this and the
+//                                           next three name the frame that
+//                                           sent, if not the main frame)
 //   {"type":"ipc_invoke","window":1,"invoke":3,"channel":"c","args":[...]}
 //                                          (ipcRenderer.invoke; answer
 //                                           with ipc_reply)
@@ -270,6 +295,9 @@ namespace domicile {
 //                                           waits until then)
 //   {"type":"ipc_post","window":1,"channel":"c","message":...,
 //    "ports":["r1"]}                       (ipcRenderer.postMessage)
+//     Each of the four has "leaving":{"frame":{"process":4,"routing":1},
+//     "origin":"https://a.test","url":"https://a.test/"} when the document
+//     that sent it was replaced: its unload still sends.
 //   {"type":"port_message","window":1,"port":"m1","data":...}
 //   {"type":"port_closed","window":1,"port":"m1"}
 //   {"type":"page_gone","window":1}        (a new document replaced the
@@ -453,9 +481,40 @@ struct ElectronHistory {
                          const ElectronHistory&) = default;
 };
 
+// Headers as [name, value] pairs, in order.
+using ElectronHeaders = std::vector<std::pair<std::string, std::string>>;
+
+// loadURL's options: what a load carries besides its address.
+struct ElectronLoadOptions {
+  // Empty for none.
+  GURL referrer;
+  electron_wire::ReferrerPolicy referrer_policy =
+      electron_wire::ReferrerPolicy::kDefault;
+  // Each a header's name and a value it can carry.
+  ElectronHeaders headers;
+  // The body of a POST; none for a GET.
+  std::optional<std::string> post_data;
+  // What a data: page's relative addresses are resolved against, and whose
+  // origin it has. Empty for none, and for any other page.
+  GURL base_url_for_data_url;
+};
+
+// The Blink features an app turns on and off in a page, by name, as
+// webPreferences.enableBlinkFeatures and disableBlinkFeatures. None turned on
+// is the engine's own or gives a page Mojo.
+struct ElectronBlinkFeatures {
+  std::vector<std::string> on;
+  std::vector<std::string> off;
+
+  friend bool operator==(const ElectronBlinkFeatures&,
+                         const ElectronBlinkFeatures&) = default;
+};
+
 struct ElectronOpenWindow {
   ElectronWindow window;
   GURL url;
+  // What the load of `url` carries. Nothing with a `history`.
+  ElectronLoadOptions load;
   // The history the page opens with instead of loading `url`, which is the
   // entry it shows; none for a page that loads `url`.
   std::optional<ElectronHistory> history;
@@ -484,6 +543,16 @@ struct ElectronOpenWindow {
   // webPreferences.webSecurity: whether the page is held to the same-origin
   // policy. Without it, it reads other origins' answers and frames.
   bool web_security = true;
+  // A <webview>'s page: the window whose page has the element, which alone may
+  // show it. None for any other page.
+  std::optional<ElectronWindow> embedder;
+  // webPreferences.javascript: whether the page's own scripts run.
+  bool javascript = true;
+  // webPreferences.enableBlinkFeatures and disableBlinkFeatures.
+  ElectronBlinkFeatures blink_features;
+  // webPreferences.nodeIntegrationInSubFrames: whether the preload runs in the
+  // page's frames too. Never a page's with Node.js.
+  bool preload_in_frames = false;
 };
 
 // Where a window holds one of its views, in CSS pixels from the top left of
@@ -554,9 +623,17 @@ struct ElectronShowMessageBox {
   int cancel_id = 0;
 };
 
+// A message box's `signal` aborted: takes box `box` off `window`, answering it
+// with its cancel button, if it still waits.
+struct ElectronCloseMessageBox {
+  ElectronWindow window;
+  int box = 0;
+};
+
 struct ElectronLoadUrl {
   ElectronWindow window;
   GURL url;
+  ElectronLoadOptions load;
 };
 
 struct ElectronFocusWindow {
@@ -822,11 +899,34 @@ struct ElectronDestroyWindow {
   ElectronWindow window;
 };
 
+// A frame of a window's page, by Chromium's ids, as Electron's events name
+// one: its renderer's process id and its routing id.
+struct ElectronFrame {
+  int process = 0;
+  int routing = 0;
+
+  friend auto operator<=>(const ElectronFrame&, const ElectronFrame&) = default;
+};
+
+// A page's document another has replaced, which its unload still sends from.
+struct ElectronLeavingPage {
+  // The frame that held it.
+  ElectronFrame frame;
+  std::string url;
+  // As Chromium serializes it.
+  std::string origin;
+
+  friend bool operator==(const ElectronLeavingPage&,
+                         const ElectronLeavingPage&) = default;
+};
+
 // webContents.send: `args` on `channel` to window `window`'s page.
 struct ElectronSendToPage {
   ElectronWindow window;
   std::string channel;
   base::ListValue args;
+  // webFrameMain.send: the frame that hears it. None for the main frame.
+  std::optional<ElectronFrame> frame;
 };
 
 // webContents.executeJavaScript: runs `code` in the main world of window
@@ -864,8 +964,18 @@ struct ElectronPortClose {
   std::string port;
 };
 
-// Headers as [name, value] pairs, in order.
-using ElectronHeaders = std::vector<std::pair<std::string, std::string>>;
+// webContents.downloadURL: the page's download of `url`, sent with `headers`.
+struct ElectronDownloadUrl {
+  ElectronWindow window;
+  GURL url;
+  ElectronHeaders headers;
+};
+
+// protocol.registerSchemesAsPrivileged: the app's own schemes, which every
+// process registers before the app's next line is read.
+struct ElectronRegisterSchemes {
+  std::vector<ElectronScheme> schemes;
+};
 
 // protocol.handle, or unhandle when `handle` is false: session `session`'s
 // pages' requests for `scheme` go to the app.
@@ -959,15 +1069,6 @@ struct ElectronWebRequestAnswer {
 
   friend bool operator==(const ElectronWebRequestAnswer&,
                          const ElectronWebRequestAnswer&) = default;
-};
-
-// A frame of a window's page, by Chromium's ids, as Electron's events name
-// one: its renderer's process id and its routing id.
-struct ElectronFrame {
-  int process = 0;
-  int routing = 0;
-
-  friend bool operator==(const ElectronFrame&, const ElectronFrame&) = default;
 };
 
 // A request as session.webRequest's listeners see it. What an event does not
@@ -1204,10 +1305,15 @@ struct ElectronUnloadAnswer {
 struct ElectronPermissionDetails {
   // Electron's name for it: "media", "geolocation", "notifications"...
   std::string permission;
-  // The origin that asked.
+  // The address of the frame that asked, and whether it is the main one.
   GURL requesting_url;
-  // "media"'s kinds: "video", "audio".
+  bool main_frame = false;
+  // "media"'s kinds: "video", "audio". None for a screen or window capture.
   std::vector<std::string> media_types;
+  // For "media", the origin that asked.
+  std::optional<GURL> security_origin;
+  // For "openExternal", what to open.
+  std::optional<GURL> external_url;
 
   friend bool operator==(const ElectronPermissionDetails&,
                          const ElectronPermissionDetails&) = default;
@@ -1316,6 +1422,17 @@ struct ElectronSetUserAgent {
                          const ElectronSetUserAgent&) = default;
 };
 
+// session.setProxy, for the session's requests from now on. `pac_script` with
+// "pac_script", the rules with "fixed_servers".
+struct ElectronSetProxy {
+  electron_wire::ProxyMode mode = electron_wire::ProxyMode::kDirect;
+  std::string pac_script;
+  std::string proxy_rules;
+  std::string bypass_rules;
+  friend bool operator==(const ElectronSetProxy&,
+                         const ElectronSetProxy&) = default;
+};
+
 using ElectronSessionMethod = std::variant<ElectronGetCookies,
                                            ElectronSetCookie,
                                            ElectronRemoveCookie,
@@ -1324,6 +1441,7 @@ using ElectronSessionMethod = std::variant<ElectronGetCookies,
                                            ElectronClearStorage,
                                            ElectronClearCache,
                                            ElectronSetUserAgent,
+                                           ElectronSetProxy,
                                            ElectronNetworkCall,
                                            ElectronWatchServiceWorkers>;
 
@@ -1341,57 +1459,70 @@ struct ElectronSessionCall {
 // The storages session.clearStorageData knows, by Electron's names.
 bool IsElectronStorage(std::string_view storage);
 
-using ElectronRequest = std::variant<ElectronHello,
-                                     ElectronOpenWindow,
-                                     ElectronLoadUrl,
-                                     ElectronFocusWindow,
-                                     ElectronGoToIndex,
-                                     ElectronClearHistory,
-                                     ElectronRemoveHistoryEntry,
-                                     ElectronNavigationListen,
-                                     ElectronEdit,
-                                     ElectronReplace,
-                                     ElectronFindInPage,
-                                     ElectronStopFindInPage,
-                                     ElectronCloseWindow,
-                                     ElectronDestroyWindow,
-                                     ElectronSendToPage,
-                                     ElectronPostToPage,
-                                     ElectronPortPost,
-                                     ElectronPortClose,
-                                     ElectronReply,
-                                     ElectronHandleProtocol,
-                                     ElectronProtocolResponse,
-                                     ElectronProtocolData,
-                                     ElectronProtocolEnd,
-                                     ElectronWebRequestListen,
-                                     ElectronWebRequestAnswer,
-                                     ElectronSessionCall,
-                                     ElectronPermissionHandler,
-                                     ElectronPermissionAnswer,
-                                     ElectronPermissionCheckHandler,
-                                     ElectronPermissionCheckAnswers,
-                                     ElectronDownloadAnswer,
-                                     ElectronDownloadControlCall,
-                                     ElectronWindowOpenAnswer,
-                                     ElectronNavigationAnswer,
-                                     ElectronUnloadAnswer,
-                                     ElectronSetViews,
-                                     ElectronSetMenuBar,
-                                     ElectronShowMessageBox,
-                                     ElectronPopupMenu,
-                                     ElectronClosePopupMenu,
-                                     ElectronExecuteJavaScript,
-                                     ElectronSetTitle,
-                                     ElectronSetHidden,
-                                     ElectronSetWindowState,
-                                     ElectronFlashFrame,
-                                     ElectronSetIgnoreMouseEvents,
-                                     ElectronSetShape,
-                                     ElectronSetUserAgentFallback,
-                                     ElectronPageCall,
-                                     ElectronPageRequest,
-                                     ElectronSignInReply>;
+using ElectronRequest =
+    std::variant<ElectronHello,
+                 ElectronOpenWindow,
+                 ElectronLoadUrl,
+                 ElectronFocusWindow,
+                 ElectronGoToIndex,
+                 ElectronClearHistory,
+                 ElectronRemoveHistoryEntry,
+                 ElectronNavigationListen,
+                 ElectronEdit,
+                 ElectronReplace,
+                 ElectronFindInPage,
+                 ElectronStopFindInPage,
+                 ElectronDownloadUrl,
+                 ElectronCloseWindow,
+                 ElectronDestroyWindow,
+                 ElectronSendToPage,
+                 ElectronPostToPage,
+                 ElectronPortPost,
+                 ElectronPortClose,
+                 ElectronReply,
+                 ElectronRegisterSchemes,
+                 ElectronHandleProtocol,
+                 ElectronProtocolResponse,
+                 ElectronProtocolData,
+                 ElectronProtocolEnd,
+                 ElectronWebRequestListen,
+                 ElectronWebRequestAnswer,
+                 ElectronSessionCall,
+                 ElectronPermissionHandler,
+                 ElectronPermissionAnswer,
+                 ElectronPermissionCheckHandler,
+                 ElectronPermissionCheckAnswers,
+                 ElectronDownloadAnswer,
+                 ElectronDownloadControlCall,
+                 ElectronWindowOpenAnswer,
+                 ElectronNavigationAnswer,
+                 ElectronUnloadAnswer,
+                 ElectronSetViews,
+                 ElectronSetMenuBar,
+                 ElectronShowMessageBox,
+                 ElectronCloseMessageBox,
+                 ElectronPopupMenu,
+                 ElectronClosePopupMenu,
+                 ElectronExecuteJavaScript,
+                 ElectronSetTitle,
+                 ElectronSetHidden,
+                 ElectronSetWindowState,
+                 ElectronFlashFrame,
+                 ElectronSetIgnoreMouseEvents,
+                 ElectronSetShape,
+                 ElectronSetUserAgentFallback,
+                 ElectronPageCall,
+                 ElectronPageRequest,
+                 ElectronSignInReply,
+                 electron_wire::RequestCertificateCheckHandler,
+                 electron_wire::RequestCertificateCheckAnswer,
+                 electron_wire::RequestSetSslConfig,
+                 electron_wire::RequestDisplayMediaHandler,
+                 electron_wire::RequestDisplayMediaAnswer,
+                 electron_wire::RequestDeviceAnswer,
+                 electron_wire::RequestDevicePermissionHandler,
+                 electron_wire::RequestDevicePermissionAnswer,
+                 electron_wire::RequestUsbProtectedClasses>;
 
 // Why a line is not a request, and which window or protocol request it was
 // for when it names one, so the app hears of it as that window's and the
@@ -1408,6 +1539,10 @@ struct ElectronRefusal {
   friend bool operator==(const ElectronRefusal&,
                          const ElectronRefusal&) = default;
 };
+
+// Whether `partition` is an Electron app's: its own, which a hello has to name
+// "electron-" and the app, or one of its sessions'.
+bool IsElectronPartition(const WebViewPartition& partition);
 
 // The partition of session `session` of an app whose own is `app`: the app's
 // for "", otherwise one inside it, kept on disk for "persist:" as Electron
@@ -1430,15 +1565,13 @@ base::expected<ElectronRequest, ElectronRefusal> ParseElectronRequest(
     std::string_view line);
 
 // The lines the engine sends, each ending in a newline.
-// `schemes` are the apps' own schemes the engine registered as it started.
-std::string ElectronReady(const std::vector<ElectronScheme>& schemes,
-                          const ElectronEngineInfo& engine);
+std::string ElectronReady(const ElectronEngineInfo& engine);
 // The answer to window `window`'s executeJavaScript `call`: what the code
-// gave, or why it gave nothing.
+// gave, undefined as none, or why it gave nothing.
 std::string ElectronJavaScriptResult(
     ElectronWindow window,
     int call,
-    const base::expected<base::Value, std::string>& result);
+    const base::expected<std::optional<base::Value>, std::string>& result);
 // The answer to session call `call`: its result (null when it has none), or
 // why it failed.
 std::string ElectronSessionResult(
@@ -1500,21 +1633,34 @@ std::string ElectronMessageBoxAnswered(ElectronWindow window,
                                        int response,
                                        bool checkbox_checked);
 
-std::string ElectronIpcMessage(ElectronWindow window,
-                               std::string_view channel,
-                               const base::ListValue& args);
-std::string ElectronIpcInvoke(ElectronWindow window,
-                              int invoke,
-                              std::string_view channel,
-                              const base::ListValue& args);
-std::string ElectronIpcSendSync(ElectronWindow window,
-                                int invoke,
-                                std::string_view channel,
-                                const base::ListValue& args);
+// Each names the frame that sent it, or none for the main frame, and the
+// document that did when another has replaced it.
+std::string ElectronIpcMessage(
+    ElectronWindow window,
+    std::string_view channel,
+    const base::ListValue& args,
+    const std::optional<ElectronFrame>& frame,
+    const std::optional<ElectronLeavingPage>& leaving);
+std::string ElectronIpcInvoke(
+    ElectronWindow window,
+    int invoke,
+    std::string_view channel,
+    const base::ListValue& args,
+    const std::optional<ElectronFrame>& frame,
+    const std::optional<ElectronLeavingPage>& leaving);
+std::string ElectronIpcSendSync(
+    ElectronWindow window,
+    int invoke,
+    std::string_view channel,
+    const base::ListValue& args,
+    const std::optional<ElectronFrame>& frame,
+    const std::optional<ElectronLeavingPage>& leaving);
 std::string ElectronIpcPost(ElectronWindow window,
                             std::string_view channel,
                             const base::Value& message,
-                            const std::vector<std::string>& ports);
+                            const std::vector<std::string>& ports,
+                            const std::optional<ElectronFrame>& frame,
+                            const std::optional<ElectronLeavingPage>& leaving);
 std::string ElectronPortMessage(ElectronWindow window,
                                 std::string_view port,
                                 const base::Value& data);
@@ -1565,6 +1711,21 @@ std::string ElectronWillNavigate(int ask,
 // `window`'s page's `beforeunload` asked to stay: ask `ask` waits for
 // unload_answer.
 std::string ElectronWillPreventUnload(int ask, ElectronWindow window);
+// A page's getDisplayMedia(), which waits for display_media_answer.
+std::string ElectronDisplayMediaAsked(
+    const electron_wire::EventDisplayMediaRequest& request);
+// A page's request for a device, which waits for device_answer, and a device
+// that came or went meanwhile.
+std::string ElectronDeviceAsked(
+    const electron_wire::EventDeviceRequest& request);
+std::string ElectronDeviceChanged(
+    const electron_wire::EventDeviceChanged& change);
+// Whether a page may use a device, which waits for device_permission_answer,
+// and a device a page gave up.
+std::string ElectronDevicePermissionChecked(
+    const electron_wire::EventDevicePermissionCheck& check);
+std::string ElectronDeviceRevoked(
+    const electron_wire::EventDeviceRevoked& revoked);
 // Permission request `ask` in session `session`, made by window `window`'s
 // page when it was one; it waits for permission_answer.
 std::string ElectronPermissionRequest(int ask,

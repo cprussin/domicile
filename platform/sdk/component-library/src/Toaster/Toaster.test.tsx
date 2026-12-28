@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, mock } from "bun:test";
 import { loadEmittedStylesheet } from "@domicile-desktop/test-support/emitted-stylesheet";
 import {
   act,
@@ -8,6 +8,7 @@ import {
   waitFor,
   waitForElementToBeRemoved,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import { springTransition } from "../__test__/spring-transition";
 import { createToastManager, TextToaster, Toaster } from "./Toaster";
@@ -333,6 +334,22 @@ describe(TextToaster, () => {
     expect(
       await screen.findByRole("dialog", { name: "New message" }),
     ).toHaveAccessibleDescription("Ada: lunch?");
+  });
+
+  it("draws a toast's action as a button", async () => {
+    const manager = textToaster();
+    const undone = mock(() => undefined);
+    act(() => {
+      manager.add({
+        data: { action: { label: "Undo", onClick: undone } },
+        title: "Moved to the trash",
+      });
+    });
+
+    await userEvent
+      .setup()
+      .click(await screen.findByRole("button", { name: "Undo" }));
+    expect(undone).toHaveBeenCalledTimes(1);
   });
 
   it("draws only the title of a toast without a description", async () => {

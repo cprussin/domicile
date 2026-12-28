@@ -37,7 +37,9 @@ domicile open --electron claude-desktop.desktop [-- <its Exec>]
   through symlinks and through the paths each wrapper names until one is a
   directory holding `app.asar` or `app/`, or a program beside a `resources/`
   that does; else until one is an app's own directory, or its `main`, as a
-  generic Electron is given. Packages wrap Electron in scripts (`makeWrapper`
+  generic Electron is given; else until one is a script no `package.json`
+  names, which goes by Electron's own name and version, as Antares does from
+  nixpkgs. Packages wrap Electron in scripts (`makeWrapper`
   on NixOS,
   shell scripts in `/usr/bin`), so the `Exec` rarely names it. On NixOS the
   wrapper is often compiled (`makeBinaryWrapper`, which wrapGAppsHook3 and
@@ -52,9 +54,13 @@ domicile open --electron claude-desktop.desktop [-- <its Exec>]
   launcher, as VS Code's `sh` one is, and the app gets what it was given. A compiled wrapper is followed by running its `makeCWrapper`
   command as bash, which sets what the wrapper sets, adds its flags and
   execs the same way. The app gets that
-  environment (`LD_PRELOAD`, `PATH`) and those arguments, less the app's own
-  path a generic Electron is given, as its `process.argv`
+  environment (`LD_PRELOAD`, `PATH`) and those arguments as its `process.argv`
   ([`electron_wrapper.rs`](../../platform/core/launch/src/electron_wrapper.rs)).
+  An app nixpkgs runs as `electron <folder>` gets what Electron says there:
+  `app.isPackaged` is false, `process.defaultApp` is true and `process.argv`
+  has the folder. T3 Code finds its server by it. With
+  `ELECTRON_FORCE_IS_PACKAGED` set, as Signal's wrapper does, the app is
+  packaged and its arguments have no folder.
   A command that is neither a bash script nor a compiled wrapper, or that never reaches the app's program
   within 10 seconds, gives its arguments alone, and the latter is logged.
   Whatever following the wrappers started is killed after, found by the
@@ -112,7 +118,9 @@ own type stripping runs the host's sources as they are.
   start deletes the mirrors no app has started from in 30 days, unless a host
   that still runs marks one in use (`<key>.host-<pid>`). An install with no
   archive runs where it is, with no mirror.
-- Runs `package.json`'s `main` from the mirror.
+- Runs `package.json`'s `main` from the mirror. An argument that names the
+  install's `app.asar` names the mirror's, which is a directory to Node's `fs`
+  as an archive is to Electron's.
 - Node's module hooks (`registerHooks`, in
   [`host-hand-offs.ts`](../../platform/app-runtimes/electron/src/host-hand-offs.ts))
   answer `require` and `import` of `electron` with the stand-in, which
@@ -168,9 +176,17 @@ own type stripping runs the host's sources as they are.
     (reflect-metadata).
   - `RegExp` and `Date` are their values' `constructor`, and `Object` has no
     symbol of SES's.
+  - The app can add members to `Promise.prototype`, `Error.prototype` and
+    `Array.isArray` (Logseq, Delta Chat, `is`), and write `Date.now` back to
+    itself (bcryptjs). The built-ins stay frozen, and only the app's own code
+    can add ([how](RUNTIME-SANDBOX.md#what-an-app-adds-to-built-ins)).
+  - `Object.getOwnPropertyDescriptor` tells the app a method lockdown made an
+    accessor is still a value, for one it copies (mimic-fn, in
+    electron-store).
 
-  An app that changes another built-in fails to open (Beekeeper Studio,
-  Standard Notes, Logseq, Delta Chat).
+  An app that replaces a built-in's member, or adds to another built-in,
+  fails to open. To allow another, add it in
+  `platform/core/sandbox/src/additions.ts`.
 - **Quirks table:** per-app overrides inside the package, keyed by the
   app's `package.json` name
   ([`quirks.ts`](../../platform/app-runtimes/electron/src/quirks.ts)). Today it names
@@ -262,6 +278,13 @@ names it to apps in `DOMICILE_ELECTRON_SOCK`.
     app's. A picture past the engine's 2 MB URL limit throws.
 - **`loadURL`, `loadFile`, title, show, focus and close** map to existing
   window requests.
+  - **`loadURL`'s options** go with the load as `load` on `load_url` and
+    `open_window` (`src/electron/load-options.ts`). The host reads the files
+    `postData` names and sends their bytes, so an app sends no file its own
+    process can't read. The engine refuses a `baseURLForDataURL` its pages
+    may not open, as a `data:` page gets that address's origin.
+    What a load can't carry, such as a referrer that is no address, is left
+    out as in Electron, and the app's log says so.
   - **Focus:** `focus_window` says whether the app last heard one of its
     pages had the keyboard. The engine refuses it if so and none has it now:
     the app asked before it heard the user moved on, as Claude Desktop does
@@ -334,8 +357,9 @@ names it to apps in `DOMICILE_ELECTRON_SOCK`.
     ([`navigation.ts`](../../platform/app-runtimes/electron/src/electron/navigation.ts)).
     A main-frame `did-fail-load` rejects the `loadURL` under way with
     Electron's error. `mainFrame` takes the engine's ids; another frame is a
-    `SubFrame` that names itself and its address and throws on scripts and
-    IPC, as the engine runs those only in the main frame.
+    `SubFrame` that names itself and its address and throws on scripts, as the
+    engine runs those only in the main frame. It sends IPC where the preload
+    runs in frames (below).
   - **Will navigate:** a navigation the page starts itself, and each server
     redirect, waits for the app (`AppNavigationThrottle`, `will_navigate`,
     answered by `navigation_answer`). The host emits `will-redirect`, or
@@ -406,7 +430,8 @@ names it to apps in `DOMICILE_ELECTRON_SOCK`.
   changes; before the shell gives one, it is the size the app asked for.
 - **`loadFile`** loads from the mirror, so the engine reads plain files.
 - **Storage:** each app gets its own partition, named by its `package.json`
-  name. Apps share no cookies with each other or with the browser.
+  name, or for an app that is one script, by the program that starts it
+  (`script_app` in `electron_app.rs`). Apps share no cookies with each other or with the browser.
 - **New windows:** a page's `window.open`, `target="_blank"` link or
   middle click asks the app's `setWindowOpenHandler` before any window opens
   (`window_open`, answered by `window_open_answer`). Slack and Claude
@@ -428,7 +453,8 @@ names it to apps in `DOMICILE_ELECTRON_SOCK`.
     held while the app decides: destroyed if denied, adopted as the app's
     window if allowed (`ElectronDesk::Adopt`), in the opener's session.
     Content has started its first navigation by then, so its preload and
-    its session's user agent apply from its next document.
+    its session's user agent apply from its next document. The app's scripts
+    and CSS reach the one already up (`ElectronPage::Adopted`).
 - **What a page reports** reaches its `webContents`
   ([`electron_page_reports.h`](../../platform/core/engine/src/components/domicile/browser/electron_page_reports.h),
   `ElectronPageEvents` in
@@ -524,14 +550,16 @@ The host carries out the webContents members that act on the page with
 
 ### Preload and IPC
 
+- **Zoom:** as in Electron, `webFrame.setZoomLevel` zooms its own page until
+  another replaces it, and `webContents.setZoomLevel` the site. VS Code zooms
+  with the first, before its page draws. `webContents.getZoomLevel` answers
+  only what the app set with `webContents`.
 - **Preload:** the engine runs the window's preload in an isolated world
   before the page's own scripts, with a sandboxed Electron page's `electron`
   module bound in: `contextBridge`, `ipcRenderer`, `webFrame` (the main
   frame, its own `top`, with `frameToken`, `insertCSS`, `insertText`,
   `executeJavaScript` and `executeJavaScriptInIsolatedWorld`, the
-  zoom and pinch zoom's limits; a zoom the app sets is kept, not applied,
-  as the shell zooms pages, which VS Code's preload does before anything
-  else), `crashReporter`, `webUtils.getPathForFile` (patch 0398), and
+  zoom and pinch zoom's limits), `crashReporter`, `webUtils.getPathForFile` (patch 0398), and
   `nativeImage`, whose calls say they don't work yet. Its `process` has
   `isMainFrame`, `contextId`, `getCPUUsage`, `getHeapStatistics`, and
   `versions.electron` and `resourcesPath` from the app's `hello`; the rest of
@@ -550,6 +578,17 @@ The host carries out the webContents members that act on the page with
   it to the window's main frame before each navigation commits, and the
   renderer runs it at document start, ahead of the page's own scripts
   ([`electron_preload.h`](../../platform/core/engine/src/components/domicile/renderer/electron_preload.h)).
+- **`nodeIntegrationInSubFrames`** (`open_window`'s `preload_in_frames`) runs a
+  sandboxed page's preload in each of its frames too, of any origin, but not in
+  the browser's own or an extension's, such as the PDF viewer. What a frame
+  sends names it as `frame`, which the host gives as `senderFrame`; an
+  `ipc_send` with `frame` goes to that frame. A frame's preload passes no
+  `MessagePort`s and has no `<webview>`s, and a frame that starts at
+  `about:blank` runs none, as no navigation of the browser's commits it. A
+  `<webview>`'s `ipc-message` has the sender's `frameId`, which its
+  `sendToFrame` takes. A page with Node.js runs its preload
+  in the main frame alone, and the host warns once
+  (`guard-electron-preload.sh`).
 - **Node in the page:** a window that isn't sandboxed (`sandbox: false`, or
   `nodeIntegration` without `sandbox: true`, as Electron decides) has Node.js
   in its page instead. The host sends `node` with `open_window` in place of
@@ -584,7 +623,9 @@ The host carries out the webContents members that act on the page with
 - **IPC** runs page ─▶ engine ─▶ Electron socket ─▶ host and back: `send`,
   `invoke`/`handle`, `postMessage` with ports, and `sendSync`. `sendSync`
   blocks only the calling page, on a sync Mojo call that the browser process
-  answers when the host replies. Arguments travel as JSON. What a structured
+  answers when the host replies. A page's `pagehide` still sends once another
+  page has replaced it: such a message carries that page's own frame, URL and
+  origin (`leaving`), which its `senderFrame` has. Arguments travel as JSON. What a structured
   clone carries and JSON doesn't goes as an object of one key. Bytes (an
   `ArrayBuffer`, a typed array or a `Buffer`) are `$domicileBytes`, in
   base64, and arrive as a `Buffer` in the app and a `Uint8Array` in the page,
@@ -608,24 +649,40 @@ The host carries out the webContents members that act on the page with
   its window), the host relays between the two. What a port's other end
   sent before it went follows the message that names the port there.
   A port sent through a port, as AFFiNE's window sends its worker one, is
-  relayed the same way: the message carries the names of the ports sent with
-  it, and marks where its data holds them.
+  relayed the same way: every message on a port carries its data and, apart
+  from it, the names of the ports sent with it, and marks where its data holds
+  them.
 
 ### `<webview>`
 
-A window with `webPreferences.webviewTag` has Electron's `<webview>`, built in
-the host with no part of the engine's own.
+A window with `webPreferences.webviewTag` has Electron's `<webview>`. Its page
+shows inside the element, as an `<iframe>`'s would: under what the app draws
+over it, in a shadow root too, and in no other page.
 
 - `src/electron/webview-preload.cjs` runs ahead of the app's preload. It gives
-  the page's `<webview>`s their attributes, methods and events, in the
-  preload's world and the page's own.
-- `src/electron/webviews.ts` opens each one's page as a `WebContentsView` of
-  the window, on `will-attach-webview`'s terms, and moves it with its element.
+  the engine the element's class (`webFrame.defineWebview`), which the engine
+  defines in the page's own world: "webview" has no hyphen, so only the engine
+  may (patch 0462). The element holds an `<iframe>` nothing else loads.
+- `src/electron/webviews.ts` makes each one's page, on `will-attach-webview`'s
+  terms, and opens it with `open_window`'s `embedder`, the window whose page
+  has the element. No window holds it as a view.
+- Once it is open the element asks the engine to show it in its frame
+  (`ElectronFrameHost.ShowWebview`). The engine does so only for the page
+  `embedder` named, and only in a frame that page itself made
+  (`guard-electron-webview.sh`). What the page asks of the desktop, such as a
+  permission or a file, the shell hears from the window
+  (`web_view_in_page.h`). A window's page and its `<webview>`s that ask at once
+  ask in turn (`web_view_turns.h`).
 - A `<webview>`'s page is held to what its window's is: a sandboxed or
-  isolated window's can't leave either, and Node needs the window's too.
-- **Limits:** its page draws over the window's, so it hides while the app shows
-  something over more than a sixth of it, such as a dialog. A smaller cover,
-  such as a toast, stays under it. One in a shadow root doesn't open.
+  isolated window's can't leave either, one without `javascript` has it off,
+  and Node needs the window's too. It has no `<webview>`s of its own.
+- `javascript=no` opens the page with `javascript` off. `enableblinkfeatures`
+  (or Electron's older `blinkfeatures`) and `disableblinkfeatures` go as
+  `blink_features` and `disabled_blink_features`. A window's `webPreferences`
+  go the same way. The engine refuses to turn on one of its own features or
+  Mojo's. As Blink keeps them for a whole process, other pages of the app that
+  share it get them too.
+- **Limits:** `plugins` is always on, as the PDF viewer is.
 
 ### Requests
 
@@ -633,8 +690,8 @@ the host with no part of the engine's own.
   and `webPreferences.partition` name one, `persist:` keeps it on disk as in
   Electron, and none reaches another app's storage or the profile's.
   `open_window` names the window's session.
-  As the app goes, those it used end: one in memory loses all it holds, and
-  one on disk its session cookies.
+  As the app's last process goes, those it used end: one in memory loses all
+  it holds, and one on disk its session cookies.
 - **`webRequest`'s `details.frame`** is the frame that asked, which the engine
   names with each event: the page's main frame, or a stand-in for another,
   so an app can keep what it adds to its own page's requests from an
@@ -653,11 +710,18 @@ the host with no part of the engine's own.
   A page from a file reads the app's other files and any origin's answers,
   and starts workers from them, as Electron lets it. A worker loads what its
   page does: any worker the app's own schemes, and only a `file:` page's
-  worker files (patch 0427). A window with
+  worker files (patch 0427). It asks the run of the app its page belongs to. A
+  window with
   `webSecurity: false` (`open_window`'s `web_security`) does so from any
-  address (patch 0399), and passes Local Network Access.
+  address (patch 0399). One with `javascript: false` (`javascript`) runs none
+  of its page's own scripts.
   A window opens a URL in a scheme its session handles; content keeps other
   schemes out of guests.
+- **Local Network Access** holds no Electron window's page, as in Electron: a
+  public site an app shows reaches this machine and its network. Still
+  refused are a shared or service worker's requests, a WebSocket or frame of a
+  page that isn't secure, and what a frame from another site asks for unless
+  its `allow` lets it.
 - **`loadFile`** is a `file:` URL that the host's own `file:` handler serves,
   from the mirror, as Electron would serve it. The engine's file loader never
   serves an Electron page: what `file:` reads is the app's to decide.
@@ -671,32 +735,25 @@ the host with no part of the engine's own.
 - **`session.fromPath`** is the persistent session named by its path
   (`persist:<path>`); the engine keeps its storage in the app's profile.
 - **An app's own schemes** (`app://`, `cowork-artifact://`) are registered
-  when the engine starts, because Chromium registers schemes only as each
-  process starts. `ready` names the schemes the engine registered and the
-  privileges it granted each. When an app's `registerSchemesAsPrivileged`
-  names one the engine lacks, or a granted privilege it lacks, the host adds
-  it to `$XDG_STATE_HOME/domicile/electron-schemes.json` (each app's package
-  name, then its schemes and privileges) and gives up, so the app doesn't
-  open until the desktop restarts
+  as the app asks: the host sends `registerSchemesAsPrivileged`'s as
+  `register_schemes`
   ([`schemes.ts`](../../platform/app-runtimes/electron/src/electron/schemes.ts)).
-  At each engine start the supervisor passes every kept scheme as
-  `--domicile-electron-schemes=app:standard,secure;…`, with Electron's names
-  for the privileges, two apps' copies of a scheme getting what either asked
-  for ([`electron_schemes.rs`](../../platform/core/launch/src/electron_schemes.rs)).
-  The browser hands the switch to every child process. `standard`,
+  Chromium locks its lists of schemes as each process starts, so patch 0431
+  adds to the locked ones: in the browser and the network and storage
+  services, which run already, and in each later child from
+  `--domicile-electron-schemes=app:standard,secure;…`, which the browser
+  writes ([`electron_app_schemes.h`](../../platform/core/engine/src/components/domicile/browser/electron_app_schemes.h)).
+  The app's next lines wait until both services have them. Two apps'
+  copies of a scheme get what either asked for. `standard`,
   `secure`, `bypassCSP`, `corsEnabled`, `supportFetchAPI` and
   `allowServiceWorkers` are granted; `stream` and `codeCache` are not yet, and
-  don't hold an app back. Nor does `allowServiceWorkers`, which the engine
-  grants from its next start. The browser fetches a service worker's script
-  from the app each time (patch 0428). A scheme the engine keeps for itself is refused without
-  being kept ([`electron_schemes.h`](../../platform/core/engine/src/components/domicile/common/electron_schemes.h)).
+  don't hold an app back. The browser fetches a service worker's script from
+  the app each time (patch 0428). A scheme the engine keeps for itself is refused
+  ([`electron_schemes.h`](../../platform/core/engine/src/components/domicile/common/electron_schemes.h)).
   Local Network Access classes a page in one as loopback, as it does the
   shell: the app is installed on this machine, not a site. Left public, every
   request into the LAN or a VPN (Element's homeserver) asked a permission no
   one answers (patch 0238).
-  Known apps' schemes, as their own runs recorded them, register from the
-  first start (`KNOWN` in `platform/core/launch/src/electron_schemes.rs`), so
-  they open on their first run.
 - **A streamed body** has no back-pressure: what the page has not read waits
   in the browser process, and past 1 GiB the load fails.
 - **Not yet:** a handler's redirect (the load fails loudly), a request body
@@ -711,13 +768,22 @@ the host with no part of the engine's own.
   headers. The request waits for each of those three
   (`web_request_answer`). `onSendHeaders`, `onResponseStarted`,
   `onBeforeRedirect`, `onCompleted` and `onErrorOccurred` only tell the app
-  ([`domicile_electron_web_request.h`](../../platform/core/engine/src/chrome/browser/domicile/domicile_electron_web_request.h)).
+  ([`electron_web_request.h`](../../platform/core/engine/src/components/domicile/browser/electron_web_request.h)).
   An answer that changes what its event cannot, or an app that goes while a
-  request waits, cancels the request. Not yet: the headers the network
-  service adds (cookies among them) are not in `requestHeaders`, a
-  redirect `onHeadersReceived` writes is not followed, a redirect to a
-  scheme the web cannot reach is refused, and WebSockets and workers' requests
-  pass by the listeners.
+  request waits, cancels the request.
+  - As in Electron, the listeners see and change the headers as the network
+    sends and gets them (`ElectronRequestHeaders`, patch 0466): cookies, CORS
+    headers, a redirect's own response and a CORS preflight, which is a request
+    of its own. A download's are only what the page sent and may read.
+  - `onHeadersReceived` may redirect with a status line and a `location`. No
+    redirect may go to a `file:`, `data:`, `blob:` or `about:` URL, as in
+    Electron.
+
+  Workers' requests meet the listeners too, a service worker's own script
+  among them, and so do the WebSockets of pages and dedicated workers, with the
+  headers the network sends and gets
+  ([`electron_web_socket.h`](../../platform/core/engine/src/components/domicile/browser/electron_web_socket.h)).
+  As in Electron, a shared or service worker's WebSockets don't.
 - **Session calls** (`session_call`, answered by `session_result` under
   the same `call`): `cookies.get`, `set`, `remove` and `flushStore`,
   `clearStorageData`, `clearCache` and `setUserAgent`, each on one of the
@@ -735,36 +801,68 @@ the host with no part of the engine's own.
   Electron/<version>` in Chrome's place) and sends it as
   `set_user_agent_fallback`, `app.userAgentFallback`, before the app's
   windows open. A session without its own user agent has it.
-- **Permission handlers** (`permission_handler`): while one of the app's
-  sessions has a `setPermissionRequestHandler`, its pages' permission
-  requests ask the app (`permission_request`, answered by
-  `permission_answer` under the same `ask`) instead of the shell, with
-  Electron's names: `media` (its `mediaTypes`), `geolocation`,
-  `notifications`, `clipboard-read`, `midiSysex`, `window-management`,
-  `idle-detection`, and `unknown` for local fonts. Chrome keeps the answer
-  for the origin as it keeps a user's, so the handler is asked when Chrome
-  would prompt, not on every request as in Electron. A request Electron has
-  no name for (several downloads at once) still asks the shell, as every
-  request does in a session with no handler, where Electron would grant it.
-  Notifications need no request: an Electron page's own origin has them
-  (patch 0400), whatever its request handler says, where Electron asks the
-  handler as each one shows. A service worker's are still refused.
-  An app that goes while a request waits denies it
-  ([`domicile_permissions.h`](../../platform/core/engine/src/chrome/browser/domicile/domicile_permissions.h)).
-- **Permission checks** (`permission_check_handler`): while a session has a
-  `setPermissionCheckHandler`, its pages' checks (`navigator.permissions`,
-  `Notification.permission`, device labels) read the handler's answers
-  instead of Chrome's settings, by (requesting, embedding) origin (patch
-  0416). Electron calls the handler synchronously; the engine can't wait, so
+- **Permission requests** (`permission_handler`): an app's page never asks the
+  shell, nor reads or writes Chrome's settings, which are the user's own browser
+  windows' too (patch 0465). Each request asks its session's
+  `setPermissionRequestHandler` (`permission_request`, answered by
+  `permission_answer` under the same `ask`), and is granted when it has none,
+  as in Electron.
+  - The names and details are Electron's: `media` with its `mediaTypes` and
+    `securityOrigin`, `openExternal` with its `externalURL`, and `unknown` for
+    what Electron has no name for.
+  - Clearing the handler denies what waits, as does the app going.
+  - A link to another program asks as `openExternal`, then opens without a
+    dialog. Chrome still refuses one from a sandboxed frame that may not
+    leave, where Electron asks.
+  - A screen or window capture asks as `media` with no `mediaTypes`: one that
+    names a window of the app's own shows no picker.
+  - Several downloads at once still ask the shell, as Chrome's answer is kept
+    for the whole profile.
+  - Notifications need no request: an Electron page's own origin has them
+    (patch 0400), where Electron asks the handler as each one shows. A service
+    worker's are still refused.
+  - Code: [`domicile_permissions.h`](../../platform/core/engine/src/chrome/browser/domicile/domicile_permissions.h).
+- **Permission checks** (`permission_check_handler`): with no
+  `setPermissionCheckHandler` a page's checks are granted, as in Electron.
+  While a session has one, its pages' checks (`navigator.permissions`,
+  `Notification.permission`, device labels), and its workers', read the
+  handler's answers, by (requesting, embedding) origin (patches 0416 and 0469),
+  and never Chrome's settings. Electron calls the handler synchronously; the engine can't wait, so
   it answers from the last `permission_check_answers {session, origins,
   granted}` and sends `permission_check` to refresh, one at a time per
   origin pair: a changed answer is seen one check late. The host asks the
   handler about every check name at once, and also when a window's page
-  starts loading, so its first checks usually hit. Before any answer, and
-  for an opaque origin, Chrome answers. Camera and microphone status stays
-  Chrome's (getUserMedia reads it before asking the request handler); only
-  device labels ask the check handler. The handler's `requestingUrl` is the
+  starts loading, so its first checks usually hit. Before any answer, and for
+  an opaque origin or a kind the handler isn't asked about, the page reads
+  "prompt". A fenced frame is refused, checks and requests alike. The handler's `requestingUrl` is the
   origin's root, and `isMainFrame` means the two origins match.
+- **Devices**: a page's WebHID, WebUSB or Web Serial request asks the app
+  (`device_request`, answered by `device_answer`), whose
+  `select-hid-device`, `select-usb-device` or `select-serial-port` listener
+  picks. With no listener the page gets none, as in Electron
+  (`src/electron/device-choosers.ts`).
+  - Chrome refuses devices to a guest, as its device permissions are the whole
+    profile's. Patch 0464 lets an app's page ask, and gives it only what its
+    app picked, for that origin in that session, until the app goes: never a
+    device the user gave the same site in a browser window, nor the reverse.
+  - The session's permission check handler can refuse first, as in Electron.
+    Chrome's blocklists still apply.
+  - `device_changed` brings `hid-device-added`, `serial-port-removed` and the
+    rest while a request waits.
+  - As in Electron, a device with a serial number stays picked when it is
+    plugged in again, until the session ends; any other must be picked again.
+    A Bluetooth serial port is known by its path, where Electron takes every
+    one of them for the same.
+  - `setDevicePermissionHandler` (`src/electron/device-permissions.ts`) decides
+    in place of those picks. The engine waits for its answer
+    (`device_permission_check`) before a page lists its devices, opens one or
+    hears that one came (patch 0464). Chrome's blocklists come first.
+  - A page's `forget()` fires the `-revoked` events (`device_revoked`). An
+    open connection outlives it, as in Electron.
+  - `setUSBProtectedClassesHandler` is asked once, as it is set, where Electron
+    asks each time a page uses WebUSB, always about the same classes. The
+    engine is told what it keeps (`usb_protected_classes`, patch 0468).
+  - A Bluetooth device is the user's pick, in the shell's chooser.
 - **Downloads** go where the session's `will-download` says. The engine
   marks each download an app's page starts as the app's, so it reaches the
   app after its page closes (Slack downloads from a hidden window it closes at
@@ -780,15 +878,20 @@ the host with no part of the engine's own.
   folder of its own. An app that goes first cancels the downloads it
   never answered
   ([`electron_downloads.h`](../../platform/core/engine/src/components/domicile/browser/electron_downloads.h),
-  `src/electron/downloads.ts`). Not yet: `session.downloadURL`,
-  `webContents.downloadURL`, `setDownloadPath`, `createInterruptedDownload`.
+  `src/electron/downloads.ts`). `webContents.downloadURL` starts one
+  (`download_url`), and so does `session.downloadURL` while a window of the
+  session is open: without one it throws. Not yet: `setDownloadPath`,
+  `createInterruptedDownload`.
 - **Sign-ins and certificates**: a page's HTTP or proxy sign-in asks its
   app as `login` (answered by `login_answer`: `sign_in` with a user name and
   password, `cancel`, or `default` when no listener took it, and then the
   shell's prompt asks the user, where Electron would cancel). A certificate
   error asks as `certificate_error`, every frame's, with Electron's
   `Certificate` and its issuer's (`certificate_answer`; no listener denies
-  it, as in Electron). A site's request for a client certificate asks as
+  it, as in Electron), at every connection: an answer isn't remembered (patch
+  0434), and the shell can't offer to load the page anyway. A page that
+  `window.open` starts can meet its error before the app is known for it: it
+  is refused without asking. A site's request for a client certificate asks as
   `select_client_certificate`, with the ones the system has
   (`client_certificate_answer` names the one chosen by index; no listener
   takes the first, and none offered goes on with none at once). Each ask is
@@ -796,6 +899,21 @@ the host with no part of the engine's own.
   certificates and chooses no certificate
   ([`electron_sign_ins.h`](../../platform/core/engine/src/components/domicile/browser/electron_sign_ins.h),
   [`domicile_electron_certificates.h`](../../platform/core/engine/src/chrome/browser/domicile/domicile_electron_certificates.h)).
+  While a session has a `setCertificateVerifyProc` (`certificate_check_handler`),
+  every certificate its pages' connections meet, trusted or not, asks it as
+  `certificate_check`, with the engine's own result; `certificate_check_answer`
+  accepts it (0), leaves it to the engine (-3) or fails the connection, with
+  a certificate's net error as itself and any other as `ERR_FAILED`. The
+  engine puts this in front of the verifier of each Electron session's network
+  (patch 0433). With two of an app running, the first one's check is the one
+  asked
+  ([`electron_cert_verifier.h`](../../platform/core/engine/src/components/domicile/browser/electron_cert_verifier.h)).
+  The app's own requests (`net`, `session.fetch`, `WebSocket`) ask it too:
+  they connect by themselves once it is set, and send nothing until it has
+  answered (`through` in `host-hand-offs.ts`). The host keeps each answer for
+  its certificate and host for half an hour, whatever check is set next, as
+  Chromium does (`src/electron/certificates.ts`). One that throws or never
+  answers leaves its connection waiting, as in Electron.
   A `ClientRequest`'s `login` is the host's own: a 401 its listeners answer
   is sent again with Basic credentials.
 - **The session's network and storage** (more session calls):
@@ -836,22 +954,39 @@ the host with no part of the engine's own.
   protocol's answer) reach any address, so they go out with the `fetch` and
   `WebSocket` of the app's realm, which `host-hand-offs.ts` hands the host as
   it starts. The host's own reach only its policy's `fetched` endpoints.
+- **The proxies they go by**: the engine resolves each URL for the session, or
+  for `app` in a utility process, and the host picks from its list and
+  connects itself (`src/electron/proxy-servers.ts`, `through` in `host-hand-offs.ts`):
+  HTTP and HTTPS proxies, SOCKS 4 and 5. As in Electron, plain HTTP is sent to
+  an HTTP proxy whole and the rest through a tunnel, one that can't be reached
+  is left for five minutes for the next, and one that asks who it is asks the
+  `ClientRequest`'s `login`, once for the session. Only Basic sign-ins.
 - **`WebSocket`** (and `net.WebSocket`) is the app's, with Electron's options:
   the handshake's headers and origin and, with `useSessionCookies`, the
   session's cookies (`src/electron/web-socket.ts`). Cookies the handshake's
   answer sets are not kept.
-- **`setProxy`** (a session's and app's) rejects for a config that names a
-  proxy, which the engine doesn't take from an app yet, so an app never shows
-  itself as proxied when it isn't.
-- **`setSSLConfig`** takes what the engine already does, TLS 1.2 and up with
-  its own ciphers, and throws on a narrower choice: the profile's SSL settings
-  reach each partition's network.
+- **`setProxy`** gives the session's pages and workers a proxy, as Electron
+  reads its config (`src/electron/proxy.ts`), and `resolveProxy` asks the
+  engine which one a URL gets. Until then, and after `mode: "system"`, its
+  storage uses the engine's own. Pages that outlive their app a moment keep the
+  app's, and load nothing new, until its next run. A network service that
+  restarts with no app running starts on the engine's own. `ElectronProxy`
+  ([`electron_proxy.h`](../../platform/core/engine/src/components/domicile/browser/electron_proxy.h))
+  stands between the engine's settings and the partition's network, so no other
+  app or browser window sees it. `app.setProxy`, for a utility process's `net`,
+  sets that of a session with no pages, whose name the host makes up as it
+  starts, and `app.resolveProxy` asks it.
+- **`setSSLConfig`** narrows the TLS of the session's connections from then
+  on, for its pages and for what the app sends itself: `ElectronSslConfig`
+  stands between the engine's settings and the partition's network, as
+  `ElectronProxy` does, and keeps the rest of the engine's. The engine has TLS
+  1.2 and 1.3, so a `maxVersion` older than those throws, and TLS 1.3's ciphers
+  can't be turned off, as in Electron.
 - **Not yet:** extensions (they belong to a Chrome profile, and an
   app's sessions are partitions of the shell's, which holds the user's own:
   one an app loaded would reach the user's browsing, and the user's
-  [don't reach an app's windows](EXTENSIONS.md#electron-apps-windows)), the device choosers'
-  `select-hid-device`, `select-serial-port` and `select-usb-device` (the
-  shell's chooser answers), `file-system-access-restricted`, a utility
+  [don't reach an app's windows](EXTENSIONS.md#electron-apps-windows)),
+  `file-system-access-restricted`, a utility
   process's `login`, `setClientCertRequestPasswordHandler`, a service
   worker's `ServiceWorkerMain` and IPC, `registerLocalAIHandler` and
   `sharedTexture`.
@@ -865,13 +1000,13 @@ the host with no part of the engine's own.
 | `Menu`, `MenuItem` | built in the host (`src/electron/menu.ts`): roles get Electron's Linux labels and accelerators, and role menus (`editMenu`, `viewMenu`, …) expand as Electron's do; macOS-only roles are hidden. The tray and the menu bar draw a menu's model and click its entries by number; a click toggles a checkbox or picks a radio first. The Edit and View menus' roles act on the clicked window's page, and About shows a message box. A role Electron doesn't have draws its item and runs its `click`. `before`/`after` place items; group positions keep template order |
 | `Tray` | a StatusNotifierItem on D-Bus, as Electron does on Linux ([SYSTEM-TRAY.md](SYSTEM-TRAY.md)), built in the host (`src/electron/tray.ts`). Each tray has its own bus connection, so `destroy` takes the icon down. The icon goes as `IconPixmap`, the tooltip as `ToolTip`'s title, and the context menu as a `com.canonical.dbusmenu` at `/MenuBar` that the shell draws and clicks; a change anywhere in the menu sends `LayoutUpdated`. `Activate` is `click`, `SecondaryActivate` `middle-click` and `ContextMenu` `right-click`. The click's activation token isn't needed: the engine raises the app's windows itself. Balloons, pressed images, `setTitle` and `getBounds` are other platforms' and do nothing |
 | `Notification` | `org.freedesktop.Notifications`, as Electron does on Linux ([NOTIFICATIONS.md](NOTIFICATIONS.md)): a click is the `default` action, buttons are actions numbered from 0, `hasReply` is `inline-reply`, labeled with `replyPlaceholder` or else "Reply", and `desktop-entry` names the app. An icon is a file path; a `nativeImage` icon throws until the host has `nativeImage`. `sound` is the `sound-file` hint for a path, else `sound-name`; `closeButtonText` is kept, as the desktop's notifications have no close button text. Every one shown closes once one of the app's windows takes the keyboard, as the compositor reads a native app's |
-| `dialog` | file dialogs through the file chooser portal ([PORTALS.md](/docs/PORTALS.md)), built in the host (`src/electron/dialog.ts`): Electron's properties, filters, button label and default path become the portal's options, and its URIs come back as paths. The `Sync` calls block on a child process that asks the portal (`src/choose-file.ts`), as Electron's block the main process. Dialogs aren't tied to the app's window yet: Electron windows are the shell's pages, not toplevels a portal can name. `showMessageBox` sends `show_message_box` over the window the app names, or its most recent open one, leaving out windows the app hid, and resolves with the `message_box_answered` the shell's answer brings (`src/electron/message-boxes.ts`); with none to show it over, it gets a window of its own. As Electron, no buttons is one OK, and the cancel button the app names none for is the first labeled Cancel or No. `showMessageBoxSync` blocks on a child process that asks the engine on a connection of its own (`src/ask-message-box.ts`), in a window of its own, as the app's page waits on the app. `showErrorBox` does too once the app is ready, and always writes to the host's log |
+| `dialog` | file dialogs through the file chooser portal ([PORTALS.md](/docs/PORTALS.md)), built in the host (`src/electron/dialog.ts`): Electron's properties, filters, button label and default path become the portal's options, and its URIs come back as paths. The `Sync` calls block on a child process that asks the portal (`src/choose-file.ts`), as Electron's block the main process. Dialogs aren't tied to the app's window yet: Electron windows are the shell's pages, not toplevels a portal can name. `showMessageBox` sends `show_message_box` over the window the app names, or its most recent open one, leaving out windows the app hid, and resolves with the `message_box_answered` the shell's answer brings (`src/electron/message-boxes.ts`), or as canceled when its `signal` aborts; with none to show it over, it gets a window of its own. As Electron, no buttons is one OK, and the cancel button the app names none for is the first labeled Cancel or No. `showMessageBoxSync` blocks on a child process that asks the engine on a connection of its own (`src/ask-message-box.ts`), in a window of its own, as the app's page waits on the app. `showErrorBox` does too once the app is ready, and always writes to the host's log |
 | `nativeTheme` | the settings portal's `org.freedesktop.appearance` `color-scheme` and `contrast`, read before the app's main runs and followed after; the app's `themeSource` overrides `shouldUseDarkColors` |
-| `shell.openExternal`, `openPath`, `showItemInFolder` | `domicile open` (the item's folder for `showItemInFolder`) |
+| `shell.openExternal`, `openPath`, `showItemInFolder` | `domicile open` (`--in-folder` for `showItemInFolder`) |
 | `shell.trashItem` | the freedesktop.org trash, as file managers keep it (`src/electron/trash.ts`): `$XDG_DATA_HOME/Trash` for an item on its device, else the trash at the top of the item's own device, with each item's `.trashinfo` |
 | `shell.beep` | the compositor's `xdg_system_bell_v1`, rung for no window, as Electron's beep names none; the shell decides how a bell sounds (`src/wayland-bell.ts`) |
 | `safeStorage` | Chromium's OSCrypt for Linux, byte for byte, built in the host (`src/electron/safe-storage.ts`), so what an app encrypted on its own Electron decrypts here and back: AES-128-CBC with the PBKDF2 key of a password the Secret Service keeps as "Chromium Safe Storage" with `application` set to the app's name (`src/secret-service.ts`), prefixed `v11`. The async calls answer the same; `decryptStringAsync`'s `shouldReEncrypt` is true for `v10` text once the keyring has a key. The password is read, or created, when the app first needs it, blocking on a child process (`src/safe-storage-password.ts`) as Electron blocks on libsecret, so a locked keyring asks to be unlocked then, both to read the password and to create it. The backend is chosen as Chromium chooses it, so an app finds its store where its own Electron left it: `--password-store` first (`basic` is `basic_text`; `gnome`, `gnome-keyring` and `gnome-libsecret` are the Secret Service; KWallet gives up on the app), then `XDG_CURRENT_DESKTOP` (GNOME, Cinnamon, Pantheon, XFCE, Unity, Deepin and UKUI use the Secret Service; KDE gives up on the app; any other desktop, Domicile included, is `basic_text`, as on Chromium). On `basic_text` the keyring is never read. With no Secret Service, an unlock refused, or a Secret Service that fails (said on stderr), the backend is `basic_text` too: encryption needs `setUsePlainTextEncryption(true)` and uses the hardcoded `v10` key, as in Electron |
-| `desktopCapturer`, `setDisplayMediaRequestHandler` | the desktop's share picker, as Electron's own under Wayland. `desktopCapturer.getSources` gives one source, "Screen or window" (`screen:0:0`, or `window:0:0` when only windows are asked for), with an empty thumbnail; a page's `getUserMedia()` with it as `chromeMediaSourceId` opens the picker, which says what is captured, sound included when asked. `getDisplayMedia()` opens the same picker, as Electron's `useSystemPicker` does, so a display media handler is kept but not asked (`src/electron/desktop-capturer.ts`) |
+| `desktopCapturer`, `setDisplayMediaRequestHandler` | the desktop's share picker, as Electron's own under Wayland. `desktopCapturer.getSources` gives one source, "Screen or window" (`screen:0:0`, or `window:0:0` when only windows are asked for), with an empty thumbnail; a page's `getUserMedia()` with it as `chromeMediaSourceId` opens the picker, which says what is captured, sound included when asked. The permission request handler is asked first. A page's `getDisplayMedia()` then asks its session's display media handler (`src/electron/display-media.ts`, `display_media_request` and `display_media_answer`): `getSources`' source opens the picker, a window's `getMediaSourceId()` or a `WebFrameMain` shares that page as a tab, and nothing refuses. A `WebFrameMain` as `audio` shares that page's sound with any picture, and stops playing it aloud unless `enableLocalEcho` is set, as in Electron. `"loopback"` shares the sound of what is shared, where Electron shares the whole computer's: the user's pick says what is heard too. `useSystemPicker` changes nothing, as on Electron for Linux. With no handler, `getDisplayMedia()` is refused, as in Electron |
 | `clipboard` | the desktop clipboard through `wl-paste` and `wl-copy`, which the compositor serves with data-control (docs/use/CLIPBOARD.md), built in the host (`src/electron/clipboard.ts`). Each call waits on its command, as Electron's clipboard is synchronous, and a read whose copy's owner doesn't answer within 2 s gives nothing; a `type` of `selection` is the primary selection. Electron 44's API is there too: `read()` with no format gives the clipboard as one `ClipboardItem` whose types are pasted when asked, `write` takes `ClipboardItem`s, and `clipboard.selection` is the primary selection's. `wl-copy` offers one type per copy, so a `write` of several formats throws, naming them, until the host can offer several. Rich copies in pages go through the engine's own clipboard, which has no such limit. Nix puts `wl-clipboard` on the host's `PATH`; distribution packages recommend it |
 | `nativeImage` | the image's PNG or JPEG bytes, in the host. PNGs are read and written without a library (`src/png.ts`) for `resize`, `crop` and bitmaps; a JPEG is kept as it came and can't be decoded, so those throw for one. `addRepresentation` keeps a picture per scale factor, and each call that takes a `scaleFactor` uses the closest |
 | `autoUpdater` | off; the app's package updates it |
@@ -907,7 +1042,8 @@ it over the window's page and answers through
 `answerBrowserWindowMessageBox`, which reaches the app as
 `message_box_answered {window, box, response, checkbox_checked}`. A window
 that closes under its boxes answers each with its `cancel_id`, as the app
-waits on every one. Only a window shows a message box; a view's is refused.
+waits on every one. `close_message_box {window, box}` puts one away the same
+way, listed or still waiting: `showMessageBox`'s `signal`. Only a window shows a message box; a view's is refused.
 A box with no window that shows to go over gets one of its own, titled with
 the app's name, which the host opens and closes and the app never sees.
 
@@ -1047,7 +1183,7 @@ Node as Electron builds it, rather than porting a Node to this V8:
    existing preload surface.
 3. **The main process on that Node.** Done: `electron-host` runs the
    engine as Node (above).
-4. **`<webview>` in Electron pages**, as Zulip uses it. Done, in the host
+4. **`<webview>` in Electron pages**, as Zulip uses it. Done
    ([above](#webview)).
 5. **App by app:** Joplin, Teams for Linux, Zulip and Signal. Done: none is in
    the quirks table.
@@ -1100,7 +1236,7 @@ Inspected 2026-11-13: every `.node` file's imports and every window's
 - [x] engine: `sendSync`, message ports
 - [x] `electron-host`: `sendSync`, `postMessage`, `MessageChannelMain`
 - [x] engine: `protocol.handle`, `loadFile` and sessions
-- [x] engine: an app's own schemes, registered at start
+- [x] engine: an app's own schemes, registered as it asks
 - [x] engine: `webRequest`
 - [x] engine: cookies, storage clearing, `clearCache`, `setUserAgent`
 - [x] engine: permission handlers
@@ -1123,6 +1259,8 @@ Inspected 2026-11-13: every `.node` file's imports and every window's
 - [x] `electron-host`: `clipboard`
 - [ ] `clipboard.write` of several formats at once
 - [x] `desktopCapturer` and `setDisplayMediaRequestHandler`, through the desktop's share picker; engine: a desktop `getUserMedia()` opens it
+- [x] engine and `electron-host`: a page's `getDisplayMedia()` asks its app's display media handler (`guard-electron-permissions.sh`)
+- [x] engine and `electron-host`: a page's HID, USB or serial request asks its app's listener (`guard-electron-permissions.sh`)
 - [x] engine: app menus (`set_menu_bar`), listed with the window, and clicks back to the app (`menu_clicked`)
 - [x] Manganese: app menus as a menu bar under the window's tab; accelerators run their entries; Alt toggles an auto-hidden bar, and Alt with a mnemonic opens a menu
 - [x] `electron-host`: `setApplicationMenu`, `setMenu` and the menu bar's settings reach the engine; clicks come back
@@ -1132,9 +1270,7 @@ Inspected 2026-11-13: every `.node` file's imports and every window's
 - [x] `electron-host`: `dialog.showMessageBox`
 - [x] `domicile open --electron`: the app from its entry or path, and a notification saying why when it can't open
 - [x] `electron.apps`: every start of a listed entry goes through `domicile open --electron`
-- [x] an app's own schemes kept for the next engine start
 - [x] the quirks table: known phase-2 apps are refused before their main runs
-- [x] known apps' schemes (Element, Claude, Slack, ChatGPT, from their own runs) register from the first engine start (`KNOWN` in `platform/core/launch/src/electron_schemes.rs`)
 - [x] VM test with a fixture app, and memory against the same app on its own Electron (`electron-app-on-a-tty` in `platform/app-runtimes/electron/tests/vm/`)
 - [x] every Electron API an app can call: what the host lacks gives up on the app with a reason, never a `TypeError` (`electron-apps-start-on-a-tty` in `platform/app-runtimes/electron/tests/vm/`)
 - [x] engine: a window's own title (`set_title`), hidden windows (`set_hidden`), and the user's close asking the app (`close_asked`); `ipcRenderer` is an EventEmitter (`emit` reaches the preload's own listeners, which Element's preload relies on)

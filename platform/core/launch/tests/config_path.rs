@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use domicile_launch::config_path::{config_file, ConfigFile};
+use domicile_launch::config_path::{config_file, to_read, ConfigFile, ToRead};
 
 /// A fake environment with `XDG_CONFIG_HOME` and `HOME`.
 fn env(xdg: Option<&'static str>, home: Option<&'static str>) -> impl Fn(&str) -> Option<String> {
@@ -214,4 +214,23 @@ fn settings_creates_no_config_beside_one_or_with_nowhere_to_look() {
     for config in [named, found, nowhere] {
         assert_eq!(config.to_create(), None, "{config}");
     }
+}
+
+#[test]
+fn a_running_desktop_reads_the_config_there_now() {
+    let module = PathBuf::from("/home/me/.config/domicile/domicile.tsx");
+    let started = PathBuf::from("/home/me/.config/domicile/domicile.ts");
+    let json = PathBuf::from("/home/me/.config/domicile/domicile.json");
+
+    let found = ConfigFile::Found(module.clone());
+    let read = Some(ToRead::Module(module.clone()));
+    assert_eq!(to_read(None, &found), read);
+    assert_eq!(to_read(Some(&started), &found), read);
+    // Which of two is meant can't be told.
+    let several = ConfigFile::Several(vec![module, json.clone()]);
+    assert_eq!(to_read(None, &several), None);
+    let read = Some(ToRead::Module(started.clone()));
+    assert_eq!(to_read(Some(&started), &several), read);
+    let found = ConfigFile::Found(json.clone());
+    assert_eq!(to_read(Some(&started), &found), Some(ToRead::Json(json)));
 }

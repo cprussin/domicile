@@ -3,7 +3,7 @@
 The engine serves the shell page from a custom scheme, `domicile://`, and the
 page reaches the compositor through the desktop handed to its `Shell`. No TCP
 port is open.
-Patches `0008`, `0009` and `0126`.
+Patches `0008`, `0009`, `0126` and `0405`.
 
 ## Why
 
@@ -23,6 +23,16 @@ and the binding.
 
 ## `domicile://shell/`
 
+- A shell that may do only what it lists is served from
+  `domicile://shell-<id>/` instead, and everything here holds for it too
+  (`IsShellOrigin`). `<id>` is the first 32 hex digits of the SHA-256 of its
+  package's spec (`ShellHostFor`).
+  - Its storage is its own.
+  - Only the shell served now has an address: another shell's would run this
+    one's code with what the other stored.
+  - A swap to another host is a new page in another process, with no crossfade.
+    The launcher always opens `domicile://shell/`, and patch 0459 takes it to
+    the shell's host.
 - A standard scheme that is neither web-safe nor CORS-enabled. It has a real
   origin, and web content cannot navigate to it.
 - Registered through `ContentClient::AddAdditionalSchemes`, and in each
@@ -42,6 +52,10 @@ and the binding.
   (subresources) and `RegisterNonNetworkWorkerMainResourceURLLoaderFactories`
   (a dedicated or shared worker's main script, which the browser fetches).
 - `--domicile-shell-root` and `--domicile-shell-module` say what to serve, and
+  `--domicile-shell-package` the package it is, `--domicile-shell-name` that
+  package's name for itself, `--domicile-shell-bundled` that it came with
+  Domicile, `--domicile-shell-permissions` (comma-separated) what it lists,
+  absent when it has no list, and
   `--domicile-shell-origins` (comma-separated) what else the page may load
   from.
 - Requests must resolve inside the shell root. Directory listings are off.
@@ -61,6 +75,16 @@ and the binding.
   - No Trusted Types: `require-trusted-types-for 'script'` would refuse
     `new Worker(url)` and `innerHTML`, which shells use, and `script-src`
     already stops an injected script.
+- They also carry a `Connection-Allowlist` of the shell's origin, `domicile://home`
+  (for a file in a frame) and the ones it names. It stops what a Content-Security-Policy doesn't see, since a host
+  name alone can carry data out:
+  - Connections ahead of a load: `<link rel=preconnect>`, a link being pressed,
+    and a navigation `ShellNavigationThrottle` then cancels.
+  - WebRTC, which has no address to name.
+  - `redirects=allow` lets a named origin redirect. The Content-Security-Policy
+    checks where to.
+  - Chromium answers a navigation it blocks with an error page, which would
+    replace the desktop. Patch 0519 cancels it.
 
 The fork writes the shell's HTML document
 (`components/domicile/browser/shell_url_loader_factory.cc`). It sets:
@@ -77,6 +101,23 @@ The fork writes the shell's HTML document
 - no frame until `Shell` returns. Blink's `DomicileShell` holds the document's
   rendering until then, so the crossfade is into the shell, not an empty white
   page
+
+## Frames in the shell's page
+
+A frame that would have the shell's origin has an opaque one instead, as from
+`CSP: sandbox`: an empty frame, a `srcdoc`, a `blob:` or a file of the shell's
+own. The page and the frame can't reach into each other, and the frame has none
+of the shell's storage or interfaces (patch 0461).
+
+- The flag is on the document, not the frame, so what the frame shows next
+  doesn't inherit it. Chrome's PDF viewer doesn't run under it. A frame inside
+  such a document does inherit it.
+- `NavigationRequest::ComputePoliciesToCommit` sets it for a navigation.
+  `RenderFrameHostImpl::InitializePolicyContainerHost` and
+  `WebLocalFrameImpl::CreateChildFrame` set it for the empty document a frame
+  starts on, one in each process, and must agree.
+- `domicile://home/` has an origin of its own, so a PDF from there still shows.
+- `DomicileShell` runs no shell in a frame.
 
 ## Dev server
 
@@ -113,6 +154,8 @@ of a file search found). Beyond the shell root's containment it refuses:
 - any path containing a dotfile (the file index uses the same rule)
 - any request that is not from `domicile://shell`, so nothing else can probe
   which files exist. The shell may `fetch()` from home.
+- a shell whose `package.json` doesn't list `files`
+  ([SHELL-PERMISSIONS.md](/docs/SHELL-PERMISSIONS.md)), and every worker
 - every request while the desk is locked
 
 ## `domicile://app-<id>/`

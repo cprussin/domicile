@@ -82,8 +82,8 @@ type Props = {
   onPull: () => void;
   /** Opens a tab past the last one, from the launcher. */
   onNewTab: () => void;
-  /** Runs `domicile <args>` for a tab past the last one. See `TabRail.run`. */
-  onRun: (args: readonly string[]) => void;
+  /** Runs the config's `command` for a tab past the last one. See `TabRail.run`. */
+  onRun: (command: string) => void;
   /** The open window's restack animation, which the strip plays too. */
   restack?: Restack | undefined;
   /** Eases the strip into a new box; see `useSettling`. */

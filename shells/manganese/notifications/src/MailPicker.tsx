@@ -26,8 +26,8 @@ type Props = {
   asker?: string | undefined;
   /** Every address it may write from, in the order listed. */
   senders: readonly Sender[];
-  /** The address picked last time, which starts picked. */
-  lastChoice?: string | undefined;
+  /** The sender picked last time, which starts picked. */
+  lastChoice?: Sender | undefined;
   onChoose: (sender: Sender) => void;
   onCancel: () => void;
   /** Whether it is up. Turned off, it animates out. */
@@ -52,8 +52,11 @@ export const MailPicker = ({
 }: Props) => {
   const [picked, setPicked] = useState<string | undefined>();
   const chosen =
-    senders.find(({ address }) => address === picked) ??
-    senders.find(({ address }) => address === lastChoice) ??
+    senders.find((sender) => keyOf(sender) === picked) ??
+    senders.find(
+      (sender) =>
+        lastChoice !== undefined && keyOf(sender) === keyOf(lastChoice),
+    ) ??
     senders[0];
   const write = () => {
     if (chosen !== undefined) {
@@ -102,15 +105,15 @@ export const MailPicker = ({
             }
           }}
           onValueChange={setPicked}
-          value={chosen?.address}
+          value={chosen === undefined ? undefined : keyOf(chosen)}
         >
-          {senders.map(({ address, icon: SenderIcon, inbox }) => (
+          {senders.map((sender) => (
             <RadioRow
-              detail={address}
-              icon={<SenderIcon weight="duotone" />}
-              key={address}
-              name={inbox}
-              value={address}
+              detail={sender.address}
+              icon={<sender.icon weight="duotone" />}
+              key={keyOf(sender)}
+              name={sender.inbox}
+              value={keyOf(sender)}
             />
           ))}
         </ChoiceList>
@@ -119,6 +122,9 @@ export const MailPicker = ({
     </ModalDialog>
   );
 };
+
+/** One for each sender: two inboxes can send as one address. */
+const keyOf = ({ address, inbox }: Sender): string => `${address} ${inbox}`;
 
 /** The addresses a `mailto:` link writes to, as people read them. */
 const recipientsOf = (link: string): string => {

@@ -88,6 +88,9 @@ class PageElementPicker : public content::WebContentsObserver,
   void Stop();
   void Outline(const std::vector<int32_t>& refs, const std::string& selector);
 
+  // Whether anything is picked or outlined.
+  bool IsFollowing() const;
+
   // content::WebContentsObserver:
   void RenderFrameCreated(content::RenderFrameHost* frame) override;
   void RenderFrameHostChanged(content::RenderFrameHost* old_host,

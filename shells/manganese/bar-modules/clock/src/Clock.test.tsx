@@ -1,6 +1,7 @@
 import { describe, expect, it, jest } from "bun:test";
 import { act, render, screen } from "@testing-library/react";
 
+import { css } from "../styled-system/css";
 import { Clock } from "./Clock";
 import { ClockOptionsContext } from "./clock-options";
 
@@ -8,7 +9,7 @@ describe("Clock", () => {
   it("shows the reading of the time it is handed", () => {
     render(<Clock now={() => new Date(2026, 8, 16, 20, 53, 40)} />);
 
-    expect(screen.getByText("Wednesday 2026-09-16 20:53:40")).toBeVisible();
+    expect(shown()).toBe("Wednesday 2026-09-16 20:53:40");
   });
 
   it("reads its format from ClockOptionsContext", () => {
@@ -37,8 +38,36 @@ describe("Clock", () => {
       jest.advanceTimersByTime(1000);
     });
 
-    expect(screen.getByText("Wednesday 2026-09-16 20:53:41")).toBeVisible();
+    expect(shown()).toBe("Wednesday 2026-09-16 20:53:41");
     jest.useRealTimers();
+  });
+
+  // Laying the page out each second also makes the engine look up again what
+  // is under the pointer, on a desktop nobody is using.
+  it("changes the seconds without changing any text", () => {
+    jest.useFakeTimers();
+    const time = { now: new Date(2026, 8, 16, 20, 53, 40) };
+    const { container } = render(<Clock now={() => time.now} />);
+    const text = container.textContent;
+
+    time.now = new Date(2026, 8, 16, 20, 53, 41);
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
+
+    expect(shown()).toBe("Wednesday 2026-09-16 20:53:41");
+    expect(container.textContent).toBe(text);
+    jest.useRealTimers();
+  });
+
+  it("hides every digit but the seconds' own", () => {
+    render(<Clock now={() => new Date(2026, 8, 16, 20, 53, 40)} />);
+
+    for (const digit of document.querySelectorAll("[data-shown]")) {
+      expect(digit.className).toContain(
+        css({ "&[data-shown=false]": { visibility: "hidden" } }),
+      );
+    }
   });
 
   it("without seconds, changes on the minute and reads the clock seldom", () => {
@@ -89,3 +118,15 @@ describe("Clock", () => {
     jest.useRealTimers();
   });
 });
+
+/** The clock's text without its hidden digits. */
+const shown = (): string => {
+  const clock = document.querySelector("time")?.cloneNode(true);
+  if (!(clock instanceof HTMLElement)) {
+    throw new TypeError("no clock");
+  }
+  for (const hidden of clock.querySelectorAll("[data-shown=false]")) {
+    hidden.remove();
+  }
+  return clock.textContent;
+};

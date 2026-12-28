@@ -6,8 +6,12 @@
 # frames, so the sandbox sees who makes each use. It runs in the shell's
 # project, so bun reads none of its settings: bunfig.toml and tsconfig.json
 # could swap what loads ahead of the sandbox, and .env is Vite's to read.
-here="$(dirname "$(readlink -f "$0")")"
+# Bun reads no settings from the directory this starts in, whose `bunfig.toml`
+# could name code to run.
+# It takes no program from PATH: on NixOS, the assistant's service
+# (`distro/share/domicile-assistant.service`) has only Domicile's there.
+here="${0%/*}"
 BUN_JSC_useTailCalls=0 BUN_OPTIONS="--preload=$here/workspace/platform/core/sandbox/src/loader.ts${BUN_OPTIONS:+ $BUN_OPTIONS}" \
   exec "$here/bun" --config=/dev/null --no-env-file --tsconfig-override=/dev/null \
   "$here/workspace/tools/builder/src/main.ts" \
-  --domicile "$here/workspace" "$@"
+  --domicile "$here/workspace" --confine "$here/../../bin/domicile-confine" "$@"

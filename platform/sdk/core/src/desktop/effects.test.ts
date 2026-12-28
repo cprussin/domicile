@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { Err, None, Some } from "@cprussin/option-result";
 import { FakeDomicileHost } from "../fake-host";
 import { desktop } from "./desktop";
@@ -164,6 +164,21 @@ describe("effects", () => {
       }),
     ).toStrictEqual(Err("image noise: 404 missing.png"));
     expect(fake.calls).toStrictEqual([]);
+  });
+
+  // The sandbox of a shell answers a `fetch` read later for the shell's
+  // packages alone. Its own test loads an image in a page.
+  it("keeps the fetch the page had before the shell ran", async () => {
+    const later = spyOn(globalThis, "fetch");
+    try {
+      await effects(new FakeDomicileHost().host).register("dissolve", {
+        images: { noise: "data:image/png,noise" },
+        sksl: SKSL,
+      });
+      expect(later).not.toHaveBeenCalled();
+    } finally {
+      later.mockRestore();
+    }
   });
 
   it("resolves how many numbers the effect takes", async () => {

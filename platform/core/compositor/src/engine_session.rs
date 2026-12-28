@@ -111,6 +111,16 @@ pub enum Remapped {
     Unchanged,
 }
 
+/// A frame [`EngineSession::show_what_was_waiting`] could not put up, handed
+/// back with how it was to be shown.
+#[derive(Debug)]
+pub struct Refused {
+    pub buffer: Submitted,
+    pub sampled: Sampled,
+    /// The box it was to be shown at, as [`EngineSession::submit`] takes it.
+    pub at_box: u64,
+}
+
 /// How a frame's buffer is shown: the part sampled and the box it fills.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Mapping {
@@ -293,15 +303,15 @@ impl EngineSession {
     ///   every recorded surface and import is stale and is dropped.
     /// - Every hold is returned, even if the dial fails, since the old engine
     ///   will never release it and the client cannot draw until it is.
-    /// - Each surface's on-screen frame is imported and submitted again.
-    ///   Otherwise an idle client's window stays blank, since nothing else
-    ///   makes it commit.
+    /// - Each surface's newest frame is submitted again: the one waiting to go
+    ///   up, or else the one on screen. Otherwise an idle client's window stays
+    ///   blank, since nothing else makes it commit.
     /// - Frame callbacks waiting on the old engine are the caller's to answer
     ///   (`crate::frame_callbacks`). The new surfaces number their frames
     ///   afresh.
     ///
-    /// No check in this repository covers this. See
-    /// `docs/HARDWARE-CHECKS.md#dead-engine-with-windows-open`.
+    /// `tests/engine_restarts.rs` covers this on a fake engine. For a real one,
+    /// see `docs/HARDWARE-CHECKS.md#dead-engine-with-windows-open`.
     pub fn reconnect(&mut self, describe: &Describe, now: Instant) -> Reconnected {
         // A retired import's buffer is gone, so it cannot go up again. Its
         // window stays blank until the client draws.
@@ -335,52 +345,67 @@ impl EngineSession {
             }
         }
 
-        let mut releases = returned(taken.superseded, Returned::Abandoned);
-        // Waiting frames name old surfaces, so release them. The client draws
-        // again once the new surface is embedded and configured.
-        releases.extend(self.waiting.take_all().into_iter().chain(importing).map(
-            |(surface, frame)| Release {
-                buffer: frame.buffer,
-                surface,
-                why: Returned::Abandoned,
-            },
-        ));
         let mut session = Reconnected {
-            releases,
+            releases: returned(taken.superseded, Returned::Abandoned),
             dialed,
             shown: Vec::new(),
             blank: Vec::new(),
         };
+        let abandoned = |buffer, surface| Release {
+            buffer,
+            surface,
+            why: Returned::Abandoned,
+        };
+        // Taken before any frame below waits on a new surface, which can have
+        // an old one's id.
+        let waited: HashMap<SurfaceId, Frame> = self
+            .waiting
+            .take_all()
+            .into_iter()
+            .chain(importing)
+            .collect();
+        let mut newest = Vec::new();
         for ((surface, _), buffer) in taken.on_screen {
+            match waited.get(&surface) {
+                // The client attached it again and is owed one release.
+                Some(newer) if newer.buffer == buffer => {}
+                Some(_) => session.releases.push(abandoned(buffer, surface)),
+                None => {
+                    let sampled = apps
+                        .get(&surface)
+                        .and_then(|app_id| self.mapped.get(app_id))
+                        .map(|mapped| mapped.sampled)
+                        .unwrap_or_default();
+                    newest.push((surface, buffer, sampled, None));
+                }
+            }
+        }
+        newest.extend(waited.into_iter().map(|(surface, frame)| {
+            let (buffer, mapping, fence) = frame.into_parts();
+            (surface, buffer, mapping.sampled, fence)
+        }));
+        for (surface, buffer, sampled, fence) in newest {
             let Some(app_id) = apps.get(&surface) else {
                 // A closed window's lingering surface, which has no app.
                 // Release the buffer.
-                session.releases.push(Release {
-                    buffer,
-                    surface,
-                    why: Returned::Abandoned,
-                });
+                session.releases.push(abandoned(buffer, surface));
                 continue;
             };
-            match self.show_again(app_id, &buffer, describe, now) {
+            match self.show_again(app_id, &buffer, sampled, fence, describe, now) {
                 // Each replaced nothing, since it is the surface's only frame.
                 Submission::Taken { .. } => session.shown.push(app_id.clone()),
                 // Held until the page embeds the surface again.
                 Submission::Waiting { .. } => session.blank.push(app_id.clone()),
                 Submission::Refused => {
                     session.blank.push(app_id.clone());
-                    session.releases.push(Release {
-                        buffer,
-                        surface,
-                        why: Returned::Abandoned,
-                    });
+                    session.releases.push(abandoned(buffer, surface));
                 }
             }
         }
         session
     }
 
-    /// Resubmits one app's last frame to the new engine and keeps it held.
+    /// Resubmits one app's newest frame to the new engine and keeps it held.
     ///
     /// [`Submission::Refused`] means the window stays blank until its client
     /// draws, and the caller logs it.
@@ -388,17 +413,14 @@ impl EngineSession {
         &mut self,
         app_id: &str,
         buffer: &Submitted,
+        sampled: Sampled,
+        fence: Option<OwnedFd>,
         describe: &Describe,
         now: Instant,
     ) -> Submission {
         let Some(descriptor) = describe(buffer) else {
             return Submission::Refused;
         };
-        let sampled = self
-            .mapped
-            .get(app_id)
-            .map(|mapped| mapped.sampled)
-            .unwrap_or_default();
         // A new engine numbers its boxes afresh.
         self.submit(
             app_id,
@@ -407,7 +429,7 @@ impl EngineSession {
             sampled,
             (0, 0, 0, 0),
             NEWEST_BOX,
-            None,
+            fence,
             now,
         )
     }
@@ -558,23 +580,23 @@ impl EngineSession {
     /// Submits the frame waiting for `surface` after a page embeds it.
     ///
     /// Returns the number the engine reports it by, `Ok(None)` if nothing was
-    /// waiting or the frame now waits for its import, and `Err` with the
-    /// buffer to release if the engine refused it.
+    /// waiting or the frame now waits for its import, and `Err` with the frame,
+    /// the caller's again, if the engine refused it.
     pub fn show_what_was_waiting(
         &mut self,
         surface: SurfaceId,
         now: Instant,
-    ) -> Result<Option<u64>, Release> {
+    ) -> Result<Option<u64>, Refused> {
         let Some(frame) = self.waiting.take(surface) else {
             return Ok(None);
         };
-        let refused = |buffer| Release {
-            buffer,
-            surface,
-            why: Returned::Abandoned,
+        let refused = |frame: Frame| Refused {
+            buffer: frame.buffer,
+            sampled: frame.mapping.sampled,
+            at_box: frame.mapping.at_box,
         };
         let Some(app_id) = self.surfaces.app_for(surface).map(str::to_owned) else {
-            return Err(refused(frame.buffer));
+            return Err(refused(frame));
         };
         // A frame waits for an import only on an embedded surface, and this
         // one was not embedded until now, so none is replaced.
@@ -590,8 +612,19 @@ impl EngineSession {
             | PutUp::Importing { replaced: Some(_) } => {
                 unreachable!("a surface embedded just now had a frame waiting for an import")
             }
-            PutUp::Refused(frame) => Err(refused(frame.buffer)),
+            PutUp::Refused(frame) => Err(refused(frame)),
         }
+    }
+
+    /// Takes back the frame waiting for a page to embed `app_id`'s surface, for
+    /// the caller to release: a newer one is about to be submitted.
+    ///
+    /// [`EngineSession::submit`] replaces it only before the embed, and one
+    /// [`EngineSession::dispatch`] can bring the embed and what lets the newer
+    /// frame go up.
+    pub fn take_what_was_waiting(&mut self, app_id: &str) -> Option<Submitted> {
+        let surface = self.surfaces.get(app_id)?;
+        self.waiting.take(surface).map(|frame| frame.buffer)
     }
 
     /// Submits and holds a frame for an embedded surface, or starts importing
@@ -1220,7 +1253,9 @@ impl EngineSession {
                 modifier = dmabuf.modifier,
                 "the browser refused this window's dmabuf"
             ),
-            FrameDescriptor::Shm(shm) => tracing::error!(
+            // The caller keeps it for when the engine takes it, on the CPU or
+            // as a copy on the GPU.
+            FrameDescriptor::Shm(shm) => tracing::warn!(
                 app_id,
                 fourcc = shm.fourcc,
                 "the browser refused this window in shared memory; it takes one only while it \

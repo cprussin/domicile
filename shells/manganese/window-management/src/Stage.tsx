@@ -165,6 +165,8 @@ type Props = {
    * appearing under a still pointer.
    */
   onHover: (id: string, at: Spot) => void;
+  /** Popup `id`'s page asked to move or resize it. See `BrowserWindow`. */
+  onBoundsRequest: (id: string, by: Rect) => void;
   /**
    * Browser window `id`'s page or an extension asked for it in front. See
    * `BrowserWindow`.
@@ -177,8 +179,8 @@ type Props = {
   onMove: (id: string, x: number, y: number) => void;
   /** The new-tab button past the last tab of the strip holding tab `id`. */
   onNewTab: (id: string) => void;
-  /** A control on the strip holding tab `id` ran `domicile <args>`. */
-  onNewTabRun: (id: string, args: readonly string[]) => void;
+  /** A control on the strip holding tab `id` ran `command`. */
+  onNewTabRun: (id: string, command: string) => void;
   /** Browser window `id`'s page entered or left fullscreen. */
   onPageFullscreen: (id: string, fullscreen: boolean) => void;
   /** Ctrl+Shift+A in a browser window. See `BrowserWindow`. */
@@ -259,6 +261,7 @@ export const Stage = memo(
     modifiers: { meta, shift },
     onBarPress,
     onClose,
+    onBoundsRequest,
     onDescription,
     onDismiss,
     onDrop,
@@ -625,6 +628,7 @@ export const Stage = memo(
                     key={window.id}
                     locked={locked}
                     motion={motion}
+                    onBoundsRequest={onBoundsRequest}
                     onDescription={onDescription}
                     onFocusRequest={onFocusRequest}
                     onHover={onHover}
@@ -1172,6 +1176,7 @@ type WindowContentsProps = {
   hasKeyboard: boolean;
   heldByAnAgent: boolean;
   motion: WindowMotion;
+  onBoundsRequest: (id: string, by: Rect) => void;
   onDescription: (window: string, description: string) => void;
   onFocusRequest: (id: string) => void;
   onHover: (id: string, at: Spot) => void;
@@ -1231,6 +1236,7 @@ const WindowContents = memo(
     heldByAnAgent,
     locked,
     motion,
+    onBoundsRequest,
     onDescription,
     onFocusRequest,
     onHover,
@@ -1272,6 +1278,12 @@ const WindowContents = memo(
     const asked = useCallback(() => {
       onFocusRequest(id);
     }, [id, onFocusRequest]);
+    const boundsAsked = useCallback(
+      (by: Rect) => {
+        onBoundsRequest(id, by);
+      },
+      [id, onBoundsRequest],
+    );
     const pressedWithMeta = useMemo(
       () =>
         onModifierPress === undefined
@@ -1365,6 +1377,7 @@ const WindowContents = memo(
               isPrivate={window.isPrivate}
               locked={locked}
               motion={motion}
+              onBoundsRequest={boundsAsked}
               onDescription={onDescription}
               onFocusRequest={asked}
               onIcon={onIcon}
@@ -1839,7 +1852,7 @@ type GroupStripProps = {
   onHover: (id: string, at: Spot) => void;
   onMove: (id: string, x: number, y: number) => void;
   onNewTab: (id: string) => void;
-  onNewTabRun: (id: string, args: readonly string[]) => void;
+  onNewTabRun: (id: string, command: string) => void;
   onPull: () => void;
   restack: Restack | undefined;
   rewound: number;
@@ -1923,8 +1936,8 @@ const GroupStrip = memo(
       onNewTab(id);
     }, [id, onNewTab]);
     const ran = useCallback(
-      (args: readonly string[]) => {
-        onNewTabRun(id, args);
+      (command: string) => {
+        onNewTabRun(id, command);
       },
       [id, onNewTabRun],
     );

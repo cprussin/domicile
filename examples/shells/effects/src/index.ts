@@ -4,7 +4,7 @@
 //
 // - Meta+1 to Meta+4 turn the cube to a workspace.
 // - Meta+Shift+Q closes the focused window, with the effect the bar picks.
-// - Meta+Return opens kitty; the bar's box runs any command.
+// - Meta+Return opens kitty; the bar's box opens an installed app.
 // - `domicile send-shell` runs the same commands: `workspace 2`,
 //   `close-effect cloth`, `kill`.
 
@@ -249,7 +249,7 @@ const faceOf = (faces: readonly HTMLElement[], index: number): HTMLElement => {
   }
 };
 
-/** The liquid glass bar: the close effect to use, and a box that runs commands. */
+/** The liquid glass bar: the close effect to use, and a box that opens an app. */
 const bar = (domicile: Domicile, choose: (kind: CloseEffect) => void) => {
   const form = document.createElement("form");
   form.className = "bar";
@@ -273,19 +273,34 @@ const bar = (domicile: Domicile, choose: (kind: CloseEffect) => void) => {
     choose(kind);
   };
   const input = document.createElement("input");
-  input.name = "command";
-  input.placeholder = "Run an app, like firefox";
-  input.setAttribute("aria-label", "Command");
+  input.name = "app";
+  input.placeholder = "Open an app, like firefox";
+  input.setAttribute("aria-label", "App");
   form.append(...buttons, input);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const argv = input.value.split(" ").filter((word) => word !== "");
-    if (argv.length > 0) {
-      domicile.processes.launch(argv);
+    const app = input.value.trim();
+    if (app !== "") {
+      openApp(domicile, app);
     }
     form.reset();
   });
   return { choose: pick, form };
+};
+
+/** Opens the application whose desktop file is `<app>.desktop`. */
+const openApp = (domicile: Domicile, app: string) => {
+  domicile.apps
+    .open(`${app}.desktop`)
+    .then((opened) => {
+      opened.unwrapOrElse((why) => {
+        throw new Error(`${app} did not open: ${why.message}`);
+      });
+    })
+    .catch((error: unknown) => {
+      // biome-ignore lint/suspicious/noConsole: the shell's log is where an app that failed to open shows
+      console.error(error);
+    });
 };
 
 /**

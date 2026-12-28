@@ -31,6 +31,7 @@ const incoming = (
   more: Partial<IncomingPermissionRequest> = {},
 ): IncomingPermissionRequest => ({
   ask: 3,
+  main_frame: true,
   permission: "notifications",
   requesting_url: "https://a.test/",
   session: "",
@@ -69,22 +70,46 @@ describe(createPermissions, () => {
     permissions.hear(
       incoming({
         ask: 4,
+        main_frame: false,
         media_types: ["video", "audio"],
         permission: "media",
+        security_origin: "https://a.test/",
       }),
     );
 
+    // A screen or window capture, which Electron names so.
+    permissions.hear(incoming({ ask: 5, permission: "media" }));
+
     expect(heard).toEqual([
-      [{ id: 1 }, "notifications", { requestingUrl: "https://a.test/" }],
+      [
+        { id: 1 },
+        "notifications",
+        { isMainFrame: true, requestingUrl: "https://a.test/" },
+      ],
       [
         { id: 1 },
         "media",
-        { mediaTypes: ["video", "audio"], requestingUrl: "https://a.test/" },
+        {
+          isMainFrame: false,
+          mediaTypes: ["video", "audio"],
+          requestingUrl: "https://a.test/",
+          securityOrigin: "https://a.test/",
+        },
+      ],
+      [
+        { id: 1 },
+        "media",
+        {
+          isMainFrame: true,
+          mediaTypes: [],
+          requestingUrl: "https://a.test/",
+        },
       ],
     ]);
     expect(sent).toEqual([
       { ask: 3, granted: false, type: "permission_answer" },
       { ask: 4, granted: true, type: "permission_answer" },
+      { ask: 5, granted: true, type: "permission_answer" },
     ]);
   });
 
@@ -161,6 +186,53 @@ describe(createPermissions, () => {
     ]);
   });
 
+  it("denies what waits when its session's handler goes", () => {
+    const { permissions, sent } = setUp();
+    const session = permissions.forSession("");
+    let later: ((granted: boolean) => void) | undefined;
+    session.setPermissionRequestHandler((_, __, callback) => {
+      later = callback;
+    });
+    const other = permissions.forSession("persist:a");
+    other.setPermissionRequestHandler(() => undefined);
+    permissions.hear(incoming());
+    permissions.hear(incoming({ ask: 4, session: "persist:a" }));
+    sent.length = 0;
+
+    session.setPermissionRequestHandler(null);
+    later?.(true);
+
+    expect(sent).toEqual([
+      { ask: 3, granted: false, type: "permission_answer" },
+      { handle: false, session: "", type: "permission_handler" },
+    ]);
+  });
+
+  it("names the link a page opens in another program", () => {
+    const { permissions } = setUp();
+    const heard: unknown[] = [];
+    permissions
+      .forSession("")
+      .setPermissionRequestHandler((_, permission, __, details) => {
+        heard.push([permission, details]);
+      });
+
+    permissions.hear(
+      incoming({ external_url: "mailto:a@b.test", permission: "openExternal" }),
+    );
+
+    expect(heard).toEqual([
+      [
+        "openExternal",
+        {
+          externalURL: "mailto:a@b.test",
+          isMainFrame: true,
+          requestingUrl: "https://a.test/",
+        },
+      ],
+    ]);
+  });
+
   it("denies the request when the handler throws, and lets the throw go", () => {
     const { permissions, sent } = setUp();
     permissions.forSession("").setPermissionRequestHandler(() => {
@@ -230,7 +302,7 @@ describe(createPermissions, () => {
       "https://b.test/",
       { ...details, mediaType: "video", securityOrigin: "https://b.test/" },
     ]);
-    expect(heard).toHaveLength(12);
+    expect(heard).toHaveLength(28);
   });
 
   it("answers nothing for an opaque origin, which the engine would refuse", () => {
@@ -299,6 +371,51 @@ describe(createPermissions, () => {
         session: "persist:a",
         type: "permission_check_answers",
       },
+    ]);
+  });
+
+  it("says at once what the check handler says of a device", () => {
+    const { permissions } = setUp();
+    const asked: unknown[] = [];
+    const page = { getURL: () => "https://a.test/devices?of=1" };
+    const allows = (session: string, webContents: typeof page | null = null) =>
+      permissions.allowsDevice(
+        session,
+        webContents,
+        webContents === null ? "hid" : "serial",
+        "https://a.test/",
+      );
+    let says: unknown = true;
+    expect(allows("persist:a")).toBe(true);
+    permissions
+      .forSession("persist:a")
+      .setPermissionCheckHandler((...question) => {
+        asked.push(question);
+        return says as boolean;
+      });
+
+    expect(allows("persist:a")).toBe(true);
+    // An app's JavaScript may answer nothing, which Electron reads as no.
+    says = undefined;
+    expect(allows("persist:a", page)).toBe(false);
+    expect(allows("persist:b")).toBe(true);
+    expect(asked).toEqual([
+      [
+        null,
+        "hid",
+        "https://a.test/",
+        { isMainFrame: false, securityOrigin: "https://a.test/" },
+      ],
+      [
+        page,
+        "serial",
+        "https://a.test/devices?of=1",
+        {
+          isMainFrame: true,
+          requestingUrl: "https://a.test/devices?of=1",
+          securityOrigin: "https://a.test/",
+        },
+      ],
     ]);
   });
 });

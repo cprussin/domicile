@@ -1638,6 +1638,11 @@ impl SpellcheckConfig {
 pub struct Config {
     pub agents: AgentsConfig,
     pub browser: BrowserConfig,
+    /// Programs a shell runs by name, such as from a key: each an argv, run
+    /// without a shell, as `{ "music": ["foot", "-e", "ncmpcpp"] }`. For
+    /// shell syntax, use `["sh", "-c", "…"]`. The shell learns the names it
+    /// runs from its own keybindings; it can start nothing this leaves out.
+    pub commands: BTreeMap<String, Vec<String>>,
     pub electron: ElectronConfig,
     pub extensions: ExtensionsConfig,
     pub files: FilesConfig,
@@ -1658,6 +1663,11 @@ pub struct Config {
     /// The shell `domicile` runs when given none: a path or a package, as
     /// `domicile load-shell` takes. The compositor ignores it.
     pub shell: Option<String>,
+    /// How many days a version of a shell, and of each package it is built
+    /// with, must have been out before `domicile` installs it or updates to
+    /// it. Naming a version, as in `my-shell@2.5.0`, skips the wait for the
+    /// shell itself. Unset, there is no wait. The compositor ignores it.
+    pub min_release_age: Option<u32>,
     /// The values of the options the shell declares, by key. The compositor
     /// sends them to the shell without reading them. See
     /// `docs/WRITING-A-SHELL.md#options`.
@@ -1745,6 +1755,11 @@ impl Config {
         self.lock.validate()?;
         self.spellcheck.validate()?;
         self.startup.validate()?;
+        if let Some((name, _)) = self.commands.iter().find(|(_, argv)| argv.is_empty()) {
+            return Err(ConfigError::Validation(format!(
+                "commands.{name} is empty, which names no program to run"
+            )));
+        }
         if self.terminal.as_ref().is_some_and(Vec::is_empty) {
             return Err(ConfigError::Validation(
                 "terminal is empty, which names no program to run; leave it out for no terminal"

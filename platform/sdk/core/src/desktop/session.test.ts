@@ -24,9 +24,33 @@ describe("session", () => {
     const fake = new FakeDomicileHost();
     const { session } = desktop(fake.host);
     session.lock();
+    session.unlock();
     session.unlock("hunter2");
 
-    expect(fake.calls).toStrictEqual([["lock"], ["unlock", "hunter2"]]);
+    expect(fake.calls).toStrictEqual([
+      ["lock"],
+      ["unlockTyped"],
+      ["unlock", "hunter2"],
+    ]);
+  });
+
+  it("reads how much is typed at the lock, and whether it is being checked", () => {
+    const fake = new FakeDomicileHost();
+    const { session } = desktop(fake.host);
+    const heard: [number, boolean][] = [];
+    session.on("passphrasechange", () => {
+      heard.push([session.passphraseLength, session.checkingPassphrase]);
+    });
+    expect(session.passphraseLength).toBe(0);
+    expect(session.checkingPassphrase).toBe(false);
+
+    fake.set({ passphraseLength: 7 });
+    fake.set({ checkingPassphrase: true });
+
+    expect(heard).toStrictEqual([
+      [7, false],
+      [7, true],
+    ]);
   });
 
   it("watches for idle, holds and refusals through the compositor", () => {

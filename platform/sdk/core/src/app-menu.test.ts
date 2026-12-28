@@ -76,7 +76,9 @@ describe(appPopupMenu, () => {
   it("throws for a popup menu the engine should have refused", () => {
     expect(() =>
       appPopupMenu(JSON.stringify({ menu: [entry({ id: 2 })], x: 1 })),
-    ).toThrow("the engine listed a popup menu it should have refused");
+    ).toThrow(
+      /^the engine listed a popup menu it should have refused: ✖ .*\n {2}→ at y$/,
+    );
   });
 });
 
@@ -88,6 +90,7 @@ describe(appMenu, () => {
         enabled: true,
         icon: undefined,
         id: 1,
+        keysRunIt: true,
         kind: MenuEntryKind.Item,
         label: "File",
         mnemonic: 0,
@@ -104,6 +107,7 @@ describe(appMenu, () => {
             enabled: true,
             icon: undefined,
             id: 2,
+            keysRunIt: true,
             kind: MenuEntryKind.Item,
             label: "New Window",
             mnemonic: 0,
@@ -123,6 +127,7 @@ describe(appMenu, () => {
             enabled: false,
             icon: undefined,
             id: 4,
+            keysRunIt: true,
             kind: MenuEntryKind.Item,
             label: "Quit",
             mnemonic: undefined,
@@ -137,6 +142,7 @@ describe(appMenu, () => {
         enabled: true,
         icon: undefined,
         id: 6,
+        keysRunIt: true,
         kind: MenuEntryKind.Item,
         label: "View",
         mnemonic: 0,
@@ -165,7 +171,7 @@ describe(appMenu, () => {
 
   it("throws for a menu the engine should have refused", () => {
     expect(() => appMenu(written([{ id: 0 }]))).toThrow(
-      "the engine listed a menu bar it should have refused",
+      "the engine listed a menu bar it should have refused: ✖ ",
     );
   });
 });
@@ -315,6 +321,24 @@ describe(acceleratedBy, () => {
       acceleratedBy(menu, keys({ code: "KeyQ", ctrlKey: true, key: "q" })),
     ).toBeUndefined();
   });
+});
+
+/** A menu whose one item shows Ctrl+B, and registers it or not. */
+const bold = (registerAccelerator: boolean) =>
+  appMenu(
+    written([
+      entry({ accelerator: "CmdOrCtrl+B", id: 1, registerAccelerator }),
+    ]),
+  );
+
+it.each([
+  [true, 1],
+  [false, undefined],
+])("shows an item's keys, and runs it for them: %p", (registers, runs) => {
+  const pressed = keys({ code: "KeyB", ctrlKey: true, key: "b" });
+
+  expect(acceleratedBy(bold(registers), pressed)?.id).toBe(runs);
+  expect(bold(registers)).toMatchObject([{ accelerator: { label: "Ctrl+B" } }]);
 });
 
 describe(openedByMnemonic, () => {

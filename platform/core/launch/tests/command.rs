@@ -32,6 +32,7 @@ use domicile_launch::command::{
     site_privacy_line, uninstall_extension_line, visits_line, Reply,
 };
 use domicile_launch::shell_path::{Shell, ShellFiles};
+use domicile_protocol::{ListedSite, Permission as ShellPermission, ShellPackage, Site};
 
 #[test]
 fn a_load_shell_names_the_version_it_is_written_in() {
@@ -41,11 +42,13 @@ fn a_load_shell_names_the_version_it_is_written_in() {
     assert_eq!(
         load_shell_line(&Shell {
             files: ShellFiles::Directory,
+            package: ShellPackage::unlisted("/desktops/mine"),
             origins: Vec::new(),
             module: PathBuf::from("shell.js"),
             root: PathBuf::from("/x/dist"),
         }),
-        "{\"type\":\"load_shell\",\"version\":1,\"root\":\"/x/dist\",\"module\":\"shell.js\"}\n"
+        "{\"type\":\"load_shell\",\"version\":1,\"root\":\"/x/dist\",\"module\":\"shell.js\",\
+         \"package\":{\"spec\":\"/desktops/mine\"}}\n"
     );
 }
 
@@ -55,12 +58,94 @@ fn a_load_shell_from_a_dev_server_says_so() {
     assert_eq!(
         load_shell_line(&Shell {
             files: ShellFiles::DevServer,
+            package: ShellPackage::unlisted("/desktops/mine"),
             origins: Vec::new(),
             module: PathBuf::from("domicile-dev-shell.js"),
             root: PathBuf::from("/run/dev.sock"),
         }),
         "{\"type\":\"load_shell\",\"version\":1,\"root\":\"/run/dev.sock\",\
-         \"module\":\"domicile-dev-shell.js\",\"dev_server\":true}\n"
+         \"module\":\"domicile-dev-shell.js\",\"dev_server\":true,\
+         \"package\":{\"spec\":\"/desktops/mine\"}}\n"
+    );
+}
+
+#[test]
+fn a_load_shell_names_the_permissions_its_package_lists() {
+    // An empty list is not no list: it allows nothing.
+    let listing = |permissions: Vec<ShellPermission>| {
+        load_shell_line(&Shell {
+            files: ShellFiles::Directory,
+            origins: Vec::new(),
+            package: ShellPackage {
+                spec: "my-shell@1.2.0".to_string(),
+                name: None,
+                bundled: false,
+                permissions: Some(permissions),
+                sites: Vec::new(),
+                publisher: None,
+                reasons: Default::default(),
+            },
+            module: PathBuf::from("shell.js"),
+            root: PathBuf::from("/x/dist"),
+        })
+    };
+    let line = |permissions: &str| {
+        format!(
+            "{{\"type\":\"load_shell\",\"version\":1,\"root\":\"/x/dist\",\
+             \"module\":\"shell.js\",\"package\":{{\"spec\":\"my-shell@1.2.0\",\
+             \"permissions\":{permissions}}}}}\n"
+        )
+    };
+    assert_eq!(
+        listing(vec![ShellPermission::Sound, ShellPermission::KeepAwake]),
+        line("[\"sound\",\"keep-awake\"]")
+    );
+    assert_eq!(listing(Vec::new()), line("[]"));
+}
+
+#[test]
+fn a_load_shell_names_what_its_package_lists_for_one_site() {
+    let line = load_shell_line(&Shell {
+        files: ShellFiles::Directory,
+        origins: Vec::new(),
+        package: ShellPackage {
+            permissions: Some(Vec::new()),
+            sites: vec![ListedSite {
+                site: Site::try_from("https://a.example".to_string()).expect("a site"),
+                reason: None,
+            }],
+            ..ShellPackage::unlisted("my-shell")
+        },
+        module: PathBuf::from("shell.js"),
+        root: PathBuf::from("/x/dist"),
+    });
+    assert!(
+        line.contains(r#""permissions":[],"sites":[{"site":"https://a.example"}]}"#),
+        "{line}"
+    );
+}
+
+#[test]
+fn a_load_shell_names_its_shell_and_says_when_it_came_with_domicile() {
+    assert_eq!(
+        load_shell_line(&Shell {
+            files: ShellFiles::Directory,
+            origins: Vec::new(),
+            package: ShellPackage {
+                spec: "/opt/domicile/manganese".to_string(),
+                name: Some("manganese".to_string()),
+                bundled: true,
+                permissions: None,
+                sites: Vec::new(),
+                publisher: None,
+                reasons: Default::default(),
+            },
+            module: PathBuf::from("shell.js"),
+            root: PathBuf::from("/x/dist"),
+        }),
+        "{\"type\":\"load_shell\",\"version\":1,\"root\":\"/x/dist\",\
+         \"module\":\"shell.js\",\"package\":{\"spec\":\"/opt/domicile/manganese\",\
+         \"name\":\"manganese\",\"bundled\":true}}\n"
     );
 }
 
@@ -69,6 +154,7 @@ fn a_load_shell_names_the_origins_it_may_load_from() {
     assert_eq!(
         load_shell_line(&Shell {
             files: ShellFiles::Directory,
+            package: ShellPackage::unlisted("/desktops/mine"),
             origins: vec![
                 ShellOrigin::try_from("https://api.example.com".to_string()).expect("an origin")
             ],
@@ -76,7 +162,8 @@ fn a_load_shell_names_the_origins_it_may_load_from() {
             root: PathBuf::from("/x/dist"),
         }),
         "{\"type\":\"load_shell\",\"version\":1,\"root\":\"/x/dist\",\
-         \"module\":\"shell.js\",\"origins\":[\"https://api.example.com\"]}\n"
+         \"module\":\"shell.js\",\"origins\":[\"https://api.example.com\"],\
+         \"package\":{\"spec\":\"/desktops/mine\"}}\n"
     );
 }
 
@@ -91,7 +178,11 @@ fn a_run_app_names_the_apps_root_and_module() {
 #[test]
 fn a_run_app_at_a_fragment_names_it() {
     assert_eq!(
-        run_app_line(Path::new("/opt/notes"), Path::new("notes.js"), Some("today")),
+        run_app_line(
+            Path::new("/opt/notes"),
+            Path::new("notes.js"),
+            Some("today")
+        ),
         "{\"type\":\"run_app\",\"version\":1,\"root\":\"/opt/notes\",\"module\":\"notes.js\",\"fragment\":\"today\"}\n"
     );
 }
@@ -706,7 +797,12 @@ fn a_host_s_site_data_is_cleared() {
 #[test]
 fn an_open_app_names_its_browser_profile_when_it_has_one() {
     assert_eq!(
-        open_app_line("https://example.com/", Some("mail"), AppReuse::Focus, Some("work")),
+        open_app_line(
+            "https://example.com/",
+            Some("mail"),
+            AppReuse::Focus,
+            Some("work")
+        ),
         "{\"type\":\"open_url\",\"version\":1,\"url\":\"https://example.com/\",\"profile\":\"work\",\"app\":true,\"app_id\":\"mail\",\"reuse\":\"focus\"}\n"
     );
 }
@@ -717,16 +813,37 @@ fn devtools_sends_a_method_to_a_browser_window() {
         devtools_line(
             "w7",
             None,
+            None,
+            false,
             "DOM.getBoxModel",
             &serde_json::json!({"backendNodeId": 4})
         ),
         "{\"type\":\"devtools\",\"version\":1,\"window\":\"w7\",\"method\":\"DOM.getBoxModel\",\"params\":{\"backendNodeId\":4}}\n"
     );
     // For an agent session, its seat: the page it drives copies to the seat's
-    // clipboard.
+    // clipboard. With a site, the one the page is kept on.
     assert_eq!(
-        devtools_line("w7", Some(3), "Page.reload", &serde_json::json!({})),
-        "{\"type\":\"devtools\",\"version\":1,\"window\":\"w7\",\"agent\":\"agent-3\",\"method\":\"Page.reload\",\"params\":{}}\n"
+        devtools_line(
+            "w7",
+            Some(3),
+            Some("https://example.com"),
+            false,
+            "Page.reload",
+            &serde_json::json!({})
+        ),
+        "{\"type\":\"devtools\",\"version\":1,\"window\":\"w7\",\"agent\":\"agent-3\",\"site\":\"https://example.com\",\"method\":\"Page.reload\",\"params\":{}}\n"
+    );
+    // For an agent the user shared only some windows with.
+    assert_eq!(
+        devtools_line(
+            "w7",
+            None,
+            None,
+            true,
+            "Page.reload",
+            &serde_json::json!({})
+        ),
+        "{\"type\":\"devtools\",\"version\":1,\"window\":\"w7\",\"only_shared\":true,\"method\":\"Page.reload\",\"params\":{}}\n"
     );
     assert_eq!(
         reply("{\"type\":\"devtools\",\"result\":{\"nodes\":[]}}").unwrap(),

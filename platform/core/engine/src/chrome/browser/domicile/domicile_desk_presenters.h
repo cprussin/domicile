@@ -56,6 +56,10 @@ class DeskPresenters : public aura::WindowObserver {
                const gfx::Rect& page_on_host,
                const std::vector<Presented>& displays);
 
+  // Blanks every presenter, or shows the page on them again: Domicile's own
+  // screen is on the host's display alone.
+  void Cover(bool cover);
+
  private:
   struct Presenter;
 
@@ -72,11 +76,14 @@ class DeskPresenters : public aura::WindowObserver {
   void WatchRoot(aura::Window* root);
   void AddPopup(aura::Window* window);
   void RemovePopup(aura::Window* window);
+  // Covers each presenter if `covered_`, above anything it mirrors.
+  void ShowCovers();
   // Mirrors every popup on every presenter, where the page has it.
   void ShowPopups();
 
   std::vector<std::unique_ptr<Presenter>> presenters_;
   gfx::Rect page_on_host_;
+  bool covered_ = false;
   std::vector<raw_ptr<aura::Window>> popups_;
   base::ScopedObservation<aura::Window, aura::WindowObserver> root_{this};
   base::ScopedMultiSourceObservation<aura::Window, aura::WindowObserver>

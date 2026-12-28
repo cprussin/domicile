@@ -38,6 +38,43 @@ describe("logger", () => {
     ]);
   });
 
+  it("writes what caused an error after it", () => {
+    const { said, sink } = recording();
+    const inner = new Error("no bus");
+    const outer = new Error("no menu", { cause: inner });
+    logger("menu", sink).error(outer, new Error("odd", { cause: 3 }));
+    expect(said[0]?.[1][1]).toBe(`${outer.stack}\nCaused by: ${inner.stack}`);
+    expect(said[0]?.[1][2]).toEndWith("\nCaused by: 3");
+  });
+
+  it("writes an error inside an object as its message", () => {
+    const { said, sink } = recording();
+    logger("network", sink).error({
+      error: new TypeError("no route"),
+      kind: "Other",
+    });
+    expect(said[0]?.[1][1]).toBe(
+      '{"error":"TypeError: no route","kind":"Other"}',
+    );
+  });
+
+  it("writes what JSON cannot say, rather than throw", () => {
+    const { said, sink } = recording();
+    const loop: Record<string, unknown> = {};
+    loop.loop = loop;
+    const error = new Error("round");
+    error.cause = error;
+    const log = logger("network", sink);
+    log.error({ bytes: 12n });
+    log.error(loop);
+    log.error(error);
+    expect(said.map(([, line]) => line[1])).toEqual([
+      '{"bytes":"12"}',
+      "[object Object]",
+      error.stack,
+    ]);
+  });
+
   it("refuses a subsystem the journal could not file", () => {
     expect(() => logger("two words")).toThrow(/letters, digits/);
     expect(() => logger("")).toThrow(/letters, digits/);

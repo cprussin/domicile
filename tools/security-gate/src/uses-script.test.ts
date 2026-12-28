@@ -4494,6 +4494,12 @@ const p = <p>R&D (beta), Tom &amp; Jerry</p>;`,
         'import { a } from "./host-globals";',
       ),
     ).toEqual([]);
+    expect(
+      scriptUses(
+        "platform/sdk/vite/src/sandbox/runtime/window.ts",
+        'import { a } from "./host-window.ts";',
+      ),
+    ).toEqual([]);
     for (const [path, text] of [
       [
         `${electron}/other.ts`,
@@ -4504,6 +4510,10 @@ const p = <p>R&D (beta), Tom &amp; Jerry</p>;`,
         'const h = await import("../host-hand-offs.ts");',
       ],
       [`${sandbox}/endowments.ts`, 'export * from "./host-globals";'],
+      [
+        "platform/sdk/vite/src/sandbox/runtime/globals.ts",
+        'import { a } from "./host-window.ts";',
+      ],
       [
         "shells/x/src/a.ts",
         'import "@domicile-desktop/sandbox/src/host-globals";',

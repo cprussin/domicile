@@ -36,6 +36,13 @@ type Common = {
   endOnHover?: boolean | undefined;
   /** 16px, before the label. */
   icon?: ReactNode | undefined;
+  /**
+   * Marks the row `data-domicile-private`, so an agent's screenshot blacks it
+   * out and the shell's snapshot leaves out its label and detail, as a private
+   * window's title is marked. For a row that names a private thing, such as a
+   * download a private window started.
+   */
+  isPrivate?: boolean | undefined;
   label: ReactNode;
   /** Dims its icon and label, for a thing that is switched off. */
   muted?: boolean | undefined;
@@ -104,6 +111,7 @@ export const ListRow = ({
   end,
   endOnHover = false,
   icon,
+  isPrivate = false,
   label,
   motion,
   muted = false,
@@ -199,6 +207,7 @@ export const ListRow = ({
   return motion === undefined ? (
     <li
       className={itemStyles({ surface })}
+      data-domicile-private={isPrivate ? "" : undefined}
       data-end-on-hover={endOnHover ? "" : undefined}
       data-muted={muted ? "" : undefined}
       data-surface={surface}
@@ -206,7 +215,7 @@ export const ListRow = ({
       {body}
     </li>
   ) : (
-    <LeavingRow motion={motion} surface={surface}>
+    <LeavingRow isPrivate={isPrivate} motion={motion} surface={surface}>
       <div
         className={itemStyles({ surface: "plain" })}
         data-end-on-hover={endOnHover ? "" : undefined}

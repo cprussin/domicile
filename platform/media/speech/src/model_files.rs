@@ -1,4 +1,4 @@
-//! The speech model's files: which they are, and where they are kept.
+//! The speech model's files: which they are, and where a model is kept.
 
 use std::path::{Path, PathBuf};
 
@@ -48,17 +48,22 @@ pub const TOKENS: ModelFile = ModelFile {
 /// Every file of the model, the largest first.
 pub const FILES: [ModelFile; 4] = [ENCODER, DECODER, JOINER, TOKENS];
 
-/// Where the model is kept: under `$XDG_STATE_HOME/domicile/speech`. `None`
+/// Where `model` is kept: under `$XDG_STATE_HOME/domicile/speech`. `None`
 /// when the environment names no home.
-pub fn directory(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+pub fn directory(model: &str, env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
     let state = home(BaseDir::State, env)?;
-    Some(state.join("domicile/speech").join(MODEL))
+    Some(state.join("domicile/speech").join(model))
 }
 
-/// Whether every file is in `directory`. A file takes its name only once its
-/// download is checked, so its presence is enough.
-pub fn installed(directory: &Path) -> bool {
-    FILES.iter().all(|file| directory.join(file.name).exists())
+/// How big `files` are together.
+pub fn bytes(files: &[ModelFile]) -> u64 {
+    files.iter().map(|file| file.bytes).sum()
+}
+
+/// Whether every one of `files` is in `directory`. A file takes its name only
+/// once its download is checked, so its presence is enough.
+pub fn installed(directory: &Path, files: &[ModelFile]) -> bool {
+    files.iter().all(|file| directory.join(file.name).exists())
 }
 
 #[cfg(test)]
@@ -69,21 +74,21 @@ mod tests {
     fn the_model_is_kept_with_the_desktops_state() {
         let env = |name: &str| (name == "HOME").then(|| "/home/u".to_string());
         assert_eq!(
-            directory(&env),
+            directory(MODEL, &env),
             Some(PathBuf::from(format!(
                 "/home/u/.local/state/domicile/speech/{MODEL}"
             )))
         );
-        assert_eq!(directory(&|_| None), None);
+        assert_eq!(directory(MODEL, &|_| None), None);
     }
 
     #[test]
     fn a_model_missing_a_file_is_not_installed() {
         let kept = tempfile::tempdir().expect("a directory");
         for (n, file) in FILES.iter().enumerate() {
-            assert!(!installed(kept.path()), "with {n} files");
+            assert!(!installed(kept.path(), &FILES), "with {n} files");
             std::fs::write(kept.path().join(file.name), "").expect("the file is written");
         }
-        assert!(installed(kept.path()));
+        assert!(installed(kept.path(), &FILES));
     }
 }

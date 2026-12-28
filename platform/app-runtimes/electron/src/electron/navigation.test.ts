@@ -145,6 +145,57 @@ describe("a page's navigations", () => {
     expect(window.webContents.getURL()).toBe("https://notes.test/b#c");
   });
 
+  it("names the page a frame shows until another commits, as Electron does", () => {
+    const { say, window } = opened();
+    const { mainFrame } = window.webContents;
+    const commit = (url: string) =>
+      say({
+        http_response_code: 200,
+        http_status_text: "OK",
+        origin: new URL(url).origin,
+        type: "navigation_committed",
+        ...navigation(url),
+      });
+    expect(window.webContents.getURL()).toBe("");
+    expect(mainFrame.url).toBe("");
+    commit("https://feed.test/");
+
+    window.loadURL("https://notes.test/b").catch(() => undefined);
+    expect(window.webContents.getURL()).toBe("https://feed.test/");
+    expect(mainFrame.url).toBe("https://feed.test/");
+
+    commit("https://notes.test/b");
+    expect(window.webContents.getURL()).toBe("https://notes.test/b");
+    expect(mainFrame.url).toBe("https://notes.test/b");
+  });
+
+  it("names the page that failed, of no origin, while its error page shows", () => {
+    const { say, window } = opened();
+    const { mainFrame } = window.webContents;
+    const heardAt: string[] = [];
+    window.webContents.on("did-fail-load", () => heardAt.push(mainFrame.url));
+    say({
+      http_response_code: 200,
+      http_status_text: "OK",
+      origin: "https://notes.test",
+      type: "navigation_committed",
+      ...navigation("https://notes.test/"),
+    });
+
+    say({
+      error_code: -105,
+      error_description: "ERR_NAME_NOT_RESOLVED",
+      frame: main,
+      main_frame: true,
+      provisional: true,
+      type: "load_failed",
+      url: "https://gone.test/",
+      window: 1,
+    });
+    expect(heardAt).toEqual(["https://gone.test/"]);
+    expect(mainFrame.origin).toBe("null");
+  });
+
   it("gives a frame but the main frame as one the app can't script", () => {
     const { say, window } = opened();
     const frames: { url: string; processId: number; top: unknown }[] = [];
@@ -176,7 +227,7 @@ describe("a page's navigations", () => {
     ).not.toThrow();
     expect(() =>
       (frame as unknown as { send: (channel: string) => void }).send("a"),
-    ).toThrow("runs the app's scripts and IPC only in a page's main frame");
+    ).toThrow("a preload to hear IPC only in a sandboxed page");
 
     say({
       http_response_code: 200,
@@ -576,5 +627,85 @@ describe("a page's history", () => {
     expect(() =>
       window.webContents.navigationHistory.restore({ entries }),
     ).toThrow("no existing history entries");
+  });
+});
+
+describe("a page that leaves", () => {
+  /** What a listener reads of who sent a message. */
+  type Sender = {
+    readonly frameId: number;
+    readonly processId: number;
+    readonly reply: (channel: string) => void;
+    readonly sender: unknown;
+    readonly senderFrame: {
+      readonly detached: boolean;
+      readonly origin: string;
+      readonly send: (channel: string) => void;
+      readonly top: unknown;
+      readonly url: string;
+    };
+  };
+  const from = {
+    channel: "last",
+    leaving: { frame: sub, origin: "https://a.test", url: "https://a.test/b" },
+    window: 1,
+  };
+  const args: unknown[] = [];
+
+  /** A window whose page another has just replaced, and what is heard of it. */
+  const replaced = () => {
+    const harness = opened();
+    harness.say({
+      http_response_code: 200,
+      http_status_text: "OK",
+      origin: "https://notes.test",
+      type: "navigation_committed",
+      ...navigation("https://notes.test/"),
+    });
+    harness.say({ type: "page_gone", window: 1 });
+    return harness;
+  };
+
+  it("sends its last messages as itself, never as the page after it", async () => {
+    const { ipcMain, say, sent, webContents, window } = replaced();
+    const events: Sender[] = [];
+    ipcMain.on("last", (event: Sender) => events.push(event));
+    ipcMain.handle("last", (event) => {
+      events.push(event as unknown as Sender);
+    });
+
+    say({ args, type: "ipc_message", ...from });
+    say({ message: null, ports: [], type: "ipc_post", ...from });
+    say({ args, invoke: 1, type: "ipc_send_sync", ...from });
+    say({ args, invoke: 2, type: "ipc_invoke", ...from });
+    await Bun.sleep(0);
+
+    expect(events).toHaveLength(4);
+    for (const { frameId, processId, sender, senderFrame } of events) {
+      expect(sender).toBe(window.webContents);
+      expect(senderFrame).not.toBe(window.webContents.mainFrame);
+      expect(senderFrame).toMatchObject({
+        detached: true,
+        origin: "https://a.test",
+        url: "https://a.test/b",
+      });
+      expect(senderFrame.top).toBe(senderFrame);
+      expect(webContents.fromFrame(senderFrame as never)).toBe(sender as never);
+      expect([processId, frameId]).toEqual([5, 7]);
+    }
+    sent.length = 0;
+    events[0]?.reply("answer");
+    events[0]?.senderFrame.send("answer");
+    expect(sent).toEqual([]);
+  });
+
+  it("is still the main frame until the next page commits", () => {
+    const { ipcMain, say, window } = replaced();
+    const events: Sender[] = [];
+    ipcMain.on("last", (event: Sender) => events.push(event));
+
+    say({ args, channel: "last", type: "ipc_message", window: 1 });
+
+    expect(events[0]?.senderFrame).toBe(window.webContents.mainFrame);
   });
 });

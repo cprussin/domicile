@@ -149,7 +149,7 @@ describe("IdentityAsk", () => {
 
       expect(
         screen.getByText(
-          /^To continue, idp\.example will share your name, email address and profile picture with this site\./u,
+          /^To continue, idp\.example will share your name, email address, and profile picture with this site\./u,
         ),
       ).toBeInTheDocument();
     });

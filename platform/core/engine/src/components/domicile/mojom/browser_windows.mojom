@@ -161,6 +161,10 @@ struct BrowserWindow {
   // `target="_blank"`; empty for none, as for a window the shell opened or
   // one a plain `<webview>`'s page opened.
   string opener;
+  // Whether what opened it asked for it to stay behind the window the user is
+  // in: a middle or Ctrl click on a link, or an extension's tabs.create with
+  // `active` false. The shell opens it without taking the user's focus.
+  bool opens_behind;
   // The agent seat that opened this window (`domicile open --agent`), as
   // `agent-<session>`; empty for none. The shell opens it without taking the
   // user's focus. The compositor's seats say who holds it from then on.
@@ -195,6 +199,13 @@ struct HintTarget {
   gfx.mojom.RectF box;
   // Whether it goes to an address, so it can open in a new window.
   bool link;
+};
+
+// A page in a profile's history, from SuggestPages.
+struct VisitedPage {
+  url.mojom.Url url;
+  // Empty for a page that named none.
+  string title;
 };
 
 // Renderer -> browser, bound per document.
@@ -309,12 +320,13 @@ interface BrowserWindows {
 
   // Opens window `id` again, a window closed since the browser started, as
   // a browser's reopen closed tab does: a new window, with a new id, in the
-  // profile, partition and app it was in, given its back and forward list as
-  // addresses and titles, which loads the entry it was at. It appears in the
-  // next list. Answers its id, or null for a window the browser kept nothing
-  // of, logged: one never closed or restored already, one of the oldest past
-  // the most it keeps (kMostClosed), and one it keeps nothing of when it
-  // closes (DeskWindows::WhyNotKept).
+  // profile, partition and app it was in, given its back and forward list,
+  // which loads the entry it was at with what the user typed there. The list
+  // never leaves the browser process. The window appears in the next list.
+  // Answers its id, or null for a window the browser kept nothing of, logged:
+  // one never closed or restored already, one of the oldest past the most it
+  // keeps (kMostClosed), and one it keeps nothing of when it closes
+  // (DeskWindows::WhyNotKept).
   RestoreClosed(string id) => (string? window);
 
   // The browser profile `url` opens in: the most specific of the config's
@@ -326,6 +338,17 @@ interface BrowserWindows {
   // that ProfileFor matched, or null when none did and it opens in the
   // default profile.
   SiteFor(url.mojom.Url url) => (string? site);
+
+  // The web pages in browser profile `profile`'s history that `text` matches,
+  // best first, as Chrome's address bar ranks them: words may be unfinished,
+  // and match the title or the address. Empty `profile` is the default one.
+  // None for a private profile, whatever the profile it is made from has
+  // visited; null for a profile the desk does not have, and for a shell that may
+  // not use every site as the user (wire.Permission kSignedInPages).
+  //
+  // Chrome reads a profile's history into memory at the first call, which finds
+  // nothing yet, so call it with an empty `text` before the user types.
+  SuggestPages(string text, string profile) => (array<VisitedPage>? pages);
 
   // Opens `site` in browser profile `profile` from now on, kept across
   // restarts; the default profile unpins it. The profiles are sent again
@@ -350,9 +373,9 @@ interface BrowserWindows {
 
   // Presses the element `ref`, one of HintTargets', in window `id`'s page with
   // the mouse's main button, as the user's own click does: the page hears
-  // trusted events. `new_window` holds Ctrl, which opens a link in a new
-  // window. Whether it was pressed: not once it went, moved out of view or was
-  // covered. Null for an unknown id.
+  // trusted events. `new_window` holds Ctrl and Shift, which opens a link in a
+  // new window, in front. Whether it was pressed: not once it went, moved out of
+  // view or was covered. Null for an unknown id.
   PressTarget(string id, string ref, bool new_window) => (bool? pressed);
 };
 

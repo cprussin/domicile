@@ -38,10 +38,10 @@ index 19832df..9a2d622 100644
        "//components/tabs:public",
        "//components/ui_metrics",
 diff --git a/chrome/browser/ui/sad_tab_helper.cc b/chrome/browser/ui/sad_tab_helper.cc
-index e15d7cb..3e77f41 100644
+index 393ea4a..9283d81 100644
 --- a/chrome/browser/ui/sad_tab_helper.cc
 +++ b/chrome/browser/ui/sad_tab_helper.cc
-@@ -14,13 +14,16 @@
+@@ -14,6 +14,7 @@
  #include "chrome/browser/ui/sad_tab.h"
  #include "chrome/browser/ui/tabs/tab_strip_model.h"
  #include "components/domicile/browser/shell_death.h"
@@ -49,7 +49,8 @@ index e15d7cb..3e77f41 100644
  #include "components/performance_manager/public/mojom/lifecycle.mojom.h"
  #include "components/tabs/public/tab_interface.h"
  #include "content/common/content_navigation_policy.h"
- #include "content/public/browser/global_routing_id.h"
+@@ -21,7 +22,9 @@
+ #include "content/public/browser/navigation_discard_reason.h"
  #include "content/public/browser/navigation_handle.h"
  #include "content/public/browser/render_frame_host.h"
 +#include "content/public/browser/render_process_host.h"
@@ -58,10 +59,10 @@ index e15d7cb..3e77f41 100644
  
  namespace {
  
-@@ -124,6 +127,23 @@ void SadTabHelper::RenderViewReady() {
+@@ -137,6 +140,23 @@ void SadTabHelper::DidFinishNavigation(
+     domicile::DieIfTheShellDiedLoading(navigation_handle->GetURL());
+   }
  
- void SadTabHelper::DidFinishNavigation(
-     content::NavigationHandle* navigation_handle) {
 +  // Domicile: the shell's renderer is the desktop, so under low memory the
 +  // kernel kills every page before it. A page's renderer is the same after a
 +  // reload and new after a crash or a cross-site load, so each commit asks.

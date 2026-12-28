@@ -1,4 +1,11 @@
-import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setSystemTime,
+} from "bun:test";
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 import type {
@@ -40,6 +47,7 @@ import {
   PortalAnswer,
   PortalKind,
   PortalRequest,
+  PrintPreview,
   SHELL_APP_ID,
   Sides,
   WallpaperTarget,
@@ -61,6 +69,7 @@ import {
   SPRINGS,
   springEasing,
 } from "@domicile-desktop/sdk-component-library/springs";
+import { STYLED } from "@domicile-desktop/sdk-component-library/styled-root";
 import type {
   FakeDesktop as DialogsFakeDesktop,
   Node,
@@ -110,8 +119,11 @@ afterEach(async () => {
   await Promise.all(directoryWatches.splice(0));
 });
 
+/** What a test's own desktop answers; the portals are {@link FakeHost}'s. */
+type PartialDesktop = Omit<DialogDesktop, "portals">;
+
 /** `fake` with captures that never draw, for dialogs that preview nothing. */
-const dialogDesktop = (fake: DialogsFakeDesktop): DialogDesktop => ({
+const dialogDesktop = (fake: DialogsFakeDesktop): PartialDesktop => ({
   ...fake,
   capture: {
     preview: () =>
@@ -131,7 +143,7 @@ class FakeHost {
   readonly domicile = this.fake.domicile;
 
   /** The desktop, its files and previews from `dialogs`. */
-  with(dialogs: () => DialogDesktop): PortalDialogsDesktop {
+  with(dialogs: () => PartialDesktop): PortalDialogsDesktop {
     return { ...this.domicile, ...dialogs() };
   }
 
@@ -372,16 +384,100 @@ const print = (
   id: number,
   printers: readonly Printer[],
   start = "office",
+  preview?: PrintPreview,
   title = "Report",
 ) =>
   PortalRequest.Print(from("org.example.Editor", id), {
     acceptLabel: "Print it",
     home: "/home/me",
     pdf,
+    preview,
     printer: start,
     printers,
     title,
   });
+
+/**
+ * `host` draws print dialogs as `count` pages. A page's picture names its
+ * dialog, its drawing and itself.
+ */
+const drawing = (host: FakeHost, count: number): void => {
+  let drawings = 0;
+  host.fake.answer("portals.drawPrint", () => {
+    drawings += 1;
+    return Promise.resolve(
+      Ok({
+        document: drawings,
+        pages: Array.from({ length: count }, () => ({
+          height: 1650,
+          width: 1275,
+        })),
+      }),
+    );
+  });
+  host.fake.answer("portals.printPage", (dialog, document, page) =>
+    Promise.resolve(Ok(`data:,${dialog}-${document}-${page}`)),
+  );
+};
+
+/** The paper and layout of each drawing asked of `host`. */
+const layouts = (host: FakeHost) =>
+  host.fake.calls.flatMap((call) =>
+    call[0] === "portals.drawPrint"
+      ? [[call[2].media, call[2].orientation]]
+      : [],
+  );
+
+/** Under each sheet of a print preview. */
+const captions = () =>
+  [...document.querySelectorAll("figcaption")].map(
+    ({ textContent }) => textContent,
+  );
+
+/**
+ * Puts the sheets a test's `show` picks in view, by the order they are drawn
+ * in; all of them unless it says. The test DOM lays nothing out.
+ */
+const useSheetsInView = () => {
+  const inView = { show: (_index: number) => true };
+  const real = globalThis.IntersectionObserver;
+  beforeEach(() => {
+    let observed = 0;
+    inView.show = () => true;
+    globalThis.IntersectionObserver = class extends real {
+      readonly #tell: IntersectionObserverCallback;
+
+      constructor(tell: IntersectionObserverCallback) {
+        super(tell);
+        this.#tell = tell;
+      }
+
+      override observe(target: Element): void {
+        const box = target.getBoundingClientRect();
+        const isIntersecting = inView.show(observed);
+        observed += 1;
+        this.#tell(
+          [
+            {
+              boundingClientRect: box,
+              intersectionRatio: isIntersecting ? 1 : 0,
+              intersectionRect: box,
+              isIntersecting,
+              rootBounds: box,
+              target,
+              time: 0,
+            },
+          ],
+          this,
+        );
+      }
+    };
+  });
+  afterEach(() => {
+    globalThis.IntersectionObserver = real;
+  });
+  return inView;
+};
 
 const launcher = (id: number, body: Partial<LauncherBody> = {}) =>
   PortalRequest.DynamicLauncher(from("org.example.Browser", id), {
@@ -1765,6 +1861,7 @@ describe("PortalDialogs", () => {
       PortalRequest.Agent(from("", id), {
         agent: "Claude Code",
         current: undefined,
+        pass: undefined,
         remembered: false,
         windows: [window("n1", "Notes"), PULL_REQUESTS, window("n2", "")],
       });
@@ -1865,6 +1962,31 @@ describe("PortalDialogs", () => {
       expect(host.answers).toEqual([
         [1, PortalAnswer.Agent({ kind: "windows", windows: [PULL_REQUESTS] })],
       ]);
+    });
+
+    it("lets in an agent the shell vouches for without the dialog", () => {
+      const host = new FakeHost();
+      const letIn: number[] = [];
+      render(
+        <PortalDialogs
+          domicile={host.domicile}
+          ownAgents={{
+            onLetIn: ({ id }) => {
+              letIn.push(id);
+            },
+            vouches: ({ body }) => body.pass === "p",
+          }}
+        />,
+      );
+      const asked = agent(1);
+      host.push([{ ...asked, body: { ...asked.body, pass: "p" } }]);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(letIn).toEqual([1]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Agent({ kind: "desk" })]]);
+
+      host.push([{ ...asked, body: { ...asked.body, pass: "q" }, id: 2 }]);
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(host.answers).toHaveLength(1);
     });
 
     it("cancels", async () => {
@@ -2261,7 +2383,7 @@ describe("PortalDialogs", () => {
       const user = userEvent.setup();
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.with(home())} />);
-      host.push([print(1, [], "", "Bill.PDF")]);
+      host.push([print(1, [], "", undefined, "Bill.PDF")]);
 
       await user.click(screen.getByRole("button", { name: "Save…" }));
       await listed();
@@ -2298,6 +2420,209 @@ describe("PortalDialogs", () => {
       ).toContain("Save to PDF");
       expect(screen.getByText("No printers are set up.")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Save…" })).toBeEnabled();
+    });
+
+    describe("with its pages", () => {
+      const inView = useSheetsInView();
+
+      it("shows each page, and counts the paper", async () => {
+        const host = new FakeHost();
+        drawing(host, 3);
+        render(<PortalDialogs domicile={host.domicile} />);
+        host.push([print(1, twoPrinters, "office", PrintPreview.Live)]);
+
+        expect(screen.getByText("Getting the pages ready…")).toBeVisible();
+        const second = await screen.findByRole("img", { name: "Page 2" });
+        expect(second).toHaveAttribute("src", "data:,1-1-2");
+        expect(captions()).toEqual([
+          "Page 1 of 3",
+          "Page 2 of 3",
+          "Page 3 of 3",
+        ]);
+        expect(screen.getByRole("dialog")).toHaveTextContent(
+          "3 sheets of paper",
+        );
+      });
+
+      it("fetches only the pages near what shows", async () => {
+        const host = new FakeHost();
+        drawing(host, 3);
+        inView.show = (index) => index === 0;
+        render(<PortalDialogs domicile={host.domicile} />);
+        host.push([print(1, twoPrinters, "office", PrintPreview.Live)]);
+        await screen.findByRole("img", { name: "Page 1" });
+
+        expect(
+          host.fake.calls.filter(([name]) => name === "portals.printPage"),
+        ).toEqual([["portals.printPage", 1, 1, 1]]);
+      });
+
+      it("draws a web page again for another paper or layout only", async () => {
+        const user = userEvent.setup();
+        const host = new FakeHost();
+        drawing(host, 1);
+        render(<PortalDialogs domicile={host.domicile} />);
+        host.push([print(1, twoPrinters, "office", PrintPreview.Live)]);
+        await screen.findByRole("img", { name: "Page 1" });
+
+        await choose(user, "Color", "Black and white");
+        await choose(user, "Two-sided", "Long edge");
+        expect(layouts(host)).toEqual([[A4.name, undefined]]);
+        await choose(user, "Layout", "Landscape");
+        await waitFor(() => {
+          expect(screen.getByRole("img", { name: "Page 1" })).toHaveAttribute(
+            "src",
+            "data:,1-2-1",
+          );
+        });
+        expect(layouts(host)).toEqual([
+          [A4.name, undefined],
+          [A4.name, Orientation.Landscape],
+        ]);
+      });
+
+      it("draws a finished document once", async () => {
+        const user = userEvent.setup();
+        const host = new FakeHost();
+        drawing(host, 1);
+        render(<PortalDialogs domicile={host.domicile} />);
+        host.push([print(1, twoPrinters, "office", PrintPreview.Document)]);
+        await screen.findByRole("img", { name: "Page 1" });
+        await choose(user, "Paper", LETTER.label);
+
+        expect(layouts(host)).toEqual([[A4.name, undefined]]);
+      });
+
+      it("shows the pages picked, two to a sheet", async () => {
+        const user = userEvent.setup();
+        const host = new FakeHost();
+        drawing(host, 4);
+        render(<PortalDialogs domicile={host.domicile} />);
+        host.push([print(1, twoPrinters, "office", PrintPreview.Live)]);
+        await screen.findByText("Page 1 of 4");
+
+        await choose(user, "Two-sided", "Long edge");
+        await choose(user, "Pages", "Custom");
+        await user.type(
+          screen.getByRole("textbox", { name: "Page range" }),
+          "2-4",
+        );
+        expect(captions()).toEqual([
+          "Page 2 of 4, front of sheet 1",
+          "Page 3 of 4, back of sheet 1",
+          "Page 4 of 4, front of sheet 2",
+        ]);
+        expect(screen.getByRole("dialog")).toHaveTextContent(
+          "2 sheets of paper",
+        );
+        await choose(user, "Destination", "Save to PDF");
+        expect(screen.getByRole("dialog")).toHaveTextContent("3 pages");
+      });
+
+      it("will not print pages the document does not have", async () => {
+        const user = userEvent.setup();
+        const host = new FakeHost();
+        drawing(host, 2);
+        render(<PortalDialogs domicile={host.domicile} />);
+        host.push([print(1, twoPrinters, "office", PrintPreview.Live)]);
+        await screen.findByText("Page 1 of 2");
+
+        await choose(user, "Pages", "Custom");
+        await user.type(
+          screen.getByRole("textbox", { name: "Page range" }),
+          "7",
+        );
+        expect(screen.getByText("The document has 2 pages.")).toBeVisible();
+        expect(screen.getByRole("button", { name: "Print it" })).toBeDisabled();
+      });
+
+      it("zooms every sheet in and out", async () => {
+        const user = userEvent.setup();
+        const host = new FakeHost();
+        drawing(host, 2);
+        render(<PortalDialogs domicile={host.domicile} />);
+        host.push([print(1, twoPrinters, "office", PrintPreview.Live)]);
+        const [sheet] = await screen.findAllByRole("button", {
+          name: "Zoom in",
+        });
+        if (sheet === undefined) {
+          throw new Error("no sheets");
+        }
+        await user.click(sheet);
+        expect(
+          screen.getAllByRole("button", { name: "Zoom out" }),
+        ).toHaveLength(2);
+        await user.click(sheet);
+        expect(screen.getAllByRole("button", { name: "Zoom in" })).toHaveLength(
+          2,
+        );
+      });
+
+      it("still prints when the pages cannot be drawn", async () => {
+        const host = new FakeHost();
+        host.fake.answer("portals.drawPrint", () =>
+          Promise.resolve(
+            Err({ kind: SystemErrorKind.Other, message: "no pages" }),
+          ),
+        );
+        render(<PortalDialogs domicile={host.domicile} />);
+        host.push([print(1, twoPrinters, "office", PrintPreview.Live)]);
+
+        expect(
+          await screen.findByText(
+            "The pages can’t be shown. You can still print them.",
+          ),
+        ).toBeVisible();
+        expect(screen.getByRole("button", { name: "Print it" })).toBeEnabled();
+      });
+
+      it("offers a preview where the document is not made yet", async () => {
+        const user = userEvent.setup();
+        const host = new FakeHost();
+        const office = printer("office");
+        render(<PortalDialogs domicile={host.domicile} />);
+        host.push([print(1, [office], "office", PrintPreview.Offered)]);
+        expect(layouts(host)).toEqual([]);
+        await user.click(screen.getByRole("button", { name: "Preview" }));
+
+        expect(host.answers).toEqual([
+          [1, PortalAnswer.PreviewPrint("office", office.initial)],
+        ]);
+      });
+
+      it("previews a PDF without a printer", async () => {
+        const user = userEvent.setup();
+        const host = new FakeHost();
+        render(<PortalDialogs domicile={host.domicile} />);
+        host.push([print(1, twoPrinters, "office", PrintPreview.Offered)]);
+        await choose(user, "Destination", "Save to PDF");
+        await user.click(screen.getByRole("button", { name: "Preview" }));
+
+        expect(host.answers).toEqual([
+          [1, PortalAnswer.PreviewPrint(undefined, pdf.initial)],
+        ]);
+      });
+
+      it("keeps the paper and layout of a document already laid out", async () => {
+        const host = new FakeHost();
+        drawing(host, 1);
+        render(<PortalDialogs domicile={host.domicile} />);
+        const office = printer("office", {
+          orientation: Orientation.Portrait,
+        });
+        host.push([print(1, [office], "office", PrintPreview.Prepared)]);
+        await screen.findByRole("img", { name: "Page 1" });
+
+        expect(screen.queryByRole("combobox", { name: "Paper" })).toBeNull();
+        expect(screen.queryByRole("combobox", { name: "Layout" })).toBeNull();
+        expect(
+          screen.getByRole("combobox", { name: "Color" }),
+        ).toBeInTheDocument();
+        expect(screen.getByRole("dialog")).toHaveTextContent(
+          `${A4.label}, portrait. To change the pages, paper or layout, cancel and print again.`,
+        );
+        expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
+      });
     });
 
     it("cancels", async () => {
@@ -3436,6 +3761,44 @@ describe("screen recording", () => {
         screen.queryByRole("combobox", { name: "Stop recording" }),
       ).not.toBeInTheDocument();
     });
+  });
+
+  // The library's stylesheet reaches only what is marked, so a shell's own page
+  // keeps its look.
+  it("marks each thing it draws as styled, not the page", async () => {
+    const isStyled = (element: Element): boolean =>
+      element.closest(`[${STYLED}]`) !== null;
+    const host = new FakeHost();
+    render(<PortalDialogs domicile={host.domicile} />);
+    host.push(
+      [screenCast(false, MONITORS, true)],
+      [
+        recording(7, { runningSinceMs: 95_000 }),
+        Capturing.Unknown({ appId: "", id: 8 }, "screenshot"),
+      ],
+    );
+
+    // The dialog hides the rest from assistive technology.
+    expect(
+      [
+        screen.getByRole("dialog"),
+        screen.getByRole("toolbar", { hidden: true, name: "Screen recording" }),
+        screen.getByRole("list", {
+          hidden: true,
+          name: "Sharing and remote control",
+        }),
+      ].map(isStyled),
+    ).toEqual([true, true, true]);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Select on screen" }),
+    );
+    expect(
+      isStyled(
+        screen.getByRole("application", { name: "Drag to select an area" }),
+      ),
+    ).toBe(true);
+    expect(isStyled(document.body)).toBe(false);
   });
 
   it("shows a toolbar timing the recording, not an indicator row", () => {

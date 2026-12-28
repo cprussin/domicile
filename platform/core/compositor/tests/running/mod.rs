@@ -31,6 +31,10 @@ const PATIENCE: Duration = Duration::from_secs(20);
 /// The passphrase the run's `domicile` PAM service takes.
 pub const THE_PASSPHRASE: &str = "open sesame";
 
+/// The passphrase that crashes the process checking it, as a broken PAM module
+/// would.
+pub const THE_CRASHING_PASSPHRASE: &str = "crash";
+
 /// A compositor process and the directory it was given.
 pub struct Compositor {
     child: Child,
@@ -90,6 +94,23 @@ impl Compositor {
         env: &[(&str, &str)],
     ) -> Compositor {
         Compositor::started(Some(config), home, env, true, None, None, &[])
+    }
+
+    /// The same, joined to the engine at `socket` that `env` has it load.
+    pub fn started_on_an_engine(
+        config: &str,
+        socket: &std::path::Path,
+        env: &[(&str, &str)],
+    ) -> Compositor {
+        Compositor::started(
+            Some(config),
+            None,
+            env,
+            true,
+            None,
+            None,
+            &[OsStr::new("--engine-socket"), socket.as_os_str()],
+        )
     }
 
     /// The same, on a machine that declares no PAM service.
@@ -190,6 +211,7 @@ impl Compositor {
     /// Every run reads PAM services from its own directory, never the
     /// runner's `/etc/pam.d`. When `declared`, it holds a `domicile` service
     /// that takes [`THE_PASSPHRASE`].
+    #[allow(clippy::too_many_arguments)] // One run's worth.
     fn started(
         config: Option<&str>,
         home: Option<&std::path::Path>,
@@ -239,7 +261,12 @@ impl Compositor {
             .env("XDG_RUNTIME_DIR", directory.path())
             // The file index's source and cache, both private to this run.
             .env("HOME", home.unwrap_or(&empty_home))
+            // Its own, so it never reads or writes the runner's: an agent the
+            // runner's desk remembers is let in without the dialog a test
+            // waits for.
+            .env("XDG_STATE_HOME", directory.path().join("state"))
             .env("XDG_CACHE_HOME", directory.path().join("cache"))
+            .env("XDG_STATE_HOME", directory.path().join("state"))
             // Read icons from the test home only, not the machine's.
             .env_remove("XDG_DATA_HOME")
             .env("XDG_DATA_DIRS", directory.path().join("no-data"))
@@ -299,6 +326,27 @@ impl Compositor {
     /// The compositor process, as the bus names it.
     pub fn pid(&self) -> u32 {
         self.child.id()
+    }
+
+    /// Whether the compositor has the graphics driver's front end loaded.
+    pub fn loaded_the_driver(&self) -> bool {
+        std::fs::read_to_string(format!("/proc/{}/maps", self.pid()))
+            .expect("the compositor runs")
+            .contains("libEGL")
+    }
+
+    /// Wait until the compositor loads the graphics driver.
+    #[track_caller]
+    pub fn wait_for_the_driver(&self) {
+        let until = Instant::now() + PATIENCE;
+        while !self.loaded_the_driver() {
+            assert!(
+                Instant::now() < until,
+                "nothing reached the graphics driver:\n{}",
+                self.complaint()
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// Stop the process while `queue` runs, so it finds everything `queue`
@@ -632,7 +680,11 @@ pub fn declare_the_service(scripts: &std::path::Path, confdir: &std::path::Path)
     // gives the verdict.
     std::fs::write(
         &script,
-        format!("#!/bin/sh\nIFS= read -r typed\n[ \"$typed\" = '{THE_PASSPHRASE}' ]\n"),
+        format!(
+            "#!/bin/sh\nIFS= read -r typed\n\
+             [ \"$typed\" = '{THE_CRASHING_PASSPHRASE}' ] && kill -KILL $PPID\n\
+             [ \"$typed\" = '{THE_PASSPHRASE}' ]\n"
+        ),
     )
     .expect("the script");
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))

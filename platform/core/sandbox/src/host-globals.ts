@@ -40,6 +40,15 @@ export const clockGlobals = (): Record<string, unknown> =>
     ["Date", "Math"].map((name) => [name, Reflect.get(globalThis, name)]),
   );
 
+/**
+ * The constructors an Electron app may add members to (additions.ts), read
+ * once SES has put its own `Date` in place.
+ */
+export const extendableConstructors = (): object[] =>
+  ["Buffer", "DataView", "Date", "Error", "Uint8Array"].map(
+    (name) => Reflect.get(globalThis, name) as object,
+  );
+
 /** Whether the host is Bun, rather than Node (the Electron host's). */
 export const ON_BUN = Object.hasOwn(globalThis, "Bun");
 

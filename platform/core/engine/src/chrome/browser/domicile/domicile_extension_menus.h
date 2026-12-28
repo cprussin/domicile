@@ -88,8 +88,8 @@ void SendCommand(content::BrowserContext& context,
                  content::WebContents* tab);
 
 // Runs command `name` of extension `id` on `page`'s tab, as its keys do in
-// Chrome. The action's own command clicks the action, or asks the shell for its
-// popup.
+// Chrome. The action's own command clicks the action, asks the shell for its
+// popup, or opens or closes its side panel.
 void RunCommandIn(content::WebContents& page,
                   const extensions::ExtensionId& id,
                   const std::string& name);

@@ -231,9 +231,27 @@ std::optional<bool> ConfigSwitch(const BrowserProfile& profile,
 // Whether one of the config's extensions that the config does not switch
 // starts on in `profile` when it is first installed there: on, except in a
 // private profile, whose pages have always been kept from extensions unless
-// allowed. One the user installed starts off everywhere, for the shell to ask
-// which profiles it goes on in.
+// allowed.
 bool DefaultSwitch(const BrowserProfile& profile);
+
+// What made a profile look at one of its extensions' switches.
+enum class SwitchCause {
+  // It was there already: the switch is the user's.
+  kKept,
+  // It was just installed there, for the first time.
+  kInstalled,
+  // The user had installed it, and the config lists it now.
+  kListed,
+};
+
+// How to switch an extension in `profile` that neither the config nor the
+// user has switched, or nothing to leave it. One the user installed starts
+// off everywhere, for the shell to ask which profiles it goes on in. Listing
+// it turns it on where one of the config's starts on, and leaves the user's
+// switch elsewhere.
+std::optional<bool> StartingSwitch(const BrowserProfile& profile,
+                                   bool from_config,
+                                   SwitchCause cause);
 
 // Registers the prefs RecordSwitch and RememberUninstall keep.
 void RegisterExtensionRecordPrefs(PrefRegistrySimple* registry);

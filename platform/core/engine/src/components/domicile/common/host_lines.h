@@ -318,6 +318,157 @@ struct HostLineAgentInput {
                          const HostLineAgentInput&) = default;
 };
 
+// A permission a [`ShellQuestion`] asks for.
+struct AskedPermission {
+  // Its name, as [`Wanted`] spells it and [`ShellAnswer::Agreed`] lists it.
+  std::string permission;
+  // Why, in the shell's own words.
+  std::optional<std::string> reason;
+
+  friend bool operator==(const AskedPermission&,
+                         const AskedPermission&) = default;
+};
+
+// Who published a shell's package, by the signed record of its build.
+struct ShellPublisher {
+  // A link to the project it was built from. `None` when nobody can tell.
+  std::optional<std::string> repository;
+
+  friend bool operator==(const ShellPublisher&,
+                         const ShellPublisher&) = default;
+};
+
+// A question about a shell, which Domicile's own screen asks the user.
+struct ShellQuestion {
+  // The everyday permissions the shell lists, which running it allows. Only
+  // before its first use.
+  std::optional<std::vector<std::string>> everyday;
+  // Whether the user has never run this shell. Otherwise it is running,
+  // and asks for something more.
+  bool first_use = false;
+  // The id [`ChromeMessage::AnswerAboutShell`] uses. Never reused.
+  uint32_t id = 0;
+  // The shell's name for itself, which could say anything.
+  std::string name;
+  // What the shell asks for beyond the everyday.
+  std::vector<AskedPermission> permissions;
+  // Who published it, as [`ShellPackage::publisher`]. Only before its first
+  // use.
+  std::optional<ShellPublisher> publisher;
+  // The spec the shell is run by, which says where it comes from.
+  std::string shell;
+  // Whether the desktop is starting, so no other shell is in use to keep.
+  std::optional<bool> starting;
+  // Why the shell was taken out of the gallery. Then this asks whether to
+  // stop using it, and for no permission.
+  std::optional<std::string> taken_down;
+
+  friend bool operator==(const ShellQuestion&, const ShellQuestion&) = default;
+};
+
+// The question about a shell that Domicile's own screen asks, above every
+// window and the shell, or `None` to take the screen down.
+//
+// Read by the browser process alone, which never tells the shell.
+// [`ChromeMessage::AnswerAboutShell`] answers it.
+struct HostLineAskAboutShell {
+  std::optional<ShellQuestion> question;
+
+  friend bool operator==(const HostLineAskAboutShell&,
+                         const HostLineAskAboutShell&) = default;
+};
+
+// Something a shell may do beyond drawing the desktop, as its package lists
+// it in `domicile.permissions`. See `docs/SHELL-PERMISSIONS.md`.
+enum class Permission {
+  kBattery,
+  kBrightness,
+  kSound,
+  kBluetooth,
+  kNetwork,
+  kCommands,
+  kApps,
+  kCasting,
+  kKeepAwake,
+  kNotify,
+  kWebPages,
+  kMenus,
+  kIconTheme,
+  kMedia,
+  kHardware,
+  kDisplays,
+  kLinks,
+  kSearchFiles,
+  kClipboardHistory,
+  kNotificationCenter,
+  kAppRequests,
+  kAgents,
+  kAssistant,
+  kScreen,
+  kScreenKeyboard,
+  kDictation,
+  kFillLogins,
+  kBrowser,
+  kSignedInPages,
+  kExtensions,
+  kDownloads,
+  kPlainKeys,
+  kFiles,
+  kPrograms,
+  kDbus,
+};
+
+// A site a shell may use as the user: [`Permission::SignedInPages`] there
+// alone.
+struct ListedSite {
+  // Why it wants to, in its own words, where its package lists the site.
+  std::optional<std::string> reason;
+  // The website a shell may use, as its origin: `https://mail.example.com`. Not
+  // one over http, which anyone on the way could answer for.
+  std::string site;
+
+  friend bool operator==(const ListedSite&, const ListedSite&) = default;
+};
+
+// What the shell on this connection may use, or `None` for everything.
+//
+// Read by the browser process alone, for the calls it answers itself.
+// Always the full list. Sent with the handshake and when it changes.
+struct HostLineShellPermissions {
+  std::optional<std::vector<Permission>> allowed;
+  // What it may use on one site each, beyond `allowed`.
+  std::optional<std::vector<ListedSite>> sites;
+
+  friend bool operator==(const HostLineShellPermissions&,
+                         const HostLineShellPermissions&) = default;
+};
+
+// One thing a drag can be dropped as.
+struct DragItem {
+  // The bytes, as padded base64.
+  std::string data;
+  // Every MIME type `data` is offered as.
+  std::vector<std::string> mime_types;
+
+  friend bool operator==(const DragItem&, const DragItem&) = default;
+};
+
+// A native window started a drag with the pointer, which carries `items`, none
+// if
+// a page can take nothing of it.
+//
+// The browser runs a drag of its own with them, so its pages can take it;
+// over a native window it says each step with [`ChromeMessage::Drag`], as
+// for a page's. Every page's channel hears it; the browser keeps the first
+// of each serial, which grows across compositor restarts.
+struct HostLineWindowDrag {
+  std::vector<DragItem> items;
+  uint64_t serial = 0;
+
+  friend bool operator==(const HostLineWindowDrag&,
+                         const HostLineWindowDrag&) = default;
+};
+
 // Text being composed, in [`HostMessage::Composition`]: shown in place,
 // with the cursor from `cursor_begin` to `cursor_end`, byte offsets into
 // `text`. Both `-1` hides the cursor.
@@ -448,6 +599,11 @@ struct Owner {
 // Sent at the first buffer commit, so it carries everything the client
 // set before drawing. Later changes follow in their own messages.
 struct HostLineAppAppeared {
+  // The window was open before the chrome said `hello`: the chrome
+  // hears of it again, as a page that started again does, and not of
+  // a window that opened. A shell that focuses new windows leaves it
+  // alone.
+  std::optional<bool> already_open;
   std::string app_id;
   // The client asked to draw its own frame (client-side decorations).
   // The compositor still answers "server side"; a shell can leave its
@@ -474,6 +630,12 @@ struct HostLineAppAppeared {
   // capture tool such as `grim -T` takes to name it. Fixed for the
   // window's life.
   std::string toplevel_id;
+  // The window this one is a dialog for, when the client set one
+  // before drawing (`xdg_toplevel.set_parent`). Here and not in a
+  // [`HostMessage::AppTransientFor`] after this message: a chrome hears
+  // each message on its own, and would place the dialog before it
+  // heard of the parent.
+  std::optional<std::string> transient_for;
 
   friend bool operator==(const HostLineAppAppeared&,
                          const HostLineAppAppeared&) = default;
@@ -563,8 +725,8 @@ struct HostLineAppResized {
 // The window a toplevel is a dialog for (`xdg_toplevel.set_parent`), or
 // `None` for none, sent whenever it changes.
 //
-// Sent right after [`HostMessage::AppAppeared`] when set before the first
-// frame. When the parent closes, its children take its own parent, as
+// One set before the first frame comes in [`HostMessage::AppAppeared`]
+// instead. When the parent closes, its children take its own parent, as
 // xdg-shell says.
 struct HostLineAppTransientFor {
   std::string app_id;
@@ -1191,14 +1353,26 @@ struct HostLineIdle {
 //
 // While `true`, the compositor drops all forwarded input instead of
 // injecting it (see `crate::lock` in `domicile-compositor`), so a page
-// reload, an engine crash or an edited shell cannot unlock it. The page
-// still receives its own keys, which is how it collects the passphrase
-// for [`ChromeMessage::Unlock`]. Sent on each change and on connect.
+// reload, an engine crash or an edited shell cannot unlock it. The engine
+// keeps what is typed from the page, for [`ChromeMessage::Unlock`]. Sent
+// on each change and on connect.
 struct HostLineLocked {
   bool locked = false;
 
   friend bool operator==(const HostLineLocked&,
                          const HostLineLocked&) = default;
+};
+
+// The answer to [`ChromeMessage::LockAndAnswer`], with its `ask`.
+//
+// Sent to every chrome, after the [`HostMessage::Locked`] it may cause.
+// `false` when the desktop cannot lock: nothing could unlock it.
+struct HostLineLockAnswered {
+  uint32_t ask = 0;
+  bool locked = false;
+
+  friend bool operator==(const HostLineLockAnswered&,
+                         const HostLineLockAnswered&) = default;
 };
 
 // Who holds the keyboard: an app, or the chrome (`None`).
@@ -1237,6 +1411,9 @@ using HostLine = std::variant<
     HostLineSpellcheck,
     HostLineInputMethod,
     HostLineAgentInput,
+    HostLineAskAboutShell,
+    HostLineShellPermissions,
+    HostLineWindowDrag,
     HostLineComposition,
     HostLineKeyPassed,
     HostLineWelcome,
@@ -1270,12 +1447,14 @@ using HostLine = std::variant<
     HostLineNotifications,
     HostLineIdle,
     HostLineLocked,
+    HostLineLockAnswered,
     HostLineFocusChanged,
     HostLineFocusRequested>;
 
 // Each enum's value by its name on the wire.
 std::string_view NameOf(SiteAccessMode value);
 std::string_view NameOf(AdBlocking value);
+std::string_view NameOf(Permission value);
 std::string_view NameOf(CursorShape value);
 std::string_view NameOf(PointerConstraint value);
 std::string_view NameOf(AdaptiveSync value);
@@ -1317,6 +1496,15 @@ inline constexpr std::string_view kTypeOf<HostLineInputMethod> =
 template <>
 inline constexpr std::string_view kTypeOf<HostLineAgentInput> =
     "agent_input";
+template <>
+inline constexpr std::string_view kTypeOf<HostLineAskAboutShell> =
+    "ask_about_shell";
+template <>
+inline constexpr std::string_view kTypeOf<HostLineShellPermissions> =
+    "shell_permissions";
+template <>
+inline constexpr std::string_view kTypeOf<HostLineWindowDrag> =
+    "window_drag";
 template <>
 inline constexpr std::string_view kTypeOf<HostLineComposition> =
     "composition";
@@ -1416,6 +1604,9 @@ inline constexpr std::string_view kTypeOf<HostLineIdle> =
 template <>
 inline constexpr std::string_view kTypeOf<HostLineLocked> =
     "locked";
+template <>
+inline constexpr std::string_view kTypeOf<HostLineLockAnswered> =
+    "lock_answered";
 template <>
 inline constexpr std::string_view kTypeOf<HostLineFocusChanged> =
     "focus_changed";

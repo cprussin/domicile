@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "base/files/file_path.h"
+#include "base/functional/callback.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/memory/self_deleting.h"
 #include "mojo/public/cpp/bindings/pending_receiver.h"
@@ -36,17 +37,23 @@ namespace domicile {
 // web-safe, so web content cannot navigate to it.
 class ShellURLLoaderFactory : public network::SelfDeletingURLLoaderFactory {
  public:
+  // Whether the shell's package lets it read the user's files. Asked at each
+  // request for one, on the UI thread. Null for no.
+  using MayReadFilesCallback = base::RepeatingCallback<bool()>;
+
   // A self-owned factory serving `shell_root`. Deletes itself once every
   // receiver disconnects. An empty `shell_root` refuses every request.
   static mojo::PendingRemote<network::mojom::URLLoaderFactory> Create(
-      const base::FilePath& shell_root);
+      const base::FilePath& shell_root,
+      MayReadFilesCallback shell_may_read_files);
 
   // The same for the subresources of a document or worker at `page`, whose
   // renderer holds the factory. `page` is who asks, whatever a request says: a
   // compromised renderer writes any initiator and mode it likes.
   static mojo::PendingRemote<network::mojom::URLLoaderFactory> CreateForPage(
       const base::FilePath& shell_root,
-      const url::Origin& page);
+      const url::Origin& page,
+      MayReadFilesCallback shell_may_read_files);
 
   ShellURLLoaderFactory(
       mojo::PendingReceiver<network::mojom::URLLoaderFactory> factory_receiver,
@@ -54,6 +61,7 @@ class ShellURLLoaderFactory : public network::SelfDeletingURLLoaderFactory {
       const std::vector<std::string>& shell_origins,
       const base::FilePath& home,
       const std::optional<url::Origin>& page,
+      MayReadFilesCallback shell_may_read_files,
       base::SelfDeletingPassKey key);
 
   ShellURLLoaderFactory(const ShellURLLoaderFactory&) = delete;
@@ -106,7 +114,8 @@ class ShellURLLoaderFactory : public network::SelfDeletingURLLoaderFactory {
 
   // Whether a request from `initiator` may read the home: only the shell
   // origin, and never while the desk is locked. An app could otherwise probe
-  // which files exist from load errors.
+  // which files exist from load errors. The shell's package must also list
+  // `files`: see MayReadFilesCallback.
   static bool MayReadHome(const std::optional<url::Origin>& initiator,
                           bool desk_locked);
 
@@ -165,6 +174,7 @@ class ShellURLLoaderFactory : public network::SelfDeletingURLLoaderFactory {
   const base::FilePath home_;
   // The page this serves, or nullopt for the browser's own loads.
   const std::optional<url::Origin> page_;
+  const MayReadFilesCallback shell_may_read_files_;
 };
 
 }  // namespace domicile

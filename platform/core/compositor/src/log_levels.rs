@@ -126,7 +126,10 @@ const MODULES: [(Subsystem, &[&str]); 13] = [
         Subsystem::Cast,
         &["casting", "compositor_casts", "screencopy"],
     ),
-    (Subsystem::Portals, &["portals", "bus_names"]),
+    (
+        Subsystem::Portals,
+        &["portals", "bus_names", "pictured_offers", "file_manager"],
+    ),
     (
         Subsystem::Idle,
         &[
@@ -136,6 +139,7 @@ const MODULES: [(Subsystem, &[&str]); 13] = [
             "locking",
             "console_check",
             "pam",
+            "passphrase_check",
         ],
     ),
     (

@@ -17,7 +17,7 @@ describe("describedAction", () => {
   });
 
   it("leaves out addresses and commands", () => {
-    expect(describedAction(WindowAction.AppLaunched(["rm", "-rf", "~"]))).toBe(
+    expect(describedAction(WindowAction.AppLaunched("gedit.desktop"))).toBe(
       "AppLaunched",
     );
   });

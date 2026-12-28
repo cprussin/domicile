@@ -61,8 +61,8 @@ export const rowsIn = ({
     .map((row) => ({ row, starts: startsWith(row, lowered) }))
     .toSorted(
       (a, b) =>
-        a.row.kind - b.row.kind ||
         Number(b.starts) - Number(a.starts) ||
+        a.row.kind - b.row.kind ||
         byName.compare(a.row.name, b.row.name),
     )
     .map(({ row }) => row);
@@ -97,6 +97,7 @@ const offersFile = (
       return takes(accept, name.toLowerCase());
     }
     case ChooserMode.OpenFolder:
+    case ChooserMode.UploadFolder:
     case ChooserMode.SaveInFolder: {
       return false;
     }

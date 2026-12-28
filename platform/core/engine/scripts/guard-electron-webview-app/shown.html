@@ -1,0 +1,7 @@
+<!doctype html>
+<title>served</title>
+<!-- Served by guard-electron-webview.sh's own server, as the page of the
+     app's <webview>: its title is what its app opened it with. -->
+<script>
+  document.title = `stream ${"WebSocketStream" in window}`;
+</script>

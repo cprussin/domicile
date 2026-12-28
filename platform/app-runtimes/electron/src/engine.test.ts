@@ -169,6 +169,7 @@ describe(connectEngine, () => {
     );
     const event = {
       ask: 3,
+      main_frame: true,
       media_types: ["video"],
       permission: "media",
       requesting_url: "https://a.test/",
@@ -268,6 +269,107 @@ describe(connectEngine, () => {
     fake.say(event);
 
     expect(await heard).toEqual(event);
+  });
+
+  it("passes on each certificate a session's check is asked about", async () => {
+    fake = await startFakeEngine();
+    const engine = await connected(fake);
+    const heard = new Promise((resolve) =>
+      engine.events.on("certificateCheck", resolve),
+    );
+    const principal = {
+      commonName: "a.test",
+      country: "",
+      locality: "",
+      organizations: [],
+      organizationUnits: [],
+      state: "",
+    };
+    const certificate = {
+      data: "-----BEGIN CERTIFICATE-----",
+      fingerprint: "sha256/a",
+      issuer: principal,
+      issuerName: "a.test",
+      serialNumber: "02",
+      subject: principal,
+      subjectName: "a.test",
+      validExpiry: 2,
+      validStart: 1,
+    };
+    const event = {
+      ask: 4,
+      chain: [certificate],
+      error: "net::OK",
+      error_code: 0,
+      hostname: "a.test",
+      known_root: true,
+      session: "",
+      type: "certificate_check",
+      validated_chain: [certificate],
+    };
+
+    fake.say(event);
+
+    expect(await heard).toEqual(event);
+  });
+
+  it("passes on each getDisplayMedia() a session's handler is asked about", async () => {
+    fake = await startFakeEngine();
+    const engine = await connected(fake);
+    const heard = new Promise((resolve) =>
+      engine.events.on("displayMediaRequest", resolve),
+    );
+    const event = {
+      ask: 2,
+      audio: true,
+      frame: { process: 4, routing: 5 },
+      main_frame: true,
+      security_origin: "https://a.test/",
+      session: "",
+      type: "display_media_request",
+      user_gesture: true,
+      video: true,
+      window: 1,
+    };
+
+    fake.say(event);
+
+    expect(await heard).toEqual(event);
+  });
+
+  it("passes on each word of a page's devices", async () => {
+    fake = await startFakeEngine();
+    const engine = await connected(fake);
+    const heard = Promise.all(
+      (["devicePermissionCheck", "deviceRevoked"] as const).map(
+        (name) => new Promise((resolve) => engine.events.on(name, resolve)),
+      ),
+    );
+    const devices = { serial: [{ id: "port-1", name: "ttyS0" }] };
+    const events = [
+      {
+        ask: 1,
+        devices,
+        origin: "https://a.test",
+        session: "",
+        type: "device_permission_check",
+      },
+      {
+        devices,
+        frame: { process: 4, routing: 5 },
+        main_frame: true,
+        origin: "https://a.test",
+        session: "",
+        type: "device_revoked",
+        window: 1,
+      },
+    ];
+
+    for (const event of events) {
+      fake.say(event);
+    }
+
+    expect(await heard).toEqual(events);
   });
 
   it("passes on each service worker report", async () => {

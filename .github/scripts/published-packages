@@ -4,6 +4,7 @@
 platform/sdk/core
 platform/sdk/vite
 platform/sdk/playwright
+platform/sdk/create-shell
 platform/sdk/react
 platform/system/installed-apps
 platform/system/audio
@@ -39,6 +40,7 @@ shells/manganese/notifications
 shells/manganese/clipboard
 shells/manganese/dictation
 shells/manganese/logins
+shells/manganese/assistant
 shells/manganese/wallpaper
 shells/manganese/bar-modules/clock
 shells/manganese/bar-modules/gmail

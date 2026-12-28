@@ -7,8 +7,18 @@ const schema = z.object({
   DBUS_SESSION_BUS_ADDRESS: z.string().optional(),
   /** The system bus, where logind is, when it isn't D-Bus's usual one. */
   DBUS_SYSTEM_BUS_ADDRESS: z.string().optional(),
+  /**
+   * What tells an app that is one script from others, as it has no name of its
+   * own: its storage goes by it.
+   */
+  DOMICILE_ELECTRON_SCRIPT_APP: z.string().optional(),
   /** The engine's Electron socket, which the desktop names to its apps. */
   DOMICILE_ELECTRON_SOCK: z.string().optional(),
+  /**
+   * Set when a generic Electron would run the app, as `electron <folder>`:
+   * `app.isPackaged` is false then, and `process.argv` has the folder.
+   */
+  DOMICILE_ELECTRON_UNPACKAGED: z.string().optional(),
   /** systemd's `<device>:<inode>` of the journal stream stderr may be. */
   JOURNAL_STREAM: z.string().optional(),
   /** The compositor's socket, where `shell.beep` rings the bell. */
@@ -21,8 +31,6 @@ const schema = z.object({
   XDG_DATA_HOME: z.string().optional(),
   /** Where the compositor's socket is. */
   XDG_RUNTIME_DIR: z.string().optional(),
-  /** Where the apps' own schemes are kept for the desktop's next start. */
-  XDG_STATE_HOME: z.string().optional(),
 });
 
 export type Environment = z.infer<typeof schema>;
@@ -32,7 +40,9 @@ const processEnvironment = () => {
   const {
     DBUS_SESSION_BUS_ADDRESS,
     DBUS_SYSTEM_BUS_ADDRESS,
+    DOMICILE_ELECTRON_SCRIPT_APP,
     DOMICILE_ELECTRON_SOCK,
+    DOMICILE_ELECTRON_UNPACKAGED,
     JOURNAL_STREAM,
     WAYLAND_DISPLAY,
     XDG_CACHE_HOME,
@@ -40,13 +50,14 @@ const processEnvironment = () => {
     XDG_CURRENT_DESKTOP,
     XDG_DATA_HOME,
     XDG_RUNTIME_DIR,
-    XDG_STATE_HOME,
     // biome-ignore lint/style/noProcessEnv: the one place the host reads its environment
   } = process.env;
   return {
     DBUS_SESSION_BUS_ADDRESS,
     DBUS_SYSTEM_BUS_ADDRESS,
+    DOMICILE_ELECTRON_SCRIPT_APP,
     DOMICILE_ELECTRON_SOCK,
+    DOMICILE_ELECTRON_UNPACKAGED,
     JOURNAL_STREAM,
     WAYLAND_DISPLAY,
     XDG_CACHE_HOME,
@@ -54,7 +65,6 @@ const processEnvironment = () => {
     XDG_CURRENT_DESKTOP,
     XDG_DATA_HOME,
     XDG_RUNTIME_DIR,
-    XDG_STATE_HOME,
   };
 };
 

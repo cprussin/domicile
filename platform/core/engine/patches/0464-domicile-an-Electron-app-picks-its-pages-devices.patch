@@ -1,0 +1,1164 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: an Electron app picks its pages' devices
+
+Chrome refuses HID, USB and serial devices to every guest, an Electron app's
+page included: its device permissions are the profile's, so a guest would share
+them with the user's own browser windows.
+
+An app's page may now ask, and has only what its app lets it have.
+`ChooserController` says what each of its options is, for the app to choose from,
+and `SelectForApp` answers the page without storing a permission. Chrome's three
+delegates ask `AppPicks` in place of the profile's permissions, which
+//chrome/browser/domicile/domicile_device_chooser.cc answers from the app's own
+session. A device on Chrome's blocklists stays refused, and so does every other
+guest.
+
+An app may also decide itself, with Electron's device permission handler, which
+Electron calls as it checks. The handler is in another process, so content's
+three services first wait for `AskAppAbout`, which tells them when the app has
+said; it says so at once for any other page. `forget()` names its frame to the
+USB delegate, as it does to the others, for the app to hear of it.
+
+Verified: not built. This repository cannot build Chromium; the engine
+job builds it on `crux`.
+---
+ chrome/browser/hid/chrome_hid_delegate.cc          | 33 ++++++++++
+ chrome/browser/hid/chrome_hid_delegate.h           |  5 ++
+ chrome/browser/serial/chrome_serial_delegate.cc    | 38 +++++++++++
+ chrome/browser/serial/chrome_serial_delegate.h     |  4 ++
+ chrome/browser/ui/hid/hid_chooser_controller.cc    | 22 +++++++
+ chrome/browser/ui/hid/hid_chooser_controller.h     |  4 ++
+ .../browser/ui/serial/serial_chooser_controller.cc | 15 +++++
+ .../browser/ui/serial/serial_chooser_controller.h  |  4 ++
+ chrome/browser/usb/chrome_usb_delegate.cc          | 35 ++++++++++
+ chrome/browser/usb/chrome_usb_delegate.h           |  6 ++
+ chrome/browser/usb/usb_chooser_controller.cc       | 17 +++++
+ chrome/browser/usb/usb_chooser_controller.h        |  3 +
+ components/permissions/chooser_controller.cc       | 65 ++++++++++++++++++
+ components/permissions/chooser_controller.h        | 73 ++++++++++++++++++++
+ content/browser/hid/hid_service.cc                 | 67 +++++++++++++++++++
+ content/browser/hid/hid_service.h                  | 18 +++++
+ content/browser/serial/serial_service.cc           | 71 +++++++++++++++++++-
+ content/browser/serial/serial_service.h            | 17 +++++
+ content/browser/usb/web_usb_service_impl.cc        | 77 +++++++++++++++++++++-
+ content/browser/usb/web_usb_service_impl.h         | 20 ++++++
+ content/public/browser/hid_delegate.h              | 10 +++
+ content/public/browser/serial_delegate.h           |  8 +++
+ content/public/browser/usb_delegate.h              | 10 +++
+ 23 files changed, 619 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/browser/hid/chrome_hid_delegate.cc b/chrome/browser/hid/chrome_hid_delegate.cc
+index 0d8f8fc..6f313bc 100644
+--- a/chrome/browser/hid/chrome_hid_delegate.cc
++++ b/chrome/browser/hid/chrome_hid_delegate.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/hid/chrome_hid_delegate.h"
+ 
+ #include <cstddef>
++#include <optional>
+ #include <utility>
+ 
+ #include "base/feature_list.h"
+@@ -21,6 +22,7 @@
+ #include "chrome/browser/ui/hid/hid_chooser.h"
+ #include "chrome/browser/ui/hid/hid_chooser_controller.h"
+ #include "chrome/common/chrome_features.h"
++#include "components/permissions/chooser_controller.h"
+ #include "components/permissions/object_permission_context_base.h"
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/render_frame_host.h"
+@@ -218,6 +220,12 @@ bool ChromeHidDelegate::IsHidAllowedForFrame(
+   content::RenderFrameHost* main_rfh =
+       render_frame_host->GetOutermostMainFrame();
+ 
++  // DOMICILE: an Electron app's page is a guest too, and has only the devices
++  // its app picks, never the profile's. See permissions::AppPicks.
++  if (permissions::IsAppPage(main_rfh)) {
++    return true;
++  }
++
+   // Because permission is scoped to the profile, guest contexts (like
+   // <webview>, <controlledframe>, and SlimWebView), despite having isolated
+   // StoragePartitions, would share HID permissions with the rest of the
+@@ -313,17 +321,42 @@ bool ChromeHidDelegate::HasDevicePermission(
+     content::RenderFrameHost* render_frame_host,
+     const url::Origin& origin,
+     const device::mojom::HidDeviceInfo& device) {
++  // DOMICILE: see permissions::AppPicks.
++  if (const std::optional<bool> picked =
++          permissions::AppPicked(render_frame_host, origin, &device)) {
++    return *picked && !device.is_excluded_by_blocklist;
++  }
+   return browser_context &&
+          GetChooserContext(browser_context)
+              ->HasDevicePermission(origin, device,
+                                    GetWebViewEmbedderOrigin(render_frame_host));
+ }
+ 
++void ChromeHidDelegate::AskAppAbout(
++    content::RenderFrameHost* render_frame_host,
++    const url::Origin& origin,
++    const std::vector<const device::mojom::HidDeviceInfo*>& devices,
++    base::OnceClosure done) {
++  // DOMICILE: see permissions::AppPicks.
++  std::vector<permissions::AppDevice> asked;
++  for (const auto* device : devices) {
++    if (!device->is_excluded_by_blocklist) {
++      asked.push_back(device);
++    }
++  }
++  permissions::AskApp(render_frame_host, origin, asked, std::move(done));
++}
++
+ void ChromeHidDelegate::RevokeDevicePermission(
+     content::BrowserContext* browser_context,
+     content::RenderFrameHost* render_frame_host,
+     const url::Origin& origin,
+     const device::mojom::HidDeviceInfo& device) {
++  // DOMICILE: see permissions::AppPicks.
++  if (permissions::IsAppPage(render_frame_host)) {
++    permissions::ForgetAppPick(render_frame_host, origin, &device);
++    return;
++  }
+   if (browser_context) {
+     GetChooserContext(browser_context)
+         ->RevokeDevicePermission(origin, device,
+diff --git a/chrome/browser/hid/chrome_hid_delegate.h b/chrome/browser/hid/chrome_hid_delegate.h
+index c9b8612..c81af35 100644
+--- a/chrome/browser/hid/chrome_hid_delegate.h
++++ b/chrome/browser/hid/chrome_hid_delegate.h
+@@ -46,6 +46,11 @@ class ChromeHidDelegate : public content::HidDelegate {
+                            content::RenderFrameHost* render_frame_host,
+                            const url::Origin& origin,
+                            const device::mojom::HidDeviceInfo& device) override;
++  void AskAppAbout(
++      content::RenderFrameHost* render_frame_host,
++      const url::Origin& origin,
++      const std::vector<const device::mojom::HidDeviceInfo*>& devices,
++      base::OnceClosure done) override;
+   void RevokeDevicePermission(
+       content::BrowserContext* browser_context,
+       content::RenderFrameHost* render_frame_host,
+diff --git a/chrome/browser/serial/chrome_serial_delegate.cc b/chrome/browser/serial/chrome_serial_delegate.cc
+index 164657e..69f2f5c 100644
+--- a/chrome/browser/serial/chrome_serial_delegate.cc
++++ b/chrome/browser/serial/chrome_serial_delegate.cc
+@@ -4,13 +4,16 @@
+ 
+ #include "chrome/browser/serial/chrome_serial_delegate.h"
+ 
++#include <optional>
+ #include <utility>
+ 
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/serial/serial_blocklist.h"
+ #include "chrome/browser/serial/serial_chooser_context.h"
+ #include "chrome/browser/serial/serial_chooser_context_factory.h"
+ #include "chrome/browser/serial/web_serial_chooser.h"
+ #include "chrome/browser/ui/serial/serial_chooser_controller.h"
++#include "components/permissions/chooser_controller.h"
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/security_principal.h"
+@@ -33,6 +36,12 @@ ChromeSerialDelegate::~ChromeSerialDelegate() = default;
+ bool ChromeSerialDelegate::MayUseSerial(content::RenderFrameHost* frame) {
+   content::RenderFrameHost* main_rfh = frame->GetMainFrame();
+ 
++  // DOMICILE: an Electron app's page is a guest too, and has only the devices
++  // its app picks, never the profile's. See permissions::AppPicks.
++  if (permissions::IsAppPage(main_rfh)) {
++    return true;
++  }
++
+   // Because permission is scoped to the profile, guest contexts (like
+   // <webview>, <controlledframe>, and SlimWebView), despite having isolated
+   // StoragePartitions, would share serial permissions with the rest of the
+@@ -78,13 +87,42 @@ bool ChromeSerialDelegate::HasPortPermission(
+     return false;
+   }
+ 
++  // DOMICILE: see permissions::AppPicks.
++  if (const std::optional<bool> picked = permissions::AppPicked(
++          frame, frame->GetLastCommittedOrigin(), &port)) {
++    return *picked && !SerialBlocklist::Get().IsExcluded(port);
++  }
++
+   return GetChooserContext(frame)->HasPortPermission(
+       frame->GetMainFrame()->GetLastCommittedOrigin(), port);
+ }
+ 
++void ChromeSerialDelegate::AskAppAbout(
++    content::RenderFrameHost* frame,
++    const std::vector<const device::mojom::SerialPortInfo*>& ports,
++    base::OnceClosure done) {
++  // DOMICILE: see permissions::AppPicks.
++  std::vector<permissions::AppDevice> asked;
++  for (const auto* port : ports) {
++    if (!SerialBlocklist::Get().IsExcluded(*port)) {
++      asked.push_back(port);
++    }
++  }
++  permissions::AskApp(frame, frame->GetLastCommittedOrigin(), asked,
++                      std::move(done));
++}
++
+ void ChromeSerialDelegate::RevokePortPermissionWebInitiated(
+     content::RenderFrameHost* frame,
+     const base::UnguessableToken& token) {
++  // DOMICILE: see permissions::AppPicks.
++  if (permissions::IsAppPage(frame)) {
++    // One that has gone has nothing left to give up.
++    if (const auto* port = GetPortInfo(frame, token)) {
++      permissions::ForgetAppPick(frame, frame->GetLastCommittedOrigin(), port);
++    }
++    return;
++  }
+   return GetChooserContext(frame)->RevokePortPermissionWebInitiated(
+       frame->GetMainFrame()->GetLastCommittedOrigin(), token);
+ }
+diff --git a/chrome/browser/serial/chrome_serial_delegate.h b/chrome/browser/serial/chrome_serial_delegate.h
+index 25d8c5b..bfbdf83 100644
+--- a/chrome/browser/serial/chrome_serial_delegate.h
++++ b/chrome/browser/serial/chrome_serial_delegate.h
+@@ -27,6 +27,10 @@ class ChromeSerialDelegate : public content::SerialDelegate {
+   bool CanRequestPortPermission(content::RenderFrameHost* frame) override;
+   bool HasPortPermission(content::RenderFrameHost* frame,
+                          const device::mojom::SerialPortInfo& port) override;
++  void AskAppAbout(
++      content::RenderFrameHost* frame,
++      const std::vector<const device::mojom::SerialPortInfo*>& ports,
++      base::OnceClosure done) override;
+   void RevokePortPermissionWebInitiated(
+       content::RenderFrameHost* frame,
+       const base::UnguessableToken& token) override;
+diff --git a/chrome/browser/ui/hid/hid_chooser_controller.cc b/chrome/browser/ui/hid/hid_chooser_controller.cc
+index 441606f..eada6b2 100644
+--- a/chrome/browser/ui/hid/hid_chooser_controller.cc
++++ b/chrome/browser/ui/hid/hid_chooser_controller.cc
+@@ -204,6 +204,28 @@ void HidChooserController::Select(const std::vector<size_t>& indices) {
+   std::move(callback_).Run(std::move(devices));
+ }
+ 
++HidChooserController::DeviceKind HidChooserController::GetDeviceKind() const {
++  return DeviceKind::kHid;
++}
++
++std::vector<const device::mojom::HidDeviceInfo*>
++HidChooserController::GetHidDevice(size_t index) const {
++  CHECK_LT(index, items_.size());
++  std::vector<const device::mojom::HidDeviceInfo*> device;
++  for (const auto& info : device_map_.at(items_[index])) {
++    device.push_back(info.get());
++  }
++  return device;
++}
++
++void HidChooserController::SelectForApp(size_t index) {
++  std::vector<device::mojom::HidDeviceInfoPtr> device;
++  for (const device::mojom::HidDeviceInfo* info : GetHidDevice(index)) {
++    device.push_back(info->Clone());
++  }
++  std::move(callback_).Run(std::move(device));
++}
++
+ void HidChooserController::Cancel() {
+   // Called when the user presses the Cancel button in the chooser dialog.
+   RecordWebHidChooserClosure(device_map_.empty()
+diff --git a/chrome/browser/ui/hid/hid_chooser_controller.h b/chrome/browser/ui/hid/hid_chooser_controller.h
+index a237964..10b076f 100644
+--- a/chrome/browser/ui/hid/hid_chooser_controller.h
++++ b/chrome/browser/ui/hid/hid_chooser_controller.h
+@@ -56,6 +56,10 @@ class HidChooserController : public permissions::ChooserController,
+   void Cancel() override;
+   void Close() override;
+   void OpenHelpCenterUrl() const override;
++  DeviceKind GetDeviceKind() const override;
++  std::vector<const device::mojom::HidDeviceInfo*> GetHidDevice(
++      size_t index) const override;
++  void SelectForApp(size_t index) override;
+ 
+   // HidChooserContext::DeviceObserver:
+   void OnDeviceAdded(const device::mojom::HidDeviceInfo& device_info) override;
+diff --git a/chrome/browser/ui/serial/serial_chooser_controller.cc b/chrome/browser/ui/serial/serial_chooser_controller.cc
+index 12e26b3..6cd6006 100644
+--- a/chrome/browser/ui/serial/serial_chooser_controller.cc
++++ b/chrome/browser/ui/serial/serial_chooser_controller.cc
+@@ -286,6 +286,21 @@ void SerialChooserController::Select(const std::vector<size_t>& indices) {
+   RunCallback(ports_[index]->Clone());
+ }
+ 
++SerialChooserController::DeviceKind SerialChooserController::GetDeviceKind()
++    const {
++  return DeviceKind::kSerial;
++}
++
++const device::mojom::SerialPortInfo* SerialChooserController::GetSerialPort(
++    size_t index) const {
++  CHECK_LT(index, ports_.size());
++  return ports_[index].get();
++}
++
++void SerialChooserController::SelectForApp(size_t index) {
++  RunCallback(GetSerialPort(index)->Clone());
++}
++
+ void SerialChooserController::Cancel() {}
+ 
+ void SerialChooserController::Close() {}
+diff --git a/chrome/browser/ui/serial/serial_chooser_controller.h b/chrome/browser/ui/serial/serial_chooser_controller.h
+index 4e025ef..cdb0b54 100644
+--- a/chrome/browser/ui/serial/serial_chooser_controller.h
++++ b/chrome/browser/ui/serial/serial_chooser_controller.h
+@@ -59,6 +59,10 @@ class SerialChooserController final
+   void OpenAdapterOffHelpUrl() const override;
+   void OpenBluetoothPermissionHelpUrl() const override;
+   void OpenHelpCenterUrl() const override;
++  DeviceKind GetDeviceKind() const override;
++  const device::mojom::SerialPortInfo* GetSerialPort(
++      size_t index) const override;
++  void SelectForApp(size_t index) override;
+   void OpenPermissionPreferences() const override;
+   bool ShouldShowAdapterOffView() const override;
+   int GetAdapterOffMessageId() const override;
+diff --git a/chrome/browser/usb/chrome_usb_delegate.cc b/chrome/browser/usb/chrome_usb_delegate.cc
+index 7115fc5..b0c2ea3 100644
+--- a/chrome/browser/usb/chrome_usb_delegate.cc
++++ b/chrome/browser/usb/chrome_usb_delegate.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "chrome/browser/usb/chrome_usb_delegate.h"
+ 
++#include <optional>
+ #include <string_view>
+ #include <utility>
+ #include <vector>
+@@ -22,6 +23,7 @@
+ #include "chrome/browser/usb/web_usb_chooser.h"
+ #include "chrome/common/chrome_features.h"
+ #include "chrome/common/url_constants.h"
++#include "components/permissions/chooser_controller.h"
+ #include "components/permissions/object_permission_context_base.h"
+ #include "content/public/browser/isolated_context_util.h"
+ #include "content/public/browser/page.h"
+@@ -268,6 +270,12 @@ std::unique_ptr<UsbChooser> ChromeUsbDelegate::RunChooser(
+ 
+ bool ChromeUsbDelegate::PageMayUseUsb(content::Page& page) {
+   content::RenderFrameHost& main_rfh = page.GetMainDocument();
++  // DOMICILE: an Electron app's page is a guest too, and has only the devices
++  // its app picks, never the profile's. See permissions::AppPicks.
++  if (permissions::IsAppPage(&main_rfh)) {
++    return true;
++  }
++
+   // Because permission is scoped to the profile, guest contexts (like
+   // <webview>, <controlledframe>, and SlimWebView), despite having isolated
+   // StoragePartitions, would share USB permissions with the rest of the
+@@ -302,8 +310,14 @@ bool ChromeUsbDelegate::CanRequestDevicePermission(
+ 
+ void ChromeUsbDelegate::RevokeDevicePermissionWebInitiated(
+     content::BrowserContext* browser_context,
++    content::RenderFrameHost* frame,
+     const url::Origin& origin,
+     const device::mojom::UsbDeviceInfo& device) {
++  // DOMICILE: see permissions::AppPicks.
++  if (permissions::IsAppPage(frame)) {
++    permissions::ForgetAppPick(frame, origin, &device);
++    return;
++  }
+   auto* chooser_context = GetChooserContext(browser_context);
+   if (chooser_context) {
+     chooser_context->RevokeDevicePermissionWebInitiated(origin, device);
+@@ -344,10 +358,31 @@ bool ChromeUsbDelegate::HasDevicePermission(
+     return false;
+   }
+ 
++  // DOMICILE: see permissions::AppPicks.
++  if (const std::optional<bool> picked =
++          permissions::AppPicked(frame, origin, &device_info)) {
++    return *picked;
++  }
++
+   return browser_context && GetChooserContext(browser_context)
+                                 ->HasDevicePermission(origin, device_info);
+ }
+ 
++void ChromeUsbDelegate::AskAppAbout(
++    content::RenderFrameHost* frame,
++    const url::Origin& origin,
++    const std::vector<const device::mojom::UsbDeviceInfo*>& devices,
++    base::OnceClosure done) {
++  // DOMICILE: see permissions::AppPicks.
++  std::vector<permissions::AppDevice> asked;
++  for (const auto* device : devices) {
++    if (!UsbBlocklist::Get().IsExcluded(*device)) {
++      asked.push_back(device);
++    }
++  }
++  permissions::AskApp(frame, origin, asked, std::move(done));
++}
++
+ void ChromeUsbDelegate::GetDevices(
+     content::BrowserContext* browser_context,
+     blink::mojom::WebUsbService::GetDevicesCallback callback) {
+diff --git a/chrome/browser/usb/chrome_usb_delegate.h b/chrome/browser/usb/chrome_usb_delegate.h
+index 0f8281c..6c71f75 100644
+--- a/chrome/browser/usb/chrome_usb_delegate.h
++++ b/chrome/browser/usb/chrome_usb_delegate.h
+@@ -42,6 +42,7 @@ class ChromeUsbDelegate : public content::UsbDelegate {
+                                   const url::Origin& origin) override;
+   void RevokeDevicePermissionWebInitiated(
+       content::BrowserContext* browser_context,
++      content::RenderFrameHost* frame,
+       const url::Origin& origin,
+       const device::mojom::UsbDeviceInfo& device) override;
+   const device::mojom::UsbDeviceInfo* GetDeviceInfo(
+@@ -52,6 +53,11 @@ class ChromeUsbDelegate : public content::UsbDelegate {
+       content::RenderFrameHost* frame,
+       const url::Origin& origin,
+       const device::mojom::UsbDeviceInfo& device_info) override;
++  void AskAppAbout(
++      content::RenderFrameHost* frame,
++      const url::Origin& origin,
++      const std::vector<const device::mojom::UsbDeviceInfo*>& devices,
++      base::OnceClosure done) override;
+   void GetDevices(
+       content::BrowserContext* browser_context,
+       blink::mojom::WebUsbService::GetDevicesCallback callback) override;
+diff --git a/chrome/browser/usb/usb_chooser_controller.cc b/chrome/browser/usb/usb_chooser_controller.cc
+index 0ef9b3d..7706459 100644
+--- a/chrome/browser/usb/usb_chooser_controller.cc
++++ b/chrome/browser/usb/usb_chooser_controller.cc
+@@ -191,6 +191,23 @@ void UsbChooserController::Select(const std::vector<size_t>& indices) {
+ #endif
+ }
+ 
++UsbChooserController::DeviceKind UsbChooserController::GetDeviceKind() const {
++  return DeviceKind::kUsb;
++}
++
++const device::mojom::UsbDeviceInfo* UsbChooserController::GetUsbDevice(
++    size_t index) const {
++  CHECK_LT(index, devices_.size());
++  return chooser_context_
++             ? chooser_context_->GetDeviceInfo(devices_[index].first)
++             : nullptr;
++}
++
++void UsbChooserController::SelectForApp(size_t index) {
++  const device::mojom::UsbDeviceInfo* info = GetUsbDevice(index);
++  std::move(callback_).Run(info ? info->Clone() : nullptr);
++}
++
+ void UsbChooserController::Cancel() {
+   RecordWebUsbChooserClosure(devices_.empty()
+                                  ? WEBUSB_CHOOSER_CLOSED_CANCELLED_NO_DEVICES
+diff --git a/chrome/browser/usb/usb_chooser_controller.h b/chrome/browser/usb/usb_chooser_controller.h
+index 8e1bb06..bb61a2a 100644
+--- a/chrome/browser/usb/usb_chooser_controller.h
++++ b/chrome/browser/usb/usb_chooser_controller.h
+@@ -50,6 +50,9 @@ class UsbChooserController : public permissions::ChooserController,
+   void Cancel() override;
+   void Close() override;
+   void OpenHelpCenterUrl() const override;
++  DeviceKind GetDeviceKind() const override;
++  const device::mojom::UsbDeviceInfo* GetUsbDevice(size_t index) const override;
++  void SelectForApp(size_t index) override;
+ 
+   // UsbChooserContext::DeviceObserver implementation:
+   void OnDeviceAdded(const device::mojom::UsbDeviceInfo& device_info) override;
+diff --git a/components/permissions/chooser_controller.cc b/components/permissions/chooser_controller.cc
+index 4ace798..9e0fb80 100644
+--- a/components/permissions/chooser_controller.cc
++++ b/components/permissions/chooser_controller.cc
+@@ -4,6 +4,10 @@
+ 
+ #include "components/permissions/chooser_controller.h"
+ 
++#include <utility>
++
++#include "base/check.h"
++#include "base/functional/callback.h"
+ #include "base/notreached.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "components/strings/grit/components_strings.h"
+@@ -11,10 +15,71 @@
+ 
+ namespace permissions {
+ 
++namespace {
++std::optional<AppPicks> g_app_picks;
++}  // namespace
++
++void SetAppPicks(AppPicks picks) {
++  g_app_picks = picks;
++}
++
++bool IsAppPage(content::RenderFrameHost* frame) {
++  return g_app_picks && frame && g_app_picks->is_app_page(*frame);
++}
++
++std::optional<bool> AppPicked(content::RenderFrameHost* frame,
++                              const url::Origin& origin,
++                              AppDevice device) {
++  return IsAppPage(frame)
++             ? std::optional(g_app_picks->has(*frame, origin, device))
++             : std::nullopt;
++}
++
++void AskApp(content::RenderFrameHost* frame,
++            const url::Origin& origin,
++            const std::vector<AppDevice>& devices,
++            base::OnceClosure done) {
++  if (IsAppPage(frame)) {
++    g_app_picks->ask(*frame, origin, devices, std::move(done));
++  } else {
++    std::move(done).Run();
++  }
++}
++
++void ForgetAppPick(content::RenderFrameHost* frame,
++                   const url::Origin& origin,
++                   AppDevice device) {
++  CHECK(IsAppPage(frame));
++  g_app_picks->forget(*frame, origin, device);
++}
++
+ ChooserController::ChooserController(std::u16string title) : title_(title) {}
+ 
+ ChooserController::~ChooserController() = default;
+ 
++ChooserController::DeviceKind ChooserController::GetDeviceKind() const {
++  return DeviceKind::kOther;
++}
++
++std::vector<const device::mojom::HidDeviceInfo*>
++ChooserController::GetHidDevice(size_t index) const {
++  return {};
++}
++
++const device::mojom::SerialPortInfo* ChooserController::GetSerialPort(
++    size_t index) const {
++  return nullptr;
++}
++
++const device::mojom::UsbDeviceInfo* ChooserController::GetUsbDevice(
++    size_t index) const {
++  return nullptr;
++}
++
++void ChooserController::SelectForApp(size_t index) {
++  NOTREACHED();
++}
++
+ std::u16string ChooserController::GetTitle() const {
+   return title_;
+ }
+diff --git a/components/permissions/chooser_controller.h b/components/permissions/chooser_controller.h
+index 87ccddf..77a8066 100644
+--- a/components/permissions/chooser_controller.h
++++ b/components/permissions/chooser_controller.h
+@@ -5,11 +5,28 @@
+ #ifndef COMPONENTS_PERMISSIONS_CHOOSER_CONTROLLER_H_
+ #define COMPONENTS_PERMISSIONS_CHOOSER_CONTROLLER_H_
+ 
++#include <optional>
+ #include <string>
++#include <variant>
+ #include <vector>
+ 
++#include "base/functional/callback_forward.h"
+ #include "base/memory/raw_ptr.h"
+ 
++namespace content {
++class RenderFrameHost;
++}  // namespace content
++
++namespace device::mojom {
++class HidDeviceInfo;
++class SerialPortInfo;
++class UsbDeviceInfo;
++}  // namespace device::mojom
++
++namespace url {
++class Origin;
++}  // namespace url
++
+ namespace permissions {
+ 
+ // Subclass ChooserController to implement a chooser, which has some
+@@ -28,6 +45,22 @@ class ChooserController {
+ 
+   virtual ~ChooserController();
+ 
++  // DOMICILE: what the chooser lists, for an Electron app that picks its
++  // pages' devices itself. kOther has none of the devices below.
++  enum class DeviceKind { kOther, kHid, kSerial, kUsb };
++  virtual DeviceKind GetDeviceKind() const;
++  // DOMICILE: the device option `index` is, or null for one of another kind or
++  // one that has gone. A HID device is all its interfaces, never none.
++  virtual std::vector<const device::mojom::HidDeviceInfo*> GetHidDevice(
++      size_t index) const;
++  virtual const device::mojom::SerialPortInfo* GetSerialPort(
++      size_t index) const;
++  virtual const device::mojom::UsbDeviceInfo* GetUsbDevice(size_t index) const;
++  // DOMICILE: as Select with one option, but stores no permission: the grant
++  // is the app's, which AppPicks answers for. Called just before this object
++  // is destroyed, and only where GetDeviceKind isn't kOther.
++  virtual void SelectForApp(size_t index);
++
+   // Since the set of options can change while the UI is visible an
+   // implementation should register a view to observe changes.
+   class View {
+@@ -201,6 +234,46 @@ class ChooserController {
+   raw_ptr<View> view_ = nullptr;
+ };
+ 
++// DOMICILE: the devices Electron apps let their pages use. Such a page has
++// those alone: never one of the profile's permissions, which the user gave the
++// same site in a browser window, nor does its pick become one. `origin` is the
++// page's, or for a serial port the frame's. Set once, before any page asks. See
++// //chrome/browser/domicile/domicile_device_chooser.h.
++using AppDevice = std::variant<const device::mojom::HidDeviceInfo*,
++                               const device::mojom::SerialPortInfo*,
++                               const device::mojom::UsbDeviceInfo*>;
++struct AppPicks {
++  bool (*is_app_page)(content::RenderFrameHost& frame);
++  // Whether app page `frame`'s app lets it use `device`, as far as it said.
++  bool (*has)(content::RenderFrameHost& frame,
++              const url::Origin& origin,
++              AppDevice device);
++  // As AskApp and ForgetAppPick, for an app's page.
++  void (*ask)(content::RenderFrameHost& frame,
++              const url::Origin& origin,
++              const std::vector<AppDevice>& devices,
++              base::OnceClosure done);
++  void (*forget)(content::RenderFrameHost& frame,
++                 const url::Origin& origin,
++                 AppDevice device);
++};
++void SetAppPicks(AppPicks picks);
++bool IsAppPage(content::RenderFrameHost* frame);
++// Whether `frame`'s app lets it use `device`; unset when it is no app's page.
++std::optional<bool> AppPicked(content::RenderFrameHost* frame,
++                              const url::Origin& origin,
++                              AppDevice device);
++// Runs `done` once `frame`'s app has said, for AppPicked, which of `devices` it
++// may use: at once when it need not be asked, or when it is no app's page.
++void AskApp(content::RenderFrameHost* frame,
++            const url::Origin& origin,
++            const std::vector<AppDevice>& devices,
++            base::OnceClosure done);
++// `frame`, an app's page, gave `device` up.
++void ForgetAppPick(content::RenderFrameHost* frame,
++                   const url::Origin& origin,
++                   AppDevice device);
++
+ }  // namespace permissions
+ 
+ #endif  // COMPONENTS_PERMISSIONS_CHOOSER_CONTROLLER_H_
+diff --git a/content/browser/hid/hid_service.cc b/content/browser/hid/hid_service.cc
+index a64ce84..3a6b3be 100644
+--- a/content/browser/hid/hid_service.cc
++++ b/content/browser/hid/hid_service.cc
+@@ -500,6 +500,27 @@ void HidService::Connect(
+     const std::string& device_guid,
+     mojo::PendingRemote<device::mojom::HidConnectionClient> client,
+     ConnectCallback callback) {
++  // DOMICILE: see HidDelegate::AskAppAbout.
++  auto* browser_context = GetBrowserContext();
++  auto* delegate = GetContentClient()->browser()->GetHidDelegate();
++  const auto* device_info =
++      browser_context && delegate
++          ? delegate->GetDeviceInfo(browser_context, device_guid)
++          : nullptr;
++  if (!device_info) {
++    std::move(callback).Run(mojo::NullRemote());
++    return;
++  }
++  delegate->AskAppAbout(
++      render_frame_host_, origin_, {device_info},
++      base::BindOnce(&HidService::ConnectOnceAsked, weak_factory_.GetWeakPtr(),
++                     device_guid, std::move(client), std::move(callback)));
++}
++
++void HidService::ConnectOnceAsked(
++    const std::string& device_guid,
++    mojo::PendingRemote<device::mojom::HidConnectionClient> client,
++    ConnectCallback callback) {
+   auto* browser_context = GetBrowserContext();
+ 
+   // Inactive documents (e.g. pending deletion) must not open devices.
+@@ -607,6 +628,27 @@ void HidService::DecrementActivityCount() {
+ 
+ void HidService::OnDeviceAdded(
+     const device::mojom::HidDeviceInfo& device_info) {
++  OnceAsked(device_info, &HidService::OnDeviceAddedOnceAsked);
++}
++
++void HidService::OnceAsked(
++    const device::mojom::HidDeviceInfo& device_info,
++    void (HidService::*then)(const device::mojom::HidDeviceInfo&)) {
++  // DOMICILE: see HidDelegate::AskAppAbout.
++  GetContentClient()->browser()->GetHidDelegate()->AskAppAbout(
++      render_frame_host_, origin_, {&device_info},
++      base::BindOnce(
++          [](base::WeakPtr<HidService> service, decltype(then) then,
++             device::mojom::HidDeviceInfoPtr device) {
++            if (service) {
++              (service.get()->*then)(*device);
++            }
++          },
++          weak_factory_.GetWeakPtr(), then, device_info.Clone()));
++}
++
++void HidService::OnDeviceAddedOnceAsked(
++    const device::mojom::HidDeviceInfo& device_info) {
+   auto* browser_context = GetBrowserContext();
+   auto* delegate = GetContentClient()->browser()->GetHidDelegate();
+   if (!delegate->HasDevicePermission(browser_context, render_frame_host_,
+@@ -641,6 +683,11 @@ void HidService::OnDeviceRemoved(
+   if (watchers_removed > 0)
+     OnWatcherRemoved(/*cleanup_watcher_ids=*/false, watchers_removed);
+ 
++  OnceAsked(device_info, &HidService::OnDeviceRemovedOnceAsked);
++}
++
++void HidService::OnDeviceRemovedOnceAsked(
++    const device::mojom::HidDeviceInfo& device_info) {
+   auto* browser_context = GetBrowserContext();
+   auto* delegate = GetContentClient()->browser()->GetHidDelegate();
+   if (!delegate->HasDevicePermission(browser_context, render_frame_host_,
+@@ -662,6 +709,11 @@ void HidService::OnDeviceRemoved(
+ 
+ void HidService::OnDeviceChanged(
+     const device::mojom::HidDeviceInfo& device_info) {
++  OnceAsked(device_info, &HidService::OnDeviceChangedOnceAsked);
++}
++
++void HidService::OnDeviceChangedOnceAsked(
++    const device::mojom::HidDeviceInfo& device_info) {
+   auto* browser_context = GetBrowserContext();
+   auto* delegate = GetContentClient()->browser()->GetHidDelegate();
+   const bool has_device_permission = delegate->HasDevicePermission(
+@@ -734,6 +786,21 @@ void HidService::OnPermissionRevoked(const url::Origin& origin) {
+ void HidService::FinishGetDevices(
+     GetDevicesCallback callback,
+     std::vector<device::mojom::HidDeviceInfoPtr> devices) {
++  // DOMICILE: see HidDelegate::AskAppAbout.
++  std::vector<const device::mojom::HidDeviceInfo*> asked;
++  for (const auto& device : devices) {
++    asked.push_back(device.get());
++  }
++  GetContentClient()->browser()->GetHidDelegate()->AskAppAbout(
++      render_frame_host_, origin_, asked,
++      base::BindOnce(&HidService::GiveDevicesOnceAsked,
++                     weak_factory_.GetWeakPtr(), std::move(callback),
++                     std::move(devices)));
++}
++
++void HidService::GiveDevicesOnceAsked(
++    GetDevicesCallback callback,
++    std::vector<device::mojom::HidDeviceInfoPtr> devices) {
+   auto* browser_context = GetBrowserContext();
+   auto* delegate = GetContentClient()->browser()->GetHidDelegate();
+ 
+diff --git a/content/browser/hid/hid_service.h b/content/browser/hid/hid_service.h
+index fefd5b7..ac95e80 100644
+--- a/content/browser/hid/hid_service.h
++++ b/content/browser/hid/hid_service.h
+@@ -115,6 +115,24 @@ class CONTENT_EXPORT HidService : public blink::mojom::HidService,
+ 
+   void FinishGetDevices(GetDevicesCallback callback,
+                         std::vector<device::mojom::HidDeviceInfoPtr> devices);
++  // DOMICILE: runs `then` once the page's app was asked about `device_info`. An
++  // app answers in the order it is asked, so the page hears in order too.
++  void OnceAsked(const device::mojom::HidDeviceInfo& device_info,
++                 void (HidService::*then)(const device::mojom::HidDeviceInfo&));
++  // DOMICILE: the rest of Connect, FinishGetDevices and each OnDevice method,
++  // once the page's app was asked. See HidDelegate::AskAppAbout.
++  void ConnectOnceAsked(
++      const std::string& device_guid,
++      mojo::PendingRemote<device::mojom::HidConnectionClient> client,
++      ConnectCallback callback);
++  void OnDeviceAddedOnceAsked(const device::mojom::HidDeviceInfo& device_info);
++  void OnDeviceRemovedOnceAsked(
++      const device::mojom::HidDeviceInfo& device_info);
++  void OnDeviceChangedOnceAsked(
++      const device::mojom::HidDeviceInfo& device_info);
++  void GiveDevicesOnceAsked(
++      GetDevicesCallback callback,
++      std::vector<device::mojom::HidDeviceInfoPtr> devices);
+   void FinishRequestDevice(
+       RequestDeviceCallback callback,
+       std::vector<device::mojom::HidDeviceInfoPtr> devices);
+diff --git a/content/browser/serial/serial_service.cc b/content/browser/serial/serial_service.cc
+index 15176c2..141f292 100644
+--- a/content/browser/serial/serial_service.cc
++++ b/content/browser/serial/serial_service.cc
+@@ -130,6 +130,26 @@ void SerialService::OpenPort(
+     device::mojom::SerialConnectionOptionsPtr options,
+     mojo::PendingRemote<device::mojom::SerialPortClient> client,
+     OpenPortCallback callback) {
++  // DOMICILE: see SerialDelegate::AskAppAbout.
++  SerialDelegate* delegate = GetContentClient()->browser()->GetSerialDelegate();
++  const auto* port =
++      delegate ? delegate->GetPortInfo(&render_frame_host(), token) : nullptr;
++  if (!port) {
++    std::move(callback).Run(mojo::NullRemote());
++    return;
++  }
++  delegate->AskAppAbout(
++      &render_frame_host(), {port},
++      base::BindOnce(&SerialService::OpenPortOnceAsked,
++                     weak_factory_.GetWeakPtr(), token, std::move(options),
++                     std::move(client), std::move(callback)));
++}
++
++void SerialService::OpenPortOnceAsked(
++    const base::UnguessableToken& token,
++    device::mojom::SerialConnectionOptionsPtr options,
++    mojo::PendingRemote<device::mojom::SerialPortClient> client,
++    OpenPortCallback callback) {
+   SerialDelegate* delegate = GetContentClient()->browser()->GetSerialDelegate();
+   // Inactive documents (e.g. pending deletion) must not open ports.
+   if (!delegate || !render_frame_host().IsActive()) {
+@@ -199,7 +219,12 @@ void SerialService::OnPortAdded(const device::mojom::SerialPortInfo& port) {
+ }
+ 
+ void SerialService::OnPortRemoved(const device::mojom::SerialPortInfo& port) {
+-  OnPortConnectedStateChanged(port);
++  OnceAsked(port, &SerialService::OnPortRemovedOnceAsked);
++}
++
++void SerialService::OnPortRemovedOnceAsked(
++    const device::mojom::SerialPortInfo& port) {
++  TellConnectedStateOnceAsked(port);
+   if (auto persistent_identifier = GetPersistentIdentifier(port)) {
+     token_map_.erase(*persistent_identifier);
+   }
+@@ -207,6 +232,31 @@ void SerialService::OnPortRemoved(const device::mojom::SerialPortInfo& port) {
+ 
+ void SerialService::OnPortConnectedStateChanged(
+     const device::mojom::SerialPortInfo& port) {
++  OnceAsked(port, &SerialService::TellConnectedStateOnceAsked);
++}
++
++void SerialService::OnceAsked(
++    const device::mojom::SerialPortInfo& port,
++    void (SerialService::*then)(const device::mojom::SerialPortInfo&)) {
++  // DOMICILE: see SerialDelegate::AskAppAbout.
++  SerialDelegate* delegate = GetContentClient()->browser()->GetSerialDelegate();
++  if (!delegate) {
++    return;
++  }
++  delegate->AskAppAbout(
++      &render_frame_host(), {&port},
++      base::BindOnce(
++          [](base::WeakPtr<SerialService> service, decltype(then) then,
++             device::mojom::SerialPortInfoPtr port) {
++            if (service) {
++              (service.get()->*then)(*port);
++            }
++          },
++          weak_factory_.GetWeakPtr(), then, port.Clone()));
++}
++
++void SerialService::TellConnectedStateOnceAsked(
++    const device::mojom::SerialPortInfo& port) {
+   SerialDelegate* delegate = GetContentClient()->browser()->GetSerialDelegate();
+   if (!delegate || !delegate->HasPortPermission(&render_frame_host(), port)) {
+     return;
+@@ -254,6 +304,25 @@ void SerialService::OnPermissionRevoked(const url::Origin& origin) {
+ void SerialService::FinishGetPorts(
+     GetPortsCallback callback,
+     std::vector<device::mojom::SerialPortInfoPtr> ports) {
++  // DOMICILE: see SerialDelegate::AskAppAbout.
++  SerialDelegate* delegate = GetContentClient()->browser()->GetSerialDelegate();
++  if (!delegate) {
++    std::move(callback).Run({});
++    return;
++  }
++  std::vector<const device::mojom::SerialPortInfo*> asked;
++  for (const auto& port : ports) {
++    asked.push_back(port.get());
++  }
++  delegate->AskAppAbout(&render_frame_host(), asked,
++                        base::BindOnce(&SerialService::GivePortsOnceAsked,
++                                       weak_factory_.GetWeakPtr(),
++                                       std::move(callback), std::move(ports)));
++}
++
++void SerialService::GivePortsOnceAsked(
++    GetPortsCallback callback,
++    std::vector<device::mojom::SerialPortInfoPtr> ports) {
+   std::vector<blink::mojom::SerialPortInfoPtr> result;
+   SerialDelegate* delegate = GetContentClient()->browser()->GetSerialDelegate();
+   if (!delegate) {
+diff --git a/content/browser/serial/serial_service.h b/content/browser/serial/serial_service.h
+index d63594b..e07986c 100644
+--- a/content/browser/serial/serial_service.h
++++ b/content/browser/serial/serial_service.h
+@@ -72,6 +72,23 @@ class SerialService : public blink::mojom::SerialService,
+                          device::mojom::SerialPortInfoPtr port);
+   void FinishOpenPort(OpenPortCallback callback,
+                       mojo::PendingRemote<device::mojom::SerialPort> port);
++  // DOMICILE: runs `then` once the page's app was asked about `port`. An
++  // app answers in the order it is asked, so the page hears in order too.
++  void OnceAsked(
++      const device::mojom::SerialPortInfo& port,
++      void (SerialService::*then)(const device::mojom::SerialPortInfo&));
++  // DOMICILE: the rest of OpenPort, OnPortConnectedStateChanged, OnPortRemoved
++  // and FinishGetPorts, once the page's app was asked. See
++  // SerialDelegate::AskAppAbout.
++  void OpenPortOnceAsked(
++      const base::UnguessableToken& token,
++      device::mojom::SerialConnectionOptionsPtr options,
++      mojo::PendingRemote<device::mojom::SerialPortClient> client,
++      OpenPortCallback callback);
++  void TellConnectedStateOnceAsked(const device::mojom::SerialPortInfo& port);
++  void OnPortRemovedOnceAsked(const device::mojom::SerialPortInfo& port);
++  void GivePortsOnceAsked(GetPortsCallback callback,
++                          std::vector<device::mojom::SerialPortInfoPtr> ports);
+   void OnWatcherConnectionError();
+   void DecrementActiveFrameCount();
+ 
+diff --git a/content/browser/usb/web_usb_service_impl.cc b/content/browser/usb/web_usb_service_impl.cc
+index 4165981..98ff352 100644
+--- a/content/browser/usb/web_usb_service_impl.cc
++++ b/content/browser/usb/web_usb_service_impl.cc
+@@ -306,6 +306,21 @@ void WebUsbServiceImpl::GetDevices(GetDevicesCallback callback) {
+ void WebUsbServiceImpl::OnGetDevices(
+     GetDevicesCallback callback,
+     std::vector<device::mojom::UsbDeviceInfoPtr> device_info_list) {
++  // DOMICILE: see UsbDelegate::AskAppAbout.
++  std::vector<const device::mojom::UsbDeviceInfo*> asked;
++  for (const auto& device_info : device_info_list) {
++    asked.push_back(device_info.get());
++  }
++  GetContentClient()->browser()->GetUsbDelegate()->AskAppAbout(
++      render_frame_host_, origin_, asked,
++      base::BindOnce(&WebUsbServiceImpl::GiveDevicesOnceAsked,
++                     weak_factory_.GetWeakPtr(), std::move(callback),
++                     std::move(device_info_list)));
++}
++
++void WebUsbServiceImpl::GiveDevicesOnceAsked(
++    GetDevicesCallback callback,
++    std::vector<device::mojom::UsbDeviceInfoPtr> device_info_list) {
+   auto* delegate = GetContentClient()->browser()->GetUsbDelegate();
+   CHECK(delegate, base::NotFatalUntil::M158);
+ 
+@@ -322,6 +337,22 @@ void WebUsbServiceImpl::OnGetDevices(
+ void WebUsbServiceImpl::GetDevice(
+     const std::string& guid,
+     mojo::PendingReceiver<device::mojom::UsbDevice> device_receiver) {
++  // DOMICILE: see UsbDelegate::AskAppAbout.
++  auto* delegate = GetContentClient()->browser()->GetUsbDelegate();
++  const auto* device_info =
++      delegate ? delegate->GetDeviceInfo(GetBrowserContext(), guid) : nullptr;
++  if (!device_info) {
++    return;
++  }
++  delegate->AskAppAbout(render_frame_host_, origin_, {device_info},
++                        base::BindOnce(&WebUsbServiceImpl::GetDeviceOnceAsked,
++                                       weak_factory_.GetWeakPtr(), guid,
++                                       std::move(device_receiver)));
++}
++
++void WebUsbServiceImpl::GetDeviceOnceAsked(
++    const std::string& guid,
++    mojo::PendingReceiver<device::mojom::UsbDevice> device_receiver) {
+   auto* delegate = GetContentClient()->browser()->GetUsbDelegate();
+   // Inactive documents (e.g. pending deletion) must not open devices.
+   if (!delegate || (render_frame_host_ && !render_frame_host_->IsActive())) {
+@@ -394,6 +425,22 @@ void WebUsbServiceImpl::GetPermission(
+ 
+ void WebUsbServiceImpl::ForgetDevice(const std::string& guid,
+                                      ForgetDeviceCallback callback) {
++  // DOMICILE: see UsbDelegate::AskAppAbout.
++  auto* delegate = GetContentClient()->browser()->GetUsbDelegate();
++  const auto* device_info =
++      delegate ? delegate->GetDeviceInfo(GetBrowserContext(), guid) : nullptr;
++  if (!device_info) {
++    std::move(callback).Run();
++    return;
++  }
++  delegate->AskAppAbout(
++      render_frame_host_, origin_, {device_info},
++      base::BindOnce(&WebUsbServiceImpl::ForgetDeviceOnceAsked,
++                     weak_factory_.GetWeakPtr(), guid, std::move(callback)));
++}
++
++void WebUsbServiceImpl::ForgetDeviceOnceAsked(const std::string& guid,
++                                              ForgetDeviceCallback callback) {
+   auto* delegate = GetContentClient()->browser()->GetUsbDelegate();
+   if (delegate && (!render_frame_host_ || render_frame_host_->IsActive())) {
+     auto* browser_context = GetBrowserContext();
+@@ -401,8 +448,8 @@ void WebUsbServiceImpl::ForgetDevice(const std::string& guid,
+     if (device_info &&
+         delegate->HasDevicePermission(browser_context, render_frame_host_,
+                                       origin_, *device_info)) {
+-      delegate->RevokeDevicePermissionWebInitiated(browser_context, origin_,
+-                                                   *device_info);
++      delegate->RevokeDevicePermissionWebInitiated(
++          browser_context, render_frame_host_, origin_, *device_info);
+     }
+   }
+   std::move(callback).Run();
+@@ -456,6 +503,27 @@ void WebUsbServiceImpl::OnPermissionRevoked(const url::Origin& origin) {
+ 
+ void WebUsbServiceImpl::OnDeviceAdded(
+     const device::mojom::UsbDeviceInfo& device_info) {
++  OnceAsked(device_info, &WebUsbServiceImpl::OnDeviceAddedOnceAsked);
++}
++
++void WebUsbServiceImpl::OnceAsked(
++    const device::mojom::UsbDeviceInfo& device_info,
++    void (WebUsbServiceImpl::*then)(const device::mojom::UsbDeviceInfo&)) {
++  // DOMICILE: see UsbDelegate::AskAppAbout.
++  GetContentClient()->browser()->GetUsbDelegate()->AskAppAbout(
++      render_frame_host_, origin_, {&device_info},
++      base::BindOnce(
++          [](base::WeakPtr<WebUsbServiceImpl> service, decltype(then) then,
++             device::mojom::UsbDeviceInfoPtr device) {
++            if (service) {
++              (service.get()->*then)(*device);
++            }
++          },
++          weak_factory_.GetWeakPtr(), then, device_info.Clone()));
++}
++
++void WebUsbServiceImpl::OnDeviceAddedOnceAsked(
++    const device::mojom::UsbDeviceInfo& device_info) {
+   if (!GetContentClient()->browser()->GetUsbDelegate()->HasDevicePermission(
+           GetBrowserContext(), render_frame_host_, origin_, device_info)) {
+     return;
+@@ -470,6 +538,11 @@ void WebUsbServiceImpl::OnDeviceRemoved(
+     return device_info.guid == client->device_guid();
+   });
+ 
++  OnceAsked(device_info, &WebUsbServiceImpl::OnDeviceRemovedOnceAsked);
++}
++
++void WebUsbServiceImpl::OnDeviceRemovedOnceAsked(
++    const device::mojom::UsbDeviceInfo& device_info) {
+   if (!GetContentClient()->browser()->GetUsbDelegate()->HasDevicePermission(
+           GetBrowserContext(), render_frame_host_, origin_, device_info)) {
+     return;
+diff --git a/content/browser/usb/web_usb_service_impl.h b/content/browser/usb/web_usb_service_impl.h
+index 244fc3a..e852272 100644
+--- a/content/browser/usb/web_usb_service_impl.h
++++ b/content/browser/usb/web_usb_service_impl.h
+@@ -103,6 +103,26 @@ class CONTENT_EXPORT WebUsbServiceImpl : public blink::mojom::WebUsbService,
+       GetDevicesCallback callback,
+       std::vector<device::mojom::UsbDeviceInfoPtr> device_info_list);
+ 
++  // DOMICILE: runs `then` once the page's app was asked about `device_info`. An
++  // app answers in the order it is asked, so the page hears in order too.
++  void OnceAsked(
++      const device::mojom::UsbDeviceInfo& device_info,
++      void (WebUsbServiceImpl::*then)(const device::mojom::UsbDeviceInfo&));
++  // DOMICILE: the rest of OnGetDevices, GetDevice, ForgetDevice and each
++  // OnDevice method, once the page's app was asked. See
++  // UsbDelegate::AskAppAbout.
++  void GiveDevicesOnceAsked(
++      GetDevicesCallback callback,
++      std::vector<device::mojom::UsbDeviceInfoPtr> device_info_list);
++  void GetDeviceOnceAsked(
++      const std::string& guid,
++      mojo::PendingReceiver<device::mojom::UsbDevice> device_receiver);
++  void OnDeviceAddedOnceAsked(const device::mojom::UsbDeviceInfo& device_info);
++  void OnDeviceRemovedOnceAsked(
++      const device::mojom::UsbDeviceInfo& device_info);
++  void ForgetDeviceOnceAsked(const std::string& guid,
++                             ForgetDeviceCallback callback);
++
+   void IncrementConnectionCount();
+   void DecrementConnectionCount();
+   void RemoveDeviceClient(const UsbDeviceClient* client);
+diff --git a/content/public/browser/hid_delegate.h b/content/public/browser/hid_delegate.h
+index 3982574..e422d47 100644
+--- a/content/public/browser/hid_delegate.h
++++ b/content/public/browser/hid_delegate.h
+@@ -8,6 +8,7 @@
+ #include <memory>
+ #include <vector>
+ 
++#include "base/functional/callback_forward.h"
+ #include "base/observer_list_types.h"
+ #include "content/common/content_export.h"
+ #include "content/public/browser/hid_chooser.h"
+@@ -72,6 +73,15 @@ class CONTENT_EXPORT HidDelegate {
+       const url::Origin& origin,
+       const device::mojom::HidDeviceInfo& device) = 0;
+ 
++  // DOMICILE: runs `done` once an Electron app has said which of `devices` its
++  // page `render_frame_host` may use, for HasDevicePermission: at once for any
++  // other page.
++  virtual void AskAppAbout(
++      RenderFrameHost* render_frame_host,
++      const url::Origin& origin,
++      const std::vector<const device::mojom::HidDeviceInfo*>& devices,
++      base::OnceClosure done) = 0;
++
+   // Revoke `device` access permission to `origin`.
+   // Note that the method takes both render frame host and browser context, as
+   // 'render_frame_host' is null for service workers.
+diff --git a/content/public/browser/serial_delegate.h b/content/public/browser/serial_delegate.h
+index b954c53..539bcd8 100644
+--- a/content/public/browser/serial_delegate.h
++++ b/content/public/browser/serial_delegate.h
+@@ -8,6 +8,7 @@
+ #include <memory>
+ #include <vector>
+ 
++#include "base/functional/callback_forward.h"
+ #include "base/observer_list_types.h"
+ #include "content/common/content_export.h"
+ #include "content/public/browser/serial_chooser.h"
+@@ -57,6 +58,13 @@ class CONTENT_EXPORT SerialDelegate {
+   virtual bool HasPortPermission(RenderFrameHost* frame,
+                                  const device::mojom::SerialPortInfo& port) = 0;
+ 
++  // DOMICILE: runs `done` once an Electron app has said which of `ports` its
++  // page `frame` may use, for HasPortPermission: at once for any other page.
++  virtual void AskAppAbout(
++      RenderFrameHost* frame,
++      const std::vector<const device::mojom::SerialPortInfo*>& ports,
++      base::OnceClosure done) = 0;
++
+   // Revokes |frame| permission to access port identified by |token| ordered by
+   // website.
+   virtual void RevokePortPermissionWebInitiated(
+diff --git a/content/public/browser/usb_delegate.h b/content/public/browser/usb_delegate.h
+index fb8aec0..817532b 100644
+--- a/content/public/browser/usb_delegate.h
++++ b/content/public/browser/usb_delegate.h
+@@ -74,8 +74,10 @@ class CONTENT_EXPORT UsbDelegate {
+ 
+   // Attempts to revoke the permission for `origin` in `browser_context` to
+   // access the USB device described by `device`.
++  // DOMICILE: `frame` as HidDelegate's, null for a service worker.
+   virtual void RevokeDevicePermissionWebInitiated(
+       BrowserContext* browser_context,
++      RenderFrameHost* frame,
+       const url::Origin& origin,
+       const device::mojom::UsbDeviceInfo& device) = 0;
+ 
+@@ -92,6 +94,14 @@ class CONTENT_EXPORT UsbDelegate {
+       const url::Origin& origin,
+       const device::mojom::UsbDeviceInfo& device_info) = 0;
+ 
++  // DOMICILE: runs `done` once an Electron app has said which of `devices` its
++  // page `frame` may use, for HasDevicePermission: at once for any other page.
++  virtual void AskAppAbout(
++      RenderFrameHost* frame,
++      const url::Origin& origin,
++      const std::vector<const device::mojom::UsbDeviceInfo*>& devices,
++      base::OnceClosure done) = 0;
++
+   // These two methods are expected to proxy to the UsbDeviceManager interface
+   // owned by the embedder.
+   //

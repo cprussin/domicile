@@ -55,6 +55,7 @@ run `domicile load-shell @domicile-desktop/manganese`.
 | `domicile` | The launcher: restarts, and what the desktop chose. |
 | `domicile-relay` | Agents on the web: reaching the relay, its certificate, and at `debug agents` how long each tool call took on the desk. |
 | `domicile-cli` | The `domicile` command when the desktop runs it, such as from a binding. |
+| `domicile-assistant` | The built-in assistant. It says only why it could not start: a turn's failure shows in the shell. |
 | `domicile-miracast` | Casting to TVs: finding them and each cast. |
 | An app's own name, such as `emacs` | What an app the desktop started writes, at `info`, or at the `<n>` priority a line starts with. An Electron app's is its entry's id, such as `element-desktop`; `electron-host` gives its own lines their priority, and off the journal leaves its debug lines out. |
 
@@ -188,8 +189,13 @@ shown by default, and `console.debug` is a debug line, shown once
 `domicile set-log-level debug shell` asks for it. They are filed as
 `domicile-shell`.
 
-An object prints as `[object Object]`: log `JSON.stringify(value)`, or read it in
-`domicile devtools --window shell`.
+An error names the file and line you wrote, here and in what `domicile
+load-shell` answers, when the build has a source map beside its module, such as
+`shell.js.map`. `shellBuild` makes one.
+
+An object prints with its contents, `placed {"x":1,"y":2}`. A getter prints as
+`[Getter]` without running, and a long or deep value is cut short with `…`. To
+read all of it, use `domicile devtools --window shell`.
 
 The SDK's `logger` names the part of the shell that said each line:
 

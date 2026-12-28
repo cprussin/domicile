@@ -10,6 +10,7 @@ import { exit } from "node:process";
 import type { MessagePortMain } from "./electron/message-port-main.ts";
 import { createLinkedPorts } from "./electron/message-port-main.ts";
 import { createNet } from "./electron/net.ts";
+import { createSessionNetwork } from "./electron/network.ts";
 import { servedModules } from "./electron/served-modules.ts";
 import type { UtilityMessage } from "./electron/utility-process.ts";
 import {
@@ -38,6 +39,18 @@ const ports = createLinkedPorts(
   },
   () => `c${next++}`,
 );
+
+/** What each request waits for: the proxies it goes by, which the host asks. */
+const proxyAsks = new Map<number, PromiseWithResolvers<string>>();
+
+let nextProxyAsk = 1;
+const resolveProxy = (url: string) => {
+  const ask = nextProxyAsk++;
+  const answer = Promise.withResolvers<string>();
+  proxyAsks.set(ask, answer);
+  send({ ask, kind: "resolveProxy", url });
+  return answer.promise;
+};
 
 /** Electron's `process.parentPort`. */
 class ParentPort extends EventEmitter<{
@@ -75,6 +88,17 @@ process.on("message", (message: UtilityMessage) => {
       ports.closed(message.port);
       break;
     }
+    case "proxyResolved": {
+      proxyAsks.get(message.ask)?.resolve(message.proxies);
+      proxyAsks.delete(message.ask);
+      break;
+    }
+    case "proxyFailed": {
+      proxyAsks.get(message.ask)?.reject(new Error(message.error));
+      proxyAsks.delete(message.ask);
+      break;
+    }
+    case "resolveProxy":
     case "ready": {
       break;
     }
@@ -96,7 +120,8 @@ if (resourcesPath === undefined || modulePath === undefined) {
 } else {
   addUtilityProcessMembers(resourcesPath, parentPort);
   // Electron's utility processes have no `net.WebSocket`.
-  const electron = { net: createNet(appNetwork(), undefined) };
+  const network = createSessionNetwork(appNetwork(), resolveProxy);
+  const electron = { net: createNet(() => network, undefined) };
   serveModules(servedModules(electron), { "original-fs": "node:fs" });
   process.argv = [process.execPath, modulePath, ...args];
   // Not awaited at the top level: a message that comes while this module

@@ -4,6 +4,7 @@
 //! <prefix>/bin/domicile
 //! <prefix>/bin/domicile-compositor
 //! <prefix>/libexec/domicile/engine     the Chromium tree, `chrome` inside it
+//! <prefix>/libexec/domicile/own-screen the page Domicile asks the user with
 //! ```
 //!
 //! `current_exe` resolves symlinks, so a binary run from `~/.nix-profile`
@@ -27,15 +28,18 @@ pub struct Missing {
     pub variable: &'static str,
 }
 
-/// Paths to the engine and compositor.
+/// Paths to the engine, the compositor and the page of Domicile's own screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Components {
     /// The directory holding `chrome`.
     pub engine: PathBuf,
     pub compositor: PathBuf,
+    /// The directory holding the page's `index.html`. See
+    /// `docs/architecture/OWN-SCREEN.md`.
+    pub own_screen: PathBuf,
 }
 
-/// Resolves both components from the running binary's path.
+/// Resolves each component from the running binary's path.
 ///
 /// Paths from the environment are not checked: a build may not have produced
 /// them yet, and a failure to run them reports a better error.
@@ -54,6 +58,13 @@ pub fn components(
             exists,
         )?,
         engine: engine(binary, env, exists)?,
+        own_screen: one(
+            "page for Domicile's own screen",
+            "DOMICILE_OWN_SCREEN",
+            libexec(binary).join("own-screen"),
+            env,
+            exists,
+        )?,
     })
 }
 

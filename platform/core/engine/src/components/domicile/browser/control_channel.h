@@ -4,13 +4,16 @@
 #ifndef COMPONENTS_DOMICILE_BROWSER_CONTROL_CHANNEL_H_
 #define COMPONENTS_DOMICILE_BROWSER_CONTROL_CHANNEL_H_
 
+#include <deque>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "base/callback_list.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/functional/callback.h"
 #include "base/memory/weak_ptr.h"
@@ -23,14 +26,20 @@
 #include "components/domicile/browser/desk_faults.h"
 #include "components/domicile/browser/desk_gestures.h"
 #include "components/domicile/browser/desk_modifier_taps.h"
+#include "components/domicile/browser/desk_passphrase.h"
 #include "components/domicile/browser/desk_pointer.h"
 #include "components/domicile/browser/extension_installer.h"
 #include "components/domicile/browser/line_framer.h"
+#include "components/domicile/browser/shell_package.h"
 #include "components/domicile/browser/shortcut_registry.h"
 #include "components/domicile/browser/spellcheck_settings.h"
 #include "components/domicile/browser/system_call.h"
+#include "components/domicile/browser/window_drag.h"
 #include "components/domicile/common/host_lines.h"
+#include "components/domicile/common/renewals.h"
+#include "components/domicile/common/written_lines.h"
 #include "components/domicile/mojom/control_channel.mojom.h"
+#include "mojo/public/cpp/bindings/message.h"
 #include "mojo/public/cpp/bindings/receiver.h"
 #include "mojo/public/cpp/bindings/remote.h"
 #include "net/base/io_buffer.h"
@@ -115,6 +124,57 @@ using BrowserProfilesSink =
     base::RepeatingCallback<void(const Page&, const BrowserProfiles&)>;
 void SetBrowserProfilesSink(BrowserProfilesSink sink);
 
+// How the desk's lock reaches the shell page's focus owner, with the shell
+// frame whose channel heard it, before the page hears it. Process-wide as
+// BrowserProfilesSink: //chrome sets it once with SetDeskLockedSink, before
+// any channel; a test sets one and gives it back with a null sink. See
+// chrome/browser/domicile/domicile_desk_focus.h.
+using DeskLockedSink = base::RepeatingCallback<void(const Page&, bool)>;
+void SetDeskLockedSink(DeskLockedSink sink);
+
+// What a shell page's channel tells the desk's focus owner, which holds which
+// window has the keys. See chrome/browser/domicile/domicile_desk_focus.h.
+struct DeskFocusLine {
+  enum class Kind {
+    // The shell asks to give `window` the keys (`focusApp`), or to take them
+    // (empty), having handled every input up to `serial`.
+    kRequested,
+    // The compositor moved its keyboard to `window`, or to the shell (empty).
+    kCompositorFocused,
+    // `window` holds a shortcuts inhibitor, or let it go (`inhibits`).
+    kInhibits,
+    // `window` left the desk.
+    kClosed,
+    // A new compositor took over from one that hung up.
+    kCompositorReplaced,
+    // The page bound a new channel, which knows nothing the owner told the
+    // one before.
+    kChannelBound,
+    // The page hears event `serial`, which it may answer by asking for the
+    // keys: a window opened or closed.
+    kShellEvent,
+    // The page handled event `serial`, a chord's or one of kShellEvent's.
+    kEventHandled,
+    // The page said input mark `serial` (InputMark): it handled every input
+    // the browser sent before it asked for the mark.
+    kInputMarked,
+    // The page did not say a mark in time.
+    kMarkOverdue,
+  };
+  Kind kind = Kind::kRequested;
+  std::string window;
+  bool inhibits = false;
+  uint64_t serial = 0;
+
+  friend bool operator==(const DeskFocusLine&, const DeskFocusLine&) = default;
+};
+
+// How those words reach the owner, with the shell frame whose channel heard
+// them. Process-wide as DeskLockedSink, and set the same way.
+using DeskFocusSink =
+    base::RepeatingCallback<void(const Page&, const DeskFocusLine&)>;
+void SetDeskFocusSink(DeskFocusSink sink);
+
 // How the desk's spell checking reaches the browser's profiles. Process-wide
 // as BrowserProfilesSink: //chrome sets it once with SetSpellcheckSink, before
 // any channel; a test sets one and gives it back with a null sink. See
@@ -137,6 +197,15 @@ using AgentInputSink =
     base::RepeatingCallback<void(AgentPageInput, AgentInputTell)>;
 void SetAgentInputSink(AgentInputSink sink);
 
+// How what a native window drags (`window_drag`) reaches //chrome, which drags
+// it over the pages. Every page's channel hears each drag, so the sink keeps
+// the first of each serial. Process-wide as AgentInputSink: //chrome sets it
+// once with SetWindowDragSink, before any channel; a test sets one and gives it
+// back with a null sink. See chrome/browser/domicile/domicile_window_drag.h.
+using WindowDragSink =
+    base::RepeatingCallback<void(uint64_t serial, WindowDragContents)>;
+void SetWindowDragSink(WindowDragSink sink);
+
 // How the windows each agent seat holds (`seats`' `holds`, by seat id) reach
 // //chrome, so the user's own press or key in a browser window an agent only
 // used, by ref or before, takes it back as in a native window. `tell` is
@@ -148,6 +217,40 @@ using AgentHolds = std::map<std::string, std::vector<std::string>>;
 using AgentHoldsSink =
     base::RepeatingCallback<void(AgentHolds, AgentInputTell)>;
 void SetAgentHoldsSink(AgentHoldsSink sink);
+
+// How the question about a shell that Domicile's own screen asks
+// (`ask_about_shell`) reaches //chrome, which draws the screen; none takes it
+// down. `tell` sends the user's answer back on the channel that heard it, from
+// any thread. Every page's channel hears each question, and hears it again
+// after a reconnect, so the sink keeps one question under each id and the
+// newest `tell`. Nothing goes on to the page: the shell must not know of the
+// screen, let alone answer it. Process-wide as AgentInputSink: //chrome sets it
+// once with SetShellQuestionSink, before any channel; a test sets one and gives
+// it back with a null sink. See chrome/browser/domicile/domicile_own_screen.h.
+//
+// An application's request that no shell may answer (`ask_for_app`) reaches it
+// the same way, through SetAppRequestSink. It is the line as it arrived,
+// which Domicile's own page parses.
+using ShellAnswerTell = base::RepeatingCallback<void(base::DictValue)>;
+using ShellQuestionSink =
+    base::RepeatingCallback<void(std::optional<wire::ShellQuestion>,
+                                 ShellAnswerTell)>;
+void SetShellQuestionSink(ShellQuestionSink sink);
+using AppRequestSink =
+    base::RepeatingCallback<void(std::optional<base::DictValue>,
+                                 ShellAnswerTell)>;
+void SetAppRequestSink(AppRequestSink sink);
+
+// How the same screen hears that the desk locked or unlocked, since it asks for
+// no website on a locked desk. Set as ShellQuestionSink is.
+using DeskLockSink = base::RepeatingCallback<void(bool locked)>;
+void SetDeskLockSink(DeskLockSink sink);
+
+// How what the shell on this channel may use (`shell_permissions`) reaches the
+// page the channel was bound for. A callback for KeymapSink's reason: what a
+// page is allowed belongs to the UI thread. See
+// chrome/browser/domicile/domicile_shell_package.h.
+using ShellPermissionsSink = base::RepeatingCallback<void(AllowedPermissions)>;
 
 // The shell's control channel, in the browser process.
 //
@@ -168,6 +271,8 @@ class ControlChannel : public mojom::ControlChannel {
   // written to it.
   // `page` is the frame the channel was bound for, which is what a chord
   // pressed in one of its `<webview>`s is delivered by -- see ShortcutRegistry.
+  // `shell` is the package that page runs, which the compositor holds it to,
+  // and `shell_permissions_sink` hears what of it the user allows.
   ControlChannel(const std::string& socket_path,
                  mojo::PendingReceiver<mojom::ControlChannel> receiver,
                  KeymapSink keymap_sink,
@@ -177,7 +282,9 @@ class ControlChannel : public mojom::ControlChannel {
                  ExtensionsSink extensions_sink,
                  CursorThemeSink cursor_theme_sink,
                  ForceDarkSink force_dark_sink,
-                 const Page& page);
+                 const Page& page,
+                 std::optional<wire::ShellPackage> shell,
+                 ShellPermissionsSink shell_permissions_sink);
 
   ControlChannel(const ControlChannel&) = delete;
   ControlChannel& operator=(const ControlChannel&) = delete;
@@ -201,8 +308,9 @@ class ControlChannel : public mojom::ControlChannel {
   void InvokeNotificationAction(uint32_t id,
                                 const std::string& action) override;
   void ReplyToNotification(uint32_t id, const std::string& text) override;
-  void FocusApp(const std::string& app_id) override;
-  void FocusChrome() override;
+  void FocusApp(const std::string& app_id, uint64_t serial) override;
+  void FocusChrome(uint64_t serial) override;
+  void EventHandled(uint64_t serial) override;
   void SyncFrames() override;
   void WarpPointer(double x,
                    double y,
@@ -227,11 +335,12 @@ class ControlChannel : public mojom::ControlChannel {
   void SetDevicePixelRatio(double ratio) override;
   void SetTheme(mojom::Theme theme) override;
   void Unlock(const std::string& passphrase) override;
+  void UnlockTyped() override;
   void Lock() override;
   void ThemeCaptured(mojom::Theme theme) override;
   void ShellRan(const std::string& serial) override;
   void ShellFailed(const std::string& serial, const std::string& why) override;
-  void GrabShortcut(mojom::ShortcutPtr shortcut) override;
+  void GrabShortcut(mojom::ShortcutPtr shortcut, bool while_inhibited) override;
   void UngrabShortcut(mojom::ShortcutPtr shortcut) override;
   void GrabGesture(mojom::GestureGrabPtr grab) override;
   void UngrabGesture(mojom::GestureGrabPtr grab) override;
@@ -239,11 +348,59 @@ class ControlChannel : public mojom::ControlChannel {
                        bool while_inhibited,
                        base::TimeDelta longest) override;
   void UngrabModifierTap(mojom::TapModifier modifier) override;
-  void KeyboardWindowInhibitsShortcuts(bool inhibits) override;
-  void Key(const std::string& app_id,
-           uint32_t keycode,
-           bool pressed,
-           mojom::KeyModifiersPtr modifiers) override;
+
+  // The channel of shell frame `page`, or null. On this channel's sequence
+  // only.
+  static ControlChannel* ForPage(const Page& page);
+  // From the desk's focus owner, on any thread: runs `send` with the channel
+  // of shell frame `page`, after every send queued before it, and once the
+  // page said `mark` (InputMark), or at once for 0. A key for a window so
+  // reaches it after the pointer input the page forwarded to windows before
+  // the key, and before what the page forwards of the input after it.
+  //
+  // Queued, not posted: the channels' sequence runs a message from the page
+  // as soon as its pipe signals, ahead of tasks posted to it earlier. So the
+  // channel takes the queue before each message from the page, and a release
+  // the page forwards cannot pass a key queued before the browser sent the
+  // release to the page. Post TakeOwnerSends after queuing, for the sends
+  // that no message from the page comes after.
+  static void QueueFromOwner(const Page& page,
+                             uint64_t mark,
+                             base::OnceCallback<void(ControlChannel*)> send,
+                             std::optional<base::TimeTicks> expires =
+                                 std::nullopt);
+  // On the channels' sequence: the newest channel of `page` takes what the
+  // owner queued for it. With no channel, as while the page reloads, the next
+  // one to bind takes what has not expired.
+  static void TakeOwnerSends(const Page& page);
+  // On the channels' sequence: `page`'s document is gone and says no mark
+  // again, so what its channel holds for one goes.
+  static void FinishOwnerSends(const Page& page);
+  // On any thread: the document in frame `to` replaced the one in `from`, and
+  // its channel takes what no channel took yet, waiting for no mark: only the
+  // old document knew them.
+  static void MoveOwnerSends(const Page& from, const Page& to);
+  // On any thread: `page` is gone and binds no channel again.
+  static void DropOwnerSends(const Page& page);
+  // From the desk's focus owner, which decided it: gives `app_id` the
+  // keyboard, or the shell (empty), and does not tell the owner back.
+  void SendFocus(const std::string& app_id);
+  // From the owner: a key for `app_id`'s window.
+  void SendKey(const std::string& app_id,
+               uint32_t keycode,
+               bool pressed,
+               const std::optional<KeyModifiers>& modifiers);
+  // From the owner: tells the page that `app_id`'s window got a key press
+  // that types.
+  void TellKeyDelivered(const std::string& app_id);
+  // From the owner: tells the page that it refused its ask for `app_id`'s
+  // window, or for the shell (empty).
+  void TellFocusRefused(const std::string& app_id);
+  // Whether the window the desk's focus owner gave the keys holds a shortcuts
+  // inhibitor. Its grabbed gestures and modifier taps then go to the window,
+  // as its grabbed chords go to it as keys. See DeskGestures::SetInhibited
+  // and DeskModifierTaps::SetInhibited.
+  void SetKeyboardWindowInhibits(bool inhibits);
   void PointerMotion(const std::string& app_id,
                      double x,
                      double y,
@@ -272,8 +429,28 @@ class ControlChannel : public mojom::ControlChannel {
                    mojom::PointerAxisSource source,
                    bool stop_x,
                    bool stop_y) override;
+  void InputMark(uint64_t mark) override;
 
  private:
+  class OwnerSendsFirst;
+
+  // Takes what the owner queued for this page and runs what may go, unless a
+  // newer channel of the page takes it.
+  void TakeQueuedSends();
+  // Runs the owner's sends whose mark the page said, in order.
+  void RunOwnerSends();
+  // Runs every one, marked or not.
+  void FinishSends();
+  // The page did not say the mark the oldest send waits for in time.
+  void OwnerMarkOverdue();
+
+  // Tells the desk's focus owner `line`, if the browser set a sink.
+  void TellDeskFocus(const DeskFocusLine& line);
+  // Numbers an event the page hears and tells the owner of it. Returns its
+  // serial.
+  uint64_t ShellEvent();
+  void AskForKeys(const std::string& window, uint64_t serial);
+
   // THE SOCKET IS EXPECTED TO BE MISSING AT FIRST, AND THAT IS THE LAUNCH
   // ORDER RATHER THAN A FAULT. The browser has to be running before the
   // compositor can connect to it as a producer, so the shell is loaded -- and
@@ -317,20 +494,29 @@ class ControlChannel : public mojom::ControlChannel {
 
   // The registry's three deliveries, on this channel's own sequence. All are
   // registered wrapped in base::BindPostTask, because a press is matched on the
-  // UI thread and `client_` is a mojo remote bound to the IO thread.
-  void DeliverShortcut(Chord chord);
+  // UI thread and `client_` is a mojo remote bound to the IO thread. A press,
+  // a gesture and a tap carry the desk's serial where they were matched.
+  void DeliverShortcut(Chord chord, uint64_t serial);
   void DeliverRelease(Chord chord);
   void DeliverModifiers(Modifiers modifiers);
   // A phase of a touchpad gesture this page took; see DeskGestures. Posted
   // here for DeliverShortcut's reason: gestures arrive on the input thread.
-  void DeliverGesture(const ui::NativeGesture& gesture);
+  void DeliverGesture(const ui::NativeGesture& gesture, uint64_t serial);
   // A phase of a swipe or hold the shell did not grab, for the compositor to
   // give the native window under the pointer. Dropped while no compositor is
   // connected: its gesture would begin on a window it never heard of.
   void ForwardGesture(const ui::NativeGesture& gesture);
   // A tap of a modifier alone this page grabbed; see DeskModifierTaps.
   // Posted here for DeliverShortcut's reason.
-  void DeliverModifierTap(TapModifier modifier, base::TimeDelta held);
+  void DeliverModifierTap(TapModifier modifier,
+                          base::TimeDelta held,
+                          uint64_t serial);
+  // What is typed at a locked desk; see DeskPassphrase. Posted here for
+  // DeliverShortcut's reason.
+  void OfferPassphrase(const std::string& passphrase);
+  void DeliverPassphrase(DeskPassphrase::Typed typed);
+  // Ctrl+Alt+Delete was pressed, as DeskPassphrase's ask number `ask`.
+  void LockAndAnswer(uint32_t ask);
   // Somebody used the desk; see DeskActivity. Dropped while no compositor is
   // connected: the next one starts its idle clock fresh.
   void SomebodyIsHere(const std::string& input, ActivityKind kind);
@@ -341,13 +527,17 @@ class ControlChannel : public mojom::ControlChannel {
   // compositor is connected, like SomebodyIsHere.
   void DeskPointerMoved(const DeskPointerAt& at);
   // The pointer on screen changed; see ui::DeskCursorImageSource. Dropped
-  // while no compositor is connected: the next one is sent the pointer as it
-  // is then, after `hello`.
+  // while no compositor is connected: TellTheCursor() tells the next one.
   void DeskCursorChanged(const ui::DeskCursorImage& image);
+  // Queues the pointer on screen as it is, if any has been drawn.
+  void TellTheCursor();
   // The focused field changed, or a key goes to the input method first; see
   // ui::DeskInputMethod. Sent by the one channel it picked. Dropped while no
-  // compositor is connected: with none there is no input method either.
+  // compositor is connected: with none there is no input method either, and
+  // TellTheTextField() tells the next one.
   void SendTextField(const ui::DeskTextField& field);
+  // Queues the focused field as it is, if this is the channel that sends it.
+  void TellTheTextField();
   void SendKeyForInputMethod(uint32_t evdev_code, bool pressed);
 
   void ReadLoop();
@@ -367,6 +557,10 @@ class ControlChannel : public mojom::ControlChannel {
   template <typename Line>
   void Handle(Line line);
 
+  // Hands an application's request (`ask_for_app`) to AppRequestSink.
+  void AskForApp(base::DictValue line);
+  void ForgetTextKey(const Chord& chord);
+
   const std::string socket_path_;
   const KeymapSink keymap_sink_;
   const PointerWarpSink warp_sink_;
@@ -377,6 +571,19 @@ class ControlChannel : public mojom::ControlChannel {
   const ForceDarkSink force_dark_sink_;
   // The frame the channel was bound for, which BrowserProfilesSink is told.
   const Page page_;
+  // The package the page runs, for each compositor's `hello`.
+  const std::optional<wire::ShellPackage> shell_;
+  // What of its list the page may use: what needs no answer of the user's,
+  // until the compositor says.
+  AllowedPermissions allowed_;
+  const ShellPermissionsSink shell_permissions_sink_;
+  // The keys that type text the page asked for, claimed or not: a claim comes
+  // and goes with "plain-keys".
+  struct TextKey {
+    Chord chord;
+    bool while_inhibited = false;
+  };
+  std::vector<TextKey> text_keys_;
   mojo::Receiver<mojom::ControlChannel> receiver_;
   mojo::Remote<mojom::ControlChannelClient> client_;
 
@@ -401,6 +608,8 @@ class ControlChannel : public mojom::ControlChannel {
   DeskGestures::ChannelId gestures_;
   // And with the process's DeskModifierTaps, likewise.
   DeskModifierTaps::ChannelId taps_;
+  // And with the process's DeskPassphrase, likewise.
+  DeskPassphrase::ChannelId passphrase_;
   // And with the process's ui::DeskCursorImageSource.
   ui::DeskCursorImageSource::ListenerId cursor_;
   // And with the process's ui::DeskInputMethod.
@@ -410,6 +619,11 @@ class ControlChannel : public mojom::ControlChannel {
   bool connected_ = false;
   // Whether a compositor has ever answered, so the next one is a replacement.
   bool ever_connected_ = false;
+  // What each compositor is told right after `hello`. A hold only queues its
+  // line; OnConnect sends them.
+  Renewals compositor_;
+  base::CallbackListSubscription cursor_held_;
+  base::CallbackListSubscription text_field_held_;
 
   // What OnHungUp ends: the compositor's windows the page has heard of, and
   // the page's system calls.
@@ -423,6 +637,17 @@ class ControlChannel : public mojom::ControlChannel {
 
   base::TimeTicks give_up_at_;
   base::OneShotTimer retry_timer_;
+
+  // A page that hangs would hold every key for a window. Longer than a
+  // working page takes: it says a mark as soon as its main thread is free.
+  static constexpr base::TimeDelta kMarkTime = base::Seconds(1);
+  // The owner's sends that wait for a mark, and those behind them, oldest
+  // first.
+  std::deque<std::pair<uint64_t, base::OnceCallback<void(ControlChannel*)>>>
+      owner_sends_;
+  // The newest mark the page said.
+  uint64_t marked_ = 0;
+  base::OneShotTimer mark_overdue_;
 
   // What the page said while no compositor was connected, in order: before the
   // first, or between one hanging up and the next. The deleted bridge queued
@@ -452,7 +677,8 @@ class ControlChannel : public mojom::ControlChannel {
 // THIS IS NOT THE ACCESS CONTROL. The caller decides who may reach it, and
 // that decision -- registering the interface only for a document whose origin
 // is domicile:// -- is the whole of the security property. See
-// PopulateChromeFrameBinders.
+// PopulateChromeFrameBinders. Nor does the caller take `shell` from the page:
+// it is what the compositor holds the page to.
 void BindControlChannel(mojo::PendingReceiver<mojom::ControlChannel> receiver,
                         KeymapSink keymap_sink,
                         PointerWarpSink warp_sink,
@@ -461,7 +687,9 @@ void BindControlChannel(mojo::PendingReceiver<mojom::ControlChannel> receiver,
                         ExtensionsSink extensions_sink,
                         CursorThemeSink cursor_theme_sink,
                         ForceDarkSink force_dark_sink,
-                        const Page& page);
+                        const Page& page,
+                        std::optional<wire::ShellPackage> shell,
+                        ShellPermissionsSink shell_permissions_sink);
 
 }  // namespace domicile
 

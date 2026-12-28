@@ -20,6 +20,7 @@
 #include "base/types/expected_macros.h"
 #include "base/values.h"
 #include "url/gurl.h"
+#include "url/origin.h"
 
 namespace domicile {
 namespace {
@@ -42,6 +43,20 @@ base::expected<std::vector<GURL>, std::string> UrlsOf(
           base::StrCat({"\"", key, "\" holds \"", each, "\", not a URL"}));
     }
     urls.push_back(std::move(url));
+  }
+  return urls;
+}
+
+// UrlsOf, each with an origin, as Electron's clearData takes them.
+base::expected<std::vector<GURL>, std::string> OriginUrlsOf(
+    std::string_view key,
+    const std::optional<std::vector<std::string>>& strings) {
+  ASSIGN_OR_RETURN(std::vector<GURL> urls, UrlsOf(key, strings));
+  for (const GURL& url : urls) {
+    if (url::Origin::Create(url).opaque()) {
+      return base::unexpected(base::StrCat(
+          {"\"", key, "\" holds \"", url.spec(), "\", which has no origin"}));
+    }
   }
   return urls;
 }
@@ -84,9 +99,9 @@ Call Of(const electron_wire::RequestSessionCallClearData& line) {
     }
     clear.data_types.insert(type);
   }
-  ASSIGN_OR_RETURN(clear.origins, UrlsOf("origins", line.origins));
+  ASSIGN_OR_RETURN(clear.origins, OriginUrlsOf("origins", line.origins));
   ASSIGN_OR_RETURN(clear.exclude_origins,
-                   UrlsOf("exclude_origins", line.exclude_origins));
+                   OriginUrlsOf("exclude_origins", line.exclude_origins));
   if (!clear.origins.empty() && !clear.exclude_origins.empty()) {
     return base::unexpected(
         "clearData takes \"origins\" or \"exclude_origins\", not both");
@@ -100,6 +115,23 @@ Call Of(const electron_wire::RequestSessionCallClearData& line) {
 
 Call Of(const electron_wire::RequestSessionCallClearAuthCache&) {
   return ElectronClearAuthCache{};
+}
+
+Call Of(const electron_wire::RequestSessionCallClearHostResolverCache&) {
+  return ElectronClearHostResolverCache{};
+}
+
+Call Of(const electron_wire::RequestSessionCallCloseAllConnections&) {
+  return ElectronCloseAllConnections{};
+}
+
+Call Of(const electron_wire::RequestSessionCallForceReloadProxyConfig&) {
+  return ElectronForceReloadProxyConfig{};
+}
+
+Call Of(const electron_wire::RequestSessionCallResolveProxy& line) {
+  // Any text, as Electron takes it: what is no URL gets the proxy any URL does.
+  return ElectronResolveProxy{.url = GURL(line.url)};
 }
 
 Call Of(const electron_wire::RequestSessionCallClearCodeCaches& line) {

@@ -842,8 +842,8 @@ impl Engine {
     /// On failure the handle is null, which every ABI entry point ignores and
     /// [`Engine::fd`] reports as -1, so the caller can retry later.
     ///
-    /// No automated check covers this; see
-    /// `docs/HARDWARE-CHECKS.md#dead-engine-with-windows-open`.
+    /// `tests/engine_restarts.rs` covers this on a fake engine. For a real one,
+    /// see `docs/HARDWARE-CHECKS.md#dead-engine-with-windows-open`.
     pub fn reconnect(&mut self, socket: &Path) -> Result<(), EngineError> {
         self.let_the_old_one_go();
         self.events.borrow_mut().clear();

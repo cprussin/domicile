@@ -23,8 +23,10 @@
 #include "ui/base/ime/domicile/desk_input_method.h"
 #include "ui/base/ime/linux/linux_input_method_context.h"
 #include "ui/base/ime/text_input_client.h"
+#include "ui/events/base_event_utils.h"
 #include "ui/events/event.h"
 #include "ui/events/keycodes/dom/dom_code.h"
+#include "ui/events/keycodes/dom/dom_key.h"
 #include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/events/ozone/layout/scoped_keyboard_layout_engine.h"
 #include "ui/events/ozone/layout/stub/stub_keyboard_layout_engine.h"
@@ -196,6 +198,42 @@ TEST_F(DrmInputMethodTest, AKeyAnotherProgramTypedReachesTheFocusedField) {
   EXPECT_TRUE(DrmInputMethod::IsPassed(*redispatched_[0]));
 }
 
+// With no desk input method, Chromium composes a dead key and the letter
+// after it into one character, as on Wayland.
+TEST_F(DrmInputMethodTest, ADeadKeyAndALetterComposeWithNoInputMethod) {
+  Focus();
+  KeyEvent acute(EventType::kKeyPressed, VKEY_OEM_6, DomCode::BRACKET_RIGHT,
+                 EF_NONE, DomKey::DeadKeyFromCombiningCharacter(0x0301),
+                 EventTimeForNow());
+  EXPECT_TRUE(context_->DispatchKeyEvent(acute));
+  KeyEvent e(EventType::kKeyPressed, VKEY_E, DomCode::US_E, EF_NONE,
+             DomKey::FromCharacter('e'), EventTimeForNow());
+  EXPECT_TRUE(context_->DispatchKeyEvent(e));
+  EXPECT_TRUE(keys_.empty());
+  EXPECT_EQ(delegate_.heard,
+            (std::vector<std::string>{"preedit start", "preedit \xc2\xb4 {1,1}",
+                                      "commit \xc3\xa9"}));
+
+  KeyEvent plain(EventType::kKeyPressed, VKEY_E, DomCode::US_E, EF_NONE,
+                 DomKey::FromCharacter('e'), EventTimeForNow());
+  EXPECT_FALSE(context_->DispatchKeyEvent(plain)) << "no dead key before it";
+}
+
+// A native window hears its keys as typed: neither the browser's composing nor
+// the desk's input method for a field left focused takes them.
+TEST_F(DrmInputMethodTest, AWindowsKeysAreNotComposed) {
+  Focus();
+  method_.SetComposing(true);
+  DeskInputMethod::Get().SetWindowHasKeys(true);
+  KeyEvent acute(EventType::kKeyPressed, VKEY_OEM_6, DomCode::BRACKET_RIGHT,
+                 EF_NONE, DomKey::DeadKeyFromCombiningCharacter(0x0301),
+                 EventTimeForNow());
+  EXPECT_FALSE(context_->DispatchKeyEvent(acute));
+  DeskInputMethod::Get().ResetForTesting();
+  EXPECT_TRUE(keys_.empty());
+  EXPECT_TRUE(delegate_.heard.empty());
+}
+
 TEST_F(DrmInputMethodTest, APreeditShowsAndACommitReplacesIt) {
   Focus();
   DeskComposition preedit;
@@ -364,6 +402,23 @@ TEST_F(DeskInputMethodTest, AChannelHearsFieldsInTheOrderTheyWereSet) {
   editor.Stop();
 
   EXPECT_EQ(heard, (std::vector<uint32_t>{1, 2}));
+}
+
+TEST_F(DeskInputMethodTest, OnlyTheChannelThatSendsIsGivenTheField) {
+  const DeskInputMethod::ChannelId first =
+      desk_.AddChannel(base::DoNothing(), base::DoNothing());
+  const DeskInputMethod::ChannelId second =
+      desk_.AddChannel(base::DoNothing(), base::DoNothing());
+  EXPECT_FALSE(desk_.FieldSentBy(first));
+  DeskTextField field;
+  field.enabled = true;
+  desk_.SendField(field);
+
+  EXPECT_EQ(desk_.FieldSentBy(first), field);
+  EXPECT_FALSE(desk_.FieldSentBy(second));
+
+  desk_.RemoveChannel(first);
+  EXPECT_EQ(desk_.FieldSentBy(second), field);
 }
 
 TEST_F(DeskInputMethodTest, NoChannelTakesNoKey) {

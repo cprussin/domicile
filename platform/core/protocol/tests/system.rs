@@ -9,7 +9,7 @@ use domicile_protocol::{
     named_window, AppName, Bus, ChromeMessage, DirEntry, FileType, FilledPassword, FilledUsername,
     FoundIcon, HostMessage, InhibitorAction, InstalledApp, KeymapChoice, ListedKeymap, Opener,
     PreviewedWindow, RecordMicrophone, RecordedSource, ResizeEdges, Scale, ScriptedRecording,
-    ShellBinding, ShellCommandHelp, ShotRect, Signal, Stream, SystemEnd, SystemError,
+    ShellBinding, ShellCommandHelp, ShotRect, Signal, SoundSource, Stream, SystemEnd, SystemError,
     SystemErrorKind, SystemEvent, SystemReply, SystemRequest, UnlockRefusal, WindowRequest,
     WindowState,
 };
@@ -149,6 +149,7 @@ fn the_desk_lists_its_applications_and_what_opens_a_file() {
             id: 2,
             reply: SystemReply::Openers {
                 content_type: "text/plain".into(),
+                known: true,
                 openers: vec![Opener {
                     app: editor(),
                     command: vec!["editor".into(), "/home/me/a.txt".into()],
@@ -156,7 +157,7 @@ fn the_desk_lists_its_applications_and_what_opens_a_file() {
             },
         }),
         format!(
-            r#"{{"type":"system_reply","id":2,"reply":{{"kind":"openers","content_type":"text/plain","openers":[{{"app":{EDITOR},"command":["editor","/home/me/a.txt"]}}]}}}}"#
+            r#"{{"type":"system_reply","id":2,"reply":{{"kind":"openers","content_type":"text/plain","known":true,"openers":[{{"app":{EDITOR},"command":["editor","/home/me/a.txt"]}}]}}}}"#
         )
     );
     assert_eq!(
@@ -286,12 +287,54 @@ fn a_watch_is_started_and_stopped_by_its_id() {
 fn a_device_watch_names_its_subsystems_and_hears_each_change() {
     assert_eq!(
         chrome(
+            r#"{"type":"system_request","id":6,"request":{"call":"loudness","source":{"kind":"stream","index":12}}}"#
+        ),
+        ChromeMessage::SystemRequest {
+            id: 6,
+            request: SystemRequest::Loudness {
+                source: SoundSource::Stream { index: 12 },
+            },
+        }
+    );
+    assert_eq!(
+        host(&HostMessage::SystemEvent {
+            id: 6,
+            event: SystemEvent::Loudness { peak: 250 },
+        }),
+        r#"{"type":"system_event","id":6,"event":{"kind":"loudness","peak":250}}"#
+    );
+    assert_eq!(
+        chrome(
             r#"{"type":"system_request","id":5,"request":{"call":"watch_devices","subsystems":["net","sound"]}}"#
         ),
         ChromeMessage::SystemRequest {
             id: 5,
             request: SystemRequest::WatchDevices {
                 subsystems: vec!["net".into(), "sound".into()],
+            },
+        }
+    );
+    assert_eq!(
+        chrome(
+            r#"{"type":"system_request","id":6,"request":{"call":"wifi_auto_join","profile":"/p/1","auto_join":false}}"#
+        ),
+        ChromeMessage::SystemRequest {
+            id: 6,
+            request: SystemRequest::WifiAutoJoin {
+                profile: "/p/1".into(),
+                auto_join: false,
+            },
+        }
+    );
+    assert_eq!(
+        chrome(
+            r#"{"type":"system_request","id":7,"request":{"call":"open_app","id":"foot.desktop"}}"#
+        ),
+        ChromeMessage::SystemRequest {
+            id: 7,
+            request: SystemRequest::OpenApp {
+                id: "foot.desktop".into(),
+                from: None,
             },
         }
     );

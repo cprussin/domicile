@@ -28,7 +28,7 @@ type Writer = Sender & { write: (link: string) => void };
  * (claimed from the compositor while any inbox writes) and those `open` is
  * given, such as a page's, which `opens` says it takes. With one address to write from, a link is written
  * at once; with several, it waits in `asking` until `choose` or `cancel`.
- * `lastChoice` is the address picked last.
+ * `lastChoice` is the sender picked last.
  */
 export const useMailLinks = (
   domicile: Domicile,
@@ -48,7 +48,7 @@ export const useMailLinks = (
     [inboxes],
   );
   const [asking, setAsking] = useState<MailAsk | undefined>();
-  const [lastChoice, setLastChoice] = useState<string | undefined>();
+  const [lastChoice, setLastChoice] = useState<Sender | undefined>();
   // Read when a link arrives, so the claim outlives a change of readings.
   const current = useRef(writers);
   current.current = writers;
@@ -73,13 +73,15 @@ export const useMailLinks = (
   }, [claims, domicile, open]);
 
   const choose = useCallback(
-    (address: string) => {
-      const writer = writers.find((one) => one.address === address);
+    ({ address, inbox }: Sender) => {
+      const writer = writers.find(
+        (one) => one.address === address && one.inbox === inbox,
+      );
       if (asking === undefined || writer === undefined) {
         throw new Error(`nothing waits to be written from ${address}`);
       } else {
         writer.write(asking.link);
-        setLastChoice(address);
+        setLastChoice(writer);
         setAsking(undefined);
       }
     },

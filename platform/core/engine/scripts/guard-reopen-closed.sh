@@ -13,8 +13,8 @@
 # (restoreClosedBrowserWindow): the browser keeps each closed window's
 # profile and back and forward list (DeskWindows::KeepClosed) and opens it
 # again as a new window. When that breaks the window comes back blank, at its
-# first page, without its history, twice, or not at all, and nothing else
-# notices.
+# first page, without its history or what was typed in it, twice, or not at all,
+# and nothing else notices.
 #
 # The shell opens one window at `?step=1`, whose page goes on to `?step=2`
 # itself, closes it, and restores it. Asserted:
@@ -25,6 +25,8 @@
 #   step 1 loaded once        the restore did not load the first entry
 #   step 2 loaded twice       at first, and restored
 #   history=2 at step 2 last  the restored page has its back entry
+#   kept=typed                it has its history.state and the text typed in
+#                             it, and not the password
 #   again=none                a window restores once
 #   private=none              a private window that showed its page leaves
 #                             nothing to restore, because it is private (the
@@ -167,8 +169,10 @@ wait_for_line "$TRIES" "GUARD settled" "$ENGINE_LOG" ||
 # Whether the shell ran and settled, whether the restore answered a window
 # and the list then held it, how many times step 1 and step 2 loaded, the
 # history length step 2 last loaded with (`none` for none), and the answers
-# to a second restore and a private window's (`-` for none asked), and
-# whether the browser kept nothing of a closed window for being private.
+# to a second restore and a private window's (`-` for none asked), whether the
+# browser kept nothing of a closed window for being private, and what step 2
+# last found of what was typed and set there: `typed`, all but the password;
+# `password`, that too; `bare`, nothing; or `part`.
 READ="$(awk '
   /GUARD shell-loaded/ { shell = 1 }
   /GUARD settled/ { settled = 1 }
@@ -186,27 +190,35 @@ READ="$(awk '
   /domicile: kept nothing of closed browser window [0-9]+; it is private/ {
     secret = 1
   }
+  /GUARD kept / {
+    kept = "part"
+    if (/state=set text=typed password=none/) { kept = "typed" }
+    if (/state=none text=none password=none/) { kept = "bare" }
+    if (/password=secret/) { kept = "password" }
+  }
   END {
-    printf "%d %d %d %d %d %s %s %s %d\n", (shell && settled), restored,
+    printf "%d %d %d %d %d %s %s %s %d %s\n", (shell && settled), restored,
       listed, first, second, (history == "" ? "none" : history),
-      (again == "" ? "-" : again), (private == "" ? "-" : private), secret
+      (again == "" ? "-" : again), (private == "" ? "-" : private), secret,
+      (kept == "" ? "-" : kept)
   }' "$ENGINE_LOG" 2>/dev/null)"
 
 MEASURED="$MODE $READ"
 echo
 echo "measured: $MEASURED"
-echo "  (mode shell-and-settled restored listed step-1-loads step-2-loads last-step-2-history again private kept-nothing-for-private)"
+echo "  (mode shell-and-settled restored listed step-1-loads step-2-loads last-step-2-history again private kept-nothing-for-private kept)"
 
 # Which end to blame. `platform/core/engine/tests/test-reopen-closed-guard.sh`
 # runs the reading and this block directly.
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"closed 1 1 1 1 2 2 none none 1")
+"closed 1 1 1 1 2 2 none none 1 typed")
   PASSED="a closed browser window came back as a new window, listed, at the \
-entry it was at with its back entry, once, and a private one left nothing"
+entry it was at with its back entry and what was typed there but the \
+password, once, and a private one left nothing"
   ;;
-"open 1 0 0 1 1 2 - - 0")
+"open 1 0 0 1 1 2 - - 0 bare")
   PASSED="the control is sharp: a window still open restores nothing and \
 loads nothing again -- so the claim's window is the close's"
   ;;
@@ -247,6 +259,15 @@ another window, so TakeClosed did not take it off the closed windows"
 "closed 1 1 1 1 2 2 none id "*)
   FAILURE="A PRIVATE WINDOW WAS RESTORED: closing it kept its pages, which a \
 private window must leave nothing of (DeskWindows::WhyNotKept)"
+  ;;
+"closed 1 1 1 1 2 2 none none 1 password")
+  FAILURE="THE RESTORED PAGE HAS THE PASSWORD TYPED IN IT, which the browser \
+must not keep (DeskWindows::StateOf)"
+  ;;
+"closed 1 1 1 1 2 2 none none 1 "*)
+  FAILURE="THE RESTORED PAGE LOST WHAT WAS TYPED IN IT: it loaded afresh, \
+without its text or its history.state (DeskWindows::StateOf, the state \
+WebViewGuest::RestoreHistory gives each entry)"
   ;;
 "closed 1 1 1 1 2 2 none none "*)
   FAILURE="the private window's none was not for being private: the browser \

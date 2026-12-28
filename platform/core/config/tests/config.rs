@@ -1217,6 +1217,23 @@ fn an_empty_terminal_is_refused() {
     assert!(matches!(err, ConfigError::Validation(_)), "got {err:?}");
 }
 
+// ---- commands -------------------------------------------------------------
+
+#[test]
+fn a_command_is_an_argv_by_name() {
+    let commands = Config::parse(r#"{ "commands": { "music": ["foot", "-e", "ncmpcpp"] } }"#)
+        .unwrap()
+        .commands;
+    assert_eq!(commands["music"], ["foot", "-e", "ncmpcpp"]);
+    assert!(Config::parse("{}").unwrap().commands.is_empty());
+}
+
+#[test]
+fn an_empty_command_is_refused_by_its_name() {
+    let err = Config::parse(r#"{ "commands": { "music": [] } }"#).unwrap_err();
+    assert!(err.to_string().contains("commands.music"), "got {err}");
+}
+
 // ---- files ----------------------------------------------------------------
 
 #[test]
@@ -2447,6 +2464,14 @@ fn a_config_may_name_the_shell_domicile_runs() {
     // `domicile` reads it when given no shell; the compositor ignores it.
     let config = Config::parse(r#"{ "shell": "@domicile-desktop/manganese" }"#).unwrap();
     assert_eq!(config.shell.as_deref(), Some("@domicile-desktop/manganese"));
+}
+
+#[test]
+fn a_config_may_wait_for_new_versions_of_a_shell() {
+    let config = Config::parse(r#"{ "min_release_age": 7 }"#).unwrap();
+    assert_eq!(config.min_release_age, Some(7));
+    assert_eq!(Config::default().min_release_age, None);
+    assert!(Config::parse(r#"{ "min_release_age": -1 }"#).is_err());
 }
 
 #[test]

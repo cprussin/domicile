@@ -13,11 +13,13 @@
 #include "components/domicile/browser/desk_geometry.h"
 #include "content/public/browser/domicile_desk.h"
 #include "content/public/browser/web_contents.h"
+#include "third_party/skia/include/core/SkColor.h"
 #include "ui/aura/client/window_types.h"
 #include "ui/aura/window.h"
 #include "ui/aura/window_tree_host.h"
 #include "ui/compositor/compositor.h"
 #include "ui/compositor/layer.h"
+#include "ui/compositor/layer_solid_color.h"
 #include "ui/views/widget/widget.h"
 
 namespace domicile {
@@ -36,6 +38,8 @@ struct DeskPresenters::Presenter {
   // the widget's tree.
   std::unique_ptr<content::DomicileDeskMirror> mirror;
   std::vector<PopupMirror> popups;
+  // Black, while Domicile's own screen is up.
+  std::unique_ptr<ui::Layer> cover;
 };
 
 namespace {
@@ -126,6 +130,28 @@ void DeskPresenters::Present(content::WebContents* page,
   ShowPopups();
 }
 
+void DeskPresenters::Cover(bool cover) {
+  covered_ = cover;
+  ShowCovers();
+}
+
+void DeskPresenters::ShowCovers() {
+  for (const std::unique_ptr<Presenter>& presenter : presenters_) {
+    if (!covered_) {
+      presenter->cover.reset();
+      continue;
+    }
+    ui::Layer* root = presenter->widget->GetNativeWindow()->layer();
+    if (presenter->cover == nullptr) {
+      presenter->cover = ui::Layer::Create(ui::LAYER_SOLID_COLOR);
+      presenter->cover->AsSolidColor()->SetColor(SkColors::kBlack);
+      root->Add(presenter->cover.get());
+    }
+    presenter->cover->SetBounds(gfx::Rect(root->size()));
+    root->StackAtTop(presenter->cover.get());
+  }
+}
+
 void DeskPresenters::OnWindowAdded(aura::Window* new_window) {
   if (IsPopup(new_window)) {
     AddPopup(new_window);
@@ -211,6 +237,7 @@ void DeskPresenters::ShowPopups() {
                                             page_on_host_, presenter->page));
     }
   }
+  ShowCovers();
 }
 
 }  // namespace domicile

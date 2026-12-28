@@ -16,9 +16,13 @@ In this order:
 3. **Apps and bookmarks**, by name.
 4. **Open windows**, by title, or by site or app name. Enter switches to the
    window, on whatever workspace it is.
-5. **A path**, if you typed one.
-6. **Files** in your home folder.
-7. **A web search** for what you typed. Always there.
+5. **Pages you have visited**, by title or address, the ones you go to most
+   first. They never take the first row, so Enter does what it would without
+   them. `!p` leaves them out. They have no preview, since loading one could
+   use up a one-time link.
+6. **A path**, if you typed one.
+7. **Files** in your home folder.
+8. **A web search** for what you typed. Always there.
 
 Sites and searches preview signed in with your default profile. Each has a
 row beside it for every other profile, in your profiles' order, such as
@@ -95,7 +99,7 @@ export const Shell = runManganese({
 
 ## Built-in entries
 
-The launcher also lists Settings, History, Scanner, Screenshot, Screen
+The launcher also lists Settings, History, Scanner, Files, Screenshot, Screen
 Record, Shutdown, Reboot and Logout. The last three ask first.
 
 More: [the launcher's design](../../shells/manganese/launcher/docs/LAUNCHER.md),

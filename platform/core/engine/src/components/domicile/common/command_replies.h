@@ -436,6 +436,26 @@ struct ReplyDisableWhileTyping {
                          const ReplyDisableWhileTyping&) = default;
 };
 
+// What the user picked on the card over a shell they are trying.
+enum class TrialCardPick {
+  kUndo,
+  kStop,
+  kKeep,
+  kBack,
+  kChange,
+  kHidden,
+};
+
+// The user picked something on the trial's card, or it is gone.
+struct ReplyTrialCard {
+  // What to change, in the user's words, for `change`.
+  std::optional<std::string> change;
+  TrialCardPick picked;
+
+  friend bool operator==(const ReplyTrialCard&,
+                         const ReplyTrialCard&) = default;
+};
+
 // A DevTools Protocol method's result.
 struct ReplyDevtools {
   base::Value result;
@@ -506,6 +526,7 @@ struct ReplyRefused {
 
 // Each enum's value by its name on the wire.
 std::string_view NameOf(FlagReason value);
+std::string_view NameOf(TrialCardPick value);
 
 // Each line as its reader reads it, tag and all.
 base::DictValue WriteLine(const ReplyLoaded& line);
@@ -527,6 +548,7 @@ base::DictValue WriteLine(const ReplyCleared& line);
 base::DictValue WriteLine(const ReplySiteData& line);
 base::DictValue WriteLine(const ReplyEngineFlags& line);
 base::DictValue WriteLine(const ReplyDisableWhileTyping& line);
+base::DictValue WriteLine(const ReplyTrialCard& line);
 base::DictValue WriteLine(const ReplyDevtools& line);
 base::DictValue WriteLine(const ReplyDebugPipe& line);
 base::DictValue WriteLine(const ReplyBrowserWindows& line);

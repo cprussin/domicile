@@ -20,7 +20,9 @@
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "components/domicile/ad_blocking/ad_blocker.h"
+#include "mojo/public/cpp/bindings/pending_remote.h"
 #include "services/network/public/cpp/network_connection_tracker.h"
+#include "services/network/public/mojom/websocket.mojom-forward.h"
 
 class GURL;
 
@@ -86,6 +88,9 @@ class AdBlocking
   // Runs `ready` once the blocker for the config is up: at once, unless the
   // config's lists are being read and built for the first time.
   void WhenReady(base::OnceClosure ready);
+
+  // Whether WhenReady runs at once.
+  bool ready() const { return ready_; }
 
   // The blocker for the config, or null while there is none: before the
   // config, and for one with no lists and no rules.
@@ -227,6 +232,22 @@ class AdBlocking
 // Called from ChromeContentBrowserClient::WillCreateURLLoaderFactory.
 void ProxyAdBlocking(content::RenderFrameHost* frame,
                      network::URLLoaderFactoryBuilder& builder);
+
+// Whether a WebSocket `frame` opens may be blocked, so is opened through
+// CheckWebSocket: one a website's page opens in a profile that blocks ads. A
+// WebSocket goes through no URLLoaderFactory, so ProxyAdBlocking never sees
+// it. From ChromeContentBrowserClient::WillInterceptWebSocket.
+bool MayBlockWebSockets(content::RenderFrameHost* frame);
+
+// Runs `open` with `client` once the blocker is up, or fails `client` with
+// ERR_BLOCKED_BY_CLIENT when it blocks a WebSocket from `frame` to `url`.
+// From ChromeContentBrowserClient::CreateWebSocket.
+void CheckWebSocket(
+    content::RenderFrameHost& frame,
+    const GURL& url,
+    mojo::PendingRemote<network::mojom::WebSocketHandshakeClient> client,
+    base::OnceCallback<void(
+        mojo::PendingRemote<network::mojom::WebSocketHandshakeClient>)> open);
 
 // Hides what the lists name by its elements in each website page `guest`
 // commits, in its mode (Standard and Strict alike; Off hides nothing): sends

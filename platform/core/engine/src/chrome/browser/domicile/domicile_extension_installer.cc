@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/barrier_closure.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
@@ -21,6 +22,7 @@
 #include "base/one_shot_event.h"
 #include "base/strings/strcat.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/task/bind_post_task.h"
 #include "base/task/thread_pool.h"
 #include "base/values.h"
 #include "chrome/browser/domicile/domicile_browser_profiles.h"
@@ -145,6 +147,7 @@ std::pair<ExtensionList, std::map<std::string, std::string>> ResolvedWithIds(
 }
 
 void OnUnpackedLoaded(base::WeakPtr<Profile> profile,
+                      const base::RepeatingClosure& ended,
                       const extensions::Extension* extension,
                       const base::FilePath& directory,
                       const std::u16string& error) {
@@ -159,14 +162,31 @@ void OnUnpackedLoaded(base::WeakPtr<Profile> profile,
                  << " as an unpacked extension, and it did not load: "
                  << base::UTF16ToUTF8(error);
     }
-    return;
-  }
-  if (profile) {
+  } else if (profile) {
     Remember(*profile->GetPrefs(), extension->id());
+  }
+  ended.Run();
+}
+
+// Sets on `installer` those of `settings` that would reload the extension if
+// set once it is installed (ApplyConfigSettings). While it reloads, a page
+// opens without it.
+void InstallWith(const ExtensionSettings& settings,
+                 extensions::UnpackedInstaller& installer) {
+  if (settings.in_private.has_value()) {
+    installer.set_allow_incognito_access(*settings.in_private);
+  }
+  if (settings.file_access.has_value()) {
+    installer.set_allow_file_access(*settings.file_access);
   }
 }
 
-void Reconcile(base::WeakPtr<Profile> profile, const ExtensionList& wanted) {
+void Reconcile(
+    base::WeakPtr<Profile> profile,
+    const ExtensionList& wanted,
+    const std::map<std::string, std::string>& unpacked_ids,
+    base::OnceCallback<void(const std::vector<std::string>&)> reconciled,
+    base::OnceClosure installed_all) {
   if (!profile) {
     return;
   }
@@ -243,6 +263,9 @@ void Reconcile(base::WeakPtr<Profile> profile, const ExtensionList& wanted) {
   if (!changes.load_unpacked.empty()) {
     AllowUnpacked(pref_service);
   }
+  const base::RepeatingClosure ended = base::BarrierClosure(
+      changes.load_unpacked.size(),
+      base::BindPostTaskToCurrentDefault(std::move(installed_all)));
   for (const std::string& directory : changes.load_unpacked) {
     scoped_refptr<extensions::UnpackedInstaller> installer =
         extensions::UnpackedInstaller::Create(profile.get());
@@ -250,11 +273,16 @@ void Reconcile(base::WeakPtr<Profile> profile, const ExtensionList& wanted) {
     // failures.
     installer->set_be_noisy_on_failure(false);
     installer->set_completion_callback(
-        base::BindOnce(&OnUnpackedLoaded, profile));
+        base::BindOnce(&OnUnpackedLoaded, profile, ended));
+    if (const auto settings = wanted.settings.find(unpacked_ids.at(directory));
+        settings != wanted.settings.end()) {
+      InstallWith(settings->second, *installer);
+    }
     installer->Load(base::FilePath(directory));
   }
 
   ApplyConfigSettings(*profile, wanted.settings);
+  std::move(reconciled).Run(changes.claim);
 }
 
 // Hands the whole list, resolved, to the desk's browser profiles, which
@@ -272,15 +300,21 @@ void HandToBrowserProfiles(
 
 // Waits for the extension system to load; until then the registry is empty
 // and every installed extension would look missing.
-void ReconcileConfigExtensions(base::WeakPtr<Profile> profile,
-                               ExtensionList wanted) {
+void ReconcileConfigExtensions(
+    base::WeakPtr<Profile> profile,
+    ExtensionList wanted,
+    std::map<std::string, std::string> unpacked_ids,
+    base::OnceCallback<void(const std::vector<std::string>&)> reconciled,
+    base::OnceClosure installed) {
   if (!profile) {
     return;
   }
   extensions::ExtensionSystem::Get(profile.get())
       ->ready()
       .Post(FROM_HERE,
-            base::BindOnce(&Reconcile, profile, std::move(wanted)));
+            base::BindOnce(&Reconcile, profile, std::move(wanted),
+                           std::move(unpacked_ids), std::move(reconciled),
+                           std::move(installed)));
 }
 
 void LoadUnpackedInto(

@@ -10,11 +10,22 @@ import { isAbsolute } from "node:path";
 
 import type { IncomingPreconnect } from "../engine.ts";
 import { Priority, say } from "../journal.ts";
-import type { DisplayMediaRequestHandler } from "./desktop-capturer.ts";
-import { setDisplayMediaRequestHandler } from "./desktop-capturer.ts";
+import type { CertificateVerifyProc } from "./certificates.ts";
+import type {
+  createDevicePermissions,
+  DeviceHandlers,
+  DevicePermissionHandler,
+  USBProtectedClassesHandler,
+} from "./device-permissions.ts";
+import type {
+  createDisplayMedia,
+  DisplayMediaRequestHandler,
+  SetDisplayMediaRequestHandler,
+} from "./display-media.ts";
 import { EXTENSIONS } from "./extensions.ts";
 import { fetchWithFiles } from "./file-fetch.ts";
-import type { Network } from "./network.ts";
+
+import type { SessionNetwork } from "./network.ts";
 import type { NetworkEmulationOptions } from "./network-emulation.ts";
 import { createNetworkEmulation } from "./network-emulation.ts";
 import type { PageMethod } from "./page-control.ts";
@@ -26,8 +37,6 @@ import type {
 } from "./permissions.ts";
 import type { createProtocols, Protocol } from "./protocol.ts";
 import type { ProxyConfig } from "./proxy.ts";
-import { setProxy } from "./proxy.ts";
-import { headersToDrop, MAX_REDIRECTS, redirectOf } from "./redirects.ts";
 import type { ServiceWorkerEvent } from "./service-workers.ts";
 import { createServiceWorkers } from "./service-workers.ts";
 import type {
@@ -41,6 +50,7 @@ import type {
 } from "./session-calls.ts";
 import type { CookieRequest } from "./session-cookies.ts";
 import { cookieHeader, giveJar, keepCookies } from "./session-cookies.ts";
+import type { SSLConfig } from "./ssl-config.ts";
 import type { createWebRequests, WebRequest } from "./web-request.ts";
 
 const partitions = new WeakMap<Session, string>();
@@ -54,11 +64,42 @@ const watchedWorkers = new WeakMap<
   ReturnType<typeof createServiceWorkers>
 >();
 
+/** Each session's network, which the app's own requests go out with. */
+const networks = new WeakMap<Session, SessionNetwork>();
+
+/** The network `session`'s requests go out with. */
+export const networkOf = (session: object | undefined): SessionNetwork => {
+  const network = networks.get(session as Session);
+  if (network === undefined) {
+    // Electron's words.
+    throw new TypeError("`session` should be an instance of the Session class");
+  } else {
+    return network;
+  }
+};
+
 /** Each session's network emulation, which its pages follow. */
 const emulations = new WeakMap<
   Session,
   ReturnType<typeof createNetworkEmulation>
 >();
+
+/** Each session's pages, which carry its downloadURL. */
+const sessionPages = new WeakMap<Session, Set<SessionPage>>();
+
+/** A page as its session uses it. */
+type SessionPage = {
+  readonly set: (method: PageMethod) => void;
+  readonly isOpen: () => boolean;
+  readonly webContents: {
+    readonly downloadURL: (url: string, options?: DownloadUrlOptions) => void;
+  };
+};
+
+/** downloadURL's options, as Electron's. */
+export type DownloadUrlOptions = {
+  readonly headers?: Readonly<Record<string, string>> | undefined;
+};
 
 /** Electron's `PreloadScript`. */
 type PreloadScript = {
@@ -78,21 +119,14 @@ type PreloadScriptRegistration = {
   readonly excludeGlobs?: readonly string[];
 };
 
-/** Electron's SSLConfigConfig. */
-type SSLConfig = {
-  readonly disabledCipherSuites?: readonly number[];
-  readonly maxVersion?: TLSVersion;
-  readonly minVersion?: TLSVersion;
-};
-
-type TLSVersion = "tls1" | "tls1.1" | "tls1.2" | "tls1.3";
-
 /** Electron's `Session`, as far as the host has it. */
 export class Session extends EventEmitter {
   readonly cookies: Cookies;
   readonly #calls: SessionCalls;
-  readonly #network: Network;
+  readonly #network: SessionNetwork;
   readonly #permissions: Permissions;
+  readonly #devices: DeviceHandlers;
+  readonly #setDisplayMediaRequestHandler: SetDisplayMediaRequestHandler;
 
   readonly protocol: Protocol;
   readonly webRequest: WebRequest;
@@ -103,7 +137,9 @@ export class Session extends EventEmitter {
     webRequest: WebRequest,
     calls: SessionCalls,
     permissions: Permissions,
-    network: Network,
+    network: SessionNetwork,
+    setDisplayMediaRequestHandler: SetDisplayMediaRequestHandler,
+    devices: DeviceHandlers,
   ) {
     super();
     this.protocol = protocol;
@@ -120,11 +156,31 @@ export class Session extends EventEmitter {
     });
     this.#calls = calls;
     this.#network = network;
+    networks.set(this, network);
     this.#permissions = permissions;
+    this.#devices = devices;
+    this.#setDisplayMediaRequestHandler = setDisplayMediaRequestHandler;
     emulations.set(this, this.#emulation);
+    sessionPages.set(this, this.#pages);
   }
 
   readonly #emulation = createNetworkEmulation();
+  readonly #pages = new Set<SessionPage>();
+
+  /**
+   * Downloads `url`, which `will-download` hears of. The engine downloads for
+   * a page, so the session needs one open.
+   */
+  downloadURL(url: string, options?: DownloadUrlOptions) {
+    const page = [...this.#pages].find((each) => each.isOpen());
+    if (page === undefined) {
+      throw new Error(
+        "session.downloadURL needs an open window of the session",
+      );
+    } else {
+      page.webContents.downloadURL(url, options);
+    }
+  }
 
   enableNetworkEmulation(options: NetworkEmulationOptions) {
     this.#emulation.enable(options);
@@ -230,96 +286,44 @@ export class Session extends EventEmitter {
   }
 
   async #send(input: string | Request, init?: RequestInit) {
-    const request =
-      typeof input === "string"
-        ? new Request(input, init)
-        : new Request(input, init);
-    const origin = request.headers.get("origin") ?? undefined;
-    return await this.#fetch(request, bodyKept(request, init), {
-      // As Electron's, which has no origin to compare without the header.
-      credentials:
-        request.credentials === "same-origin" && origin === undefined
-          ? "include"
-          : request.credentials,
-      from: [],
-      origin,
-      url: request.url,
+    return await fetchWithFiles(this.#network, input, init, (request) => {
+      const origin = request.headers.get("origin") ?? undefined;
+      const asked = (url: string, from: readonly string[]): CookieRequest => ({
+        // As Electron's, which has no origin to compare without the header.
+        credentials:
+          request.credentials === "same-origin" && origin === undefined
+            ? "include"
+            : request.credentials,
+        from,
+        origin,
+        url,
+      });
+      return {
+        header: (url, from) => cookieHeader(this, asked(url, from)),
+        keep: (url, from, response) =>
+          keepCookies(this, asked(url, from), response),
+      };
     });
   }
 
-  /**
-   * Sends `request`, whose cookies go as `asked` says, then where it
-   * redirects, each with the cookies the last one set. `kept` is its body, for
-   * a redirect that sends it again.
-   */
-  async #fetch(
-    request: Request,
-    kept: KeptBody | undefined,
-    asked: CookieRequest,
-  ): Promise<Response> {
-    const follows = request.redirect === "follow";
-    // The app's own, for the next: each reads the session's cookies again.
-    const headers = new Headers(request.headers);
-    if (!headers.has("cookie")) {
-      const cookie = await cookieHeader(this, asked);
-      if (cookie !== undefined) {
-        request.headers.set("cookie", cookie);
-      }
-    }
-    const response = await fetchWithFiles(
-      this.#network,
-      request,
-      follows ? { redirect: "manual" } : undefined,
-    );
-    await keepCookies(this, asked, response);
-    const hop = { body: kept, method: request.method, url: asked.url };
-    const next = follows ? redirectOf(hop, response) : undefined;
-    if (next === undefined) {
-      return response;
-    } else if (asked.from.length === MAX_REDIRECTS) {
-      throw new Error("net::ERR_TOO_MANY_REDIRECTS");
-    } else if (next.body === "streamed") {
-      throw new Error(
-        `${asked.url} redirects a streamed body, which can't be sent again`,
-      );
-    } else {
-      await response.body?.cancel();
-      for (const name of headersToDrop(hop, next)) {
-        headers.delete(name);
-      }
-      return await this.#fetch(
-        new Request(next.url, {
-          body: await next.body?.clone().arrayBuffer(),
-          headers,
-          method: next.method,
-          signal: request.signal,
-        }),
-        next.body,
-        { ...asked, from: [...asked.from, asked.url], url: next.url },
-      );
-    }
+  resolveProxy(url = "") {
+    return this.#calls.resolveProxy(url);
   }
 
-  // The engine connects directly, with no proxy from the app, and keeps its
-  // own connection pools and caches.
-  resolveProxy(_url: string) {
-    return Promise.resolve("DIRECT");
-  }
-
-  setProxy(config: ProxyConfig) {
-    return setProxy(config);
+  setProxy(config?: ProxyConfig) {
+    return this.#calls.setProxy(config);
   }
 
   forceReloadProxyConfig() {
-    return Promise.resolve();
+    return this.#calls.forceReloadProxyConfig();
   }
 
   closeAllConnections() {
-    return Promise.resolve();
+    return this.#calls.closeAllConnections();
   }
 
   clearHostResolverCache() {
-    return Promise.resolve();
+    return this.#calls.clearHostResolverCache();
   }
 
   /**
@@ -483,37 +487,40 @@ export class Session extends EventEmitter {
     );
   }
 
-  // The engine's own checks stand: an app's handlers for certificates and
-  // devices aren't asked, so nothing is let through that wouldn't be.
-  setCertificateVerifyProc(_proc: unknown): void {
-    // Nothing to do on Domicile: see above.
-  }
-  setDevicePermissionHandler(_handler: unknown): void {
-    // Nothing to do on Domicile: see above.
-  }
-  setBluetoothPairingHandler(_handler: unknown): void {
-    // Nothing to do on Domicile: see above.
-  }
-  setUSBProtectedClassesHandler(_handler: unknown): void {
-    // Nothing to do on Domicile: see above.
+  /**
+   * Has `proc` check the certificate of each server the session connects to,
+   * in place of the engine's word on it; `null` goes back to that.
+   */
+  setCertificateVerifyProc(proc: CertificateVerifyProc | null): void {
+    this.#network.setCertificateVerifyProc(proc);
   }
 
   /**
-   * Takes what the engine's own TLS already does: TLS 1.2 and up, with its own
-   * ciphers. WebCord asks for that. Throws on anything narrower, so an app
-   * never believes it has it.
+   * Asks `handler` whether a page may use a device, in place of what the app
+   * picked before; `null` goes back to that.
    */
+  setDevicePermissionHandler(handler: DevicePermissionHandler | null): void {
+    this.#devices.setDevicePermissionHandler(handler);
+  }
+
+  /**
+   * Asks `handler`, once, which kinds of USB interface pages may not claim;
+   * `null` goes back to WebUSB's own list.
+   */
+  setUSBProtectedClassesHandler(
+    handler: USBProtectedClassesHandler | null,
+  ): void {
+    this.#devices.setUSBProtectedClassesHandler(handler);
+  }
+
+  // A page has no `navigator.bluetooth` in Electron on Linux, so nothing pairs.
+  setBluetoothPairingHandler(_handler: unknown): void {
+    // Nothing to do on Domicile: see above.
+  }
+
+  /** Has the session's connections from now on use only `config`'s TLS. */
   setSSLConfig(config: SSLConfig): void {
-    const { disabledCipherSuites = [], maxVersion, minVersion } = config;
-    if (
-      minVersion === "tls1.3" ||
-      (maxVersion !== undefined && maxVersion !== "tls1.3") ||
-      disabledCipherSuites.length > 0
-    ) {
-      throw new Error(
-        `Domicile's engine takes TLS 1.2 and 1.3 with its own ciphers, and can't narrow them for an app: ${JSON.stringify(config)}`,
-      );
-    }
+    this.#network.setSSLConfig(config);
   }
 
   setPermissionRequestHandler(handler: PermissionRequestHandler | null) {
@@ -524,12 +531,11 @@ export class Session extends EventEmitter {
     this.#permissions.setPermissionCheckHandler(handler);
   }
 
-  /** The desktop's picker answers instead: see desktop-capturer.ts. */
   setDisplayMediaRequestHandler(
     handler: DisplayMediaRequestHandler | null,
     options?: { useSystemPicker?: boolean },
   ) {
-    setDisplayMediaRequestHandler(handler, options);
+    this.#setDisplayMediaRequestHandler(handler, options);
   }
 
   clearStorageData(options?: ClearStorageDataOptions) {
@@ -549,23 +555,6 @@ export class Session extends EventEmitter {
   }
 }
 
-/** A request's body, as a copy of the request, or one that is sent only once. */
-type KeptBody = ReturnType<Request["clone"]> | "streamed";
-
-/** `request`'s body, to send again. Node takes a stream's only with a `duplex`. */
-const bodyKept = (
-  request: Request,
-  init: RequestInit | undefined,
-): KeptBody | undefined => {
-  if (request.body === null) {
-    return undefined;
-  } else {
-    return init !== undefined && "duplex" in init
-      ? "streamed"
-      : request.clone();
-  }
-};
-
 /** The Electron partition `session` was made for, "" the app's own. */
 export const sessionPartition = (session: Session) => {
   const partition = partitions.get(session);
@@ -579,8 +568,11 @@ export const sessionPartition = (session: Session) => {
 /**
  * Electron's `session` module for an app whose protocols are `protocols`,
  * whose webRequest listeners are `webRequests`, whose session calls go
- * through `calls` and whose permission handlers are `permissions`. `created`
- * hears each session as it is made, for `app`'s `session-created`.
+ * through `calls`, whose permission handlers are `permissions`, whose
+ * networks `networkFor` gives, whose
+ * getDisplayMedia() it answers through `displayMedia` and whose devices it
+ * allows through `devicePermissions`. `created` hears
+ * each session as it is made, for `app`'s `session-created`.
  */
 export const createSessions = (
   protocols: ReturnType<typeof createProtocols>,
@@ -588,7 +580,9 @@ export const createSessions = (
   calls: ReturnType<typeof createSessionCalls>,
   permissions: ReturnType<typeof createPermissions>,
   created: (session: Session) => void,
-  network: Network,
+  networkFor: (partition: string) => SessionNetwork,
+  displayMedia: ReturnType<typeof createDisplayMedia>,
+  devicePermissions: ReturnType<typeof createDevicePermissions>,
 ) => {
   const made = new Map<string, Session>();
   /** The engine's dictionaries loaded so far, which every session checks with. */
@@ -602,7 +596,9 @@ export const createSessions = (
         webRequests.forSession(partition),
         calls.forSession(partition),
         permissions.forSession(partition),
-        network,
+        networkFor(partition),
+        displayMedia.forSession(partition),
+        devicePermissions.forSession(partition),
       );
       made.set(partition, session);
       created(session);
@@ -686,18 +682,21 @@ export const createSessions = (
 };
 
 /**
- * Has `page`, one of `session`'s, emulate the session's network conditions
- * from now on, until the returned stop.
+ * Has `page`, one of `session`'s, emulate the session's network conditions and
+ * carry its downloadURL from now on, until the returned stop.
  */
-export const followNetworkEmulation = (
-  session: Session,
-  page: { readonly set: (method: PageMethod) => void },
-) => {
+export const joinSession = (session: Session, page: SessionPage) => {
   const emulation = emulations.get(session);
-  if (emulation === undefined) {
+  const joined = sessionPages.get(session);
+  if (emulation === undefined || joined === undefined) {
     throw new Error("every Session is made by createSessions");
   } else {
-    return emulation.follow(page);
+    const stopEmulating = emulation.follow(page);
+    joined.add(page);
+    return () => {
+      stopEmulating();
+      joined.delete(page);
+    };
   }
 };
 

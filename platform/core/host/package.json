@@ -6,6 +6,12 @@
   "license": "MIT",
   "name": "@domicile-desktop/host",
   "policy": {
+    "endpoints": {
+      "http://www.gstatic.com/generate_204": {
+        "kind": "not-fetched",
+        "why": "The captive portal check that @domicile-desktop/system-network runs. The compositor compares a shell's request with it, so no other address passes for that check."
+      }
+    },
     "layer": "platform",
     "native": {
       "libc::kill": {

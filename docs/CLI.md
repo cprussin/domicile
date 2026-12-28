@@ -66,10 +66,85 @@ Serve another shell, or a new build of the same one. Windows stay open. It
 takes the same forms as `domicile [shell]`.
 
 - A failed build prints the error and keeps the running shell.
+- A shell you have not used before waits for your answer on Domicile's own
+  screen ([SHELL-PERMISSIONS.md](SHELL-PERMISSIONS.md#before-your-shell-first-runs)).
+  If you say no, the command fails and the desktop stays.
 - A shell that fails to run (it will not load, has no `Shell`, or `Shell`
   throws) prints why, and the desktop goes back to the shell it had.
 - A module rebuilt in place has no old shell to go back to, so it stays on its
   error screen.
+
+## `domicile try-shell <shell>`
+
+Serve another shell until you keep it or go back. Windows stay open. It takes
+the same forms as `domicile [shell]`.
+
+- A shell you have not used before waits for your answer, as with `load-shell`.
+  If you say no, the exit status is 3 and nothing changes.
+- A card over the shell keeps it or goes back.
+- Logging out goes back, and so does a crash of the engine or the compositor.
+- A shell that fails to build or run prints why, with exit status 1, and
+  nothing changes.
+- Trying a second shell still goes back to the one before the first.
+
+## `domicile take-changes`
+
+Make the changes you ask for on the card over the shell you're trying. For a
+program that wrote the shell, such as the desk's assistant: while this runs, the
+card takes changes. It ends with the trial. See
+[TRYING-A-SHELL.md](architecture/TRYING-A-SHELL.md#changing-the-shell).
+
+- It prints a JSON line for each thing you ask: `{"asked":"change","text":"…"}`,
+  `{"asked":"undo"}` or `{"asked":"stop"}`.
+- Each JSON line on its stdin is what the card says from then on, such as
+  `{"made":2,"changing":false,"note":null}`.
+
+## `domicile keep-shell`
+
+Run the shell you're trying from now on, in place of the one your config names.
+Naming another shell in the config wins over it. A desktop started inside
+another one on a shell by name keeps it until it stops.
+
+## `domicile leave-shell`
+
+Go back to the shell from before the one you're trying. From a shell you kept,
+go back to the one your config names.
+
+## `domicile update-shell [shell]`
+
+Update a shell from npm or GitHub. A shell stays at the version you first ran
+until you do.
+
+```text
+$ domicile update-shell my-shell
+my-shell  2.3.1 → 2.4.0
+Published December 12, 10 days ago
+By github.com/me/my-shell, like 2.3.1
+
+Packages inside
+  ~ preact 10.29.1 → 10.29.4
+
+Files
+  my-shell       6 changed, +412 −97
+  Its packages  31 changed, +2,208 −140
+
+Switch to 2.4.0? [y/N, d shows the changes]
+```
+
+- With no shell, it lists each one you have used and the version it can update
+  to.
+- `my-shell@2.5.0` switches to that version, older ones included.
+- One that runs by its version, as from the gallery, stays at it. To move to
+  another, try that one: `domicile try-shell my-shell@2.5.0`.
+- `d` opens every changed line in `less`, or prints them without it.
+- An update from another project than the last, or one that nobody can tell who
+  published any more, may be from someone who took over the author's account.
+  It says so, and switches only when you type the shell's name.
+- One whose publisher's signature is wrong is refused.
+- The new version is built before it asks, so one that doesn't build is never
+  offered. The running desktop keeps its shell until you load the new one.
+- To wait before new versions, set
+  [`min_release_age`](SHELL-CONFIG.md#other-sections).
 
 ## `domicile dev <entry>`
 
@@ -106,15 +181,23 @@ window ([LAUNCHER.md](LAUNCHER.md#opening-files)).
   - `--reuse focus` brings `<id>`'s open window to the front instead of
     opening another; `--reuse navigate` also loads the address in it. Both
     need `--id`. `new`, the default, always opens a window.
+- `domicile open --app <folder>` opens it in Files ([FILES.md](FILES.md)).
 - `domicile open domicile://settings/<page>` opens Settings on that page, and
   `domicile open domicile://history` opens History, as `domicile-settings
   <page>` and `domicile-history` do. `domicile open domicile://scanner` opens
-  Scanner
+  Scanner. `domicile open domicile://files` opens Files, and
+  `domicile://files/home/me/a.txt` picks that file
   ([APP-MODULES.md](architecture/APP-MODULES.md#own-addresses)).
 - A link of a scheme the shell claims, such as manganese's `mailto:`, goes to
   the shell instead of an app ([Links](WRITING-A-SHELL.md#links)).
 - `domicile open --which <file|url>` prints the app `open` would use. It
   prints nothing for what Domicile opens itself, such as a link.
+- `domicile open --with <app> <file|folder>` opens it with that app, by the
+  id `--which` prints.
+- `domicile open --in-folder <file|folder>` shows it in its folder: picked in
+  Files, or the folder alone in the app your `mimeapps.list` names for folders.
+- `domicile open --terminal <folder>` opens the config's `terminal` in that
+  folder.
 - `domicile open --agent <session> <file|folder|url>` opens a file or folder
   for that agent session, as [`exec --agent`](#domicile-exec---agent-session-program-arg)
   does: its app's windows open held by the agent's seat and never take the
@@ -169,10 +252,12 @@ $ domicile screenshot --fit 1280 desk.png
 A point in the PNG is a point for `pointer`, scaled by `place.size` over
 `width` and `height`.
 
-## `domicile pointer [--agent <session>] <x>,<y> [click|double-click|right-click|middle-click]`
+## `domicile pointer [--agent <session>] <x>,<y> [click|double-click|right-click|middle-click|back-click|forward-click]`
 
 Move the pointer to `<x>,<y>`, in logical pixels from the desk's top-left
-corner, then click the left, right or middle button there.
+corner, then click the left, right or middle button there, or a side
+button: `back-click` and `forward-click` are the buttons a browser goes back
+and forward with.
 
 `--agent` sends it on agent `<session>`'s own pointer and keyboard instead of
 the user's, as `pointer`, `drag`, `scroll`, `key`, `type` and `focus-window`
@@ -256,7 +341,7 @@ the keyboard focus, or replace its text. Clicking runs the element's own
 click, press or activate action, so it works on a window the desk hides. A
 ref of another process is refused.
 
-## `domicile agent-pipe [--agent <session>] [--window <id>] [--view <view>] <method> [params]`
+## `domicile agent-pipe [--agent <session>] [--only-shared] [--window <id>] [--view <view>] [--site <origin>] <method> [params]`
 
 Send one [DevTools Protocol](https://chromedevtools.github.io/devtools-protocol/)
 method to a browser window's page, with its params as a JSON object, and print
@@ -265,7 +350,16 @@ for the shell's own page: its bars, panels and dialogs. `--view` sends
 it to one of the window's views instead, by the id `list-windows --json`
 lists. `--agent` sends it for that agent session: a press or key it sends
 makes the page copy to and paste from that agent's own clipboard, never the
-user's. `domicile mcp` drives browser windows with it.
+user's. `--only-shared` sends it for an agent the user shared only some windows
+with: a press or key it sends takes the page to no local file but the one it
+shows, and `Runtime.evaluate` is refused on a local file. `domicile mcp` drives
+browser windows with it.
+
+`--site` names the one origin the page may be on, such as
+`https://example.com`. Off it, or to go off it, the method is refused. A press,
+key or navigation sent with it also keeps the page there: the engine cancels
+any navigation the page starts to another origin and lets it open no window,
+until you press or type in the page, or go somewhere with its bar.
 
 ```
 $ domicile agent-pipe --window Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE DOM.getContentQuads '{"backendNodeId":42}'
@@ -285,12 +379,16 @@ script in the page, never with `userGesture`. The engine answers its own
 methods too: `Domicile.loading` answers `{"loading": true}` from a
 navigation's start until the page stops loading, `Domicile.close` closes the
 window as the shell's close does, `Domicile.focus` asks the shell to focus it
-for the user (refused with `--agent`), and `Domicile.fileChooser` and
-`Domicile.chooseFiles` answer a file chooser an agent opened. Nothing reads cookies or
-storage directly. A DevTools window is refused, as is an agent's input into
+for the user (refused with `--agent`), `Domicile.fileChooser` and
+`Domicile.chooseFiles` answer a file chooser an agent opened,
+`Domicile.dialog` and `Domicile.answerDialog` read and answer the `alert()`,
+`confirm()`, `prompt()` or `beforeunload` a page waits on, and
+`Domicile.press` presses an element of `shell` that something is drawn over.
+Nothing reads cookies or storage directly. A DevTools window is refused, as is an agent's input into
 one. Private windows and native windows are refused, and
 so is navigating or reloading the shell's page. A page
-that does not answer in 10 seconds is refused too.
+that does not answer in 10 seconds is refused too, and one that waits on a
+dialog at once.
 
 ## `domicile debug-pipe [--shell] <name>`
 
@@ -736,7 +834,8 @@ abcdefghijklmnopabcdefghijklmnop
 ```
 
 - A new extension starts off in every profile. Turn it on in the profiles you
-  choose in Settings › Profiles.
+  choose in Settings › Profiles, or list its directory in the config's
+  `extensions.unpacked`, which turns it on in every profile that isn't private.
 - An extension already loaded from that directory reloads in place, keeps its
   id and stays on where it was. Run it again after each edit.
 - The id follows the directory, with symlinks resolved, unless the manifest has
@@ -874,15 +973,16 @@ Each tool runs a verb and answers what it printed, or its error:
 | `browser_snapshot` | `agent-pipe --window <window> Accessibility.getFullAXTree` once `Domicile.loading` answers the page loaded, then the same for each view the window holds, answered as an outline of the page and each view, one element a line with its ref. A view's refs are `<view>:<element>`. Past 1,500 elements or 40,000 bytes a tree is cut; `from` skips that many elements, `ref` reads one element and what it holds, and `view` one view. `interactive` lists only links, buttons, fields and whatever else takes the focus, one with no name by the words it holds; `depth` lists that many levels, an element that holds more ending in …; `limit` lowers the 1,500. For `shell`, then `DOMSnapshot.captureSnapshot` and `list-windows --json`: what the shell marks `data-domicile-private`, and any name or value holding a private window's title or address, reads "(hidden: private window)" |
 | `browser_text` | `agent-pipe --window <window> [--view <view>] Accessibility.getFullAXTree` once `Domicile.loading` answers the page loaded, then `DOMSnapshot.captureSnapshot` for each element's CSS display, answered as plain text: a line for each paragraph, list item and table row, a heading's level in #s, a list item after "- ", and cells split by " \| ", with no refs. An element laid out inline runs on within its line whatever its role. Past 40,000 characters it is cut at a line; `from` skips that many characters, and `ref` reads only what one element holds. Refused for `shell` |
 | `browser_find` | `agent-pipe --window <window> [--view <view>] Accessibility.getFullAXTree` once `Domicile.loading` answers the page loaded, answered as up to 20 lines, one for each element whose name or value holds any of `query`'s words, whatever their case: its role, up to 200 characters of its text around the words, and its ref. Those holding the most words come first, then those holding the whole query, then in the page's order. Words under 3 characters are left out when the query has a longer one. A text is found as the element it is in. `role` finds only elements of that role, by the words they or what they hold say, or all of them with no `query`. Nothing of a private window is found in `shell` |
-| `browser_click` | `agent-pipe` scrolling the element into view, finding its box, and clicking its middle; or, given `at`, pressing at that point of the page, in `browser_screenshot`'s pixels. Either presses `button`, `count` times, 3 for a triple click, and holds `modifiers`, any of `alt`, `ctrl`, `meta` and `shift`, during the click, as `Input.dispatchMouseEvent`'s `modifiers`, so a Shift-click selects a range. Then `focus-window --agent` on the window, unless it clicked in a view, so `key` and `type_text` type there; when the window can't have the agent's keyboard, the answer says why |
+| `browser_click` | `agent-pipe` scrolling the element into view, finding its box, and clicking its middle; or, given `at`, pressing at that point of the page, in `browser_screenshot`'s pixels. Either presses `button`, `count` times, 3 for a triple click, and holds `modifiers`, any of `alt`, `ctrl`, `meta` and `shift`, during the click, as `Input.dispatchMouseEvent`'s `modifiers`, so a Shift-click selects a range. A plain click on an element of `shell` that something is drawn over, such as a dialog or menu in a window on a workspace nobody sees, presses the element itself, with `Domicile.press`. Then `focus-window --agent` on the window, unless it clicked in a view, so `key` and `type_text` type there; when the window can't have the agent's keyboard, the answer says why |
 | `browser_hover` | `agent-pipe` moving the pointer over the element's middle, scrolled into view, or point `at`, as `browser_click` does, and pressing nothing: one `Input.dispatchMouseEvent` |
 | `browser_drag` | `agent-pipe` pressing at `from`, moving to `to` in steps, and letting go, holding `modifiers` as `browser_click` does |
 | `browser_scroll` | `agent-pipe` turning the wheel at `at` by `by`, holding `modifiers` as `browser_click` does, so Ctrl zooms |
-| `browser_type` | `agent-pipe` focusing the element, if given a ref, then `Input.insertText`; into a date or time field, which takes no inserted text, a key for each character |
+| `browser_type` | `agent-pipe` focusing the element, if given a ref, then `Input.insertText`; into a date or time field, which takes no inserted text, a key for each character. It refuses line breaks alone, and any in such a field: `browser_key` presses Enter |
 | `browser_key` | `agent-pipe` pressing and releasing Enter, Tab, Escape, an arrow, another named key, a letter or a digit. Given `modifiers`, each is pressed before the key and released after it, and the key holds them all, as `Input.dispatchKeyEvent`'s `modifiers`, so `a` with `ctrl` selects all. A letter is upper case with Shift held; with Alt, Ctrl or Meta held the key types nothing |
 | `browser_navigate` | `agent-pipe --window <window> Page.navigate`, then `Domicile.loading` until the page loads. Given `go` instead of `url`: `Page.reload` for `reload`, or `Page.navigateToHistoryEntry` to the entry before or after the one `Page.getNavigationHistory` says is current, for `back` and `forward` |
 | `browser_screenshot` | `agent-pipe --window <window> [--view <view>] Page.captureScreenshot`, answered as a WebP. `area`, in the pixels of the whole screenshot, takes only that part, as the method's `clip`. The engine refuses `shell` while it shows a private window |
 | `browser_choose_files` | `agent-pipe --window <window> [--view <view>] Domicile.chooseFiles` with `paths` or `cancel`: answers the file chooser the agent's press or key opened, which never reaches the shell. `browser_click`, `browser_drag` and `browser_key` ask `Domicile.fileChooser` after and say when the page waits on one |
+| `browser_answer_dialog` | `agent-pipe --window <window> [--view <view>] Domicile.answerDialog` with `accept` and, for a `prompt()`, `text`: answers the `alert()`, `confirm()`, `prompt()` or `beforeunload` the page waits on, and takes it off the shell. Until then the page answers no other tool, and each asks `Domicile.dialog` and says what the page asks |
 | `browser_eval` | `agent-pipe --window <window> [--view <view>] Runtime.evaluate` with `returnByValue` and `awaitPromise`, answered as the value's JSON, or what the script threw. Past 40,000 characters it is cut. Only with the whole desktop, and in `shell` only while no private window is open |
 | `app_snapshot` | `accessibility --window <window>` |
 | `app_click`, `app_focus`, `app_set_text` | `accessibility-act --window <window> <ref> click\|focus\|set-text <text>` |
@@ -892,6 +992,21 @@ Each tool runs a verb and answers what it printed, or its error:
 | `batch` | each of up to 20 `steps`, `{tool, arguments}`, in order, up to the first that fails; then reads each window they acted on once |
 
 Every `browser_` and `app_` act of an agent let reach the whole desk runs `hold-window --agent` on its window first, so the shell marks the window as the agent's while it acts, until it leaves. Every tool that acts on a window takes `window`, by its `list_windows` id. Left out, it acts on the window the agent's own keyboard is in, never the user's; an agent shared only some windows names one. The browser and app tools work on a window the desk hides and need no screenshot, so prefer them for browser windows and for native apps that support accessibility. The browser tools reach the shell's own bars, panels and dialogs as window `shell`, with the entire desktop. `initialize`'s instructions tell the agent so. Each browser and app act answers what it changed in the window since the agent last read it, or all of it, read a quarter second after. A `batch` waits that quarter second once, after its last step, and answers what changed in each window its steps acted on. An Electron app such as Claude or Slack draws its page in views: `browser_click` and `browser_hover` act in the view their ref names, and `browser_type`, `browser_key`, `browser_screenshot`, `browser_drag`, `browser_scroll`, and a `browser_click` or `browser_hover` at a point take a `view`. Points are for what has no ref, such as a canvas. While the desktop is locked, every tool but `stop_using_desktop` is refused.
+
+### Asking first
+
+`domicile mcp --ask-first` serves the same tools on stdio, and asks its client
+before each step that could do harm, with MCP's `elicitation/create`. Only
+`accept` runs the step; `decline`, `cancel`, a canceled call or a client that
+goes away is a no, and the tool answers that the user did not allow it.
+
+- `message` says the step in a short phrase, such as `Click “Send” on
+  mail.example`, naming the site or app, never the page's title.
+- `_meta["com.domicile-desktop/step"]` is `known` when the step was read, or
+  `unread` when all there is to judge it by is `message`: a program, a script,
+  or a press on something with no name.
+
+[AGENTS.md](AGENTS.md#asking-first) lists what asks.
 
 ### Over HTTP
 

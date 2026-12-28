@@ -25,8 +25,7 @@ the detail, when there is one. Remove a gap when it's fixed.
 - **A chrome repaint damages the whole output.**
 - **Windows under a fullscreen window keep drawing,** so manganese can animate
   the fullscreen window back to its box.
-- **Extensions' media-key commands do nothing,** nor does an action's key when
-  the action opens the extension's side panel.
+- **Extensions' media-key commands do nothing.**
 - **An extension installed from the Chrome Web Store starts off in every
   profile, and nothing asks where to turn it on.** Only a folder loaded in
   Settings asks. Turn it on from the tray's menu, or with **Choose profiles**
@@ -59,8 +58,7 @@ the detail, when there is one. Remove a gap when it's fixed.
   [ENGINE-FORK-MEASUREMENTS.md](/docs/architecture/ENGINE-FORK-MEASUREMENTS.md#host-shortcut-inhibitor).
 - **Some permission requests are refused,** such as storage access, an
   extension's `chrome.tabCapture`, and keyboard and pointer lock prompts.
-- **No `chrome://` pages,** so no Print Preview: printing goes straight to
-  the desktop's print dialog.
+- **No `chrome://` pages.**
 - **Some extension calls are refused.**
   [EXTENSIONS.md](/docs/architecture/EXTENSIONS.md).
 - **Settings' Site permissions and Site data cover one browser profile,** the
@@ -90,12 +88,8 @@ the detail, when there is one. Remove a gap when it's fixed.
 
 ## Drag and drop
 
-- **A native window's drag doesn't reach a page:** the compositor's
-  `wl_data_device` drags stay among native windows.
-- **A native window's drag by touch stays in its window.**
-- **A native window's drag passes through what covers another native window:**
-  the compositor doesn't hear where web pages and the shell's panels are, so a
-  drop on one goes to the native window behind it.
+- **A native window's drag by touch stays in its window,** and one by mouse shows
+  no picture of what is dragged.
   [A-DESKTOP-ON-A-TTY.md](/docs/architecture/A-DESKTOP-ON-A-TTY.md#drag-and-drop).
 - **A page's drag shows a copy over every native window,** including one that
   takes nothing it carries.

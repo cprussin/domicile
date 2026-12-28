@@ -2,9 +2,12 @@
 // open it with, browse to a URL, or switch to an open window. `choices.ts`
 // builds the rows.
 
+import type { WebApp } from "./found-apps";
+
 /** The kind of launch. */
 export enum LaunchKind {
   Ran,
+  WebAppOpened,
   Opened,
   OpenedWith,
   Browsed,
@@ -25,8 +28,7 @@ export const Launch = {
   /**
    * Open `path` with the user's default application.
    *
-   * Relative to home (as the host reports paths) or absolute. See
-   * `open-command.ts` in window management.
+   * Relative to home (as the host reports paths) or absolute.
    */
   Opened: (path: string) => ({ kind: LaunchKind.Opened as const, path }),
   /** Ask which application to open `path` with, as `Opened` reads it. */
@@ -34,9 +36,9 @@ export const Launch = {
     kind: LaunchKind.OpenedWith as const,
     path,
   }),
-  /** Run a desktop entry's argv, as the host parsed it. */
-  Ran: (command: readonly string[]) => ({
-    command,
+  /** Start the application whose desktop file ID is `desktopFileId`. */
+  Ran: (desktopFileId: string) => ({
+    desktopFileId,
     kind: LaunchKind.Ran as const,
   }),
   /**
@@ -44,6 +46,11 @@ export const Launch = {
    * keyboard.
    */
   Switched: (id: string) => ({ id, kind: LaunchKind.Switched as const }),
+  /** Open or bring up web app `app`'s one window. */
+  WebAppOpened: (app: WebApp) => ({
+    app,
+    kind: LaunchKind.WebAppOpened as const,
+  }),
 };
 
 export type Launch = ReturnType<(typeof Launch)[keyof typeof Launch]>;

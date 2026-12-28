@@ -199,6 +199,7 @@ fn a_file_of_a_type_nothing_opens_offers_every_listed_app_that_takes_one_by_name
                 .as_bytes(),
             ),
             ("home/cert.pem", &[0x30, 0x82, 0x00]),
+            ("home/a.txt", b"text"),
         ],
     );
 
@@ -207,6 +208,13 @@ fn a_file_of_a_type_nothing_opens_offers_every_listed_app_that_takes_one_by_name
         desk.ids("cert.pem"),
         ["zz.desktop", "editor.desktop", "viewer.desktop"]
     );
+    let known = |name| {
+        openers(&desk.path(name), &desk.places())
+            .expect("openers")
+            .known
+    };
+    assert!(!known("cert.pem"));
+    assert!(known("a.txt"));
 }
 
 #[test]

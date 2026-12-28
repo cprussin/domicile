@@ -30,6 +30,7 @@ import {
   Orientation,
   PortalAnswer,
   PortalKind,
+  PrintPreview,
   PrintQuality,
   SHELL_APP_ID,
   Sides,
@@ -336,6 +337,7 @@ describe("watchPortalRequests", () => {
         app_id: "",
         body: {
           agent: "Claude Code",
+          pass: "p",
           windows: [
             {
               app: "org.gnome.TextEditor",
@@ -357,6 +359,7 @@ describe("watchPortalRequests", () => {
         body: {
           agent: "Claude Code",
           current: undefined,
+          pass: "p",
           remembered: false,
           windows: [
             {
@@ -398,6 +401,7 @@ describe("watchPortalRequests", () => {
         body: {
           agent: "Claude Code",
           current: { kind: "desk" },
+          pass: undefined,
           remembered: true,
           windows: [],
         },
@@ -734,8 +738,10 @@ describe("watchPortalRequests", () => {
       {
         app_id: "org.example.Editor",
         body: {
+          accept_label: "_Print",
           home: "/home/u",
           pdf,
+          preview: "live",
           printer: "office",
           printers: [
             {
@@ -776,9 +782,10 @@ describe("watchPortalRequests", () => {
       {
         appId: "org.example.Editor",
         body: {
-          acceptLabel: undefined,
+          acceptLabel: "Print",
           home: "/home/u",
           pdf: parsedPdf,
+          preview: PrintPreview.Live,
           printer: "office",
           printers: [
             {
@@ -814,6 +821,7 @@ describe("watchPortalRequests", () => {
           acceptLabel: undefined,
           home: "/home/u",
           pdf: parsedPdf,
+          preview: undefined,
           printer: undefined,
           printers: [],
           title: "Report",
@@ -1534,6 +1542,27 @@ describe("answerPortalRequest for a print dialog", () => {
         2,
         { kind: "print", options: { copies: 1, pages: [] }, printer: "label" },
       ],
+    ]);
+  });
+
+  it("asks to see the document first, on a printer or as a PDF", () => {
+    const host = new FakeHost();
+    const options = {
+      colorMode: undefined,
+      copies: 1,
+      media: undefined,
+      orientation: undefined,
+      pages: [],
+      quality: undefined,
+      sides: undefined,
+    };
+    answerPortalRequest(host, 1, PortalAnswer.PreviewPrint("office", options));
+    answerPortalRequest(host, 2, PortalAnswer.PreviewPrint(undefined, options));
+
+    const wire = { kind: "preview_print", options: { copies: 1, pages: [] } };
+    expect(host.answers).toEqual([
+      [1, { ...wire, printer: "office" }],
+      [2, wire],
     ]);
   });
 

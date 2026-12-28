@@ -18,7 +18,7 @@ pub fn claimable(scheme: &str) -> bool {
         && scheme
             .chars()
             .all(|each| each.is_ascii_alphanumeric() || "+-.".contains(each))
-        && !["http", "https", "file", "domicile"]
+        && !["http", "https", "file", "domicile", "domicile-shell"]
             .iter()
             .any(|ours| ours.eq_ignore_ascii_case(scheme))
 }

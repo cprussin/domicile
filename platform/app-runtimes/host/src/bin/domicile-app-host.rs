@@ -19,6 +19,7 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::SystemTime;
 
+use domicile_app_host::assistant;
 use domicile_app_host::folder_chooser::{choose_folder, connected};
 use domicile_app_host::{
     answer, edited, event_message, replace, takes_long, watched, AppEvent, Host, ImportPlaces,
@@ -28,10 +29,14 @@ use domicile_control::framed_json::{read_message, write_message};
 use domicile_control::history::CLEAR_WITHIN;
 use domicile_control::socket::{ask, listen, this_desktop, PATIENCE};
 use domicile_control::{Request, Response, EXPORT_WITHIN};
+use domicile_host::made_desktops;
 use domicile_host::system_keyboard::system_keyboard;
 use domicile_protocol::WatchTopic;
 use domicile_xdg::base_dirs::BaseDir;
 use notify::Watcher as _;
+
+/// `domicile try-shell`'s exit status when the user said no to a new shell.
+const SHELL_DECLINED: i32 = 3;
 
 fn main() -> ExitCode {
     match run() {
@@ -49,17 +54,19 @@ fn run() -> Result<(), String> {
     domicile_mcp::say_through(domicile_log::desk::say);
     let socket = this_desktop().map_err(|why| why.to_string())?;
     // The desktop waits up to PATIENCE on the engine for most requests, and
-    // up to CLEAR_WITHIN to clear browsing data or imported visits.
+    // up to CLEAR_WITHIN to clear browsing data or imported visits. Going back
+    // may build the configured shell, however long that takes.
     let desktop = socket.clone();
     let asking = move |request: &Request| {
         let patience = match request {
             Request::ClearBrowsingData(_) | Request::RemoveImportedVisits => {
-                CLEAR_WITHIN + PATIENCE
+                Some(CLEAR_WITHIN + PATIENCE)
             }
-            Request::ExportLogs { .. } => EXPORT_WITHIN,
-            _ => PATIENCE * 2,
+            Request::ExportLogs { .. } => Some(EXPORT_WITHIN),
+            Request::LeaveShell => None,
+            _ => Some(PATIENCE * 2),
         };
-        ask(&desktop, request, Some(patience)).map_err(|why| why.to_string())
+        ask(&desktop, request, patience).map_err(|why| why.to_string())
     };
     let output = Arc::new(Mutex::new(std::io::stdout()));
     watching(&asking, Arc::clone(&output))?;
@@ -74,6 +81,8 @@ fn run() -> Result<(), String> {
     let user_dirs = domicile_xdg::base_dirs::home(BaseDir::Config, &env)
         .and_then(|config| std::fs::read_to_string(config.join("user-dirs.dirs")).ok());
     let downloads = domicile_app_host::downloads(&env, user_dirs.as_deref(), home.as_deref());
+    let desktops = domicile_xdg::base_dirs::home(BaseDir::Data, &env)
+        .map(|data| made_desktops::directory(&data));
     let imports = import_places(&env, home.as_deref());
     let icon_dirs: Vec<PathBuf> = domicile_xdg::data_dirs::data_dirs(&env)
         .into_iter()
@@ -88,15 +97,24 @@ fn run() -> Result<(), String> {
         })
     });
     let cursor_dirs = domicile_xdg::data_dirs::cursor_dirs(&env);
+    let session_bus = || {
+        connected(zbus::connection::Builder::session())
+            .map_err(|why| format!("cannot reach the session bus: {why}"))
+    };
+    // The user may have a keyring to unlock first, however long that takes.
+    let patient_bus = || {
+        zbus::block_on(zbus::Connection::session())
+            .map_err(|why| format!("cannot reach the session bus: {why}"))
+    };
     let answering = move |message: &serde_json::Value| {
         let host = Host {
             ask: &asking,
             home: home.as_deref(),
-            choose_folder: &|| {
-                let bus = connected(zbus::connection::Builder::session())
-                    .map_err(|why| format!("cannot reach the session bus: {why}"))?;
-                choose_folder(&bus, "Load an unpacked extension")
-            },
+            choose_folder: &|| choose_folder(&session_bus()?, "Load an unpacked extension"),
+            assistant_account: &|| assistant::account(&session_bus()?),
+            sign_out_assistant: &|| assistant::sign_out(&patient_bus()?),
+            assistant_keys: &|| assistant::keys(&session_bus()?),
+            set_assistant_key: &|provider, key| assistant::set_key(&patient_bus()?, provider, key),
             read: &|path| std::fs::read_to_string(path),
             read_bytes: &|path| std::fs::read(path),
             writable: &writable,
@@ -114,21 +132,36 @@ fn run() -> Result<(), String> {
             system_keyboard: &|| system_keyboard.clone(),
             cursor_dirs: &cursor_dirs,
             setup_pending: setup_pending.as_deref(),
-            // `domicile open`, beside this binary, picks the folder's handler.
+            // `domicile open` picks the folder's handler.
             open: &|folder| {
-                let domicile = std::env::current_exe()
-                    .map_err(|why| format!("cannot find myself: {why}"))?
-                    .with_file_name("domicile");
-                let status = std::process::Command::new(&domicile)
+                let status = domicile()?
                     .arg("open")
                     .arg(folder)
                     .status()
-                    .map_err(|why| format!("cannot run {}: {why}", domicile.display()))?;
+                    .map_err(|why| format!("cannot run domicile: {why}"))?;
                 match status.success() {
                     true => Ok(()),
                     false => Err(format!("domicile open {} {status}", folder.display())),
                 }
             },
+            try_shell: &|shell| {
+                // From `/`, so a package's name never finds a folder of that name
+                // where the app was started.
+                let ran = domicile()?
+                    .arg("try-shell")
+                    .arg(shell)
+                    .current_dir("/")
+                    .output()
+                    .map_err(|why| format!("cannot run domicile: {why}"))?;
+                let said = String::from_utf8_lossy(&ran.stderr);
+                let said = said.trim();
+                match ran.status.code() {
+                    // The user kept the desktop they had, which is no failure.
+                    Some(0 | SHELL_DECLINED) => Ok(()),
+                    _ => Err(said.strip_prefix("error: ").unwrap_or(said).to_string()),
+                }
+            },
+            desktops: desktops.as_deref(),
             imports: imports.as_ref(),
             now: &SystemTime::now,
             tell: &|event| say(&output, &event_message(event)),
@@ -153,6 +186,12 @@ fn run() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The `domicile` beside this binary, to run.
+fn domicile() -> Result<std::process::Command, String> {
+    let host = std::env::current_exe().map_err(|why| format!("cannot find myself: {why}"))?;
+    Ok(std::process::Command::new(host.with_file_name("domicile")))
 }
 
 /// Where History's import looks and writes. `None` without a home.

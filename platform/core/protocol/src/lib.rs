@@ -11,9 +11,17 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub mod drag;
+mod origin;
+mod permission;
 pub mod pinch;
 pub mod swipe;
 pub mod touch;
+
+pub use origin::is_origin;
+pub use permission::{
+    KnownShell, ListedSite, Permission, PermissionSwitch, ShellPackage, ShellPermissionChange,
+    ShellPublisher, Site, Wanted,
+};
 
 /// The protocol version this build speaks.
 ///
@@ -299,9 +307,14 @@ pub enum ChromeMessage {
     ///
     /// `checked` is whether the engine is a checked build (DCHECKs on), which
     /// runs slower and uses more memory than the official build.
+    ///
+    /// `shell` is the package the page runs, as the browser was started with
+    /// it: the page can't say. Absent when the browser was told of none.
     Hello {
         protocol_version: u32,
         checked: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shell: Option<ShellPackage>,
     },
 
     /// First message from an app's connection, in place of `Hello`.
@@ -368,6 +381,17 @@ pub enum ChromeMessage {
         window: String,
         hand_over: bool,
     },
+
+    /// The user's answer on Domicile's own screen to [`HostMessage::AskAboutShell`]'s
+    /// question `id`.
+    ///
+    /// The browser process sends it itself. No page can: the shell's channel
+    /// has no member for it.
+    AnswerAboutShell { id: u32, answer: ShellAnswer },
+
+    /// The user's answer on Domicile's own screen to [`HostMessage::AskForApp`]'s
+    /// request `id`. Sent as [`ChromeMessage::AnswerAboutShell`] is.
+    AnswerForApp { id: u32, answer: PortalAnswer },
 
     /// Ask the client that owns `app_id` to close it.
     ///
@@ -546,6 +570,19 @@ pub enum ChromeMessage {
     /// `hello` and so hears no broadcast.
     WhichMonitors,
 
+    /// Report each shell the user agreed to and the ones running, with what
+    /// each may do. Answered with [`HostMessage::KnownShells`] on this
+    /// connection only.
+    ///
+    /// Sent by `domicile-app-host` for Settings.
+    WhichShells,
+
+    /// Allow or refuse a shell one permission, at once. Answered with
+    /// [`HostMessage::ShellPermissionSet`] on this connection only.
+    ///
+    /// Sent by `domicile-app-host` for Settings.
+    SetShellPermission { change: ShellPermissionChange },
+
     /// Report every display with the names it answers to and whether it is
     /// lit. Answered with [`HostMessage::DisplayList`] on this connection
     /// only. Sent by `domicile list-displays`.
@@ -637,6 +674,26 @@ pub enum ChromeMessage {
         why: String,
     },
 
+    /// Ask the user to let `shell` run, unless they did before. Answered with
+    /// [`HostMessage::ShellSettled`] on this connection only, once they answer,
+    /// however long that takes. Closing the connection takes the question
+    /// back. Sent by the launcher, before any of the shell's code runs. See
+    /// `docs/architecture/OWN-SCREEN.md`.
+    AskToRunShell {
+        shell: ShellPackage,
+        /// Whether the desktop is starting, so no other shell is in use.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        starting: bool,
+    },
+
+    /// Ask the user whether to stop using `shell`, which is running and was
+    /// taken out of the gallery, saying `why`. Answered with
+    /// [`HostMessage::ShellSettled`] on this connection only, once they answer:
+    /// [`Settled::Agreed`] stops using it. Closing the connection takes the
+    /// question back. Sent by the launcher. See
+    /// `docs/architecture/OWN-SCREEN.md`.
+    AskToLeaveShell { shell: ShellPackage, why: String },
+
     /// Change how the monitor `display` is set up until the desktop restarts,
     /// over what its config's profile says, like `swaymsg output`. `display`
     /// is a name `domicile list-displays` prints or a profile matches.
@@ -701,6 +758,13 @@ pub enum ChromeMessage {
     /// Every chrome receives [`HostMessage::Locked`]. With no passphrase
     /// verifier configured this only logs.
     Lock,
+
+    /// Lock the desktop now, and say how that went.
+    ///
+    /// Answered with [`HostMessage::LockAnswered`]. The engine sends it for
+    /// Ctrl+Alt+Delete, and keeps what is typed from every page until the
+    /// answer.
+    LockAndAnswer { ask: u32 },
 
     /// Somebody used the keyboard, pointer or touchpad, wherever it went.
     ///
@@ -905,6 +969,73 @@ pub struct KeyModifiers {
     pub shift: bool,
 }
 
+/// What the user answered a [`ShellQuestion`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ShellAnswer {
+    /// The shell may run, with these of the permissions asked for.
+    Agreed { allowed: Vec<String> },
+    /// The shell may not run, or not have the permission it asked for.
+    Declined,
+    /// The screen went away with no answer, as when its page crashed. Nothing
+    /// was allowed or refused.
+    Unanswered,
+}
+
+/// What came of a [`ShellQuestion`], for whoever asked it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Settled {
+    /// The user agreed, now or before: the shell may run, may use what it asked
+    /// for, or is left for Domicile's own.
+    Agreed,
+    /// The user said no.
+    Declined,
+    /// The screen went away with no answer, which changes nothing.
+    Unanswered,
+}
+
+/// A question about a shell, which Domicile's own screen asks the user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ShellQuestion {
+    /// The id [`ChromeMessage::AnswerAboutShell`] uses. Never reused.
+    pub id: u32,
+    /// The shell's name for itself, which could say anything.
+    pub name: String,
+    /// The spec the shell is run by, which says where it comes from.
+    pub shell: String,
+    /// Who published it, as [`ShellPackage::publisher`]. Only before its first
+    /// use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publisher: Option<ShellPublisher>,
+    /// Whether the user has never run this shell. Otherwise it is running,
+    /// and asks for something more.
+    pub first_use: bool,
+    /// Whether the desktop is starting, so no other shell is in use to keep.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub starting: bool,
+    /// What the shell asks for beyond the everyday.
+    pub permissions: Vec<AskedPermission>,
+    /// The everyday permissions the shell lists, which running it allows. Only
+    /// before its first use.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub everyday: Vec<String>,
+    /// Why the shell was taken out of the gallery. Then this asks whether to
+    /// stop using it, and for no permission.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken_down: Option<String>,
+}
+
+/// A permission a [`ShellQuestion`] asks for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AskedPermission {
+    /// Its name, as [`Wanted`] spells it and [`ShellAnswer::Agreed`] lists it.
+    pub permission: String,
+    /// Why, in the shell's own words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
 /// Messages sent from the host to the chrome (in-page client).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -958,6 +1089,19 @@ pub enum HostMessage {
         /// `docs/architecture/WINDOW-COMPOSITING.md#synced-frames`.
         #[serde(default, skip_serializing_if = "is_frame_zero")]
         frame: u32,
+        /// The window this one is a dialog for, when the client set one
+        /// before drawing (`xdg_toplevel.set_parent`). Here and not in a
+        /// [`HostMessage::AppTransientFor`] after this message: a chrome hears
+        /// each message on its own, and would place the dialog before it
+        /// heard of the parent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        transient_for: Option<String>,
+        /// The window was open before the chrome said `hello`: the chrome
+        /// hears of it again, as a page that started again does, and not of
+        /// a window that opened. A shell that focuses new windows leaves it
+        /// alone.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        already_open: bool,
     },
 
     /// Each browser window's identifier on `ext-foreign-toplevel-list-v1`, by
@@ -1078,8 +1222,8 @@ pub enum HostMessage {
     /// The window a toplevel is a dialog for (`xdg_toplevel.set_parent`), or
     /// `None` for none, sent whenever it changes.
     ///
-    /// Sent right after [`HostMessage::AppAppeared`] when set before the first
-    /// frame. When the parent closes, its children take its own parent, as
+    /// One set before the first frame comes in [`HostMessage::AppAppeared`]
+    /// instead. When the parent closes, its children take its own parent, as
     /// xdg-shell says.
     AppTransientFor {
         app_id: String,
@@ -1138,6 +1282,16 @@ pub enum HostMessage {
     /// Answers [`ChromeMessage::WhichMonitors`] on the asking connection
     /// only, so Settings can offer HDR only where a monitor takes it.
     Monitors { monitors: Vec<MonitorInfo> },
+
+    /// Answers [`ChromeMessage::WhichShells`] on the asking connection only.
+    KnownShells { shells: Vec<KnownShell> },
+
+    /// Answers [`ChromeMessage::SetShellPermission`] on the asking connection
+    /// only. `refused` says why it was not made, or not kept.
+    ShellPermissionSet {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        refused: Option<String>,
+    },
 
     /// Answers [`ChromeMessage::WhichDisplays`] on the asking connection only.
     DisplayList { displays: Vec<ListedDisplay> },
@@ -1250,6 +1404,10 @@ pub enum HostMessage {
         refused: Option<String>,
     },
 
+    /// Answers [`ChromeMessage::AskToRunShell`] and
+    /// [`ChromeMessage::AskToLeaveShell`] on the asking connection only.
+    ShellSettled { answer: Settled },
+
     /// The compositor's compiled keymap, in `XKB_KEYMAP_FORMAT_TEXT_V1`.
     ///
     /// Read by the browser process and never forwarded to the page. Off
@@ -1347,6 +1505,49 @@ pub enum HostMessage {
         languages: Vec<String>,
     },
 
+    /// The question about a shell that Domicile's own screen asks, above every
+    /// window and the shell, or `None` to take the screen down.
+    ///
+    /// Read by the browser process alone, which never tells the shell.
+    /// [`ChromeMessage::AnswerAboutShell`] answers it.
+    AskAboutShell { question: Option<ShellQuestion> },
+
+    /// The application's request that Domicile's own screen asks the user
+    /// about, since no shell may answer it, or `None` to take the screen down.
+    /// A shell that wants a folder asks here too.
+    ///
+    /// Read by the browser process alone. [`ChromeMessage::AnswerForApp`]
+    /// answers it.
+    AskForApp {
+        /// The application's name, from its desktop file. Empty when unknown.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        asker: String,
+        /// The names of the applications whose windows the request offers, by
+        /// the id it gives each.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        apps: BTreeMap<String, String>,
+        /// What a [`PortalKind::ScreenCast`] may share. Its `desk` is left
+        /// out, since these have the pictures.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        offers: Vec<CastOffer>,
+        /// Whether a shell asks, for a folder it may read. `asker` is its name
+        /// for itself, and the request's `app_id` the spec it is run by.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        for_a_shell: bool,
+        request: Option<Box<PortalRequest>>,
+    },
+
+    /// What the shell on this connection may use, or `None` for everything.
+    ///
+    /// Read by the browser process alone, for the calls it answers itself.
+    /// Always the full list. Sent with the handshake and when it changes.
+    ShellPermissions {
+        allowed: Option<Vec<Permission>>,
+        /// What it may use on one site each, beyond `allowed`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sites: Vec<ListedSite>,
+    },
+
     /// Host names of sites the browser draws dark while the theme is dark.
     ///
     /// The config's `theme.force_dark`. Always the full list. Sent with the
@@ -1433,6 +1634,18 @@ pub enum HostMessage {
         quiet: bool,
     },
 
+    /// A native window started a drag with the pointer, which carries `items`, none if
+    /// a page can take nothing of it.
+    ///
+    /// The browser runs a drag of its own with them, so its pages can take it;
+    /// over a native window it says each step with [`ChromeMessage::Drag`], as
+    /// for a page's. Every page's channel hears it; the browser keeps the first
+    /// of each serial, which grows across compositor restarts.
+    WindowDrag {
+        serial: u64,
+        items: Vec<drag::DragItem>,
+    },
+
     /// The desktop's current theme.
     ///
     /// Sent on connect, when a config reload changes `theme`, and to every
@@ -1457,10 +1670,16 @@ pub enum HostMessage {
     ///
     /// While `true`, the compositor drops all forwarded input instead of
     /// injecting it (see `crate::lock` in `domicile-compositor`), so a page
-    /// reload, an engine crash or an edited shell cannot unlock it. The page
-    /// still receives its own keys, which is how it collects the passphrase
-    /// for [`ChromeMessage::Unlock`]. Sent on each change and on connect.
+    /// reload, an engine crash or an edited shell cannot unlock it. The engine
+    /// keeps what is typed from the page, for [`ChromeMessage::Unlock`]. Sent
+    /// on each change and on connect.
     Locked { locked: bool },
+
+    /// The answer to [`ChromeMessage::LockAndAnswer`], with its `ask`.
+    ///
+    /// Sent to every chrome, after the [`HostMessage::Locked`] it may cause.
+    /// `false` when the desktop cannot lock: nothing could unlock it.
+    LockAnswered { ask: u32, locked: bool },
 
     /// The theme the windows now use.
     ///
@@ -1715,6 +1934,14 @@ impl PortalKind {
             (PortalKind::Print(_), PortalAnswer::SaveToPdf { path, options }) => {
                 path.starts_with('/') && real_pages(options)
             }
+            (PortalKind::Print(dialog), PortalAnswer::PreviewPrint { printer, options }) => {
+                let offered =
+                    |name: &String| dialog.printers.iter().any(|printer| &printer.name == name);
+                dialog.preview == Some(PrintPreview::Offered)
+                    && printer.as_ref().is_none_or(offered)
+                    && options.copies >= 1
+                    && real_pages(options)
+            }
             (PortalKind::Screenshot(desk), PortalAnswer::Screenshot { area, .. }) => {
                 desk.holds(area)
             }
@@ -1911,6 +2138,11 @@ pub struct AgentDialog {
     /// Remember on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub remembered: bool,
+    /// What the shell gave the agent to show it by, such as the desktop's own
+    /// assistant, which the user agreed to elsewhere. An agent names itself,
+    /// so only this says the shell started it. The shell alone reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass: Option<String>,
 }
 
 /// The agents the desk knows: those let in now, and those let in for good.
@@ -1957,7 +2189,9 @@ pub struct AgentWindow {
 /// A browser address's origin — `scheme://host[:port]`, lowercased, with a
 /// default port (`80` for `http`, `443` for `https`) dropped — or `None`
 /// when it names no `scheme://host`, as `about:blank` and `data:` URLs do
-/// not. A window-limited agent is held to the origin its shared window
+/// not. `None` too for a host a browser may read as another: one holding a
+/// backslash, which a browser reads as `/`, or whitespace or a control
+/// character, which it may drop. A window-limited agent is held to the origin its shared window
 /// showed when the agent first reached it, and reaches the window only while
 /// it stays on that origin.
 #[must_use]
@@ -1969,7 +2203,8 @@ pub fn pinned_origin(url: &str) -> Option<String> {
         .next()
         .expect("split always yields one part");
     let host_port = authority.rsplit('@').next().expect("rsplit yields one");
-    if host_port.is_empty() {
+    let misread = |c: char| c == '\\' || c.is_whitespace() || c.is_control();
+    if host_port.is_empty() || authority.contains(misread) {
         return None;
     }
     let (host, port) = match host_port.rsplit_once(':') {
@@ -2088,6 +2323,26 @@ pub struct FileChooserDialog {
     pub files: Vec<String>,
     /// Extra questions, such as an encoding.
     pub choices: Vec<FileChoice>,
+}
+
+impl FileChooserDialog {
+    /// A dialog that opens one file, and asks for nothing else.
+    pub fn open(title: String, home: String) -> Self {
+        Self {
+            mode: FileChooserMode::Open,
+            title,
+            accept_label: None,
+            multiple: false,
+            directory: false,
+            filters: vec![],
+            current_filter: None,
+            current_folder: None,
+            home,
+            current_name: None,
+            files: vec![],
+            choices: vec![],
+        }
+    }
 }
 
 /// Which `FileChooser` method asked.
@@ -2289,6 +2544,10 @@ pub enum PointerButton {
     Left,
     Right,
     Middle,
+    /// The side button a browser goes back with.
+    Back,
+    /// The side button a browser goes forward with.
+    Forward,
 }
 
 /// A rectangle of the desktop, in logical pixels.
@@ -2430,6 +2689,24 @@ pub enum RecordedSource {
     },
 }
 
+/// Something Domicile's own screen offers to share. See
+/// [`HostMessage::AskForApp`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CastOffer {
+    /// What picks it.
+    pub pick: CastPick,
+    /// A window's title, empty until the client names it, or what a monitor
+    /// is called.
+    pub title: String,
+    /// The name of the application a window belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    /// A small picture of it, as a `data:` URL. `None` when it could not be
+    /// drawn in time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
+}
+
 /// A source the user picked in a [`ScreenCastDialog`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -2519,6 +2796,35 @@ pub struct PrintDialog {
     /// What saving to a PDF offers, as a printer would. Its `name` is not a
     /// CUPS queue.
     pub pdf: Printer,
+    /// How the document's pages can be seen before it prints. Absent when
+    /// they cannot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<PrintPreview>,
+}
+
+/// How a print dialog can show the document's pages. In all but
+/// [`Self::Offered`] the shell gets them with [`SystemRequest::DrawPrint`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PrintPreview {
+    /// Drawn again for other options, as a web page is.
+    Live,
+    /// The application's finished document, which no option redraws.
+    Document,
+    /// The document of a [`PortalAnswer::PreviewPrint`], in a dialog of its
+    /// own. The application laid it out for that answer's pages, paper and
+    /// orientation, so no printer here offers those.
+    Prepared,
+    /// Not yet: the application makes its document once this dialog closes.
+    /// [`PortalAnswer::PreviewPrint`] shows it before it prints.
+    Offered,
+}
+
+/// A page [`SystemReply::PrintDrawn`] lists: its picture's size in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PrintedPage {
+    pub width: u32,
+    pub height: u32,
 }
 
 /// A CUPS queue and the options it supports. An empty list means the
@@ -2666,6 +2972,15 @@ pub enum PortalAnswer {
     /// The user saves a [`PortalKind::Print`]'s document as a PDF at the
     /// absolute `path`, with the options of its `pdf`.
     SaveToPdf { path: String, options: PrintOptions },
+    /// The user sees a [`PortalKind::Print`]'s document before it prints, on
+    /// `printer`, or as a PDF without one. Only where the dialog's preview is
+    /// [`PrintPreview::Offered`]: a second one, [`PrintPreview::Prepared`],
+    /// follows once the application made the document for `options`.
+    PreviewPrint {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        printer: Option<String>,
+        options: PrintOptions,
+    },
     /// The user stopped a [`Capturing`] session.
     Stop,
     /// The chords the user chose in a [`PortalKind::GlobalShortcuts`].
@@ -2760,6 +3075,7 @@ impl PortalAnswer {
             | PortalAnswer::ScreenCast { .. }
             | PortalAnswer::Print { .. }
             | PortalAnswer::SaveToPdf { .. }
+            | PortalAnswer::PreviewPrint { .. }
             | PortalAnswer::Screenshot { .. }
             | PortalAnswer::ScreenshotWindow { .. }
             | PortalAnswer::ScreenshotBrowserWindow { .. }
@@ -2885,6 +3201,53 @@ pub enum SystemRequest {
     /// List the applications installed on the desk, from the desktop entries
     /// in the XDG data directories. Answered with [`SystemReply::Apps`].
     Apps,
+    /// Start the application whose desktop file id is `id`, `.desktop`
+    /// included, by the command its desktop entry gives. `from` is as in
+    /// [`ChromeMessage::Spawn`]. Answered with [`SystemReply::Launched`].
+    OpenApp {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+    },
+    /// Start the terminal the desk's config names. Answered with
+    /// [`SystemReply::Launched`].
+    OpenTerminal {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+    },
+    /// Run the program the config's `commands` names `name`. `from` is as in
+    /// [`ChromeMessage::Spawn`]. Answered with [`SystemReply::Launched`], or
+    /// [`SystemErrorKind::NotFound`] when the config has no such command.
+    RunCommand {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+    },
+    /// Open the file or folder at `path` with the application `domicile open`
+    /// runs for it, or with `app`, the desktop file id of one that
+    /// [`SystemRequest::Openers`] lists for it. `from` is as in
+    /// [`ChromeMessage::Spawn`]. Answered with [`SystemReply::Launched`].
+    OpenFile {
+        path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        app: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+    },
+    /// Show the file or folder at `path` in its folder, as `domicile open
+    /// --in-folder` does: picked in Files, or the folder alone in the
+    /// application the user opens folders with. Answered with
+    /// [`SystemReply::Launched`], or [`SystemErrorKind::NotFound`] when there
+    /// is no such file.
+    ShowInFolder { path: String },
+    /// Open the address `url` as `domicile open` does: in a browser window,
+    /// in the page that claims its scheme, or with the application for it. A
+    /// `file:` address is refused: [`SystemRequest::OpenFile`] opens files.
+    /// Answered with [`SystemReply::Launched`].
+    OpenAddress { url: String },
+    /// Name the application that opens the address `url`. Answered with
+    /// [`SystemReply::AddressOpener`].
+    AddressOpener { url: String },
     /// Name the applications that open the file or folder at `path`.
     /// Answered with [`SystemReply::Openers`].
     Openers { path: String },
@@ -2920,6 +3283,17 @@ pub enum SystemRequest {
     /// [`SystemReply::Started`], then a [`SystemEvent::DeviceChanged`] per
     /// change.
     WatchDevices { subsystems: Vec<String> },
+    /// Report how loud `source` is, as a mixer's meter shows it, and nothing
+    /// else of its sound. Answered with [`SystemReply::Started`], then a
+    /// [`SystemEvent::Loudness`] twenty times a second while it sounds.
+    /// [`SystemRequest::Unwatch`] ends it. A microphone shows as in use while
+    /// it is metered.
+    Loudness { source: SoundSource },
+    /// Set whether NetworkManager joins a saved Wi-Fi network by itself.
+    /// `profile` is its object path under
+    /// `/org/freedesktop/NetworkManager/Settings`. Answered with
+    /// [`SystemReply::Set`].
+    WifiAutoJoin { profile: String, auto_join: bool },
     /// End the watch or D-Bus match with this id. It ends with
     /// [`SystemEnd::Stopped`].
     Unwatch,
@@ -3002,6 +3376,20 @@ pub enum SystemRequest {
     /// Draw `window` as it last drew itself, for a picker to preview one it
     /// cannot see on the frozen desk. Answered with [`SystemReply::Preview`].
     PreviewWindow { window: PreviewedWindow },
+    /// Draw the document of the print dialog `dialog`, a
+    /// [`PortalRequest::id`], as `options` print it, every page whatever its
+    /// `pages`. Answered with [`SystemReply::PrintDrawn`], or
+    /// [`SystemErrorKind::Canceled`] when the shell asks again first or the
+    /// dialog closes.
+    DrawPrint { dialog: u32, options: PrintOptions },
+    /// The picture of `page`, counted from 1, of a
+    /// [`SystemReply::PrintDrawn`]'s `document`. Answered with
+    /// [`SystemReply::Preview`]. Fails once a later drawing replaced it.
+    PrintPage {
+        dialog: u32,
+        document: u32,
+        page: u32,
+    },
     /// Find where a login goes in the client window `app_id`, for a password
     /// manager to fill. Read from the app's accessibility tree, so an app with
     /// none fails. Answered with [`SystemReply::LoginForm`].
@@ -3105,6 +3493,36 @@ pub enum SystemRequest {
     /// so a shell can dim or count down. Silent on a desktop whose screens
     /// never blank, or blank sooner than `seconds`.
     IdleBeforeBlanking { seconds: u64 },
+    /// Ask the user to let this shell use `permission`, which its package
+    /// lists, on Domicile's own screen. Answered with
+    /// [`SystemReply::Permitted`] once they answer. They are asked once: after
+    /// that the answer they gave comes back at once.
+    ///
+    /// `reason` is shown to them in the shell's own words.
+    AskPermission {
+        permission: Permission,
+        /// The one site it is for, where the package lists it for that site.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        site: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
+    /// What this shell may use now. Answered with
+    /// [`SystemReply::Permissions`].
+    Permissions,
+    /// Ask the user to pick a folder this shell may read, on Domicile's own
+    /// screen. Answered with [`SystemReply::Folder`] once they answer. Refused
+    /// after they say no three times in a row, until they pick one or the
+    /// desktop restarts.
+    ///
+    /// `reason` is shown to them in the shell's own words.
+    AskFolder {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
+    /// The folders the user picked for this shell. Answered with
+    /// [`SystemReply::Folders`].
+    Folders,
     /// Report each passphrase the lock did not take. Answered with
     /// [`SystemReply::Started`], then a [`SystemEvent::UnlockRefused`] per
     /// refusal, to every page listening. [`SystemRequest::Unwatch`] ends it.
@@ -3176,6 +3594,9 @@ pub enum SystemRequest {
         sign_in: Option<String>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         debugging: bool,
+        /// See [`AgentDialog::pass`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pass: Option<String>,
     },
     /// Note that the agent this id let in did `said`, for the shell to list.
     /// No reply.
@@ -3414,8 +3835,14 @@ pub enum SystemReply {
     Saved { path: String },
     /// The screenshot was put on the clipboard and not saved.
     Copied,
-    /// A window's frame, as a `data:` URL of a PNG.
+    /// A window's frame or a printed page, as a `data:` URL of a PNG.
     Preview { frame: String },
+    /// A print dialog's document was drawn. `document` names this drawing to
+    /// [`SystemRequest::PrintPage`].
+    PrintDrawn {
+        document: u32,
+        pages: Vec<PrintedPage>,
+    },
     /// The username and password fields a window shows, each by its ref in the
     /// accessibility tree. A form that asks in two steps has one of them, and
     /// a window with no login form neither.
@@ -3430,7 +3857,8 @@ pub enum SystemReply {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         output: Option<String>,
     },
-    /// The window's states were replaced, the color temperature set, or the
+    /// The window's states were replaced, the color temperature or a Wi-Fi
+    /// network's automatic joining set, or the
     /// login filled.
     Set,
     /// The virtual monitor was added, as the `wl_output` named `output`.
@@ -3440,6 +3868,20 @@ pub enum SystemReply {
     Agent { reach: AgentReach, session: u32 },
     /// The agents the desk knows.
     Agents(KnownAgents),
+    /// Whether the user lets the shell use what it asked for.
+    Permitted { allowed: bool },
+    /// What the shell may use, or `None` for everything.
+    Permissions {
+        allowed: Option<Vec<Permission>>,
+        /// What it may use on one site each, beyond `allowed`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sites: Vec<ListedSite>,
+    },
+    /// The folder the user picked, with every link resolved, or `None` when
+    /// they picked none.
+    Folder { path: Option<String> },
+    /// The folders the user picked, with every link resolved.
+    Folders { paths: Vec<String> },
     /// The applications installed on the desk, by desktop file id, an id in
     /// an earlier data directory hiding the same id in later ones. Entries
     /// with an unreadable `Exec`, and `Terminal` ones on a desk whose config
@@ -3449,10 +3891,23 @@ pub enum SystemReply {
     /// one `domicile open` runs first, then each type's defaults and the rest
     /// that declare it, nearest type first. `NoDisplay` applications are
     /// offered only when `domicile open` runs one. A text file nothing opens
-    /// by its type offers `text/plain`'s.
+    /// by its type offers `text/plain`'s. One nothing opens offers every
+    /// listed application that takes a file.
     Openers {
         content_type: String,
+        /// Whether an application opens it.
+        known: bool,
         openers: Vec<Opener>,
+    },
+    /// The application is starting. One that cannot start is said in a
+    /// notification.
+    Launched,
+    /// The desktop file id of the application that opens an address, or none
+    /// when nothing installed does, or when it opens in a browser window or
+    /// one of Domicile's own apps.
+    AddressOpener {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
     },
     /// The desktop file ids `mimeapps.list` sets as a type's default, most
     /// preferred first, whether or not they are installed.
@@ -3560,6 +4015,16 @@ pub enum FileType {
     Other,
 }
 
+/// What a [`SystemRequest::Loudness`] meters, as the sound server names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SoundSource {
+    /// A source by its name: a microphone, or an output's monitor.
+    Device { name: String },
+    /// What an application plays, by its stream's index.
+    Stream { index: u32 },
+}
+
 /// Something a running watch or process produced.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -3570,6 +4035,9 @@ pub enum SystemEvent {
     /// The watched file, or an entry of the watched directory, changed.
     /// `path` is absolute.
     Changed { path: String },
+    /// The loudest sample a metered source played or picked up since the last
+    /// one, from 0 to 1000.
+    Loudness { peak: u16 },
     /// A device of the watched `subsystem` was added, removed or changed.
     DeviceChanged { subsystem: String },
     /// The bus closed a D-Bus match's connection, and the match has joined it
@@ -4651,6 +5119,19 @@ mod pinned_origins {
             pinned_origin("https://example.com.evil.test/").as_deref(),
             Some("https://example.com.evil.test")
         );
+    }
+
+    /// A browser goes to `evil.test` for each of these.
+    #[test]
+    fn a_host_a_browser_reads_otherwise_has_none() {
+        for url in [
+            "https://evil.test\\@example.com/",
+            "https://evil.test\t\\@example.com/",
+            "https://example.com\n.evil.test/",
+            "https:// example.com/",
+        ] {
+            assert_eq!(pinned_origin(url), None, "{url:?}");
+        }
     }
 
     #[test]

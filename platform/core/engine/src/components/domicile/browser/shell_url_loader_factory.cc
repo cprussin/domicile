@@ -151,8 +151,9 @@ std::string ModuleDocument(std::string_view module,
 bool ShellURLLoaderFactory::ResolveShellPath(const base::FilePath& shell_root,
                                             const GURL& url,
                                             base::FilePath* out_path) {
-  return ResolveUnder(shell_root, kDomicileShellHost,
-                      /*refuse_dotfiles=*/false, url, out_path);
+  return IsShellHost(url.host()) &&
+         ResolveUnder(shell_root, url.host(), /*refuse_dotfiles=*/false, url,
+                      out_path);
 }
 
 // static
@@ -178,7 +179,7 @@ bool ShellURLLoaderFactory::MayReadHome(
     bool desk_locked) {
   return !desk_locked && initiator.has_value() &&
          initiator->scheme() == kDomicileScheme &&
-         initiator->host() == kDomicileShellHost;
+         IsShellHost(initiator->host());
 }
 
 // static
@@ -262,6 +263,7 @@ network::mojom::URLResponseHeadPtr ShellURLLoaderFactory::ShellDocumentHead(
       net::HttpResponseHeaders::Builder(net::HttpVersion(1, 1), "200 OK")
           .AddHeader("Content-Security-Policy",
                      ShellContentSecurityPolicy(origins))
+          .AddHeader("Connection-Allowlist", ShellConnectionAllowlist(origins))
           .AddHeader("Cache-Control", kShellCacheControl)
           .Build();
   return head;
@@ -272,9 +274,10 @@ scoped_refptr<net::HttpResponseHeaders>
 ShellURLLoaderFactory::ShellFileHeaders(
     const std::vector<std::string>& origins) {
   // A worker takes its policy from its own script's response, not from the
-  // page that starts it.
+  // page that starts it, and so does a file shown in a frame.
   return net::HttpResponseHeaders::Builder(net::HttpVersion(1, 1), "200 OK")
       .AddHeader("Content-Security-Policy", ShellContentSecurityPolicy(origins))
+      .AddHeader("Connection-Allowlist", ShellConnectionAllowlist(origins))
       .AddHeader("Cache-Control", kShellCacheControl)
       .Build();
 }
@@ -388,12 +391,14 @@ ShellURLLoaderFactory::ShellURLLoaderFactory(
     const std::vector<std::string>& shell_origins,
     const base::FilePath& home,
     const std::optional<url::Origin>& page,
+    MayReadFilesCallback shell_may_read_files,
     base::SelfDeletingPassKey key)
     : network::SelfDeletingURLLoaderFactory(std::move(factory_receiver), key),
       shell_root_(shell_root),
       shell_origins_(shell_origins),
       home_(home),
-      page_(page) {}
+      page_(page),
+      shell_may_read_files_(std::move(shell_may_read_files)) {}
 
 ShellURLLoaderFactory::~ShellURLLoaderFactory() = default;
 
@@ -406,16 +411,21 @@ void ShellURLLoaderFactory::CreateLoaderAndStart(
     const net::MutableNetworkTrafficAnnotationTag& traffic_annotation) {
   const std::string host(request.url.host());
   const bool home = host == kDomicileHomeHost;
+  // Whether it is the shell's that is served now. Another shell's address would
+  // otherwise get this one's code, with what the other stored.
+  const bool served = host == ShellSource::Get().Host();
   bool allowed;
   if (home) {
     allowed = MayReadHome(page_ ? page_ : request.request_initiator,
-                          DeskLock::IsLocked());
+                          DeskLock::IsLocked()) &&
+              shell_may_read_files_ && shell_may_read_files_.Run();
   } else if (page_) {
     // A page's navigations do not come here, so a request that says it is one
     // is no exception.
     allowed = page_->IsSameOriginWith(request.url);
   } else {
     allowed =
+        (served || IsAppHost(host)) &&
         MayReadFiles(request.mode, request.request_initiator, request.url);
   }
   if (!allowed) {
@@ -433,18 +443,19 @@ void ShellURLLoaderFactory::CreateLoaderAndStart(
     return;
   }
 
-  if (!home && bare) {
+  if (served && bare) {
     ServeShellDocument(std::move(client));
     return;
   }
 
   // `domicile dev`: the dev server answers, from the IO thread, which watches
   // its socket. Read per request, as the document is.
-  if (!home && ShellSource::Get().Files() == ShellFiles::kDevServer) {
+  if (served && ShellSource::Get().Files() == ShellFiles::kDevServer) {
     content::GetIOThreadTaskRunner({})->PostTask(
         FROM_HERE,
         base::BindOnce(&LoadFromDevServer, ShellSource::Get().Root(), request,
                        ShellContentSecurityPolicy(ShellSource::Get().Origins()),
+                       ShellConnectionAllowlist(ShellSource::Get().Origins()),
                        std::move(loader), std::move(client)));
     return;
   }
@@ -468,23 +479,31 @@ void ShellURLLoaderFactory::CreateLoaderAndStart(
 
 // static
 mojo::PendingRemote<network::mojom::URLLoaderFactory>
-ShellURLLoaderFactory::Create(const base::FilePath& shell_root) {
+ShellURLLoaderFactory::Create(const base::FilePath& shell_root,
+                              MayReadFilesCallback shell_may_read_files) {
   mojo::PendingRemote<network::mojom::URLLoaderFactory> pending_remote;
   base::MakeSelfDeleting<ShellURLLoaderFactory>(
       pending_remote.InitWithNewPipeAndPassReceiver(), shell_root,
       ShellSource::Get().Origins(), base::GetHomeDir(),
-      /*page=*/std::nullopt);
+      /*page=*/std::nullopt, std::move(shell_may_read_files));
   return pending_remote;
 }
 
 // static
 mojo::PendingRemote<network::mojom::URLLoaderFactory>
-ShellURLLoaderFactory::CreateForPage(const base::FilePath& shell_root,
-                                     const url::Origin& page) {
+ShellURLLoaderFactory::CreateForPage(
+    const base::FilePath& shell_root,
+    const url::Origin& page,
+    MayReadFilesCallback shell_may_read_files) {
+  // A page can commit after a swap to another shell, whose files are not its.
+  const bool replaced =
+      IsShellHost(page.host()) && page.host() != ShellSource::Get().Host();
   mojo::PendingRemote<network::mojom::URLLoaderFactory> pending_remote;
   base::MakeSelfDeleting<ShellURLLoaderFactory>(
-      pending_remote.InitWithNewPipeAndPassReceiver(), shell_root,
-      ShellSource::Get().Origins(), base::GetHomeDir(), page);
+      pending_remote.InitWithNewPipeAndPassReceiver(),
+      replaced ? base::FilePath() : shell_root, ShellSource::Get().Origins(),
+      base::GetHomeDir(), page,
+      std::move(shell_may_read_files));
   return pending_remote;
 }
 

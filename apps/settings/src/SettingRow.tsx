@@ -84,12 +84,14 @@ const textStyles = flex({
 const titleStyles = css({
   color: "foreground",
   fontSize: "sm",
+  overflowWrap: "anywhere",
 });
 
 const hintStyles = css({
   color: "muted",
   fontSize: "ui",
   lineHeight: "normal",
+  overflowWrap: "anywhere",
 });
 
 const controlStyles = flex({

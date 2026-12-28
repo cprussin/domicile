@@ -149,21 +149,13 @@ describe("appSearch", () => {
 
     expect(found.apps).toStrictEqual([
       {
-        command: [
-          "domicile",
-          "open",
-          "--app",
-          "--id",
-          "sms",
-          "--reuse",
-          "focus",
-          "https://sms.example/",
-        ],
+        command: [],
         comment: "",
         icon: "data:sms",
         id: "web-app:sms",
         name: "SMS",
         preview: undefined,
+        webApp: { appId: "sms", name: "SMS", url: "https://sms.example/" },
       },
     ]);
     expect(lookup.asked).toStrictEqual([["https://sms.example/"]]);
@@ -187,19 +179,8 @@ describe("appSearch", () => {
 
     const found = await apps.search("mail");
 
-    expect(found.apps.map(({ command }) => command)).toStrictEqual([
-      [
-        "domicile",
-        "open",
-        "--app",
-        "--id",
-        "mail",
-        "--reuse",
-        "focus",
-        "--profile",
-        "work",
-        "https://mail.example/",
-      ],
+    expect(found.apps.map(({ webApp }) => webApp?.profile)).toStrictEqual([
+      "work",
     ]);
   });
 

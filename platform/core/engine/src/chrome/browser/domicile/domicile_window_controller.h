@@ -105,6 +105,15 @@ class DomicileWindowController final : public extensions::WindowController,
   // `context`'s desk, or null if none exists.
   static DomicileWindowController* Find(content::BrowserContext* context);
 
+  // The user's focus left the desks' pages for an <app> or an Electron app's
+  // window: extensions hear WINDOW_ID_NONE, as when it leaves Chrome. The shell
+  // taking it, as its launcher does, tells them nothing.
+  static void FocusLeft();
+
+  // An <app> gave the keys back. A page the browser still held focused under it
+  // takes no focus anew, so extensions hear its window again from here.
+  static void FocusCameBack();
+
   // Every desk's windows, for ForEachTab.
   static std::vector<DomicileWindowController*> All();
 
@@ -136,16 +145,15 @@ class DomicileWindowController final : public extensions::WindowController,
 
   // The members down to IsPopup() are for the desk's own window only.
   //
-  // Creates a window with no tab and fires chrome.windows.onCreated. The
-  // caller opens a browser window as a popup's tab, or moves a tab into a
-  // normal window.
+  // Creates a window with no tab. The caller opens a browser window as a
+  // popup's tab, or moves a tab into a normal window.
   DomicileWindowController& OpenWindow(DeskWindowType type);
 
   // The popup window `window_id` if it is still waiting for its tab, or null.
   DomicileWindowController* PopupAwaitingTab(int window_id) const;
 
-  // Closes the tabless window `window_id`, which an extension opened, fires
-  // chrome.windows.onRemoved, and runs its WhenNextTab callbacks with null.
+  // Closes the tabless window `window_id`, which an extension opened, and runs
+  // its WhenNextTab callbacks with null.
   void CloseWindow(int window_id);
 
   // Moves tab `tab_id` to index `index` of `to`, another of Windows(); neither
@@ -203,6 +211,10 @@ class DomicileWindowController final : public extensions::WindowController,
   // `tab`'s index and whether it is active. `tab` must be in this window.
   int IndexOf(content::WebContents& tab) const;
   bool IsActive(content::WebContents& tab) const;
+
+  // Makes `tab`, one of this normal window's, the active tab, as if it had
+  // taken the user's focus. For a new tab the shell is about to show.
+  void Activate(content::WebContents& tab);
 
   // Tab groups, which a popup has none of: Chrome groups only a normal
   // window's tabs.
@@ -278,6 +290,9 @@ class DomicileWindowController final : public extensions::WindowController,
                            extensions::UnloadedExtensionReason reason) override;
   void OnShutdown(extensions::ExtensionRegistry* registry) override;
 
+  // Each profile's own desk.
+  static std::vector<DomicileWindowController*> ProfilesDesks();
+
   // The desk this window is on: itself for a desk's own.
   DomicileWindowController& Desk();
 
@@ -289,13 +304,19 @@ class DomicileWindowController final : public extensions::WindowController,
   // or on its private profile's desk, unless that is the last one it named.
   void BroadcastFocus(DomicileWindowController& window);
 
+  // A profile's own desk only: fires windows.onFocusChanged with
+  // WINDOW_ID_NONE, unless it named no window since the last.
+  void BroadcastNoFocus();
+
+  // Fires windows.onFocusChanged. See WillDispatchFocusChanged.
+  void TellFocused(int window_id,
+                   const std::string& window_type,
+                   bool in_private);
+
   // Desk window only: tells observers, and for a private profile's desk the
   // profile's desk's observers, that the active tab may have changed. Not in
   // the middle of MoveTab, which does once the tab is in its new window.
   void NotifyActiveTabChanged();
-
-  // Fires windows.onCreated or onRemoved for `window`.
-  void BroadcastWindowEvent(DomicileWindowController& window, bool created);
 
   // MoveTab's two halves. Detach fires what the window the tab leaves reports,
   // and Attach what the one it joins does.
@@ -346,7 +367,7 @@ class DomicileWindowController final : public extensions::WindowController,
   int last_focused_normal_ = -1;
   int new_tabs_join_ = -1;
   // A profile's own desk only: the window windows.onFocusChanged last named, on
-  // it or on its private profile's desk, or -1.
+  // it or on its private profile's desk, or WINDOW_ID_NONE.
   int told_focused_ = -1;
   // Desk window only: whether MoveTab is moving a tab.
   bool moving_tab_ = false;

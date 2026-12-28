@@ -1,0 +1,177 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 04:00:00 +0000
+Subject: [PATCH] domicile: a tab for no window in particular is the desk's
+
+Chrome's code that opens a tab with no window in mind makes a Chrome window
+when it finds none, as on a desk. The shell does not draw it.
+
+- Navigate() with no browser and a tab's disposition, and ShowSingletonTab for a
+  profile, open a window of the desk (DeskOpener). So do an extension's
+  uninstall page and a click on a notification whose page has closed.
+- An extension's background or offscreen document's window.open() does too. It
+  loads the address again in the desk's page, so the opener is lost, as on
+  Android.
+- The desk's load keeps the initiator, which web_accessible_resources and
+  SameSite cookies are checked against.
+- An engine with no shell keeps Chrome's windows.
+
+Verified: not built. guard-extension-chrome-windows.sh asserts it at the next
+engine build.
+---
+ .../extensions/chrome_extension_host_delegate.cc    | 14 ++++++++++++++
+ chrome/browser/ui/BUILD.gn                          |  1 +
+ chrome/browser/ui/navigator/BUILD.gn                |  1 +
+ chrome/browser/ui/navigator/browser_navigator.cc    | 21 +++++++++++++++++++++
+ chrome/browser/ui/singleton_tabs.cc                 | 21 +++++++++++++++++++++
+ 5 files changed, 58 insertions(+)
+
+diff --git a/chrome/browser/extensions/chrome_extension_host_delegate.cc b/chrome/browser/extensions/chrome_extension_host_delegate.cc
+index 5745daef5728d..7f17478089840 100644
+--- a/chrome/browser/extensions/chrome_extension_host_delegate.cc
++++ b/chrome/browser/extensions/chrome_extension_host_delegate.cc
+@@ -17,6 +17,8 @@
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+ #include "chrome/browser/ui/prefs/prefs_tab_helper.h"
++#include "components/domicile/browser/desk_opener.h"
++#include "content/public/browser/render_frame_host.h"
+ #include "extensions/browser/extensions_browser_client.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "ui/base/base_window.h"
+@@ -104,6 +106,18 @@ void ChromeExtensionHostDelegate::CreateTab(
+   }
+   TabHelper::CreateForWebContents(web_contents.get());
+ #endif
++  // Domicile's engine fork: a background page's new window is the desk's, not a
++  // Chrome window outside it. The desk makes the page itself and loads the
++  // address in it, as Android does below, so `web_contents` and its opener go.
++  // The blank page's origin is that of the frame that asked, which may be a
++  // site's inside the extension's page, or opaque for a window with no opener.
++  // See components/domicile/browser/desk_opener.h.
++  if (domicile::DeskOpener* desk = domicile::DeskOpener::Get();
++      desk && desk->OpenPage(*profile, target_url,
++                             web_contents->GetPrimaryMainFrame()
++                                 ->GetLastCommittedOrigin())) {
++    return;
++  }
+   BrowserWindowInterface* browser =
+       browser_window_util::GetLastActiveNormalBrowserWithProfile(
+           *profile, /*include_incognito_or_parent=*/false);
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+index 9a2d6228dfd2d..aa6f21ec3294a 100644
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -530,6 +530,7 @@ if (!is_android) {
+       "//chrome/browser/ui/tabs:tab_enums",
+       "//chrome/browser/ui/tabs:tab_strip",
+       "//chrome/common",
++      "//components/domicile:desk_opener",
+       "//content/public/browser",
+       "//ui/base",
+       "//url",
+diff --git a/chrome/browser/ui/navigator/BUILD.gn b/chrome/browser/ui/navigator/BUILD.gn
+index d6c3b5f590156..9a7d1e474cb43 100644
+--- a/chrome/browser/ui/navigator/BUILD.gn
++++ b/chrome/browser/ui/navigator/BUILD.gn
+@@ -58,6 +58,7 @@ source_set("impl") {
+     "//chrome/common:chrome_features",
+     "//components/captive_portal/content",
+     "//components/captive_portal/core:buildflags",
++    "//components/domicile:desk_opener",
+     "//components/no_state_prefetch/browser",
+     "//components/omnibox/browser",
+     "//components/search_engines",
+diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/ui/navigator/browser_navigator.cc
+index 02a747f497d86..9b229d4a17177 100644
+--- a/chrome/browser/ui/navigator/browser_navigator.cc
++++ b/chrome/browser/ui/navigator/browser_navigator.cc
+@@ -60,6 +60,7 @@
+ #include "chrome/common/webui_url_constants.h"
+ #include "components/captive_portal/core/buildflags.h"
+ #include "components/constrained_window/constrained_window_views.h"
++#include "components/domicile/browser/desk_opener.h"
+ #include "components/no_state_prefetch/browser/no_state_prefetch_manager.h"
+ #include "components/policy/core/common/policy_pref_names.h"
+ #include "components/prefs/pref_service.h"
+@@ -798,6 +799,26 @@ base::WeakPtr<content::NavigationHandle> NavigateImpl(
+     return nullptr;
+   }
+ 
++  // Domicile's engine fork: a tab asked for in no window in particular, as an
++  // extension's uninstall page is, is the desk's. A Chrome window made for it
++  // would be outside the desk, where nothing draws it. See
++  // components/domicile/browser/desk_opener.h.
++  if (!params->browser && !params->contents_to_insert &&
++      (params->disposition ==
++           ui::mojom::WindowOpenDisposition::kNewForegroundTab ||
++       params->disposition ==
++           ui::mojom::WindowOpenDisposition::kNewBackgroundTab ||
++       params->disposition == ui::mojom::WindowOpenDisposition::kSingletonTab)) {
++    domicile::DeskOpener* desk = domicile::DeskOpener::Get();
++    if (content::WebContents* page =
++            desk ? desk->OpenPage(*params->initiating_profile, params->url,
++                                  params->initiator_origin)
++                 : nullptr) {
++      params->navigated_or_inserted_contents = page;
++      return nullptr;
++    }
++  }
++
+ #if BUILDFLAG(IS_CHROMEOS)
+   // Block navigation requests when in locked fullscreen mode, including
+   // new-window requests from another browser while any browser is locked.
+diff --git a/chrome/browser/ui/singleton_tabs.cc b/chrome/browser/ui/singleton_tabs.cc
+index b31e1ca35e64a..8a1dd9a5e2124 100644
+--- a/chrome/browser/ui/singleton_tabs.cc
++++ b/chrome/browser/ui/singleton_tabs.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/ui/singleton_tabs.h"
+ 
++#include <optional>
++
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/search/search.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+@@ -14,11 +16,27 @@
+ #include "chrome/browser/ui/tabs/tab_enums.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/common/webui_url_constants.h"
++#include "components/domicile/browser/desk_opener.h"
+ #include "content/public/browser/web_contents.h"
+ #include "ui/base/mojom/window_open_disposition.mojom.h"
+ #include "ui/base/page_transition_types.h"
+ 
++namespace {
++
++// Domicile's engine fork: opens `url` in a window of the desk, and returns
++// whether it did. ScopedTabbedBrowserDisplayer below would make a Chrome window
++// outside it. See components/domicile/browser/desk_opener.h.
++bool OpenOnTheDesk(Profile* profile, const GURL& url) {
++  domicile::DeskOpener* desk = domicile::DeskOpener::Get();
++  return desk && desk->OpenPage(*profile, url, std::nullopt);
++}
++
++}  // namespace
++
+ void ShowSingletonTab(Profile* profile, const GURL& url) {
++  if (OpenOnTheDesk(profile, url)) {
++    return;
++  }
+   chrome::ScopedTabbedBrowserDisplayer displayer(profile);
+   if (auto* browser = displayer.browser_window_interface()) {
+     ShowSingletonTab(browser, url);
+@@ -34,6 +52,9 @@ void ShowSingletonTabOverwritingNTP(
+     Profile* profile,
+     const GURL& url,
+     NavigateParams::PathBehavior path_behavior) {
++  if (OpenOnTheDesk(profile, url)) {
++    return;
++  }
+   chrome::ScopedTabbedBrowserDisplayer displayer(profile);
+   if (auto* browser = displayer.browser_window_interface()) {
+     ShowSingletonTabOverwritingNTP(browser, url, path_behavior);
+-- 
+2.51.0
+

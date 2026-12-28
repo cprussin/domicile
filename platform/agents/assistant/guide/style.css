@@ -1,0 +1,66 @@
+main {
+  background: linear-gradient(#2c3e57, #17202e);
+  color: #f2ede2;
+  display: grid;
+  font:
+    15px system-ui,
+    sans-serif;
+  grid-template-rows: 1fr auto;
+  height: 100vh;
+}
+
+section {
+  display: flex;
+  gap: 16px;
+  min-height: 0;
+  padding: 16px;
+}
+
+article {
+  background: #fff;
+  border-radius: 12px;
+  color: #17202e;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+
+article.focused {
+  outline: 2px solid #8fb7e8;
+}
+
+header {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 14px;
+}
+
+app,
+webview {
+  flex: 1;
+  min-height: 0;
+}
+
+nav {
+  align-items: center;
+  background: rgb(0 0 0 / 0.3);
+  display: flex;
+  gap: 8px;
+  padding: 10px 16px;
+}
+
+button {
+  background: rgb(255 255 255 / 0.12);
+  border: 0;
+  border-radius: 8px;
+  color: inherit;
+  font: inherit;
+  padding: 6px 12px;
+}
+
+time {
+  margin-inline-start: auto;
+}

@@ -81,13 +81,15 @@ DOCUMENT_USER_DATA_KEY_IMPL(DocumentNumber);
 class Listing final : public base::SelfDeleting {
  public:
   Listing(content::RenderFrameHost& main_frame,
+          MayReadFrame may,
           mojom::BrowserWindows::HintTargetsCallback callback,
           base::SelfDeletingPassKey key)
       : base::SelfDeleting(key),
         main_frame_(main_frame.GetGlobalId()),
         callback_(std::move(callback)) {
-    main_frame.ForEachRenderFrameHost([this](content::RenderFrameHost* frame) {
-      if (frame->IsRenderFrameLive()) {
+    main_frame.ForEachRenderFrameHost([this,
+                                       &may](content::RenderFrameHost* frame) {
+      if (frame->IsRenderFrameLive() && may(*frame)) {
         asked_.push_back(std::make_unique<Asked>());
         asked_.back()->document = frame->GetWeakDocumentPtr();
         asked_.back()->number =
@@ -291,7 +293,9 @@ std::vector<blink::WebMouseEvent> PressAt(const gfx::PointF& point,
                                           bool new_window) {
   using Button = blink::WebPointerProperties::Button;
   using Type = blink::WebInputEvent::Type;
-  const int held = new_window ? blink::WebInputEvent::kControlKey
+  // With Shift, as Chrome opens a link in front.
+  const int held = new_window ? blink::WebInputEvent::kControlKey |
+                                    blink::WebInputEvent::kShiftKey
                               : blink::WebInputEvent::kNoModifiers;
   const auto event = [&](Type type, Button button, int clicks, int modifiers) {
     return blink::WebMouseEvent(type, point, point + gfx::Vector2dF(on_screen),
@@ -305,11 +309,14 @@ std::vector<blink::WebMouseEvent> PressAt(const gfx::PointF& point,
 }
 
 void ListTargets(content::RenderFrameHost& main_frame,
+                 MayReadFrame may,
                  mojom::BrowserWindows::HintTargetsCallback callback) {
-  base::MakeSelfDeleting<Listing>(main_frame, std::move(callback))->Start();
+  base::MakeSelfDeleting<Listing>(main_frame, may, std::move(callback))
+      ->Start();
 }
 
 void PressTarget(content::RenderFrameHost& main_frame,
+                 MayReadFrame may,
                  std::string_view ref,
                  bool new_window,
                  mojom::BrowserWindows::PressTargetCallback callback) {
@@ -324,7 +331,7 @@ void PressTarget(content::RenderFrameHost& main_frame,
       }
     });
   }
-  if (found == nullptr || !found->IsRenderFrameLive()) {
+  if (found == nullptr || !found->IsRenderFrameLive() || !may(*found)) {
     std::move(callback).Run(false);
     return;
   }

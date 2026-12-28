@@ -8,34 +8,22 @@ import { renderHook, waitFor } from "@testing-library/react";
 
 import { useLinkOpener } from "./useLinkOpener";
 
-/** A desktop with Zoom installed, whose `domicile open --which` prints `id`. */
-const desktop = (id: string) =>
-  fakeDesktop(
-    {},
-    () => ({ code: id === "" ? 1 : 0, stderr: "", stdout: id }),
-    undefined,
-    {
-      installed: [
-        installedApp("zoom.desktop", "Zoom", {
-          mimeTypes: ["x-scheme-handler/zoommtg"],
-        }),
-      ],
-    },
-  );
+/** A desktop whose Zoom opens `zoommtg:x`. */
+const desktop = () =>
+  fakeDesktop({}, undefined, undefined, {
+    installed: [installedApp("zoom.desktop", "Zoom")],
+    linkOpeners: { "zoommtg:x": "zoom.desktop" },
+  });
 
 describe("useLinkOpener", () => {
   it("is unknown until read", () => {
-    const { result } = renderHook(() =>
-      useLinkOpener(desktop("zoom.desktop"), "zoommtg:x"),
-    );
+    const { result } = renderHook(() => useLinkOpener(desktop(), "zoommtg:x"));
 
     expect(result.current).toBeUndefined();
   });
 
   it("names the application that opens the link", async () => {
-    const { result } = renderHook(() =>
-      useLinkOpener(desktop("zoom.desktop"), "zoommtg:x"),
-    );
+    const { result } = renderHook(() => useLinkOpener(desktop(), "zoommtg:x"));
 
     await waitFor(() => {
       expect(result.current?.map(({ name }) => name)).toStrictEqual(
@@ -45,9 +33,7 @@ describe("useLinkOpener", () => {
   });
 
   it("finds none when nothing opens the link", async () => {
-    const { result } = renderHook(() =>
-      useLinkOpener(desktop(""), "nothing:x"),
-    );
+    const { result } = renderHook(() => useLinkOpener(desktop(), "nothing:x"));
 
     await waitFor(() => {
       expect(result.current).toStrictEqual(None());
@@ -55,9 +41,7 @@ describe("useLinkOpener", () => {
   });
 
   it("reads nothing without a link", () => {
-    const { result } = renderHook(() =>
-      useLinkOpener(desktop("zoom.desktop"), undefined),
-    );
+    const { result } = renderHook(() => useLinkOpener(desktop(), undefined));
 
     expect(result.current).toBeUndefined();
   });

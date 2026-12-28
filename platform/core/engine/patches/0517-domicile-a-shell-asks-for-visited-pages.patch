@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 09:00:00 +0000
+Subject: [PATCH] domicile: a shell asks for visited pages
+
+The two bindings lists gain domicile_visited_page.idl, the dictionary
+DomicileHost.suggestVisitedPages() resolves with.
+
+Verified: the bindings generate and compile against the pin. Not built whole.
+---
+ third_party/blink/renderer/bindings/generated_in_modules.gni | 2 ++
+ third_party/blink/renderer/bindings/idl_in_modules.gni       | 1 +
+ 2 files changed, 3 insertions(+)
+
+diff --git a/third_party/blink/renderer/bindings/generated_in_modules.gni b/third_party/blink/renderer/bindings/generated_in_modules.gni
+index 72f8f62..0f6fde3 100644
+--- a/third_party/blink/renderer/bindings/generated_in_modules.gni
++++ b/third_party/blink/renderer/bindings/generated_in_modules.gni
+@@ -282,6 +282,8 @@
+   "$root_gen_dir/third_party/blink/renderer/bindings/modules/v8/v8_domicile_file_search.h",
+   "$root_gen_dir/third_party/blink/renderer/bindings/modules/v8/v8_domicile_hint_target.cc",
+   "$root_gen_dir/third_party/blink/renderer/bindings/modules/v8/v8_domicile_hint_target.h",
++  "$root_gen_dir/third_party/blink/renderer/bindings/modules/v8/v8_domicile_visited_page.cc",
++  "$root_gen_dir/third_party/blink/renderer/bindings/modules/v8/v8_domicile_visited_page.h",
+   "$root_gen_dir/third_party/blink/renderer/bindings/modules/v8/v8_domicile_fetch_header.cc",
+   "$root_gen_dir/third_party/blink/renderer/bindings/modules/v8/v8_domicile_fetch_header.h",
+   "$root_gen_dir/third_party/blink/renderer/bindings/modules/v8/v8_domicile_fetch_response.cc",
+diff --git a/third_party/blink/renderer/bindings/idl_in_modules.gni b/third_party/blink/renderer/bindings/idl_in_modules.gni
+index a78671b..d70b9c6 100644
+--- a/third_party/blink/renderer/bindings/idl_in_modules.gni
++++ b/third_party/blink/renderer/bindings/idl_in_modules.gni
+@@ -287,6 +287,7 @@
+   "//third_party/blink/renderer/modules/domicile/domicile_gesture_event_init.idl",
+   "//third_party/blink/renderer/modules/domicile/domicile_file_search.idl",
+   "//third_party/blink/renderer/modules/domicile/domicile_hint_target.idl",
++  "//third_party/blink/renderer/modules/domicile/domicile_visited_page.idl",
+   "//third_party/blink/renderer/modules/domicile/domicile_fetch_header.idl",
+   "//third_party/blink/renderer/modules/domicile/domicile_fetch_response.idl",
+   "//third_party/blink/renderer/modules/domicile/domicile_shader_effect_image.idl",
+-- 
+2.51.0
+

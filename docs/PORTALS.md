@@ -35,14 +35,15 @@ export const Shell = mount(Desktop);
 
 - `useDomicile()` reads the desktop from the `DomicileProvider` that `mount`
   puts around `Desktop`. Outside it, it throws.
-- It loads the component library's stylesheet, which restyles your whole page,
-  and its dialogs are dark until a `Provider` gives them the desktop's theme:
+- It styles only its dialogs, not your page. They are dark until a `Provider`,
+  which does style your whole page, gives them the desktop's theme:
   [With the component library](SHELL-DESKTOP-EVENTS.md#with-the-component-library).
 - It shows one dialog at a time, oldest first, over the app that asked.
 - Pass `holdKeyboard` to take the keyboard off your windows while a dialog is
   up. It is called with the dialog's screen, and the function it returns when
-  the dialog goes or lets go of the keyboard. Without it, the app that asked keeps the keyboard and gets every
-  key a dialog does not take, such as typing into a file chooser.
+  the dialog goes or lets go of the keyboard. Without it, the app that asked
+  keeps the keyboard, and nobody can type into a dialog or press Escape in
+  one.
 - A dialog stays on the screen it opened on. Pass `visit`, a new
   `{ screen, takesDialogs: false }` each time the user presses or moves the
   focus to another screen, so the dialog lets go of the keyboard until they
@@ -54,6 +55,8 @@ export const Shell = mount(Desktop);
   | Shell | Request |
   |---|---|
   | No shell page connected | Refused at once |
+  | Connected, not [allowed `app-requests`](SHELL-PERMISSIONS.md) | Asked on [Domicile's own screen](architecture/OWN-SCREEN.md#what-applications-ask), or refused at once |
+  | Connected, allowed `app-requests` but not `files` | As below, but Domicile's own screen asks for files, and the shell is not told |
   | Connected, ignores `domicile.portals` | Pending: the app waits until it gives up |
   | Mounts `PortalDialogs` | Drawn as a dialog, or refused |
 
@@ -437,8 +440,18 @@ One request channel carries all dialogs. Each interface's backend builds on it.
     `SHELL_APP_ID`, which the dialog draws without an asker. Given a file,
     it writes the whole desk there without a dialog. `domicile screenshot`
     sends either, with the file it was given or none.
-- **No print preview.** The portal sends the document only after the dialog
-  closes, so there is nothing to preview. Gtk's backend has none either.
+- **Print previews two ways.** An application sends its document only after
+  the dialog closes.
+  - A web page previews beside the options (`PrintPreview.Live`): the engine
+    draws it again for each paper and layout.
+  - Another application's dialog offers Preview (`PrintPreview.Offered`). Its
+    `Print` then shows the document in a second dialog
+    (`PrintPreview.Prepared`) before anything prints. The document is laid out
+    already, so its paper and layout are fixed.
+- **The engine turns documents into pictures.** A document is an untrusted PDF,
+  so Chromium's sandboxed converter reads it, not the compositor. It answers
+  with PWG raster, which `domicile_portal_print::raster` turns into one PNG a
+  page as the dialog scrolls.
 - **Print speaks IPP itself.** `domicile_portal_print::ipp` encodes the few message
   shapes CUPS needs, rather than adding the `ipp` crate and its HTTP stack. A
   token's choice lives in memory until `Print` takes it. Page ranges go to
@@ -449,10 +462,19 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   the file. GTK's settings say "Print to File" with that `output-uri`, and
   `Print` writes the application's own PDF there. A document that is not a
   PDF ends with `2`.
-- **Browser windows print through the portal.** The engine's print dialog is
-  Chromium's `PrintDialogLinuxPortal`, so `view.print()` and a page's
-  `window.print()` reach this backend as any application's print does. Print
-  Preview is off: it is a `chrome://` page.
+- **Browser windows print through `com.domicile_desktop.Print`.** It is an
+  interface of this backend's own, on its bus name and path, for
+  `view.print()` and a page's `window.print()`. Chrome's Print Preview is a
+  `chrome://` page, so the engine draws the page as it would and hands it to
+  the desktop's dialog.
+  - The engine makes every call and serves nothing. `PrintPage(title)` opens
+    the dialog. `Next` waits for a step: draw the page for a layout, or that
+    the print ended. `Drawn` or `NotDrawn` answers a drawing, and `Stop` closes
+    the dialog of a page that went away.
+  - `NextDocument` waits for a PDF to turn into pictures, and `Converted` or
+    `NotConverted` answers it.
+  - Chromium's D-Bus client waits an hour at most, so the engine asks
+    `Next` and `NextDocument` again when a wait runs out.
 - **Browser windows capture through the portal.** A page's
   `getDisplayMedia()` opens a ScreenCast session from the engine, as any
   application does, through webrtc's PipeWire capturer. The page gets the
@@ -468,6 +490,10 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   alone, so an Electron app's window with `WebContentsView`s (Claude's chat)
   gets the compositor's cast, which draws them. See
   [SHELL-BROWSER-WINDOWS.md](SHELL-BROWSER-WINDOWS.md#permissions).
+  - Every page is on the engine's one D-Bus connection, which this backend
+    takes for one app. So the engine opens one page's picker at a time, and
+    the next once it closes (`PickerTurns`).
+  - A page that navigates, reloads or goes takes its picker with it.
 - **A cast carries its source's sound.** A window's cast holds a PipeWire
   `Audio/Source/Virtual` node, `domicile-sound-window-<stream id>`, into
   which the compositor links the audio streams of the window's client
@@ -537,8 +563,11 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   it starts: webrtc closes the session restoring the pick before its `Start`
   answers, and opens another with the same token. The frontend deletes a
   token when it is used and saves it again only from an answer, so this
-  backend gets none for the second. A connection's next ask without a token, within 2 seconds
-  of closing a session while its `Start` restored, restores the same pick.
+  backend gets none for the second. A connection's next ask for the same cursor
+  without a token, within 2 seconds of closing a session while its `Start`
+  restored, restores the same pick. The engine's picker asks for a metadata
+  cursor and its captures for an embedded one, so a page's picker never takes
+  the pick another page's capture was restoring.
 - **A region is dragged on the desk shot or selected on screen.** As in the
   screenshot picker, the user drags over the picker's desk preview, and the
   area is turned into the desktop's logical pixels, grown to whole ones.
@@ -660,7 +689,7 @@ now. See [AGENTS.md](AGENTS.md).
 | Wallpaper | copies the picture; `set-on` background, lock screen or both | preview dialog, shell wallpaper and lock screen |
 | DynamicLauncher | `PrepareInstall` asks; no install tokens; `SupportedLauncherTypes` application and web app | install confirm, name editable |
 | Usb | names each device from its udev properties, else udev's database | device grant, all or none |
-| Print | printers and options from CUPS over IPP (`domicile_portal_print::cups`, its own IPP codec); GTK `settings`/`page-setup` round-trip; `Print-Job` with the token's choice; Save to PDF writes the application's PDF to the file picked | printer or PDF, paper, copies, pages, sides, color, orientation, quality |
+| Print | printers and options from CUPS over IPP (`domicile_portal_print::cups`, its own IPP codec); GTK `settings`/`page-setup` round-trip; `Print-Job` with the token's choice; Save to PDF writes the application's PDF to the file picked; `com.domicile_desktop.Print` for browser windows and previews | page preview, printer or PDF, paper, copies, pages, sides, color, orientation, quality |
 | Secret | keyring, not Domicile | — |
 
 Outside the portal, the compositor serves `ext-data-control-v1`, so clipboard

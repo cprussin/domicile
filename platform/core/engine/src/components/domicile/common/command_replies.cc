@@ -17,8 +17,11 @@
 #include <utility>
 
 #include "base/check_op.h"
+#include "base/containers/span.h"
 #include "base/notreached.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/strings/string_util.h"
+#include "base/strings/utf_string_conversions.h"
 
 namespace domicile::command_wire {
 
@@ -27,7 +30,15 @@ namespace {
 template <typename T>
   requires std::is_same_v<T, std::string>
 base::Value ValueOf(const T& value) {
-  return base::Value(value);
+  if (base::IsStringUTF8AllowingNoncharacters(value)) {
+    return base::Value(value);
+  }
+  // A server's cookies, headers and certificates may hold bytes that are not
+  // UTF-8, which base::Value refuses. They become the characters with their
+  // codes, as fetch's Headers shows them.
+  const auto bytes = base::as_byte_span(value);
+  return base::Value(
+      base::UTF16ToUTF8(std::u16string(bytes.begin(), bytes.end())));
 }
 
 template <typename T>
@@ -145,6 +156,7 @@ base::Value ValueOf(const EngineFlag& value);
 base::DictValue FieldsOf(const EngineFlags& value);
 base::DictValue FieldsOf(const ReplyEngineFlags& value);
 base::DictValue FieldsOf(const ReplyDisableWhileTyping& value);
+base::DictValue FieldsOf(const ReplyTrialCard& value);
 base::DictValue FieldsOf(const ReplyDevtools& value);
 base::DictValue FieldsOf(const ReplyDebugPipe& value);
 base::DictValue FieldsOf(const BrowserWindowLayout& value);
@@ -618,6 +630,15 @@ base::DictValue FieldsOf(const ReplyDisableWhileTyping& value) {
   return dict;
 }
 
+base::DictValue FieldsOf(const ReplyTrialCard& value) {
+  base::DictValue dict;
+  if (value.change) {
+    dict.Set("change", ValueOf(*value.change));
+  }
+  dict.Set("picked", ValueOf(value.picked));
+  return dict;
+}
+
 base::DictValue FieldsOf(const ReplyDevtools& value) {
   base::DictValue dict;
   dict.Set("result", ValueOf(value.result));
@@ -797,6 +818,12 @@ base::DictValue WriteLine(const ReplyDisableWhileTyping& line) {
   return dict;
 }
 
+base::DictValue WriteLine(const ReplyTrialCard& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "trial_card");
+  return dict;
+}
+
 base::DictValue WriteLine(const ReplyDevtools& line) {
   base::DictValue dict = FieldsOf(line);
   dict.Set("type", "devtools");
@@ -839,6 +866,24 @@ std::string_view NameOf(FlagReason value) {
       return "unchecked";
     case FlagReason::kCommandLine:
       return "command_line";
+  }
+  NOTREACHED();
+}
+
+std::string_view NameOf(TrialCardPick value) {
+  switch (value) {
+    case TrialCardPick::kUndo:
+      return "undo";
+    case TrialCardPick::kStop:
+      return "stop";
+    case TrialCardPick::kKeep:
+      return "keep";
+    case TrialCardPick::kBack:
+      return "back";
+    case TrialCardPick::kChange:
+      return "change";
+    case TrialCardPick::kHidden:
+      return "hidden";
   }
   NOTREACHED();
 }

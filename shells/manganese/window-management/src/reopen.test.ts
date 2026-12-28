@@ -10,13 +10,9 @@ import { ShellWindow } from "./window";
 
 const SLOT = { neighbor: undefined, workspace: "2" };
 
-/** An installed app with `id` and `command`. */
-const entry = (
-  id: string,
-  command: readonly string[],
-  windowClass?: string,
-): InstalledApp => ({
-  command: [...command],
+/** An installed app with `id`. */
+const entry = (id: string, windowClass?: string): InstalledApp => ({
+  command: [id],
   comment: undefined,
   genericName: undefined,
   icon: undefined,
@@ -35,7 +31,7 @@ const desktopWith = (
   apps: readonly InstalledApp[],
   restored: string | undefined = undefined,
 ) => {
-  const launched: (readonly string[])[] = [];
+  const launched: string[] = [];
   const asked: string[] = [];
   const desktop: ReopenDesktop = {
     apps: { installed: () => Promise.resolve(Ok([...apps])) },
@@ -46,8 +42,8 @@ const desktopWith = (
       },
     },
   };
-  const launch = (argv: readonly string[]) => {
-    launched.push(argv);
+  const launch = (desktopFileId: string) => {
+    launched.push(desktopFileId);
   };
   return { asked, desktop, launch, launched };
 };
@@ -88,8 +84,8 @@ describe("reopened", () => {
 
   it("starts a client's app from the entry its desktop id names", async () => {
     const { desktop, launch, launched } = desktopWith([
-      entry("org.example.Editor.desktop", ["editor"]),
-      entry("Foot.desktop", ["foot", "--server"]),
+      entry("org.example.Editor.desktop"),
+      entry("Foot.desktop"),
     ]);
 
     expect(
@@ -100,11 +96,11 @@ describe("reopened", () => {
         launch,
       ),
     ).toEqual(Reopening.App("foot", SLOT, ["app:1"]));
-    expect(launched).toEqual([["foot", "--server"]]);
+    expect(launched).toEqual(["Foot.desktop"]);
   });
 
   it("counts the app's windows open when it starts, not when asked", async () => {
-    const { desktop, launch } = desktopWith([entry("Foot.desktop", ["foot"])]);
+    const { desktop, launch } = desktopWith([entry("Foot.desktop")]);
     let windows: readonly ShellWindow[] = [];
     const asking = reopened(
       desktop,
@@ -120,7 +116,7 @@ describe("reopened", () => {
 
   it("finds the entry whose window class is the desktop id", async () => {
     const { desktop, launch, launched } = desktopWith([
-      entry("chat.desktop", ["chat"], "Chat-App"),
+      entry("chat.desktop", "Chat-App"),
     ]);
 
     await reopened(
@@ -130,13 +126,11 @@ describe("reopened", () => {
       launch,
     );
 
-    expect(launched).toEqual([["chat"]]);
+    expect(launched).toEqual(["chat.desktop"]);
   });
 
   it("starts nothing for a desktop id no entry names", async () => {
-    const { desktop, launch, launched } = desktopWith([
-      entry("foot.desktop", ["foot"]),
-    ]);
+    const { desktop, launch, launched } = desktopWith([entry("foot.desktop")]);
 
     expect(
       await reopened(

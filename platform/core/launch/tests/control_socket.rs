@@ -10,7 +10,7 @@ use domicile_control::socket::{address, advertised, ask, hold, listen, AskError,
 use domicile_control::{Request, Response};
 use domicile_launch::cli::MonitorMode;
 use domicile_launch::control_socket::{answer_one, serve_one, take, Lenders, TakeError};
-use domicile_protocol::{HostMessage, Scale, Theme, WatchTopic};
+use domicile_protocol::{HostMessage, Scale, ShellPackage, Theme, WatchTopic};
 use notify::{EventKind, RecursiveMode, Watcher as _};
 
 /// Read timeout: long enough not to flake under load, short enough to keep the
@@ -271,12 +271,17 @@ fn a_command_reaches_the_desktop_and_the_answer_comes_back() {
             domicile_launch::control::answer(
                 line,
                 &domicile_launch::control::Desktop {
+                    try_shell: &|_, _| unreachable!("nothing tries a shell"),
+                    keep_shell: &|| unreachable!("nothing keeps one"),
+                    leave_shell: &|| unreachable!("nothing leaves one"),
+                    trial: &|| unreachable!("nothing asks about a trial"),
                     capture: &|_| panic!("a question about this desktop reaches no engine"),
                     record: &|_| panic!("a question about this desktop records nothing"),
                     files: &domicile_control::SettingsFiles::default(),
                     load: &|_| panic!("a question about this desktop reaches no engine"),
                     shell: &domicile_launch::shell_path::Shell {
                         files: domicile_launch::shell_path::ShellFiles::Directory,
+                        package: ShellPackage::unlisted("/desktops/mine"),
                         origins: Vec::new(),
                         module: PathBuf::from("shell.js"),
                         root: PathBuf::from("/desktops/mine"),
@@ -293,6 +298,10 @@ fn a_command_reaches_the_desktop_and_the_answer_comes_back() {
                         panic!("a question about this desktop reaches no compositor")
                     },
                     monitors: &|| panic!("a question about this desktop reaches no compositor"),
+                    shells: &|| panic!("a question about this desktop reaches no compositor"),
+                    set_shell_permission: &|_| {
+                        panic!("a question about this desktop reaches no compositor")
+                    },
                     config_overrides: &|_| {
                         panic!("a question about this desktop reaches no compositor")
                     },
@@ -330,7 +339,7 @@ fn a_command_reaches_the_desktop_and_the_answer_comes_back() {
                     ask_for_window: &|_, _, _| {
                         panic!("a question about this desktop reaches no compositor")
                     },
-                    devtools: &|_, _, _, _| {
+                    devtools: &|_, _, _, _, _, _| {
                         panic!("a question about this desktop reaches no engine")
                     },
                     open_devtools: &|_| panic!("a question about this desktop reaches no engine"),
@@ -406,6 +415,7 @@ fn a_command_reaches_the_desktop_and_the_answer_comes_back() {
             module: PathBuf::from("/desktops/mine/shell.js"),
             root: PathBuf::from("/desktops/mine"),
             dev_server: false,
+            package: ShellPackage::unlisted("/desktops/mine"),
             origins: Vec::new(),
         }
     );
@@ -503,7 +513,7 @@ fn a_desktop_that_takes_the_connection_and_says_nothing_is_not_a_transport_fault
 #[test]
 fn a_desktop_that_hangs_up_without_answering_is_the_same_answer() {
     // Reported as an unreadable response, the message would end in an empty
-    // "not a response: " and look like a bug.
+    // "It said: " and look like a bug.
     let (_scratch, path) = scratch();
     let control = take(&path).expect("nothing was there");
     let listener = control.listener().expect("the run's own listener");
@@ -518,6 +528,25 @@ fn a_desktop_that_hangs_up_without_answering_is_the_same_answer() {
         }
     );
     hanging_up.join().expect("the desktop that hung up");
+}
+
+#[test]
+fn a_desktop_from_before_an_update_is_said_to_need_a_new_login() {
+    let (_scratch, path) = scratch();
+    let control = take(&path).expect("nothing was there");
+    let listener = control.listener().expect("the run's own listener");
+    // As 1.4.0 answers, which knows no package.
+    let older = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().expect("the client connected");
+        answer_one(stream, BRIEFLY, &|_| {
+            String::from("{\"type\":\"shell\",\"module\":\"/a/shell.js\",\"root\":\"/a\"}\n")
+        })
+        .expect("the client heard it");
+    });
+
+    let why = ask(&path, &Request::WhichShell, Some(BRIEFLY)).unwrap_err();
+    assert!(why.to_string().contains("log out and in again"), "{why}");
+    older.join().expect("the desktop answered");
 }
 
 #[test]
@@ -589,6 +618,7 @@ fn a_virtual_monitor_is_lent_the_connection_it_came_on() {
             subscribe: &|_| unreachable!("a monitor is not a subscription"),
             agent: &|_| unreachable!("a monitor is not an agent"),
             debug: &|_| unreachable!("a monitor is not a script"),
+            changes: &|_| panic!("nobody takes changes here"),
         },
     )
     .expect("the desktop lent it");
@@ -621,6 +651,7 @@ fn an_agent_is_lent_the_connection_it_came_on() {
         Lenders {
             monitor: &|_| unreachable!("an agent is not a monitor"),
             subscribe: &|_| unreachable!("an agent is not a subscription"),
+            changes: &|_| panic!("nobody takes changes here"),
             agent: &|mut admission| {
                 assert_eq!(admission.agent, "Claude Code");
                 let mut next = String::new();
@@ -668,6 +699,7 @@ fn a_script_is_lent_the_connection_it_came_on() {
             monitor: &|_| unreachable!("a script is not a monitor"),
             subscribe: &|_| unreachable!("a script is not a subscription"),
             agent: &|_| unreachable!("a script is not an agent"),
+            changes: &|_| unreachable!("a script changes no desktop"),
             debug: &|mut driving| {
                 assert_eq!(driving.agent, "Playwright");
                 assert!(driving.shell);
@@ -765,6 +797,7 @@ fn a_subscription_is_lent_the_connection_it_came_on() {
             },
             agent: &|_| unreachable!("a subscription is not an agent"),
             debug: &|_| unreachable!("a subscription is not a script"),
+            changes: &|_| panic!("nobody takes changes here"),
         },
     )
     .expect("the desktop lent it");

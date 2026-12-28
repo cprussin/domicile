@@ -25,6 +25,7 @@
 #include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
+#include "chrome/browser/domicile/domicile_shell_package.h"
 #include "chrome/browser/media/router/media_router_feature.h"
 #include "components/media_router/browser/media_router.h"
 #include "components/media_router/browser/media_router_factory.h"
@@ -385,8 +386,10 @@ class CastSinksService final
 
 void BindCastSinks(content::RenderFrameHost* frame,
                    mojo::PendingReceiver<mojom::CastSinks> receiver) {
-  // Owns itself and dies with the document, like every DocumentService.
-  base::MakeSelfDeleting<CastSinksService>(*frame, std::move(receiver));
+  if (ShellIsTold(*frame, wire::Permission::kCasting)) {
+    // Owns itself and dies with the document, like every DocumentService.
+    base::MakeSelfDeleting<CastSinksService>(*frame, std::move(receiver));
+  }
 }
 
 }  // namespace domicile

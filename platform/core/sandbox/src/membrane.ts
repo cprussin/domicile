@@ -284,7 +284,7 @@ const setValues = Set.prototype.values;
 const isProxy = types.isProxy;
 
 /** The most members `isCopyable` reads of one value, past which it gives a stand-in. */
-const COPY_LIMIT = 10_000;
+const COPY_LIMIT = 1_000_000;
 
 /**
  * Whether `value` is arrays and plain objects, down to what they hold that
@@ -969,9 +969,15 @@ export class Membrane {
           key,
           receiver === standIn ? own : this.wrap(receiver),
         );
-        return key === Symbol.toStringTag && value === undefined
-          ? kindOf(own)
-          : this.pass(value, false);
+        if (key === Symbol.toStringTag && value === undefined) {
+          return kindOf(own);
+        } else if (key === "constructor" && value === LANGUAGE.Object) {
+          // As itself, by which code tells a plain object (Logseq). Calling it
+          // changes nothing, so it needs no stand-in to say who handed it.
+          return value;
+        } else {
+          return this.pass(value, false);
+        }
       });
     },
     getOwnPropertyDescriptor: (shell, key) => {

@@ -8,6 +8,7 @@ use crate::shell_path::{Shell, ShellFiles};
 use crate::trace::{producer_socket, PRODUCER_VARIABLE};
 use domicile_control::shell_origin::ShellOrigin;
 use domicile_control::socket::VARIABLE;
+use domicile_protocol::Permission;
 
 /// The URL of the shell page the engine generates.
 ///
@@ -97,7 +98,7 @@ pub const HEADLESS_PLATFORM: &str = "headless";
 /// `--no-sandbox` is not passed by default because it shows an "unsupported
 /// flag" bar. A machine that needs it adds it through `extra`.
 ///
-/// `extra` is split on whitespace. Its `--enable-features` and
+/// `extra` is split by [`switches`]. Its `--enable-features` and
 /// `--disable-features` values are merged into one switch each, since the
 /// last copy of a switch wins and would drop the built-in features.
 pub fn engine(
@@ -181,6 +182,26 @@ pub fn engine(
         let origins: Vec<&str> = shell.origins.iter().map(ShellOrigin::as_str).collect();
         args.push(format!("--domicile-shell-origins={}", origins.join(",")).into());
     }
+    args.push(format!("--domicile-shell-package={}", shell.package.spec).into());
+    if let Some(name) = &shell.package.name {
+        args.push(format!("--domicile-shell-name={name}").into());
+    }
+    if shell.package.bundled {
+        args.push("--domicile-shell-bundled".into());
+    }
+    if let Some(permissions) = &shell.package.permissions {
+        let names: Vec<String> = permissions.iter().map(Permission::to_string).collect();
+        args.push(format!("--domicile-shell-permissions={}", names.join(",")).into());
+    }
+    if !shell.package.sites.is_empty() {
+        let sites: Vec<String> = shell
+            .package
+            .sites
+            .iter()
+            .map(|listed| listed.site.to_string())
+            .collect();
+        args.push(format!("--domicile-shell-sites={}", sites.join(",")).into());
+    }
     // On drm, a window drives a CRTC only if its bounds match the CRTC's
     // exactly (`ScreenManager::FindWindowAt`). Otherwise its page flips are
     // dropped and the screen stays black. Fullscreen takes the display's own
@@ -246,6 +267,13 @@ pub fn draw_with_the_vendor(engine: &mut Spawn, vendor: &Path) {
     engine
         .env
         .push((crate::egl_vendor::VARIABLE.to_string(), vendor.into()));
+}
+
+/// Has the engine draw Domicile's questions with the page in `own_screen`.
+pub fn ask_with(engine: &mut Spawn, own_screen: &Path) {
+    engine
+        .args
+        .push(format!("--domicile-own-screen-root={}", own_screen.display()).into());
 }
 
 /// Makes an [`engine`] load no Vulkan driver whose manifest's name matches
@@ -506,14 +534,14 @@ struct Extra<'a> {
 }
 
 impl<'a> Extra<'a> {
-    /// Splits on whitespace; runs of spaces produce no empty arguments.
+    /// Splits as [`switches`] does.
     fn parse(extra: &'a str) -> Self {
         let mut parsed = Extra {
             enabled: Vec::new(),
             disabled: Vec::new(),
             rest: Vec::new(),
         };
-        for arg in extra.split_whitespace() {
+        for arg in switches(extra) {
             match (
                 arg.strip_prefix(ENABLE_FEATURES),
                 arg.strip_prefix(DISABLE_FEATURES),
@@ -525,4 +553,19 @@ impl<'a> Extra<'a> {
         }
         parsed
     }
+}
+
+/// The switches in `text`, apart by whitespace. One in double quotes keeps the
+/// spaces inside: `"--host-resolver-rules=MAP * ~NOTFOUND"`.
+fn switches(text: &str) -> impl Iterator<Item = &str> {
+    let mut left = text;
+    std::iter::from_fn(move || {
+        left = left.trim_start();
+        let (switch, rest) = match left.strip_prefix('"') {
+            Some(quoted) => quoted.split_once('"').unwrap_or((quoted, "")),
+            None => left.split_once(char::is_whitespace).unwrap_or((left, "")),
+        };
+        left = rest;
+        (!switch.is_empty()).then_some(switch)
+    })
 }

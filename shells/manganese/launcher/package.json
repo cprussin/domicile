@@ -37,6 +37,7 @@
     "./applications-config": "./src/applications-config.ts",
     "./choices": "./src/choices.ts",
     "./fixture": "./src/fixture.ts",
+    "./found-apps": "./src/found-apps.ts",
     "./Launcher": "./src/Launcher.tsx",
     "./launch": "./src/launch.ts",
     "./launcher-context": "./src/launcher-context.ts",

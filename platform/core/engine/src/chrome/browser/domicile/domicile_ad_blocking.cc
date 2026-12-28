@@ -64,6 +64,7 @@
 #include "net/base/network_anonymization_key.h"
 #include "net/base/registry_controlled_domains/registry_controlled_domain.h"
 #include "net/dns/public/dns_query_type.h"
+#include "net/http/http_request_headers.h"
 #include "net/http/http_response_headers.h"
 #include "net/http/http_status_code.h"
 #include "net/http/http_util.h"
@@ -86,6 +87,7 @@
 #include "services/network/public/mojom/url_loader.mojom.h"
 #include "services/network/public/mojom/url_loader_factory.mojom.h"
 #include "services/network/public/mojom/url_response_head.mojom.h"
+#include "services/network/public/mojom/websocket.mojom.h"
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
 #include "third_party/blink/public/mojom/loader/resource_load_info.mojom-shared.h"
 #include "url/gurl.h"
@@ -707,46 +709,67 @@ const GURL& PageOfFrame(content::RenderFrameHost& frame) {
   return frame.GetOutermostMainFrame()->GetLastCommittedURL();
 }
 
-// What `request`, from the frame `frame_id`, is checked in: nothing when it
-// is not checked, as when no blocker is up, the page is not a website's or
-// its mode is Off. A frame tree's own navigation (kDocument) is checked in
-// the mode of the page it goes to; any other request in its frame's page's.
-std::optional<CheckedIn> CheckedInFor(content::GlobalRenderFrameHostId frame_id,
-                                      const network::ResourceRequest& request) {
-  if (AdBlocking::Get().blocker() == nullptr ||
-      !(request.url.SchemeIsHTTPOrHTTPS() || request.url.SchemeIsWSOrWSS())) {
-    return std::nullopt;
-  }
-  content::RenderFrameHost* frame = content::RenderFrameHost::FromID(frame_id);
-  if (frame == nullptr) {
+// What a request of `frame` for the page at `page` is checked in: nothing when
+// it is not checked, as when no blocker is up, the page is not a website's or
+// its mode is Off.
+std::optional<CheckedIn> CheckedInPage(content::RenderFrameHost& frame,
+                                       const GURL& page) {
+  if (AdBlocking::Get().blocker() == nullptr || !page.SchemeIsHTTPOrHTTPS()) {
     return std::nullopt;
   }
   content::WebContents* contents =
-      content::WebContents::FromRenderFrameHost(frame);
-  const bool navigation =
-      request.destination == network::mojom::RequestDestination::kDocument;
-  const GURL page = navigation ? request.url : PageOfFrame(*frame);
+      content::WebContents::FromRenderFrameHost(&frame);
   // Checked when its loader starts, as an app may take a window over later.
   if (ElectronPage::SessionOf(*contents)) {
     // An app's page is in no profile, so has no mode of its own.
-    return AdBlocking::Get().blocks_electron_apps() &&
-                   page.SchemeIsHTTPOrHTTPS()
+    return AdBlocking::Get().blocks_electron_apps()
                ? std::optional<CheckedIn>(
                      {.page = page, .mode = AdBlockingMode::kStandard})
                : std::nullopt;
   }
   PagePrivacy::CreateForWebContents(contents);
   const PagePrivacy& privacy = *PagePrivacy::FromWebContents(contents);
-  CheckedIn checked = {
-      .page = page,
-      .mode = privacy.ModeFor(page),
-      .cookie_banners =
-          privacy.IsOnFor(PageProtection::kHideCookieBanners, page)};
-  if (!checked.page.SchemeIsHTTPOrHTTPS() ||
-      checked.mode == AdBlockingMode::kOff) {
+  const AdBlockingMode mode = privacy.ModeFor(page);
+  if (mode == AdBlockingMode::kOff) {
     return std::nullopt;
   }
-  return checked;
+  return CheckedIn{.page = page,
+                   .mode = mode,
+                   .cookie_banners = privacy.IsOnFor(
+                       PageProtection::kHideCookieBanners, page)};
+}
+
+// What `request`, from the frame `frame_id`, is checked in, as CheckedInPage
+// has it. A frame tree's own navigation (kDocument) is checked in the mode of
+// the page it goes to; any other request in its frame's page's.
+std::optional<CheckedIn> CheckedInFor(content::GlobalRenderFrameHostId frame_id,
+                                      const network::ResourceRequest& request) {
+  if (!(request.url.SchemeIsHTTPOrHTTPS() || request.url.SchemeIsWSOrWSS())) {
+    return std::nullopt;
+  }
+  content::RenderFrameHost* frame = content::RenderFrameHost::FromID(frame_id);
+  if (frame == nullptr) {
+    return std::nullopt;
+  }
+  return CheckedInPage(
+      *frame,
+      request.destination == network::mojom::RequestDestination::kDocument
+          ? request.url
+          : PageOfFrame(*frame));
+}
+
+// Counts one more blocked on `frame`'s page, for its shell's count, which a page
+// the window left is no part of. An Electron app's page has no shield to count
+// for.
+void CountBlockedOn(content::RenderFrameHost& frame) {
+  content::WebContents* contents =
+      content::WebContents::FromRenderFrameHost(&frame);
+  if (ElectronPage::SessionOf(*contents) ||
+      frame.GetOutermostMainFrame() != contents->GetPrimaryMainFrame()) {
+    return;
+  }
+  PagePrivacy::CreateForWebContents(contents);
+  PagePrivacy::FromWebContents(contents)->CountBlocked();
 }
 
 // Whether `request`, from the frame `frame_id`, can be checked once a blocker
@@ -1131,22 +1154,11 @@ class AdBlockingLoader final : public network::mojom::URLLoader,
     Done();
   }
 
-  // One more blocked on the page, for its shell's count, which a page the
-  // window left is no part of. An Electron app's page has no shield to count
-  // for.
   void Counted() {
-    content::RenderFrameHost* frame = content::RenderFrameHost::FromID(frame_);
-    if (frame == nullptr) {
-      return;
+    if (content::RenderFrameHost* frame =
+            content::RenderFrameHost::FromID(frame_)) {
+      CountBlockedOn(*frame);
     }
-    content::WebContents* contents =
-        content::WebContents::FromRenderFrameHost(frame);
-    if (ElectronPage::SessionOf(*contents) ||
-        frame->GetOutermostMainFrame() != contents->GetPrimaryMainFrame()) {
-      return;
-    }
-    PagePrivacy::CreateForWebContents(contents);
-    PagePrivacy::FromWebContents(contents)->CountBlocked();
   }
 
   void Done() { delete this; }
@@ -1175,16 +1187,19 @@ class AdBlockingLoader final : public network::mojom::URLLoader,
 // Hands each request of one frame that is checked to an AdBlockingLoader,
 // and the rest straight to the network. See ProxyAdBlocking.
 class AdBlockingURLLoaderFactory final
-    : public network::SelfDeletingURLLoaderFactory {
+    : public network::SelfDeletingURLLoaderFactory,
+      public content::WebContentsObserver {
  public:
   AdBlockingURLLoaderFactory(
       mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver,
       mojo::PendingRemote<network::mojom::URLLoaderFactory> network,
-      content::GlobalRenderFrameHostId frame,
+      content::RenderFrameHost& frame,
       base::SelfDeletingPassKey key)
       : network::SelfDeletingURLLoaderFactory(std::move(receiver), key),
+        content::WebContentsObserver(
+            content::WebContents::FromRenderFrameHost(&frame)),
         network_(std::move(network)),
-        frame_(frame) {}
+        frame_(frame.GetGlobalId()) {}
 
   // network::mojom::URLLoaderFactory:
   void CreateLoaderAndStart(
@@ -1212,8 +1227,31 @@ class AdBlockingURLLoaderFactory final
         traffic_annotation));
   }
 
+  // content::WebContentsObserver:
+  void RenderFrameDeleted(content::RenderFrameHost* frame) override {
+    if (frame->GetGlobalId() == frame_ &&
+        !web_contents()->IsBeingDestroyed()) {
+      left_ = CheckedInPage(*frame, PageOfFrame(*frame));
+    }
+  }
+
  private:
   ~AdBlockingURLLoaderFactory() override = default;
+
+  // What `request` is checked in: CheckedInFor's answer, or once the frame is
+  // gone, its page's as it went. What a page sends from `pagehide` can arrive
+  // then.
+  std::optional<CheckedIn> CheckedInNow(
+      const network::ResourceRequest& request) const {
+    if (content::RenderFrameHost::FromID(frame_) != nullptr) {
+      return CheckedInFor(frame_, request);
+    }
+    return request.url.SchemeIsHTTPOrHTTPS() &&
+                   request.destination !=
+                       network::mojom::RequestDestination::kDocument
+               ? left_
+               : std::nullopt;
+  }
 
   void Start(mojo::PendingReceiver<network::mojom::URLLoader> loader,
              int32_t request_id,
@@ -1221,7 +1259,7 @@ class AdBlockingURLLoaderFactory final
              const network::ResourceRequest& request,
              mojo::PendingRemote<network::mojom::URLLoaderClient> client,
              const net::MutableNetworkTrafficAnnotationTag& traffic_annotation) {
-    std::optional<CheckedIn> checked = CheckedInFor(frame_, request);
+    std::optional<CheckedIn> checked = CheckedInNow(request);
     if (!checked) {
       network_->CreateLoaderAndStart(std::move(loader), request_id, options,
                                      request, std::move(client),
@@ -1239,6 +1277,8 @@ class AdBlockingURLLoaderFactory final
 
   mojo::Remote<network::mojom::URLLoaderFactory> network_;
   const content::GlobalRenderFrameHostId frame_;
+  // What the frame's page was checked in when the frame went.
+  std::optional<CheckedIn> left_;
   base::WeakPtrFactory<AdBlockingURLLoaderFactory> weak_factory_{this};
 };
 
@@ -1427,7 +1467,62 @@ void ProxyAdBlocking(content::RenderFrameHost* frame,
   // website, and the profile's mode may change.
   auto [receiver, network] = builder.Append();
   base::MakeSelfDeleting<AdBlockingURLLoaderFactory>(
-      std::move(receiver), std::move(network), frame->GetGlobalId());
+      std::move(receiver), std::move(network), *frame);
+}
+
+bool MayBlockWebSockets(content::RenderFrameHost* frame) {
+  if (frame == nullptr ||
+      content::WebContents::FromRenderFrameHost(frame) == nullptr) {
+    return false;
+  }
+  const GURL& page = PageOfFrame(*frame);
+  return AdBlocking::Get().ready() ? CheckedInPage(*frame, page).has_value()
+                                   : page.SchemeIsHTTPOrHTTPS();
+}
+
+void CheckWebSocket(
+    content::RenderFrameHost& frame,
+    const GURL& url,
+    mojo::PendingRemote<network::mojom::WebSocketHandshakeClient> client,
+    base::OnceCallback<void(
+        mojo::PendingRemote<network::mojom::WebSocketHandshakeClient>)> open) {
+  AdBlocking::Get().WhenReady(base::BindOnce(
+      [](content::GlobalRenderFrameHostId frame_id, const GURL& url,
+         mojo::PendingRemote<network::mojom::WebSocketHandshakeClient> client,
+         base::OnceCallback<void(
+             mojo::PendingRemote<network::mojom::WebSocketHandshakeClient>)>
+             open) {
+        content::RenderFrameHost* frame =
+            content::RenderFrameHost::FromID(frame_id);
+        // The frame went while this waited, and its socket with it.
+        if (frame == nullptr) {
+          return;
+        }
+        const std::optional<CheckedIn> checked =
+            CheckedInPage(*frame, PageOfFrame(*frame));
+        // A stand-in or an address without its parameters is an answer to a
+        // load; a WebSocket is only blocked.
+        if (!checked.has_value() ||
+            !AdBlocking::Get()
+                 .blocker()
+                 ->Decide(url, checked->page, "websocket",
+                          net::HttpRequestHeaders::kGetMethod,
+                          checked->mode == AdBlockingMode::kStrict,
+                          checked->cookie_banners)
+                 .blocks()) {
+          std::move(open).Run(std::move(client));
+          return;
+        }
+        VLOG(1) << "domicile: ad blocking: blocked a websocket request for "
+                << url.possibly_invalid_spec() << " from "
+                << checked->page.possibly_invalid_spec();
+        CountBlockedOn(*frame);
+        mojo::Remote<network::mojom::WebSocketHandshakeClient>(
+            std::move(client))
+            ->OnFailure(std::string(), net::ERR_BLOCKED_BY_CLIENT,
+                        /*response_code=*/-1);
+      },
+      frame.GetGlobalId(), url, std::move(client), std::move(open)));
 }
 
 void AttachCosmeticFiltering(content::WebContents& guest) {

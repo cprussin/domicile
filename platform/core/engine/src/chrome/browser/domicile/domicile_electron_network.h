@@ -17,11 +17,12 @@ namespace domicile {
 
 // An Electron app session's network and the rest of its storage, in
 // `partition` of the shell's profile (see domicile_electron_storage.h):
-// clearData, clearAuthCache, clearCodeCaches, resolveHost, preconnect,
-// getStoragePath, setCodeCachePath and the shared dictionary calls, each answered once by
-// `done` with its result or why it failed. With no shell there is no
-// profile: the calls that clear clear nothing, and the ones that answer
-// say there is nothing to ask. See electron_network_calls.h.
+// clearData, clearAuthCache, clearHostResolverCache, closeAllConnections,
+// forceReloadProxyConfig, resolveProxy, clearCodeCaches, resolveHost,
+// preconnect, getStoragePath, setCodeCachePath and the shared dictionary
+// calls, each answered once by `done` with its result or why it failed. With
+// no shell there is no profile: the calls that clear clear nothing, and the
+// ones that answer say there is nothing to ask. See electron_network_calls.h.
 void RunElectronNetworkCall(
     const WebViewPartition& partition,
     const ElectronNetworkCall& call,

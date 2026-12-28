@@ -110,6 +110,39 @@ TEST(ShortcutRegistryTest, ClaimingOneChordTwiceIsOneClaim) {
   EXPECT_EQ(1u, channel.presses().size());
 }
 
+// A window that holds a shortcuts inhibitor, as a VM viewer does, gets the
+// desktop's chords as its keys.
+TEST(ShortcutRegistryTest, AnInhibitingWindowKeepsAClaimedChord) {
+  ShortcutRegistry registry;
+  RecordingChannel channel(registry);
+  registry.Grab(channel.id(), AltTab());
+
+  EXPECT_FALSE(registry.Press(AltTab(), kLeft, /*inhibited=*/true));
+  EXPECT_TRUE(channel.presses().empty());
+}
+
+// Unless the shell grabbed the chord `whileInhibited`, as sway's
+// `bindsym --inhibited`: its way back to the desktop.
+TEST(ShortcutRegistryTest, AChordGrabbedWhileInhibitedPassesAnInhibitor) {
+  ShortcutRegistry registry;
+  RecordingChannel channel(registry);
+  registry.Grab(channel.id(), AltTab(), /*while_inhibited=*/true);
+
+  EXPECT_TRUE(registry.Press(AltTab(), kLeft, /*inhibited=*/true));
+  EXPECT_EQ(1u, channel.presses().size());
+}
+
+// The page sends what its grabs of a key add up to, each time that changes.
+TEST(ShortcutRegistryTest, AGrabAgainSetsWhileInhibitedAnew) {
+  ShortcutRegistry registry;
+  RecordingChannel channel(registry);
+  registry.Grab(channel.id(), AltTab(), /*while_inhibited=*/true);
+  registry.Grab(channel.id(), AltTab(), /*while_inhibited=*/false);
+
+  EXPECT_FALSE(registry.Press(AltTab(), kLeft, /*inhibited=*/true));
+  EXPECT_TRUE(registry.Press(AltTab(), kLeft));
+}
+
 // A removed channel's callback may point at freed memory.
 TEST(ShortcutRegistryTest, AChannelThatLeftIsToldNothing) {
   ShortcutRegistry registry;
@@ -256,6 +289,58 @@ TEST(ShortcutRegistryTest, TheNewShellsPagesStillLeaveTheirClaims) {
   EXPECT_TRUE(registry.Press(AltTab(), kLeft));
 }
 
+// The key of a chord held down repeats, and would type into the site.
+TEST(ShortcutRegistryTest, AClaimedChordsRepeatsAreTheDesktopsAndNotTold) {
+  ShortcutRegistry registry;
+  RecordingChannel channel(registry);
+  registry.Grab(channel.id(), AltTab());
+  registry.Press(AltTab(), kLeft);
+
+  EXPECT_TRUE(registry.TakesRepeat(AltTab()));
+  EXPECT_FALSE(registry.TakesRepeat(Chord{kA, /*alt=*/true, /*ctrl=*/false,
+                                          /*shift=*/false,
+                                          /*meta=*/false}));
+  EXPECT_EQ(1u, channel.presses().size());
+}
+
+// Pressed where no `<webview>` heard it, such as one that opened a window
+// which then has the keyboard.
+TEST(ShortcutRegistryTest, AClaimedChordsRepeatsAreTakenWithoutItsPress) {
+  ShortcutRegistry registry;
+  RecordingChannel channel(registry);
+  registry.Grab(channel.id(), AltTab());
+
+  EXPECT_TRUE(registry.TakesRepeat(AltTab()));
+}
+
+// The modifier is often let go first.
+TEST(ShortcutRegistryTest, ATakenKeysRepeatsAreTakenUntilItComesUp) {
+  ShortcutRegistry registry;
+  RecordingChannel channel(registry);
+  registry.Grab(channel.id(), AltTab());
+  constexpr Chord kTabAlone{kTab};
+  registry.Press(AltTab(), kLeft);
+
+  EXPECT_TRUE(registry.TakesRepeat(kTabAlone));
+
+  registry.Release(kTabAlone, /*modifier=*/false, kLeft);
+
+  EXPECT_FALSE(registry.TakesRepeat(kTabAlone));
+}
+
+// Its release can go to another window.
+TEST(ShortcutRegistryTest, ATakenKeyPressedAgainAloneIsTheSites) {
+  ShortcutRegistry registry;
+  RecordingChannel channel(registry);
+  registry.Grab(channel.id(), AltTab());
+  constexpr Chord kTabAlone{kTab};
+  registry.Press(AltTab(), kLeft);
+
+  EXPECT_FALSE(registry.Press(kTabAlone, kLeft));
+
+  EXPECT_FALSE(registry.TakesRepeat(kTabAlone));
+}
+
 // Every key typed into a site would otherwise cross to the shell.
 TEST(ShortcutRegistryTest, AnyOtherKeyComingUpIsNotTold) {
   ShortcutRegistry registry;
@@ -267,6 +352,65 @@ TEST(ShortcutRegistryTest, AnyOtherKeyComingUpIsNotTold) {
                    /*modifier=*/false, kLeft);
 
   EXPECT_TRUE(channel.releases().empty());
+}
+
+// A shell binds Super with most letters. Typing those letters with no Super
+// held would otherwise cross to it.
+TEST(ShortcutRegistryTest, AClaimedKeyTypedAloneIsNotTold) {
+  ShortcutRegistry registry;
+  RecordingChannel channel(registry);
+  registry.Grab(channel.id(), Chord{kA, /*alt=*/false, /*ctrl=*/false,
+                                    /*shift=*/false, /*meta=*/true});
+
+  registry.Release(Chord{kA, /*alt=*/false, /*ctrl=*/false, /*shift=*/false,
+                         /*meta=*/false},
+                   /*modifier=*/false, kLeft);
+
+  EXPECT_TRUE(channel.releases().empty());
+}
+
+// A chord with no modifiers has only its key to let go of it.
+TEST(ShortcutRegistryTest, AKeyClaimedAloneComingUpIsTold) {
+  ShortcutRegistry registry;
+  RecordingChannel channel(registry);
+  const Chord enter{kEnter, /*alt=*/false, /*ctrl=*/false, /*shift=*/false,
+                    /*meta=*/false};
+  registry.Grab(channel.id(), enter);
+
+  registry.Release(enter, /*modifier=*/false, kLeft);
+
+  EXPECT_EQ(channel.releases(), (std::vector{enter}));
+}
+
+TEST(ShortcutRegistryTest, KnowsWhichChordsTypeText) {
+  EXPECT_TRUE(TypesText(Chord{.keycode = kA}));
+  EXPECT_TRUE(TypesText(Chord{.keycode = kA, .shift = true}));
+  EXPECT_FALSE(TypesText(Chord{.keycode = kA, .alt = true}));
+  EXPECT_FALSE(TypesText(Chord{.keycode = kA, .ctrl = true}));
+  EXPECT_FALSE(TypesText(Chord{.keycode = kA, .meta = true}));
+  EXPECT_FALSE(TypesText(Chord{.keycode = kEnter}));
+  EXPECT_FALSE(TypesText(Chord{.keycode = kTab}));
+}
+
+// The user switched the shell's plain keys off.
+TEST(ShortcutRegistryTest, LettingGoOfTypingLeavesTheOtherChords) {
+  ShortcutRegistry registry;
+  RecordingChannel closed(registry);
+  RecordingChannel channel(registry);
+  const Chord typed{.keycode = kA};
+  const Chord shifted{.keycode = kA, .shift = true};
+  const Chord bound{.keycode = kA, .meta = true};
+  registry.Grab(closed.id(), typed);
+  registry.RemoveChannel(closed.id());
+  registry.Grab(channel.id(), typed);
+  registry.Grab(channel.id(), shifted);
+  registry.Grab(channel.id(), bound);
+
+  registry.UngrabTyping(channel.id());
+
+  EXPECT_FALSE(registry.Press(typed, kLeft));
+  EXPECT_FALSE(registry.Press(shifted, kLeft));
+  EXPECT_TRUE(registry.Press(bound, kLeft));
 }
 
 // The shell re-renders on each report, so a repeated set is not resent.

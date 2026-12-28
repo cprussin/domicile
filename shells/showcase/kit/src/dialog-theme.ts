@@ -3,6 +3,7 @@
 // that generates `styled-system` can set them.
 
 import { applyThemeOverrides } from "@domicile-desktop/sdk-component-library/appearance";
+import { STYLED } from "@domicile-desktop/sdk-component-library/styled-root";
 
 import { token } from "../styled-system/tokens";
 
@@ -29,6 +30,8 @@ export const themeDialogs = ({
   radius,
 }: DialogTheme): void => {
   const root = document.documentElement;
+  // The shells are drawn on the library's reset of the whole page.
+  root.setAttribute(STYLED, "");
   root.dataset.theme = light ? "light" : "dark";
   root.style.setProperty("--desktop-font", font);
   applyThemeOverrides(

@@ -112,28 +112,9 @@
       "{}": {
         "files": {
           "src/keyboard/commands.ts": 1,
-          "src/useWindows.ts": 2,
           "src/window-state.ts": 2
         },
-        "why": "Starts what the user picked: a launcher entry's command, the terminal the desk's config names, or the domicile command a tab rail control in the config names. window-state.ts builds those requests, and commands.ts the one a key binding in the user's config makes."
-      },
-      "domicile-history": {
-        "files": {
-          "src/BrowserWindow.tsx": 1
-        },
-        "why": "Opens History from a browser window's menu."
-      },
-      "domicile-settings": {
-        "files": {
-          "src/BrowserWindow.tsx": 1
-        },
-        "why": "Opens Settings' privacy page from a browser window's menu."
-      },
-      "xdg-open": {
-        "files": {
-          "src/useWindows.ts": 1
-        },
-        "why": "Opens a file the user picked with the app that opens it. A relative path is from the home, where the desktop starts programs."
+        "why": "Starts nothing by itself: the config's exec action, which the compositor runs as the user's own command, and the requests window-state.ts builds for what the user picked."
       }
     }
   },

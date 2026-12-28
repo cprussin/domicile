@@ -1,0 +1,10 @@
+{
+  "background": {
+    "service_worker": "background.js"
+  },
+  "description": "Opens pages by the routes Chrome makes a window of its own for, for guard-extension-chrome-windows.sh.",
+  "manifest_version": 3,
+  "name": "Domicile Chrome windows guard",
+  "permissions": ["offscreen", "tabs"],
+  "version": "1"
+}

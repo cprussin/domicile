@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
+use domicile_host::cast_offers::picture;
 use domicile_host::data_url::data_url;
 use domicile_host::screenshot::{
     color_at, crop, decode, encode, file_name, fit, save, screenshots_dir, Shot, Taken,
@@ -506,12 +507,24 @@ fn pixels_of(shot: &Shot, whole: DeskRect, area: DeskRect) -> Result<ShotRect, S
 /// Draws `window` as it last drew itself, for the shell's picker to preview,
 /// as `SystemRequest::PreviewWindow` describes.
 pub async fn preview(shots: &Shots, window: PreviewedWindow) -> Result<String, SystemError> {
-    let shot = match window {
+    drawn(shots, window)
+        .await
+        .map(|shot| data_url("image/png", &encode(&shot)))
+        .map_err(|why| other(format!("the window could not be drawn: {why}")))
+}
+
+/// A small picture of `window` as it last drew itself, for Domicile's own
+/// screen to offer it with. See [`domicile_host::cast_offers`].
+pub async fn thumbnail(shots: &Shots, window: PreviewedWindow) -> Result<String, String> {
+    drawn(shots, window).await.map(|shot| picture(&shot))
+}
+
+/// `window` as it last drew itself.
+async fn drawn(shots: &Shots, window: PreviewedWindow) -> Result<Shot, String> {
+    match window {
         PreviewedWindow::App { id } => (shots.shoot_window)(id).await,
         PreviewedWindow::Browser { id } => (shots.shoot_browser_window)(id).await,
-    };
-    shot.map(|shot| data_url("image/png", &encode(&shot)))
-        .map_err(|why| other(format!("the window could not be drawn: {why}")))
+    }
 }
 
 /// Why a picker's answer kept no shot.
@@ -961,7 +974,7 @@ mod tests {
             move |items, _| {
                 let _ = publish.send(items);
             },
-            || true,
+            |_| true,
             |_| None,
         );
         let store = Store::default();
@@ -1462,7 +1475,7 @@ mod tests {
             move |items, _| {
                 let _ = publish.send(items);
             },
-            || true,
+            |_| true,
             |_| None,
         );
         let album = tempfile::tempdir().expect("a temporary folder");

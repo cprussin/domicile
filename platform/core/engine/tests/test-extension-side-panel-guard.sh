@@ -62,7 +62,7 @@ says() { # $1 MEASURED, $2 what the sentence must contain
 }
 
 # MEASURED is "<leg> <sent> <cleared> <clicked> <requested> <answered>
-# <drawn>", each 1 or 0:
+# <drawn> <found>", each 1 or 0:
 #   sent       the stand-in sent the list
 #   cleared    the shell saw the fixture's row with its popup cleared
 #   clicked    the shell clicked the action
@@ -70,34 +70,40 @@ says() { # $1 MEASURED, $2 what the sentence must contain
 #              side panel at its size (any window or request, for the control)
 #   answered   sidePanel.open answered `opened` (`refused`, for the control)
 #   drawn      the shell drew the panel's page icon (any icon, for the control)
+#   found      the panel found the browser window's page as the current tab
+#              (any answer, for the control)
 echo "the claim — the fixture opens its side panel from action.onClicked"
-expect "all six is a pass" "pass" "$(verdict "panel 1 1 1 1 1 1")"
-expect "a list never sent is a failure" "fail" "$(verdict "panel 0 0 0 0 0 0")"
+expect "all seven is a pass" "pass" "$(verdict "panel 1 1 1 1 1 1 1")"
+expect "a list never sent is a failure" "fail" "$(verdict "panel 0 0 0 0 0 0 0")"
 expect "and blames the control channel" "yes" \
-  "$(says "panel 0 0 0 0 0 0" "control channel")"
-expect "a row never cleared is a failure" "fail" "$(verdict "panel 1 0 0 0 0 0")"
-expect "a click never made is a failure" "fail" "$(verdict "panel 1 1 0 0 0 0")"
-expect "no request is a failure" "fail" "$(verdict "panel 1 1 1 0 0 0")"
+  "$(says "panel 0 0 0 0 0 0 0" "control channel")"
+expect "a row never cleared is a failure" "fail" "$(verdict "panel 1 0 0 0 0 0 0")"
+expect "a click never made is a failure" "fail" "$(verdict "panel 1 1 0 0 0 0 0")"
+expect "no request is a failure" "fail" "$(verdict "panel 1 1 1 0 0 0 0")"
 expect "and blames the desk's function" "yes" \
-  "$(says "panel 1 1 1 0 0 0" "RegisterDeskFunctions")"
+  "$(says "panel 1 1 1 0 0 0 0" "RegisterDeskFunctions")"
 expect "a request answered with an error is a failure" "fail" \
-  "$(verdict "panel 1 1 1 1 0 0")"
+  "$(verdict "panel 1 1 1 1 0 0 0")"
 expect "an icon the shell cannot draw is a failure" "fail" \
-  "$(verdict "panel 1 1 1 1 1 0")"
+  "$(verdict "panel 1 1 1 1 1 0 0")"
 expect "and blames the guest's icon report" "yes" \
-  "$(says "panel 1 1 1 1 1 0" "DidUpdateFaviconURL")"
+  "$(says "panel 1 1 1 1 1 0 0" "DidUpdateFaviconURL")"
+expect "a panel that is the current tab is a failure" "fail" \
+  "$(verdict "panel 1 1 1 1 1 1 0")"
+expect "and blames the panel's helpers" "yes" \
+  "$(says "panel 1 1 1 1 1 1 0" "AttachSidePanelHelpers")"
 expect "the open-popup guard's leg is not this guard's" "fail" \
-  "$(verdict "popup 1 1 1 1 1 1")"
+  "$(verdict "popup 1 1 1 1 1 1 1")"
 
 echo
 echo "the control — sidePanel.open with the side panel turned off"
 expect "no request and Chrome's refusal is the pass" "pass" \
-  "$(verdict "control 1 1 1 0 1 0")"
-expect "a request is a failure" "fail" "$(verdict "control 1 1 1 1 1 0")"
+  "$(verdict "control 1 1 1 0 1 0 0")"
+expect "a request is a failure" "fail" "$(verdict "control 1 1 1 1 1 0 0")"
 expect "and blames the options check" "yes" \
-  "$(says "control 1 1 1 1 1 0" "panel's options")"
-expect "another answer is a failure" "fail" "$(verdict "control 1 1 1 0 0 0")"
-expect "an icon drawn is a failure" "fail" "$(verdict "control 1 1 1 0 1 1")"
+  "$(says "control 1 1 1 1 1 0 0" "panel's options")"
+expect "another answer is a failure" "fail" "$(verdict "control 1 1 1 0 0 0 0")"
+expect "an icon drawn is a failure" "fail" "$(verdict "control 1 1 1 0 1 1 0")"
 
 echo
 echo "a run that measured nothing at all"
@@ -113,9 +119,9 @@ expect "and it is the one the fixture's key makes" "$ID" "$MADE"
 expect "the fixture has the side panel the guard expects" "yes" \
   "$(grep -qF '"default_path": "panel.html"' "$FIXTURE/manifest.json" &&
     grep -qF '/panel.html"' "$GUARD" && echo yes || echo no)"
-FUNCTIONS="$ROOT/platform/core/engine/src/chrome/browser/domicile/domicile_desk_functions.cc"
+WINDOWS="$ROOT/platform/core/engine/src/chrome/browser/domicile/domicile_browser_windows.cc"
 expect "the desk asks for no size, so the shell tiles a side panel" "yes" \
-  "$(grep -qF 'panel, 0, 0);' "$FUNCTIONS" && echo yes || echo no)"
+  "$(grep -qF 'SessionID::NewUnique().id(), 0, 0,' "$WINDOWS" && echo yes || echo no)"
 expect "which the guard expects" "yes" \
   "$(grep -qF 'readonly PANEL_SIZE="0x0"' "$GUARD" && echo yes || echo no)"
 expect "and refuses on Chrome's words" "yes" \

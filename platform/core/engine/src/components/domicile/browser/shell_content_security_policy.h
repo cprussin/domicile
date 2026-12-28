@@ -22,6 +22,13 @@ bool IsShellOrigin(std::string_view origin);
 // See docs/SHELL-PACKAGING.md#network.
 std::string ShellContentSecurityPolicy(const std::vector<std::string>& origins);
 
+// The Connection-Allowlist the same responses carry: the shell's own origin,
+// the user's home and those of `origins` the policy above takes, a WebSocket's
+// by its http(s) address, which is what the network service looks up. It covers
+// what a Content-Security-Policy does not: connections opened ahead of a load,
+// as by `<link rel=preconnect>` or a link being pressed, and WebRTC.
+std::string ShellConnectionAllowlist(const std::vector<std::string>& origins);
+
 }  // namespace domicile
 
 #endif  // COMPONENTS_DOMICILE_BROWSER_SHELL_CONTENT_SECURITY_POLICY_H_

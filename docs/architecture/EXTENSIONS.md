@@ -77,6 +77,21 @@ none, and Chrome switches off a `kInternal` extension whose active
 permissions exceed its granted ones (`DISABLE_PERMISSIONS_INCREASE`).
 Switching an extension on grants its permissions too.
 
+Optional permissions are the user's to give. `permissions.request` keeps
+Chrome's checks (a user gesture, listed in the manifest, allowed by policy),
+then asks the shell with an `extension-permissions` prompt, on the caller's tab
+or else the active one (patch 0442, `AskForPermissions` in
+`domicile_prompts.cc`). It differs from Chrome's in what it asks and when:
+
+- Every permission is named, also one Chrome has no warning for, and is asked
+  for each time, also one given before and removed. Chrome gives those unasked.
+- Only the shell's `accept()` gives any. A prompt dismissed or unclaimed, a
+  closed tab, a desk locked before the question or the answer, and
+  an extension switched off, updated or removed meanwhile, all give none.
+- A request made while the tab already has a prompt is answered no, so that an
+  extension can't queue any number.
+- With no tab to ask on, the call fails as in Chrome.
+
 Each browser profile is a Chrome profile of its own, so the lists are
 reconciled once per profile: each gets every extension, switched on or off
 in it. An extension the user installs in one profile goes into the others
@@ -89,7 +104,8 @@ which lasts until the desktop restarts or the config changes the list. One
 that names none starts each of the config's extensions on, or off in a
 private profile, the first time it is installed there. One the user installs
 starts off in every profile, for the shell to ask which profiles it goes on
-in. The user switches either from then on (`BrowserProfileRegistry` in
+in. Listing one the user installed turns it on where the config's start on
+(`StartingSwitch`). The user switches either from then on (`BrowserProfileRegistry` in
 `chrome/browser/domicile/domicile_browser_profiles.h`). See
 [BROWSER-PROFILES.md](BROWSER-PROFILES.md).
 
@@ -228,7 +244,10 @@ one more window:
 - The tray's active tab is a private page only for an extension allowed in
   private windows.
 - `windows.onFocusChanged` names the window whose tab took focus. An extension
-  that can't see a private window hears `WINDOW_ID_NONE` for it.
+  that can't see a private window hears `WINDOW_ID_NONE` for it, and every one
+  does when the focus goes to an `<app>`, an Electron app or another browser
+  profile's page, or when the window it named closes. The shell taking the focus
+  tells them nothing: its launcher and menus do on every use.
 
 An extension that is switched off, removed or reloaded takes its pages with it,
 as in Chrome: the desk closes its options pages, popup windows and side panels,
@@ -316,13 +335,18 @@ interface DomicileExtension {
   for the popup's `<webview>`. It answers once the shell is
   asked, not once the popup loads. The popup's URL is carried because
   Phantom clears its popup as soon as the call answers.
-- **`sidePanel.open()`** opens the side panel's page as a popup window of its
-  own, with no size, since the desk has no side panel. The shell tiles it
-  with the other windows, with no address bar. A second call raises the window already
-  showing that page; `sidePanel.close()` closes it. The desk's functions
+- **`sidePanel.open()`** opens the side panel's page in a window of its own,
+  with no size, since the desk has no side panel. The shell tiles it with the
+  other windows, with no address bar. The page is no tab or `chrome.windows`
+  window, as in Chrome, so a panel asking for the current tab gets the page the
+  user is on. A second call raises the panel's window; `sidePanel.close()`
+  closes it. The desk's functions
   replace Chrome's and check as Chrome does (a target, the window, an enabled
   panel), but ask for no user gesture, which the desk's clicks lack. Phantom
   opens in its side panel by default from 26.37.
+
+  The action's click and key do the same for an extension that set
+  `openPanelOnActionClick`: they open the panel, or close it when it is open.
 
 - **Commands** (`chrome.commands`). The browser matches the keys in a page and
   runs the command there, unless the shell listens for
@@ -466,9 +490,11 @@ Mutations:
 
 | Call | Handled by |
 |---|---|
-| `tabs.create({url})` | The browser opens a browser window (`domicile_browser_windows.h`) in the profile's own storage, never the active tab's partition, which is an app's when an app has the focus. Resolves with the new tab, or fails where the config opens the site in another browser profile. With no tab open, an Electron app's window makes the request, and with none of those either it fails. |
-| `tabs.update(id, {url})`, `{muted}` | The guest |
+| `tabs.create()` | The browser opens a browser window at `url`, or a blank one, (`domicile_browser_windows.h`) in the profile's own storage, never the active tab's partition, which is an app's when an app has the focus. Resolves with the new tab, or fails where the config opens the site in another browser profile. No page need be open. The shell places the tab, so `index`, `pinned`, `openerTabId` and `splitWithTabId` are ignored. Unless `active` is `false`, it is the active tab once the call answers, before the shell focuses it (`DomicileWindowController::Activate`); with `false`, it is listed with `opensBehind`. |
+| `tabs.update(id, {url})`, `{muted}` | The guest. `pinned`, `openerTabId` and `autoDiscardable` are ignored. |
+| `search.query()` | The guest named, the caller's or the active one, or a new tab as `tabs.create` opens one, at the profile's search engine. Refused for an app's window, as `tabs.update(id, {url})` is. |
 | `tabs.update(id, {active: true})`, `windows.update(id, {focused: true})` | The shell, as `domicile-focus-request` on that element |
+| `tabs.highlight({tabs, windowId})` | The first tab named, as `tabs.update(id, {active: true})`, and active before it answers. A window here has one highlighted tab, so the others are ignored. |
 | `tabs.remove(id)` | The browser closes that browser window. A shell's own `<webview src>` gets `domicile-close`. Resolves once every tab is gone, as in Chrome, so a `tabs.query` after it no longer lists them. |
 | `windows.get`, `getCurrent`, `getLastFocused`, `getAll` | The desk |
 | `windows.create({type: "popup", url})` | A popup window (below) |
@@ -478,10 +504,13 @@ Mutations:
 | `tabs.setZoom`, `getZoom` | The guest: `WebViewGuest::ZoomTo`, per site via `HostZoomMap`, or per tab in its zoom mode. The element gets `domicile-zoom-change`. `0` is the default. Values outside Blink's browser range are refused, and so is any zoom in `disabled` mode. |
 | `tabs.getZoomSettings`, `setZoomSettings` | The guest's zoom mode, kept by Chrome's `ZoomController` as for a Chrome tab. `manual` keeps the page at the default zoom and reports the factor; the PDF viewer zooms its own pages this way. Manual and per-tab modes end when the page navigates away. |
 | `action.openPopup()` | The shell's tray (above) |
-| `sidePanel.open()`, `sidePanel.close()` | A popup window showing the side panel (above) |
+| `runtime.openOptionsPage()` | A browser window, or the one already showing the page. An options page meant for `chrome://extensions` opens as its own page. |
+| `sidePanel.open()`, `sidePanel.close()` | A window showing the side panel (above) |
+| `identity.launchWebAuthFlow({interactive: true})` | A browser window at the sign-in's address, 500 by 700, in the extension's profile (`DeskOpener`, patch 0473). It is a tab once shown, so a password manager fills it. Nothing in it names the extension. `identity.getAuthToken` needs Google's API keys. |
+| `sessions.restore()` | The browser opens the profile's last closed browser window again, with its history. An app's window is left to the shell. `sessions.getRecentlyClosed` lists none, so a session id is refused. |
 | `tabs.group`, `ungroup`; `tabGroups.get`, `query`, `update` | The tab's window (below) |
 | `debugger.attach({tabId})` and its commands | The guest, as a Chrome tab (below) |
-| `tabs.discard`, `duplicate`, `createSplit`, `unsplit`, `detectLanguage`; `tabGroups.move`; `tabs.update`'s `pinned`, `openerTabId`, `autoDiscardable`; `windows.update` bounds and state; any `windows.create` other than a `popup` with one `url` or a `normal` window for a `tabId` | Error: `not supported on a Domicile desk` |
+| `tabs.discard`, `duplicate`, `createSplit`, `unsplit`, `detectLanguage`; `tabGroups.move`; `windows.update` bounds and state; any `windows.create` other than a `popup` with one `url` or a `normal` window for a `tabId` | Error: `not supported on a Domicile desk` |
 
 ### Tab groups
 
@@ -569,7 +598,8 @@ and closes it with `windows.remove`. A popup window is a second
 | `windows.update(id, {focused: true})` | `domicile-focus-request` on its element |
 
 The desk window reports `left: 0, top: 0`. Bitwarden positions its popup
-relative to the source window and passes `NaN` without them.
+relative to the source window and passes `NaN` without them. Its `width` and
+`height` are the desk's, and a popup window's are its page's, once drawn.
 
 ### Moving tabs between windows
 
@@ -622,7 +652,8 @@ Vimium's `W` and Detach Tab call `windows.create({tabId})`. Tab managers call
 - **One window for all `<webview>`s.** Extensions expect many tabs and one
   active tab per window.
 - **Refuse unsupported calls.** A `tabs.move` that reports success and leaves
-  the order as it was is a bug the extension can't detect.
+  the order as it was is a bug the extension can't detect. A placement asked of
+  `tabs.create` is ignored instead: the tab is what the extension is after.
 - **Popup windows are real windows.** They have their own id, so
   `windows.remove` closes them and `tabs.query({windowType: "popup"})` finds
   them. The engine owns the window and its page, and the shell draws it.
@@ -650,7 +681,7 @@ Vimium's `W` and Detach Tab call `windows.create({tabId})`. Tab managers call
   a command's keys in pages only. Grab them with `grabShortcut` if
   needed.
 - `chrome.contextMenus` on the shell's own page or a native window.
-- Install, permission and "extension added" bubbles (see Installing).
+- Install and "extension added" bubbles (see Installing).
 
 ## Tests
 
@@ -663,6 +694,7 @@ Engine guards in `platform/core/engine/scripts/`:
 - `guard-extension-commands.sh`
 - `guard-extension-page.sh`
 - `guard-extension-open-popup.sh`
+- `guard-extension-permissions.sh`
 - `guard-extension-side-panel.sh`
 - `guard-webview-content-script.sh`
 - `guard-webview-tabs.sh`

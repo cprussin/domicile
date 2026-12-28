@@ -1,0 +1,148 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a headless desk's pointer can be warped
+
+`pointer.warp()` left a headless desk's pointer at 0,0: headless ignored
+`MoveCursorTo` and always answered `GetCursorScreenPoint` with the origin,
+where aura then synthesized the pointer's next move.
+
+- `MoveCursorTo` moves the desk's emulated pointer (`HeadlessDeskInput`).
+- `GetCursorScreenPoint` answers where it is.
+
+Verified: type-checked at the pin, and its unit tests pass outside the
+engine build. Not built.
+---
+ ui/ozone/platform/headless/headless_screen.cc         |  5 ++++-
+ ui/ozone/platform/headless/headless_window.cc         | 19 ++++++++++++++++++-
+ ui/ozone/platform/headless/headless_window.h          |  4 ++++
+ ui/ozone/platform/headless/ozone_platform_headless.cc | 15 +++++++++++++++
+ ui/ozone/platform/headless/ozone_platform_headless.h  | 11 +++++++++++
+ 5 files changed, 52 insertions(+), 2 deletions(-)
+
+diff --git a/ui/ozone/platform/headless/headless_screen.cc b/ui/ozone/platform/headless/headless_screen.cc
+index 69e8d2f..771fd9e 100644
+--- a/ui/ozone/platform/headless/headless_screen.cc
++++ b/ui/ozone/platform/headless/headless_screen.cc
+@@ -191,8 +191,11 @@ Display HeadlessScreen::GetDisplayForAcceleratedWidget(
+   return GetPrimaryDisplay();
+ }
+ 
++// DOMICILE: aura synthesizes a mouse move here after a window changes or the
++// pointer is warped.
+ gfx::Point HeadlessScreen::GetCursorScreenPoint() const {
+-  return gfx::Point();
++  return static_cast<OzonePlatformHeadless*>(OzonePlatform::GetInstance())
++      ->GetDomicilePointer();
+ }
+ 
+ gfx::AcceleratedWidget HeadlessScreen::GetAcceleratedWidgetAtScreenPoint(
+diff --git a/ui/ozone/platform/headless/headless_window.cc b/ui/ozone/platform/headless/headless_window.cc
+index 69f37a9..fefc0d8 100644
+--- a/ui/ozone/platform/headless/headless_window.cc
++++ b/ui/ozone/platform/headless/headless_window.cc
+@@ -13,8 +13,12 @@
+ #include "ui/display/screen.h"
+ #include "ui/display/types/display_constants.h"
+ #include "ui/events/platform/platform_event_source.h"
++#include "ui/gfx/geometry/point_conversions.h"
++#include "ui/gfx/geometry/point_f.h"
+ #include "ui/ozone/platform/headless/domicile/headless_desk_cursors.h"
+ #include "ui/ozone/platform/headless/headless_window_manager.h"
++#include "ui/ozone/platform/headless/ozone_platform_headless.h"
++#include "ui/ozone/public/ozone_platform.h"
+ 
+ namespace ui {
+ 
+@@ -199,7 +203,20 @@ void HeadlessWindow::SetCursor(scoped_refptr<PlatformCursor> cursor) {
+   DeskCursorImageSource::Get().Set(HeadlessDeskCursorImage(cursor.get()));
+ }
+ 
+-void HeadlessWindow::MoveCursorTo(const gfx::Point& location) {}
++// DOMICILE: no window system holds a headless pointer. A desk holds its own.
++void HeadlessWindow::MoveCursorTo(const gfx::Point& location) {
++  static_cast<OzonePlatformHeadless*>(OzonePlatform::GetInstance())
++      ->MoveDomicilePointer(bounds_, location);
++}
++
++gfx::Point HeadlessWindow::ToScreenInDIP(const gfx::PointF& location) const {
++  // As `DrmWindowHost::ToScreenInDIP`: the root transform turns the window's
++  // pixels into its DIPs, and `GetBoundsInDIP` is where aura puts the window.
++  const gfx::PointF in_window = delegate_->ConvertScreenPointToLocalDIP(
++      bounds_.origin() + gfx::ToFlooredPoint(location).OffsetFromOrigin());
++  return GetBoundsInDIP().origin() +
++         gfx::ToFlooredPoint(in_window).OffsetFromOrigin();
++}
+ 
+ void HeadlessWindow::ConfineCursorToBounds(const gfx::Rect& bounds) {}
+ 
+diff --git a/ui/ozone/platform/headless/headless_window.h b/ui/ozone/platform/headless/headless_window.h
+index c993117..305441c 100644
+--- a/ui/ozone/platform/headless/headless_window.h
++++ b/ui/ozone/platform/headless/headless_window.h
+@@ -76,6 +76,10 @@ class HeadlessWindow : public PlatformWindow {
+   // ui/ozone/platform/headless/domicile/headless_desk_input.h.
+   void DispatchDomicileEvent(Event* event) { delegate_->DispatchEvent(event); }
+ 
++  // DOMICILE: `location`, in this window's pixels, in the screen DIPs aura
++  // reads this window's events in. See `HeadlessScreen::GetCursorScreenPoint`.
++  gfx::Point ToScreenInDIP(const gfx::PointF& location) const;
++
+  protected:
+   PlatformWindowDelegate* delegate() { return delegate_; }
+ 
+diff --git a/ui/ozone/platform/headless/ozone_platform_headless.cc b/ui/ozone/platform/headless/ozone_platform_headless.cc
+index d2af354..a4eb082 100644
+--- a/ui/ozone/platform/headless/ozone_platform_headless.cc
++++ b/ui/ozone/platform/headless/ozone_platform_headless.cc
+@@ -92,6 +92,21 @@ class OzonePlatformHeadlessImpl : public OzonePlatformHeadless {
+   HeadlessWindowManager* GetHeadlessWindowManager() override {
+     return window_manager_.get();
+   }
++  void MoveDomicilePointer(const gfx::Rect& window,
++                           const gfx::Point& location) override {
++    if (desk_input_) {
++      desk_input_->WarpPointer(DeskPixelOf(desk_displays_, layout_, window,
++                                           gfx::PointF(location)));
++    }
++  }
++  gfx::Point GetDomicilePointer() override {
++    const HeadlessWindow* host =
++        desk_input_ ? window_manager_->GetWindow(desk_host_) : nullptr;
++    return host ? host->ToScreenInDIP(DeskHostPointOf(
++                      desk_displays_, layout_, host->GetBoundsInPixels(),
++                      desk_input_->pointer()))
++                : gfx::Point();
++  }
+ 
+   // OzonePlatform:
+   ui::SurfaceFactoryOzone* GetSurfaceFactoryOzone() override {
+diff --git a/ui/ozone/platform/headless/ozone_platform_headless.h b/ui/ozone/platform/headless/ozone_platform_headless.h
+index 6a0004e..4cc1425 100644
+--- a/ui/ozone/platform/headless/ozone_platform_headless.h
++++ b/ui/ozone/platform/headless/ozone_platform_headless.h
+@@ -5,6 +5,8 @@
+ #ifndef UI_OZONE_PLATFORM_HEADLESS_OZONE_PLATFORM_HEADLESS_H_
+ #define UI_OZONE_PLATFORM_HEADLESS_OZONE_PLATFORM_HEADLESS_H_
+ 
++#include "ui/gfx/geometry/point.h"
++#include "ui/gfx/geometry/rect.h"
+ #include "ui/ozone/public/ozone_platform.h"
+ 
+ namespace ui {
+@@ -21,6 +23,15 @@ class OzonePlatformHeadless : public OzonePlatform {
+   ~OzonePlatformHeadless() override = default;
+ 
+   virtual HeadlessWindowManager* GetHeadlessWindowManager() = 0;
++
++  // DOMICILE: puts a desk's pointer at `location` in a window whose bounds are
++  // `window`, both in pixels. Does nothing without the desk switch.
++  virtual void MoveDomicilePointer(const gfx::Rect& window,
++                                   const gfx::Point& location) = 0;
++
++  // DOMICILE: where a desk's pointer is, in the screen DIPs aura reads. The
++  // origin without the desk switch, or before the shell has a window.
++  virtual gfx::Point GetDomicilePointer() = 0;
+ };
+ 
+ // Constructor hook for use in ozone_platform_list.cc

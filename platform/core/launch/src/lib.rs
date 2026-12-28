@@ -7,6 +7,10 @@
 //!   restart ([`restart`], [`freeze`]) them. A slow first build of the shell
 //!   runs behind the [`splash`]. The engine loads each shell through
 //!   [`serving`].
+//! - `domicile try-shell`: a shell served until the user keeps it
+//!   ([`kept_shell`]) or goes back ([`trial`]). One taken out of the gallery
+//!   is told of ([`takedown`]).
+//! - `domicile take-changes`: what they ask to change in it ([`trial_changes`]).
 //! - `domicile which-shell`: query a running desktop ([`control`],
 //!   [`control_socket`]).
 //! - `domicile open`: a file, folder or link, opened with what opens its type
@@ -44,6 +48,7 @@ pub mod address;
 pub mod agent_lending;
 pub mod app_entry;
 pub mod arguments;
+pub mod author_lines;
 pub mod build_progress;
 pub mod cli;
 pub mod command;
@@ -68,7 +73,6 @@ pub mod dev;
 pub mod egl_vendor;
 pub mod electron_app;
 pub mod electron_host_run;
-pub mod electron_schemes;
 pub mod electron_wrapper;
 pub mod email;
 pub mod engine_log;
@@ -76,6 +80,7 @@ pub mod engine_log_levels;
 pub mod engine_starts;
 pub mod environment;
 pub mod first_run;
+pub mod first_use;
 pub mod freeze;
 pub mod graphical_session;
 pub mod handshake;
@@ -84,6 +89,7 @@ pub mod help;
 pub mod idle_inhibit;
 pub mod install_app;
 pub mod kept_lock;
+pub mod kept_shell;
 pub mod last_config;
 pub mod launcher_log;
 pub mod lending;
@@ -93,6 +99,7 @@ pub mod log_levels;
 pub mod login_variables;
 pub mod man;
 pub mod milestones;
+pub mod min_release_age;
 pub mod monitor_lending;
 pub mod notification;
 pub mod open;
@@ -110,7 +117,9 @@ pub mod session;
 pub mod settings_files;
 pub mod shell_manifest;
 pub mod shell_path;
+pub mod shell_pins;
 pub mod shell_source;
+pub mod shell_update;
 pub mod shell_usage;
 pub mod shims;
 pub mod software_compositing;
@@ -119,7 +128,10 @@ pub mod splash;
 pub mod startup;
 pub mod subscription;
 pub mod supervise;
+pub mod takedown;
 pub mod trace;
+pub mod trial;
+pub mod trial_changes;
 pub mod uninstall_app;
 pub mod unsaved_capture;
 pub mod version;

@@ -165,6 +165,13 @@ export type AppRequest =
       type: "desk_keys";
     }
   | {
+      type: "shells";
+    }
+  | {
+      change: ShellPermissionChange;
+      type: "set_shell_permission";
+    }
+  | {
       type: "agents";
     }
   | {
@@ -198,7 +205,47 @@ export type AppRequest =
     }
   | {
       type: "retry_web_agents";
+    }
+  | {
+      type: "assistant";
+    }
+  | {
+      type: "sign_out_assistant";
+    }
+  | {
+      type: "shell_trial";
+    }
+  | {
+      package: string;
+      type: "try_shell";
+      version: string;
+    }
+  | {
+      type: "leave_shell";
+    }
+  | {
+      type: "made_desktops";
+    }
+  | {
+      name: string;
+      type: "try_made_desktop";
+    }
+  | {
+      name: string;
+      type: "open_made_desktop";
+    }
+  | {
+      type: "use_manganese";
+    }
+  | {
+      /** None forgets it. */
+      key?: string | null | undefined;
+      provider: AssistantProvider;
+      type: "set_assistant_key";
     };
+
+/** Who runs a model the user has an API key for. */
+export type AssistantProvider = "openai" | "claude" | "gemini" | "openrouter";
 
 /** Which browsing data to clear. */
 export type BrowsingData = {
@@ -272,10 +319,67 @@ export type Permission =
   | "automatic-downloads";
 
 /**
+ * Something a shell may do beyond drawing the desktop, as its package lists
+ * it in `domicile.permissions`. See `docs/SHELL-PERMISSIONS.md`.
+ */
+export type Permission2 =
+  | "battery"
+  | "brightness"
+  | "sound"
+  | "bluetooth"
+  | "network"
+  | "commands"
+  | "apps"
+  | "casting"
+  | "keep-awake"
+  | "notify"
+  | "web-pages"
+  | "menus"
+  | "icon-theme"
+  | "media"
+  | "hardware"
+  | "displays"
+  | "links"
+  | "search-files"
+  | "clipboard-history"
+  | "notification-center"
+  | "app-requests"
+  | "agents"
+  | "assistant"
+  | "screen"
+  | "screen-keyboard"
+  | "dictation"
+  | "fill-logins"
+  | "browser"
+  | "signed-in-pages"
+  | "extensions"
+  | "downloads"
+  | "plain-keys"
+  | "files"
+  | "programs"
+  | "dbus";
+
+/**
  * What a site gets when it asks. Setting a permission's default removes the
  * site's own setting.
  */
 export type Setting = "ask" | "allow" | "block";
+
+/** What the user changed in Settings about a shell, by [`KnownShell::spec`]. */
+export type ShellPermissionChange =
+  | {
+      allowed: boolean;
+      kind: "switch";
+      permission: Permission2;
+      shell: string;
+      /** As [`PermissionSwitch::site`]. */
+      site?: string | null | undefined;
+    }
+  | {
+      folder: string;
+      kind: "take_folder";
+      shell: string;
+    };
 
 /**
  * Which sites an extension runs on: a mode, or only the hosts listed (each

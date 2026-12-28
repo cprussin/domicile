@@ -205,7 +205,10 @@ export const useKeybindings = ({
   useEffect(() => {
     const bound = bindKeys(domicile, keybindings, {
       commands: HELP,
-      onCommand,
+      // Rendered before the chord's event returns, so the focus a command
+      // moves is asked for before the engine lets the keys after it go.
+      onCommand: (args, window, agent) =>
+        flushSync(() => onCommand(args, window, agent)),
       onComplete: completeCommand,
       onModeChanged: modeChanged,
       reportRefusal: (why) => {
@@ -270,9 +273,10 @@ const heardOverLauncher = (action: WindowAction): boolean =>
  * The actions a key runs over the launcher and the overview alike, as they act
  * on no window: locking, the hardware keys, a screenshot, which is how either
  * is shot, a layout switch, as for a name typed in the launcher, and the
- * dictation chord's release, so the microphone turns off.
+ * dictation and assistant chords' releases, so the microphone never stays on.
  */
 const HEARD_ANYWHERE: ReadonlySet<WindowActionKind> = new Set([
+  WindowActionKind.AssistantReleased,
   WindowActionKind.DeskLocked,
   WindowActionKind.DictationStopped,
   WindowActionKind.KeymapSelected,

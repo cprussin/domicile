@@ -1,219 +1,189 @@
-//! A native window's drag, taken to the window under the pointer.
+//! A native window's drag, handed to the browser so a page can take it.
 //!
-//! The page captures the pointer for the window that was pressed, so until
-//! the release it names that window, with points past its edges. While that
-//! window drags something, the window under each point is found here, from
-//! where the page last put each one.
+//! The window's own `wl_data_device` drag stays on the seat, for the native
+//! windows. The browser runs one of its own beside it with the same contents,
+//! and says each step of it over a window's `<app>` (`crate::page_drag`), which
+//! moves the window's. The release of the pointer ends both.
 
-use domicile_scene::{Bounds, Point};
+use std::os::fd::{AsFd as _, OwnedFd};
+use std::thread;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
+use domicile_host::clipboard::{LONGEST_COPY, LONGEST_IMAGE};
+use domicile_protocol::drag::DragItem;
+use domicile_protocol::HostMessage;
 use smithay::input::Seat;
 use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::wayland::selection::data_device::ClientDndGrabHandler;
-use tracing::debug;
+use smithay::wayland::selection::data_device::{with_source_metadata, ClientDndGrabHandler};
+use tracing::{debug, error, warn};
 
-use crate::windows::is_held;
+use crate::client_requests::ClientRequest;
+use crate::clipboard;
 use crate::DomicileCompositor;
+
+/// What a page can be dropped, each by the names clients offer it as, best
+/// first. Nothing else is asked of a client before the drop.
+const TAKEN: [&[&str]; 5] = [
+    &["text/uri-list"],
+    &["text/x-moz-url"],
+    &["text/html"],
+    &[
+        "text/plain;charset=utf-8",
+        "UTF8_STRING",
+        "text/plain",
+        "STRING",
+        "TEXT",
+    ],
+    &["image/png", "image/jpeg", "image/gif", "image/webp"],
+];
 
 /// The drag a native window started with the pointer, while the seat holds it.
 #[derive(Default)]
 pub struct WindowDrag {
-    /// The window that was pressed.
-    from: Option<String>,
+    held: bool,
+    /// The last one's number. They start from the clock, so they grow across
+    /// compositor restarts: the browser keeps the first of each, as every
+    /// page's channel hears it.
+    serial: Option<u64>,
 }
 
-/// A native window the page shows.
-struct Placed {
-    app_id: String,
-    bounds: Bounds,
-    /// Its size in its client's units, which the page may draw at another.
-    size: (f64, f64),
-    layer: Layer,
-    /// Whether it has the keyboard.
-    focused: bool,
-}
-
-/// How windows stack, top first.
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-enum Layer {
-    Menu,
-    Floating,
-    /// Tiled, maximized or fullscreen.
-    Tiled,
-}
-
-impl Placed {
-    /// Where `at`, in the client's units, is on the page.
-    fn on_the_page(&self, at: (f64, f64)) -> Point {
-        let (x, y) = self.scale();
-        Point::new(self.bounds.min.x + at.0 * x, self.bounds.min.y + at.1 * y)
+impl WindowDrag {
+    pub fn is_held(&self) -> bool {
+        self.held
     }
 
-    /// Where `point` of the page is, in the client's units.
-    fn within(&self, point: Point) -> (f64, f64) {
-        let (x, y) = self.scale();
-        (
-            (point.x - self.bounds.min.x) / x,
-            (point.y - self.bounds.min.y) / y,
-        )
-    }
-
-    /// The page's pixels per unit of the client's.
-    fn scale(&self) -> (f64, f64) {
-        let Bounds { min, max } = self.bounds;
-        ((max.x - min.x) / self.size.0, (max.y - min.y) / self.size.1)
-    }
-
-    fn holds(&self, point: Point) -> bool {
-        let Bounds { min, max } = self.bounds;
-        (min.x..max.x).contains(&point.x) && (min.y..max.y).contains(&point.y)
-    }
-
-    fn area(&self) -> f64 {
-        let Bounds { min, max } = self.bounds;
-        (max.x - min.x) * (max.y - min.y)
+    fn next_serial(&mut self) -> u64 {
+        let serial = self.serial.map_or_else(
+            || {
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(1, |since| {
+                        u64::try_from(since.as_micros()).unwrap_or(u64::MAX / 2)
+                    })
+            },
+            |last| last + 1,
+        );
+        self.serial = Some(serial);
+        serial
     }
 }
 
-/// The window under `point`.
-///
-/// The page knows the stacking and does not say it. Where two windows of a
-/// layer overlap, the one with the keyboard wins, then the smaller.
-fn under(windows: &[Placed], point: Point) -> Option<&Placed> {
-    windows
+/// The types to ask a client that offers `offered` for.
+fn asked(offered: &[String]) -> Vec<String> {
+    let has = |name: &&&str| offered.iter().any(|mime| mime == **name);
+    TAKEN
         .iter()
-        .filter(|window| window.holds(point))
-        .min_by(|a, b| {
-            a.layer
-                .cmp(&b.layer)
-                .then(b.focused.cmp(&a.focused))
-                .then(a.area().total_cmp(&b.area()))
-        })
+        .filter_map(|names| names.iter().find(has))
+        .map(ToString::to_string)
+        .collect()
 }
 
 impl ClientDndGrabHandler for DomicileCompositor {
-    /// A finger's drag stays in its window, and an agent's goes where the
-    /// agent points.
+    /// A finger's drag stays among native windows, as an agent's does.
     fn started(
         &mut self,
-        _source: Option<WlDataSource>,
+        source: Option<WlDataSource>,
         _icon: Option<WlSurface>,
         seat: Seat<Self>,
     ) {
-        let pressed = seat.get_pointer().is_some_and(|it| it.is_grabbed());
-        if seat == self.seat && pressed {
-            debug!(from = ?self.pointer.app, "a window started a drag");
-            self.window_drag.from = self.pointer.app.clone();
+        let pointed = self.seat.get_pointer().is_some_and(|it| it.is_grabbed());
+        if seat == self.seat && pointed {
+            self.window_drag.held = true;
+            let serial = self.window_drag.next_serial();
+            // With no source, the window only drags to itself.
+            if let Some(source) = source {
+                self.read_a_window_drag(&source, serial);
+            }
         }
     }
 
     fn dropped(&mut self, _target: Option<WlSurface>, _validated: bool, seat: Seat<Self>) {
         if seat == self.seat {
-            self.window_drag.from = None;
+            self.window_drag.held = false;
+            self.page_drag_is_over_nothing();
         }
     }
 }
 
 impl DomicileCompositor {
-    /// The window the pointer is over, and where in it, when the page says it
-    /// is `at` in `app_id`. That is another window, or none, only while
-    /// `app_id` drags something.
-    pub fn pointed_at(&self, app_id: String, at: (f64, f64)) -> Option<(String, (f64, f64))> {
-        if self.window_drag.from.as_ref() != Some(&app_id) {
-            return Some((app_id, at));
+    /// Asks the client for what its drag carries. Read on a thread, as it may
+    /// write slowly; it writes once the requests go out at the flush.
+    fn read_a_window_drag(&mut self, source: &WlDataSource, serial: u64) {
+        let offered = with_source_metadata(source, |offered| offered.mime_types.clone())
+            .expect("Smithay hands on only sources it made");
+        let mut reads: Vec<(String, OwnedFd)> = Vec::new();
+        for mime_type in asked(&offered) {
+            match clipboard::pipe() {
+                Ok((ours, theirs)) => {
+                    source.send(mime_type.clone(), theirs.as_fd());
+                    reads.push((mime_type, ours));
+                }
+                Err(err) => error!(%err, "no pipe to read a window's drag over"),
+            }
         }
-        let windows = self.placed_windows();
-        // A shell that does not say where its windows are keeps the drag in
-        // the one that was pressed.
-        let Some(from) = windows.iter().find(|window| window.app_id == app_id) else {
-            return Some((app_id, at));
-        };
-        let point = from.on_the_page(at);
-        under(&windows, point).map(|over| (over.app_id.clone(), over.within(point)))
+        debug!(?offered, "a window started a drag");
+        let hub = self.hub.clone();
+        thread::spawn(move || {
+            let items: Vec<_> = reads
+                .into_iter()
+                .filter_map(|(mime_type, ours)| {
+                    let longest = if mime_type.starts_with("image/") {
+                        LONGEST_IMAGE
+                    } else {
+                        LONGEST_COPY
+                    };
+                    match clipboard::read_copy(ours, longest, clipboard::PATIENCE) {
+                        Ok(data) => Some(DragItem {
+                            mime_types: vec![mime_type],
+                            data: STANDARD.encode(data),
+                        }),
+                        Err(err) => {
+                            warn!(%mime_type, %err, "a window did not hand over what it drags");
+                            None
+                        }
+                    }
+                })
+                .collect();
+            // With nothing a page takes, the browser's drag still moves the
+            // window's.
+            hub.send_request(ClientRequest::WindowDragRead { serial, items });
+        });
     }
 
-    /// Every window and menu the page shows, where it last put it.
-    fn placed_windows(&self) -> Vec<Placed> {
-        let focused = self.seat.get_keyboard().unwrap().current_focus();
-        let host = self.hub.host.lock().unwrap();
-        let windows = self
-            .held_frames
-            .shown(&self.app_bounds)
-            .filter_map(|(app_id, bounds)| {
-                let toplevel = self.toplevel_for(app_id)?;
-                Some(Placed {
-                    app_id: app_id.clone(),
-                    bounds: *bounds,
-                    size: host.windows.app(app_id)?.size?,
-                    layer: if is_held(&toplevel) {
-                        Layer::Tiled
-                    } else {
-                        Layer::Floating
-                    },
-                    focused: focused.as_ref() == Some(toplevel.wl_surface()),
-                })
-            });
-        let menus = self.popups.iter().filter_map(|(app_id, popup)| {
-            let size = popup.with_pending_state(|state| state.geometry.size);
-            Some(Placed {
-                app_id: app_id.clone(),
-                bounds: self.popup_bounds(popup)?,
-                size: (f64::from(size.w), f64::from(size.h)),
-                layer: Layer::Menu,
-                focused: focused.as_ref() == Some(popup.wl_surface()),
-            })
-        });
-        windows.chain(menus).collect()
+    /// Hands the browser the drag `serial`, unless it ended meanwhile.
+    pub fn read_what_a_window_drags(&mut self, serial: u64, items: Vec<DragItem>) {
+        if self.window_drag.held && self.window_drag.serial == Some(serial) {
+            // The window that was pressed keeps the pointer until the browser
+            // takes it, and the drag dropped on a page would drop there.
+            self.move_the_page_drag(None, (0.0, 0.0));
+            self.hub
+                .broadcast(HostMessage::WindowDrag { serial, items });
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use domicile_scene::{Bounds, Point};
-
-    use super::{under, Layer, Placed};
-
-    fn placed(app_id: &str, layer: Layer, focused: bool, corner: f64, size: f64) -> Placed {
-        Placed {
-            app_id: app_id.to_string(),
-            bounds: Bounds {
-                min: Point::new(corner, corner),
-                max: Point::new(corner + size, corner + size),
-            },
-            size: (size, size),
-            layer,
-            focused,
-        }
-    }
+    use super::asked;
 
     #[test]
-    fn where_windows_overlap_the_one_on_top_is_under_the_pointer() {
-        let windows = [
-            placed("tile", Layer::Tiled, true, 0.0, 100.0),
-            placed("float", Layer::Floating, false, 20.0, 60.0),
-            placed("dialog", Layer::Floating, false, 40.0, 20.0),
-            placed("menu", Layer::Menu, false, 55.0, 50.0),
-        ];
-        let at = |at: f64| under(&windows, Point::new(at, at)).map(|window| window.app_id.as_str());
-
-        assert_eq!(at(10.0), Some("tile"));
-        assert_eq!(at(30.0), Some("float"));
-        assert_eq!(at(45.0), Some("dialog"));
-        assert_eq!(at(58.0), Some("menu"));
-        // Past the tile's edge.
-        assert_eq!(at(104.0), Some("menu"));
-        assert_eq!(at(110.0), None);
-    }
-
-    #[test]
-    fn a_float_with_the_keyboard_is_over_a_smaller_one() {
-        let windows = [
-            placed("small", Layer::Floating, false, 0.0, 50.0),
-            placed("raised", Layer::Floating, true, 0.0, 100.0),
-        ];
-
-        let over = under(&windows, Point::new(10.0, 10.0));
-
-        assert_eq!(over.map(|window| window.app_id.as_str()), Some("raised"));
+    fn each_thing_is_asked_for_once_as_its_best_type() {
+        let offered = [
+            "TEXT",
+            "text/plain",
+            "text/plain;charset=utf-8",
+            "image/jpeg",
+            "text/uri-list",
+            "application/x-secret",
+        ]
+        .map(String::from);
+        assert_eq!(
+            asked(&offered),
+            ["text/uri-list", "text/plain;charset=utf-8", "image/jpeg"]
+        );
+        assert!(asked(&[]).is_empty());
     }
 }

@@ -1,6 +1,7 @@
 import type { FrozenDesk } from "@domicile-desktop/sdk/portal";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { useScreenRegion } from "@domicile-desktop/sdk-component-library/DisplayProvider";
+import { STYLED_ROOT } from "@domicile-desktop/sdk-component-library/styled-root";
 import type { KeyboardEvent as KeyPress, PointerEvent, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -187,6 +188,7 @@ export const RegionPicker = ({
   return createPortal(
     // biome-ignore lint/a11y/noNoninteractiveElementInteractions: an application takes the keyboard
     <div
+      {...STYLED_ROOT}
       aria-description="Or press Enter to select the middle of the screen. Arrow keys move the area, with Ctrl they size it, and with Shift they go further. Enter takes it."
       aria-label="Drag to select an area"
       className={deskStyles}

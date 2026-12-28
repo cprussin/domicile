@@ -1,6 +1,7 @@
 //! Tests for asking the compositor for a screenshot, to send the shell a
 //! command, or for its theme, over its chrome socket.
 
+use std::cell::Cell;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
@@ -9,15 +10,16 @@ use std::time::Duration;
 use domicile_host::system::DisplayPower;
 use domicile_launch::cli::MonitorMode;
 use domicile_launch::compositor_socket::{
-    act_on_window, agent, agents, complete_shell, displays, forget_agent, global_shortcuts, inputs,
-    launch, lock, monitors, power_displays, screen_record, screenshot, send_shell, set_log_levels,
-    shell_bindings, shell_commands, status, stop_agent, theme, virtual_monitor, windows, AgentTold,
-    CompositorError,
+    act_on_window, agent, agents, ask_to_leave_shell, complete_shell, displays, forget_agent,
+    global_shortcuts, inputs, launch, lock, monitors, power_displays, screen_record, screenshot,
+    send_shell, set_log_levels, set_shell_permission, shell_bindings, shell_commands, shells,
+    status, stop_agent, theme, virtual_monitor, windows, AgentTold, CompositorError,
 };
 use domicile_launch::control::Shot;
 use domicile_protocol::{
-    AgentReach, ConnectedAgent, DisplayHdr, KnownAgents, LogLevel, LogLevels, MonitorInfo,
-    RememberedAgent, Scale, Theme, WindowAct,
+    AgentReach, ConnectedAgent, DisplayHdr, KnownAgents, KnownShell, LogLevel, LogLevels,
+    MonitorInfo, Permission, PermissionSwitch, RememberedAgent, Scale, Settled, ShellPackage,
+    ShellPermissionChange, Theme, WindowAct,
 };
 
 /// Reply timeout: long enough for a loaded machine, short enough for a fast
@@ -468,6 +470,70 @@ fn the_compositor_is_asked_its_monitors_and_says_them() {
 }
 
 #[test]
+fn the_compositor_is_asked_its_shells_and_says_what_each_may_use() {
+    let (_scratch, path) = scratch();
+    let heard = a_compositor_asked(
+        &path,
+        "which_shells",
+        "{\"type\":\"known_shells\",\"shells\":[{\"spec\":\"github:harbor/shell\",\
+         \"name\":\"Harbor\",\"running\":true,\"bundled\":false,\
+         \"permissions\":[{\"permission\":\"screen\",\"allowed\":true}]}]}\n",
+    );
+
+    assert_eq!(
+        shells(&path, Some(BRIEFLY)),
+        Ok(vec![KnownShell {
+            spec: "github:harbor/shell".to_string(),
+            name: Some("Harbor".to_string()),
+            running: true,
+            bundled: false,
+            permissions: vec![PermissionSwitch {
+                permission: Permission::Screen,
+                site: None,
+                allowed: true,
+            }],
+            folders: vec![],
+        }])
+    );
+    heard.join().expect("the compositor was listening");
+}
+
+#[test]
+fn a_shells_permission_is_changed_unless_the_compositor_says_why_not() {
+    let change = ShellPermissionChange::Switch {
+        shell: "github:harbor/shell".to_string(),
+        permission: Permission::Screen,
+        site: None,
+        allowed: false,
+    };
+    let (_scratch, path) = scratch();
+    let heard = a_compositor_asked(
+        &path,
+        "set_shell_permission",
+        "{\"type\":\"shell_permission_set\"}\n",
+    );
+    assert_eq!(
+        set_shell_permission(&path, change.clone(), Some(BRIEFLY)),
+        Ok(())
+    );
+    heard.join().expect("the compositor was listening");
+
+    let (_scratch, path) = scratch();
+    let heard = a_compositor_asked(
+        &path,
+        "set_shell_permission",
+        "{\"type\":\"shell_permission_set\",\"refused\":\"the disk is full\"}\n",
+    );
+    assert_eq!(
+        set_shell_permission(&path, change, Some(BRIEFLY)),
+        Err(CompositorError::Refused {
+            why: "the disk is full".to_string()
+        })
+    );
+    heard.join().expect("the compositor was listening");
+}
+
+#[test]
 fn the_compositor_is_asked_its_displays_and_windows_and_says_them() {
     let (_scratch, path) = scratch();
     let heard = a_compositor_asked(
@@ -657,6 +723,45 @@ fn a_held_monitor_hears_its_compositor_go() {
 
     // Returns: the compositor hung up, taking the monitor with it.
     held.until_it_ends();
+}
+
+#[test]
+fn the_question_whether_to_leave_a_shell_waits_for_the_answer() {
+    let (_scratch, path) = scratch();
+    let heard = a_compositor(
+        &path,
+        BRIEFLY * 2,
+        Some("{\"type\":\"shell_settled\",\"answer\":\"declined\"}\n"),
+    );
+    assert_eq!(
+        ask_to_leave_shell(&path, &magpie(), "It copied.", BRIEFLY / 4, &|| true),
+        Ok(Some(Settled::Declined))
+    );
+    assert!(heard
+        .join()
+        .expect("the compositor was listening")
+        .contains("\"why\":\"It copied.\""));
+}
+
+#[test]
+fn the_question_whether_to_leave_a_shell_goes_once_another_runs() {
+    let (_scratch, path) = scratch();
+    let heard = a_compositor_lending(&path, "");
+    let looks = Cell::new(0);
+    let runs = || {
+        looks.set(looks.get() + 1);
+        looks.get() < 3
+    };
+    assert_eq!(
+        ask_to_leave_shell(&path, &magpie(), "It copied.", BRIEFLY / 4, &runs),
+        Ok(None)
+    );
+    // Returns: the launcher hung up, which takes the question back.
+    heard.join().expect("the compositor was listening");
+}
+
+fn magpie() -> ShellPackage {
+    ShellPackage::unlisted("magpie-shell")
 }
 
 /// A fake compositor at `path` that reads the request, replies `with`, then
@@ -865,7 +970,8 @@ fn a_held_agent_hears_each_change_then_its_end() {
             )
             .expect("the compositor answers");
     });
-    let held = agent(&path, "Claude Code", None, false, Some(BRIEFLY)).expect("the user let it in");
+    let held =
+        agent(&path, "Claude Code", None, false, None, Some(BRIEFLY)).expect("the user let it in");
     compositor.join().expect("the compositor answered");
 
     assert_eq!(held.reach(), &AgentReach::Desk);

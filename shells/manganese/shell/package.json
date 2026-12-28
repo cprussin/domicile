@@ -1,6 +1,7 @@
 {
   "dependencies": {
     "@cprussin/option-result": "catalog:",
+    "@domicile-desktop/manganese-assistant": "workspace:*",
     "@domicile-desktop/manganese-bar": "workspace:*",
     "@domicile-desktop/manganese-bar-module-agents": "workspace:*",
     "@domicile-desktop/manganese-bar-module-battery": "workspace:*",
@@ -74,6 +75,41 @@
       "https://commons.wikimedia.org",
       "https://thumb.wikimedia.org",
       "https://upload.wikimedia.org"
+    ],
+    "permissions": [
+      "agents",
+      "app-requests",
+      "apps",
+      "assistant",
+      "battery",
+      "bluetooth",
+      "brightness",
+      "browser",
+      "casting",
+      "clipboard-history",
+      "commands",
+      "dictation",
+      "displays",
+      "downloads",
+      "extensions",
+      "files",
+      "fill-logins",
+      "hardware",
+      "icon-theme",
+      "keep-awake",
+      "links",
+      "media",
+      "menus",
+      "network",
+      "notification-center",
+      "notify",
+      "plain-keys",
+      "screen",
+      "screen-keyboard",
+      "search-files",
+      "signed-in-pages",
+      "sound",
+      "web-pages"
     ]
   },
   "engines": {
@@ -110,19 +146,19 @@
   "name": "@domicile-desktop/manganese",
   "policy": {
     "layer": "app",
-    "network": {
-      "files": {
-        "src/inbox-drawer.ts": 2
-      },
-      "why": "Opens an inbox the user picks in the inbox drawer in its app window (inbox-drawer.ts)."
-    },
     "programs": {
       "{}": {
         "files": {
-          "src/Desktop.tsx": 3
+          "src/Desktop.tsx": 2
         },
         "why": "Starts what the user picked: an app or command in the launcher, an app in Open With, or the domicile command a tab rail control in the config names."
       }
+    },
+    "network": {
+      "files": {
+        "src/inbox-drawer.ts": 1
+      },
+      "why": "Opens an inbox the user picks in the inbox drawer in its app window (inbox-drawer.ts)."
     }
   },
   "private": false,

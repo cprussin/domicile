@@ -19,6 +19,7 @@ export type SensitiveKind =
   | "ci"
   | "crux"
   | "enforcement"
+  | "gallery"
   | "engine-checks"
   | "host-power"
   | "package"
@@ -60,7 +61,13 @@ export const KINDS: Readonly<
     check:
       "a check removed, inverted, moved after what it guards, or given another way past it; a wider origin, scheme or permission; a switch that turns the sandbox or another protection off or opens the engine to others.",
     risk: "It decides which pages and programs may use the desktop's power, such as running programs and reading files. The gate reads what code uses, not whether a check still holds.",
-    title: "Engine access checks",
+    title: "Desktop access checks",
+  },
+  gallery: {
+    check:
+      "a check on a listed shell taken out or loosened: its permissions, its repository, npm's proof of who built it, or the version shown; another address the list is read from.",
+    risk: "It decides which strangers' shells Domicile shows people to install. A weaker check lists one no maintainer read.",
+    title: "Shell gallery checks",
   },
   "host-power": {
     check:
@@ -103,6 +110,7 @@ const SEVERITY: readonly SensitiveKind[] = [
   "ci",
   "crux",
   "packaging",
+  "gallery",
   "build-config",
   "pipelines",
   "package",
@@ -217,10 +225,10 @@ const SENSITIVE: readonly {
   },
   {
     glob: new Bun.Glob(
-      "platform/{app-runtimes/electron/src/{host-hand-offs,host-node-args,main,utility-process-child,uncaught-errors,electron/process},core/sandbox/src/{host-globals,run-graph,endowments}}.ts",
+      "platform/{app-runtimes/electron/src/{host-hand-offs,host-node-args,main,utility-process-child,uncaught-errors,electron/process},core/sandbox/src/{host-globals,run-graph,endowments},sdk/vite/src/sandbox/runtime/{globals,host-window,page,who,window}}.ts",
     ),
     kind: "host-power",
-    why: "The only files the gate lets hand host power on (the Electron host's host-hand-offs.ts, the sandbox's host-globals.ts), the only ones it lets import them (main.ts, utility-process-child.ts, run-graph.ts), or one they hand that power to: uncaught-errors.ts gets process, electron/process.ts the members written onto process (its methods run with process as this), run-graph.ts and endowments.ts the host's globals for the compartments; host-node-args.ts decides what the host's children and the app's forks start as (the engine's program is Node only with ELECTRON_RUN_AS_NODE, else the browser, reading their arguments as its switches) and that they get the sandbox's loader. A change here can pass that power on with no policy entry the gate reads.",
+    why: "The only files the gate lets hand host power on (the Electron host's host-hand-offs.ts, the sandbox's host-globals.ts, the page sandbox's host-window.ts), the only ones it lets import them (main.ts, utility-process-child.ts, run-graph.ts, who.ts, window.ts), or one they hand that power to: uncaught-errors.ts gets process, electron/process.ts the members written onto process (its methods run with process as this), run-graph.ts and endowments.ts the host's globals for the compartments, page.ts and globals.ts the powers window.ts takes off a shell's window; host-node-args.ts decides what the host's children and the app's forks start as (the engine's program is Node only with ELECTRON_RUN_AS_NODE, else the browser, reading their arguments as its switches) and that they get the sandbox's loader. A change here can pass that power on with no policy entry the gate reads.",
   },
   {
     glob: new Bun.Glob(
@@ -228,6 +236,13 @@ const SENSITIVE: readonly {
     ),
     kind: "build-config",
     why: "Bun resolves imports by its `paths` and `baseUrl`, and by those of the file it `extends`: an alias there can name a hand-off of host power (HOST_EXPOSERS) by a name the gate's import rule doesn't know.",
+  },
+  {
+    glob: new Bun.Glob(
+      "{shells/gallery/src/{check-shell,gallery,listing,package-files,permissions,registry,version}.ts,site/src/shells/{kept,load}.ts,site/src/app/v1/shells.json/route.ts}",
+    ),
+    kind: "gallery",
+    why: "It decides which versions of the shells in shells/gallery/shells.json the gallery offers people, by what a maintainer signed for each.",
   },
   {
     glob: new Bun.Glob("tools/auth/**"),
@@ -287,6 +302,14 @@ const SENSITIVE: readonly {
     ),
     kind: "engine-checks",
     why: "It decides which pages and programs may use the desktop's power, and no reader can tell whether a check there still holds.",
+  },
+  {
+    glob: new Bun.Glob(
+      "platform/sdk/vite/src/{module-owners,vite-shell,sandbox/**/*}.ts",
+    ),
+    kind: "engine-checks",
+    unless: new Bun.Glob("**/*.{test,fixture}.ts"),
+    why: "It decides which package in a shell's page may use the desktop, the network and what the shell stored, and no reader can tell whether a check there still holds.",
   },
   {
     glob: new Bun.Glob("platform/core/launch/completions/**"),

@@ -30,7 +30,7 @@ export const reopened = async (
   desktop: ReopenDesktop,
   closed: ClosedWindow,
   windows: () => readonly ShellWindow[],
-  launch: (command: readonly string[]) => void,
+  launch: (desktopFileId: string) => void,
 ): Promise<Reopening | undefined> => {
   switch (closed.kind) {
     case ClosedKind.Browser: {
@@ -58,7 +58,7 @@ export const reopened = async (
             ? [window.id]
             : [],
         );
-        launch(app.command);
+        launch(app.id);
         return Reopening.App(closed.desktopId, closed.slot, open);
       }
     }

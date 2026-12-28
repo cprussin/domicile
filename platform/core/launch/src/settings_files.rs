@@ -11,8 +11,8 @@ use crate::config_path::ConfigFile;
 /// `there` when theirs is gone: writing theirs would make a second config,
 /// which the next login could not choose between.
 ///
-/// The desktop takes up a module only as it starts, so until then one is shown
-/// with the settings in use, which the compositor keeps at `kept`.
+/// A module may not have evaluated yet, so one is shown with the settings in
+/// use, which the compositor keeps at `kept`.
 pub fn settings_files(
     started: &SettingsFiles,
     there: &ConfigFile,

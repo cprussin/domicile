@@ -287,6 +287,7 @@ fn tools_list_describes_each_tool() {
             "browser_navigate",
             "browser_screenshot",
             "browser_choose_files",
+            "browser_answer_dialog",
             "browser_eval",
             "app_snapshot",
             "app_click",
@@ -1085,7 +1086,7 @@ fn arguments_that_are_not_an_object_are_a_tool_error() {
 
 /// The DevTools methods the engine sends for `domicile agent-pipe`, as
 /// `kDevToolsMethods` in the engine's `command_protocol.h` lists them.
-const AGENTS_METHODS: [&str; 24] = [
+const AGENTS_METHODS: [&str; 27] = [
     "Accessibility.getFullAXTree",
     "Accessibility.getPartialAXTree",
     "Accessibility.queryAXTree",
@@ -1094,10 +1095,13 @@ const AGENTS_METHODS: [&str; 24] = [
     "DOM.getContentQuads",
     "DOM.scrollIntoViewIfNeeded",
     "DOMSnapshot.captureSnapshot",
+    "Domicile.answerDialog",
     "Domicile.chooseFiles",
     "Domicile.close",
+    "Domicile.dialog",
     "Domicile.fileChooser",
     "Domicile.loading",
+    "Domicile.press",
     "Input.dispatchKeyEvent",
     "Input.dispatchMouseEvent",
     "Input.insertText",
@@ -1114,9 +1118,15 @@ const AGENTS_METHODS: [&str; 24] = [
 
 /// `domicile agent-pipe` arguments without the agent session, which every input
 /// method names and no other does: the page it drives copies to that agent's
-/// own clipboard.
+/// own clipboard. Nor with `--only-shared`, which every method says while the
+/// user lets the agent reach only some windows.
 fn for_the_agent(args: &[String]) -> Vec<String> {
-    match args {
+    let args: Vec<String> = args
+        .iter()
+        .filter(|arg| *arg != "--only-shared")
+        .cloned()
+        .collect();
+    match &args[..] {
         [devtools, flag, session, rest @ ..] if devtools == "agent-pipe" && flag == "--agent" => {
             assert_eq!(session, "7", "sent for the agent's own session");
             assert!(
@@ -1132,9 +1142,9 @@ fn for_the_agent(args: &[String]) -> Vec<String> {
                 !args.iter().any(|arg| arg.starts_with("Input.")),
                 "input names the agent: {args:?}"
             );
-            args.to_vec()
+            args
         }
-        _ => args.to_vec(),
+        _ => args,
     }
 }
 
@@ -1176,6 +1186,9 @@ fn unasked(method: &str) -> Value {
         "Domicile.loading" => json!({"loading": false}),
         "Accessibility.getFullAXTree" | "Accessibility.getPartialAXTree" => json!({"nodes": []}),
         "DOMSnapshot.captureSnapshot" => laid_out(&[]),
+        "Page.getNavigationHistory" => {
+            json!({"currentIndex": 0, "entries": [{"id": 1, "url": "app://chat/"}]})
+        }
         _ => json!({}),
     }
 }
@@ -1264,8 +1277,7 @@ fn a_snapshot_in_a_batch_reads_the_page_once_it_loads() {
 #[test]
 fn a_batch_that_opens_a_file_chooser_says_the_page_waits_on_it() {
     let mut ran = Vec::new();
-    let chooser =
-        json!({"chooser": {"mode": "open", "accept": [], "suggestedName": "", "folder": ""}});
+    let chooser = json!({"chooser": {"origin": "", "mode": "open", "accept": [], "suggestedName": "", "folder": ""}});
     let replies = served(
         &[call(
             "batch",
@@ -1288,8 +1300,7 @@ fn a_batch_that_opens_a_file_chooser_says_the_page_waits_on_it() {
 #[test]
 fn a_batch_that_opens_a_views_file_chooser_says_which_view_waits_on_it() {
     let mut ran = Vec::new();
-    let chooser =
-        json!({"chooser": {"mode": "open", "accept": [], "suggestedName": "", "folder": ""}});
+    let chooser = json!({"chooser": {"origin": "", "mode": "open", "accept": [], "suggestedName": "", "folder": ""}});
     let replies = served(
         &[call(
             "batch",
@@ -1619,6 +1630,9 @@ fn each_act_on_a_windows_page_gives_it_the_agents_keyboard() {
         |args: &[String]| {
             if args[0] == "focus-window" {
                 taken.push(args.join(" "));
+            }
+            if args.iter().any(|arg| arg == "Domicile.press") {
+                return printed("{\"pressed\": true}");
             }
             // The shell's page answers as w1's does.
             let args: Vec<String> = args
@@ -2076,6 +2090,50 @@ fn browser_type_presses_keys_in_a_date_field_focused_in_a_frame() {
 }
 
 #[test]
+fn browser_type_leaves_pressing_enter_to_browser_key() {
+    let time = json!({"nodes": [
+        {"nodeId": "5", "ignored": false, "role": {"value": "InputTime"}, "childIds": [], "backendDOMNodeId": 21},
+    ]});
+    let area = json!({"nodes": [
+        {"nodeId": "5", "ignored": false, "role": {"value": "textbox"}, "childIds": [], "backendDOMNodeId": 21},
+    ]});
+    let typed = |field: &Value, text: &str| {
+        let mut ran = Vec::new();
+        let replies = served(
+            &[call(
+                "browser_type",
+                json!({"window": "w1", "ref": 21, "text": text}),
+            )],
+            page(
+                &[("Accessibility.getPartialAXTree", field.clone())],
+                &mut ran,
+            ),
+        );
+        let input: Vec<Value> = ran
+            .into_iter()
+            .filter(|(method, _)| method.starts_with("Input."))
+            .map(|(_, params)| params)
+            .collect();
+        (texts(&replies[0]), input)
+    };
+    for (field, text) in [
+        (&area, "\n"),
+        (&area, "\r\n"),
+        (&time, "10:30\r"),
+        (&time, "\n"),
+    ] {
+        let (said, input) = typed(field, text);
+        assert!(said.contains("browser_key"), "{text:?}: {said}");
+        assert_eq!(input, Vec::<Value>::new(), "{text:?}");
+    }
+    // A text of several lines goes in whole.
+    assert_eq!(
+        typed(&area, "Hi\nDana\n").1,
+        [json!({"text": "Hi\nDana\n"})]
+    );
+}
+
+#[test]
 fn browser_key_presses_and_releases_a_named_key() {
     let mut ran = Vec::new();
     served(
@@ -2210,7 +2268,7 @@ fn browser_key_refuses_a_key_or_modifier_it_does_not_know() {
 #[test]
 fn a_press_that_opens_a_file_chooser_says_the_page_waits_on_it() {
     let mut ran = Vec::new();
-    let chooser = json!({"chooser": {"mode": "open-multiple", "accept": ["mp4", "mov"], "suggestedName": "", "folder": ""}});
+    let chooser = json!({"chooser": {"origin": "", "mode": "open-multiple", "accept": ["mp4", "mov"], "suggestedName": "", "folder": ""}});
     let replies = served(
         &[call("browser_key", json!({"window": "w1", "key": "Enter"}))],
         page(&[("Domicile.fileChooser", chooser)], &mut ran),
@@ -2220,6 +2278,24 @@ fn a_press_that_opens_a_file_chooser_says_the_page_waits_on_it() {
         said.contains(
             "The page waits on a file chooser for one or more files, accepting .mp4, .mov: \
              answer it with browser_choose_files."
+        ),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_folder_upload_says_everything_in_it_goes() {
+    let mut ran = Vec::new();
+    let chooser = json!({"chooser": {"origin": "https://photos.example.com", "mode": "upload-folder", "accept": [], "suggestedName": "", "folder": ""}});
+    let replies = served(
+        &[call("browser_key", json!({"window": "w1", "key": "Enter"}))],
+        page(&[("Domicile.fileChooser", chooser)], &mut ran),
+    );
+    let said = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        said.contains(
+            "The page waits on a file chooser for a folder to upload everything in, \
+             asked by https://photos.example.com: answer it"
         ),
         "{said}"
     );
@@ -2271,6 +2347,282 @@ fn browser_choose_files_takes_absolute_paths_or_a_cancel() {
         );
         assert_eq!(replies[0]["result"]["isError"], true, "{arguments}");
     }
+}
+
+/// Stands in for `domicile agent-pipe` on browser window `w1`, whose page opens
+/// `dialog` as `opens` reaches it: from then on it answers only Domicile's own
+/// methods, as the engine has it. Records every method in `ran`.
+fn pausing_at<'a>(
+    dialog: Value,
+    opens: impl Fn(&str, &Value) -> bool + 'a,
+    ran: &'a mut Vec<String>,
+) -> impl FnMut(&[String]) -> io::Result<Ran> + 'a {
+    let mut paused = false;
+    move |args| {
+        if args[0] == "focus-window" || args[0] == "hold-window" {
+            return printed("");
+        }
+        let args = for_the_agent(args);
+        let (method, params) = match &args[..] {
+            [_, _, _, method, params] => (method.clone(), params),
+            [_, _, _, _, _, method, params] => (method.clone(), params),
+            _ => panic!("not agent-pipe: {args:?}"),
+        };
+        ran.push(method.clone());
+        if method == "Domicile.dialog" {
+            return printed(&match paused {
+                true => json!({ "dialog": dialog }).to_string(),
+                false => "{}".to_string(),
+            });
+        }
+        if paused && !method.starts_with("Domicile.") {
+            return refused("the page waits on a dialog");
+        }
+        paused |= opens(&method, &serde_json::from_str(params).unwrap());
+        let answer = match method.as_str() {
+            "DOM.getContentQuads" => quads().1,
+            _ => unasked(&method),
+        };
+        printed(&answer.to_string())
+    }
+}
+
+/// Whether `method` is the release that makes a press a click.
+fn releases(method: &str, params: &Value) -> bool {
+    method == "Input.dispatchMouseEvent" && params["type"] == "mouseReleased"
+}
+
+#[test]
+fn a_click_that_opens_a_dialog_says_the_page_waits_on_it() {
+    for (dialog, asks) in [
+        (
+            json!({"type": "alert", "message": "hey", "defaultValue": ""}),
+            "an alert() that says \"hey\"",
+        ),
+        (
+            json!({"type": "confirm", "message": "Sure?", "defaultValue": ""}),
+            "a confirm() that says \"Sure?\"",
+        ),
+        (
+            json!({"type": "prompt", "message": "Name?", "defaultValue": "Ann"}),
+            "a prompt() that says \"Name?\", suggesting \"Ann\"",
+        ),
+        (
+            json!({"type": "prompt", "message": "Name?", "defaultValue": ""}),
+            "a prompt() that says \"Name?\"",
+        ),
+        (
+            json!({"type": "beforeunload", "message": "", "defaultValue": ""}),
+            "a question whether to leave it, as changes made there may not be saved",
+        ),
+    ] {
+        let mut ran = Vec::new();
+        let replies = served(
+            &[call("browser_click", json!({"window": "w1", "ref": "12"}))],
+            pausing_at(dialog, releases, &mut ran),
+        );
+        assert_eq!(replies[0]["result"]["isError"], false);
+        assert_eq!(
+            texts(&replies[0]).trim_end(),
+            format!(
+                "clicked element 12\nThe page waits on {asks}: answer it with \
+                 browser_answer_dialog."
+            )
+        );
+    }
+}
+
+#[test]
+fn a_page_paused_at_a_dialog_says_so_to_every_tool() {
+    for (tool, arguments) in [
+        ("browser_text", json!({"window": "w1"})),
+        ("browser_snapshot", json!({"window": "w1"})),
+        ("browser_find", json!({"window": "w1", "query": "hey"})),
+        ("browser_screenshot", json!({"window": "w1"})),
+        ("browser_eval", json!({"window": "w1", "expression": "1"})),
+        ("browser_text", json!({"window": "w1", "view": "9"})),
+        ("browser_key", json!({"window": "w1", "key": "Enter"})),
+    ] {
+        let mut ran = Vec::new();
+        let replies = served(
+            &[
+                call("browser_click", json!({"window": "w1", "ref": "12"})),
+                call(tool, arguments),
+            ],
+            pausing_at(
+                json!({"type": "alert", "message": "hey", "defaultValue": ""}),
+                releases,
+                &mut ran,
+            ),
+        );
+        assert_eq!(replies[1]["result"]["isError"], true, "{tool}");
+        assert!(
+            texts(&replies[1]).contains(
+                "The page waits on an alert() that says \"hey\": answer it with \
+                 browser_answer_dialog."
+            ),
+            "{tool}: {}",
+            texts(&replies[1])
+        );
+    }
+}
+
+#[test]
+fn a_page_paused_at_no_dialog_says_why_it_refused() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[call("browser_text", json!({"window": "w1"}))],
+        |args: &[String]| {
+            ran.push(args[3].clone());
+            match args[3].as_str() {
+                "Accessibility.getFullAXTree" => refused("the page is gone"),
+                method => printed(&unasked(method).to_string()),
+            }
+        },
+    );
+    assert!(texts(&replies[0]).contains("the page is gone"));
+    assert_eq!(ran.last().unwrap(), "Domicile.dialog");
+}
+
+#[test]
+fn browser_answer_dialog_answers_the_dialog() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[
+            call(
+                "browser_answer_dialog",
+                json!({"window": "w1", "accept": true, "text": "Bob"}),
+            ),
+            call(
+                "browser_answer_dialog",
+                json!({"window": "w1", "accept": false}),
+            ),
+        ],
+        page(&[], &mut ran),
+    );
+    assert!(texts(&replies[0]).starts_with("accepted the dialog"));
+    assert!(texts(&replies[1]).starts_with("canceled the dialog"));
+    let sent: Vec<_> = ran
+        .iter()
+        .filter(|(method, _)| method == "Domicile.answerDialog")
+        .map(|(_, params)| params.clone())
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            json!({"accept": true, "text": "Bob"}),
+            json!({"accept": false})
+        ]
+    );
+}
+
+#[test]
+fn browser_answer_dialog_takes_whether_to_accept() {
+    for arguments in [
+        json!({"window": "w1"}),
+        json!({"window": "w1", "accept": "yes"}),
+        json!({"window": "w1", "accept": true, "text": 1}),
+    ] {
+        let replies = served(
+            &[call("browser_answer_dialog", arguments.clone())],
+            never_run,
+        );
+        assert_eq!(replies[0]["result"]["isError"], true, "{arguments}");
+    }
+}
+
+/// Stands in for `domicile agent-pipe` on the shell, which answers
+/// `Domicile.press` with `pressed`. Records every method and its params in
+/// `ran`.
+fn shell_pressing<'a>(
+    pressed: Value,
+    ran: &'a mut Vec<(String, Value)>,
+) -> impl FnMut(&[String]) -> io::Result<Ran> + 'a {
+    move |args| {
+        if args == ["list-windows", "--json"] {
+            return printed("[]");
+        }
+        let args = for_the_agent(args);
+        assert_eq!(args[..3], ["agent-pipe", "--window", "shell"]);
+        ran.push((args[3].clone(), serde_json::from_str(&args[4]).unwrap()));
+        let answer = match args[3].as_str() {
+            "Domicile.press" => pressed.clone(),
+            "DOM.getContentQuads" => quads().1,
+            method => unasked(method),
+        };
+        printed(&answer.to_string())
+    }
+}
+
+fn shell_click(arguments: Value, pressed: Value) -> (Value, Vec<(String, Value)>) {
+    let mut ran = Vec::new();
+    let mut replies = served(
+        &[call("browser_click", arguments)],
+        shell_pressing(pressed, &mut ran),
+    );
+    let acts = ran
+        .into_iter()
+        .filter(|(method, _)| method == "Domicile.press" || method.starts_with("Input."))
+        .collect();
+    (replies.remove(0), acts)
+}
+
+#[test]
+fn a_click_on_what_the_shell_draws_behind_something_presses_it_there() {
+    let (reply, acts) = shell_click(
+        json!({"window": "shell", "ref": "12"}),
+        json!({"pressed": true}),
+    );
+    assert!(texts(&reply).starts_with("clicked element 12"), "{reply}");
+    assert_eq!(
+        acts,
+        [(
+            "Domicile.press".to_string(),
+            json!({"backendNodeId": 12, "x": 60.0, "y": 30.0})
+        )]
+    );
+}
+
+#[test]
+fn a_click_on_what_the_shell_shows_goes_by_position() {
+    let (_, acts) = shell_click(
+        json!({"window": "shell", "ref": "12"}),
+        json!({"pressed": false}),
+    );
+    let kinds: Vec<_> = acts
+        .iter()
+        .map(|(_, params)| params["type"].as_str())
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            None,
+            Some("mouseMoved"),
+            Some("mousePressed"),
+            Some("mouseReleased")
+        ]
+    );
+}
+
+#[test]
+fn only_a_plain_click_presses_what_the_shell_draws_behind_something() {
+    for arguments in [
+        json!({"window": "shell", "ref": "12", "button": "right"}),
+        json!({"window": "shell", "ref": "12", "count": 2}),
+        json!({"window": "shell", "ref": "12", "modifiers": ["shift"]}),
+    ] {
+        let (_, acts) = shell_click(arguments.clone(), json!({"pressed": true}));
+        assert!(
+            acts.iter().all(|(method, _)| method.starts_with("Input.")),
+            "{arguments}"
+        );
+    }
+}
+
+#[test]
+fn an_engine_that_does_not_say_whether_it_pressed_is_an_error() {
+    let (reply, _) = shell_click(json!({"window": "shell", "ref": "12"}), json!({}));
+    assert_eq!(reply["result"]["isError"], true);
 }
 
 #[test]
@@ -2699,14 +3051,25 @@ fn pinned_page<'a>(
             return printed("");
         }
         let args = for_the_agent(args);
-        assert_eq!(args[..3], ["agent-pipe", "--window", "w1"]);
-        let _params: Value = serde_json::from_str(&args[4]).unwrap();
+        // The engine is told the site on every method, so it stops the page
+        // from leaving at the source.
+        assert_eq!(
+            args[..5],
+            [
+                "agent-pipe",
+                "--window",
+                "w1",
+                "--site",
+                "https://example.com"
+            ]
+        );
+        let _params: Value = serde_json::from_str(&args[6]).unwrap();
         let answer = answers
             .iter()
-            .find(|(method, _)| *method == args[3])
-            .map_or_else(|| unasked(&args[3]), |(_, answer)| answer.clone());
+            .find(|(method, _)| *method == args[5])
+            .map_or_else(|| unasked(&args[5]), |(_, answer)| answer.clone());
         if let Some((method, moved)) = flip {
-            if args[3] == method {
+            if args[5] == method {
                 url.set(moved);
             }
         }
@@ -2921,6 +3284,8 @@ fn an_agent_the_user_stopped_is_refused() {
     });
     let text = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
     assert!(text.contains("stopped"), "{text}");
+    let meta = &replies[0]["result"]["_meta"];
+    assert_eq!(meta["com.domicile-desktop/kept-out"], true);
 }
 
 #[test]
@@ -3705,10 +4070,10 @@ fn a_batch_whose_act_leaves_the_site_withholds_the_final_read() {
                 return printed("");
             }
             let args = for_the_agent(args);
-            if args[3] == "Input.dispatchMouseEvent" {
+            if args[5] == "Input.dispatchMouseEvent" {
                 clicked.set(true);
             }
-            let answer = match args[3].as_str() {
+            let answer = match args[5].as_str() {
                 "DOM.getContentQuads" => json!({"quads": [[10, 20, 110, 20, 110, 40, 10, 40]]}),
                 "Domicile.loading" => json!({"loading": false}),
                 "Accessibility.getFullAXTree" => tree.clone(),
@@ -3722,6 +4087,294 @@ fn a_batch_whose_act_leaves_the_site_withholds_the_final_read() {
     assert!(text.contains("clicked element 12"), "{text}");
     assert!(text.contains("shared it on"), "{text}");
     assert!(!text.contains("secret"), "the off-site page leaked: {text}");
+}
+
+/// Stands in for `domicile` on window `w1`, at `url`, with a view `9` at
+/// `view`: notes each `agent-pipe` run as its view, its site and its method.
+fn noting_sites<'a>(
+    url: &'a Cell<&'a str>,
+    view: &'a Cell<&'a str>,
+    ran: &'a RefCell<Vec<String>>,
+) -> impl FnMut(&[String]) -> io::Result<Ran> + 'a {
+    move |args| {
+        if args == ["list-windows", "--json"] {
+            return printed(&one_window_at(url.get()).replace(
+                "\"views\": []",
+                "\"views\": [{\"id\": \"9\", \"position\": [0, 40], \"size\": [600, 560]}]",
+            ));
+        }
+        if args[0] == "focus-window" || args[0] == "hold-window" {
+            return printed("");
+        }
+        let args = for_the_agent(args);
+        assert_eq!(args[..3], ["agent-pipe", "--window", "w1"]);
+        let method = &args[args.len() - 2];
+        let aim = args[3..args.len() - 2].join(" ");
+        ran.borrow_mut()
+            .push(format!("{aim} {method}").trim().to_string());
+        let answer = match method.as_str() {
+            "Page.getNavigationHistory" => {
+                let shown = if aim.starts_with("--view") { view } else { url };
+                json!({"currentIndex": 0, "entries": [{"id": 1, "url": shown.get()}]})
+            }
+            method => unasked(method),
+        };
+        printed(&format!("{answer}\n"))
+    }
+}
+
+/// Full control reaches every site, in a window the agent was held in too.
+#[test]
+fn an_agent_given_full_control_is_held_to_no_site() {
+    let (url, view) = (Cell::new("https://example.com/"), Cell::new("app://chat/"));
+    let ran = RefCell::new(Vec::new());
+    let calls = Rc::new(Cell::new(0));
+    let replies = served_letting(
+        &[
+            call("browser_text", json!({"window": "w1"})),
+            call(
+                "browser_navigate",
+                json!({"window": "w1", "url": "https://other.test/"}),
+            ),
+        ],
+        noting_sites(&url, &view, &ran),
+        |_| {
+            let (mut grant, _) = reaching(AgentReach::Desk);
+            let calls = Rc::clone(&calls);
+            grant.reach = Box::new(move || {
+                calls.set(calls.get() + 1);
+                match calls.get() {
+                    1 => one_shared_browser_window(),
+                    _ => AgentReach::Desk,
+                }
+            });
+            Ok(grant)
+        },
+    );
+    assert_eq!(replies[1]["result"]["isError"], false, "{replies:?}");
+    let ran = ran.borrow();
+    assert!(ran[0].starts_with("--site https://example.com "), "{ran:?}");
+    assert!(ran.contains(&"Page.navigate".to_string()), "{ran:?}");
+}
+
+/// A window shared again is held to the site it is on then.
+#[test]
+fn a_window_shared_again_is_held_to_the_site_it_is_on_then() {
+    let (url, view) = (Cell::new("https://example.com/"), Cell::new("app://chat/"));
+    let ran = RefCell::new(Vec::new());
+    let asked = Cell::new(0);
+    let replies = served_letting(
+        &[
+            call("browser_text", json!({"window": "w1"})),
+            call("stop_using_desktop", json!({})),
+            call("browser_text", json!({"window": "w1"})),
+        ],
+        noting_sites(&url, &view, &ran),
+        |_| {
+            asked.set(asked.get() + 1);
+            if asked.get() == 2 {
+                url.set("https://other.test/");
+            }
+            Ok(reaching(one_shared_browser_window()).0)
+        },
+    );
+    assert_eq!(replies[2]["result"]["isError"], false, "{replies:?}");
+    let ran = ran.borrow();
+    assert!(ran[0].starts_with("--site https://example.com "), "{ran:?}");
+    assert!(
+        ran.last()
+            .unwrap()
+            .starts_with("--site https://other.test "),
+        "{ran:?}"
+    );
+}
+
+/// A view shows a page of its own, so it is held to its own site: the one it
+/// was on when the agent first reached it.
+#[test]
+fn a_shared_windows_view_is_held_to_its_own_site() {
+    let (url, view) = (Cell::new("https://example.com/"), Cell::new("app://chat/1"));
+    let ran = RefCell::new(Vec::new());
+    let replies = served_letting(
+        &[
+            call("browser_snapshot", json!({"window": "w1"})),
+            call("browser_text", json!({"window": "w1", "view": "9"})),
+        ],
+        |args| {
+            let answered = noting_sites(&url, &view, &ran)(args);
+            // It leaves once read: the engine, not this server, sees that.
+            if args.contains(&"Page.getNavigationHistory".to_string()) {
+                view.set("https://other.test/");
+            }
+            answered
+        },
+        |_| Ok(reaching(one_shared_browser_window()).0),
+    );
+    assert!(
+        replies
+            .iter()
+            .all(|reply| reply["result"]["isError"] == false),
+        "{replies:?}"
+    );
+    let ran = ran.borrow();
+    let (page, inside): (Vec<_>, Vec<_>) = ran.iter().partition(|ran| !ran.starts_with("--view"));
+    assert!(
+        page.iter()
+            .all(|ran| ran.starts_with("--site https://example.com ")),
+        "{ran:?}"
+    );
+    assert_eq!(inside[0], "--view 9 Page.getNavigationHistory");
+    assert!(inside.len() > 2, "{ran:?}");
+    assert!(
+        inside[1..]
+            .iter()
+            .all(|ran| ran.starts_with("--view 9 --site app://chat ")),
+        "{ran:?}"
+    );
+}
+
+/// An app's own file has no origin the engine could hold it to, so it is not
+/// navigated, in a view or not, and not read once it shows a site.
+#[test]
+fn a_shared_page_with_no_site_goes_to_none() {
+    let file = "file:///app/index.html";
+    for arguments in [
+        json!({"window": "w1"}),
+        json!({"window": "w1", "view": "9"}),
+    ] {
+        let (url, view) = (Cell::new(file), Cell::new(file));
+        let ran = RefCell::new(Vec::new());
+        let mut going = arguments.clone();
+        going["url"] = json!("https://other.test/");
+        let reads = Cell::new(0);
+        let replies = served_letting(
+            &[
+                call("browser_text", arguments.clone()),
+                call("browser_navigate", going),
+                call("browser_text", arguments.clone()),
+            ],
+            |args| {
+                let answered = noting_sites(&url, &view, &ran)(args);
+                if args.contains(&"DOMSnapshot.captureSnapshot".to_string()) {
+                    // A link in it went to a site.
+                    reads.set(reads.get() + 1);
+                    url.set("https://other.test/");
+                    view.set("https://other.test/");
+                }
+                answered
+            },
+            |_| Ok(reaching(one_shared_browser_window()).0),
+        );
+        let failed: Vec<_> = replies
+            .iter()
+            .map(|reply| reply["result"]["isError"].clone())
+            .collect();
+        assert_eq!(failed, [false, true, true], "{arguments}: {replies:?}");
+        assert_eq!(reads.get(), 1);
+        assert!(
+            !ran.borrow().iter().any(|ran| ran.contains("Page.navigate")),
+            "{ran:?}"
+        );
+    }
+}
+
+/// A blank tab was shared to go somewhere. An app's blank page is loading, or
+/// holds only views.
+#[test]
+fn a_shared_blank_tab_goes_anywhere_and_an_apps_blank_page_nowhere() {
+    let (url, view) = (Cell::new("about:blank"), Cell::new("about:blank"));
+    let ran = RefCell::new(Vec::new());
+    let mut app = noting_sites(&url, &view, &ran);
+    let tab = served_letting(
+        &[call(
+            "browser_navigate",
+            json!({"window": "w1", "url": "https://other.test/"}),
+        )],
+        |args| match args == ["list-windows", "--json"] {
+            true => printed(&one_window_at("about:blank")),
+            false => app(args),
+        },
+        |_| Ok(reaching(one_shared_browser_window()).0),
+    );
+    assert_eq!(tab[0]["result"]["isError"], false, "{tab:?}");
+    for arguments in [
+        json!({"window": "w1", "url": "https://other.test/"}),
+        json!({"window": "w1", "view": "9", "url": "https://other.test/"}),
+    ] {
+        let gone = served_letting(
+            &[call("browser_navigate", arguments)],
+            noting_sites(&url, &view, &ran),
+            |_| Ok(reaching(one_shared_browser_window()).0),
+        );
+        assert_eq!(gone[0]["result"]["isError"], true, "{gone:?}");
+    }
+}
+
+/// Going back is going to an address too, one the app was at before.
+#[test]
+fn a_shared_page_with_no_site_does_not_go_back() {
+    let mut went = false;
+    let replies = served_letting(
+        &[call(
+            "browser_navigate",
+            json!({"window": "w1", "view": "9", "go": "back"}),
+        )],
+        |args| match method_of(args) {
+            "Page.getNavigationHistory" => printed(
+                &json!({"currentIndex": 1, "entries": [
+                    {"id": 1, "url": "https://other.test/callback"},
+                    {"id": 2, "url": "file:///app/index.html"}
+                ]})
+                .to_string(),
+            ),
+            "Page.navigateToHistoryEntry" => {
+                went = true;
+                printed("{}")
+            }
+            "" => printed(&one_window_at("https://example.com/")),
+            method => printed(&unasked(method).to_string()),
+        },
+        |_| Ok(reaching(one_shared_browser_window()).0),
+    );
+    assert_eq!(replies[0]["result"]["isError"], true, "{replies:?}");
+    assert!(!went);
+}
+
+/// One view the engine refuses leaves the rest of the window readable.
+#[test]
+fn a_snapshot_goes_on_past_a_view_that_left_its_site() {
+    let (url, view) = (Cell::new("https://example.com/"), Cell::new("app://chat/"));
+    let ran = RefCell::new(Vec::new());
+    let replies = served_letting(
+        &[call("browser_snapshot", json!({"window": "w1"}))],
+        |args| match args.contains(&"app://chat".to_string()) {
+            true => refused("it left app://chat"),
+            false => noting_sites(&url, &view, &ran)(args),
+        },
+        |_| Ok(reaching(one_shared_browser_window()).0),
+    );
+    assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
+    assert!(texts(&replies[0]).contains("can't be read: it left app://chat"));
+}
+
+/// A view whose site can't be read is not reached at all.
+#[test]
+fn a_view_whose_site_cannot_be_read_is_refused() {
+    let replies = served_letting(
+        &[call("browser_text", json!({"window": "w1", "view": "9"}))],
+        |args| match args {
+            [list, ..] if list == "list-windows" => printed(&one_window_at("https://example.com/")),
+            args => {
+                assert!(
+                    args.contains(&"Page.getNavigationHistory".to_string()),
+                    "{args:?}"
+                );
+                refused("no view 9")
+            }
+        },
+        |_| Ok(reaching(one_shared_browser_window()).0),
+    );
+    assert_eq!(replies[0]["result"]["isError"], true, "{replies:?}");
 }
 
 /// A path is a file of the user's, not something in a window they shared.
@@ -3747,7 +4400,10 @@ fn with_only_some_windows_a_chooser_takes_no_file_and_can_be_canceled() {
         )],
         |args: &[String]| {
             ran.push(args.to_vec());
-            printed("{}")
+            match method_of(args) {
+                "" => printed(&one_window_at("https://example.com/")),
+                method => printed(&unasked(method).to_string()),
+            }
         },
         |_| Ok(reaching(two_windows()).0),
     );
@@ -3757,6 +4413,68 @@ fn with_only_some_windows_a_chooser_takes_no_file_and_can_be_canceled() {
             .any(|args| args.iter().any(|arg| arg == r#"{"cancel":true}"#)),
         "{ran:?}"
     );
+}
+
+/// The engine keeps such an agent on the local file a window shows, so every
+/// method an act sends says it is one's.
+#[test]
+fn with_only_some_windows_an_acts_methods_say_so() {
+    let act = || [call("browser_key", json!({"window": "w1", "key": "Enter"}))];
+    let said = |reach: fn() -> AgentReach| {
+        let mut ran: Vec<Vec<String>> = Vec::new();
+        served_letting(
+            &act(),
+            |args: &[String]| {
+                ran.push(args.to_vec());
+                match args[0].as_str() {
+                    "agent-pipe" => printed(&format!("{}\n", unasked(method_of(args)))),
+                    "list-windows" => printed(&one_window_at("https://example.com/")),
+                    _ => printed(""),
+                }
+            },
+            |_| Ok(reaching(reach()).0),
+        );
+        ran.into_iter()
+            .filter(|args| args.iter().any(|arg| arg == "Input.dispatchKeyEvent"))
+            .map(|args| args.iter().any(|arg| arg == "--only-shared"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(said(two_windows), [true; 2]);
+    assert_eq!(said(|| AgentReach::Desk), [false; 2]);
+}
+
+/// Such an agent answers no chooser, so it is only told how to cancel one.
+#[test]
+fn with_only_some_windows_a_waiting_chooser_is_only_offered_a_cancel() {
+    let chooser = json!({"chooser": {"origin": "", "mode": "open", "accept": [], "suggestedName": "", "folder": ""}});
+    let key = json!({"window": "w1", "key": "Enter"});
+    for asked in [
+        call("browser_key", key.clone()),
+        call(
+            "batch",
+            json!({"steps": [{"tool": "browser_key", "arguments": key.clone()}]}),
+        ),
+    ] {
+        let replies = served_letting(
+            &[asked],
+            |args: &[String]| match args[0].as_str() {
+                "agent-pipe" if method_of(args) == "Domicile.fileChooser" => {
+                    printed(&format!("{chooser}\n"))
+                }
+                "agent-pipe" => printed(&format!("{}\n", unasked(method_of(args)))),
+                _ => printed("[]"),
+            },
+            |_| Ok(reaching(two_windows()).0),
+        );
+        let text = texts(&replies[0]);
+        assert!(
+            text.contains(
+                "The page waits on a file chooser for a file: cancel it with \
+                 browser_choose_files, or ask the user to choose."
+            ),
+            "{text}"
+        );
+    }
 }
 
 #[test]
@@ -3838,10 +4556,12 @@ fn method_of(args: &[String]) -> &str {
     let Some(window) = args.iter().position(|arg| arg == "--window") else {
         return "";
     };
-    match args.get(window + 2).map(String::as_str) {
-        Some("--view") => &args[window + 4],
-        _ => &args[window + 2],
+    // Flags, each with its value, come before the method.
+    let mut at = window + 2;
+    while args[at].starts_with("--") {
+        at += 2;
     }
+    &args[at]
 }
 
 /// Stands in for `domicile agent-pipe` on browser window `w1`, whose tree is
@@ -4465,6 +5185,7 @@ fn served_following(
         },
         desktops,
         LET_GO_AFTER,
+        false,
     )
     .unwrap();
     let replies = String::from_utf8(output)
@@ -5395,7 +6116,7 @@ fn a_browser_snapshot_says_which_fields_are_invalid() {
 /// window `w1` with. A browser or app tool `tools/list` lists that is in
 /// neither this nor [`READS`] fails
 /// [`every_act_on_a_window_holds_it_before_it_acts`]: say which it is.
-const ACTS: [(&str, &str); 12] = [
+const ACTS: [(&str, &str); 13] = [
     ("browser_click", r#"{"ref": 12}"#),
     ("browser_hover", r#"{"ref": 12}"#),
     ("browser_drag", r#"{"from": [0, 0], "to": [160, 80]}"#),
@@ -5404,6 +6125,7 @@ const ACTS: [(&str, &str); 12] = [
     ("browser_key", r#"{"key": "Enter"}"#),
     ("browser_navigate", r#"{"url": "https://example.com/"}"#),
     ("browser_choose_files", r#"{"cancel": true}"#),
+    ("browser_answer_dialog", r#"{"accept": true}"#),
     ("browser_eval", r#"{"expression": "document.title"}"#),
     ("app_click", r#"{"ref": ":1.7/w/1"}"#),
     ("app_focus", r#"{"ref": ":1.7/w/1"}"#),

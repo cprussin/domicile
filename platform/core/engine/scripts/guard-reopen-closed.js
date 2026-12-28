@@ -17,7 +17,7 @@
 //   GUARD private=ID       a restore of a closed private window
 //   GUARD settled          the last step
 //
-// The page logs its step and history length itself; see
+// The page logs its step, history length and what it kept itself; see
 // guard-reopen-closed-server.py.
 //
 // Everything is inside `HostShell`, which Domicile's document calls once the

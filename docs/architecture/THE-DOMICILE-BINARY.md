@@ -28,10 +28,14 @@ domicile <shell>                  # run a desktop with this shell
 domicile --config <path> <shell>  # ...with this compositor config
 domicile which-shell              # ask the running desktop which shell it serves
 domicile load-shell <shell>       # replace the running desktop's shell
+domicile try-shell <shell>        # ...until keep-shell or leave-shell (TRYING-A-SHELL.md)
 domicile load-extension <dir>     # load an unpacked extension, or reload it in place, and print its id
 domicile open <file|url>          # a web link in the running desktop; anything else with its type's default
 domicile open --app <url|module>  # a site, or an app module, in an app window (WEB-APPS.md, APP-MODULES.md)
 domicile open --which <file|url>  # print the desktop file id `open` would run; nothing for a web link
+domicile open --with <app> <file|folder>  # open it with the app of that desktop file id
+domicile open --in-folder <file|folder>  # show it in its folder, picked in Files
+domicile open --terminal <folder>  # the config's terminal, in that folder
 domicile install-app <url>        # write a desktop entry from the site's web app manifest; needs no desktop
 domicile uninstall-app <url>      # remove the entry and icon install-app wrote, given its address or start URL
 domicile screenshot               # the shell's interactive screenshot (Print in manganese)
@@ -77,6 +81,8 @@ temp directory. The modules that spawn processes or bind sockets stay thin.
 | `build_progress` | yes | parses builder output into a terminal progress bar |
 | `splash` | yes | the splash shown during a slow first build: its copy and its progress file |
 | `serving` | yes | asks the engine to load a shell, again while it is starting, and records the shell it serves |
+| `trial` | yes | the shell the user is trying, what going back serves, and what the card over it asks for |
+| `kept_shell` | no | the shell the user kept in place of the configured one (`$XDG_STATE_HOME/domicile/kept-shell.json`) |
 | `platform` | yes | `OZONE` / `WAYLAND_DISPLAY` / `DISPLAY` / `XDG_VTNR` → ozone platform (a console login gets `drm`), or an error saying what to set |
 | `control` | yes | control socket requests and replies; takes the engine calls as parameters for the commands it routes |
 | `command` | yes | engine command wire: the line, its version, and the reply |
@@ -122,6 +128,9 @@ becomes JSON before the compositor sees it:
 The compositor only parses JSON (`domicile-config`). It never runs
 JavaScript. `config_watch` re-runs these steps on an edit.
 
+`<runtime>/config.json` is a link to a JSON config that `--config` doesn't
+name, so a module that replaces it is written over the link.
+
 A shell build imports the entry the same way and writes its `options` export
 to `options.json` beside `shell.js`. `settings_files` reports it
 ([WRITING-A-SHELL.md](/docs/WRITING-A-SHELL.md#options)).
@@ -166,6 +175,9 @@ Checks:
   bar.
 - A built bundle, or a bundled shell (`@domicile-desktop/manganese`, prebuilt
   under `libexec/domicile/shells`), needs no build.
+- A shell's own code, and its packages' install, run in a box that can't reach
+  the user's other files, variables or running programs
+  ([SHELL-BUILD-CONFINEMENT.md](SHELL-BUILD-CONFINEMENT.md)).
 - Users need no build toolchain. The supervisor only spawns the builder; the
   builder owns the bundler
   ([`domicile-builder`](/tools/builder/README.md)).
@@ -368,18 +380,20 @@ The shell's renderer:
 ```
 <prefix>/bin/domicile
 <prefix>/bin/domicile-compositor
+<prefix>/bin/domicile-confine         the box a shell's build runs in
 <prefix>/libexec/domicile/engine/     the Chromium tree, with `chrome` inside
 <prefix>/libexec/domicile/version     the version or channel, and the commit, `--version` prints
 <prefix>/libexec/domicile/builder     builds a shell from an entry or a package
+<prefix>/libexec/domicile/own-screen/ the page that asks what a shell may do
 <prefix>/libexec/domicile/shells/     bundled shells and the splash, prebuilt
 ```
 
 - `current_exe()` reads `/proc/self/exe`, which resolves symlinks. A
   `~/.nix-profile/bin/domicile` symlink finds its siblings in the same store
   output. A `/usr` install works the same way.
-- `DOMICILE_ENGINE` and `DOMICILE_COMPOSITOR` override the lookup, for a
-  checkout using its own builds. `DOMICILE_ENGINE` is the directory that
-  contains `chrome`.
+- `DOMICILE_ENGINE`, `DOMICILE_COMPOSITOR` and `DOMICILE_OWN_SCREEN` override
+  the lookup, for a checkout using its own builds. `DOMICILE_ENGINE` is the
+  directory that contains `chrome`.
 - The flake installs files at these paths. The binary needs no wrapper
   script or environment variables.
 
@@ -492,7 +506,7 @@ Why a separate socket instead of a new `HostMessage` forwarded by the compositor
 Wire, one line each way:
 
 ```
-{"type":"load_shell","version":1,"root":"/x/dist","module":"shell.js"}
+{"type":"load_shell","version":1,"root":"/x/dist","module":"shell.js","package":{"spec":"my-shell"}}
 {"type":"loaded"}   |   {"type":"refused","why":"…"}
 ```
 
@@ -504,6 +518,10 @@ Wire, one line each way:
   ([SHELL-PACKAGING.md](/docs/SHELL-PACKAGING.md#network)). It is left out when
   the shell names none, and the engine refuses a line with anything but
   origins in it.
+- `"package"` is the shell's package: its `spec`, and the `permissions` its
+  `package.json` lists ([SHELL-PERMISSIONS.md](/docs/SHELL-PERMISSIONS.md)).
+  With no list `permissions` is left out, and the engine refuses a name it
+  doesn't know.
 
 - The request carries a version, and the engine refuses one it does not
   support. The engine and the supervisor ship separately (`engine-release.nix`

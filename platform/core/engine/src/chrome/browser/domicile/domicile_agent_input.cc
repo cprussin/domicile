@@ -12,6 +12,7 @@
 #include <variant>
 #include <vector>
 
+#include "base/containers/circular_deque.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #include "base/logging.h"
@@ -211,16 +212,6 @@ struct Landed {
   std::string window;
 };
 
-// The guest `page` is in, walking out of inner pages such as the PDF viewer.
-WebViewGuest* GuestAround(content::WebContents* page) {
-  WebViewGuest* guest = nullptr;
-  for (content::WebContents* at = page; at != nullptr && guest == nullptr;
-       at = at->GetOuterWebContents()) {
-    guest = WebViewGuest::FromWebContents(at);
-  }
-  return guest;
-}
-
 // Notes who last pressed or keyed in `page`, which is null for input that
 // reached none: agent seat `agent`, or a person for nullopt. A file request the
 // page makes next goes to the agent only if an agent did, and its copies and
@@ -228,7 +219,7 @@ WebViewGuest* GuestAround(content::WebContents* page) {
 // view has its own guest but its window's id (BrowserWindowOfPage). See
 // WebViewGuest::NoteAgentInput.
 void NoteInputIn(content::WebContents* page, std::optional<std::string> agent) {
-  WebViewGuest* guest = GuestAround(page);
+  WebViewGuest* guest = WebViewGuest::Around(page);
   if (guest == nullptr) {
     return;
   }
@@ -263,15 +254,10 @@ class AgentSeatsInPages : public ui::EventObserver {
     }
     last_serial_ = input.serial;
     tell_ = tell;
-    Reached reached = Run(input);
-    VLOG(1) << "domicile: agent seat " << input.seat << "'s event "
-            << input.serial << " reached "
-            << (reached.window ? *reached.window : "nothing")
-            << (reached.refused ? " (refused: " + *reached.refused + ")"
-                                : std::string());
-    if (!input.quiet) {
-      tell.Run(AgentInputReachedMessage(input.serial, reached.window,
-                                        reached.refused));
+    waiting_.push_back({std::move(input), std::move(tell)});
+    // Any before it is waiting for an answer, which runs this one after.
+    if (waiting_.size() == 1) {
+      RunWaiting();
     }
   }
 
@@ -282,7 +268,7 @@ class AgentSeatsInPages : public ui::EventObserver {
   // agent seat last drove copies to and pastes from that seat's clipboard.
   ui::Clipboard* ClipboardFor(content::RenderFrameHost& frame) {
     WebViewGuest* guest =
-        GuestAround(content::WebContents::FromRenderFrameHost(&frame));
+        WebViewGuest::Around(content::WebContents::FromRenderFrameHost(&frame));
     return guest == nullptr
                ? nullptr
                : clipboards_.ForPage(guest->agent_seat_driving());
@@ -333,6 +319,9 @@ class AgentSeatsInPages : public ui::EventObserver {
       }
       seats_.clear();
       clipboards_.AllGone();
+      waiting_.clear();
+      // The answer about one of them is for none that comes after.
+      asking_.InvalidateWeakPtrs();
     }
   }
 
@@ -351,6 +340,74 @@ class AgentSeatsInPages : public ui::EventObserver {
 
   static Reached Refused(std::string why) { return {std::nullopt, why}; }
   static Reached Window(std::string window) { return {window, std::nullopt}; }
+
+  // An agent's event that has not run yet, and where its answer goes.
+  struct Waiting {
+    AgentPageInput input;
+    AgentInputTell tell;
+  };
+
+  // Runs the events waiting, in order, up to one that has to ask where the
+  // user's pointer is.
+  void RunWaiting() {
+    while (!waiting_.empty()) {
+      if (LandsWhereTheUserPoints(waiting_.front().input)) {
+        content::DomicileFindPressedWidget(
+            DeskShellContents(), *users_pointer_,
+            base::BindOnce(&AgentSeatsInPages::RunKnowingUsersPointer,
+                           asking_.GetWeakPtr()));
+        return;
+      }
+      RunFirst();
+    }
+  }
+
+  // Runs the first event waiting, now that the user's pointer is known to be
+  // over `widget`, or null for none, and then the ones after it.
+  void RunKnowingUsersPointer(content::RenderWidgetHost* widget) {
+    content::WebContents* shell = DeskShellContents();
+    content::WebContents* page = widget != nullptr && shell != nullptr
+                                     ? WindowPageOf(widget, shell)
+                                     : nullptr;
+    asked_users_window_ = BrowserWindowOfPage(page);
+    RunFirst();
+    asked_users_window_.reset();
+    RunWaiting();
+  }
+
+  void RunFirst() {
+    const Waiting first = std::move(waiting_.front());
+    waiting_.pop_front();
+    const AgentPageInput& input = first.input;
+    const Reached reached = Run(input);
+    VLOG(1) << "domicile: agent seat " << input.seat << "'s event "
+            << input.serial << " reached "
+            << (reached.window ? *reached.window : "nothing")
+            << (reached.refused ? " (refused: " + *reached.refused + ")"
+                                : std::string());
+    if (!input.quiet) {
+      first.tell.Run(AgentInputReachedMessage(input.serial, reached.window,
+                                              reached.refused));
+    }
+  }
+
+  // Whether `input` lands in the window under the user's pointer, going by
+  // where the pages are. The shell may draw something over that window there,
+  // its overview or a dialog, and then the user is not in it: only the shell's
+  // page can say.
+  bool LandsWhereTheUserPoints(const AgentPageInput& input) {
+    using Kind = AgentPageInput::Kind;
+    std::optional<gfx::PointF> at;
+    if (input.kind == Kind::kPointer) {
+      at = input.at;
+    } else if (input.kind == Kind::kScroll ||
+               (input.kind == Kind::kButton && input.pressed)) {
+      auto seat = seats_.find(input.seat);
+      at = seat == seats_.end() ? std::nullopt : seat->second.at;
+    }
+    const std::string users = WindowAt(users_pointer_);
+    return !users.empty() && WindowAt(at) == users;
+  }
 
   Reached Run(const AgentPageInput& input) {
     using Kind = AgentPageInput::Kind;
@@ -386,14 +443,16 @@ class AgentSeatsInPages : public ui::EventObserver {
   }
 
   // Seat `id` is gone from the pages it last drove. Cancels the file requests
-  // held for it, which nobody answers now, and takes back the page focus its
-  // DevTools input gave them, which no seat's keyboard holds.
+  // held for it, which nobody answers now, takes back the page focus its
+  // DevTools input gave them, which no seat's keyboard holds, and lets them
+  // leave the site the user shared with it.
   static void LeavePagesOf(const std::string& id) {
     for (const BrowserWindowState& window : BrowserWindowStates()) {
       content::WebContents* page = BrowserWindowContents(window.id);
       WebViewGuest* guest = WebViewGuest::FromWebContents(page);
       if (guest->agent_seat_driving() == id) {
         guest->DropAgentFileRequest();
+        guest->LetAgentLeave();
         content::DomicileSetAgentPageFocus(page, false);
       }
     }
@@ -451,20 +510,22 @@ class AgentSeatsInPages : public ui::EventObserver {
     return std::nullopt;
   }
 
-  // The browser window's page under the user's pointer, or null.
-  content::WebContents* UsersPointerPage() {
+  // The browser window whose page is at `at`, or empty. What the shell draws
+  // over that page there does not count.
+  std::string WindowAt(const std::optional<gfx::PointF>& at) {
     content::WebContents* shell = DeskShellContents();
-    if (shell == nullptr || !users_pointer_) {
-      return nullptr;
+    if (shell == nullptr || !at) {
+      return "";
     }
     std::optional<content::DomicileWidgetAt> found =
-        content::DomicileWidgetAtPoint(shell, *users_pointer_);
-    return found ? WindowPageOf(found->widget, shell) : nullptr;
+        content::DomicileWidgetAtPoint(shell, *at);
+    return found ? BrowserWindowOfPage(WindowPageOf(found->widget, shell)) : "";
   }
 
-  // The browser window under the user's pointer, or empty.
+  // The browser window the user's pointer is in, or empty.
   std::string UsersPointerWindow() {
-    return BrowserWindowOfPage(UsersPointerPage());
+    return asked_users_window_ ? *asked_users_window_
+                               : WindowAt(users_pointer_);
   }
 
   // The modifiers the seat holds, as ui::EventFlags.
@@ -800,7 +861,7 @@ class AgentSeatsInPages : public ui::EventObserver {
               << ", whose page is drawn as shown while it is";
       seat.shown = page->IncrementCapturerCount(
           /*capture_size=*/gfx::Size(), /*stay_hidden=*/false,
-          /*stay_awake=*/true, /*is_activity=*/false);
+          /*stay_awake=*/false, /*is_activity=*/false);
     }
     seat.typing = page->GetWeakPtr();
     seat.typing_window = std::move(window);
@@ -1095,6 +1156,12 @@ class AgentSeatsInPages : public ui::EventObserver {
   }
 
   std::map<std::string, Seat> seats_;
+  // The events still to run, oldest first. More than one only while the first
+  // waits to hear where the user's pointer is.
+  base::circular_deque<Waiting> waiting_;
+  // The browser window the user's pointer is in, or empty, as the shell's page
+  // answered for the event that is running. nullopt when it did not ask.
+  std::optional<std::string> asked_users_window_;
   // Each agent seat's clipboard, until the seat goes.
   AgentClipboards clipboards_;
   std::optional<uint64_t> last_serial_;
@@ -1104,6 +1171,8 @@ class AgentSeatsInPages : public ui::EventObserver {
   AgentInputTell tell_;
   // Where the user's pointer last was, in the shell page's CSS pixels.
   std::optional<gfx::PointF> users_pointer_;
+  // Holds the question about the user's pointer, while its event waits.
+  base::WeakPtrFactory<AgentSeatsInPages> asking_{this};
   base::WeakPtrFactory<AgentSeatsInPages> weak_factory_{this};
 };
 

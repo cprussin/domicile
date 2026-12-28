@@ -3,7 +3,7 @@ import { logger } from "@domicile-desktop/sdk/logger";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Dictation } from "./create-dictation";
 import { createDictation } from "./create-dictation";
-import { downloadModel, recordSpeech } from "./programs";
+import { downloadModel, Model, recordSpeech } from "./programs";
 import { DictationStateKind } from "./state";
 import { startTyping } from "./typing";
 import { waits } from "./waits";
@@ -73,7 +73,8 @@ const dictationOn = (
   const modifiers = waits();
   return {
     dictation: createDictation({
-      download: (onProgress) => downloadModel(domicile, onProgress),
+      download: (onProgress) =>
+        downloadModel(domicile, Model.Speech, onProgress),
       now: Date.now,
       record: (onSpeech) => recordSpeech(domicile, program.current, onSpeech),
       report: (why) => {

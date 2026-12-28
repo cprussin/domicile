@@ -184,6 +184,7 @@ An edit applies to the running desktop, and windows stay open:
 | `shell_options` | The shell reads its new options |
 | `lockdown` | Applications told through the Lockdown portal |
 | `terminal` | Processes started from then on get the new terminal: the launcher's next opening, the next `domicile open` from a new window, and Meta+Return |
+| `commands` | The next key or button runs the new command |
 | `lock` | The next passphrase is checked through the new PAM service. The desktop never unlocks from a reload ([LOCK.md](LOCK.md#reloading)) |
 
 - A config module is watched with its directory, except `node_modules` and
@@ -192,6 +193,8 @@ An edit applies to the running desktop, and windows stay open:
   shell you put on with `domicile dev` or `domicile load-shell` stays, and only
   the settings apply. A reload during an engine restart waits for the engine. A
   failure is logged, posted as a notification, and leaves the desktop as it was.
+- A module that takes a JSON config's place, or the reverse, loads the same way, with no new
+  login. With both files there, neither replaces the one in use.
 - `startup` is read only at startup. Rerunning it would duplicate its
   commands.
 - A file that fails to parse is rejected and logged. The last good config
@@ -208,6 +211,12 @@ An edit applies to the running desktop, and windows stay open:
 - `shell_options`: values for the options the shell declares, by key. The
   compositor passes them to the shell without reading them. See
   [WRITING-A-SHELL.md](WRITING-A-SHELL.md#options).
+- `min_release_age`: how many days a version of a shell from npm must have been
+  out before `domicile` installs it or updates to it: `{ "min_release_age": 7 }`.
+  The packages it is built with wait too. Default: no wait. Naming a version, as
+  in `my-shell@2.5.0`, skips the wait for the shell but not for its packages.
+  Shells already installed keep running. See
+  [CLI.md](CLI.md#domicile-update-shell-shell).
 - `startup.commands`: commands run once when the desktop starts. Each is an
   argv: `[["emacs", "--daemon"], ["sh", "-c", "…"]]`. After a compositor crash,
   only those the crash took run again.
@@ -226,6 +235,7 @@ An edit applies to the running desktop, and windows stay open:
   moves to its profile; see
   [BROWSER-PROFILES.md](architecture/BROWSER-PROFILES.md).
 - `terminal`: see [Terminal](#terminal).
+- `commands`: see [Commands](#commands).
 - `output.max_scale`: the highest scale advertised for the output that
   follows Domicile's window. Applies only when `output.displays` is empty.
   Default `2`; `1` turns scaling off.
@@ -251,6 +261,20 @@ when the config names one:
 - Unset, those applications are left out, and Meta+Return does nothing.
 - The compositor passes it to every process it starts as `DOMICILE_TERMINAL`,
   a JSON array. That is how the launcher and `domicile open` see it.
+
+## Commands
+
+`commands` names programs a shell runs by name, so a key can start one without
+the shell being able to start anything else:
+
+```ts
+export const commands = { music: ["foot", "-e", "ncmpcpp"] };
+```
+
+- Bind one with `KeyAction.Run("music")`, or run it with
+  `domicile.apps.runCommand("music")`.
+- Each is an argv, run without a shell. For pipes, `&&` or `$VAR`, use
+  `["sh", "-c", "…"]`.
 
 ## Keyboard
 

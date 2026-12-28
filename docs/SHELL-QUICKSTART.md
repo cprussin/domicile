@@ -13,7 +13,7 @@ Install it from your distribution's packages or Nix:
 
 <!-- tab: React -->
 
-`shell.tsx`, anywhere:
+`shell.tsx`, in a folder of its own:
 
 ```tsx
 /// <reference types="@domicile-desktop/sdk-react/elements" />
@@ -102,7 +102,7 @@ export const Shell = mount(Desktop);
 
 <!-- tab: JavaScript -->
 
-`shell.js`, anywhere:
+`shell.js`, in a folder of its own:
 
 ```js
 /** Every window side by side, the focused one outlined. */
@@ -179,6 +179,18 @@ export const Shell = (root, domicile) => {
 
 <!-- /tabs -->
 
+`package.json`, beside it, asks to start programs. Without it, the box and
+Meta+Enter do nothing:
+
+```json
+{
+  "domicile": {
+    "permissions": ["programs"],
+    "reasons": { "programs": "To start the app you type, and your terminal" }
+  }
+}
+```
+
 ## 3. Run it
 
 <!-- tab: React -->
@@ -188,7 +200,7 @@ domicile ./shell.tsx
 ```
 
 Domicile builds it, with React and `@domicile-desktop/*` from its own
-install. There is no project to set up.
+install.
 
 <!-- tab: JavaScript -->
 
@@ -196,11 +208,13 @@ install. There is no project to set up.
 domicile ./shell.js
 ```
 
-It imports nothing, so Domicile runs it as it is. There is no project to set
-up.
+It imports nothing, so Domicile runs it as it is.
 
 <!-- /tabs -->
 
+- The first time, Domicile asks whether to run it. Turn on the switch for
+  programs, or it starts no apps.
+  [What it asks](SHELL-PERMISSIONS.md#before-your-shell-first-runs)
 - In a desktop session it opens in a window; from a console login it takes
   the screen.
 - It prints its `WAYLAND_DISPLAY`. Start an app from the same session with
@@ -278,7 +292,8 @@ Then put `// @ts-check` at the top of `shell.js` and
   desktop also locks by itself before the machine sleeps, and then nothing here
   takes your password. Draw a password field while `session.locked` is `true`
   before you use the shell as your desktop.
-- [Ship it](SHELL-PACKAGING.md): bundle and distribute your shell.
+- [Ship it](SHELL-PACKAGING.md): `bun create @domicile-desktop/shell` starts a
+  project you can build, type-check and publish.
 - This shell is [`examples/shells/react`](/examples/shells/react) in React,
   [`examples/shells/vanilla`](/examples/shells/vanilla) in JavaScript and
   [`examples/shells/dioxus`](/examples/shells/dioxus) in Rust.

@@ -38,6 +38,9 @@
   [CEReactions] undefined goToHistoryEntryInNewWindow(long id);
   [CEReactions] undefined stop();
   [CEReactions] undefined reload();
+  // As reload(), asking the network for everything on the page again, as
+  // Chrome's Ctrl+Shift+R does.
+  [CEReactions] undefined reloadIgnoringCache();
 
   // Whether goBack() and goForward() would navigate. Properties so a shell
   // that mounts late reads the current value; `domicile-history-change`
@@ -55,7 +58,8 @@
   readonly attribute double loadProgress;
 
   // The guest's visible URL. Differs from `src` after a link or redirect.
-  // Empty until the browser reports one.
+  // Empty until the browser reports one. A new document can have the same one:
+  // `domicile-document-change` signals each.
   readonly attribute USVString url;
 
   // The security level of `url`: "neutral", "secure", "warning" or
@@ -115,6 +119,11 @@
   readonly attribute long contentWidth;
   readonly attribute long contentHeight;
 
+  // Where a popup's page asked its window to be, with moveTo(), resizeTo() and
+  // the like, in this document's client coordinates. Null before it asks.
+  // `domicile-bounds-request` signals each request; the shell decides.
+  readonly attribute DOMRectReadOnly? requestedBounds;
+
   // Whether the page is fullscreen, as a video's fullscreen button makes it.
   // The page fills the element's box; the shell decides whether the element
   // fills the screen. `domicile-page-fullscreen-change` signals a change.
@@ -128,6 +137,18 @@
   // `navigator.wakeLock`, or a video playing. `domicile-wake-lock-change`
   // signals a change.
   readonly attribute boolean wakeLock;
+
+  // Whether the page makes sound, or did in the last 2 seconds, muted or not.
+  // `domicile-sound-change` signals a change to this or `soundMuted`.
+  readonly attribute boolean playingSound;
+
+  // Whether the page is muted, by `setSiteMuted()` or an extension.
+  readonly attribute boolean soundMuted;
+
+  // Mutes the page's site, or lets it be heard, in each page of its profile
+  // and from then on. Throws InvalidStateError when `sitePermissions()` is
+  // empty or the element has no page.
+  [RaisesException] undefined setSiteMuted(boolean muted);
 
   // Whether the page is frozen: it hears it is hidden and stops drawing, while
   // this element keeps drawing the page's last frame, scaled with the element.
@@ -168,6 +189,10 @@
   // Print the page, or the focused frame's selection, through the desktop's
   // print dialog.
   undefined print();
+
+  // Save the page and what it shows, as Chrome's "Save page as" does. Dispatches
+  // `domicile-file-chooser` for where, and lists it with the downloads.
+  undefined savePage();
 
   // The page's site's permission settings: each permission
   // DomicilePermissionRequestEvent names, mapped to "ask", "allow" or
@@ -267,6 +292,30 @@
   // first.
   [CallWith=ScriptState, RaisesException]
   Promise<undefined> setMediaDevice(DOMString kind, DOMString id);
+
+  // The address bar keywords of the extensions in the page's profile
+  // (chrome.omnibox), the newest extension first: it gets a keyword two want.
+  // Empty for a page no extension sees as a tab, and for a shell without the
+  // `extensions` permission. Rejects with InvalidStateError before the element
+  // has a page, and when the page went first.
+  [CallWith=ScriptState, RaisesException]
+  Promise<sequence<DomicileExtensionKeyword>> extensionKeywords();
+
+  // Tells extension `id` that `text` is typed after its keyword, and resolves
+  // with what it suggests. The extension may take its time: the next call
+  // resolves this one with no suggestions. Rejects as extensionKeywords().
+  [CallWith=ScriptState, RaisesException]
+  Promise<DomicileExtensionSuggestions> suggestFromExtension(DOMString id,
+                                                             DOMString text);
+
+  // Hands extension `id` the text the user pressed Enter on, or a suggestion's
+  // `content`. The extension may then act on the page, as for a click on its
+  // button. Throws InvalidStateError before the element has a page.
+  [RaisesException] undefined enterToExtension(DOMString id, DOMString text);
+
+  // Tells the extension typed to that the user left without Enter. Does
+  // nothing when there is none.
+  undefined stopTypingToExtension();
 
   // How many elements in the page's main document match the CSS `selector`.
   // The page's own script cannot change the answer, and a hidden page

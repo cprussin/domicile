@@ -327,7 +327,8 @@ fn wheel_tilt_keeps_its_source_and_detents() {
 
 /// A release for a key the seat never saw pressed is not forwarded.
 ///
-/// The page forwards every release, including keys pressed while it had focus.
+/// The engine can send the release of a key pressed before the window had the
+/// keyboard.
 #[test]
 fn a_release_the_seat_never_saw_pressed_does_not_reach_the_client() {
     let compositor = Compositor::started_with(ONE_DISPLAY);

@@ -1,5 +1,9 @@
 /// <reference types="@domicile-desktop/sdk-react/elements" />
 
+import {
+  openHistory,
+  openSettings,
+} from "@domicile-desktop/manganese-bar/own-apps";
 import { AddressBar } from "@domicile-desktop/manganese-browser/AddressBar";
 import { AppAddress } from "@domicile-desktop/manganese-browser/AppAddress";
 import { AppMenuBar } from "@domicile-desktop/manganese-browser/AppMenuBar";
@@ -14,8 +18,11 @@ import {
 import {
   BrowserCommand,
   browserCommandFor,
+  isFunctionKey,
 } from "@domicile-desktop/manganese-browser/browser-command";
+import { extensionTypingFor } from "@domicile-desktop/manganese-browser/extension-keywords";
 import { FindBar } from "@domicile-desktop/manganese-browser/FindBar";
+import { FullscreenNotice } from "@domicile-desktop/manganese-browser/FullscreenNotice";
 import { LinkTarget } from "@domicile-desktop/manganese-browser/LinkTarget";
 import { mediaDeviceChoiceFor } from "@domicile-desktop/manganese-browser/media-devices";
 import {
@@ -99,6 +106,7 @@ import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import { logger } from "@domicile-desktop/sdk/logger";
 import { PreviewedWindow } from "@domicile-desktop/sdk/previewed-window";
 import {
+  WEBVIEW_BOUNDS_REQUEST_EVENT,
   WEBVIEW_DIALOG_EVENT,
   WEBVIEW_FOCUS_REQUEST_EVENT,
   WEBVIEW_GUEST_FOCUS_EVENT,
@@ -116,6 +124,7 @@ import {
   useContext,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -240,6 +249,12 @@ type Props = {
    */
   onIcon: (window: string, icon: string) => void;
   /**
+   * Called when a popup's page moves or resizes its window (`moveTo`,
+   * `resizeTo`), with how far from its box now. See
+   * `WEBVIEW_BOUNDS_REQUEST_EVENT`.
+   */
+  onBoundsRequest: (by: Rect) => void;
+  /**
    * The page entered or left fullscreen, as a video's fullscreen button does.
    * The window should fill its screen while it is. See `usePageFullscreen`.
    */
@@ -340,6 +355,7 @@ export const BrowserWindow = ({
   folders: foldersOf = desktopFolders,
   locked = false,
   motion,
+  onBoundsRequest,
   onDescription,
   onFocusRequest,
   onIcon,
@@ -654,6 +670,32 @@ export const BrowserWindow = ({
     }
   }, [behindPanel, focusOwn, holdsKeyboard, onFocusRequest, page, view]);
 
+  // By how far, since the window's bars are no part of what the page asked for.
+  useEffect(() => {
+    if (view === null) {
+      return undefined;
+    } else {
+      const asked = () => {
+        const wanted = view.requestedBounds;
+        const now = view.getBoundingClientRect();
+        if (wanted === null) {
+          throw new Error("browser window: a bounds request with no bounds");
+        } else {
+          onBoundsRequest({
+            height: wanted.height - now.height,
+            width: wanted.width - now.width,
+            x: wanted.x - now.x,
+            y: wanted.y - now.y,
+          });
+        }
+      };
+      view.addEventListener(WEBVIEW_BOUNDS_REQUEST_EVENT, asked);
+      return () => {
+        view.removeEventListener(WEBVIEW_BOUNDS_REQUEST_EVENT, asked);
+      };
+    }
+  }, [onBoundsRequest, view]);
+
   // A page asking to stay is closing, perhaps behind a tab. Raise it so the
   // user sees the question, as Chrome switches to the tab.
   useEffect(() => {
@@ -720,6 +762,12 @@ export const BrowserWindow = ({
             view.goForward();
             break;
           }
+          // As a fullscreen page fills it. A page that is fullscreen leaves
+          // with its window.
+          case BrowserCommand.Fullscreen: {
+            onPageFullscreen(!fullscreen);
+            break;
+          }
           // The view asks the desktop for a DevTools window, as a
           // `target="_blank"` link does.
           case BrowserCommand.Inspect: {
@@ -738,6 +786,15 @@ export const BrowserWindow = ({
           case BrowserCommand.Reload: {
             forgetRefusal();
             view.reload();
+            break;
+          }
+          case BrowserCommand.ReloadIgnoringCache: {
+            view.reloadIgnoringCache();
+            break;
+          }
+          // The page asks where, as a download does.
+          case BrowserCommand.SavePage: {
+            view.savePage();
             break;
           }
           case BrowserCommand.SearchPages: {
@@ -759,7 +816,17 @@ export const BrowserWindow = ({
         }
       }
     },
-    [addressBox, findBox, focusOwn, forgetRefusal, onSearchPages, view, zoomBy],
+    [
+      addressBox,
+      findBox,
+      focusOwn,
+      forgetRefusal,
+      fullscreen,
+      onPageFullscreen,
+      onSearchPages,
+      view,
+      zoomBy,
+    ],
   );
 
   // An Electron app's menu bar, the menu open on it, and whether Alt showed a
@@ -800,7 +867,7 @@ export const BrowserWindow = ({
   }, [findBox, focusOwn]);
 
   // Keys pressed in the guest never reach this document. The engine forwards
-  // chords the page did not handle, and Ctrl+wheel as zoom requests, so sites
+  // chords and function keys the page did not handle, and Ctrl+wheel as zoom requests, so sites
   // keep their own bindings as in Chrome. See `WEBVIEW_GUEST_KEYDOWN_EVENT`.
   // An Electron app's views are part of its window, so the app's keys are
   // heard from them too; the browser's keys act on the window's own page, so
@@ -822,13 +889,18 @@ export const BrowserWindow = ({
           menuBar === undefined || !menuBar.visible
             ? undefined
             : openedByMnemonic(menuBar.entries, event);
+        // F5 may be anything in an Electron app, such as running a program, and
+        // Ctrl+S saves the app's document, not its page.
         const command =
           event.target === view ? browserCommandFor(event) : undefined;
+        const isAppsKey =
+          (isFunctionKey(event) || command === BrowserCommand.SavePage) &&
+          isAppsOwnPage(domicile, window);
         if (accelerated !== undefined) {
           chooseMenuEntry(accelerated.id);
         } else if (mnemonic !== undefined) {
           setOpenMenu(mnemonic.id);
-        } else if (command !== undefined) {
+        } else if (command !== undefined && !isAppsKey) {
           run(command);
         }
       };
@@ -857,13 +929,12 @@ export const BrowserWindow = ({
         view.removeEventListener(WEBVIEW_ZOOM_OUT_REQUEST_EVENT, zoomOut);
       };
     }
-  }, [chooseMenuEntry, menuBar, page, run, view, zoomBy]);
+  }, [chooseMenuEntry, domicile, menuBar, page, run, view, window, zoomBy]);
 
   // Gives the keyboard to the focused window's page.
   //
-  // - Calls `focusChrome` so the compositor stops sending keys to the last
-  //   client and the engine stops forwarding this document's keys to it. The
-  //   engine does this for `<app>` but not for `<webview>`.
+  // - Calls `focusShell` so the engine stops sending keys to the last client.
+  //   It does this for `<app>` but not for `<webview>`.
   // - Skips the page if focus is already in this window. Otherwise a click in
   //   the address bar would have its focus pulled into the page.
   // - Focuses the file picker or the page's dialog instead while one is open,
@@ -871,6 +942,9 @@ export const BrowserWindow = ({
   //   leaves an address being typed alone.
   // - Focuses the site permissions panel while it asks, unless it was out of
   //   sight.
+  // - Runs in layout effects, as AppWindow's ask: a passive one can run after
+  //   the shell said it handled the chord that brought the window back, and
+  //   the key after the chord then reaches the shell's document.
   const giveKeyboard = (
     waiting: HTMLElement | null,
     permissionFocus: HTMLElement | null,
@@ -891,7 +965,7 @@ export const BrowserWindow = ({
   const windowReached = useEffectEvent(() => {
     giveKeyboard(waiting, permissionFocus);
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (holdsKeyboard && pageFocus !== undefined) {
       windowReached();
     }
@@ -906,7 +980,7 @@ export const BrowserWindow = ({
       }
     },
   );
-  useEffect(() => {
+  useLayoutEffect(() => {
     pageAsks(waiting, permissionFocus);
   }, [permissionFocus, waiting]);
   // As that panel closes, since the page may have taken the keyboard behind it.
@@ -916,7 +990,7 @@ export const BrowserWindow = ({
       giveKeyboard(waiting, permissionFocus);
     }
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!behindPanel) {
       panelClosed();
     }
@@ -940,10 +1014,9 @@ export const BrowserWindow = ({
     }
   }, [behindPanel, focusOwn, view, waiting]);
 
-  // Releases focus when the window loses it. The engine forwards keys from this
-  // document to clients, but keys sent to a focused guest never reach the
-  // document. A guest left focused would block typing into every client.
-  useEffect(() => {
+  // Releases focus when the window loses it. A focused guest gets every key, so
+  // one left focused would block typing into every client.
+  useLayoutEffect(() => {
     if (!holdsKeyboard) {
       releaseFocus(element.current);
       releaseFocus(reaching);
@@ -1269,6 +1342,9 @@ export const BrowserWindow = ({
             }
             view={view}
           />
+          {pageFullscreen && !covered && !unseen && (
+            <FullscreenNotice site={siteOf(address)} />
+          )}
           <PagePopup
             closesAfter={ZOOM_POPUP_MS}
             cue={popupCue}
@@ -1529,6 +1605,16 @@ const PageAddressBar = memo(
     const profile = useBrowserProfile(domicile, window);
     const pinned = usePinnedSite(domicile, address);
     const extensions = useProfileExtensions(domicile, profile?.profile);
+    // Asked of the page's own profile, so one profile's pages are never offered
+    // in another's window. Nothing until the desk says which it is.
+    const profileId = profile?.profile.id;
+    const suggestPages = useCallback(
+      (text: string) =>
+        profileId === undefined
+          ? Promise.resolve([])
+          : domicile.browser.suggestPages(text, { profile: profileId }),
+      [domicile, profileId],
+    );
     const permissionAsker = useExtensionName(
       domicile,
       page.permissionRequest?.origin,
@@ -1537,6 +1623,10 @@ const PageAddressBar = memo(
     // site permissions panel.
     const mediaDevices = useMemo(
       () => (view === null ? undefined : mediaDeviceChoiceFor(view)),
+      [view],
+    );
+    const extensionTyping = useMemo(
+      () => (view === null ? undefined : extensionTypingFor(view)),
       [view],
     );
     const withView = driverOf(view);
@@ -1559,6 +1649,7 @@ const PageAddressBar = memo(
       <AddressBar
         {...page}
         address={address}
+        extensionTyping={extensionTyping}
         // Cheap, so read each render rather than memoized with the view.
         history={view === null ? undefined : pageHistoryFor(view)}
         mediaDevices={mediaDevices}
@@ -1584,7 +1675,7 @@ const PageAddressBar = memo(
           });
         }}
         onOpenPrivacySettings={() => {
-          domicile.processes.launch(["domicile-settings", "privacy"]);
+          openSettings(domicile, "privacy");
         }}
         onReload={drive((loaded) => {
           forgetRefusal();
@@ -1623,7 +1714,7 @@ const PageAddressBar = memo(
           });
         }}
         onShowAllHistory={() => {
-          domicile.processes.launch(["domicile-history"]);
+          openHistory(domicile);
         }}
         onShowHidden={() => {
           withView((loaded) => {
@@ -1682,6 +1773,7 @@ const PageAddressBar = memo(
                 pinned,
               }
         }
+        suggestPages={suggestPages}
       />
     );
   },
@@ -1792,6 +1884,17 @@ const viewStyles = css({
   minBlockSize: 0,
   minInlineSize: 0,
 });
+
+// Whether window `id`'s page is an app's own, such as an Electron app's, and in
+// no browser profile.
+const isAppsOwnPage = (
+  domicile: Pick<Domicile, "browser">,
+  id: string,
+): boolean =>
+  domicile.browser.windows?.some(
+    (window) =>
+      window.id === id && window.isApp && window.profile === undefined,
+  ) ?? false;
 
 // An Electron app's window asking for the user's attention, as sway draws an
 // urgent window's border. An attribute selector, so it outranks the edge's

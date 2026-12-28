@@ -2,6 +2,7 @@
 // connection. See docs/SHELL-SYSTEM-ACCESS.md.
 
 import type { Dbus } from "@domicile-desktop/sdk/desktop/dbus";
+import type { NetworkSettings } from "@domicile-desktop/sdk/desktop/network";
 import type { Processes } from "@domicile-desktop/sdk/desktop/processes";
 
 /** The service that manages the Wi-Fi device. */
@@ -89,5 +90,6 @@ export type WifiDevice = Pick<Wifi, "backend" | "device" | "interface">;
 /** The calls this library makes for Wi-Fi. */
 export type WifiDesktop = {
   readonly dbus: Pick<Dbus, "call" | "match">;
+  readonly network: NetworkSettings;
   readonly processes: Pick<Processes, "run">;
 };

@@ -52,6 +52,14 @@ TEST_F(WebViewUrlTest, NoAddressInsideADomicileOneMayBeShown) {
   EXPECT_TRUE(MayShowInWebView(GURL("view-source:https://example.com/"), kNoApp));
 }
 
+TEST_F(WebViewUrlTest, NoScriptIsAnAddress) {
+  // It would run in the page already shown, as its site.
+  EXPECT_FALSE(MayShowInWebView(GURL("javascript:alert(1)"), kNoApp));
+  EXPECT_FALSE(MayShowInWebView(GURL(" JavaScript:alert(1)"), kNoApp));
+  EXPECT_FALSE(
+      MayShowInWebView(GURL("view-source:javascript:alert(1)"), kNoApp));
+}
+
 TEST_F(WebViewUrlTest, NoSourceOfASourceMayBeShown) {
   // An extension's tabs.update can nest it without end.
   EXPECT_FALSE(MayShowInWebView(

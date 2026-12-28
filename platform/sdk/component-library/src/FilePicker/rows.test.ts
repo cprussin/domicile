@@ -88,6 +88,7 @@ describe("rowsIn", () => {
 
   it("offers no files to choose a folder", () => {
     expect(listed(ChooserMode.OpenFolder)).not.toContain("notes.txt");
+    expect(listed(ChooserMode.UploadFolder)).not.toContain("notes.txt");
   });
 
   // A save shows existing files regardless of `accept`.
@@ -102,6 +103,14 @@ describe("rowsIn", () => {
     expect(listed(ChooserMode.Open, { filter: "scr" })).toStrictEqual([
       "Scratch",
       "old-scratch",
+    ]);
+  });
+
+  it("puts a file that starts with the filter before a folder that holds it", () => {
+    expect(listed(ChooserMode.Open, { filter: "n" })).toStrictEqual([
+      "notes.txt",
+      "zines",
+      "photo.PNG",
     ]);
   });
 

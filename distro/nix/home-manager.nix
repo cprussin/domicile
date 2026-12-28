@@ -385,8 +385,12 @@
       mkdir "$out"
       cp "$evaluated" "$out/config.json"
       cp -r "$(jq -r .root <<<"$shell")" "$out/shell"
-      # `domicile` reads the origins the shell may load from beside it.
-      jq '{domicile: {origins}}' <<<"$shell" >"$out/shell/package.json"
+      # `domicile` reads what the shell may do beside it: the origins it may load from
+      # and, if it lists them, its permissions and sites.
+      jq '{domicile: ({origins}
+        + (.package | with_entries(select(.key == "permissions")))
+        + {sites: (.package.sites | map({key: .site, value: del(.site)}) | from_entries)})}' \
+        <<<"$shell" >"$out/shell/package.json"
     '');
 
   # The one `domicile.{ts,tsx,js,mjs}` in `directory`.
@@ -664,6 +668,20 @@ in {
             disable_camera = lockdownSwitch "Asks applications not to use cameras.";
             disable_microphone = lockdownSwitch "Asks applications not to use microphones.";
             disable_sound_output = lockdownSwitch "Asks applications not to play sound.";
+          };
+
+          min_release_age = lib.mkOption {
+            description = ''
+              How many days a version of a shell from npm, and of each package
+              it is built with, must have been out before `domicile` installs
+              it or updates to it. Naming a version, as in `my-shell@2.5.0`,
+              skips the wait for the shell itself.
+
+              `null`, the default, doesn't wait.
+            '';
+            type = lib.types.nullOr lib.types.ints.unsigned;
+            default = null;
+            example = 7;
           };
 
           shell_options = lib.mkOption {

@@ -9,6 +9,7 @@
 #     was asked for instead, or nothing was.
 #   - A shell answer the browser never acted on fails: the reply was lost on
 #     the way back.
+#   - A mail link launched with no application for it blames patch 0514.
 #   - In the control, any report fails: the press was on the part of the
 #     page that opens nothing.
 #
@@ -52,7 +53,10 @@ judge() { # $1 NEGATIVE, then NAME=value overrides
     SAW_HEARD=1
     SAW_ANSWERED=1
     SAW_SETTLED=1
+    SAW_AGAIN=1
     SAW_ANY=1
+    SAW_MAIL_ASKED=1
+    SAW_MAILED=0
     NEGATIVE="$1"
     shift
     for override in "$@"; do
@@ -83,7 +87,8 @@ blames() { # $1 word, then the args judge takes
 
 # The control presses the plain half, so it hears no request.
 control() {
-  verdict 1 SAW_ASKED=0 SAW_HEARD=0 SAW_ANSWERED=0 SAW_SETTLED=0 SAW_ANY=0 "$@"
+  verdict 1 SAW_ASKED=0 SAW_HEARD=0 SAW_ANSWERED=0 SAW_SETTLED=0 SAW_ANY=0 \
+    SAW_MAIL_ASKED=0 SAW_MAILED=1 "$@"
 }
 
 echo "a run that never got as far as measuring anything"
@@ -111,12 +116,20 @@ expect "an answer that threw is a failure" "fail" \
   "$(verdict 0 SAW_ANSWERED=0)"
 expect "an answer the browser never got blames the reply" "yes" \
   "$(blames "domicile_external_apps" 0 SAW_SETTLED=0)"
+expect "a second press that asked nothing blames the page's observer" "yes" \
+  "$(blames "ExternalProtocolObserver" 0 SAW_AGAIN=0)"
+expect "a mail link nothing opens, launched unasked, blames patch 0514" "yes" \
+  "$(blames "0514" 0 SAW_MAIL_ASKED=0 SAW_MAILED=1)"
+expect "a mail link that did nothing blames the press" "yes" \
+  "$(blames "The press missed" 0 SAW_MAIL_ASKED=0)"
 
 echo
 echo "the control run — a press on the half that opens nothing"
 expect "hearing nothing is the pass" "pass" "$(control)"
 expect "any report is the control's failure" "fail" \
   "$(control SAW_ANY=1)"
+expect "a mail link its application never got is the control's failure" "fail" \
+  "$(control SAW_MAILED=0)"
 
 echo
 if [ "$FAILED" -eq 0 ]; then

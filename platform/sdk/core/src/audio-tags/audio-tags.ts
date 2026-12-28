@@ -31,12 +31,13 @@ export enum AudioContainer {
 const SIGNATURES: readonly [AudioContainer, (head: Uint8Array) => boolean][] = [
   [AudioContainer.Id3v2, isId3v2],
   // An MPEG audio frame: an 11-bit sync, then any bitrate but the invalid
-  // one. Text cannot start this way: 0xff is not UTF-8.
+  // one. UTF-8 text cannot start this way, and UTF-16's 0xff 0xfe is no MP3's.
   [
     AudioContainer.Mpeg,
     ([first, second, third]) =>
       first === 0xff &&
       second !== undefined &&
+      second !== 0xfe &&
       third !== undefined &&
       (second & 0xe0) === 0xe0 &&
       third >> 4 !== 0x0f,

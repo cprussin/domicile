@@ -1,5 +1,5 @@
-// The action a keybinding runs: a shell command, a program, a binding mode
-// change, or a pair of them held between a press and its release.
+// The action a keybinding runs: a shell command, a program, a command of the
+// config, a binding mode change, or a pair of them held between a press and its release.
 
 /** The kind of action a binding runs. */
 export enum KeyActionKind {
@@ -7,6 +7,7 @@ export enum KeyActionKind {
   Exec,
   Mode,
   Hold,
+  Run,
 }
 
 /** The actions one key event runs. */
@@ -25,6 +26,11 @@ const OneKeyAction = {
    * shell the mode changed.
    */
   Mode: (name: string) => ({ kind: KeyActionKind.Mode as const, name }),
+  /**
+   * Run the program the config's `commands` names `name`. The shell needs no
+   * access to start programs of its own choosing for it.
+   */
+  Run: (name: string) => ({ kind: KeyActionKind.Run as const, name }),
   /**
    * A command for the shell, as the arguments `domicile send-shell` would
    * pass. The shell defines what they mean.

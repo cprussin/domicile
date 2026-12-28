@@ -56,12 +56,32 @@ FIRST=(
 # long check starts last and holds the stage open alone. A new check goes
 # where its time puts it.
 TOGETHER=(
+  # These seven sweep four delays each: four engine runs in a row.
+  guard-focus-app-then-key
+  guard-focus-page-then-key
+  guard-focus-release-then-key
+  guard-focus-popup-key
+  guard-focus-stale-request
+  guard-focus-field-keeps
+  guard-focus-overlay-keeps
+  guard-agent-input-keeps-focus
+  guard-webview-press-keeps-focus
+  guard-focus-stale-app
+  guard-focus-app-gone
+  guard-focus-inhibited-chord
+  guard-focus-touch-scroll
+  guard-focus-chrome-button
+  guard-focus-locked-page
   guard-webview-discard
   guard-headless-desk
+  guard-night-light-over-blur
+  guard-own-screen
+  guard-trial-card
   guard-engine-stays-quiet
   guard-shell-hmr
   guard-webview-scale-animation
   guard-shell-crash
+  guard-shell-crash-loading
   guard-shell-oom-score
   guard-webview-context-menu
   guard-webview-spellcheck
@@ -71,16 +91,25 @@ TOGETHER=(
   guard-webview-crash
   guard-webview-crash-redrawn
   guard-webview-undrawn-popup
+  guard-webview-closed-with-list
   guard-iframe-renderer-lingers
   guard-webview-escape
   guard-webview-hidden-theme
   guard-webview-survives-load-shell
+  guard-webview-survives-another-shell
   guard-webview-new-window
+  guard-webview-empty-window
   guard-webview-file-access
   guard-webview-upload
+  guard-webview-upload-folder
   guard-webview-download
   guard-extension-download
   guard-extension-tab-partition
+  guard-extension-create-tab
+  guard-extension-no-window
+  guard-extension-calls
+  guard-extension-first-page
+  guard-extension-permissions
   guard-webview-routed-link
   guard-webview-save-picker
   guard-exit-unload
@@ -88,6 +117,7 @@ TOGETHER=(
   guard-media-services-at-rest
   guard-no-chrome-component-extensions
   guard-notification-site-icon
+  guard-extension-notification
   guard-webview-paused
   guard-webview-keyboard
   guard-webview-history
@@ -102,8 +132,11 @@ TOGETHER=(
   guard-webview-focus-stays-in-shell
   guard-webview-focus-not-echoed
   guard-webview-focus-crossing
+  guard-webview-frame-focus
   guard-notification-server-late
   guard-notification-server-restart
+  guard-wake-lock-server-restart
+  guard-shadow-color-mix
   guard-window-fills-its-box
   guard-webview-fullscreen
   guard-webview-moved
@@ -123,7 +156,6 @@ TOGETHER=(
   guard-hidden-elements
   guard-popup-blocking
   guard-webview-framing
-  guard-agent-input-keeps-focus
   guard-agent-fullscreen
   guard-shell-web-apis
   guard-webview-content-script
@@ -135,23 +167,36 @@ TOGETHER=(
   guard-extension-focus-names-desk
   guard-profile-routing
   guard-reopen-closed
+  guard-closing-download
   guard-app-module
   guard-extension-installer
   guard-extension-in-private
   guard-webview-window-open
+  guard-webview-window-open-written
+  guard-webview-page-window
   guard-webview-device-request
   guard-webview-dialog
+  guard-first-question
   guard-webview-passkey-extension
   guard-agent-file-chooser
+  guard-agent-dialog
+  guard-agent-local-file
   guard-agent-load-and-close
+  guard-agent-stays-on-site
   guard-extension-reload
+  guard-extension-listed
   guard-webview-browser-page
   guard-webview-activate
   guard-webview-popup-window
+  guard-extension-events
+  guard-extension-keyword
   guard-extension-move-tab
+  guard-extension-search
   guard-webview-private
   guard-webview-beforeunload
   guard-webview-wake-lock
+  guard-webview-sound
+  guard-extension-popup-escape
   guard-webview-sign-in-with
   guard-webview-print
   guard-held-moments
@@ -161,9 +206,13 @@ TOGETHER=(
   guard-webview-sign-in
   guard-webview-page-failure
   guard-webview-resend-form
+  guard-webview-reload-cache
   guard-animation-main-frames
+  guard-svg-image-limits
   guard-extension-open-popup
   guard-extension-side-panel
+  guard-extension-sign-in
+  guard-extension-chrome-windows
   guard-webview-untrusted-cert
   guard-webview-tabs
   guard-app-routes-input
@@ -183,25 +232,31 @@ TOGETHER=(
   guard-webview-app-window
   guard-windows-state
   guard-asks-promise
+  guard-next-compositor-is-told
   guard-electron-window-open
   guard-electron-node
   guard-electron-message-box
   guard-notification-window
+  guard-worker-open-window
   guard-session-bus-restart
+  guard-screen-reader-late
   guard-extension-kept-key
   guard-webview-media-devices
   guard-webview-count-matches
   guard-webview-click-match
   guard-webview-pick
   guard-webview-hint-targets
+  guard-shell-sites
   guard-webview-login
   guard-browser-protections
   guard-shell-handover
   guard-pdf-scaled-text
   guard-pdf-zoom
   guard-electron-socket
+  guard-electron-certificates
   guard-electron-protocol
   guard-electron-web-request
+  guard-electron-webview
   guard-agent-devtools-shell
   guard-agent-private-areas
   guard-debug-pipe
@@ -209,6 +264,7 @@ TOGETHER=(
   guard-webview-chrome-sheets
   guard-desktop-geometry
   guard-portal-requests
+  guard-shell-frames
   guard-shell-pdf
   guard-electron-preload
   guard-electron-schemes
@@ -218,7 +274,9 @@ TOGETHER=(
   guard-clean-exit
   guard-console-log
   guard-desk-state
+  guard-shell-package
   guard-shell-script-src
+  guard-shell-opens-no-window
   guard-shell-stays
   guard-app-only-in-shell
   guard-domicile-fetch
@@ -230,6 +288,7 @@ TOGETHER=(
   guard-engine-flags
   guard-mobile-user-agent
   guard-app-box-keeps-its-size
+  guard-webview-permissions-on-headless
 )
 
 # Run one at a time, after the rest. Latency measures time, so it runs alone.
@@ -270,15 +329,23 @@ ONCE=(
   guard-electron-permissions
   guard-electron-schemes
   guard-electron-session
+  guard-electron-certificates
   guard-electron-debugged
   guard-electron-socket
   guard-electron-views
   guard-electron-web-request
+  guard-electron-webview
   guard-electron-window-open
+  guard-extension-events
+  guard-extension-listed
+  guard-extension-keyword
   guard-extension-move-tab
+  guard-extension-search
+  guard-first-question
   guard-held-moments
   guard-hidden-elements
   guard-mobile-user-agent
+  guard-next-compositor-is-told
   guard-notification-server-restart
   guard-pdf-scaled-text
   guard-pdf-after-hiding
@@ -286,14 +353,22 @@ ONCE=(
   guard-popup-blocking
   guard-portal-requests
   guard-session-bus-restart
+  guard-screen-reader-late
   guard-shell-handover
+  guard-shell-frames
   guard-shell-pdf
+  guard-shell-package
   guard-shell-script-src
+  guard-shell-opens-no-window
   guard-shell-stays
   guard-shell-workers
   guard-shader-effects-off-without-gpu
+  guard-shadow-color-mix
   guard-shortcut-chords
+  guard-svg-image-limits
   guard-video-codecs
+  guard-wake-lock-server-restart
+  guard-webview-survives-another-shell
   guard-widevine
   guard-windows-state
 )
@@ -301,7 +376,7 @@ ONCE=(
 # Guards that read a client's pixels, so they run under a headless wlroots
 # compositor: `--ozone-platform=headless` cannot import a dmabuf. And guards
 # whose page asks for a permission: PermissionRequestManager denies every
-# request on a headless screen before any prompt.
+# request on a headless screen that is no desk (patch 0438) before any prompt.
 UNDER_WAYLAND=(
   guard-app-survives-compositor-restart
   guard-electron-permissions
@@ -362,11 +437,23 @@ one() { # name, args...
       GPU_RESTART=1 engine_guard_under_wayland guard-client-window.sh ;;
     guard-client-window-in-memory-on-headless)
       SOFTWARE=1 HEADLESS=1 engine_guard_and_control guard-client-window.sh ;;
+    guard-webview-permissions-on-headless)
+      HEADLESS=1 engine_guard_and_control guard-webview-permissions.sh ;;
     guard-shell-manganese)
       engine_guard_and_control_under_wayland guard-shell.sh manganese ;;
+    guard-shell-crash-loading)
+      # No control: guard-shell-crash's shows a shell left alone keeps the
+      # engine running.
+      LOADING=1 engine_guard guard-shell-crash.sh ;;
     guard-agent-popup-covered)
       # No control: guard-agent-popup's shows a click in the page is heard.
       COVERED=1 engine_guard guard-agent-popup.sh ;;
+    guard-webview-window-open-written)
+      # No control: guard-webview-window-open's shows a press opens nothing.
+      WRITTEN=1 engine_guard guard-webview-window-open.sh ;;
+    guard-webview-upload-folder)
+      # No control: guard-webview-upload's shows the page hears the shell.
+      FOLDER=1 engine_guard guard-webview-upload.sh ;;
     guard-agent-popup-unseen)
       UNSEEN=1 engine_guard_and_control guard-agent-popup.sh ;;
     guard-agent-clipboard-in-view-seat)

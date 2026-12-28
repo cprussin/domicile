@@ -1,11 +1,16 @@
 // Shell for guard-webview-escape.sh: one browser window, with the keyboard
 // left in the shell's document.
 //
+// And for guard-extension-popup-escape.sh, with `?keyboard=page`: the page
+// takes the keyboard once it loads. `?popup=1` makes it an extension's popup.
+// It logs `GUARD guest-key KEY` for each key the engine passes on from the
+// page.
+//
 // A module, because the engine writes the shell document and loads one module
 // (see ShellURLLoaderFactory::ShellDocument). Loaded on a domicile:// page, the
 // only origin WebViewGuestHost is bound for.
 //
-// Do not focus the window. The crash is on the embedder's (shell's)
+// Otherwise do not focus the window. The crash is on the embedder's (shell's)
 // WebContents, through the `BrowserPluginEmbedder` an attach creates there. A
 // focused guest handles keys in its own WebContents and cannot reach it.
 // `guard-webview-keyboard.js` does the opposite on purpose.
@@ -45,6 +50,22 @@ export const HostShell = () => {
   document.addEventListener("keydown", (event) => {
     say(`document-keydown code=${event.code}`);
   });
+
+  view.addEventListener("domicile-guest-keydown", ({ key }) => {
+    say(`guest-key ${key}`);
+  });
+  if (parameters.get("popup") === "1") {
+    // Before attaching: the engine reads it once.
+    view.setAttribute("extensionpopup", "");
+  }
+  if (parameters.get("keyboard") === "page") {
+    view.addEventListener("domicile-loading-change", () => {
+      if (!view.loading) {
+        view.focus();
+        say("focused");
+      }
+    });
+  }
 
   // Set `src` after attaching: it requests the guest, which needs a frame.
   document.body.append(view);

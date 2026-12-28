@@ -2,6 +2,7 @@
 
 mod running;
 
+use domicile_protocol::drag::Drag;
 use domicile_protocol::touch::Touch;
 use domicile_protocol::{ChromeMessage, HostMessage};
 
@@ -31,60 +32,107 @@ fn a_window_drags_what_was_pressed_in_it_to_another() {
     traces(&mut to, "drag dropped");
 }
 
-/// The page captures the pointer for the window that was pressed, so it names
-/// that one until the release, with points past its edge.
+/// The browser runs a drag of its own with what the window's carries, and its
+/// steps move the window's.
 #[test]
-fn a_drag_the_page_keeps_on_the_pressed_window_reaches_another() {
+fn a_windows_drag_goes_over_the_pages_and_back() {
     let compositor = Compositor::started_with(ONE_DISPLAY);
     let mut chrome = compositor.chrome();
     let mut from = compositor.client_with("from", &["--drag-out", "a word"]);
     let from_app = appeared(&mut chrome);
     let mut to = compositor.client_with("to", &["--take-drag", TEXT]);
     let to_app = appeared(&mut chrome);
-    let _behind = compositor.client("behind another tab");
-    let behind_app = appeared(&mut chrome);
-    // Clients draw 320x240, so `to` is shown at twice its size.
-    place(&mut chrome, &from_app, [0.0, 0.0], [320.0, 240.0]);
-    place(&mut chrome, &to_app, [400.0, 0.0], [640.0, 480.0]);
-    place(&mut chrome, &behind_app, [400.0, 0.0], [320.0, 240.0]);
-    place(&mut chrome, &behind_app, [0.0, 0.0], [0.0, 0.0]);
 
     press(&mut chrome, &from_app);
     traces(&mut from, "drag out handled");
-    point_at(&mut chrome, &from_app, (480.0, 40.0));
-    traces(&mut to, "drag entered: a word");
-    traces(&mut to, ", 40, 20)");
-    release(&mut chrome, &from_app);
-    traces(&mut to, "drag dropped");
+    let told = chrome
+        .wait_for(|message| matches!(message, HostMessage::WindowDrag { .. }))
+        .expect("the browser hears of the drag");
+    let HostMessage::WindowDrag { items, .. } = told else {
+        unreachable!("the wait matched on this variant")
+    };
+    // "a word"
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].data, "YSB3b3Jk");
 
-    // With the drag over, the pointer is on the window the page names.
-    point_at(&mut chrome, &from_app, (480.0, 40.0));
-    traces(&mut from, ", 480, 40)");
+    drag(&mut chrome, &to_app, Drag::Motion { x: 10.0, y: 10.0 });
+    traces(&mut to, "drag entered: a word");
+    drag(&mut chrome, &to_app, Drag::Leave);
+    traces(&mut to, "drag left");
+    drag(&mut chrome, &to_app, Drag::Motion { x: 20.0, y: 20.0 });
+    assert!(
+        to.wait_for_trace("drag entered: a word", 2),
+        "{}",
+        to.trace()
+    );
+    // The page says the drop, and the window that was pressed the release.
+    drag(&mut chrome, &to_app, Drag::Drop);
+    button(&mut chrome, &from_app, false);
+    traces(&mut to, "drag dropped");
 }
 
+/// Dropped on a page, the window's own drag drops on no window.
 #[test]
-fn a_drag_released_off_every_window_drops_nothing() {
+fn a_windows_drag_dropped_on_a_page_drops_on_no_window() {
     let compositor = Compositor::started_with(ONE_DISPLAY);
     let mut chrome = compositor.chrome();
     let mut from = compositor.client_with("from", &["--drag-out", "a word"]);
     let from_app = appeared(&mut chrome);
     let mut to = compositor.client_with("to", &["--take-drag", TEXT]);
     let to_app = appeared(&mut chrome);
-    place(&mut chrome, &from_app, [0.0, 0.0], [320.0, 240.0]);
-    place(&mut chrome, &to_app, [400.0, 0.0], [320.0, 240.0]);
 
     press(&mut chrome, &from_app);
     traces(&mut from, "drag out handled");
-    point_at(&mut chrome, &from_app, (480.0, 40.0));
+    drag(&mut chrome, &to_app, Drag::Motion { x: 10.0, y: 10.0 });
     traces(&mut to, "drag entered: a word");
-    point_at(&mut chrome, &from_app, (360.0, 40.0));
+    drag(&mut chrome, &to_app, Drag::Leave);
+    button(&mut chrome, &from_app, false);
     traces(&mut to, "drag left");
-    release(&mut chrome, &from_app);
-
-    // The pointer entering the window shows the release was handled.
+    // The seat is free again.
     point(&mut chrome, &to_app);
-    traces(&mut to, ", 10, 10)");
+    chrome
+        .wait_for(
+            |message| matches!(message, HostMessage::AppCursor { app_id, .. } if *app_id == to_app),
+        )
+        .expect("the pointer enters the window");
     assert!(!to.trace().contains("drag dropped"), "{}", to.trace());
+}
+
+/// A drag whose release never came, as a page that took it may lose it. The
+/// next press ends it, dropping nothing on the window under it, and is that
+/// window's.
+#[test]
+fn a_press_after_a_drags_lost_release_is_only_a_press() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let mut from = compositor.client_with("from", &["--drag-out", "a word"]);
+    let from_app = appeared(&mut chrome);
+    let mut to = compositor.client_with("to", &["--take-drag", TEXT]);
+    let to_app = appeared(&mut chrome);
+    press(&mut chrome, &from_app);
+    traces(&mut from, "drag out handled");
+    point(&mut chrome, &to_app);
+    traces(&mut to, "drag entered: a word");
+
+    press(&mut chrome, &to_app);
+
+    traces(&mut to, "button(");
+    assert!(!to.trace().contains("drag dropped"), "{}", to.trace());
+}
+
+/// The same, pressing the window that was dragged from.
+#[test]
+fn a_window_whose_drags_release_was_lost_can_be_pressed_again() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let mut from = compositor.client_with("from", &["--drag-out", "a word"]);
+    let from_app = appeared(&mut chrome);
+    press(&mut chrome, &from_app);
+    traces(&mut from, "drag out handled");
+
+    press(&mut chrome, &from_app);
+
+    assert!(from.wait_for_trace("button(", 2), "{}", from.trace());
 }
 
 /// Locking ends the drag, and the window under it gets nothing.
@@ -235,28 +283,14 @@ fn release(chrome: &mut test_chrome::Chrome, app_id: &str) {
 }
 
 fn point(chrome: &mut test_chrome::Chrome, app_id: &str) {
-    point_at(chrome, app_id, (10.0, 10.0));
-}
-
-fn point_at(chrome: &mut test_chrome::Chrome, app_id: &str, (x, y): (f64, f64)) {
     chrome
         .say(&ChromeMessage::PointerMotion {
             app_id: app_id.to_string(),
-            x,
-            y,
+            x: 10.0,
+            y: 10.0,
             moved: true,
         })
         .expect("the chrome can move");
-}
-
-fn place(chrome: &mut test_chrome::Chrome, app_id: &str, position: [f64; 2], size: [f64; 2]) {
-    chrome
-        .say(&ChromeMessage::SetAppBounds {
-            app_id: app_id.to_string(),
-            position,
-            size,
-        })
-        .expect("the chrome can place a window");
 }
 
 fn button(chrome: &mut test_chrome::Chrome, app_id: &str, pressed: bool) {
@@ -285,4 +319,13 @@ fn traces(client: &mut Client, line: &str) {
         "the client never traced `{line}`; it traced:\n{}",
         client.trace()
     );
+}
+
+fn drag(chrome: &mut test_chrome::Chrome, app_id: &str, drag: Drag) {
+    chrome
+        .say(&ChromeMessage::Drag {
+            app_id: app_id.to_string(),
+            drag,
+        })
+        .expect("the chrome can drag");
 }

@@ -9,6 +9,11 @@
     "@types/bun": "catalog:",
     "typescript": "catalog:"
   },
+  "domicile": {
+    "permissions": [
+      "programs"
+    ]
+  },
   "engines": {
     "bun": ">=1.4.2"
   },

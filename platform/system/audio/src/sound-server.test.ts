@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, jest } from "bun:test";
 import { Err, Ok } from "@cprussin/option-result";
+import { SoundSource } from "@domicile-desktop/sdk/sound-source";
 
 import { Asked } from "./asked";
-import type { Audio, Meter as MeterType } from "./audio";
-import { Meter } from "./audio";
+import type { Audio } from "./audio";
 import { AudioError } from "./audio-error";
 import {
   FILTERED_LIST,
@@ -15,7 +15,7 @@ import {
 import type { Timing } from "./sound-server";
 import { soundServer } from "./sound-server";
 import type { Answer } from "./system.fixture";
-import { FakeSystem } from "./system.fixture";
+import { FakeSound, FakeSystem } from "./system.fixture";
 
 const TIMING: Timing = {
   reopenMaxMs: 80,
@@ -30,10 +30,15 @@ const C = { env: { LC_ALL: "C" } };
 const server = (answer: (argv: readonly string[]) => Answer = pactl) => {
   const system = new FakeSystem(answer);
   const reported: unknown[] = [];
-  const sound = soundServer({ processes: system }, TIMING, (...said) => {
-    reported.push(said);
-  });
-  return { reported, sound, system };
+  const fakeSound = new FakeSound();
+  const sound = soundServer(
+    { processes: system, sound: fakeSound },
+    TIMING,
+    (...said) => {
+      reported.push(said);
+    },
+  );
+  return { fakeSound, reported, sound, system };
 };
 
 const pactl = (argv: readonly string[]): Answer => {
@@ -431,58 +436,28 @@ describe("requests", () => {
 });
 
 describe("meters", () => {
-  const floats = (...samples: number[]): Uint8Array =>
-    new Uint8Array(new Float32Array(samples).buffer);
-
   const metering = () => {
-    const { reported, sound, system } = server();
+    const { fakeSound, reported, sound } = server();
     const heard: ReadonlyMap<string, number>[] = [];
     const meters = sound.meters((levels) => {
       heard.push(levels);
     });
-    return { heard, meters, reported, system };
+    return { fakeSound, heard, meters, reported };
   };
 
-  const wanted = (entries: [string, MeterType][]) => new Map(entries);
+  const wanted = (entries: [string, SoundSource][]) => new Map(entries);
 
-  it("records each with parec, as mono floats named as this library's monitor", async () => {
-    const { meters, system } = metering();
-
+  it("reports each meter's loudest since the last report, once it has heard any", async () => {
+    const { fakeSound, heard, meters } = metering();
     meters.meter(
       wanted([
-        ["input:mic", Meter.Source("mic")],
-        ["playback:42", Meter.Stream(42)],
+        ["input:mic", SoundSource.Device("mic")],
+        ["output:a", SoundSource.Device("a.monitor")],
       ]),
     );
-    await system.spawnedAtLeast(2);
-    meters.stop();
-
-    const common = [
-      "--raw",
-      "--format=float32le",
-      "--channels=1",
-      "--rate=1000",
-      "--latency-msec=30",
-      "--property=application.id=com.domicile_desktop.meter",
-      "--property=stream.monitor=true",
-    ];
-    expect(system.spawned.map(({ argv, options }) => [argv, options])).toEqual([
-      [["parec", "--device=mic", ...common], C],
-      [["parec", "--monitor-stream=42", ...common], C],
-    ]);
-  });
-
-  it("reports each meter's peak since the last report, once it has heard any", async () => {
-    const { heard, meters, system } = metering();
-    meters.meter(
-      wanted([
-        ["input:mic", Meter.Source("mic")],
-        ["output:a", Meter.Source("a.monitor")],
-      ]),
-    );
-    await system.spawnedAtLeast(2);
-
-    system.spawned[0]?.print(floats(0.25, -0.5));
+    fakeSound.metered[0]?.hear(0.25);
+    fakeSound.metered[0]?.hear(0.5);
+    fakeSound.metered[0]?.hear(0.1);
     await until(() => heard.length > 0);
     await until(() => heard.at(-1)?.get("input:mic") === 0);
     meters.stop();
@@ -491,84 +466,98 @@ describe("meters", () => {
   });
 
   it("stops what is no longer wanted, starts what is, and leaves the rest", async () => {
-    const { meters, system } = metering();
+    const { fakeSound, meters } = metering();
     meters.meter(
       wanted([
-        ["input:mic", Meter.Source("mic")],
-        ["playback:4", Meter.Stream(4)],
+        ["input:mic", SoundSource.Device("mic")],
+        ["playback:4", SoundSource.Stream(4)],
       ]),
     );
-    await system.spawnedAtLeast(2);
+    await settle();
 
     meters.meter(
       wanted([
-        ["input:mic", Meter.Source("mic")],
+        ["input:mic", SoundSource.Device("mic")],
         // The stream moved, which restarts its meter.
-        ["playback:4", Meter.Stream(5)],
-        ["output:a", Meter.Source("a.monitor")],
+        ["playback:4", SoundSource.Stream(5)],
+        ["output:a", SoundSource.Device("a.monitor")],
       ]),
     );
-    await system.spawnedAtLeast(4);
+    await settle();
 
-    expect(system.spawned.map(({ killed }) => killed.length)).toStrictEqual([
-      0, 1, 0, 0,
+    expect(fakeSound.metered.map(({ stopped }) => stopped())).toStrictEqual([
+      false,
+      true,
+      false,
+      false,
     ]);
-    expect(system.spawned.map(({ argv }) => argv[1])).toStrictEqual([
-      "--device=mic",
-      "--monitor-stream=4",
-      "--monitor-stream=5",
-      "--device=a.monitor",
+    expect(fakeSound.metered.map(({ source }) => source)).toStrictEqual([
+      SoundSource.Device("mic"),
+      SoundSource.Stream(4),
+      SoundSource.Stream(5),
+      SoundSource.Device("a.monitor"),
     ]);
 
     meters.stop();
-    expect(system.spawned.map(({ killed }) => killed.length)).toStrictEqual([
-      1, 1, 1, 1,
-    ]);
+    expect(fakeSound.metered.every(({ stopped }) => stopped())).toBe(true);
   });
 
-  it("records again after the sound server restarts", async () => {
-    const { heard, meters, system } = metering();
-    meters.meter(wanted([["input:mic", Meter.Source("mic")]]));
-    await system.spawnedAtLeast(1);
+  it("meters again after the sound server restarts", async () => {
+    const { fakeSound, heard, meters } = metering();
+    meters.meter(wanted([["input:mic", SoundSource.Device("mic")]]));
+    await settle();
 
-    system.spawned[0]?.exit(1);
-    await system.spawnedAtLeast(2);
-    system.spawned[1]?.print(floats(0.5));
+    fakeSound.metered[0]?.fail("the server went away");
+    await until(() => fakeSound.metered.length === 2);
+    fakeSound.metered[1]?.hear(0.5);
     await until(() => heard.length > 0);
     meters.stop();
 
-    expect(system.spawned.map(({ argv }) => argv[1])).toStrictEqual([
-      "--device=mic",
-      "--device=mic",
+    expect(fakeSound.metered.map(({ source }) => source)).toStrictEqual([
+      SoundSource.Device("mic"),
+      SoundSource.Device("mic"),
     ]);
     expect(heard[0]).toStrictEqual(new Map([["input:mic", 0.5]]));
   });
 
-  it("records nothing again once it is no longer wanted", async () => {
-    const { meters, system } = metering();
-    meters.meter(wanted([["playback:4", Meter.Stream(4)]]));
-    await system.spawnedAtLeast(1);
+  it("meters nothing again once it is no longer wanted", async () => {
+    const { fakeSound, meters } = metering();
+    meters.meter(wanted([["playback:4", SoundSource.Stream(4)]]));
+    await settle();
 
-    system.spawned[0]?.exit(1);
+    fakeSound.metered[0]?.fail("the server went away");
     meters.meter(wanted([]));
     await pause(TIMING.reopenMs * 3);
     meters.stop();
 
-    expect(system.spawned).toHaveLength(1);
+    expect(fakeSound.metered).toHaveLength(1);
   });
 
-  it("says once that parec cannot run", async () => {
-    const { meters, reported, system } = metering();
-    system.spawnFails = true;
+  it("says once that nothing can be metered", async () => {
+    const { fakeSound, meters, reported } = metering();
+    fakeSound.fails = true;
 
-    meters.meter(wanted([["input:mic", Meter.Source("mic")]]));
-    meters.meter(wanted([["output:a", Meter.Source("a.monitor")]]));
+    meters.meter(wanted([["input:mic", SoundSource.Device("mic")]]));
+    meters.meter(wanted([["output:a", SoundSource.Device("a.monitor")]]));
     await until(() => reported.length > 0);
-    await pause(TIMING.tickMs);
+    await settle();
     meters.stop();
 
     expect(reported).toStrictEqual([
-      ["the meters cannot record; they read nothing", "no parec"],
+      ["the sound server cannot be metered", "no recorder"],
+    ]);
+  });
+
+  it("says why a meter ended", async () => {
+    const { fakeSound, meters, reported } = metering();
+    meters.meter(wanted([["input:mic", SoundSource.Device("mic")]]));
+    await settle();
+    fakeSound.metered[0]?.fail("the server went away");
+    await until(() => reported.length > 0);
+    meters.stop();
+
+    expect(reported).toStrictEqual([
+      ["the sound server cannot be metered", "the server went away"],
     ]);
   });
 });

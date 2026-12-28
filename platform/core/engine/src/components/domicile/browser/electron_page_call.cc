@@ -180,13 +180,15 @@ base::expected<ElectronPageMethod, std::string> ElectronPageMethodOf(
 std::string ElectronPageResult(
     int window,
     int call,
-    const base::expected<base::Value, std::string>& result) {
+    const base::expected<std::optional<base::Value>, std::string>& result) {
   electron_wire::EventPageResult event{.call = call, .window = window};
   if (!result.has_value()) {
     event.error = result.error();
     return Line(electron_wire::WriteLine(event));
   }
-  event.result = result->Clone();
+  if (result->has_value()) {
+    event.result = (*result)->Clone();
+  }
   std::string line;
   if (base::JSONWriter::Write(electron_wire::WriteLine(event), &line)) {
     line.push_back('\n');

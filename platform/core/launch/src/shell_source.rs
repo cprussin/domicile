@@ -11,6 +11,7 @@
 //! Only an entry or a package needs the builder. Prebuilt shells start
 //! without bun or network access.
 
+use std::io;
 use std::path::{Path, PathBuf};
 
 use oxc_allocator::Allocator;
@@ -24,7 +25,7 @@ use crate::shell_path::{located_module, Shell, ShellPathError};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShellSource {
     /// A built module, served as it is.
-    Module(Shell),
+    Module(Box<Shell>),
     /// A TypeScript or JavaScript entry the builder bundles. Absolute.
     Entry(PathBuf),
     /// One of Domicile's own shells, by name: `manganese` for
@@ -53,7 +54,7 @@ pub fn shell_source(
     here: &Path,
     home: Option<&Path>,
     exists: &dyn Fn(&Path) -> Option<bool>,
-    read: &dyn Fn(&Path) -> Option<String>,
+    read: &dyn Fn(&Path) -> io::Result<String>,
 ) -> Result<ShellSource, ShellPathError> {
     if handed_in.is_none() {
         if let Some(name) = argument.strip_prefix(OURS) {
@@ -73,7 +74,7 @@ pub fn shell_source(
         if !declared && !is_declared_shell(&file, read)? && needs_building(&file, exists, read) {
             ShellSource::Entry(file)
         } else {
-            ShellSource::Module(shell)
+            ShellSource::Module(Box::new(shell))
         },
     )
 }
@@ -100,11 +101,11 @@ fn is_package(argument: &str, here: &Path, exists: &dyn Fn(&Path) -> Option<bool
 fn needs_building(
     file: &Path,
     exists: &dyn Fn(&Path) -> Option<bool>,
-    read: &dyn Fn(&Path) -> Option<String>,
+    read: &dyn Fn(&Path) -> io::Result<String>,
 ) -> bool {
     match file.extension().and_then(|extension| extension.to_str()) {
         Some("ts" | "tsx" | "mts" | "jsx") => true,
-        Some("js" | "mjs") => read(file).is_some_and(|text| {
+        Some("js" | "mjs") => read(file).is_ok_and(|text| {
             imports(&text).is_none_or(|imports| {
                 imports
                     .iter()

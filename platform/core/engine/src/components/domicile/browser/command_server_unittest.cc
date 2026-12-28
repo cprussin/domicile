@@ -327,6 +327,16 @@ TEST_F(CommandServerTest, RefusesACommandThatIsNotAnsweredInTime) {
   EXPECT_EQ(client->heard_, refusal);
 }
 
+TEST_F(CommandServerTest, WaitsForTheUserHoweverLongTheyTake) {
+  scoped_refptr<Client> client = Connect();
+  Say(*client, "{\"type\":\"show_trial_card\",\"version\":1}\n");
+  task_environment_.FastForwardBy(100 * CommandServer::kAnswerWithin);
+  EXPECT_FALSE(client->closed_);
+  Answer("a pick\n");
+  EXPECT_EQ(client->heard_, "a pick\n");
+  EXPECT_TRUE(client->closed_);
+}
+
 TEST_F(CommandServerTest, ClosesOnAClientThatDoesNotReadItsReply) {
   scoped_refptr<Client> client = Connect();
   client->reads_replies_ = false;

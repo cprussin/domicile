@@ -2,28 +2,24 @@
 // can say when nothing would.
 
 import type { Result } from "@cprussin/option-result";
+import { Err, Ok } from "@cprussin/option-result";
 import type { SystemError } from "@domicile-desktop/sdk/system";
+import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import type { AppsDesktop } from "./apps-desktop";
 
 /**
- * Whether an installed application opens `path`, as `domicile open` would:
- * `domicile open --which` names one. `path` is relative to home, as every
- * system call's path is, or absolute. A process runs in the home, so a
- * relative path goes as `./path`, which a name starting with `-` can't turn
- * into an option. See `open-command.ts` in window management.
+ * Whether an installed application opens `path`, which is relative to home or
+ * absolute. None opens a file that is gone.
  */
 export const opens = async (
-  domicile: Pick<AppsDesktop, "processes">,
+  { apps }: Pick<AppsDesktop, "apps">,
   path: string,
 ): Promise<Result<boolean, SystemError>> =>
-  (
-    await domicile.processes.run([
-      "domicile",
-      "open",
-      "--which",
-      path.startsWith("/") ? path : `./${path}`,
-    ])
-  ).map(({ code, stdout }) => code === 0 && stdout.trim() !== "");
+  (await apps.openers(path)).match<Result<boolean, SystemError>>({
+    Err: (error) =>
+      error.kind === SystemErrorKind.NotFound ? Ok(false) : Err(error),
+    Ok: ({ known }) => Ok(known),
+  });
 
 /**
  * That no app opens the file `name`, for a shell to say so, naming the kind

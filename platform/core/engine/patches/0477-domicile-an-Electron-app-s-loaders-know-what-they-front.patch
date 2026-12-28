@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: an Electron app's loaders know what they front
+
+Content offers a page's loaders for file: and an app's own schemes to
+WillCreateURLLoaderFactory too, not only the network's. The app's proxy treats
+the two differently, so it is told which this is.
+
+Verified: not built. Type-checked against the pinned source;
+guard-electron-preload.sh loads files both ways at the next engine build.
+---
+ chrome/browser/chrome_content_browser_client.cc | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index e6db8a4..b63d975 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -7519,7 +7519,8 @@ void ChromeContentBrowserClient::WillCreateURLLoaderFactory(
+   // Domicile's engine fork. First, so an Electron app's protocol.handle
+   // for http or https answers its page's request before anything else sees
+   // it, as in Electron.
+-  domicile::ProxyElectronNetworkLoads(frame, render_process_id, factory_builder,
++  domicile::ProxyElectronNetworkLoads(frame, render_process_id,
++                                      is_for_network_service, factory_builder,
+                                       header_client);
+   // Then ad blocking, so a request it blocks reaches no extension's
+   // webRequest, as in Brave. An Electron app's only as the config asks.
+-- 
+2.51.0
+

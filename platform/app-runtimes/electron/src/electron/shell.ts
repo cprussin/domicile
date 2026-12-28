@@ -3,7 +3,6 @@
 // Trashed items go to the desktop's trash, and a beep rings the compositor's
 // bell for the shell to sound.
 
-import { dirname } from "node:path";
 import { Priority, say } from "../journal.ts";
 
 /** Runs a command, answering its exit code and what it printed. */
@@ -22,8 +21,8 @@ export type ShellDesktop = {
 /** Electron's `shell`, on Domicile. */
 export const createShell = (run: Run, desktop: ShellDesktop) => {
   /** Opens `target` with `domicile open`: why it couldn't, or undefined. */
-  const open = async (target: string) => {
-    const { code, output } = await run(["domicile", "open", target]);
+  const open = async (target: string, ...flags: readonly string[]) => {
+    const { code, output } = await run(["domicile", "open", ...flags, target]);
     if (code === 0) {
       return undefined;
     } else {
@@ -43,18 +42,26 @@ export const createShell = (run: Run, desktop: ShellDesktop) => {
         );
       });
     },
-    /** Opens `url` in the app the user opens its kind of link with. */
+    /**
+     * Opens `url` in the app the user opens its kind of link with. Only an
+     * address: `domicile open` also takes paths and flags, and an app may hand
+     * on a page's link having checked only its scheme.
+     */
     openExternal: async (url: string, _options?: { activate?: boolean }) => {
-      const why = await open(url);
+      const parsed = URL.parse(url);
+      if (parsed === null) {
+        throw new Error(`Invalid URL: ${url}`);
+      }
+      const why = await open(parsed.href);
       if (why !== undefined) {
         throw new Error(why);
       }
     },
     /** Opens a file with its default app: an empty string, or why it couldn't. */
     openPath: async (path: string) => (await open(path)) ?? "",
-    /** Opens the folder `path` is in. */
+    /** Shows `path` in its folder. */
     showItemInFolder: (path: string) => {
-      open(dirname(path)).then(
+      open(path, "--in-folder").then(
         (why) => {
           if (why !== undefined) {
             // Electron's showItemInFolder answers nothing, so the log is

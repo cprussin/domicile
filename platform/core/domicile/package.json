@@ -1,10 +1,12 @@
 {
   "dependencies": {
+    "@domicile-desktop/app-files": "workspace:*",
     "@domicile-desktop/app-history": "workspace:*",
     "@domicile-desktop/app-scanner": "workspace:*",
     "@domicile-desktop/app-settings": "workspace:*",
     "@domicile-desktop/builder": "workspace:*",
     "@domicile-desktop/manganese": "workspace:*",
+    "@domicile-desktop/own-screen": "workspace:*",
     "@domicile-desktop/shell-simple": "workspace:*",
     "@domicile-desktop/shell-splash": "workspace:*"
   },

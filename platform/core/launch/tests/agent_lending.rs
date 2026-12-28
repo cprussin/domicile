@@ -86,6 +86,7 @@ fn said_to_an_agent(with: String) -> Vec<String> {
     let admission = Admission {
         agent: "Claude Code".to_string(),
         sign_in: None,
+        pass: None,
         lines: BufReader::new(desktop.try_clone().expect("readable")),
         client: desktop,
     };

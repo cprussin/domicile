@@ -187,6 +187,13 @@
             }
           ]
         },
+        "pass": {
+          "description": "What the shell gave the agent to show it by, such as the desktop's own\nassistant, which the user agreed to elsewhere. An agent names itself,\nso only this says the shell started it. The shell alone reads it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "remembered": {
           "description": "Whether it is let in without asking now, so a change starts with\nRemember on.",
           "type": "boolean"
@@ -690,6 +697,26 @@
         "reduced_motion"
       ]
     },
+    "AskedPermission": {
+      "description": "A permission a [`ShellQuestion`] asks for.",
+      "type": "object",
+      "properties": {
+        "permission": {
+          "description": "Its name, as [`Wanted`] spells it and [`ShellAnswer::Agreed`] lists it.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why, in the shell's own words.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "permission"
+      ]
+    },
     "BoundShortcut": {
       "description": "A chord an application holds, as [`HostMessage::PortalRequests`] lists it.",
       "type": "object",
@@ -1132,6 +1159,38 @@
         "app_id"
       ]
     },
+    "CastOffer": {
+      "description": "Something Domicile's own screen offers to share. See\n[`HostMessage::AskForApp`].",
+      "type": "object",
+      "properties": {
+        "app": {
+          "description": "The name of the application a window belongs to.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pick": {
+          "description": "What picks it.",
+          "$ref": "#/$defs/CastPick"
+        },
+        "picture": {
+          "description": "A small picture of it, as a `data:` URL. `None` when it could not be\ndrawn in time.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "A window's title, empty until the client names it, or what a monitor\nis called.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pick",
+        "title"
+      ]
+    },
     "CastPick": {
       "description": "A source the user picked in a [`ScreenCastDialog`].",
       "oneOf": [
@@ -1355,7 +1414,7 @@
       "description": "Messages sent from the chrome (in-page client) to the host.",
       "oneOf": [
         {
-          "description": "First message after connecting; declares the version the chrome speaks.\n\n`checked` is whether the engine is a checked build (DCHECKs on), which\nruns slower and uses more memory than the official build.",
+          "description": "First message after connecting; declares the version the chrome speaks.\n\n`checked` is whether the engine is a checked build (DCHECKs on), which\nruns slower and uses more memory than the official build.\n\n`shell` is the package the page runs, as the browser was started with\nit: the page can't say. Absent when the browser was told of none.",
           "type": "object",
           "properties": {
             "checked": {
@@ -1365,6 +1424,16 @@
               "type": "integer",
               "format": "uint32",
               "minimum": 0
+            },
+            "shell": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ShellPackage"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "type": {
               "type": "string",
@@ -1561,6 +1630,52 @@
             "seat",
             "window",
             "hand_over"
+          ]
+        },
+        {
+          "description": "The user's answer on Domicile's own screen to [`HostMessage::AskAboutShell`]'s\nquestion `id`.\n\nThe browser process sends it itself. No page can: the shell's channel\nhas no member for it.",
+          "type": "object",
+          "properties": {
+            "answer": {
+              "$ref": "#/$defs/ShellAnswer"
+            },
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "answer_about_shell"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "answer"
+          ]
+        },
+        {
+          "description": "The user's answer on Domicile's own screen to [`HostMessage::AskForApp`]'s\nrequest `id`. Sent as [`ChromeMessage::AnswerAboutShell`] is.",
+          "type": "object",
+          "properties": {
+            "answer": {
+              "$ref": "#/$defs/PortalAnswer"
+            },
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "answer_for_app"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "answer"
           ]
         },
         {
@@ -2392,6 +2507,36 @@
           ]
         },
         {
+          "description": "Report each shell the user agreed to and the ones running, with what\neach may do. Answered with [`HostMessage::KnownShells`] on this\nconnection only.\n\nSent by `domicile-app-host` for Settings.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "which_shells"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Allow or refuse a shell one permission, at once. Answered with\n[`HostMessage::ShellPermissionSet`] on this connection only.\n\nSent by `domicile-app-host` for Settings.",
+          "type": "object",
+          "properties": {
+            "change": {
+              "$ref": "#/$defs/ShellPermissionChange"
+            },
+            "type": {
+              "type": "string",
+              "const": "set_shell_permission"
+            }
+          },
+          "required": [
+            "type",
+            "change"
+          ]
+        },
+        {
           "description": "Report every display with the names it answers to and whether it is\nlit. Answered with [`HostMessage::DisplayList`] on this connection\nonly. Sent by `domicile list-displays`.",
           "type": "object",
           "properties": {
@@ -2625,6 +2770,48 @@
           ]
         },
         {
+          "description": "Ask the user to let `shell` run, unless they did before. Answered with\n[`HostMessage::ShellSettled`] on this connection only, once they answer,\nhowever long that takes. Closing the connection takes the question\nback. Sent by the launcher, before any of the shell's code runs. See\n`docs/architecture/OWN-SCREEN.md`.",
+          "type": "object",
+          "properties": {
+            "shell": {
+              "$ref": "#/$defs/ShellPackage"
+            },
+            "starting": {
+              "description": "Whether the desktop is starting, so no other shell is in use.",
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "ask_to_run_shell"
+            }
+          },
+          "required": [
+            "type",
+            "shell"
+          ]
+        },
+        {
+          "description": "Ask the user whether to stop using `shell`, which is running and was\ntaken out of the gallery, saying `why`. Answered with\n[`HostMessage::ShellSettled`] on this connection only, once they answer:\n[`Settled::Agreed`] stops using it. Closing the connection takes the\nquestion back. Sent by the launcher. See\n`docs/architecture/OWN-SCREEN.md`.",
+          "type": "object",
+          "properties": {
+            "shell": {
+              "$ref": "#/$defs/ShellPackage"
+            },
+            "type": {
+              "type": "string",
+              "const": "ask_to_leave_shell"
+            },
+            "why": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "shell",
+            "why"
+          ]
+        },
+        {
           "description": "Change how the monitor `display` is set up until the desktop restarts,\nover what its config's profile says, like `swaymsg output`. `display`\nis a name `domicile list-displays` prints or a profile matches.\nAnswered with [`HostMessage::DisplayConfigured`] on this connection\nonly. Sent by `domicile configure-display`.",
           "type": "object",
           "properties": {
@@ -2784,6 +2971,25 @@
           },
           "required": [
             "type"
+          ]
+        },
+        {
+          "description": "Lock the desktop now, and say how that went.\n\nAnswered with [`HostMessage::LockAnswered`]. The engine sends it for\nCtrl+Alt+Delete, and keeps what is typed from every page until the\nanswer.",
+          "type": "object",
+          "properties": {
+            "ask": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "lock_and_answer"
+            }
+          },
+          "required": [
+            "type",
+            "ask"
           ]
         },
         {
@@ -4390,6 +4596,10 @@
           "description": "A Wayland toplevel drew its first frame; the chrome decides where to\nmount its `<app id=\"…\">` element.\n\nSent at the first buffer commit, so it carries everything the client\nset before drawing. Later changes follow in their own messages.",
           "type": "object",
           "properties": {
+            "already_open": {
+              "description": "The window was open before the chrome said `hello`: the chrome\nhears of it again, as a page that started again does, and not of\na window that opened. A shell that focuses new windows leaves it\nalone.",
+              "type": "boolean"
+            },
             "app_id": {
               "type": "string"
             },
@@ -4437,6 +4647,13 @@
             "toplevel_id": {
               "description": "The window's identifier on `ext-foreign-toplevel-list-v1`, which a\ncapture tool such as `grim -T` takes to name it. Fixed for the\nwindow's life.",
               "type": "string"
+            },
+            "transient_for": {
+              "description": "The window this one is a dialog for, when the client set one\nbefore drawing (`xdg_toplevel.set_parent`). Here and not in a\n[`HostMessage::AppTransientFor`] after this message: a chrome hears\neach message on its own, and would place the dialog before it\nheard of the parent.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "type": {
               "type": "string",
@@ -4772,7 +4989,7 @@
           ]
         },
         {
-          "description": "The window a toplevel is a dialog for (`xdg_toplevel.set_parent`), or\n`None` for none, sent whenever it changes.\n\nSent right after [`HostMessage::AppAppeared`] when set before the first\nframe. When the parent closes, its children take its own parent, as\nxdg-shell says.",
+          "description": "The window a toplevel is a dialog for (`xdg_toplevel.set_parent`), or\n`None` for none, sent whenever it changes.\n\nOne set before the first frame comes in [`HostMessage::AppAppeared`]\ninstead. When the parent closes, its children take its own parent, as\nxdg-shell says.",
           "type": "object",
           "properties": {
             "app_id": {
@@ -4918,6 +5135,45 @@
           "required": [
             "type",
             "monitors"
+          ]
+        },
+        {
+          "description": "Answers [`ChromeMessage::WhichShells`] on the asking connection only.",
+          "type": "object",
+          "properties": {
+            "shells": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/KnownShell"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "known_shells"
+            }
+          },
+          "required": [
+            "type",
+            "shells"
+          ]
+        },
+        {
+          "description": "Answers [`ChromeMessage::SetShellPermission`] on the asking connection\nonly. `refused` says why it was not made, or not kept.",
+          "type": "object",
+          "properties": {
+            "refused": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "shell_permission_set"
+            }
+          },
+          "required": [
+            "type"
           ]
         },
         {
@@ -5269,6 +5525,23 @@
           ]
         },
         {
+          "description": "Answers [`ChromeMessage::AskToRunShell`] and\n[`ChromeMessage::AskToLeaveShell`] on the asking connection only.",
+          "type": "object",
+          "properties": {
+            "answer": {
+              "$ref": "#/$defs/Settled"
+            },
+            "type": {
+              "type": "string",
+              "const": "shell_settled"
+            }
+          },
+          "required": [
+            "type",
+            "answer"
+          ]
+        },
+        {
           "description": "The compositor's compiled keymap, in `XKB_KEYMAP_FORMAT_TEXT_V1`.\n\nRead by the browser process and never forwarded to the page. Off\nChromeOS, Chromium's DRM/Ozone build never sets a keymap, so typing\ninto the shell produces no characters. Sending the compiled text, not\nthe XKB config, keeps one source for the layout. Sent with the\nhandshake so a reloaded page gets it again.",
           "type": "object",
           "properties": {
@@ -5511,6 +5784,103 @@
           ]
         },
         {
+          "description": "The question about a shell that Domicile's own screen asks, above every\nwindow and the shell, or `None` to take the screen down.\n\nRead by the browser process alone, which never tells the shell.\n[`ChromeMessage::AnswerAboutShell`] answers it.",
+          "type": "object",
+          "properties": {
+            "question": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ShellQuestion"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "ask_about_shell"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "The application's request that Domicile's own screen asks the user\nabout, since no shell may answer it, or `None` to take the screen down.\nA shell that wants a folder asks here too.\n\nRead by the browser process alone. [`ChromeMessage::AnswerForApp`]\nanswers it.",
+          "type": "object",
+          "properties": {
+            "apps": {
+              "description": "The names of the applications whose windows the request offers, by\nthe id it gives each.",
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "asker": {
+              "description": "The application's name, from its desktop file. Empty when unknown.",
+              "type": "string"
+            },
+            "for_a_shell": {
+              "description": "Whether a shell asks, for a folder it may read. `asker` is its name\nfor itself, and the request's `app_id` the spec it is run by.",
+              "type": "boolean"
+            },
+            "offers": {
+              "description": "What a [`PortalKind::ScreenCast`] may share. Its `desk` is left\nout, since these have the pictures.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/CastOffer"
+              }
+            },
+            "request": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PortalRequest"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "ask_for_app"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "What the shell on this connection may use, or `None` for everything.\n\nRead by the browser process alone, for the calls it answers itself.\nAlways the full list. Sent with the handshake and when it changes.",
+          "type": "object",
+          "properties": {
+            "allowed": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "$ref": "#/$defs/Permission"
+              }
+            },
+            "sites": {
+              "description": "What it may use on one site each, beyond `allowed`.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ListedSite"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "shell_permissions"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
           "description": "Host names of sites the browser draws dark while the theme is dark.\n\nThe config's `theme.force_dark`. Always the full list. Sent with the\nhandshake and on reloads that change it.",
           "type": "object",
           "properties": {
@@ -5680,6 +6050,32 @@
           ]
         },
         {
+          "description": "A native window started a drag with the pointer, which carries `items`, none if\na page can take nothing of it.\n\nThe browser runs a drag of its own with them, so its pages can take it;\nover a native window it says each step with [`ChromeMessage::Drag`], as\nfor a page's. Every page's channel hears it; the browser keeps the first\nof each serial, which grows across compositor restarts.",
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DragItem"
+              }
+            },
+            "serial": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "window_drag"
+            }
+          },
+          "required": [
+            "type",
+            "serial",
+            "items"
+          ]
+        },
+        {
           "description": "The desktop's current theme.\n\nSent on connect, when a config reload changes `theme`, and to every\nchrome after [`ChromeMessage::SetTheme`]. There is no \"follow the\nsystem\" value because Domicile is the system; see [`Theme`].",
           "type": "object",
           "properties": {
@@ -5714,7 +6110,7 @@
           ]
         },
         {
-          "description": "Whether the desktop is locked.\n\nWhile `true`, the compositor drops all forwarded input instead of\ninjecting it (see `crate::lock` in `domicile-compositor`), so a page\nreload, an engine crash or an edited shell cannot unlock it. The page\nstill receives its own keys, which is how it collects the passphrase\nfor [`ChromeMessage::Unlock`]. Sent on each change and on connect.",
+          "description": "Whether the desktop is locked.\n\nWhile `true`, the compositor drops all forwarded input instead of\ninjecting it (see `crate::lock` in `domicile-compositor`), so a page\nreload, an engine crash or an edited shell cannot unlock it. The engine\nkeeps what is typed from the page, for [`ChromeMessage::Unlock`]. Sent\non each change and on connect.",
           "type": "object",
           "properties": {
             "locked": {
@@ -5727,6 +6123,29 @@
           },
           "required": [
             "type",
+            "locked"
+          ]
+        },
+        {
+          "description": "The answer to [`ChromeMessage::LockAndAnswer`], with its `ask`.\n\nSent to every chrome, after the [`HostMessage::Locked`] it may cause.\n`false` when the desktop cannot lock: nothing could unlock it.",
+          "type": "object",
+          "properties": {
+            "ask": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "locked": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "lock_answered"
+            }
+          },
+          "required": [
+            "type",
+            "ask",
             "locked"
           ]
         },
@@ -6216,6 +6635,51 @@
         "remembered"
       ]
     },
+    "KnownShell": {
+      "description": "A shell the user runs or ran, and what it may do beyond the everyday, for\nSettings.",
+      "type": "object",
+      "properties": {
+        "bundled": {
+          "description": "Whether it is trusted with all it lists, as [`ShellPackage::bundled`].",
+          "type": "boolean"
+        },
+        "folders": {
+          "description": "The folders the user picked for it, which it can read.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "description": "The shell's name for itself, while it runs.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "permissions": {
+          "description": "What the user is asked about, in the order its package lists it. Empty\nfor a bundled one.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PermissionSwitch"
+          }
+        },
+        "running": {
+          "description": "Whether it draws the desktop now.",
+          "type": "boolean"
+        },
+        "spec": {
+          "description": "What the desktop was told to run, as [`ShellPackage::spec`].",
+          "type": "string"
+        }
+      },
+      "required": [
+        "spec",
+        "running",
+        "bundled",
+        "permissions"
+      ]
+    },
     "LauncherDialog": {
       "description": "A `PrepareInstall`: the launcher an application would install.",
       "type": "object",
@@ -6433,6 +6897,26 @@
       },
       "required": [
         "name"
+      ]
+    },
+    "ListedSite": {
+      "description": "A site a shell may use as the user: [`Permission::SignedInPages`] there\nalone.",
+      "type": "object",
+      "properties": {
+        "reason": {
+          "description": "Why it wants to, in its own words, where its package lists the site.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "site": {
+          "description": "The website a shell may use, as its origin: `https://mail.example.com`. Not\none over http, which anyone on the way could answer for.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "site"
       ]
     },
     "ListedView": {
@@ -6889,6 +7373,209 @@
       "description": "A passphrase typed at the lock screen, or a password filled in an app.\n\nA newtype so that its [`Debug`] never prints the secret: a `debug!` of a\n[`ChromeMessage::Unlock`] must not put the passphrase in the journal. Read\nit only through [`Passphrase::as_str`]. Serialized as a plain string.",
       "type": "string"
     },
+    "Permission": {
+      "description": "Something a shell may do beyond drawing the desktop, as its package lists\nit in `domicile.permissions`. See `docs/SHELL-PERMISSIONS.md`.",
+      "oneOf": [
+        {
+          "description": "The battery's charge.",
+          "type": "string",
+          "const": "battery"
+        },
+        {
+          "description": "The screen's brightness, and the light in the room.",
+          "type": "string",
+          "const": "brightness"
+        },
+        {
+          "description": "Volume, mute and the sound devices.",
+          "type": "string",
+          "const": "sound"
+        },
+        {
+          "description": "Bluetooth adapters and devices.",
+          "type": "string",
+          "const": "bluetooth"
+        },
+        {
+          "description": "The network and Wi-Fi: its state, joining and leaving. A profile's other\nsettings, such as its DNS servers, need [`Permission::Dbus`].",
+          "type": "string",
+          "const": "network"
+        },
+        {
+          "description": "The programs the config's `commands` names.",
+          "type": "string",
+          "const": "commands"
+        },
+        {
+          "description": "The applications installed on the desk: listing and starting them, and\nopening a file with one.",
+          "type": "string",
+          "const": "apps"
+        },
+        {
+          "description": "TVs near the desk, and casts to them.",
+          "type": "string",
+          "const": "casting"
+        },
+        {
+          "description": "Keeping the desktop from going idle.",
+          "type": "string",
+          "const": "keep-awake"
+        },
+        {
+          "description": "Notifying the user, hearing the notification pressed and taking it down.",
+          "type": "string",
+          "const": "notify"
+        },
+        {
+          "description": "Reading any web page, one on the local network too, with no cookies.",
+          "type": "string",
+          "const": "web-pages"
+        },
+        {
+          "description": "The tray: clicking applications' icons, and reading and clicking the\nmenus they show from them.",
+          "type": "string",
+          "const": "menus"
+        },
+        {
+          "description": "The icon theme the config names.",
+          "type": "string",
+          "const": "icon-theme"
+        },
+        {
+          "description": "What plays, and its controls.",
+          "type": "string",
+          "const": "media"
+        },
+        {
+          "description": "The machine's hardware, as the kernel describes it: `/sys`, and changes\nto its devices. Reads only.",
+          "type": "string",
+          "const": "hardware"
+        },
+        {
+          "description": "Adding and removing monitors that only a capture shows, how each one is\nset up, its white point, and turning it off and on.",
+          "type": "string",
+          "const": "displays"
+        },
+        {
+          "description": "Opening a web address in a browser window, and the links applications\nopen. An address can carry what the shell knows to a site.",
+          "type": "string",
+          "const": "links"
+        },
+        {
+          "description": "The names of the files in the home directory, by search.",
+          "type": "string",
+          "const": "search-files"
+        },
+        {
+          "description": "What was copied, and putting it back on the clipboard.",
+          "type": "string",
+          "const": "clipboard-history"
+        },
+        {
+          "description": "Applications' notifications: closing, pressing and answering them.",
+          "type": "string",
+          "const": "notification-center"
+        },
+        {
+          "description": "Answering what applications and sites ask the user: a file to open, the\nscreen to share, an agent to let in.",
+          "type": "string",
+          "const": "app-requests"
+        },
+        {
+          "description": "The agents let into the desk: seeing them, ending and forgetting them,\nand handing them windows.",
+          "type": "string",
+          "const": "agents"
+        },
+        {
+          "description": "Asking the desk's assistant, which can use the whole desktop, and\nanswering what it asks the user.",
+          "type": "string",
+          "const": "assistant"
+        },
+        {
+          "description": "Pictures and recordings of the screen.",
+          "type": "string",
+          "const": "screen"
+        },
+        {
+          "description": "Being an on-screen keyboard: what the focused field holds, and typing\ninto it.",
+          "type": "string",
+          "const": "screen-keyboard"
+        },
+        {
+          "description": "Hearing the microphone, as the words said into it.",
+          "type": "string",
+          "const": "dictation"
+        },
+        {
+          "description": "Finding where an application's window takes a login, and typing one\nthere.",
+          "type": "string",
+          "const": "fill-logins"
+        },
+        {
+          "description": "The browser: its windows, web views in the shell, and videos in\npicture-in-picture.",
+          "type": "string",
+          "const": "browser"
+        },
+        {
+          "description": "Using any website as the user: requests with the browser's cookies, and\nreading and clicking in the pages it shows. One permission, since either\ndoes what the other does.",
+          "type": "string",
+          "const": "signed-in-pages"
+        },
+        {
+          "description": "The browser's extensions: their buttons, menus, shortcuts and settings,\nand switching them on and off.",
+          "type": "string",
+          "const": "extensions"
+        },
+        {
+          "description": "The browser's downloads: seeing, canceling and clearing them.",
+          "type": "string",
+          "const": "downloads"
+        },
+        {
+          "description": "Binding a key that types text, with no Ctrl, Alt or Super held. The\nshell hears each press, in every window.",
+          "type": "string",
+          "const": "plain-keys"
+        },
+        {
+          "description": "Every file the user can read or write.",
+          "type": "string",
+          "const": "files"
+        },
+        {
+          "description": "Starting any program, and so anything the user can do.",
+          "type": "string",
+          "const": "programs"
+        },
+        {
+          "description": "Calling any D-Bus service, and hearing its signals.",
+          "type": "string",
+          "const": "dbus"
+        }
+      ]
+    },
+    "PermissionSwitch": {
+      "description": "Whether a shell may use `permission`.",
+      "type": "object",
+      "properties": {
+        "allowed": {
+          "type": "boolean"
+        },
+        "permission": {
+          "$ref": "#/$defs/Permission"
+        },
+        "site": {
+          "description": "The one site it is for, or every one it applies to.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "permission",
+        "allowed"
+      ]
+    },
     "PointerAxisSource": {
       "description": "The physical source of a scroll, matching `wl_pointer.axis_source`.",
       "type": "string",
@@ -6901,11 +7588,25 @@
     },
     "PointerButton": {
       "description": "A pointer button.",
-      "type": "string",
-      "enum": [
-        "left",
-        "right",
-        "middle"
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "left",
+            "right",
+            "middle"
+          ]
+        },
+        {
+          "description": "The side button a browser goes back with.",
+          "type": "string",
+          "const": "back"
+        },
+        {
+          "description": "The side button a browser goes forward with.",
+          "type": "string",
+          "const": "forward"
+        }
       ]
     },
     "PointerConstraint": {
@@ -7131,6 +7832,29 @@
           "required": [
             "kind",
             "path",
+            "options"
+          ]
+        },
+        {
+          "description": "The user sees a [`PortalKind::Print`]'s document before it prints, on\n`printer`, or as a PDF without one. Only where the dialog's preview is\n[`PrintPreview::Offered`]: a second one, [`PrintPreview::Prepared`],\nfollows once the application made the document for `options`.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "preview_print"
+            },
+            "options": {
+              "$ref": "#/$defs/PrintOptions"
+            },
+            "printer": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
             "options"
           ]
         },
@@ -7823,6 +8547,17 @@
           "description": "What saving to a PDF offers, as a printer would. Its `name` is not a\nCUPS queue.",
           "$ref": "#/$defs/Printer"
         },
+        "preview": {
+          "description": "How the document's pages can be seen before it prints. Absent when\nthey cannot.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrintPreview"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "printer": {
           "description": "The printer to start with: the application's last, else CUPS's\ndefault.",
           "type": [
@@ -7918,6 +8653,31 @@
         "pages"
       ]
     },
+    "PrintPreview": {
+      "description": "How a print dialog can show the document's pages. In all but\n[`Self::Offered`] the shell gets them with [`SystemRequest::DrawPrint`].",
+      "oneOf": [
+        {
+          "description": "Drawn again for other options, as a web page is.",
+          "type": "string",
+          "const": "live"
+        },
+        {
+          "description": "The application's finished document, which no option redraws.",
+          "type": "string",
+          "const": "document"
+        },
+        {
+          "description": "The document of a [`PortalAnswer::PreviewPrint`], in a dialog of its\nown. The application laid it out for that answer's pages, paper and\norientation, so no printer here offers those.",
+          "type": "string",
+          "const": "prepared"
+        },
+        {
+          "description": "Not yet: the application makes its document once this dialog closes.\n[`PortalAnswer::PreviewPrint`] shows it before it prints.",
+          "type": "string",
+          "const": "offered"
+        }
+      ]
+    },
     "PrintQuality": {
       "description": "IPP's `print-quality`.",
       "type": "string",
@@ -7925,6 +8685,26 @@
         "draft",
         "normal",
         "high"
+      ]
+    },
+    "PrintedPage": {
+      "description": "A page [`SystemReply::PrintDrawn`] lists: its picture's size in pixels.",
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "width": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "width",
+        "height"
       ]
     },
     "Printer": {
@@ -8297,6 +9077,77 @@
         "source"
       ]
     },
+    "Settled": {
+      "description": "What came of a [`ShellQuestion`], for whoever asked it.",
+      "oneOf": [
+        {
+          "description": "The user agreed, now or before: the shell may run, may use what it asked\nfor, or is left for Domicile's own.",
+          "type": "string",
+          "const": "agreed"
+        },
+        {
+          "description": "The user said no.",
+          "type": "string",
+          "const": "declined"
+        },
+        {
+          "description": "The screen went away with no answer, which changes nothing.",
+          "type": "string",
+          "const": "unanswered"
+        }
+      ]
+    },
+    "ShellAnswer": {
+      "description": "What the user answered a [`ShellQuestion`].",
+      "oneOf": [
+        {
+          "description": "The shell may run, with these of the permissions asked for.",
+          "type": "object",
+          "properties": {
+            "allowed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "agreed"
+            }
+          },
+          "required": [
+            "kind",
+            "allowed"
+          ]
+        },
+        {
+          "description": "The shell may not run, or not have the permission it asked for.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "declined"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "The screen went away with no answer, as when its page crashed. Nothing\nwas allowed or refused.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "unanswered"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
     "ShellBinding": {
       "description": "One key or gesture a shell binds, as `domicile list-bindings` prints it.",
       "type": "object",
@@ -8344,6 +9195,203 @@
       "required": [
         "usage",
         "description"
+      ]
+    },
+    "ShellPackage": {
+      "description": "The package a shell's page runs from.",
+      "type": "object",
+      "properties": {
+        "bundled": {
+          "description": "Whether it came with Domicile or is part of the user's own setup, by\nwhere it was loaded from. The user is never asked about such a shell.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The shell's name for itself, which could say anything.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "permissions": {
+          "description": "The permissions its package lists. `None` when it has no list, which\nallows everything. The launcher gives a shell the user is asked about an\nempty list instead.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Permission"
+          }
+        },
+        "publisher": {
+          "description": "Who published it. `None` for one whose spec says that itself, such as a\nfile or a GitHub repository, or that wasn't checked.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShellPublisher"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reasons": {
+          "description": "Why it wants what `permissions` lists, in its own words, for the question before\nit first runs.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "sites": {
+          "description": "The sites it lists, beyond `permissions`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ListedSite"
+          }
+        },
+        "spec": {
+          "description": "What the desktop was told to run: a package's name and version, or a\npath.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "spec"
+      ]
+    },
+    "ShellPermissionChange": {
+      "description": "What the user changed in Settings about a shell, by [`KnownShell::spec`].",
+      "oneOf": [
+        {
+          "description": "A switch they flipped.",
+          "type": "object",
+          "properties": {
+            "allowed": {
+              "type": "boolean"
+            },
+            "kind": {
+              "type": "string",
+              "const": "switch"
+            },
+            "permission": {
+              "$ref": "#/$defs/Permission"
+            },
+            "shell": {
+              "type": "string"
+            },
+            "site": {
+              "description": "As [`PermissionSwitch::site`].",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "shell",
+            "permission",
+            "allowed"
+          ]
+        },
+        {
+          "description": "One of [`KnownShell::folders`] it may no longer read.",
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "take_folder"
+            },
+            "shell": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "shell",
+            "folder"
+          ]
+        }
+      ]
+    },
+    "ShellPublisher": {
+      "description": "Who published a shell's package, by the signed record of its build.",
+      "type": "object",
+      "properties": {
+        "repository": {
+          "description": "A link to the project it was built from. `None` when nobody can tell.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "ShellQuestion": {
+      "description": "A question about a shell, which Domicile's own screen asks the user.",
+      "type": "object",
+      "properties": {
+        "everyday": {
+          "description": "The everyday permissions the shell lists, which running it allows. Only\nbefore its first use.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "first_use": {
+          "description": "Whether the user has never run this shell. Otherwise it is running,\nand asks for something more.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "The id [`ChromeMessage::AnswerAboutShell`] uses. Never reused.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "name": {
+          "description": "The shell's name for itself, which could say anything.",
+          "type": "string"
+        },
+        "permissions": {
+          "description": "What the shell asks for beyond the everyday.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AskedPermission"
+          }
+        },
+        "publisher": {
+          "description": "Who published it, as [`ShellPackage::publisher`]. Only before its first\nuse.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShellPublisher"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shell": {
+          "description": "The spec the shell is run by, which says where it comes from.",
+          "type": "string"
+        },
+        "starting": {
+          "description": "Whether the desktop is starting, so no other shell is in use to keep.",
+          "type": "boolean"
+        },
+        "taken_down": {
+          "description": "Why the shell was taken out of the gallery. Then this asks whether to\nstop using it, and for no permission.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "shell",
+        "first_use",
+        "permissions"
       ]
     },
     "ShortcutsDialog": {
@@ -8505,6 +9553,47 @@
           "description": "Everywhere it asks to.",
           "type": "string",
           "const": "all_sites"
+        }
+      ]
+    },
+    "SoundSource": {
+      "description": "What a [`SystemRequest::Loudness`] meters, as the sound server names it.",
+      "oneOf": [
+        {
+          "description": "A source by its name: a microphone, or an output's monitor.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "device"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ]
+        },
+        {
+          "description": "What an application plays, by its stream's index.",
+          "type": "object",
+          "properties": {
+            "index": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "stream"
+            }
+          },
+          "required": [
+            "kind",
+            "index"
+          ]
         }
       ]
     },
@@ -8727,6 +9816,26 @@
           "required": [
             "kind",
             "path"
+          ]
+        },
+        {
+          "description": "The loudest sample a metered source played or picked up since the last\none, from 0 to 1000.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "loudness"
+            },
+            "peak": {
+              "type": "integer",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "peak"
           ]
         },
         {
@@ -9217,7 +10326,7 @@
           ]
         },
         {
-          "description": "A window's frame, as a `data:` URL of a PNG.",
+          "description": "A window's frame or a printed page, as a `data:` URL of a PNG.",
           "type": "object",
           "properties": {
             "frame": {
@@ -9231,6 +10340,32 @@
           "required": [
             "kind",
             "frame"
+          ]
+        },
+        {
+          "description": "A print dialog's document was drawn. `document` names this drawing to\n[`SystemRequest::PrintPage`].",
+          "type": "object",
+          "properties": {
+            "document": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "print_drawn"
+            },
+            "pages": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/PrintedPage"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "document",
+            "pages"
           ]
         },
         {
@@ -9278,7 +10413,7 @@
           ]
         },
         {
-          "description": "The window's states were replaced, the color temperature set, or the\nlogin filled.",
+          "description": "The window's states were replaced, the color temperature or a Wi-Fi\nnetwork's automatic joining set, or the\nlogin filled.",
           "type": "object",
           "properties": {
             "kind": {
@@ -9345,6 +10480,91 @@
           ]
         },
         {
+          "description": "Whether the user lets the shell use what it asked for.",
+          "type": "object",
+          "properties": {
+            "allowed": {
+              "type": "boolean"
+            },
+            "kind": {
+              "type": "string",
+              "const": "permitted"
+            }
+          },
+          "required": [
+            "kind",
+            "allowed"
+          ]
+        },
+        {
+          "description": "What the shell may use, or `None` for everything.",
+          "type": "object",
+          "properties": {
+            "allowed": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "$ref": "#/$defs/Permission"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "permissions"
+            },
+            "sites": {
+              "description": "What it may use on one site each, beyond `allowed`.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ListedSite"
+              }
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "The folder the user picked, with every link resolved, or `None` when\nthey picked none.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "folder"
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "The folders the user picked, with every link resolved.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "folders"
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "paths"
+          ]
+        },
+        {
           "description": "The applications installed on the desk, by desktop file id, an id in\nan earlier data directory hiding the same id in later ones. Entries\nwith an unreadable `Exec`, and `Terminal` ones on a desk whose config\nnames no terminal, are left out.",
           "type": "object",
           "properties": {
@@ -9365,7 +10585,7 @@
           ]
         },
         {
-          "description": "What opens a file: its content type, and the applications for it, the\none `domicile open` runs first, then each type's defaults and the rest\nthat declare it, nearest type first. `NoDisplay` applications are\noffered only when `domicile open` runs one. A text file nothing opens\nby its type offers `text/plain`'s.",
+          "description": "What opens a file: its content type, and the applications for it, the\none `domicile open` runs first, then each type's defaults and the rest\nthat declare it, nearest type first. `NoDisplay` applications are\noffered only when `domicile open` runs one. A text file nothing opens\nby its type offers `text/plain`'s. One nothing opens offers every\nlisted application that takes a file.",
           "type": "object",
           "properties": {
             "content_type": {
@@ -9374,6 +10594,10 @@
             "kind": {
               "type": "string",
               "const": "openers"
+            },
+            "known": {
+              "description": "Whether an application opens it.",
+              "type": "boolean"
             },
             "openers": {
               "type": "array",
@@ -9385,7 +10609,40 @@
           "required": [
             "kind",
             "content_type",
+            "known",
             "openers"
+          ]
+        },
+        {
+          "description": "The application is starting. One that cannot start is said in a\nnotification.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "launched"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "The desktop file id of the application that opens an address, or none\nwhen nothing installed does, or when it opens in a browser window or\none of Domicile's own apps.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "address_opener"
+            }
+          },
+          "required": [
+            "kind"
           ]
         },
         {
@@ -9614,6 +10871,151 @@
           ]
         },
         {
+          "description": "Start the application whose desktop file id is `id`, `.desktop`\nincluded, by the command its desktop entry gives. `from` is as in\n[`ChromeMessage::Spawn`]. Answered with [`SystemReply::Launched`].",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "open_app"
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "call",
+            "id"
+          ]
+        },
+        {
+          "description": "Start the terminal the desk's config names. Answered with\n[`SystemReply::Launched`].",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "open_terminal"
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "call"
+          ]
+        },
+        {
+          "description": "Run the program the config's `commands` names `name`. `from` is as in\n[`ChromeMessage::Spawn`]. Answered with [`SystemReply::Launched`], or\n[`SystemErrorKind::NotFound`] when the config has no such command.",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "run_command"
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "call",
+            "name"
+          ]
+        },
+        {
+          "description": "Open the file or folder at `path` with the application `domicile open`\nruns for it, or with `app`, the desktop file id of one that\n[`SystemRequest::Openers`] lists for it. `from` is as in\n[`ChromeMessage::Spawn`]. Answered with [`SystemReply::Launched`].",
+          "type": "object",
+          "properties": {
+            "app": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "call": {
+              "type": "string",
+              "const": "open_file"
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "call",
+            "path"
+          ]
+        },
+        {
+          "description": "Show the file or folder at `path` in its folder, as `domicile open\n--in-folder` does: picked in Files, or the folder alone in the\napplication the user opens folders with. Answered with\n[`SystemReply::Launched`], or [`SystemErrorKind::NotFound`] when there\nis no such file.",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "show_in_folder"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "call",
+            "path"
+          ]
+        },
+        {
+          "description": "Open the address `url` as `domicile open` does: in a browser window,\nin the page that claims its scheme, or with the application for it. A\n`file:` address is refused: [`SystemRequest::OpenFile`] opens files.\nAnswered with [`SystemReply::Launched`].",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "open_address"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "call",
+            "url"
+          ]
+        },
+        {
+          "description": "Name the application that opens the address `url`. Answered with\n[`SystemReply::AddressOpener`].",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "address_opener"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "call",
+            "url"
+          ]
+        },
+        {
           "description": "Name the applications that open the file or folder at `path`.\nAnswered with [`SystemReply::Openers`].",
           "type": "object",
           "properties": {
@@ -9754,6 +11156,44 @@
           "required": [
             "call",
             "subsystems"
+          ]
+        },
+        {
+          "description": "Report how loud `source` is, as a mixer's meter shows it, and nothing\nelse of its sound. Answered with [`SystemReply::Started`], then a\n[`SystemEvent::Loudness`] twenty times a second while it sounds.\n[`SystemRequest::Unwatch`] ends it. A microphone shows as in use while\nit is metered.",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "loudness"
+            },
+            "source": {
+              "$ref": "#/$defs/SoundSource"
+            }
+          },
+          "required": [
+            "call",
+            "source"
+          ]
+        },
+        {
+          "description": "Set whether NetworkManager joins a saved Wi-Fi network by itself.\n`profile` is its object path under\n`/org/freedesktop/NetworkManager/Settings`. Answered with\n[`SystemReply::Set`].",
+          "type": "object",
+          "properties": {
+            "auto_join": {
+              "type": "boolean"
+            },
+            "call": {
+              "type": "string",
+              "const": "wifi_auto_join"
+            },
+            "profile": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "call",
+            "profile",
+            "auto_join"
           ]
         },
         {
@@ -9998,6 +11438,60 @@
           "required": [
             "call",
             "window"
+          ]
+        },
+        {
+          "description": "Draw the document of the print dialog `dialog`, a\n[`PortalRequest::id`], as `options` print it, every page whatever its\n`pages`. Answered with [`SystemReply::PrintDrawn`], or\n[`SystemErrorKind::Canceled`] when the shell asks again first or the\ndialog closes.",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "draw_print"
+            },
+            "dialog": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "options": {
+              "$ref": "#/$defs/PrintOptions"
+            }
+          },
+          "required": [
+            "call",
+            "dialog",
+            "options"
+          ]
+        },
+        {
+          "description": "The picture of `page`, counted from 1, of a\n[`SystemReply::PrintDrawn`]'s `document`. Answered with\n[`SystemReply::Preview`]. Fails once a later drawing replaced it.",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "print_page"
+            },
+            "dialog": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "document": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "page": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "call",
+            "dialog",
+            "document",
+            "page"
           ]
         },
         {
@@ -10248,6 +11742,81 @@
           ]
         },
         {
+          "description": "Ask the user to let this shell use `permission`, which its package\nlists, on Domicile's own screen. Answered with\n[`SystemReply::Permitted`] once they answer. They are asked once: after\nthat the answer they gave comes back at once.\n\n`reason` is shown to them in the shell's own words.",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "ask_permission"
+            },
+            "permission": {
+              "$ref": "#/$defs/Permission"
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "site": {
+              "description": "The one site it is for, where the package lists it for that site.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "call",
+            "permission"
+          ]
+        },
+        {
+          "description": "What this shell may use now. Answered with\n[`SystemReply::Permissions`].",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "permissions"
+            }
+          },
+          "required": [
+            "call"
+          ]
+        },
+        {
+          "description": "Ask the user to pick a folder this shell may read, on Domicile's own\nscreen. Answered with [`SystemReply::Folder`] once they answer. Refused\nafter they say no three times in a row, until they pick one or the\ndesktop restarts.\n\n`reason` is shown to them in the shell's own words.",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "ask_folder"
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "call"
+          ]
+        },
+        {
+          "description": "The folders the user picked for this shell. Answered with\n[`SystemReply::Folders`].",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "folders"
+            }
+          },
+          "required": [
+            "call"
+          ]
+        },
+        {
           "description": "Report each passphrase the lock did not take. Answered with\n[`SystemReply::Started`], then a [`SystemEvent::UnlockRefused`] per\nrefusal, to every page listening. [`SystemRequest::Unwatch`] ends it.",
           "type": "object",
           "properties": {
@@ -10399,6 +11968,13 @@
             },
             "debugging": {
               "type": "boolean"
+            },
+            "pass": {
+              "description": "See [`AgentDialog::pass`].",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "sign_in": {
               "type": [

@@ -8,8 +8,10 @@ use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use smithay::input::Seat;
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::wayland_protocols::wp::primary_selection::zv1::server::{
     zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1,
     zwp_primary_selection_device_v1::{self, ZwpPrimarySelectionDeviceV1},
@@ -59,7 +61,7 @@ use crate::clipboard;
 use crate::engine::Clipboard;
 use crate::portals::Selection;
 use crate::transfers::Transfers;
-use crate::DomicileCompositor;
+use crate::{CalloopData, DomicileCompositor};
 
 /// The seat's two clipboards: the protocols that set and read them, what
 /// each holds now, and the copy history.
@@ -132,7 +134,14 @@ pub struct Selections {
     /// Set when a client disconnects, for
     /// [`DomicileCompositor::outlive_the_copier`].
     pub client_left: Arc<AtomicBool>,
+    /// The types the clipboard's copy was last read as, to ask for one again in
+    /// [`DomicileCompositor::check_on_the_copier`].
+    pub read_as: Vec<String>,
 }
+
+/// How long after a window closes to check that the clipboard's copy can still
+/// be pasted: once soon, and once for an app slow to quit.
+const CHECKS: [Duration; 2] = [Duration::from_millis(250), Duration::from_secs(2)];
 
 /// Who holds the seat's clipboard, so a copy outlives the client it came from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -770,10 +779,8 @@ impl DomicileCompositor {
         }
     }
 
-    /// Serve the clipboard's copy once the client it came from has gone, so it
-    /// still pastes, unless it [`is_secret`]: that one is dropped, so browser
-    /// windows don't paste it either. A client that cleared the clipboard first
-    /// leaves it empty.
+    /// Let the clipboard's copy outlive the client it came from. A client that
+    /// cleared the clipboard first leaves it empty.
     ///
     /// Of the primary selection, only a password goes with its client.
     pub fn outlive_the_copier(&mut self) {
@@ -791,26 +798,95 @@ impl DomicileCompositor {
         }
         let copier = self.selections.copier;
         if left && matches!(copier, Copier::Read | Copier::Secret) {
-            match (self.nobody_holds(Clipboard::Copy), copier) {
-                (Ok(true), Copier::Secret) => {
-                    debug!("the client a password came from has gone -> dropping it");
-                    self.a_client_cleared_the_clipboard();
-                    self.hub.portals.selection_changed(Vec::new(), None);
-                }
-                (Ok(true), _) => {
-                    let contents = self.selections.holding[at(Clipboard::Copy)]
-                        .clone()
-                        .expect("a copy read from a client is held");
-                    debug!("the client the clipboard came from has gone -> serving its copy");
-                    self.hold_on_the_clipboard(contents);
-                }
-                (Ok(false), _) => {}
-                (Err(err), _) => tracing::error!(
+            match self.nobody_holds(Clipboard::Copy) {
+                Ok(true) => self.the_copier_has_gone(),
+                Ok(false) => {}
+                Err(err) => tracing::error!(
                     %err,
                     "could not tell whether the clipboard's client has gone, so its copy may \
                      not paste, or a password may stay"
                 ),
             }
+        }
+    }
+
+    /// Serve the clipboard's copy in place of the client it came from, so it
+    /// still pastes, unless it [`is_secret`]: that one is dropped, so browser
+    /// windows don't paste it either.
+    fn the_copier_has_gone(&mut self) {
+        if self.selections.copier == Copier::Secret {
+            debug!("the client a password came from has gone -> dropping it");
+            clear_data_device_selection(&self.display_handle, &self.seat);
+            self.a_client_cleared_the_clipboard();
+            self.hub.portals.selection_changed(Vec::new(), None);
+        } else {
+            let contents = self.selections.holding[at(Clipboard::Copy)]
+                .clone()
+                .expect("a copy read from a client is held");
+            debug!("the client the clipboard came from has gone -> serving its copy");
+            self.hold_on_the_clipboard(contents);
+        }
+    }
+
+    /// Check on the clipboard's copy after a window closes.
+    ///
+    /// Every X11 app is one client here, xwayland-satellite. It keeps offering
+    /// the copy of an app that quit and hands over nothing, so
+    /// [`DomicileCompositor::outlive_the_copier`] never hears of it.
+    pub fn check_on_the_copier_soon(&self) {
+        for after in CHECKS {
+            self.loop_handle
+                .insert_source(
+                    Timer::from_duration(after),
+                    |_, _, data: &mut CalloopData| {
+                        data.state.check_on_the_copier();
+                        TimeoutAction::Drop
+                    },
+                )
+                // Timers register nothing with the kernel, so inserting cannot
+                // fail.
+                .expect("the compositor's own loop takes a timer");
+        }
+    }
+
+    /// Ask the clipboard's client for its copy again. If it hands over nothing,
+    /// where it handed over something before, the app has gone: see
+    /// [`DomicileCompositor::the_copier_handed_over_nothing`].
+    fn check_on_the_copier(&mut self) {
+        let handed_over = self.selections.holding[at(Clipboard::Copy)]
+            .as_ref()
+            .and_then(|held| {
+                let had = |mime: &&String| held.bytes(mime).is_some_and(|bytes| !bytes.is_empty());
+                self.selections.read_as.iter().find(had).cloned()
+            });
+        if let (Some(mime), Copier::Read | Copier::Secret) = (handed_over, self.selections.copier) {
+            if let Some(ours) = self.ask_for_a_copy(Clipboard::Copy, &mime) {
+                let hub = self.hub.clone();
+                let replaced = self.selections.replaced[at(Clipboard::Copy)];
+                let started = self.selections.transfers.start(move || {
+                    match clipboard::read_copy(ours, LONGEST_PASTE, clipboard::PATIENCE) {
+                        Ok(copied) if copied.is_empty() => {
+                            hub.send_request(ClientRequest::CopierHandedOverNothing { replaced });
+                        }
+                        Ok(_) => {}
+                        Err(err) => warn!(%err, "the clipboard's app did not hand its copy over"),
+                    }
+                });
+                if let Err(err) = started {
+                    warn!(%err, "could not check that the clipboard's copy still pastes");
+                }
+            }
+        }
+    }
+
+    /// Take over the copy of a client that hands over nothing, asked since the
+    /// clipboard was replaced `replaced` times. Dropped if a newer copy
+    /// replaced it meanwhile.
+    pub fn the_copier_handed_over_nothing(&mut self, replaced: u64) {
+        if self.selections.replaced[at(Clipboard::Copy)] == replaced
+            && matches!(self.selections.copier, Copier::Read | Copier::Secret)
+        {
+            self.the_copier_has_gone();
         }
     }
 
@@ -876,6 +952,9 @@ impl DomicileCompositor {
     /// Every type is asked for before any is read: the client writes once it
     /// receives `wl_data_source.send`, which goes out at the flush.
     fn read_one_clipboard(&mut self, clipboard: Clipboard, mimes: Vec<String>) {
+        if clipboard == Clipboard::Copy {
+            self.selections.read_as.clone_from(&mimes);
+        }
         let mut asked = Vec::new();
         for mime in mimes {
             match self.ask_for_a_copy(clipboard, &mime) {

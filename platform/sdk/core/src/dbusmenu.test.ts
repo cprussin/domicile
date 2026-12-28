@@ -1,9 +1,14 @@
 import { describe, expect, it } from "bun:test";
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
+import {
+  recordingHost,
+  unlockedCalls,
+} from "@domicile-desktop/test-support/lock-screen-readouts";
 
 import type { MenuEntry } from "./dbusmenu";
 import { MenuEntry as Entry, ToggleKind, watchMenu } from "./dbusmenu";
+import { appDesktop } from "./desktop/app-desktop";
 import type {
   DbusBody,
   DbusCall,
@@ -354,8 +359,13 @@ describe("watchMenu", () => {
 
       const menu = watchMenu(bus.system, MENU, heard.on);
 
-      expect((await heard.next()).mapErr(({ kind }) => kind)).toStrictEqual(
-        Err(SystemErrorKind.Other),
+      expect(await heard.next()).toStrictEqual(
+        Err({
+          kind: SystemErrorKind.Other,
+          message: expect.stringMatching(
+            /^the menu's layout cannot be read: ✖ /,
+          ),
+        }),
       );
       await bus.send(signal("LayoutUpdated", [8, 0]));
       expect(await heard.next()).toStrictEqual(Ok(parsed("Open", 0)));
@@ -515,5 +525,25 @@ describe("watchMenu", () => {
       expect(await menu.click(1)).toStrictEqual(Err(LOCKED));
       menu.stop();
     });
+  });
+});
+
+describe("a tray menu", () => {
+  it("sends only the recorded calls", async () => {
+    const { host, sent } = recordingHost({
+      "/MenuBar AboutToShow": [false],
+      "/MenuBar Event": [],
+      "/MenuBar GetLayout": recorded("Open").body ?? [],
+    });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const menu = watchMenu(appDesktop(host), MENU, () => {
+      resolve();
+    });
+    await promise;
+    await menu.aboutToShow(0);
+    await menu.click(4);
+    menu.stop();
+
+    expect(sent).toEqual(unlockedCalls("dbusmenu"));
   });
 });

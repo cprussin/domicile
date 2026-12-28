@@ -1,24 +1,12 @@
-import { domicilePreset } from "@domicile-desktop/sdk-component-library/pandacss-preset";
-import { defineConfig } from "@pandacss/dev";
+import { packagePandaConfig } from "@domicile-desktop/sdk-component-library/panda-package-config";
 
-export default defineConfig({
-  exclude: [],
+export default packagePandaConfig({
   globalCss: {
     "html, body, #root": {
       blockSize: "100%",
     },
   },
-  hash: true,
-  include: [
-    "./src/**/*.{ts,tsx}",
-    "../../platform/sdk/component-library/src/**/*.{ts,tsx}",
-  ],
-  jsxFramework: "react",
-  // Component props such as content are data; styles use Panda functions.
-  jsxStyleProps: "none",
-  outdir: "styled-system",
-  preflight: true,
-  presets: [domicilePreset],
+  name: "settings",
   theme: {
     extend: {
       keyframes: {

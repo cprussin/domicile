@@ -7,6 +7,7 @@ import type { BrowserWindow } from "@domicile-desktop/sdk/desktop/browser";
 import type { Capture } from "@domicile-desktop/sdk/desktop/capture";
 import type { Dbus } from "@domicile-desktop/sdk/desktop/dbus";
 import type { Files } from "@domicile-desktop/sdk/desktop/files";
+import type { Portals } from "@domicile-desktop/sdk/desktop/portals";
 import type { Processes } from "@domicile-desktop/sdk/desktop/processes";
 import type {
   PortalAnswer,
@@ -23,11 +24,18 @@ import type { ShownWindow } from "./shown-windows";
 export type DialogDesktop = {
   readonly apps: Pick<
     Apps,
-    "defaults" | "icons" | "installed" | "names" | "openers" | "terminal"
+    | "defaults"
+    | "icons"
+    | "installed"
+    | "linkOpener"
+    | "names"
+    | "openers"
+    | "terminal"
   >;
   readonly capture: Pick<Capture, "preview">;
   readonly dbus: Pick<Dbus, "call">;
-  readonly files: Omit<Files, "search">;
+  readonly files: Omit<Files, "askForFolder" | "pickedFolders" | "search">;
+  readonly portals: Pick<Portals, "drawPrint" | "printPage">;
   readonly processes: Pick<Processes, "run" | "spawn">;
 };
 

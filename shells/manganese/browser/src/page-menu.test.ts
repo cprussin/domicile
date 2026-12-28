@@ -194,7 +194,7 @@ describe("pageMenuFor", () => {
         PageMenuCommand.Reload,
       ],
       [PageMenuCommand.ZoomIn, PageMenuCommand.ZoomOut],
-      [PageMenuCommand.Print],
+      [PageMenuCommand.SavePage, PageMenuCommand.Print],
       [PageMenuCommand.PickElements, PageMenuCommand.Inspect],
     ]);
   });
@@ -520,11 +520,13 @@ describe("choosePageCommand", () => {
     choosePageCommand({ command: PageMenuCommand.Forward }, plain(), window);
     choosePageCommand({ command: PageMenuCommand.Reload }, plain(), window);
     choosePageCommand({ command: PageMenuCommand.Print }, plain(), window);
+    choosePageCommand({ command: PageMenuCommand.SavePage }, plain(), window);
     expect(browsed).toEqual([
       BrowserCommand.Back,
       BrowserCommand.Forward,
       BrowserCommand.Reload,
       BrowserCommand.Print,
+      BrowserCommand.SavePage,
     ]);
   });
 

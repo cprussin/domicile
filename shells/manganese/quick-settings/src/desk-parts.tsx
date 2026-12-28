@@ -1,4 +1,5 @@
 import { useBar } from "@domicile-desktop/manganese-bar/bar-context";
+import { openSettings } from "@domicile-desktop/manganese-bar/own-apps";
 import {
   BatteryCharge,
   BatteryIndicator,
@@ -52,11 +53,10 @@ export const DESK_PARTS: QuickSettingsParts = {
   SoundDetails: SoundMixer,
   SoundRow: SoundLevel,
   useGestures: useDeskSoundGestures,
-  // As the launcher runs it.
   useOpenSettings: () => {
     const domicile = useDomicile();
     return () => {
-      domicile.processes.launch(["domicile-settings"]);
+      openSettings(domicile);
     };
   },
 };

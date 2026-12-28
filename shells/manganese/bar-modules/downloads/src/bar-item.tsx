@@ -1,7 +1,7 @@
 import { useBar } from "@domicile-desktop/manganese-bar/bar-context";
+import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import { useDomicile } from "@domicile-desktop/sdk-react/domicile-provider";
 import { useWatch } from "@domicile-desktop/sdk-react/use-watch";
-import { opens } from "@domicile-desktop/system-apps/opens";
 import { DownloadsItem, OpenResult } from "./DownloadsItem";
 
 /**
@@ -23,28 +23,34 @@ export const Downloads = () => {
       onCancel={domicile.downloads.cancel}
       onClear={domicile.downloads.clear}
       onOpen={async (path) =>
-        (await opens(domicile, path)).match({
+        (await domicile.apps.openFile(path)).match({
           Err: (error) => {
-            throw new Error(`Cannot tell what opens ${path}`, {
-              cause: error,
-            });
-          },
-          Ok: (opened) => {
-            if (opened) {
-              domicile.processes.launch(["xdg-open", path]);
-              return OpenResult.Opened;
-            } else {
+            if (error.kind === SystemErrorKind.NotFound) {
               return OpenResult.NoApp;
+            } else {
+              throw new Error(`Cannot open ${path}`, { cause: error });
             }
           },
+          Ok: () => OpenResult.Opened,
         })
       }
       onRemove={domicile.downloads.remove}
+      onRetry={domicile.downloads.retry}
       onShowInFolder={(path) => {
-        domicile.processes.launch([
-          "xdg-open",
-          path.slice(0, path.lastIndexOf("/")),
-        ]);
+        domicile.apps
+          .showInFolder(path)
+          .then((shown) => {
+            shown.match({
+              Err: (error) => {
+                throw new Error(error.message);
+              },
+              Ok: () => undefined,
+            });
+          })
+          .catch((error: unknown) => {
+            // biome-ignore lint/suspicious/noConsole: surfacing a failed launch
+            console.error(`Could not show ${path} in its folder`, error);
+          });
       }}
       popsUp={popsUp}
     />

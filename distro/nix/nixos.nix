@@ -86,6 +86,8 @@ in {
     # Read by `@domicile-desktop/system-battery`, so manganese's bar and lock
     # screen show the battery. NixOS enables it only for desktops that ask.
     services.upower.enable = lib.mkDefault true;
+    # USB sticks and other drives in the Files app.
+    services.udisks2.enable = lib.mkDefault true;
 
     # Raises the compositor's and the engine's frame threads for a user
     # outside the `domicile` group. See

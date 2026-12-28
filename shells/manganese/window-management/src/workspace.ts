@@ -635,7 +635,15 @@ export const focusLeaves = (
       leavesBy(workspace.tiling, direction)
     );
   } else {
-    return !full.global && leavesBy(full.tiling, direction);
+    // A window over the fullscreen one has the keyboard in place of its group.
+    const { floatFocus } = workspace;
+    const float =
+      floatFocus === undefined ? undefined : floatOn(workspace, floatFocus);
+    return (
+      !full.global &&
+      !(float !== undefined && showsOverFullscreen(workspace, float)) &&
+      leavesBy(full.tiling, direction)
+    );
   }
 };
 

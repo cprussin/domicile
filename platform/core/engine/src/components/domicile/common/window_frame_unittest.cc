@@ -5,6 +5,7 @@
 
 #include "components/viz/common/frame_sinks/begin_frame_args.h"
 #include "testing/gtest/include/gtest/gtest.h"
+#include "ui/gfx/geometry/rect.h"
 
 namespace domicile {
 namespace {
@@ -22,6 +23,17 @@ TEST(WindowFrameTest, AFrameFollowsACommitWithItsScaleAndToken) {
   EXPECT_TRUE(metadata.begin_frame_ack.has_damage);
   EXPECT_EQ(metadata.device_scale_factor, 2.f);
   EXPECT_EQ(metadata.frame_token, 7u);
+}
+
+// Viz draws the window up to a few pixels off its box to sharpen it.
+TEST(WindowFrameTest, WhatIsAroundAChangeIsRedrawnToo) {
+  EXPECT_TRUE(WindowDamage(gfx::Rect(50, 50, 10, 10), gfx::Rect(200, 200))
+                  .Contains(gfx::Rect(40, 40, 30, 30)));
+}
+
+TEST(WindowFrameTest, AChangeAtTheEdgeRedrawsNothingPastTheWindow) {
+  EXPECT_EQ(WindowDamage(gfx::Rect(0, 0, 200, 190), gfx::Rect(200, 200)),
+            gfx::Rect(200, 200));
 }
 
 }  // namespace

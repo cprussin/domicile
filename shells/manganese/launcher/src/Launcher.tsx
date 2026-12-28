@@ -2,7 +2,10 @@
 
 import { Engine } from "@domicile-desktop/manganese-address/search";
 import { ProfileChip } from "@domicile-desktop/manganese-browser/ProfileChip";
-import type { BrowserProfile } from "@domicile-desktop/sdk/desktop/browser";
+import type {
+  Browser,
+  BrowserProfile,
+} from "@domicile-desktop/sdk/desktop/browser";
 import type { FilePreview } from "@domicile-desktop/sdk/file-preview";
 import { FilePreviewKind } from "@domicile-desktop/sdk/file-preview";
 import { logger } from "@domicile-desktop/sdk/logger";
@@ -19,10 +22,12 @@ import {
   LogoTile,
   RowTile,
 } from "@domicile-desktop/sdk-component-library/RowTile";
+import { useVisitedPages } from "@domicile-desktop/sdk-react/use-visited-pages";
 import { AppWindowIcon } from "@phosphor-icons/react/dist/ssr/AppWindow";
 import { BinaryIcon } from "@phosphor-icons/react/dist/ssr/Binary";
 import { BookmarkSimpleIcon } from "@phosphor-icons/react/dist/ssr/BookmarkSimple";
 import { CircleNotchIcon } from "@phosphor-icons/react/dist/ssr/CircleNotch";
+import { ClockCounterClockwiseIcon } from "@phosphor-icons/react/dist/ssr/ClockCounterClockwise";
 import { DetectiveIcon } from "@phosphor-icons/react/dist/ssr/Detective";
 import { FileIcon } from "@phosphor-icons/react/dist/ssr/File";
 import { FileXIcon } from "@phosphor-icons/react/dist/ssr/FileX";
@@ -60,6 +65,7 @@ import {
   offersPages,
   openWithOf,
   PRIVATE_TAG,
+  visitedQueryOf,
 } from "./choices";
 import { FolderPreview } from "./FolderPreview";
 import type { FileRow } from "./file-row";
@@ -151,6 +157,8 @@ type Props = {
   searchApps: SearchApps;
   /** The screen to open on: the one with keyboard focus. */
   screen: string;
+  /** Finds visited pages: `browser.suggestPages`. */
+  suggestPages: SuggestPages;
   /** Waits for the highlight to rest on a row before previewing it. */
   settle?: After;
   /**
@@ -164,6 +172,9 @@ type Props = {
 
 /** Search home for files matching a query. */
 type Search = (query: string) => Promise<Found>;
+
+/** Search a browser profile's history, or the default one's. */
+type SuggestPages = Browser["suggestPages"];
 
 /** Search for applications matching a query. */
 type SearchApps = (query: string) => Promise<FoundApps>;
@@ -201,6 +212,7 @@ export const Launcher = memo(
     search,
     searchApps,
     settle = PREVIEW_SETTLE,
+    suggestPages,
     windows = NO_WINDOWS,
   }: Props) => (
     <ModalDialog
@@ -248,6 +260,7 @@ export const Launcher = memo(
         search={search}
         searchApps={searchApps}
         settle={settle}
+        suggestPages={suggestPages}
         windows={windows}
       />
     </ModalDialog>
@@ -269,6 +282,7 @@ type QueryProps = {
   search: Search;
   searchApps: SearchApps;
   settle: After;
+  suggestPages: SuggestPages;
   windows: readonly OpenWindow[];
 };
 
@@ -292,6 +306,7 @@ const Query = ({
   search,
   searchApps,
   settle,
+  suggestPages,
   windows,
 }: QueryProps) => {
   const listId = useId();
@@ -304,6 +319,15 @@ const Query = ({
 
   const found = useFound(search, query);
   const offered = useFoundApps(searchApps, query, opening);
+  const { profile: visitedIn, text: visitedText } = visitedQueryOf(
+    query,
+    profiles,
+  );
+  const suggest = useCallback(
+    (text: string) => suggestPages(text, { profile: visitedIn }),
+    [suggestPages, visitedIn],
+  );
+  const visited = useVisitedPages(suggest, visitedText);
   // Memoized, so a render that changes no input keeps the rows.
   const choices = useMemo(
     () =>
@@ -314,8 +338,17 @@ const Query = ({
         offered.bookmarks,
         profiles,
         windows,
+        visited,
       ),
-    [found.files, offered.apps, offered.bookmarks, profiles, query, windows],
+    [
+      found.files,
+      offered.apps,
+      offered.bookmarks,
+      profiles,
+      query,
+      visited,
+      windows,
+    ],
   );
   const matched = matchedIn(choices, found.matched);
   const highlighted = highlightIn(
@@ -620,6 +653,27 @@ const ChoiceRow = ({
     case ChoiceKind.Window: {
       return <WindowChoice query={query} window={choice.window} />;
     }
+    case ChoiceKind.Visited: {
+      return (
+        <>
+          <RowTile icon={ClockCounterClockwiseIcon} />
+          {/* An agent's screenshot hides where the user has been. */}
+          <span className={rowTextStyles} {...privateMark(true)}>
+            <span className={rowNameStyles}>
+              <Marked
+                query={query}
+                text={choice.title === "" ? choice.url : choice.title}
+              />
+              <InWhere choice={choice} />
+            </span>{" "}
+            <span className={rowDirectoryStyles}>
+              {"Visited · "}
+              <Marked query={query} text={choice.url} />
+            </span>
+          </span>
+        </>
+      );
+    }
     case ChoiceKind.Site: {
       return (
         <>
@@ -921,7 +975,9 @@ const AppCard = ({ entry }: { entry: DesktopEntry }) => (
     note={
       <span className={appNoteStyles}>
         {entry.comment !== "" && <span>{entry.comment}</span>}
-        <code className={commandStyles}>{entry.command.join(" ")}</code>
+        <code className={commandStyles}>
+          {entry.webApp?.url ?? entry.command.join(" ")}
+        </code>
       </span>
     }
     picture={entry.icon}
@@ -992,7 +1048,7 @@ const PlaceholderPicture = ({
  *
  * - A site loads in a `<webview>` in its row's profile, or the default
  *   profile's with none. A bookmark loads in its own profile.
- *   `keepKeyboardIn` takes back focus from it.
+ *   `keepKeyboardIn` takes back focus from it. A visited page is only named.
  * - Images, videos, PDFs and songs load from `domicile://home/`. Song tags
  *   are read through the system calls.
  * - Other files show what `previewFile` reads of them.
@@ -1087,6 +1143,19 @@ const ChoicePreview = ({
           src={choice.url}
           title={choice.url}
         />
+      );
+    }
+    // Named, not loaded: history holds one-time and sign-out links, which a
+    // highlight alone must not follow.
+    case ChoiceKind.Visited: {
+      return (
+        <div className={windowPreviewStyles} {...privateMark(true)}>
+          <Placeholder
+            icon={ClockCounterClockwiseIcon}
+            note={<code className={commandStyles}>{choice.url}</code>}
+            title={choice.title === "" ? choice.url : choice.title}
+          />
+        </div>
       );
     }
     case ChoiceKind.Window: {
@@ -1354,6 +1423,9 @@ const keyOf = (choice: Choice): string => {
     }
     case ChoiceKind.TaggedSite: {
       return `tagged-site:${whereOf(choice)}:${choice.url}`;
+    }
+    case ChoiceKind.Visited: {
+      return `visited:${whereOf(choice)}:${choice.url}`;
     }
     case ChoiceKind.Window: {
       return `window:${choice.window.id}`;

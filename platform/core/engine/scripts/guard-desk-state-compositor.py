@@ -3,10 +3,9 @@
 the desk's state attributes on `DomicileHost` say what the compositor said.
 
 It answers `hello` with a `welcome`, then says idle, lock, both themes, the
-clipboard, the tray, the modifiers, the pointer theme and the shell's options
--- and prints every
-line the browser writes, then `sent the sequence`. The guard judges the page's
-reading after that line.
+clipboard, the tray, the pointer theme and the shell's options -- and prints
+every line the browser writes, then `sent the sequence`. The guard judges the
+page's reading after that line.
 """
 
 import argparse
@@ -34,7 +33,6 @@ SEQUENCE = [
         {"id": "sync", "title": "Sync", "bus": "org.kde.StatusNotifierItem-7-1",
          "item_is_menu": True},
     ]},
-    {"type": "modifiers", "alt": True, "ctrl": False, "shift": True, "logo": False},
     # Stops in the browser process, which logs the theme it was given.
     {"type": "appearance", "high_contrast": False, "reduced_motion": False,
      "cursor": {"name": "domicile-guard", "size": 48}},

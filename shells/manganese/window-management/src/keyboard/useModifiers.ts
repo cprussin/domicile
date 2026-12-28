@@ -46,15 +46,10 @@ type HeldModifiers = {
 };
 
 /**
- * The modifiers the shell should act on, read from this page's own key events.
+ * The modifiers the shell should act on.
  *
- * - The compositor only sees keys the engine forwards while a client has the
- *   keyboard, so its modifier attributes miss keys pressed while the shell had
- *   focus. This page's events are the source of truth (see
- *   docs/architecture/A-DESKTOP-ON-A-TTY.md for input from DRM).
- * - While a browser window's `<webview>` has focus, this page gets no key
- *   events. The engine then reports the guest's modifiers with
- *   `modifierschanged`, which this uses only in that case.
+ * - The engine reports them, whichever window has the keyboard. This page's own
+ *   key events are only those typed into the page itself.
  * - After Meta+Shift+Tab floats a window, the still-held Shift would start a
  *   resize. The chord calls {@link HeldModifiers.spendShift} to ignore it until
  *   it is pressed again.
@@ -75,27 +70,21 @@ export const useModifiers = (
     });
   }, []);
 
-  // Spend only a Shift this page saw held. A chord can arrive from a window
-  // whose keys this page doesn't see; marking Shift spent then would swallow
-  // the next press.
+  // Spend only a Shift that is held: marking one spent after its release would
+  // swallow the next press.
   const spendShift = useCallback(() => {
     setHeld((last) => ({ ...last, spent: last.down.shift }));
   }, []);
 
   useEffect(() => {
-    const follow = (event: KeyboardEvent) => {
-      settle((last) => afterKey(event, last));
-    };
-    document.addEventListener("keydown", follow);
-    document.addEventListener("keyup", follow);
-    return () => {
-      document.removeEventListener("keydown", follow);
-      document.removeEventListener("keyup", follow);
-    };
-  }, [settle]);
+    const { keyboard } = domicile;
+    return keyboard.on("modifierschange", () => {
+      settle(() => keyboard.modifiers ?? NONE);
+    });
+  }, [domicile, settle]);
 
-  // This page misses key releases while it lacks the keyboard (e.g. a nested
-  // desktop whose host took focus), which would leave Meta stuck. So blur
+  // The engine misses key releases while another window of the host has the
+  // keyboard (a nested desktop), which would leave Meta stuck. So blur
   // releases everything, and pointer events, which carry modifier state,
   // correct it. Capture phase, so nothing under the pointer can stop them.
   useEffect(() => {
@@ -115,15 +104,6 @@ export const useModifiers = (
     };
   }, [settle]);
 
-  useEffect(() => {
-    const { keyboard } = domicile;
-    return keyboard.on("modifierschange", () => {
-      if (guestHasKeyboard()) {
-        settle(() => keyboard.modifiers ?? NONE);
-      }
-    });
-  }, [domicile, settle]);
-
   return useMemo(
     () => ({
       anyHeld:
@@ -139,58 +119,12 @@ export const useModifiers = (
 };
 
 /** The modifiers `event` says are down. */
-const heldAt = (event: KeyboardEvent | PointerEvent): Down => ({
+const heldAt = (event: PointerEvent): Down => ({
   alt: event.altKey,
   ctrl: event.ctrlKey,
   meta: event.metaKey,
   shift: event.shiftKey,
 });
-
-/**
- * The modifiers down after `event`.
- *
- * Uses the event type for the modifier that changed, because Chromium on
- * Wayland reports a release with its flag still set. A shifted Alt's own flags
- * say Meta, so whether Meta is down is as `last` had it.
- */
-const afterKey = (event: KeyboardEvent, last: Down): Down => {
-  const down = event.type === "keydown";
-  if (isShiftedAlt(event)) {
-    return { ...heldAt(event), alt: down, meta: last.meta };
-  } else {
-    return afterNamedKey(event, down);
-  }
-};
-
-/** {@link afterKey} for a key whose name is its modifier's. */
-const afterNamedKey = (event: KeyboardEvent, down: boolean): Down => {
-  const held = heldAt(event);
-  switch (event.key) {
-    case "Alt": {
-      return { ...held, alt: down };
-    }
-    case "Control": {
-      return { ...held, ctrl: down };
-    }
-    case "Meta": {
-      return { ...held, meta: down };
-    }
-    case "Shift": {
-      return { ...held, shift: down };
-    }
-    default: {
-      return held;
-    }
-  }
-};
-
-/**
- * Whether `event` is the Alt key pressed with Shift down, which xkb names Meta.
- *
- * Without Shift, an Alt key named Meta is one a layout option swapped.
- */
-const isShiftedAlt = (event: KeyboardEvent): boolean =>
-  event.shiftKey && event.key === "Meta" && event.code.startsWith("Alt");
 
 /** Whether two modifier states are equal. */
 const same = (held: Down, next: Down): boolean =>
@@ -198,10 +132,3 @@ const same = (held: Down, next: Down): boolean =>
   held.ctrl === next.ctrl &&
   held.meta === next.meta &&
   held.shift === next.shift;
-
-/**
- * Whether a browser window's page has the keyboard, i.e. its `<webview>` is
- * the `activeElement` (see `BrowserWindow`).
- */
-const guestHasKeyboard = (): boolean =>
-  document.activeElement?.localName === "webview";

@@ -7,7 +7,7 @@
     "@phosphor-icons/react": "catalog:",
     "react": "catalog:"
   },
-  "description": "The dialog for the Print portal: picks a printer, or a PDF to save, and the print settings.",
+  "description": "The dialog for the Print portal: previews the pages, and picks a printer, or a PDF to save, and the print settings.",
   "devDependencies": {
     "@cprussin/tsconfig": "catalog:",
     "@pandacss/preset-panda": "catalog:",

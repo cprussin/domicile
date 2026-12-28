@@ -7,6 +7,8 @@
 #
 # - The shell clicks `body` in the guest page, which logs each mousedown it
 #   hears. It also clicks `[`, which must throw a SyntaxError.
+# - It then clicks the page's link. Back must return from the page it opens:
+#   Chromium skips a page left without the user acting on it.
 # - Headless: the click is the page's events, not input the desk draws.
 # - Control (`NEGATIVE=1`): click `body > video`, which the page has none of.
 #   It must answer false and the page hear no press, or the positive run's
@@ -90,7 +92,7 @@ PORT="$(served_port "$HTTP_LOG")" || {
   annotate_from "guard-webview-click-match: its page server never said which port it took" "$HTTP_LOG"
   exit 1
 }
-SUBJECT="http://127.0.0.1:$PORT/page"
+SUBJECT="http://127.0.0.1:$PORT/link"
 
 # 2. The engine, showing the shell module as a domicile:// document.
 rm -f "$ENGINE_LOG"
@@ -111,7 +113,7 @@ TRIES=$((FOR_SECONDS * 4))
 wait_for_line "$TRIES" "GUARD shell-loaded" "$ENGINE_LOG" ||
   echo "the shell page never ran" >&2
 for _ in $(seq 1 "$TRIES"); do
-  grep -qE "GUARD (clicked|never-clicked|threw)" "$ENGINE_LOG" 2>/dev/null && break
+  grep -qE "GUARD (went-back|never-reached|clicked matched=false|never-clicked|threw)" "$ENGINE_LOG" 2>/dev/null && break
   sleep 0.25
 done
 
@@ -129,10 +131,14 @@ CLICKED="$(clicked)"
 # The press the page heard, which only the click sends: the guard drives no
 # input.
 SAW_PRESS=$(saw "GUARD guest-mousedown")
+SAW_FOLLOWED=$(saw "GUARD followed ")
+CAN_GO_BACK=$(saw "GUARD followed back=true")
+WENT_BACK=$(saw "GUARD went-back")
 
 echo
 echo "shell=$SAW_SHELL bad selector refused=$SAW_BAD_SELECTOR"
 echo "selector=$SELECTOR clicked=$CLICKED (want $WANT) page heard a press=$SAW_PRESS"
+echo "link followed=$SAW_FOLLOWED back offered=$CAN_GO_BACK went back=$WENT_BACK"
 echo
 
 # The verdict. `platform/core/engine/tests/test-webview-count-matches-guard.sh` runs this block.
@@ -159,8 +165,18 @@ elif [ "$NEGATIVE" = "1" ]; then
 elif [ "$SAW_PRESS" != "1" ]; then
   FAILURE="clickMatch answered true but the page heard no mousedown: \
 ClickMatchScript's events never reached the page's document"
+elif [ "$SAW_FOLLOWED" != "1" ]; then
+  FAILURE="clicking the page's link opened no page: a click event \
+ClickMatchScript sends no longer follows a link"
+elif [ "$CAN_GO_BACK" != "1" ]; then
+  FAILURE="canGoBack is false after clickMatch followed a link: \
+WebViewGuest::ClickMatch did not give the page the user's activation, so Back \
+skips it"
+elif [ "$WENT_BACK" != "1" ]; then
+  FAILURE="goBack() did not return to the page whose link clickMatch followed"
 else
-  PASSED="the page's body is clicked, and the page hears the press"
+  PASSED="the page's body is clicked, the page hears the press, and Back \
+returns from a link clicked the same way"
 fi
 if [ -n "$PASSED" ]; then
   echo "PASS: $PASSED"

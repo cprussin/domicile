@@ -1,17 +1,20 @@
 // Copyright 2026 Connor Prussin
 // SPDX-License-Identifier: MIT
 
+#include "chrome/browser/domicile/domicile_electron_certificates.h"
 #include "chrome/browser/domicile/domicile_electron_socket.h"
 
 #include <unistd.h>
 
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "base/barrier_closure.h"
 #include "base/callback_list.h"
 #include "base/check.h"
 #include "base/check_op.h"
@@ -35,10 +38,12 @@
 #include "chrome/browser/domicile/domicile_electron_page.h"
 #include "chrome/browser/domicile/domicile_electron_page_control.h"
 #include "chrome/browser/domicile/domicile_electron_page_events.h"
+#include "chrome/browser/domicile/domicile_electron_proxy.h"
 #include "chrome/browser/domicile/domicile_electron_storage.h"
 #include "chrome/browser/domicile/domicile_spellcheck.h"
 #include "components/domicile/browser/browser_window_listing.h"
 #include "components/domicile/browser/electron_app.h"
+#include "components/domicile/browser/electron_app_schemes.h"
 #include "components/domicile/browser/electron_line_socket.h"
 #include "components/domicile/browser/electron_protocol.h"
 #include "components/domicile/browser/shell_window_wait.h"
@@ -51,9 +56,14 @@
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/gpu_data_manager.h"
 #include "content/public/browser/gpu_data_manager_observer.h"
+#include "content/public/browser/network_service_instance.h"
+#include "content/public/browser/storage_partition.h"
+#include "mojo/public/cpp/bindings/callback_helpers.h"
+#include "mojo/public/cpp/bindings/clone_traits.h"
 #include "net/base/net_errors.h"
 #include "net/socket/stream_socket.h"
 #include "net/socket/unix_domain_server_socket_posix.h"
+#include "services/network/public/mojom/network_service.mojom.h"
 #include "url/gurl.h"
 
 namespace domicile {
@@ -92,12 +102,36 @@ bool ConnectedByUs(const net::UnixDomainServerSocket::Credentials& peer) {
 // The desk as an Electron app sees it: the shell profile's browser windows.
 class ChromeElectronDesk final : public ElectronDesk {
  public:
+  void RegisterSchemes(std::vector<ElectronScheme> schemes,
+                       base::OnceClosure done) override {
+    // A process that starts from now on has them from its command line. An
+    // app's pages have no other: their partition is the app's own, for which
+    // content keeps no spare renderer. The network and storage services run
+    // already.
+    AddElectronAppSchemes(schemes);
+    std::vector<network::mojom::AppSchemePtr> added;
+    for (const ElectronScheme& scheme : schemes) {
+      added.push_back(network::mojom::AppScheme::New(
+          scheme.scheme, scheme.standard, scheme.secure, scheme.bypass_csp,
+          scheme.cors_enabled));
+    }
+    // One that crashes first starts again with them.
+    const base::RepeatingClosure heard =
+        base::BarrierClosure(2, std::move(done));
+    content::StoragePartition::AddAppSchemesToStorageService(
+        mojo::Clone(added), heard);
+    content::GetNetworkService()->AddAppSchemes(
+        std::move(added), mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+                              base::OnceClosure(heard)));
+  }
   std::optional<std::string> Open(const GURL& url,
+                                  const ElectronLoadOptions& load,
                                   const std::optional<ElectronHistory>& history,
                                   const WebViewPartition& partition,
                                   bool view,
                                   ElectronWindowPage page) override {
-    return OpenElectronWindow(url, history, partition, view, std::move(page));
+    return OpenElectronWindow(url, load, history, partition, view,
+                              std::move(page));
   }
   std::optional<std::string> Adopt(std::unique_ptr<ElectronHeldPage> held,
                                    ElectronWindowPage page) override {
@@ -115,6 +149,9 @@ class ChromeElectronDesk final : public ElectronDesk {
                       base::OnceCallback<void(int, bool)> answered) override {
     ShowElectronMessageBox(id, std::move(box), std::move(answered));
   }
+  void CloseMessageBox(const std::string& id, int box) override {
+    CloseElectronMessageBox(id, box);
+  }
   void ShowPopupMenu(const std::string& id,
                      ElectronDeskPopupMenu menu,
                      base::OnceCallback<void(int)> closed) override {
@@ -123,8 +160,10 @@ class ChromeElectronDesk final : public ElectronDesk {
   void ClosePopupMenu(const std::string& id) override {
     CloseElectronPopupMenu(id);
   }
-  void Load(const std::string& id, const GURL& url) override {
-    LoadBrowserWindow(id, url);
+  void Load(const std::string& id,
+            const GURL& url,
+            const ElectronLoadOptions& load) override {
+    LoadBrowserWindow(id, url, load);
   }
   void Focus(const std::string& id) override { FocusBrowserWindow(id); }
   void GoToIndex(const std::string& id, int index) override {
@@ -166,6 +205,13 @@ class ChromeElectronDesk final : public ElectronDesk {
       page->StopFindInPage(action);
     }
   }
+  void DownloadUrl(const std::string& id,
+                   const GURL& url,
+                   const ElectronHeaders& headers) override {
+    if (ElectronPage* page = ElectronPageOf(id)) {
+      page->DownloadUrl(url, headers);
+    }
+  }
   void SetTitle(const std::string& id, const std::string& title) override {
     SetElectronTitle(id, title);
   }
@@ -192,17 +238,16 @@ class ChromeElectronDesk final : public ElectronDesk {
   void Close(const std::string& id) override { CloseBrowserWindow(id); }
   void SendToPage(const std::string& id,
                   const std::string& channel,
-                  const std::string& args_json) override {
+                  const std::string& args_json,
+                  const std::optional<ElectronFrame>& frame) override {
     if (ElectronPage* page = ElectronPageOf(id)) {
-      page->Deliver(channel, args_json);
+      page->Deliver(channel, args_json, frame);
     }
   }
-  void ExecuteJavaScript(
-      const std::string& id,
-      const std::string& code,
-      bool user_gesture,
-      base::OnceCallback<void(base::expected<base::Value, std::string>)> done)
-      override {
+  void ExecuteJavaScript(const std::string& id,
+                         const std::string& code,
+                         bool user_gesture,
+                         ElectronPageAnswer done) override {
     if (ElectronPage* page = ElectronPageOf(id)) {
       page->ExecuteJavaScript(code, user_gesture, std::move(done));
     } else {
@@ -235,7 +280,7 @@ class ChromeElectronDesk final : public ElectronDesk {
   }
   void CallPage(const std::string& id,
                 ElectronPageMethod method,
-                ElectronAnswer done) override {
+                ElectronPageAnswer done) override {
     if (ElectronPage* page = ElectronPageOf(id)) {
       CallElectronPage(*page, std::move(method), std::move(done));
     } else {
@@ -291,7 +336,15 @@ class ChromeElectronDesk final : public ElectronDesk {
     ClearElectronCache(partition, std::move(done));
   }
   void EndSession(const WebViewPartition& partition) override {
-    EndElectronSession(partition);
+    if (ElectronSessionIn(partition, &ElectronSession::HasProxy)) {
+      // Another run of the app is there: it keeps what the session holds, and
+      // has its own proxy and TLS or none.
+      UseElectronProxy(partition, base::DoNothing());
+      UseElectronSslConfig(partition);
+    } else {
+      // The pages and workers that are left keep this one's.
+      EndElectronSession(partition);
+    }
   }
   void RunNetworkCall(
       const WebViewPartition& partition,
@@ -306,6 +359,20 @@ class ChromeElectronDesk final : public ElectronDesk {
       override {
     return WatchElectronServiceWorkers(partition, std::move(changed));
   }
+  void CertificateChecksChanged(const WebViewPartition& partition) override {
+    ForgetElectronCertificateResults(partition);
+  }
+  void SessionStarted(const WebViewPartition& partition) override {
+    UseElectronProxy(partition, base::DoNothing());
+    UseElectronSslConfig(partition);
+  }
+  void ProxyChanged(const WebViewPartition& partition,
+                    base::OnceClosure done) override {
+    UseElectronProxy(partition, std::move(done));
+  }
+  void SslConfigChanged(const WebViewPartition& partition) override {
+    UseElectronSslConfig(partition);
+  }
 };
 
 // One app on the UI thread: its ElectronApp, told of the desk's windows, the
@@ -317,8 +384,8 @@ class AppOnUIThread : public content::GpuDataManagerObserver {
              std::move(send),
              ElectronEngineInfo{
                  .user_agent = embedder_support::GetUserAgent(),
-                 .chrome_version = std::string(version_info::GetVersionNumber())},
-             ElectronSchemesIn(*base::CommandLine::ForCurrentProcess())),
+                 .chrome_version =
+                     std::string(version_info::GetVersionNumber())}),
         listing_(WatchBrowserWindowListing(
             base::BindRepeating(&AppOnUIThread::Listed,
                                 base::Unretained(this)))),
@@ -504,7 +571,10 @@ void StartElectronSocket() {
                                                 kDomicileElectronSocketSwitch)));
 }
 
-base::WeakPtr<ElectronSession> ElectronSessionIn(
+namespace {
+
+// The running apps' sessions whose storage is `partition`.
+std::vector<base::WeakPtr<ElectronSession>> SessionsIn(
     const WebViewPartition& partition) {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
   std::vector<base::WeakPtr<ElectronSession>> sessions;
@@ -513,7 +583,34 @@ base::WeakPtr<ElectronSession> ElectronSessionIn(
       sessions.push_back(std::move(session));
     }
   }
-  return ElectronSessionServing(sessions);
+  return sessions;
+}
+
+}  // namespace
+
+base::WeakPtr<ElectronSession> ElectronSessionIn(
+    const WebViewPartition& partition,
+    bool (ElectronSession::*listens)() const) {
+  return ElectronSessionServing(
+      SessionsIn(partition),
+      [&](const ElectronSession& session) { return (session.*listens)(); });
+}
+
+base::WeakPtr<ElectronSession> ElectronSessionHandling(
+    const WebViewPartition& partition,
+    const std::string& scheme) {
+  return ElectronSessionServing(
+      SessionsIn(partition),
+      [&](const ElectronSession& session) { return session.Handles(scheme); });
+}
+
+std::set<std::string> ElectronLocalSchemesIn(const WebViewPartition& partition,
+                                             bool reads_files) {
+  std::set<std::string> schemes;
+  for (const base::WeakPtr<ElectronSession>& session : SessionsIn(partition)) {
+    schemes.insert_range(session->LocalSchemes(reads_files));
+  }
+  return schemes;
 }
 
 }  // namespace domicile

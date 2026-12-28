@@ -4,6 +4,7 @@
 #ifndef CHROME_BROWSER_DOMICILE_DOMICILE_ELECTRON_PAGE_H_
 #define CHROME_BROWSER_DOMICILE_DOMICILE_ELECTRON_PAGE_H_
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -16,6 +17,7 @@
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "components/domicile/browser/electron_app.h"
+#include "components/domicile/browser/electron_protocol.h"
 #include "components/domicile/mojom/electron_frame.mojom.h"
 #include "content/public/browser/download_manager.h"
 #include "content/public/browser/weak_document_ptr.h"
@@ -67,14 +69,24 @@ class ElectronPage final : public content::WebContentsObserver,
   ElectronPage& operator=(const ElectronPage&) = delete;
   ~ElectronPage() override;
 
+  struct RunsWith {
+    // Held to the same-origin policy.
+    bool web_security = true;
+    // Its own scripts run. Its preload does either way.
+    bool javascript = true;
+    ElectronBlinkFeatures blink_features;
+    // Its preload runs in its frames too: see FrameReadyToCommit.
+    bool preload_in_frames = false;
+  };
+
   // Makes `contents` an Electron window's page whose documents run `preload`,
   // in a world of its own with `context_isolation` and in the page's without,
   // with `arguments` in its process.argv, make `calls` and load through
   // `session`. Before its first navigation, so
   // a `node` page's first renderer starts as one. A `node` page has Node.js,
   // as a window that isn't sandboxed has in Electron, and its preload is a
-  // file, `node->preloads`, rather than `preload`. Without `web_security` it
-  // isn't held to the same-origin policy.
+  // file, `node->preloads`, rather than `preload`. `runs_with` are the rest of
+  // its webPreferences.
   static void Attach(content::WebContents& contents,
                      std::string preload,
                      bool context_isolation,
@@ -82,17 +94,19 @@ class ElectronPage final : public content::WebContentsObserver,
                      std::optional<ElectronNode> node,
                      ElectronPageCalls calls,
                      base::WeakPtr<ElectronSession> session,
-                     bool web_security);
+                     RunsWith runs_with);
 
   // `contents`'s preferences when it is an Electron window's page, as
   // Electron has them: a page from a file reads the app's other files and the
-  // network's answers, and one without `web_security` any origin's. From
+  // network's answers, one without `web_security` any origin's, and one without
+  // `javascript` runs no scripts of its own. From
   // ChromeContentBrowserClient::OverrideWebPreferences.
   static void OverrideWebPreferences(content::WebContents& contents,
                                      blink::web_pref::WebPreferences& prefs);
 
-  // Lets a page without `web_security` read what its requests through `params`
-  // answer, whatever their origin. From
+  // Lets an Electron window's page reach this machine and its network through
+  // `params`, and one without `web_security` read what its requests answer,
+  // whatever their origin. From
   // ChromeContentBrowserClient::OverrideURLLoaderFactoryParams.
   static void OverrideURLLoaderFactoryParams(
       network::mojom::URLLoaderFactoryParams& params);
@@ -141,19 +155,27 @@ class ElectronPage final : public content::WebContentsObserver,
   static base::WeakPtr<ElectronSession> SessionOf(
       content::WebContents& contents);
 
+  // The app allowed this page's window after its first navigation started: the
+  // app's scripts reach the document already up, if one is, and the app hears
+  // the page's state. `loaded` tells it the page finished loading, if it had.
+  // Both once the app has heard that the window opened.
+  void Adopted(base::OnceClosure loaded);
+
   // The app's IPC to the page, each dropped while no document with the
-  // preload is up, as nothing in the page could hear it. webContents.send:
-  void Deliver(const std::string& channel, const std::string& args_json);
+  // preload is up, as nothing in the page could hear it. webContents.send, or
+  // `frame`'s send, one with a preload of its own:
+  void Deliver(const std::string& channel,
+               const std::string& args_json,
+               const std::optional<ElectronFrame>& frame);
   // webContents.postMessage:
   void DeliverPost(const std::string& channel,
                    const std::string& message_json,
                    const std::vector<std::string>& ports);
   // webContents.executeJavaScript, in the document now up: `done` runs once,
   // with what the code gave or why it gave nothing.
-  void ExecuteJavaScript(
-      const std::string& code,
-      bool user_gesture,
-      base::OnceCallback<void(base::expected<base::Value, std::string>)> done);
+  void ExecuteJavaScript(const std::string& code,
+                         bool user_gesture,
+                         ElectronPageAnswer done);
   // The user clicked entry `command` of the window's menu bar.
   void MenuClicked(int command);
   // The shell made the window `state`. The app hears only a change.
@@ -184,6 +206,8 @@ class ElectronPage final : public content::WebContentsObserver,
   void FindInPage(const ElectronFindInPage& find);
   // webContents.stopFindInPage.
   void StopFindInPage(ElectronStopFindAction action);
+  // webContents.downloadURL.
+  void DownloadUrl(const GURL& url, const ElectronHeaders& headers);
   // Where the user last pressed in the page, with the pointer or a touch, in
   // its widget's pixels from the top left; nothing before the first press.
   // Menu.popup puts a menu there when the app says nowhere.
@@ -264,7 +288,7 @@ class ElectronPage final : public content::WebContentsObserver,
                std::optional<ElectronNode> node,
                ElectronPageCalls calls,
                base::WeakPtr<ElectronSession> session,
-               bool web_security);
+               RunsWith runs_with);
 
   // The frame an edit from the app goes to: the one with focus, or, while
   // focus is outside the page (in the shell's menu the edit was chosen from),
@@ -285,25 +309,49 @@ class ElectronPage final : public content::WebContentsObserver,
   // does not.
   bool IsPort(const std::string& port);
 
-  // What a document sends the app, from its Document.
-  void Send(const std::string& channel, const std::string& args_json);
+  // What a document sends the app, from its Document. `frame` is its frame, or
+  // none for the main frame; `leaving` is that document once another has
+  // replaced it.
+  void Send(const std::string& channel,
+            const std::string& args_json,
+            const std::optional<ElectronFrame>& frame,
+            std::optional<ElectronLeavingPage> leaving);
   void Invoke(const std::string& channel,
               const std::string& args_json,
+              const std::optional<ElectronFrame>& frame,
+              std::optional<ElectronLeavingPage> leaving,
               mojom::ElectronFrameHost::InvokeCallback callback);
   void SendSync(const std::string& channel,
                 const std::string& args_json,
+                const std::optional<ElectronFrame>& frame,
+                std::optional<ElectronLeavingPage> leaving,
                 mojom::ElectronFrameHost::SendSyncCallback callback);
   void Post(const std::string& channel,
             const std::string& message_json,
-            const std::vector<std::string>& ports);
+            const std::vector<std::string>& ports,
+            const std::optional<ElectronFrame>& frame,
+            std::optional<ElectronLeavingPage> leaving);
   void PostToPort(const std::string& port, const std::string& data_json);
   void PortClosed(const std::string& port);
   void PreloadFailed(const std::string& name,
                      const std::string& message,
                      const std::string& stack);
 
+  // Has the app's scripts reach the document `frame` shows or is about to.
+  void BindFrame(content::RenderFrameHost& frame);
+  // Shows the app's window `window` in `placeholder`, a frame of the document
+  // in `frame`. See ShowWebview in electron_frame.mojom.
+  bool ShowWebview(content::RenderFrameHost& frame,
+                   const blink::LocalFrameToken& placeholder,
+                   int window);
+
   // Whether a document has a preload, or Node, and so hears IPC.
   bool HasPreload() const;
+
+  // Gives the document `navigation` commits in one of the page's frames the
+  // preload, for a page that has it in its frames. Not the browser's own pages,
+  // such as the PDF viewer's.
+  void FrameReadyToCommit(content::NavigationHandle& navigation);
 
   // The app's will-navigate and kin decide on `navigation`; `answered` runs
   // once, with yes for a navigation not in the shown page.
@@ -322,7 +370,7 @@ class ElectronPage final : public content::WebContentsObserver,
   const std::optional<ElectronNode> node_;
   const ElectronPageCalls calls_;
   const base::WeakPtr<ElectronSession> session_;
-  const bool web_security_;
+  const RunsWith runs_with_;
   // The document that last committed, or is about to: its preload, IPC and
   // the app's scripts.
   mojo::AssociatedRemote<mojom::ElectronFrame> frame_;
@@ -330,6 +378,13 @@ class ElectronPage final : public content::WebContentsObserver,
   std::unique_ptr<Document> document_;
   // The document it replaced, until that one's renderer lets go of it.
   std::unique_ptr<Document> leaving_;
+  // The documents in the page's frames that have a preload, by their frames,
+  // each until its renderer lets go of it or another commits there.
+  struct InFrame {
+    mojo::AssociatedRemote<mojom::ElectronFrame> renderer;
+    std::unique_ptr<Document> document;
+  };
+  std::map<ElectronFrame, InFrame> in_frames_;
   // The size last told to the app, so a resize that changes nothing says
   // nothing.
   // Sends the page's view size to the app if it changed. `heard` names what

@@ -15,6 +15,8 @@ held button from affecting later readings. The release carries the same
 The button is an argument: guard-webview-routed-link.sh compares a left press
 (follows the link in place) with a middle press (opens a second window).
 
+`--ctrl` holds Ctrl through the click, for guard-shell-opens-no-window.sh.
+
 `--move` moves the pointer there instead, with nothing held, so it hovers.
 guard-webview-target-url.sh uses it.
 """
@@ -22,7 +24,7 @@ guard-webview-target-url.sh uses it.
 import argparse
 import sys
 
-from guard_webview_devtools import command, connect, shell_target
+from guard_webview_devtools import CTRL, command, connect, shell_target
 
 # `button` names the button the event is about; `buttons` is the mask held
 # during it (1 primary, 2 secondary, 4 auxiliary). A press needs a non-empty
@@ -31,11 +33,16 @@ BUTTONS = {"left": 1, "middle": 4, "right": 2}
 NONE_HELD = 0
 
 
-def click(connection, x, y, button="left"):
+def click(connection, x, y, button="left", modifiers=0):
     """Press and release `button` at (x, y), and return both responses."""
     return [
-        command(connection, 1, "Input.dispatchMouseEvent", pressing(x, y, button)),
-        command(connection, 2, "Input.dispatchMouseEvent", releasing(x, y, button)),
+        command(
+            connection,
+            identifier,
+            "Input.dispatchMouseEvent",
+            dict(event(x, y, button), modifiers=modifiers),
+        )
+        for identifier, event in enumerate((pressing, releasing), start=1)
     ]
 
 
@@ -89,6 +96,9 @@ def main():
         help="which button to press; middle asks for a second window, right for a menu",
     )
     parser.add_argument(
+        "--ctrl", action="store_true", help="hold Ctrl through the click"
+    )
+    parser.add_argument(
         "--move",
         action="store_true",
         help="move the pointer there with nothing held instead of clicking",
@@ -99,7 +109,13 @@ def main():
     answers = (
         [move(connection, arguments.x, arguments.y)]
         if arguments.move
-        else click(connection, arguments.x, arguments.y, arguments.button)
+        else click(
+            connection,
+            arguments.x,
+            arguments.y,
+            arguments.button,
+            CTRL if arguments.ctrl else 0,
+        )
     )
     connection.close()
 

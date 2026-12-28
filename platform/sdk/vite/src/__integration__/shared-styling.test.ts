@@ -81,18 +81,18 @@ const count = (module: string, text: string): number =>
 describe("a shell build's styling runtime", () => {
   it("is one copy where its packages' are the same as the library's", async () => {
     const module = await buildShell({
-      ...library(runtime("plain")),
-      ...styled("bar", runtime("plain")),
-      ...styled("lock", runtime("plain")),
+      ...library(runtime("untouched-css")),
+      ...styled("bar", runtime("untouched-css")),
+      ...styled("lock", runtime("untouched-css")),
     });
 
     expect(count(module, "css-runtime")).toBe(1);
-    expect(count(module, "plain")).toBe(1);
+    expect(count(module, "untouched-css")).toBe(1);
   });
 
   it("is the shell's own copy where only that is the same", async () => {
     const module = await buildShell({
-      ...library(runtime("plain")),
+      ...library(runtime("untouched-css")),
       ...styledSystem(".", runtime("themed")),
       ...styled("bar", runtime("themed")),
       ...styled("lock", runtime("themed")),
@@ -100,25 +100,25 @@ describe("a shell build's styling runtime", () => {
 
     expect(count(module, "css-runtime")).toBe(1);
     expect(count(module, "themed")).toBe(1);
-    expect(count(module, "plain")).toBe(0);
+    expect(count(module, "untouched-css")).toBe(0);
   });
 
   it("keeps a package's own copy where a module it imports differs", async () => {
     const module = await buildShell({
-      ...library(runtime("plain")),
-      ...styled("bar", runtime("plain")),
+      ...library(runtime("untouched-css")),
+      ...styled("bar", runtime("untouched-css")),
       ...styled("lock", runtime("themed")),
     });
 
     expect(count(module, "css-runtime")).toBe(2);
-    expect(count(module, "plain")).toBe(1);
+    expect(count(module, "untouched-css")).toBe(1);
     expect(count(module, "themed")).toBe(1);
   });
 
   it("is each package's own copy without the library", async () => {
     const module = await buildShell({
-      ...styled("bar", runtime("plain")),
-      ...styled("lock", runtime("plain")),
+      ...styled("bar", runtime("untouched-css")),
+      ...styled("lock", runtime("untouched-css")),
     });
 
     expect(count(module, "css-runtime")).toBe(2);

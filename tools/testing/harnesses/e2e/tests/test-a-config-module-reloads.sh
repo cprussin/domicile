@@ -61,7 +61,7 @@ case "$mode" in
   --entry)
     mkdir -p "$cache/$said"
     : >"$cache/$said/shell.js"
-    printf '{"step":"built","root":"%s","module":"shell.js","origins":[],"cached":false}\n' "$cache/$said" ;;
+    printf '{"step":"built","root":"%s","module":"shell.js","origins":[],"package":{"spec":"/desk"},"cached":false}\n' "$cache/$said" ;;
 esac
 BUILDER
 chmod +x "$WORK/builder"
@@ -122,6 +122,7 @@ env OZONE=headless \
     XDG_CACHE_HOME="$WORK/cache" \
     DOMICILE_ENGINE="$WORK/engine" \
     DOMICILE_COMPOSITOR="$WORK/domicile-compositor" \
+    DOMICILE_OWN_SCREEN="$WORK/own-screen" \
     DOMICILE_BUILDER="$WORK/builder" \
     DOMICILE_SHELLS="$WORK/shells" \
     "$DOMICILE" >"$LOG" 2>&1 &
@@ -166,7 +167,7 @@ esac
 
 echo "== an edit is evaluated again and the shell built again and loaded =="
 echo "second" >"$CONFIG"
-WANT="{\"type\":\"load_shell\",\"version\":1,\"root\":\"$WORK/cache/domicile/shells/second\",\"module\":\"shell.js\"}"
+WANT="{\"type\":\"load_shell\",\"version\":1,\"root\":\"$WORK/cache/domicile/shells/second\",\"module\":\"shell.js\",\"package\":{\"spec\":\"/desk\",\"bundled\":true}}"
 # The reload says nothing by default, so wait for the load it ends with.
 WAITED=0
 while ! grep -qxF "$WANT" "$WORK/engine-heard" 2>/dev/null && [ "$WAITED" -lt 100 ]; do
@@ -191,7 +192,7 @@ fi
 
 echo "== a config left with no shell gives way to Domicile's own =="
 echo "settings" >"$CONFIG"
-WANT="{\"type\":\"load_shell\",\"version\":1,\"root\":\"$WORK/shells/manganese\",\"module\":\"shell.js\"}"
+WANT="{\"type\":\"load_shell\",\"version\":1,\"root\":\"$WORK/shells/manganese\",\"module\":\"shell.js\",\"package\":{\"spec\":\"@domicile-desktop/manganese\",\"bundled\":true}}"
 WAITED=0
 while ! grep -qxF "$WANT" "$WORK/engine-heard" 2>/dev/null && [ "$WAITED" -lt 100 ]; do
   sleep 0.1

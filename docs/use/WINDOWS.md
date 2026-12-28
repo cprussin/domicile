@@ -8,7 +8,8 @@ float and close the same way.
 
 ## Tiling
 
-- A new window opens as a tab next to the focused one. Closing a window gives
+- A new window opens as a tab next to the focused one, and a link you
+  middle-click [stays behind it](BROWSER.md#open-a-site). Closing a window gives
   its space to the rest.
 - **Focus follows the pointer.** The window under it gets the keyboard; a
   click raises it.
@@ -80,22 +81,27 @@ import {
   NewTabButton,
 } from "@domicile-desktop/manganese-window-management/TabRailButtons";
 
+export const commands = {
+  start: ["domicile", "open", "file:///home/me/start.html"],
+  terminal: ["foot"],
+};
+
 export const Shell = runManganese({
   tab: { onHover: [<MaximizeTabButton key="max" />] },
   tabRail: {
     afterTabs: [
-      <NewTabButton key="new" run={["open", "file:///home/me/start.html"]} />,
-      <NewTabButton key="term" label="New terminal" run={["exec", "foot"]} />,
+      <NewTabButton key="new" run="start" />,
+      <NewTabButton key="term" label="New terminal" run="terminal" />,
     ],
     end: [<MaximizeGroupButton key="max" />],
   },
 });
 ```
 
-- `NewTabButton`'s `run` runs that [`domicile` command](../CLI.md) after
-  focusing the group's open tab, so a window it opens joins the group. Without
-  it, the button opens the launcher. `label` names it; it defaults to "New
-  tab".
+- `NewTabButton`'s `run` names one of your config's
+  [`commands`](../SHELL-CONFIG.md#commands), which it runs after focusing the
+  group's open tab, so a window it opens joins the group. Without it, the
+  button opens the launcher. `label` names it; it defaults to "New tab".
 - Manganese's buttons: `FloatTabButton`, `MaximizeTabButton` and
   `CloseTabButton` for a tab; `NewTabButton`, `FloatGroupButton` and
   `MaximizeGroupButton` for the rail.

@@ -99,6 +99,10 @@ a request nothing blocks.
 - **Patch 0287**: `ChromeContentBrowserClient::WillCreateURLLoaderFactory`
   calls `ProxyAdBlocking`, after an Electron app's handlers and before
   extensions' webRequest, so a blocked request reaches no extension.
+- **Patch 0460**: a WebSocket goes through no URLLoaderFactory, so
+  `ChromeContentBrowserClient::CreateWebSocket` asks `CheckWebSocket`, before
+  extensions' webRequest too. One a rule names is only blocked: `$redirect` and
+  `$removeparam` are for loads.
 - **Crates**: adblock-rust and the crates it needs that the Chromium pin does
   not vendor are named, with their sha256, in
   `platform/core/engine/crates/CRATES`. `engine-crates.sh` lays them down

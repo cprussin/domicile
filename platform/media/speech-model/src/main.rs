@@ -1,6 +1,7 @@
-//! `domicile-speech-model`: downloads the speech model, and exits once it is
-//! here. Each line of stdout is a JSON object; a failure is a line of stderr.
-//! It stops when its stdin closes, and the next run goes on from there.
+//! `domicile-speech-model`: downloads the speech model, or with `voice` the
+//! model that reads aloud, and exits once it is here. Each line of stdout is a
+//! JSON object; a failure is a line of stderr. It stops when its stdin closes,
+//! and the next run goes on from there.
 
 use std::io::{self, Read, Write};
 use std::path::Path;
@@ -9,9 +10,10 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
-use domicile_speech::model_files::{directory, ModelFile, FILES};
+use domicile_speech::model_files::{bytes, directory, ModelFile};
 use domicile_speech_model::curl;
 use domicile_speech_model::install::{held, install};
+use domicile_speech_model::sources::{Model, SPEECH, VOICE};
 use domicile_xdg::base_dirs::process_env;
 use serde::Serialize;
 use thiserror::Error;
@@ -55,17 +57,38 @@ fn main() -> ExitCode {
 }
 
 fn download() -> Result<(), String> {
-    let model = directory(&process_env).ok_or("no HOME to keep the speech model in")?;
+    let model = asked(std::env::args().nth(1).as_deref())?;
+    let kept = directory(model.name, &process_env).ok_or("no HOME to keep the model in")?;
     let stop = stdin_closes();
-    install(&model, &FILES, |file, to| fetch(file, to, &model, &stop))
-        .map_err(|why| why.to_string())
+    for source in model.sources {
+        install(&kept, source.files, |file, to| {
+            fetch(source.from, file, to, &stop, || say(&kept, model.files))
+        })
+        .map_err(|why| why.to_string())?;
+    }
+    Ok(())
 }
 
-/// Fetches `file`, saying how far the model is meanwhile.
-fn fetch(file: &ModelFile, to: &Path, model: &Path, stop: &Receiver<()>) -> Result<(), Unfetched> {
-    let mut curl = curl::fetch(file, to)?;
+/// The model the program's argument names.
+fn asked(argument: Option<&str>) -> Result<Model, String> {
+    match argument {
+        None => Ok(SPEECH),
+        Some("voice") => Ok(VOICE),
+        Some(other) => Err(format!("{other:?} is not a model: voice, or nothing")),
+    }
+}
+
+/// Fetches `file`, calling `say` meanwhile.
+fn fetch(
+    from: &str,
+    file: &ModelFile,
+    to: &Path,
+    stop: &Receiver<()>,
+    say: impl Fn() -> io::Result<()>,
+) -> Result<(), Unfetched> {
+    let mut curl = curl::fetch(from, file, to)?;
     loop {
-        say(model)?;
+        say()?;
         if let Some(ended) = curl.ended()? {
             return if ended.success() {
                 Ok(())
@@ -95,11 +118,11 @@ fn stdin_closes() -> Receiver<()> {
     closes
 }
 
-/// Says how much of the model is here.
-fn say(model: &Path) -> io::Result<()> {
+/// Says how much of the model `files` make up is `kept`.
+fn say(kept: &Path, files: &[ModelFile]) -> io::Result<()> {
     let progress = Progress {
-        held: held(model, &FILES)?,
-        bytes: FILES.iter().map(|file| file.bytes).sum(),
+        held: held(kept, files)?,
+        bytes: bytes(files),
     };
     let mut stdout = io::stdout().lock();
     serde_json::to_writer(&mut stdout, &progress)?;

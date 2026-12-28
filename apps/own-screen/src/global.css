@@ -1,0 +1,8 @@
+@layer reset, base, tokens, recipes, utilities;
+
+/* The engine draws the screen's backdrop, with the desktop small and gray in
+   it, behind the page. */
+html,
+body {
+  background: transparent;
+}

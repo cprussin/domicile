@@ -193,6 +193,39 @@ describe(spawnedHost, () => {
       expect(await reset).toEqual([]);
     });
 
+    it("lists the shells and changes what one may use", async () => {
+      const { asked, hosts } = await started((host) => host.shells());
+      const shells = [
+        {
+          bundled: false,
+          name: "Harbor",
+          permissions: [
+            { allowed: true, permission: "screen" as const, site: undefined },
+          ],
+          running: true,
+          spec: "github:harbor/shell",
+        },
+      ];
+      hosts[0]?.answer({ id: 1, shells, type: "shells" });
+      expect(await asked).toEqual(shells);
+
+      const change = {
+        allowed: false,
+        kind: "switch" as const,
+        permission: "screen" as const,
+        shell: "github:harbor/shell",
+        site: undefined,
+      };
+      const set = await started((host) => host.setShellPermission(change));
+      expect(set.hosts[0]?.sent.at(-1)).toEqual({
+        change,
+        id: 1,
+        type: "set_shell_permission",
+      });
+      set.hosts[0]?.answer({ id: 1, type: "stored" });
+      await set.asked;
+    });
+
     it("lists the monitors", async () => {
       const { asked, hosts } = await started((host) => host.monitors());
       const monitors = [
@@ -271,6 +304,45 @@ describe(spawnedHost, () => {
       };
       hosts[0]?.answer({ ...themes, id: 1, type: "themes" });
       expect(await asked).toEqual(themes);
+    });
+
+    it("reads the assistant's sign-in and keys, and changes both", async () => {
+      const { asked, host, hosts } = await started((host) => host.assistant());
+      expect(hosts[0]?.sent.at(-1)).toEqual({ id: 1, type: "assistant" });
+      const account = { email: "you@example.com", kind: "signed-in" } as const;
+      hosts[0]?.answer({
+        account,
+        id: 1,
+        keys: ["claude"],
+        type: "assistant",
+      });
+      expect(await asked).toEqual({ account, keys: ["claude"] });
+
+      const signedOut = host.signOutAssistant();
+      await settled();
+      expect(hosts[0]?.sent.at(-1)).toEqual({
+        id: 2,
+        type: "sign_out_assistant",
+      });
+      hosts[0]?.answer({ id: 2, type: "done" });
+      await signedOut;
+
+      const added = host.setAssistantKey("gemini", "a key");
+      await settled();
+      expect(hosts[0]?.sent.at(-1)).toEqual({
+        id: 3,
+        key: "a key",
+        provider: "gemini",
+        type: "set_assistant_key",
+      });
+      hosts[0]?.answer({ id: 3, type: "done" });
+      await added;
+    });
+
+    it("says the assistant isn't installed", async () => {
+      const { asked, hosts } = await started((host) => host.assistant());
+      hosts[0]?.answer({ account: null, id: 1, keys: [], type: "assistant" });
+      expect(await asked).toBeUndefined();
     });
 
     it("lists media devices and prefers one", async () => {
@@ -525,6 +597,86 @@ describe(spawnedHost, () => {
       });
       hosts[0]?.answer({ id: 2, on: true, type: "detailed_logging" });
       expect(await switched).toBe(true);
+    });
+
+    it("tries a shell, goes back, and reads which runs", async () => {
+      const { asked, host, hosts } = await started((host) =>
+        host.tryShell("harbor-shell", "2.4.0"),
+      );
+      const trial = { shell: "Harbor", type: "shell_trial" };
+      expect(hosts[0]?.sent.at(-1)).toEqual({
+        id: 1,
+        package: "harbor-shell",
+        type: "try_shell",
+        version: "2.4.0",
+      });
+      hosts[0]?.answer({
+        ...trial,
+        back_to: "Manganese",
+        id: 1,
+        state: "trying",
+      });
+      expect(await asked).toEqual({
+        backTo: "Manganese",
+        shell: "Harbor",
+        state: "trying",
+      });
+
+      for (const [index, [ask, type]] of (
+        [
+          [host.leaveShell, "leave_shell"],
+          [host.shellTrial, "shell_trial"],
+          [host.useManganese, "use_manganese"],
+        ] as const
+      ).entries()) {
+        const next = ask();
+        await settled();
+        const id = index + 2;
+        expect(hosts[0]?.sent.at(-1)).toEqual({ id, type });
+        hosts[0]?.answer({ ...trial, id, state: "configured" });
+        expect(await next).toEqual({
+          backTo: undefined,
+          shell: "Harbor",
+          state: "configured",
+        });
+      }
+    });
+
+    it("lists, tries and opens the desktops the assistant wrote", async () => {
+      const { asked, host, hosts } = await started((host) =>
+        host.madeDesktops(),
+      );
+      hosts[0]?.answer({
+        desktops: [{ name: "harbor", picture: null }],
+        id: 1,
+        type: "made_desktops",
+      });
+      expect(await asked).toEqual([{ name: "harbor", picture: undefined }]);
+
+      const trying = host.tryMadeDesktop("harbor");
+      await settled();
+      expect(hosts[0]?.sent.at(-1)).toEqual({
+        id: 2,
+        name: "harbor",
+        type: "try_made_desktop",
+      });
+      hosts[0]?.answer({
+        id: 2,
+        shell: "Harbor",
+        state: "trying",
+        type: "shell_trial",
+      });
+      expect((await trying).state).toBe("trying");
+
+      const opened = host.openMadeDesktop("harbor");
+      await settled();
+      expect(hosts[0]?.sent.at(-1)).toEqual({
+        id: 3,
+        name: "harbor",
+        type: "open_made_desktop",
+      });
+      hosts[0]?.answer({ id: 3, type: "opened" });
+      await opened;
     });
 
     it("saves the logs and opens Downloads", async () => {

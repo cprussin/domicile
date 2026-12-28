@@ -19,6 +19,9 @@ import { noModule, packageProject, unpublished } from "../package";
 /** The Domicile checkout, which the builder builds with. */
 const ROOT = join(import.meta.dir, "../../../..");
 
+/** The checks here run without Rust. `tests/` has those of the box itself. */
+const UNCONFINED = join(import.meta.dir, "../../fixtures/unconfined");
+
 const MAIN = "tools/builder/src/main.ts";
 
 const VANILLA = join(ROOT, "examples/shells/vanilla/shell.js");
@@ -45,6 +48,8 @@ const build = async (entry: string, sandboxed: boolean) => {
       ROOT,
       "--cache",
       cache,
+      "--confine",
+      UNCONFINED,
     ],
     {
       cwd: ROOT,
@@ -107,11 +112,14 @@ const until = async (
 
 /** Runs the builder with `args`, its temporary files in `scratch`, and returns the last step it reports. */
 const lastStep = async (args: readonly string[], scratch = tmpdir()) => {
-  const child = Bun.spawn(["bun", join(ROOT, MAIN), ...args], {
-    cwd: ROOT,
-    env: { ...env, TMPDIR: scratch },
-    stdout: "pipe",
-  });
+  const child = Bun.spawn(
+    ["bun", join(ROOT, MAIN), ...args, "--confine", UNCONFINED],
+    {
+      cwd: ROOT,
+      env: { ...env, TMPDIR: scratch },
+      stdout: "pipe",
+    },
+  );
   const steps = await new Response(child.stdout).text();
   return JSON.parse(steps.trim().split("\n").at(-1) ?? "");
 };
@@ -136,6 +144,8 @@ const serving = async (entry: string) => {
       ROOT,
       "--cache",
       join(dirname(entry), "cache"),
+      "--confine",
+      UNCONFINED,
     ],
     {
       cwd: ROOT,
@@ -196,7 +206,7 @@ const evaluated = (libexec: string, config: string) =>
     join(libexec, "cache"),
   ]);
 
-/** Starts `my-shell`, already installed with `manifest` as its package.json and no other file, and returns the last step the builder reports. */
+/** Starts `my-shell`, already installed with `manifest` as its package.json and no other file of its own, and returns the last step the builder reports. */
 const packaged = async (manifest: object) => {
   const cache = await mkdtemp(join(tmpdir(), "builder-package-"));
   const project = packageProject(cache, "my-shell");
@@ -207,6 +217,22 @@ const packaged = async (manifest: object) => {
       join(project, "package.json"),
       JSON.stringify({ dependencies: { "my-shell": "1.0.0" } }),
     ),
+    // From a registry that isn't npm's, so nothing is asked of npm.
+    writeFile(
+      join(project, "bun.lock"),
+      JSON.stringify({
+        lockfileVersion: 1,
+        packages: {
+          "my-shell": [
+            "my-shell@1.0.0",
+            "https://registry.domicile-desktop.com/my-shell/-/my-shell-1.0.0.tgz",
+            {},
+            "sha512-AAAA",
+          ],
+        },
+        workspaces: { "": { dependencies: { "my-shell": "1.0.0" } } },
+      }),
+    ),
     writeFile(join(installed, "package.json"), JSON.stringify(manifest)),
   ]);
   return lastStep([
@@ -216,6 +242,8 @@ const packaged = async (manifest: object) => {
     ROOT,
     "--cache",
     cache,
+    "--pins",
+    join(cache, "pins"),
   ]);
 };
 
@@ -266,13 +294,34 @@ describe("domicile-builder", () => {
     });
   });
 
-  it("lets a config that runs manganese load from manganese's origins and its own", async () => {
+  // The shells SHELL-QUICKSTART.md teaches start the app the user types, and a
+  // shell run by its path is held to what its package lists.
+  it.each([
+    ["react", "shell.tsx"],
+    ["vanilla", "shell.js"],
+  ])(
+    "lets the %s example start programs",
+    async (example, module) => {
+      const step = await lastStep([
+        "--entry",
+        join(ROOT, "examples/shells", example, module),
+        "--domicile",
+        ROOT,
+        "--cache",
+        await mkdtemp(join(tmpdir(), "builder-cache-")),
+      ]);
+      expect(step).toMatchObject({ package: { permissions: ["programs"] } });
+    },
+    60_000,
+  );
+
+  it("lets a config that runs manganese do what manganese does, and what it lists", async () => {
     const desk = await mkdtemp(join(ROOT, "tools/builder/.desk-"));
     try {
       const entry = join(desk, "domicile.ts");
       await writeFile(
         join(desk, "package.json"),
-        '{"domicile":{"origins":["https://api.example.com"]}}',
+        '{"name":"my-desk","domicile":{"origins":["https://api.example.com"],"permissions":["dbus"],"sites":{"https://a.example":{"reason":"For mail"}}}}',
       );
       await writeFile(
         entry,
@@ -288,11 +337,22 @@ describe("domicile-builder", () => {
           ROOT,
           "--cache",
           await mkdtemp(join(tmpdir(), "builder-cache-")),
+          "--confine",
+          UNCONFINED,
         ],
         { cwd: ROOT, stdout: "pipe" },
       );
       const steps = await new Response(child.stdout).text();
-      const { origins } = JSON.parse(steps.trim().split("\n").at(-1) ?? "");
+      const { origins, package: shell } = JSON.parse(
+        steps.trim().split("\n").at(-1) ?? "",
+      );
+      expect(shell.name).toBe("my-desk");
+      expect(shell.spec).toBe(desk);
+      expect(shell.permissions).toContain("dbus");
+      expect(shell.permissions).toContain("signed-in-pages");
+      expect(shell.sites.map(({ site }: { site: string }) => site)).toEqual([
+        "https://a.example",
+      ]);
       expect(origins).toContain("https://api.example.com");
       expect(origins).toContain("https://commons.wikimedia.org");
     } finally {
@@ -740,6 +800,8 @@ describe("domicile-builder", () => {
     const step = await lastStep([
       "--package",
       packed,
+      "--pins",
+      join(dirname(shell), "pins"),
       "--domicile",
       ROOT,
       "--cache",

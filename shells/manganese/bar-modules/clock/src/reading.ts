@@ -20,9 +20,25 @@ const HALF_DAY = 12;
 /**
  * The local date and time, as `Wednesday 2026-09-16 20:53:40`, or
  * `Wednesday 2026-09-16 08:53 PM` on a 12-hour clock without seconds.
+ *
+ * The seconds are apart from the text around them, which changes once a
+ * minute. They are absent from a clock that doesn't show them.
  */
-export const reading = (now: Date, options: ClockOptions): string =>
-  `${day(now)} ${date(now)} ${time(now, options)}`;
+export type Reading = {
+  readonly before: string;
+  readonly seconds?: number;
+  readonly after: string;
+};
+
+/** `now`, as a clock with `options` reads it. */
+export const reading = (
+  now: Date,
+  { format, seconds }: ClockOptions,
+): Reading => ({
+  after: format === "24h" ? "" : ` ${now.getHours() < HALF_DAY ? "AM" : "PM"}`,
+  before: `${day(now)} ${date(now)} ${time(now, format)}${seconds ? ":" : ""}`,
+  ...(seconds && { seconds: now.getSeconds() }),
+});
 
 const day = (now: Date): string =>
   now.toLocaleDateString(LOCALE, { weekday: "long" });
@@ -37,18 +53,13 @@ const date = (now: Date): string =>
   ].join("-");
 
 // Every field padded, so the text keeps its width as the time changes.
-const time = (now: Date, { format, seconds }: ClockOptions): string => {
-  const fields = [
+const time = (now: Date, format: ClockOptions["format"]): string =>
+  [
     padded(
       format === "24h" ? now.getHours() : now.getHours() % HALF_DAY || HALF_DAY,
     ),
     padded(now.getMinutes()),
-    ...(seconds ? [padded(now.getSeconds())] : []),
   ].join(":");
-  return format === "24h"
-    ? fields
-    : `${fields} ${now.getHours() < HALF_DAY ? "AM" : "PM"}`;
-};
 
 const padded = (value: number): string =>
   value.toString().padStart(DIGITS, "0");

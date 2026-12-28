@@ -28,7 +28,9 @@ export type MessageBoxOptions = {
    * does otherwise.
    */
   normalizeAccessKeys?: boolean | undefined;
-  /** Electron's `noLink`, `icon`, `textWidth`, `signal`: not shown. */
+  /** Closes the box as it aborts, which cancels it. */
+  signal?: AbortSignal | undefined;
+  /** Electron's `noLink`, `icon`, `textWidth`: not shown. */
   [unshown: string]: unknown;
 };
 
@@ -47,7 +49,13 @@ export type ShowMessageBoxMessage = Extract<
 /** What a box asks of the engine: itself, and a window for one with none. */
 export type MessageBoxRequest = Extract<
   ElectronRequest,
-  { type: "show_message_box" | "open_window" | "destroy_window" }
+  {
+    type:
+      | "show_message_box"
+      | "close_message_box"
+      | "open_window"
+      | "destroy_window";
+  }
 >;
 
 /** The engine's answer to a box. */
@@ -116,6 +124,12 @@ export const boxFor = (
   };
 };
 
+/** The answer to a box that never shows, as its signal aborted before. */
+const canceled = (options: MessageBoxOptions): MessageBoxReturnValue => {
+  const { cancel_id, checkbox_checked } = boxFor(1, 1, options);
+  return { checkboxChecked: checkbox_checked, response: cancel_id };
+};
+
 /** Asks boxes of the engine and hears their answers. */
 export const createMessageBoxes = (
   send: (message: MessageBoxRequest) => void,
@@ -125,11 +139,21 @@ export const createMessageBoxes = (
   const own = new Set<number>();
   let next = 1;
   /** Shows `options` over `window`; resolves with the user's answer. */
-  const ask = (window: number, options: MessageBoxOptions) =>
+  const show = (window: number, options: MessageBoxOptions) =>
     new Promise<MessageBoxReturnValue>((resolve) => {
       const box = next++;
       const message = boxFor(window, box, options);
-      waiting.set(box, resolve);
+      const { signal } = options;
+      // The engine answers a box it closes, unless the user's answer is
+      // already on its way.
+      const close = () => {
+        send({ box, type: "close_message_box", window });
+      };
+      signal?.addEventListener("abort", close);
+      waiting.set(box, (answer) => {
+        signal?.removeEventListener("abort", close);
+        resolve(answer);
+      });
       send(message);
     });
   /** Closes `window` if it is still up and was opened to show a box. */
@@ -138,26 +162,42 @@ export const createMessageBoxes = (
       send({ type: "destroy_window", window });
     }
   };
+  /**
+   * Shows `options` in an empty window of its own, numbered `window` and
+   * titled `app`, for an app with no window to show it over: the engine shows
+   * a box only over a page. Resolves with the user's answer.
+   */
+  const showAlone = async (
+    window: number,
+    app: string,
+    options: MessageBoxOptions,
+  ) => {
+    own.add(window);
+    send({ title: app, type: "open_window", url: "about:blank", window });
+    try {
+      return await show(window, options);
+    } finally {
+      putAway(window);
+    }
+  };
   return {
-    ask,
     /**
-     * Shows `options` in an empty window of its own, numbered `window` and
-     * titled `app`, for an app with no window to show it over: the engine
-     * shows a box only over a page. Resolves with the user's answer.
+     * Shows `options` over `window`. Resolves with the user's answer, or as
+     * canceled once its signal aborts.
      */
+    ask: async (window: number, options: MessageBoxOptions) =>
+      options.signal?.aborted === true
+        ? canceled(options)
+        : await show(window, options),
+    /** Shows `options` in a window of its own, resolving as `ask`. */
     askAlone: async (
       window: number,
       app: string,
       options: MessageBoxOptions,
-    ) => {
-      own.add(window);
-      send({ title: app, type: "open_window", url: "about:blank", window });
-      try {
-        return await ask(window, options);
-      } finally {
-        putAway(window);
-      }
-    },
+    ) =>
+      options.signal?.aborted === true
+        ? canceled(options)
+        : await showAlone(window, app, options),
     /**
      * The user asked to close `window`. One opened for a box goes, and the
      * engine then answers the box with its cancel.

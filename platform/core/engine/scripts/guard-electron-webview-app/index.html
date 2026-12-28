@@ -1,0 +1,10 @@
+<!doctype html>
+<title>served</title>
+<!-- Served by guard-electron-webview.sh's own server: the page of the window
+     whose <webview> shows window 2, and of the one that may not. -->
+<div id="holder"></div>
+<script>
+  // In a shadow root, as an app that builds its page of components has it.
+  document.querySelector("#holder").attachShadow({ mode: "open" }).innerHTML =
+    '<webview data-window="2" style="display: block; width: 300px; height: 200px"></webview>';
+</script>

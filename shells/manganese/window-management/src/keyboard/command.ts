@@ -5,8 +5,8 @@
 //   `overview`, `layer`, `clipboard`, `search-clipboard`, `fill-login`, `screenshot`, `terminal`,
 //   `volume`, `mic`, `hints`,
 //   `brightness`, `browser`, `keymap`, `notifications`, `idle-inhibitor`,
-//   `night-light`, `tour`, `address-bar`, `set-tree`, `virtual-monitor`, `dictation` and
-//   `resize grow <direction>` are manganese's own.
+//   `night-light`, `tour`, `address-bar`, `set-tree`, `virtual-monitor`, `dictation`,
+//   `assistant` and `resize grow <direction>` are manganese's own.
 // - `exec <argv…>` runs the argv directly, not through `sh -c` as sway does.
 // - An unknown command is a config error, so it returns an `Err`, not a throw.
 //
@@ -63,6 +63,10 @@ const COMMANDS: ReadonlyMap<string, Action> = new Map<string, Action>([
   ["clipboard", WindowAction.ClipboardToggled()],
   // The area is picked in the screenshot dialog.
   ["screenshot", WindowAction.ScreenshotTaken()],
+  // The assistant chord's press and release, and its hands-free one's press.
+  ["assistant start", WindowAction.AssistantPressed()],
+  ["assistant hands-free", WindowAction.AssistantHandsFree()],
+  ["assistant stop", WindowAction.AssistantReleased()],
   // The dictation chord's press and release.
   ["dictation start", WindowAction.DictationStarted()],
   ["dictation stop", WindowAction.DictationStopped()],
@@ -291,6 +295,11 @@ export const COMMAND_HELP: readonly ShellCommandHelp[] = [
   },
   { description: "Toggle the clipboard history.", usage: "clipboard" },
   { description: "Take a screenshot, as Print does.", usage: "screenshot" },
+  {
+    description:
+      "Open the assistant to type to it, or talk to it from `start` held a moment until `stop`. `hands-free` starts or ends a conversation out loud.",
+    usage: "assistant start|stop|hands-free",
+  },
   {
     description:
       "Turn the microphone on to dictate into the focused window, or off to type what was said.",

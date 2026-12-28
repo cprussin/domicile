@@ -1,8 +1,10 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, jest, setSystemTime } from "bun:test";
+import { Ok } from "@cprussin/option-result";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import type { DomicilePointedElement } from "@domicile-desktop/sdk/domicile-host";
 import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import {
+  WEBVIEW_BOUNDS_REQUEST_EVENT,
   WEBVIEW_CONTEXT_MENU_EVENT,
   WEBVIEW_DEVICE_REQUEST_EVENT,
   WEBVIEW_DEVICE_REQUEST_WITHDRAWN_EVENT,
@@ -69,6 +71,7 @@ import { css } from "../styled-system/css";
 import { BrowserWindow } from "./BrowserWindow";
 import { CROSSING } from "./placement";
 import { recordedSettles } from "./recorded-settles.fixture";
+import type { Rect } from "./rect";
 import { SlidingScreen } from "./sliding-screen";
 
 /** A desktop whose system calls these tests never answer. */
@@ -369,6 +372,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="leaving-to-start"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -402,6 +406,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -435,6 +440,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -471,6 +477,7 @@ describe("BrowserWindow", () => {
         frame={FRAME}
         fullscreen={false}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
@@ -502,6 +509,7 @@ describe("BrowserWindow", () => {
         frame={FRAME}
         fullscreen={false}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
@@ -532,6 +540,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -583,6 +592,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion={motion}
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -619,6 +629,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -665,6 +676,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -697,6 +709,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -733,6 +746,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -769,6 +783,7 @@ describe("BrowserWindow", () => {
       frame: FRAME,
       fullscreen: false,
       motion: "resting",
+      onBoundsRequest: () => undefined,
       onDescription: noDescription,
       onFocusRequest: () => undefined,
       onIcon: noIcon,
@@ -826,6 +841,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -869,6 +885,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={fullscreen}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -957,6 +974,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -995,6 +1013,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -1034,6 +1053,7 @@ describe("BrowserWindow", () => {
           fullscreen={false}
           isPrivate
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -1079,6 +1099,7 @@ describe("BrowserWindow", () => {
       frame: FRAME,
       fullscreen: false,
       motion: "resting",
+      onBoundsRequest: () => undefined,
       onDescription: noDescription,
       onFocusRequest: () => undefined,
       onIcon: noIcon,
@@ -1254,6 +1275,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -1291,6 +1313,7 @@ describe("BrowserWindow", () => {
             frame={FRAME}
             fullscreen={false}
             motion="resting"
+            onBoundsRequest={() => undefined}
             onDescription={noDescription}
             onFocusRequest={() => undefined}
             onIcon={noIcon}
@@ -1348,6 +1371,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -1383,6 +1407,7 @@ describe("BrowserWindow", () => {
           fullscreen={false}
           locked
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -1412,6 +1437,7 @@ describe("BrowserWindow", () => {
         frame: FRAME,
         fullscreen: false,
         motion: "resting",
+        onBoundsRequest: () => undefined,
         onDescription: noDescription,
         onFocusRequest: () => undefined,
         onIcon: noIcon,
@@ -1450,6 +1476,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -1480,6 +1507,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -1514,6 +1542,7 @@ describe("BrowserWindow", () => {
         frame: FRAME,
         fullscreen: false,
         motion: "resting",
+        onBoundsRequest: () => undefined,
         onDescription: noDescription,
         onFocusRequest: () => undefined,
         onIcon: noIcon,
@@ -1548,6 +1577,7 @@ describe("BrowserWindow", () => {
         frame: FRAME,
         fullscreen: false,
         motion: "resting",
+        onBoundsRequest: () => undefined,
         onDescription: noDescription,
         onFocusRequest: () => undefined,
         onIcon: noIcon,
@@ -1571,9 +1601,8 @@ describe("BrowserWindow", () => {
       expect(address()).toHaveFocus();
     });
 
-    // The engine forwards keys from this document to clients, but keys sent to a
-    // focused guest never reach the document. A guest left focused would block
-    // typing into every client, and `focusChrome` cannot fix that.
+    // A focused guest gets every key. One left focused would block typing into
+    // every client, and `focusShell` cannot fix that.
     it("gives the keyboard back when the user moves to another window", () => {
       const windowProps = {
         behindPanel: false,
@@ -1585,6 +1614,7 @@ describe("BrowserWindow", () => {
         frame: FRAME,
         fullscreen: false,
         motion: "resting",
+        onBoundsRequest: () => undefined,
         onDescription: noDescription,
         onFocusRequest: () => undefined,
         onIcon: noIcon,
@@ -1620,6 +1650,7 @@ describe("BrowserWindow", () => {
         frame: FRAME,
         fullscreen: false,
         motion: "resting",
+        onBoundsRequest: () => undefined,
         onDescription: noDescription,
         onFocusRequest: () => undefined,
         onIcon: noIcon,
@@ -1661,6 +1692,7 @@ describe("BrowserWindow", () => {
             frame={FRAME}
             fullscreen={false}
             motion="resting"
+            onBoundsRequest={() => undefined}
             onDescription={noDescription}
             onFocusRequest={() => undefined}
             onIcon={noIcon}
@@ -1693,6 +1725,7 @@ describe("BrowserWindow", () => {
             frame={FRAME}
             fullscreen={false}
             motion="resting"
+            onBoundsRequest={() => undefined}
             onDescription={noDescription}
             onFocusRequest={() => undefined}
             onIcon={noIcon}
@@ -1733,6 +1766,7 @@ describe("BrowserWindow", () => {
             frame={FRAME}
             fullscreen={false}
             motion="resting"
+            onBoundsRequest={() => undefined}
             onDescription={noDescription}
             onFocusRequest={() => undefined}
             onIcon={noIcon}
@@ -1771,6 +1805,7 @@ describe("BrowserWindow", () => {
             frame={FRAME}
             fullscreen={false}
             motion="resting"
+            onBoundsRequest={() => undefined}
             onDescription={noDescription}
             onFocusRequest={() => undefined}
             onIcon={noIcon}
@@ -1807,6 +1842,7 @@ describe("BrowserWindow", () => {
             frame={FRAME}
             fullscreen={false}
             motion="resting"
+            onBoundsRequest={() => undefined}
             onDescription={noDescription}
             onFocusRequest={() => {
               resolve();
@@ -1827,6 +1863,47 @@ describe("BrowserWindow", () => {
       });
     });
 
+    it("passes on how far its page asked its window to move and grow", () => {
+      const asked: Rect[] = [];
+      const { container } = render(
+        <BrowserWindow
+          behindPanel={false}
+          clickThrough={false}
+          covered={false}
+          depth={0}
+          domicile={silentDomicile}
+          dragging={false}
+          focused
+          frame={FRAME}
+          fullscreen={false}
+          motion="resting"
+          onBoundsRequest={(by) => {
+            asked.push(by);
+          }}
+          onDescription={noDescription}
+          onFocusRequest={() => undefined}
+          onIcon={noIcon}
+          onMotionEnded={nothingEnded}
+          onPageFullscreen={noFullscreen}
+          onReach={() => undefined}
+          onSearchPages={() => undefined}
+          rect={ON_SCREEN}
+          resizing={false}
+          window="1"
+        />,
+      );
+      const page = view(container);
+      page.getBoundingClientRect = () => new DOMRect(110, 90, 400, 300);
+      Object.defineProperty(page, "requestedBounds", {
+        value: new DOMRect(100, 100, 700, 500),
+      });
+      page.dispatchEvent(
+        new Event(WEBVIEW_BOUNDS_REQUEST_EVENT, { bubbles: true }),
+      );
+
+      expect(asked).toEqual([{ height: 200, width: 300, x: -10, y: 10 }]);
+    });
+
     it("says nothing when the shell put the focus there itself", () => {
       // Programmatic focus of the page fires the same event as a click. If it
       // counted as a reach, moving the pointer across windows would restack
@@ -1842,6 +1919,7 @@ describe("BrowserWindow", () => {
         frame: FRAME,
         fullscreen: false,
         motion: "resting",
+        onBoundsRequest: () => undefined,
         onDescription: noDescription,
         onFocusRequest: () => undefined,
         onIcon: noIcon,
@@ -1888,6 +1966,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -1937,6 +2016,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -1969,6 +2049,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -2000,6 +2081,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -2035,7 +2117,7 @@ describe("BrowserWindow", () => {
     // `AddressBar` tests the menus. This checks they read the view's history
     // and open the History app.
     it("opens the History app from Back's menu", async () => {
-      const launched = new Promise<readonly string[]>((resolve) => {
+      const launched = new Promise<string>((resolve) => {
         const { container } = render(
           <BrowserWindow
             behindPanel={false}
@@ -2044,13 +2126,20 @@ describe("BrowserWindow", () => {
             depth={0}
             domicile={{
               ...silentDomicile,
-              processes: { ...silentDomicile.processes, launch: resolve },
+              apps: {
+                ...silentDomicile.apps,
+                openLink: (address) => {
+                  resolve(address);
+                  return Promise.resolve(Ok("opened"));
+                },
+              },
             }}
             dragging={false}
             focused
             frame={FRAME}
             fullscreen={false}
             motion="resting"
+            onBoundsRequest={() => undefined}
             onDescription={noDescription}
             onFocusRequest={() => undefined}
             onIcon={noIcon}
@@ -2086,7 +2175,7 @@ describe("BrowserWindow", () => {
         await screen.findByRole("menuitem", { name: "Show full history" }),
       );
 
-      expect(await launched).toStrictEqual(["domicile-history"]);
+      expect(await launched).toBe("domicile://history");
     });
   });
 
@@ -2106,6 +2195,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -2140,6 +2230,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -2180,6 +2271,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -2206,11 +2298,15 @@ describe("BrowserWindow", () => {
       barHiddenAt,
       covered = false,
       focused = true,
+      fullscreen = false,
+      onPageFullscreen = noFullscreen,
       onSearchPages = () => undefined,
     }: {
       barHiddenAt?: string;
       covered?: boolean;
       focused?: boolean;
+      fullscreen?: boolean;
+      onPageFullscreen?: (fullscreen: boolean) => void;
       onSearchPages?: () => void;
     }) => (
       <BrowserWindow
@@ -2223,13 +2319,14 @@ describe("BrowserWindow", () => {
         dragging={false}
         focused={focused}
         frame={FRAME}
-        fullscreen={false}
+        fullscreen={fullscreen}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
         onMotionEnded={nothingEnded}
-        onPageFullscreen={noFullscreen}
+        onPageFullscreen={onPageFullscreen}
         onReach={() => undefined}
         onSearchPages={onSearchPages}
         rect={ON_SCREEN}
@@ -2251,6 +2348,9 @@ describe("BrowserWindow", () => {
       element.reload = () => {
         calls.push("reload");
       };
+      element.reloadIgnoringCache = () => {
+        calls.push("reloadIgnoringCache");
+      };
       return calls;
     };
 
@@ -2271,9 +2371,51 @@ describe("BrowserWindow", () => {
       const { container } = renderWindow();
       const calls = driven(view(container));
 
-      fireEvent.keyDown(address(), { ctrlKey: true, key: "R", shiftKey: true });
+      fireEvent.keyDown(address(), { ctrlKey: true, key: "r" });
 
       expect(calls).toStrictEqual(["reload"]);
+    });
+
+    it("reloads on F5, past the cache with Shift", () => {
+      const { container } = renderWindow();
+      const calls = driven(view(container));
+
+      guestPresses(view(container), { key: "F5" });
+      guestPresses(view(container), { key: "F5", shiftKey: true });
+
+      expect(calls).toStrictEqual(["reload", "reloadIgnoringCache"]);
+    });
+
+    it("fills the screen on F11, and leaves it on the next", () => {
+      const asked: boolean[] = [];
+      const onPageFullscreen = (fullscreen: boolean) => {
+        asked.push(fullscreen);
+      };
+      const { container, rerender } = render(keysWindow({ onPageFullscreen }));
+      asked.length = 0;
+
+      guestPresses(view(container), { key: "F11" });
+      rerender(keysWindow({ fullscreen: true, onPageFullscreen }));
+      guestPresses(view(container), { key: "F11" });
+
+      expect(asked).toStrictEqual([true, false]);
+    });
+
+    it("reloads past the cache on Ctrl+Shift+R and Ctrl+F5", () => {
+      const { container } = renderWindow();
+      const calls = driven(view(container));
+
+      guestPresses(view(container), {
+        ctrlKey: true,
+        key: "R",
+        shiftKey: true,
+      });
+      guestPresses(view(container), { ctrlKey: true, key: "F5" });
+
+      expect(calls).toStrictEqual([
+        "reloadIgnoringCache",
+        "reloadIgnoringCache",
+      ]);
     });
 
     // Chrome's tab search.
@@ -2455,6 +2597,7 @@ describe("BrowserWindow", () => {
         frame={FRAME}
         fullscreen={false}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
@@ -2711,6 +2854,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -2753,12 +2897,13 @@ describe("BrowserWindow", () => {
   describe("a link for an application its page opens", () => {
     it("asks over the page, naming the application, and opens it", async () => {
       const answers: string[] = [];
-      const apps = fakeDesktop(
-        {},
-        () => ({ code: 0, stderr: "", stdout: "zoom.desktop\n" }),
-        undefined,
-        { installed: [installedApp("zoom.desktop", "Zoom")] },
-      );
+      const apps = fakeDesktop({}, undefined, undefined, {
+        installed: [installedApp("zoom.desktop", "Zoom")],
+        linkOpeners: {
+          "zoommtg://zoom.us/join?confno=1": "zoom.desktop",
+          "zoommtg://zoom.us/join?confno=2": "zoom.desktop",
+        },
+      });
       const { container } = render(
         <BrowserWindow
           barHiddenAt="https://zoom.us"
@@ -2778,6 +2923,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -2852,6 +2998,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -2911,6 +3058,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -2976,6 +3124,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -3097,6 +3246,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -3162,6 +3312,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -3196,9 +3347,12 @@ describe("BrowserWindow", () => {
       await waitFor(() => {
         expect(dialog).toHaveFocus();
       });
+      // A question takes no yes until it could be read.
+      setSystemTime(Date.now() + 500);
       await userEvent.click(
         within(dialog).getByRole("button", { name: "Allow" }),
       );
+      setSystemTime();
 
       expect(answers).toStrictEqual(["accept 0 "]);
       expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -3222,6 +3376,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -3292,6 +3447,7 @@ describe("BrowserWindow", () => {
             frame={FRAME}
             fullscreen={false}
             motion="arriving-from-end"
+            onBoundsRequest={() => undefined}
             onDescription={noDescription}
             onFocusRequest={() => undefined}
             onIcon={noIcon}
@@ -3343,6 +3499,7 @@ describe("BrowserWindow", () => {
             frame={FRAME}
             fullscreen={false}
             motion="resting"
+            onBoundsRequest={() => undefined}
             onDescription={noDescription}
             onFocusRequest={resolve}
             onIcon={noIcon}
@@ -3400,6 +3557,7 @@ describe("BrowserWindow", () => {
           fullscreen={false}
           isPrivate={isPrivate}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -3432,6 +3590,7 @@ describe("BrowserWindow", () => {
         "ReloadCtrl+R",
         "Zoom inCtrl++",
         "Zoom outCtrl+−",
+        "Save page as…Ctrl+S",
         "Print…Ctrl+Shift+P",
         "Pick elements…Ctrl+Shift+C",
         "InspectCtrl+Shift+I",
@@ -3594,6 +3753,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -3634,6 +3794,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -3646,6 +3807,13 @@ describe("BrowserWindow", () => {
           window="1"
         />,
       );
+      const saved: true[] = [];
+      view(container).savePage = () => {
+        saved.push(true);
+      };
+      guestPresses(view(container), { ctrlKey: true, key: "s" });
+      expect(saved).toEqual([true]);
+
       const printed = await new Promise<boolean>((resolve) => {
         view(container).print = () => {
           resolve(true);
@@ -3674,6 +3842,7 @@ describe("BrowserWindow", () => {
           frame={FRAME}
           fullscreen={false}
           motion="resting"
+          onBoundsRequest={() => undefined}
           onDescription={noDescription}
           onFocusRequest={() => undefined}
           onIcon={noIcon}
@@ -3814,6 +3983,7 @@ describe("BrowserWindow", () => {
         frame={FRAME}
         fullscreen={false}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
@@ -3845,6 +4015,7 @@ describe("BrowserWindow", () => {
       frame: FRAME,
       fullscreen: false,
       motion: "resting",
+      onBoundsRequest: () => undefined,
       onDescription: noDescription,
       onFocusRequest: () => undefined,
       onIcon: noIcon,
@@ -4115,6 +4286,7 @@ describe("an Electron app's menu bar", () => {
         frame={FRAME}
         fullscreen={false}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
@@ -4208,6 +4380,38 @@ describe("an Electron app's menu bar", () => {
     });
 
     expect(clicks()).toEqual([["browser.clickMenu", "1", 1]]);
+  });
+
+  it("leaves F5 to the app, whose key it may be for anything", () => {
+    const { host, rendered } = appWindow();
+    act(() => {
+      host.changeBrowser("1", { isApp: true, profile: undefined });
+    });
+    const page = view(rendered.container);
+    const reloads: true[] = [];
+    page.reload = () => {
+      reloads.push(true);
+    };
+
+    guestPresses(page, { key: "F5" });
+
+    expect(reloads).toStrictEqual([]);
+  });
+
+  it("leaves Ctrl+S to the app, which saves its own document", () => {
+    const { host, rendered } = appWindow();
+    act(() => {
+      host.changeBrowser("1", { isApp: true, profile: undefined });
+    });
+    const page = view(rendered.container);
+    const saves: true[] = [];
+    page.savePage = () => {
+      saves.push(true);
+    };
+
+    guestPresses(page, { ctrlKey: true, key: "s" });
+
+    expect(saves).toStrictEqual([]);
   });
 
   it("runs an accelerator pressed in one of the app's views", () => {
@@ -4334,6 +4538,7 @@ describe("an Electron app's views and the keyboard", () => {
       frame: FRAME,
       fullscreen: false,
       motion: "resting",
+      onBoundsRequest: () => undefined,
       onDescription: noDescription,
       onFocusRequest: () => {
         requests.push("focus");
@@ -4517,6 +4722,7 @@ describe("an Electron app's message box", () => {
         frame={FRAME}
         fullscreen={false}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
@@ -4604,6 +4810,7 @@ describe("a menu an agent opens", () => {
       fullscreen={false}
       heldByAnAgent={heldByAnAgent}
       motion="resting"
+      onBoundsRequest={() => undefined}
       onDescription={noDescription}
       onFocusRequest={() => undefined}
       onIcon={noIcon}
@@ -4836,6 +5043,7 @@ describe("an Electron app's popup menu", () => {
         frame={FRAME}
         fullscreen={false}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
@@ -4911,6 +5119,7 @@ describe("an Electron app's window looks and input", () => {
         frame={FRAME}
         fullscreen={false}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
@@ -5040,6 +5249,7 @@ describe("the address bar's controls and the page behind them", () => {
         fullscreen={false}
         isPrivate={isPrivate}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
@@ -5054,6 +5264,23 @@ describe("the address bar's controls and the page behind them", () => {
     );
     return { element: view(container), host };
   };
+
+  // A work profile's pages must not show up in another profile's window.
+  it("searches the page's own profile for visited pages", async () => {
+    const { host } = onDesk();
+    await userEvent.type(
+      screen.getByRole("combobox", { name: "Address" }),
+      "x",
+    );
+    const { profile } = host.domicile.browser.windows?.[0] ?? {};
+
+    expect(profile).toBe("personal");
+    expect(
+      host.calls
+        .filter(([name]) => name === "browser.suggestPages")
+        .map(([, ...asked]) => asked[1]),
+    ).toStrictEqual([{ profile }, { profile }]);
+  });
 
   /**
    * The page reports its privacy, with two popups blocked. Returns what the
@@ -5432,6 +5659,7 @@ describe("the keyboard as a page comes, fails or asks", () => {
       frame={FRAME}
       fullscreen={false}
       motion="resting"
+      onBoundsRequest={() => undefined}
       onDescription={noDescription}
       onFocusRequest={() => undefined}
       onIcon={noIcon}
@@ -5916,6 +6144,7 @@ describe("BrowserWindow's pick mode", () => {
       frame={FRAME}
       fullscreen={false}
       motion="resting"
+      onBoundsRequest={() => undefined}
       onDescription={noDescription}
       onFocusRequest={() => undefined}
       onIcon={noIcon}
@@ -5997,6 +6226,7 @@ describe("a request that replaces another before it is drawn", () => {
         frame={FRAME}
         fullscreen={false}
         motion="resting"
+        onBoundsRequest={() => undefined}
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
@@ -6084,12 +6314,10 @@ describe("a request that replaces another before it is drawn", () => {
   });
 
   it("remembers no site for a link it did not ask about", async () => {
-    const apps = fakeDesktop(
-      {},
-      () => ({ code: 0, stderr: "", stdout: "zoom.desktop\n" }),
-      undefined,
-      { installed: [installedApp("zoom.desktop", "Zoom")] },
-    );
+    const apps = fakeDesktop({}, undefined, undefined, {
+      installed: [installedApp("zoom.desktop", "Zoom")],
+      linkOpeners: { "zoommtg://zoom.us/join?confno=1": "zoom.desktop" },
+    });
     const element = drawn({
       ...silentDomicile,
       apps: apps.apps,
@@ -6141,5 +6369,82 @@ describe("a request that replaces another before it is drawn", () => {
     expect(
       within(screen.getByRole("alertdialog")).getByRole("textbox"),
     ).toHaveValue("");
+  });
+});
+
+// The page fills the screen, with no address bar to say whose it is.
+describe("a page that goes fullscreen", () => {
+  const fills = (element: HTMLWebViewElement, on: boolean) => {
+    Object.defineProperty(element, "pageFullscreen", {
+      configurable: true,
+      value: on,
+    });
+    fireEvent(element, new Event(WEBVIEW_PAGE_FULLSCREEN_CHANGE_EVENT));
+  };
+  const pageWindow = (covered = false) => (
+    <BrowserWindow
+      behindPanel={false}
+      clickThrough={false}
+      covered={covered}
+      depth={0}
+      domicile={silentDomicile}
+      dragging={false}
+      focused
+      frame={FRAME}
+      fullscreen={false}
+      motion="resting"
+      onBoundsRequest={() => undefined}
+      onDescription={noDescription}
+      onFocusRequest={() => undefined}
+      onIcon={noIcon}
+      onMotionEnded={nothingEnded}
+      onPageFullscreen={noFullscreen}
+      onReach={() => undefined}
+      onSearchPages={() => undefined}
+      rect={ON_SCREEN}
+      resizing={false}
+      window="1"
+    />
+  );
+  const NOTICE = "video.example is full screen. Press Esc to exit.";
+
+  it("says whose page it is and how to leave, for a few seconds", () => {
+    jest.useFakeTimers();
+    try {
+      const { container } = render(pageWindow());
+      shows(view(container), "https://video.example/watch", "secure");
+      expect(screen.queryByText(NOTICE)).toBeNull();
+
+      fills(view(container), true);
+      expect(screen.getByText(NOTICE)).toBeInTheDocument();
+
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(screen.queryByText(NOTICE)).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("says so again each time, and stops once the page leaves", () => {
+    const { container } = render(pageWindow());
+    shows(view(container), "https://video.example/watch", "secure");
+
+    fills(view(container), true);
+    fills(view(container), false);
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    fills(view(container), true);
+    expect(screen.getByText(NOTICE)).toBeInTheDocument();
+  });
+
+  it("waits until nothing covers the window", () => {
+    const { container, rerender } = render(pageWindow(true));
+    shows(view(container), "https://video.example/watch", "secure");
+    fills(view(container), true);
+    expect(screen.queryByText(NOTICE)).toBeNull();
+
+    rerender(pageWindow());
+    expect(screen.getByText(NOTICE)).toBeInTheDocument();
   });
 });

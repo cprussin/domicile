@@ -18,7 +18,8 @@ namespace domicile {
 // components/domicile/mojom/shell_fetch.mojom.
 //
 // Access control is the caller's, as for BindBrowserWindows: it registers this
-// only for a document with the shell's origin. The checks on each request are
+// only for a document with the shell's origin. Each request needs the
+// signed-in-pages permission. The checks on each request are
 // in components/domicile/browser/shell_fetch.h, which has the tests.
 void BindShellFetch(content::RenderFrameHost* frame,
                     mojo::PendingReceiver<mojom::ShellFetch> receiver);

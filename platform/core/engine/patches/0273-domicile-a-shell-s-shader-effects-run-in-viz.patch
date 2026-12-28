@@ -464,7 +464,7 @@ index dadac4e..2c38569 100644
      "//ui/base/prediction",
      "//ui/gfx",
 diff --git a/components/viz/service/display/skia_renderer.cc b/components/viz/service/display/skia_renderer.cc
-index 20112d2..8b30571 100644
+index daaa71c..9aa0f5d 100644
 --- a/components/viz/service/display/skia_renderer.cc
 +++ b/components/viz/service/display/skia_renderer.cc
 @@ -58,6 +58,7 @@

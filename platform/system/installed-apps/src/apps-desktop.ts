@@ -12,7 +12,13 @@ import type { Processes } from "@domicile-desktop/sdk/desktop/processes";
 export type AppsDesktop = {
   readonly apps: Pick<
     Apps,
-    "defaults" | "icons" | "installed" | "names" | "openers" | "terminal"
+    | "defaults"
+    | "icons"
+    | "installed"
+    | "linkOpener"
+    | "names"
+    | "openers"
+    | "terminal"
   >;
   readonly dbus: Pick<Dbus, "call">;
   readonly files: Pick<Files, "read" | "readDir" | "readText" | "stat">;

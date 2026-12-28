@@ -1,6 +1,8 @@
 //! One chrome's connection: reading its messages, answering what it can
 //! without the Wayland thread, and forwarding the rest there.
 
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::atomic::Ordering;
@@ -9,22 +11,27 @@ use std::thread;
 use std::time::Instant;
 
 use domicile_host::ipc::{apply_chrome_message, parse_chrome, to_line};
+use domicile_host::permissions::{Grant, Refusal, Shell};
 use domicile_host::screen_keyboard::Typed;
+use domicile_host::shell_questions::Settle;
 use domicile_host::system::{
     locked_out, reach, refused_to_an_app, AgentTold, Agents, AskingAgent, Handled, LetIn, System,
 };
 use domicile_launch::handshake::Handshake;
 use domicile_protocol::{
     named_window, negotiate, AgentReach, ChromeMessage, DeskRect, DeskShot, DisplayChange,
-    EmulatedInput, HostMessage, KnownAgents, RecordedSource, SystemError, SystemErrorKind,
-    SystemReply, SystemRequest, Theme, WindowAct, ASKING_FOR_A_WINDOW, PROTOCOL_VERSION,
-    WINDOW_FLAG,
+    EmulatedInput, HostMessage, KnownAgents, Permission, RecordedSource, Settled, ShellPackage,
+    ShellPermissionChange, Site, SystemError, SystemErrorKind, SystemReply, SystemRequest, Theme,
+    Wanted, WindowAct, ASKING_FOR_A_WINDOW, PROTOCOL_VERSION, WINDOW_FLAG,
 };
 use tracing::{debug, error, info, warn};
 
 use crate::agent_seats::AgentStep;
 use crate::app_logins::AppLogins;
-use crate::chrome_hub::{broadcast_focus_request, Chrome, ChromeHub};
+use crate::chrome_hub::{
+    broadcast_focus_change, broadcast_focus_request, end_what_it_may_not_ask, tell_what_it_may_use,
+    Chrome, ChromeHub,
+};
 use crate::client_requests::ClientRequest;
 use crate::config_overrides::ConfigChange;
 use crate::configured_displays::Answer;
@@ -50,6 +57,8 @@ pub enum ConnectionRequest {
     SearchFiles { query: String },
     WhichTheme,
     WhichMonitors,
+    WhichShells,
+    SetShellPermission { change: ShellPermissionChange },
     WhichDisplays,
     WhichWindows,
     WhichStatus,
@@ -69,6 +78,25 @@ fn write_responses(
     writer: &Arc<Mutex<UnixStream>>,
     responses: Vec<HostMessage>,
 ) -> bool {
+    write_what_is_told(hub, writer, responses, Some)
+}
+
+/// Writes what the user answers about a shell to the launcher at `writer`.
+fn telling_the_launcher(hub: &Arc<ChromeHub>, writer: &Arc<Mutex<UnixStream>>) -> Settle {
+    let (hub, writer) = (hub.clone(), writer.clone());
+    Box::new(move |answer| {
+        // A failed write means the launcher is gone.
+        write_responses(&hub, &writer, vec![HostMessage::ShellSettled { answer }]);
+    })
+}
+
+/// Write `responses` as [`write_responses`] does, each as `told` leaves it.
+fn write_what_is_told(
+    hub: &ChromeHub,
+    writer: &Arc<Mutex<UnixStream>>,
+    responses: Vec<HostMessage>,
+    told: impl Fn(HostMessage) -> Option<HostMessage>,
+) -> bool {
     // Return before taking the writer lock. Most input messages have no
     // response, and taking the lock would block this reader behind
     // `serve_outbound` when a chrome is not reading. The compositor would then
@@ -80,7 +108,10 @@ fn write_responses(
     }
     let mut writer = writer.lock().unwrap();
     for message in responses {
-        let message = freshened(hub, message);
+        // Freshened first: that puts back what the shell is not told.
+        let Some(message) = told(freshened(hub, message)) else {
+            continue;
+        };
         crate::protocol_trace::trace("the shell that asked", &message);
         if writer.write_all(to_line(&message).as_bytes()).is_err() {
             return false;
@@ -136,6 +167,10 @@ fn freshened(hub: &ChromeHub, message: HostMessage) -> HostMessage {
             HostMessage::PortalRequests { .. } => {
                 host.desktop.describe_portal_requests().expect(HELD)
             }
+            HostMessage::AskAboutShell { .. } => HostMessage::AskAboutShell {
+                question: hub.shell_permissions.asking(),
+            },
+            HostMessage::AskForApp { .. } => hub.own_screen.lock().unwrap().ask_for_app(),
             other => other,
         }
     };
@@ -201,10 +236,12 @@ fn chrome_connection(
     handshake: Arc<Handshake>,
 ) {
     read_chrome_messages(&hub, stream, &writer, &handshake);
+    hub.shell_permissions.withdraw(chrome_key(&writer));
     hub.chromes
         .lock()
         .unwrap()
         .retain(|held| !Arc::ptr_eq(&held.writer, &writer));
+    hub.settle_who_answers_apps();
     hub.watchers.forget(&writer);
     info!("chrome client disconnected");
 }
@@ -220,6 +257,7 @@ impl Agents for HubAgents {
         &self,
         agent: AskingAgent,
         debugging: bool,
+        pass: Option<String>,
         told: AgentTold,
     ) -> Result<LetIn, SystemError> {
         let hub = self.hub.clone();
@@ -235,7 +273,7 @@ impl Agents for HubAgents {
         self.hub
             .portals
             .agents()
-            .let_in(agent, debugging, windows, told)
+            .let_in(agent, debugging, pass, windows, told)
     }
 
     fn known(&self) -> KnownAgents {
@@ -372,6 +410,7 @@ fn read_chrome_messages(
         let portals = hub.portals.clone();
         move |window| portals.preview(window)
     })
+    .drawing_prints_with(hub.portals.prints())
     .filling_logins_with(AppLogins { hub: hub.clone() })
     .sharing_shell_commands(hub.shell_commands.clone())
     .sharing_links(hub.portals.links())
@@ -390,6 +429,21 @@ fn read_chrome_messages(
             }
             hub.send_request(ClientRequest::SetWindowStates { app_id, states });
             Ok(())
+        }
+    })
+    .running_commands_of({
+        let hub = hub.clone();
+        move |name| hub.commands.lock().unwrap().get(name).cloned()
+    })
+    .launching_with({
+        let hub = hub.clone();
+        move |command, from| {
+            hub.send_request(ClientRequest::Spawn {
+                command,
+                from,
+                answer: None,
+                agent: None,
+            });
         }
     })
     .sharing_window_requests(hub.window_requests.clone())
@@ -497,6 +551,8 @@ fn read_chrome_messages(
             Ok(())
         }
     });
+    // Shared with the hub, which ends what a permission switched off started.
+    let system = Arc::new(system);
     let mut ready = false;
     // Whether this connection is in the broadcast list. Separate from `ready`
     // because a socket can send `hello` twice, and the writer must not be added
@@ -505,6 +561,9 @@ fn read_chrome_messages(
     // Whether this connection is an app's, which may make only the system
     // calls an app may. See `docs/architecture/APP-MODULES.md`.
     let mut app = false;
+    // The shell the page runs, and what it was refused, each logged once.
+    let mut shell = Shell::default();
+    let mut refusals = HashSet::new();
     let mut gesture_owner = None;
     let mut touch_owner = None;
     let mut drag_owner = None;
@@ -528,6 +587,21 @@ fn read_chrome_messages(
             }
             continue;
         }
+        // Before anything acts on it. A connection that names no shell is the
+        // user's own command line.
+        let refused = said.as_ref().ok().and_then(|said| shell.refusal(said));
+        if let Some(Refusal { why, answer }) = refused {
+            if refusals.insert(why.clone()) {
+                error!("refused, and will be each time: {why}");
+            }
+            if !write_responses(hub, writer, answer.into_iter().collect()) {
+                return;
+            }
+            continue;
+        }
+        if let Ok(call @ ChromeMessage::SystemRequest { id, .. }) = &said {
+            system.note(*id, Grant::to_do(call));
+        }
         let responses = match said {
             // `hello` means a page started (including after a reload or crash),
             // so it resets what the compositor records the chrome as holding. A
@@ -536,7 +610,11 @@ fn read_chrome_messages(
             Ok(ChromeMessage::Hello {
                 protocol_version,
                 checked,
+                shell: package,
             }) => {
+                shell = Shell::named(package.clone(), hub.shell_permissions.clone());
+                // The page that asked is gone.
+                hub.shell_permissions.withdraw(chrome_key(writer));
                 // Scoped so the `host` guard drops before `chromes` is locked
                 // below. Otherwise this can deadlock: `serve_outbound` locks
                 // `chromes` then a `writer`, and `write_responses` locks a
@@ -551,6 +629,7 @@ fn read_chrome_messages(
                         ChromeMessage::Hello {
                             protocol_version,
                             checked,
+                            shell: package,
                         },
                     )
                 };
@@ -581,6 +660,8 @@ fn read_chrome_messages(
                         hub.chromes.lock().unwrap().push(Chrome {
                             writer: writer.clone(),
                             syncs_frames: false,
+                            shell: shell.clone(),
+                            system: Arc::downgrade(&system),
                         });
                         joined = true;
                         debug!("chrome agreed the protocol; it now gets the desktop");
@@ -588,13 +669,18 @@ fn read_chrome_messages(
                     // A page that started again may run a shell that does not
                     // render `<app frame>`.
                     hub.chrome_syncs_frames(writer, false);
+                    hub.chrome_runs(writer, &shell);
+                    hub.settle_who_answers_apps();
                     // Announce after joining. The Wayland thread announces open
                     // windows by broadcast, so a chrome not yet in the list
                     // would miss them. Tested by
                     // `a_chrome_that_connects_late_is_told_about_a_window_already_open`
                     // in `tests/apps.rs`, though the race is narrow and the
                     // test needs an added delay to catch a swap.
-                    hub.send_request(ClientRequest::ChromeHello { served_by });
+                    hub.send_request(ClientRequest::ChromeHello {
+                        served_by,
+                        shell: shell.package().map(|package| package.spec.clone()),
+                    });
                 } else if joined {
                     // This connection agreed a version earlier and has now
                     // named one this build cannot speak. Stop broadcasting to
@@ -608,7 +694,26 @@ fn read_chrome_messages(
                         "chrome took its protocol agreement back; it no longer gets the desktop"
                     );
                 }
-                responses
+                let told = |message| shell.told(&message).map(Cow::into_owned);
+                if !write_what_is_told(hub, writer, responses, told) {
+                    return;
+                }
+                if ready && shell.package().is_some() {
+                    tell_what_it_may_use(writer, &shell);
+                    // A browser that started again shows no question.
+                    vec![
+                        HostMessage::AskAboutShell { question: None },
+                        HostMessage::AskForApp {
+                            asker: String::new(),
+                            apps: BTreeMap::new(),
+                            offers: vec![],
+                            for_a_shell: false,
+                            request: None,
+                        },
+                    ]
+                } else {
+                    Vec::new()
+                }
             }
             // Never joins the broadcast list and is not announced as a
             // chrome, so an app hears nothing of the desktop.
@@ -667,6 +772,12 @@ fn read_chrome_messages(
             }
             Ok(ChromeMessage::WhichMonitors) => {
                 answer_on_the_connection(hub, ConnectionRequest::WhichMonitors)
+            }
+            Ok(ChromeMessage::WhichShells) => {
+                answer_on_the_connection(hub, ConnectionRequest::WhichShells)
+            }
+            Ok(ChromeMessage::SetShellPermission { change }) => {
+                answer_on_the_connection(hub, ConnectionRequest::SetShellPermission { change })
             }
             Ok(ChromeMessage::WhichDisplays) => {
                 answer_on_the_connection(hub, ConnectionRequest::WhichDisplays)
@@ -728,6 +839,33 @@ fn read_chrome_messages(
                     refused: ask_for_window(hub, agent, window, why).err(),
                 }]
             }
+            // Only the launcher sends it, on a connection of its own, which it
+            // closes to take the question back.
+            Ok(ChromeMessage::AskToRunShell {
+                shell: package,
+                starting,
+            }) => {
+                hub.shell_permissions.ask_to_run(
+                    chrome_key(writer),
+                    &package,
+                    starting,
+                    telling_the_launcher(hub, writer),
+                );
+                Vec::new()
+            }
+            // As above.
+            Ok(ChromeMessage::AskToLeaveShell {
+                shell: package,
+                why,
+            }) => {
+                hub.shell_permissions.ask_to_leave(
+                    chrome_key(writer),
+                    &package,
+                    why,
+                    telling_the_launcher(hub, writer),
+                );
+                Vec::new()
+            }
             Ok(ChromeMessage::Emulate { input, agent }) => vec![HostMessage::Emulated {
                 refused: match agent {
                     None => emulate(hub, &input).map_err(|refused| refused.to_string()),
@@ -786,12 +924,64 @@ fn read_chrome_messages(
             // Sent to the Wayland thread so a locked desktop can refuse it:
             // an answer grants an application what it asked for.
             Ok(ChromeMessage::AnswerPortalRequest { id, answer }) => {
+                if hub.keeps_the_request_from(&shell, id) {
+                    error!(
+                        id,
+                        "a shell answered an application's request it may not see"
+                    );
+                    continue;
+                }
                 hub.send_request(ClientRequest::AnswerPortalRequest { id, answer });
                 Vec::new()
             }
             Ok(ChromeMessage::SearchFiles { query }) => {
                 answer_on_the_connection(hub, ConnectionRequest::SearchFiles { query })
             }
+            Ok(ChromeMessage::SystemRequest {
+                id,
+                request: SystemRequest::Permissions,
+            }) => vec![HostMessage::SystemReply {
+                id,
+                reply: SystemReply::Permissions {
+                    allowed: shell.allowed(),
+                    sites: shell.allowed_on_sites(),
+                },
+            }],
+            Ok(ChromeMessage::SystemRequest {
+                id,
+                request:
+                    ref
+                    request @ (SystemRequest::AskPermission { .. } | SystemRequest::AskFolder { .. }),
+            }) if hub.the_desk_is_locked() => locked_out(id, request).into_iter().collect(),
+            Ok(ChromeMessage::SystemRequest {
+                id,
+                request:
+                    SystemRequest::AskPermission {
+                        permission,
+                        site,
+                        reason,
+                    },
+            }) => ask_the_user(hub, &shell, writer, id, permission, site, reason)
+                .into_iter()
+                .collect(),
+            Ok(ChromeMessage::SystemRequest {
+                id,
+                request: SystemRequest::AskFolder { reason },
+            }) => ask_for_a_folder(hub, &shell, writer, id, reason)
+                .into_iter()
+                .collect(),
+            Ok(ChromeMessage::SystemRequest {
+                id,
+                request: SystemRequest::Folders,
+            }) => vec![HostMessage::SystemReply {
+                id,
+                reply: SystemReply::Folders {
+                    paths: shell
+                        .package()
+                        .map(|package| hub.shell_permissions.folders(&package.spec))
+                        .unwrap_or_default(),
+                },
+            }],
             Ok(ChromeMessage::SystemRequest { id, request }) => {
                 // Only a shell's menu click: an app's page draws no tray. The
                 // click waits until the app holds its token.
@@ -804,12 +994,17 @@ fn read_chrome_messages(
                     ended
                 });
                 match aimed(hub, request) {
-                    Ok(request) => call_the_system(hub, &system, id, request, move || {
-                        if let Some(ended) = handed {
-                            // Only ever ends by the sender dropping.
-                            let _ = ended.recv();
-                        }
-                    }),
+                    Ok(request) => {
+                        let answers = call_the_system(hub, &system, id, request, move || {
+                            if let Some(ended) = handed {
+                                // Only ever ends by the sender dropping.
+                                let _ = ended.recv();
+                            }
+                        });
+                        // The user may have switched it off as it started.
+                        end_what_it_may_not_ask(&system, &shell);
+                        answers
+                    }
                     Err(message) => vec![HostMessage::SystemReply {
                         id,
                         reply: SystemReply::Failed {
@@ -970,6 +1165,10 @@ fn read_chrome_messages(
                 hub.send_request(ClientRequest::Lock);
                 Vec::new()
             }
+            Ok(ChromeMessage::LockAndAnswer { ask }) => {
+                hub.send_request(ClientRequest::LockAndAnswer { ask });
+                Vec::new()
+            }
             // The chrome's density sets the output scale, which is Wayland
             // state, not something `Host` models.
             Ok(ChromeMessage::SetDevicePixelRatio { ratio }) => {
@@ -1050,6 +1249,14 @@ fn read_chrome_messages(
                 });
                 Vec::new()
             }
+            Ok(ChromeMessage::AnswerAboutShell { id, answer }) => {
+                hub.shell_answered(id, answer);
+                Vec::new()
+            }
+            Ok(ChromeMessage::AnswerForApp { id, answer }) => {
+                hub.app_answered(id, answer);
+                Vec::new()
+            }
             // Held per connection, since every chrome hears each move. See
             // `ChromeHub::syncs_frames`.
             Ok(ChromeMessage::TextInput { field }) => {
@@ -1124,6 +1331,22 @@ fn read_chrome_messages(
                 // `pointer_motion` would log 60 lines a second. The frame is
                 // already logged at trace above.
                 error!(%err, "{}", grepped::UNPARSEABLE);
+                if is_a_hello(&line) {
+                    // Its page still speaks after it, and a connection that
+                    // names no shell may do everything.
+                    shell = Shell::named(
+                        Some(ShellPackage {
+                            spec: "a shell whose hello could not be read".to_string(),
+                            name: None,
+                            bundled: false,
+                            permissions: Some(Vec::new()),
+                            sites: Vec::new(),
+                            publisher: None,
+                            reasons: Default::default(),
+                        }),
+                        hub.shell_permissions.clone(),
+                    );
+                }
                 system
                     .refuse_unreadable(line.trim(), &err)
                     .into_iter()
@@ -1132,18 +1355,127 @@ fn read_chrome_messages(
         };
         // Any message may have moved focus, so check once here instead of
         // keeping a per-message list in sync with the protocol.
-        //
-        // Broadcast, because focus belongs to the whole desktop and
-        // [`Windows::focus_change`] reports each change once. Drop the guard
-        // before broadcasting; the Wayland thread needs the lock.
-        let moved = hub.host.lock().unwrap().windows.focus_change();
-        for message in moved {
-            hub.broadcast(message);
-        }
+        broadcast_focus_change(hub);
         if !write_responses(hub, writer, responses) {
             return;
         }
     }
+}
+
+/// Whether `line`, which is no message this build knows, says it is a `hello`.
+fn is_a_hello(line: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(line)
+        .is_ok_and(|said| said.get("type").is_some_and(|kind| kind == "hello"))
+}
+
+/// Have Domicile ask the user to let `shell` use `permission`, on `site` if one
+/// is given. The page's call `id` is answered once they do; this answers one
+/// nothing is asked for.
+fn ask_the_user(
+    hub: &Arc<ChromeHub>,
+    shell: &Shell,
+    writer: &Arc<Mutex<UnixStream>>,
+    id: u32,
+    permission: Permission,
+    site: Option<String>,
+    reason: Option<String>,
+) -> Option<HostMessage> {
+    let permitted = move |allowed| HostMessage::SystemReply {
+        id,
+        reply: SystemReply::Permitted { allowed },
+    };
+    // The user's own command line.
+    let Some(package) = shell.package() else {
+        return Some(permitted(true));
+    };
+    let listed = match site.clone().map(Site::try_from).transpose() {
+        Ok(site) => package.listing(&Wanted { permission, site }),
+        // One a package can't list, such as one over http, which only the
+        // permission for every site covers.
+        Err(_) => package.listing(&permission.into()),
+    };
+    let Some(listed) = listed else {
+        return Some(HostMessage::SystemReply {
+            id,
+            reply: SystemReply::Failed {
+                error: SystemError {
+                    kind: SystemErrorKind::PermissionDenied,
+                    message: format!(
+                        "{} asked for \"{permission}{}\", which its package.json's domicile.{} \
+                         does not list",
+                        package.spec,
+                        site.as_ref()
+                            .map(|site| format!(" {site}"))
+                            .unwrap_or_default(),
+                        match site {
+                            Some(_) => "sites",
+                            None => "permissions",
+                        }
+                    ),
+                },
+            },
+        });
+    };
+    let answer = {
+        let writer = writer.clone();
+        let hub = hub.clone();
+        move |answer| {
+            let allowed = answer == Settled::Agreed;
+            // A failed write means the page is gone.
+            write_responses(&hub, &writer, vec![permitted(allowed)]);
+        }
+    };
+    hub.shell_permissions.ask(
+        chrome_key(writer),
+        package,
+        &listed,
+        reason,
+        Box::new(answer),
+    );
+    None
+}
+
+/// Ask the user to pick a folder `shell` may read, or say why they are not
+/// asked.
+fn ask_for_a_folder(
+    hub: &Arc<ChromeHub>,
+    shell: &Shell,
+    writer: &Arc<Mutex<UnixStream>>,
+    id: u32,
+    reason: Option<String>,
+) -> Option<HostMessage> {
+    let asked = match shell.package() {
+        // The user's own command line, which reads any.
+        None => Err("only a shell asks for a folder".to_string()),
+        Some(package) => {
+            let give = {
+                let writer = writer.clone();
+                let hub = hub.clone();
+                move |path| {
+                    let reply = SystemReply::Folder { path };
+                    // A failed write means the page is gone.
+                    write_responses(&hub, &writer, vec![HostMessage::SystemReply { id, reply }]);
+                }
+            };
+            let home = home_directory().unwrap_or_else(|| "/".into());
+            hub.shell_permissions.ask_for_folder(
+                chrome_key(writer),
+                package,
+                reason,
+                &home,
+                Box::new(give),
+            )
+        }
+    };
+    asked.err().map(|message| HostMessage::SystemReply {
+        id,
+        reply: SystemReply::Failed {
+            error: SystemError {
+                kind: SystemErrorKind::PermissionDenied,
+                message,
+            },
+        },
+    })
 }
 
 /// The output name of the monitor a shell or the CLI called `display`, which
@@ -1711,6 +2043,15 @@ fn answered_on_the_connection(hub: &ChromeHub, request: ConnectionRequest) -> Ve
         ConnectionRequest::WhichTheme => vec![hub.host.lock().unwrap().desktop.describe_theme()],
         // So Settings can offer HDR only on the monitors that take it.
         ConnectionRequest::WhichMonitors => vec![hub.host.lock().unwrap().desktop.monitors()],
+        // For Settings' switches.
+        ConnectionRequest::WhichShells => vec![HostMessage::KnownShells {
+            shells: hub.known_shells(),
+        }],
+        ConnectionRequest::SetShellPermission { change } => {
+            vec![HostMessage::ShellPermissionSet {
+                refused: hub.set_shell_permission(&change).err(),
+            }]
+        }
         // For `domicile list-displays` and `list-windows`.
         ConnectionRequest::WhichDisplays => vec![hub.host.lock().unwrap().desktop.list_displays()],
         ConnectionRequest::WhichWindows => vec![hub.host.lock().unwrap().windows.list_windows()],
@@ -1783,7 +2124,7 @@ mod tests {
 
     use super::{
         answer_on_the_connection, chrome_connection, freshened, screen_key_taps, write_responses,
-        ConnectionRequest,
+        write_what_is_told, ConnectionRequest,
     };
     use crate::chrome_hub::fixture::{hub_with_an_app, queued};
     use crate::chrome_hub::{Chrome, ChromeHub};
@@ -1830,21 +2171,7 @@ mod tests {
             0,
             Portals::to_nobody(),
         );
-        let (page, compositor) = UnixStream::pair().expect("a socket pair");
-        let writer = Arc::new(Mutex::new(
-            compositor.try_clone().expect("the stream clones"),
-        ));
-        hub.chromes.lock().unwrap().push(Chrome {
-            writer: writer.clone(),
-            syncs_frames: false,
-        });
-
-        let serving = {
-            let hub = hub.clone();
-            thread::spawn(move || {
-                chrome_connection(hub, compositor, writer, Arc::new(Handshake::new()))
-            })
-        };
+        let (page, serving) = a_page_told_all(&hub);
         drop(page);
         serving.join().expect("the connection thread ends at EOF");
 
@@ -1883,6 +2210,27 @@ mod tests {
             ),
             "a write to a peer that is gone ends the connection rather than looping"
         );
+    }
+
+    #[test]
+    fn a_state_brought_up_to_date_is_still_only_what_the_shell_is_told() {
+        let (hub, _outbound, _) = hub_with_an_app();
+        let (page, compositor) = UnixStream::pair().expect("a socket pair");
+        let writer = Arc::new(Mutex::new(compositor));
+        let locked = HostMessage::Locked { locked: true };
+        let state = hub.host.lock().unwrap().desktop.describe_desktop();
+        let told = |message| (!matches!(message, HostMessage::Displays { .. })).then_some(message);
+
+        assert!(write_what_is_told(
+            &hub,
+            &writer,
+            vec![state, locked.clone()],
+            told
+        ));
+        drop(writer);
+
+        let heard: Vec<String> = BufReader::new(page).lines().map(Result::unwrap).collect();
+        assert_eq!(heard, [to_line(&locked).trim_end()]);
     }
 
     #[test]
@@ -2137,6 +2485,7 @@ mod tests {
                 domicile_protocol::ChromeMessage::Hello {
                     protocol_version: domicile_protocol::PROTOCOL_VERSION,
                     checked: false,
+                    shell: None,
                 },
             )
         };
@@ -2278,20 +2627,7 @@ mod tests {
         // A fan-out that sent `FocusChanged` only to the first chrome would
         // pass.
         let (hub, outbound, app_id) = hub_with_an_app();
-        let (page, compositor) = UnixStream::pair().expect("a socket pair");
-        let writer = Arc::new(Mutex::new(
-            compositor.try_clone().expect("the stream clones"),
-        ));
-        hub.chromes.lock().unwrap().push(Chrome {
-            writer: writer.clone(),
-            syncs_frames: false,
-        });
-        let serving = {
-            let hub = hub.clone();
-            thread::spawn(move || {
-                chrome_connection(hub, compositor, writer, Arc::new(Handshake::new()))
-            })
-        };
+        let (page, serving) = a_page_told_all(&hub);
 
         {
             use std::io::Write as _;
@@ -2435,12 +2771,32 @@ mod tests {
 
     /// The page side of a connection to `hub`, and the thread serving it.
     fn a_page_of(hub: &Arc<ChromeHub>) -> (UnixStream, thread::JoinHandle<()>) {
+        a_page_joining(hub, |_| {})
+    }
+
+    /// [`a_page_of`] `hub`, which hears what every chrome is told.
+    fn a_page_told_all(hub: &Arc<ChromeHub>) -> (UnixStream, thread::JoinHandle<()>) {
+        a_page_joining(hub, |writer| {
+            hub.chromes.lock().unwrap().push(Chrome {
+                writer,
+                syncs_frames: false,
+                shell: domicile_host::permissions::Shell::default(),
+                system: std::sync::Weak::new(),
+            });
+        })
+    }
+
+    fn a_page_joining(
+        hub: &Arc<ChromeHub>,
+        join: impl FnOnce(Arc<Mutex<UnixStream>>),
+    ) -> (UnixStream, thread::JoinHandle<()>) {
         let (page, compositor) = UnixStream::pair().expect("a socket pair");
         page.set_read_timeout(Some(Duration::from_secs(10)))
             .expect("a read timeout");
         let writer = Arc::new(Mutex::new(
             compositor.try_clone().expect("the stream clones"),
         ));
+        join(writer.clone());
         let hub = hub.clone();
         let serving = thread::spawn(move || {
             chrome_connection(hub, compositor, writer, Arc::new(Handshake::new()));

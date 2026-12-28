@@ -31,8 +31,8 @@ use domicile_host::portal_notifications::Invoked;
 use domicile_host::system::Kept;
 use domicile_portal_print::cups::Cups;
 use domicile_protocol::{
-    BoundShortcut, Capturing, GlobalShortcut, PortalAnswer, PortalRequest, PortalWallpaper,
-    PreviewedWindow, SystemError, Theme,
+    BoundShortcut, Capturing, GlobalShortcut, PortalAnswer, PortalKind, PortalRequest,
+    PortalWallpaper, PreviewedWindow, SystemError, Theme,
 };
 use domicile_xdg::app_names::application_dirs;
 use domicile_xdg::base_dirs::{domicile_state, home, process_env, BaseDir};
@@ -64,6 +64,8 @@ use domicile_portal_inhibit::{Inhibit, Inhibitors};
 use domicile_portal_input_capture::InputCapture;
 use domicile_portal_lockdown::Lockdown;
 use domicile_portal_notification::Notification;
+use domicile_portal_print::engine::EnginePrint;
+use domicile_portal_print::preview::Previews;
 use domicile_portal_print::Print;
 use domicile_portal_remote_desktop::Remoting;
 pub use domicile_portal_remote_desktop::Selection;
@@ -193,14 +195,14 @@ impl Portals {
     }
 
     /// Publish the pending dialogs through `publish` on every change. See
-    /// [`Queue::listen`] for `listening` and `parent`.
+    /// [`Queue::listen`] for `answerable` and `parent`.
     pub fn listen(
         &self,
         publish: impl Fn(Vec<PortalRequest>, Vec<Capturing>) + Send + Sync + 'static,
-        listening: impl Fn() -> bool + Send + Sync + 'static,
+        answerable: impl Fn(&PortalKind) -> bool + Send + Sync + 'static,
         parent: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
     ) {
-        self.backends.queue.listen(publish, listening, parent);
+        self.backends.queue.listen(publish, answerable, parent);
     }
 
     /// The windows' applications changed: each window's app id, and whether
@@ -357,6 +359,17 @@ impl Portals {
         zbus::block_on(domicile_portal_screenshot::preview(&self.shots, window))
     }
 
+    /// The pages print dialogs show.
+    pub fn prints(&self) -> Arc<Previews> {
+        Arc::clone(&self.backends.prints)
+    }
+
+    /// A small picture of a window, for Domicile's own screen. Blocks until it
+    /// is drawn. See [`domicile_portal_screenshot::thumbnail`].
+    pub fn thumbnail(&self, window: PreviewedWindow) -> Result<String, String> {
+        zbus::block_on(domicile_portal_screenshot::thumbnail(&self.shots, window))
+    }
+
     fn tell(&self, told: Told) {
         self.backends.tell(told);
     }
@@ -379,6 +392,8 @@ struct Backends {
     shortcuts: Arc<Shortcuts>,
     apps: Arc<RunningApps>,
     pictures: Arc<Pictures>,
+    /// The pages print dialogs show.
+    prints: Arc<Previews>,
     /// `$XDG_CONFIG_HOME`, for autostart entries.
     config_home: Option<PathBuf>,
 }
@@ -422,6 +437,7 @@ impl Backends {
             pictures: Arc::new(Pictures::load(
                 std::env::temp_dir().join("domicile-portals-unloaded"),
             )),
+            prints: Arc::default(),
             config_home: None,
         };
         (backends, telling)
@@ -790,6 +806,12 @@ fn export<'a>(
     home: String,
 ) -> Builder<'a> {
     let applications = application_dirs(&data_dirs);
+    let printing = domicile_portal_print::Desk {
+        queue: Arc::clone(&backends.queue),
+        cups: starting.cups,
+        home: home.clone(),
+        previews: Arc::clone(&backends.prints),
+    };
     builder
         .serve_at(OBJECT_PATH, starting.settings)
         .serve_at(
@@ -888,12 +910,11 @@ fn export<'a>(
         .serve_at(
             OBJECT_PATH,
             Print {
-                queue: Arc::clone(&backends.queue),
-                cups: starting.cups,
-                home,
+                desk: printing.clone(),
                 prepared: Mutex::default(),
             },
         )
+        .serve_at(OBJECT_PATH, EnginePrint::new(printing))
         .serve_at(
             OBJECT_PATH,
             Screenshot {
@@ -1206,7 +1227,7 @@ mod tests {
     use domicile_portal_account::User;
     use domicile_protocol::{
         AccessDialog, AccountDialog, AppChooserDialog, FileChooserAnswer, Inhibited, Inhibition,
-        Notification as Shown, PortalKind,
+        Notification as Shown,
     };
     use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
 
@@ -1255,7 +1276,7 @@ mod tests {
             move |items, _| {
                 let _ = publish.send(items);
             },
-            move || listening,
+            move |_| listening,
             |parent_window| (parent_window == "wayland:abc").then(|| "app-3".to_string()),
         );
         let (server, client) = domicile_portal::testing::connected(|builder| {

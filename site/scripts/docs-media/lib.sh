@@ -27,6 +27,9 @@
 # `domicile`, built by `docs-media.sh`.
 : "${DOMICILE_BIN:?docs-media.sh builds domicile}"
 
+# shellcheck source=site/scripts/docs-media/run-on.sh
+. "$ROOT/site/scripts/docs-media/run-on.sh"
+
 # Tools the scenes use, fetched once so a scene's timing does not include a
 # download.
 TOOLS="$(nix build --inputs-from "$ROOT" --no-link --print-out-paths \
@@ -135,7 +138,7 @@ FOOT_EOF
   XDG_STATE_HOME="$SCENE_TMP/state" \
   DOMICILE_ENGINE_ARGS="--no-sandbox --disable-component-update --window-size=${size/x/,}" \
   RUST_LOG="info,domicile_compositor=debug" \
-    "$DOMICILE_BIN" "$1" >"$log" 2>&1 &
+    run_on "$1" >"$log" 2>&1 &
   STARTED+=($!)
   # `domicile <verb>` finds the desktop by this, as an app inside it would.
   export DOMICILE_SOCK="$XDG_RUNTIME_DIR/domicile-ipc.$!.sock"

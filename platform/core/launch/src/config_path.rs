@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use domicile_config::MODULE_EXTENSIONS;
+use domicile_config::{is_module, MODULE_EXTENSIONS};
 
 /// The config file for a run, and how it was chosen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,6 +100,25 @@ pub fn config_file(
                 }
             }
         },
+    }
+}
+
+/// What a running desktop reads after an edit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToRead {
+    /// Evaluated into JSON first.
+    Module(PathBuf),
+    /// As it is.
+    Json(PathBuf),
+}
+
+/// What a running desktop reads after an edit, with `there` in the config
+/// directory: the config there now, or else the module it `started` on.
+pub fn to_read(started: Option<&Path>, there: &ConfigFile) -> Option<ToRead> {
+    match there {
+        ConfigFile::Found(path) if is_module(path) => Some(ToRead::Module(path.clone())),
+        ConfigFile::Found(path) => Some(ToRead::Json(path.clone())),
+        _ => started.map(|module| ToRead::Module(module.to_path_buf())),
     }
 }
 

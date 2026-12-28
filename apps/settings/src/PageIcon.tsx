@@ -12,6 +12,9 @@ import { PuzzlePieceIcon } from "@phosphor-icons/react/dist/ssr/PuzzlePiece";
 import { RobotIcon } from "@phosphor-icons/react/dist/ssr/Robot";
 import { ShieldCheckIcon } from "@phosphor-icons/react/dist/ssr/ShieldCheck";
 import { SlidersHorizontalIcon } from "@phosphor-icons/react/dist/ssr/SlidersHorizontal";
+import { SparkleIcon } from "@phosphor-icons/react/dist/ssr/Sparkle";
+import { StorefrontIcon } from "@phosphor-icons/react/dist/ssr/Storefront";
+import { ToggleRightIcon } from "@phosphor-icons/react/dist/ssr/ToggleRight";
 import { UserCircleIcon } from "@phosphor-icons/react/dist/ssr/UserCircle";
 
 import { PageId } from "./pages";
@@ -21,6 +24,8 @@ export const PageIcon = ({ page }: { page: PageId }) => {
   switch (page) {
     case PageId.Appearance:
       return <PaletteIcon size={18} />;
+    case PageId.Shells:
+      return <StorefrontIcon size={18} />;
     case PageId.Displays:
       return <MonitorIcon size={18} />;
     case PageId.Keyboard:
@@ -37,6 +42,8 @@ export const PageIcon = ({ page }: { page: PageId }) => {
       return <ShieldCheckIcon size={18} />;
     case PageId.Extensions:
       return <PuzzlePieceIcon size={18} />;
+    case PageId.Assistant:
+      return <SparkleIcon size={18} />;
     case PageId.Agents:
       return <RobotIcon size={18} />;
     case PageId.Advanced:
@@ -47,6 +54,8 @@ export const PageIcon = ({ page }: { page: PageId }) => {
       return <HandPalmIcon size={18} />;
     case PageId.SiteData:
       return <CookieIcon size={18} />;
+    case PageId.ShellPermissions:
+      return <ToggleRightIcon size={18} />;
     case PageId.Flags:
       return <FlagIcon size={18} />;
   }

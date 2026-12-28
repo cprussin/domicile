@@ -52,12 +52,6 @@ const HELD: [xdg_toplevel::State; 6] = [
     xdg_toplevel::State::TiledBottom,
 ];
 
-/// Whether `toplevel` is tiled, maximized or fullscreen.
-pub fn is_held(toplevel: &ToplevelSurface) -> bool {
-    let states = toplevel.current_state().states;
-    HELD.iter().any(|state| states.contains(*state))
-}
-
 impl DomicileCompositor {
     pub fn toplevel_for(&self, app_id: &str) -> Option<ToplevelSurface> {
         self.toplevels
@@ -192,7 +186,8 @@ impl DomicileCompositor {
     /// stretch it over its box. See
     /// [`crate::configure_answers::ConfigureAnswers::drew`].
     pub fn hold_to_the_box(&mut self, app_id: &str, toplevel: &ToplevelSurface, size: (f64, f64)) {
-        let held = is_held(toplevel);
+        let states = toplevel.current_state().states;
+        let held = HELD.iter().any(|state| states.contains(*state));
         let acked = with_states(toplevel.wl_surface(), |states| {
             states
                 .data_map
@@ -288,6 +283,17 @@ impl DomicileCompositor {
                     WindowState::TiledBottom,
                 ],
             );
+        }
+    }
+
+    /// A page of `shell` started. One that is not the shell before it has set
+    /// no window's states, and may never. A reload keeps them, so a floating
+    /// window stays as it is.
+    pub fn forget_another_shells_states(&mut self, shell: Option<String>) {
+        // A page that names no shell is the user's own command line.
+        if shell.is_some() && shell != self.states_shell {
+            self.states.clear();
+            self.states_shell = shell;
         }
     }
 
@@ -405,7 +411,7 @@ impl DomicileCompositor {
             self.end_linger_after(linger, gone.lasts);
         }
         // The engine has its own fds for the uploads its last frame shows.
-        // A frame kept for the CPU is one of the uploads.
+        // A kept frame is one of the uploads.
         self.kept_frames.remove(app_id);
         self.uploads.forget(app_id);
         self.configure_answers.remove(app_id);

@@ -1,14 +1,21 @@
 import { describe, expect, it } from "bun:test";
+
 import { siteCookie } from "./cookies.fixture.ts";
-import { NETWORK } from "./network.fixture.ts";
+import type { DevicePermissionMessage } from "./device-permissions.ts";
+import { createDevicePermissions } from "./device-permissions.ts";
+import type { DisplayMediaMessage } from "./display-media.ts";
+import { createDisplayMedia } from "./display-media.ts";
+import { APP_NETWORK } from "./network.fixture.ts";
+import { createSessionNetworks } from "./network.ts";
+
 import type { PermissionMessage } from "./permissions.ts";
 import { createPermissions } from "./permissions.ts";
 import type { ProtocolRequest } from "./protocol.ts";
 import { createProtocols } from "./protocol.ts";
 import {
   createSessions,
-  followNetworkEmulation,
   framePreloadsOf,
+  joinSession,
   learnStoragePath,
   sessionPartition,
 } from "./session.ts";
@@ -17,12 +24,21 @@ import { createSessionCalls } from "./session-calls.ts";
 import type { WebRequestMessage } from "./web-request.ts";
 import { createWebRequests } from "./web-request.ts";
 
+const NETWORKS = createSessionNetworks(
+  APP_NETWORK,
+  () => Promise.resolve("DIRECT"),
+  () => undefined,
+  () => undefined,
+);
+
 const setUp = (given?: ReturnType<typeof createSessionCalls>) => {
   const sent: (
     | ProtocolRequest
     | WebRequestMessage
     | SessionCallMessage
     | PermissionMessage
+    | DevicePermissionMessage
+    | DisplayMediaMessage
   )[] = [];
   const calls =
     given ??
@@ -34,7 +50,7 @@ const setUp = (given?: ReturnType<typeof createSessionCalls>) => {
   const sessions = createSessions(
     createProtocols(
       (r) => sent.push(r),
-      NETWORK,
+      NETWORKS,
       () => undefined,
     ),
     createWebRequests(
@@ -48,9 +64,20 @@ const setUp = (given?: ReturnType<typeof createSessionCalls>) => {
       () => undefined,
     ),
     (session) => created.push(session),
-    NETWORK,
+    NETWORKS,
+    createDisplayMedia((m) => sent.push(m), {
+      frameOf: () => null,
+      windowOf: () => undefined,
+    }),
+    createDevicePermissions((m) => sent.push(m)),
   );
   return { calls, created, sent, sessions };
+};
+
+/** A page that is open, whose downloads go nowhere. */
+const PAGE = {
+  isOpen: () => true,
+  webContents: { downloadURL: () => undefined },
 };
 
 describe(createSessions, () => {
@@ -199,7 +226,7 @@ describe(createSessions, () => {
     const sessions = createSessions(
       createProtocols(
         () => undefined,
-        NETWORK,
+        NETWORKS,
         () => undefined,
       ),
       createWebRequests(
@@ -213,13 +240,31 @@ describe(createSessions, () => {
         () => undefined,
       ),
       (session) => seen.push(sessionPartition(session)),
-      NETWORK,
+      NETWORKS,
+      createDisplayMedia(() => undefined, {
+        frameOf: () => null,
+        windowOf: () => undefined,
+      }),
+      createDevicePermissions(() => undefined),
     );
 
     sessions.fromPartition("persist:a");
     sessions.fromPartition("persist:a");
 
     expect(seen).toEqual(["", "persist:a"]);
+  });
+
+  it("tells the engine of a session's device permission handler", () => {
+    const { sent, sessions } = setUp();
+    sent.length = 0;
+
+    sessions.fromPartition("persist:a").setDevicePermissionHandler(() => true);
+
+    expect(sent).toContainEqual({
+      handle: true,
+      session: "persist:a",
+      type: "device_permission_handler",
+    });
   });
 
   it("keeps frame preloads it registers, and setPreloads replaces the ones it set", () => {
@@ -308,20 +353,16 @@ describe(createSessions, () => {
     ).not.toThrow();
   });
 
-  it("takes a display media handler, leaving the desktop's picker to answer", () => {
+  it("tells the engine a session answers its pages' getDisplayMedia()", () => {
     const { sent, sessions } = setUp();
-    let asked = false;
 
-    sessions.defaultSession.setDisplayMediaRequestHandler(
-      () => {
-        asked = true;
-      },
-      { useSystemPicker: true },
-    );
+    sessions.defaultSession.setDisplayMediaRequestHandler(() => undefined, {
+      useSystemPicker: true,
+    });
 
-    expect(asked).toBe(false);
     expect(sent).toEqual([
       { scheme: "file", session: "", type: "handle_protocol" },
+      { handle: true, session: "", type: "display_media_handler" },
     ]);
   });
 
@@ -382,10 +423,12 @@ describe(createSessions, () => {
     const { sessions } = setUp();
     const own: unknown[] = [];
     const other: unknown[] = [];
-    followNetworkEmulation(sessions.fromPartition("slow"), {
+    joinSession(sessions.fromPartition("slow"), {
+      ...PAGE,
       set: (method) => own.push(method),
     });
-    followNetworkEmulation(sessions.defaultSession, {
+    joinSession(sessions.defaultSession, {
+      ...PAGE,
       set: (method) => other.push(method),
     });
 
@@ -429,43 +472,27 @@ describe(createSessions, () => {
     ]);
   });
 
-  it("takes the TLS versions the engine has, and refuses a narrower choice", () => {
+  it("takes any TLS the engine has some of, and refuses one it has none of", () => {
     const { sessions } = setUp();
     const session = sessions.defaultSession;
 
     // As WebCord asks.
     session.setSSLConfig({ minVersion: "tls1.2" });
     session.setSSLConfig({ maxVersion: "tls1.3", minVersion: "tls1" });
+    session.setSSLConfig({ disabledCipherSuites: [0x00_9c] });
 
-    for (const narrower of [
-      { minVersion: "tls1.3" },
-      { maxVersion: "tls1.2" },
-      { disabledCipherSuites: [0x00_9c] },
-    ] as const) {
-      expect(() => session.setSSLConfig(narrower)).toThrow("TLS 1.2 and 1.3");
-    }
-  });
-
-  it("refuses a proxy it would not use", async () => {
-    const session = setUp().sessions.defaultSession;
-
-    for (const direct of [
-      {},
-      { mode: "direct" },
-      { mode: "system", proxyRules: "a.test:8080" },
-      { proxyRules: "" },
-      { proxyRules: "direct://" },
-    ] as const) {
-      await expect(session.setProxy(direct)).resolves.toBeUndefined();
-    }
-    for (const proxied of [
-      { proxyRules: "socks5://127.0.0.1:9050" },
-      { mode: "fixed_servers", proxyRules: "a.test:8080" },
-      { pacScript: "https://a.test/proxy.pac" },
-      { mode: "pac_script", pacScript: "https://a.test/proxy.pac" },
-    ] as const) {
-      await expect(session.setProxy(proxied)).rejects.toThrow("no proxy");
-    }
+    expect(() => session.setSSLConfig({ maxVersion: "tls1.1" })).toThrow(
+      "none as old as tls1.1",
+    );
+    expect(() =>
+      session.setSSLConfig({ minVersion: "tls1.4" as "tls1.3" }),
+    ).toThrow("not a TLS version");
+    expect(() =>
+      session.setSSLConfig({ maxVersion: "tls1.2", minVersion: "tls1.3" }),
+    ).toThrow("must not be newer");
+    expect(() =>
+      session.setSSLConfig({ disabledCipherSuites: [0x1_00_00] }),
+    ).toThrow("0 to 65535");
   });
 
   it("gives each session its own webRequest", () => {
@@ -532,6 +559,16 @@ describe(createSessions, () => {
     expect(sessions.defaultSession.getUserAgent()).toBe("Claude/1");
     expect(await cleared).toBeUndefined();
     expect(await cookies).toEqual([]);
+  });
+
+  it("takes a certificate check, or null, and nothing else", () => {
+    const session = setUp().sessions.fromPartition("persist:b");
+
+    session.setCertificateVerifyProc(() => undefined);
+    session.setCertificateVerifyProc(null);
+    expect(() => {
+      session.setCertificateVerifyProc("x" as unknown as null);
+    }).toThrow(new TypeError("Must pass null or function"));
   });
 
   describe("fetch", () => {

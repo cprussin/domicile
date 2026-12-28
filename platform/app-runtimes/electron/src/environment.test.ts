@@ -7,6 +7,7 @@ describe(readEnvironment, () => {
     expect(
       readEnvironment({
         DOMICILE_ELECTRON_SOCK: "/run/d/electron.sock",
+        DOMICILE_ELECTRON_UNPACKAGED: "1",
         PATH: "/bin",
         WAYLAND_DISPLAY: "wayland-1",
         XDG_CACHE_HOME: "/c",
@@ -16,6 +17,7 @@ describe(readEnvironment, () => {
       }),
     ).toEqual({
       DOMICILE_ELECTRON_SOCK: "/run/d/electron.sock",
+      DOMICILE_ELECTRON_UNPACKAGED: "1",
       WAYLAND_DISPLAY: "wayland-1",
       XDG_CACHE_HOME: "/c",
       XDG_CONFIG_HOME: "/f",

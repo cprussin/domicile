@@ -3,9 +3,16 @@
 a locked desk's keys stay on the page.
 
 It answers `hello` with a `welcome`, opens one window, `term`, says `term` has
-the keyboard, and says whether the desk is locked: locked unless `--unlocked`.
+the keyboard unless `--page-has-keys`, and says whether the desk is locked: locked unless `--unlocked`.
 It prints every line the browser writes -- `said: {...}` -- which is what the
 guard reads.
+
+The engine takes the keyboard back to the shell when the desk locks
+(`focus_chrome`). This stand-in answers the first one by saying `term` has the
+keyboard still, as a compositor that kept a window focused through the lock
+would: that is the case the guard asks about. Only the first, so the two do
+not trade the keyboard for ever. `--page-has-keys` never gives it to `term`: a
+guest has the keys only while no window does.
 """
 
 import argparse
@@ -23,10 +30,10 @@ def send(connection, message):
     print("sent: %s" % json.dumps(message), flush=True)
 
 
-def greet(connection, locked):
+def greet(connection, locked, page_has_keys):
     send(connection, {"type": "welcome", "protocol_version": 1})
     send(connection, guard_browser_profiles.message())
-    for message in [
+    messages = [
         {
             "type": "app_appeared",
             "app_id": "term",
@@ -37,15 +44,17 @@ def greet(connection, locked):
             "owner": {"pid": 4343, "uid": 1000, "gid": 1000},
             "toplevel_id": "term-listed",
         },
-        {"type": "focus_changed", "app_id": "term"},
-        {"type": "locked", "locked": locked},
-    ]:
+    ]
+    if not page_has_keys:
+        messages.append({"type": "focus_changed", "app_id": "term"})
+    messages.append({"type": "locked", "locked": locked})
+    for message in messages:
         time.sleep(0.05)
         send(connection, message)
     print("sent the sequence", flush=True)
 
 
-def serve(path, locked):
+def serve(path, locked, page_has_keys):
     if os.path.exists(path):
         os.unlink(path)
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -57,6 +66,7 @@ def serve(path, locked):
         print("a channel connected", flush=True)
         with connection:
             remainder = b""
+            insisted = page_has_keys
             while True:
                 chunk = connection.recv(65536)
                 if not chunk:
@@ -65,8 +75,12 @@ def serve(path, locked):
                 while b"\n" in remainder:
                     line, remainder = remainder.split(b"\n", 1)
                     print("said: %s" % line.decode("utf-8", "replace"), flush=True)
-                    if json.loads(line).get("type") == "hello":
-                        greet(connection, locked)
+                    kind = json.loads(line).get("type")
+                    if kind == "hello":
+                        greet(connection, locked, page_has_keys)
+                    elif kind == "focus_chrome" and locked and not insisted:
+                        insisted = True
+                        send(connection, {"type": "focus_changed", "app_id": "term"})
         print("the channel went away", flush=True)
 
 
@@ -74,9 +88,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--socket", required=True, help="path to bind")
     parser.add_argument("--unlocked", action="store_true", help="the control")
+    parser.add_argument(
+        "--page-has-keys", action="store_true", help="give `term` no keyboard"
+    )
     arguments = parser.parse_args()
     try:
-        serve(arguments.socket, not arguments.unlocked)
+        serve(arguments.socket, not arguments.unlocked, arguments.page_has_keys)
     except KeyboardInterrupt:
         return 0
     return 0

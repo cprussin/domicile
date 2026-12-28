@@ -4,10 +4,12 @@
 #ifndef CHROME_BROWSER_DOMICILE_DOMICILE_HISTORY_H_
 #define CHROME_BROWSER_DOMICILE_DOMICILE_HISTORY_H_
 
+#include <string>
 #include <vector>
 
 #include "base/time/time.h"
 #include "components/domicile/browser/command_protocol.h"
+#include "components/domicile/mojom/browser_windows.mojom.h"
 
 class GURL;
 class Profile;
@@ -24,6 +26,12 @@ namespace domicile {
 void SearchHistoryIn(Profile& profile,
                      const HistorySearch& search,
                      HistoryFound found);
+
+// The web pages in `profile`'s history that `text` matches, best first, for a
+// shell's address bar (BrowserWindows.SuggestPages). None for a profile off the
+// record.
+std::vector<mojom::VisitedPagePtr> SuggestPagesIn(Profile& profile,
+                                                  const std::string& text);
 
 // The time of every visit to `url` in `profile`, as
 // `chrome.history.getVisits` lists them.

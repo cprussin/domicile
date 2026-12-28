@@ -58,6 +58,25 @@ describe("bundle", () => {
     expect(built).toContain("@layer utilities");
   }, 120_000);
 
+  it("names the user's file when it imports a package Domicile doesn't have", async () => {
+    const desk = mkdtempSync(path.join(tmpdir(), "domicile-builder-"));
+    const entry = path.join(desk, "domicile.tsx");
+    for (const missing of [
+      "@domicile-desktop/manganes",
+      "@domicile-desktop/sdk/nope",
+    ]) {
+      writeFileSync(entry, `import "${missing}"; export const Shell = 1;`);
+      const failure: unknown = await bundle(
+        entry,
+        path.join(desk, "out"),
+        DOMICILE,
+      ).catch((failure: unknown) => failure);
+      expect(String(failure)).toContain(
+        `${entry} imports "${missing}", which doesn't exist.`,
+      );
+    }
+  }, 60_000);
+
   // A package no default uses still resolves from Domicile's install.
   it("builds an entry with an inbox no default has", async () => {
     const desk = mkdtempSync(path.join(tmpdir(), "domicile-builder-"));
@@ -112,7 +131,7 @@ describe("bundle", () => {
   }, 120_000);
 
   // The config SHELL-PACKAGING.md has a project build itself with. Its
-  // policies.json plugin doesn't know Domicile's install, which holds the SDK.
+  // sandbox plugin doesn't know Domicile's install, which holds the SDK.
   it("builds a project whose vite config uses `shellBuild`", async () => {
     const desk = mkdtempSync(path.join(tmpdir(), "domicile-builder-"));
     const entry = path.join(desk, "index.tsx");
@@ -137,9 +156,10 @@ describe("bundle", () => {
     const out = path.join(desk, "out");
     await bundle(entry, out, DOMICILE, config);
 
-    expect(readFileSync(path.join(out, "policies.json"), "utf8")).toContain(
-      "@domicile-desktop/sdk-react@",
-    );
+    const built = readFileSync(path.join(out, "shell.js"), "utf8");
+    expect(built.match(/const __DOMICILE_ATTRIBUTION__ = .*/g)).toEqual([
+      expect.stringContaining("@domicile-desktop/sdk-react"),
+    ]);
   }, 120_000);
 
   // SHELL-PACKAGING.md's Panda recipe: the user's `css()` calls get rules.

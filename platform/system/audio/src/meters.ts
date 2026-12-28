@@ -1,16 +1,11 @@
-// Level meters: one `parec` per metered id, sampled for its peak.
-//
-// `parec` cannot use the server's own peak detection, so it records 1000 mono
-// samples a second and the peak is taken here.
+// Level meters: how loud each metered id is, gathered into one report.
 
 import { logger } from "@domicile-desktop/sdk/logger";
-import type { Subprocess } from "@domicile-desktop/sdk/system";
+import type { SoundSource } from "@domicile-desktop/sdk/sound-source";
+import { SoundSourceKind } from "@domicile-desktop/sdk/sound-source";
+import type { Listening, SystemError } from "@domicile-desktop/sdk/system";
+import { WatchState } from "@domicile-desktop/sdk/system";
 
-import type { Meter } from "./audio";
-import { MeterKind } from "./audio";
-import { C_LOCALE } from "./pactl";
-import { peak } from "./peak";
-import { METER_APPLICATION } from "./reading";
 import type {
   AudioDesktop,
   Levels,
@@ -21,17 +16,12 @@ import type {
 
 const log = logger("audio");
 
-/** High enough to catch transients, low enough to run one per device. */
-const RATE = 1000;
-
-/** A running `parec`, and its peak since the last report. */
-type Recording = {
-  meter: Meter;
-  /** `undefined` until it has read a sample. */
+/** A source being metered, and how loud it was since the last report. */
+type Metering = {
+  source: SoundSource;
+  /** `undefined` until it has been heard. */
   loudest: number | undefined;
-  /** Set once `parec` started. */
-  process: Subprocess | undefined;
-  stopped: boolean;
+  watch: WatchState<number>;
 };
 
 /** See `SoundServer.meters`. */
@@ -41,47 +31,47 @@ export const meters = (
   timing: Pick<Timing, "reopenMs" | "tickMs">,
   report: Report,
 ): Meters => {
-  const running = new Map<string, Recording>();
-  const said = { cannotRecord: false };
+  const running = new Map<string, Metering>();
+  const said = { cannotMeter: false };
   const ticking = setInterval(() => {
     const levels = levelsOf(running);
     if (levels.size > 0) {
       onLevels(levels);
     }
   }, timing.tickMs);
-  // The sound server's restart ends every `parec`, and brings its devices
-  // back under the same ids, so nothing else would start their meters again.
-  const start = (id: string, meter: Meter) => {
-    const recording = record(domicile, meter, report, said, () => {
+  // The sound server's restart ends every meter, and brings its devices back
+  // under the same ids, so nothing else would start their meters again.
+  const start = (id: string, source: SoundSource) => {
+    const metering = listenTo(domicile, source, report, said, () => {
       setTimeout(() => {
-        if (running.get(id) === recording) {
-          start(id, meter);
+        if (running.get(id) === metering) {
+          start(id, source);
         }
       }, timing.reopenMs);
     });
-    running.set(id, recording);
+    running.set(id, metering);
   };
   return {
     // A meter whose source changed restarts: a stream moved to another
     // device keeps its id.
     meter: (wanted) => {
       for (const [id, kept] of running) {
-        const meter = wanted.get(id);
-        if (meter === undefined || !sameMeter(meter, kept.meter)) {
-          stop(kept);
+        const source = wanted.get(id);
+        if (source === undefined || !sameSource(source, kept.source)) {
+          kept.watch.stop();
           running.delete(id);
         }
       }
-      for (const [id, meter] of wanted) {
+      for (const [id, source] of wanted) {
         if (!running.has(id)) {
-          start(id, meter);
+          start(id, source);
         }
       }
     },
     stop: () => {
       clearInterval(ticking);
       for (const kept of running.values()) {
-        stop(kept);
+        kept.watch.stop();
       }
       running.clear();
     },
@@ -89,107 +79,80 @@ export const meters = (
 };
 
 /**
- * `parec`'s arguments to record `meter` as mono floats, named as a meter.
- *
- * `stream.monitor` keeps WirePlumber from taking a meter on a Bluetooth
- * headset's microphone for a call, which turns its music to call quality.
+ * Meters `source`, and calls `onEnd` if its meter ends. One that cannot be
+ * metered stays silent.
  */
-const parecArguments = (meter: Meter): string[] => [
-  meter.kind === MeterKind.Source
-    ? `--device=${meter.name}`
-    : `--monitor-stream=${meter.index.toString()}`,
-  "--raw",
-  "--format=float32le",
-  "--channels=1",
-  `--rate=${RATE.toString()}`,
-  "--latency-msec=30",
-  `--property=application.id=${METER_APPLICATION}`,
-  "--property=stream.monitor=true",
-];
-
-/**
- * Starts a `parec` for `meter`, and calls `onEnd` if it ends. One that cannot
- * start stays silent.
- */
-const record = (
+const listenTo = (
   domicile: AudioDesktop,
-  meter: Meter,
+  source: SoundSource,
   report: Report,
-  said: { cannotRecord: boolean },
+  said: { cannotMeter: boolean },
   onEnd: () => void,
-): Recording => {
-  const made: Recording = {
+): Metering => {
+  const made: Metering = {
     loudest: undefined,
-    meter,
-    process: undefined,
-    stopped: false,
+    source,
+    watch: new WatchState(),
   };
-  const starting = domicile.processes.spawn(
-    ["parec", ...parecArguments(meter)],
-    C_LOCALE,
-  );
-  starting
-    .then(async (started) => {
-      await started.match({
+  const cannot = (error: SystemError) => {
+    if (!said.cannotMeter) {
+      said.cannotMeter = true;
+      report("the sound server cannot be metered", error.message);
+    }
+  };
+  domicile.sound
+    .loudness(source)
+    .then((metered) =>
+      metered.match({
         Err: (error) => {
-          if (!said.cannotRecord) {
-            said.cannotRecord = true;
-            report(
-              "the meters cannot record; they read nothing",
-              error.message,
-            );
-          }
+          cannot(error);
           return Promise.resolve();
         },
-        Ok: async (process) => {
-          made.process = process;
-          if (made.stopped) {
-            process.kill();
-          }
-          await listen(process.stdout, made);
+        Ok: async (listening) => {
+          made.watch.listen(listening);
+          await listen(listening, made, cannot);
           onEnd();
         },
-      });
-    })
+      }),
+    )
     .catch((error: unknown) => {
       log.error("a level meter broke", error);
     });
   return made;
 };
 
-/** Keeps `recording.loudest` at the loudest sample `samples` carried. */
+/** Keeps `metering.loudest` at the loudest `listening` heard, until it ends. */
 const listen = async (
-  samples: ReadableStream<Uint8Array>,
-  recording: Recording,
+  listening: Listening<number>,
+  metering: Metering,
+  cannot: (error: SystemError) => void,
 ) => {
-  let carried: Uint8Array = new Uint8Array();
-  for await (const read of samples) {
-    const { loudest, rest } = peak(carried, read);
-    recording.loudest = Math.max(recording.loudest ?? 0, loudest);
-    carried = rest;
+  for await (const loudness of listening.items) {
+    metering.loudest = Math.max(metering.loudest ?? 0, loudness);
   }
+  (await listening.ended).match({
+    Err: cannot,
+    Ok: () => {
+      /* stopped by the caller */
+    },
+  });
 };
 
-const stop = (recording: Recording) => {
-  recording.stopped = true;
-  recording.process?.kill();
-};
-
-/** Each meter's peak since the last call, resetting it. Silent ones are left out. */
-const levelsOf = (running: ReadonlyMap<string, Recording>): Levels =>
+/** Each meter's loudest since the last call, resetting it. Silent ones are left out. */
+const levelsOf = (running: ReadonlyMap<string, Metering>): Levels =>
   new Map(
-    [...running].flatMap(([id, recording]) => {
-      const loudest = recording.loudest;
-      recording.loudest = loudest === undefined ? undefined : 0;
+    [...running].flatMap(([id, metering]) => {
+      const loudest = metering.loudest;
+      metering.loudest = loudest === undefined ? undefined : 0;
       return loudest === undefined ? [] : [[id, loudest] as const];
     }),
   );
 
-const sameMeter = (a: Meter, b: Meter): boolean => {
+const sameSource = (a: SoundSource, b: SoundSource): boolean => {
   switch (a.kind) {
-    case MeterKind.Source:
-      return b.kind === MeterKind.Source && a.name === b.name;
-    case MeterKind.Stream:
-      return b.kind === MeterKind.Stream && a.index === b.index;
+    case SoundSourceKind.Device:
+      return b.kind === SoundSourceKind.Device && a.name === b.name;
+    case SoundSourceKind.Stream:
+      return b.kind === SoundSourceKind.Stream && a.index === b.index;
   }
 };

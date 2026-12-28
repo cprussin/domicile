@@ -158,18 +158,20 @@ the PAM service `lock.pam_service`, or `domicile` when that is unset
 <!-- tab: React -->
 
 ```tsx
-import { useLocked } from "@domicile-desktop/sdk-react/session";
+import { useLocked, usePassphrase } from "@domicile-desktop/sdk-react/session";
 
 const Desktop = () => {
   const { session } = useDomicile();
+  const { checking, length } = usePassphrase();
   return useLocked() === true ? (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        session.unlock(String(new FormData(event.currentTarget).get("passphrase")));
+        session.unlock(); // offer what is typed
       }}
     >
-      <input name="passphrase" type="password" />
+      <input autoFocus readOnly type="password" value={"•".repeat(length)} />
+      <button disabled={checking}>Unlock</button>
     </form>
   ) : (
     // lock now; the lock screen goes up when `locked` is true
@@ -185,8 +187,14 @@ domicile.session.on("lockchange", () => {
   setLocked(domicile.session.locked === true);
 });
 
-domicile.session.unlock(typed); // submit a passphrase
-domicile.session.lock();        // lock now; the lock screen goes up when `locked` is true
+domicile.session.on("passphrasechange", () => {
+  const { checkingPassphrase, passphraseLength } = domicile.session;
+  field.value = "•".repeat(passphraseLength);
+  button.disabled = checkingPassphrase;
+});
+
+domicile.session.unlock(); // offer what is typed, as Enter does
+domicile.session.lock();   // lock now; the lock screen goes up when `locked` is true
 ```
 
 <!-- /tabs -->
@@ -210,19 +218,31 @@ the page in devtools does not unlock the desktop.
 
 ### Drawing the lock screen
 
-- Your page still receives keys, so it can take a passphrase in a field.
-- To keep focus in the field, check it in one place, after every `focusin`,
+- Draw it any way you like. Domicile takes the keys that type and keeps the
+  characters to itself: `session.passphraseLength` says how many there are and
+  `passphrasechange` when that changes. An `<input>` of your own stays empty,
+  so draw from the length. It counts key presses: a dead key and the letter
+  after it are two.
+- Shortcuts with Ctrl, Alt or Meta do not reach your page while locked. See
+  [which keys your page still hears](LOCK.md#who-has-the-passphrase).
+- Enter offers what is typed, with nothing for you to do. `session.unlock()`
+  does the same, for a button. Your page hears Enter only with nothing typed,
+  so submit then too: an account may have no password.
+- For an on-screen keyboard you draw, call `session.unlock(passphrase)` with
+  the text its keys gave.
+- Keep focus on the lock screen, so the keys your page still hears move nothing
+  under it. To keep it in one field, check it in one place, after every `focusin`,
   every `focusout` (focus can go to nothing, or to a `<webview>`'s page with
   no `focusin`), window `focus`, and any panel over the lock closing. Take it
   back once the focus change has finished (`setTimeout`), not inside the
-  handler. Focused from inside it, the field takes keys but does not match
+  handler. Focused from inside it, the field has focus but does not match
   `:focus` when a `<webview>` was taking focus. Check `:focus`, not just
   `document.activeElement`, for the same reason.
-- `unlock` sends it to the compositor. On success, `locked` becomes `false` on
-  every shell. Clear the lock screen then, not on your own submit.
+- On success, `locked` becomes `false` on every shell. Clear the lock screen
+  then, not on your own submit.
 - A passphrase that did not unlock fires `lockchange` with `locked` still
-  `true`. Treat that while a passphrase is pending as a rejection: clear the
-  field.
+  `true` and `checkingPassphrase` still set, then `passphrasechange` with both
+  cleared. Treat a `lockchange` during a check as a rejection.
 - To say why, listen with `session.unlockRefusals()`. Each refusal arrives
   before its `lockchange`:
 
@@ -271,13 +291,10 @@ the page in devtools does not unlock the desktop.
   starting at 5 seconds and doubling up to 5 minutes. `retryInMs` is the wait
   left. See [LOCK.md](LOCK.md#refusals-and-the-wait).
 - A check takes as long as PAM does. PAM delays a wrong password by a few
-  seconds. Input stays blocked until `locked` is `false`, and an `unlock` sent
-  during a check is dropped.
+  seconds. Input stays blocked until `locked` is `false`. Keys typed and an
+  `unlock` sent during a check are dropped.
 - A newly loaded page reads the current state. A reloaded shell must check it
   before drawing an unlocked desktop.
-- Give each lock and each attempt a new passphrase field; do not keep one and
-  empty it. In React, mount the form only while locked, and change the input's
-  `key` on each refusal.
 - `locked` is `undefined` only until the compositor's first message. After
   that it is `true` or `false`.
 - Without the PAM service's file, nor `/etc/pam.d/domicile`, the

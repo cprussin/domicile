@@ -16,6 +16,7 @@
 #include "content/public/browser/page.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_widget_host_view.h"
+#include "content/public/browser/weak_document_ptr.h"
 #include "content/public/browser/web_contents.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "mojo/public/cpp/bindings/message.h"
@@ -46,7 +47,14 @@ void Read(content::RenderFrameHost& frame,
   ask(elements,
       base::BindOnce(
           [](std::unique_ptr<mojo::AssociatedRemote<mojom::PageElements>>,
-             PageElementRead read, mojom::PointedElementPtr element) {
+             const content::WeakDocumentPtr& document, PageElementRead read,
+             mojom::PointedElementPtr element) {
+            // The frame went to another page first, which may be the one that
+            // answered. The shell may not be allowed to read that one.
+            if (document.AsRenderFrameHostIfValid() == nullptr) {
+              std::move(read).Run(false, nullptr);
+              return;
+            }
             if (element && !IsAllowed(*element)) {
               mojo::ReportBadMessage(kPageElementsNotAllowed);
               std::move(read).Run(false, nullptr);
@@ -54,7 +62,7 @@ void Read(content::RenderFrameHost& frame,
             }
             std::move(read).Run(true, std::move(element));
           },
-          std::move(page),
+          std::move(page), frame.GetWeakDocumentPtr(),
           mojo::WrapCallbackWithDefaultInvokeIfNotRun(
               std::move(read), false, mojom::PointedElementPtr())));
 }
@@ -125,6 +133,10 @@ void PageElementPicker::Outline(const std::vector<int32_t>& refs,
   if (!Outlining()) {
     ClearOutlines();
   }
+}
+
+bool PageElementPicker::IsFollowing() const {
+  return picking_ || Outlining();
 }
 
 void PageElementPicker::RenderFrameCreated(content::RenderFrameHost* frame) {
@@ -277,9 +289,8 @@ bool PageElementPicker::Outlining() const {
 }
 
 void PageElementPicker::UpdateWatch() {
-  const bool follows = picking_ || Outlining();
   content::RenderFrameHost& main = *web_contents()->GetPrimaryMainFrame();
-  if (!follows) {
+  if (!IsFollowing()) {
     Unwatch();
     return;
   }

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Seat } from "./seat.ts";
+import { isShellAddress } from "./shell-address.ts";
 
 /** What stands between the desktop and Playwright. */
 export type Listener = {
@@ -90,7 +91,7 @@ export const listener = ({
     ours.has(targetInfo.targetId) ||
     ours.has(targetInfo.openerId ?? "") ||
     // Attached only when the script asked for it.
-    targetInfo.url.startsWith("domicile://shell/");
+    isShellAddress(targetInfo.url);
 
   const refuse = (sessionId: string) => {
     refused.add(sessionId);

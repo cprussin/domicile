@@ -13,7 +13,7 @@ import {
   propertiesChanged,
   reports,
   SERVICE_UNKNOWN,
-} from "./fake-bus";
+} from "./fake-bus.fixture";
 import { watchIwd } from "./iwd";
 import { Connectivity, Link } from "./network-state";
 
