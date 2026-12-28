@@ -61,6 +61,10 @@
 #   leaving      window 11's page sent from its pagehide, once another site's had
 #                replaced it, and each kind of message said which page sent it;
 #                the control, what either sent while shown, didn't
+#   closing      windows 13 and 14, without and with a beforeunload, sent from
+#                their pagehide as the app closed them, and window 15 as it
+#                closed itself, before the app heard they closed; the control,
+#                window 16, which the app destroyed, didn't
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -246,7 +250,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 reader = connection.makefile("r", encoding="utf-8")
 
@@ -490,7 +494,29 @@ print("misshaped: %s" % {
     key: (shape.get(key), SHAPE.get(key)) for key in {**SHAPE, **shape}
     if shape.get(key) != SHAPE.get(key)}, flush=True)
 
-print("measured: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d" % (
+# The same as its window closes. `destroy()` runs no unload in Electron.
+def sent_as_it_closed(window, how, more="", **keys):
+    send({"type": "open_window", "window": window, "url": page, "preload":
+          "const { ipcRenderer } = require('electron');"
+          "ipcRenderer.send('shown');"
+          "addEventListener('pagehide', () => ipcRenderer.send('left'));" +
+          more})
+    shown = hear_until(message(window, "shown"))
+    send({"type": how, "window": window, **keys})
+    closed = hear_until(lambda e: e.get("type") == "window_closed" and
+                        e.get("window") == window)
+    return (shown is not None and closed is not None and
+            any(message(window, "left")(event) for event in heard))
+
+closing = [sent_as_it_closed(13, "close_window"),
+           sent_as_it_closed(14, "close_window",
+                             "addEventListener('beforeunload', () => {});"),
+           sent_as_it_closed(15, "execute_javascript", call=5,
+                             code="window.close()", user_gesture=False),
+           sent_as_it_closed(16, "destroy_window")]
+print("closing: %s" % closing, flush=True)
+
+print("measured: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     said is not None,
     seen == {"earlySecond": True, "require": "undefined",
@@ -529,24 +555,25 @@ print("measured: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d" % (
     all(word is not None and word.get("leaving") == left
         for word in last_words) and
     shown_first is not None and "leaving" not in shown_first and
-    shown_next is not None and "leaving" not in shown_next),
+    shown_next is not None and "leaving" not in shown_next,
+    closing == [True, True, True, False]),
     flush=True)
 PY
 
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (ready preloaded isolated invoked synced delivered ported unpreloaded shaped bytes reads shared local framed leaving)"
+echo "  (ready preloaded isolated invoked synced delivered ported unpreloaded shaped bytes reads shared local framed leaving closing)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-preload-guard.sh`
 # runs this block directly. MEASURED is "<ready> <preloaded> <isolated>
 # <invoked> <synced> <delivered> <ported> <unpreloaded> <shaped> <bytes>
 # <reads> <shared> <local>
-# <framed> <leaving>".
+# <framed> <leaving> <closing>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1 1 1 1 1 1 1 1 1 1")
+"1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1")
   PASSED="an Electron window's preload ran before its page in its own world, \
 its exposed API reached the app with send, invoke and sendSync, the app's \
 send reached the page, ports carried messages both ways, a window \
@@ -556,8 +583,9 @@ document events, bytes crossed both ways, only a page from a file or \
 without web_security read another origin's answer, one without \
 context_isolation shared its world with its preload, one from a public \
 address reached this machine as no browser window's did, one with \
-preload_in_frames ran it in its page's frame, which the app reached by name, and \
-what a page sent as another replaced it said which page sent it"
+preload_in_frames ran it in its page's frame, which the app reached by name, \
+what a page sent as another replaced it said which page sent it, and what one \
+sent as its window closed came before the app heard it closed"
   ;;
 "0 "*)
   FAILURE="the Electron socket did not take the app's hello -- \
@@ -655,11 +683,17 @@ event's and ipc_send's \"frame\" must name that frame, whose \
 webFrame.setZoomLevel zooms its page (ElectronPage::Document::SetZoomLevel) \
 -- the app's log has where each ran"
   ;;
-"1 1 1 1 1 1 1 1 1 1 1 1 1 1 0")
+"1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 "*)
   FAILURE="A REPLACED PAGE SENT AS THE ONE THAT REPLACED IT, or a page shown \
 was taken for one replaced: each message a document's unload sends must have \
 \"leaving\", with that document's frame, origin and URL \
 (ElectronPage::Document::Left) -- the app's log has what each said"
+  ;;
+"1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0")
+  FAILURE="WHAT A PAGE SENT AS ITS WINDOW CLOSED NEVER CAME, or a destroyed \
+one's did: an app's window must leave the desk only once its page has run its \
+unload (WebViewGuest::CloseOnceUnloaded, CloseContents) -- the app's log has \
+what each sent"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"

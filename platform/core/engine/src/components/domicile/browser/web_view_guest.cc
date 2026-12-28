@@ -5659,7 +5659,12 @@ void WebViewGuest::CloseContents(content::WebContents* source) {
     return;
   }
   LOG(INFO) << "domicile: a <webview>'s page asked to close.";
-  Close();
+  // window.close() runs no unload first.
+  if (unloaded_to_close_) {
+    Close();
+  } else {
+    CloseOnceUnloaded();
+  }
 }
 
 void WebViewGuest::AskToClose() {
@@ -5673,8 +5678,8 @@ void WebViewGuest::AskToClose() {
                  "window waits for the answer.";
     // Another's question, such as a reload's, whose answer closes nothing.
     if (!asked_to_close_) {
-      dialogs_.WhenItLeaves(
-          base::BindOnce(&WebViewGuest::Close, weak_factory_.GetWeakPtr()));
+      dialogs_.WhenItLeaves(base::BindOnce(&WebViewGuest::CloseOnceUnloaded,
+                                           weak_factory_.GetWeakPtr()));
     }
     return;
   }
@@ -5683,6 +5688,15 @@ void WebViewGuest::AskToClose() {
     LOG(INFO) << "domicile: asked a <webview>'s page whether it may close.";
     asked_to_close_ = true;
     guest_contents_->DispatchBeforeUnload(/*auto_cancel=*/false);
+  } else {
+    CloseOnceUnloaded();
+  }
+}
+
+void WebViewGuest::CloseOnceUnloaded() {
+  if (is_app_page()) {
+    unloaded_to_close_ = true;
+    guest_contents_->ClosePage();
   } else {
     Close();
   }
@@ -5703,7 +5717,12 @@ void WebViewGuest::BeforeUnloadFired(content::WebContents* tab,
     return;
   }
   if (proceed) {
-    Close();
+    if (is_app_page()) {
+      // As CloseOnceUnloaded, but content calls ClosePage itself.
+      unloaded_to_close_ = true;
+    } else {
+      Close();
+    }
   } else {
     LOG(INFO) << "domicile: a <webview>'s page stayed open.";
   }

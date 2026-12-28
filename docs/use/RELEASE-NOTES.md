@@ -116,6 +116,7 @@ Press Meta+I and say what you want done, or hold it and talk. The assistant does
 
 - Zooming with Ctrl+= and Ctrl+- works in VS Code and other apps that zoom their own page.
 - A pop-up window an app opens shows its own title instead of the app's name.
+- An app gets what its page sends as its window closes, such as unsaved changes or the window's state.
 
 #### Lock and idle
 

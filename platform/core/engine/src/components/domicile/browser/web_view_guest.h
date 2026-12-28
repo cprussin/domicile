@@ -1976,6 +1976,11 @@ class WebViewGuest : public mojom::WebViewGuest,
   // `domicile-close` for a shell's own page.
   void Close();
 
+  // Closes this guest, an app's page once its `pagehide` and `unload` ran, as in
+  // Electron: what they send comes while the app still has the window.
+  // CloseContents closes that one, after 500 ms at most.
+  void CloseOnceUnloaded();
+
   // Resends everything the element mirrors to a new element. Resets each
   // report to a fresh guest's values first, so every one is sent.
   void ReportEverything();
@@ -2395,6 +2400,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   std::optional<mojo::ReceiverId> open_picker_;
   // Whether AskToClose is waiting on the page's beforeunload.
   bool asked_to_close_ = false;
+  // Whether CloseContents comes next for an app's page that is closing.
+  bool unloaded_to_close_ = false;
 
   // How many of the page's downloads are waiting on ChooseDownloadPath, and
   // whether the page closed itself meanwhile, which waits for them.
