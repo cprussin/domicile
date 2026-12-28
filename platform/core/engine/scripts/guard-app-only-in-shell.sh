@@ -23,7 +23,8 @@
 # --enable-blink-features, so the page has <webview> and really asks for a
 # guest. The browser must refuse it (the WebViewGuestHost binder's bad
 # message), and /nested must still never be asked for: the browser, not only
-# the missing element, keeps a site from nesting a page.
+# the missing element, keeps a site from nesting a page. The flag also gives it
+# the element's events (`Domicile...Event`), and may give it nothing else.
 #
 # Headless, with no compositor or client.
 set -u
@@ -147,7 +148,9 @@ FAILURE=""
 PASSED=""
 SHELL_HAS='"GUARD shell element=app interface=defined embed=defined webview=webview webview-interface=defined host=defined"'
 GUEST_LACKS='"GUARD guest element=unknown interface=undefined embed=undefined webview=unknown webview-interface=undefined domicile-names=none"'
-GUEST_FLAGGED='"GUARD guest element=unknown interface=undefined embed=undefined webview=webview webview-interface=defined domicile-names=none"'
+GUEST_FLAGGED='"GUARD guest element=unknown interface=undefined embed=undefined webview=webview webview-interface=defined domicile-names=events"'
+EVENTS_ONLY='^(open .* domicile-names=)Domicile[A-Za-z]*Event(,Domicile[A-Za-z]*Event)*"'
+MEASURED="$(sed -E "s/$EVENTS_ONLY/\\1events\"/" <<<"$MEASURED")"
 case "$MEASURED" in
 "gated $SHELL_HAS $GUEST_LACKS nested=unloaded "*)
   PASSED="the shell has <app>, <webview> and its interfaces, and a web page in a <webview> has none of them and cannot nest one"
