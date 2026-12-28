@@ -173,6 +173,7 @@ TOGETHER=(
   guard-extension-in-private
   guard-webview-window-open
   guard-webview-window-open-written
+  guard-webview-page-window
   guard-webview-device-request
   guard-webview-dialog
   guard-webview-passkey-extension

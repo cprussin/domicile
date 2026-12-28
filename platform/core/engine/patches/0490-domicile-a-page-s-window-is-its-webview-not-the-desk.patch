@@ -1,0 +1,103 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 02:51:33 +0000
+Subject: [PATCH] domicile: a page's window is its webview, not the desk
+
+A desk is one window, and every page on it was given its bounds: outerWidth
+and outerHeight were the screen's, and screenX and screenY its corner. A site
+that takes a wide gap between outerWidth and innerWidth for open developer
+tools saw one beside another window.
+
+- RenderWidgetHostViewChildFrame::GetBoundsInScreen gives the box of the
+  <webview> the page is in, to the page and to every frame in it. The shell's
+  own <iframe>s keep the shell's window.
+- A new size goes to every frame in the page, not only to its main frame.
+- Popups, menus and drags are placed from the view's bounds, which do not
+  change.
+
+Verified: not built. guard-webview-page-window.sh asserts it at the next
+engine build.
+---
+ .../cross_process_frame_connector.cc              |  8 ++++++++
+ .../render_widget_host_view_child_frame.cc        | 15 +++++++++++++++
+ .../render_widget_host_view_child_frame.h         |  5 +++++
+ 3 files changed, 28 insertions(+)
+
+diff --git a/content/browser/renderer_host/cross_process_frame_connector.cc b/content/browser/renderer_host/cross_process_frame_connector.cc
+index fe8736cf38611..d90d1a66fbac9 100644
+--- a/content/browser/renderer_host/cross_process_frame_connector.cc
++++ b/content/browser/renderer_host/cross_process_frame_connector.cc
+@@ -210,12 +210,20 @@ void CrossProcessFrameConnector::SynchronizeVisualProperties(
+   screen_infos_ = visual_properties.screen_infos;
+   local_surface_id_ = visual_properties.local_surface_id;
+ 
++  const gfx::Size old_size = local_frame_size_in_dip_;
+   SetRectInParentView(visual_properties.rect_in_local_root);
+   SetLocalFrameSize(visual_properties.local_frame_size);
+ 
+   if (!view_)
+     return;
+ 
++  // Domicile: a <webview>'s box is its page's window, whose size every frame in
++  // the page reports. See RenderWidgetHostViewChildFrame::DomicileWindowView.
++  if (view_->host()->owner_delegate() && view_->host()->delegate() &&
++      old_size != local_frame_size_in_dip_) {
++    view_->host()->delegate()->SendScreenRects();
++  }
++
+   view_->UpdateScreenInfo();
+ 
+   RenderWidgetHostImpl* render_widget_host = view_->host();
+diff --git a/content/browser/renderer_host/render_widget_host_view_child_frame.cc b/content/browser/renderer_host/render_widget_host_view_child_frame.cc
+index 9917004c9eb13..d51e0820b098c 100644
+--- a/content/browser/renderer_host/render_widget_host_view_child_frame.cc
++++ b/content/browser/renderer_host/render_widget_host_view_child_frame.cc
+@@ -883,7 +883,19 @@ void RenderWidgetHostViewChildFrame::TransformPointToRootSurface(
+   input_helper_->TransformPointToRootSurface(point);
+ }
+ 
++RenderWidgetHostViewBase* RenderWidgetHostViewChildFrame::DomicileWindowView() {
++  if (!frame_connector_) {
++    return nullptr;
++  }
++  auto* view = static_cast<RenderWidgetHostViewBase*>(
++      host()->frame_tree()->GetMainFrame()->GetOutermostMainFrame()->GetView());
++  return view && view->IsRenderWidgetHostViewChildFrame() ? view : nullptr;
++}
++
+ gfx::Rect RenderWidgetHostViewChildFrame::GetBoundsInScreen() {
++  if (RenderWidgetHostViewBase* window = DomicileWindowView()) {
++    return window->GetViewBounds();
++  }
+   gfx::Rect rect;
+   if (frame_connector_) {
+     RenderWidgetHostViewBase* root_view =
+@@ -897,6 +909,9 @@ gfx::Rect RenderWidgetHostViewChildFrame::GetBoundsInScreen() {
+ }
+ 
+ gfx::Rect RenderWidgetHostViewChildFrame::GetBoundsInScreenWithoutTransform() {
++  if (RenderWidgetHostViewBase* window = DomicileWindowView()) {
++    return window->GetViewBoundsWithoutTransform();
++  }
+   gfx::Rect rect;
+   if (frame_connector_) {
+     RenderWidgetHostViewBase* root_view =
+diff --git a/content/browser/renderer_host/render_widget_host_view_child_frame.h b/content/browser/renderer_host/render_widget_host_view_child_frame.h
+index 155d1e2bc2202..65e1fda766433 100644
+--- a/content/browser/renderer_host/render_widget_host_view_child_frame.h
++++ b/content/browser/renderer_host/render_widget_host_view_child_frame.h
+@@ -357,6 +357,11 @@ class CONTENT_EXPORT RenderWidgetHostViewChildFrame
+ 
+   gfx::Rect GetViewBoundsHelper(bool without_transform);
+ 
++  // Domicile: the main frame's view of the page this frame is in, when that
++  // page is in a <webview>: its box is the page's window, not the desk's. Null
++  // for any other page's frame, such as an <iframe> of the shell's.
++  RenderWidgetHostViewBase* DomicileWindowView();
++
+   // Returns false if the view cannot be shown. This is the case where the frame
+   // associated with this view or a cross process ancestor frame has been hidden
+   // using CSS.
+-- 
+2.51.0
+

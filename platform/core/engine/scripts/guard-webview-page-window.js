@@ -1,0 +1,51 @@
+// Shell for guard-webview-page-window.sh: draws the browser window the engine
+// lists 320x200 at (40, 30), and 360x220 once its page and frame have read
+// that, which the page says with its title.
+//
+// The first window is at `?src=`. It is opened once the engine lists the
+// windows, none yet: before that, there is no list to add it to.
+//
+// Loaded on a domicile:// page, the only origin WebViewGuestHost is bound for.
+// Domicile calls `HostShell` once the module loads.
+
+export const HostShell = (root, desktop) => {
+  const say = (what) => {
+    console.log(`GUARD ${what}`);
+  };
+
+  const views = new Map();
+  const draw = (id) => {
+    const view = document.createElement("webview");
+    view.style.position = "absolute";
+    view.style.insetInlineStart = "40px";
+    view.style.insetBlockStart = "30px";
+    view.style.inlineSize = "320px";
+    view.style.blockSize = "200px";
+    view.style.border = "0";
+    // Before the view enters the document, which reads it once.
+    view.setAttribute("window", id);
+    root.append(view);
+    return view;
+  };
+
+  desktop.addEventListener("browserwindowschanged", () => {
+    for (const { id, title } of desktop.browserWindows ?? []) {
+      if (!views.has(id)) {
+        views.set(id, draw(id));
+      }
+      const view = views.get(id);
+      if (title === "read" && view.style.inlineSize === "320px") {
+        view.style.inlineSize = "360px";
+        view.style.blockSize = "220px";
+        say("shell-resized");
+      }
+    }
+  });
+
+  const openPage = () => {
+    desktop.openBrowserWindow(new URLSearchParams(location.search).get("src"));
+  };
+  desktop.addEventListener("browserwindowschanged", openPage, { once: true });
+
+  say("shell-loaded");
+};
