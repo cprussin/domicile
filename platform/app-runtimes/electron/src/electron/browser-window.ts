@@ -2151,7 +2151,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       args: unknown[],
       frame: WireFrame | undefined,
     ) => {
-      const sender = this.#senderOf(frame) ?? this.webContents.mainFrame;
+      const sender = this.#senderOf({ frame }) ?? this.webContents.mainFrame;
       return (
         ipc.modules.answer(
           { hasNode: this.#node !== undefined },

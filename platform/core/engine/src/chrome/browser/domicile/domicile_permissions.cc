@@ -328,6 +328,14 @@ std::optional<PermissionStatus> CheckedByApp(
 std::optional<PermissionStatus> CheckedByAppFor(blink::PermissionType type,
                                                 content::RenderFrameHost& frame,
                                                 const GURL& requesting_origin) {
+  // Electron has no Local Network Access checks. A WebSocket and a frame's
+  // navigation ask here; see ElectronPage::OverrideURLLoaderFactoryParams for
+  // the rest.
+  if ((type == blink::PermissionType::LOCAL_NETWORK ||
+       type == blink::PermissionType::LOOPBACK_NETWORK) &&
+      IsElectronPage(content::WebContents::FromRenderFrameHost(&frame))) {
+    return PermissionStatus::GRANTED;
+  }
   return CheckedByApp(frame, ElectronPermissionCheckName(type),
                       url::Origin::Create(requesting_origin));
 }

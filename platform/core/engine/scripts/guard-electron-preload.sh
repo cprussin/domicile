@@ -48,10 +48,11 @@
 #                page's own world, with a require the page doesn't get, and
 #                its page's script that gave undefined answered without an
 #                error, as one that threw didn't (patch 0423)
-#   local        window 7, a page from a public address opened with
-#                "web_security" false, showed a picture from this machine; the
-#                control, window 8, without it, was held to Local Network
-#                Access and didn't
+#   local        windows 7 and 8, pages from a public address with and without
+#                "web_security" false, showed a picture from this machine, and
+#                window 12, a secure one, opened a WebSocket and a frame there
+#                too; the control, the same pages in browser windows, were held
+#                to Local Network Access and didn't
 #   framed       window 9's preload, with "preload_in_frames", ran in its
 #                page's frame from another origin too, and the app's ipc_send
 #                to that frame reached that frame; the control, window 10,
@@ -178,11 +179,12 @@ sleep 1
 # it hears, then what it measured.
 python3 - "$ELECTRON" "$PAGE" "$FOR_SECONDS" \
   "$SCRIPTS/guard-electron-preload-app" \
-  "http://guard.test:$PUBLIC_PORT/local.html" >"$APP_LOG" 2>&1 <<'PY'
-import base64, json, os, socket, sys, time
+  "http://guard.test:$PUBLIC_PORT/local.html" "$COMMAND" "$ENGINE_LOG" \
+  >"$APP_LOG" 2>&1 <<'PY'
+import base64, hashlib, json, os, re, socket, sys, threading, time
 
-path, page, seconds, app_dir, public = (
-    sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4], sys.argv[5])
+path, page, seconds, app_dir, public, command, engine_log = (
+    sys.argv[1], sys.argv[2], float(sys.argv[3]), *sys.argv[4:])
 with open(app_dir + "/preload.js", encoding="utf-8") as preload_file:
     preload = preload_file.read()
 heard = []
@@ -342,20 +344,66 @@ for call, code in ((2, "undefined"), (3, "throw 1")):
                              e.get("call") == call)
 print("shared: %s, %s, %s" % (here, shared, given), flush=True)
 
-# A picture on this machine, shown by a page from a public address.
-picture = "?picture=" + page.replace("index.html", "picture.svg")
+# What a page from a public address reaches on this machine: a picture, and,
+# from a secure page, a WebSocket and a frame, which a page that isn't secure
+# can't ask for.
+def take_sockets(listener):
+    """Answers each WebSocket's handshake, and holds it open."""
+    held = []
+    while True:
+        taken = listener.accept()[0]
+        asked = b""
+        while b"\r\n\r\n" not in asked:
+            read = taken.recv(4096)
+            if not read:
+                break
+            asked += read
+        key = re.search(rb"(?i)sec-websocket-key: *(\S+)", asked)
+        if key:
+            accept = base64.b64encode(hashlib.sha1(
+                key[1] + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest())
+            taken.sendall(b"HTTP/1.1 101 Switching Protocols\r\n"
+                          b"Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                          b"Sec-WebSocket-Accept: " + accept + b"\r\n\r\n")
+        held.append(taken)
 
-def shows(window, keys):
-    send({"type": "open_window", "window": window, "url": public + picture,
-          **keys})
+listener = socket.create_server(("127.0.0.1", 0))
+threading.Thread(target=take_sockets, args=(listener,), daemon=True).start()
+plain = public + "?picture=" + page.replace("index.html", "picture.svg")
+secure = (plain.replace("guard.test", "localhost", 1) +
+          "&socket=ws://127.0.0.1:%d/" % listener.getsockname()[1] +
+          "&frame=" + page.replace("index.html", "local-frame.html"))
+
+def reaches(window, url, keys):
+    send({"type": "open_window", "window": window, "url": url, **keys})
     titled = hear_until(lambda e: e.get("type") == "title_changed" and
                         e.get("window") == window and
                         e.get("title", "").startswith("local "))
     return titled["title"] if titled else None
 
-let_through = shows(7, {"web_security": False})
-held_back = shows(8, {})
-print("local: %s, %s" % (let_through, held_back), flush=True)
+def reaches_in_browser(name, url):
+    """The same, in a browser window: the page logs it, to the engine's log."""
+    with socket.socket(socket.AF_UNIX) as asking:
+        asking.settimeout(10)
+        asking.connect(command)
+        asking.sendall((json.dumps({"type": "open_url", "version": 1,
+                                    "url": url + "&as=" + name}) +
+                        "\n").encode())
+        print("open_url: %s" % asking.makefile().readline().strip(), flush=True)
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        with open(engine_log, encoding="utf-8", errors="replace") as log:
+            said = re.search(r'"GUARD %s (local [^"]*)"' % name, log.read())
+        if said:
+            return said[1]
+        time.sleep(0.25)
+    return None
+
+reached = [reaches(7, plain, {"web_security": False}), reaches(8, plain, {}),
+           reaches(12, secure, {})]
+in_browser = [reaches_in_browser("plain", plain),
+              reaches_in_browser("secure", secure)]
+print("local: %s, %s" % (reached, in_browser), flush=True)
 
 # The same preload in each page, which says where it ran and what it heard.
 FRAMES = """{
@@ -459,7 +507,9 @@ print("measured: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d" % (
     shared is not None and shared.get("result") == "left undefined" and
     given[2] is not None and "error" not in given[2] and
     given[3] is not None and "error" in given[3],
-    let_through == "local loaded" and held_back == "local blocked",
+    reached == ["local loaded", "local loaded",
+                "local loaded loaded loaded"] and
+    in_browser == ["local blocked", "local blocked blocked blocked"],
     inner is not None and
     sorted(framed, key=lambda at: at[0]) == [(False, inner), (True, None)] and
     echoed is not None and echoed.get("frame") == inner and
@@ -492,8 +542,8 @@ without a preload had none, the preload had Electron's webFrame, \
 webUtils, crashReporter, the window's additionalArguments and process's \
 document events, bytes crossed both ways, only a page from a file or \
 without web_security read another origin's answer, one without \
-context_isolation shared its world with its preload, only one without \
-web_security reached this machine from a public address, one with \
+context_isolation shared its world with its preload, one from a public \
+address reached this machine as no browser window's did, one with \
 preload_in_frames ran it in its page's frame, which the app reached by name, and \
 what a page sent as another replaced it said which page sent it"
   ;;
@@ -577,11 +627,12 @@ require: \"context_isolation\" false must reach ElectronPreload::Run \
 the preload in the main world, inside a function"
   ;;
 "1 1 1 1 1 1 1 1 1 1 1 1 0 "*)
-  FAILURE="LOCAL NETWORK ACCESS HELD THE WRONG PAGE: one from a public address \
-opened with \"web_security\" false must reach this machine \
+  FAILURE="LOCAL NETWORK ACCESS HELD THE WRONG PAGE: an Electron window's from \
+a public address must reach this machine with a picture \
 (ElectronPage::OverrideURLLoaderFactoryParams, \
-local_network_access_request_policy), and one without must not, or this \
-measures nothing -- the app's log has what each showed"
+local_network_access_request_policy), a WebSocket and a frame \
+(CheckedByAppFor in domicile_permissions.cc), and a browser window's must not, \
+or this measures nothing -- the app's log has what each reached"
   ;;
 "1 1 1 1 1 1 1 1 1 1 1 1 1 0 "*)
   FAILURE="A PRELOAD DID NOT RUN IN ITS PAGE'S FRAME, or ran in one it was not \

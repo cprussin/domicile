@@ -699,10 +699,15 @@ over it, in a shadow root too, and in no other page.
   page does: any worker the app's own schemes, and only a `file:` page's
   worker files (patch 0427). A window with
   `webSecurity: false` (`open_window`'s `web_security`) does so from any
-  address (patch 0399), and passes Local Network Access. One with `javascript: false` (`javascript`) runs none of
-  its page's own scripts.
+  address (patch 0399). One with `javascript: false` (`javascript`) runs none
+  of its page's own scripts.
   A window opens a URL in a scheme its session handles; content keeps other
   schemes out of guests.
+- **Local Network Access** holds no Electron window's page, as in Electron: a
+  public site an app shows reaches this machine and its network. Still
+  refused are a shared or service worker's requests, a WebSocket or frame of a
+  page that isn't secure, and what a frame from another site asks for unless
+  its `allow` lets it.
 - **`loadFile`** is a `file:` URL that the host's own `file:` handler serves,
   from the mirror, as Electron would serve it. The engine's file loader never
   serves an Electron page: what `file:` reads is the app's to decide.

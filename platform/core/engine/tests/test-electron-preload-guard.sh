@@ -120,10 +120,12 @@ expect "and names what must reach the renderer" "yes" \
   "$(says "1 1 1 1 1 1 1 1 1 1 1 0 1 1 1" "context_isolation")"
 echo
 echo "Local Network Access"
-expect "a page held though its app turned web security off is a failure" \
+expect "an Electron page held to it, or a browser page that was not, is a failure" \
   "fail" "$(verdict "1 1 1 1 1 1 1 1 1 1 1 1 0 1 1")"
 expect "and names the policy" "yes" \
   "$(says "1 1 1 1 1 1 1 1 1 1 1 1 0 1 1" "local_network_access_request_policy")"
+expect "and names where a WebSocket and a frame ask" "yes" \
+  "$(says "1 1 1 1 1 1 1 1 1 1 1 1 0 1 1" "CheckedByAppFor")"
 echo
 echo "a preload in its page's frames"
 expect "one that did not run there, or ran unasked, is a failure" "fail" \

@@ -417,15 +417,18 @@ void ElectronPage::OverrideURLLoaderFactoryParams(
   }
   const ElectronPage* page =
       FromWebContents(content::WebContents::FromRenderFrameHost(frame));
-  if (page && !page->runs_with_.web_security) {
+  if (!page) {
+    return;
+  }
+  // Electron has no Local Network Access checks. domicile_permissions.cc
+  // answers those that don't go through this factory.
+  if (params.client_security_state) {
+    params.client_security_state->local_network_access_request_policy =
+        network::mojom::LocalNetworkAccessRequestPolicy::kAllow;
+  }
+  if (!page->runs_with_.web_security) {
     params.disable_web_security = true;
     params.is_orb_enabled = false;
-    // Its app may show a public site that talks to a server on this machine, as
-    // Stremio does. Electron's pages ask nobody.
-    if (params.client_security_state) {
-      params.client_security_state->local_network_access_request_policy =
-          network::mojom::LocalNetworkAccessRequestPolicy::kAllow;
-    }
   }
 }
 
