@@ -4,8 +4,8 @@ and the other extension guards that name a directory.
 
 It answers the browser's `hello` with a `welcome`, the `browser_profiles` it
 was given as JSON or a desk's defaults (guard_browser_profiles.py), and one
-`extensions` message naming the directories it was given as `unpacked` -- none, for the installer guard's control -- and
-the `settings` it was given, as JSON. A profile's `protections` default to
+`extensions` message naming the directories it was given as `unpacked` -- none,
+for the installer guard's control -- and the `settings` it was given, as JSON. A profile's `protections` default to
 all on, as `domicile-config`'s do. That is what the real compositor sends
 at the handshake from a desk's `[browser]` and `[extensions]`, spelled as
 `domicile-protocol` spells it (`wire/host-messages.jsonl`).
