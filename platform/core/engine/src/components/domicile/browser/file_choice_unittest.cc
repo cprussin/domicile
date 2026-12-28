@@ -161,6 +161,48 @@ TEST(FileChoiceTest, ADialogThatAlsoTakesAllFilesTakesAnything) {
 
 TEST(FileChoiceTest, ADialogWithNoFileTypesTakesAnything) {
   EXPECT_THAT(DialogExtensions(nullptr), IsEmpty());
+  EXPECT_THAT(DialogTypes(nullptr), IsEmpty());
+}
+
+TEST(FileChoiceTest, ADialogOffersEachKindOfFileItNames) {
+  // showOpenFilePicker({types}) with its "accept all" choice left on.
+  ui::SelectFileDialog::FileTypeInfo types(
+      std::vector<FileExtensions>{{"PNG", "jpg"}, {"txt"}});
+  types.extension_description_overrides = {u"Pictures", u""};
+  types.include_all_files = true;
+
+  const std::vector<mojom::WebViewFileTypePtr> offered = DialogTypes(&types);
+
+  ASSERT_EQ(offered.size(), 3u);
+  EXPECT_EQ(offered[0]->name, "Pictures");
+  EXPECT_THAT(offered[0]->extensions, ElementsAre("png", "jpg"));
+  EXPECT_EQ(offered[1]->name, ".txt");
+  EXPECT_THAT(offered[1]->extensions, ElementsAre("txt"));
+  EXPECT_EQ(offered[2]->name, "All files");
+  EXPECT_THAT(offered[2]->extensions, IsEmpty());
+}
+
+TEST(FileChoiceTest, ADialogForOnlyItsKindsOffersNoOtherFiles) {
+  // No descriptions at all, as from `excludeAcceptAllOption` and bare types.
+  ui::SelectFileDialog::FileTypeInfo types(
+      std::vector<FileExtensions>{{"htm", "html"}});
+
+  const std::vector<mojom::WebViewFileTypePtr> offered = DialogTypes(&types);
+
+  ASSERT_EQ(offered.size(), 1u);
+  EXPECT_EQ(offered[0]->name, ".htm, .html");
+}
+
+TEST(FileChoiceTest, AKindWithNoNameIsNamedByItsFirstExtensions) {
+  ui::SelectFileDialog::FileTypeInfo types(
+      std::vector<FileExtensions>{{"png", "jpg", "gif", "webp"}});
+  EXPECT_EQ(DialogTypes(&types)[0]->name, ".png, .jpg, .gif, …");
+}
+
+TEST(FileChoiceTest, ADialogForAnyFileOffersNoKinds) {
+  ui::SelectFileDialog::FileTypeInfo types;
+  types.include_all_files = true;
+  EXPECT_THAT(DialogTypes(&types), IsEmpty());
 }
 
 }  // namespace

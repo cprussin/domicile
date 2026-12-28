@@ -1507,6 +1507,7 @@ void HTMLWebViewElement::FileChooserRequested(
     const KURL& origin,
     domicile::mojom::blink::WebViewFileChooserMode mode,
     const Vector<String>& accept,
+    Vector<domicile::mojom::blink::WebViewFileTypePtr> types,
     const String& suggested_name,
     const String& home,
     const String& folder,
@@ -1515,7 +1516,8 @@ void HTMLWebViewElement::FileChooserRequested(
       AtomicString(kFileChooserEvent),
       origin.IsValid() ? SecurityOrigin::Create(origin)->ToString()
                        : g_empty_string,
-      mode, accept, suggested_name, home, folder, std::move(callback), *this);
+      mode, accept, std::move(types), suggested_name, home, folder,
+      std::move(callback), *this);
   waiting_choosers_.insert(event);
   DispatchEvent(*event);
   if (!event->defaultPrevented()) {

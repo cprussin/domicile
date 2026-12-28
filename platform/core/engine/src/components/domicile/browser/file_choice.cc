@@ -3,8 +3,13 @@
 
 #include "components/domicile/browser/file_choice.h"
 
+#include <algorithm>
+#include <utility>
+
 #include "base/check.h"
+#include "base/containers/span.h"
 #include "base/notreached.h"
+#include "base/strings/strcat.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "components/domicile/mojom/web_view_guest.mojom.h"
@@ -107,6 +112,51 @@ std::vector<std::string> DialogExtensions(
     }
   }
   return extensions;
+}
+
+namespace {
+
+// Such as ".png, .jpg". `image/*` has dozens, so only the first few.
+std::string NameOf(base::span<const std::string> extensions) {
+  constexpr size_t kNamed = 3;
+  const std::string named = base::JoinString(
+      extensions.first(std::min(kNamed, extensions.size())), ", .");
+  return base::StrCat({".", named, extensions.size() > kNamed ? ", …" : ""});
+}
+
+}  // namespace
+
+std::vector<mojom::WebViewFileTypePtr> DialogTypes(
+    const ui::SelectFileDialog::FileTypeInfo* types) {
+  std::vector<mojom::WebViewFileTypePtr> offered;
+  if (types == nullptr) {
+    return offered;
+  }
+  for (size_t i = 0; i < types->extensions.size(); ++i) {
+    std::vector<std::string> extensions;
+    for (const base::FilePath::StringType& extension : types->extensions[i]) {
+      extensions.push_back(base::ToLowerASCII(extension));
+    }
+    // With no extensions it would be taken for "All files".
+    if (extensions.empty()) {
+      continue;
+    }
+    // Empty, or one for each kind.
+    std::string name =
+        i < types->extension_description_overrides.size()
+            ? base::UTF16ToUTF8(types->extension_description_overrides[i])
+            : std::string();
+    if (name.empty()) {
+      name = NameOf(extensions);
+    }
+    offered.push_back(
+        mojom::WebViewFileType::New(std::move(name), std::move(extensions)));
+  }
+  if (!offered.empty() && types->include_all_files) {
+    offered.push_back(
+        mojom::WebViewFileType::New("All files", std::vector<std::string>()));
+  }
+  return offered;
 }
 
 }  // namespace domicile

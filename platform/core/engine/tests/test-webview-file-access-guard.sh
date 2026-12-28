@@ -46,6 +46,7 @@ judge() { # $1 NEGATIVE, then NAME=value overrides
     SAW_CHROME=1
     SAW_PAGE=1
     SAW_GUEST=1
+    SAW_KINDS=1
     SAW_OPENED=1
     SAW_ASKED=1
     SAW_HEARD=1
@@ -99,6 +100,8 @@ expect "no press at all blames the harness" "yes" \
   "$(blames "harness" 0 SAW_CHROME=0)"
 expect "an empty window names the guest" "yes" \
   "$(blames "the guest" 0 SAW_PAGE=0)"
+expect "kinds of file not offered name the types" "yes" \
+  "$(blames "types()" 0 SAW_KINDS=0 SAW_OPENED=0)"
 expect "a file never opened names the file picker" "yes" \
   "$(blames "file picker" 0 SAW_OPENED=0)"
 

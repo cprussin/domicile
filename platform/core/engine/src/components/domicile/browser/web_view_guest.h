@@ -353,6 +353,7 @@ using AskOwnScreenForFilesCallback =
         const GURL& origin,
         mojom::WebViewFileChooserMode mode,
         const std::vector<std::string>& accept,
+        const std::vector<mojom::WebViewFileTypePtr>& types,
         const std::string& suggested_name,
         const std::string& folder,
         base::OnceCallback<void(const std::optional<std::vector<std::string>>&)>
@@ -805,6 +806,7 @@ class WebViewGuest : public mojom::WebViewGuest,
   int ChooseFiles(
       mojom::WebViewFileChooserMode mode,
       const std::vector<std::string>& accept,
+      std::vector<mojom::WebViewFileTypePtr> types,
       const base::FilePath& suggested_path,
       base::OnceCallback<void(std::optional<std::vector<base::FilePath>>)>
           chosen);
@@ -1867,6 +1869,7 @@ class WebViewGuest : public mojom::WebViewGuest,
   void AskForFiles(const url::Origin& origin,
                    mojom::WebViewFileChooserMode mode,
                    std::vector<std::string> accept,
+                   std::vector<mojom::WebViewFileTypePtr> types,
                    std::string suggested_name,
                    std::string folder,
                    FilesAnswered answered);
@@ -1877,6 +1880,7 @@ class WebViewGuest : public mojom::WebViewGuest,
   void AskUserForFiles(const GURL& origin,
                        mojom::WebViewFileChooserMode mode,
                        const std::vector<std::string>& accept,
+                       std::vector<mojom::WebViewFileTypePtr> types,
                        const std::string& suggested_name,
                        const std::string& folder,
                        FilesAnswered answered);

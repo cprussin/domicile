@@ -82,10 +82,16 @@ class ShellFileDialog : public ui::SelectFileDialog {
     // reference to this.
     const scoped_refptr<ShellFileDialog> keep(this);
     guest_ = guest->GetWeakPtr();
-    asked_ =
-        guest->ChooseFiles(mode, DialogExtensions(file_types), default_path,
-                           base::BindOnce(&ShellFileDialog::Answered,
-                                          base::WrapRefCounted(this), mode));
+    // A save has no choice of kind: the name the user types says it.
+    const bool opens = mode == mojom::WebViewFileChooserMode::kOpen ||
+                       mode == mojom::WebViewFileChooserMode::kOpenMultiple;
+    asked_ = guest->ChooseFiles(
+        mode, DialogExtensions(file_types),
+        opens ? DialogTypes(file_types)
+              : std::vector<mojom::WebViewFileTypePtr>(),
+        default_path,
+        base::BindOnce(&ShellFileDialog::Answered, base::WrapRefCounted(this),
+                       mode));
   }
   bool HasMultipleFileTypeChoicesImpl() override { return false; }
 

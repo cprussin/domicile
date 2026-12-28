@@ -24,7 +24,7 @@
 //   GUARD shell-loaded           the module ran
 //   GUARD chrome-mousedown       a press reached the shell's document
 //   GUARD file-chooser mode=…    the element asked, and for what
-//     suggested=… origin=…
+//     suggested=… origin=… types=…
 //   GUARD held                   the first request was held unanswered
 //   GUARD answered               the answer did not throw
 //   GUARD prompt kind=… origin=… a prompt reached the shell, and what it
@@ -80,6 +80,12 @@ export const HostShell = (_root, host) => {
   strip.style.blockSize = stripHeight;
   strip.style.background = "#204060";
 
+  /** The kinds of file `event` offers; an engine without them offers none. */
+  const kinds = (event) =>
+    (event.types?.() ?? [])
+      .map(({ extensions, name }) => `${name}:${extensions.join(",")}`)
+      .join("|");
+
   // Call `preventDefault()` in both runs so the control differs only in the
   // answer, not by falling back to the element's default cancel.
   const hold = parameters.get("hold");
@@ -90,7 +96,7 @@ export const HostShell = (_root, host) => {
   let held;
   document.addEventListener("domicile-file-chooser", (event) => {
     say(
-      `file-chooser mode=${event.mode} suggested=${event.suggestedName} accept=${event.accept.join(",")} folder=${event.currentFolder} origin=${event.origin}`,
+      `file-chooser mode=${event.mode} suggested=${event.suggestedName} accept=${event.accept.join(",")} folder=${event.currentFolder} origin=${event.origin} types=${kinds(event)}`,
     );
     event.preventDefault();
     if (hold === "first" && held === undefined) {

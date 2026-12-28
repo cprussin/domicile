@@ -55,6 +55,12 @@ const siteSchema = z
     return host === "" ? undefined : host;
   });
 
+/** The kinds of file to switch between, or `undefined` when there are none. */
+const filtersOf = (
+  types: readonly DomicileFileType[] | undefined,
+): FileRequest["filters"] =>
+  types === undefined || types.length === 0 ? undefined : types;
+
 /** The `FileRequest` for a page's file chooser event, browsing `folders`. */
 export const fileRequestOf = (
   event: DomicileFileChooserEvent,
@@ -68,6 +74,7 @@ export const fileRequestOf = (
     event.choose(paths);
   },
   currentFolder: folderSchema.parse(event.currentFolder),
+  filters: filtersOf(event.types?.()),
   folders,
   home: event.home,
   mode: modeSchema.parse(event.mode),

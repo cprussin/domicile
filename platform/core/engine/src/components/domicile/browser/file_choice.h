@@ -71,8 +71,16 @@ mojom::WebViewFileChooserMode ModeForDialog(ui::SelectFileDialog::Type type);
 // AcceptedExtensions.
 //
 // Empty, meaning any file, when there are no types or the dialog includes
-// "all files". The picker has no filter switcher, so it must show every file.
+// "all files": a picker that offers no DialogTypes must show every file.
 std::vector<std::string> DialogExtensions(
+    const ui::SelectFileDialog::FileTypeInfo* types);
+
+// The kinds of file a dialog's `types` offer, for a picker to switch between:
+// each under its description, or its extensions when it has none, then
+// "All files" when the dialog includes them.
+//
+// Empty when the dialog names no kind.
+std::vector<mojom::WebViewFileTypePtr> DialogTypes(
     const ui::SelectFileDialog::FileTypeInfo* types);
 
 }  // namespace domicile

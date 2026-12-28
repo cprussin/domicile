@@ -22,6 +22,10 @@
   // Accepted extensions, lower case without the dot. Empty accepts anything.
   readonly attribute FrozenArray<DOMString> accept;
 
+  // The kinds of file the user may switch between, starting on the first, as
+  // showOpenFilePicker() offers. Empty when there is no choice.
+  sequence<DomicileFileType> types();
+
   // The suggested name for a save; empty otherwise.
   readonly attribute DOMString suggestedName;
 

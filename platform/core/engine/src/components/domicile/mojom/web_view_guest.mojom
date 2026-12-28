@@ -255,6 +255,14 @@ struct WebViewDevice {
   string name;
 };
 
+// A kind of file a page's picker offers, such as "Pictures".
+struct WebViewFileType {
+  // From the page, or its extensions when the page named none.
+  string name;
+  // Lower case, without the dot. Empty for any file.
+  array<string> extensions;
+};
+
 // A page in a guest's history, as WebViewGuest.ListHistory lists it.
 struct WebViewHistoryEntry {
   // The entry's NavigationEntry unique id, which GoToHistoryEntry takes. Never
@@ -485,7 +493,10 @@ interface WebViewGuestClient {
   // page's for a download, or an empty URL for none: a picker names it before it
   // sends that site a folder.
   // `accept` is lower-case extensions without the dot; the browser expands
-  // MIME types like `image/*`. Empty accepts anything. `suggested_name` is set
+  // MIME types like `image/*`. Empty accepts anything. `types` are the kinds of
+  // file a dialog such as showOpenFilePicker's lets the user switch between,
+  // starting on the first; empty when there is no choice, and then `accept`
+  // holds alone. `suggested_name` is set
   // only for saves. `home` is the absolute home directory, which the renderer
   // cannot learn otherwise. `folder` is the absolute folder to start in, or
   // empty for the home: a download starts in the download folder, and a page's
@@ -497,6 +508,7 @@ interface WebViewGuestClient {
   FileChooserRequested(url.mojom.Url origin,
                        WebViewFileChooserMode mode,
                        array<string> accept,
+                       array<WebViewFileType> types,
                        string suggested_name,
                        string home,
                        string folder)

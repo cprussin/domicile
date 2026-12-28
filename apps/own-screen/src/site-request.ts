@@ -45,6 +45,18 @@ const filesSchema = z.object({
   mode: z.enum(WEBVIEW_FILE_CHOOSER_MODES),
   /** `""` for none. */
   suggestedName: z.string(),
+  /**
+   * The kinds of file to switch between, in place of `accept`; empty for no
+   * choice. Absent from an engine without it.
+   */
+  types: z
+    .array(
+      z.object({
+        extensions: z.array(z.string()),
+        name: z.string().transform(plainText),
+      }),
+    )
+    .optional(),
 });
 
 const deviceSchema = z.object({

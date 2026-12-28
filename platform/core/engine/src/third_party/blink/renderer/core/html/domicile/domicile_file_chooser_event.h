@@ -7,6 +7,7 @@
 #include "components/domicile/mojom/web_view_guest.mojom-blink.h"
 #include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/core/dom/events/event.h"
+#include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/heap/member.h"
 #include "third_party/blink/renderer/platform/wtf/text/atomic_string.h"
 #include "third_party/blink/renderer/platform/wtf/text/wtf_string.h"
@@ -14,6 +15,7 @@
 
 namespace blink {
 
+class DomicileFileType;
 class ExceptionState;
 class HTMLWebViewElement;
 
@@ -35,20 +37,23 @@ class CORE_EXPORT DomicileFileChooserEvent final : public Event {
   using Answer = domicile::mojom::blink::WebViewGuestClient::
       FileChooserRequestedCallback;
 
-  DomicileFileChooserEvent(const AtomicString& type,
-                           const String& origin,
-                           domicile::mojom::blink::WebViewFileChooserMode mode,
-                           const Vector<String>& accept,
-                           const String& suggested_name,
-                           const String& home,
-                           const String& folder,
-                           Answer answer,
-                           HTMLWebViewElement& owner);
+  DomicileFileChooserEvent(
+      const AtomicString& type,
+      const String& origin,
+      domicile::mojom::blink::WebViewFileChooserMode mode,
+      const Vector<String>& accept,
+      Vector<domicile::mojom::blink::WebViewFileTypePtr> types,
+      const String& suggested_name,
+      const String& home,
+      const String& folder,
+      Answer answer,
+      HTMLWebViewElement& owner);
   ~DomicileFileChooserEvent() override;
 
   const String& origin() const { return origin_; }
   String mode() const;
   const Vector<String>& accept() const { return accept_; }
+  HeapVector<Member<DomicileFileType>> types() const;
   const String& suggestedName() const { return suggested_name_; }
   const String& home() const { return home_; }
   const String& currentFolder() const { return current_folder_; }
@@ -69,6 +74,7 @@ class CORE_EXPORT DomicileFileChooserEvent final : public Event {
   String origin_;
   domicile::mojom::blink::WebViewFileChooserMode mode_;
   Vector<String> accept_;
+  Vector<domicile::mojom::blink::WebViewFileTypePtr> types_;
   String suggested_name_;
   String home_;
   String current_folder_;

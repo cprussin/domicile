@@ -30,6 +30,7 @@ const asks = (
       mode,
       origin: "",
       suggestedName: "",
+      types: () => [],
     },
   );
   act(() => {

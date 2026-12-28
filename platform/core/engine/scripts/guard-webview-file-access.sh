@@ -25,6 +25,8 @@
 #   a press reached the shell's        the harness can deliver a click
 #     document
 #   the page in the window ran         a guest was made, attached and navigated
+#   the picker offered the page's      showOpenFilePicker({types})'s kinds
+#     kinds of file                    and "All files" (patch 0515)
 #   the page opened the file           the shell answered its picker
 #   the browser asked the shell        the override ran in place of Chrome's
 #                                      prompt
@@ -209,6 +211,7 @@ SAW_SHELL=$(saw "GUARD shell-loaded")
 SAW_PAGE=$(saw "GUARD edit-loaded")
 SAW_CHROME=$(saw "GUARD chrome-mousedown")
 SAW_GUEST=$(saw "GUARD guest-mousedown")
+SAW_KINDS=$(saw " types=Notes:txt|.guard:guard|All files:")
 SAW_OPENED=$(saw "GUARD opened name=$NAME")
 # Logged by WebViewGuest::AskPrompt. Separates "Chrome never asked the shell"
 # from "it asked and the element did not fire".
@@ -241,7 +244,7 @@ SAW_SETTLED=$SAW_YES
 [ "$NEGATIVE" = "1" ] && SAW_SETTLED=$SAW_NO
 
 echo
-echo "shell=$SAW_SHELL page=$SAW_PAGE press=$SAW_CHROME guest=$SAW_GUEST opened=$SAW_OPENED"
+echo "shell=$SAW_SHELL page=$SAW_PAGE press=$SAW_CHROME guest=$SAW_GUEST kinds=$SAW_KINDS opened=$SAW_OPENED"
 echo "prompt: asked=$SAW_ASKED heard=$SAW_HEARD answered=$SAW_ANSWERED settled=$SAW_SETTLED"
 echo "the second question: asked=$SAW_SECOND waited=$SAW_WAITED; the first withdrawn=$SAW_WITHDRAWN"
 echo "the page: edited=$SAW_EDITED refused=$SAW_REFUSED; the file: written=$WRITTEN kept=$KEPT"
@@ -263,6 +266,11 @@ That is the guest: not made, not attached, or not navigated"
 elif [ "$SAW_GUEST" != "1" ]; then
   FAILURE="the press never reached the page in the window. That is this \
 harness or the element's box rather than anything about prompts"
+elif [ "$SAW_KINDS" != "1" ]; then
+  FAILURE="THE PICKER LOST THE PAGE'S KINDS OF FILE: showOpenFilePicker() \
+named two, and domicile-file-chooser did not offer both and All files. \
+DialogTypes (file_choice.h) makes them, and the event's types() lists them \
+(patch 0515)"
 elif [ "$SAW_OPENED" != "1" ]; then
   FAILURE="the page never opened the file, so it never had one to edit. That \
 is the shell's file picker, which guard-webview-save-picker.sh covers"

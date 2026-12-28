@@ -101,6 +101,7 @@ void WebViewInPage::FileChooserRequested(
     const GURL& origin,
     mojom::WebViewFileChooserMode mode,
     const std::vector<std::string>& accept,
+    std::vector<mojom::WebViewFileTypePtr> types,
     const std::string& suggested_name,
     const std::string& home,
     const std::string& folder,
@@ -110,7 +111,7 @@ void WebViewInPage::FileChooserRequested(
     return;
   }
   holder_->element().FileChooserRequested(
-      origin, mode, accept, suggested_name, home, folder,
+      origin, mode, accept, std::move(types), suggested_name, home, folder,
       mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(callback),
                                                   std::nullopt));
 }

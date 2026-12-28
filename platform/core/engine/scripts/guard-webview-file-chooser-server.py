@@ -24,7 +24,7 @@ guard-webview-page-picker.sh and guard-agent-file-chooser.sh.
              `GUARD saved name=<name>`, or `GUARD save-refused <error>`.
 
   /edit      a full-page button. The first press calls `showOpenFilePicker()`
-             and logs `GUARD opened name=<name>`; the second writes to the
+             with two kinds of file, one named, and logs `GUARD opened name=<name>`; the second writes to the
              file, which asks for permission to edit it. Logs
              `GUARD edited name=<name>`, or `GUARD edit-refused <error>`.
 
@@ -143,7 +143,12 @@ EDIT_SCRIPT = """
       let opened;
       document.getElementById("target").addEventListener("click", () => {
         if (opened === undefined) {
-          showOpenFilePicker().then(
+          showOpenFilePicker({
+            types: [
+              { description: "Notes", accept: { "text/plain": [".txt"] } },
+              { accept: { "text/x-guard": [".Guard"] } },
+            ],
+          }).then(
             ([handle]) => {
               opened = handle;
               say(`opened name=${handle.name}`);

@@ -576,21 +576,34 @@ OwnScreen& Screen() {
   return *screen;
 }
 
-base::ScopedClosureRunner AskWhichFiles(const GURL& origin,
-                                        mojom::WebViewFileChooserMode mode,
-                                        const std::vector<std::string>& accept,
-                                        const std::string& suggested_name,
-                                        const std::string& folder,
-                                        SiteFilesPicked picked) {
-  base::ListValue extensions;
-  for (const std::string& extension : accept) {
-    extensions.Append(extension);
+base::ListValue AsList(const std::vector<std::string>& strings) {
+  base::ListValue list;
+  for (const std::string& string : strings) {
+    list.Append(string);
+  }
+  return list;
+}
+
+base::ScopedClosureRunner AskWhichFiles(
+    const GURL& origin,
+    mojom::WebViewFileChooserMode mode,
+    const std::vector<std::string>& accept,
+    const std::vector<mojom::WebViewFileTypePtr>& types,
+    const std::string& suggested_name,
+    const std::string& folder,
+    SiteFilesPicked picked) {
+  base::ListValue kinds;
+  for (const mojom::WebViewFileTypePtr& type : types) {
+    kinds.Append(base::DictValue()
+                     .Set("name", type->name)
+                     .Set("extensions", AsList(type->extensions)));
   }
   const uint32_t id = Screen().AskForSiteFiles(
       origin.spec(),
       base::DictValue()
           .Set("mode", WebViewFileChooserModeName(mode))
-          .Set("accept", std::move(extensions))
+          .Set("accept", AsList(accept))
+          .Set("types", std::move(kinds))
           .Set("suggestedName", suggested_name)
           .Set("folder", folder)
           .Set("home", base::GetHomeDir().AsUTF8Unsafe()),

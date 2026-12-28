@@ -22,6 +22,7 @@ const asking = (mode: string, answers: string[] = []) =>
     mode,
     origin: "https://photos.example.com" as string | undefined,
     suggestedName: "photo.png",
+    types: (() => []) as (() => readonly DomicileFileType[]) | undefined,
   });
 
 /** Folders the request should hand to the picker as they are. */
@@ -52,6 +53,23 @@ describe("fileRequestOf", () => {
   // A newer engine may send a mode this shell does not know.
   it("refuses a mode it cannot name", () => {
     expect(() => fileRequestOf(asking("open-everything"), listed)).toThrow();
+  });
+
+  it("offers the kinds of file the page names", () => {
+    const types = [
+      { extensions: ["png", "jpg"], name: "Pictures" },
+      { extensions: [], name: "All files" },
+    ];
+    const event = Object.assign(asking("open"), { types: () => types });
+
+    expect(fileRequestOf(event, listed).filters).toStrictEqual(types);
+  });
+
+  // `undefined` is an engine without them.
+  it.each([() => [], undefined])("offers no choice for no kinds", (types) => {
+    const event = Object.assign(asking("open"), { types });
+
+    expect(fileRequestOf(event, listed).filters).toBeUndefined();
   });
 
   it("keeps what the page will take, the name it suggests and the home", () => {

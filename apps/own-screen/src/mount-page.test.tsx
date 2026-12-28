@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { WEBVIEW_PERMISSIONS } from "@domicile-desktop/sdk/webview-element";
+import { choose as pick } from "@domicile-desktop/test-support/choose";
 import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -926,6 +927,18 @@ describe(mountPage, () => {
       await userEvent.click(screen.getByRole("option", { name: /notes/ }));
       await press("Open");
       expect(sent.at(-1)).toEqual(["answer", [3, [`${HOME}/notes.txt`]]]);
+    });
+
+    it("lets the user switch between the kinds of file it names", async () => {
+      await askForSiteFiles("https://example.com/", {
+        types: [
+          { extensions: ["png"], name: "Pictures" },
+          { extensions: [], name: "All files" },
+        ],
+      });
+      expect(screen.queryByRole("option", { name: /notes/ })).toBeNull();
+      await pick(userEvent, "File type", "All files");
+      expect(screen.getByRole("option", { name: /notes/ })).toBeVisible();
     });
 
     it("saves a download where the user says", async () => {

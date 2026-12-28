@@ -1489,6 +1489,14 @@ declare global {
     runExtensionItem(item: number): void;
   }
 
+  /** A kind of file a page's picker offers. */
+  type DomicileFileType = {
+    /** The page's name for it, such as `Pictures`, or its extensions. */
+    readonly name: string;
+    /** Lowercase and without the dot. Empty for any file. */
+    readonly extensions: readonly string[];
+  };
+
   /**
    * The {@link WEBVIEW_FILE_CHOOSER_EVENT} event.
    *
@@ -1512,6 +1520,13 @@ declare global {
      * `image/*` are already expanded. Empty means any file.
      */
     readonly accept: readonly string[];
+    /**
+     * The kinds of file the user may switch between, in place of `accept`,
+     * starting on the first: what `showOpenFilePicker({ types })` names, and
+     * "All files" when the page takes those. Empty when there is no choice.
+     * `undefined` from an engine without it.
+     */
+    readonly types: (() => readonly DomicileFileType[]) | undefined;
     /** The name the page suggests for a `save`; `""` otherwise. */
     readonly suggestedName: string;
     /** The absolute home directory. */

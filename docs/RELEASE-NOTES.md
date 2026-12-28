@@ -83,6 +83,7 @@ An npm dependency in your shell can no longer use the desktop, the network or wh
 - `offTheRecord` on a download says whether a private page started it. [Browser windows](SHELL-BROWSER-WINDOWS.md)
 - `domicile.downloads.retry(id)` starts a failed download again when its `canRetry` is true. [Browser windows](SHELL-BROWSER-WINDOWS.md)
 - A `<webview>`'s `filechooser` event names the site that asked in `origin`, and a site's folder upload has a mode of its own, `upload-folder`. [Browser windows](SHELL-BROWSER-WINDOWS.md)
+- `DomicileFileChooserEvent.types()` lists the kinds of file a page's `showOpenFilePicker({ types })` names, for a picker to switch between. [File pickers](SHELL-BROWSER-WINDOWS.md#file-pickers)
 
 ### Application dialogs
 

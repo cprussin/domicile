@@ -57,6 +57,7 @@ Press Meta+I and say what you want done, or hold it and talk. The assistant does
 - What an extension downloads shows in the downloads list.
 - **Retry** in the downloads list starts a failed download again.
 - Calls and file sharing between two devices on your own network connect, with your address there still hidden.
+- When a site names the kinds of file it takes, such as pictures or drawings, the file picker shows those and lets you switch, with "All files" when the site allows it.
 - See a page before you print it: the print dialog shows its pages beside the options and redraws them as you change the paper or layout. Other apps' print dialogs get a Preview button.
 - Clicking the icon of an extension that lives in a side panel opens it. Click again to close it.
 - An extension you loaded from a folder or the Chrome Web Store turns on when you list it in your config. [Extensions](BROWSER.md#extensions)

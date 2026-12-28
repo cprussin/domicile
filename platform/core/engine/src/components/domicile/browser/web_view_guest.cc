@@ -1622,8 +1622,8 @@ void WebViewGuest::ChooseDownloadPath(
   // the download until then.
   asked.AskForFiles(
       guest_contents_->GetPrimaryMainFrame()->GetLastCommittedOrigin(),
-      mojom::WebViewFileChooserMode::kSave, {}, SuggestedName(suggested_path),
-      StartFolder(suggested_path),
+      mojom::WebViewFileChooserMode::kSave, {}, {},
+      SuggestedName(suggested_path), StartFolder(suggested_path),
       base::BindOnce(&DownloadPathChosen,
                      std::move(chosen).Then(
                          base::BindOnce(&WebViewGuest::DownloadAnswered,
@@ -1648,11 +1648,12 @@ void WebViewGuest::LeftItsWindow() {
 int WebViewGuest::ChooseFiles(
     mojom::WebViewFileChooserMode mode,
     const std::vector<std::string>& accept,
+    std::vector<mojom::WebViewFileTypePtr> types,
     const base::FilePath& suggested_path,
     base::OnceCallback<void(std::optional<std::vector<base::FilePath>>)>
         chosen) {
   AskForFiles(guest_contents_->GetPrimaryMainFrame()->GetLastCommittedOrigin(),
-              mode, accept, SuggestedName(suggested_path),
+              mode, accept, std::move(types), SuggestedName(suggested_path),
               StartFolder(suggested_path),
               base::BindOnce(&DialogFilesChosen, mode, std::move(chosen)));
   return last_files_;
@@ -1766,6 +1767,7 @@ base::expected<void, std::string> WebViewGuest::AnswerDialogForAgent(
 void WebViewGuest::AskForFiles(const url::Origin& origin,
                                mojom::WebViewFileChooserMode mode,
                                std::vector<std::string> accept,
+                               std::vector<mojom::WebViewFileTypePtr> types,
                                std::string suggested_name,
                                std::string folder,
                                FilesAnswered answered) {
@@ -1781,8 +1783,9 @@ void WebViewGuest::AskForFiles(const url::Origin& origin,
     // Unretained, here and below: this owns what AskOnceShown holds.
     AskOnceShown(base::BindOnce(&WebViewGuest::AskUserForFiles,
                                 base::Unretained(this), site.GetURL(), mode,
-                                std::move(accept), std::move(suggested_name),
-                                std::move(folder), std::move(once)));
+                                std::move(accept), std::move(types),
+                                std::move(suggested_name), std::move(folder),
+                                std::move(once)));
     return;
   }
   // Takes back the last one, which is canceled, as a shell's picker does.
@@ -1809,6 +1812,7 @@ void WebViewGuest::AskForFiles(const url::Origin& origin,
 void WebViewGuest::AskUserForFiles(const GURL& origin,
                                    mojom::WebViewFileChooserMode mode,
                                    const std::vector<std::string>& accept,
+                                   std::vector<mojom::WebViewFileTypePtr> types,
                                    const std::string& suggested_name,
                                    const std::string& folder,
                                    FilesAnswered answered) {
@@ -1818,13 +1822,14 @@ void WebViewGuest::AskUserForFiles(const GURL& origin,
     LOG(INFO) << "domicile: the shell may not read the user's files; asking "
                  "for the page's on Domicile's own screen.";
     own_screen_files_ = AskOwnScreenForFilesSlot().Run(
-        origin, mode, accept, suggested_name, folder,
+        origin, mode, accept, types, suggested_name, folder,
         base::BindOnce(&FilesTheUserPicked, mode, std::move(answered)));
     return;
   }
   client_->FileChooserRequested(
-      origin, mode, accept, suggested_name, base::GetHomeDir().AsUTF8Unsafe(),
-      folder, base::BindOnce(&FilesTheShellMayName, may_, std::move(answered)));
+      origin, mode, accept, std::move(types), suggested_name,
+      base::GetHomeDir().AsUTF8Unsafe(), folder,
+      base::BindOnce(&FilesTheShellMayName, may_, std::move(answered)));
 }
 
 void WebViewGuest::AskInTurn(WebViewQuestion question,
@@ -3737,7 +3742,7 @@ void WebViewGuest::AskForPageFiles(
     picked = base::BindOnce(&WebViewGuest::RememberPickedFolder,
                             weak_factory_.GetWeakPtr());
   }
-  AskForFiles(origin, AsWebViewFileChooserMode(mode), std::move(accept),
+  AskForFiles(origin, AsWebViewFileChooserMode(mode), std::move(accept), {},
               std::move(suggested_name), std::move(start),
               base::BindOnce(&FilesChosen, std::move(listener), mode,
                              std::move(picked)));

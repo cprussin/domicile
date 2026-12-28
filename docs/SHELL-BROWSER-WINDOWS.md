@@ -1165,6 +1165,11 @@ frame.addEventListener(WEBVIEW_FILE_CHOOSER_EVENT, (event) => {
 - **`mode`** is `open`, `open-multiple`, `open-folder`, `upload-folder` or
   `save`. `accept` lists extensions without the dot (empty means any).
   `suggestedName` is for saves.
+- **`event.types()`** lists the kinds of file the user can switch between, in
+  place of `accept`: what `showOpenFilePicker({ types })` names, each a `name`
+  and its `extensions`, then "All files" when the page takes those. Start on
+  the first. Empty when there is no choice. `FilePicker` takes them as
+  `filters`.
 - **`upload-folder`** hands the site every file in the folder, in folders
   inside it too. Say so, and name the site, before you answer.
 - **`event.origin`** is the site that asked, such as `https://example.com`: the

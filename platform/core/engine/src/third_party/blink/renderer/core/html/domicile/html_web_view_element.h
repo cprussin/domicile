@@ -495,6 +495,7 @@ class CORE_EXPORT HTMLWebViewElement final
       const KURL& origin,
       domicile::mojom::blink::WebViewFileChooserMode mode,
       const Vector<String>& accept,
+      Vector<domicile::mojom::blink::WebViewFileTypePtr> types,
       const String& suggested_name,
       const String& home,
       const String& folder,

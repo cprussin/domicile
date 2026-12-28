@@ -25,6 +25,10 @@ export const SiteFileAsks = ({ files, folders, onAnswer, origin }: Props) => (
         onAnswer(paths);
       },
       currentFolder: files.folder === "" ? undefined : files.folder,
+      filters:
+        files.types === undefined || files.types.length === 0
+          ? undefined
+          : files.types,
       folders,
       home: files.home,
       mode: WORDS[files.mode].mode,
