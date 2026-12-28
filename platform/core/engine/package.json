@@ -473,6 +473,7 @@
         "scripts/guard-webview-partition.js": 3,
         "scripts/guard-webview-paused.js": 1,
         "scripts/guard-webview-permissions.js": 1,
+        "scripts/guard-webview-places.js": 1,
         "scripts/guard-webview-popup-window-extension/popup.js": 1,
         "scripts/guard-webview-popup-window-extension/window.js": 1,
         "scripts/guard-webview-popup-window.js": 2,

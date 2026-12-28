@@ -1,0 +1,44 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+module domicile.mojom;
+
+import "services/viz/public/mojom/compositing/compositor_frame_sink.mojom";
+import "services/viz/public/mojom/compositing/local_surface_id.mojom";
+import "ui/gfx/geometry/mojom/geometry.mojom";
+
+// An <app> shows a place by this and the place's id, as
+// UnguessableToken::ToString writes it.
+const string kPagePlaceAppIdPrefix = "page-place:";
+
+// Browser to renderer, for a page's main frame: draws the page a second time,
+// scrolled to a place of its own, on a surface the shell shows. It is the same
+// page, laid out and painted once, so what changes in one changes in both. The
+// page can't tell that it is drawn twice.
+interface PagePlaces {
+  // Opens a place, scrolled to where the page is. It closes with `place`.
+  Open(pending_receiver<PagePlace> place,
+       pending_remote<PagePlaceHost> host);
+};
+
+// One place in a page.
+interface PagePlace {
+  // The shell shows it `size` pixels big at `local_surface_id`. The page is as
+  // wide as it is laid out, so it is scaled to fit.
+  Embedded(viz.mojom.LocalSurfaceId local_surface_id, gfx.mojom.Size size);
+
+  // Scrolls it by CSS pixels, or as far as the page goes.
+  ScrollBy(gfx.mojom.Vector2dF by);
+
+  // Scrolls the page to where it is, and it to where the page was.
+  Swap();
+};
+
+// Renderer to browser.
+interface PagePlaceHost {
+  // Connects the drawing to viz, on a new frame sink. Sent once the place
+  // opens, and again each time the GPU process or its context goes. Nothing is
+  // drawn until the next Embedded.
+  Connect(pending_receiver<viz.mojom.CompositorFrameSink> sink,
+          pending_remote<viz.mojom.CompositorFrameSinkClient> client);
+};

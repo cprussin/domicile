@@ -24,6 +24,7 @@
 #include "components/domicile/browser/browser_window_capture_target.h"
 #include "components/domicile/browser/browser_window_listing.h"
 #include "components/domicile/browser/display_capture.h"
+#include "components/domicile/browser/page_sinks.h"
 #include "components/domicile/browser/shortcut_registry.h"
 #include "components/domicile/mojom/external_surface.mojom.h"
 #include "components/domicile/mojom/frame_sink_broker.mojom.h"
@@ -61,7 +62,7 @@ std::vector<mojom::ListedBrowserWindowPtr> ForCaptureTools(
 //
 // Pages do not get this interface: it can allocate any frame sink. They use
 // mojom::ExternalSurfaceProvider instead.
-class FrameSinkBroker : public mojom::FrameSinkBroker {
+class FrameSinkBroker : public mojom::FrameSinkBroker, public PageSinks {
  public:
   using FrameSinkIdAllocator = base::RepeatingCallback<viz::FrameSinkId()>;
   using SharedImageInterfaceGetter =
@@ -342,6 +343,16 @@ class FrameSinkBroker : public mojom::FrameSinkBroker {
       mojo::PendingRemote<mojom::DisplayCaptureObserver> observer,
       CaptureBrowserWindowCallback callback) override;
 
+  // PageSinks:
+  viz::FrameSinkId MakePageSink(
+      const std::string& app_id,
+      mojo::PendingRemote<mojom::SurfaceObserver> observer,
+      mojo::PendingReceiver<viz::mojom::CompositorFrameSink> sink,
+      mojo::PendingRemote<viz::mojom::CompositorFrameSinkClient> client)
+      override;
+  void EndPageSink(const viz::FrameSinkId& frame_sink_id,
+                   bool replaced) override;
+
  private:
   // A page's embed request waiting for its producer.
   struct PendingEmbed {
@@ -372,6 +383,17 @@ class FrameSinkBroker : public mojom::FrameSinkBroker {
   // A linear scan: there are few windows, and a second map would need updating
   // on disconnect.
   BrokeredFrameSink* SinkForApp(const std::string& app_id);
+
+  // Makes `owner`'s sink for `app_id`, connected to viz.
+  BrokeredFrameSink& AddFrameSink(
+      mojo::ReceiverId owner,
+      const std::string& app_id,
+      mojo::PendingRemote<mojom::SurfaceObserver> observer,
+      mojo::PendingRemote<viz::mojom::CompositorFrameSinkClient> client,
+      mojo::PendingReceiver<viz::mojom::CompositorFrameSink> receiver);
+
+  // Answers the embeds that waited for `frame_sink`'s app.
+  void AnswerPendingEmbeds(BrokeredFrameSink& frame_sink);
 
   // Destroys and unregisters every sink of the disconnected producer.
   void OnProducerDisconnected();

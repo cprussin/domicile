@@ -2310,6 +2310,85 @@ TEST_F(FrameSinkBrokerTest, ASinkIsConnectedAgainUnderItsId) {
   EXPECT_TRUE(VizHasHierarchy(kPageFrameSinkId, frame_sink_id));
 }
 
+// The browser draws a page at another place on a sink of its own.
+TEST_F(FrameSinkBrokerTest, AnAppShowsAPagesSink) {
+  FakeSurfaceObserver observer;
+  viz::MockCompositorFrameSinkClient client;
+  mojo::Remote<viz::mojom::CompositorFrameSink> sink;
+  const viz::LocalSurfaceId surface = AllocateLocalSurfaceId();
+  base::test::TestFuture<const std::optional<viz::FrameSinkId>&> embedded;
+  broker()->Embed(page_, kTestApp, kPageFrameSinkId, surface, kEmbeddedSize,
+                  kEmbeddedScale, kEmbeddedZoom, embedded.GetCallback());
+
+  const viz::FrameSinkId frame_sink_id = broker()->MakePageSink(
+      kTestApp, observer.BindRemote(), sink.BindNewPipeAndPassReceiver(),
+      client.BindInterfaceRemote());
+
+  EXPECT_EQ(embedded.Get(), frame_sink_id);
+  EXPECT_EQ(observer.embedded_.Get<viz::LocalSurfaceId>(), surface);
+  EXPECT_TRUE(VizHasHierarchy(kPageFrameSinkId, frame_sink_id));
+  sink.FlushForTesting();
+  EXPECT_TRUE(sink.is_connected());
+
+  broker()->EndPageSink(frame_sink_id, /*replaced=*/false);
+  EXPECT_FALSE(VizHasFrameSink(frame_sink_id));
+}
+
+// Viz refuses a surface drawn on the sink before, so an <app> must take a new
+// one, as after a compositor restart.
+TEST_F(FrameSinkBrokerTest, AnAppMovesToThePageSinkThatReplacesItsOwn) {
+  viz::MockCompositorFrameSinkClient client;
+  mojo::Remote<viz::mojom::CompositorFrameSink> sink;
+  const viz::FrameSinkId first = broker()->MakePageSink(
+      kTestApp, mojo::NullRemote(), sink.BindNewPipeAndPassReceiver(),
+      client.BindInterfaceRemote());
+  const viz::LocalSurfaceId surface = AllocateLocalSurfaceId();
+  broker()->Embed(page_, kTestApp, kPageFrameSinkId, surface, kEmbeddedSize,
+                  kEmbeddedScale, kEmbeddedZoom, base::DoNothing());
+  base::test::TestFuture<mojom::FrameSinkEnd> ended;
+  broker()->WaitForEnd(first, ended.GetCallback());
+
+  broker()->EndPageSink(first, /*replaced=*/true);
+  viz::MockCompositorFrameSinkClient next_client;
+  mojo::Remote<viz::mojom::CompositorFrameSink> next_sink;
+  const viz::FrameSinkId next = broker()->MakePageSink(
+      kTestApp, mojo::NullRemote(), next_sink.BindNewPipeAndPassReceiver(),
+      next_client.BindInterfaceRemote());
+
+  EXPECT_EQ(ended.Get(), mojom::FrameSinkEnd::kProducerGone);
+  base::test::TestFuture<const std::optional<viz::FrameSinkId>&> refused;
+  broker()->Embed(page_, kTestApp, kPageFrameSinkId, surface, kEmbeddedSize,
+                  kEmbeddedScale, kEmbeddedZoom, refused.GetCallback());
+  EXPECT_EQ(refused.Get(), std::nullopt);
+  local_surface_id_allocator_.Invalidate(
+      /*also_invalidate_allocation_group=*/true);
+  base::test::TestFuture<const std::optional<viz::FrameSinkId>&> embedded;
+  broker()->Embed(page_, kTestApp, kPageFrameSinkId, AllocateLocalSurfaceId(),
+                  kEmbeddedSize, kEmbeddedScale, kEmbeddedZoom,
+                  embedded.GetCallback());
+  EXPECT_EQ(embedded.Get(), next);
+}
+
+// A page outlives the compositor, and the compositor can't end its sink.
+TEST_F(FrameSinkBrokerTest, APageSinkIsNoProducers) {
+  viz::MockCompositorFrameSinkClient client;
+  mojo::Remote<viz::mojom::CompositorFrameSink> sink;
+  const viz::FrameSinkId page_sink = broker()->MakePageSink(
+      kTestApp, mojo::NullRemote(), sink.BindNewPipeAndPassReceiver(),
+      client.BindInterfaceRemote());
+  std::unique_ptr<Producer> producer = ConnectAProducer();
+
+  producer.reset();
+  RunUntilIdle();
+  EXPECT_TRUE(VizHasFrameSink(page_sink));
+
+  producer = ConnectAProducer();
+  mojo::test::BadMessageObserver bad_message;
+  producer->remote->DestroyFrameSink(page_sink);
+  EXPECT_EQ(bad_message.WaitForBadMessage(),
+            "FrameSinkId belongs to another producer");
+}
+
 // A FrameSinkId is guessable, so a producer connects only its own.
 TEST_F(FrameSinkBrokerTest, ConnectingASinkNeverBrokeredIsABadMessage) {
   mojo::Remote<mojom::FrameSinkBroker> remote;

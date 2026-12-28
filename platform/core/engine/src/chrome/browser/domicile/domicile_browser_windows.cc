@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -3394,13 +3395,23 @@ void FindShellPrivateAreas(
   // shell page's.
   const gfx::Vector2d shell_origin = page->GetViewBounds().OffsetFromOrigin();
   std::vector<gfx::Rect> areas;
+  // A place of a private page is drawn by an <app>, even while its <webview> is
+  // hidden.
+  std::vector<std::string> places;
   std::unique_ptr<content::RenderWidgetHostIterator> widgets =
       content::RenderWidgetHost::GetRenderWidgetHosts();
   while (content::RenderWidgetHost* widget = widgets->GetNextHost()) {
     content::WebContents* owner = content::DomicilePageOfWidget(widget);
     content::RenderWidgetHostView* view = widget->GetView();
-    if (owner == nullptr || !owner->GetBrowserContext()->IsOffTheRecord() ||
-        view == nullptr || !view->IsShowing() ||
+    if (owner == nullptr || !owner->GetBrowserContext()->IsOffTheRecord()) {
+      continue;
+    }
+    if (const WebViewGuest* guest = WebViewGuest::FromWebContents(owner);
+        guest != nullptr &&
+        widget == owner->GetPrimaryMainFrame()->GetRenderWidgetHost()) {
+      std::ranges::move(guest->PlaceAppIds(), std::back_inserter(places));
+    }
+    if (view == nullptr || !view->IsShowing() ||
         view->GetViewBounds().IsEmpty()) {
       continue;
     }
@@ -3430,7 +3441,7 @@ void FindShellPrivateAreas(
       },
       std::move(areas), std::move(found));
   shell->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
-      kMarkedPrivateScript,
+      MarkedPrivateScript(std::move(places)),
       mojo::WrapCallbackWithDefaultInvokeIfNotRun(
           OrNoneAfter(kPrivateAreasPatience, std::move(answer)),
           base::Value()),

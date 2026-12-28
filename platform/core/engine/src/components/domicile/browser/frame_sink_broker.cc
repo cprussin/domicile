@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <iterator>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -25,6 +26,14 @@
 #include "components/viz/host/host_frame_sink_manager.h"
 
 namespace domicile {
+
+namespace {
+
+// The owner of the browser's own sinks. ReceiverSet counts up from 0.
+constexpr mojo::ReceiverId kBrowserItself =
+    std::numeric_limits<mojo::ReceiverId>::max();
+
+}  // namespace
 
 std::vector<mojom::ListedBrowserWindowPtr> ForCaptureTools(
     const std::vector<ListedBrowserWindow>& listing) {
@@ -291,6 +300,40 @@ void FrameSinkBroker::CreateFrameSink(
     mojo::PendingRemote<mojom::SurfaceObserver> observer,
     const std::string& app_id,
     CreateFrameSinkCallback callback) {
+  BrokeredFrameSink& frame_sink =
+      AddFrameSink(receivers_.current_receiver(), app_id, std::move(observer),
+                   std::move(client), std::move(receiver));
+  std::move(callback).Run(frame_sink.frame_sink_id());
+  AnswerPendingEmbeds(frame_sink);
+}
+
+viz::FrameSinkId FrameSinkBroker::MakePageSink(
+    const std::string& app_id,
+    mojo::PendingRemote<mojom::SurfaceObserver> observer,
+    mojo::PendingReceiver<viz::mojom::CompositorFrameSink> sink,
+    mojo::PendingRemote<viz::mojom::CompositorFrameSinkClient> client) {
+  BrokeredFrameSink& frame_sink =
+      AddFrameSink(kBrowserItself, app_id, std::move(observer),
+                   std::move(client), std::move(sink));
+  AnswerPendingEmbeds(frame_sink);
+  return frame_sink.frame_sink_id();
+}
+
+void FrameSinkBroker::EndPageSink(const viz::FrameSinkId& frame_sink_id,
+                                  bool replaced) {
+  auto iter = frame_sink_map_.find(frame_sink_id);
+  CHECK(iter != frame_sink_map_.end());
+  CHECK_EQ(iter->second->owner(), kBrowserItself);
+  EraseFrameSink(iter, replaced ? mojom::FrameSinkEnd::kProducerGone
+                                : mojom::FrameSinkEnd::kClosed);
+}
+
+BrokeredFrameSink& FrameSinkBroker::AddFrameSink(
+    mojo::ReceiverId owner,
+    const std::string& app_id,
+    mojo::PendingRemote<mojom::SurfaceObserver> observer,
+    mojo::PendingRemote<viz::mojom::CompositorFrameSinkClient> client,
+    mojo::PendingReceiver<viz::mojom::CompositorFrameSink> receiver) {
   const viz::FrameSinkId frame_sink_id = allocate_frame_sink_id_.Run();
   VLOG(1) << "domicile: a frame sink for app " << app_id << ": "
           << frame_sink_id.ToString();
@@ -298,33 +341,33 @@ void FrameSinkBroker::CreateFrameSink(
   const auto none = base::BindRepeating(
       []() -> gpu::SharedImageInterface* { return nullptr; });
   auto frame_sink = std::make_unique<BrokeredFrameSink>(
-      host_frame_sink_manager_, frame_sink_id, std::move(observer),
-      receivers_.current_receiver(), app_id,
-      get_shared_image_interface_ ? get_shared_image_interface_ : none,
+      host_frame_sink_manager_, frame_sink_id, std::move(observer), owner,
+      app_id, get_shared_image_interface_ ? get_shared_image_interface_ : none,
       get_software_shared_image_interface_
           ? get_software_shared_image_interface_
           : none,
       kept_fds_);
   frame_sink->CreateCompositorFrameSink(std::move(client), std::move(receiver));
-  BrokeredFrameSink* raw_frame_sink = frame_sink.get();
+  BrokeredFrameSink& added = *frame_sink;
   frame_sink_map_[frame_sink_id] = std::move(frame_sink);
+  return added;
+}
 
-  std::move(callback).Run(frame_sink_id);
-
-  // Answer embeds that were waiting for this app. Embeds for other apps keep
-  // waiting.
+void FrameSinkBroker::AnswerPendingEmbeds(BrokeredFrameSink& frame_sink) {
+  const viz::FrameSinkId frame_sink_id = frame_sink.frame_sink_id();
+  // Embeds for other apps keep waiting.
   std::vector<PendingEmbed> still_waiting;
   for (PendingEmbed& embed : pending_embeds_) {
-    if (embed.app_id != app_id) {
+    if (embed.app_id != frame_sink.app_id()) {
       still_waiting.push_back(std::move(embed));
       continue;
     }
-    VLOG(1) << "domicile: app " << app_id << " (" << frame_sink_id.ToString()
-            << ") embedded where it waited, in "
+    VLOG(1) << "domicile: app " << embed.app_id << " ("
+            << frame_sink_id.ToString() << ") embedded where it waited, in "
             << embed.parent_frame_sink_id.ToString() << " at "
             << embed.size.ToString();
-    raw_frame_sink->Embed(embed.parent_frame_sink_id, embed.local_surface_id,
-                          embed.size, embed.scale, embed.zoom);
+    frame_sink.Embed(embed.parent_frame_sink_id, embed.local_surface_id,
+                     embed.size, embed.scale, embed.zoom);
     embed_tokens_[frame_sink_id].insert(embed.local_surface_id.embed_token());
     Embedded(embed.requester, frame_sink_id);
     std::move(embed.callback).Run(frame_sink_id);

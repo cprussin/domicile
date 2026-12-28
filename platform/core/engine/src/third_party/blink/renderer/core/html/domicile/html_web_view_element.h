@@ -8,6 +8,7 @@
 #include <optional>
 #include <utility>
 
+#include "base/unguessable_token.h"
 #include "components/domicile/mojom/page_elements.mojom-blink.h"
 #include "components/domicile/mojom/web_view_guest.mojom-blink.h"
 #include "third_party/blink/renderer/bindings/core/v8/idl_types.h"
@@ -20,6 +21,8 @@
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/mojo/heap_mojo_remote.h"
 #include "third_party/blink/renderer/platform/weborigin/kurl.h"
+#include "third_party/blink/renderer/platform/wtf/base_hash_traits.h"
+#include "third_party/blink/renderer/platform/wtf/hash_map.h"
 #include "third_party/blink/renderer/platform/wtf/text/wtf_string.h"
 #include "third_party/blink/renderer/platform/wtf/vector.h"
 #include "ui/gfx/geometry/rect.h"
@@ -317,6 +320,10 @@ class CORE_EXPORT HTMLWebViewElement final
                const String& selector,
                ExceptionState&);
   DomicilePageOutlines* outlines() const;
+  String openPlace(ExceptionState&);
+  void scrollPlace(const String& place, double x, double y, ExceptionState&);
+  void swapPlace(const String& place, ExceptionState&);
+  void closePlace(const String& place, ExceptionState&);
 
   // Releases the permission request once answered. See
   // `permission_request_`.
@@ -434,6 +441,10 @@ class CORE_EXPORT HTMLWebViewElement final
   bool IsCurrentMenu(const DomicileContextMenuEvent& menu, ExceptionState&);
 
   // Asks a new guest for the picking and outlines the last one had.
+  void SendPlaces();
+  // Throws InvalidStateError for none.
+  std::optional<base::UnguessableToken> OpenPlaceNamed(const String& place,
+                                                       ExceptionState&) const;
   void SendPicking();
 
   // Store what a page says and tell the shell.
@@ -694,6 +705,9 @@ class CORE_EXPORT HTMLWebViewElement final
   // too.
   bool picking_ = false;
   String outlined_selector_;
+  // The open places, by the `app-id` that shows each. Opened again in a page
+  // that replaces this one.
+  HashMap<String, base::UnguessableToken> places_;
   // From PickHoverChanged, null for none, and OutlinesChanged.
   domicile::mojom::blink::PointedElementPtr pick_hover_;
   domicile::mojom::blink::PageOutlinesPtr outlines_ =

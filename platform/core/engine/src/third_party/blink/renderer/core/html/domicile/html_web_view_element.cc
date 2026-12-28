@@ -13,6 +13,7 @@
 #include "base/task/single_thread_task_runner.h"
 #include "components/domicile/common/web_view_names.h"
 #include "components/domicile/mojom/page_login.mojom-blink.h"
+#include "components/domicile/mojom/page_places.mojom-blink.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "third_party/blink/public/common/page/page_zoom.h"
 #include "third_party/blink/public/platform/browser_interface_broker_proxy.h"
@@ -68,6 +69,7 @@
 #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
 #include "third_party/blink/renderer/platform/wtf/functional.h"
 #include "ui/gfx/geometry/rect_f.h"
+#include "ui/gfx/geometry/vector2d_f.h"
 
 namespace blink {
 
@@ -327,6 +329,7 @@ void HTMLWebViewElement::RemovedFrom(ContainerNode& insertion_point) {
     UpdatePointerListener();
     picking_ = false;
     outlined_selector_ = String();
+    places_.clear();
     pick_hover_.reset();
     outlines_ = domicile::mojom::blink::PageOutlines::New();
   }
@@ -419,6 +422,13 @@ void HTMLWebViewElement::RequestGuest(bool rendered) {
                      Partition());
   SendUnseen();
   SendPicking();
+  SendPlaces();
+}
+
+void HTMLWebViewElement::SendPlaces() {
+  for (const auto& [app_id, id] : places_) {
+    guest_->OpenPlace(id);
+  }
 }
 
 void HTMLWebViewElement::SendPicking() {
@@ -1213,6 +1223,66 @@ void HTMLWebViewElement::outline(const Vector<String>& refs,
 
 DomicilePageOutlines* HTMLWebViewElement::outlines() const {
   return PageOutlinesFrom(*outlines_);
+}
+
+String HTMLWebViewElement::openPlace(ExceptionState& exception_state) {
+  if (!guest_.is_bound()) {
+    exception_state.ThrowDOMException(DOMExceptionCode::kInvalidStateError,
+                                      "This <webview> has no page yet.");
+    return String();
+  }
+  const base::UnguessableToken id = base::UnguessableToken::Create();
+  const String app_id = StrCat({domicile::mojom::blink::kPagePlaceAppIdPrefix,
+                                String::FromUtf8(id.ToString())});
+  places_.insert(app_id, id);
+  guest_->OpenPlace(id);
+  return app_id;
+}
+
+void HTMLWebViewElement::scrollPlace(const String& place,
+                                     double x,
+                                     double y,
+                                     ExceptionState& exception_state) {
+  const std::optional<base::UnguessableToken> id =
+      OpenPlaceNamed(place, exception_state);
+  if (id.has_value() && guest_.is_bound()) {
+    guest_->ScrollPlace(*id,
+                        gfx::Vector2dF(ClampTo<float>(x), ClampTo<float>(y)));
+  }
+}
+
+void HTMLWebViewElement::swapPlace(const String& place,
+                                   ExceptionState& exception_state) {
+  const std::optional<base::UnguessableToken> id =
+      OpenPlaceNamed(place, exception_state);
+  if (id.has_value() && guest_.is_bound()) {
+    guest_->SwapPlace(*id);
+  }
+}
+
+void HTMLWebViewElement::closePlace(const String& place,
+                                    ExceptionState& exception_state) {
+  const std::optional<base::UnguessableToken> id =
+      OpenPlaceNamed(place, exception_state);
+  if (!id.has_value()) {
+    return;
+  }
+  if (guest_.is_bound()) {
+    guest_->ClosePlace(*id);
+  }
+  places_.erase(place);
+}
+
+std::optional<base::UnguessableToken> HTMLWebViewElement::OpenPlaceNamed(
+    const String& place,
+    ExceptionState& exception_state) const {
+  const auto open = places_.find(place);
+  if (open == places_.end()) {
+    exception_state.ThrowDOMException(DOMExceptionCode::kInvalidStateError,
+                                      "This place is not open.");
+    return std::nullopt;
+  }
+  return open->value;
 }
 
 namespace {

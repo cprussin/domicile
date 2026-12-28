@@ -603,6 +603,8 @@ class DomicileBrowserService : public content::GpuDataManagerObserver,
                 base::BindRepeating(&SignalSyncToken)),
         provider_(&broker_),
         windows_(&broker_) {
+    // A page drawn at a second place is a sink of the browser's own.
+    domicile::SetPageSinks(broker_);
     // Registered on every platform so copies made in a page reach the producer.
     // `SetClipboard` handles copies made outside. Unretained is safe: this is a
     // NoDestructor on the UI thread.

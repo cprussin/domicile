@@ -386,6 +386,24 @@
   // Where they are now. Fires `domicile-outlines` when it changes.
   DomicilePageOutlines outlines();
 
+  // Draws the page a second time, scrolled to where it is here, and returns the
+  // `app-id` of an <app> that shows it. It is the same page, live in both, laid
+  // out once: as wide as it is here, scaled to fit the <app>. Its canvases are
+  // blank there. The shell handles input over the <app>. A page that replaces
+  // this one is drawn there too. The place closes when the element leaves the
+  // document. Throws InvalidStateError before the element has a page.
+  [RaisesException] DOMString openPlace();
+
+  // Scrolls an open place by CSS pixels, or as far as the page goes. Throws
+  // InvalidStateError for one that isn't open, as the two below do.
+  [RaisesException] undefined scrollPlace(DOMString place, double x, double y);
+
+  // Scrolls the page to where the place is, and the place to where the page
+  // was.
+  [RaisesException] undefined swapPlace(DOMString place);
+
+  [RaisesException] undefined closePlace(DOMString place);
+
   // The login form in the page's focused frame, or its main one with none
   // focused. Resolves null when it shows none, or is another site's frame with
   // no https address. Rejects with InvalidStateError before the element has a
