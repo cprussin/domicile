@@ -4,9 +4,11 @@
   /page    a page with /frame in it, from another site (`localhost`). Its title
            becomes `read` once both have read their window.
   /frame   the frame.
+  /app     the page of an app window.
 
-Each prints `GUARD <page|frame> window=<outer size>+<screenX>+<screenY>`, and
-again whenever that changes.
+Each prints `GUARD <page|frame|app> window=<outer size>+<screenX>+<screenY>`,
+and again whenever that changes. /page and /app print `display-mode=<mode>`, the
+one of the modes a site tests for that matches.
 """
 
 import argparse
@@ -53,6 +55,20 @@ WINDOW = """
     </script>
 """
 
+DISPLAY_MODE = """
+    <script>
+      watch(
+        () =>
+          ["browser", "standalone", "minimal-ui", "fullscreen"].filter(
+            (mode) => matchMedia(`(display-mode: ${mode})`).matches,
+          ).join(),
+        (reading) => {
+          say(`display-mode=${reading}`);
+        },
+      );
+    </script>
+"""
+
 PAGE = """
     <iframe src="http://localhost:%(port)d/frame"></iframe>
     <script>
@@ -67,9 +83,11 @@ PAGE = """
 def body_of(path, port):
     """The body of the page at `path`, or None for a path with none."""
     if path == "/page":
-        return PAGE % {"port": port} + WINDOW % {"then": ""}
+        return PAGE % {"port": port} + WINDOW % {"then": ""} + DISPLAY_MODE
     if path == "/frame":
         return WINDOW % {"then": 'parent.postMessage("read", "*");'}
+    if path == "/app":
+        return WINDOW % {"then": ""} + DISPLAY_MODE
     return None
 
 

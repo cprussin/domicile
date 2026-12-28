@@ -1594,8 +1594,13 @@ class DeskWindows final : public base::SupportsUserData::Data,
     WatchProfileOf(*guest);
     // `windows_` owns `guest` and the watch from here.
     std::unique_ptr<Watch> watch = WatchOver(*guest, id);
+    // An app window that is no app module's or Electron app's is a site's.
+    const bool profiled =
+        !app || (app_host.empty() && !partition.has_value());
     if (!app_host.empty()) {
       guest->PinToApp(app_host);
+    } else if (app && profiled) {
+      guest->ShowAsWebApp();
     }
     load(*guest);
     WebViewGuest* made = guest.get();
@@ -1606,7 +1611,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
                .width = width,
                .height = height,
                .app = app,
-               .profiled = !app || (app_host.empty() && !partition.has_value()),
+               .profiled = profiled,
                .app_id = app_id,
                .view = view,
                .hidden = hidden,
@@ -1919,6 +1924,9 @@ class DeskWindows final : public base::SupportsUserData::Data,
                             ExtensionWindowOf(page)));
     WatchProfileOf(*guest);
     std::unique_ptr<Watch> watch = WatchOver(*guest, window.id);
+    if (window.app) {
+      guest->ShowAsWebApp();
+    }
     guest->contents().GetController().CopyStateFrom(&page.GetController(),
                                                     /*needs_reload=*/true);
     watch->SetDiscarded();

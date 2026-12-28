@@ -137,6 +137,7 @@
 #include "third_party/blink/public/mojom/frame/fullscreen.mojom.h"
 #include "third_party/blink/public/mojom/frame/media_player_action.mojom.h"
 #include "third_party/blink/public/mojom/frame/user_activation_notification_type.mojom.h"
+#include "third_party/blink/public/mojom/manifest/display_mode.mojom.h"
 #include "third_party/blink/public/mojom/media/capture_handle_config.mojom.h"
 #include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
 #include "third_party/skia/include/core/SkBitmap.h"
@@ -2469,6 +2470,10 @@ std::optional<WebViewPartition> WebViewGuest::partition() const {
 void WebViewGuest::PinToApp(const std::string& app_host) {
   CHECK(app_host_.empty());
   app_host_ = app_host;
+}
+
+void WebViewGuest::ShowAsWebApp() {
+  web_app_ = true;
 }
 
 void WebViewGuest::GoBack() {
@@ -5574,6 +5579,12 @@ void WebViewGuest::ExitFullscreenModeForTab(
 bool WebViewGuest::IsFullscreenForTabOrPending(
     const content::WebContents* web_contents) {
   return page_fullscreen_;
+}
+
+blink::mojom::DisplayMode WebViewGuest::GetDisplayMode(
+    const content::WebContents* web_contents) {
+  return web_app_ ? blink::mojom::DisplayMode::kStandalone
+                  : blink::mojom::DisplayMode::kBrowser;
 }
 
 void WebViewGuest::SetPageFullscreen(bool fullscreen) {

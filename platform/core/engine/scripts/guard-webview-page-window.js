@@ -1,6 +1,7 @@
-// Shell for guard-webview-page-window.sh: draws the browser window the engine
-// lists 320x200 at (40, 30), and 360x220 once its page and frame have read
-// that, which the page says with its title.
+// Shell for guard-webview-page-window.sh: draws each browser window the engine
+// lists 320x200, the first at (40, 30) and the next to its right. Makes the
+// first 360x220 once its page and frame have read that, which the page says
+// with its title.
 //
 // The first window is at `?src=`. It is opened once the engine lists the
 // windows, none yet: before that, there is no list to add it to.
@@ -17,7 +18,7 @@ export const HostShell = (root, desktop) => {
   const draw = (id) => {
     const view = document.createElement("webview");
     view.style.position = "absolute";
-    view.style.insetInlineStart = "40px";
+    view.style.insetInlineStart = `${40 + views.size * 400}px`;
     view.style.insetBlockStart = "30px";
     view.style.inlineSize = "320px";
     view.style.blockSize = "200px";

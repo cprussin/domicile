@@ -10,7 +10,8 @@
 #
 # The shell draws a browser window 320x200 at (40, 30), then makes it 360x220
 # where it is. The page, and a frame of another site in it, print
-# `GUARD <page> <what it reads>` for each new reading. A new claim is a line in
+# `GUARD <page> <what it reads>` for each new reading. An app window, as
+# `domicile open --app` opens, is drawn beside it. A new claim is a line in
 # CLAIMS and a reading in guard-webview-page-window-server.py.
 set -u
 
@@ -32,6 +33,8 @@ CLAIMS=(
   "frame-box|frame window=320x200+40+30|RenderWidgetHostViewChildFrame::DomicileWindowView does not find the page a frame is in (patch 0490)"
   "page-resized|page window=360x220+40+30|the page is not told its window's new size"
   "frame-resized|frame window=360x220+40+30|CrossProcessFrameConnector::SynchronizeVisualProperties tells no frame the window's new size (patch 0490)"
+  "tab-display-mode|page display-mode=browser|WebViewGuest::GetDisplayMode calls an ordinary window an app's"
+  "app-display-mode|app display-mode=standalone|WebViewGuest::GetDisplayMode does not say an app window is one: DeskWindows::Make calls ShowAsWebApp"
 )
 
 CHROMIUM="${1:-}"
@@ -117,7 +120,7 @@ saw() { # $1 what a page or the shell said, whole
 }
 TRIES=$((FOR_SECONDS * 4))
 
-# 3. The window, as `domicile open` opens it.
+# 3. The windows, as `domicile open` opens them.
 open_url() { # $1 the request's fields, as JSON
   python3 - "$COMMAND" "$1" <<'PY' >&2
 import json, socket, sys
@@ -136,6 +139,7 @@ PY
 }
 wait_for_line "$TRIES" '"GUARD shell-resized"' "$ENGINE_LOG" ||
   echo "the shell never resized the window" >&2
+open_url "{\"url\": \"http://127.0.0.1:$PORT/app\", \"app\": true}"
 
 # 4. Each claim, given a while from the last.
 WRONG=""

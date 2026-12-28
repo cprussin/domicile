@@ -721,6 +721,11 @@ class WebViewGuest : public mojom::WebViewGuest,
   // The app host this window is pinned to, or empty for any other window.
   const std::string& app_host() const { return app_host_; }
 
+  // Tells this window's pages they are in an installed web app's window
+  // (`display-mode: standalone`), as Chrome tells an app window's. Set before
+  // the first navigation.
+  void ShowAsWebApp();
+
   // This guest's WebContents. Lives as long as the guest.
   content::WebContents& contents() const { return *guest_contents_; }
 
@@ -1671,6 +1676,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   void ExitFullscreenModeForTab(content::WebContents* web_contents) override;
   bool IsFullscreenForTabOrPending(
       const content::WebContents* web_contents) override;
+  blink::mojom::DisplayMode GetDisplayMode(
+      const content::WebContents* web_contents) override;
 
   // The page's first screen wake lock went on or its last went off. Patch
   // 0158 counts them in content's WakeLockServiceImpl; the element hears
@@ -2113,6 +2120,9 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // See PinToApp.
   std::string app_host_;
+
+  // See ShowAsWebApp.
+  bool web_app_ = false;
 
   // Whose <webview> this page is in. kShell for a browser window. See
   // CreateAndAttach.
