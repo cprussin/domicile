@@ -256,6 +256,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Sites that notify often, such as Google Messages, keep their permission to show notifications.
 - Agents can press a page's buttons and checkboxes with Space.
 - A page that downloads several files at once asks where to save each, one after the other. Only the last was saved before.
+- When a page's downloads are blocked, **Downloads blocked** in the address bar says why and lets you allow them. The page's download links did nothing before.
 - Apps and games hear every mouse button, so you can aim with one and fire with another, and a button no longer sticks.
 - Clicking while you compose Japanese, Chinese or Korean no longer types the same text again.
 - Text you copy from a web page keeps its links, tables and formatting when you paste it into another page.

@@ -59,6 +59,7 @@ import { usePageFullscreen } from "@domicile-desktop/manganese-browser/usePageFu
 import { usePageIcon } from "@domicile-desktop/manganese-browser/usePageIcon";
 import { usePageMenu } from "@domicile-desktop/manganese-browser/usePageMenu";
 import { usePageProblem } from "@domicile-desktop/manganese-browser/usePageProblem";
+import { useRefusedDownloads } from "@domicile-desktop/manganese-browser/useRefusedDownloads";
 import { useShownPage } from "@domicile-desktop/manganese-browser/useShownPage";
 import { useSitePermissions } from "@domicile-desktop/manganese-browser/useSitePermissions";
 import { useSitePrivacy } from "@domicile-desktop/manganese-browser/useSitePrivacy";
@@ -443,7 +444,15 @@ export const BrowserWindow = ({
   const sitePermissions = useSitePermissions(view);
   // What the page blocks, for the address bar's protections button.
   const privacy = useSitePrivacy(view);
-  const permissionRequest = usePermissionRequest(view);
+  const {
+    forget: forgetRefusal,
+    refused: downloadsBlocked,
+    request: permissionRequest,
+  } = useRefusedDownloads(
+    usePermissionRequest(view),
+    shown.url,
+    sitePermissions,
+  );
   // The address bar's panel while it asks that request. It leaves the keyboard
   // where the user types, and is focused only as the window gets it.
   const [permissionBox, setPermissionBox] = useState<HTMLElement | null>(null);
@@ -684,6 +693,7 @@ export const BrowserWindow = ({
             break;
           }
           case BrowserCommand.Reload: {
+            forgetRefusal();
             view.reload();
             break;
           }
@@ -706,7 +716,7 @@ export const BrowserWindow = ({
         }
       }
     },
-    [addressBox, findBox, focusOwn, onSearchPages, view, zoomBy],
+    [addressBox, findBox, focusOwn, forgetRefusal, onSearchPages, view, zoomBy],
   );
 
   // An Electron app's menu bar, the menu open on it, and whether Alt showed a
@@ -1075,7 +1085,9 @@ export const BrowserWindow = ({
             canGoBack={canGoBack}
             canGoForward={canGoForward}
             domicile={domicile}
+            downloadsBlocked={downloadsBlocked}
             focusOwn={focusOwn}
+            forgetRefusal={forgetRefusal}
             holdZoom={zoomShown}
             isPrivate={isPrivate}
             loading={loading}
@@ -1370,6 +1382,7 @@ type PageAddressBarProps = Pick<
   | "address"
   | "canGoBack"
   | "canGoForward"
+  | "downloadsBlocked"
   | "holdZoom"
   | "isPrivate"
   | "loading"
@@ -1386,6 +1399,8 @@ type PageAddressBarProps = Pick<
   domicile: Domicile;
   /** Focuses an element in the window; see `BrowserWindow`. */
   focusOwn: (target: HTMLElement) => void;
+  /** Lets the page download again; see `useRefusedDownloads`. */
+  forgetRefusal: () => void;
   view: HTMLWebViewElement | null;
   /** The engine's browser window id. */
   window: string;
@@ -1405,6 +1420,7 @@ const PageAddressBar = memo(
     address,
     domicile,
     focusOwn,
+    forgetRefusal,
     view,
     window,
     zoomBy,
@@ -1425,6 +1441,7 @@ const PageAddressBar = memo(
     };
 
     const navigate = (url: string) => {
+      forgetRefusal();
       withView((loaded) => {
         // The attribute works without engine support; on a browser without
         // `<webview>` the property would not update the DOM.
@@ -1466,6 +1483,7 @@ const PageAddressBar = memo(
           domicile.processes.launch(["domicile-settings", "privacy"]);
         }}
         onReload={drive((loaded) => {
+          forgetRefusal();
           loaded.reload();
         })}
         onSetAdBlocking={(mode, scope) => {
@@ -1494,6 +1512,9 @@ const PageAddressBar = memo(
         }}
         onSetSitePermission={(permission, setting) => {
           withView((loaded) => {
+            if (permission === "automatic-downloads" && setting !== "block") {
+              forgetRefusal();
+            }
             loaded.setSitePermission(permission, setting);
           });
         }}
