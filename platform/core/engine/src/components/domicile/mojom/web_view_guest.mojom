@@ -487,7 +487,8 @@ interface WebViewGuestClient {
   // MIME types like `image/*`. Empty accepts anything. `suggested_name` is set
   // only for saves. `home` is the absolute home directory, which the renderer
   // cannot learn otherwise. `folder` is the absolute folder to start in, or
-  // empty for the home: a download starts in the download folder.
+  // empty for the home: a download starts in the download folder, and a page's
+  // own chooser where the profile last picked.
   //
   // `paths` are absolute or home-relative. See
   // components/domicile/browser/file_choice.h. Null cancels, as does an

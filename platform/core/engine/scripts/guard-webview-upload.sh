@@ -22,12 +22,14 @@
 #   the page read the file             the assertion: name and contents; a
 #                                      renderer can read the contents only if
 #                                      the browser granted it the file
+#   the next chooser starts there      a second press asks with the folder the
+#                                      first one's file is in
 #
 # Unit tests cannot check this: happy-dom has no guest and no browser to grant
 # a file.
 #
 # NEGATIVE=1 runs the control: the shell cancels, and the page must get no
-# file and must see the cancel event. This shows the page receives the shell's
+# file, must see the cancel event, and must start the next chooser in the home. This shows the page receives the shell's
 # answer rather than a fixed file.
 #
 # FOLDER=1 asks for a folder (`webkitdirectory`): the shell must hear
@@ -196,6 +198,14 @@ python3 "$SCRIPTS/guard-webview-click-mouse.py" \
   >>"$CLICK_LOG" 2>&1 ||
   echo "the click into the window could not be driven; see $CLICK_LOG" >&2
 
+# 6. Click it again once answered, for the folder the next chooser starts in.
+wait_for_line 40 "GUARD picked" "$ENGINE_LOG" ||
+  echo "the page never heard the first answer" >&2
+python3 "$SCRIPTS/guard-webview-click-mouse.py" \
+  --port "$DEBUG_PORT" --x "$WINDOW_X" --y "$WINDOW_Y" \
+  >>"$CLICK_LOG" 2>&1 ||
+  echo "the second click into the window could not be driven; see $CLICK_LOG" >&2
+
 # A fixed wait: the control checks for events that must not arrive.
 sleep 10
 
@@ -219,11 +229,24 @@ SAW_ANSWERED=$(saw "GUARD answered")
 SAW_PICKED=$(saw "GUARD picked name=$(basename "$PICKED") text=$TEXT")
 SAW_ANY_PICK=$(saw "GUARD picked name=")
 SAW_NOTHING=$(saw "GUARD picked-nothing")
+# Where the second chooser starts: `home`, `picked` for the folder of the first
+# one's file, `other`, or `none` when it never asked.
+SECOND="$(grep -oE 'GUARD file-chooser mode=open [^"]*' "$ENGINE_LOG" | sed -n '2s/.* folder=//p;2q')"
+if [ "$(grep -cF "GUARD file-chooser mode=open " "$ENGINE_LOG")" -lt 2 ]; then
+  STARTS="none"
+elif [ -z "$SECOND" ] || [ "$SECOND" = "$HOME_DIR" ]; then
+  STARTS="home"
+elif [ "$SECOND" = "$(dirname "$PICK")" ]; then
+  STARTS="picked"
+else
+  STARTS="other"
+fi
 
 echo
 echo "shell=$SAW_SHELL page=$SAW_PAGE press=$SAW_CHROME guest=$SAW_GUEST"
 echo "the browser was asked=$SAW_BROWSER; the shell was asked=$SAW_ASKED for the site=$SAW_SITE and answered=$SAW_ANSWERED"
 echo "the page got: the file=$SAW_PICKED any file=$SAW_ANY_PICK nothing=$SAW_NOTHING"
+echo "the next chooser starts in: $STARTS"
 echo
 
 # Map the readings to a verdict. `platform/core/engine/tests/test-webview-upload-guard.sh` runs
@@ -268,14 +291,25 @@ one anyway, so what the positive run reads is not the shell's answer"
     FAILURE="the shell canceled and the page never heard: no cancel event on \
 the input. The cancel was lost between the element and the page's chooser -- \
 FilesChosen in web_view_guest.cc is where a null answer becomes one"
+  elif [ "$STARTS" != "home" ]; then
+    FAILURE="after a cancel the next chooser started in \"$STARTS\", not the \
+home: only a pick moves it"
   else
     PASSED="the control is sharp: the shell canceled, and the page got no file \
 and heard the cancel. So what the positive run reads is the shell's answer"
   fi
+elif [ "$SAW_PICKED" = "1" ] && [ "$STARTS" = "none" ]; then
+  FAILURE="the second press opened no chooser, so nothing says where one \
+starts. The first was answered: see RunFileChooser's disk check in \
+web_view_guest.cc"
+elif [ "$SAW_PICKED" = "1" ] && [ "$STARTS" != "picked" ]; then
+  FAILURE="THE NEXT CHOOSER FORGOT THE FOLDER: it starts in \"$STARTS\", not \
+where the profile last picked. See RememberPickedFolder in web_view_guest.cc"
 elif [ "$SAW_PICKED" = "1" ]; then
   PASSED="an <input type=\"file\"> clicked inside a browser window asked the \
 shell, which answered with an absolute path, and \
-that file reached the page, which read its contents"
+that file reached the page, which read its contents, and the next chooser \
+starts in its folder"
 elif [ "$SAW_ANY_PICK" = "1" ]; then
   FAILURE="THE PAGE GOT THE WRONG FILE: a file arrived and it is not the one \
 the shell picked, by name or by contents. The path is resolved in the \

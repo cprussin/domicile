@@ -1144,7 +1144,8 @@ frame.addEventListener(WEBVIEW_FILE_CHOOSER_EVENT, (event) => {
   dispatch returns.
 - **`event.home`** is the absolute home directory.
 - **`event.currentFolder`** is the absolute folder to start in, or `""` for
-  the home. A download starts in the download folder (`XDG_DOWNLOAD_DIR`).
+  the home. A download starts in the download folder (`XDG_DOWNLOAD_DIR`),
+  and an `<input type="file">` where its profile last picked a file.
 - **Listing directories:** `domicile.files.readDir` and `files.stat`
   ([SHELL-SYSTEM-ACCESS.md](/docs/SHELL-SYSTEM-ACCESS.md)).
   They are refused while the desktop is locked.

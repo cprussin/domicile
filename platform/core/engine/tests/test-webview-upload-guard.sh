@@ -45,6 +45,7 @@ run_block() { # $1 NEGATIVE, then NAME=value overrides
   SAW_PICKED=1
   SAW_ANY_PICK=1
   SAW_NOTHING=0
+  STARTS=picked
   NEGATIVE="$1"
   shift
   for override in "$@"; do
@@ -76,7 +77,7 @@ blames() { # $1 word, then the args verdict takes
 }
 
 # Control run readings: the shell canceled, so no file and a cancel event.
-CONTROL="SAW_PICKED=0 SAW_ANY_PICK=0 SAW_NOTHING=1"
+CONTROL="SAW_PICKED=0 SAW_ANY_PICK=0 SAW_NOTHING=1 STARTS=home"
 
 echo "a run that never got as far as measuring anything"
 expect "a shell that never ran is a failure" "fail" "$(verdict 0 SAW_SHELL=0)"
@@ -115,6 +116,13 @@ expect "a cancel instead of the file says the answer became one" "yes" \
 expect "silence is a failure" "fail" \
   "$(verdict 0 SAW_PICKED=0 SAW_ANY_PICK=0)"
 
+expect "a next chooser that starts in the home is a failure" "fail" \
+  "$(verdict 0 STARTS=home)"
+expect "it says the folder was forgotten" "yes" \
+  "$(blames "FORGOT THE FOLDER" 0 STARTS=home)"
+expect "a second press that opened nothing is a failure" "fail" \
+  "$(verdict 0 STARTS=none)"
+
 echo
 echo "the control run — a shell that cancels"
 # shellcheck disable=SC2086
@@ -125,6 +133,10 @@ expect "a file after a cancel is the failure" "fail" \
 # shellcheck disable=SC2086
 expect "a cancel the page never heard is a failure" "fail" \
   "$(verdict 1 $CONTROL SAW_NOTHING=0)"
+
+# shellcheck disable=SC2086
+expect "a folder remembered from a cancel is a failure" "fail" \
+  "$(verdict 1 $CONTROL STARTS=other)"
 
 echo
 if [ "$FAILED" -eq 0 ]; then

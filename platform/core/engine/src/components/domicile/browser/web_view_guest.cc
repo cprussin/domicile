@@ -947,8 +947,11 @@ void FolderRead(scoped_refptr<content::FileSelectListener> listener,
 //
 // A free function, not a method, because content requires every listener to
 // be answered once, even after the guest is gone.
+//
+// `picked` gets the folder the files are from.
 void FilesChosen(scoped_refptr<content::FileSelectListener> listener,
                  blink::mojom::FileChooserParams::Mode mode,
+                 base::OnceCallback<void(const base::FilePath&)> picked,
                  const std::optional<std::vector<std::string>>& paths) {
   if (!paths.has_value()) {
     listener->FileSelectionCanceled();
@@ -963,6 +966,7 @@ void FilesChosen(scoped_refptr<content::FileSelectListener> listener,
   }
   LOG(INFO) << "domicile: a <webview>'s file chooser was answered with "
             << chosen->size() << " path(s).";
+  std::move(picked).Run(PickedFolder(AsWebViewFileChooserMode(mode), *chosen));
   if (mode == blink::mojom::FileChooserParams::Mode::kUploadFolder) {
     const base::FilePath folder = chosen->front();
     base::ThreadPool::PostTaskAndReplyWithResult(
@@ -3526,16 +3530,65 @@ void WebViewGuest::RunFileChooser(
   LOG(INFO) << "domicile: a <webview>'s page asked for a file; asking the "
                "shell.";
 
-  // Blink clears `default_file_name` except for saves.
-  //
-  // Wrapped, as in ChooseDownloadPath, so an unanswered pipe cancels the
-  // chooser instead of leaving the page waiting.
-  AskForFiles(render_frame_host->GetLastCommittedOrigin(),
-              AsWebViewFileChooserMode(params.mode),
-              AcceptedExtensions(params.accept_types),
-              SuggestedName(params.default_file_name),
-              StartFolder(params.default_file_name),
-              base::BindOnce(&FilesChosen, std::move(listener), params.mode));
+  const url::Origin origin = render_frame_host->GetLastCommittedOrigin();
+  // Blink clears `default_file_name` except for saves, and it names no folder.
+  std::vector<std::string> accept = AcceptedExtensions(params.accept_types);
+  std::string suggested_name = SuggestedName(params.default_file_name);
+  const base::FilePath folder =
+      Host().LastPickedFolder(*guest_contents_->GetBrowserContext());
+  if (folder.empty()) {
+    AskForPageFiles(origin, std::move(listener), params.mode,
+                    std::move(accept), std::move(suggested_name), folder);
+    return;
+  }
+  // The folder may be gone since, as an unplugged drive's is.
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock()},
+      base::BindOnce(&base::DirectoryExists, folder),
+      base::BindOnce(
+          [](base::WeakPtr<WebViewGuest> guest, const url::Origin& origin,
+             scoped_refptr<content::FileSelectListener> listener,
+             blink::mojom::FileChooserParams::Mode mode,
+             std::vector<std::string> accept, std::string suggested_name,
+             const base::FilePath& folder, bool exists) {
+            if (!guest || !guest->guest_contents_) {
+              listener->FileSelectionCanceled();
+              return;
+            }
+            guest->AskForPageFiles(origin, std::move(listener), mode,
+                                   std::move(accept),
+                                   std::move(suggested_name),
+                                   exists ? folder : base::FilePath());
+          },
+          weak_factory_.GetWeakPtr(), origin, std::move(listener), params.mode,
+          std::move(accept), std::move(suggested_name), folder));
+}
+
+void WebViewGuest::AskForPageFiles(
+    const url::Origin& origin,
+    scoped_refptr<content::FileSelectListener> listener,
+    blink::mojom::FileChooserParams::Mode mode,
+    std::vector<std::string> accept,
+    std::string suggested_name,
+    const base::FilePath& folder) {
+  // The folder is the user's: an agent is not told it, and does not move it.
+  std::string start;
+  base::OnceCallback<void(const base::FilePath&)> picked = base::DoNothing();
+  if (!agent_drove_last_) {
+    start = folder.AsUTF8Unsafe();
+    picked = base::BindOnce(&WebViewGuest::RememberPickedFolder,
+                            weak_factory_.GetWeakPtr());
+  }
+  AskForFiles(origin, AsWebViewFileChooserMode(mode), std::move(accept),
+              std::move(suggested_name), std::move(start),
+              base::BindOnce(&FilesChosen, std::move(listener), mode,
+                             std::move(picked)));
+}
+
+void WebViewGuest::RememberPickedFolder(const base::FilePath& folder) {
+  if (guest_contents_) {
+    Host().SetLastPickedFolder(*guest_contents_->GetBrowserContext(), folder);
+  }
 }
 
 void WebViewGuest::EnumerateDirectory(

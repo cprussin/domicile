@@ -256,6 +256,13 @@ class BrowserWindowHost {
   virtual void PrivatePageOpened(content::BrowserContext& context) = 0;
   virtual void PrivatePageClosed(content::BrowserContext& context) = 0;
 
+  // The folder a page in `context` last had a file picked from, the home or
+  // empty before the first, and what sets it. A private one's ends with its
+  // profile.
+  virtual base::FilePath LastPickedFolder(content::BrowserContext& context) = 0;
+  virtual void SetLastPickedFolder(content::BrowserContext& context,
+                                   const base::FilePath& folder) = 0;
+
   // `page` is about to show a login form of Domicile's own (AskForLogin), at
   // a site's address the user never visited: record no visits from now on.
   virtual void LoginPageOpening(content::WebContents& page) = 0;
@@ -1780,6 +1787,18 @@ class WebViewGuest : public mojom::WebViewGuest,
   // pressed in its <webview> go to the shell's page. See
   // PreHandleKeyboardEvent.
   content::GlobalRenderFrameHostId ShellPageFrame() const;
+
+  // Asks for the files of `origin`'s page's own chooser, `mode` as blink names it, for
+  // `listener`, which is always answered. The picker starts in `folder`.
+  void AskForPageFiles(const url::Origin& origin,
+                       scoped_refptr<content::FileSelectListener> listener,
+                       blink::mojom::FileChooserParams::Mode mode,
+                       std::vector<std::string> accept,
+                       std::string suggested_name,
+                       const base::FilePath& folder);
+
+  // Has the profile's next picker start in `folder`.
+  void RememberPickedFolder(const base::FilePath& folder);
 
   // Asks for files for `origin`'s page as FileChooserRequested does: the shell,
   // Domicile's own screen when the shell may not read the user's files, or the

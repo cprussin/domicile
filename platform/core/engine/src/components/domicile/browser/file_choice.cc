@@ -3,6 +3,7 @@
 
 #include "components/domicile/browser/file_choice.h"
 
+#include "base/check.h"
 #include "base/notreached.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
@@ -48,6 +49,14 @@ bool IsAnswerFor(mojom::WebViewFileChooserMode mode, size_t count) {
     case mojom::WebViewFileChooserMode::kOpenMultiple:
       return count >= 1;
   }
+}
+
+base::FilePath PickedFolder(mojom::WebViewFileChooserMode mode,
+                            const std::vector<base::FilePath>& chosen) {
+  CHECK(!chosen.empty());
+  return mode == mojom::WebViewFileChooserMode::kOpenFolder
+             ? chosen.front()
+             : chosen.front().DirName();
 }
 
 std::vector<std::string> AcceptedExtensions(

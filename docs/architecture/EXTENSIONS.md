@@ -484,7 +484,7 @@ Mutations:
 |---|---|
 | `tabs.create()` | The browser opens a browser window at `url`, or a blank one, (`domicile_browser_windows.h`) in the profile's own storage, never the active tab's partition, which is an app's when an app has the focus. Resolves with the new tab, or fails where the config opens the site in another browser profile. No page need be open. The shell places the tab, so `index`, `pinned`, `openerTabId` and `splitWithTabId` are ignored. Unless `active` is `false`, it is the active tab once the call answers, before the shell focuses it (`DomicileWindowController::Activate`). |
 | `tabs.update(id, {url})`, `{muted}` | The guest. `pinned`, `openerTabId` and `autoDiscardable` are ignored. |
-| `search.query({text})` | The guest, or a new tab as `tabs.create` opens one. Refused for an app's window, as `tabs.update(id, {url})` is. |
+| `search.query()` | The guest named, the caller's or the active one, or a new tab as `tabs.create` opens one, at the profile's search engine. Refused for an app's window, as `tabs.update(id, {url})` is. |
 | `tabs.update(id, {active: true})`, `windows.update(id, {focused: true})` | The shell, as `domicile-focus-request` on that element |
 | `tabs.highlight({tabs, windowId})` | The first tab named, as `tabs.update(id, {active: true})`, and active before it answers. A window here has one highlighted tab, so the others are ignored. |
 | `tabs.remove(id)` | The browser closes that browser window. A shell's own `<webview src>` gets `domicile-close`. Resolves once every tab is gone, as in Chrome, so a `tabs.query` after it no longer lists them. |
@@ -499,7 +499,6 @@ Mutations:
 | `runtime.openOptionsPage()` | A browser window, or the one already showing the page. An options page meant for `chrome://extensions` opens as its own page. |
 | `sidePanel.open()`, `sidePanel.close()` | A popup window showing the side panel (above) |
 | `identity.launchWebAuthFlow({interactive: true})` | A browser window at the sign-in's address, 500 by 700, in the extension's profile (`DeskOpener`, patch 0473). It is a tab once shown, so a password manager fills it. Nothing in it names the extension. `identity.getAuthToken` needs Google's API keys. |
-| `search.query()` | The guest named, the caller's or the active one, at the profile's search engine. `NEW_TAB` and `NEW_WINDOW` both open a tab, as `tabs.create`. |
 | `sessions.restore()` | The browser opens the profile's last closed browser window again, with its history. An app's window is left to the shell. `sessions.getRecentlyClosed` lists none, so a session id is refused. |
 | `tabs.group`, `ungroup`; `tabGroups.get`, `query`, `update` | The tab's window (below) |
 | `debugger.attach({tabId})` and its commands | The guest, as a Chrome tab (below) |

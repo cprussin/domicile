@@ -30,7 +30,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # SurfaceAlpha 3, ExtensionInstaller 4, ExtensionMenu 4, ExtensionSettings 12,
 # ExtensionTrayEntry 3, DeskTabs 26, StalledPercent 3, DeskGeometry 40,
 # DomicileDisplayRegions 28, DomicileDeskTargeter 4, PlaceholderStage 3,
-# SystemCall 10, PortalRequest 5, FileChoice 17, DisplayCapture 12,
+# SystemCall 10, PortalRequest 5, FileChoice 19, DisplayCapture 12,
 # CapturedFourcc 1, DisplayCaptureTarget 4, HeldChords 6, ForwardedKeys 5,
 # SitePermissions 10, ControlChannel 79, DeviceChoices 10, SurfaceFrames 11,
 # SurfaceHolds 8, SinkRemakes 3, GuestDialogs 10, SurfaceSubmits 5,
@@ -84,6 +84,8 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # ElectronProxyConfig 1, Renewals 7, BusServiceRenewals 4,
 # PowerSaveBlockerRenewals 9, AppScope 4.
 #
+# 2308, and it was 2306 — the folder a picker starts in next is two FileChoice
+# cases. Before that
 # 2306, and it was 2302 — which addresses are a web app's is AppScopeTest's
 # four. Before that
 # 2302, and it was 2296 — which icon a page shows is two more FaviconCandidates
@@ -576,7 +578,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=2306
+FLOOR=2308
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.

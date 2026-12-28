@@ -1498,7 +1498,8 @@ declare global {
     readonly home: string;
     /**
      * The absolute folder a picker starts in, or `""` for `home`: a download
-     * starts in the download folder. `undefined` from an engine without it.
+     * starts in the download folder, and an `<input type="file">` where its
+     * profile last picked. `undefined` from an engine without it.
      */
     readonly currentFolder: string | undefined;
     /**

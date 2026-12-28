@@ -46,6 +46,13 @@ std::string SuggestedName(const base::FilePath& suggested);
 // kOpenMultiple, which takes at least one.
 bool IsAnswerFor(mojom::WebViewFileChooserMode mode, size_t count);
 
+// The folder a page's next picker starts in once `chosen` answered `mode`, as
+// Chrome's do: the folder picked, or the one the first file is in.
+//
+// `chosen` must answer `mode`: see IsAnswerFor.
+base::FilePath PickedFolder(mojom::WebViewFileChooserMode mode,
+                            const std::vector<base::FilePath>& chosen);
+
 // The file extensions an `accept` list names, lowercase and without the dot.
 //
 // The picker filters by file name, so MIME types such as `image/*` become

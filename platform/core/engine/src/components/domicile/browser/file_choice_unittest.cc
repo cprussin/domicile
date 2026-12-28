@@ -126,6 +126,22 @@ TEST(FileChoiceTest, EachDialogIsThePickerThatAnswersIt) {
             mojom::WebViewFileChooserMode::kOpenFolder);
 }
 
+TEST(FileChoiceTest, ThePickedFolderIsWhereTheFirstFileIs) {
+  EXPECT_EQ(PickedFolder(mojom::WebViewFileChooserMode::kOpen,
+                         {base::FilePath("/home/someone/Photos/cat.png")}),
+            base::FilePath("/home/someone/Photos"));
+  EXPECT_EQ(PickedFolder(mojom::WebViewFileChooserMode::kOpenMultiple,
+                         {base::FilePath("/home/someone/Photos/cat.png"),
+                          base::FilePath("/mnt/usb/dog.png")}),
+            base::FilePath("/home/someone/Photos"));
+}
+
+TEST(FileChoiceTest, AFolderPickedIsThePickedFolder) {
+  EXPECT_EQ(PickedFolder(mojom::WebViewFileChooserMode::kOpenFolder,
+                         {base::FilePath("/home/someone/Photos")}),
+            base::FilePath("/home/someone/Photos"));
+}
+
 TEST(FileChoiceTest, ADialogsFileTypesAreItsExtensions) {
   // Typed explicitly because `{{"pdf"}}` is ambiguous.
   ui::SelectFileDialog::FileTypeInfo types(

@@ -2114,6 +2114,16 @@ class Host final : public BrowserWindowHost {
     BrowserProfileRegistry::Get().PrivatePageClosed(context);
   }
 
+  // Chrome's own preference, which its file dialogs start from.
+  base::FilePath LastPickedFolder(content::BrowserContext& context) override {
+    return Profile::FromBrowserContext(&context)->last_selected_directory();
+  }
+
+  void SetLastPickedFolder(content::BrowserContext& context,
+                           const base::FilePath& folder) override {
+    Profile::FromBrowserContext(&context)->set_last_selected_directory(folder);
+  }
+
   void LoginPageOpening(content::WebContents& page) override {
     page.RemoveUserData(HistoryTabHelper::UserDataKey());
   }
