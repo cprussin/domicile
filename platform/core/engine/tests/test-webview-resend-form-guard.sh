@@ -46,6 +46,8 @@ judge() { # $1 NEGATIVE, then NAME=value overrides
     SAW_RELOADING=1
     SAW_ASKED=1
     SAW_HEARD=1
+    SAW_HEARD_AGAIN=1
+    SAW_GONE=1
     SAW_ANSWERED=1
     SAW_POSTED_AGAIN=1
     NEGATIVE="$1"
@@ -92,6 +94,8 @@ expect "a browser that never asked blames ShowRepostFormWarningDialog" "yes" \
   "$(blames "ShowRepostFormWarningDialog" 0 SAW_ASKED=0)"
 expect "a prompt never heard blames the element" "yes" \
   "$(blames "PromptRequested" 0 SAW_HEARD=0)"
+expect "a second reload that asked nothing blames the withdrawal" "yes" \
+  "$(blames "withdraw the first question" 0 SAW_HEARD_AGAIN=0)"
 expect "an answer that never arrived is a failure" "fail" \
   "$(verdict 0 SAW_ANSWERED=0)"
 expect "a yes that sent nothing blames ContinuePendingReload" "yes" \
@@ -102,6 +106,8 @@ echo "the control run: the shell says no"
 expect "one post only is the pass" "pass" "$(verdict 1 SAW_POSTED_AGAIN=0)"
 expect "a second post is the control's failure" "yes" \
   "$(blames "CancelPendingReload" 1)"
+expect "a question that outlived its page blames PrimaryPageChanged" "yes" \
+  "$(blames "PrimaryPageChanged" 1 SAW_POSTED_AGAIN=0 SAW_GONE=0)"
 expect "a prompt never asked fails the control too" "fail" \
   "$(verdict 1 SAW_ASKED=0 SAW_POSTED_AGAIN=0)"
 

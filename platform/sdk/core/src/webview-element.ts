@@ -688,7 +688,8 @@ export const WEBVIEW_SIGN_IN_WITHDRAWN_EVENT = "domicile-sign-in-withdrawn";
  * to answer a question the browser would otherwise ask with a dialog of its
  * own: letting a site view or edit a file, picking a certificate to sign in
  * with, pairing a Bluetooth device, or granting an extension permissions. See
- * {@link WEBVIEW_PROMPT_KINDS}. The request waits until it is answered.
+ * {@link WEBVIEW_PROMPT_KINDS}. The request waits until it is answered, and the
+ * page's next one waits for it.
  * Bubbles.
  *
  * The browser draws no dialog. Call `preventDefault()` to handle it, then
@@ -700,7 +701,7 @@ export const WEBVIEW_PROMPT_EVENT = "domicile-prompt";
 
 /**
  * Fired when the browser drops the unanswered {@link WEBVIEW_PROMPT_EVENT},
- * for example because the page navigated, or a newer one replaces it.
+ * for example because the page navigated.
  * Answering it afterward throws. Carries no payload. Bubbles.
  */
 export const WEBVIEW_PROMPT_WITHDRAWN_EVENT = "domicile-prompt-withdrawn";

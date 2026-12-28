@@ -1708,8 +1708,8 @@ void HTMLWebViewElement::SignInAnswered(DomicileSignInEvent& event) {
   }
 }
 
-// Held in `prompt_` until answered. A newer prompt replaces an older one,
-// which is answered no and withdrawn from the shell first.
+// Held in `prompt_` until answered. The browser asks one at a time, but a page
+// that moves to another element can leave one here: it is withdrawn first.
 void HTMLWebViewElement::PromptRequested(
     domicile::mojom::blink::WebViewPromptPtr prompt,
     PromptRequestedCallback callback) {

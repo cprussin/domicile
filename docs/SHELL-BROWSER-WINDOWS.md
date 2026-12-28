@@ -1631,9 +1631,10 @@ frame.addEventListener(WEBVIEW_PROMPT_EVENT, (event) => {
 - **`accept(choice, text)`:** yes. `choice` is the picked certificate;
   `text` the typed Bluetooth PIN. **`dismiss()`:** no. For a certificate, no
   continues without one.
-- **One at a time.** A newer one replaces the open one, which is answered no
-  and fires `domicile-prompt-withdrawn`, as does one the browser drops. An
-  `unresponsive` prompt is withdrawn when the page responds again.
+- **One at a time.** The next one waits until you answer. One the browser drops
+  is answered no and fires `domicile-prompt-withdrawn`: a page's own when the
+  page goes, `unresponsive` when it responds again, `resend-form` when it is
+  reloaded again.
 
 Manganese asks over the page (`shells/manganese/page-requests/src/PromptAsk.tsx`).
 

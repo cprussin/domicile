@@ -110,6 +110,25 @@ TEST_F(WebViewTurnsTest, APagesNewQuestionTakesThePlaceOfItsLast) {
   EXPECT_EQ(shown_, Names({"first", "first again", "waiting again"}));
 }
 
+TEST_F(WebViewTurnsTest, QuestionsWithNumbersOfTheirOwnWait) {
+  // As one page's prompts, each with a number of its own.
+  Ask(kPrompt, one_, "first");
+  Ask(kPrompt, two_, "second");
+  Ask(kPrompt, three_, "third");
+  EXPECT_EQ(shown_, Names({"first"}));
+
+  // One withdrawn as it waits is never shown, and leaves the open one alone.
+  EXPECT_FALSE(turns_.Withdraw(kPrompt, two_));
+  EXPECT_EQ(dropped_, Names({"second"}));
+  EXPECT_TRUE(turns_.IsUp(kPrompt, one_));
+
+  Answer("first");
+  EXPECT_EQ(shown_, Names({"first", "third"}));
+  // An answered one has nothing to withdraw.
+  EXPECT_FALSE(turns_.Withdraw(kPrompt, one_));
+  EXPECT_TRUE(turns_.IsUp(kPrompt, three_));
+}
+
 TEST_F(WebViewTurnsTest, APickerTakesAnotherPagesPlace) {
   Ask(kPicker, one_, "first");
   Ask(kPicker, two_, "second");

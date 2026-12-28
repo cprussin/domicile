@@ -5,15 +5,16 @@
 #define COMPONENTS_DOMICILE_BROWSER_WEB_VIEW_GUEST_H_
 
 #include <cstdint>
-#include <deque>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "base/callback_list.h"
+#include "base/cancelable_callback.h"
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
@@ -978,7 +979,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   void WithdrawSignIn(int id);
 
   // Asks the shell `prompt`, or the user on Domicile's own screen when it hands
-  // something over and the shell may not. See PromptRequested in the mojom and
+  // something over and the shell may not, once the prompts before it there are
+  // answered. See PromptRequested in the mojom and
   // //chrome/browser/domicile/domicile_prompts.h.
   //
   // `answered` gets whether it was accepted, the choice and the text; no if
@@ -988,8 +990,8 @@ class WebViewGuest : public mojom::WebViewGuest,
       base::OnceCallback<void(bool accepted, int choice, std::string text)>;
   int AskPrompt(mojom::WebViewPromptPtr prompt, PromptAnswered answered);
 
-  // Stops asking prompt `id`. Does nothing once it was
-  // answered or a newer prompt replaced it.
+  // Stops asking prompt `id`, or never asks it if it still waits. Does nothing
+  // once it was answered.
   void WithdrawPrompt(int id);
 
   // Asks the shell to show `request`, a step of a site's "Sign in with"
@@ -1447,7 +1449,8 @@ class WebViewGuest : public mojom::WebViewGuest,
                          const gfx::Rect& bounds) override;
 
   // Asks the shell whether to send the page's form again. See kResendForm in
-  // the mojom. Content's default does nothing, so the reload never happens.
+  // the mojom. Content's default does nothing, so the reload never happens. A
+  // second reload's question takes the first one's place.
   bool ShowRepostFormWarningDialog(content::WebContents* source) override;
 
   // Asks the shell whether to end a page that stopped responding, and
@@ -1715,10 +1718,8 @@ class WebViewGuest : public mojom::WebViewGuest,
                          download::DownloadItem* item) override;
 
   // Asks whether to keep this page's download `item`, which came unencrypted.
-  // One at a time: a newer prompt would answer the older one no.
   void AskToKeep(const download::DownloadItem& item,
                  base::OnceCallback<void(bool)> answered);
-  void AskToKeepNext();
   void ManagerGoingDown(content::DownloadManager* manager) override;
 
   // zoom::ZoomObserver:
@@ -2093,8 +2094,11 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Takes back the file request Domicile's own screen has, if any.
   base::ScopedClosureRunner own_screen_files_;
 
-  // Takes back the prompt Domicile's own screen has, if any.
-  base::ScopedClosureRunner own_screen_prompt_;
+  // The unanswered prompts that go when the page does.
+  std::set<int> page_prompts_;
+
+  // Takes back each prompt Domicile's own screen has, by its number.
+  std::map<int, base::ScopedClosureRunner> own_screen_prompts_;
 
   // Takes back the link Domicile's own screen asks to open, if any.
   base::ScopedClosureRunner own_screen_link_;
@@ -2193,6 +2197,10 @@ class WebViewGuest : public mojom::WebViewGuest,
   // it, and whether it is over the page now. See PreHandleMouseEvent.
   gfx::Point pointer_;
   bool pointer_inside_ = false;
+  // The last resend-form prompt's number, or 0, and its answer. See
+  // ShowRepostFormWarningDialog.
+  int resend_prompt_ = 0;
+  base::CancelableOnceCallback<void(bool, int, std::string)> resend_answered_;
   // The unresponsive-page prompt's number while it is asked, or 0. See
   // RendererUnresponsive.
   int unresponsive_prompt_ = 0;
@@ -2219,16 +2227,6 @@ class WebViewGuest : public mojom::WebViewGuest,
   int last_sign_in_ = 0;
   int open_sign_in_ = 0;
 
-  // The downloads that wait to be asked about, and whether one is asked now or
-  // about to be. See AskToKeep.
-  std::deque<
-      std::pair<mojom::WebViewPromptPtr, base::OnceCallback<void(bool)>>>
-      waiting_to_keep_;
-  bool asking_to_keep_ = false;
-
-  // The same for AskPrompt.
-  int last_prompt_ = 0;
-  int open_prompt_ = 0;
   // The same for AskIdentity.
   int last_identity_ = 0;
   int open_identity_ = 0;

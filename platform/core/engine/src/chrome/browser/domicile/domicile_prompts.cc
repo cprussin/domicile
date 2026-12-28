@@ -78,8 +78,7 @@ WebViewGuest* GuestFor(content::WebContents* web_contents, Kind kind) {
 // File System Access ----------------------------------------------------------
 
 // A page's questions about files and folders: asked on a later task, so that
-// reading and writing one folder is one question, and one at a time, so that
-// none answers another.
+// reading and writing one folder is one question.
 class FileAccessQuestions : public base::SupportsUserData::Data {
  public:
   explicit FileAccessQuestions(content::WebContents& web_contents)
@@ -104,53 +103,46 @@ class FileAccessQuestions : public base::SupportsUserData::Data {
     asks_.Add(origin, path, write, std::move(answered));
     if (!asking_) {
       asking_ = true;
-      AskNextLater();
+      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE, base::BindOnce(&FileAccessQuestions::AskAll,
+                                    weak_factory_.GetWeakPtr()));
     }
   }
 
  private:
-  void AskNextLater() {
-    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-        FROM_HERE, base::BindOnce(&FileAccessQuestions::AskNext,
-                                  weak_factory_.GetWeakPtr()));
+  void AskAll() {
+    asking_ = false;
+    while (std::optional<FileAccessAsks::Ask> ask = asks_.TakeNext()) {
+      AskOne(*std::move(ask));
+    }
   }
 
-  void AskNext() {
-    std::optional<FileAccessAsks::Ask> ask = asks_.TakeNext();
-    if (!ask.has_value()) {
-      asking_ = false;
-      return;
-    }
-    const Kind kind = ask->write ? Kind::kFileEdit : Kind::kFileView;
+  void AskOne(FileAccessAsks::Ask ask) {
+    const Kind kind = ask.write ? Kind::kFileEdit : Kind::kFileView;
     WebViewGuest* guest = GuestFor(&*web_contents_, kind);
     if (!guest) {
-      std::move(*ask).Answer(permissions::PermissionAction::DISMISSED);
-      AskNextLater();
+      std::move(ask).Answer(permissions::PermissionAction::DISMISSED);
       return;
     }
     mojom::WebViewPromptPtr prompt =
-        MakePrompt(kind, ask->origin.GetURL(),
-                   ask->path.BaseName().AsUTF8Unsafe(),
-                   {ask->path.AsUTF8Unsafe()});
+        MakePrompt(kind, ask.origin.GetURL(),
+                   ask.path.BaseName().AsUTF8Unsafe(),
+                   {ask.path.AsUTF8Unsafe()});
     guest->AskPrompt(
         std::move(prompt),
         base::BindOnce(
-            [](base::WeakPtr<FileAccessQuestions> questions,
-               FileAccessAsks::Ask ask, bool accepted, int, std::string) {
+            [](FileAccessAsks::Ask ask, bool accepted, int, std::string) {
               std::move(ask).Answer(
                   accepted ? permissions::PermissionAction::GRANTED
                            : permissions::PermissionAction::DENIED);
-              if (questions) {
-                questions->AskNextLater();
-              }
             },
-            weak_factory_.GetWeakPtr(), *std::move(ask)));
+            std::move(ask)));
   }
 
   // Owns this.
   const raw_ref<content::WebContents> web_contents_;
   FileAccessAsks asks_;
-  // Whether a question is asked, or about to be.
+  // Whether AskAll is about to run.
   bool asking_ = false;
   base::WeakPtrFactory<FileAccessQuestions> weak_factory_{this};
 };

@@ -80,10 +80,12 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # DeskFocusOwner 58, HeldModifiers 2, WindowKeys 13, DeskPassphrase 33,
 # ShellPackage 16, OwnScreenInput 7, OwnScreenAnswer 27, OwnScreenFolders 6,
 # OwnScreenQueue 9, TrialCard 6, DeskLock 1, AgentLocalFiles 4, WindowDrag 6,
-# DraggedFiles 9, PickerTurns 3, WebViewTurns 6, ElectronPermissions 2,
+# DraggedFiles 9, PickerTurns 3, WebViewTurns 7, ElectronPermissions 2,
 # ElectronDevices 14, ElectronDevice 8, ElectronDisplayMedia 8,
 # ElectronWebRequest 9, ElectronProxy 4, ElectronProxyConfig 1.
 #
+# 2261, and it was 2260 — a page's questions waiting for each other is the
+# WebViewTurns suite. Before that
 # 2260, and it was 1779 — the features after 1.4.0. Before that
 # 1779, and it was 1743 — cases for the engine fixes of 1.4.0. The counts above
 # add up to 7 more, which the floor never took in. Before that
@@ -556,7 +558,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=2260
+FLOOR=2261
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.

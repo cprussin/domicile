@@ -707,7 +707,7 @@ class CORE_EXPORT HTMLWebViewElement final
   // replaces it. Held for `waiting_choosers_`' reason.
   Member<DomicileSignInEvent> sign_in_;
 
-  // The prompt the shell has not answered, if any. A newer one replaces it.
+  // The prompt the shell has not answered, if any.
   // Held for `waiting_choosers_`' reason.
   Member<DomicilePromptEvent> prompt_;
   // The open picker, held as `prompt_` is.

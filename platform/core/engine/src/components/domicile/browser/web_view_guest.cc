@@ -450,6 +450,29 @@ bool HandsSomethingOver(mojom::WebViewPromptKind kind) {
   NOTREACHED();
 }
 
+// Whether `kind` asks about the page itself, so its question goes when the page
+// does. The others outlive it, or whoever asks withdraws them.
+bool GoesWithItsPage(mojom::WebViewPromptKind kind) {
+  switch (kind) {
+    case mojom::WebViewPromptKind::kFileView:
+    case mojom::WebViewPromptKind::kFileEdit:
+    case mojom::WebViewPromptKind::kFileRestricted:
+    case mojom::WebViewPromptKind::kFileDangerous:
+    case mojom::WebViewPromptKind::kBluetoothPin:
+    case mojom::WebViewPromptKind::kBluetoothConfirm:
+    case mojom::WebViewPromptKind::kResendForm:
+      return true;
+    case mojom::WebViewPromptKind::kFileInsecure:
+    case mojom::WebViewPromptKind::kClientCertificate:
+    case mojom::WebViewPromptKind::kExtensionPermissions:
+    case mojom::WebViewPromptKind::kExtensionInstall:
+    case mojom::WebViewPromptKind::kExtensionReEnable:
+    case mojom::WebViewPromptKind::kUnresponsive:
+      return false;
+  }
+  NOTREACHED();
+}
+
 // The guests' camera and microphone. See SetMediaAccess.
 MediaAccess* g_media_access = nullptr;
 
@@ -2037,16 +2060,19 @@ void WebViewGuest::WithdrawSignIn(int id) {
 
 int WebViewGuest::AskPrompt(mojom::WebViewPromptPtr prompt,
                             PromptAnswered answered) {
-  const int id = ++last_prompt_;
-  open_prompt_ = id;
-  own_screen_prompt_.RunAndReset();
+  // Its own number, not this page's: a page's prompts wait for each other.
+  const int id = turns_.Join();
+  if (GoesWithItsPage(prompt->kind)) {
+    page_prompts_.insert(id);
+  }
   // Wrapped, as in AskToSignIn: unanswered is no.
   PromptAnswered once = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
       base::BindOnce(
           [](base::WeakPtr<WebViewGuest> guest, int id, PromptAnswered answered,
              bool accepted, int choice, std::string text) {
-            if (guest && guest->open_prompt_ == id) {
-              guest->open_prompt_ = 0;
+            if (guest) {
+              guest->page_prompts_.erase(id);
+              guest->own_screen_prompts_.erase(id);
             }
             // Logged for the prompt guard. Never the text, which may be a PIN.
             LOG(INFO) << "domicile: a <webview>'s prompt was answered: "
@@ -2059,7 +2085,7 @@ int WebViewGuest::AskPrompt(mojom::WebViewPromptPtr prompt,
       !may_.Run(wire::Permission::kAppRequests)) {
     LOG(INFO) << "domicile: a <webview> needs an answer to a " << prompt->kind
               << " prompt; asking on Domicile's own screen.";
-    own_screen_prompt_ =
+    own_screen_prompts_[id] =
         AskOwnScreenPromptSlot().Run(*prompt, std::move(once));
     return id;
   }
@@ -2067,7 +2093,7 @@ int WebViewGuest::AskPrompt(mojom::WebViewPromptPtr prompt,
   LOG(INFO) << "domicile: a <webview> needs an answer to a " << prompt->kind
             << " prompt; asking the shell.";
   AskInTurn(
-      WebViewQuestion::kPrompt, asker_,
+      WebViewQuestion::kPrompt, id,
       base::BindOnce(
           [](mojom::WebViewPromptPtr prompt, PromptAnswered once,
              mojom::WebViewGuestClient& element, base::OnceClosure answered) {
@@ -2086,15 +2112,11 @@ int WebViewGuest::AskPrompt(mojom::WebViewPromptPtr prompt,
 }
 
 void WebViewGuest::WithdrawPrompt(int id) {
-  if (open_prompt_ != id || id == 0) {
+  // Destroyed out of the map: taken back, a prompt erases its own entry.
+  if (const auto asked = own_screen_prompts_.extract(id)) {
     return;
   }
-  open_prompt_ = 0;
-  if (own_screen_prompt_) {
-    own_screen_prompt_.RunAndReset();
-    return;
-  }
-  if (turns_.Withdraw(WebViewQuestion::kPrompt, asker_)) {
+  if (turns_.Withdraw(WebViewQuestion::kPrompt, id)) {
     client_->PromptWithdrawn();
   }
 }
@@ -3651,7 +3673,25 @@ gfx::Point WebViewGuest::InPage(content::RenderWidgetHostView& view,
 
 bool WebViewGuest::ShowRepostFormWarningDialog(content::WebContents* source) {
   CHECK(guest_contents_);
-  AskPrompt(
+  // Reset first: the last question's no would cancel this reload too.
+  resend_answered_.Reset(base::BindOnce(
+      [](WebViewGuest* guest, bool accepted, int, std::string) {
+        if (!guest->guest_contents_) {
+          return;
+        }
+        // Continue does nothing if a navigation replaced the reload.
+        content::NavigationController& history =
+            guest->guest_contents_->GetController();
+        if (accepted) {
+          history.ContinuePendingReload();
+        } else {
+          history.CancelPendingReload();
+        }
+      },
+      // Canceled with this.
+      base::Unretained(this)));
+  WithdrawPrompt(resend_prompt_);
+  resend_prompt_ = AskPrompt(
       mojom::WebViewPrompt::New(
           mojom::WebViewPromptKind::kResendForm,
           guest_contents_->GetPrimaryMainFrame()
@@ -3659,22 +3699,7 @@ bool WebViewGuest::ShowRepostFormWarningDialog(content::WebContents* source) {
               .GetURL(),
           base::UTF16ToUTF8(guest_contents_->GetTitle()),
           std::vector<std::string>(), std::string()),
-      base::BindOnce(
-          [](base::WeakPtr<WebViewGuest> guest, bool accepted, int,
-             std::string) {
-            if (!guest || !guest->guest_contents_) {
-              return;
-            }
-            // Continue does nothing if a navigation replaced the reload.
-            content::NavigationController& history =
-                guest->guest_contents_->GetController();
-            if (accepted) {
-              history.ContinuePendingReload();
-            } else {
-              history.CancelPendingReload();
-            }
-          },
-          weak_factory_.GetWeakPtr()));
+      resend_answered_.callback());
   return true;
 }
 
@@ -4067,6 +4092,11 @@ void WebViewGuest::PrimaryPageChanged(content::Page& page) {
   EnableAutoResize();
   EndFind();
   WithdrawUnresponsivePrompt();
+  // The new page's own reload may be pending by the time the no arrives.
+  resend_answered_.Cancel();
+  for (const int id : std::exchange(page_prompts_, {})) {
+    WithdrawPrompt(id);
+  }
   // As Chrome's dialog closes: a page that opens an app often moves on within
   // its site, and still means it.
   if (link_asked_on_.has_value() &&
@@ -4803,37 +4833,16 @@ void WebViewGuest::AskToKeep(const download::DownloadItem& item,
     return;
   }
   const base::FilePath& path = item.GetTargetFilePath();
-  waiting_to_keep_.emplace_back(
+  AskPrompt(
       mojom::WebViewPrompt::New(
           mojom::WebViewPromptKind::kFileInsecure,
           url::Origin::Create(item.GetTabUrl()).GetURL(),
           path.BaseName().AsUTF8Unsafe(),
           std::vector<std::string>{path.AsUTF8Unsafe()}, std::string()),
-      std::move(answered));
-  if (!asking_to_keep_) {
-    AskToKeepNext();
-  }
-}
-
-void WebViewGuest::AskToKeepNext() {
-  asking_to_keep_ = !waiting_to_keep_.empty();
-  if (!asking_to_keep_) {
-    return;
-  }
-  auto [prompt, answered] = std::move(waiting_to_keep_.front());
-  waiting_to_keep_.pop_front();
-  AskPrompt(std::move(prompt),
-            base::BindOnce(
-                [](base::WeakPtr<WebViewGuest> guest,
-                   base::OnceCallback<void(bool)> answered, bool accepted, int,
-                   std::string) {
-                  std::move(answered).Run(accepted);
-                  // Posted: AskPrompt answers the prompt it replaces.
-                  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-                      FROM_HERE,
-                      base::BindOnce(&WebViewGuest::AskToKeepNext, guest));
-                },
-                weak_factory_.GetWeakPtr(), std::move(answered)));
+      base::BindOnce(
+          [](base::OnceCallback<void(bool)> answered, bool accepted, int,
+             std::string) { std::move(answered).Run(accepted); },
+          std::move(answered)));
 }
 
 void WebViewGuest::ManagerGoingDown(content::DownloadManager* manager) {

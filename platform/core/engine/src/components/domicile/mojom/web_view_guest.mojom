@@ -639,8 +639,8 @@ interface WebViewGuestClient {
   // shell's window. See WebViewPromptKind for what each answer means.
   //
   // `accepted` is yes; `choice` and `text` are read only for the kinds that
-  // say so. An unhandled event or a closed pipe is no. A newer prompt
-  // replaces an older, unanswered one, which is answered no.
+  // say so. An unhandled event or a closed pipe is no. The next prompt
+  // waits until this one is answered or withdrawn.
   PromptRequested(WebViewPrompt prompt)
       => (bool accepted, int32 choice, string text);
 

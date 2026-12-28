@@ -39,7 +39,8 @@ class WebViewTurns {
   WebViewTurns& operator=(const WebViewTurns&) = delete;
   ~WebViewTurns();
 
-  // A number for a page that asks.
+  // A number for a page that asks, or for one of its questions that waits for
+  // its others.
   int Join();
 
   // Runs `show` once no other page's `question` is up. A page's new one takes

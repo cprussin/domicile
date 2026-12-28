@@ -111,6 +111,8 @@ An npm dependency in your shell can no longer use the desktop, the network or wh
 
 ### Fixes
 
+- A page's questions, `domicile-prompt`, wait for each other. A second one used to answer the first no before the user could. One about a page goes when the page does. [Browser windows](SHELL-BROWSER-WINDOWS.md)
+- Reloading a page a form posted to twice, then saying yes to send the form again, reloads it.
 - A window whose states your shell never sets fills its `<app>` box. A video player no longer stretches its film over it. [Window states](WRITING-A-SHELL.md#window-states)
 
 ### Other changes
