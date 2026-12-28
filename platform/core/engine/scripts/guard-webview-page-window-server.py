@@ -5,7 +5,9 @@
            becomes `read` once both have read their window.
   /frame   the frame.
   /app     the page of an app window. A press on it calls resizeTo() on its own
-           window, then opens /popup.
+           window, then opens /popup. The next opens a mini player, with
+           document picture-in-picture, and loads the page again a second
+           later.
   /popup   resizes its window, then moves it once it has the new size.
 
 Each prints `GUARD <page|frame|app|popup> window=<outer size>+<screenX>+<screenY>`,
@@ -85,9 +87,25 @@ PAGE = """
 # Asks for its own window first: Chrome lets only the popup move.
 APP = """
     <script>
+      const openMiniPlayer = async () => {
+        await documentPictureInPicture.requestWindow({
+          height: 140,
+          width: 260,
+        });
+        say("mini-player open");
+        setTimeout(() => {
+          location.reload();
+        }, 1000);
+      };
+      let pressed = false;
       addEventListener("mousedown", () => {
-        resizeTo(700, 500);
-        open("/popup", "_blank", "width=240,height=160");
+        if (pressed) {
+          openMiniPlayer();
+        } else {
+          pressed = true;
+          resizeTo(700, 500);
+          open("/popup", "_blank", "width=240,height=160");
+        }
       });
       say("ready");
     </script>

@@ -79,8 +79,8 @@ plus.addEventListener("click", () => {
   window also has `popupWindow`, and a tab an extension moved into a window of
   its own has `extensionWindow` ([SHELL-EXTENSIONS.md](SHELL-EXTENSIONS.md)).
   `width` and `height` are the size an extension's popup window or a page's
-  `window.open()` asked for, such as a call's small window; 0 on an axis it
-  left unset. Manganese floats a window with either at that size.
+  `window.open()` or document picture-in-picture asked for, such as a call's
+  small window; 0 on an axis it left unset. Manganese floats a window with either at that size.
 - **`browser.open(url)` and `browser.close(id)`** are for your own
   UI. The result arrives in the next list. Other windows open without you
   ([New windows](#new-windows)). A page may ask to stay before it closes

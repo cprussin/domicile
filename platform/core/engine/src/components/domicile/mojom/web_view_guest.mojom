@@ -535,7 +535,9 @@ interface WebViewGuestClient {
   // as Chrome limits it. The shell places windows, so the browser only asks.
   //
   // Sent only for a window a page opened as a popup (`window.open()` with a
-  // size) and an extension's popup window: Chrome moves no window with tabs.
+  // size) or as its picture-in-picture window, which content lets it resize on
+  // a click only, and an extension's popup window: Chrome moves no window with
+  // tabs.
   BoundsRequested(gfx.mojom.Rect bounds);
 
   // The size an extension popup's page sized itself to, in CSS pixels: Blink's

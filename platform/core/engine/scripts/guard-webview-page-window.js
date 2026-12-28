@@ -2,7 +2,8 @@
 // lists 320x200, the first at (40, 30) and the next to its right. Makes the
 // first 360x220 once its page and frame have read that, which the page says
 // with its title. Gives a window the box its page asks for, and says which
-// windows have asked.
+// windows have asked. Says the size each window is listed with, and which
+// close.
 //
 // The first window is at `?src=`. It is opened once the engine lists the
 // windows, none yet: before that, there is no list to add it to.
@@ -17,6 +18,7 @@ export const HostShell = (root, desktop) => {
 
   const views = new Map();
   const asked = new Set();
+  const sizes = new Map();
   const draw = (id) => {
     const view = document.createElement("webview");
     view.style.position = "absolute";
@@ -41,7 +43,18 @@ export const HostShell = (root, desktop) => {
   };
 
   desktop.addEventListener("browserwindowschanged", () => {
-    for (const { id, title } of desktop.browserWindows ?? []) {
+    const windows = desktop.browserWindows ?? [];
+    for (const [id, size] of sizes) {
+      if (!windows.some((window) => window.id === id)) {
+        sizes.delete(id);
+        say(`closed size=${size}`);
+      }
+    }
+    for (const { height, id, title, width } of windows) {
+      if (!sizes.has(id)) {
+        sizes.set(id, `${width}x${height}`);
+        say(`listed size=${width}x${height}`);
+      }
       if (!views.has(id)) {
         views.set(id, draw(id));
       }

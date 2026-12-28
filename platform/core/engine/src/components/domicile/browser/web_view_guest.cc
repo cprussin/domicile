@@ -85,6 +85,7 @@
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/desktop_media_id.h"
 #include "content/public/browser/desktop_streams_registry.h"
+#include "content/public/browser/document_picture_in_picture_window_controller.h"
 #include "content/public/browser/document_service.h"
 #include "content/public/browser/domicile_agent_input.h"
 #include "content/public/browser/domicile_clipboard.h"
@@ -97,6 +98,7 @@
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/page.h"
 #include "content/public/browser/page_navigator.h"
+#include "content/public/browser/picture_in_picture_window_controller.h"
 #include "content/public/browser/reload_type.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_process_host.h"
@@ -139,6 +141,7 @@
 #include "third_party/blink/public/mojom/frame/user_activation_notification_type.mojom.h"
 #include "third_party/blink/public/mojom/manifest/display_mode.mojom.h"
 #include "third_party/blink/public/mojom/media/capture_handle_config.mojom.h"
+#include "third_party/blink/public/mojom/picture_in_picture_window_options/picture_in_picture_window_options.mojom.h"
 #include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
@@ -179,6 +182,22 @@ BrowserWindowHost& Host() {
   // guest finding none means the fork never set it.
   CHECK(g_browser_window_host);
   return *g_browser_window_host;
+}
+
+// The size to float a page's document picture-in-picture window at: what the
+// page asked for, no smaller than Chrome's kMinWindowSize, or a square near
+// what Chrome gives a page that asks for none.
+gfx::Size PictureInPictureSize(
+    const blink::mojom::PictureInPictureWindowOptions& options) {
+  constexpr gfx::Size kMinSize(240, 52);
+  constexpr gfx::Size kDefaultSize(300, 300);
+  if (options.width == 0 || options.height == 0) {
+    return kDefaultSize;
+  }
+  gfx::Size size(base::saturated_cast<int>(options.width),
+                 base::saturated_cast<int>(options.height));
+  size.SetToMax(kMinSize);
+  return size;
 }
 
 // The capture handle `capturer`, of `origin`, sees of a capture of
@@ -5369,8 +5388,25 @@ content::WebContents* WebViewGuest::AddNewContents(
   }
   WebViewGuest* opened = FromWebContents(new_contents.get());
   CHECK(opened);
+  // Its options, not `disposition`, say which window is one: the renderer sends
+  // both, and content does not check that they agree.
+  const std::optional<blink::mojom::PictureInPictureWindowOptions>
+      picture_in_picture = new_contents->GetPictureInPictureOptions();
   opened->opened_as_popup_ =
+      picture_in_picture.has_value() ||
       disposition == ui::mojom::WindowOpenDisposition::kNewPopup;
+  if (picture_in_picture.has_value()) {
+    // As Chrome's PictureInPictureWindowManager. The controller closes the
+    // window with this page, and as the window navigates; a page has one, so
+    // the last is closed first.
+    content::DocumentPictureInPictureWindowController& controller =
+        *content::PictureInPictureWindowController::
+            GetOrCreateDocumentPictureInPictureController(
+                guest_contents_.get());
+    controller.Close(/*should_pause_video=*/false);
+    controller.SetChildWebContents(new_contents.get());
+    controller.Show();
+  }
   // A website's popup, and the page that opened it, are watched for what
   // popup blocking stops.
   WatchPopup(*guest_contents_, *new_contents);
@@ -5378,12 +5414,15 @@ content::WebContents* WebViewGuest::AddNewContents(
   // window, such as a call's, at that size. The shell places windows itself.
   // Content navigates the window after this returns. The shell hears which
   // window opened it, to open it from there.
-  Host().AdoptOpenedWindow(
-      std::move(new_contents), target_url,
-      gfx::Size(window_features.has_width ? window_features.bounds.width() : 0,
+  const gfx::Size size =
+      picture_in_picture.has_value()
+          ? PictureInPictureSize(*picture_in_picture)
+          : gfx::Size(
+                window_features.has_width ? window_features.bounds.width() : 0,
                 window_features.has_height ? window_features.bounds.height()
-                                           : 0),
-      window_id_, behind);
+                                           : 0);
+  Host().AdoptOpenedWindow(std::move(new_contents), target_url, size,
+                           window_id_, behind);
   return nullptr;
 }
 

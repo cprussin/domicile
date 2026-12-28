@@ -12,7 +12,7 @@
 # where it is. The page, and a frame of another site in it, print
 # `GUARD <page> <what it reads>` for each new reading. An app window, as
 # `domicile open --app` opens, is drawn beside it. A press on it opens a popup,
-# which resizes and moves itself. A new claim is a line in CLAIMS and a reading
+# which resizes and moves itself, and another a mini player. A new claim is a line in CLAIMS and a reading
 # in guard-webview-page-window-server.py.
 set -u
 
@@ -39,6 +39,8 @@ CLAIMS=(
   "popup-resized|popup window=300x180+840+30|the popup's resizeTo() never reached the shell: WebViewGuest::SetContentsBounds, or HTMLWebViewElement::BoundsRequested"
   "popup-moved|popup window=300x180+500+400|the popup's moveTo() never reached the shell, or asked for another place: WebViewGuest::SetContentsBounds"
   "popup-only|asked=/popup|WebViewGuest::SetContentsBounds moved a window that is no popup, or none asked"
+  "mini-player-size|listed size=260x140|WebViewGuest::AddNewContents lists a picture-in-picture window without the size its page asked for"
+  "mini-player-closes|closed size=260x140|WebViewGuest::AddNewContents gave the picture-in-picture window no controller, which closes it with its page"
 )
 
 CHROMIUM="${1:-}"
@@ -127,7 +129,7 @@ saw() { # $1 what a page or the shell said, whole
 }
 TRIES=$((FOR_SECONDS * 4))
 
-# 3. The windows, as `domicile open` opens them.
+# 3. The shell opens the page's window, and `domicile open --app` the app's.
 open_url() { # $1 the request's fields, as JSON
   python3 - "$COMMAND" "$1" <<'PY' >&2
 import json, socket, sys
@@ -153,19 +155,28 @@ open_url "{\"url\": \"http://127.0.0.1:$PORT/app\", \"app\": true}"
 wait_for_line "$TRIES" '"GUARD app ready"' "$ENGINE_LOG" ||
   echo "the app's page never ran" >&2
 sleep 3
-if DEBUG_PORT="$(devtools_port "$PROFILE" "$TRIES")"; then
-  python3 "$SCRIPTS/guard-webview-click-mouse.py" \
-    --port "$DEBUG_PORT" --x 600 --y 130 >"$INPUT_LOG" 2>&1 ||
-    echo "the press could not be driven; see $INPUT_LOG" >&2
-else
+DEBUG_PORT="$(devtools_port "$PROFILE" "$TRIES")" ||
   echo "the engine never said which debugging port it took" >&2
-fi
+: >"$INPUT_LOG"
+press_app() {
+  python3 "$SCRIPTS/guard-webview-click-mouse.py" \
+    --port "$DEBUG_PORT" --x 600 --y 130 >>"$INPUT_LOG" 2>&1 ||
+    echo "the press could not be driven; see $INPUT_LOG" >&2
+}
+press_app
+wait_for_line "$TRIES" '"GUARD popup window=' "$ENGINE_LOG" ||
+  echo "the press opened no popup" >&2
+# The popup moves over nothing the next press is on.
+press_app
+wait_for_line "$TRIES" '"GUARD app mini-player open"' "$ENGINE_LOG" ||
+  echo "the second press opened no mini player" >&2
 
-# 5. Each claim, given a while from the last.
+# 5. The last claim, given a while, then each.
+wait_for_line 40 '"GUARD closed size=260x140"' "$ENGINE_LOG"
 WRONG=""
 for claim in "${CLAIMS[@]}"; do
   IFS='|' read -r name line _ <<<"$claim"
-  wait_for_line 40 "\"GUARD $line\"" "$ENGINE_LOG" || WRONG="$WRONG $name"
+  [ "$(saw "$line")" = 1 ] || WRONG="$WRONG $name"
 done
 
 MEASURED="$(saw shell-loaded) $(saw shell-resized)${WRONG:- -}"

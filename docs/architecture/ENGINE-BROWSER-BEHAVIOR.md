@@ -260,8 +260,10 @@ asks the shell instead (the sections above). `RefuseChromeDialogs`
   closes it. `seekPictureInPictureVideo` moves it. A `<webview>`'s context
   menu offers `picture-in-picture` over a video Blink can float. The video's
   frame sink is made a child of the shell's while the element shows it.
-  Document picture-in-picture stays: its window is the page's own, and a
-  `<webview>` opens it as a shell window.
+  Document picture-in-picture stays: its window is the page's own. It is
+  listed as a browser window with the size the page asked for, which a shell
+  floats, and closes with the page or once either goes elsewhere. It stays on
+  its workspace, unlike Chrome's, which is over every window.
 
 ## Host shortcuts when nested
 
