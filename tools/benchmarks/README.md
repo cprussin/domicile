@@ -991,28 +991,44 @@ still differs, and which way it leans:
   larger median is called, however steady the runs.
 - **Order and network**: on crux every desktop's first run comes before
   any desktop's second, and each round's order is a row of a Williams
-  design (a balanced Latin square), so no desktop always runs first or
-  last within a round (though over 5 rounds the night's first run is
-  always the console's, straight after the builds, and its last always
-  Domicile's, the one lost if a night runs out of time), and none always
-  follows the same one: with 6 desktops, over 6
-  rounds each follows every other once within a round (5 rounds come one
-  short of that, so each desktop misses one place in the order, and each
-  but Plasma (first in the round left out) one predecessor: with the fixed order, the round left out is the one where
-  Hyprland follows the idle console, so Hyprland never does within a
-  round, while the other desktops each do once; the last of one round and
-  the first of the next aren't
-  balanced). The square is built from the desktops in one fixed order
-  (console, domicile, sway, hyprland, gnome, plasma), whatever order the
-  dispatch listed them in, so which pairs go one short isn't anyone's
-  choice. Nor is which place each desktop misses, so over 5 rounds their
-  average places within a round differ, the same way every night: sway
-  2.0, Domicile 2.2, Hyprland 2.4, console 2.6, GNOME 2.8 and Plasma 3.0
-  (counting from 0), so Plasma's turn comes about one place later in the
-  night than sway's on average, and Domicile's 0.8 of a place earlier
-  than Plasma's: in minutes, (4T + C) / 5 and (3T + C) / 5 for a desktop's
-  turn T and the console's C (about 38 and 29 minutes for turns of 45
-  minutes and a console turn of 9). A turn is one
+  design (a balanced Latin square), built from the desktops in one fixed
+  order (console, domicile, sway, hyprland, gnome, plasma) whatever order
+  the dispatch listed them in. The workflow's run number n turns the
+  design, so each night's order is fixed before it starts and differs from
+  the last night's:
+  - Round r takes row (r - 1 + n) mod 6. Over each 6 run numbers from a
+    multiple of 6 (a block) every row is left out once: each desktop runs
+    5 times in each place within a round, 5 times right after each other
+    desktop within a round, and once as the night's first run and once as
+    its last (the run lost if a night runs out of time).
+  - Each block names the desktops by one row of a 10-row table (`labels`
+    in the workflow). Between rounds (a round's last run, then the next
+    round's first) each desktop follows one other within a block; over the
+    table's 10 blocks (60 run numbers) each follows each other one 8
+    times.
+  - With fewer than 6 desktops only the rows turn.
+  - The night's results hold its order (`order.txt`: the run number, the
+    desktops by index, then each run's round and place). The job's log
+    names no desktop with a place, and a run's own result holds only its
+    round (`run`) and when it finished (`finishedAt`).
+
+  What stays unbalanced:
+  - Within one night, 5 rounds of 6 come one row short: each desktop
+    misses one place within a round, and each but the first of the row
+    left out misses one predecessor. Average places within a round range
+    from 2.0 to 3.0 (counting from 0), so one desktop's turn comes about
+    one place later than another's: in minutes, (4T + C) / 5 for a
+    desktop's turn T and the console's C (about 38 for turns of 45 minutes
+    and a console turn of 9). Which desktop that is turns with n.
+  - A night has 4 between-round steps, all from its block's 6 pairs, so
+    one night's between-round predecessors aren't balanced. The night's
+    first run always comes straight after the builds.
+  - The run number counts every run of the workflow (on GitHub's runners,
+    and failed or refused nights too), so the balance holds over run
+    numbers, not over the nights published. A night's order is known from
+    its run number before it runs.
+
+  A turn is one
   desktop's workloads, run in the same order for every desktop (rest,
   then web, then chat-and-web, then chat-web-and-editor; the console has
   only rest).
