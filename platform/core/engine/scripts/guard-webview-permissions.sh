@@ -26,7 +26,8 @@
 #
 # HEADLESS=1 runs it on a headless desk instead. PermissionRequestManager
 # denies every request on a headless screen before any prompt, and a desk's
-# must not count as one (patch 0438).
+# must not count as one (patch 0438). domicile_desk_probe gives the desk a
+# display: with none its pages are hidden, and a hidden page's request waits.
 #
 # NEGATIVE=1 runs the control: the shell denies, and the page must be refused
 # and the site's camera stored as "block". This shows the page gets the
@@ -73,17 +74,11 @@ fi
 PLATFORM=(--ozone-platform=wayland)
 if [ "$HEADLESS" = "1" ]; then
   WHICH="$WHICH-headless"
-  # Sized, as every headless desk is: a page in a window of no size is hidden,
-  # and a hidden page's request waits until it shows.
-  PLATFORM=(
-    --ozone-platform=headless
-    --domicile-headless-desk
-    --ozone-override-screen-size="$WIDTH,$HEIGHT"
-    --start-fullscreen
-  )
+  PLATFORM=(--ozone-platform=headless --domicile-headless-desk)
 fi
 ENGINE_LOG="${ENGINE_LOG:-/tmp/domicile-webview-permissions$WHICH-engine.log}"
 HTTP_LOG="${HTTP_LOG:-/tmp/domicile-webview-permissions$WHICH-http.log}"
+PROBE_LOG="${PROBE_LOG:-/tmp/domicile-webview-permissions$WHICH-probe.log}"
 
 STARTED=()
 cleanup() {
@@ -131,7 +126,7 @@ SITE="http://127.0.0.1:$PORT"
 
 # 2. The engine, on a domicile:// document, with a fake camera and no fake
 #    prompt: `--use-fake-ui-for-media-stream` would answer for the shell.
-rm -f "$ENGINE_LOG"
+rm -f "$ENGINE_LOG" "$PROBE_LOG"
 "$CHROMIUM/$OUT/chrome" \
   "${PLATFORM[@]}" \
   --disable-gpu \
@@ -147,6 +142,34 @@ rm -f "$ENGINE_LOG"
 STARTED+=($!)
 
 TRIES=$((FOR_SECONDS * 4))
+
+# 3. The headless desk's display. The probe holds it until this guard ends: it
+#    waits to click for a file nobody makes. Only a component build gives
+#    executables an `$ORIGIN` rpath, so libdomicile_engine.so is found through
+#    LD_LIBRARY_PATH.
+if [ "$HEADLESS" = "1" ]; then
+  for _ in $(seq 1 "$TRIES"); do
+    [ -S "$BROKER" ] && break
+    sleep 0.25
+  done
+  [ -S "$BROKER" ] || {
+    annotate_from "guard-webview-permissions: the engine never opened its broker socket at $BROKER" "$ENGINE_LOG"
+    exit 1
+  }
+  (cd "$CHROMIUM/$OUT" && \
+    LD_LIBRARY_PATH="$CHROMIUM/$OUT${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    exec ./domicile_desk_probe \
+    --domicile-broker-socket="$BROKER" \
+    --desk="${WIDTH}x$HEIGHT" \
+    --click-at=0,0 --click-when="$PROFILE/never" \
+    --for-seconds="$((FOR_SECONDS * 3))") >"$PROBE_LOG" 2>&1 &
+  STARTED+=($!)
+  wait_for_line "$TRIES" "the desk is on its display" "$PROBE_LOG" || {
+    annotate_from "guard-webview-permissions: the headless desk never got its display" "$PROBE_LOG"
+    exit 1
+  }
+fi
+
 wait_for_line "$TRIES" "GUARD shell-loaded" "$ENGINE_LOG" || {
   annotate_from "guard-webview-permissions: the shell page never ran, so nothing here was ever set up" "$ENGINE_LOG"
   exit 1
