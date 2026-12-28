@@ -75,7 +75,9 @@ export const HostShell = (_root, desktop) => {
   const download = (view, done) => {
     say("downloading");
     go(view, file);
-    setTimeout(done, 2 * settle);
+    setTimeout(() => {
+      done();
+    }, 2 * settle);
   };
 
   document.addEventListener("domicile-file-chooser", (event) => {

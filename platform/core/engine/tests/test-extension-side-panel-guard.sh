@@ -115,7 +115,7 @@ expect "the fixture has the side panel the guard expects" "yes" \
     grep -qF '/panel.html"' "$GUARD" && echo yes || echo no)"
 FUNCTIONS="$ROOT/platform/core/engine/src/chrome/browser/domicile/domicile_desk_functions.cc"
 expect "the desk asks for no size, so the shell tiles a side panel" "yes" \
-  "$(grep -qF 'panel, 0, 0);' "$FUNCTIONS" && echo yes || echo no)"
+  "$(tr -s ' \n' ' ' <"$FUNCTIONS" | grep -qF 'panel, 0, 0))' && echo yes || echo no)"
 expect "which the guard expects" "yes" \
   "$(grep -qF 'readonly PANEL_SIZE="0x0"' "$GUARD" && echo yes || echo no)"
 expect "and refuses on Chrome's words" "yes" \
