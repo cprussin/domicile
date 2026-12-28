@@ -301,9 +301,14 @@ const arrangeWith = ({
       paths,
       type,
     });
-    const refused = first.failed
-      .filter(({ trouble }) => trouble === "taken")
-      .map(({ path }) => path);
+    // A file in a folder copied can fail as taken too, where the drive tells
+    // no capitals apart: that is no clash to ask about.
+    const { clashes = [], failed = [] } = Object.groupBy(
+      first.failed,
+      ({ path, trouble }) =>
+        trouble === "taken" && paths.includes(path) ? "clashes" : "failed",
+    );
+    const refused = clashes.map(({ path }) => path);
     const came = new Set(first.paths.map(nameOf));
     // Replacing what came with them would lose one of the files moved.
     const { alike = [], taken = [] } = Object.groupBy(refused, (path) =>
@@ -343,10 +348,7 @@ const arrangeWith = ({
             type,
           });
     return joined([
-      {
-        ...first,
-        failed: first.failed.filter(({ trouble }) => trouble !== "taken"),
-      },
+      { ...first, failed },
       ...[second, third].filter((done) => done !== undefined),
     ]);
   };

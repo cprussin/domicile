@@ -539,6 +539,25 @@ describe("moving and copying", () => {
     logged.mockRestore();
   });
 
+  it("tells of what could not be copied in a folder, and asks nothing", async () => {
+    const inner = "/home/me/Trips/Photo.JPG";
+    const transfer = mock((_transfer: Transfer) => ({
+      cancel: () => undefined,
+      done: Promise.resolve({
+        failed: [{ path: inner, trouble: "taken" as const, why: "" }],
+        moved: [{ from: "/home/me/Trips", to: "/home/me/Pictures/Trips" }],
+        replaced: [],
+      }),
+    }));
+    const logged = spyOnConsoleError().mockImplementation(() => undefined);
+    renderApp(TREE, { service: { transfer } });
+    dropFromAnotherApp(await option("Pictures"), ["/home/me/Trips"]);
+    await screen.findByText("Couldn't copy Photo.JPG");
+    expect(screen.queryByRole("button", { name: "Keep both" })).toBeNull();
+    expect(transfer).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
+  });
+
   it("undoes keeping both where the number's name is taken too", async () => {
     const app = renderApp({
       [HOME]: [...TREE[HOME], item("alps.jpg (2)")],
