@@ -1898,15 +1898,13 @@ class WebViewGuest : public mojom::WebViewGuest,
   // no icon when none does.
   void ReportLinkedFavicon();
 
-  // Reads the first of `icons` in the guest, whose page may load it, at most
-  // kFaviconPixels a side.
-  void ReadFavicon(std::vector<GURL> icons);
+  // Reads the icon at `index` of `linked_favicons_` in the guest, whose page may
+  // load it, at most kFaviconPixels a side.
+  void ReadFavicon(size_t index);
 
   // Sends the largest of `bitmaps`, the icon ReadFavicon read, or reads the
-  // first of `others` when the guest could not read it. `others` is a copy: the
-  // page can change its links meanwhile.
-  void FaviconRead(std::vector<GURL> others,
-                   int id,
+  // next one when the guest could not read it.
+  void FaviconRead(int id,
                    int http_status_code,
                    const GURL& image_url,
                    const std::vector<SkBitmap>& bitmaps,
@@ -2182,6 +2180,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   // The icons the page links, best first. `reported_favicon_` holds one of them
   // as a `data:` URL. See ReportLinkedFavicon.
   std::vector<GURL> linked_favicons_;
+  // The one of them shown or being read, or past the last when none loads.
+  size_t favicon_shown_ = 0;
   std::string reported_description_;
   // Unretained: both are members, so neither runs after this is gone.
   PacedReport favicon_reports_{

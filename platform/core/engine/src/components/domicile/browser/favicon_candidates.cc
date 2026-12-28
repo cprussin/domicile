@@ -8,6 +8,7 @@
 #include <functional>
 #include <utility>
 
+#include "base/containers/span.h"
 #include "base/strings/string_util.h"
 #include "third_party/blink/public/mojom/favicon/favicon_url.mojom.h"
 #include "ui/gfx/geometry/size.h"
@@ -58,6 +59,14 @@ std::vector<GURL> FaviconsBestFirst(
     }
   }
   return best_first;
+}
+
+bool ShowsSameFavicon(const std::vector<GURL>& was,
+                      const std::vector<GURL>& now,
+                      size_t shown) {
+  return shown < was.size() && shown < now.size() &&
+         std::ranges::equal(base::span(was).first(shown + 1),
+                            base::span(now).first(shown + 1));
 }
 
 }  // namespace domicile

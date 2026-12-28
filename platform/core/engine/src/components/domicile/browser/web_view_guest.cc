@@ -3890,44 +3890,46 @@ void WebViewGuest::DidUpdateFaviconURL(
     blink::mojom::FaviconUpdateReason reason) {
   // Report only changes; scripts touching any head link trigger this.
   std::vector<GURL> icons = FaviconsBestFirst(candidates);
-  if (icons != linked_favicons_) {
-    linked_favicons_ = std::move(icons);
+  if (icons == linked_favicons_) {
+    return;
+  }
+  const bool same = ShowsSameFavicon(linked_favicons_, icons, favicon_shown_);
+  linked_favicons_ = std::move(icons);
+  if (!same) {
     favicon_reports_.Changed();
   }
 }
 
 void WebViewGuest::ReportLinkedFavicon() {
   favicon_reads_.InvalidateWeakPtrs();
-  ReadFavicon(linked_favicons_);
+  ReadFavicon(0);
 }
 
-void WebViewGuest::ReadFavicon(std::vector<GURL> icons) {
+void WebViewGuest::ReadFavicon(size_t index) {
   CHECK(guest_contents_);
-  if (icons.empty()) {
+  favicon_shown_ = index;
+  if (index >= linked_favicons_.size()) {
     ReportFavicon(GURL());
   } else {
     // The guest's page may load it. The shell loads only from the origins it
     // names, and an extension's resources only when they are web accessible.
-    const GURL best = icons.front();
-    icons.erase(icons.begin());
     guest_contents_->DownloadImage(
-        best, /*is_favicon=*/true,
+        linked_favicons_[index], /*is_favicon=*/true,
         /*preferred_size=*/gfx::Size(kFaviconPixels, kFaviconPixels),
         /*max_bitmap_size=*/kFaviconPixels, /*bypass_cache=*/false,
         base::BindOnce(&WebViewGuest::FaviconRead,
-                       favicon_reads_.GetWeakPtr(), std::move(icons)));
+                       favicon_reads_.GetWeakPtr()));
   }
 }
 
-void WebViewGuest::FaviconRead(std::vector<GURL> others,
-                               int id,
+void WebViewGuest::FaviconRead(int id,
                                int http_status_code,
                                const GURL& image_url,
                                const std::vector<SkBitmap>& bitmaps,
                                const std::vector<gfx::Size>& sizes) {
   const SkBitmap* largest = LargestFavicon(bitmaps);
   if (largest == nullptr) {
-    ReadFavicon(std::move(others));
+    ReadFavicon(favicon_shown_ + 1);
   } else {
     scoped_refptr<base::RefCountedMemory> png =
         gfx::Image::CreateFrom1xBitmap(*largest).As1xPNGBytes();
