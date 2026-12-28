@@ -157,7 +157,7 @@ for _ in $(seq 1 "$TRIES"); do
   sleep 0.25
 done
 # What the fixture hears comes by another path than its answers.
-wait_for_line 20 '"GUARD heard cancelled"' "$ENGINE_LOG"
+wait_for_line 20 '"GUARD heard canceled"' "$ENGINE_LOG"
 wait_for_line 20 '"GUARD acted on ' "$ENGINE_LOG"
 sleep 1
 
@@ -182,7 +182,7 @@ ENTERED=$(saw '"GUARD heard entered one currentTab"')
 ACTED=$(saw '"GUARD acted on a page for a content script"')
 LEFT=0
 [ "$(heard | grep -v '^entered nobody' | tail -4 | tr '\n' ';')" = \
-  "entered one currentTab;started;changed again;cancelled;" ] && LEFT=1
+  "entered one currentTab;started;changed again;canceled;" ] && LEFT=1
 NOBODY=0
 [ "$(saw '"GUARD nobody []"')" = 1 ] && ! heard | grep -q "nobody" && NOBODY=1
 

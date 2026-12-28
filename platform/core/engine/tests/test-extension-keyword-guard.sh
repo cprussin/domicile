@@ -97,7 +97,7 @@ has "and the shell looks for that name" \
   'FIXTURE = "Domicile keyword guard"' "$MODULE"
 has "and has the keyword the guard reads" '"keyword": "dk"' \
   "$FIXTURE/manifest.json"
-for event in started cancelled "changed " "entered "; do
+for event in started canceled "changed " "entered "; do
   has "logs $event" "heard $event" "$WORKER"
 done
 

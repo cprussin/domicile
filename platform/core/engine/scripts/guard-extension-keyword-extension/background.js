@@ -4,7 +4,7 @@
 //   GUARD heard started
 //   GUARD heard changed <text>
 //   GUARD heard entered <text> <disposition>
-//   GUARD heard cancelled
+//   GUARD heard canceled
 //   GUARD acted on <title>     it read the page with the activeTab that Enter
 //                              gives it; it has no host permission
 //   GUARD failed <message>     it could not, or another call failed
@@ -37,7 +37,7 @@
     }
   });
   omnibox.onInputCancelled.addListener(() => {
-    say("heard cancelled");
+    say("heard canceled");
   });
   omnibox.onInputEntered.addListener((text, disposition) => {
     say(`heard entered ${text} ${disposition}`);
