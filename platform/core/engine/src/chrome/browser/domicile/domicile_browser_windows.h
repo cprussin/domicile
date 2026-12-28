@@ -82,6 +82,13 @@ std::optional<std::string> OpenBrowserWindow(const GURL& url,
 content::WebContents* OpenWindowForWorker(content::SiteInstance& worker,
                                           const GURL& url);
 
+// Opens again the last browser window closed in the browser profile of
+// `context`, as mojom::BrowserWindows.RestoreClosed does, for an extension.
+// Not an app's, or one in a partition of its own, which are the shell's to
+// open. Returns its page, or null when none was kept or there is no shell.
+content::WebContents* RestoreLastClosedBrowserWindow(
+    content::BrowserContext& context);
+
 // Opens an app window at `url` with `app_id`, or reuses one as `reuse` says,
 // for `domicile open --app`, in browser profile `profile` or for an empty
 // one the profile `url`'s site opens in. See mojom::BrowserWindows.OpenApp.

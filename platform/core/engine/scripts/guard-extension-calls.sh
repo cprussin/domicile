@@ -4,7 +4,8 @@
 #   nix develop .#full --command \
 #     ./platform/core/engine/scripts/guard-extension-calls.sh /build/chromium/src
 #
-# Runs headless; nothing here is measured in pixels.
+# Runs headless; nothing here is measured in pixels. The engine resolves no name,
+# so the searches reach no one.
 #
 # WHY THIS EXISTS. A desk's windows are no Chrome browser windows, so a call
 # Chrome answers from one fails or answers nothing here, one call at a time.
@@ -38,6 +39,9 @@ CLAIMS=(
   "devtools-tab-id|the page's|WebViewDevToolsDelegate::OnLoadCompleted sends the front end its tab's id"
   "window-size|1280x800|DomicileWindowController::CreateWindowValueForExtension sizes a normal window as the desk"
   "popup-size|320x200|DomicileWindowController::CreateWindowValueForExtension sizes a popup as its page"
+  "search|searched|DeskSearchQueryFunction loads the search in the active tab"
+  "search-new-tab|searched|DeskSearchQueryFunction opens a tab for the search"
+  "restore|the closed page|DeskSessionsRestoreFunction opens the last closed window again"
 )
 
 CHROMIUM="${1:-}"

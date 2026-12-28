@@ -15,7 +15,8 @@ class Extension;
 namespace domicile {
 
 // Registers the desk's chrome.tabs, chrome.windows, search.query,
-// action.openPopup and sidePanel.open and close functions in place of Chrome's.
+// sessions.restore, action.openPopup and sidePanel.open and close functions in
+// place of Chrome's.
 // ExtensionFunctionRegistry::Register replaces entries by name, so Chrome's
 // code needs no patch.
 //
@@ -60,6 +61,11 @@ namespace domicile {
 //                                 the one already showing it raised. No user
 //                                 gesture asked
 //   sidePanel.close               closes that window
+//   search.query                  the tab named, the caller's or the active one,
+//                                 or a new tab, at the profile's search engine
+//   sessions.restore              opens the profile's last closed browser window
+//                                 again. By session id is refused: the desk
+//                                 lists no session
 //   RefusedOnDesk()               `not supported on a Domicile desk`
 //
 // Other functions (tabs.get, reload, sendMessage, executeScript, goBack) are

@@ -498,6 +498,8 @@ Mutations:
 | `runtime.openOptionsPage()` | A browser window, or the one already showing the page. An options page meant for `chrome://extensions` opens as its own page. |
 | `sidePanel.open()`, `sidePanel.close()` | A popup window showing the side panel (above) |
 | `identity.launchWebAuthFlow({interactive: true})` | A browser window at the sign-in's address, 500 by 700, in the extension's profile (`DeskOpener`, patch 0473). It is a tab once shown, so a password manager fills it. Nothing in it names the extension. `identity.getAuthToken` needs Google's API keys. |
+| `search.query()` | The guest named, the caller's or the active one, at the profile's search engine. `NEW_TAB` and `NEW_WINDOW` both open a tab, as `tabs.create`. |
+| `sessions.restore()` | The browser opens the profile's last closed browser window again, with its history. An app's window is left to the shell. `sessions.getRecentlyClosed` lists none, so a session id is refused. |
 | `tabs.group`, `ungroup`; `tabGroups.get`, `query`, `update` | The tab's window (below) |
 | `debugger.attach({tabId})` and its commands | The guest, as a Chrome tab (below) |
 | `tabs.discard`, `duplicate`, `createSplit`, `unsplit`, `detectLanguage`; `tabGroups.move`; `windows.update` bounds and state; any `windows.create` other than a `popup` with one `url` or a `normal` window for a `tabId` | Error: `not supported on a Domicile desk` |

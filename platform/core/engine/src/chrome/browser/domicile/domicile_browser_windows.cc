@@ -1002,6 +1002,22 @@ class DeskWindows final : public base::SupportsUserData::Data,
     return made->window_id();
   }
 
+  // RestoreLastClosedBrowserWindow, in browser profile `profile`.
+  content::WebContents* RestoreLastClosed(const std::string& profile) {
+    auto found = std::ranges::find_if(
+        closed_, [&profile](const ClosedWindow& closed) {
+          return closed.profile == profile && !closed.app &&
+                 !closed.partition.has_value();
+        });
+    if (found == closed_.end()) {
+      return nullptr;
+    }
+    const ClosedWindow taken = std::move(*found);
+    closed_.erase(found);
+    const std::optional<std::string> id = Restore(taken);
+    return id.has_value() ? &Find(*id)->contents() : nullptr;
+  }
+
   // Moves window `id`'s page to browser profile `profile`, as `move` says; see
   // mojom::BrowserWindows.Reopen. The new page takes the window's place in
   // the list, and the old one lingers as a closed window's does, muted. False
@@ -2874,6 +2890,15 @@ content::WebContents* OpenWindowForWorker(content::SiteInstance& worker,
   LOG(INFO) << "domicile: opened browser window " << made->window_id()
             << " for a service worker.";
   return &made->contents();
+}
+
+content::WebContents* RestoreLastClosedBrowserWindow(
+    content::BrowserContext& context) {
+  DeskWindows* windows = ShellDeskWindows();
+  return windows == nullptr
+             ? nullptr
+             : windows->RestoreLastClosed(
+                   BrowserProfileRegistry::Get().IdOf(context));
 }
 
 std::string BrowserWindowOfPage(content::WebContents* page) {

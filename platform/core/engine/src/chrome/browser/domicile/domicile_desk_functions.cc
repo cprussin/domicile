@@ -18,6 +18,7 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/time/time.h"
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "chrome/browser/domicile/domicile_browser_windows.h"
@@ -29,6 +30,7 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/common/extensions/api/search.h"
+#include "chrome/common/extensions/api/sessions.h"
 #include "chrome/common/extensions/api/side_panel.h"
 #include "chrome/common/extensions/api/tab_groups.h"
 #include "chrome/common/extensions/api/tabs.h"
@@ -63,6 +65,7 @@ namespace domicile {
 namespace {
 
 namespace search = extensions::api::search;
+namespace sessions_api = extensions::api::sessions;
 namespace tab_groups = extensions::api::tab_groups;
 namespace tabs = extensions::api::tabs;
 namespace windows = extensions::api::windows;
@@ -107,6 +110,13 @@ constexpr char kNoSearchTextError[] = "Empty text parameter.";
 constexpr char kTabAndDispositionError[] =
     "Cannot set both 'disposition' and 'tabId'.";
 constexpr char kNoSearchEngineError[] = "Missing default search provider.";
+
+// sessions.restore's errors, in Chrome's words.
+constexpr char kNoClosedSessionsError[] =
+    "There are no recently closed sessions.";
+constexpr char kInvalidSessionIdError[] = "Invalid session id: \"*\".";
+constexpr char kRestoreInPrivateError[] =
+    "Can not restore sessions in incognito mode.";
 
 // tabs.move's error for no ids, in Chrome's words.
 constexpr char kNoTabsToMoveError[] = "No tabs given.";
@@ -694,9 +704,54 @@ class DeskSearchQueryFunction : public ExtensionFunction {
         if (!tab.has_value()) {
           return RespondNow(Error(std::move(tab.error())));
         }
+        window->Activate(**tab);
         return RespondNow(NoArguments());
       }
     }
+  }
+};
+
+// sessions.restore: opens the profile's last closed browser window again, as
+// the shell's own "reopen" does. The desk lists none (sessions.getRecentlyClosed
+// is empty), so no id names one.
+class DeskSessionsRestoreFunction : public ExtensionFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("sessions.restore", SESSIONS_RESTORE)
+
+ private:
+  ~DeskSessionsRestoreFunction() override = default;
+
+  ResponseAction Run() override {
+    std::optional<sessions_api::Restore::Params> params =
+        sessions_api::Restore::Params::Create(args());
+    EXTENSION_FUNCTION_VALIDATE(params);
+    if (browser_context()->IsOffTheRecord()) {
+      return RespondNow(Error(kRestoreInPrivateError));
+    }
+    if (params->session_id) {
+      return RespondNow(Error(extensions::ErrorUtils::FormatErrorMessage(
+          kInvalidSessionIdError, *params->session_id)));
+    }
+    content::WebContents* tab =
+        RestoreLastClosedBrowserWindow(*browser_context());
+    if (tab == nullptr) {
+      return RespondNow(Error(kNoClosedSessionsError));
+    }
+    DomicileWindowController* window =
+        WindowOfTab(*this, ExtensionTabUtil::GetTabId(tab));
+    CHECK(window);
+    window->Activate(*tab);
+
+    sessions_api::Session session;
+    // Now, as Chrome answers for a session it restores.
+    session.last_modified = static_cast<int>(base::Time::Now().ToTimeT());
+    session.tab = ExtensionTabUtil::CreateTabObject(
+        tab,
+        ExtensionTabUtil::GetScrubTabBehavior(extension(),
+                                              source_context_type(), tab),
+        extension());
+    return RespondNow(
+        ArgumentList(sessions_api::Restore::Results::Create(session)));
   }
 };
 
@@ -1750,6 +1805,7 @@ void RegisterDeskFunctions() {
   registry.RegisterFunction<DeskTabsUpdateFunction>();
   registry.RegisterFunction<DeskTabsCreateFunction>();
   registry.RegisterFunction<DeskSearchQueryFunction>();
+  registry.RegisterFunction<DeskSessionsRestoreFunction>();
   registry.RegisterFunction<DeskTabsRemoveFunction>();
   registry.RegisterFunction<DeskTabsMoveFunction>();
   registry.RegisterFunction<DeskTabsGroupFunction>();

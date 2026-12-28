@@ -5,7 +5,7 @@
 // extension global `chrome`.
 // A block, so its names stay its own rather than the page's globals.
 {
-  const { runtime, tabs, windows } = globalThis.chrome;
+  const { runtime, search, sessions, tabs, windows } = globalThis.chrome;
 
   // How long a call may take before it counts as unanswered.
   const PATIENCE_MS = 10_000;
@@ -44,6 +44,10 @@
     return answer;
   };
 
+  const addressOf = ({ pendingUrl, url }) => pendingUrl || url || "";
+
+  const searches = (tab) => addressOf(tab).includes("q=domicile+guard");
+
   const sizeOf = ({ width, height }) => `${width}x${height}`;
 
   // The tab DevTools' page says it inspects. The shell opens DevTools.
@@ -75,6 +79,33 @@
       );
       await windows.remove(id);
       return sizeOf(drawn);
+    });
+    await claim("search", async () => {
+      // In front, so it is the one a worker's search is for.
+      const { id } = await tabs.create({ url: page.url });
+      await search.query({ text: "domicile guard" });
+      const tab = await until(() => tabs.get(id), searches);
+      await tabs.remove(id);
+      return searches(tab) ? "searched" : addressOf(tab);
+    });
+    await claim("search-new-tab", async () => {
+      await search.query({ disposition: "NEW_TAB", text: "domicile guard" });
+      const all = await until(
+        () => tabs.query({}),
+        (open) => open.some(searches),
+      );
+      return all.some(searches) ? "searched" : "opened no search";
+    });
+    await claim("restore", async () => {
+      const url = page.url.replace("/page", "/page?closed");
+      const { id } = await tabs.create({ url });
+      await until(
+        () => tabs.get(id),
+        ({ status }) => status === "complete",
+      );
+      await tabs.remove(id);
+      const { tab } = await sessions.restore();
+      return addressOf(tab) === url ? "the closed page" : addressOf(tab);
     });
     say("done");
   };

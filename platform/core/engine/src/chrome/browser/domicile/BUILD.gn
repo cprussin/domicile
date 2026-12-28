@@ -395,6 +395,9 @@ source_set("domicile") {
     "//chrome/browser/history",
     "//chrome/browser/search_engines",
     "//chrome/browser/sessions",
+    # search.query, with the profile's search engine.
+    "//chrome/browser/search_engines",
+    "//components/search_engines",
     # Guests as tabs of the desk's one window for chrome.tabs and
     # chrome.windows.
     "//chrome/common/extensions/api",
