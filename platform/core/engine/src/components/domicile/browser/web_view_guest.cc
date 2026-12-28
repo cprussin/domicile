@@ -1735,7 +1735,10 @@ base::expected<void, std::string> WebViewGuest::AnswerDialogForAgent(
   LOG(INFO) << "domicile: an agent " << (accepted ? "accepted" : "dismissed")
             << " browser window " << window_id_ << "'s dialog.";
   // The shell's goes first: the page may open its next one as it is answered.
-  client_->DialogWithdrawn();
+  // Only its own: another page of the window may have one up.
+  if (turns_.Withdraw(WebViewQuestion::kDialog, asker_)) {
+    client_->DialogWithdrawn();
+  }
   dialogs_.Answer(accepted, user_input);
   return base::ok();
 }
