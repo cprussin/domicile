@@ -256,6 +256,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - The Wi-Fi sign-in page opens privately, without your browser's cookies. A network that remembered your sign-in may ask again.
 - A web app or extension window asks before a site uses your camera, microphone or location, instead of leaving the page waiting forever.
 - Allow on a site's question allows it. While you were typing in the page, the press closed the question instead, and the site was refused.
+- The first paste with a site's own Paste button works once you allow it, instead of failing until you press the button again.
 - Sites that notify often, such as Google Messages, keep their permission to show notifications.
 - Agents can press a page's buttons and checkboxes with Space.
 - Agents can fill in a page's date and time fields.
