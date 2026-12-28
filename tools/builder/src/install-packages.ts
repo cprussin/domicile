@@ -30,6 +30,12 @@ export type Project = {
   readonly project: string;
 };
 
+/**
+ * Puts packages where an update compares them, whatever the user's bun does by
+ * default: isolated ones are in `node_modules/.bun`, with links to them.
+ */
+export const HOISTED = ["--linker", "hoisted"];
+
 /** A project's own package manager settings. */
 const SETTINGS = [".npmrc", "bunfig.toml"];
 

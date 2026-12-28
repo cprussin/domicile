@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -97,6 +97,43 @@ describe("updating a shell", () => {
     expect(await running()).toBe("1.1.0");
     await rm(path.join(home, "cache"), { recursive: true });
     expect(await running()).toBe("1.1.0");
+  }, 60_000);
+
+  it("shows its packages' files wherever the user's bun puts packages", async () => {
+    await writeFile(
+      path.join(home, ".bunfig.toml"),
+      '[install]\nlinker = "isolated"\n',
+    );
+    const publishPackage = (name: string, version: string) =>
+      registry.publish({
+        files: { "index.js": `export const ${name} = "${version}";\n` },
+        name,
+        version,
+      });
+    const publishAll = async (version: string) => {
+      await publishPackage("listed", version);
+      await publishPackage("unlisted", version);
+      await registry.publish({
+        files: {
+          "index.js": `
+            export { listed } from "listed";
+            export { unlisted } from "unlisted";
+          `,
+        },
+        manifest: { dependencies: { listed: version }, main: "index.js" },
+        name: "oak",
+        version,
+      });
+    };
+    await publishAll("1.0.0");
+    await run(["--package", "oak"]);
+    // Bun doesn't look for a newer unlisted one again this soon.
+    await publishAll("1.1.0");
+    expect((await update("oak")).at(-2)).toMatchObject({
+      files: { packages: { changed: 2 }, shell: { changed: 1 } },
+      packages: [{ from: ["1.0.0"], name: "listed", to: ["1.1.0"] }],
+      step: "update",
+    });
   }, 60_000);
 
   it("changes nothing unless the user agrees", async () => {

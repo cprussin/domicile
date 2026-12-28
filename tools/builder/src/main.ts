@@ -60,7 +60,7 @@ import type { FindFile, ReadFile } from "./graph";
 import { importGraph, mergedGraph } from "./graph";
 import { holdsHome } from "./home";
 import type { Install, Project } from "./install-packages";
-import { runBun } from "./install-packages";
+import { HOISTED, runBun } from "./install-packages";
 import { onceItReads } from "./once-it-reads";
 import type { ListedSite } from "./package";
 import {
@@ -239,7 +239,7 @@ const prepared = async (
     const ground = packageGround(installed, existsSync);
     const shell = { entry, files, ground, packages, project: installed, root };
     // Beside the package, whose own project is its author's to configure.
-    await add(shell, install, missing, ["--dev"]);
+    await add(shell, install, missing, ["--dev", ...HOISTED]);
     return shell;
   }
 };

@@ -67,8 +67,7 @@ export const updateShell = async (
     if (to === undefined) {
       say(Step.Current(spec, from, waiting(releases, wait, now)));
     } else {
-      const installed = installedIn(made);
-      const publisher = await publisherIn(installed);
+      const publisher = await publisherIn(installedIn(made));
       const last = await pinnedPublisher(pin);
       await build(made, install, spec, publisher);
       const changes = path.join(scratch, "changes.diff");
@@ -83,7 +82,8 @@ export const updateShell = async (
           packages: packageChanges(
             name,
             lockedPackages(pin.lock),
-            lockedPackages(installed.lock),
+            // With those the build added, as the pin's has.
+            lockedPackages(installedIn(made).lock),
           ),
           published: publishedOn(releases, to, now),
           publisher: publisherChange(last, publisher),

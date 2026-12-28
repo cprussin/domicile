@@ -11,7 +11,7 @@ import {
 import path from "node:path";
 
 import type { Install } from "./install-packages";
-import { runBun } from "./install-packages";
+import { HOISTED, runBun } from "./install-packages";
 import { shellVersion } from "./lockfile";
 import { UncheckedError } from "./npm-attestations";
 import { installedName, packageProject } from "./package";
@@ -99,6 +99,7 @@ export const installPinned = async (
       await bunIn(making, install, [
         "install",
         "--ignore-scripts",
+        ...HOISTED,
         "--frozen-lockfile",
       ]);
       moveInto(making, project);
@@ -126,6 +127,7 @@ export const addNewest = async (
   await bunIn(making, install, [
     "add",
     "--ignore-scripts",
+    ...HOISTED,
     // Bun keeps what it last heard of a package's versions for a while.
     "--no-cache",
     ...args,
