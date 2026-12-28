@@ -136,6 +136,17 @@ describe("updating a shell", () => {
     });
   }, 60_000);
 
+  it("leaves the files a running desktop serves", async () => {
+    await publish("1.0.0");
+    const before = (await run(["--package", "oak"])).at(-1)?.root ?? "";
+    await publish("1.1.0");
+    await update("oak", "accept");
+    expect(await running()).toBe("1.1.0");
+    expect(await readFile(path.join(before, "shell.js"), "utf8")).toBe(
+      "// shell 1.0.0\n",
+    );
+  }, 60_000);
+
   it("changes nothing unless the user agrees", async () => {
     await publish("1.0.0");
     await running();

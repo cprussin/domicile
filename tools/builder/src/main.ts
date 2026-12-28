@@ -25,6 +25,7 @@ import "./zod-without-eval";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -696,10 +697,43 @@ const buildInstalled = async (
       cached: true,
       module: path.basename(module),
       origins,
-      root: path.dirname(module),
+      root: await keptPrebuilt(project, module, install),
       shell: { name: called, permissions, publisher, reasons, sites, spec },
     });
   }
+};
+
+/**
+ * Copy the directory of a package's prebuilt `module` to a place in the cache
+ * for its version, unless it is there, and return that place. A running
+ * desktop serves it from there after an update replaces the project.
+ */
+const keptPrebuilt = async (
+  project: string,
+  module: string,
+  install: Install,
+): Promise<string> => {
+  const key = createHash("sha256")
+    .update(path.relative(realpathSync(project), module))
+    .update("\0")
+    .update(readFile(path.join(project, "bun.lock")) ?? "")
+    .digest("hex");
+  const root = path.join(install.cache, key);
+  if (!existsSync(root)) {
+    await withScratch(install.cache, (scratch) => {
+      const made = path.join(scratch, BUILT);
+      cpSync(path.dirname(module), made, {
+        recursive: true,
+        verbatimSymlinks: true,
+      });
+      // Another run may have finished first.
+      if (!existsSync(root)) {
+        renameSync(made, root);
+      }
+      return Promise.resolve();
+    });
+  }
+  return root;
 };
 
 /**
