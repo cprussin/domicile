@@ -11,7 +11,7 @@ import {
   AssistantStepStatus,
 } from "@domicile-desktop/sdk/assistant";
 import { DisplayProvider } from "@domicile-desktop/sdk-component-library/DisplayProvider";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Assistant } from "./Assistant";
 import type { Assisting } from "./create-assisting";
@@ -297,9 +297,7 @@ describe(Assistant, () => {
       phase: AssistantPhase.Asking,
     });
     const { asked, enter } = drawn({ service, typing: false });
-    expect(
-      screen.getByRole("heading", { name: "Click “Send” in Mail?" }),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Click “Send” in Mail")).toBeInTheDocument();
     expect(screen.getByText("See you!")).toBeInTheDocument();
     // It leaves the keyboard until it is called for, and then says no first.
     expect(document.body).toHaveFocus();
@@ -317,6 +315,27 @@ describe(Assistant, () => {
     await press("Allow");
     await press("Stop");
     expect(asked).toEqual(["No to 3", "Yes to 3", "stop"]);
+  });
+
+  it("shows a long step in a box to scroll, line by line", async () => {
+    const what = `Run sh -c '${"true\n".repeat(200)}rm -r Photos'`;
+    const { enter } = drawn({
+      service: said({
+        ask: { again: undefined, id: "3", what, wrote: ["cd ~"] },
+        phase: AssistantPhase.Asking,
+      }),
+      typing: false,
+    });
+    expect(screen.getByRole("heading")).toHaveTextContent("Allow this?");
+    const step = screen.getByRole("region", { name: "It wants to" });
+    expect(within(step).getByRole("paragraph").textContent).toBe(what);
+    // The arrow keys scroll what can be focused.
+    enter({ typing: true });
+    await userEvent.setup().tab({ shift: true });
+    await userEvent.setup().tab({ shift: true });
+    expect(screen.getByRole("region", { name: "It wrote" })).toHaveFocus();
+    await userEvent.setup().tab({ shift: true });
+    expect(step).toHaveFocus();
   });
 
   it("offers not to ask again where a yes can stand", async () => {

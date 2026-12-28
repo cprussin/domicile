@@ -48,17 +48,9 @@ export const AskingCard = ({ ask, onAnswer, onStop, typing }: Props) => {
   }, [typing, typingAlready]);
 
   return (
-    <AssistantCard title={`${ask.what}?`}>
-      {ask.wrote.length > 0 && (
-        <div className={wroteStyles}>
-          <span className={softStyles}>It wrote</span>
-          {ask.wrote.map((text, index) => (
-            <p className={textStyles} key={index}>
-              {text}
-            </p>
-          ))}
-        </div>
-      )}
+    <AssistantCard title="Allow this?">
+      <Texts label="It wants to" texts={[ask.what]} />
+      {ask.wrote.length > 0 && <Texts label="It wrote" texts={ask.wrote} />}
       {ask.again !== undefined && (
         <Switch
           checked={stands}
@@ -100,7 +92,31 @@ export const AskingCard = ({ ask, onAnswer, onStop, typing }: Props) => {
   );
 };
 
-const wroteStyles = stack({
+/** Texts of any length, as they are, in a box that scrolls. */
+const Texts = ({
+  label,
+  texts,
+}: {
+  label: string;
+  texts: readonly string[];
+}) => (
+  <section
+    aria-label={label}
+    className={boxStyles}
+    // A scroller takes the arrow keys only when it can be focused.
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls
+    tabIndex={0}
+  >
+    <span className={softStyles}>{label}</span>
+    {texts.map((text, index) => (
+      <p className={textStyles} key={index}>
+        {text}
+      </p>
+    ))}
+  </section>
+);
+
+const boxStyles = stack({
   backgroundColor: "fillSubtle",
   borderRadius: "lg",
   gap: 1.5,
