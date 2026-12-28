@@ -116,8 +116,9 @@ export const ThemeProvider = ({
   }, [source]);
 
   const flip = useCallback(() => {
-    source.setTheme(OTHER_THEME[theme]);
-  }, [source, theme]);
+    // Not `theme`, which waits for the wipe to end.
+    source.setTheme(OTHER_THEME[reported.current]);
+  }, [source]);
 
   const value = useMemo(
     () => ({ flip, flipping, painted, theme }),
