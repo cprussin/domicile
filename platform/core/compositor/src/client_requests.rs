@@ -342,8 +342,12 @@ pub enum ClientRequest {
     /// `served_by` is the peer process of the connection, which is the browser
     /// process. A new pid means the engine was replaced, not just reloaded. See
     /// [`crate::which_engine`].
+    ///
+    /// `shell` is the [`spec`](domicile_protocol::ShellPackage::spec) of the
+    /// shell the page runs, if it named one.
     ChromeHello {
         served_by: Option<i32>,
+        shell: Option<String>,
     },
     /// A shell may hear the clipboard history now, so tell it what is there.
     TellTheClipboard,
@@ -489,6 +493,23 @@ impl From<SeatInput> for ClientRequest {
 }
 
 impl ClientRequest {
+    #[cfg(test)]
+    pub fn a_page_saying_hello() -> Self {
+        Self::ChromeHello {
+            served_by: None,
+            shell: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn a_client_copying() -> Self {
+        Self::ClipboardCopied {
+            clipboard: Clipboard::Copy,
+            contents: Contents::text("what was copied"),
+            replaced: 0,
+        }
+    }
+
     /// This request as input an InputCapture may take, if it is input.
     pub fn seen(&self) -> Option<Seen<'_>> {
         Some(match self {
@@ -924,7 +945,8 @@ impl DomicileCompositor {
                     }
                 }
             }
-            ClientRequest::ChromeHello { served_by } => {
+            ClientRequest::ChromeHello { served_by, shell } => {
+                self.forget_another_shells_states(shell);
                 // A page started, so any keys the previous page held will never
                 // be released. Release them.
                 //

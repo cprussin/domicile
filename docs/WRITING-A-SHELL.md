@@ -735,7 +735,8 @@ await domicile.windows.setStates(appId, [
   rather than keep its film's shape and be stretched. For a floating window,
   set `[]` when it opens.
 - States outlive a shell reload. Set them again for every window you lay out;
-  setting the same states configures nothing.
+  setting the same states configures nothing. To a different shell, every
+  window counts as one whose states were never set.
 - A client bound below `xdg_wm_base` version 2 has no tiled states. Given any
   tiled state and no `Fullscreen`, it gets `maximized` instead, as in sway, so
   it drops its shadows and takes its box's size. A client asking to unmaximize

@@ -661,7 +661,7 @@ mod tests {
         StillThere,
     };
     use crate::client_requests::ClientRequest;
-    use crate::engine::{AdaptiveSync, Clipboard, Connector, Display};
+    use crate::engine::{AdaptiveSync, Connector, Display};
     use crate::lock::LOCK_SCREEN_DRAWS_WITHIN;
     use crate::tray::TokenHanded;
     use domicile_config::IdleConfig;
@@ -1723,17 +1723,10 @@ mod tests {
                     agent: None,
                 },
             ),
-            (
-                "a page saying hello",
-                ClientRequest::ChromeHello { served_by: None },
-            ),
+            ("a page saying hello", ClientRequest::a_page_saying_hello()),
             (
                 "a client putting something on the clipboard",
-                ClientRequest::ClipboardCopied {
-                    clipboard: Clipboard::Copy,
-                    contents: domicile_host::clipboard::Contents::text("what was copied"),
-                    replaced: 0,
-                },
+                ClientRequest::a_client_copying(),
             ),
             (
                 "the shell putting a copy back on the clipboard",

@@ -466,6 +466,8 @@ struct DomicileCompositor {
     /// The windows whose states a shell has set, or that were tiled because
     /// none had. See [`tile_until_a_shell_says`](DomicileCompositor::tile_until_a_shell_says).
     states_set: HashSet<String>,
+    /// The shell that ran last, which set the states in `states_set`.
+    states_shell: Option<String>,
     /// The windows marked `suspended`, so the chromes hear only changes.
     suspended: HashSet<String>,
     /// Which frame of each window the chromes hear was presented. See
@@ -1494,6 +1496,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         display_colors: color_management::DisplayColors::default(),
         held_frames: HeldFrames::new(),
         states_set: HashSet::new(),
+        states_shell: None,
         suspended: HashSet::new(),
         presentations: Presentations::new(),
         frame_pacing: frame_pacing::FramePacing {

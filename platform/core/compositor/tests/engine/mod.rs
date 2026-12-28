@@ -4,6 +4,10 @@
 //! `libdomicile_engine.so`. It passes the test's orders to the compositor and
 //! tells the test what the compositor asks of it.
 
+// Each test binary compiles its own copy of this module and uses only part of
+// it, so the rest is dead code in that binary.
+#![allow(dead_code)]
+
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};

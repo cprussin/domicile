@@ -581,7 +581,6 @@ mod tests {
     };
     use crate::chrome_connection::ConnectionRequest;
     use crate::client_requests::ClientRequest;
-    use crate::engine::Clipboard;
     use crate::tray::TokenHanded;
 
     /// A verifier that accepts one word, so the tests focus on the lock.
@@ -1244,17 +1243,10 @@ mod tests {
                     display: None,
                 },
             ),
-            (
-                "a page saying hello",
-                ClientRequest::ChromeHello { served_by: None },
-            ),
+            ("a page saying hello", ClientRequest::a_page_saying_hello()),
             (
                 "a client putting something on the clipboard",
-                ClientRequest::ClipboardCopied {
-                    clipboard: Clipboard::Copy,
-                    contents: domicile_host::clipboard::Contents::text("what was copied"),
-                    replaced: 0,
-                },
+                ClientRequest::a_client_copying(),
             ),
             (
                 "a client handing over nothing",

@@ -4,16 +4,18 @@
 //! The compositor sets only what the shell asks for. A client's request is
 //! reported to the shell and answered with a configure of the current states.
 
+mod engine;
 mod running;
 
 use std::time::Duration;
 
 use domicile_protocol::touch::Touch;
 use domicile_protocol::{
-    ChromeMessage, HostMessage, ResizeEdges, SystemErrorKind, SystemEvent, SystemReply,
-    SystemRequest, WindowRequest, WindowState,
+    ChromeMessage, HostMessage, ResizeEdges, ShellPackage, SystemErrorKind, SystemEvent,
+    SystemReply, SystemRequest, WindowRequest, WindowState, PROTOCOL_VERSION,
 };
 
+use crate::engine::FakeEngine;
 use crate::running::{Client, Compositor};
 
 const ONE_DISPLAY: &str = r#"
@@ -133,6 +135,67 @@ fn states_outlive_the_page_that_set_them() {
         "a new page took the states away; the client traced:\n{}",
         client.trace()
     );
+}
+
+/// A shell that never sets states takes over from one that left a window
+/// floating. The window takes its box's size, as a new window would.
+#[test]
+fn a_different_shell_starts_with_no_states_set() {
+    let states = states_in_a_box_after("harbor", "tide");
+
+    assert_eq!(
+        states,
+        "states(tiled_left tiled_right tiled_top tiled_bottom)"
+    );
+}
+
+/// A shell that reloads finds its floating windows floating.
+#[test]
+fn a_floating_window_outlives_its_shells_reload() {
+    assert_eq!(states_in_a_box_after("harbor", "harbor"), "states()");
+}
+
+/// The states of a window that the shell `first` floated, once `next` gives it
+/// a box.
+fn states_in_a_box_after(first: &str, next: &str) -> String {
+    let engine = FakeEngine::built();
+    let compositor = Compositor::started_on_an_engine(
+        ONE_DISPLAY,
+        &engine.socket(),
+        &[("LD_LIBRARY_PATH", &engine.library_path())],
+    );
+    let mut run = engine.joined();
+    let mut chrome = compositor.chrome();
+    run.composites_in_memory(true);
+    runs(&mut chrome, first);
+    let client = compositor.client("app");
+    let app_id = appeared(&mut chrome);
+    set(&mut chrome, 1, &app_id, vec![]);
+
+    runs(&mut chrome, next);
+    // The compositor lists the windows once it has taken the new page in.
+    assert_eq!(appeared(&mut chrome), app_id);
+    run.embeds(1, 1);
+
+    client
+        .states_after("configure(640, 480")
+        .unwrap_or_else(|| {
+            panic!(
+                "the client never heard of its box; it traced:\n{}",
+                client.trace()
+            )
+        })
+}
+
+/// A page of the shell `spec` starts.
+fn runs(chrome: &mut test_chrome::Chrome, spec: &str) {
+    chrome
+        .say(&ChromeMessage::Hello {
+            protocol_version: PROTOCOL_VERSION,
+            checked: false,
+            shell: Some(ShellPackage::unlisted(spec)),
+        })
+        .expect("the chrome socket takes a hello");
 }
 
 #[test]

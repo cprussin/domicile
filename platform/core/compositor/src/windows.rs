@@ -254,6 +254,17 @@ impl DomicileCompositor {
         }
     }
 
+    /// A page of `shell` started. One that is not the shell before it has set
+    /// no window's states, and may never. A reload keeps them, so a floating
+    /// window stays as it is.
+    pub fn forget_another_shells_states(&mut self, shell: Option<String>) {
+        // A page that names no shell is the user's own command line.
+        if shell.is_some() && shell != self.states_shell {
+            self.states_set.clear();
+            self.states_shell = shell;
+        }
+    }
+
     /// Configure `toplevel` at the engine's box. Sent even at an unchanged
     /// size, so the client's commit names the new box and the page stops
     /// waiting for it. See [`crate::configure_answers`].

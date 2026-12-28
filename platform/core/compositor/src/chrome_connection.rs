@@ -677,7 +677,10 @@ fn read_chrome_messages(
                     // `a_chrome_that_connects_late_is_told_about_a_window_already_open`
                     // in `tests/apps.rs`, though the race is narrow and the
                     // test needs an added delay to catch a swap.
-                    hub.send_request(ClientRequest::ChromeHello { served_by });
+                    hub.send_request(ClientRequest::ChromeHello {
+                        served_by,
+                        shell: shell.package().map(|package| package.spec.clone()),
+                    });
                 } else if joined {
                     // This connection agreed a version earlier and has now
                     // named one this build cannot speak. Stop broadcasting to
