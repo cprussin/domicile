@@ -37,7 +37,13 @@ downloads each time. No desktop runs an updater: Plasma's fwupd, which
 NixOS turns on with it (and with it Discover's notifier), is off. No
 desktop indexes the home directory: GNOME's LocalSearch and Plasma's Baloo
 are off and Domicile's file index covers nothing (`files.omit`), as sway and Hyprland
-have none. Domicile's config changes seven of its defaults.
+have none. No desktop looks for TVs to cast to: Domicile's Miracast
+(Avahi, its port and its service) is off, and Google Cast is off in every
+browser by policy, since Domicile's bar would otherwise look for TVs from
+login. Domicile's config changes these of its defaults: `electron.apps`,
+`files.omit`, the theme, the clock's seconds, wallpaper rotation, the night
+light, the browser's ad and tracker, cookie-banner and scriptlet lists, and five of the
+default profile's protections (see "Browser protections" below).
 Slack and VSCodium run on its engine
 (`electron.apps`), which a Domicile user turns on with that one config
 line: by default they would run on their own Electron, as elsewhere. Its
@@ -286,6 +292,14 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   VSCodium without the Electron they bundle (`lib.withoutElectron`) and no
   Chromium, since its engine is the browser and runs both apps: a Domicile
   user who installs `pkgs.slack` as it is gets Slack's Electron too.
+  GNOME's core apps (Epiphany, Files, Console and the like) and Plasma's
+  bundled apps (Konsole, Kate, Okular, Gwenview and the like) are left out,
+  as nothing here opens them. What stays leans against those it is on:
+  GNOME's shell parts (Settings, its extensions app, Tecla, its user docs);
+  Plasma's utilities (System Monitor, Info Center), Dolphin (its panel pins
+  it), Spectacle (the run's screenshots) and its wallpapers; Orca on both;
+  and sway's default config's tools (foot, wmenu, swaylock, swayidle,
+  brightnessctl).
   The run also keeps its 60 biggest store paths (`storeTop`), to show
   what fills it (a file hard-linked into two counts in the first); not a
   table.
@@ -335,14 +349,21 @@ still differs, and which way it leans:
   GNOME's go after 4, Domicile's after 6); Hyprland's waybar and mako, and its example config without
   the line that marks it written; Domicile's light theme, engine-run Slack
   and VSCodium, browser protections and lists, clock without seconds, still
-  wallpaper and night light off; GNOME's and Plasma's idle dimming,
+  wallpaper and night light off, and casting to TVs off (Miracast, with
+  Avahi and its port, and its service masked, so the bar's cast item lists
+  none and hides; it still matches the session bus's name changes, to see
+  the service start); Google Cast off in every browser (`EnableMediaRouter`); the
+  accessibility bus on every VM (GNOME's, Plasma's and Domicile's modules
+  turn it on; without it NixOS sets `NO_AT_BRIDGE` and `GTK_A11Y=none`, so
+  apps elsewhere would skip the work they do there); GNOME's and Plasma's
+  bundled apps left out (see "Installed size"); GNOME's and Plasma's idle dimming,
   blanking and locking off; no file index on GNOME (LocalSearch), Plasma
   (Baloo) or Domicile (`files.omit`), as sway and Hyprland have none;
   Plasma's KWallet, fwupd, KDE PIM and location service off; GNOME's
   online accounts, ModemManager, Bluetooth, colord, Thunderbolt (bolt),
-  location service and media, file and screen sharing (Rygel, dLeyna,
-  remote desktop, user share) off, which no other desktop has and a VM
-  gives nothing to; Domicile's VM gets what NixOS
+  location service, media, file and screen sharing (Rygel, dLeyna,
+  remote desktop, user share) and Avahi off, which no other desktop has and
+  a VM gives nothing to; Domicile's VM gets what NixOS
   gives every other desktop (`services.graphical-desktop`: PipeWire with
   its Pulse and ALSA servers, speech-dispatcher's socket, the graphics
   drivers' directory, xdg-utils); the first-run screens (GNOME's setup and tour,
@@ -358,9 +379,15 @@ still differs, and which way it leans:
   take away how each looks; they lean toward sway, in launch times (the
   opening animations run inside the launch clocks) and in each frame's
   compositing (Hyprland's shadows and rounded corners; its blur draws only
-  under translucent windows, and under a translucent layer such as
-  waybar's only with a layer rule, which the run doesn't add; no window
-  here is translucent). Hyprland, GNOME and Plasma start Xwayland at
+  under translucent surfaces, and under a translucent layer such as
+  waybar's only with a layer rule, which the run doesn't add). Chromium
+  draws its own frame on every desktop, with a shadow in a translucent
+  margin around a window that isn't tiled or maximized: on Hyprland (whose
+  windows the run floats), GNOME and Plasma (laid out unmaximized), not on
+  sway or Domicile, which tile. Those desktops composite that margin, and
+  Hyprland blurs under it: a lean toward sway and Domicile, not measured
+  or checked in the screenshots.
+  Hyprland, GNOME and Plasma start Xwayland at
   login, and sway once an app connects (in every app workload here), a few
   tens of MiB each, and GNOME and Plasma their X11 helpers with it
   (GNOME's `mutter-x11-frames` and `gsd-xsettings`, about 30 MiB more;
@@ -373,15 +400,23 @@ still differs, and which way it leans:
   kept as GNOME's design and leans against GNOME. GNOME's session also runs gvfs (its virtual file systems
   and volume monitors) and gnome-keyring with its SSH agent, Plasma's
   KUnifiedPush, and GNOME's NetworkManager (which its network settings
-  need), as parts of each one's session that others lack, and their own
+  need, run in place of the dhcpcd every other VM runs), as parts of each
+  one's session that others lack, and their own
   daemons besides (GNOME's settings-daemon plugins and calendar server;
   Plasma's PowerDevil, KAccess, activity manager, polkit agent and DrKonqi;
   both run udisks2,
   accounts-daemon, power-profiles-daemon and a display manager), kept as
   each one's design: they lean against GNOME and Plasma. A few smaller
-  parts differ too, a few MiB each: the accessibility bus (Domicile, GNOME,
-  Plasma), rtkit (Domicile, Hyprland, GNOME), dconf (all but Domicile) and
-  UPower (Domicile, GNOME, Plasma). GNOME runs IBus, its input-method framework, from login (about
+  parts differ too, a few MiB each: rtkit (Domicile, Hyprland, GNOME),
+  dconf (all but Domicile) and UPower (Domicile, GNOME, Plasma). Clipboard
+  history runs only on Domicile and Plasma (Klipper), and Plasma's panel
+  has a task manager, which no other bar here has: both lean against them.
+  Some installed parts never start here: GNOME's TinySPARQL (its index is
+  off), the browser connectors' native messaging manifests (GNOME's, and
+  Plasma's browser integration host), which only an extension starts, and
+  Orca on GNOME and Plasma, a screen reader no one turns on. Text rendering
+  (hinting, antialiasing) comes from each desktop's own settings: GNOME's
+  and Plasma's, fontconfig's on the others. GNOME runs IBus, its input-method framework, from login (about
   50 MiB over six processes, ibus-x11 included), which the others have no counterpart of: that
   leans against GNOME. Domicile, GNOME and Plasma keep PipeWire and the
   desktop portal running from login (their sound controls, and their
@@ -586,7 +621,9 @@ still differs, and which way it leans:
   fork, on a newer Chromium than nixpkgs' (on 2026-12-26, 162.0.8242.0, a
   trunk build, against 159; see `platform/core/engine/CHROMIUM_VERSION`), and
   Slack and VSCodium run on it, while elsewhere they run on the Electron
-  they bundle. The summary's Browsers column gives each app's Chromium, as
+  they bundle. nixpkgs builds Chromium with the Hangouts services
+  extension, a component extension the engine's build leaves out; no page
+  here uses it. The summary's Browsers column gives each app's Chromium, as
   its DevTools names it (Slack's and VSCodium's Electron as well), and its
   Programs column the packages of the Chromium-based programs, the
   compositor and the desktop's parts each run ran.
@@ -700,10 +737,8 @@ still differs, and which way it leans:
   other desktops (one an app's command that hands off and exits doesn't
   keep), none on Domicile, where every command hands off and exits. A few
   MiB each in the whole-VM memory, counted against the other desktops.
-- **Domicile's NixOS module** starts avahi (for Miracast; GNOME's module
-  turns it on too; kept on both as each one's own design, leaning against
-  them), rtkit, UPower and
-  the accessibility bus, as a Domicile install does; GNOME and Plasma bring
+- **Domicile's NixOS module** starts rtkit and UPower, as a Domicile
+  install does (its Avahi is off with casting, as GNOME's is); GNOME and Plasma bring
   their own session services, each as its NixOS module does (see
   "Features that still differ" for the ones the run keeps). Those count
   as each desktop's cost.
