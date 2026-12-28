@@ -118,6 +118,10 @@ constexpr char kInvalidSessionIdError[] = "Invalid session id: \"*\".";
 constexpr char kRestoreInPrivateError[] =
     "Can not restore sessions in incognito mode.";
 
+// tabs.highlight's errors, in Chrome's words.
+constexpr char kNoHighlightedTabError[] = "No highlighted tab";
+constexpr char kTabIndexNotFoundError[] = "No tab at index: *.";
+
 // tabs.move's error for no ids, in Chrome's words.
 constexpr char kNoTabsToMoveError[] = "No tabs given.";
 
@@ -1372,6 +1376,57 @@ class DeskWindowsGetAllFunction : public DeskWindowReadFunction {
   }
 };
 
+// tabs.highlight: brings the first tab asked for to the front, as Chrome does.
+// A desk highlights one tab of a window, so the others stay as they are.
+class DeskTabsHighlightFunction : public DeskWindowReadFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("tabs.highlight", TABS_HIGHLIGHT)
+
+ private:
+  ~DeskTabsHighlightFunction() override = default;
+
+  ResponseAction Run() override {
+    std::optional<tabs::Highlight::Params> params =
+        tabs::Highlight::Params::Create(args());
+    EXTENSION_FUNCTION_VALIDATE(params);
+    const auto& highlight = params->highlight_info;
+    const int window_id = highlight.window_id.value_or(kCurrentWindowId);
+    DomicileWindowController* window = WindowNamed(*this, window_id);
+    if (window == nullptr) {
+      return RespondNow(Error(window_id == kCurrentWindowId
+                                  ? ExtensionTabUtil::kNoCurrentWindowError
+                                  : WindowNotFound(window_id)));
+    }
+    std::vector<int> indices;
+    if (highlight.tabs.as_integers) {
+      indices = *highlight.tabs.as_integers;
+    } else {
+      EXTENSION_FUNCTION_VALIDATE(highlight.tabs.as_integer);
+      indices.push_back(*highlight.tabs.as_integer);
+    }
+    if (indices.empty()) {
+      return RespondNow(Error(kNoHighlightedTabError));
+    }
+    for (int index : indices) {
+      if (window->GetWebContentsAt(index) == nullptr) {
+        return RespondNow(Error(extensions::ErrorUtils::FormatErrorMessage(
+            kTabIndexNotFoundError, base::NumberToString(index))));
+      }
+    }
+
+    content::WebContents& tab = *window->GetWebContentsAt(indices.front());
+    // A popup's one tab is always the active one.
+    if (!window->IsPopup()) {
+      window->Activate(tab);
+    }
+    GuestOf(tab).RequestFocus();
+    windows::QueryOptions populated;
+    populated.populate = true;
+    return RespondNow(
+        WithArguments(WindowValue(*window, std::move(populated))));
+  }
+};
+
 class DeskWindowsUpdateFunction : public DeskWindowReadFunction {
  public:
   DECLARE_EXTENSION_FUNCTION("windows.update", WINDOWS_UPDATE)
@@ -1807,6 +1862,7 @@ void RegisterDeskFunctions() {
   registry.RegisterFunction<DeskSearchQueryFunction>();
   registry.RegisterFunction<DeskSessionsRestoreFunction>();
   registry.RegisterFunction<DeskTabsRemoveFunction>();
+  registry.RegisterFunction<DeskTabsHighlightFunction>();
   registry.RegisterFunction<DeskTabsMoveFunction>();
   registry.RegisterFunction<DeskTabsGroupFunction>();
   registry.RegisterFunction<DeskTabsUngroupFunction>();

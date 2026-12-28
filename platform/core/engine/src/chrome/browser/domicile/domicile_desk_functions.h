@@ -27,6 +27,8 @@ namespace domicile {
 //   tabs.update {url, muted}      the guest's WebContents
 //   tabs.update {active}          the shell, as `domicile-focus-request`
 //   windows.update {focused}      the same, on that window's active tab
+//   tabs.highlight                the same, on the first tab named, which is
+//                                 active before it answers
 //   tabs.create {url}             opens a browser window in the current normal
 //                                 window. Answered with the next tab it gains
 //   search.query                  the guest's WebContents, or a new tab, as

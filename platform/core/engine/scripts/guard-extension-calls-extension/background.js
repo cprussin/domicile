@@ -108,6 +108,23 @@
       const { tab } = await sessions.restore();
       return addressOf(tab) === url ? "the closed page" : addressOf(tab);
     });
+    await claim("highlight", async () => {
+      const { id } = await tabs.create({ url: page.url });
+      // The page the guard opened is the window's first tab.
+      const front = await tabs.highlight({
+        tabs: 0,
+        windowId: page.windowId,
+      });
+      const active = front.tabs.filter((tab) => tab.active);
+      await tabs.remove(id);
+      return active.length === 1 && active[0].index === 0
+        ? "the tab in front"
+        : `active: ${active.map(({ index }) => index).join()}`;
+    });
+    await claim("highlight-none", async () => {
+      await tabs.highlight({ tabs: [99], windowId: page.windowId });
+      return "highlighted";
+    });
     // The page's own visit is the control: the history is being kept.
     await claim("history", async () => {
       const visited = await until(

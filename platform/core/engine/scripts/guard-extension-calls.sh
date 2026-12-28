@@ -43,6 +43,8 @@ CLAIMS=(
   "search-new-tab|searched|DeskSearchQueryFunction opens a tab for the search"
   "restore|the closed page|DeskSessionsRestoreFunction opens the last closed window again"
   "history|the page|CanAddURLToHistory records no domicile: page (patch 0481)"
+  "highlight|the tab in front|DeskTabsHighlightFunction makes the tab active before it answers"
+  "highlight-none|refused No tab at index: 99.|DeskTabsHighlightFunction refuses an index with no tab, in Chrome's words"
 )
 
 CHROMIUM="${1:-}"

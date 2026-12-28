@@ -486,6 +486,7 @@ Mutations:
 | `tabs.update(id, {url})`, `{muted}` | The guest. `pinned`, `openerTabId` and `autoDiscardable` are ignored. |
 | `search.query({text})` | The guest, or a new tab as `tabs.create` opens one. Refused for an app's window, as `tabs.update(id, {url})` is. |
 | `tabs.update(id, {active: true})`, `windows.update(id, {focused: true})` | The shell, as `domicile-focus-request` on that element |
+| `tabs.highlight({tabs, windowId})` | The first tab named, as `tabs.update(id, {active: true})`, and active before it answers. A window here has one highlighted tab, so the others are ignored. |
 | `tabs.remove(id)` | The browser closes that browser window. A shell's own `<webview src>` gets `domicile-close`. Resolves once every tab is gone, as in Chrome, so a `tabs.query` after it no longer lists them. |
 | `windows.get`, `getCurrent`, `getLastFocused`, `getAll` | The desk |
 | `windows.create({type: "popup", url})` | A popup window (below) |
