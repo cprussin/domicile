@@ -2627,8 +2627,18 @@ void WebViewGuest::LoadMovedPage() {
   LOG(INFO) << "domicile: browser window " << window_id_
             << " loads its old page again, as what it moved for is no page.";
   const std::string profile = std::exchange(moved_page_profile_, {});
-  if (profile != Host().ProfileOf(*guest_contents_->GetBrowserContext())) {
-    Host().Reopen(*this, profile, PageMove());
+  moved_page_returning_ = true;
+  // Here all the same when that profile was removed since.
+  if (profile == Host().ProfileOf(*guest_contents_->GetBrowserContext()) ||
+      !Host().Reopen(*this, profile, PageMove())) {
+    LoadMovedPageHere();
+  }
+}
+
+void WebViewGuest::LoadMovedPageHere() {
+  content::NavigationController& history = guest_contents_->GetController();
+  if (!std::exchange(moved_page_returning_, false) ||
+      history.GetPendingEntry() != nullptr) {
     return;
   }
   // The move's own load cleared what Restore set.
@@ -4015,6 +4025,10 @@ void WebViewGuest::DidStartNavigation(
 
 void WebViewGuest::DidFinishNavigation(
     content::NavigationHandle* navigation_handle) {
+  if (navigation_handle->IsInPrimaryMainFrame() &&
+      navigation_handle->HasCommitted()) {
+    moved_page_returning_ = false;
+  }
   if (navigation_handle->IsInPrimaryMainFrame() && moved_page_unloaded_) {
     if (navigation_handle->HasCommitted()) {
       moved_page_unloaded_ = false;

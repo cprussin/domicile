@@ -933,21 +933,27 @@ class DeskWindows final : public base::SupportsUserData::Data,
 
   // Moves window `id`'s page to browser profile `profile`, as `move` says; see
   // mojom::BrowserWindows.Reopen. The new page takes the window's place in
-  // the list, and the old one lingers as a closed window's does, muted.
-  void Reopen(const std::string& id,
+  // the list, and the old one lingers as a closed window's does, muted. False
+  // when the page stays.
+  bool Reopen(const std::string& id,
               const std::string& profile,
               const PageMove& move) {
-    Reopen(id, profile, move, /*loaded=*/false);
+    return Reopen(id, profile, move, /*loaded=*/false);
   }
 
   // Reopen, once its profile has loaded (BrowserProfileRegistry::WhenLoaded).
   void ReopenLoaded(const std::string& id,
                     const std::string& profile,
                     const PageMove& move) {
-    Reopen(id, profile, move, /*loaded=*/true);
+    if (!Reopen(id, profile, move, /*loaded=*/true)) {
+      auto found = std::ranges::find(windows_, id, &Window::id);
+      if (found != windows_.end() && found->guest) {
+        found->guest->LoadMovedPageHere();
+      }
+    }
   }
 
-  void Reopen(const std::string& id,
+  bool Reopen(const std::string& id,
               const std::string& profile,
               const PageMove& move,
               bool loaded) {
@@ -956,20 +962,20 @@ class DeskWindows final : public base::SupportsUserData::Data,
       LOG(WARNING) << "domicile: asked to move browser window " << id
                    << ", which is not open, to browser profile " << profile
                    << ".";
-      return;
+      return false;
     }
     if (found->app) {
       LOG(WARNING) << "domicile: asked to move app window " << id
                    << " to browser profile " << profile
                    << "; an app window's page is its app's, and stays.";
-      return;
+      return false;
     }
     BrowserProfileRegistry& registry = BrowserProfileRegistry::Get();
     if (registry.profiles().Find(profile) == nullptr) {
       LOG(WARNING) << "domicile: asked to move browser window " << id
                    << " to browser profile " << profile
                    << ", which the desk does not have; it stays.";
-      return;
+      return false;
     }
     if (!loaded) {
       // A profile still loading would block the UI thread on the disk, so
@@ -978,19 +984,19 @@ class DeskWindows final : public base::SupportsUserData::Data,
           *profile_, profile,
           base::BindOnce(&DeskWindows::ReopenLoaded,
                          weak_factory_.GetWeakPtr(), id, profile, move));
-      return;
+      return true;
     }
     WebViewGuest& old = *found->guest;
     if (registry.IdOf(*old.contents().GetBrowserContext()) == profile) {
       LOG(INFO) << "domicile: browser window " << id
                 << " is already in browser profile " << profile << ".";
-      return;
+      return false;
     }
     content::WebContents* shell = ShellContentsIn(profile_);
     if (shell == nullptr) {
       LOG(WARNING) << "domicile: no shell to move browser window " << id
                    << " in.";
-      return;
+      return false;
     }
     std::unique_ptr<WebViewGuest> guest = WebViewGuest::MakeWindow(
         *shell, id, old.popup_window(), /*private_browsing=*/false, profile,
@@ -1010,6 +1016,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
     LOG(INFO) << "domicile: moved browser window " << id
               << " to browser profile " << profile << ".";
     Changed();
+    return true;
   }
 
   // Whether window `id` is an app window.
@@ -1934,10 +1941,10 @@ class Host final : public BrowserWindowHost {
                            to);
   }
 
-  void Reopen(WebViewGuest& guest,
+  bool Reopen(WebViewGuest& guest,
               const std::string& profile,
               const PageMove& move) override {
-    Windows(*guest.contents().GetBrowserContext())
+    return Windows(*guest.contents().GetBrowserContext())
         .Reopen(guest.window_id(), profile, move);
   }
 

@@ -223,8 +223,9 @@ class BrowserWindowHost {
   // Moves window `guest`'s page to browser profile `profile`: a new page
   // under the same window id takes its place, given its history and loaded
   // as `move` says, and `guest` is destroyed on a later task. See
-  // mojom::BrowserWindows.Reopen.
-  virtual void Reopen(WebViewGuest& guest,
+  // mojom::BrowserWindows.Reopen. False when `guest` stays, as with a profile
+  // the desk no longer has.
+  virtual bool Reopen(WebViewGuest& guest,
                       const std::string& profile,
                       const PageMove& move) = 0;
 
@@ -729,6 +730,10 @@ class WebViewGuest : public mojom::WebViewGuest,
   // was forward of the page, as following it would. See
   // BrowserWindowHost::Reopen.
   void MoveHistoryFrom(WebViewGuest& source, const PageMove& move);
+
+  // Loads the page that waited to go back to its own browser profile, if one
+  // does, in this one: its profile went before it could.
+  void LoadMovedPageHere();
 
   // This window's page was replaced, by `MoveHistoryFrom`'s or by an
   // `unloaded` one: tells its <webview>, which asks for the window again, and
@@ -2183,6 +2188,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Whether MoveHistoryFrom put the old page in the history without loading it,
   // and no page has loaded since. See LoadMovedPage.
   bool moved_page_unloaded_ = false;
+  // Whether that page waits to load in its own profile. See LoadMovedPageHere.
+  bool moved_page_returning_ = false;
   // The browser profile that page was in, or empty with no such page.
   std::string moved_page_profile_;
   GURL reported_favicon_;
