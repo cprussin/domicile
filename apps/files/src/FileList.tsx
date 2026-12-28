@@ -157,6 +157,9 @@ const Row = memo(
 /** Too narrow for more than the name and when it changed. */
 const SNUG = "@container list (max-width: 40rem)";
 
+/** Too narrow for more than the name. */
+const TINY = "@container list (max-width: 20rem)";
+
 const listStyles = css({
   containerName: "list",
   containerType: "inline-size",
@@ -167,6 +170,10 @@ const columnStyles = css({
   [SNUG]: {
     "& > :nth-child(n + 3)": { display: "none" },
     gridTemplateColumns: "minmax(0, 1fr) {spacing.36}",
+  },
+  [TINY]: {
+    "& > :nth-child(n + 2)": { display: "none" },
+    gridTemplateColumns: "minmax(0, 1fr)",
   },
   "& > [data-column=Size]": { textAlign: "end" },
   alignItems: "center",

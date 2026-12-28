@@ -238,7 +238,7 @@ export const TextToaster = ({ label }: { label: string }) => (
 );
 
 const textAreaStyles = css({
-  inlineSize: 96,
+  inlineSize: "min({spacing.96}, calc(100% - {spacing.8}))",
   insetBlockStart: 4,
   insetInlineEnd: 4,
   position: "fixed",
