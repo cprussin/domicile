@@ -174,11 +174,13 @@ own type stripping runs the host's sources as they are.
     (reflect-metadata).
   - `RegExp` and `Date` are their values' `constructor`, and `Object` has no
     symbol of SES's.
-
   - The app can add members to `Promise.prototype`, `Error.prototype` and
-    `Array.isArray` (Logseq, Delta Chat, `is`), and write `Date.now` back to itself (bcryptjs). The built-ins stay
-    frozen, and only the app's own code can add
-    ([how](RUNTIME-SANDBOX.md#what-an-app-adds-to-built-ins)).
+    `Array.isArray` (Logseq, Delta Chat, `is`), and write `Date.now` back to
+    itself (bcryptjs). The built-ins stay frozen, and only the app's own code
+    can add ([how](RUNTIME-SANDBOX.md#what-an-app-adds-to-built-ins)).
+  - `Object.getOwnPropertyDescriptor` tells the app a method lockdown made an
+    accessor is still a value, for one it copies (mimic-fn, in
+    electron-store).
 
   An app that replaces a built-in's member, or adds to another built-in,
   fails to open. To allow another, add it in

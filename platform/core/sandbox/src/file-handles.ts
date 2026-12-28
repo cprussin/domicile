@@ -3,6 +3,7 @@
 // an object of its own, to close a descriptor a pin holds (files.ts).
 
 import { isProxy } from "node:util/types";
+import { fixedTraps } from "./bound.ts";
 import { badDescriptor, isPinned } from "./files.ts";
 
 /**
@@ -86,23 +87,26 @@ export const guardHandles = (handle: unknown): void => {
       typeof key === "symbol" && key.description === "kCloseSync";
     const replaced = Reflect.defineProperty(prototype, key, {
       ...descriptor,
-      value: new Proxy(method, {
-        apply: (target, subject, args) => {
-          if (deserializes) {
-            throw new Error(
-              "sandbox: a FileHandle can't take another descriptor",
-            );
-          }
-          const before = refuseUnlessOwn(subject, kFd);
-          const unregisters =
-            closes && willUnregister(subject, kClosePromise, before);
-          const result: unknown = Reflect.apply(target, subject, args);
-          if (unregisters || (closesSync && isOpened(subject, before))) {
-            held.delete(subject as object);
-          }
-          return result;
-        },
-      }),
+      value: new Proxy(
+        method,
+        fixedTraps({
+          apply: (target, subject, args) => {
+            if (deserializes) {
+              throw new Error(
+                "sandbox: a FileHandle can't take another descriptor",
+              );
+            }
+            const before = refuseUnlessOwn(subject, kFd);
+            const unregisters =
+              closes && willUnregister(subject, kClosePromise, before);
+            const result: unknown = Reflect.apply(target, subject, args);
+            if (unregisters || (closesSync && isOpened(subject, before))) {
+              held.delete(subject as object);
+            }
+            return result;
+          },
+        }),
+      ),
     });
     if (!replaced) {
       throw new Error(

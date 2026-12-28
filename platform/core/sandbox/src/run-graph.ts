@@ -56,6 +56,7 @@ import {
   captureHostGlobals,
   clockGlobals,
   compileWebAssemblyFromBytes,
+  extendableConstructors,
   ON_BUN,
   quietly,
 } from "./host-globals.ts";
@@ -160,7 +161,14 @@ export const runSandboxed = (
     // `lockdown` in its two steps, with what an app may add in between.
     // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
     repairIntrinsics(LOCKDOWN_OPTIONS);
-    keepAdditions((file) => outsideFiles.has(file));
+    // A file of the graph's isn't the app's, though the app loads it too: the
+    // sandboxed copy's frames name the same file.
+    keepAdditions(
+      extendableConstructors(),
+      (file) =>
+        outsideFiles.has(file) &&
+        !Object.hasOwn(graph.modules, relative(root, file)),
+    );
     // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, set by repairIntrinsics
     hardenIntrinsics();
     // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above

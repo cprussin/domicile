@@ -297,25 +297,38 @@ follows what such a `require` loads by a written-out name, so a bundle's
 
 An Electron app's own code runs outside every compartment but shares their
 frozen built-ins, and some apps add members to them. `additions.ts` lets them,
-for the built-ins it lists:
+for the built-ins it lists and the constructors `host-globals.ts` gives it:
 
 - Each stays frozen. A proxy just past it on its prototype chain answers for
   what was added.
-- Only the app's own files (those outside the graph) see it, themselves or
-  through native code they call (`JSON.stringify`). To a compartment it isn't
-  there: one of the app's functions would run what a package gave it as the
-  app.
+- Only the app's own files (those outside the graph, so not one both load) see
+  it, themselves or through native code they call (`JSON.stringify`). To a
+  compartment it isn't there: one of the app's functions would run what a
+  package gave it as the app.
 - Only an assignment or an `Object.defineProperty` that one of those files
   makes itself adds: the frame just past the proxy must be the file's, not
   native code's (`Object.assign`), a bound function's or one a package handed
   over. An `Object.defineProperty` called on another object
   (`es5.defineProperty(…)`) adds nothing, since a proxy's trap, which has no
   frame, is called so.
+- The proxies' handlers and traps are frozen: `util.inspect`'s `showProxy`
+  shows a package a proxy's handler.
 - A member the built-in already has can't be replaced, and an added one isn't
   its own (`hasOwn`) and can't be deleted.
+- Lockdown makes some built-in methods accessors, so an object made from one
+  can have its own. `Object.getOwnPropertyDescriptor` tells the app's own files,
+  and no other, that each is the value it was.
+- `Buffer` and `Uint8Array` share one proxy, past `%TypedArray%`: it tells them
+  apart by what is read, so what they inherit from and `slice`'s speed stay the
+  language's. `"tag" in Buffer` is true for the app when only `Uint8Array` was
+  given `tag`.
+- `Array.prototype` isn't one: V8 reads every array slower once a proxy is past
+  it. Each constructor has its own `Symbol.hasInstance`, the language's, so
+  `instanceof` doesn't ask the proxy.
 - Left open: app code that writes a member to an object, or calls
   `Object.defineProperty` with what a package gave it, adds that member for the
-  app when the object is one of the built-ins.
+  app when the object is one of the built-ins. App code that gives back a
+  member a package names, of an object it gave, gives back an added one.
 
 ### Refuse mode
 

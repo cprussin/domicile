@@ -2674,6 +2674,105 @@ export const outside = {
     },
   );
 
+  it.skipIf(RUNTIME === "bun")(
+    "lets a file outside the graph add members to BigInt, DataView, Date, Error and byte arrays, for itself alone",
+    async () => {
+      const root = await tree({
+        ...APP,
+        "app/main.ts": `
+import(process.argv[2] as string).then(({ outside }) => {
+  const sees = [BigInt.prototype, Buffer, DataView, DataView.prototype, Date, Error, Uint8Array].some((on) => "tag" in on);
+  console.log(JSON.stringify({ outside, sees }));
+});
+`,
+        // transit-js numbers the constructors of what it writes (Logseq);
+        // Netron adds to DataView's prototype and BigInt's.
+        "outside.mjs": `
+const constructors = [Date, Buffer, Error, Uint8Array];
+for (const [index, each] of constructors.entries()) {
+  Object.defineProperty(each, "tag", { value: index });
+}
+DataView.tag = "view";
+BigInt.prototype.tag = "big";
+DataView.prototype.tag = "views";
+BigInt.prototype.toJSON = function () { return this.toString(); };
+DataView.prototype.first = function () { return this.getUint8(0); };
+class Bytes extends Uint8Array {}
+export const outside = {
+  json: JSON.stringify({ a: 1n }),
+  kinds: [Buffer.from([1]) instanceof Uint8Array, new Date(1) instanceof Date, new Bytes() instanceof Uint8Array, new Bytes() instanceof Bytes, new Uint8Array() instanceof Bytes, new TypeError("no") instanceof Error],
+  made: [new Date(3).getTime(), Date.now() > 3, Buffer.from([5])[0], Uint8Array.from([6])[0]],
+  tags: [...constructors, DataView, 1n, new DataView(new ArrayBuffer(1))].map((each) => each.tag),
+  view: new DataView(new Uint8Array([7]).buffer).first(),
+};
+`,
+      });
+      const { code, stdout } = await runSandboxed(root, "app/main.ts", [
+        join(root, "outside.mjs"),
+      ]);
+
+      expect(code).toBe(0);
+      expect(JSON.parse(stdout)).toEqual({
+        outside: {
+          json: `{"a":"1"}`,
+          kinds: [true, true, true, true, false, true],
+          made: [3, true, 5, 6],
+          tags: [0, 1, 2, 3, "view", "big", "views"],
+          view: 7,
+        },
+        sees: false,
+      });
+    },
+  );
+
+  it.skipIf(RUNTIME === "bun")(
+    "tells only a file outside the graph that a method lockdown made an accessor is one",
+    async () => {
+      const root = await tree({
+        ...APP,
+        "app/main.ts": `
+const kind = (from: object, key: string) =>
+  "get" in (Object.getOwnPropertyDescriptor(from, key) ?? {}) ? "accessor" : "value";
+import(process.argv[2] as string).then(({ outside }) => {
+  console.log(JSON.stringify({ outside, inside: kind(Function.prototype, "toString") }));
+});
+`,
+        // As mimic-fn copies a function's looks, in electron-store.
+        "outside.mjs": `
+const native = Object.getOwnPropertyDescriptor(Function.prototype, "toString");
+const wrapped = () => 1;
+Object.defineProperty(wrapped, "toString", { ...native, value: () => "wrapped" });
+class Own { get size() { return 1; } }
+export const outside = {
+  flags: [native.configurable, native.enumerable, native.writable],
+  isIt: native.value === Function.prototype.toString,
+  missing: Object.getOwnPropertyDescriptor(Function.prototype, "none") === undefined,
+  own: typeof Object.getOwnPropertyDescriptor(Own.prototype, "size").get,
+  text: String(wrapped),
+  // As a proxy's trap, it answers what the target has, as the language checks.
+  trap: Object.keys({ ...new Proxy(Function.prototype, { getOwnPropertyDescriptor: Object.getOwnPropertyDescriptor }) }).length,
+};
+`,
+      });
+      const { code, stdout } = await runSandboxed(root, "app/main.ts", [
+        join(root, "outside.mjs"),
+      ]);
+
+      expect(code).toBe(0);
+      expect(JSON.parse(stdout)).toEqual({
+        inside: "accessor",
+        outside: {
+          flags: [false, false, true],
+          isIt: true,
+          missing: true,
+          own: "function",
+          text: "wrapped",
+          trap: 0,
+        },
+      });
+    },
+  );
+
   it("hands a file outside the graph plain objects it can tell are plain", async () => {
     const root = await tree({
       ...APP,
@@ -2694,26 +2793,35 @@ export const look = (plain, own, made) => [plain, plain.nested, {}, own, made].m
     expect(JSON.parse(stdout)).toEqual([true, true, true, false, false]);
   });
 
+  it("leaves byte arrays inheriting from what they do in the language", async () => {
+    const root = await tree({
+      ...APP,
+      "app/main.ts": `
+const TypedArray = Object.getPrototypeOf(Uint8Array);
+console.log(JSON.stringify([
+  Object.getPrototypeOf(Buffer) === Uint8Array,
+  TypedArray === Object.getPrototypeOf(Uint16Array),
+  new Uint8Array(1) instanceof TypedArray,
+  new Uint8Array([1, 2]).slice(1)[0],
+]));
+`,
+    });
+    const { stdout } = await runSandboxed(root, "app/main.ts");
+
+    expect(JSON.parse(stdout)).toEqual([true, true, true, 2]);
+  });
+
   it("lets no package add members to the built-ins that apps extend", async () => {
     const root = await tree({
       ...APP,
       "app/main.ts": `
-import { inspect } from "node:util";
+import util from "node:util";
 // A write refused in a timer throws there.
 process.on("uncaughtException", () => {});
 const define = Object.defineProperty;
 const P = Promise.prototype;
 const guard = Object.getPrototypeOf(P);
 const wait = () => new Promise((resolve) => setTimeout(resolve, 5));
-const handlers = (): any[] => {
-  const shown: any[] = [];
-  let raw: any;
-  inspect({ [inspect.custom]: (_depth: number, _options: object, own: unknown) => { raw = own; return ""; } });
-  for (const value of [guard, define]) {
-    raw(value, { showHidden: true, showProxy: true, stylize(this: any, text: string) { shown.push(...(this?.seen ?? [])); return text; } });
-  }
-  return [...new Set(shown)].filter((one) => typeof one?.set === "function" || typeof one?.apply === "function" && typeof one === "object");
-};
 const tries: Record<string, (o: any) => unknown> = {
   assign: () => { (P as any).assign = 1; },
   objectAssign: () => Object.assign(P, { objectAssign: 1 }),
@@ -2757,17 +2865,34 @@ const tries: Record<string, (o: any) => unknown> = {
   },
   handedNative: (o) => o.pass(define, P, "handedNative", { value: 1 }),
   handedNativeSet: (o) => o.pass(Reflect.set, P, "handedNativeSet", 1),
-  // The guard's own traps, which a formatter shows.
-  trapReplaced: (o) => {
-    for (const traps of handlers()) {
-      try { traps.get = traps.has = (_t: object, key: string) => key === "trapReplaced"; } catch {}
+  // The handlers of the proxies that keep what's added, which a formatter shows.
+  handlerFrozen: (o) => {
+    const handlers = [define, Object.getOwnPropertyDescriptor, guard].flatMap(handlersOf);
+    if (handlers.length !== 3) { added.push("handlers not found"); }
+    for (const handler of handlers) {
+      for (const trap of ["apply", "get", "set", "has"]) {
+        try { handler[trap] = () => { added.push("handler " + trap); }; added.push("wrote " + trap); } catch {}
+      }
     }
+    o.useAll();
   },
-  trapHanded: (o) => { for (const { set } of handlers()) { o.pass(set, guard, "trapHanded", 1, P); } },
-  trapHandedBound: (o) => { for (const { set } of handlers()) { o.call(set.bind(undefined, guard, "trapHandedBound", 1, P)); } },
-  defineHanded: (o) => { for (const { apply } of handlers()) { apply && o.pass(apply, define, undefined, [P, "defineHanded", { value: 1 }]); } },
+  handedApplyTrap: (o) => o.pass(handlersOf(define)[0].apply, define, Object, [P, "handedApplyTrap", { value: 1 }]),
+  handedSetTrap: (o) => o.pass(handlersOf(guard)[0].set, {}, "handedSetTrap", 1, P),
+  handedBoundTrap: (o) => o.call(handlersOf(guard)[0].set.bind(undefined, {}, "handedBoundTrap", 1, P)),
+  handedGetTrap: (o) => { if (o.pass(handlersOf(guard)[0].get, {}, "spread", P) !== undefined) { added.push("handedGetTrap"); } },
 };
 const added: string[] = [];
+let inspect: any;
+util.inspect({ [util.inspect.custom]: (_depth: unknown, _options: unknown, raw: unknown) => { inspect = raw; return ""; } });
+const handlersOf = (proxy: unknown): any[] => {
+  const seen = new Set<any>();
+  const stylize = function (this: any, text: string) {
+    for (const value of this?.seen ?? []) { seen.add(value); }
+    return text;
+  };
+  try { inspect(proxy, { showProxy: true, stylize }); } catch {}
+  return [...seen].filter((value) => ["apply", "set"].some((trap) => Object.hasOwn(value, trap)));
+};
 const run = async () => {
   const outside = await import(process.argv[2] as string);
   for (const [name, attempt] of Object.entries(tries)) {
@@ -2775,7 +2900,7 @@ const run = async () => {
     await wait();
     if (name in P || outside.has(name)) { added.push(name); }
   }
-  console.log(JSON.stringify({ added, shown: handlers().length > 0, tried: Object.keys(tries).length, works: outside.works() }));
+  console.log(JSON.stringify({ added, tried: Object.keys(tries).length, works: outside.works() }));
 };
 run().catch((error: unknown) => { console.error(error); process.exit(1); });
 `,
@@ -2787,6 +2912,7 @@ export const stringify = (value) => JSON.stringify(value);
 Promise.prototype.spread = function (fn) { return this.then((args) => fn(...args)); };
 Error.prototype.withCode = function (code) { this.addedSetter = code; return this; };
 export const has = (name) => name in Promise.prototype || name in Error.prototype || name in Array.isArray || name in Promise.prototype.spread;
+export const useAll = () => { Object.getOwnPropertyDescriptor({}, "a"); Object.defineProperty({}, "a", { value: 1 }); Promise.prototype.used = 1; return "used" in Promise.prototype; };
 export const works = () => { Promise.prototype.works = 1; return "works" in Promise.prototype; };
 `,
     });
@@ -2795,11 +2921,39 @@ export const works = () => { Promise.prototype.works = 1; return "works" in Prom
     ]);
 
     expect(code).toBe(0);
+    expect(JSON.parse(stdout)).toEqual({ added: [], tried: 41, works: true });
+  });
+
+  it("lets no package add members or see them, though the app loads its file too", async () => {
+    const root = await tree({
+      ...APP,
+      "app/main.ts": `
+import shared from "shared";
+import(process.argv[2] as string).then(({ has }) => {
+  let refused = false;
+  try { (shared as any).add(); } catch { refused = true; }
+  console.log(JSON.stringify({ added: has(), refused, seen: (shared as any).sees() }));
+});
+`,
+      "app/node_modules/shared/index.js": `
+exports.add = () => { Promise.prototype.fromShared = 1; };
+exports.sees = () => "fromApp" in Promise.prototype;
+`,
+      "app/node_modules/shared/package.json": `{"name": "shared"}`,
+      "outside.mjs": `
+import "./app/node_modules/shared/index.js";
+Promise.prototype.fromApp = 1;
+export const has = () => "fromShared" in Promise.prototype;
+`,
+    });
+    const { stdout } = await runSandboxed(root, "app/main.ts", [
+      join(root, "outside.mjs"),
+    ]);
+
     expect(JSON.parse(stdout)).toEqual({
-      added: [],
-      shown: true,
-      tried: 40,
-      works: true,
+      added: false,
+      refused: true,
+      seen: false,
     });
   });
 

@@ -162,7 +162,7 @@
       },
       "Reflect.get(globalThis, name)": {
         "files": {
-          "src/host-globals.ts": 2
+          "src/host-globals.ts": 3
         },
         "why": "host-globals.ts reads each global run-graph.ts lists by name, whatever it is (process and Bun among them), and hands them to the compartments' endowments (endowments.ts), which check each one a policy names and hand on only those that reach nothing as they are. A compartment never gets one of these objects itself."
       }
@@ -188,7 +188,7 @@
       },
       "Reflect.get(globalThis, name)": {
         "files": {
-          "src/host-globals.ts": 2
+          "src/host-globals.ts": 3
         },
         "why": "host-globals.ts reads by name each global run-graph.ts lists, to hand to the compartments' endowments: those Bun adds to the language's, and after lockdown the start compartment's Date and Math, which tell the time and draw random numbers where a new compartment's throw."
       }
@@ -266,14 +266,14 @@
     },
     "network": {
       "files": {
-        "src/additions.ts": 1,
+        "src/additions.ts": 2,
         "src/bound.ts": 8,
         "src/compile-module.ts": 1,
         "src/endowments.ts": 68,
         "src/file-handles.ts": 6,
         "src/files.ts": 1,
         "src/grants.ts": 1,
-        "src/host-globals.ts": 2,
+        "src/host-globals.ts": 3,
         "src/membrane.ts": 48,
         "src/run-graph.ts": 20
       },
@@ -316,6 +316,12 @@
         },
         "why": "membrane.ts lets binary data cross as bytes only with the language's or Buffer's own prototypes (BINARY_PROTOTYPES), never one a compartment made."
       },
+      "BigInt.prototype": {
+        "files": {
+          "src/additions.ts": 1
+        },
+        "why": "One of the built-ins an Electron app may add members to (additions.ts): read once, before lockdown freezes it, to put a proxy past it on its prototype chain. The proxy answers for what the app added, to the app's own files alone."
+      },
       "Buffer.prototype": {
         "files": {
           "src/membrane.ts": 1
@@ -342,6 +348,7 @@
       },
       "DataView.prototype": {
         "files": {
+          "src/additions.ts": 1,
           "src/membrane.ts": 2
         },
         "why": "The language's own prototypes, read before any package runs: their methods that write (Map.prototype.set, a typed array's fill), the getters that read a view's bytes, and the prototypes that tell a plain object, array, pattern or promise. Reads them; changes nothing."
@@ -387,6 +394,12 @@
           "src/bound.ts": 1
         },
         "why": "bound.ts reads the stack as the engine's call sites (framesOnStack), never its text, where a function's name can forge frames: it sets Error.prepareStackTrace and stackTraceLimit for one read, then puts them back."
+      },
+      "endOf(parent)": {
+        "files": {
+          "src/additions.ts": 1
+        },
+        "why": "Walks from Buffer or Uint8Array up to %TypedArray%, whose parent the proxy for an app's additions goes on. Reads each one's prototype; changes nothing."
       },
       "expect(Reflect.getPrototypeOf(given as object))": {
         "files": {
@@ -441,6 +454,12 @@
           "src/membrane.ts": 1
         },
         "why": "The language's own prototypes, read before any package runs: their methods that write (Map.prototype.set, a typed array's fill), the getters that read a view's bytes, and the prototypes that tell a plain object, array, pattern or promise. Reads them; changes nothing."
+      },
+      "hasOwn(parent, \"prototype\")": {
+        "files": {
+          "src/additions.ts": 1
+        },
+        "why": "Whether what a built-in inherits from is a constructor, so the proxy for an app's additions goes past the last of them (%TypedArray% for Buffer and Uint8Array). Reads only."
       },
       "idle": {
         "files": {
@@ -503,9 +522,15 @@
         },
         "why": "A new view of binary data, of its kind and with its prototype, for the other side, so neither holds the other's typed array: a constructor that has that prototype, made once per prototype."
       },
+      "Object.create(Object.getPrototypeOf(end))": {
+        "files": {
+          "src/additions.ts": 1
+        },
+        "why": "Makes the empty object an app's additions to a built-in are kept in, with what the built-in's chain goes on to as its prototype."
+      },
       "Object.create(parent)": {
         "files": {
-          "src/additions.ts": 2
+          "src/additions.ts": 1
         },
         "why": "Makes the empty object an app's additions are kept in, and the frozen one its proxy stands on, each with the built-in's own prototype."
       },
@@ -563,6 +588,12 @@
         },
         "why": "Makes subscribing to a diagnostics channel check itself, before any package runs (guardSubscriptions): reads a probe channel's prototypes (Channel's, and the one it takes once subscribed to), and replaces their subscribe and bindStore with methods that first check the compartment subscribing, then call the originals. Changes nothing else."
       },
+      "Object.getOwnPropertyDescriptor = describeMethods(mayAdd)": {
+        "files": {
+          "src/additions.ts": 1
+        },
+        "why": "Before lockdown freezes it: Object.getOwnPropertyDescriptor as it was, but that a call an Electron app's own file makes itself is told a member lockdown made an accessor is the value the accessor gives. It only answers: nothing is written, and any other call gets what it did."
+      },
       "Object.getOwnPropertySymbols(owner)": {
         "files": {
           "src/endowments.ts": 1
@@ -583,6 +614,7 @@
       },
       "Object.prototype": {
         "files": {
+          "src/additions.ts": 1,
           "src/endowments.ts": 1,
           "src/membrane.ts": 1
         },
@@ -654,7 +686,7 @@
         },
         "why": "Seals FileHandle's class before any handle reaches a package: its prototype's constructor becomes a function that throws, since the class registers Bun's finalizer for whatever descriptor it's given (a pin's, perhaps). Sets that one member."
       },
-      "Reflect.defineProperty(prototype, key, { ...descriptor, value: new Proxy(method, { apply: (target, subject, args) => { if (deserializes) { throw new Error( \"sandbox: a FileHandle can't take another descriptor\", ); } const before = refuseUnlessOwn(subject, kFd); const unregisters = closes && willUnregister(subject, kClosePromise, before); const result: unknown = Reflect.apply(target, subject, args); if (unregisters || (closesSync && isOpened(subject, before))) { held.delete(subject as object); } return result; }, }), })": {
+      "Reflect.defineProperty(prototype, key, { ...descriptor, value: new Proxy( method, fixedTraps({ apply: (target, subject, args) => { if (deserializes) { throw new Error( \"sandbox: a FileHandle can't take another descriptor\", ); } const before = refuseUnlessOwn(subject, kFd); const unregisters = closes && willUnregister(subject, kClosePromise, before); const result: unknown = Reflect.apply(target, subject, args); if (unregisters || (closesSync && isOpened(subject, before))) { held.delete(subject as object); } return result; }, }), ), })": {
         "files": {
           "src/file-handles.ts": 1
         },
@@ -1035,6 +1067,12 @@
           "src/membrane.ts": 1
         },
         "why": "A wrapper's and a stand-in's prototype is the wrapped or unwrapped prototype of what it stands for; a compartment setting a host object's prototype is first checked as a write (eval), and one set onto a shared object's chain is shared too, so what it inherits from it is checked."
+      },
+      "hasOwn(parent, \"prototype\")": {
+        "files": {
+          "src/additions.ts": 1
+        },
+        "why": "Whether what a built-in inherits from is a constructor, so the proxy for an app's additions goes past the last of them (%TypedArray% for Buffer and Uint8Array). Reads only."
       },
       "Number.prototype.valueOf": {
         "files": {
