@@ -72,7 +72,8 @@ Files page ─ spawn, stdio ─▶ domicile-files ─▶ folders, trash, thumbna
   top of each other drive. Other file managers share it.
 - Thumbnails are freedesktop's too, in `$XDG_CACHE_HOME/thumbnails`.
 - A zip unpacks out of sight, then appears beside it. Items that would land
-  outside that folder are refused, as are links that lead out of it.
+  outside that folder are refused, as are links that lead out of it and items
+  in one of its links.
 - What is being copied, zipped or unpacked is hidden as `.domicile-files-…`
   until it is whole. What an unplugged drive kept of one is deleted by the next
   copy to that folder.

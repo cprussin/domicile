@@ -414,7 +414,7 @@ fn timestamp(mut fields: &[u8]) -> Option<SystemTime> {
 }
 
 /// Makes the link `name` in `folder`, if what it leads to is in there, `top`
-/// folders down.
+/// folders down, and no other link is in `name`.
 fn link(folder: &Path, name: &Path, target: &Path, top: usize) -> Result<(), FilesError> {
     let depth = name.components().count() - 1;
     let ups = target
@@ -422,7 +422,8 @@ fn link(folder: &Path, name: &Path, target: &Path, top: usize) -> Result<(), Fil
         .take_while(|part| *part == Component::ParentDir)
         .count();
     // After a name, `..` could lead up from wherever another link goes.
-    let stays = ups + top <= depth
+    let stays = !through_a_link(folder, name)
+        && ups + top <= depth
         && target
             .components()
             .skip(ups)
@@ -436,6 +437,14 @@ fn link(folder: &Path, name: &Path, target: &Path, top: usize) -> Result<(), Fil
     } else {
         Err(FilesError::Outside)
     }
+}
+
+/// Whether a folder that `name` names in `folder` is a link: what is in it is
+/// not as many folders down as `name` says.
+fn through_a_link(folder: &Path, name: &Path) -> bool {
+    name.ancestors()
+        .skip(1)
+        .any(|above| folder.join(above).is_symlink())
 }
 
 /// Reads what is in a zip. That it fails is the zip's fault, not the drive's.
@@ -651,6 +660,24 @@ mod tests {
         assert_eq!(desk.says("bad/deep/good").as_deref(), Some("file"));
         assert_eq!(desk.says("bad/through/x").as_deref(), Some("x"));
         assert_eq!(desk.names("out"), Vec::<String>::new());
+    }
+
+    /// `a/b/up/out` is less deep than its name says, as `up` leads higher.
+    #[test]
+    fn no_link_is_made_through_another() {
+        let desk = Folder::new();
+        desk.zip("bad.zip", |zip| {
+            put(zip, "file", "file");
+            put_link(zip, "a/b/up", "../..");
+            put_link(zip, "a/b/up/out", "../../..");
+            put_link(zip, "a/b/up/deep/in", "file");
+        });
+        let done = desk.extract("bad.zip").expect("the rest unpacks");
+        assert_eq!(
+            left_out(&done),
+            [desk.at("a/b/up/out"), desk.at("a/b/up/deep/in")]
+        );
+        assert_eq!(desk.names("bad"), ["a", "file"]);
     }
 
     /// It comes out beside the zip, where `..` is the zip's own folder.
