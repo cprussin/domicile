@@ -42,6 +42,7 @@ CLAIMS=(
   "search|searched|DeskSearchQueryFunction loads the search in the active tab"
   "search-new-tab|searched|DeskSearchQueryFunction opens a tab for the search"
   "restore|the closed page|DeskSessionsRestoreFunction opens the last closed window again"
+  "history|the page|CanAddURLToHistory records no domicile: page (patch 0481)"
 )
 
 CHROMIUM="${1:-}"

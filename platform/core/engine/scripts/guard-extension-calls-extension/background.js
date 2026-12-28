@@ -5,7 +5,8 @@
 // extension global `chrome`.
 // A block, so its names stay its own rather than the page's globals.
 {
-  const { runtime, search, sessions, tabs, windows } = globalThis.chrome;
+  const { history, runtime, search, sessions, tabs, windows } =
+    globalThis.chrome;
 
   // How long a call may take before it counts as unanswered.
   const PATIENCE_MS = 10_000;
@@ -106,6 +107,20 @@
       await tabs.remove(id);
       const { tab } = await sessions.restore();
       return addressOf(tab) === url ? "the closed page" : addressOf(tab);
+    });
+    // The page's own visit is the control: the history is being kept.
+    await claim("history", async () => {
+      const visited = await until(
+        () => history.search({ maxResults: 1000, startTime: 0, text: "" }),
+        (visits) => visits.some(({ url }) => url === page.url),
+      );
+      const own = visited.find(({ url }) => url.startsWith("domicile:"));
+      if (own !== undefined) {
+        return own.url;
+      }
+      return visited.some(({ url }) => url === page.url)
+        ? "the page"
+        : "no visit";
     });
     say("done");
   };
