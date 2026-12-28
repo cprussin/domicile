@@ -3550,14 +3550,17 @@ void WebViewGuest::OpenBlockedPopup(int32_t id) {
     agent_site_.reset();
     // Where the page itself was going, as a click on a link would take it.
     content::NavigationController::LoadURLParams params(popup->url);
-    params.referrer = popup->referrer;
+    params.initiator_origin = popup->source.initiator;
+    params.referrer = popup->source.referrer;
     params.transition_type = ui::PAGE_TRANSITION_LINK;
     params.is_renderer_initiated = false;
     guest_contents_->GetController().LoadURLWithParams(params);
   } else {
     // A window of its own, as the user opening a link in one: with no
     // opener, which a page's script can no longer reach.
-    ReportNewWindow(popup->url, {.referrer = popup->referrer},
+    ReportNewWindow(popup->url,
+                    {.referrer = popup->source.referrer,
+                     .initiator_origin = popup->source.initiator},
                     /*behind=*/false);
   }
 }
@@ -5372,8 +5375,14 @@ content::WebContents* WebViewGuest::AddNewContents(
     LOG(INFO) << "domicile: a page in an app's <webview> opened a window at "
               << target_url.possibly_invalid_spec()
               << "; it opens with no opener, in the profile's own storage.";
-    if (WebViewGuest* window =
-            OpenWindowAt(target_url, GuestLoadOptions(), behind)) {
+    // The frame that opened it, which may not be the page's own. Without one,
+    // an origin of nobody's, so it never loads as the user's own address.
+    content::RenderFrameHost* const opener = new_contents->GetOpener();
+    if (WebViewGuest* window = OpenWindowAt(
+            target_url,
+            {.initiator_origin =
+                 opener ? opener->GetLastCommittedOrigin() : url::Origin()},
+            behind)) {
       WatchPopup(*guest_contents_, window->contents());
     }
     return nullptr;
@@ -5496,9 +5505,7 @@ content::WebContents* WebViewGuest::OpenURLFromTab(
           &g_opening_from_link, guest_contents_->GetBrowserContext());
       WebViewGuest* opened = ReportNewWindow(
           params.url, {.referrer = params.referrer,
-                       .initiator_origin = params.url.SchemeIsHTTPOrHTTPS()
-                                               ? params.initiator_origin
-                                               : std::nullopt,
+                       .initiator_origin = params.initiator_origin,
                        .extra_headers = params.extra_headers,
                        .post_data = params.post_data},
           params.disposition ==

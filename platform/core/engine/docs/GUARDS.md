@@ -233,6 +233,7 @@ Headless.
 | `guard-webview-activate.sh` | a page brought to the front (`Page.bringToFront`, the same `Activate()` as a notification click's `client.focus()`) fires `domicile-focus-request` |
 | `guard-webview-routed-link.sh` | a middle click on a link opens a browser window through `OpenURLFromTab`, whose page gets the referrer |
 | `guard-webview-routed-link.sh` | a middle click on a link opens a browser window through `OpenURLFromTab`, listed to open behind |
+| `guard-webview-routed-link.sh` | a middle click on a link to another site opens a browser window through `OpenURLFromTab`, whose request carries `Sec-Fetch-Site: cross-site` and the page's referrer, as from Chrome |
 | `guard-webview-target-url.sh` | the link under the pointer reaches the shell as `targetUrl`, clears when the pointer leaves the page, and returns when it comes back |
 | `guard-webview-tooltip.sh` | a `title` in a frame from another site reaches the shell as the `<webview>`'s tooltip at the pointer, in the element's coordinates (patch 0181), after Chrome's delay, and never an iframe element's own title once the pointer is inside the frame (patch 0280) |
 | `guard-webview-device-request.sh` | a page's `navigator.hid.requestDevice()` from a press asks the shell as `domicile-device-request`, and the shell's cancel reaches the page as no devices |
