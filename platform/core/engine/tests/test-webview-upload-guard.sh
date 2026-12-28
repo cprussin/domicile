@@ -139,6 +139,34 @@ expect "a folder remembered from a cancel is a failure" "fail" \
   "$(verdict 1 $CONTROL STARTS=other)"
 
 echo
+echo "where the second chooser starts, read from the shell's own line"
+READ="$(awk '/^SECOND=/,/^fi$/' "$GUARD")"
+LINE="$(grep -oE 'file-chooser mode=.*`' \
+  "$ROOT/platform/core/engine/scripts/guard-webview-file-chooser.js")"
+starts() { # $1 the mode asked for, $2 what the shell answers, $3 the folder
+  (
+    ASKS="$1" PICK="$2"
+    HOME_DIR=/home/guard PICKED=/home/guard/picked/file.txt
+    ENGINE_LOG="$(mktemp)"
+    trap 'rm -f "$ENGINE_LOG"' EXIT
+    # The template the shell logs, filled in.
+    said="$(sed -e "s|\${event.mode}|$1|" -e "s|\${event.currentFolder}|$3|" \
+      -e "s|\${event.origin}|http://127.0.0.1:1|" -e 's|\${[^}]*}||g' \
+      -e 's|`$||' <<<"$LINE")"
+    printf '"GUARD %s", source: x\n' "$said" "$said" >"$ENGINE_LOG"
+    eval "$READ"
+    echo "$STARTS"
+  )
+}
+expect "in the folder of the file picked" "picked" \
+  "$(starts open /home/guard/picked/file.txt /home/guard/picked)"
+expect "in the folder picked" "picked" \
+  "$(starts upload-folder /home/guard/picked /home/guard/picked)"
+expect "in the home" "home" "$(starts open /home/guard/picked/file.txt "")"
+expect "anywhere else" "other" \
+  "$(starts open /home/guard/picked/file.txt /mnt/usb)"
+
+echo
 if [ "$FAILED" -eq 0 ]; then
   echo "the upload guard's verdict names the right end in every case"
   exit 0

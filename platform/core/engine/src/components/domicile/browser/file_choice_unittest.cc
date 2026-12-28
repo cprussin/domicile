@@ -137,9 +137,11 @@ TEST(FileChoiceTest, ThePickedFolderIsWhereTheFirstFileIs) {
 }
 
 TEST(FileChoiceTest, AFolderPickedIsThePickedFolder) {
-  EXPECT_EQ(PickedFolder(mojom::WebViewFileChooserMode::kOpenFolder,
-                         {base::FilePath("/home/someone/Photos")}),
-            base::FilePath("/home/someone/Photos"));
+  for (const auto mode : {mojom::WebViewFileChooserMode::kOpenFolder,
+                          mojom::WebViewFileChooserMode::kUploadFolder}) {
+    EXPECT_EQ(PickedFolder(mode, {base::FilePath("/home/someone/Photos")}),
+              base::FilePath("/home/someone/Photos"));
+  }
 }
 
 TEST(FileChoiceTest, ADialogsFileTypesAreItsExtensions) {

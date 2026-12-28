@@ -54,7 +54,8 @@ bool IsAnswerFor(mojom::WebViewFileChooserMode mode, size_t count) {
 base::FilePath PickedFolder(mojom::WebViewFileChooserMode mode,
                             const std::vector<base::FilePath>& chosen) {
   CHECK(!chosen.empty());
-  return mode == mojom::WebViewFileChooserMode::kOpenFolder
+  return mode == mojom::WebViewFileChooserMode::kOpenFolder ||
+                 mode == mojom::WebViewFileChooserMode::kUploadFolder
              ? chosen.front()
              : chosen.front().DirName();
 }

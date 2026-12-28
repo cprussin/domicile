@@ -1824,8 +1824,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   // PreHandleKeyboardEvent.
   content::GlobalRenderFrameHostId ShellPageFrame() const;
 
-  // Asks for the files of `origin`'s page's own chooser, `mode` as blink names it, for
-  // `listener`, which is always answered. The picker starts in `folder`.
+  // Asks for the files of `origin`'s page's own chooser, `mode` as blink names
+  // it, for `listener`, which is always answered. The picker starts in `folder`.
   void AskForPageFiles(const url::Origin& origin,
                        scoped_refptr<content::FileSelectListener> listener,
                        blink::mojom::FileChooserParams::Mode mode,

@@ -29,8 +29,8 @@
 # a file.
 #
 # NEGATIVE=1 runs the control: the shell cancels, and the page must get no
-# file, must see the cancel event, and must start the next chooser in the home. This shows the page receives the shell's
-# answer rather than a fixed file.
+# file, must see the cancel event, and must start the next chooser in the home.
+# This shows the page receives the shell's answer rather than a fixed file.
 #
 # FOLDER=1 asks for a folder (`webkitdirectory`): the shell must hear
 # `upload-folder`, as a shell says more before it hands over a whole folder.
@@ -230,13 +230,13 @@ SAW_PICKED=$(saw "GUARD picked name=$(basename "$PICKED") text=$TEXT")
 SAW_ANY_PICK=$(saw "GUARD picked name=")
 SAW_NOTHING=$(saw "GUARD picked-nothing")
 # Where the second chooser starts: `home`, `picked` for the folder of the first
-# one's file, `other`, or `none` when it never asked.
-SECOND="$(grep -oE 'GUARD file-chooser mode=open [^"]*' "$ENGINE_LOG" | sed -n '2s/.* folder=//p;2q')"
-if [ "$(grep -cF "GUARD file-chooser mode=open " "$ENGINE_LOG")" -lt 2 ]; then
+# one's file, or the folder itself, `other`, or `none` when it never asked.
+SECOND="$(grep -oE "GUARD file-chooser mode=$ASKS [^\"]*" "$ENGINE_LOG" | sed -n '2s/.* folder=\(.*\) origin=.*/\1/p;2q')"
+if [ "$(grep -cF "GUARD file-chooser mode=$ASKS " "$ENGINE_LOG")" -lt 2 ]; then
   STARTS="none"
 elif [ -z "$SECOND" ] || [ "$SECOND" = "$HOME_DIR" ]; then
   STARTS="home"
-elif [ "$SECOND" = "$(dirname "$PICK")" ]; then
+elif [ "$SECOND" = "$(dirname "$PICKED")" ]; then
   STARTS="picked"
 else
   STARTS="other"

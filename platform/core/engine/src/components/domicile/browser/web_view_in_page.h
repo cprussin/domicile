@@ -75,6 +75,8 @@ class WebViewInPage final : public mojom::WebViewGuestClient,
   void CloseRequested() override {}
   void FindChanged(int32_t matches, int32_t active_match) override {}
   void FocusRequested() override;
+  // The app places its <webview>: a page in it moves and resizes nothing.
+  void BoundsRequested(const gfx::Rect& bounds) override {}
   void ContentSizeChanged(int32_t width, int32_t height) override {}
   // Only a popup's window moves; see WebViewGuest::SetContentsBounds.
   void BoundsRequested(const gfx::Rect& bounds) override {}
