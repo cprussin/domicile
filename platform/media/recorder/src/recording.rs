@@ -13,6 +13,9 @@ use crate::timeline::Timeline;
 /// How long a pipeline may take to start, or to finish its file.
 const WITHIN: Duration = Duration::from_secs(10);
 
+/// How often a pipeline finishing its file is checked for stopped sources.
+const SOURCES_CHECKED: Duration = Duration::from_millis(100);
+
 /// A recording that is running or paused. Dropping it without
 /// [`Recording::stop`] leaves the file unfinished.
 pub struct Recording {
@@ -41,16 +44,16 @@ pub enum Failed {
 }
 
 impl Recording {
-    /// Runs the pipeline `description` until it plays, on the clock it
-    /// picks.
+    /// Runs the pipeline `description` until it plays, on the system's clock.
+    /// PipeWire's sources offer clocks of their own, which stop with a stream
+    /// that never runs, such as a microphone's.
     pub fn start(description: &str) -> Result<Recording, Failed> {
         gst::init().map_err(Failed::Init)?;
-        Recording::launched(gst::parse::launch(description).map_err(Failed::Pipeline)?)
+        Recording::start_on(description, &gst::SystemClock::obtain())
     }
 
     /// [`Recording::start`] on `clock`.
     pub fn start_on(description: &str, clock: &gst::Clock) -> Result<Recording, Failed> {
-        gst::init().map_err(Failed::Init)?;
         let pipeline = gst::parse::launch(description).map_err(Failed::Pipeline)?;
         pipeline
             .downcast_ref::<gst::Pipeline>()
@@ -149,47 +152,92 @@ impl Recording {
             .nseconds()
     }
 
-    /// The error the pipeline posted since it was last asked, if any: a
-    /// source that went away, a full disk.
-    pub fn failure(&self) -> Option<Failed> {
-        let bus = self.pipeline.bus().expect("a pipeline has a bus");
-        bus.pop_filtered(&[gst::MessageType::Error])
+    /// The error the pipeline posted since it was last asked, if any.
+    fn failure(&self) -> Option<Failed> {
+        self.bus()
+            .pop_filtered(&[gst::MessageType::Error])
             .map(|message| failed(&message))
+    }
+
+    /// Whether the recording is over by itself: its sources all ended, or
+    /// something failed, such as a full disk. A source that fails only ends;
+    /// see [`over`].
+    pub fn over(&self) -> Option<Result<(), Failed>> {
+        let bus = self.bus();
+        // The message that ends it stays for `stop` to find.
+        while let Some(message) = bus.peek() {
+            if let Some(over) = over(&message) {
+                return Some(over);
+            }
+            bus.pop();
+        }
+        None
     }
 
     /// Finishes the file and stops the pipeline.
     pub fn stop(self) -> Result<(), Failed> {
         self.pipeline.send_event(gst::event::Eos::new());
-        let ended = self.until("finish its file", |message| {
-            matches!(message.view(), gst::MessageView::Eos(_))
-        });
+        let deadline = std::time::Instant::now() + WITHIN;
+        let ended = loop {
+            self.end_stopped_sources();
+            let now = std::time::Instant::now();
+            match self.next_message(deadline.min(now + SOURCES_CHECKED)) {
+                Some(message) => {
+                    if let Some(over) = over(&message) {
+                        break over;
+                    }
+                }
+                None if now < deadline => {}
+                None => {
+                    break Err(Failed::TimedOut {
+                        doing: "finish its file",
+                    })
+                }
+            }
+        };
         self.pipeline.set_state(gst::State::Null)?;
         ended
     }
 
-    /// Waits for the bus message `wanted` for `doing`, failing on the first
-    /// error the pipeline posts.
-    fn until(
-        &self,
-        doing: &'static str,
-        wanted: impl Fn(&gst::Message) -> bool,
-    ) -> Result<(), Failed> {
-        self.until_by(std::time::Instant::now() + WITHIN, doing, wanted)
+    /// Ends each source whose thread has stopped. `pipewiresrc` stops without
+    /// an end of stream when PipeWire itself goes.
+    fn end_stopped_sources(&self) {
+        let sources = self
+            .pipeline
+            .downcast_ref::<gst::Bin>()
+            .expect("a pipeline is a bin")
+            .iterate_sources();
+        for source in sources {
+            let source = source.expect("nothing changes the pipeline");
+            let stopped = |pad: &gst::Pad| pad.task_state() != gst::TaskState::Started;
+            if source.src_pads().iter().all(stopped) {
+                end(&source);
+            }
+        }
     }
 
-    /// [`Recording::until`], by `deadline`.
+    fn bus(&self) -> gst::Bus {
+        self.pipeline.bus().expect("a pipeline has a bus")
+    }
+
+    /// The next message on the bus, waited for until `deadline`.
+    fn next_message(&self, deadline: std::time::Instant) -> Option<gst::Message> {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        self.bus().timed_pop(gst::ClockTime::from_nseconds(
+            u64::try_from(left.as_nanos()).unwrap_or(u64::MAX),
+        ))
+    }
+
+    /// Waits for the bus message `wanted` for `doing` until `deadline`,
+    /// failing on the first error the pipeline posts.
     fn until_by(
         &self,
         deadline: std::time::Instant,
         doing: &'static str,
         wanted: impl Fn(&gst::Message) -> bool,
     ) -> Result<(), Failed> {
-        let bus = self.pipeline.bus().expect("a pipeline has a bus");
         loop {
-            let left = deadline.saturating_duration_since(std::time::Instant::now());
-            let Some(message) = bus.timed_pop(gst::ClockTime::from_nseconds(
-                u64::try_from(left.as_nanos()).unwrap_or(u64::MAX),
-            )) else {
+            let Some(message) = self.next_message(deadline) else {
                 self.pipeline.set_state(gst::State::Null)?;
                 return Err(Failed::TimedOut { doing });
             };
@@ -372,6 +420,42 @@ pub fn encoder() -> Result<Encoder, Failed> {
     }))
 }
 
+/// How `message` ends a recording that runs, if it does.
+///
+/// A source that failed has ended, and the rest goes on without it: a window
+/// that closes takes its PipeWire node, which WirePlumber 0.4 reports as an
+/// error. `pipewiresrc` then sends nothing more, not always an end of stream,
+/// so it is sent here. The muxer waits for each source's.
+fn over(message: &gst::Message) -> Option<Result<(), Failed>> {
+    match message.view() {
+        gst::MessageView::Eos(_) => Some(Ok(())),
+        gst::MessageView::Error(_) => match source(message) {
+            Some(source) => {
+                end(source);
+                None
+            }
+            None => Some(Err(failed(message))),
+        },
+        _ => None,
+    }
+}
+
+/// Sends on the end of the stream of `source`, which sends nothing more.
+fn end(source: &gst::Element) {
+    for pad in source.src_pads() {
+        // Refused by one that ended already.
+        pad.push_event(gst::event::Eos::new());
+    }
+}
+
+/// The source `message` is from, if it is from one.
+fn source(message: &gst::Message) -> Option<&gst::Element> {
+    message
+        .src()
+        .and_then(|src| src.downcast_ref::<gst::Element>())
+        .filter(|element| element.element_flags().contains(gst::ElementFlags::SOURCE))
+}
+
 /// The failure an error message names.
 fn failed(message: &gst::Message) -> Failed {
     match message.view() {
@@ -386,5 +470,94 @@ fn failed(message: &gst::Message) -> Failed {
             },
         },
         _ => unreachable!("only error messages are read as failures"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pipeline::{description, Sources};
+
+    /// A recording of a test pattern into `file`.
+    fn recording(file: &std::path::Path) -> Recording {
+        let sources = Sources {
+            video: "videotestsrc is-live=true ! video/x-raw,width=64,height=48".into(),
+            sound: None,
+            microphone: None,
+        };
+        Recording::start(&description(&sources, Encoder::Cpu, file)).expect("it starts")
+    }
+
+    /// The first of `elements`.
+    fn first(mut elements: gst::Iterator<gst::Element>) -> gst::Element {
+        elements
+            .next()
+            .expect("nothing changes the pipeline")
+            .expect("it has one")
+    }
+
+    /// How `recording` is over, once it is.
+    fn until_over(recording: &Recording) -> Result<(), Failed> {
+        let by = std::time::Instant::now() + WITHIN;
+        loop {
+            match recording.over() {
+                Some(over) => return over,
+                None => assert!(std::time::Instant::now() < by, "it never ended"),
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn fails(element: &gst::Element) {
+        gst::element_error!(element, gst::ResourceError::Failed, ["target not found"]);
+    }
+
+    fn bin(recording: &Recording) -> &gst::Bin {
+        recording.pipeline.downcast_ref().expect("it is a bin")
+    }
+
+    /// WirePlumber 0.4 fails a stream whose node goes, however it is told to
+    /// linger, and a window that closes takes its node.
+    #[test]
+    fn a_source_that_fails_leaves_a_finished_file() {
+        let directory = tempfile::tempdir().expect("a directory");
+        let file = directory.path().join("a.webm");
+        let recording = recording(&file);
+
+        // Its thread waits, as `pipewiresrc`'s does.
+        let source = first(bin(&recording).iterate_sources());
+        let pad = source.static_pad("src").expect("a source has a src pad");
+        pad.pause_task().expect("it sends from a task");
+        fails(&source);
+
+        until_over(&recording).expect("it ended well");
+        recording.stop().expect("the file is finished");
+        assert!(std::fs::metadata(&file).expect("it is there").len() > 0);
+    }
+
+    /// The pipeline says so once, and stopping waits to hear it.
+    #[test]
+    fn a_recording_whose_sources_ended_is_over_and_stops() {
+        let directory = tempfile::tempdir().expect("a directory");
+        let recording = recording(&directory.path().join("a.webm"));
+
+        first(bin(&recording).iterate_sources()).send_event(gst::event::Eos::new());
+
+        until_over(&recording).expect("it ended well");
+        recording.stop().expect("the file is finished");
+    }
+
+    #[test]
+    fn a_file_that_fails_is_a_failure() {
+        let directory = tempfile::tempdir().expect("a directory");
+        let recording = recording(&directory.path().join("a.webm"));
+
+        fails(&first(bin(&recording).iterate_sinks()));
+
+        assert!(matches!(
+            recording.over(),
+            Some(Err(Failed::Element { .. }))
+        ));
+        assert!(matches!(recording.stop(), Err(Failed::Element { .. })));
     }
 }

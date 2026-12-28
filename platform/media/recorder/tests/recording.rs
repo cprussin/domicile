@@ -10,12 +10,15 @@
 
 use std::cell::Cell;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, LazyLock, Mutex};
 
 use domicile_recorder::pipeline::{description, Encoder, Microphone, Sources};
 use domicile_recorder::recording::Recording;
 use gstreamer as gst;
+use gstreamer::glib;
 use gstreamer::prelude::*;
+use gstreamer::subclass::prelude::*;
 use gstreamer_check as gst_check;
 
 /// The test sources' frame rate.
@@ -24,6 +27,109 @@ const FPS: u64 = 30;
 /// How many of the test sources' frames a still window shows each of its own
 /// for.
 const STILL: u64 = 15;
+
+/// Whether a [`Lost`] was asked for its clock.
+static ASKED: AtomicBool = AtomicBool::new(false);
+
+glib::wrapper! {
+    /// A source as `pipewiresrc` is once PipeWire has gone. It offers a clock
+    /// and sends nothing. Told to end, its thread stops a moment later without
+    /// an end of stream.
+    struct Lost(ObjectSubclass<LostClass>) @extends gst::Element, gst::Object;
+}
+
+impl Lost {
+    /// Makes `lost` an element a description can name.
+    fn register() {
+        gst::init().expect("GStreamer starts");
+        gst::Element::register(None, "lost", gst::Rank::NONE, Lost::static_type())
+            .expect("the element registers");
+    }
+}
+
+/// [`Lost`]'s own part: what tells its thread to end.
+#[derive(Default)]
+struct LostClass(Mutex<Option<mpsc::Sender<()>>>);
+
+#[glib::object_subclass]
+impl ObjectSubclass for LostClass {
+    const NAME: &'static str = "Lost";
+    type Type = Lost;
+    type ParentType = gst::Element;
+}
+
+impl ObjectImpl for LostClass {
+    fn constructed(&self) {
+        self.parent_constructed();
+        let lost = self.obj();
+        lost.set_element_flags(gst::ElementFlags::PROVIDE_CLOCK | gst::ElementFlags::SOURCE);
+        lost.add_pad(
+            &gst::Pad::builder(gst::PadDirection::Src)
+                .name("src")
+                .build(),
+        )
+        .expect("it has no pad yet");
+    }
+}
+
+impl GstObjectImpl for LostClass {}
+
+impl ElementImpl for LostClass {
+    fn metadata() -> Option<&'static gst::subclass::ElementMetadata> {
+        static METADATA: LazyLock<gst::subclass::ElementMetadata> = LazyLock::new(|| {
+            gst::subclass::ElementMetadata::new("Lost", "Source", "Sends nothing", "Tests")
+        });
+        Some(&METADATA)
+    }
+
+    fn change_state(
+        &self,
+        change: gst::StateChange,
+    ) -> Result<gst::StateChangeSuccess, gst::StateChangeError> {
+        let changed = self.parent_change_state(change)?;
+        let pad = self.obj().static_pad("src").expect("it has a pad");
+        match change {
+            gst::StateChange::ReadyToPaused => {
+                let (tell, told) = mpsc::channel();
+                *self.0.lock().expect("nothing panics holding it") = Some(tell);
+                pad.push_event(gst::event::StreamStart::new("lost"));
+                pad.push_event(gst::event::Segment::new(&gst::FormattedSegment::<
+                    gst::ClockTime,
+                >::new()));
+                let sender = pad.clone();
+                pad.start_task(move || {
+                    // Told to end, or stopped.
+                    let _ = told.recv();
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    let _ = sender.pause_task();
+                })
+                .expect("its thread starts");
+            }
+            gst::StateChange::PausedToReady => {
+                self.0.lock().expect("nothing panics holding it").take();
+                pad.stop_task().expect("its thread stops");
+            }
+            _ => {}
+        }
+        Ok(changed)
+    }
+
+    fn send_event(&self, _event: gst::Event) -> bool {
+        if let Some(tell) = &*self.0.lock().expect("nothing panics holding it") {
+            tell.send(()).expect("its thread runs until told");
+        }
+        true
+    }
+
+    fn provide_clock(&self) -> Option<gst::Clock> {
+        ASKED.store(true, Ordering::SeqCst);
+        Some(gst::SystemClock::obtain())
+    }
+}
+
+/// A recording of a test pattern beside a [`Lost`].
+const BESIDE_A_LOST_ONE: &str = "videotestsrc is-live=true ! identity name=frames ! fakesink \
+                                 lost ! fakesink async=false";
 
 /// A test recording's sources, `frames` frames long, and how many of them
 /// wait on its clock. `microphone` is whether there is one on its own track.
@@ -504,6 +610,26 @@ fn a_microphone_on_its_own_track_is_a_second_sound_track() {
 
     assert_recorded(&file, paused_at + frame() * 10, 1);
     assert_sound(&sound_tracks_in(&file, 2), paused_at + frame() * 10);
+}
+
+/// A stream that never runs would stop the recording with its clock.
+#[test]
+fn a_recording_runs_on_no_sources_clock() {
+    Lost::register();
+
+    let recording = Recording::start(BESIDE_A_LOST_ONE).expect("the recording starts");
+
+    assert!(!ASKED.load(Ordering::SeqCst));
+    recording.stop().expect("the recording stops");
+}
+
+/// The file has no length until every source has ended.
+#[test]
+fn a_recording_ends_when_a_source_stops_without_an_end() {
+    Lost::register();
+    let recording = Recording::start(BESIDE_A_LOST_ONE).expect("the recording starts");
+
+    recording.stop().expect("the recording stops");
 }
 
 /// A source that never finishes starting, as a PipeWire stream no session

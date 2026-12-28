@@ -500,8 +500,10 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   process and its children (by each stream's PipeWire client's
   `application.process.id`, else its socket peer). A monitor's or region's
   cast holds `domicile-sound-desk`, which links every app's. Apps keep
-  playing where they were. A node outlives its last cast and consumer by 5
-  s, so a page capture that restores its pick in a new session finds it.
+  playing where they were, and are linked only while something listens to the
+  node: PipeWire 1.0 cannot set up the ports of one that already runs. A node
+  outlives its last cast and consumer by 5 s, so a page capture that restores
+  its pick in a new session finds it.
   The engine leaves these nodes out of a page's microphones (patch `0372`): a
   call may switch to a microphone that arrives, which mutes the person sharing.
   The ScreenCast interface has no audio, so only the engine reads the node,
@@ -608,10 +610,10 @@ screen-record`, the Screen Record launcher entry and the SDK's
   The recorder opens a capture stream on it (`Stream/Input/Audio`), not a
   link to the node, so WirePlumber treats it as any app's: a Bluetooth
   headset switches to its headset profile. The stream is mixed over live
-  silence and provides no clock, so a microphone that sends nothing leaves a
-  silent track. A stream no one links holds the pipeline's start, which then
-  fails after 10 seconds. It is mixed into the sound
-  (`audiomixer`, ahead of where pauses are left out), or encoded as a second
+  silence, and the recording runs on the system's clock, so a microphone that
+  sends nothing leaves a silent track. A stream no one links holds the
+  pipeline's start, which then fails after 10 seconds. It is mixed into the
+  sound (`audiomixer`, ahead of where pauses are left out), or encoded as a second
   Opus track. Manganese lists the sound panel's inputs and remembers the
   last pick in `localStorage`. A pause keeps the pipeline
   playing and leaves what is captured until the resume out of the file:
@@ -630,7 +632,7 @@ screen-record`, the Screen Record launcher entry and the SDK's
   paused. The shell answers it `pause`, `resume`, `stop` or `discard`. A pause
   leaves no gap in the file. Discard deletes the file and the call fails
   `Canceled`. A source that goes, such as a closed window, ends the recording
-  and keeps what was recorded.
+  and keeps what was recorded, as does PipeWire stopping.
 - **A failure is told on the desk.** `domicile screen-record` and `domicile
   screenshot` notify the user of one when their stderr is the journal's, as
   it is from the launcher or a binding.
