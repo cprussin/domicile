@@ -284,7 +284,7 @@ const setValues = Set.prototype.values;
 const isProxy = types.isProxy;
 
 /** The most members `isCopyable` reads of one value, past which it gives a stand-in. */
-const COPY_LIMIT = 10_000;
+const COPY_LIMIT = 1_000_000;
 
 /**
  * Whether `value` is arrays and plain objects, down to what they hold that

@@ -2795,7 +2795,12 @@ export const works = () => { Promise.prototype.works = 1; return "works" in Prom
     ]);
 
     expect(code).toBe(0);
-    expect(JSON.parse(stdout)).toEqual({ added: [], shown: true, tried: 40, works: true });
+    expect(JSON.parse(stdout)).toEqual({
+      added: [],
+      shown: true,
+      tried: 40,
+      works: true,
+    });
   });
 
   it("reports a package's setter a file outside the graph runs through native code", async () => {
@@ -3893,6 +3898,19 @@ console.log(JSON.stringify([
     const { code, stderr, stdout } = await runSandboxed(root, "app/main.ts");
     expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
     expect(JSON.parse(stdout)).toEqual([true, true, true]);
+  });
+
+  it("hands native code a large list as the list itself, as rolldown needs of a source map's names", async () => {
+    const root = await tree({
+      ...APP,
+      "app/main.ts": `
+import { types } from "node:util";
+console.log(types.isProxy({ names: Array.from({ length: 100_000 }, (_, at) => "name" + at) }));
+`,
+    });
+    const { stdout } = await runSandboxed(root, "app/main.ts");
+
+    expect(stdout.trim()).toBe("false");
   });
 
   it("lets a copy of a string method be replaced, as node-inspect-extracted does", async () => {
