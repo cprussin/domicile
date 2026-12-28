@@ -9,6 +9,7 @@ import { passed } from "./found-files";
 import { holdsHome } from "./home";
 import { Step, say } from "./progress";
 import { projectOf, viteConfigOf } from "./project";
+import { untilStopped } from "./until-stopped";
 
 /**
  * What a step leaves in its scratch directory: the shell and the files its
@@ -78,13 +79,7 @@ export const serveConfined = async (
     socket,
   });
   // Listens before saying so: whoever hears may stop it at once.
-  const stopped = new Promise<void>((resolve, reject) => {
-    const stop = () => {
-      serving.close().then(resolve, reject);
-    };
-    process.once("SIGINT", stop);
-    process.once("SIGTERM", stop);
-  });
+  const stopped = untilStopped();
   say(
     // What the shell may do is for the program that started this to say.
     Step.Serving({
@@ -101,4 +96,5 @@ export const serveConfined = async (
     }),
   );
   await stopped;
+  await serving.close();
 };
