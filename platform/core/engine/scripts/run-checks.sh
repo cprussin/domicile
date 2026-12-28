@@ -107,6 +107,7 @@ TOGETHER=(
   guard-extension-download
   guard-extension-tab-partition
   guard-extension-create-tab
+  guard-extension-no-window
   guard-extension-calls
   guard-extension-first-page
   guard-extension-permissions

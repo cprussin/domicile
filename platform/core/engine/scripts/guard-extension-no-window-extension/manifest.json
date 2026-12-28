@@ -1,0 +1,14 @@
+{
+  "background": {
+    "service_worker": "background.js"
+  },
+  "description": "Opens pages with no browser window open, for guard-extension-no-window.sh.",
+  "manifest_version": 3,
+  "name": "Domicile no-window guard",
+  "options_ui": {
+    "open_in_tab": true,
+    "page": "options.html"
+  },
+  "permissions": ["tabs"],
+  "version": "1"
+}
