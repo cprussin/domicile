@@ -1187,16 +1187,19 @@ class AdBlockingLoader final : public network::mojom::URLLoader,
 // Hands each request of one frame that is checked to an AdBlockingLoader,
 // and the rest straight to the network. See ProxyAdBlocking.
 class AdBlockingURLLoaderFactory final
-    : public network::SelfDeletingURLLoaderFactory {
+    : public network::SelfDeletingURLLoaderFactory,
+      public content::WebContentsObserver {
  public:
   AdBlockingURLLoaderFactory(
       mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver,
       mojo::PendingRemote<network::mojom::URLLoaderFactory> network,
-      content::GlobalRenderFrameHostId frame,
+      content::RenderFrameHost& frame,
       base::SelfDeletingPassKey key)
       : network::SelfDeletingURLLoaderFactory(std::move(receiver), key),
+        content::WebContentsObserver(
+            content::WebContents::FromRenderFrameHost(&frame)),
         network_(std::move(network)),
-        frame_(frame) {}
+        frame_(frame.GetGlobalId()) {}
 
   // network::mojom::URLLoaderFactory:
   void CreateLoaderAndStart(
@@ -1224,8 +1227,31 @@ class AdBlockingURLLoaderFactory final
         traffic_annotation));
   }
 
+  // content::WebContentsObserver:
+  void RenderFrameDeleted(content::RenderFrameHost* frame) override {
+    if (frame->GetGlobalId() == frame_ &&
+        !web_contents()->IsBeingDestroyed()) {
+      left_ = CheckedInPage(*frame, PageOfFrame(*frame));
+    }
+  }
+
  private:
   ~AdBlockingURLLoaderFactory() override = default;
+
+  // What `request` is checked in: CheckedInFor's answer, or once the frame is
+  // gone, its page's as it went. What a page sends from `pagehide` can arrive
+  // then.
+  std::optional<CheckedIn> CheckedInNow(
+      const network::ResourceRequest& request) const {
+    if (content::RenderFrameHost::FromID(frame_) != nullptr) {
+      return CheckedInFor(frame_, request);
+    }
+    return request.url.SchemeIsHTTPOrHTTPS() &&
+                   request.destination !=
+                       network::mojom::RequestDestination::kDocument
+               ? left_
+               : std::nullopt;
+  }
 
   void Start(mojo::PendingReceiver<network::mojom::URLLoader> loader,
              int32_t request_id,
@@ -1233,7 +1259,7 @@ class AdBlockingURLLoaderFactory final
              const network::ResourceRequest& request,
              mojo::PendingRemote<network::mojom::URLLoaderClient> client,
              const net::MutableNetworkTrafficAnnotationTag& traffic_annotation) {
-    std::optional<CheckedIn> checked = CheckedInFor(frame_, request);
+    std::optional<CheckedIn> checked = CheckedInNow(request);
     if (!checked) {
       network_->CreateLoaderAndStart(std::move(loader), request_id, options,
                                      request, std::move(client),
@@ -1251,6 +1277,8 @@ class AdBlockingURLLoaderFactory final
 
   mojo::Remote<network::mojom::URLLoaderFactory> network_;
   const content::GlobalRenderFrameHostId frame_;
+  // What the frame's page was checked in when the frame went.
+  std::optional<CheckedIn> left_;
   base::WeakPtrFactory<AdBlockingURLLoaderFactory> weak_factory_{this};
 };
 
@@ -1439,7 +1467,7 @@ void ProxyAdBlocking(content::RenderFrameHost* frame,
   // website, and the profile's mode may change.
   auto [receiver, network] = builder.Append();
   base::MakeSelfDeleting<AdBlockingURLLoaderFactory>(
-      std::move(receiver), std::move(network), frame->GetGlobalId());
+      std::move(receiver), std::move(network), *frame);
 }
 
 bool MayBlockWebSockets(content::RenderFrameHost* frame) {
