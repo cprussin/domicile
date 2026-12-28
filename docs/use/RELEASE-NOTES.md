@@ -378,6 +378,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Fill in a login on sites that build their sign-in form from web components.
 - Filling in a login on a page that asks only for your password no longer types your username in the site's search box.
 - An agent that copies a link from a page's menu leaves your clipboard alone.
+- Extensions that open a tab in a chosen place, such as GoFullPage, OneTab, Tampermonkey and Vimium, open it, instead of doing nothing.
 - Switching off, removing or reloading an extension closes its windows, which stayed open and did nothing.
 - Extensions that block pop-ups or group tabs by where they came from hear which page opened a window.
 - A link to a file on a site that opens in another browser profile no longer blanks the page you were on. The page loads again once the download starts.
