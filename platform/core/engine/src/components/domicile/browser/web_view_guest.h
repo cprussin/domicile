@@ -1426,10 +1426,10 @@ class WebViewGuest : public mojom::WebViewGuest,
       content::WebContents* source,
       const input::NativeWebKeyboardEvent& event) override;
 
-  // Forwards chords the page did not preventDefault to the shell, matching
-  // Chrome's order (site first, browser second), and modifiers let go of.
-  // Plain keys are not sent; see UnhandledKeyDown and UnhandledModifierUp in
-  // components/domicile/mojom/web_view_guest.mojom.
+  // Forwards chords and function keys the page did not preventDefault to the
+  // shell, matching Chrome's order (site first, browser second), and modifiers
+  // let go of. Other keys are not sent; see UnhandledKeyDown and
+  // UnhandledModifierUp in components/domicile/mojom/web_view_guest.mojom.
   // Returns false because the shell handles the key asynchronously.
   bool HandleKeyboardEvent(content::WebContents* source,
                            const input::NativeWebKeyboardEvent& event) override;

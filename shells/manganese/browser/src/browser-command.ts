@@ -13,6 +13,8 @@ export enum BrowserCommand {
   Find = "Find",
   FocusAddress = "FocusAddress",
   Forward = "Forward",
+  /** Fills the screen with the window, or puts it back. */
+  Fullscreen = "Fullscreen",
   Inspect = "Inspect",
   /** Turns the pick mode on or off. See `PagePicker`. */
   Pick = "Pick",
@@ -65,8 +67,33 @@ export const browserCommandFor = (press: Press): BrowserCommand | undefined => {
     return altCommandFor(caseFolded(shortcutKey(press)));
   } else if (press.ctrlKey && !press.altKey && !press.metaKey) {
     return ctrlCommandFor(caseFolded(shortcutKey(press)), press.shiftKey);
+  } else if (!press.ctrlKey && !press.altKey && !press.metaKey) {
+    return functionKeyCommandFor(press.key, press.shiftKey);
   } else {
     return undefined;
+  }
+};
+
+/** Whether a press is of F1 to F24, with anything held. */
+export const isFunctionKey = ({ key }: Pick<Press, "key">): boolean =>
+  /^F\d+$/u.test(key);
+
+const functionKeyCommandFor = (
+  key: string,
+  shiftKey: boolean,
+): BrowserCommand | undefined => {
+  switch (key) {
+    case "F5": {
+      return shiftKey
+        ? BrowserCommand.ReloadIgnoringCache
+        : BrowserCommand.Reload;
+    }
+    case "F11": {
+      return shiftKey ? undefined : BrowserCommand.Fullscreen;
+    }
+    default: {
+      return undefined;
+    }
   }
 };
 

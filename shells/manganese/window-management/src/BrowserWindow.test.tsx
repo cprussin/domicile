@@ -2187,11 +2187,15 @@ describe("BrowserWindow", () => {
       barHiddenAt,
       covered = false,
       focused = true,
+      fullscreen = false,
+      onPageFullscreen = noFullscreen,
       onSearchPages = () => undefined,
     }: {
       barHiddenAt?: string;
       covered?: boolean;
       focused?: boolean;
+      fullscreen?: boolean;
+      onPageFullscreen?: (fullscreen: boolean) => void;
       onSearchPages?: () => void;
     }) => (
       <BrowserWindow
@@ -2204,13 +2208,13 @@ describe("BrowserWindow", () => {
         dragging={false}
         focused={focused}
         frame={FRAME}
-        fullscreen={false}
+        fullscreen={fullscreen}
         motion="resting"
         onDescription={noDescription}
         onFocusRequest={() => undefined}
         onIcon={noIcon}
         onMotionEnded={nothingEnded}
-        onPageFullscreen={noFullscreen}
+        onPageFullscreen={onPageFullscreen}
         onReach={() => undefined}
         onSearchPages={onSearchPages}
         rect={ON_SCREEN}
@@ -2258,6 +2262,31 @@ describe("BrowserWindow", () => {
       fireEvent.keyDown(address(), { ctrlKey: true, key: "r" });
 
       expect(calls).toStrictEqual(["reload"]);
+    });
+
+    it("reloads on F5, past the cache with Shift", () => {
+      const { container } = renderWindow();
+      const calls = driven(view(container));
+
+      guestPresses(view(container), { key: "F5" });
+      guestPresses(view(container), { key: "F5", shiftKey: true });
+
+      expect(calls).toStrictEqual(["reload", "reloadIgnoringCache"]);
+    });
+
+    it("fills the screen on F11, and leaves it on the next", () => {
+      const asked: boolean[] = [];
+      const onPageFullscreen = (fullscreen: boolean) => {
+        asked.push(fullscreen);
+      };
+      const { container, rerender } = render(keysWindow({ onPageFullscreen }));
+      asked.length = 0;
+
+      guestPresses(view(container), { key: "F11" });
+      rerender(keysWindow({ fullscreen: true, onPageFullscreen }));
+      guestPresses(view(container), { key: "F11" });
+
+      expect(asked).toStrictEqual([true, false]);
     });
 
     it("reloads past the cache on Ctrl+Shift+R and Ctrl+F5", () => {
@@ -4213,6 +4242,22 @@ describe("an Electron app's menu bar", () => {
     });
 
     expect(clicks()).toEqual([["browser.clickMenu", "1", 1]]);
+  });
+
+  it("leaves F5 to the app, whose key it may be for anything", () => {
+    const { host, rendered } = appWindow();
+    act(() => {
+      host.changeBrowser("1", { isApp: true, profile: undefined });
+    });
+    const page = view(rendered.container);
+    const reloads: true[] = [];
+    page.reload = () => {
+      reloads.push(true);
+    };
+
+    guestPresses(page, { key: "F5" });
+
+    expect(reloads).toStrictEqual([]);
   });
 
   it("runs an accelerator pressed in one of the app's views", () => {

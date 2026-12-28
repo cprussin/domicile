@@ -23,10 +23,11 @@
 //                                 has the keyboard (needed to Alt-drag a float)
 //   GUARD document-keydown code=… a key reached the shell's document. Must
 //                                 not happen over a browser window
-//   GUARD guest-chord key=…       a chord the guest page did not handle, sent
-//                                 to the element as `domicile-guest-keydown`.
-//                                 This is how a browser window's Ctrl+R
-//                                 reaches the shell. A plain key must never
+//   GUARD guest-chord key=…       a chord or function key the guest page did
+//                                 not handle, sent to the element as
+//                                 `domicile-guest-keydown`. This is how a
+//                                 browser window's Ctrl+R or F5 reaches the
+//                                 shell. A plain key must never
 //                                 produce one
 //   GUARD guest-keyup key=…       a key let go of in the guest page, sent to
 //                                 the element as `domicile-guest-keyup`. How

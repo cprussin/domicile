@@ -25,10 +25,10 @@
 #   the modifiers reached the shell     needed for Alt-dragging a float
 #   an ungrabbed key reached the guest  seen as a modifier change only the
 #     and not the shell's document      guest's hook reports
-#   an unclaimed chord came back        Ctrl+R returns to the shell as
+#   an unclaimed chord came back        Ctrl+R and F5 return to the shell as
 #     and a plain key did not           `domicile-guest-keydown`
 #   each unclaimed key was delivered    `domicile-key-delivered` once for the
-#     and the chord was not             plain key and once for Ctrl+R, not for
+#     and the chord was not             plain key, for Ctrl+R and for F5, not for
 #                                        Alt+Tab
 #   a lone Alt let go came back         as `domicile-guest-keyup`, which shows
 #     and a plain key's release did not an Electron app's menu bar
@@ -97,6 +97,13 @@ UNCLAIMED_EVDEV=19
 UNCLAIMED_CODE="KeyR"
 UNCLAIMED_KEY="r"
 UNCLAIMED_VKEY=82
+
+# F5: a function key, unclaimed and unhandled by the page, which the guest's
+# delegate must return too, though nothing is held with it.
+FUNCTION_EVDEV=63
+FUNCTION_CODE="F5"
+FUNCTION_KEY="F5"
+FUNCTION_VKEY=116
 
 # Alt alone, pressed and let go: its release must come back to the shell.
 ALT_EVDEV=56
@@ -272,6 +279,12 @@ python3 "$SCRIPTS/guard-webview-keyboard-key.py" \
   >>"$KEY_LOG" 2>&1 ||
   echo "the unclaimed chord could not be driven; see $KEY_LOG" >&2
 
+python3 "$SCRIPTS/guard-webview-keyboard-key.py" \
+  --port "$DEBUG_PORT" --code "$FUNCTION_CODE" --key "$FUNCTION_KEY" \
+  --evdev "$FUNCTION_EVDEV" --windows-key-code "$FUNCTION_VKEY" \
+  >>"$KEY_LOG" 2>&1 ||
+  echo "the function key could not be driven; see $KEY_LOG" >&2
+
 # `Input.dispatchKeyEvent` returns once the event is forwarded, before it is
 # handled. A fixed wait, because some readings below are absences.
 sleep 5
@@ -320,10 +333,11 @@ SAW_DOCUMENT_KEY=$(saw "GUARD document-keydown code=$PLAIN_CODE")
 SAW_GUEST_KEY=$(saw "GUARD guest-keydown code=$PLAIN_CODE")
 SAW_RELAY=$(grep -qF "grab_shortcut" "$SOCKET_LOG" && echo 1 || echo 0)
 SAW_GUEST_CHORD=$(saw "GUARD guest-chord key=$UNCLAIMED_KEY code=$UNCLAIMED_CODE alt=false ctrl=true")
+SAW_FUNCTION_KEY=$(saw "GUARD guest-chord key=$FUNCTION_KEY code=$FUNCTION_CODE alt=false ctrl=false")
 SAW_PLAIN_CHORD=$(saw "GUARD guest-chord key=$PLAIN_KEY")
 SAW_ZOOM=$(saw "GUARD zoom factor=1.5")
 SAW_ZOOM_DRAWN=$(saw "GUARD guest-resized")
-# The plain key and Ctrl+R; a third is the claimed chord.
+# The plain key, Ctrl+R and F5; a fourth is the claimed chord.
 DELIVERED=$(grep -cF "GUARD key-delivered" "$BEFORE_ALT")
 SAW_ALT_UP=$(grep -qF "GUARD guest-keyup key=$ALT_KEY code=$ALT_CODE" "$ENGINE_LOG" && echo 1 || echo 0)
 SAW_PLAIN_UP=$(grep -qF "GUARD guest-keyup key=$PLAIN_KEY" "$ENGINE_LOG" && echo 1 || echo 0)
@@ -333,8 +347,8 @@ echo "claimed=$SAW_CLAIM loaded=$SAW_PAGE focused=$SAW_FOCUS relayed=$SAW_RELAY"
 echo "shortcut=$SAW_SHORTCUT release=$SAW_RELEASE modifiers=$SAW_MODIFIERS hook-ran-unmatched=$SAW_HOOK"
 echo "the shell's document saw: before=$SAW_SHELL_KEY after=$SAW_DOCUMENT_KEY"
 echo "the page in the window saw: after=$SAW_GUEST_KEY"
-echo "handed back: chord=$SAW_GUEST_CHORD plain=$SAW_PLAIN_CHORD; zoom=$SAW_ZOOM drawn=$SAW_ZOOM_DRAWN"
-echo "delivered: $DELIVERED of 2"
+echo "handed back: chord=$SAW_GUEST_CHORD function=$SAW_FUNCTION_KEY plain=$SAW_PLAIN_CHORD; zoom=$SAW_ZOOM drawn=$SAW_ZOOM_DRAWN"
+echo "delivered: $DELIVERED of 3"
 echo "let go: alt=$SAW_ALT_UP plain=$SAW_PLAIN_UP"
 echo
 
@@ -396,9 +410,14 @@ elif [ "$SAW_GUEST_CHORD" != "1" ]; then
 back to the shell as domicile-guest-keydown. So a browser window's chrome \
 cannot bind it: WebViewGuest::HandleKeyboardEvent did not run, did not send \
 UnhandledKeyDown, or the element did not dispatch it"
+elif [ "$SAW_FUNCTION_KEY" != "1" ]; then
+  FAILURE="F5, which nobody claimed and the page does not take, never came \
+back to the shell as domicile-guest-keydown. So a browser window cannot reload \
+on it or go fullscreen on F11: WebViewGuest::HandleKeyboardEvent sends only \
+keys with Ctrl, Alt or Meta held"
 elif [ "$SAW_PLAIN_CHORD" = "1" ]; then
   FAILURE="a plain key was handed back to the shell as domicile-guest-keydown. \
-Only chords may be: this is every keystroke typed into a page, a password's \
+Only chords and function keys may be: this is every keystroke typed into a page, a password's \
 included, copied into the shell's document"
 elif [ "$SAW_ALT_UP" != "1" ]; then
   FAILURE="Alt, pressed and let go alone, never came back to the shell as \
@@ -409,9 +428,9 @@ elif [ "$SAW_PLAIN_UP" = "1" ]; then
   FAILURE="a plain key's release was handed back to the shell as \
 domicile-guest-keyup. Only modifiers may be: this is every keystroke typed \
 into a page, a password's included, copied into the shell's document"
-elif [ "$DELIVERED" != "2" ]; then
+elif [ "$DELIVERED" != "3" ]; then
   FAILURE="the shell heard domicile-key-delivered $DELIVERED times where the \
-plain key and Ctrl+R owed 2. Fewer: WebViewGuest::PreHandleKeyboardEvent did \
+plain key, Ctrl+R and F5 owed 3. Fewer: WebViewGuest::PreHandleKeyboardEvent did \
 not send KeyDelivered for an unclaimed key, or the element did not dispatch \
 it, so typing in a browser window does not end a selection around it. More: \
 the claimed chord was counted as typing in the page"
@@ -435,7 +454,7 @@ elif [ "$SAW_SHELL_KEY" != "1" ]; then
   # It only means the shell document's absence of the second key decides
   # nothing.
   PASSED="a desktop chord reached the shell while a browser window held the \
-keyboard, the modifiers came with it, Ctrl+R came back to the shell with the \
+keyboard, the modifiers came with it, Ctrl+R and F5 came back to the shell with the \
 zoom it asked for drawn, and an ungrabbed key reached the guest's \
 delegate and not the shell. WITH ONE READING SHORT: no key reached the shell's \
 document even before the window took focus, so this run cannot tell that \
@@ -443,7 +462,7 @@ absence from a page that receives no key events at all, and does not decide \
 where an unhandled key ends up"
 else
   PASSED="a desktop chord reached the shell while a browser window held the \
-keyboard, the modifiers came with it, Ctrl+R came back to the shell with the \
+keyboard, the modifiers came with it, Ctrl+R and F5 came back to the shell with the \
 zoom it asked for drawn, and an ungrabbed key reached the guest's \
 delegate and not the shell's document — which the same document DID receive \
 before the window took focus, so that absence is a measurement. That is the \

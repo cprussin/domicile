@@ -421,14 +421,15 @@ interface WebViewGuestClient {
   // tells the shell itself.
   DocumentChanged();
 
-  // A key with Ctrl, Alt or Meta that the page did not handle, for browser
-  // shortcuts. Not one bound to an extension's command, which neither gets.
+  // A key with Ctrl, Alt or Meta, or a function key (F1 to F24), that the page
+  // did not handle, for browser shortcuts. Not one bound to an extension's
+  // command, which neither gets.
   //
   // Unhandled guest keys stop at the guest's WebContentsDelegate, so the shell
   // cannot see them otherwise. Comes from HandleKeyboardEvent, which runs only
   // if the page did not call preventDefault, so sites keep their own chords.
   //
-  // Chords only, so ordinary typing, including passwords, is not copied into
+  // No others, so ordinary typing, including passwords, is not copied into
   // the shell's document.
   //
   // `key` and `code` are KeyboardEvent values.

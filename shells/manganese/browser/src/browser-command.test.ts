@@ -41,14 +41,31 @@ describe("browserCommandFor", () => {
     );
   });
 
-  it("reloads past the cache on Ctrl+Shift+R and Ctrl+F5", () => {
+  it("reloads on F5", () => {
+    expect(browserCommandFor(press("F5"))).toBe(BrowserCommand.Reload);
+  });
+
+  it("fills the screen on F11 alone", () => {
+    expect(browserCommandFor(press("F11"))).toBe(BrowserCommand.Fullscreen);
+    expect(browserCommandFor(press("F11", { shiftKey: true }))).toBeUndefined();
+    expect(browserCommandFor(press("F11", { ctrlKey: true }))).toBeUndefined();
+  });
+
+  it("does nothing on a key typed alone", () => {
+    expect(browserCommandFor(press("r"))).toBeUndefined();
+    expect(browserCommandFor(press("R", { shiftKey: true }))).toBeUndefined();
+  });
+
+  it("reloads past the cache on Ctrl+Shift+R, Ctrl+F5 and Shift+F5", () => {
     expect(
       browserCommandFor(press("R", { ctrlKey: true, shiftKey: true })),
     ).toBe(BrowserCommand.ReloadIgnoringCache);
     expect(browserCommandFor(press("F5", { ctrlKey: true }))).toBe(
       BrowserCommand.ReloadIgnoringCache,
     );
-    expect(browserCommandFor(press("F5"))).toBeUndefined();
+    expect(browserCommandFor(press("F5", { shiftKey: true }))).toBe(
+      BrowserCommand.ReloadIgnoringCache,
+    );
     expect(
       browserCommandFor(press("F5", { ctrlKey: true, shiftKey: true })),
     ).toBeUndefined();

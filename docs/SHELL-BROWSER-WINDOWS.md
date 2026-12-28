@@ -629,7 +629,8 @@ The guest has no built-in browser behavior:
 Bind browser keys yourself:
 
 - `domicile-guest-keydown`: a `KeyboardEvent` for each chord (Ctrl, Alt or
-  Meta held) the page did not `preventDefault`. Plain keys never arrive, nor do
+  Meta held) and function key, such as F5, the page did not `preventDefault`.
+  Other keys never arrive, so what a user types stays in the page, nor do
   the keys of an [extension's command](SHELL-EXTENSIONS.md#commands).
 - `domicile-guest-keyup`: a `KeyboardEvent` for each modifier (Alt, Control,
   Meta or Shift) let go of that the page did not `preventDefault`. With

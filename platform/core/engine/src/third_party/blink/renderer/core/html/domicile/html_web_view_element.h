@@ -434,8 +434,8 @@ class CORE_EXPORT HTMLWebViewElement final
                    domicile::mojom::blink::WebViewSecurity security) override;
   void DocumentChanged() override;
 
-  // Dispatches a chord the page did not handle as a KeyboardEvent on this
-  // element. See UnhandledKeyDown in
+  // Dispatches a chord or function key the page did not handle as a
+  // KeyboardEvent on this element. See UnhandledKeyDown in
   // components/domicile/mojom/web_view_guest.mojom.
   void UnhandledKeyDown(const String& key,
                         const String& code,

@@ -2976,10 +2976,12 @@ bool WebViewGuest::HandleKeyboardEvent(
       (modifiers & (blink::WebInputEvent::kAltKey |
                     blink::WebInputEvent::kControlKey |
                     blink::WebInputEvent::kMetaKey)) != 0;
+  const ui::DomKey key(event.dom_key);
+  const bool function = key >= ui::DomKey::F1 && key <= ui::DomKey::F24;
 
-  if (pressed && chord) {
+  if (pressed && (chord || function)) {
     client_->UnhandledKeyDown(
-        ui::KeycodeConverter::DomKeyToKeyString(ui::DomKey(event.dom_key)),
+        ui::KeycodeConverter::DomKeyToKeyString(key),
         ui::KeycodeConverter::DomCodeToCodeString(
             static_cast<ui::DomCode>(event.dom_code)),
         (modifiers & blink::WebInputEvent::kAltKey) != 0,
@@ -2988,12 +2990,10 @@ bool WebViewGuest::HandleKeyboardEvent(
         (modifiers & blink::WebInputEvent::kMetaKey) != 0,
         (modifiers & blink::WebInputEvent::kIsAutoRepeat) != 0);
   } else if (event.GetType() == blink::WebInputEvent::Type::kKeyUp &&
-             ui::KeycodeConverter::IsDomKeyForModifier(
-                 ui::DomKey(event.dom_key))) {
-    client_->UnhandledModifierUp(
-        ui::KeycodeConverter::DomKeyToKeyString(ui::DomKey(event.dom_key)),
-        ui::KeycodeConverter::DomCodeToCodeString(
-            static_cast<ui::DomCode>(event.dom_code)));
+             ui::KeycodeConverter::IsDomKeyForModifier(key)) {
+    client_->UnhandledModifierUp(ui::KeycodeConverter::DomKeyToKeyString(key),
+                                 ui::KeycodeConverter::DomCodeToCodeString(
+                                     static_cast<ui::DomCode>(event.dom_code)));
   }
   return false;
 }

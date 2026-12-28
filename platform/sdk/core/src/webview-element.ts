@@ -156,13 +156,13 @@ export const WEBVIEW_WILL_NAVIGATE_EVENT = "domicile-will-navigate";
 export const WEBVIEW_FOCUS_REQUEST_EVENT = "domicile-focus-request";
 
 /**
- * A `KeyboardEvent` fired for a Ctrl, Alt or Meta chord the page did not
- * `preventDefault`. Bubbles.
+ * A `KeyboardEvent` fired for a Ctrl, Alt or Meta chord or a function key the
+ * page did not `preventDefault`. Bubbles.
  *
  * Guest keys never reach the shell's document, so this is how a shell sees
  * them. The page handles the key first, as in Chrome. The keys of an
  * extension's command come to neither. It is not named
- * `keydown` so existing `keydown` listeners do not see it. Plain keys are
+ * `keydown` so existing `keydown` listeners do not see it. Other keys are
  * never forwarded, so typed text such as passwords stays in the guest.
  */
 export const WEBVIEW_GUEST_KEYDOWN_EVENT = "domicile-guest-keydown";

@@ -18,6 +18,7 @@ import {
 import {
   BrowserCommand,
   browserCommandFor,
+  isFunctionKey,
 } from "@domicile-desktop/manganese-browser/browser-command";
 import { FindBar } from "@domicile-desktop/manganese-browser/FindBar";
 import { FullscreenNotice } from "@domicile-desktop/manganese-browser/FullscreenNotice";
@@ -718,6 +719,12 @@ export const BrowserWindow = ({
             view.goForward();
             break;
           }
+          // As a fullscreen page fills it. A page that is fullscreen leaves
+          // with its window.
+          case BrowserCommand.Fullscreen: {
+            onPageFullscreen(!fullscreen);
+            break;
+          }
           // The view asks the desktop for a DevTools window, as a
           // `target="_blank"` link does.
           case BrowserCommand.Inspect: {
@@ -761,7 +768,17 @@ export const BrowserWindow = ({
         }
       }
     },
-    [addressBox, findBox, focusOwn, forgetRefusal, onSearchPages, view, zoomBy],
+    [
+      addressBox,
+      findBox,
+      focusOwn,
+      forgetRefusal,
+      fullscreen,
+      onPageFullscreen,
+      onSearchPages,
+      view,
+      zoomBy,
+    ],
   );
 
   // An Electron app's menu bar, the menu open on it, and whether Alt showed a
@@ -802,7 +819,7 @@ export const BrowserWindow = ({
   }, [findBox, focusOwn]);
 
   // Keys pressed in the guest never reach this document. The engine forwards
-  // chords the page did not handle, and Ctrl+wheel as zoom requests, so sites
+  // chords and function keys the page did not handle, and Ctrl+wheel as zoom requests, so sites
   // keep their own bindings as in Chrome. See `WEBVIEW_GUEST_KEYDOWN_EVENT`.
   // An Electron app's views are part of its window, so the app's keys are
   // heard from them too; the browser's keys act on the window's own page, so
@@ -824,8 +841,12 @@ export const BrowserWindow = ({
           menuBar === undefined || !menuBar.visible
             ? undefined
             : openedByMnemonic(menuBar.entries, event);
+        // F5 may be anything in an Electron app, such as running a program.
         const command =
-          event.target === view ? browserCommandFor(event) : undefined;
+          event.target === view &&
+          !(isFunctionKey(event) && isAppsOwnPage(domicile, window))
+            ? browserCommandFor(event)
+            : undefined;
         if (accelerated !== undefined) {
           chooseMenuEntry(accelerated.id);
         } else if (mnemonic !== undefined) {
@@ -859,7 +880,7 @@ export const BrowserWindow = ({
         view.removeEventListener(WEBVIEW_ZOOM_OUT_REQUEST_EVENT, zoomOut);
       };
     }
-  }, [chooseMenuEntry, menuBar, page, run, view, zoomBy]);
+  }, [chooseMenuEntry, domicile, menuBar, page, run, view, window, zoomBy]);
 
   // Gives the keyboard to the focused window's page.
   //
@@ -1774,6 +1795,17 @@ const viewStyles = css({
   minBlockSize: 0,
   minInlineSize: 0,
 });
+
+// Whether window `id`'s page is an app's own, such as an Electron app's, and in
+// no browser profile.
+const isAppsOwnPage = (
+  domicile: Pick<Domicile, "browser">,
+  id: string,
+): boolean =>
+  domicile.browser.windows?.some(
+    (window) =>
+      window.id === id && window.isApp && window.profile === undefined,
+  ) ?? false;
 
 // An Electron app's window asking for the user's attention, as sway draws an
 // urgent window's border. An attribute selector, so it outranks the edge's
