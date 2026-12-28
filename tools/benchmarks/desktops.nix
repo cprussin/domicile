@@ -203,6 +203,37 @@ let
     '';
   };
 
+  # Every process but kernel threads, one per line: its pid, start (clock
+  # ticks after boot), uid, cgroup, program and command line (cut to 300).
+  # Read at each end of the window, it says which lasting processes ended or
+  # started again (benchmark.py's `process_changes`).
+  processes = pkgs.writeShellApplication {
+    name = "bench-processes";
+    runtimeInputs = [ pkgs.coreutils pkgs.gnused ];
+    text = ''
+      for dir in /proc/[0-9]*; do
+        stat=$(cat "$dir/stat" 2>/dev/null) || continue
+        args=$(tr '\0' ' ' <"$dir/cmdline" 2>/dev/null) || continue
+        # Kernel threads have no command line.
+        [ -n "$args" ] || continue
+        comm=$(cat "$dir/comm" 2>/dev/null) || continue
+        cgroup=$(sed -n 's/^0:://p' "$dir/cgroup" 2>/dev/null) || continue
+        uid=
+        while read -r key value _; do
+          if [ "$key" = Uid: ]; then uid=$value; break; fi
+        done <"$dir/status" 2>/dev/null || continue
+        [ -n "$uid" ] || continue
+        # The fields after the name, which can hold spaces: state is the
+        # first, so the start time is the 20th.
+        read -r -a fields <<<"''${stat##*) }"
+        # One line each: tabs and newlines in a name or argument as spaces.
+        args=''${args//[$'\t\n']/ }
+        comm=''${comm//[$'\t\n']/ }
+        printf '%s\t%s\t%s\t%s\t%s\t%s\n' "''${dir#/proc/}" "''${fields[19]}" "$uid" "$cgroup" "$comm" "''${args:0:300}"
+      done
+    '';
+  };
+
   # The errors and warnings a DevTools page has logged so far, given its
   # WebSocket address: one line each, its message whole (cut short only
   # once masked, by benchmark.py) and its first
@@ -1213,6 +1244,7 @@ let
       sample
       top
       threads
+      processes
       console
       evaluate
       pkgs.curl

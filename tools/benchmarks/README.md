@@ -141,9 +141,13 @@ editor side by side. The log prints the resulting `get-tree`.
 - A fresh boot per run: 4 cores, 8 GiB, a card at 1920x1080. A software run
   gets a 2D `virtio-gpu`, so every desktop renders on the CPU; a GPU run
   gets `virtio-vga-gl` (virgl), drawing on the host's GPU.
-- The desktop settles for 2 minutes, the apps start, then settle 2 more;
+- Once the desktop is up, the run waits until the guest uses under half a
+  core over 10 seconds (at most 5 minutes; one that never does is listed,
+  "Desktops that never went quiet before the settle"), so every desktop's
+  settle starts from the same point, whatever its own sign that it is up.
+  The desktop settles for 2 minutes, the apps start, then settle 2 more;
   in chat-and-web the smoothness and key tests (about 20 seconds) follow,
-  then on every workload a screenshot and 30 seconds for its work to end.
+  then on every workload 30 seconds for their work to end.
 - Every 10 seconds for 5 minutes the VM records memory in use
   (`MemTotal - MemAvailable`), the PSS of every process and of the user's,
   CPU ticks and the load average. Over about the same window (it starts a
@@ -185,7 +189,8 @@ editor side by side. The log prints the resulting `get-tree`.
   records it (`focusLog`), and such results are not ones to publish.
 - Memory's peak and its growth from the window's first sample to its last,
   beside its median.
-- A screenshot before and after the window, taken in the session with the
+- A screenshot after the window (one before it would leave its tool's
+  work at the window's start), taken in the session with the
   desktop's own tool (`domicile screenshot`, `grim`, Spectacle, GNOME Shell's
   D-Bus call), lands in the run's output directory, which the workflow
   uploads with the results. In the chat workloads they show Slack signed
@@ -252,7 +257,11 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   the rate of its animation frame callbacks and its late ones (1.5 or more
   of the output's refresh periods after the last, per 10 s: a page held to
   every other refresh is late on every frame) come from its
-  `requestAnimationFrame` times. QEMU's virtio card has no vblank interrupt
+  `requestAnimationFrame` times. Over the same 10 seconds the guest's
+  kernel counts every frame flushed to the output (virtio-gpu's
+  `RESOURCE_FLUSH`, a tracepoint in a tracing instance of its own): the
+  frames put on screen, whatever drew them (`presentedFrameRate`), where
+  the callbacks' rate counts frames the page was asked for. QEMU's virtio card has no vblank interrupt
   of its own, so the guest's kernel (6.19 or newer, the same on every
   desktop, recorded with each run and checked by the summary) times its
   vblank events itself at each output's refresh rate, and every compositor
@@ -454,7 +463,12 @@ still differs, and which way it leans:
 - **Chromium's own settings**: Domicile's engine turns off the password
   manager, autofill and translate offers in every profile; stock Chromium
   gets the same by policy (`/etc/chromium/policies/managed`), so neither
-  parses forms or detects a page's language where the other doesn't. The
+  parses forms or detects a page's language where the other doesn't.
+  Domicile's engine reads the same policy. Before the window the run
+  checks that the browser's main process (stock Chromium's; Domicile's
+  engine, at rest too) holds an inotify watch on that directory, as
+  Chromium's policy loader does on the one it reads, and the summary
+  refuses a run where it doesn't. Slack and VSCodium read no policy. The
   engine's patch 0048 also turns off passkeys' autofill offers (WebAuthn
   conditional UI), and its profile turns off HTTPS-First, neither of which
   the policy matches; no page here offers a passkey, and every page loads
@@ -769,7 +783,8 @@ still differs, and which way it leans:
   coarsely: its title (digits aside, so an unread count doesn't count)
   and the editor's open tabs; and each browser page's state as the window
   ends, hidden tabs included: its visibility, whether it was frozen in
-  the window, and its title (so an error page at the same address shows).
+  the window (from a listener each page gets as it opens, so a freeze
+  before the window, still in force, counts), and its title (so an error page at the same address shows).
   Either differing from Domicile's makes the results not ones
   to publish. How much each app's shown page did over the window (its
   task, script, layout and style time and counts, from DevTools'
@@ -789,9 +804,17 @@ still differs, and which way it leans:
   other parts (sway's bar and background, Hyprland's waybar, sway's and
   Hyprland's mako, Plasma's shell; GNOME's is its compositor,
   Domicile's the shell page above) and its compositor all have the same
-  PIDs as before it; and on a GPU run that
-  each app's browser draws with what it did before. Anything else fails the
-  run. What that leaves: a renderer that holds none of those pages (a
+  PIDs as before it; and that each DevTools server lists, as it did before
+  the window, exactly the targets the workload opened: each app's page
+  once, Domicile's shell once, and at most one Chromium omnibox popup
+  (workers and frames left out). Anything else fails the
+  run. Every other process that had run 90 seconds when the window began
+  is checked too, alike on every desktop: one of the user's (but
+  Chromium's `--type=` children, which a browser starts again as it needs
+  them) that ended and whose command line runs again, or a service
+  systemd restarted on its own (`NRestarts`), makes the results not ones to
+  publish; every one that ended is listed ("Lasting processes that ended
+  over the window"). What that leaves: a renderer that holds none of those pages (a
   service worker's, a spare one) and other utility processes (the audio
   service, which may end when idle) come and go on their own, so they
   aren't required to last; a crash of one shows only if it dumps a core
@@ -799,8 +822,29 @@ still differs, and which way it leans:
   without one.
 - **DevTools**: the run reads pages over DevTools, one server in Domicile's
   engine and one in each of Chromium, Slack and VSCodium elsewhere. On a GPU
-  run it starts and drops a WebGL context in each app's page once before
-  the window, in three GPU processes elsewhere and one on Domicile.
+  run it starts and drops a WebGL context in each app's page once, and
+  reads each browser's `chrome://gpu`, after the window, so neither leaves
+  work in it. Each shown page's Performance metrics are read by one
+  session held across the window, since they count only while enabled:
+  short attaches at its ends would read nothing. Its cost is in every
+  desktop's window alike, on the same pages.
+- **The run's own tracing and launch shells**: the count of frames put on
+  screen filters every virtio-gpu command over the 10-second animation, so
+  a desktop that sends more commands pays a little more there, beside the
+  context tracer that runs from boot. Each launch runs under a small shell
+  in the harness's cgroup that waits to record the launcher's exit status
+  (printed when the run fails), for as long as the launcher runs: through
+  the window elsewhere, where the launcher is the app, and not on
+  Domicile, whose `domicile open` returns at once. A few MiB, counted as
+  the harness's, which the memory tables allow for.
+- **Apps already open during a launch**: GNOME, Plasma and Domicile cover
+  or tab the apps already open while the next one starts, where sway and
+  Hyprland shrink them to make room, so those redraw inside the new app's
+  launch clock: a lean toward GNOME, Plasma and Domicile in the later
+  launches. The summary tables each open app's visibility over each launch
+  and its frame callbacks in a second after it ("Apps already open while
+  another launched"), not gated. Their frames in the launch aren't
+  counted: a counter would add work on visible pages only.
 - **Fresh boots**: every run boots a fresh VM, so each run is a first
   login, each time (no desktop indexes the home here: see above).
 - **How sure**: only a significant difference is called. A cell is marked
@@ -1132,8 +1176,16 @@ compiles each desktop's shaders through the host's NVIDIA driver, whose
 shader disk cache is off for the VM (`__GL_SHADER_DISK_CACHE=0`), so no
 run starts with shaders an earlier run or night compiled. crux's cores
 and the NVIDIA card pick their own clock speeds and power states as their
-load asks, as on any machine, and those aren't pinned or recorded over a
-window. That isn't noise the run order spreads: each desktop's own load
+load asks, as on any machine, and those aren't pinned. At each end of
+each stretch (outside it) the run reads the card's temperature, power
+state, shader clock and clock event reasons, and crux's CPU package
+temperatures and thermal throttle count (`otherLoad.*.thermal`); the
+summary refuses a stretch where the card held its clocks for heat or power
+(its software power cap, hardware slowdown, thermal slowdowns or power
+brake) at either end, or crux's CPUs throttled for heat in between, and
+tables the window's heat ("Heat and clocks on crux"). The card's reasons
+are read only at the ends: one that came and went inside a stretch
+isn't seen. That isn't noise the run order spreads: each desktop's own load
 moves them. A lighter load can leave the card or a core at a lower clock,
 where the same work reads as a larger busy share; a heavier one keeps
 more of crux's cores busy, which can lower the clock each of them reaches.
@@ -1152,8 +1204,14 @@ preference and frequency limits; the driver's status, turbo, performance limits 
 dynamic boost; SMT; the idle governor; every CPU's energy/performance
 bias; the card's driver version, power limits, application clocks,
 persistence and compute modes (`nvidia-smi`, run only there, outside the
-timed stretches); the `/build` pool's `autotrim`; and the deployed system (`/run/current-system`), so a
-deploy to crux between two runs refuses the night. Nothing else that
+timed stretches); the `/build` pool's `autotrim`; each CPU's idle states'
+`disable`; transparent huge pages' `enabled` and `defrag`; KSM's `run`;
+ZFS's ARC limits, dirty-data limit, transaction-group timeout and
+prefetch; every readable `vm.*` sysctl; and the deployed system (`/run/current-system`), so a
+deploy to crux between two runs refuses the night. Clocks locked with
+`nvidia-smi --lock-gpu-clocks` aren't recorded: its queries name no field
+for them, so a lock set or cleared between runs would lean, unseen,
+toward the desktops run at the higher clocks. Nothing else that
 sets a speed is recorded: whether huge pages back each VM's memory, for
 one, depends on how broken up crux's free memory is as it boots, which the
 last VM's freed memory shapes, so it can differ between runs and follow
@@ -1277,10 +1335,22 @@ boot to its result, against the night's first epoch, and fails on another.
 The summary never publishes a night with `night-stopped.txt` (even one
 that stopped only after its last run), or whose runs' readings carry more
 than one epoch (`gpuEpoch`), or a GPU run lacking any of the records
-these checks read (each stretch's `gpuEpoch`, `ownUnit`, `nfsdBytes` and
-`nfsdCalls`,
+these checks read (each stretch's `gpuEpoch`, `ownUnit`, `nfsdBytes`,
+`nfsdCalls`, `thermal`, `io` and `backupImported`,
 and the whole run's stretch with its settings); like every night, it is
 still released.
+
+crux's hand-run backup (`run-backup`) imports its backup pool,
+`tank-backup`, for as long as it copies, and the heartbeat doesn't stop
+it. Each stretch records whether that pool was imported at either end
+(`backupImported`), and the summary refuses a stretch where it was. The
+runner's PID namespace hides crux's own processes, so a `zfs send` or
+`receive` to another pool can't be seen; only the import is. Each
+stretch also records what crux's imported pools read and wrote, the
+bytes its network card and WireGuard tunnels carried, and its ARC's hits
+and misses (`io`); the summary tables the window's ("crux's disks and
+network"), not gated: the card's traffic holds the VM's own, which
+differs by desktop.
 
 crux skips its timed jobs (backups, the scrub and trims, Nix's garbage
 collection, the tree sync, the sandbox's clean-up) while the heartbeat is
