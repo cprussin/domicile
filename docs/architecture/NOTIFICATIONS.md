@@ -28,6 +28,7 @@ shell ─ dismissNotifications(ids) / invokeNotificationAction(id, key)
 | Chrome waits for the server, which starts after the engine | patch 0133, `guard-notification-server-late.sh` |
 | A page's notification names its browser window (`x-domicile-browser-window`) | patch 0172, `components/domicile/browser/notification_window.{h,cc}`, `guard-notification-window.sh` |
 | A site's notification carries the site's favicon as its application icon | patch 0239, `guard-notification-site-icon.sh` |
+| An extension's notification carries the extension's name as its application | patch 0482, `guard-extension-notification.sh` |
 | SDK: `DomicileNotification`, `notifications`, `dismissNotifications`, `invokeNotificationAction`, `replyToNotification`; `Notification` | `@domicile-desktop/sdk/domicile-host`, `@domicile-desktop/sdk/notification` |
 | `Toaster` component | `@domicile-desktop/sdk-component-library/Toaster` |
 | Manganese toasts, bell and drawer | `shells/manganese/notifications/src/` |

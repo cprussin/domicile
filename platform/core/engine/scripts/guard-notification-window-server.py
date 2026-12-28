@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """A notification server for guard-notification-window.sh,
-guard-notification-site-icon.sh, guard-session-bus-restart.sh and
-guard-worker-open-window.sh, and the pages that three of them load.
+guard-notification-site-icon.sh, guard-extension-notification.sh,
+guard-session-bus-restart.sh and guard-worker-open-window.sh, and the pages that
+three of them load.
 
 Two jobs, so each guard starts one helper:
 
 - Takes org.freedesktop.Notifications on the session bus and answers what
   Chrome's notification bridge asks: GetCapabilities, GetServerInformation and
-  Notify. For each Notify it prints two lines:
+  Notify. For each Notify it prints three lines:
+    `APP <summary> <name>`, the application it names;
     `NOTIFY <summary> <hints>`, hints as JSON;
     `ICON <summary> <color>`, the color at the center of its application
     icon's file: `red`, `other`, or `none` when it names no PNG file.
@@ -250,13 +252,14 @@ def serve_notifications(address, closes, clicks):
             bus.reply(message, "ssss", bytes(body.data))
         elif member == "Notify":
             read = Reader(message["body"])
-            read.take("s")
+            app_name = read.take("s")
             read.take("u")
             app_icon = read.take("s")
             summary = read.take("s")
             read.take("s")
             read.strings()
             hints = read.hints()
+            print(f"APP {summary} {app_name}", flush=True)
             print(f"NOTIFY {summary} {json.dumps(hints, sort_keys=True)}", flush=True)
             print(f"ICON {summary} {color_of(app_icon)}", flush=True)
             body = Writer()

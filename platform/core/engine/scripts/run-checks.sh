@@ -117,6 +117,7 @@ TOGETHER=(
   guard-media-services-at-rest
   guard-no-chrome-component-extensions
   guard-notification-site-icon
+  guard-extension-notification
   guard-webview-paused
   guard-webview-keyboard
   guard-webview-history
