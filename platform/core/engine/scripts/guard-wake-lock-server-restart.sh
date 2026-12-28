@@ -7,7 +7,7 @@
 #
 # Why: the compositor is org.freedesktop.ScreenSaver, and the engine outlives
 # it. A lock went with the compositor that took it, so the screen blanked over a
-# playing video (patch 0473).
+# playing video (patch 0476).
 #
 # Headless, on a private bus. guard-wake-lock-server-restart-server.py is the
 # screen saver service, and serves the page a browser window shows. The service
@@ -206,12 +206,12 @@ while the page held on"
 "1 1 0 "*)
   FAILURE="THE NEXT SCREEN SAVER SERVICE WAS NEVER ASKED for the lock the page \
 still holds, so the screen blanks: OnServiceUp() in \
-power_save_blocker_linux.cc (patch 0473)"
+power_save_blocker_linux.cc (patch 0476)"
   ;;
 "1 1 1 0")
   FAILURE="THE NEXT SERVICE WAS NOT ASKED TO RELEASE ITS OWN COOKIE alone: \
 OnServiceLost() in power_save_blocker_linux.cc forgets the last one's (patch \
-0473)"
+0476)"
   ;;
 *)
   FAILURE="there is no measurement here of any kind ($MEASURED)"

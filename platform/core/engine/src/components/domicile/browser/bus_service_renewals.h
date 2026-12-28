@@ -14,7 +14,7 @@
 namespace domicile {
 
 // `Renewals` with whichever service has `name` on `bus`. It covers a bus that
-// restarts too: the Bus says that the service is gone (patch 0473), joins the
+// restarts too: the Bus says that the service is gone (patch 0476), joins the
 // next one and says who has the name there (patch 0410).
 //
 // It hears of changes only. A service that already has the name is not
