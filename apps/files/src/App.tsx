@@ -595,7 +595,7 @@ export const App = ({
       renameAll: arrange.renameAll,
       search: (text) => {
         if (text === undefined) {
-          document.querySelector<HTMLElement>('input[type="search"]')?.focus();
+          document.querySelector<HTMLElement>('[role="searchbox"]')?.focus();
         } else {
           seek({ ...NOTHING_SOUGHT, text });
         }

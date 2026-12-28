@@ -241,6 +241,13 @@ describe("vim-style keys", () => {
       await screen.findByText("No name has zebra");
     });
 
+    it("goes to the search box, to search everywhere", async () => {
+      const { type } = await rendered();
+      await type("gspeak");
+      expect(screen.getByRole("searchbox")).toHaveFocus();
+      await listed("peak.jpg");
+    });
+
     it("shows a find as it is typed", async () => {
       const { type } = await rendered();
       const scrolled = spyOn(await option("notes.md"), "scrollIntoView");
