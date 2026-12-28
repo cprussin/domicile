@@ -1803,13 +1803,15 @@ class WebViewGuest : public mojom::WebViewGuest,
                          download::DownloadItem* item) override;
 
   // Asks whether to keep this page's download `item`, which came unencrypted.
-  void AskToKeep(const download::DownloadItem& item,
-                 base::OnceCallback<void(bool)> answered);
+  // What it returns takes the question back.
+  base::ScopedClosureRunner AskToKeep(const download::DownloadItem& item,
+                                      base::OnceCallback<void(bool)> answered);
   // AskToKeep in the page browser window `window` has now, which a move to
   // another browser profile may have made since `item` started.
-  static void AskWindowToKeep(const std::string& window,
-                              const download::DownloadItem& item,
-                              base::OnceCallback<void(bool)> answered);
+  static base::ScopedClosureRunner AskWindowToKeep(
+      const std::string& window,
+      const download::DownloadItem& item,
+      base::OnceCallback<void(bool)> answered);
   void ManagerGoingDown(content::DownloadManager* manager) override;
 
   // zoom::ZoomObserver:

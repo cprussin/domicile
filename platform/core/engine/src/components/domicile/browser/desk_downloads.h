@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "base/functional/callback.h"
+#include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
 #include "base/observer_list.h"
 #include "base/observer_list_types.h"
@@ -41,10 +42,11 @@ class DeskDownloads final : public download::DownloadItem::Observer {
   DeskDownloads& operator=(const DeskDownloads&) = delete;
   ~DeskDownloads() override;
 
-  // Asks the user whether to keep a download that came unencrypted.
-  using AskToKeep =
-      base::RepeatingCallback<void(const download::DownloadItem& item,
-                                   base::OnceCallback<void(bool)> answered)>;
+  // Asks the user whether to keep a download that came unencrypted. What it
+  // returns takes the question back.
+  using AskToKeep = base::RepeatingCallback<base::ScopedClosureRunner(
+      const download::DownloadItem& item,
+      base::OnceCallback<void(bool)> answered)>;
 
   // Lists `item`, which the page of browser window `window` started. `window`
   // is empty for a <webview> that is not a browser window. `off_the_record` is
@@ -52,7 +54,8 @@ class DeskDownloads final : public download::DownloadItem::Observer {
   // even when it has no window.
   //
   // Chrome holds an insecure download at its end until the user keeps it.
-  // `ask_to_keep` runs once for one, as soon as it has a place to go.
+  // `ask_to_keep` runs once for one, as soon as it has a place to go. The
+  // question is taken back if the download ends first.
   //
   // `settled` runs once `item` has nothing left to ask: it has a place to go
   // and is not held as insecure, or it ended. A private one's runs only once it
@@ -87,6 +90,8 @@ class DeskDownloads final : public download::DownloadItem::Observer {
     bool off_the_record;
     // Null once it ran.
     AskToKeep ask_to_keep;
+    // Takes the open question back.
+    base::ScopedClosureRunner question;
     // Null once it ran.
     base::OnceClosure settled;
     // Its file, once it finished.
@@ -104,6 +109,9 @@ class DeskDownloads final : public download::DownloadItem::Observer {
 
   // Asks whether to keep `item`, if it is insecure and was not asked about.
   void AskIfInsecure(download::DownloadItem* item);
+
+  // Takes back the question about `item`, which ended.
+  void TakeBackQuestion(download::DownloadItem* item);
 
   // Runs the entry's `settled` once `item` has nothing left to ask.
   void SettleIfAnswered(download::DownloadItem* item);

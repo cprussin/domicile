@@ -93,6 +93,7 @@ Press Meta+I and say what you want done, or hold it and talk. The assistant does
 - **Night light on DisplayLink and HDR monitors:** the launcher, dialogs and the volume pop-up are as warm as the rest of the screen, not orange.
 - **Sharper apps on a second monitor:** an app's text is as sharp on a monitor with a lower scale than the one beside it as on its own.
 - Taking a failed download off the list deletes the part of it left in your folder.
+- Canceling an unencrypted download takes away the question about keeping it.
 - A site's question whether to open an app closes when the page goes to another site.
 - After the desktop falls back to drawing without your graphics card and its browser then restarts, app windows come back instead of staying blank until they draw again.
 - A link or form you open in a new window with a middle or Ctrl click works as in Chrome: the site hears where you came from, and a form's data is sent. A blocked popup you open, and a window a site's notification or an extension opens, load as theirs too, not as if you had typed the address.

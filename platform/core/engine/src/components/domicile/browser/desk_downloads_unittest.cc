@@ -41,6 +41,9 @@ class DeskDownloadsTest : public testing::Test {
                           base::OnceCallback<void(bool)> answered) {
                          ++test->asked_;
                          test->answer_ = std::move(answered);
+                         return base::ScopedClosureRunner(base::BindOnce(
+                             [](int* taken_back) { ++*taken_back; },
+                             base::Unretained(&test->taken_back_)));
                        },
                        base::Unretained(this)),
                    base::BindOnce([](int* settled) { ++*settled; },
@@ -76,6 +79,7 @@ class DeskDownloadsTest : public testing::Test {
   const GURL page_{"http://router.test/"};
   NiceMock<download::MockDownloadItem> item_;
   int asked_ = 0;
+  int taken_back_ = 0;
   int settled_ = 0;
   base::OnceCallback<void(bool)> answer_;
   DeskDownloads downloads_;
@@ -93,6 +97,28 @@ TEST_F(DeskDownloadsTest, AnInsecureDownloadFinishesOnceTheUserKeepsIt) {
   EXPECT_CALL(item_, Cancel(_)).Times(0);
   std::move(answer_).Run(true);
   task_environment_.RunUntilIdle();
+
+  // Answered, so there is no question to take back.
+  Is(DownloadItem::INTERRUPTED);
+  item_.NotifyObserversDownloadUpdated();
+  EXPECT_EQ(taken_back_, 0);
+}
+
+TEST_F(DeskDownloadsTest, CancelingADownloadTakesItsQuestionBack) {
+  ArrivesInsecurely();
+  EXPECT_EQ(taken_back_, 0);
+
+  Is(DownloadItem::CANCELLED);
+  item_.NotifyObserversDownloadUpdated();
+  EXPECT_EQ(taken_back_, 1);
+}
+
+TEST_F(DeskDownloadsTest, AFailedDownloadTakesItsQuestionBack) {
+  ArrivesInsecurely();
+
+  Is(DownloadItem::INTERRUPTED);
+  item_.NotifyObserversDownloadUpdated();
+  EXPECT_EQ(taken_back_, 1);
 }
 
 TEST_F(DeskDownloadsTest, AnInsecureDownloadNotKeptIsCanceled) {
@@ -118,7 +144,7 @@ TEST_F(DeskDownloadsTest, ListCarriesTheWindowAndWhetherItIsPrivate) {
   ON_CALL(private_item, GetState())
       .WillByDefault(Return(DownloadItem::IN_PROGRESS));
   downloads_.Add(&private_item, "2", /*off_the_record=*/true,
-                 base::DoNothing(), base::DoNothing());
+                 DeskDownloads::AskToKeep(), base::DoNothing());
 
   std::vector<mojom::DownloadPtr> listed = downloads_.List();
   ASSERT_EQ(listed.size(), 2u);
@@ -189,7 +215,8 @@ TEST_F(DeskDownloadsTest, APrivateDownloadSettlesOnceItEnds) {
   NiceMock<download::MockDownloadItem> item;
   Describe(item);
   int settled = 0;
-  downloads_.Add(&item, "2", /*off_the_record=*/true, base::DoNothing(),
+  downloads_.Add(&item, "2", /*off_the_record=*/true,
+                 DeskDownloads::AskToKeep(),
                  base::BindLambdaForTesting([&settled] { ++settled; }));
   item.NotifyObserversDownloadUpdated();
   task_environment_.RunUntilIdle();

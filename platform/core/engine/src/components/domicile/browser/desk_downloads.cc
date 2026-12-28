@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -177,14 +178,16 @@ void DeskDownloads::OnDownloadUpdated(download::DownloadItem* item) {
       Changed();
       break;
     case download::DownloadItem::INTERRUPTED:
+      TakeBackQuestion(item);
       Changed();
       break;
     case download::DownloadItem::COMPLETE:
+      TakeBackQuestion(item);
       WatchFile(item);
       Changed();
       break;
     case download::DownloadItem::CANCELLED:
-      // Never listed again, so not kept.
+      // Never listed again, so not kept. Its question goes with its entry.
       Drop([item](const download::DownloadItem& listed) {
         return &listed == item;
       });
@@ -208,7 +211,14 @@ void DeskDownloads::AskIfInsecure(download::DownloadItem* item) {
           base::BindOnce(&DeskDownloads::Keep, base::Unretained(this),
                          item->GetGuid())),
       false);
-  std::exchange(entry->ask_to_keep, {}).Run(*item, std::move(keep));
+  entry->question =
+      std::exchange(entry->ask_to_keep, {}).Run(*item, std::move(keep));
+}
+
+void DeskDownloads::TakeBackQuestion(download::DownloadItem* item) {
+  auto entry = std::ranges::find_if(
+      entries_, [item](const Entry& entry) { return entry.item == item; });
+  entry->question.RunAndReset();
 }
 
 void DeskDownloads::SettleIfAnswered(download::DownloadItem* item) {
@@ -236,6 +246,7 @@ void DeskDownloads::Keep(const std::string& id, bool keep) {
   }
   LOG(INFO) << "domicile: an insecure download was "
             << (keep ? "kept." : "not kept.");
+  std::ignore = entry->question.Release();
   if (keep) {
     entry->item->ValidateInsecureDownload();
   } else {

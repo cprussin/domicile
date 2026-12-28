@@ -5083,33 +5083,41 @@ void WebViewGuest::OnDownloadCreated(content::DownloadManager* manager,
       item, window_id_,
       guest_contents_->GetBrowserContext()->IsOffTheRecord(),
       window_id_.empty() || is_app_page()
-          ? base::BindRepeating(&WebViewGuest::AskToKeep,
-                                weak_factory_.GetWeakPtr())
+          ? base::BindRepeating(
+                [](base::WeakPtr<WebViewGuest> guest,
+                   const download::DownloadItem& item,
+                   base::OnceCallback<void(bool)> answered) {
+                  // `answered` runs with no where the page is gone.
+                  return guest ? guest->AskToKeep(item, std::move(answered))
+                               : base::ScopedClosureRunner();
+                },
+                weak_factory_.GetWeakPtr())
           : base::BindRepeating(&WebViewGuest::AskWindowToKeep, window_id_),
       std::move(settled));
 }
 
 // static
-void WebViewGuest::AskWindowToKeep(const std::string& window,
-                                   const download::DownloadItem& item,
-                                   base::OnceCallback<void(bool)> answered) {
+base::ScopedClosureRunner WebViewGuest::AskWindowToKeep(
+    const std::string& window,
+    const download::DownloadItem& item,
+    base::OnceCallback<void(bool)> answered) {
   WebViewGuest* guest = Host().Find(
       *content::DownloadItemUtils::GetBrowserContext(&item), window);
   // `answered` runs with no where the window closed.
-  if (guest != nullptr) {
-    guest->AskToKeep(item, std::move(answered));
-  }
+  return guest == nullptr ? base::ScopedClosureRunner()
+                          : guest->AskToKeep(item, std::move(answered));
 }
 
-void WebViewGuest::AskToKeep(const download::DownloadItem& item,
-                             base::OnceCallback<void(bool)> answered) {
+base::ScopedClosureRunner WebViewGuest::AskToKeep(
+    const download::DownloadItem& item,
+    base::OnceCallback<void(bool)> answered) {
   if (is_app_page()) {
     // Electron saves an app's download however it came.
     std::move(answered).Run(true);
-    return;
+    return base::ScopedClosureRunner();
   }
   const base::FilePath& path = item.GetTargetFilePath();
-  AskPrompt(
+  const int id = AskPrompt(
       mojom::WebViewPrompt::New(
           mojom::WebViewPromptKind::kFileInsecure,
           url::Origin::Create(item.GetTabUrl()).GetURL(),
@@ -5119,6 +5127,9 @@ void WebViewGuest::AskToKeep(const download::DownloadItem& item,
           [](base::OnceCallback<void(bool)> answered, bool accepted, int,
              std::string) { std::move(answered).Run(accepted); },
           std::move(answered)));
+  return base::ScopedClosureRunner(
+      base::BindOnce(&WebViewGuest::WithdrawPrompt, weak_factory_.GetWeakPtr(),
+                     id));
 }
 
 void WebViewGuest::ManagerGoingDown(content::DownloadManager* manager) {
