@@ -1836,14 +1836,14 @@ class Host final : public BrowserWindowHost {
     Windows(context).Adopt(std::move(contents), target_url, size, opener);
   }
 
-  void OpenPopupWindow(content::BrowserContext& context,
+  bool OpenPopupWindow(content::BrowserContext& context,
                        int window_id,
                        const GURL& url,
                        int width,
                        int height) override {
     // In the profile of the extension that asked: a popup of another
     // profile's would show it a page it may not see.
-    Windows(context).OpenPopupWindow(
+    return Windows(context).OpenPopupWindow(
         window_id, url, width, height, context.IsOffTheRecord(),
         BrowserProfileRegistry::Get().IdOf(context));
   }
@@ -2654,20 +2654,6 @@ base::ScopedClosureRunner CaptureBrowserWindow(const std::string& id) {
   DeskWindows* windows = ShellDeskWindows();
   return windows == nullptr ? base::ScopedClosureRunner()
                             : windows->Capture(id);
-}
-
-content::WebContents* AnElectronWindowIn(content::BrowserContext& context) {
-  DeskWindows* windows = ShellDeskWindows();
-  if (windows == nullptr) {
-    return nullptr;
-  }
-  for (const auto& [id, page] : windows->Pages()) {
-    if (ElectronPage::FromWebContents(page) != nullptr &&
-        page->GetBrowserContext() == &context) {
-      return page;
-    }
-  }
-  return nullptr;
 }
 
 std::string BrowserWindowOfPage(content::WebContents* page) {

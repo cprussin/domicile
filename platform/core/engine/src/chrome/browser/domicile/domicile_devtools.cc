@@ -98,11 +98,11 @@ class WebViewDevToolsDelegate : public DevToolsUIBindings::Delegate {
   // A worker or another target: open another window.
   void Inspect(scoped_refptr<content::DevToolsAgentHost> host) override {
     Waiting().push_back(std::move(host));
-    GuestOf(frontend_).RequestWindow(FrontendURL());
+    WebViewGuest::RequestWindow(*frontend_->GetBrowserContext(), FrontendURL());
   }
   void OpenInNewTab(const std::string& url,
                     const std::optional<std::string>& initiator_id) override {
-    GuestOf(frontend_).RequestWindow(GURL(url));
+    WebViewGuest::RequestWindow(*frontend_->GetBrowserContext(), GURL(url));
   }
   // Close with the inspected page, as Chrome does.
   void InspectedContentsClosing() override {
@@ -217,7 +217,7 @@ void OpenDevTools(content::RenderFrameHost& frame,
   Waiting().push_back(std::move(agent));
   LOG(INFO) << "domicile: a <webview>'s page asked for DevTools; opening a "
                "browser window for it.";
-  GuestOf(page).RequestWindow(FrontendURL());
+  WebViewGuest::RequestWindow(*page->GetBrowserContext(), FrontendURL());
 }
 
 void OpenDevToolsOn(const std::string& window, DevToolsOpened opened) {

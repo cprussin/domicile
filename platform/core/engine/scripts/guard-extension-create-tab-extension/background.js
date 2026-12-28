@@ -1,4 +1,5 @@
-// Fixture for guard-extension-create-tab.sh. Once a page loads, asks
+// Fixture for guard-extension-create-tab.sh. Opens a tab on the empty desk, and
+// once a page loads, asks
 // tabs.create and tabs.update for what the shell decides, as GoFullPage,
 // OneTab and Tampermonkey do, and then for addresses no extension may open.
 //
@@ -72,5 +73,27 @@
       });
     }
   });
-  say("listening");
+
+  // The worker may run before the shell does.
+  const onEmptyDesk = async (tries) => {
+    try {
+      return await tabs.create({});
+    } catch (error) {
+      if (tries === 0 || !error.message.startsWith("No shell")) {
+        throw error;
+      }
+      await new Promise((resolve) => {
+        setTimeout(resolve, 250);
+      });
+      return await onEmptyDesk(tries - 1);
+    }
+  };
+  report("empty", onEmptyDesk(40), addressOf).then(
+    () => {
+      say("listening");
+    },
+    (error) => {
+      say(`failed ${error.message}`);
+    },
+  );
 }

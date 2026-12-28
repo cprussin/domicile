@@ -179,9 +179,6 @@ void LoadBrowserWindow(const std::string& id,
 // window.
 content::WebContents* BrowserWindowContents(const std::string& id);
 
-// The page of an Electron app's window in `context`, or null with none open.
-content::WebContents* AnElectronWindowIn(content::BrowserContext& context);
-
 // Lists the browser window whose page `page` is again, once an extension has
 // moved it to another chrome.windows window (ExtensionWindowOf), for the shell
 // to put it with that window's others.

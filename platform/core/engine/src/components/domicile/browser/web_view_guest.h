@@ -190,7 +190,8 @@ class BrowserWindowHost {
 
   // Opens popup window `window_id`'s one tab at `url`, for an extension's
   // chrome.windows.create. `width` and `height` are the requested size, or 0.
-  virtual void OpenPopupWindow(content::BrowserContext& context,
+  // False with no shell to show it.
+  virtual bool OpenPopupWindow(content::BrowserContext& context,
                                int window_id,
                                const GURL& url,
                                int width,
@@ -1037,15 +1038,17 @@ class WebViewGuest : public mojom::WebViewGuest,
   //   `domicile-focus-request`.
   // - Close: the browser closes a browser window; a shell's own page fires
   //   `domicile-close`.
-  // - New window: the browser opens one in this page's profile and its own
-  //   storage, not this page's partition: an app's partition is the app's,
-  //   and no extension's content scripts run there.
-  //   Returns it, or null where none opened. The config may open its site in
-  //   another profile (ProfileForNewWindow).
   // See //chrome/browser/domicile/domicile_desk.h.
   void RequestFocus();
   void RequestClose();
-  WebViewGuest* RequestWindow(const GURL& url);
+
+  // Opens a browser window at `url` for an extension or DevTools in `context`'s
+  // profile, in the profile's own storage: an app's partition is the app's, and
+  // no extension's content scripts run there. No page need be open. The config
+  // may open its site in another profile (ProfileForNewWindow). Null for a bad
+  // address or with no shell.
+  static WebViewGuest* RequestWindow(content::BrowserContext& context,
+                                     const GURL& url);
 
   // Destroys the page of a shell's or an app's own <webview>, as its profile
   // is about to go, and tells the element. The page must not outlive the
@@ -1066,12 +1069,14 @@ class WebViewGuest : public mojom::WebViewGuest,
   // exit: the window stays open and listed.
   void UnloadForExit(base::OnceClosure unloaded);
 
-  // chrome.windows.create for popup window `window_id`: opens a browser window
-  // as its one tab. `width` and `height` are 0 when the extension set none.
-  void RequestPopupWindow(int window_id,
-                          const GURL& url,
-                          int width,
-                          int height);
+  // chrome.windows.create for popup window `window_id` of `context`'s desk:
+  // opens a browser window as its one tab. `width` and `height` are 0 when the
+  // extension set none. False with no shell.
+  static bool RequestPopupWindow(content::BrowserContext& context,
+                                 int window_id,
+                                 const GURL& url,
+                                 int width,
+                                 int height);
 
   // The chrome.windows.create popup window this guest is the tab of, if any.
   std::optional<int> popup_window() const { return popup_window_; }

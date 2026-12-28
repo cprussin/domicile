@@ -82,9 +82,9 @@ constexpr char kGroupParamsError[] =
 constexpr char kGroupInPopupError[] =
     "Tabs can only be grouped in normal windows.";
 
-// Returned when the desk has no window to ask the shell through.
+// Returned when the window to focus has no tab to ask the shell through.
 constexpr char kNoWindowToAskError[] =
-    "No browser window on this Domicile desk to ask the shell through.";
+    "No tab in this window to ask the shell through.";
 
 // Returned when the page's agent is kept on a site. See
 // WebViewGuest::KeepAgentOn.
@@ -127,6 +127,12 @@ constexpr char kZoomOutOfRangeError[] =
 // The desk of the calling profile, or null.
 DomicileWindowController* DeskOf(ExtensionFunction& function) {
   return DomicileWindowController::Find(function.browser_context());
+}
+
+// The same, made for a profile that has opened no page yet.
+DomicileWindowController& DeskToOpenOn(ExtensionFunction& function) {
+  return DomicileWindowController::For(
+      Profile::FromBrowserContext(function.browser_context()));
 }
 
 // The desks `function` sees: its profile's, and its private profile's too for
@@ -248,43 +254,28 @@ std::vector<int> IdsOf(const TabIds& ids) {
   return ids.as_integers.value_or(std::vector<int>());
 }
 
-// The page to open a window on `desk` through, which gives it its profile: the
-// active tab, or with no tab an Electron app's window, which is none. Null with
-// neither.
-content::WebContents* AskerOn(DomicileWindowController& desk) {
-  content::WebContents* active = desk.CurrentWindow().GetActiveTab();
-  return active == nullptr ? AnElectronWindowIn(*desk.profile()) : active;
-}
-
 WebViewGuest& GuestOf(content::WebContents& tab) {
   WebViewGuest* guest = WebViewGuest::FromWebContents(&tab);
   CHECK(guest);
   return *guest;
 }
 
-// Opens `url` as a tab of `window`, which is null with no desk, or says why it
-// can't.
+// Opens `url` as a tab of `window`, or says why it can't.
 base::expected<content::WebContents*, std::string> OpenTab(
-    DomicileWindowController* window,
+    DomicileWindowController& window,
     const GURL& url) {
-  DomicileWindowController* desk =
-      window == nullptr ? nullptr
-                        : DomicileWindowController::Find(window->profile());
-  content::WebContents* asker = desk == nullptr ? nullptr : AskerOn(*desk);
-  if (asker == nullptr) {
-    return base::unexpected(kNoWindowToAskError);
-  }
   WebViewGuest* created = nullptr;
   {
-    const base::AutoReset<int> joins = desk->NewTabsJoin(*window);
-    created = GuestOf(*asker).RequestWindow(url);
+    const base::AutoReset<int> joins =
+        DomicileWindowController::For(window.profile()).NewTabsJoin(window);
+    created = WebViewGuest::RequestWindow(*window.profile(), url);
   }
   if (created == nullptr) {
     return base::unexpected(kNoShellError);
   }
   content::WebContents& tab = created->contents();
   // The site's profile may be another: `browser.sites` in the config.
-  if (tab.GetBrowserContext() != window->profile()) {
+  if (tab.GetBrowserContext() != window.profile()) {
     return base::unexpected(kOpenedInAnotherProfileError);
   }
   return &tab;
@@ -582,8 +573,10 @@ class DeskTabsCreateFunction : public ExtensionFunction {
     if (current && window != nullptr && window->IsPopup()) {
       window = &CurrentDeskOf(*this)->CurrentWindow();
     }
-    const bool on_desk = current || (window != nullptr && !window->IsPopup());
-    if (!on_desk) {
+    if (current && window == nullptr) {
+      window = &DeskToOpenOn(*this).CurrentWindow();
+    }
+    if (window == nullptr || window->IsPopup()) {
       return RespondNow(Error(kNotOnADesk));
     }
 
@@ -601,14 +594,14 @@ class DeskTabsCreateFunction : public ExtensionFunction {
 
     // An extension's own page opens on the profile's desk, as Chrome opens a
     // spanning extension's pages in a normal window.
-    DomicileWindowController* own = DeskOf(*this);
-    if (url->SchemeIs(extensions::kExtensionScheme) && window != nullptr &&
-        window->profile() != own->profile()) {
-      window = &own->CurrentWindow();
+    DomicileWindowController& own = DeskToOpenOn(*this);
+    if (url->SchemeIs(extensions::kExtensionScheme) &&
+        window->profile() != own.profile()) {
+      window = &own.CurrentWindow();
     }
 
     base::expected<content::WebContents*, std::string> tab =
-        OpenTab(window, *url);
+        OpenTab(*window, *url);
     if (!tab.has_value()) {
       return RespondNow(Error(std::move(tab.error())));
     }
@@ -691,11 +684,13 @@ class DeskSearchQueryFunction : public ExtensionFunction {
           return RespondNow(Error(kKeptOnSiteError));
         }
         DomicileWindowController* window = CurrentWindowOf(*this);
-        if (window != nullptr && window->IsPopup()) {
+        if (window == nullptr) {
+          window = &DeskToOpenOn(*this).CurrentWindow();
+        } else if (window->IsPopup()) {
           window = &CurrentDeskOf(*this)->CurrentWindow();
         }
         base::expected<content::WebContents*, std::string> tab =
-            OpenTab(window, url);
+            OpenTab(*window, url);
         if (!tab.has_value()) {
           return RespondNow(Error(std::move(tab.error())));
         }
@@ -726,25 +721,10 @@ class DeskRuntimeOpenOptionsPageFunction : public ExtensionFunction {
       GuestOf(*open).RequestFocus();
       return RespondNow(NoArguments());
     }
-    WebViewGuest* asker = Asker(desk);
-    if (asker == nullptr) {
-      return RespondNow(Error(kNoWindowToAskError));
-    }
-    if (asker->RequestWindow(url) == nullptr) {
+    if (WebViewGuest::RequestWindow(*browser_context(), url) == nullptr) {
       return RespondNow(Error(kNoShellError));
     }
     return RespondNow(NoArguments());
-  }
-
-  // As AskerOn, or with neither the calling page: the extension's popup, which
-  // the shell shows with no browser window open. Null for a service worker.
-  WebViewGuest* Asker(DomicileWindowController* desk) {
-    content::WebContents* on_desk = desk == nullptr ? nullptr : AskerOn(*desk);
-    if (on_desk != nullptr) {
-      return &GuestOf(*on_desk);
-    }
-    content::WebContents* caller = GetSenderWebContents();
-    return caller == nullptr ? nullptr : WebViewGuest::FromWebContents(caller);
   }
 
   // The tab of `desk` that shows `url`, whatever its fragment, or null.
@@ -1434,20 +1414,19 @@ class DeskWindowsCreateFunction : public DeskWindowReadFunction {
       return RespondNow(Error(kKeptOnSiteError));
     }
 
-    DomicileWindowController* desk = DeskOf(*this);
-    content::WebContents* asker = desk == nullptr ? nullptr : AskerOn(*desk);
-    if (asker == nullptr) {
-      return RespondNow(Error(kNoWindowToAskError));
-    }
-    DomicileWindowController& popup = desk->OpenWindow(DeskWindowType::kPopup);
+    DomicileWindowController& desk = DeskToOpenOn(*this);
+    DomicileWindowController& popup = desk.OpenWindow(DeskWindowType::kPopup);
+    const int popup_id = popup.GetWindowId();
     // Retained until the window gets its tab or is removed. Usually responds
     // before RequestPopupWindow returns.
     popup.WhenNextTab(base::BindOnce(&DeskWindowsCreateFunction::Opened,
-                                     base::WrapRefCounted(this),
-                                     popup.GetWindowId()));
-    GuestOf(*asker).RequestPopupWindow(popup.GetWindowId(), *url,
-                                       create.width.value_or(0),
-                                       create.height.value_or(0));
+                                     base::WrapRefCounted(this), popup_id));
+    if (!WebViewGuest::RequestPopupWindow(*browser_context(), popup_id, *url,
+                                          create.width.value_or(0),
+                                          create.height.value_or(0))) {
+      // Responds that there is no such window.
+      desk.CloseWindow(popup_id);
+    }
     return did_respond() ? AlreadyResponded() : RespondLater();
   }
 
@@ -1632,15 +1611,15 @@ DomicileWindowController* SidePanelWindow(DomicileWindowController& desk,
   return nullptr;
 }
 
-// Opens side panel `panel` as a popup window of `desk`. Returns false when the
-// desk has no window to ask the shell through.
+// Opens side panel `panel` as a popup window of `desk`. Returns false when
+// there is no shell to show it.
 bool OpenSidePanel(DomicileWindowController& desk, const GURL& panel) {
-  content::WebContents* asker = AskerOn(desk);
-  if (asker == nullptr) {
+  const int window_id = desk.OpenWindow(DeskWindowType::kPopup).GetWindowId();
+  if (!WebViewGuest::RequestPopupWindow(*desk.profile(), window_id, panel, 0,
+                                        0)) {
+    desk.CloseWindow(window_id);
     return false;
   }
-  DomicileWindowController& window = desk.OpenWindow(DeskWindowType::kPopup);
-  GuestOf(*asker).RequestPopupWindow(window.GetWindowId(), panel, 0, 0);
   return true;
 }
 
@@ -1705,7 +1684,7 @@ class DeskSidePanelOpenFunction : public ExtensionFunction {
       return RespondNow(NoArguments());
     }
     if (!OpenSidePanel(*desk, panel)) {
-      return RespondNow(Error(kNoWindowToAskError));
+      return RespondNow(Error(kNoShellError));
     }
     return RespondNow(NoArguments());
   }
@@ -1759,7 +1738,7 @@ void ToggleSidePanel(content::BrowserContext* context,
               << "'s action opens its side panel.";
   } else {
     LOG(WARNING) << "domicile: " << extension.id()
-                 << "'s action has no window to open its side panel through.";
+                 << "'s action has no shell to open its side panel in.";
   }
 }
 

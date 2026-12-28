@@ -1022,20 +1022,12 @@ base::ListValue DomicileWindowController::CreateTabList(
   return list;
 }
 
-// Asks the shell, through the active tab's element, to open the options page
-// as a new window, as `target="_blank"` does. Returns false with no active
-// tab.
+// Opens the options page as a new window. Returns false with no shell.
 bool DomicileWindowController::OpenOptionsPage(
     const extensions::Extension* extension,
     const GURL& url,
     bool open_in_tab) {
-  // Through a normal window's tab: a popup's is an extension page.
-  content::WebContents* active = Desk().CurrentWindow().GetActiveTab();
-  if (active == nullptr) {
-    return false;
-  }
-  WebViewGuest::FromWebContents(active)->RequestWindow(url);
-  return true;
+  return WebViewGuest::RequestWindow(*profile(), url) != nullptr;
 }
 
 // A focused popup tab only updates the desk's last-focused window. A normal

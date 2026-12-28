@@ -19,6 +19,7 @@
 # Assertions, in order:
 #
 #   the worker ran and made every call
+#   a tab opened with no page open (the claim)
 #   each placement opened the address asked for (the claim)
 #   no address opened about:blank (the claim)
 #   the tab is active when tabs.create answers, and not with `active: false`
@@ -162,7 +163,7 @@ opened() { # $1 the call's name
 
 RAN=$(saw '"GUARD listening"')
 DONE=$(saw '"GUARD done"')
-PLACED="$(opened index)$(opened opener)$(opened pinned)$(opened split)"
+PLACED="$(saw '"GUARD empty opened about:blank"')$(opened index)$(opened opener)$(opened pinned)$(opened split)"
 BLANK=$(saw '"GUARD no-url opened about:blank"')
 FRONT="$(saw '"GUARD new active=true front=true"')\
 $(saw '"GUARD behind active=false front=false"')"
@@ -178,14 +179,14 @@ echo "what the worker said:"
 grep -F '"GUARD ' "$ENGINE_LOG" | tail -12 || true
 
 # WHICH END TO BLAME. `platform/core/engine/tests/test-extension-create-tab-guard.sh`
-# runs this block directly. MEASURED is "<ran> <done> <index, opener, pinned,
-# split> <blank> <new in front, asked behind> <updated> <javascript, untrusted, devtools refused>".
+# runs this block directly. MEASURED is "<ran> <done> <on an empty desk, index,
+# opener, pinned, split> <blank> <new in front, asked behind> <updated> <javascript, untrusted, devtools refused>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1111 1 11 1 111")
-  PASSED="tabs.create opened a tab for every placement and for no address, in \
-front unless asked behind, \
+"1 1 11111 1 11 1 111")
+  PASSED="tabs.create opened a tab on an empty desk, for every placement and \
+for no address, in front unless asked behind, \
 tabs.update answered, and the addresses no extension may open were refused"
   ;;
 "0 "*)
@@ -197,11 +198,11 @@ log, whether its manifest was refused"
   FAILURE="the worker never made every call: the page never opened, \
 or a call never answered -- the GUARD lines above say which"
   ;;
-"1 1 1111 1 11 1 "*)
+"1 1 11111 1 11 1 "*)
   FAILURE="an extension opened an address it may not, or was refused it in \
 other words: PrepareURLForNavigation must check every address"
   ;;
-"1 1 1111 1 "[01][01]" 1 "*)
+"1 1 11111 1 "[01][01]" 1 "*)
   FAILURE="a new tab was not the active one when tabs.create answered, or was \
 with 'active: false': DomicileWindowController::Activate"
   ;;
