@@ -47,6 +47,8 @@ const run = (desktop: string, workload: string, usedKib: number) => ({
     editor: { TaskDuration: 0.1 },
     slack: { TaskDuration: 0.1 },
   } as Record<string, Record<string, number>>,
+  policyWatched: {} as Record<string, boolean>,
+  processChanges: { ended: [] as string[], restarted: [] as string[] },
   raw: {
     framesInASecond: {},
     slackDialogsBeforeWindow: [] as string[],
@@ -387,6 +389,14 @@ describe("measures", () => {
     expect(markdown(summarize([measured({ frameRate: 58 })]))).toContain(
       "| sway | 58 /s (58–58) |",
     );
+  });
+
+  test("tables the frames presented beside the frame callbacks", () => {
+    const table = markdown(
+      summarize([measured({ frameRate: 58, presentedFrameRate: 57.5 })]),
+    );
+    expect(table).toContain("Frames put on screen per second");
+    expect(table).toContain("| sway | 57.5 /s (57.5–57.5) |");
   });
 });
 
@@ -736,6 +746,29 @@ describe("Electron host warnings", () => {
   });
 
   test("calls 5 clean GPU runs publishable", () => {
+    const heat = {
+      cpuPackageC: [50],
+      cpuThrottleCount: 0,
+      gpus: [
+        {
+          clockEventReasons: "0x0000000000000001",
+          gpuTempC: "41",
+          pstate: "P8",
+          smClockMhz: "210",
+        },
+      ],
+    };
+    const hostRecords = {
+      backupImported: false,
+      io: {
+        arcHits: 0,
+        arcMisses: 0,
+        netCardBytes: 0,
+        pools: {},
+        wireguardBytes: 0,
+      },
+      thermal: { end: heat, start: heat },
+    };
     const clean = () =>
       Array.from({ length: 5 }, (_, index) => ({
         ...run("domicile", "rest", 4096),
@@ -744,6 +777,7 @@ describe("Electron host warnings", () => {
         otherLoad: {
           run: {
             alwaysOnCpuSeconds: 30,
+            ...hostRecords,
             camerasRunning: false,
             changed: [],
             comeAndGoneCpuSeconds: 0,
@@ -769,6 +803,7 @@ describe("Electron host warnings", () => {
           steps: {},
           window: {
             alwaysOnCpuSeconds: 5,
+            ...hostRecords,
             camerasRunning: false,
             changed: [],
             comeAndGoneCpuSeconds: 0,
@@ -841,6 +876,9 @@ describe("Electron host warnings", () => {
       summarize(without(({ pausedRunning: _, ...kept }) => kept)),
       summarize(without(({ sessionsSmPercentSum: _, ...kept }) => kept)),
       summarize(without(({ othersVideoPercentSum: _, ...kept }) => kept)),
+      summarize(without(({ thermal: _, ...kept }) => kept)),
+      summarize(without(({ io: _, ...kept }) => kept)),
+      summarize(without(({ backupImported: _, ...kept }) => kept)),
     ]) {
       expect(runs[0]?.incomplete).toBe(5);
     }
@@ -1854,6 +1892,210 @@ describe("Electron host warnings", () => {
       },
     ]);
     expect(unpublishable(rows).join("\n")).toContain("in a run of sway rest");
+  });
+
+  test("calls a lasting process or service that started again unpublishable, and tables what ended", () => {
+    const rows = summarize([
+      {
+        ...run("plasma", "rest", 4096),
+        processChanges: {
+          ended: ["alice plasmashell"],
+          restarted: [
+            "alice plasmashell",
+            "service user plasma-plasmashell.service",
+          ],
+        },
+      },
+      {
+        ...run("sway", "rest", 4096),
+        processChanges: { ended: ["alice chromium[utility]"], restarted: [] },
+      },
+    ]);
+    const reasons = unpublishable(rows).join("\n");
+    expect(reasons).toContain(
+      "A lasting process or a service started again over the window (plasma rest: run 1: alice plasmashell, run 1: service user plasma-plasmashell.service)",
+    );
+    expect(reasons).not.toContain("sway rest: run 1");
+    const table = markdown(rows);
+    expect(table).toContain("### Lasting processes that ended over the window");
+    expect(table).toContain("- sway, rest, run 1: alice chromium[utility]");
+  });
+
+  test("calls a browser that doesn't watch the managed policy unpublishable", () => {
+    const reasons = (watched: boolean) =>
+      unpublishable(
+        summarize([
+          {
+            ...run("domicile", "web", 4096),
+            policyWatched: { "DevTools 9222": watched },
+          },
+        ]),
+      ).join("\n");
+    expect(reasons(false)).toContain(
+      "A browser didn't watch the managed policy's directory (domicile web: run 1: DevTools 9222)",
+    );
+    expect(reasons(true)).not.toContain("managed policy");
+  });
+
+  test("counts a run without its process changes or policy record as incomplete", () => {
+    const { processChanges: _changes, ...unchanged } = run(
+      "sway",
+      "rest",
+      4096,
+    );
+    const { policyWatched: _watched, ...unwatched } = run("sway", "rest", 4096);
+    expect(summarize([unchanged])[0]?.incomplete).toBe(1);
+    expect(summarize([unwatched])[0]?.incomplete).toBe(1);
+  });
+
+  test("lists a desktop that never went quiet before its settle", () => {
+    const table = markdown(
+      summarize([
+        {
+          ...run("gnome", "rest", 4096),
+          raw: {
+            ...run("gnome", "rest", 4096).raw,
+            desktopQuiet: { cores: 0.8, quiet: false, seconds: 305 },
+          },
+        },
+        {
+          ...run("sway", "rest", 4096),
+          raw: {
+            ...run("sway", "rest", 4096).raw,
+            desktopQuiet: { cores: 0.1, quiet: true, seconds: 10 },
+          },
+        },
+      ]),
+    );
+    expect(table).toContain(
+      "### Desktops that never went quiet before the settle",
+    );
+    expect(table).toContain("- gnome, rest, run 1: 0.8 cores after 305 s");
+    expect(table).not.toContain("- sway, rest");
+  });
+
+  test("tables what the apps already open did while another launched", () => {
+    const table = markdown(
+      summarize([
+        {
+          ...run("sway", "chat-and-web", 4096),
+          raw: {
+            ...run("sway", "chat-and-web", 4096).raw,
+            launchNeighbors: {
+              "launch browser": {
+                slack: { framesAfter: 60, shown: ["visible"] },
+              },
+            },
+          },
+        },
+        {
+          ...run("gnome", "chat-and-web", 4096),
+          raw: {
+            ...run("gnome", "chat-and-web", 4096).raw,
+            launchNeighbors: {
+              "launch browser": {
+                slack: { framesAfter: 0, shown: ["visible", "hidden"] },
+              },
+            },
+          },
+        },
+      ]),
+    );
+    expect(table).toContain("### Apps already open while another launched");
+    expect(table).toContain(
+      "| sway | chat-and-web | launch browser | slack | visible | 60–60 |",
+    );
+    expect(table).toContain(
+      "| gnome | chat-and-web | launch browser | slack | visible, then hidden | 0–0 |",
+    );
+  });
+
+  test("calls a stretch with crux's backup pool imported or the host throttled unpublishable, and tables its heat and I/O", () => {
+    const heat = (
+      reasons: string,
+      throttles: number,
+      celsius: string,
+      mhz: string,
+      packageC: number,
+    ) => ({
+      cpuPackageC: [packageC],
+      cpuThrottleCount: throttles,
+      gpus: [
+        {
+          clockEventReasons: reasons,
+          gpuTempC: celsius,
+          pstate: "P0",
+          smClockMhz: mhz,
+        },
+      ],
+    });
+    const window = (
+      backupImported: boolean,
+      reasons: string,
+      throttles: number,
+    ) => ({
+      alwaysOnCpuSeconds: 5,
+      backupImported,
+      camerasRunning: false,
+      changed: [],
+      comeAndGoneCpuSeconds: 0,
+      gpuSamples: 300,
+      hostBusySeconds: 40,
+      io: {
+        arcHits: 1000,
+        arcMisses: 100,
+        netCardBytes: 3 * 2 ** 20,
+        pools: {
+          tank: { ios: 10, readSectors: 2048, writtenSectors: 4096 },
+        },
+        wireguardBytes: 2 ** 19,
+      },
+      otherServicesCpuSeconds: 0,
+      othersSmPercentSum: 600,
+      othersVideoPercentSum: 3000,
+      ownCpuSeconds: 10,
+      seconds: 300,
+      services: [],
+      thermal: {
+        end: heat(reasons, throttles, "45", "1600", 60),
+        start: heat("0x0000000000000001", 0, "41", "1500", 50),
+      },
+      units: {},
+      userCpuSeconds: 0,
+      zfsBusy: [],
+    });
+    const night = (load: ReturnType<typeof window>) =>
+      summarize([
+        {
+          ...run("domicile", "rest", 4096),
+          otherLoad: { steps: {}, window: load },
+        },
+      ]);
+    const quiet = night(window(false, "0x0000000000000001", 0));
+    expect(unpublishable(quiet).join("\n")).not.toContain(
+      "Something else ran on crux",
+    );
+    const table = markdown(quiet);
+    expect(table).toContain("### Heat and clocks on crux");
+    expect(table).toContain(
+      "| domicile | rest | 41–45 °C | 1500–1600 MHz | P0 | 50–60 °C |",
+    );
+    expect(table).toContain("### crux's disks and network");
+    expect(table).toContain(
+      "| domicile | rest | 1.0 MiB | 2.0 MiB | 3.0 MiB | 0.5 MiB | 1000 | 100 |",
+    );
+    const busy = unpublishable(
+      night(window(true, "0x0000000000000040", 3)),
+    ).join("\n");
+    expect(busy).toContain(
+      "run 1, the window: crux's backup pool (tank-backup) was imported (its hand-run backup copies to it)",
+    );
+    expect(busy).toContain(
+      "run 1, the window: the card held its clocks for heat or power (0x0000000000000040)",
+    );
+    expect(busy).toContain(
+      "run 1, the window: crux's CPUs throttled for heat 3 times",
+    );
   });
 });
 

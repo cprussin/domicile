@@ -53,11 +53,31 @@ function pausedReasons(paused: string[]): string[] {
     : [];
 }
 
+/** crux's heat and clocks at one end of a stretch (benchmark.py's
+ * thermal): each card's nvidia-smi fields as it printed them, its CPU
+ * packages' temperatures, and its CPUs' thermal throttle events so far
+ * (null where the CPU counts none). */
+const heatSchema = z.object({
+  cpuPackageC: z.array(z.number()),
+  cpuThrottleCount: z.number().nullable(),
+  gpus: z.array(
+    z.object({
+      clockEventReasons: z.string(),
+      gpuTempC: z.string(),
+      pstate: z.string(),
+      smClockMhz: z.string(),
+    }),
+  ),
+});
+
 /** The rest of crux over one stretch of a run: every other runner's and
  * the Nix daemon's CPU and GPU, and the whole host's busy CPU. */
 const loadSchema = z.object({
   /** crux's always-on services' CPU, together. */
   alwaysOnCpuSeconds: z.number(),
+  /** Whether crux's backup pool was imported at the stretch's start or
+   * end: its hand-run backup holds it imported while it copies. */
+  backupImported: z.boolean().optional(),
   /** Whether crux's cameras ran at the stretch's start or end: a night
    * stops them. */
   camerasRunning: z.boolean(),
@@ -75,6 +95,24 @@ const loadSchema = z.object({
   gpuEpoch: z.number().optional(),
   gpuSamples: z.number(),
   hostBusySeconds: z.number(),
+  /** What crux's disks (each pool's, those imported at both ends), its
+   * network card, its WireGuard tunnels and its ARC did over the stretch. */
+  io: z
+    .object({
+      arcHits: z.number().nullable(),
+      arcMisses: z.number().nullable(),
+      netCardBytes: z.number(),
+      pools: z.record(
+        z.string(),
+        z.object({
+          ios: z.number(),
+          readSectors: z.number(),
+          writtenSectors: z.number(),
+        }),
+      ),
+      wireguardBytes: z.number(),
+    })
+    .optional(),
   /** What crux's NFS server (kernel threads, in no service) served: bytes
    * read and written, and calls answered. */
   nfsdBytes: z.number().optional(),
@@ -97,6 +135,8 @@ const loadSchema = z.object({
   services: z.array(z.object({ cpuSeconds: z.number(), kind: z.string() })),
   /** The part of othersSmPercentSum from anyone's session on crux. */
   sessionsSmPercentSum: z.number().nullable().optional(),
+  /** crux's heat and clocks at the stretch's ends. */
+  thermal: z.object({ end: heatSchema, start: heatSchema }).optional(),
   units: z.record(
     z.string(),
     z.object({ cpuSeconds: z.number(), smPercentSum: z.number() }),
@@ -186,9 +226,22 @@ const runSchema = z.object({
    * metrics' growth (seconds of task, script, layout and style work; layout
    * and style counts). */
   pageWork: z.record(z.string(), z.record(z.string(), z.number())).optional(),
+  /** Whether each browser's main process watched the managed policy's
+   * directory, by DevTools port. */
+  policyWatched: z.record(z.string(), z.boolean()).optional(),
+  /** Lasting processes that ended over the window, and those of them or
+   * services that started again. */
+  processChanges: z
+    .object({ ended: z.array(z.string()), restarted: z.array(z.string()) })
+    .optional(),
   /** Raw readings; the summary reads each page's frames in a second. */
   raw: z
     .object({
+      /** The guest's CPU (cores) over QUIET_SECONDS once the desktop was
+       * up, how long the wait took, and whether it went quiet in time. */
+      desktopQuiet: z
+        .object({ cores: z.number(), quiet: z.boolean(), seconds: z.number() })
+        .optional(),
       framesInASecond: z
         .record(z.string(), z.record(z.string(), z.number()))
         .optional(),
@@ -196,6 +249,24 @@ const runSchema = z.object({
        * samples the driver gave QEMU's share at all. */
       gpuBusy: z
         .object({ samples: z.number(), smSamples: z.number().optional() })
+        .optional(),
+      /** What each app already open did while a later one launched, by
+       * the launch: its page's visibilities over it (null unwatched) and
+       * its animation frame callbacks in a second after it; null for a
+       * page not found. */
+      launchNeighbors: z
+        .record(
+          z.string(),
+          z.record(
+            z.string(),
+            z
+              .object({
+                framesAfter: z.number(),
+                shown: z.array(z.string()).nullable(),
+              })
+              .nullable(),
+          ),
+        )
         .optional(),
       /** The outputs' refresh rate when the frame rate was read. */
       refreshHz: z.number().optional(),
@@ -429,6 +500,13 @@ const MEASURES: Readonly<
     title: "Network traffic over the window",
     unit: " MiB",
   },
+  presentedFrameRate: {
+    higherIsBetter: true,
+    note: `Every frame the guest flushed to its output while the browser's page animated (virtio-gpu's resource flushes, counted in the guest's kernel): what the compositor put on screen, whatever drew it, at most the refresh rate. ${VIRGL_LEAN}`,
+    title: "Frames put on screen per second while a page animates",
+    unit: " /s",
+    virgl: true,
+  },
   slackFirstScreenSeconds: {
     byDesign: true,
     note: `${WARM_ENGINE} The first-run screen is light, so this is mostly start-up, which the warm engine shortens most, plus that screen's fetch from Slack's servers. On Domicile the clock also holds the hop through \`domicile exec\` to the compositor. The sign-in comes after, untimed.`,
@@ -555,6 +633,41 @@ export type Row = {
   /** The most CPU the host took for its other work, in any run, from the
    * desktop coming up to the window's end, unrounded. */
   stealWorst: number;
+  /** Lasting processes or services that started again over the window,
+   * and lasting processes that ended, by run. */
+  restarted: string[];
+  ended: string[];
+  /** Each run whose desktop never went quiet before its settle. */
+  notQuiet: string[];
+  /** Each browser that didn't watch the managed policy's directory, by run. */
+  policyUnwatched: string[];
+  /** What each app already open did while a later one launched, across
+   * the runs: its visibilities over the launch (each run's distinct
+   * sequence) and its frame callbacks in a second after it. */
+  neighbors: {
+    app: string;
+    frames?: [number, number];
+    launch: string;
+    shown: string;
+  }[];
+  /** crux's heat and clocks at the window's ends, over the runs: the
+   * card's temperature and shader clock, its power states, and the CPU
+   * packages' temperature. */
+  heat?: {
+    cpuC: [number, number];
+    gpuC: [number, number];
+    pstates: string[];
+    smMhz: [number, number];
+  };
+  /** What crux's disks, network and ARC did over the window, medians. */
+  hostIo?: {
+    arcHits: number | undefined;
+    arcMisses: number | undefined;
+    cardMib: number;
+    readMib: number;
+    wireguardMib: number;
+    writtenMib: number;
+  };
   /** Each time in any run that something else on crux worked: a runner on
    * its GPU, a service but its always-on ones over OTHER_CPU of a core, a
    * session, or a pool's scrub or trim. */
@@ -1150,6 +1263,8 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
             run.raw?.framesInASecond === undefined ||
             run.extensionFailures === undefined ||
             run.cpu === undefined ||
+            run.processChanges === undefined ||
+            run.policyWatched === undefined ||
             // Domicile's engine build, which a GPU run must show official.
             (run.desktop.startsWith(DOMICILE) && run.engineBuild == null) ||
             (run.samples.some((sample) => sample.host !== undefined) &&
@@ -1171,7 +1286,10 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
                     load.pausedRunning === undefined ||
                     load.sessionsSmPercentSum === undefined ||
                     load.sessionsSmPercentSum === null ||
-                    load.othersVideoPercentSum === undefined,
+                    load.othersVideoPercentSum === undefined ||
+                    load.thermal === undefined ||
+                    load.io === undefined ||
+                    load.backupImported === undefined,
                 ) ||
                 run.raw?.gpuBusy === undefined ||
                 run.ref === undefined)) ||
@@ -1195,6 +1313,18 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
         measures: measureSpreads(group, `${first.desktop}/${first.workload}`),
         offTheCard: group.flatMap(offTheCard),
         otherLoad: group.flatMap((run) => otherLoad(run, baseline)),
+        ...processFields(group),
+        ...heatFields(group),
+        ...hostIoFields(group),
+        neighbors: neighborRows(group),
+        notQuiet: group.flatMap((run) => {
+          const quiet = run.raw?.desktopQuiet;
+          return quiet === undefined || quiet.quiet
+            ? []
+            : [
+                `run ${String(run.run)}: ${String(quiet.cores)} cores after ${String(quiet.seconds)} s`,
+              ];
+        }),
         otherRefs: [
           ...new Set(
             group.flatMap((run) =>
@@ -1422,6 +1552,128 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
     })
     .toArray()
     .toSorted(inWorkloadOrder(runs));
+
+/** Each run's lasting processes that started again or ended, and its
+ * browsers that didn't watch the managed policy. */
+const processFields = (
+  group: readonly Run[],
+): Pick<Row, "ended" | "policyUnwatched" | "restarted"> => {
+  const byRun = (lines: (run: Run) => readonly string[]) =>
+    group.flatMap((run) =>
+      lines(run).map((line) => `run ${String(run.run)}: ${line}`),
+    );
+  return {
+    ended: byRun((run) => run.processChanges?.ended ?? []),
+    policyUnwatched: byRun((run) =>
+      Object.entries(run.policyWatched ?? {}).flatMap(([port, watched]) =>
+        watched ? [] : [port],
+      ),
+    ),
+    restarted: byRun((run) => run.processChanges?.restarted ?? []),
+  };
+};
+
+const range = (values: readonly number[]): [number, number] => [
+  Math.min(...values),
+  Math.max(...values),
+];
+
+/** crux's heat and clocks at the window's ends, over the runs that read
+ * them; none if no run did. */
+const heatFields = (group: readonly Run[]): Pick<Row, "heat"> => {
+  const ends = group.flatMap((run) => {
+    const heat = run.otherLoad?.window.thermal;
+    return heat === undefined ? [] : [heat.start, heat.end];
+  });
+  const gpus = ends.flatMap((end) => end.gpus);
+  const numbers = (values: readonly string[]) =>
+    values.map(Number).filter((value) => Number.isFinite(value));
+  const gpuC = numbers(gpus.map((gpu) => gpu.gpuTempC));
+  const smMhz = numbers(gpus.map((gpu) => gpu.smClockMhz));
+  const cpuC = ends.flatMap((end) => end.cpuPackageC.map(Math.round));
+  return ends.length === 0 ||
+    gpuC.length === 0 ||
+    smMhz.length === 0 ||
+    cpuC.length === 0
+    ? {}
+    : {
+        heat: {
+          cpuC: range(cpuC),
+          gpuC: range(gpuC),
+          pstates: [...new Set(gpus.map((gpu) => gpu.pstate))].toSorted(),
+          smMhz: range(smMhz),
+        },
+      };
+};
+
+const SECTOR_BYTES = 512;
+
+/** What crux's disks, network and ARC did over the window, each the
+ * median of the runs that read it; none if no run did. */
+const hostIoFields = (group: readonly Run[]): Pick<Row, "hostIo"> => {
+  const io = group.flatMap((run) => run.otherLoad?.window.io ?? []);
+  const sectors = (key: "readSectors" | "writtenSectors") =>
+    median(
+      io.map((each) =>
+        Object.values(each.pools).reduce((sum, pool) => sum + pool[key], 0),
+      ),
+    );
+  const mibOf = (bytes: number) => Math.round((bytes / 2 ** 20) * 10) / 10;
+  const arc = (key: "arcHits" | "arcMisses") => {
+    const read = io.flatMap((each) => each[key] ?? []);
+    return read.length === io.length ? median(read) : undefined;
+  };
+  return io.length === 0
+    ? {}
+    : {
+        hostIo: {
+          arcHits: arc("arcHits"),
+          arcMisses: arc("arcMisses"),
+          cardMib: mibOf(median(io.map((each) => each.netCardBytes))),
+          readMib: mibOf(sectors("readSectors") * SECTOR_BYTES),
+          wireguardMib: mibOf(median(io.map((each) => each.wireguardBytes))),
+          writtenMib: mibOf(sectors("writtenSectors") * SECTOR_BYTES),
+        },
+      };
+};
+
+/** A page's visibilities over a launch, in order; null if unwatched. */
+const visibilities = (shown: readonly string[] | null): string =>
+  shown === null ? "unwatched" : shown.join(", then ");
+
+/** What each app already open did while a later one launched, across a
+ * group's runs. */
+const neighborRows = (group: readonly Run[]): Row["neighbors"] =>
+  [
+    ...Map.groupBy(
+      group.flatMap((run) =>
+        Object.entries(run.raw?.launchNeighbors ?? {}).flatMap(
+          ([launch, apps]) =>
+            Object.entries(apps).map(([app, did]) => ({ app, did, launch })),
+        ),
+      ),
+      ({ app, launch }) => `${launch}\0${app}`,
+    ).values(),
+  ].flatMap((seen) => {
+    const [first] = seen;
+    const frames = seen.flatMap(({ did }) => did?.framesAfter ?? []);
+    return first === undefined
+      ? []
+      : [
+          {
+            app: first.app,
+            ...(frames.length === 0 ? {} : { frames: range(frames) }),
+            launch: first.launch,
+            shown: [
+              ...new Set(
+                seen.map(({ did }) =>
+                  did === null ? "page not found" : visibilities(did.shown),
+                ),
+              ),
+            ].join("; "),
+          },
+        ];
+  });
 
 /**
  * Rows by desktop in the order `runs` first names them, and each desktop's
@@ -2388,6 +2640,47 @@ const stretches = (run: Run): z.infer<typeof loadSchema>[] =>
       ]
     : [];
 
+/** nvidia-smi's clock event reasons that hold the card's clocks for heat
+ * or power: its software power cap, hardware slowdown, software and
+ * hardware thermal slowdowns, and power brake. */
+const HEAT_OR_POWER_REASONS = 0x4 | 0x8 | 0x20 | 0x40 | 0x80;
+
+/** What held crux's clocks back for heat or power at a stretch's ends:
+ * the card's reasons at either end, and the CPUs' throttle events between
+ * them. */
+const heatReasons = (load: Load): string[] => {
+  const heat = load.thermal;
+  if (heat === undefined) {
+    return [];
+  }
+  const held = [
+    ...new Set(
+      [heat.start, heat.end].flatMap((end) =>
+        end.gpus.flatMap((gpu) =>
+          // "[N/A]" parses as NaN, which holds no bits.
+          (Number.parseInt(gpu.clockEventReasons, 16) &
+            HEAT_OR_POWER_REASONS) ===
+          0
+            ? []
+            : [gpu.clockEventReasons],
+        ),
+      ),
+    ),
+  ];
+  const throttles =
+    heat.start.cpuThrottleCount === null || heat.end.cpuThrottleCount === null
+      ? 0
+      : heat.end.cpuThrottleCount - heat.start.cpuThrottleCount;
+  return [
+    ...held.map(
+      (reasons) => `the card held its clocks for heat or power (${reasons})`,
+    ),
+    ...(throttles > 0
+      ? [`crux's CPUs throttled for heat ${String(throttles)} times`]
+      : []),
+  ];
+};
+
 /** Each time in a run (its window, timed steps and the whole run) that
  * crux did other work: a runner on the GPU; a
  * runner, the Nix daemon, any other service but crux's always-on ones
@@ -2435,6 +2728,14 @@ const otherLoad = (run: Run, night: Baseline): string[] =>
         ...load.zfsBusy.map(
           (line) =>
             `run ${String(run.run)}, ${stretch}: a pool was busy (${line})`,
+        ),
+        ...(load.backupImported === true
+          ? [
+              `run ${String(run.run)}, ${stretch}: crux's backup pool (tank-backup) was imported (its hand-run backup copies to it)`,
+            ]
+          : []),
+        ...heatReasons(load).map(
+          (reason) => `run ${String(run.run)}, ${stretch}: ${reason}`,
         ),
         ...alwaysOnBurst(run, stretch, load, night),
         ...restOfHostBurst(run, stretch, load, night),
@@ -2843,6 +3144,32 @@ const unpublishable = (
             .join("; ")}): it shared the CPU or GPU with the desktop.`,
         ]
       : []),
+    ...(rows.some((row) => row.restarted.length > 0)
+      ? [
+          `A lasting process or a service started again over the window (${rows
+            .filter((row) => row.restarted.length > 0)
+            .map(
+              (row) =>
+                `${row.desktop} ${row.workload}: ${row.restarted.join(", ")}`,
+            )
+            .join(
+              "; ",
+            )}): a part that crashed or restarted did other work than on the other desktops.`,
+        ]
+      : []),
+    ...(rows.some((row) => row.policyUnwatched.length > 0)
+      ? [
+          `A browser didn't watch the managed policy's directory (${rows
+            .filter((row) => row.policyUnwatched.length > 0)
+            .map(
+              (row) =>
+                `${row.desktop} ${row.workload}: ${row.policyUnwatched.join(", ")}`,
+            )
+            .join(
+              "; ",
+            )}): it may have run without the policy every desktop's browser shares.`,
+        ]
+      : []),
     ...(rows.some((row) => row.repeatedRuns)
       ? [
           `Two runs share a number in ${rows
@@ -2853,7 +3180,7 @@ const unpublishable = (
       : []),
     ...(rows.some((row) => row.incomplete > 0)
       ? [
-          "Some runs lack a record the checks here read (steal over the launches, what pages showed, their states, animations, stalls or host warnings, whether a launch was timed on its page's last document, its pages' work, the Slack dialogs closed, the harness's CPU with each sample and what ran in its cgroup, or on crux which paused services ran, a session's use of the card and the rest of the card's video engines): those checks couldn't be made.",
+          "Some runs lack a record the checks here read (steal over the launches, what pages showed, their states, animations, stalls or host warnings, whether a launch was timed on its page's last document, its pages' work, the Slack dialogs closed, the harness's CPU with each sample and what ran in its cgroup, lasting processes that restarted, whether the browser watched the managed policy, or on crux which paused services ran, a session's use of the card, the rest of the card's video engines, crux's heat, disks and backup pool): those checks couldn't be made.",
         ]
       : []),
     ...(rows.some((row) => row.unattributed > 0)
@@ -3200,6 +3527,110 @@ const gpuContexts = (rows: readonly Row[]): string[] => {
       ];
 };
 
+/** Every lasting process that ended over the window, by run: tabled, not
+ * held against a run (a restart is). */
+const endedProcesses = (rows: readonly Row[]): string[] => {
+  const ended = rows.flatMap((row) =>
+    row.ended.map((line) => `- ${row.desktop}, ${row.workload}, ${line}`),
+  );
+  return ended.length === 0
+    ? []
+    : [
+        [
+          "### Lasting processes that ended over the window",
+          "",
+          "Each process that had run 90 s or more when the window began and was gone at its end, by user and program (and Chromium process type): a helper a desktop let go of does less work than one kept.",
+          "",
+          ...ended,
+        ].join("\n"),
+      ];
+};
+
+/** Each run whose desktop was still busy when the settle began. */
+const notQuiet = (rows: readonly Row[]): string[] => {
+  const busy = rows.flatMap((row) =>
+    row.notQuiet.map((line) => `- ${row.desktop}, ${row.workload}, ${line}`),
+  );
+  return busy.length === 0
+    ? []
+    : [
+        [
+          "### Desktops that never went quiet before the settle",
+          "",
+          "Each run whose guest still used half a core or more over 10 seconds, 5 minutes after its desktop was up: its settle began while it still worked, where the others' began once they were quiet.",
+          "",
+          ...busy,
+        ].join("\n"),
+      ];
+};
+
+/** What the apps already open did while each later one launched: a
+ * desktop that hid them spared them the work of drawing. */
+const launchNeighbors = (rows: readonly Row[]): string[] =>
+  rows.some((row) => row.neighbors.length > 0)
+    ? [
+        [
+          "### Apps already open while another launched",
+          "",
+          "Each app's page's visibility over a later app's timed launch (each run's distinct sequence), and its animation frame callbacks in a second right after it: a hidden page does no drawing while the new app starts, a visible one may reflow and draw. Not compared.",
+          "",
+          "| Desktop | Workload | Launch | App open | Visibility | Frames in a second after |",
+          "| --- | --- | --- | --- | --- | --- |",
+          ...rows.flatMap((row) =>
+            row.neighbors.map(
+              ({ app, frames, launch, shown }) =>
+                `| ${row.desktop} | ${row.workload} | ${launch} | ${app} | ${shown} | ${frames === undefined ? "none read" : `${String(frames[0])}–${String(frames[1])}`} |`,
+            ),
+          ),
+        ].join("\n"),
+      ]
+    : [];
+
+/** crux's heat and clocks at the window's ends: a hot card or CPU runs
+ * slower, and a run held back for heat or power is refused above. */
+const heatTable = (rows: readonly Row[]): string[] =>
+  rows.some((row) => row.heat !== undefined)
+    ? [
+        [
+          "### Heat and clocks on crux",
+          "",
+          "The card's temperature, shader clock and power state, and crux's CPU packages' temperature, at the window's start and end over the runs (read outside it). Not compared.",
+          "",
+          "| Desktop | Workload | Card | Shader clock | Power states | CPU packages |",
+          "| --- | --- | --- | --- | --- | --- |",
+          ...rows.flatMap(({ desktop, heat, workload }) =>
+            heat === undefined
+              ? []
+              : [
+                  `| ${desktop} | ${workload} | ${String(heat.gpuC[0])}–${String(heat.gpuC[1])} °C | ${String(heat.smMhz[0])}–${String(heat.smMhz[1])} MHz | ${heat.pstates.join(", ")} | ${String(heat.cpuC[0])}–${String(heat.cpuC[1])} °C |`,
+                ],
+          ),
+        ].join("\n"),
+      ]
+    : [];
+
+/** What crux's disks, network and ARC did over the window. */
+const hostIoTable = (rows: readonly Row[]): string[] =>
+  rows.some((row) => row.hostIo !== undefined)
+    ? [
+        [
+          "### crux's disks and network",
+          "",
+          "What crux's pools read and wrote, its network card and WireGuard tunnels carried, and its ARC hit and missed over the window, medians. Not compared, nor held against a run: the card's traffic holds the VM's own, which differs by desktop.",
+          "",
+          "| Desktop | Workload | Pools read | Pools written | Card | WireGuard | ARC hits | ARC misses |",
+          "| --- | --- | --- | --- | --- | --- | --- | --- |",
+          ...rows.flatMap(({ desktop, hostIo, workload }) =>
+            hostIo === undefined
+              ? []
+              : [
+                  `| ${desktop} | ${workload} | ${hostIo.readMib.toFixed(1)} MiB | ${hostIo.writtenMib.toFixed(1)} MiB | ${hostIo.cardMib.toFixed(1)} MiB | ${hostIo.wireguardMib.toFixed(1)} MiB | ${hostIo.arcHits === undefined ? "unread" : String(hostIo.arcHits)} | ${hostIo.arcMisses === undefined ? "unread" : String(hostIo.arcMisses)} |`,
+                ],
+          ),
+        ].join("\n"),
+      ]
+    : [];
+
 /** Every page a run read again, so a launch timed to a later document
  * than its first shows. */
 const rereads = (rows: readonly Row[]): string[] => {
@@ -3370,12 +3801,17 @@ export const markdown = (
     ...headline(tally, rows),
     ...harnessCost(rows),
     ...restOfHost(rows),
+    ...heatTable(rows),
+    ...hostIoTable(rows),
     ...hostWarnings(rows),
     ...gpuContexts(rows),
     ...rereads(rows),
     ...editorExtensions(rows),
     ...editorProcesses(rows),
     ...stalls(rows),
+    ...endedProcesses(rows),
+    ...notQuiet(rows),
+    ...launchNeighbors(rows),
     ...pageWork(rows),
     ...pageAreas(rows),
     ...tables,
