@@ -234,7 +234,16 @@ source_set("domicile") {
     "//services/media_session/public/cpp",
     "//components/domicile:pointer_hiding",
     "//components/domicile:notification_window",
+
+    # The sign-ins extensions ask for (chrome.identity), which Chrome's code
+    # gives the desk to show.
+    "//components/domicile:desk_opener",
+
+    # Which windows are a web app's, for its worker's new ones.
+    "//components/domicile:app_scope",
     "//components/domicile:pointer_warp",
+    # Keeps GLib's session bus connection, so losing the bus ends nothing.
+    "//components/domicile:screen_capture",
     # An engine that is exiting outlives its shell's renderer.
     "//components/domicile:shell_death",
     "//components/domicile:shell_source",
@@ -421,8 +430,11 @@ source_set("domicile") {
     "//ui/compositor",
     "//ui/ozone",
     "//ui/views",
+    # chrome.permissions.request, asked by the shell.
+    "//extensions/browser/api/permissions",
     # The shell's fetches with the profile's cookies: the profile's network
-    # context, refused while the desk is locked.
+    # context, and an extension's request for a permission, refused while the
+    # desk is locked.
     "//components/domicile:desk_lock",
     "//components/domicile:shell_fetch",
     "//services/network/public/cpp",

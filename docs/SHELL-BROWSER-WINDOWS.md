@@ -607,6 +607,8 @@ keyboard focus to and from them:
 - **Give it back:** blur the focused element in the browser window when the
   user switches away. While a guest page has focus, keys never reach your
   document, so `windows.focus` cannot forward them and other windows get no keys.
+- **Keep the frame:** `focus()` on the `<webview>` gives the keyboard back to
+  the frame of the page that had it, such as an editor's.
 - **Keep the caret:** do not focus the page if the window already has focus.
   The click that activated the window may have been in the address bar.
 
@@ -1052,6 +1054,8 @@ Chrome tab does:
 - A handler that asks to stay fires a `beforeunload` dialog
   ([Dialogs](#dialogs)). Leave (`accept()`) closes the window; Cancel
   (`dismiss()`) keeps it, and it stays in the list.
+- Calling `browser.close(id)` again while a `beforeunload` dialog is open does
+  nothing: the window waits for the answer.
 - Chrome lets a page ask only after the user has interacted with it.
 
 In a view of your own (a `<webview src>` with no `window`), the element fires

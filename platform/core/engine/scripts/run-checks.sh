@@ -71,6 +71,7 @@ TOGETHER=(
   guard-webview-crash
   guard-webview-crash-redrawn
   guard-webview-undrawn-popup
+  guard-webview-closed-with-list
   guard-iframe-renderer-lingers
   guard-webview-escape
   guard-webview-hidden-theme
@@ -81,6 +82,8 @@ TOGETHER=(
   guard-webview-download
   guard-extension-download
   guard-extension-tab-partition
+  guard-extension-create-tab
+  guard-extension-permissions
   guard-webview-routed-link
   guard-webview-save-picker
   guard-exit-unload
@@ -102,6 +105,7 @@ TOGETHER=(
   guard-webview-focus-stays-in-shell
   guard-webview-focus-not-echoed
   guard-webview-focus-crossing
+  guard-webview-frame-focus
   guard-notification-server-late
   guard-notification-server-restart
   guard-webview-fullscreen
@@ -147,6 +151,7 @@ TOGETHER=(
   guard-webview-browser-page
   guard-webview-activate
   guard-webview-popup-window
+  guard-extension-events
   guard-extension-move-tab
   guard-webview-private
   guard-webview-beforeunload
@@ -163,6 +168,7 @@ TOGETHER=(
   guard-animation-main-frames
   guard-extension-open-popup
   guard-extension-side-panel
+  guard-extension-sign-in
   guard-webview-untrusted-cert
   guard-webview-tabs
   guard-app-routes-input
@@ -186,6 +192,7 @@ TOGETHER=(
   guard-electron-node
   guard-electron-message-box
   guard-notification-window
+  guard-worker-open-window
   guard-session-bus-restart
   guard-extension-kept-key
   guard-webview-media-devices
@@ -274,6 +281,7 @@ ONCE=(
   guard-electron-views
   guard-electron-web-request
   guard-electron-window-open
+  guard-extension-events
   guard-extension-move-tab
   guard-held-moments
   guard-hidden-elements

@@ -29,6 +29,7 @@
 #include "components/domicile/browser/browser_profiles.h"
 #include "components/domicile/browser/given_captures.h"
 #include "components/domicile/browser/guest_dialogs.h"
+#include "components/domicile/browser/load_source.h"
 #include "components/domicile/browser/login_page.h"
 #include "components/domicile/browser/paced_report.h"
 #include "components/domicile/browser/page_element_picker.h"
@@ -140,12 +141,12 @@ class BrowserWindowHost {
 
   // Opens a browser window at `url` in `context`'s desk and `partition`, for
   // `from`: a page's new window or an extension's tabs.create. Returns it, or
-  // null when there is no shell to own it.
-  virtual WebViewGuest* Open(
-      content::BrowserContext& context,
-      NewWindowFrom from,
-      const GURL& url,
-      const std::optional<WebViewPartition>& partition) = 0;
+  // null when there is no shell to own it. `source` is what picked `url`.
+  virtual WebViewGuest* Open(content::BrowserContext& context,
+                             NewWindowFrom from,
+                             const GURL& url,
+                             const std::optional<WebViewPartition>& partition,
+                             const LoadSource& source) = 0;
 
   // Opens a browser window with a copy of `source`'s history, in its context
   // and partition, and takes `step` there. See
@@ -724,6 +725,9 @@ class WebViewGuest : public mojom::WebViewGuest,
       base::OnceCallback<void(bool accepted, int choice, std::string text)>;
   int AskPrompt(mojom::WebViewPromptPtr prompt, PromptAnswered answered);
 
+  // Whether the shell is asking one now, which another would replace.
+  bool IsAskingPrompt() const { return open_prompt_ != 0; }
+
   // Tells the shell to stop asking prompt `id`. Does nothing once it was
   // answered or a newer prompt replaced it.
   void WithdrawPrompt(int id);
@@ -746,8 +750,9 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // Opens a browser window at `url` in this page's profile and partition, as
   // a window its page opened with no opener. Returns it, or null when there
-  // is no shell to own it.
-  WebViewGuest* OpenWindowAt(const GURL& url);
+  // is no shell to own it. `source` is what picked `url`.
+  WebViewGuest* OpenWindowAt(const GURL& url,
+                             const LoadSource& source = LoadSource());
 
   // Binds a picker for `frame`, a frame of this guest's page. See
   // mojom::PagePicker and PopulateChromeFrameBinders.
@@ -783,7 +788,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   // The shell's closeBrowserWindow: closes this browser window once its page
   // agrees. Runs the page's `beforeunload`, which may ask the shell (see
   // RunBeforeUnloadDialog); BeforeUnloadFired closes on its answer. A page
-  // with no `beforeunload` handler closes at once.
+  // with no `beforeunload` handler closes at once. Does nothing while the page's
+  // question waits for its answer; an `alert()` does not stop a close.
   void AskToClose();
 
   // Runs `pagehide` and `unload` in the page's main frame, and no
@@ -951,6 +957,9 @@ class WebViewGuest : public mojom::WebViewGuest,
       base::RepeatingCallback<void(double old_factor, double new_factor)>;
   base::CallbackListSubscription AddZoomChangedCallback(
       ZoomChangedCallback changed);
+
+  // Navigate, for the page or extension in `source`.
+  void NavigateFor(const GURL& url, const LoadSource& source);
 
   // mojom::WebViewGuest:
   void Navigate(const GURL& url) override;
@@ -1600,8 +1609,9 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // Opens a browser window at `target_url`, with no opener, for a middle click
   // or an extension. Never opens an empty window. Returns its page, or null
-  // when none opened.
-  WebViewGuest* ReportNewWindow(const GURL& target_url);
+  // when none opened. `source` is as for OpenWindowAt.
+  WebViewGuest* ReportNewWindow(const GURL& target_url,
+                                const LoadSource& source);
 
   // Reports back/forward availability to the element if it changed.
   // Opens a browser window that takes `step` through a copy of this guest's

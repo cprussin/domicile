@@ -55,9 +55,12 @@
 #include "chrome/browser/ui/browser_window/public/browser_collection.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+#include "components/domicile/browser/app_scope.h"
 #include "components/domicile/browser/browser_window_capture_target.h"
 #include "components/domicile/browser/browser_window_listing.h"
 #include "components/domicile/browser/context_menu.h"
+#include "components/domicile/browser/desk_opener.h"
+#include "components/domicile/browser/load_source.h"
 #include "components/domicile/browser/message_boxes.h"
 #include "components/domicile/browser/notification_window.h"
 #include "components/domicile/browser/paced_report.h"
@@ -77,11 +80,15 @@
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/notification_event_dispatcher.h"
+#include "content/public/browser/page_navigator.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_process_host.h"
 #include "content/public/browser/render_widget_host.h"
 #include "content/public/browser/render_widget_host_iterator.h"
 #include "content/public/browser/render_widget_host_view.h"
+#include "content/public/browser/site_instance.h"
+#include "content/public/browser/storage_partition.h"
+#include "content/public/browser/storage_partition_config.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "content/public/common/isolated_world_ids.h"
@@ -326,20 +333,27 @@ class DeskWindows final : public base::SupportsUserData::Data,
     std::optional<WebViewPartition> partition;
     bool app = false;
     std::string app_id;
+    // See Window::app_start.
+    GURL app_start;
     std::vector<WebViewGuest::HistoryEntry> history;
     int index = 0;
   };
 
   // Returns `profile`'s windows, creating them on first use.
   static DeskWindows& For(Profile* profile) {
-    if (auto* windows = static_cast<DeskWindows*>(
-            profile->GetUserData(kWindowsUserDataKey))) {
+    if (DeskWindows* windows = Existing(profile)) {
       return *windows;
     }
     auto made = std::make_unique<DeskWindows>(profile);
     DeskWindows& windows = *made;
     profile->SetUserData(kWindowsUserDataKey, std::move(made));
     return windows;
+  }
+
+  // `profile`'s windows, or null when it never had any. Safe while `profile`
+  // is being destroyed, when For would watch it for an end already told.
+  static DeskWindows* Existing(Profile* profile) {
+    return static_cast<DeskWindows*>(profile->GetUserData(kWindowsUserDataKey));
   }
 
   explicit DeskWindows(Profile* profile) : profile_(profile) {
@@ -357,14 +371,16 @@ class DeskWindows final : public base::SupportsUserData::Data,
 
   // Opens a window at `url` as a tab of the desk's own window, in browser
   // profile `profile` (BrowserWindowHost::ContextFor), in `partition` when
-  // there is one, for agent seat `agent` when it isn't empty. Returns it, or
-  // null when the profile has no shell to own it.
+  // there is one, for agent seat `agent` when it isn't empty. `source` is
+  // WebViewGuest::NavigateFor's. Returns it, or null when the profile has no
+  // shell to own it.
   WebViewGuest* Open(const GURL& url,
                      bool private_browsing,
                      const std::string& profile,
                      const std::optional<WebViewPartition>& partition,
-                     const std::string& agent = std::string()) {
-    return Make([&](WebViewGuest& guest) { guest.Navigate(url); },
+                     const std::string& agent = std::string(),
+                     const LoadSource& source = LoadSource()) {
+    return Make([&](WebViewGuest& guest) { guest.NavigateFor(url, source); },
                 /*popup_window=*/std::nullopt, 0, 0, private_browsing, profile,
                 /*app=*/false, partition, /*app_host=*/std::string(),
                 /*app_id=*/std::string(), /*view=*/false,
@@ -399,20 +415,32 @@ class DeskWindows final : public base::SupportsUserData::Data,
                                      const std::string& app_id,
                                      mojom::AppReuse reuse,
                                      const std::string& profile) {
+    return OpenApp(url, app_id, reuse, profile, /*first=*/url, LoadSource());
+  }
+
+  // As above, for the app that starts at `start`, with a new window's page at
+  // `first`, which `source` picked.
+  std::optional<std::string> OpenApp(const GURL& start,
+                                     const std::string& app_id,
+                                     mojom::AppReuse reuse,
+                                     const std::string& profile,
+                                     const GURL& first,
+                                     const LoadSource& source) {
     if (!app_id.empty() && reuse != mojom::AppReuse::kNew) {
       auto open = std::ranges::find(windows_, app_id, &Window::app_id);
       if (open != windows_.end()) {
         LOG(INFO) << "domicile: reused app window " << open->id << " for "
                   << app_id << ".";
         if (reuse == mojom::AppReuse::kNavigate) {
-          open->guest->Navigate(url);
+          open->app_start = start;
+          open->guest->NavigateFor(first, source);
         }
         open->guest->RequestFocus();
         return open->id;
       }
     }
     WebViewGuest* made =
-        Make([&](WebViewGuest& guest) { guest.Navigate(url); },
+        Make([&](WebViewGuest& guest) { guest.NavigateFor(first, source); },
              /*popup_window=*/std::nullopt, 0, 0,
              /*private_browsing=*/false, profile,
              /*app=*/true, /*partition=*/std::nullopt,
@@ -420,7 +448,44 @@ class DeskWindows final : public base::SupportsUserData::Data,
     if (made == nullptr) {
       return std::nullopt;
     }
+    windows_.back().app_start = start;
     return made->window_id();
+  }
+
+  // Opens a window at `url` for a worker of browser profile `profile`, whose
+  // context is `context` and whose origin is `source`'s. See
+  // OpenWindowForWorker.
+  WebViewGuest* OpenForWorker(content::BrowserContext& context,
+                              const GURL& url,
+                              const std::string& profile,
+                              const std::optional<WebViewPartition>& partition,
+                              const LoadSource& source) {
+    if (partition.has_value()) {
+      // An app module's or Electron app's worker is in its app's partition,
+      // where no browser window is.
+      if (std::ranges::none_of(windows_, [&](const Window& window) {
+            return window.profiled && window.guest->partition() == partition &&
+                   window.guest->contents().GetBrowserContext() == &context;
+          })) {
+        LOG(WARNING) << "domicile: refused a service worker's new window: no "
+                        "browser window is in its partition, "
+                     << WebViewPartitionAttribute(*partition) << ".";
+        return nullptr;
+      }
+      return Open(url, context.IsOffTheRecord(), profile, partition,
+                  /*agent=*/std::string(), source);
+    }
+    // No app window is private, and a private worker's address must not open
+    // outside private browsing.
+    const std::optional<WebApp> app =
+        context.IsOffTheRecord() ? std::nullopt : AppAt(context, url, profile);
+    if (!app.has_value()) {
+      return Open(url, context.IsOffTheRecord(), profile, partition,
+                  /*agent=*/std::string(), source);
+    }
+    const std::optional<std::string> id = OpenApp(
+        app->start, app->id, mojom::AppReuse::kNew, profile, url, source);
+    return id.has_value() ? Find(*id) : nullptr;
   }
 
   // Opens an app window for an Electron app's `page`: see ElectronDesk::Open.
@@ -800,20 +865,34 @@ class DeskWindows final : public base::SupportsUserData::Data,
              const GURL& target_url,
              const gfx::Size& size,
              const std::string& opener) {
-    std::unique_ptr<WebViewGuest> guest =
-        WebViewGuest::AdoptOpenedWindow(std::move(contents));
-    WatchProfileOf(*guest);
-    const std::string id = guest->window_id();
-    std::unique_ptr<Watch> watch = WatchOver(*guest, id);
-    windows_.push_back(Window{.id = id,
-                              .guest = std::move(guest),
-                              .watch = std::move(watch),
-                              .width = size.width(),
-                              .height = size.height(),
-                              .app = false,
-                              .profiled = true,
-                              .opened_at = target_url,
-                              .opener = opener});
+    ListMade(std::move(contents), target_url, size);
+    windows_.back().opener = opener;
+    Changed();
+  }
+
+  // DeskOpener's MakeSignIn, null with no shell, and ShowSignIn once its page
+  // has something to show.
+  std::unique_ptr<content::WebContents> MakeSignIn(
+      content::BrowserContext& context) {
+    content::WebContents* shell = ShellContentsIn(profile_);
+    if (shell == nullptr) {
+      LOG(WARNING) << "domicile: no shell to show an extension's sign-in.";
+      return nullptr;
+    }
+    return WebViewGuest::MakeOpenedWindow(
+        *shell, base::NumberToString(next_id_++),
+        content::WebContents::CreateParams(&context),
+        base::BindRepeating(&AttachHeldPageHelpers));
+  }
+  void ShowSignIn(std::unique_ptr<content::WebContents> page,
+                  const GURL& url,
+                  const gfx::Size& size) {
+    AttachShownPageHelpers(*page);
+    ListMade(std::move(page), url, size);
+    windows_.back().sign_in = true;
+    // The sign-in guard greps for this.
+    LOG(INFO) << "domicile: browser window " << windows_.back().id
+              << " shows a sign-in an extension asked for.";
     Changed();
   }
 
@@ -896,6 +975,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
     if (made == nullptr) {
       return std::nullopt;
     }
+    windows_.back().app_start = closed.app_start;
     // The restore guard greps for this.
     LOG(INFO) << "domicile: restored closed browser window " << closed.id
               << " as " << made->window_id() << ".";
@@ -933,6 +1013,12 @@ class DeskWindows final : public base::SupportsUserData::Data,
       LOG(WARNING) << "domicile: asked to move app window " << id
                    << " to browser profile " << profile
                    << "; an app window's page is its app's, and stays.";
+      return;
+    }
+    if (found->sign_in) {
+      // The extension waits for this page.
+      LOG(WARNING) << "domicile: asked to move sign-in " << id
+                   << " to browser profile " << profile << "; it stays.";
       return;
     }
     BrowserProfileRegistry& registry = BrowserProfileRegistry::Get();
@@ -983,10 +1069,11 @@ class DeskWindows final : public base::SupportsUserData::Data,
     Changed();
   }
 
-  // Whether window `id` is an app window.
-  bool IsApp(const std::string& id) const {
+  // Whether window `id` keeps its page in the profile it opened in, wherever
+  // the page goes: an app's window, or a sign-in, listed or not yet.
+  bool StaysInProfile(const std::string& id) const {
     auto found = std::ranges::find(windows_, id, &Window::id);
-    return found != windows_.end() && found->app;
+    return found == windows_.end() || found->app || found->sign_in;
   }
 
   void UnloadForExit(base::OnceClosure unloaded) {
@@ -1260,6 +1347,9 @@ class DeskWindows final : public base::SupportsUserData::Data,
     bool profiled = false;
     // The id OpenApp was given; empty for none.
     std::string app_id;
+    // The address a web app's window was opened at, which says which addresses
+    // are the app's (InAppScope); empty for any other window.
+    GURL app_start;
     // For a window a page opened, the address content navigates it to. Listed
     // until its first navigation commits, since content lists it first.
     GURL opened_at;
@@ -1301,7 +1391,36 @@ class DeskWindows final : public base::SupportsUserData::Data,
     std::string opener;
     // The agent seat that opened it, `agent-<session>`; empty for none.
     std::string agent;
+    // Whether it shows a sign-in an extension waits for (DeskOpener).
+    bool sign_in = false;
   };
+
+  // A web app the desk has had a window of.
+  struct WebApp {
+    // As `domicile open --app-id` gave it; empty for none.
+    std::string id;
+    GURL start;
+  };
+
+  // The web app of browser profile `profile`, whose context is `context`, that
+  // `url` belongs to: of the apps with a window open, then of those with one
+  // closed, newest first.
+  std::optional<WebApp> AppAt(content::BrowserContext& context,
+                              const GURL& url,
+                              const std::string& profile) const {
+    for (const Window& window : windows_) {
+      if (InAppScope(window.app_start, url) &&
+          window.guest->contents().GetBrowserContext() == &context) {
+        return WebApp{.id = window.app_id, .start = window.app_start};
+      }
+    }
+    for (const ClosedWindow& closed : closed_) {
+      if (InAppScope(closed.app_start, url) && closed.profile == profile) {
+        return WebApp{.id = closed.app_id, .start = closed.app_start};
+      }
+    }
+    return std::nullopt;
+  }
 
   // `menu` as the shell lists it over `window`: {"menu": its entries, "x",
   // "y"}, where the app asked, or where the user last pressed in the page.
@@ -1422,6 +1541,26 @@ class DeskWindows final : public base::SupportsUserData::Data,
     return made;
   }
 
+  // Lists `page`, which WebViewGuest::MakeOpenedWindow made, as the last
+  // window, opened at `url` with `size`.
+  void ListMade(std::unique_ptr<content::WebContents> page,
+                const GURL& url,
+                const gfx::Size& size) {
+    std::unique_ptr<WebViewGuest> guest =
+        WebViewGuest::AdoptOpenedWindow(std::move(page));
+    WatchProfileOf(*guest);
+    const std::string id = guest->window_id();
+    std::unique_ptr<Watch> watch = WatchOver(*guest, id);
+    windows_.push_back(Window{.id = id,
+                              .guest = std::move(guest),
+                              .watch = std::move(watch),
+                              .width = size.width(),
+                              .height = size.height(),
+                              .app = false,
+                              .profiled = true,
+                              .opened_at = url});
+  }
+
   // Keeps `window`, closing, for RestoreClosed, unless WhyNotKept says why
   // not. The oldest past kMostClosed is forgotten.
   void KeepClosed(const Window& window) {
@@ -1440,6 +1579,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
         .partition = window.guest->partition(),
         .app = window.app,
         .app_id = window.app_id,
+        .app_start = window.app_start,
         .index = history.GetLastCommittedEntryIndex()};
     for (int i = 0; i < history.GetEntryCount(); ++i) {
       const content::NavigationEntry& entry = *history.GetEntryAtIndex(i);
@@ -1464,6 +1604,9 @@ class DeskWindows final : public base::SupportsUserData::Data,
     }
     if (window.guest->popup_window().has_value()) {
       return "it is an extension's popup window";
+    }
+    if (window.sign_in) {
+      return "it is a sign-in an extension asked for";
     }
     if (page.GetBrowserContext()->IsOffTheRecord()) {
       return "it is private";
@@ -1595,6 +1738,10 @@ class DeskWindows final : public base::SupportsUserData::Data,
     if (old.popup_window().has_value()) {
       return "it is an extension's popup window";
     }
+    // The extension would take its page's end for the user's no.
+    if (window.sign_in) {
+      return "it is a sign-in an extension waits for";
+    }
     // What it inspects is not kept: its front end loads again with no page.
     if (page.GetLastCommittedURL().SchemeIs(content::kChromeDevToolsScheme)) {
       return "it is a DevTools window";
@@ -1666,7 +1813,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
     std::vector<PageDiscarding::Candidate> candidates;
     for (const Window& window : windows_) {
       content::WebContents& page = window.guest->contents();
-      if (window.profiled && !window.app &&
+      if (window.profiled && !window.app && !window.sign_in &&
           !window.guest->popup_window().has_value() &&
           !window.guest->IsShown() && !window.watch->discarded()) {
         candidates.push_back({window.id, raw_ref(page)});
@@ -1761,11 +1908,11 @@ class Host final : public BrowserWindowHost {
   // extension's new tab is in the profile its site opens in, and an
   // extension's own page in the profile that asked for it
   // (ProfileForNewWindow). A private page's stays in its profile.
-  WebViewGuest* Open(
-      content::BrowserContext& context,
-      NewWindowFrom from,
-      const GURL& url,
-      const std::optional<WebViewPartition>& partition) override {
+  WebViewGuest* Open(content::BrowserContext& context,
+                     NewWindowFrom from,
+                     const GURL& url,
+                     const std::optional<WebViewPartition>& partition,
+                     const LoadSource& source) override {
     BrowserProfileRegistry& registry = BrowserProfileRegistry::Get();
     const bool private_browsing = context.IsOffTheRecord();
     const std::string asker = registry.IdOf(context);
@@ -1774,7 +1921,7 @@ class Host final : public BrowserWindowHost {
         private_browsing
             ? asker
             : ProfileForNewWindow(registry.profiles(), asker, from, url),
-        partition);
+        partition, /*agent=*/std::string(), source);
   }
 
   // As Open, in `source`'s context and partition.
@@ -1887,9 +2034,9 @@ class Host final : public BrowserWindowHost {
                                              const GURL& from,
                                              const GURL& to) override {
     content::BrowserContext& context = *guest.contents().GetBrowserContext();
-    // A private page never leaves private browsing, and an app window's page
-    // is its app's.
-    if (context.IsOffTheRecord() || Windows(context).IsApp(guest.window_id())) {
+    // A private page never leaves private browsing.
+    if (context.IsOffTheRecord() ||
+        Windows(context).StaysInProfile(guest.window_id())) {
       return std::nullopt;
     }
     BrowserProfileRegistry& registry = BrowserProfileRegistry::Get();
@@ -2325,11 +2472,53 @@ std::string NotificationWindowOf(const std::string& notification_id) {
       .IdOf(*page);
 }
 
+// DeskOpener on the desk's windows.
+class Opener final : public DeskOpener {
+ public:
+  std::unique_ptr<content::WebContents> MakeSignIn(
+      content::BrowserContext& context) override {
+    return DeskWindows::For(&HomeOf(context)).MakeSignIn(context);
+  }
+
+  void ShowSignIn(std::unique_ptr<content::WebContents> page,
+                  const GURL& url,
+                  const gfx::Size& size) override {
+    // A sign-in page's usual popup size.
+    constexpr gfx::Size kSignInSize(500, 700);
+    DeskWindows& windows =
+        DeskWindows::For(&HomeOf(*page->GetBrowserContext()));
+    windows.ShowSignIn(std::move(page), url,
+                       size.IsEmpty() ? kSignInSize : size);
+  }
+
+  void CloseSignIn(content::WebContents& page) override {
+    // Runs as the page's profile is destroyed too, after the home profile when
+    // the engine exits.
+    DeskWindows* windows =
+        DeskWindows::Existing(&HomeOf(*page.GetBrowserContext()));
+    if (windows == nullptr) {
+      return;
+    }
+    const std::string id = windows->IdOf(page);
+    if (!id.empty()) {
+      windows->Close(id);
+    }
+  }
+
+ private:
+  // Whose windows a page in `context` is among, as for Host's Windows.
+  static Profile& HomeOf(content::BrowserContext& context) {
+    return BrowserProfileRegistry::Get().HomeOf(context);
+  }
+};
+
 }  // namespace
 
 void StartBrowserWindows() {
   static base::NoDestructor<Host> host;
   WebViewGuest::SetBrowserWindowHost(host.get());
+  static base::NoDestructor<Opener> opener;
+  DeskOpener::Set(opener.get());
   SetBrowserWindowCaptureTargetFinder(base::BindRepeating(&CaptureTargetOf));
   SetNotificationWindowFinder(base::BindRepeating(&NotificationWindowOf));
 }
@@ -2585,6 +2774,40 @@ content::WebContents* AnElectronWindowIn(content::BrowserContext& context) {
     }
   }
   return nullptr;
+}
+
+content::WebContents* OpenWindowForWorker(content::SiteInstance& worker,
+                                          const content::OpenURLParams& asked) {
+  DeskWindows* windows = ShellDeskWindows();
+  if (windows == nullptr) {
+    LOG(WARNING) << "domicile: refused a service worker's new window: no "
+                    "shell to draw it.";
+    return nullptr;
+  }
+  content::BrowserContext& context = *worker.GetBrowserContext();
+  const content::StoragePartitionConfig& storage =
+      context.GetStoragePartition(&worker)->GetConfig();
+  std::optional<WebViewPartition> partition;
+  if (!storage.is_default()) {
+    if (storage.partition_domain() != kWebViewPartitionDomain) {
+      LOG(WARNING) << "domicile: refused a service worker's new window: it is "
+                      "in Chrome's own partition "
+                   << storage << ", which no window can be in.";
+      return nullptr;
+    }
+    partition = WebViewPartition{.name = storage.partition_name(),
+                                 .persist = !storage.in_memory()};
+  }
+  WebViewGuest* made = windows->OpenForWorker(
+      context, asked.url, BrowserProfileRegistry::Get().IdOf(context),
+      partition, LoadSource(asked.initiator_origin, asked.referrer));
+  if (made == nullptr) {
+    return nullptr;
+  }
+  // The worker window guard greps for this.
+  LOG(INFO) << "domicile: opened browser window " << made->window_id()
+            << " for a service worker.";
+  return &made->contents();
 }
 
 std::string BrowserWindowOfPage(content::WebContents* page) {
