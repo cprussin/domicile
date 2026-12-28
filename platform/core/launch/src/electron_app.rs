@@ -276,6 +276,18 @@ fn named_paths(script: &str) -> impl Iterator<Item = &str> + '_ {
         .map(|word| word.trim_end_matches('/'))
 }
 
+/// What tells `app`, found from `target`, from other apps that are one script:
+/// the file name of the program that starts it, which outlives updates where a
+/// Nix store path doesn't. `None` for an app with a `package.json`, which names
+/// it.
+pub fn script_app(target: &str, app: &ElectronApp) -> Option<String> {
+    let program = Path::new(app.command.as_ref().map_or(target, |argv| &argv[0]));
+    app.resources
+        .is_file()
+        .then(|| program.file_name().unwrap_or(program.as_os_str()))
+        .map(|name| name.to_string_lossy().into_owned())
+}
+
 /// The name the app in `resources` gives itself: its package's
 /// `productName`, else its `name`, as Electron's `app.getName()` does.
 pub fn app_name(resources: &Path) -> Result<String, String> {

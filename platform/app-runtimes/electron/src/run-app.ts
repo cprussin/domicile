@@ -156,7 +156,11 @@ export const prepareApp = async (
       env.XDG_CACHE_HOME ?? join(home, ".cache"),
       "domicile/electron",
     );
-    const { appPath, mirror, pkg } = await findApp(resources, cache);
+    const { appPath, mirror, pkg, storage } = await findApp(
+      resources,
+      cache,
+      env,
+    );
     const { unsupported } = quirksOf(pkg.name);
     if (unsupported !== undefined) {
       fail(`${pkg.productName} ${unsupported}`);
@@ -214,7 +218,7 @@ export const prepareApp = async (
     const hello = {
       app_id: pkg.appId,
       electron_version: ELECTRON_VERSION,
-      partition: `persist:electron-${pkg.name}`,
+      partition: `persist:electron-${storage}`,
       resources_path: mirror,
     };
     const engine = (
@@ -750,13 +754,23 @@ const reachDesktop = async (env: Environment) => {
 
 /**
  * The app in `resources`, mirrored under `cache` if it is archived: its
- * directory and package. `resources` may be the app's main script alone, as a
- * generic Electron is given one.
+ * directory, package and what its storage goes by. `resources` may be the app's
+ * main script alone, as a generic Electron is given one: its package says only
+ * "electron", which other such apps' do too.
  */
-const findApp = async (resources: string, cache: string) => {
+const findApp = async (
+  resources: string,
+  cache: string,
+  { DOMICILE_ELECTRON_SCRIPT_APP: script = resources }: Environment,
+) => {
   if ((await stat(resources)).isFile()) {
     const appPath = dirname(resources);
-    return { appPath, mirror: appPath, pkg: scriptPackage(resources) };
+    return {
+      appPath,
+      mirror: appPath,
+      pkg: scriptPackage(resources),
+      storage: `script-${script}`,
+    };
   } else {
     const mirror = (await mirrorResources(resources, cache)).match({
       Err: fail,
@@ -767,7 +781,7 @@ const findApp = async (resources: string, cache: string) => {
       Err: fail,
       Ok: (value) => value,
     });
-    return { appPath, mirror, pkg };
+    return { appPath, mirror, pkg, storage: pkg.name };
   }
 };
 

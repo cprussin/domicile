@@ -7,6 +7,11 @@ const schema = z.object({
   DBUS_SESSION_BUS_ADDRESS: z.string().optional(),
   /** The system bus, where logind is, when it isn't D-Bus's usual one. */
   DBUS_SYSTEM_BUS_ADDRESS: z.string().optional(),
+  /**
+   * What tells an app that is one script from others, as it has no name of its
+   * own: its storage goes by it.
+   */
+  DOMICILE_ELECTRON_SCRIPT_APP: z.string().optional(),
   /** The engine's Electron socket, which the desktop names to its apps. */
   DOMICILE_ELECTRON_SOCK: z.string().optional(),
   /**
@@ -35,6 +40,7 @@ const processEnvironment = () => {
   const {
     DBUS_SESSION_BUS_ADDRESS,
     DBUS_SYSTEM_BUS_ADDRESS,
+    DOMICILE_ELECTRON_SCRIPT_APP,
     DOMICILE_ELECTRON_SOCK,
     DOMICILE_ELECTRON_UNPACKAGED,
     JOURNAL_STREAM,
@@ -49,6 +55,7 @@ const processEnvironment = () => {
   return {
     DBUS_SESSION_BUS_ADDRESS,
     DBUS_SYSTEM_BUS_ADDRESS,
+    DOMICILE_ELECTRON_SCRIPT_APP,
     DOMICILE_ELECTRON_SOCK,
     DOMICILE_ELECTRON_UNPACKAGED,
     JOURNAL_STREAM,

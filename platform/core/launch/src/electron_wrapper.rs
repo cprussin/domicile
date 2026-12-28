@@ -24,13 +24,18 @@ use std::time::{Duration, Instant};
 
 /// The variables this module sets to follow the wrappers, which the app
 /// doesn't get.
-const OURS: [&str; 5] = [
+const OURS: [&str; 6] = [
     "BASH_ENV",
     "DOMICILE_ELECTRON_BASH",
     "DOMICILE_ELECTRON_LAUNCH",
     "DOMICILE_ELECTRON_RECORDER",
+    SCRIPT_APP,
     UNPACKAGED,
 ];
+
+/// What `electron-host` keeps an app's storage by when the app is one script,
+/// which has no name of its own: see [`crate::electron_app::script_app`].
+pub const SCRIPT_APP: &str = "DOMICILE_ELECTRON_SCRIPT_APP";
 
 /// Set for `electron-host` when a generic Electron would run the app, which
 /// tells it `app.isPackaged` is false: see [`Launch::unpackaged`].

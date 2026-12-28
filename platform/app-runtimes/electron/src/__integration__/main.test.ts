@@ -398,6 +398,7 @@ app.quit();
     engine = await startFakeEngine();
     desktopBus = await startFakeDesktopBus({ colorScheme: 1, contrast: 0 });
     const { code, stdout } = await run(main, home, [main], engine, undefined, {
+      DOMICILE_ELECTRON_SCRIPT_APP: "player",
       DOMICILE_ELECTRON_UNPACKAGED: "1",
     });
 
@@ -408,6 +409,11 @@ app.quit();
       sep: "/",
       userData: join(home, ".config/Electron"),
       version: ELECTRON_VERSION,
+    });
+    // Its own, though other such apps go by Electron's name too.
+    expect(engine.heard[0]).toMatchObject({
+      partition: "persist:electron-script-player",
+      type: "hello",
     });
     expect(code).toBe(0);
   });

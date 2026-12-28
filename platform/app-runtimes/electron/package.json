@@ -71,6 +71,12 @@
         },
         "why": "The system bus, where logind is, when it isn't D-Bus's usual one."
       },
+      "DOMICILE_ELECTRON_SCRIPT_APP": {
+        "files": {
+          "src/environment.ts": 1
+        },
+        "why": "What the desktop tells one-script Electron apps apart by, such as antares: it names the app's own storage. Never run or opened."
+      },
       "DOMICILE_ELECTRON_SOCK": {
         "files": {
           "src/environment.ts": 1

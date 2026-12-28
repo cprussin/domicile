@@ -423,7 +423,8 @@ names it to apps in `DOMICILE_ELECTRON_SOCK`.
   changes; before the shell gives one, it is the size the app asked for.
 - **`loadFile`** loads from the mirror, so the engine reads plain files.
 - **Storage:** each app gets its own partition, named by its `package.json`
-  name. Apps share no cookies with each other or with the browser.
+  name, or for an app that is one script, by the program that starts it
+  (`script_app` in `electron_app.rs`). Apps share no cookies with each other or with the browser.
 - **New windows:** a page's `window.open`, `target="_blank"` link or
   middle click asks the app's `setWindowOpenHandler` before any window opens
   (`window_open`, answered by `window_open_answer`). Slack and Claude

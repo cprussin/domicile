@@ -84,10 +84,10 @@ use domicile_launch::debug_lending::{drive, Desk, Patience as ScriptPatience};
 use domicile_launch::desk_keys::desk_keys;
 use domicile_launch::dev::{dev_socket, going_back, loaded, loading};
 use domicile_launch::egl_vendor;
-use domicile_launch::electron_app::{app_icon, app_name, electron_app, journal_name};
+use domicile_launch::electron_app::{app_icon, app_name, electron_app, journal_name, script_app};
 use domicile_launch::electron_host_run::{self, failure};
 use domicile_launch::electron_wrapper::{
-    record, through_wrappers, WrapperError, RECORD, UNPACKAGED,
+    record, through_wrappers, WrapperError, RECORD, SCRIPT_APP, UNPACKAGED,
 };
 use domicile_launch::engine_log::{self, EngineLog};
 use domicile_launch::engine_log_levels::{engine_levels, starting_switches};
@@ -803,7 +803,7 @@ fn electron_opened(target: &str, command: &[String]) -> Result<ExitCode, String>
     let mut run = Command::new(&host);
     run.arg(&app.resources);
     // Set when another Electron app's terminal typed this.
-    run.env_remove(UNPACKAGED);
+    run.env_remove(UNPACKAGED).env_remove(SCRIPT_APP);
     // The host's Bun reads the login name and shell from these, where Node
     // reads the passwd entry: see `domicile_launch::login_variables`.
     let login = login_variables::missing_here().unwrap_or_else(|why| {
@@ -836,6 +836,9 @@ fn electron_opened(target: &str, command: &[String]) -> Result<ExitCode, String>
             eprintln!("domicile: {target} runs on the engine without what its wrappers set: {why}");
             run.args(&app.args).envs(login);
         }
+    }
+    if let Some(name) = script_app(target, &app) {
+        run.env(SCRIPT_APP, name);
     }
     let (out, on_journal) = output(&mut run, &journal_name(target, &app.resources))
         .map_err(|why| couldnt_open(format!("cannot open its output: {why}")))?;
