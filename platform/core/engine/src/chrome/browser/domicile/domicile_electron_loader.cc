@@ -539,6 +539,16 @@ base::WeakPtr<ElectronSession> SessionOf(content::WebContents* contents) {
   return ElectronPage::SessionOf(*contents);
 }
 
+// Whether any document in `frame`'s page loads files: an app's page without
+// webSecurity, as in Electron.
+bool LoadsFilesAnywhere(content::RenderFrameHost& frame) {
+  content::WebContents* contents =
+      content::WebContents::FromRenderFrameHost(&frame);
+  return contents != nullptr &&
+         ElectronPage::FromWebContents(contents) != nullptr &&
+         !contents->GetOrCreateWebPreferences().web_security_enabled;
+}
+
 // The session of a page in renderer process `process_id`, or nothing.
 base::WeakPtr<ElectronSession> SessionInProcess(std::optional<int> process_id) {
   content::RenderProcessHost* process =
@@ -582,6 +592,31 @@ base::WeakPtr<ElectronSession> SchemeSessionOfWorker(
   return session ? session : ElectronSessionHandling(partition, scheme);
 }
 
+// Whether a page in renderer process `process_id` loads files from any
+// document, as one without webSecurity does.
+bool LoadsFilesInProcess(int process_id) {
+  content::RenderProcessHost* process =
+      content::RenderProcessHost::FromID(process_id);
+  bool loads = false;
+  if (process != nullptr) {
+    process->ForEachRenderFrameHost([&](content::RenderFrameHost* frame) {
+      loads = loads || LoadsFilesAnywhere(*frame);
+    });
+  }
+  return loads;
+}
+
+// What a loader does with a file: request. Only a document that may read files
+// has a loader for them, so the others don't answer in its place.
+enum class Files {
+  // The app answers, as for any scheme it handles.
+  kServed,
+  // ERR_UNKNOWN_URL_SCHEME.
+  kRefused,
+  // The loader it stands in front of answers.
+  kPassedOn,
+};
+
 // The loaders of one session's pages and workers: the app's for the schemes the
 // session handles, and the network's, when it fronts the network, for the rest.
 class ElectronURLLoaderFactory final
@@ -596,6 +631,7 @@ class ElectronURLLoaderFactory final
       std::optional<std::string> window,
       ElectronFrame frame,
       bool main_frame,
+      Files files,
       bool ends_with_its_app,
       base::SelfDeletingPassKey key)
       : network::SelfDeletingURLLoaderFactory(std::move(receiver), key),
@@ -603,6 +639,7 @@ class ElectronURLLoaderFactory final
         window_(std::move(window)),
         frame_(frame),
         main_frame_(main_frame),
+        files_(files),
         ends_with_its_app_(ends_with_its_app) {
     if (network) {
       network_.Bind(std::move(network));
@@ -624,10 +661,18 @@ class ElectronURLLoaderFactory final
       override {
     // Looked up per request: an app handles schemes while it runs.
     const base::WeakPtr<ElectronSession> session = session_now_.Run();
-    if (session && session->Handles(request.url.scheme())) {
+    const bool handles = session && session->Handles(request.url.scheme());
+    const bool passed_on =
+        handles && request.url.SchemeIsFile() && files_ == Files::kPassedOn;
+    if (request.url.SchemeIsFile() && files_ == Files::kRefused) {
+      mojo::Remote<network::mojom::URLLoaderClient>(std::move(client))
+          ->OnComplete(
+              network::URLLoaderCompletionStatus(net::ERR_UNKNOWN_URL_SCHEME));
+    } else if (handles && !passed_on) {
       ElectronURLLoader::Start(session, request, std::move(loader),
                                std::move(client));
-    } else if (network_ && session && session->ListensForWebRequests()) {
+    } else if (network_ && session && !passed_on &&
+               session->ListensForWebRequests()) {
       mojo::PendingRemote<network::mojom::URLLoaderFactory> network;
       network_->Clone(network.InitWithNewPipeAndPassReceiver());
       StartElectronWebRequest(session, window_, frame_, main_frame_, request,
@@ -664,12 +709,15 @@ class ElectronURLLoaderFactory final
   const std::optional<std::string> window_;
   const ElectronFrame frame_;
   const bool main_frame_;
+  const Files files_;
   // Whether nothing loads once the app went, a page's case: its listeners may
   // have stopped a request. A worker may start before its app.
   const bool ends_with_its_app_;
 };
 
+// The loader of `scheme`.
 mojo::PendingRemote<network::mojom::URLLoaderFactory> MakeFactory(
+    const std::string& scheme,
     SessionNow session_now) {
   mojo::PendingRemote<network::mojom::URLLoaderFactory> remote;
   base::MakeSelfDeleting<ElectronURLLoaderFactory>(
@@ -677,6 +725,7 @@ mojo::PendingRemote<network::mojom::URLLoaderFactory> MakeFactory(
       mojo::PendingRemote<network::mojom::URLLoaderFactory>(),
       mojo::PendingReceiver<network::mojom::TrustedURLLoaderHeaderClient>(),
       std::nullopt, ElectronFrame(), /*main_frame=*/false,
+      scheme == url::kFileScheme ? Files::kServed : Files::kRefused,
       /*ends_with_its_app=*/true);
   return remote;
 }
@@ -753,7 +802,7 @@ ElectronNavigationLoaderFactory(const std::string& scheme,
   if (!session || !session->Handles(scheme)) {
     return {};
   }
-  return MakeFactory(Always(std::move(session)));
+  return MakeFactory(scheme, Always(std::move(session)));
 }
 
 namespace {
@@ -776,8 +825,9 @@ void AddWorkerLoaderFactories(
        ElectronLocalSchemesIn(*partition, reads_files)) {
     // Found again for each request: a service worker may start before its app
     // or outlive it.
-    (*factories)[scheme] = MakeFactory(base::BindRepeating(
-        &SchemeSessionOfWorker, process_id, *partition, scheme));
+    (*factories)[scheme] = MakeFactory(
+        scheme, base::BindRepeating(&SchemeSessionOfWorker, process_id,
+                                    *partition, scheme));
   }
 }
 
@@ -802,6 +852,8 @@ void ProxyWorkerLoads(
                           &ElectronSession::ListensForWebRequests),
       std::move(network), HeadersFor(header_client),
       /*window=*/std::nullopt, ElectronFrame(), /*main_frame=*/false,
+      process_id && LoadsFilesInProcess(*process_id) ? Files::kServed
+                                                     : Files::kRefused,
       /*ends_with_its_app=*/false);
 }
 
@@ -832,11 +884,10 @@ void AddElectronSubresourceLoaderFactories(
   // Content gives a file: loader only to a document of file: origin. Without
   // webSecurity any document loads files, as in Electron.
   const bool reads_files =
-      factories->contains(url::kFileScheme) ||
-      !contents->GetOrCreateWebPreferences().web_security_enabled;
+      factories->contains(url::kFileScheme) || LoadsFilesAnywhere(*frame);
   for (const std::string& scheme : session->LocalSchemes(reads_files)) {
     // Replaces content's file: loader, which reads any file.
-    (*factories)[scheme] = MakeFactory(Always(session));
+    (*factories)[scheme] = MakeFactory(scheme, Always(session));
   }
 }
 
@@ -849,6 +900,7 @@ void AddElectronWorkerLoaderFactories(
 void ProxyElectronNetworkLoads(
     content::RenderFrameHost* frame,
     int render_process_id,
+    bool is_for_network_service,
     network::URLLoaderFactoryBuilder& builder,
     mojo::PendingRemote<network::mojom::TrustedURLLoaderHeaderClient>*
         header_client) {
@@ -874,12 +926,17 @@ void ProxyElectronNetworkLoads(
   // gone, which ends them.
   base::WeakPtr<ElectronSession> session = SessionOf(contents);
   const WebViewGuest* guest = WebViewGuest::FromWebContents(contents);
+  Files files = Files::kPassedOn;
+  if (is_for_network_service) {
+    // A page that loads files anywhere starts its file: workers through this.
+    files = LoadsFilesAnywhere(*frame) ? Files::kServed : Files::kRefused;
+  }
   auto [receiver, network] = builder.Append();
   base::MakeSelfDeleting<ElectronURLLoaderFactory>(
       std::move(receiver), Always(std::move(session)), std::move(network),
       HeadersFor(header_client),
       guest ? std::optional(guest->window_id()) : std::nullopt, FrameOf(*frame),
-      IsMainFrame(*frame), /*ends_with_its_app=*/true);
+      IsMainFrame(*frame), files, /*ends_with_its_app=*/true);
 }
 
 void ProxyElectronWorkerLoads(

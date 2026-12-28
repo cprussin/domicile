@@ -71,11 +71,16 @@ void AddElectronWorkerLoaderFactories(
 // a page in renderer process `render_process_id`, or else one whose storage
 // that process has.
 //
+// Without `is_for_network_service` it stands in front of a loader of another
+// scheme, such as one of the above, and leaves file: to that one. The network's
+// serves file: only to a page without webSecurity.
+//
 // Binds `header_client`, WillCreateURLLoaderFactory's, when there is one: the
 // network then asks the app's webRequest listeners about its loads' headers.
 void ProxyElectronNetworkLoads(
     content::RenderFrameHost* frame,
     int render_process_id,
+    bool is_for_network_service,
     network::URLLoaderFactoryBuilder& builder,
     mojo::PendingRemote<network::mojom::TrustedURLLoaderHeaderClient>*
         header_client);
