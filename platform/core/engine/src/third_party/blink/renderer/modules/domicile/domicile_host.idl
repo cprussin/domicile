@@ -695,6 +695,18 @@
   [CallWith=ScriptState, RaisesException] Promise<DOMString>
       browserSiteFor(USVString url);
 
+  // The web pages in browser profile `profile`'s history that `text` matches,
+  // at most 6 and best first, as Chrome's address bar ranks them: words may be
+  // unfinished, and match the title or the address. Empty `profile` is the
+  // default one. A private profile has none. The first call for a profile
+  // reads its history into memory and finds nothing yet, so ask with an empty
+  // `text` before the user types. Rejects with an InvalidStateError for a
+  // profile the desk does not have, and for a shell without the
+  // `signed-in-pages` permission for every site.
+  [CallWith=ScriptState, RaisesException]
+      Promise<sequence<DomicileVisitedPage>>
+      suggestVisitedPages(DOMString text, DOMString profile);
+
   // Opens `site` in browser profile `profile` from now on, kept across
   // restarts; the default profile unpins it. `site` is a host, `*.host`, or
   // a host and path, as the config's `browser.sites` keys are; it shows in

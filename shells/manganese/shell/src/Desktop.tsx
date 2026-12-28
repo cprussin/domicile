@@ -1333,6 +1333,7 @@ export const Desktop = ({
               screen={pinned ?? windows.focused}
               search={search}
               searchApps={apps.search}
+              suggestPages={domicile.browser.suggestPages}
               windows={launcherWindows}
             />
           )}

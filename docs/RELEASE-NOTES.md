@@ -85,6 +85,7 @@ An npm dependency in your shell can no longer use the desktop, the network or wh
 - A `<webview>`'s `filechooser` event names the site that asked in `origin`, and a site's folder upload has a mode of its own, `upload-folder`. [Browser windows](SHELL-BROWSER-WINDOWS.md)
 - A `<webview>`'s `playingSound` and `soundMuted` say whether its page makes sound and is muted, and `setSiteMuted()` mutes its site. [State](SHELL-BROWSER-WINDOWS.md#state-history-loading-address)
 - An extension popup's `<webview>` fires `domicile-guest-keydown` for an Escape its page did not use. Close the popup on it, and stop grabbing Escape: a grab keeps the key from the page. [Extensions](SHELL-EXTENSIONS.md)
+- `domicile.browser.suggestPages(text, { profile })` finds visited pages for what the user types, ranked as in Chrome's address bar, and `useVisitedPages` asks it as they type. [Browser profiles](SHELL-BROWSER-WINDOWS.md)
 - `DomicileFileChooserEvent.types()` lists the kinds of file a page's `showOpenFilePicker({ types })` names, for a picker to switch between. [File pickers](SHELL-BROWSER-WINDOWS.md#file-pickers)
 
 ### Application dialogs

@@ -312,6 +312,14 @@ config's `browser.profiles`. See
   matches `url`, or the default profile. **`browser.profileFor(url)`** resolves
   to that profile's id, and **`browser.siteFor(url)`** to the site that
   matched, or `undefined`.
+- **`browser.suggestPages(text, { profile })`** finds up to 6 pages the user
+  has visited in a profile, or in the default one, best first, each with its
+  `url` and `title`. Needs `signed-in-pages` for every site. It ranks them as
+  Chrome's address bar does, so a page visited fewer than four times, and never
+  typed, drops out after three days. A private profile has none. The first call
+  for a profile finds nothing, as it only then reads the history: call it with
+  an empty `text` when your box opens, as `useVisitedPages` does. Mark what you
+  draw with `data-domicile-private`, so an agent's screenshots leave it out.
 - **`browser.pin(site, profile)`** opens a site in a profile from
   now on, as a profile menu's pin does. The engine keeps the pin across
   restarts and lists it in the profile's `pinnedSites`. The config wins: a

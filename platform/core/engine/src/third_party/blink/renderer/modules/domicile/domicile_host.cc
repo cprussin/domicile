@@ -35,6 +35,7 @@
 #include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_fetch_response.h"
 #include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_file_search.h"
 #include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_hint_target.h"
+#include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_visited_page.h"
 #include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_shader_effect_image.h"
 #include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_theme.h"
 #include "third_party/blink/renderer/core/css/domicile/domicile_shader_effects.h"
@@ -3056,6 +3057,51 @@ ScriptPromise<IDLString> DomicileHost::browserSiteFor(
   auto promise = resolver->Promise();
   windows_->SiteFor(resolved,
                     OrRefused(resolver, BindOnce(&SettleBrowserSite, WrapPersistent(resolver))));
+  return promise;
+}
+
+namespace {
+
+// The browser's answer to suggestVisitedPages().
+void SettleVisitedPages(
+    ScriptPromiseResolver<IDLSequence<DomicileVisitedPage>>* resolver,
+    std::optional<Vector<domicile::mojom::blink::VisitedPagePtr>> pages) {
+  if (!pages.has_value()) {
+    resolver->RejectWithDOMException(
+        DOMExceptionCode::kInvalidStateError,
+        "There is no such browser profile, or the shell may not use every "
+        "site as the user.");
+    return;
+  }
+  HeapVector<Member<DomicileVisitedPage>> listed;
+  listed.reserve(pages->size());
+  for (const domicile::mojom::blink::VisitedPagePtr& page : *pages) {
+    auto* visited = DomicileVisitedPage::Create();
+    visited->setUrl(page->url.GetString());
+    visited->setTitle(page->title);
+    listed.push_back(visited);
+  }
+  resolver->Resolve(listed);
+}
+
+}  // namespace
+
+ScriptPromise<IDLSequence<DomicileVisitedPage>>
+DomicileHost::suggestVisitedPages(ScriptState* script_state,
+                                  const String& text,
+                                  const String& profile,
+                                  ExceptionState& exception_state) {
+  if (!Ready(exception_state)) {
+    return EmptyPromise();
+  }
+  auto* resolver = MakeGarbageCollected<
+      ScriptPromiseResolver<IDLSequence<DomicileVisitedPage>>>(
+      script_state, exception_state.GetContext());
+  auto promise = resolver->Promise();
+  windows_->SuggestPages(
+      text, profile,
+      OrRefused(resolver,
+                BindOnce(&SettleVisitedPages, WrapPersistent(resolver))));
   return promise;
 }
 

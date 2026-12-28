@@ -7,6 +7,7 @@ import type { ConnectionSafety } from "@domicile-desktop/manganese-address/conne
 import { typedAddress } from "@domicile-desktop/manganese-address/typed-address";
 import type { SitePermission } from "@domicile-desktop/manganese-page-requests/site-permissions";
 import type { PermissionRequest } from "@domicile-desktop/manganese-page-requests/usePermissionRequest";
+import type { VisitedPage } from "@domicile-desktop/sdk/desktop/browser";
 import type {
   WebViewAdBlocking,
   WebViewPermission,
@@ -20,6 +21,7 @@ import { AnimatedReloadIcon } from "@domicile-desktop/sdk-component-library/Anim
 import type { Suggestion } from "@domicile-desktop/sdk-component-library/Autocomplete";
 import { Autocomplete } from "@domicile-desktop/sdk-component-library/Autocomplete";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
+import { useVisitedPages } from "@domicile-desktop/sdk-react/use-visited-pages";
 import { ClockCounterClockwiseIcon } from "@phosphor-icons/react/dist/ssr/ClockCounterClockwise";
 import { DetectiveIcon } from "@phosphor-icons/react/dist/ssr/Detective";
 import { GlobeSimpleIcon } from "@phosphor-icons/react/dist/ssr/GlobeSimple";
@@ -146,7 +148,12 @@ type Props = {
   security: ConnectionSafety;
   /** The page's site's permission settings. */
   sitePermissions: readonly SitePermission[];
-  /** Visited addresses, oldest first. */
+  /**
+   * The visited pages that match what is typed, in the page's profile. Must
+   * keep its identity until the profile changes. See `useVisitedPages`.
+   */
+  suggestPages: (text: string) => Promise<readonly VisitedPage[]>;
+  /** The addresses the window has shown, oldest first. */
   visited: readonly string[];
   /** The page zoom factor; 1 is 100%. */
   zoom: number;
@@ -199,6 +206,7 @@ export const AddressBar = ({
   ref,
   security,
   sitePermissions,
+  suggestPages,
   visited,
   zoom,
 }: Props) => {
@@ -209,6 +217,7 @@ export const AddressBar = ({
     setEdit({ address, typed: address });
   }
   const typed = edit.address === address ? edit.typed : address;
+  const found = useVisitedPages(suggestPages, typed);
 
   const type = (next: string) => {
     setEdit({ address, typed: next });
@@ -283,8 +292,7 @@ export const AddressBar = ({
         aria-label="Address"
         autoComplete="off"
         // Highlights the first suggestion, which is what the typed text would
-        // do (see `addressSuggestions`), so Enter takes it and the field
-        // completes inline.
+        // do (see `addressSuggestions`), so Enter takes it.
         //
         // Off for an empty line, where the list is only history: Enter then
         // reaches the form, which ignores it.
@@ -363,7 +371,8 @@ export const AddressBar = ({
             )}
           </>
         }
-        suggestions={suggestionsFor(typed, visited)}
+        // A private window offers nothing visited, its own pages included.
+        suggestions={suggestionsFor(typed, isPrivate ? [] : visited, found)}
         value={typed}
       />
       {/* What Enter in the field presses when no suggestion takes it. A form
@@ -439,23 +448,30 @@ const filledTo = (
 const suggestionsFor = (
   typed: string,
   visited: readonly string[],
+  found: readonly VisitedPage[],
 ): readonly Suggestion<string>[] =>
-  addressSuggestions(typed, visited).map(lineFor);
+  addressSuggestions(typed, visited, found).map((suggestion) =>
+    lineFor(suggestion, typed),
+  );
 
 /**
  * One suggestion as a list line.
  *
- * `text` fills the field when the line is highlighted. For a search it is the
- * query, not the search URL, so the user can keep editing their words.
+ * `text` fills the field when the line is highlighted. For the line's own
+ * action it is `typed`, spaces and all: that line is highlighted while the user
+ * types, and any other text would replace theirs as the visited pages arrive.
  */
-const lineFor = (suggestion: AddressSuggestion): Suggestion<string> => {
+const lineFor = (
+  suggestion: AddressSuggestion,
+  typed: string,
+): Suggestion<string> => {
   switch (suggestion.kind) {
     case AddressSuggestionKind.Search: {
       return {
         description: "Search",
         icon: <MagnifyingGlassIcon size={14} />,
         label: suggestion.query,
-        text: suggestion.query,
+        text: typed,
         value: suggestion.url,
       };
     }
@@ -464,7 +480,7 @@ const lineFor = (suggestion: AddressSuggestion): Suggestion<string> => {
         description: "Open",
         icon: <GlobeSimpleIcon size={14} />,
         label: suggestion.url,
-        text: suggestion.url,
+        text: typed,
         value: suggestion.url,
       };
     }
@@ -472,7 +488,13 @@ const lineFor = (suggestion: AddressSuggestion): Suggestion<string> => {
       return {
         description: "Visited",
         icon: <ClockCounterClockwiseIcon size={14} />,
-        label: suggestion.url,
+        // An agent's screenshot hides where the user has been.
+        label: (
+          <span data-domicile-private="">
+            {suggestion.title !== "" && `${suggestion.title} · `}
+            {suggestion.url}
+          </span>
+        ),
         text: suggestion.url,
         value: suggestion.url,
       };

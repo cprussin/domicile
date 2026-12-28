@@ -39,6 +39,7 @@ const BAR = {
   privacy: undefined,
   security: ConnectionSafety.Secure,
   sitePermissions: [],
+  suggestPages: () => Promise.resolve([]),
   visited: ["https://example.com"],
   zoom: 1,
 } as const;
@@ -874,7 +875,16 @@ describe("AddressBar", () => {
   });
 
   describe("the suggestions", () => {
-    it("offers where the window has been, and loads the one that is taken", async () => {
+    /** What the browser finds: the guide, for the first letters of its title. */
+    const suggestPages = (text: string) =>
+      Promise.resolve(
+        "the guide".startsWith(text) && text !== ""
+          ? [{ title: "The guide", url: "https://docs.example.com/guide" }]
+          : [],
+      );
+    const GUIDE = "The guide · https://docs.example.com/guide";
+
+    it("offers the visited pages the browser finds, and loads the one taken", async () => {
       const sent: string[] = [];
       render(
         <AddressBar
@@ -882,17 +892,58 @@ describe("AddressBar", () => {
           onNavigate={(url) => {
             sent.push(url);
           }}
-          visited={["https://example.com", "https://docs.example.com/guide"]}
+          suggestPages={suggestPages}
         />,
       );
 
       await userEvent.clear(address());
-      await userEvent.type(address(), "docs");
-      await userEvent.click(
-        await screen.findByText("https://docs.example.com/guide"),
-      );
+      await userEvent.type(address(), "the gu");
+      await userEvent.click(await screen.findByText(GUIDE));
 
       expect(sent).toStrictEqual(["https://docs.example.com/guide"]);
+    });
+
+    it("searches for the line on Enter, not the page under it", async () => {
+      const sent: string[] = [];
+      render(
+        <AddressBar
+          {...BAR}
+          onNavigate={(url) => {
+            sent.push(url);
+          }}
+          suggestPages={suggestPages}
+        />,
+      );
+
+      await userEvent.clear(address());
+      await userEvent.type(address(), "the gu");
+      await screen.findByText(GUIDE);
+      await userEvent.keyboard("{Enter}");
+
+      expect(sent).toStrictEqual(["https://google.com/search?q=the%20gu"]);
+    });
+
+    it("hides a visited page from an agent's screenshot", async () => {
+      render(<AddressBar {...BAR} suggestPages={suggestPages} />);
+
+      await userEvent.clear(address());
+      await userEvent.type(address(), "the gu");
+
+      expect(await screen.findByText(GUIDE)).toHaveAttribute(
+        "data-domicile-private",
+      );
+    });
+
+    it("offers the window's own pages before anything is typed, but not a private window's", async () => {
+      const own = "https://shown.example.com";
+      const { rerender } = render(<AddressBar {...BAR} visited={[own]} />);
+      await userEvent.clear(address());
+      await userEvent.keyboard("{ArrowDown}");
+      expect(await screen.findByText(own)).toBeVisible();
+
+      rerender(<AddressBar {...BAR} isPrivate visited={[own]} />);
+
+      expect(screen.queryByText(own)).toBeNull();
     });
   });
 

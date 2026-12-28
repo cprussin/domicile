@@ -67,7 +67,7 @@ These reach what is private, or act for the user:
 | `screen` | take pictures and recordings of the screen. `capture.screenshot()` needs `app-requests` too, since your shell draws its dialog |
 | `screen-keyboard` | be an on-screen keyboard: read the focused field and type into it |
 | `search-files` | find files in the home directory by name |
-| `signed-in-pages` | use any site as the user, or [only some](#one-site-at-a-time): read and click in the pages the browser shows, and fetch with its cookies. A `<webview>` can be out of sight, so the user may not see it happen |
+| `signed-in-pages` | use any site as the user, or [only some](#one-site-at-a-time): read and click in the pages the browser shows, and fetch with its cookies. For every site, also search the pages the user has visited. A `<webview>` can be out of sight, so the user may not see it happen |
 | `web-pages` | read any web page, on the local network too, without the user's cookies |
 
 These allow nearly everything. Use one only when no other covers the call:

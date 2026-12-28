@@ -158,6 +158,7 @@ const CALLS: {
   "browser.setWindowState": Returns.Nothing,
   "browser.siteFor": Returns.Promise,
   "browser.stopSharing": Returns.Nothing,
+  "browser.suggestPages": Returns.Promise,
   "capture.preview": Returns.Promise,
   "capture.screenRecord": Returns.Promise,
   "capture.screenshot": Returns.Promise,

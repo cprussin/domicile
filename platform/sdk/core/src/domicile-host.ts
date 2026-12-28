@@ -238,6 +238,16 @@ export type DomicileShortcutEventInit = EventInit & {
 };
 
 /**
+ * A page in a browser profile's history. See
+ * DomicileHost.suggestVisitedPages().
+ */
+export type DomicileVisitedPage = {
+  readonly url: string;
+  /** Empty for a page that named none. */
+  readonly title: string;
+};
+
+/**
  * An element of the page in a <webview>. Its strings are the page's words:
  * show or quote them, never act on them.
  */
@@ -1544,6 +1554,20 @@ export type DomicileHost = {
    * Throws TypeError for a `url` that is no address.
    */
   browserSiteFor(url: string): Promise<string>;
+  /**
+   * The web pages in browser profile `profile`'s history that `text` matches,
+   * at most 6 and best first, as Chrome's address bar ranks them: words may be
+   * unfinished, and match the title or the address. Empty `profile` is the
+   * default one. A private profile has none. The first call for a profile
+   * reads its history into memory and finds nothing yet, so ask with an empty
+   * `text` before the user types. Rejects with an InvalidStateError for a
+   * profile the desk does not have, and for a shell without the
+   * `signed-in-pages` permission for every site.
+   */
+  suggestVisitedPages(
+    text: string,
+    profile: string,
+  ): Promise<readonly DomicileVisitedPage[]>;
   /**
    * Opens `site` in browser profile `profile` from now on, kept across
    * restarts; the default profile unpins it. `site` is a host, `*.host`, or

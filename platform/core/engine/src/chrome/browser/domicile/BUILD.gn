@@ -470,6 +470,9 @@ source_set("domicile") {
     "//components/favicon_base",
     "//components/history/core/browser",
     "//components/keyed_service/core",
+    # Chrome's ranking of that history for what is typed in an address bar.
+    "//chrome/browser/autocomplete",
+    "//components/omnibox/browser",
     # The Settings app's site data, through Chrome's BrowsingDataModel.
     "//chrome/browser/browsing_data",
     "//components/browsing_data/content",

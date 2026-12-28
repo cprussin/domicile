@@ -50,6 +50,7 @@
 #include "chrome/browser/domicile/domicile_electron_loader.h"
 #include "chrome/browser/domicile/domicile_electron_page.h"
 #include "chrome/browser/domicile/domicile_electron_page_events.h"
+#include "chrome/browser/domicile/domicile_history.h"
 #include "chrome/browser/domicile/domicile_page_discarding.h"
 #include "chrome/browser/domicile/domicile_shell_package.h"
 #include "chrome/browser/domicile/domicile_tab_helpers.h"
@@ -2633,6 +2634,19 @@ class BrowserWindowsService final
                        std::move(callback)));
   }
 
+  void SuggestLoaded(const std::string& text,
+                     const std::string& id,
+                     SuggestPagesCallback callback) {
+    Profile* profile = BrowserProfileRegistry::Get().ContextOf(
+        *Profile::FromBrowserContext(render_frame_host().GetBrowserContext())
+             ->GetOriginalProfile(),
+        id);
+    std::move(callback).Run(
+        profile == nullptr
+            ? std::nullopt
+            : std::optional(SuggestPagesIn(*profile, text)));
+  }
+
   void RestoreLoaded(const DeskWindows::ClosedWindow& closed,
                      RestoreClosedCallback callback) {
     std::move(callback).Run(windows_->Restore(closed));
@@ -2648,6 +2662,32 @@ class BrowserWindowsService final
         SiteForUrl(BrowserProfileRegistry::Get().profiles(), url);
     std::move(callback).Run(site == nullptr ? std::nullopt
                                             : std::optional(*site));
+  }
+
+  void SuggestPages(const std::string& text,
+                    const std::string& profile,
+                    SuggestPagesCallback callback) override {
+    BrowserProfileRegistry& registry = BrowserProfileRegistry::Get();
+    const std::string id =
+        profile.empty() ? registry.profiles().default_profile : profile;
+    const BrowserProfile* named = registry.profiles().Find(id);
+    // Where the user has been is theirs as much as what is on the pages.
+    if (named == nullptr ||
+        !ShellMay(render_frame_host(), wire::Permission::kSignedInPages)) {
+      std::move(callback).Run(std::nullopt);
+    } else if (named->is_private) {
+      // Asked first: finding its context would make one.
+      std::move(callback).Run(std::vector<mojom::VisitedPagePtr>());
+    } else {
+      // A profile still loading would block the UI thread on the disk.
+      registry.WhenLoaded(
+          *Profile::FromBrowserContext(render_frame_host().GetBrowserContext())
+               ->GetOriginalProfile(),
+          id,
+          base::BindOnce(&BrowserWindowsService::SuggestLoaded,
+                         weak_factory_.GetWeakPtr(), text, id,
+                         std::move(callback)));
+    }
   }
 
   void PinSite(const std::string& site,

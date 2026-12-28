@@ -15,6 +15,10 @@
 //   GUARD shell-loaded                  this module ran
 //   GUARD window id=… private=…         a browser window appeared in the list,
 //                                       with its `isPrivate`
+//   GUARD suggested default=… private=… the pages the desk's history search
+//                                       finds for "rea", which starts the
+//                                       readers' title, by their names, in the
+//                                       default profile and the private one
 //   GUARD closed-private                every private page was closed
 //
 // The pages report `GUARD set-loaded` and `GUARD read as=… cookie=…` to the
@@ -28,6 +32,10 @@
 // closed window's page lingers a second for the shell's close animation, then
 // ProfileDestroyer waits up to a second for the pages' renderers.
 const END_MS = 4000;
+
+// Tries at finding the ordinary reader in the history, 250 ms apart: the
+// browser reads the history into memory at the first.
+const SUGGEST_TRIES = 40;
 
 export const HostShell = (_root, desktop) => {
   /**
@@ -106,18 +114,40 @@ export const HostShell = (_root, desktop) => {
     }
   });
 
+  /** The readers the history search finds in `profile`, by name. */
+  const suggestedIn = async (profile) =>
+    (await desktop.suggestVisitedPages("rea", profile))
+      .map(({ url }) => new URL(url).searchParams.get("as"))
+      .join(",");
+
+  /** Searches the history once every page is in it that ever will be. */
+  const suggest = async () => {
+    let found = await suggestedIn("");
+    for (let tried = 1; tried < SUGGEST_TRIES && found === ""; tried += 1) {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 250);
+      });
+      found = await suggestedIn("");
+    }
+    say(`suggested default=${found} private=${await suggestedIn("private")} .`);
+  };
+
   /**
    * Closes every private page once each page has reported, then reads the
    * cookie from a new private page after the engine has had time to end
    * private browsing.
    */
-  const closePrivate = async (setter, privateReader) => {
+  const closePrivate = async (setter, normalReader, privateReader) => {
     const window = await shownWindow;
     await Promise.all([
       reported(setter),
+      reported(normalReader),
       reported(privateReader),
       window.reported,
     ]);
+    await suggest().catch((error) => {
+      say(`suggest-failed ${error}`);
+    });
     setter.remove();
     privateReader.remove();
     window.shown.remove();
@@ -136,10 +166,11 @@ export const HostShell = (_root, desktop) => {
   setter.addEventListener("domicile-page-change", () => {
     if (!started) {
       started = true;
-      load(view({}), `${site}/read?as=normal`);
+      const normalReader = view({});
+      load(normalReader, `${site}/read?as=normal`);
       const privateReader = view({ private: "" });
       load(privateReader, `${site}/read?as=private`);
-      closePrivate(setter, privateReader).catch((error) => {
+      closePrivate(setter, normalReader, privateReader).catch((error) => {
         say(`close-private-failed ${error}`);
       });
       const windowUrl = `${site}/read?as=window`;

@@ -526,6 +526,21 @@ describe("browser", () => {
     expect(fake.calls).toStrictEqual([["browserWindowHintTargets", "1"]]);
   });
 
+  it("asks for the pages visited in a profile, or in the default one", () => {
+    const fake = new FakeDomicileHost();
+    const { browser } = desktop(fake.host);
+    const unanswered = () => {
+      /* never answered */
+    };
+    browser.suggestPages("ads").catch(unanswered);
+    browser.suggestPages("ads", { profile: "work" }).catch(unanswered);
+
+    expect(fake.calls).toStrictEqual([
+      ["suggestVisitedPages", "ads", ""],
+      ["suggestVisitedPages", "ads", "work"],
+    ]);
+  });
+
   it("presses one in place", () => {
     const fake = new FakeDomicileHost();
     desktop(fake.host)

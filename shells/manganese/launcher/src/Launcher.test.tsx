@@ -3,7 +3,10 @@ import {
   OnOneScreen,
   SCREEN,
 } from "@domicile-desktop/manganese-window-management/screens/fixture";
-import type { BrowserProfile } from "@domicile-desktop/sdk/desktop/browser";
+import type {
+  Browser,
+  BrowserProfile,
+} from "@domicile-desktop/sdk/desktop/browser";
 import { FilePreview } from "@domicile-desktop/sdk/file-preview";
 import {
   WEBVIEW_FAVICON_CHANGE_EVENT,
@@ -209,6 +212,9 @@ const IN_PROFILES = [
   ],
 ] as const;
 
+/** A history that finds nothing. */
+const noneVisited = () => Promise.resolve([]);
+
 const launcher = (
   files: readonly string[] = FILES,
   indexing = false,
@@ -223,6 +229,7 @@ const launcher = (
   hint: string | undefined = undefined,
   search = searching(files, indexing),
   opens: (path: string) => Promise<boolean> = opensFile,
+  suggestPages: Browser["suggestPages"] = noneVisited,
 ) => {
   previewed.length = 0;
   const launched: Launch[] = [];
@@ -249,6 +256,7 @@ const launcher = (
       search={search}
       searchApps={searchingApps(apps, bookmarks)}
       settle={settle}
+      suggestPages={suggestPages}
       windows={windows}
     />
   );
@@ -318,11 +326,91 @@ describe("Launcher", () => {
         screen={SCREEN}
         search={searching(FILES, false)}
         searchApps={searchingApps([], [])}
+        suggestPages={noneVisited}
       />,
       { wrapper: OnOneScreen },
     );
 
     expect(screen.queryByRole("combobox")).toBeNull();
+  });
+
+  describe("visited pages", () => {
+    const GUIDE = { title: "The guide", url: "https://docs.example.com/guide" };
+    const visiting = (query: string) => {
+      const asked: [string, string | undefined][] = [];
+      const panel = launcher(
+        [],
+        false,
+        [],
+        [],
+        false,
+        new Map(),
+        AT_ONCE,
+        IN_PROFILES[7],
+        [],
+        query,
+        undefined,
+        searching([], false),
+        opensFile,
+        (text, { profile } = {}) => {
+          asked.push([text, profile]);
+          return Promise.resolve(text === "gui" ? [GUIDE] : []);
+        },
+      );
+      return { ...panel, asked };
+    };
+
+    it("are offered, hidden from an agent's screenshot, and opened when walked to", async () => {
+      using panel = visiting("gui");
+      const row = await screen.findByRole("option", { name: /Visited/ });
+
+      expect(panel.asked).toStrictEqual([["gui", undefined]]);
+      expect(row.querySelector("[data-domicile-private]")).toHaveTextContent(
+        "The guide",
+      );
+      await panel.user.keyboard("{ArrowDown}{Enter}");
+      expect(panel.launched).toStrictEqual([
+        Launch.Browsed(GUIDE.url, false, undefined),
+      ]);
+    });
+
+    it("are named, not loaded, when highlighted: one may be a sign-out link", async () => {
+      using panel = visiting("gui");
+      await screen.findByRole("option", { name: /Visited/ });
+      await panel.user.keyboard("{ArrowDown}");
+
+      const pane = screen.getByRole("region", { name: "Preview" });
+      await waitFor(() => {
+        expect(pane).toHaveTextContent(`${GUIDE.title}${GUIDE.url}`);
+      });
+      expect(pane.querySelector("webview")).toBeNull();
+      expect(pane.querySelector("[data-domicile-private]")).toHaveTextContent(
+        GUIDE.title,
+      );
+    });
+
+    it("leave Enter the search", async () => {
+      using panel = visiting("gui");
+      await screen.findByRole("option", { name: /Visited/ });
+      await panel.user.keyboard("{Enter}");
+
+      expect(panel.launched).toStrictEqual([
+        Launch.Browsed("https://google.com/search?q=gui", false, undefined),
+      ]);
+    });
+
+    it("are of the profile a tag names", async () => {
+      using panel = visiting("!work gui");
+      expect(panel.asked).toStrictEqual([["gui", "work"]]);
+      await screen.findByRole("option", { name: /Visited/ });
+    });
+
+    it("are not searched for a private tag", async () => {
+      using panel = visiting("!p gui");
+      await screen.findAllByRole("option");
+
+      expect(panel.asked).toStrictEqual([["", undefined]]);
+    });
   });
 
   it("says when it has finished closing", async () => {
@@ -337,6 +425,7 @@ describe("Launcher", () => {
       screen: SCREEN,
       search: searching(FILES, false),
       searchApps: searchingApps([], []),
+      suggestPages: noneVisited,
     };
     const closed: true[] = [];
     const onClosed = () => {
@@ -368,6 +457,7 @@ describe("Launcher", () => {
       screen: SCREEN,
       search: searching(FILES, false),
       searchApps: searchingApps([], []),
+      suggestPages: noneVisited,
     };
     const Desk = ({
       launcher,
@@ -419,6 +509,7 @@ describe("Launcher", () => {
         screen={SCREEN}
         search={searching(FILES, false)}
         searchApps={searchingApps([], [])}
+        suggestPages={noneVisited}
       />,
       { wrapper: OnOneScreen },
     );
@@ -557,6 +648,7 @@ describe("Launcher", () => {
         screen={SCREEN}
         search={() => new Promise(() => undefined)}
         searchApps={() => new Promise(() => undefined)}
+        suggestPages={noneVisited}
       />,
       { wrapper: OnOneScreen },
     );

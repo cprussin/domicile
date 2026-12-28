@@ -70,6 +70,7 @@ class DomicileInstalledExtension;
 class DomicileWindow;
 class DomicileFileSearch;
 class DomicileHintTarget;
+class DomicileVisitedPage;
 class DomicileFetchHeader;
 class DomicileFetchResponse;
 struct DomicileWindowState;
@@ -639,6 +640,11 @@ class MODULES_EXPORT DomicileHost final
   ScriptPromise<IDLString> browserSiteFor(ScriptState*,
                                           const String& url,
                                           ExceptionState&);
+  ScriptPromise<IDLSequence<DomicileVisitedPage>> suggestVisitedPages(
+      ScriptState*,
+      const String& text,
+      const String& profile,
+      ExceptionState&);
   ScriptPromise<IDLUndefined> pinBrowserSite(ScriptState*,
                                              const String& site,
                                              const String& profile,

@@ -5241,6 +5241,23 @@ describe("the address bar's controls and the page behind them", () => {
     return { element: view(container), host };
   };
 
+  // A work profile's pages must not show up in another profile's window.
+  it("searches the page's own profile for visited pages", async () => {
+    const { host } = onDesk();
+    await userEvent.type(
+      screen.getByRole("combobox", { name: "Address" }),
+      "x",
+    );
+    const { profile } = host.domicile.browser.windows?.[0] ?? {};
+
+    expect(profile).toBe("personal");
+    expect(
+      host.calls
+        .filter(([name]) => name === "browser.suggestPages")
+        .map(([, ...asked]) => asked[1]),
+    ).toStrictEqual([{ profile }, { profile }]);
+  });
+
   /**
    * The page reports its privacy, with two popups blocked. Returns what the
    * window asks of it, or throws `refusal` when it has one.

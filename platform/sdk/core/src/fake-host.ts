@@ -167,6 +167,7 @@ const ASKS = new Set([
   "searchFiles",
   "setExtensionEnabled",
   "startCasting",
+  "suggestVisitedPages",
   "uninstallExtension",
 ]);
 

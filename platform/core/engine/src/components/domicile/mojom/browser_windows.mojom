@@ -201,6 +201,13 @@ struct HintTarget {
   bool link;
 };
 
+// A page in a profile's history, from SuggestPages.
+struct VisitedPage {
+  url.mojom.Url url;
+  // Empty for a page that named none.
+  string title;
+};
+
 // Renderer -> browser, bound per document.
 interface BrowserWindows {
   // Sets the list's receiver. The list is sent immediately and on every
@@ -331,6 +338,17 @@ interface BrowserWindows {
   // that ProfileFor matched, or null when none did and it opens in the
   // default profile.
   SiteFor(url.mojom.Url url) => (string? site);
+
+  // The web pages in browser profile `profile`'s history that `text` matches,
+  // best first, as Chrome's address bar ranks them: words may be unfinished,
+  // and match the title or the address. Empty `profile` is the default one.
+  // None for a private profile, whatever the profile it is made from has
+  // visited; null for a profile the desk does not have, and for a shell that may
+  // not use every site as the user (wire.Permission kSignedInPages).
+  //
+  // Chrome reads a profile's history into memory at the first call, which finds
+  // nothing yet, so call it with an empty `text` before the user types.
+  SuggestPages(string text, string profile) => (array<VisitedPage>? pages);
 
   // Opens `site` in browser profile `profile` from now on, kept across
   // restarts; the default profile unpins it. The profiles are sent again

@@ -19,6 +19,7 @@
 #include "base/task/cancelable_task_tracker.h"
 #include "base/time/time.h"
 #include "base/types/expected.h"
+#include "chrome/browser/autocomplete/in_memory_url_index_factory.h"
 #include "chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h"
 #include "chrome/browser/favicon/favicon_service_factory.h"
 #include "chrome/browser/history/history_service_factory.h"
@@ -29,6 +30,9 @@
 #include "components/history/core/browser/history_service.h"
 #include "components/history/core/browser/history_types.h"
 #include "components/keyed_service/core/service_access_type.h"
+#include "components/omnibox/browser/in_memory_url_index.h"
+#include "components/omnibox/browser/omnibox_triggered_feature_service.h"
+#include "components/omnibox/browser/scored_history_match.h"
 #include "content/public/browser/browsing_data_filter_builder.h"
 #include "content/public/browser/browsing_data_remover.h"
 #include "net/base/registry_controlled_domains/registry_controlled_domain.h"
@@ -40,6 +44,13 @@ namespace {
 
 // The favicon size the History app draws, which `_favicon/?size=32` gave it.
 constexpr int kFaviconSize = 32;
+
+// The most pages SuggestPagesIn answers: what fits under an address bar.
+constexpr size_t kMostSuggested = 6;
+
+// How many matches SuggestPagesIn looks through for them, as the desktop's own
+// pages are in the history too and are left out.
+constexpr size_t kMostMatches = 50;
 
 // A page's favicon as a PNG, by the page's place in the results.
 using IndexedFavicon = std::pair<size_t, std::vector<uint8_t>>;
@@ -141,6 +152,27 @@ void SearchHistoryIn(Profile& profile,
       base::UTF8ToUTF16(search.text), options,
       base::BindOnce(&AddFavicons, profile.GetWeakPtr(), std::move(found)),
       &Tracker());
+}
+
+std::vector<mojom::VisitedPagePtr> SuggestPagesIn(Profile& profile,
+                                                  const std::string& text) {
+  std::vector<mojom::VisitedPagePtr> pages;
+  // The factory would give the index of the profile this one is made from.
+  if (profile.IsOffTheRecord()) {
+    return pages;
+  }
+  OmniboxTriggeredFeatureService features;
+  for (const ScoredHistoryMatch& match :
+       InMemoryURLIndexFactory::GetForProfile(&profile)->HistoryItemsForTerms(
+           base::UTF8ToUTF16(text), std::u16string::npos, kMostMatches,
+           &features)) {
+    if (pages.size() < kMostSuggested &&
+        match.url_info.url().SchemeIsHTTPOrHTTPS()) {
+      pages.push_back(mojom::VisitedPage::New(
+          match.url_info.url(), base::UTF16ToUTF8(match.url_info.title())));
+    }
+  }
+  return pages;
 }
 
 void ListVisitsIn(Profile& profile, const GURL& url, VisitsFound found) {

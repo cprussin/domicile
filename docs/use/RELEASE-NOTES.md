@@ -104,6 +104,8 @@ Press Meta+I and say what you want done, or hold it and talk. The assistant does
 - A link or form you open in a new window with a middle or Ctrl click works as in Chrome: the site hears where you came from, and a form's data is sent. A blocked popup you open, and a window a site's notification or an extension opens, load as theirs too, not as if you had typed the address.
 - The night light keeps HDR highlights and wide colors on a monitor in HDR.
 - The pointer on a monitor in HDR is as bright as the white of a page, not as bright as the monitor goes.
+- The address bar and the launcher offer pages you have visited as you type, by title or address. A private window offers none. [The address bar](BROWSER.md#the-address-bar)
+- A space typed in the address bar as the page loads is no longer lost.
 - A mail link says when no app on your computer opens mail, instead of doing nothing.
 - Escape in an extension's popup closes an open list first, then the popup.
 - When two pages ask to share your screen at once, each gets its picker in turn. The second used to be refused.

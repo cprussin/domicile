@@ -48,6 +48,11 @@ Each browser window has one, with:
   Click it for why.
 - **Site permissions**: what this site may use, such as camera, microphone,
   notifications and location. Change them there.
+
+As you type, it offers pages you have visited whose title or address starts a
+word with what you typed, the ones you go to most first. Press Down or click to
+open one. Enter opens or searches for what you typed. Each profile offers only
+its own pages, and an agent's screenshots leave them out.
 - **Zoom**: out, in, and the level, which resets to 100% when clicked.
 - **Downloads**, while there are any: how far each has come. **Retry** starts a
   failed one again. A finished download leaves the list once its file is moved,
@@ -115,7 +120,7 @@ Profiles it leaves out follow, by id.
 The launcher offers each site and search a second time, private. A private
 window's address bar is tinted and says "Private", and its cookies and history
 are forgotten when the last private window closes. Windows a private window
-opens are private too.
+opens are private too. A private window never offers pages you have visited.
 
 Type `!p` anywhere in the launcher to see only private choices.
 

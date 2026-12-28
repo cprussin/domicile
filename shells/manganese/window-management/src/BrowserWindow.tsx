@@ -1598,6 +1598,16 @@ const PageAddressBar = memo(
     const profile = useBrowserProfile(domicile, window);
     const pinned = usePinnedSite(domicile, address);
     const extensions = useProfileExtensions(domicile, profile?.profile);
+    // Asked of the page's own profile, so one profile's pages are never offered
+    // in another's window. Nothing until the desk says which it is.
+    const profileId = profile?.profile.id;
+    const suggestPages = useCallback(
+      (text: string) =>
+        profileId === undefined
+          ? Promise.resolve([])
+          : domicile.browser.suggestPages(text, { profile: profileId }),
+      [domicile, profileId],
+    );
     const permissionAsker = useExtensionName(
       domicile,
       page.permissionRequest?.origin,
@@ -1751,6 +1761,7 @@ const PageAddressBar = memo(
                 pinned,
               }
         }
+        suggestPages={suggestPages}
       />
     );
   },
