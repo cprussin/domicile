@@ -1733,6 +1733,33 @@ std::optional<std::string> SidePanelCheck(ExtensionFunction& function,
   return std::nullopt;
 }
 
+// sidePanel.open and close: finds the panel the call names, a tab's or its
+// window's, and has the desk act on it.
+template <typename Params>
+class SidePanelWindowFunction : public ExtensionFunction {
+ protected:
+  ~SidePanelWindowFunction() override = default;
+
+ private:
+  ResponseAction Run() override {
+    EXTENSION_FUNCTION_VALIDATE(extension());
+    std::optional<Params> params = Params::Create(args());
+    EXTENSION_FUNCTION_VALIDATE(params);
+    GURL panel;
+    if (std::optional<std::string> error = SidePanelCheck(
+            *this, params->options.tab_id, params->options.window_id, panel)) {
+      return RespondNow(Error(std::move(*error)));
+    }
+    if (!Act(*DeskOf(*this)->profile(), panel)) {
+      return RespondNow(Error(kNoShellError));
+    }
+    return RespondNow(NoArguments());
+  }
+
+  // Whether there was a shell to act.
+  virtual bool Act(content::BrowserContext& context, const GURL& panel) = 0;
+};
+
 // sidePanel.open: the desk has no side panel, so the panel opens in a window of
 // its own with no size asked, which the shell tiles like any window, or the one
 // already showing it is raised. It is no tab, as Chrome's is not, so the panel
@@ -1743,52 +1770,33 @@ std::optional<std::string> SidePanelCheck(ExtensionFunction& function,
 //
 // Unlike Chrome's, it asks for no user gesture: the desk's action clicks carry
 // none.
-class DeskSidePanelOpenFunction : public ExtensionFunction {
+class DeskSidePanelOpenFunction
+    : public SidePanelWindowFunction<
+          extensions::api::side_panel::Open::Params> {
  public:
   DECLARE_EXTENSION_FUNCTION("sidePanel.open", SIDEPANEL_OPEN)
 
  private:
   ~DeskSidePanelOpenFunction() override = default;
 
-  ResponseAction Run() override {
-    EXTENSION_FUNCTION_VALIDATE(extension());
-    std::optional<extensions::api::side_panel::Open::Params> params =
-        extensions::api::side_panel::Open::Params::Create(args());
-    EXTENSION_FUNCTION_VALIDATE(params);
-    GURL panel;
-    if (std::optional<std::string> error = SidePanelCheck(
-            *this, params->options.tab_id, params->options.window_id, panel)) {
-      return RespondNow(Error(std::move(*error)));
-    }
-
-    if (!OpenSidePanelWindow(*DeskOf(*this)->profile(), panel)) {
-      return RespondNow(Error(kNoShellError));
-    }
-    return RespondNow(NoArguments());
+  bool Act(content::BrowserContext& context, const GURL& panel) override {
+    return OpenSidePanelWindow(context, panel);
   }
 };
 
 // sidePanel.close: closes the side panel's window, if one is open.
-class DeskSidePanelCloseFunction : public ExtensionFunction {
+class DeskSidePanelCloseFunction
+    : public SidePanelWindowFunction<
+          extensions::api::side_panel::Close::Params> {
  public:
   DECLARE_EXTENSION_FUNCTION("sidePanel.close", SIDEPANEL_CLOSE)
 
  private:
   ~DeskSidePanelCloseFunction() override = default;
 
-  ResponseAction Run() override {
-    EXTENSION_FUNCTION_VALIDATE(extension());
-    std::optional<extensions::api::side_panel::Close::Params> params =
-        extensions::api::side_panel::Close::Params::Create(args());
-    EXTENSION_FUNCTION_VALIDATE(params);
-    GURL panel;
-    if (std::optional<std::string> error = SidePanelCheck(
-            *this, params->options.tab_id, params->options.window_id, panel)) {
-      return RespondNow(Error(std::move(*error)));
-    }
-
-    CloseSidePanelWindow(*DeskOf(*this)->profile(), panel);
-    return RespondNow(NoArguments());
+  bool Act(content::BrowserContext& context, const GURL& panel) override {
+    CloseSidePanelWindow(context, panel);
+    return true;
   }
 };
 

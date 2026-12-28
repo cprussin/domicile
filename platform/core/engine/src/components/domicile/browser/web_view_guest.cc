@@ -157,6 +157,22 @@
 namespace domicile {
 namespace {
 
+// A history entry for `contents` at `url`, as a restored window's: a reload,
+// from nobody.
+std::unique_ptr<content::NavigationEntry> RestoredEntry(
+    const GURL& url,
+    const std::u16string& title,
+    content::WebContents& contents) {
+  std::unique_ptr<content::NavigationEntry> entry =
+      content::NavigationController::CreateNavigationEntry(
+          url, content::Referrer(), /*initiator_origin=*/std::nullopt,
+          /*initiator_base_url=*/std::nullopt, ui::PAGE_TRANSITION_RELOAD,
+          /*is_renderer_initiated=*/false, /*extra_headers=*/std::string(),
+          contents.GetBrowserContext(), /*blob_url_loader_factory=*/nullptr);
+  entry->SetTitle(title);
+  return entry;
+}
+
 // Bad-message reason for a CreateGuest naming another document's frame.
 constexpr char kNotItsOwnFrame[] =
     "domicile: a <webview> may only ask for a guest for its own frame.";
@@ -2455,20 +2471,12 @@ void WebViewGuest::RestoreHistory(const std::vector<HistoryEntry>& entries,
                    << "; its restored entry is blocked.";
     }
     std::unique_ptr<content::NavigationEntry> made =
-        content::NavigationController::CreateNavigationEntry(
-            may_show ? entry.url : GURL(content::kBlockedURL),
-            content::Referrer(),
-            /*initiator_origin=*/std::nullopt,
-            /*initiator_base_url=*/std::nullopt, ui::PAGE_TRANSITION_RELOAD,
-            /*is_renderer_initiated=*/false,
-            /*extra_headers=*/std::string(),
-            guest_contents_->GetBrowserContext(),
-            /*blob_url_loader_factory=*/nullptr);
+        RestoredEntry(may_show ? entry.url : GURL(content::kBlockedURL),
+                      entry.title, *guest_contents_);
     // It holds the address too, so a blocked one goes without.
     if (may_show && entry.state.has_value()) {
       made->SetPageState(*entry.state, context.get());
     }
-    made->SetTitle(entry.title);
     made->SetIsOverridingUserAgent(overriding);
     restored.push_back(std::move(made));
   }
@@ -2656,16 +2664,7 @@ void WebViewGuest::MoveHistoryFrom(WebViewGuest& source,
     for (int i = 0; i < count; ++i) {
       content::NavigationEntry& entry = *from.GetEntryAtIndex(i);
       std::unique_ptr<content::NavigationEntry> moved =
-          content::NavigationController::CreateNavigationEntry(
-              entry.GetURL(), content::Referrer(),
-              /*initiator_origin=*/std::nullopt,
-              /*initiator_base_url=*/std::nullopt,
-              ui::PAGE_TRANSITION_RELOAD,
-              /*is_renderer_initiated=*/false,
-              /*extra_headers=*/std::string(),
-              guest_contents_->GetBrowserContext(),
-              /*blob_url_loader_factory=*/nullptr);
-      moved->SetTitle(entry.GetTitle());
+          RestoredEntry(entry.GetURL(), entry.GetTitle(), *guest_contents_);
       entries.push_back(std::move(moved));
     }
     const int selected =

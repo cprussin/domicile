@@ -69,9 +69,9 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # FaviconBitmap 2, MessageBoxes 6, PacedReport 4, OtherThreadsAreExiting 3,
 # DebugPipeRules 23, CssSelectors 14, PageElements 10, NewestSender 3,
 # PageTargets 4, ShellContentSecurityPolicy 5, EngineFlags 7, LoginFields 8,
-# LoginPage 4, HistoryImport 4, FileAccessAsks 3, DeskDownloads 10,
+# LoginPage 4, HistoryImport 4, FileAccessAsks 3, DeskDownloads 11,
 # PointerButtons 4, DeskScroll 4, FaviconCandidates 5, InvisibleDisplayAck 4,
-# PageScreens 2, Playhead 4, PrintStep 2, PrintPortal 9,
+# PageScreens 2, Playhead 4, PrintStep 2, PrintPortal 12,
 # DomicilePrintSettings 4, ElectronAppSchemes 2, PixelForPixel 9,
 # ElectronWebSocket 8, ElectronCertVerifier 11, SpellingDictionary 5,
 # SpareBuffers 4, BufferQueueSpares 9, AgentSite 6, DeskFocus 55,
@@ -84,6 +84,9 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # ElectronProxyConfig 1, Renewals 7, BusServiceRenewals 4,
 # PowerSaveBlockerRenewals 9, AppScope 4, AccessibilityBusWatch 2.
 #
+# 2323, and it was 2319 — a private window that stays for its download is a
+# DeskDownloads case, and a canceled print's three are PrintPortal's. Before
+# that
 # 2319, and it was 2317 — an ElectronInput and an ElectronProtocol case that
 # the count had missed. Before that
 # 2317, and it was 2315 — a screen reader turned on once the desk is up is the
@@ -588,7 +591,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=2319
+FLOOR=2323
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.
