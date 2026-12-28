@@ -113,9 +113,16 @@ export type EffectsHost = Pick<
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+/**
+ * The page's own, kept as the engine runs this before the shell's module. The
+ * sandbox `shellBuild` puts in a shell checks each image's URL for the package
+ * that calls `register`, then refuses this file a `fetch` read any later.
+ */
+const pageFetch = fetch;
+
 /** Decodes an image with the page's own decoders. */
 export const decodeImage: ImageLoader = async (url) => {
-  const response = await fetch(url);
+  const response = await pageFetch(url);
   if (!response.ok) {
     throw new Error(`${response.status.toString()} ${url}`);
   }

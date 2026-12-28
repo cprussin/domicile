@@ -23,6 +23,15 @@ const tried = async (call) => {
   }
 };
 
+/** The width of the image an effect samples, as its register loads it. */
+const registered = async (desktop, image) => {
+  const effect = { images: { image }, sksl: "…" };
+  const result = await desktop.effects.register("sampling", effect);
+  return result.unwrapOrElse((why) => {
+    throw new Error(why);
+  }).arguments;
+};
+
 const Page = () => (
   <iframe className="ours" src="https://granted.test/page" title="ours" />
 );
@@ -67,6 +76,15 @@ export const Shell = async (root, desktop) => {
     "a granted dependency's address": await tried(load),
     "a granted program": await tried(() => desktop.processes.run(["pactl"])),
     "a program not granted": await tried(() => desktop.processes.run(["sh"])),
+    "a shader effect's image": await tried(async () => {
+      const canvas = new OffscreenCanvas(3, 1);
+      canvas.getContext("2d").fillRect(0, 0, 3, 1);
+      const image = URL.createObjectURL(await canvas.convertToBlob());
+      return registered(desktop, image);
+    }),
+    "a shader effect's image, not granted": await tried(() =>
+      registered(desktop, "https://evil.test/"),
+    ),
     "a value of the desktop": await tried(() => desktop.clipboard.entries),
     "an address not granted": await tried(() => fetch("https://evil.test/")),
     "its own files": await tried(
@@ -85,7 +103,11 @@ export const Shell = async (root, desktop) => {
     // Once its page is another site's.
     document.addEventListener("load", resolve, { capture: true, once: true });
   });
-  const handed = { fetch, run: desktop.processes.run };
+  const handed = {
+    fetch,
+    register: desktop.effects.register,
+    run: desktop.processes.run,
+  };
   const evil = {};
   for (const [name, probe] of Object.entries(probes)) {
     evil[name] = await tried(() => probe({ desktop, handed }));

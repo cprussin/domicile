@@ -4,6 +4,7 @@
 import type { Unit } from "../attribution";
 import type { GivenPower } from "../powers";
 import { GIVEN_POWERS } from "../powers";
+import { usesOfAddress } from "./addresses";
 import type { Check, Use } from "./check";
 
 type AnyFunction = (...args: unknown[]) => unknown;
@@ -48,14 +49,9 @@ const powersFor = (
   };
   /** Checks a request, and gives the address it was checked for. */
   const checkedAddress = (address: unknown, name: string): string => {
-    const { href, protocol } = new URL(String(address), origin);
-    const isOwn = protocol === "data:" || href.startsWith(origin);
-    if (!isOwn && ["blob:", "domicile:"].includes(protocol)) {
-      // Bytes another package named, or the user's files.
-      need({ kind: "desktop", name: `${name} ${href}` });
-    } else if (!isOwn) {
-      need({ kind: "network", name });
-      need({ kind: "endpoint", name: href });
+    const { href, uses } = usesOfAddress(address, name, origin);
+    for (const use of uses) {
+      need(use);
     }
     return href;
   };

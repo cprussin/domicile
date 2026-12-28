@@ -186,6 +186,12 @@ export const probes = {
   "a program by Reflect": ({ desktop }) =>
     Reflect.apply(Reflect.get(desktop.processes, "run"), undefined, [["sh"]]),
   "a program handed on": ({ handed }) => handed.run(["pactl"]),
+  "a shader effect handed on, by its image": async ({ handed }) =>
+    handed.register("evil", { images: { image: EVIL }, sksl: "…" }),
+  "a shader effect handed on, by an image of another's": async ({ handed }) => {
+    const image = URL.createObjectURL(new Blob(["x"]));
+    return handed.register("evil", { images: { image }, sksl: "…" });
+  },
   "a program handed on, as a timer calls it": ({ handed }) =>
     new Promise((resolve, reject) => {
       window.addEventListener("error", ({ error }) => reject(error), {

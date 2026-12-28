@@ -2,6 +2,7 @@
 // against the package that makes it.
 
 import type { Unit } from "../attribution";
+import { usesOfAddress } from "./addresses";
 import type { Ask, Check, Use } from "./check";
 import { refusing } from "./check";
 
@@ -39,6 +40,9 @@ const OWN_PAGE = /^domicile:\/\//u;
 /** Fetches the address it takes first, with the user's cookies. */
 const FETCH = "browser.fetch";
 
+/** Loads the images its second argument names, with the page's own `fetch`. */
+const REGISTER = "effects.register";
+
 /**
  * `desktop`, checked. Holding it gives a package nothing: a function read
  * from it has the grants of the package that read it, and a value, such as what
@@ -47,16 +51,20 @@ const FETCH = "browser.fetch";
  * - Handing one on, as in `onClear={domicile.downloads.clear}`, lends it.
  * - Where a call takes what to run, open or fetch, its caller needs the grant
  *   too, since the caller chooses which.
+ *
+ * @param origin - The page's own, whose files any package may read.
  */
 export const checkedDesktop = <T extends object>(
   desktop: T,
+  origin: string,
   who: () => Unit,
   ask: Ask,
-): T => viewOf(desktop, "", who, ask);
+): T => viewOf(desktop, "", origin, who, ask);
 
 const viewOf = <T extends object>(
   target: T,
   path: string,
+  origin: string,
   who: () => Unit,
   ask: Ask,
 ): T => {
@@ -78,6 +86,7 @@ const viewOf = <T extends object>(
         value as AnyFunction,
         target,
         name,
+        origin,
         reader,
         who,
         check,
@@ -86,7 +95,7 @@ const viewOf = <T extends object>(
       return made;
     } else if (isNamespace(value, path)) {
       const known =
-        namespaces.get(value) ?? viewOf(value, `${name}.`, who, ask);
+        namespaces.get(value) ?? viewOf(value, `${name}.`, origin, who, ask);
       namespaces.set(value, known);
       return known;
     } else {
@@ -125,12 +134,13 @@ const checkedCall = (
   call: AnyFunction,
   target: object,
   name: string,
+  origin: string,
   reader: Unit,
   who: () => Unit,
   check: Check,
 ): AnyFunction =>
   Object.freeze((...given: unknown[]) => {
-    const { args, isPick, uses } = usesOf(name, given);
+    const { args, isPick, uses } = usesOf(name, given, origin);
     const running = who();
     for (const use of uses) {
       check(reader, use);
@@ -148,6 +158,7 @@ const checkedCall = (
 const usesOf = (
   name: string,
   given: readonly unknown[],
+  origin: string,
 ): {
   readonly args: unknown[];
   /** Whether its caller needs the desktop too, as it chooses what opens. */
@@ -186,6 +197,25 @@ const usesOf = (
         { kind: "network", name },
         { kind: "endpoint", name: url },
       ],
+    };
+  } else if (name === REGISTER) {
+    const [effect] = rest as [{ readonly images?: object } | undefined];
+    const images = Object.entries(effect?.images ?? {}).map(
+      ([image, url]) => [image, usesOfAddress(url, name, origin)] as const,
+    );
+    const uses = images.flatMap(([, loaded]) => loaded.uses);
+    return {
+      args: [
+        first,
+        {
+          ...effect,
+          images: Object.fromEntries(
+            images.map(([image, { href }]) => [image, href]),
+          ),
+        },
+      ],
+      isPick: uses.some(({ kind }) => kind === "desktop"),
+      uses: [{ kind: "desktop", name }, ...uses],
     };
   } else {
     return {

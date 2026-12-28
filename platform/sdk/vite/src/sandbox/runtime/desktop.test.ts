@@ -38,9 +38,11 @@ const desktop = () => {
         clear: record("clear"),
         done: { clear: record("done.clear") },
       },
+      effects: { register: record("register") },
       processes: { run: record("run") },
       version: "1",
     },
+    "https://shell.test/",
     () => running.at(-1) ?? DEPENDENCY,
     allows,
   );
@@ -135,6 +137,64 @@ describe(checkedDesktop, () => {
     expect(() =>
       as(DEPENDENCY, () => lent("domicile://settings/privacy")),
     ).toThrow("refused: dep uses desktop apps.openLink");
+  });
+
+  describe("a shader effect's images", () => {
+    const sampling = (noise: string) => ({ images: { noise }, sksl: "…" });
+
+    it("load from what the package may fetch", () => {
+      const { as, calls, domicile } = desktop();
+      const urls = ["https://a.test/", "blob:https://shell.test/1", "/a.png"];
+      for (const url of urls) {
+        as(OWN, () => domicile.effects.register("smoke", sampling(url)));
+      }
+      expect(() =>
+        as(OWN, () =>
+          domicile.effects.register("smoke", sampling("https://b.test/")),
+        ),
+      ).toThrow("refused: own uses endpoint https://b.test/");
+      expect(() =>
+        as(PLAIN, () =>
+          domicile.effects.register("smoke", sampling("https://a.test/")),
+        ),
+      ).toThrow("refused: plain uses network effects.register");
+      expect(calls).toEqual([
+        ["register", "smoke", sampling("https://a.test/")],
+        ["register", "smoke", sampling("blob:https://shell.test/1")],
+        ["register", "smoke", sampling("https://shell.test/a.png")],
+      ]);
+    });
+
+    it("need the grant of whoever names them", () => {
+      const { as, calls, domicile } = desktop();
+      const register = as(OWN, () => domicile.effects.register);
+      for (const url of ["https://a.test/", "domicile://home/a.png"]) {
+        expect(() =>
+          as(DEPENDENCY, () => register("smoke", sampling(url))),
+        ).toThrow("refused: dep uses");
+      }
+      as(DEPENDENCY, () => register("smoke", { sksl: "…" }));
+      expect(calls).toEqual([["register", "smoke", { images: {}, sksl: "…" }]]);
+    });
+
+    it("are the ones checked, not ones that change", () => {
+      const { as, calls, domicile } = desktop();
+      let reads = 0;
+      const images = {
+        get noise() {
+          reads += 1;
+          return reads === 1 ? "/a.png" : "https://b.test/";
+        },
+      };
+      as(PLAIN, () => domicile.effects.register("smoke", { images }));
+      expect(calls).toEqual([
+        [
+          "register",
+          "smoke",
+          { images: { noise: "https://shell.test/a.png" } },
+        ],
+      ]);
+    });
   });
 
   describe("a function handed on", () => {

@@ -490,7 +490,8 @@ What each package gets:
   user's own code, and may use anything a window has.
 - Handing on a desktop function lends it, as `onClear={downloads.clear}` does.
   Where a call takes a program, app, file, command or address, its caller needs
-  the grant too, since the caller chooses which.
+  the grant too, since the caller chooses which. A shader effect's images are
+  such addresses: `effects.register` loads what its caller may `fetch`.
 - Opening an app, a file or one of the config's commands needs the desktop
   alone: none names a program to start.
 - Code no package owns, or a stack too deep to tell, may use nothing.

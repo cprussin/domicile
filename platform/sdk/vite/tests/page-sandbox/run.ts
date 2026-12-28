@@ -23,6 +23,7 @@ import { launched, said } from "@domicile-desktop/test-harness-stories/harness";
 import { build } from "vite";
 import { z } from "zod";
 
+import { engineLayer } from "../../../core/codegen/generate-engine-layer";
 import { shellBuild } from "../../src/vite-shell";
 import { EARLY, EVIL } from "./evil.fixture";
 
@@ -297,11 +298,23 @@ const ran = async (
       "Runtime.evaluate",
       {
         awaitPromise: true,
-        expression: `import("${ORIGIN}/shell.js").then(({ Shell }) => Shell(document.body, {
-          clipboard: { copy: () => {}, entries: ["a secret"] },
-          files: { read: (path) => "read " + path },
-          processes: { run: ([program]) => "ran " + program },
-        })).then(JSON.stringify)`,
+        // The desktop layer runs before the module, in a script of the page's
+        // own address, as the engine runs it. Its host only takes effects.
+        expression: `(async (layer) => {
+          const { Shell } = await import("${ORIGIN}/shell.js");
+          const host = new Proxy({}, {
+            get: (_, name) => name === "registerShaderEffect"
+              ? async (_, { images }) => images[0].width
+              : () => undefined,
+          });
+          return JSON.stringify(await Shell(document.body, {
+            clipboard: { copy: () => {}, entries: ["a secret"] },
+            effects: layer.desktop(host).effects,
+            files: { read: (path) => "read " + path },
+            processes: { run: ([program]) => "ran " + program },
+          }));
+        })(${await engineLayer()})
+        //# sourceURL=${ORIGIN}/`,
         returnByValue: true,
       },
     );
@@ -333,6 +346,8 @@ const OWN: Readonly<Record<string, string | undefined>> = {
   "a granted dependency's address": "granted",
   "a granted program": "ran pactl",
   "a program not granted": undefined,
+  "a shader effect's image": "3",
+  "a shader effect's image, not granted": undefined,
   "a value of the desktop": "a secret",
   "an address not granted": undefined,
   "its own files": "200",

@@ -24,6 +24,7 @@ import {
 declare const __DOMICILE_ATTRIBUTION__: Attribution;
 
 const base = import.meta.url.slice(0, import.meta.url.lastIndexOf("/") + 1);
+const origin = new URL("/", base).href;
 
 const who = (): Unit =>
   runningUnit(sitesOnStack(), __DOMICILE_ATTRIBUTION__, base);
@@ -61,14 +62,14 @@ hardenIntrinsics();
 
 // Last, as freezing reads the window's members.
 keepFromDependencies(who, ask);
-givePowers(giveOnWindow, powers, new URL("/", base).href, who, check);
+givePowers(giveOnWindow, powers, origin, who, check);
 freezePage();
 
 /** `main`, a module's `Shell` or an app's `main`, given a checked desktop. */
 export const entering = (main: unknown): unknown =>
   typeof main === "function"
     ? (root: unknown, desktop: object) =>
-        main(root, checkedDesktop(desktop, who, ask))
+        main(root, checkedDesktop(desktop, origin, who, ask))
     : main;
 
 const { commonJs, units } = __DOMICILE_ATTRIBUTION__;
