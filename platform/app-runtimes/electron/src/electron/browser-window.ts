@@ -1958,7 +1958,9 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
                   if (sameDocument) {
                     this.#moved();
                   } else {
-                    this.webContents.frames.clear();
+                    this.webContents.frames.clear(
+                      "frame" in event ? event.frame : undefined,
+                    );
                   }
                 } else if (frame instanceof SubFrame) {
                   frame.committed(url, origin);

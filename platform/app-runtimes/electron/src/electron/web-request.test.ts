@@ -5,7 +5,7 @@ import type { IncomingWebRequest, WebRequestMessage } from "./web-request.ts";
 import { createWebRequests, matchesUrlPattern } from "./web-request.ts";
 
 /** Window 1's page, whose main frame is routing 1 of process 4. */
-const page = {
+const newPage = () => ({
   frames: createFrames({
     identify: () => {
       throw new Error("a request names no new main frame");
@@ -15,15 +15,16 @@ const page = {
     routingId: 1,
   }),
   id: 1,
-};
+});
 
 const setUp = () => {
   const sent: WebRequestMessage[] = [];
+  const page = newPage();
   const webRequests = createWebRequests(
     (message) => sent.push(message),
     (window) => (window === 1 ? page : undefined),
   );
-  return { sent, webRequests };
+  return { page, sent, webRequests };
 };
 
 const incoming = (
@@ -72,7 +73,7 @@ describe(createWebRequests, () => {
   });
 
   it("asks a waiting event's listener and answers with what it says", () => {
-    const { sent, webRequests } = setUp();
+    const { page, sent, webRequests } = setUp();
     const heard: unknown[] = [];
     webRequests.forSession("").onBeforeRequest((details, callback) => {
       heard.push(details);
@@ -281,6 +282,26 @@ describe(createWebRequests, () => {
       null,
     ]);
     expect(heard[1]).not.toHaveProperty("parent", null);
+  });
+
+  it("names no frame for a replaced page's request, and the page for its own", () => {
+    const { page, webRequests } = setUp();
+    const heard: unknown[] = [];
+    webRequests.forSession("").onSendHeaders(({ frame }) => heard.push(frame));
+    const next = { process: 5, routing: 2 };
+    const first = { process: 4, routing: 1 };
+
+    page.frames.clear(first);
+    // The next page's, which can come before its commit does.
+    webRequests.hear(incoming("send_headers", { frame: next }));
+    page.frames.clear(next);
+    webRequests.hear(incoming("send_headers", { frame: first }));
+    webRequests.hear(incoming("send_headers", { frame: next }));
+    page.frames.clear(first);
+    webRequests.hear(incoming("send_headers", { frame: first }));
+
+    const main = expect.objectContaining({ parent: null, routingId: 1 });
+    expect(heard).toEqual([main, null, main, main]);
   });
 
   it("keeps no frame of a request that ends after its page went", () => {
