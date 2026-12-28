@@ -124,6 +124,7 @@ constexpr char kContentSizeChangeEvent[] = "domicile-content-size-change";
 constexpr char kPageFullscreenChangeEvent[] =
     "domicile-page-fullscreen-change";
 constexpr char kWakeLockChangeEvent[] = "domicile-wake-lock-change";
+constexpr char kSoundChangeEvent[] = "domicile-sound-change";
 constexpr char kPickHoverEvent[] = "domicile-pick-hover";
 constexpr char kOutlinesEvent[] = "domicile-outlines";
 // An element was picked. See domicile_pick_event.h.
@@ -810,6 +811,17 @@ void HTMLWebViewElement::setSitePermission(const String& permission,
   guest_->SetSitePermission(*named, *stored);
 }
 
+// Reported back as `soundMuted`, as above.
+void HTMLWebViewElement::setSiteMuted(bool muted,
+                                      ExceptionState& exception_state) {
+  if (site_permissions_.empty() || !guest_.is_bound()) {
+    exception_state.ThrowDOMException(DOMExceptionCode::kInvalidStateError,
+                                      "This page has no site to mute.");
+    return;
+  }
+  guest_->SetSiteMuted(muted);
+}
+
 namespace {
 
 HeapVector<Member<DomicileMediaDevice>> Listed(
@@ -1309,6 +1321,9 @@ void HTMLWebViewElement::Replaced(bool unloaded) {
   if (wake_lock_) {
     WakeLockChanged(false);
   }
+  if (playing_sound_ || sound_muted_) {
+    SoundChanged(false, false);
+  }
   if (!render_process_gone_.empty()) {
     RenderProcessChanged(
         domicile::mojom::blink::WebViewRenderProcess::kRunning, 0);
@@ -1426,6 +1441,13 @@ void HTMLWebViewElement::WakeLockChanged(bool held) {
   wake_lock_ = held;
 
   DispatchEvent(*Event::CreateBubble(AtomicString(kWakeLockChangeEvent)));
+}
+
+void HTMLWebViewElement::SoundChanged(bool playing, bool muted) {
+  playing_sound_ = playing;
+  sound_muted_ = muted;
+
+  DispatchEvent(*Event::CreateBubble(AtomicString(kSoundChangeEvent)));
 }
 
 void HTMLWebViewElement::PickHoverChanged(

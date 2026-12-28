@@ -175,6 +175,11 @@ class CORE_EXPORT HTMLWebViewElement final
   // Whether the page keeps the screens on, from WakeLockChanged.
   bool wakeLock() const { return wake_lock_; }
 
+  // The page's sound, from SoundChanged.
+  bool playingSound() const { return playing_sound_; }
+  bool soundMuted() const { return sound_muted_; }
+  void setSiteMuted(bool muted, ExceptionState&);
+
   // Whether the page is frozen. See RemoteFrameView::VisibilityChanged.
   bool frozen() const { return frozen_; }
   void setFrozen(bool frozen);
@@ -478,6 +483,7 @@ class CORE_EXPORT HTMLWebViewElement final
   void ContentSizeChanged(int32_t width, int32_t height) override;
   void PageFullscreenChanged(bool fullscreen) override;
   void WakeLockChanged(bool held) override;
+  void SoundChanged(bool playing, bool muted) override;
   void PickHoverChanged(domicile::mojom::blink::PointedElementPtr element,
                         PickHoverChangedCallback callback) override;
   void Picked(domicile::mojom::blink::PointedElementPtr element) override;
@@ -682,6 +688,8 @@ class CORE_EXPORT HTMLWebViewElement final
   int32_t content_height_ = 0;
   bool page_fullscreen_ = false;
   bool wake_lock_ = false;
+  bool playing_sound_ = false;
+  bool sound_muted_ = false;
   String render_process_gone_;
   int32_t render_process_exit_code_ = 0;
   String page_failure_;

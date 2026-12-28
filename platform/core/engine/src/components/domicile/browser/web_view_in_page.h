@@ -120,6 +120,8 @@ class WebViewInPage final : public mojom::WebViewGuestClient,
   // The page fills its element, which the app may make fill the window.
   void PageFullscreenChanged(bool fullscreen) override {}
   void WakeLockChanged(bool held) override;
+  // The app's page counts the sound of the pages inside it.
+  void SoundChanged(bool playing, bool muted) override {}
   void SitePermissionsChanged(
       std::vector<mojom::WebViewSitePermissionPtr> permissions) override {}
   void SitePrivacyChanged(mojom::WebViewSitePrivacyPtr privacy) override {}

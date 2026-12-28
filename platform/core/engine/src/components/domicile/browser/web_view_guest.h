@@ -1336,6 +1336,7 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Leaves page fullscreen through content, which calls
   // ExitFullscreenModeForTab.
   void ExitPageFullscreen() override;
+  void SetSiteMuted(bool muted) override;
   void ProceedPastWarning() override;
 
   // mojom::PagePicker: asks the shell with PickerRequested, with the anchor
@@ -1781,6 +1782,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Chrome does, sizes an extension popup's new page from its content, and
   // reports the new site's permissions.
   void PrimaryPageChanged(content::Page& page) override;
+  void OnAudioStateChanged(bool audible) override;
+  void DidUpdateAudioMutingState(bool muted) override;
 
   void DidStartNavigation(
       content::NavigationHandle* navigation_handle) override;
@@ -2379,6 +2382,20 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Runs out kLeavesFullscreenWithin after the page leaves fullscreen. See
   // CheckLeftFullscreen.
   base::OneShotTimer left_fullscreen_check_;
+  // Tells the element of the page's sound, if it changed. See SoundChanged in
+  // the mojom.
+  void ReportSound();
+  // Mutes the page if its site is muted, and stops muting it if not.
+  void ApplySiteMuted();
+  // Runs until a page that went quiet counts as such.
+  base::OneShotTimer went_quiet_;
+  // Whether the page is muted because its site is. One an extension muted stays
+  // so.
+  bool muted_for_site_ = false;
+  // The last SoundChanged sent.
+  bool reported_playing_ = false;
+  bool reported_muted_ = false;
+
   // Whether the page holds a screen wake lock. See ScreenWakeLockChanged.
   bool wake_lock_ = false;
   // How many pages shown in this one keep the screens on.

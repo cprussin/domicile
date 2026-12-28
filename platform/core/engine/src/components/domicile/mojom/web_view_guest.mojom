@@ -709,6 +709,12 @@ interface WebViewGuestClient {
   // guest sends nothing.
   WakeLockChanged(bool held);
 
+  // Whether the page makes sound, or did in the last 2 seconds as Chrome's tab
+  // icon counts it, and whether it is muted: by WebViewGuest.SetSiteMuted, or
+  // by an extension. A muted page still counts as playing. Sent only when
+  // either changes; a fresh guest sends nothing.
+  SoundChanged(bool playing, bool muted);
+
   // The page's site's permission settings, one per WebViewPermission. Empty
   // for a page that is not http, https or an extension's, which has none.
   //
@@ -917,6 +923,11 @@ interface WebViewGuest {
   // WebViewGuestClient.PageFullscreenChanged. Does nothing when the page is
   // not fullscreen.
   ExitPageFullscreen();
+
+  // Mutes the page's site, or lets it be heard, as Chrome's "Mute site" does:
+  // in each of the profile's pages, and from then on. Dropped, and logged,
+  // when the page has no site, as SetSitePermission is.
+  SetSiteMuted(bool muted);
 
   // Loads the page a warning (WebViewPageFailure.can_proceed) stopped, as
   // Chrome's "Proceed anyway" does. Does nothing when no warning can be

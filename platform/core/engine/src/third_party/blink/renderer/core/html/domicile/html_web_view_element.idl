@@ -138,6 +138,18 @@
   // signals a change.
   readonly attribute boolean wakeLock;
 
+  // Whether the page makes sound, or did in the last 2 seconds, muted or not.
+  // `domicile-sound-change` signals a change to this or `soundMuted`.
+  readonly attribute boolean playingSound;
+
+  // Whether the page is muted, by `setSiteMuted()` or an extension.
+  readonly attribute boolean soundMuted;
+
+  // Mutes the page's site, or lets it be heard, in each page of its profile
+  // and from then on. Throws InvalidStateError when `sitePermissions()` is
+  // empty or the element has no page.
+  [RaisesException] undefined setSiteMuted(boolean muted);
+
   // Whether the page is frozen: it hears it is hidden and stops drawing, while
   // this element keeps drawing the page's last frame, scaled with the element.
   // For windows a shell animates but need not keep live, such as under an

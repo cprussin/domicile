@@ -511,6 +511,7 @@ stale state.
 | `requestedBounds` | `domicile-bounds-request` | The box a popup's page asked for with `moveTo()` or `resizeTo()`, in your document's CSS pixels, on its screen and at least 100x100. Only for a window a page opened as a popup or an extension's popup window. Manganese moves the popup if it floats |
 | `pageFullscreen` | `domicile-page-fullscreen-change` | Whether the page is fullscreen; see [Fullscreen](#fullscreen) |
 | `wakeLock` | `domicile-wake-lock-change` | Whether the page keeps the screens on: its own `navigator.wakeLock`, or a video playing. Manganese's keep awake eye names the site |
+| `playingSound`, `soundMuted` | `domicile-sound-change` | Whether the page makes sound, or did in the last 2 seconds, and whether it is muted. `setSiteMuted(true)` mutes its site in every window of its profile until `setSiteMuted(false)`; it throws for a page with no site, whose `sitePermissions()` is empty. Manganese's speaker is `shells/manganese/window-management/src/TabSound.tsx` |
 | `renderProcessGone`, `renderProcessExitCode` | `domicile-render-process-change` | Why the page's renderer went away, or `""`; see [Crashed pages](#crashed-pages) |
 
 <!-- tab: React -->

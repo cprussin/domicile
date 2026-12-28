@@ -405,6 +405,8 @@ such as a Slack huddle.
   whole group (`StripButtons.tsx`). Float selects the group as Meta+A does.
   Fullscreen focuses the strip's open tab and leaves the selection on it.
 - A hidden tab shows only its close button. Dividers separate hidden tabs.
+- A tab whose page plays sound, or is muted, shows a speaker (`TabSound.tsx`).
+  A press on it mutes the page's site, or lets it be heard.
 
 ### Tab controls
 

@@ -1445,6 +1445,9 @@ void WebViewGuest::ReportEverything() {
   if (KeepsScreensOn()) {
     client_->WakeLockChanged(true);
   }
+  reported_playing_ = false;
+  reported_muted_ = false;
+  ReportSound();
   reported_site_permissions_.clear();
   ReportSitePermissions();
   reported_site_privacy_.reset();
@@ -4346,6 +4349,7 @@ void WebViewGuest::ProceedPastWarning() {
 
 void WebViewGuest::PrimaryPageChanged(content::Page& page) {
   client_->DocumentChanged();
+  ApplySiteMuted();
   // Picking and outlining go on in the next page, if the shell may read it.
   if (element_picker_ && element_picker_->IsFollowing() &&
       !may_.Run(ReadingThePage())) {
@@ -4760,6 +4764,80 @@ void WebViewGuest::OnContentSettingChanged(
     const ContentSettingsPattern& secondary_pattern,
     ContentSettingsTypeSet content_type_set) {
   ReportSitePermissions();
+  if (content_type_set.Contains(ContentSettingsType::SOUND)) {
+    ApplySiteMuted();
+  }
+}
+
+void WebViewGuest::SetSiteMuted(bool muted) {
+  CHECK(guest_contents_);
+  const GURL site =
+      guest_contents_->GetPrimaryMainFrame()->GetLastCommittedOrigin().GetURL();
+  // As in SetSitePermission.
+  if (!HasSitePermissions(site)) {
+    LOG(WARNING) << "domicile: the shell muted or unmuted the site of a page "
+                    "with none; it is dropped.";
+    return;
+  }
+  HostContentSettingsMap* map =
+      permissions::PermissionsClient::Get()->GetSettingsMap(
+          guest_contents_->GetBrowserContext());
+  // As Chrome's SetSitesMuted does. The default is to be heard.
+  map->SetContentSettingDefaultScope(
+      site, site, ContentSettingsType::SOUND,
+      muted ? CONTENT_SETTING_BLOCK : CONTENT_SETTING_DEFAULT);
+  // An extension may have set this page's own apart from its site's, and the
+  // user means what they hear.
+  guest_contents_->SetAudioMuted(muted);
+}
+
+// Chrome's SoundContentSettingObserver does this for a tab, which a guest is
+// not.
+void WebViewGuest::ApplySiteMuted() {
+  const GURL site =
+      guest_contents_->GetPrimaryMainFrame()->GetLastCommittedOrigin().GetURL();
+  const bool muted =
+      HasSitePermissions(site) &&
+      permissions::PermissionsClient::Get()
+              ->GetSettingsMap(guest_contents_->GetBrowserContext())
+              ->GetContentSetting(site, site, ContentSettingsType::SOUND) ==
+          CONTENT_SETTING_BLOCK;
+  if (muted == muted_for_site_) {
+    return;
+  }
+  muted_for_site_ = muted;
+  guest_contents_->SetAudioMuted(muted);
+}
+
+void WebViewGuest::OnAudioStateChanged(bool audible) {
+  if (audible) {
+    went_quiet_.Stop();
+  } else {
+    // As Chrome's RecentlyAudibleHelper does, so a pause between two sounds
+    // does not flash the shell's speaker.
+    constexpr base::TimeDelta kQuietAfter = base::Seconds(2);
+    // Unretained: this owns the timer.
+    went_quiet_.Start(FROM_HERE, kQuietAfter,
+                      base::BindOnce(&WebViewGuest::ReportSound,
+                                     base::Unretained(this)));
+  }
+  ReportSound();
+}
+
+void WebViewGuest::DidUpdateAudioMutingState(bool muted) {
+  ReportSound();
+}
+
+void WebViewGuest::ReportSound() {
+  const bool playing =
+      guest_contents_->IsCurrentlyAudible() || went_quiet_.IsRunning();
+  const bool muted = guest_contents_->IsAudioMuted();
+  if (playing == reported_playing_ && muted == reported_muted_) {
+    return;
+  }
+  reported_playing_ = playing;
+  reported_muted_ = muted;
+  client_->SoundChanged(playing, muted);
 }
 
 void WebViewGuest::ReportSitePermissions() {
@@ -6051,6 +6129,7 @@ void WebViewGuest::WebContentsDestroyed() {
   UnfocusedWebViews::Get().Untrack(this);
   zoom_observation_.Reset();
   settings_observation_.Reset();
+  went_quiet_.Stop();
   download_manager_observation_.Reset();
   favicon_reports_.Stop();
   description_reads_.Stop();

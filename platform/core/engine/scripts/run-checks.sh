@@ -194,6 +194,7 @@ TOGETHER=(
   guard-webview-private
   guard-webview-beforeunload
   guard-webview-wake-lock
+  guard-webview-sound
   guard-webview-sign-in-with
   guard-webview-print
   guard-held-moments

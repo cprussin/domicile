@@ -273,6 +273,12 @@ export const WEBVIEW_PAGE_FULLSCREEN_CHANGE_EVENT =
 export const WEBVIEW_WAKE_LOCK_CHANGE_EVENT = "domicile-wake-lock-change";
 
 /**
+ * Fired when {@link HTMLWebViewElement.playingSound} or
+ * {@link HTMLWebViewElement.soundMuted} changes. Carries no payload. Bubbles.
+ */
+export const WEBVIEW_SOUND_CHANGE_EVENT = "domicile-sound-change";
+
+/**
  * Fired when {@link HTMLWebViewElement.renderProcessGone} or
  * {@link HTMLWebViewElement.renderProcessExitCode} changes: the page's
  * renderer went away, or a new one replaced it. Carries no payload. Bubbles.
@@ -1084,6 +1090,24 @@ declare global {
      * {@link WEBVIEW_WAKE_LOCK_CHANGE_EVENT}.
      */
     readonly wakeLock: boolean;
+    /**
+     * Whether the page makes sound, or did in the last 2 seconds, so a pause
+     * does not flash a speaker. A muted page still counts. Changes fire
+     * {@link WEBVIEW_SOUND_CHANGE_EVENT}.
+     */
+    readonly playingSound: boolean;
+    /**
+     * Whether the page is muted, by {@link setSiteMuted} or an extension.
+     * Changes fire {@link WEBVIEW_SOUND_CHANGE_EVENT}.
+     */
+    readonly soundMuted: boolean;
+    /**
+     * Mute the page's site, or let it be heard, as Chrome's "Mute site" does:
+     * in each page of its profile, and until it is unmuted. Throws an
+     * `InvalidStateError` when {@link sitePermissions} is empty, for a page
+     * with no site.
+     */
+    setSiteMuted(muted: boolean): void;
     /**
      * Whether the page is frozen: it reads as hidden and stops drawing, while
      * the view keeps drawing its last frame, scaled with the element. Set it
