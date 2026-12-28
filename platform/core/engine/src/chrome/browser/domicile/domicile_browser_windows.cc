@@ -1941,6 +1941,10 @@ class Host final : public BrowserWindowHost {
         .Reopen(guest.window_id(), profile, move);
   }
 
+  std::string ProfileOf(content::BrowserContext& context) override {
+    return BrowserProfileRegistry::Get().IdOf(context);
+  }
+
   void PrivatePageOpened(content::BrowserContext& context) override {
     BrowserProfileRegistry::Get().PrivatePageOpened(context);
   }

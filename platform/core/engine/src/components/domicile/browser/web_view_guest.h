@@ -227,6 +227,9 @@ class BrowserWindowHost {
                       const std::string& profile,
                       const PageMove& move) = 0;
 
+  // The browser profile `context` is.
+  virtual std::string ProfileOf(content::BrowserContext& context) = 0;
+
   // The context a page of the guest `owner` owns is made in: browser profile
   // `profile`'s, made on first use. Empty `profile` is `owner` itself, the
   // default profile, or with `private_browsing` the default private
@@ -758,7 +761,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   static WebViewGuest* Around(content::WebContents* contents);
 
   // Asks the shell where to save a download from this page, as a `kSave` file
-  // chooser. The shell draws the dialog, not Chrome (see RunFileChooser).
+  // chooser. The shell draws the dialog, not Chrome (see RunFileChooser). A
+  // window asks in the page it has now, as in AskWindowToKeep.
   //
   // `chosen` gets an absolute path, or nothing if the shell canceled or never
   // answered.
@@ -1724,6 +1728,11 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Asks whether to keep this page's download `item`, which came unencrypted.
   void AskToKeep(const download::DownloadItem& item,
                  base::OnceCallback<void(bool)> answered);
+  // AskToKeep in the page browser window `window` has now, which a move to
+  // another browser profile may have made since `item` started.
+  static void AskWindowToKeep(const std::string& window,
+                              const download::DownloadItem& item,
+                              base::OnceCallback<void(bool)> answered);
   void ManagerGoingDown(content::DownloadManager* manager) override;
 
   // zoom::ZoomObserver:
@@ -1878,7 +1887,8 @@ class WebViewGuest : public mojom::WebViewGuest,
                        base::Value description);
 
   // Loads the page MoveHistoryFrom left unloaded, once the address the window
-  // moved for turned out to be a download or no page at all.
+  // moved for turned out to be a download or no page at all. In its own
+  // browser profile: the window moves back.
   void LoadMovedPage();
 
   // Sends the page's description to the element if it changed.
@@ -2166,6 +2176,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Whether MoveHistoryFrom put the old page in the history without loading it,
   // and no page has loaded since. See LoadMovedPage.
   bool moved_page_unloaded_ = false;
+  // The browser profile that page was in, or empty with no such page.
+  std::string moved_page_profile_;
   GURL reported_favicon_;
   // The icons the page links, best first. `reported_favicon_` holds one of them
   // as a `data:` URL. See ReportLinkedFavicon.

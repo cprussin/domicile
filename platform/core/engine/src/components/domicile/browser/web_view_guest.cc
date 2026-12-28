@@ -1549,15 +1549,23 @@ void WebViewGuest::ChooseDownloadPath(
   // Logged before asking; the download guard greps for it.
   LOG(INFO) << "domicile: a <webview>'s download asked the shell where to go.";
 
+  // The page the window has now: a move to another browser profile may have
+  // replaced this one since the download started.
+  WebViewGuest* shown =
+      window_id_.empty()
+          ? nullptr
+          : Host().Find(*guest_contents_->GetBrowserContext(), window_id_);
+  WebViewGuest& asked = shown != nullptr ? *shown : *this;
+
   // No accept list: a download may be saved under any name.
   //
   // Wrapped so a pipe closing unanswered still answers //chrome, which holds
   // the download until then.
-  AskForFiles(guest_contents_->GetPrimaryMainFrame()->GetLastCommittedOrigin(),
-              mojom::WebViewFileChooserMode::kSave, {},
-              SuggestedName(suggested_path),
-              StartFolder(suggested_path),
-              base::BindOnce(&DownloadPathChosen, std::move(chosen)));
+  asked.AskForFiles(
+      guest_contents_->GetPrimaryMainFrame()->GetLastCommittedOrigin(),
+      mojom::WebViewFileChooserMode::kSave, {}, SuggestedName(suggested_path),
+      StartFolder(suggested_path),
+      base::BindOnce(&DownloadPathChosen, std::move(chosen)));
 }
 
 int WebViewGuest::ChooseFiles(
@@ -1925,8 +1933,10 @@ void WebViewGuest::AskToOpenExternalApp(
 }
 
 void WebViewGuest::CloseIfNothingLoaded() {
-  if (window_id_.empty() || is_app_page() ||
-      !guest_contents_->GetController().IsInitialNavigation()) {
+  content::NavigationController& history = guest_contents_->GetController();
+  // A page moved from another profile has a history before it loads.
+  if (window_id_.empty() || is_app_page() || !history.IsInitialNavigation() ||
+      !history.GetLastCommittedEntry()->IsInitialEntry()) {
     return;
   }
   // The new window guard greps for this.
@@ -2578,6 +2588,13 @@ void WebViewGuest::MoveHistoryFrom(WebViewGuest& source,
             : current;
     history.Restore(selected, content::RestoreType::kRestored, &entries);
     moved_page_unloaded_ = move.kind == PageMove::Kind::kNavigate;
+    if (moved_page_unloaded_) {
+      // `source` may have been on its way too, its old page another profile's.
+      moved_page_profile_ =
+          source.moved_page_profile_.empty()
+              ? Host().ProfileOf(*source.guest_contents_->GetBrowserContext())
+              : source.moved_page_profile_;
+    }
   }
 
   if (move.kind == PageMove::Kind::kNavigate) {
@@ -2604,12 +2621,19 @@ void WebViewGuest::LoadMovedPage() {
   moved_page_unloaded_ = false;
   LOG(INFO) << "domicile: browser window " << window_id_
             << " loads its old page again, as what it moved for is no page.";
+  const std::string profile = std::exchange(moved_page_profile_, {});
+  if (profile != Host().ProfileOf(*guest_contents_->GetBrowserContext())) {
+    Host().Reopen(*this, profile, PageMove());
+    return;
+  }
   // The move's own load cleared what Restore set.
   history.SetNeedsReload();
   history.LoadIfNecessary();
 }
 
 void WebViewGuest::Replaced(bool unloaded) {
+  // The window's page is the next guest's to load, or to send back.
+  moved_page_unloaded_ = false;
   // Before the pipe closes, so the element hears it.
   client_->Replaced(unloaded);
   // The element picks and outlines in the new page.
@@ -3987,6 +4011,7 @@ void WebViewGuest::DidFinishNavigation(
   if (navigation_handle->IsInPrimaryMainFrame() && moved_page_unloaded_) {
     if (navigation_handle->HasCommitted()) {
       moved_page_unloaded_ = false;
+      moved_page_profile_.clear();
     } else {
       // Posted: the navigation lets go of its pending entry after this.
       base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
@@ -4825,9 +4850,23 @@ void WebViewGuest::OnDownloadCreated(content::DownloadManager* manager,
   DeskDownloads::Get().Add(
       item, window_id_,
       guest_contents_->GetBrowserContext()->IsOffTheRecord(),
-      base::BindRepeating(&WebViewGuest::AskToKeep,
-                          weak_factory_.GetWeakPtr()),
+      window_id_.empty() || is_app_page()
+          ? base::BindRepeating(&WebViewGuest::AskToKeep,
+                                weak_factory_.GetWeakPtr())
+          : base::BindRepeating(&WebViewGuest::AskWindowToKeep, window_id_),
       std::move(settled));
+}
+
+// static
+void WebViewGuest::AskWindowToKeep(const std::string& window,
+                                   const download::DownloadItem& item,
+                                   base::OnceCallback<void(bool)> answered) {
+  WebViewGuest* guest = Host().Find(
+      *content::DownloadItemUtils::GetBrowserContext(&item), window);
+  // `answered` runs with no where the window closed.
+  if (guest != nullptr) {
+    guest->AskToKeep(item, std::move(answered));
+  }
 }
 
 void WebViewGuest::AskToKeep(const download::DownloadItem& item,
