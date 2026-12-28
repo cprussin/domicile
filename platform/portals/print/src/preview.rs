@@ -145,6 +145,8 @@ pub struct WebPage(Mutex<Drawing>);
 struct Drawing {
     /// The engine, waiting for what is next.
     engine: Option<Replier<Next>>,
+    /// The engine, waiting for the end, which may come as it draws.
+    watching: Option<Replier<Ended>>,
     /// Not started.
     wanted: Option<Ask<Layout, Document>>,
     /// Under way.
@@ -178,6 +180,13 @@ impl WebPage {
         next
     }
 
+    /// The engine waits for the end, whatever else it does.
+    pub fn over(&self) -> Reply<Ended> {
+        let (engine, over) = reply();
+        self.change(|drawing| drawing.watching = Some(engine));
+        over
+    }
+
     pub fn has_ended(&self) -> bool {
         self.0.lock().unwrap().ended.is_some()
     }
@@ -195,6 +204,11 @@ impl WebPage {
     fn change(&self, change: impl FnOnce(&mut Drawing)) {
         let mut drawing = self.0.lock().unwrap();
         change(&mut drawing);
+        if let Some(ended) = drawing.ended {
+            if let Some(watching) = drawing.watching.take() {
+                watching.send(ended);
+            }
+        }
         if drawing.engine.is_some() {
             let next = match drawing.ended {
                 Some(ended) => Some(Next::End(ended)),
@@ -616,6 +630,30 @@ mod tests {
             page.draw(wanted("iso_a4_210x297mm")),
             Err(Undrawn::Superseded),
             "nothing is drawn for a page that ended"
+        );
+    }
+
+    #[test]
+    fn a_page_that_ends_as_it_is_drawn_tells_the_engine_at_once() {
+        let page = Arc::new(WebPage::default());
+        let over = page.over();
+        let drawing = {
+            let page = Arc::clone(&page);
+            thread::spawn(move || page.draw(Layout::of(&a4())))
+        };
+        assert_eq!(
+            zbus::block_on(page.next(None)),
+            Some(Next::Draw(Layout::of(&a4())))
+        );
+
+        page.end(Ended::Canceled);
+
+        assert_eq!(zbus::block_on(over), Some(Ended::Canceled));
+        assert_eq!(drawing.join().unwrap(), Err(Undrawn::Superseded));
+        assert_eq!(
+            zbus::block_on(page.over()),
+            Some(Ended::Canceled),
+            "one that asks late is told too"
         );
     }
 

@@ -18,6 +18,7 @@
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
+#include "base/test/bind.h"
 #include "base/test/run_until.h"
 #include "base/test/task_environment.h"
 #include "base/test/test_future.h"
@@ -121,11 +122,19 @@ class PrintPortalTest : public testing::Test {
     return next;
   }
 
-  // Answers `PrintPage` with page 7.
-  static void Number(Call asked) {
+  static void AnswerNumber(Call asked, uint32_t number) {
     std::unique_ptr<dbus::Response> response = dbus::Response::CreateEmpty();
-    dbus::MessageWriter(response.get()).AppendUint32(7);
+    dbus::MessageWriter(response.get()).AppendUint32(number);
     std::move(asked.answer).Run(response.get(), nullptr);
+  }
+
+  // Answers `PrintPage` with page 7, and returns the call that waits for its
+  // end.
+  Call Number(Call asked) {
+    AnswerNumber(std::move(asked), 7);
+    Call ended = Next();
+    EXPECT_EQ(ended.method, "Ended");
+    return ended;
   }
 
   static void AnswerStep(Call asked, uint32_t what) {
@@ -268,7 +277,7 @@ TEST_F(PrintPortalTest, APageThatGoesBeforeItsNumberTakesItsDialogDown) {
   auto dialog =
       std::make_unique<PrintDialog>(desktop_, "A page", base::DoNothing());
   dialog.reset();
-  Number(Next());
+  AnswerNumber(Next(), 7);
   EXPECT_EQ(Next().method, "Stop");
 }
 
@@ -288,6 +297,46 @@ TEST_F(PrintPortalTest, APageLeftInItsDialogIsAskedAboutAgain) {
   EXPECT_EQ(again.method, "Next");
   AnswerStep(std::move(again), 2);
   EXPECT_EQ(next.Take(), PrintStep(PrintEnd::kCanceled));
+}
+
+TEST_F(PrintPortalTest, APageCanceledAsItIsDrawnEndsOnce) {
+  std::vector<PrintStep> steps;
+  PrintDialog dialog(desktop_, "A page",
+                     base::BindLambdaForTesting([&steps](PrintStep step) {
+                       steps.push_back(std::move(step));
+                     }));
+  Call ended = Number(Next());
+  AnswerStep(Next(), 0);
+  dialog.Drawn(RegionOf("%PDF"));
+  Call drawn = Next();
+
+  AnswerNumber(std::move(ended), 2);
+  AnswerStep(std::move(drawn), 2);
+
+  ASSERT_EQ(steps.size(), 2u);
+  EXPECT_TRUE(std::holds_alternative<PrintLayout>(steps[0]));
+  EXPECT_EQ(steps[1], PrintStep(PrintEnd::kCanceled));
+}
+
+TEST_F(PrintPortalTest, AnEndNotYetComeIsAskedAboutAgain) {
+  base::test::TestFuture<PrintStep> next;
+  PrintDialog dialog(desktop_, "A page", next.GetRepeatingCallback());
+  Call ended = Number(Next());
+  EXPECT_EQ(Next().method, "Next");
+  TimeOut(std::move(ended));
+  Call again = Next();
+  EXPECT_EQ(again.method, "Ended");
+  AnswerNumber(std::move(again), 2);
+  EXPECT_EQ(next.Take(), PrintStep(PrintEnd::kCanceled));
+}
+
+TEST_F(PrintPortalTest, ATitleDBusCannotCarryIsMended) {
+  PrintDialog dialog(desktop_, "A \xEF\xBF\xBF page \xF0\x9F\x96\xA8",
+                     base::DoNothing());
+  Call asked = Next();
+  std::string title;
+  EXPECT_TRUE(dbus::MessageReader(asked.arguments.get()).PopString(&title));
+  EXPECT_EQ(title, "A \xEF\xBF\xBD page \xF0\x9F\x96\xA8");
 }
 
 TEST_F(PrintPortalTest, DocumentsAreConvertedOneAfterAnother) {

@@ -1483,6 +1483,30 @@ mod tests {
         assert_eq!(again.join().expect("the page ended"), layout(Vec::new()));
     }
 
+    /// The user cancels as the engine draws, so it waits for nothing next.
+    #[test]
+    fn a_web_page_canceled_as_it_is_drawn_ends_at_once() {
+        use domicile_host::system::PrintPages;
+        let (served, previews) = served_with_an_engine(Vec::new());
+        let client = served.client.clone();
+        let page = call_engine(&client, "PrintPage", &("News",)).expect("a page");
+        let page: u32 = page.body().deserialize().expect("its number");
+        let (id, dialog) = next_dialog(&served);
+        let over = {
+            let client = client.clone();
+            thread::spawn(move || call_engine(&client, "Ended", &(page,)))
+        };
+        let drawing = thread::spawn(move || previews.draw(id, &dialog.pdf.initial));
+        call_engine(&client, "Next", &(page,)).expect("a layout to draw");
+
+        served.queue.answer(id, PortalAnswer::Canceled);
+
+        let ended = over.join().expect("asked").expect("the page ended");
+        assert_eq!(ended.body().deserialize::<u32>().expect("how"), 2);
+        assert!(drawing.join().expect("answered").is_err());
+        assert!(call_engine(&client, "Next", &(page,)).is_err(), "let go");
+    }
+
     #[test]
     fn a_web_page_that_closes_takes_its_dialog_with_it() {
         let (served, _previews) = served_with_an_engine(Vec::new());

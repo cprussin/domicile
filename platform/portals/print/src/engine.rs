@@ -6,7 +6,8 @@
 //!
 //! - `PrintPage` puts the dialog up. `Next` returns the first layout to draw,
 //!   and `Drawn` hands in its PDF and returns the next one, until the page is
-//!   printed or canceled.
+//!   printed or canceled. `Ended` returns then too, as the engine may be
+//!   drawing, and so waiting for nothing else.
 //! - `NextDocument` returns a PDF to turn into pictures, which `Converted`
 //!   brings back.
 //!
@@ -55,8 +56,8 @@ struct Printing {
     engine: Option<String>,
 }
 
-/// What the engine does next: `0` draws the page, and the rest end it: `1`
-/// printed, `2` canceled, `3` failed. Then the paper upright in micrometers,
+/// What the engine does next: `0` draws the page, and the rest end it, as
+/// [`number`] has them. Then the paper upright in micrometers,
 /// whether the page runs along its long side, and the only pages wanted,
 /// counted from 1, or none for all of them.
 type NextReply = (u32, u32, u32, bool, Vec<(u32, u32)>);
@@ -105,6 +106,13 @@ impl EnginePrint {
     /// Page `id` could not be drawn. Returns what is next.
     async fn not_drawn(&self, id: u32, why: String) -> fdo::Result<NextReply> {
         self.answer(id, Some(Err(Undrawn::Engine(why)))).await
+    }
+
+    /// Wait for page `id` to end. Returns how, as [`number`] has it.
+    async fn ended(&self, id: u32) -> fdo::Result<u32> {
+        let ended = self.page(id)?.over().await.ok_or_else(|| asked_again(id))?;
+        self.let_go(id);
+        Ok(number(ended))
     }
 
     /// Page `id` is gone, so its dialog goes too. One already printed is let
@@ -179,24 +187,29 @@ impl EnginePrint {
         id: u32,
         drawn: Option<Result<Document, Undrawn>>,
     ) -> fdo::Result<NextReply> {
-        let page = self
-            .pages
+        let next = self.page(id)?.next(drawn).await;
+        self.told(id, next)
+    }
+
+    fn page(&self, id: u32) -> fdo::Result<Arc<WebPage>> {
+        self.pages
             .lock()
             .unwrap()
             .printing
             .get(&id)
             .map(|printing| Arc::clone(&printing.page))
-            .ok_or_else(|| fdo::Error::InvalidArgs(format!("no page {id} is printing")))?;
-        let next = page.next(drawn).await;
-        self.told(id, next)
+            .ok_or_else(|| fdo::Error::InvalidArgs(format!("no page {id} is printing")))
+    }
+
+    /// Page `id` ended, and the engine knows.
+    fn let_go(&self, id: u32) {
+        self.pages.lock().unwrap().printing.remove(&id);
     }
 
     /// What the engine is told is next for page `id`, which is let go of once
     /// it ended.
     fn told(&self, id: u32, next: Option<Next>) -> fdo::Result<NextReply> {
-        let next =
-            next.ok_or_else(|| fdo::Error::Failed(format!("page {id} was asked about again")))?;
-        Ok(match next {
+        Ok(match next.ok_or_else(|| asked_again(id))? {
             Next::Draw(Layout {
                 width_um,
                 height_um,
@@ -210,16 +223,24 @@ impl EnginePrint {
                 (0, width_um, height_um, landscape, pages)
             }
             Next::End(ended) => {
-                self.pages.lock().unwrap().printing.remove(&id);
-                let ended = match ended {
-                    Ended::Printed => 1,
-                    Ended::Canceled => 2,
-                    Ended::Failed => 3,
-                };
-                (ended, 0, 0, false, Vec::new())
+                self.let_go(id);
+                (number(ended), 0, 0, false, Vec::new())
             }
         })
     }
+}
+
+/// How a page ended, as the engine reads it.
+fn number(ended: Ended) -> u32 {
+    match ended {
+        Ended::Printed => 1,
+        Ended::Canceled => 2,
+        Ended::Failed => 3,
+    }
+}
+
+fn asked_again(id: u32) -> fdo::Error {
+    fdo::Error::Failed(format!("page {id} was asked about again"))
 }
 
 impl Printing {

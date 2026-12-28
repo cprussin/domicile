@@ -97,9 +97,13 @@ class PrintDialog {
                       dbus::ErrorResponse* error);
 
   void AskNext();
+  // Waits for the end apart from the next layout: the user can cancel while the
+  // page is drawn, when nothing waits for that.
+  void AskEnd();
   void SendDocument(base::ScopedFD document);
   void Answer(dbus::MethodCall& answer);
   void OnNext(dbus::Response* response, dbus::ErrorResponse* error);
+  void OnEnd(dbus::Response* response, dbus::ErrorResponse* error);
   void Do(PrintStep step);
 
   const scoped_refptr<dbus::ObjectProxy> desktop_;

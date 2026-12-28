@@ -142,6 +142,8 @@ class Desktop:
         elif member == "NotConverted":
             say("NOPICTURE", read.take("s"))
             self.bus.reply(call)
+        elif member == "Ended":
+            pass  # Next and Drawn tell every end here, so this one waits.
         elif member == "Stop":
             say("STOP", page)
             self.bus.reply(call)

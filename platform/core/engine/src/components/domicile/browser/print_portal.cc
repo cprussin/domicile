@@ -19,6 +19,7 @@
 #include "base/logging.h"
 #include "base/memory/shared_memory_mapping.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/strings/utf_string_conversion_utils.h"
 #include "base/task/thread_pool.h"
 #include "components/dbus/thread_linux/dbus_thread_linux.h"
 #include "dbus/bus.h"
@@ -37,6 +38,7 @@ constexpr char kPrintPage[] = "PrintPage";
 constexpr char kNext[] = "Next";
 constexpr char kDrawn[] = "Drawn";
 constexpr char kNotDrawn[] = "NotDrawn";
+constexpr char kEnded[] = "Ended";
 constexpr char kStop[] = "Stop";
 constexpr char kNextDocument[] = "NextDocument";
 constexpr char kConverted[] = "Converted";
@@ -122,6 +124,35 @@ std::optional<gfx::Size> SizeOf(uint32_t width, uint32_t height) {
   return gfx::Size(static_cast<int>(width), static_cast<int>(height));
 }
 
+// The end the desktop numbers `what`, or nullopt for none.
+std::optional<PrintEnd> EndOf(uint32_t what) {
+  switch (what) {
+    case kPrinted:
+      return PrintEnd::kPrinted;
+    case kCanceled:
+      return PrintEnd::kCanceled;
+    case kFailed:
+      return PrintEnd::kFailed;
+    default:
+      return std::nullopt;
+  }
+}
+
+// `text` as D-Bus carries it. A page's title may hold a noncharacter, such as
+// U+FFFF, and AppendString stops the browser at one.
+std::string Sendable(std::string_view text) {
+  std::string sendable;
+  for (size_t at = 0; at < text.size(); ++at) {
+    base_icu::UChar32 character = 0;
+    if (!base::ReadUnicodeCharacter(text, &at, &character) ||
+        !base::IsValidCharacter(character)) {
+      character = 0xFFFD;
+    }
+    base::WriteUnicodeCharacter(character, &sendable);
+  }
+  return sendable;
+}
+
 }  // namespace
 
 PrintLayout::PrintLayout() = default;
@@ -140,7 +171,7 @@ PrintDialog::PrintDialog(scoped_refptr<dbus::ObjectProxy> desktop,
                          Next next)
     : desktop_(std::move(desktop)), next_(std::move(next)) {
   dbus::MethodCall ask(kInterface, kPrintPage);
-  dbus::MessageWriter(&ask).AppendString(title);
+  dbus::MessageWriter(&ask).AppendString(Sendable(title));
   desktop_->CallMethodWithErrorResponse(
       &ask, dbus::ObjectProxy::TIMEOUT_USE_DEFAULT,
       base::BindOnce(&PrintDialog::OnAsked, weak_factory_.GetWeakPtr(),
@@ -177,6 +208,7 @@ void PrintDialog::OnAsked(base::WeakPtr<PrintDialog> dialog,
       response && dbus::MessageReader(response).PopUint32(&page);
   if (dialog && numbered) {
     dialog->page_ = page;
+    dialog->AskEnd();
     dialog->AskNext();
   } else if (dialog) {
     LOG(ERROR) << "domicile: the desktop cannot print a page: "
@@ -192,6 +224,15 @@ void PrintDialog::AskNext() {
   dbus::MethodCall ask(kInterface, kNext);
   dbus::MessageWriter(&ask).AppendUint32(*page_);
   Answer(ask);
+}
+
+void PrintDialog::AskEnd() {
+  CHECK(page_);
+  dbus::MethodCall ask(kInterface, kEnded);
+  dbus::MessageWriter(&ask).AppendUint32(*page_);
+  desktop_->CallMethodWithErrorResponse(
+      &ask, kLongest,
+      base::BindOnce(&PrintDialog::OnEnd, weak_factory_.GetWeakPtr()));
 }
 
 void PrintDialog::SendDocument(base::ScopedFD document) {
@@ -214,6 +255,10 @@ void PrintDialog::Answer(dbus::MethodCall& answer) {
 }
 
 void PrintDialog::OnNext(dbus::Response* response, dbus::ErrorResponse* error) {
+  if (!page_) {
+    // `OnEnd` told it first.
+    return;
+  }
   std::optional<PrintStep> step;
   if (response) {
     dbus::MessageReader reader(response);
@@ -227,6 +272,27 @@ void PrintDialog::OnNext(dbus::Response* response, dbus::ErrorResponse* error) {
     LOG(ERROR) << "domicile: the desktop stopped printing a page: "
                << (response ? "its reply has another shape" : Reason(error));
     Do(PrintEnd::kFailed);
+  }
+}
+
+void PrintDialog::OnEnd(dbus::Response* response, dbus::ErrorResponse* error) {
+  if (!page_) {
+    // `OnNext` told it first.
+    return;
+  }
+  uint32_t what = 0;
+  std::optional<PrintEnd> end;
+  if (response && dbus::MessageReader(response).PopUint32(&what)) {
+    end = EndOf(what);
+  }
+  if (end) {
+    Do(*end);
+  } else if (TimedOut(error)) {
+    AskEnd();
+  } else {
+    // What is next fails too, or tells the end.
+    LOG(ERROR) << "domicile: the desktop will not say when a print ends: "
+               << (response ? "its reply has another shape" : Reason(error));
   }
 }
 
@@ -384,14 +450,8 @@ std::optional<PrintStep> ReadPrintStep(dbus::MessageReader& reader) {
       layout.paper = *paper;
       return layout;
     }
-    case kPrinted:
-      return PrintEnd::kPrinted;
-    case kCanceled:
-      return PrintEnd::kCanceled;
-    case kFailed:
-      return PrintEnd::kFailed;
     default:
-      return std::nullopt;
+      return EndOf(what);
   }
 }
 
