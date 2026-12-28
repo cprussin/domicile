@@ -41,7 +41,6 @@ FIRST=(
   guard-scrolling-bubble
   guard-resized-bubble
   guard-webview-permissions
-  guard-webview-permissions-on-headless
   guard-electron-permissions
   guard-app-survives-load-shell
   guard-app-survives-compositor-restart
@@ -286,6 +285,7 @@ TOGETHER=(
   guard-engine-flags
   guard-mobile-user-agent
   guard-app-box-keeps-its-size
+  guard-webview-permissions-on-headless
 )
 
 # Run one at a time, after the rest. Latency measures time, so it runs alone.

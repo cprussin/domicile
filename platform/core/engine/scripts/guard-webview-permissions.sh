@@ -73,7 +73,14 @@ fi
 PLATFORM=(--ozone-platform=wayland)
 if [ "$HEADLESS" = "1" ]; then
   WHICH="$WHICH-headless"
-  PLATFORM=(--ozone-platform=headless --domicile-headless-desk)
+  # Sized, as every headless desk is: a page in a window of no size is hidden,
+  # and a hidden page's request waits until it shows.
+  PLATFORM=(
+    --ozone-platform=headless
+    --domicile-headless-desk
+    --ozone-override-screen-size="$WIDTH,$HEIGHT"
+    --start-fullscreen
+  )
 fi
 ENGINE_LOG="${ENGINE_LOG:-/tmp/domicile-webview-permissions$WHICH-engine.log}"
 HTTP_LOG="${HTTP_LOG:-/tmp/domicile-webview-permissions$WHICH-http.log}"
