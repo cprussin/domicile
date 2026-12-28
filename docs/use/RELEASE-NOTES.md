@@ -293,6 +293,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - A permission question from an extension, such as Vimium's for the clipboard, gives the extension's name instead of its ID.
 - Ctrl+F5 reloads the page, as Ctrl+R does.
 - Extensions that open a tab in a chosen place, such as GoFullPage, OneTab, Tampermonkey and Vimium, open it, instead of doing nothing.
+- AdGuard's settings open in front of the page you were on, not behind it.
 - Switching off, removing or reloading an extension closes its windows, which stayed open and did nothing.
 - Extensions that block pop-ups or group tabs by where they came from hear which page opened a window.
 - A link to a file on a site that opens in another browser profile no longer blanks the page you were on. The page loads again once the download starts.
