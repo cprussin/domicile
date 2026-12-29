@@ -2201,7 +2201,7 @@ describe("audit gates", () => {
       night([stretch(51), stretch(51), stretch(270, 300, { kernel })]),
     ).join("\n");
     expect(reasons).toContain(
-      "(kernel threads 180.3 s; system 150.0 s, irq 2.0 s, softirq 30.0 s, iowait 1.0 s; softirqs NET_RX 90000, TIMER 70000, SCHED 20000; pgscan_kswapd 1200)",
+      "(kernel threads about 180.3 s; system 150.0 s, irq 2.0 s, softirq 30.0 s, iowait 1.0 s; softirqs NET_RX 90000, TIMER 70000, SCHED 20000; pgscan_kswapd 1200)",
     );
   });
 

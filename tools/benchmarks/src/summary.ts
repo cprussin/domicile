@@ -2839,7 +2839,8 @@ const kernelSplit = (load: Load): string => {
   const memory = Object.entries(kernel.vmstat)
     .filter(([, count]) => count > 0)
     .map(([name, count]) => `${name} ${String(count)}`);
-  return ` (kernel threads ${kernel.threadsCpuSeconds === null ? "unread" : `${kernel.threadsCpuSeconds.toFixed(1)} s`}; system ${seconds(kernel.modesSeconds.system)} s, irq ${seconds(kernel.modesSeconds.irq)} s, softirq ${seconds(kernel.modesSeconds.softirq)} s, iowait ${seconds(kernel.modesSeconds.iowait)} s; softirqs ${busiest.join(", ")}${memory.length === 0 ? "" : `; ${memory.join(", ")}`}${kernel.ksmFullScans ? `; KSM full scans ${String(kernel.ksmFullScans)}` : ""})`;
+  // Root's ticks less its children's exact use: about, never below 0.
+  return ` (kernel threads ${kernel.threadsCpuSeconds === null ? "unread" : `about ${Math.max(0, kernel.threadsCpuSeconds).toFixed(1)} s`}; system ${seconds(kernel.modesSeconds.system)} s, irq ${seconds(kernel.modesSeconds.irq)} s, softirq ${seconds(kernel.modesSeconds.softirq)} s, iowait ${seconds(kernel.modesSeconds.iowait)} s${busiest.length === 0 ? "" : `; softirqs ${busiest.join(", ")}`}${memory.length === 0 ? "" : `; ${memory.join(", ")}`}${kernel.ksmFullScans ? `; KSM full scans ${String(kernel.ksmFullScans)}` : ""})`;
 };
 
 /** A window where the rest of crux's CPU went past the night's windows'

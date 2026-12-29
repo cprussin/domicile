@@ -1049,6 +1049,12 @@ PAGE_TITLES = {"https://github.com/": "GitHub - "}
 # fails: the same on every desktop, after the launch is timed and before
 # the settle, so neither holds it.
 PAGE_RELOADS = 3
+# Expires every cookie a page can read, on its host and its site.
+CLEAR_COOKIES = (
+    "document.cookie.split(';').map((cookie) => cookie.split('=')[0].trim()).filter(Boolean).forEach((name) => {"
+    " for (const domain of ['', '; domain=' + location.hostname.split('.').slice(-2).join('.')])"
+    " document.cookie = name + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/' + domain; })"
+)
 # The pages loaded again for that, by address.
 VARIANT_RELOADS: list[str] = []
 
@@ -1066,14 +1072,24 @@ def steady_pages(targets):
                 break
             VARIANT_RELOADS.append(masked(target["url"])[:60])
             origin = evaluate(target, "performance.timeOrigin")
-            # Reloaded after the answer, so the read isn't cut off by it.
-            evaluate(target, "setTimeout(() => location.reload(), 0), true")
+            # The site's cookies the page can read go first: a site that
+            # picks the version by cookie would otherwise serve the same
+            # one again. Reloaded after the answer, so the read isn't cut
+            # off by it.
+            evaluate(target, CLEAR_COOKIES + ", setTimeout(() => location.reload(), 0), true")
             retry(
                 lambda _: loaded(
                     target, f"performance.timeOrigin !== {origin!r} && document.readyState === 'complete'"
                 ),
                 timeout=WAIT,
             )
+            # As long as a first load's title waited (`on_pages`): a page
+            # that sets its title, or navigates again, after its load shows
+            # it by then. One that navigated again fails the run.
+            reloaded = evaluate(target, "performance.timeOrigin")
+            machine.sleep(dt.timedelta(seconds=SETTLED_SECONDS))
+            if evaluate(target, "performance.timeOrigin") != reloaded:
+                raise RuntimeError(f"{masked(target['url'])[:112]} navigated again after it was loaded again")
         else:
             if not evaluate(target, "document.title").startswith(prefix):
                 raise RuntimeError(f"{masked(target['url'])[:112]} came in another version {PAGE_RELOADS} times")
@@ -1535,7 +1551,6 @@ def host_load(settings=False):
     # user nice system idle iowait irq softirq steal: everything but idle
     # and iowait, in USER_HZ.
     busy = sum(fields[:8]) - fields[3] - fields[4]
-    kernel = kernel_work()
     with open("/sys/fs/cgroup/user.slice/cpu.stat") as file:
         user_usec = next(int(line.split()[1]) for line in file if line.startswith("usage_usec "))
     # Every system service's together, those that came and went included
@@ -1555,6 +1570,8 @@ def host_load(settings=False):
             machines_usec = next(int(line.split()[1]) for line in file if line.startswith("usage_usec "))
     except FileNotFoundError:
         machines_usec = 0
+    # After the tight pass: only tabled, never subtracted from it.
+    kernel = kernel_work()
     return {
         "zfsBusy": zfs_busy,
         # crux's NFS server works in kernel threads, in no service: what it

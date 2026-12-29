@@ -138,7 +138,8 @@ on every desktop, a still one (Hacker News), and the run fails if it doesn't:
 a page that animates, such as Wikipedia's pulsing dot, redraws every frame.
 GitHub now and then serves a visitor another version of the commit's tree
 page (another title): such a page is loaded again, up to 3 times, after the
-launch is timed and before the settle, on every desktop alike, and the run
+launch is timed and before the settle, with the site's readable cookies
+cleared first, on every desktop alike, and the run
 fails if it never comes in the usual version ("Loaded again for another
 version" lists each). The log lists each page's visibility and running animations before the
 window. Manganese opens each window as
@@ -1550,7 +1551,7 @@ differs by desktop (launches 17–141% of a core), so those stretches are
 recorded, not held; a backup there still shows in the imported backup
 pool and the per-service gates. Each stretch also records where crux's
 CPU outside every service went (`otherLoad.*.kernel`: the root cgroup's
-own CPU, that is kernel threads, as the runner's sandbox can't see other
+own CPU, about the kernel threads', as the runner's sandbox can't see other
 processes; the CPU's system, irq and softirq time; each softirq's count;
 reclaim, compaction and huge-page counts; KSM's scans), and a refused
 window's reason quotes it, so a burst names its kind. crux's
