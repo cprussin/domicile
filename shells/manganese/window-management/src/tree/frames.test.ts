@@ -526,6 +526,7 @@ describe("framesOf", () => {
         group: Layout.SplitH,
         id: "a",
         node: { id: "a", up: 1 },
+        pair: ["a", "b"],
         rect: { height: TITLE_BAR, width: 240, x: 0, y: 0 },
         selected: false,
         strip: {
@@ -555,6 +556,30 @@ describe("framesOf", () => {
       x: WELL_MARGIN,
       y: TITLE_BAR + WELL_MARGIN,
     });
+  });
+
+  it("names both sides of a split of two, and no other group", () => {
+    const pairOf = (group: LayoutNode) =>
+      framesOf(
+        { depth: 1, root: LayoutNode.Container(Layout.Tabbed, [group]) },
+        AREA,
+        0,
+      ).tabs[0]?.pair;
+    const [a, b, c] = ["a", "b", "c"].map((id) => LayoutNode.Window(id)) as [
+      LayoutNode,
+      LayoutNode,
+      LayoutNode,
+    ];
+    const tabs = LayoutNode.Container(Layout.Tabbed, [a, b], 1);
+
+    expect(pairOf(LayoutNode.Container(Layout.SplitH, [tabs, c]))).toEqual([
+      "b",
+      "c",
+    ]);
+    expect(pairOf(tabs)).toBeUndefined();
+    expect(
+      pairOf(LayoutNode.Container(Layout.SplitV, [a, b, c])),
+    ).toBeUndefined();
   });
 
   it("keys apart the tabs of nested groups named after one window", () => {
@@ -688,6 +713,7 @@ describe("framesOf", () => {
         group: Layout.SplitH,
         id: "a",
         node: { id: "a", up: 1 },
+        pair: ["a", "b"],
         rect: { height: TITLE_BAR, width: 240, x: 0, y: 0 },
         selected: false,
         strip: {

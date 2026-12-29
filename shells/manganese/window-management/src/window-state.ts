@@ -12,8 +12,8 @@ import type { BrowserWindow as ListedBrowserWindow } from "@domicile-desktop/sdk
 import type { InhibitorAction } from "@domicile-desktop/sdk/inhibitor-action";
 import type { KeymapChoice } from "@domicile-desktop/sdk/keymap-choice";
 import { AddressBarChange } from "./address-bar-change";
-import type { Direction, Stretch } from "./direction";
-import { Axis, axisOf } from "./direction";
+import type { Stretch } from "./direction";
+import { Axis, axisOf, Direction } from "./direction";
 import type { Float } from "./floating/float";
 import {
   floatCenteredFor,
@@ -85,6 +85,7 @@ import {
   nodeHeld,
   nodeLifted,
   nodeReached,
+  nodeSeparated,
   nodeTiledIn,
   opened,
   openedCentered,
@@ -603,6 +604,7 @@ export enum WindowActionKind {
   GroupFloated,
   GroupFullscreened,
   GroupGrabbed,
+  GroupSeparated,
   GrownToFit,
   HintsToggled,
   IdleInhibitorToggled,
@@ -648,6 +650,7 @@ export enum WindowActionKind {
   TabDropped,
   TabDuplicated,
   TabReloaded,
+  TabsSplit,
   TabStripLeft,
   TabSubgrouped,
   TerminalOpened,
@@ -1068,6 +1071,15 @@ export const WindowAction = {
   }),
 
   /**
+   * The user chose "Separate into tabs" on the tab of group `group`: its tabs
+   * take its place in the strip. Focus stays where it is.
+   */
+  GroupSeparated: (group: NodeRef) => ({
+    group,
+    kind: WindowActionKind.GroupSeparated as const,
+  }),
+
+  /**
    * Client `id` drew another size than its box, so its window should grow `by`
    * this much to fit (`useOwnSize`). A float grows, on its screen. A tile stays.
    */
@@ -1387,6 +1399,16 @@ export const WindowAction = {
 
   /** `group`: turns the focused tab into a group of its own. */
   TabSubgrouped: () => ({ kind: WindowActionKind.TabSubgrouped as const }),
+
+  /**
+   * The user chose "Split with" window `beside` on window `id`'s tab: one tab,
+   * in `id`'s place, shows both, `beside` on the right with the focus.
+   */
+  TabsSplit: (id: string, beside: string) => ({
+    beside,
+    id,
+    kind: WindowActionKind.TabsSplit as const,
+  }),
 
   /**
    * `terminal`: open the terminal the desk's config names.
@@ -2078,6 +2100,15 @@ const reduceAction = (
         draggingId: id,
       };
     }
+    case WindowActionKind.GroupSeparated: {
+      const { group } = action;
+      const holding = workspaceHolding(state, group.id);
+      return holding === undefined || !namesNode(holding, group)
+        ? state
+        : onWorkspace(state, holding.name, (workspace) =>
+            nodeSeparated(workspace, group),
+          );
+    }
     case WindowActionKind.KeyPressed: {
       return { ...state, pressed: state.pressed + 1 };
     }
@@ -2123,6 +2154,17 @@ const reduceAction = (
         ...state,
         reloadAsk: { count: (state.reloadAsk?.count ?? 0) + 1, id: action.id },
       };
+    }
+    case WindowActionKind.TabsSplit: {
+      return workspaceHolding(state, action.beside) === undefined
+        ? state
+        : dropNode(
+            reachWindow(state, action.id),
+            { id: action.beside, up: 0 },
+            { id: action.id, up: 0 },
+            Direction.Right,
+            Beside.Apart,
+          );
     }
     case WindowActionKind.NewTabRun: {
       return {

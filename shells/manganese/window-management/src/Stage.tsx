@@ -29,6 +29,7 @@ import { castsFloatShadow, floatCovers } from "./floating/float-covers";
 import { ScratchpadBackdrop } from "./floating/ScratchpadBackdrop";
 import { fullscreenBoxesOf, underFullscreen } from "./fullscreen-cover";
 import { GrabbingSheet } from "./GrabbingSheet";
+import { GroupMenu } from "./GroupMenu";
 import { GroupTitleBar } from "./GroupTitleBar";
 import { GroupWell } from "./GroupWell";
 import type { HandedDrag, Press } from "./handed-drag";
@@ -60,6 +61,7 @@ import { useShared } from "./screens/useShared";
 import type { Point } from "./settle";
 import { stopSharing, useSharedWindows } from "./shared-windows";
 import { SlidingScreen } from "./sliding-screen";
+import { tabsBeside } from "./strip-tabs";
 import { TabEdge } from "./TabEdge";
 import { TabMenu } from "./TabMenu";
 import { TabStrip } from "./TabStrip";
@@ -91,8 +93,14 @@ import { useWindowMotion } from "./useWindowMotion";
 import { WindowFrame } from "./WindowFrame";
 import { WindowMarks } from "./WindowMarks";
 import { WindowTitleBar } from "./WindowTitleBar";
-import type { ShellWindow } from "./window";
-import { browserIdOf, WindowKind, windowIconOf } from "./window";
+import type { ShellWindow, WindowName } from "./window";
+import {
+  browserIdOf,
+  isPrivateWindow,
+  WindowKind,
+  windowIconOf,
+  windowNameOf,
+} from "./window";
 import type { WindowMotion } from "./window-motion";
 import { barMotion, isLeaving } from "./window-motion";
 import type { PickAsk } from "./window-state";
@@ -165,6 +173,8 @@ type Props = {
   onGroupFullscreen: (group: NodeRef) => void;
   /** A tiled group taken hold of by the empty end of its tab strip. */
   onGroupGrab: (group: NodeRef) => void;
+  /** Puts a group's tabs in its place in its strip. */
+  onGroupSeparate: (group: NodeRef) => void;
   /**
    * The pointer entered a window. `at` tells a real pointer move from a window
    * appearing under a still pointer.
@@ -200,6 +210,8 @@ type Props = {
   onTabReload: (id: string) => void;
   /** Closes each window in `ids`, from a tab's menu. */
   onTabsClose: (ids: readonly string[]) => void;
+  /** Shows window `beside` in window `id`'s tab too, side by side. */
+  onTabsSplit: (id: string, beside: string) => void;
   /** A page's text, link or image dropped on a tab strip. See `useTabDrop`. */
   onTabDrop: (target: NodeRef, edge: Direction, url: string) => void;
   /** A float resized to `box`, in the page's pixels, on the screen `on`. */
@@ -294,6 +306,7 @@ export const Stage = memo(
     onGroupFloat,
     onGroupFullscreen,
     onGroupGrab,
+    onGroupSeparate,
     onHover,
     onIcon,
     onMove,
@@ -308,6 +321,7 @@ export const Stage = memo(
     onTabDuplicate,
     onTabReload,
     onTabsClose,
+    onTabsSplit,
     onSelect,
     onStretch,
     overview,
@@ -385,11 +399,29 @@ export const Stage = memo(
       active === undefined ? "resting" : barMotion(active.motion);
     // Drawn over every window, not by the dragged one: see `DropIndicator`.
     const [aim, setAim] = useState<Aim | undefined>(undefined);
-    // The browser window whose tab's menu is open, and where.
+    // The window or group whose tab's menu is open, and where.
     const [tabMenu, setTabMenu] = useState<TabMenuAt | undefined>(undefined);
     const openTabMenu = useCallback((id: string, at: Point) => {
       setTabMenu({ at, id });
     }, []);
+    const [groupMenu, setGroupMenu] = useState<GroupMenuAt | undefined>(
+      undefined,
+    );
+    const openGroupMenu = useCallback((key: string, at: Point) => {
+      setGroupMenu({ at, key });
+    }, []);
+    const menuGroup = working
+      ? motions.tabs.find(({ tab }) => tabKeyOf(tab) === groupMenu?.key)
+      : undefined;
+    // Shared, so a group's tab redraws only when what it names changes.
+    const pairs = useShared(
+      Object.fromEntries(
+        motions.tabs.map(({ tab }) => [
+          tabKeyOf(tab),
+          pairNames(tab, named, clientIcons),
+        ]),
+      ),
+    );
     const menuTab = working
       ? motions.drawn.find(
           ({ motion, window }) =>
@@ -1042,9 +1074,11 @@ export const Stage = memo(
                       onFloat={onFloat}
                       onFullscreen={onFullscreen}
                       onGrab={groupGrabbed}
+                      onMenu={openGroupMenu}
                       onPlayedOut={onPlayedOut}
                       onPull={pull}
                       onSelect={selected}
+                      pair={pairs[tabKeyOf(tab)]}
                       restack={restack}
                       rewound={rewound}
                       screen={screen}
@@ -1138,10 +1172,34 @@ export const Stage = memo(
                       onTabReload(tabMenu.id);
                     }}
                     onReopen={onReopen}
+                    onSplit={(beside) => {
+                      onTabsSplit(tabMenu.id, beside);
+                    }}
                     reopens={reopens}
+                    splitsWith={tabsBeside(motions.drawn, tabMenu.id).map(
+                      (window) => windowNameOf(window, clientIcons),
+                    )}
                     strip={menuTab.placement?.strip}
                     tabbed={menuTab.placement?.tabbed}
                     window={menuTab.window}
+                  />
+                </PopupBoundary>
+              )}
+              {groupMenu !== undefined && menuGroup !== undefined && (
+                <PopupBoundary
+                  box={screenNamed(desk, menuGroup.screen)?.geometry.screen}
+                >
+                  <GroupMenu
+                    at={groupMenu.at}
+                    onClose={() => {
+                      onGroupClose(menuGroup.tab.node, undefined);
+                    }}
+                    onDismiss={() => {
+                      setGroupMenu(undefined);
+                    }}
+                    onSeparate={() => {
+                      onGroupSeparate(menuGroup.tab.node);
+                    }}
                   />
                 </PopupBoundary>
               )}
@@ -1154,8 +1212,11 @@ export const Stage = memo(
   },
 );
 
-/** A right click on browser window `id`'s tab. */
+/** A right click on window `id`'s tab. */
 type TabMenuAt = { at: Point; id: string };
+
+/** A right click on a group's tab, named by its `tabKeyOf`. */
+type GroupMenuAt = { at: Point; key: string };
 
 /**
  * The stage's lookups, built once per change to the screens rather than
@@ -1680,7 +1741,7 @@ const WindowBar = memo(
             onFloat={floated}
             onFullscreen={filled}
             onGrab={grabbed}
-            onMenu={window.kind === WindowKind.Browser ? menuOpened : undefined}
+            onMenu={menuOpened}
             onMotionEnded={ended}
             onMove={moved}
             onPull={onPull}
@@ -1725,9 +1786,13 @@ type ContainerTabProps = {
   onFullscreen: (id: string) => void;
   /** The tab's group taken hold of. */
   onGrab: (group: NodeRef) => void;
+  /** Opens the tab's menu at a right click. `key` is its `tabKeyOf`. */
+  onMenu: (key: string, at: Point) => void;
   onPlayedOut: WindowMotions["onPlayedOut"];
   onPull: () => void;
   onSelect: (id: string) => void;
+  /** What names both sides of a split of two. See `TitleBar`. */
+  pair: readonly [WindowName, WindowName] | undefined;
   restack: Restack | undefined;
   /** How far into its motion it starts. See `DrawnWindow.rewound`. */
   rewound: number;
@@ -1763,9 +1828,11 @@ const ContainerTab = memo(
     onFloat,
     onFullscreen,
     onGrab,
+    onMenu,
     onPlayedOut,
     onPull,
     onSelect,
+    pair,
     restack,
     rewound,
     screen,
@@ -1797,6 +1864,12 @@ const ContainerTab = memo(
     const ended = useCallback(() => {
       onPlayedOut(id, motion, screen, "bar");
     }, [id, motion, onPlayedOut, screen]);
+    const menuOpened = useCallback(
+      (at: Point) => {
+        onMenu(tabKeyOf(tab), at);
+      },
+      [onMenu, tab],
+    );
     const pressed = useCallback(() => {
       onSelect(id);
     }, [id, onSelect]);
@@ -1812,7 +1885,7 @@ const ContainerTab = memo(
       >
         <GroupTitleBar
           depth={tab.depth}
-          description={description}
+          description={pair === undefined ? description : undefined}
           dragging={dragging}
           floating={floating}
           // The shown tab of an unfocused container must not use the accent,
@@ -1828,7 +1901,9 @@ const ContainerTab = memo(
           fullscreen={fullscreen}
           group={{ layout: tab.group, windows: tab.windows }}
           icon={icon}
-          isPrivate={isPrivate}
+          isPrivate={
+            pair === undefined ? isPrivate : pair.some((side) => side.isPrivate)
+          }
           isShared={isShared}
           isUrgent={isUrgent}
           motion={motion}
@@ -1840,16 +1915,22 @@ const ContainerTab = memo(
           onFloat={floated}
           onFullscreen={filled}
           onGrab={grabbed}
+          onMenu={menuOpened}
           onMiddleClick={closed}
           onMotionEnded={ended}
           onPress={pressed}
           onPull={onPull}
+          pair={pair}
           rect={tab.rect}
           restack={restack}
           strip={tab.strip}
           tabbed={tab.tabbed}
           targets={targets}
-          title={title}
+          title={
+            pair === undefined
+              ? title
+              : pair.map((side) => side.title).join(" | ")
+          }
           window={id}
         />
       </Sliding>
@@ -2190,13 +2271,24 @@ const windowNamed = (
   }
 };
 
+/**
+ * What names both sides of `tab`'s split of two, or `undefined` for any other
+ * group, or once a side closed while the tab slides off with its workspace.
+ */
+const pairNames = (
+  { pair }: PlacedTab,
+  windows: ReadonlyMap<string, ShellWindow>,
+  clientIcons: ReadonlyMap<string, string>,
+): readonly [WindowName, WindowName] | undefined => {
+  const [first, second] = (pair ?? []).map((id) => windows.get(id));
+  return first === undefined || second === undefined
+    ? undefined
+    : [windowNameOf(first, clientIcons), windowNameOf(second, clientIcons)];
+};
+
 /** A browser window's page description; a client's window has none. */
 const descriptionOf = (window: ShellWindow): string | undefined =>
   window.kind === WindowKind.App ? undefined : window.description;
-
-/** Whether `window` is a private browser window. */
-const isPrivateWindow = (window: ShellWindow): boolean =>
-  window.kind === WindowKind.Browser && window.isPrivate;
 
 /**
  * Returns the engine's id behind a browser window's window id. Every browser

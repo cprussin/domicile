@@ -5,11 +5,10 @@ import type { GroupLayout } from "@domicile-desktop/sdk-component-library/Animat
 import { AnimatedLayoutIcon } from "@domicile-desktop/sdk-component-library/AnimatedLayoutIcon";
 import { PopupBoundary } from "@domicile-desktop/sdk-component-library/PopupBoundary";
 import { Tooltip } from "@domicile-desktop/sdk-component-library/Tooltip";
-import { AppWindowIcon } from "@phosphor-icons/react/dist/ssr/AppWindow";
 import { BellRingingIcon } from "@phosphor-icons/react/dist/ssr/BellRinging";
 import { ScreencastIcon } from "@phosphor-icons/react/dist/ssr/Screencast";
 import type { ReactElement, PointerEvent as ReactPointerEvent } from "react";
-import { Children, useContext, useMemo, useRef, useState } from "react";
+import { Children, Fragment, useContext, useMemo, useRef } from "react";
 
 import { css, cva, cx } from "../styled-system/css";
 import { grid, hstack, vstack } from "../styled-system/patterns";
@@ -17,6 +16,7 @@ import { grabCursorStyles } from "./grab-cursor-styles";
 import { hoverCardDelay } from "./hover-card";
 import { endsOwnAnimation } from "./own-animation";
 import { CROSSING, raised } from "./placement";
+import { privateMark } from "./private-mark";
 import type { Rect } from "./rect";
 import type { Restack } from "./restacking";
 import type { Point } from "./settle";
@@ -31,6 +31,8 @@ import { GrabCursor } from "./useGrabCursor";
 import { useLowered } from "./useLowered";
 import type { Settler } from "./useSettling";
 import { UPRIGHT, useSettling } from "./useSettling";
+import { WindowIcon } from "./WindowIcon";
+import type { WindowName } from "./window";
 import type { WindowMotion } from "./window-motion";
 import { isLeaving, isMoving } from "./window-motion";
 import {
@@ -163,6 +165,11 @@ type Props = {
   /** A press on the bar, which starts a drag or selects a tab's window. */
   onPointerDown?: ((event: ReactPointerEvent<HTMLElement>) => void) | undefined;
   /**
+   * For a tab standing for a split of two, what each side shows, in order. The
+   * tab names both, in place of `group`'s mark, `icon` and `title`.
+   */
+  pair?: readonly [WindowName, WindowName] | undefined;
+  /**
    * What draws the window in its tab's card while the tab is hidden, or
    * `undefined` for a card with no picture: a group's tab, or a page unloaded
    * to free memory, which drawing it would load again.
@@ -228,6 +235,7 @@ export const TitleBar = ({
   onMiddleClick,
   onMotionEnded,
   onPointerDown,
+  pair,
   preview,
   rect,
   restack,
@@ -387,17 +395,24 @@ export const TitleBar = ({
         >
           <Fill {...fill} edge={edge} />
           <span className={leadStyles} {...{ [UPRIGHT]: "" }}>
-            {group !== undefined && (
-              <GroupMark layout={group.layout} windows={group.windows.length} />
+            {pair === undefined && (
+              <>
+                {group !== undefined && (
+                  <GroupMark
+                    layout={group.layout}
+                    windows={group.windows.length}
+                  />
+                )}
+                {/* Keyed so a new icon gets another try after one fails to load. */}
+                <WindowIcon
+                  icon={icon}
+                  isPrivate={isPrivate}
+                  key={icon}
+                  mark={mark}
+                  tab={strip !== undefined}
+                />
+              </>
             )}
-            {/* Keyed so a new icon gets another try after one fails to load. */}
-            <WindowIcon
-              icon={icon}
-              isPrivate={isPrivate}
-              key={icon}
-              mark={mark}
-              tab={strip !== undefined}
-            />
             {hidden && isShared && (
               <ScreencastIcon
                 aria-label="Shared"
@@ -416,13 +431,34 @@ export const TitleBar = ({
                 weight="fill"
               />
             )}
-            <span
-              className={titleStyles({ hoverable: fill.hoverable, lit })}
-              data-title={title}
-              {...privateMark(isPrivate)}
-            >
-              <span>{title}</span>
-            </span>
+            {pair === undefined ? (
+              <TitleText
+                hoverable={fill.hoverable}
+                isPrivate={isPrivate}
+                lit={lit}
+                title={title}
+              />
+            ) : (
+              pair.map((side, at) => (
+                <Fragment key={side.id}>
+                  {at > 0 && <span className={sideDividerStyles} />}
+                  <span className={sideStyles}>
+                    <WindowIcon
+                      icon={side.icon}
+                      isPrivate={side.isPrivate}
+                      key={side.icon}
+                      tab
+                    />
+                    <TitleText
+                      hoverable={fill.hoverable}
+                      isPrivate={side.isPrivate}
+                      lit={lit}
+                      title={side.title}
+                    />
+                  </span>
+                </Fragment>
+              ))
+            )}
           </span>
           {/*
         A press on a button must not start a drag: drag pointer capture would
@@ -464,13 +500,26 @@ export const TitleBar = ({
   );
 };
 
-/**
- * Marks what names a private window's page, its title and icon among them:
- * `data-domicile-private`, which an agent's screenshot blacks out. See
- * `docs/AGENTS.md`.
- */
-const privateMark = (isPrivate: boolean) =>
-  isPrivate ? { "data-domicile-private": "" } : {};
+/** A window's title on its bar, in the two copies `titleStyles` fades. */
+const TitleText = ({
+  hoverable,
+  isPrivate,
+  lit,
+  title,
+}: {
+  hoverable: boolean;
+  isPrivate: boolean;
+  lit: boolean;
+  title: string;
+}) => (
+  <span
+    className={titleStyles({ hoverable, lit })}
+    data-title={title}
+    {...privateMark(isPrivate)}
+  >
+    <span>{title}</span>
+  </span>
+);
 
 /**
  * A tab's card: its whole title and its page's description while the pointer
@@ -622,50 +671,6 @@ const GroupMark = ({
     {windows}
   </span>
 );
-
-/**
- * The window's icon, or a stand-in when it has none or it does not load, so
- * every title starts in the same place.
- */
-const WindowIcon = ({
-  icon,
-  isPrivate,
-  mark,
-  tab,
-}: {
-  icon: string | undefined;
-  isPrivate: boolean;
-  mark: string | undefined;
-  /** On a tab, whose raised fill is `tabOpen`. See `markStyles`. */
-  tab: boolean;
-}) => {
-  const [failed, setFailed] = useState(false);
-  return (
-    <span className={iconStyles} data-icon {...privateMark(isPrivate)}>
-      {mark !== undefined && (
-        <span
-          className={markStyles({ tab })}
-          data-mark
-          // Inline because the color is the config's, at runtime.
-          style={{ backgroundColor: mark }}
-        />
-      )}
-      {icon === undefined || failed ? (
-        <AppWindowIcon size={16} />
-      ) : (
-        // biome-ignore lint/a11y/noNoninteractiveElementInteractions: `onError` is the image failing to load, not an interaction
-        <img
-          alt=""
-          className={iconImageStyles}
-          onError={() => {
-            setFailed(true);
-          }}
-          src={icon}
-        />
-      )}
-    </span>
-  );
-};
 
 // Fills the slot with the bar's own box.
 const slotStyles = css({ display: "flex" });
@@ -1022,6 +1027,17 @@ const extraControlStyles = hstack({
   gap: 0,
 });
 
+// One side's icon and title. Each takes only the room it needs until the tab
+// runs short, so the second sits just past the first.
+const sideStyles = hstack({ flex: "0 1 auto", gap: 1.5, minInlineSize: 0 });
+
+const sideDividerStyles = css({
+  backgroundColor: "borderStrong",
+  blockSize: 3.5,
+  flexShrink: 0,
+  inlineSize: "1px",
+});
+
 const groupMarkStyles = hstack({
   color: "muted",
   flexShrink: 0,
@@ -1035,40 +1051,6 @@ const sharedMarkStyles = css({ color: "danger", flexShrink: 0 });
 
 // The color of an urgent window's edge.
 const urgentMarkStyles = css({ color: "warning", flexShrink: 0 });
-
-// Sized to the title's line, like a browser tab's icon.
-const iconStyles = css({
-  color: "muted",
-  display: "flex",
-  flexShrink: 0,
-  // Anchors the mark.
-  position: "relative",
-});
-
-// A dot on the icon's bottom corner, ringed in the bar's raised color so it
-// reads on any icon: a tab's `tabOpen`, a window's own bar's `chrome`.
-const markStyles = cva({
-  base: {
-    blockSize: 2,
-    borderRadius: "full",
-    inlineSize: 2,
-    insetBlockEnd: -0.5,
-    insetInlineEnd: -0.5,
-    position: "absolute",
-  },
-  variants: {
-    tab: {
-      false: { boxShadow: "0 0 0 {spacing.0.5} {colors.chrome}" },
-      true: { boxShadow: "0 0 0 {spacing.0.5} {colors.tabOpen}" },
-    },
-  },
-});
-
-const iconImageStyles = css({
-  blockSize: 4,
-  inlineSize: 4,
-  objectFit: "contain",
-});
 
 /**
  * The title, in two copies stacked in one cell: its own text in `muted` (a

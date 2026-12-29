@@ -709,6 +709,43 @@ describe("TitleBar", () => {
       );
     afterEach(undrawPopups);
 
+    describe("holding a split of two", () => {
+      const PAIR = [
+        { icon: "data:,a", id: "a", isPrivate: false, title: "Docs" },
+        { icon: undefined, id: "b", isPrivate: true, title: "Bank" },
+      ] as const;
+      const pairTab = () =>
+        tab({
+          group: { layout: Layout.SplitH, windows: ["a", "b"] },
+          pair: PAIR,
+          title: "Docs | Bank",
+        }).container;
+
+      it("names both sides, in order, with their icons", () => {
+        const container = pairTab();
+
+        expect(
+          [...container.querySelectorAll("[data-title]")].map((title) =>
+            title.getAttribute("data-title"),
+          ),
+        ).toEqual(["Docs", "Bank"]);
+        expect(container.querySelectorAll("[data-icon]")).toHaveLength(2);
+        expect(container.querySelector("[data-icon] img")).toHaveAttribute(
+          "src",
+          "data:,a",
+        );
+        expect(screen.queryByRole("img", { name: "Row of 2" })).toBeNull();
+      });
+
+      it("marks only the private side", () => {
+        expect(
+          [...pairTab().querySelectorAll("[data-title]")].map((title) =>
+            title.hasAttribute("data-domicile-private"),
+          ),
+        ).toEqual([false, true]);
+      });
+    });
+
     // The strip draws the window's top edge along its bottom row. The open
     // tab covers it there to join its window; a stack's bars sit over each
     // other, not over the window.

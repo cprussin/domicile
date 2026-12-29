@@ -375,11 +375,21 @@ such as a Slack huddle.
   - A browser window's: its page's icon.
 - A middle click on a bar or tab closes its window. On a tab holding a group,
   it closes every window in the group.
-- A right click on a browser window's bar or tab opens its menu
-  (`TabMenu.tsx`), and neither selects nor drags it. **Duplicate** opens the
-  page's address in the same profile and storage, without its history.
+- A right click on a bar or tab opens its menu (`TabMenu.tsx`), and neither
+  selects nor drags it. Only a browser window's has **Reload** and
+  **Duplicate**, which opens the page's address in the same profile and
+  storage, without its history.
   **Close other tabs** and **Close tabs to the right** act on every window in
   the strip, native apps and nested groups included.
+- **Split with** lists the strip's other windows with a tab of their own.
+  Choosing one puts both in one tab, in the clicked tab's place, the chosen one
+  on the right with the focus. The tree is the one a drop beside a tab makes
+  (`Beside.Apart` in `tree/drop.ts`).
+- A tab holding a split of two names both sides. Any other group's tab shows
+  its layout, its count and the window it last focused.
+- A right click on a group's tab offers **Separate into tabs** (`GroupMenu.tsx`,
+  `tree/separate.ts`): the group's tabs take its place in the strip, in the
+  order shown. Focus and the open tab stay.
 - The bar is inside the window's box, so a window's size includes its bar.
 - The contents reach 1px up under the bar (`SURFACE_TUCK`), so no sliver of
   the desktop shows between them at fractional scales.

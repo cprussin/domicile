@@ -50,6 +50,7 @@ const GROUP: PlacedTab = {
   group: Layout.Tabbed,
   id: "b",
   node: { id: "b", up: 1 },
+  pair: undefined,
   rect: rectAt(1),
   selected: false,
   strip: stripAt(1),

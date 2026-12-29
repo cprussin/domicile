@@ -5,8 +5,7 @@ import type { ComponentProps } from "react";
 import { ClosedKind } from "./recently-closed";
 import { TabMenu } from "./TabMenu";
 import { Layout } from "./tree/node";
-import type { ShellWindow } from "./window";
-import { WindowKind } from "./window";
+import { ShellWindow, WindowKind } from "./window";
 
 const nothing = () => undefined;
 
@@ -49,7 +48,9 @@ const menu = (overrides: Partial<ComponentProps<typeof TabMenu>> = {}) => (
     onDuplicate={nothing}
     onReload={nothing}
     onReopen={nothing}
+    onSplit={nothing}
     reopens={ClosedKind.Browser}
+    splitsWith={[]}
     strip={stripOf("a", "b", "c", "d")}
     tabbed={Layout.Tabbed}
     window={page()}
@@ -91,10 +92,43 @@ describe("a tab's menu", () => {
     }
   });
 
+  it("splits with another of the strip's tabs", async () => {
+    const onSplit = mock((_beside: string) => undefined);
+    render(
+      menu({
+        onSplit,
+        splitsWith: [
+          { icon: undefined, id: "a", isPrivate: false, title: "Terminal" },
+          { icon: undefined, id: "c", isPrivate: true, title: "Bank" },
+        ],
+      }),
+    );
+
+    await userEvent.click(await item("Split with"));
+    const bank = await item("Bank");
+    expect(await item("Terminal")).toBeVisible();
+    expect(screen.getByText("Bank")).toHaveAttribute("data-domicile-private");
+    expect(screen.getByText("Terminal")).not.toHaveAttribute(
+      "data-domicile-private",
+    );
+
+    await userEvent.click(bank);
+    expect(onSplit.mock.calls).toEqual([["c"]]);
+  });
+
+  it("offers a native window's tab nothing only a page can do", async () => {
+    render(menu({ window: ShellWindow.App("term", "Terminal") }));
+
+    expect(await item("Close")).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Reload" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Duplicate" })).toBeNull();
+  });
+
   it("offers nothing that would do nothing", async () => {
     render(menu({ reopens: undefined, strip: undefined }));
     expect(await isDisabled("Close")).toBe(false);
     expect(await isDisabled("Close other tabs")).toBe(true);
+    expect(await isDisabled("Split with")).toBe(true);
     expect(await isDisabled("Close tabs to the right")).toBe(true);
     expect(await isDisabled("Reopen closed tab")).toBe(true);
   });
