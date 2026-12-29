@@ -74,7 +74,7 @@ const firstMessage = (socket: EventTarget) =>
 
 describe(createWebSocket, () => {
   it("opens with the URL's own origin and no cookies, and hands binary messages over as Buffers", async () => {
-    const WebSocket = createWebSocket(sessions().sessions, NETWORK);
+    const WebSocket = createWebSocket(sessions().sessions, () => NETWORK);
     const socket = new WebSocket(URL_);
     const opened = new Promise((resolve) => {
       socket.onopen = resolve;
@@ -103,7 +103,7 @@ describe(createWebSocket, () => {
 
   it("sends its session's cookies, its headers and origin, and its protocols when asked", async () => {
     const { asked, sessions: made } = sessions();
-    const WebSocket = createWebSocket(made, NETWORK);
+    const WebSocket = createWebSocket(made, () => NETWORK);
     const socket = new WebSocket(URL_, {
       headers: { "x-team": "core" },
       origin: "https://app.test",
@@ -128,7 +128,7 @@ describe(createWebSocket, () => {
   });
 
   it("refuses to send while it connects, as a browser's does", () => {
-    const WebSocket = createWebSocket(sessions().sessions, NETWORK);
+    const WebSocket = createWebSocket(sessions().sessions, () => NETWORK);
     const socket = new WebSocket(URL_, { useSessionCookies: true });
 
     expect(() => socket.send("early")).toThrow(
@@ -138,7 +138,7 @@ describe(createWebSocket, () => {
   });
 
   it("closes before it connects when the app closes it while it gets cookies", async () => {
-    const WebSocket = createWebSocket(sessions().sessions, NETWORK);
+    const WebSocket = createWebSocket(sessions().sessions, () => NETWORK);
     const socket = new WebSocket(URL_, { useSessionCookies: true });
     const closed = new Promise<CloseEvent>((resolve) => {
       socket.onclose = resolve;

@@ -5,7 +5,15 @@
   "domicile": {
     "origins": [
       "https://api.example.com"
-    ]
+    ],
+    "permissions": [
+      "sound"
+    ],
+    "sites": {
+      "https://mail.example.com": {
+        "reason": "For the unread count"
+      }
+    }
   },
   "policy": {},
   "private": true

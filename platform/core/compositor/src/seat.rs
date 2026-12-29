@@ -424,24 +424,26 @@ impl DomicileCompositor {
     /// Also called when the window is focused, not only when the chrome maps,
     /// in case the client had not bound its keyboard the first time and missed
     /// the enter.
+    ///
+    /// An engine that draws on DRM or headless has no toplevel here: the
+    /// keyboard then goes to no surface, and `Host` still hears the move. A
+    /// close relies on that move coming before the close itself, or the
+    /// fallback focus change follows the close and overrides the shell's
+    /// answer to it.
     pub fn focus_chrome(&mut self) {
-        let Some(surface) = self
+        let surface = self
             .chrome_toplevel
             .as_ref()
-            .map(|toplevel| toplevel.wl_surface().clone())
-        else {
-            return;
-        };
+            .map(|toplevel| toplevel.wl_surface().clone());
         let keyboard = self.seat.get_keyboard().unwrap();
-        if keyboard.current_focus().as_ref() == Some(&surface) {
-            return;
+        if keyboard.current_focus() != surface {
+            debug!("the chrome has the window's keyboard");
+            let serial = SERIAL_COUNTER.next_serial();
+            keyboard.set_focus(self, surface, serial);
         }
-        debug!("the chrome has the window's keyboard");
-        let serial = SERIAL_COUNTER.next_serial();
-        keyboard.set_focus(self, Some(surface), serial);
         // Update `Host` too, or `keyboard_target` would name a window that no
         // longer has the keyboard. Clicks on the desktop go through
-        // `focus_pointed_at`, not here.
+        // `focus_pointed_at`, not here. Unchanged, it tells no chrome.
         broadcast_focus_decision(&self.hub, ChromeMessage::FocusChrome);
     }
 
@@ -617,30 +619,31 @@ impl DomicileCompositor {
         }
     }
 
-    /// Release the buttons held over another window before a press over this
-    /// one.
+    /// Release the buttons held over another window before `button` is pressed
+    /// over this one, or all of them if it is held already. A drag that lost
+    /// its release so drops nothing here.
     ///
     /// The page forwards a release only over the window's own element, so a
     /// button let go over the shell never reaches the seat. Smithay keeps the
     /// pointer on the pressed surface until every button is up, and keeps
     /// counting the button after that surface is gone, so the next press
     /// anywhere would hold the pointer for good.
-    pub fn let_go_of_lost_presses(&mut self) {
+    pub fn let_go_of_lost_presses(&mut self, button: u32) {
         let pointer = self.seat.get_pointer().unwrap();
         let holder = pointer
             .grab_start_data()
             .and_then(|grab| grab.focus)
             .map(|(surface, _)| surface);
         let target = self.pointer.surface.clone();
-        if self.pointer.held_buttons.is_empty() || holder == target {
+        let held = &self.pointer.held_buttons;
+        if held.is_empty() || (holder == target && !held.contains(&button)) {
             return;
         }
-        debug!(buttons = ?self.pointer.held_buttons, "a press elsewhere -> releasing lost presses");
-        self.release_held_buttons();
-        // The grab kept the pointer on the holder, so enter the window the
-        // press is over. The location is already on it; see
+        debug!(buttons = ?self.pointer.held_buttons, "a press -> releasing lost presses");
+        // Enters the window the press is over, as the grab kept the pointer on
+        // the holder. The location is already on it; see
         // `ClientRequest::PointerMotion`.
-        self.put_the_pointer_over(target);
+        self.release_held_buttons_dropping_nothing();
     }
 
     /// Take the user's pointer off every window.

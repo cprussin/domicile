@@ -96,8 +96,6 @@ base::Value ValueOf(const std::array<T, N>& value);
 template <typename T>
 base::Value ValueOf(const base::flat_map<std::string, T>& value);
 
-base::DictValue FieldsOf(const Scheme& value);
-base::Value ValueOf(const Scheme& value);
 base::DictValue FieldsOf(const EventReady& value);
 base::DictValue FieldsOf(const EventRefused& value);
 base::DictValue FieldsOf(const EventWindowOpened& value);
@@ -186,6 +184,32 @@ base::Value ValueOf(const CertificatePrincipal& value);
 base::DictValue FieldsOf(const Certificate& value);
 base::Value ValueOf(const Certificate& value);
 base::DictValue FieldsOf(const EventCertificateError& value);
+base::DictValue FieldsOf(const EventCertificateCheck& value);
+base::DictValue FieldsOf(const EventDisplayMediaRequest& value);
+base::DictValue FieldsOf(const HidReportItem& value);
+base::Value ValueOf(const HidReportItem& value);
+base::DictValue FieldsOf(const HidReport& value);
+base::Value ValueOf(const HidReport& value);
+base::DictValue FieldsOf(const HidCollection& value);
+base::Value ValueOf(const HidCollection& value);
+base::DictValue FieldsOf(const HidDevice& value);
+base::Value ValueOf(const HidDevice& value);
+base::DictValue FieldsOf(const SerialPort& value);
+base::Value ValueOf(const SerialPort& value);
+base::DictValue FieldsOf(const UsbEndpoint& value);
+base::Value ValueOf(const UsbEndpoint& value);
+base::DictValue FieldsOf(const UsbAlternate& value);
+base::Value ValueOf(const UsbAlternate& value);
+base::DictValue FieldsOf(const UsbInterface& value);
+base::Value ValueOf(const UsbInterface& value);
+base::DictValue FieldsOf(const UsbConfiguration& value);
+base::Value ValueOf(const UsbConfiguration& value);
+base::DictValue FieldsOf(const UsbDevice& value);
+base::Value ValueOf(const UsbDevice& value);
+base::DictValue FieldsOf(const Devices& value);
+base::Value ValueOf(const Devices& value);
+base::DictValue FieldsOf(const EventDeviceRequest& value);
+base::DictValue FieldsOf(const EventDeviceChanged& value);
 base::DictValue FieldsOf(const EventSelectClientCertificate& value);
 base::DictValue FieldsOf(const EventSessionResult& value);
 base::DictValue FieldsOf(const Cookie& value);
@@ -199,6 +223,8 @@ base::Value ValueOf(const RunningServiceWorker& value);
 base::DictValue FieldsOf(const EventServiceWorkerRunningStatus& value);
 base::DictValue FieldsOf(const EventServiceWorkerRegistrationCompleted& value);
 base::DictValue FieldsOf(const EventServiceWorkerConsoleMessage& value);
+base::DictValue FieldsOf(const EventDevicePermissionCheck& value);
+base::DictValue FieldsOf(const EventDeviceRevoked& value);
 
 template <typename T>
 base::Value ValueOf(const std::optional<T>& value) {
@@ -232,21 +258,9 @@ base::Value ValueOf(const base::flat_map<std::string, T>& value) {
   return base::Value(std::move(dict));
 }
 
-base::DictValue FieldsOf(const Scheme& value) {
-  base::DictValue dict;
-  dict.Set("privileges", ValueOf(value.privileges));
-  dict.Set("scheme", ValueOf(value.scheme));
-  return dict;
-}
-
-base::Value ValueOf(const Scheme& value) {
-  return base::Value(FieldsOf(value));
-}
-
 base::DictValue FieldsOf(const EventReady& value) {
   base::DictValue dict;
   dict.Set("chrome_version", ValueOf(value.chrome_version));
-  dict.Set("schemes", ValueOf(value.schemes));
   dict.Set("user_agent", ValueOf(value.user_agent));
   return dict;
 }
@@ -624,6 +638,9 @@ base::DictValue FieldsOf(const EventIpcMessage& value) {
   base::DictValue dict;
   dict.Set("args", ValueOf(value.args));
   dict.Set("channel", ValueOf(value.channel));
+  if (value.frame) {
+    dict.Set("frame", ValueOf(*value.frame));
+  }
   if (value.leaving) {
     dict.Set("leaving", ValueOf(*value.leaving));
   }
@@ -635,6 +652,9 @@ base::DictValue FieldsOf(const EventIpcInvoke& value) {
   base::DictValue dict;
   dict.Set("args", ValueOf(value.args));
   dict.Set("channel", ValueOf(value.channel));
+  if (value.frame) {
+    dict.Set("frame", ValueOf(*value.frame));
+  }
   dict.Set("invoke", ValueOf(value.invoke));
   if (value.leaving) {
     dict.Set("leaving", ValueOf(*value.leaving));
@@ -647,6 +667,9 @@ base::DictValue FieldsOf(const EventIpcSendSync& value) {
   base::DictValue dict;
   dict.Set("args", ValueOf(value.args));
   dict.Set("channel", ValueOf(value.channel));
+  if (value.frame) {
+    dict.Set("frame", ValueOf(*value.frame));
+  }
   dict.Set("invoke", ValueOf(value.invoke));
   if (value.leaving) {
     dict.Set("leaving", ValueOf(*value.leaving));
@@ -658,6 +681,9 @@ base::DictValue FieldsOf(const EventIpcSendSync& value) {
 base::DictValue FieldsOf(const EventIpcPost& value) {
   base::DictValue dict;
   dict.Set("channel", ValueOf(value.channel));
+  if (value.frame) {
+    dict.Set("frame", ValueOf(*value.frame));
+  }
   if (value.leaving) {
     dict.Set("leaving", ValueOf(*value.leaving));
   }
@@ -768,11 +794,18 @@ base::DictValue FieldsOf(const EventWebRequest& value) {
 base::DictValue FieldsOf(const EventPermissionRequest& value) {
   base::DictValue dict;
   dict.Set("ask", ValueOf(value.ask));
+  if (value.external_url) {
+    dict.Set("external_url", ValueOf(*value.external_url));
+  }
+  dict.Set("main_frame", ValueOf(value.main_frame));
   if (value.media_types) {
     dict.Set("media_types", ValueOf(*value.media_types));
   }
   dict.Set("permission", ValueOf(value.permission));
   dict.Set("requesting_url", ValueOf(value.requesting_url));
+  if (value.security_origin) {
+    dict.Set("security_origin", ValueOf(*value.security_origin));
+  }
   dict.Set("session", ValueOf(value.session));
   if (value.window) {
     dict.Set("window", ValueOf(*value.window));
@@ -1154,6 +1187,264 @@ base::DictValue FieldsOf(const EventCertificateError& value) {
   return dict;
 }
 
+base::DictValue FieldsOf(const EventCertificateCheck& value) {
+  base::DictValue dict;
+  dict.Set("ask", ValueOf(value.ask));
+  dict.Set("chain", ValueOf(value.chain));
+  dict.Set("error", ValueOf(value.error));
+  dict.Set("error_code", ValueOf(value.error_code));
+  dict.Set("hostname", ValueOf(value.hostname));
+  dict.Set("known_root", ValueOf(value.known_root));
+  dict.Set("session", ValueOf(value.session));
+  dict.Set("validated_chain", ValueOf(value.validated_chain));
+  return dict;
+}
+
+base::DictValue FieldsOf(const EventDisplayMediaRequest& value) {
+  base::DictValue dict;
+  dict.Set("ask", ValueOf(value.ask));
+  dict.Set("audio", ValueOf(value.audio));
+  dict.Set("frame", ValueOf(value.frame));
+  dict.Set("main_frame", ValueOf(value.main_frame));
+  dict.Set("security_origin", ValueOf(value.security_origin));
+  dict.Set("session", ValueOf(value.session));
+  dict.Set("user_gesture", ValueOf(value.user_gesture));
+  dict.Set("video", ValueOf(value.video));
+  if (value.window) {
+    dict.Set("window", ValueOf(*value.window));
+  }
+  return dict;
+}
+
+base::DictValue FieldsOf(const HidReportItem& value) {
+  base::DictValue dict;
+  dict.Set("has_null", ValueOf(value.has_null));
+  dict.Set("has_preferred_state", ValueOf(value.has_preferred_state));
+  dict.Set("is_absolute", ValueOf(value.is_absolute));
+  dict.Set("is_array", ValueOf(value.is_array));
+  dict.Set("is_buffered_bytes", ValueOf(value.is_buffered_bytes));
+  dict.Set("is_constant", ValueOf(value.is_constant));
+  dict.Set("is_linear", ValueOf(value.is_linear));
+  dict.Set("is_range", ValueOf(value.is_range));
+  dict.Set("is_volatile", ValueOf(value.is_volatile));
+  dict.Set("logical_maximum", ValueOf(value.logical_maximum));
+  dict.Set("logical_minimum", ValueOf(value.logical_minimum));
+  dict.Set("physical_maximum", ValueOf(value.physical_maximum));
+  dict.Set("physical_minimum", ValueOf(value.physical_minimum));
+  dict.Set("report_count", ValueOf(value.report_count));
+  dict.Set("report_size", ValueOf(value.report_size));
+  dict.Set("unit", ValueOf(value.unit));
+  dict.Set("unit_exponent", ValueOf(value.unit_exponent));
+  dict.Set("usages", ValueOf(value.usages));
+  dict.Set("wrap", ValueOf(value.wrap));
+  return dict;
+}
+
+base::Value ValueOf(const HidReportItem& value) {
+  return base::Value(FieldsOf(value));
+}
+
+base::DictValue FieldsOf(const HidReport& value) {
+  base::DictValue dict;
+  dict.Set("id", ValueOf(value.id));
+  dict.Set("items", ValueOf(value.items));
+  return dict;
+}
+
+base::Value ValueOf(const HidReport& value) {
+  return base::Value(FieldsOf(value));
+}
+
+base::DictValue FieldsOf(const HidCollection& value) {
+  base::DictValue dict;
+  dict.Set("feature_reports", ValueOf(value.feature_reports));
+  dict.Set("input_reports", ValueOf(value.input_reports));
+  dict.Set("output_reports", ValueOf(value.output_reports));
+  if (value.parent) {
+    dict.Set("parent", ValueOf(*value.parent));
+  }
+  dict.Set("type", ValueOf(value.type));
+  dict.Set("usage", ValueOf(value.usage));
+  dict.Set("usage_page", ValueOf(value.usage_page));
+  return dict;
+}
+
+base::Value ValueOf(const HidCollection& value) {
+  return base::Value(FieldsOf(value));
+}
+
+base::DictValue FieldsOf(const HidDevice& value) {
+  base::DictValue dict;
+  dict.Set("collections", ValueOf(value.collections));
+  if (value.guid) {
+    dict.Set("guid", ValueOf(*value.guid));
+  }
+  dict.Set("id", ValueOf(value.id));
+  dict.Set("name", ValueOf(value.name));
+  dict.Set("product_id", ValueOf(value.product_id));
+  if (value.serial_number) {
+    dict.Set("serial_number", ValueOf(*value.serial_number));
+  }
+  dict.Set("vendor_id", ValueOf(value.vendor_id));
+  return dict;
+}
+
+base::Value ValueOf(const HidDevice& value) {
+  return base::Value(FieldsOf(value));
+}
+
+base::DictValue FieldsOf(const SerialPort& value) {
+  base::DictValue dict;
+  if (value.bluetooth_path) {
+    dict.Set("bluetooth_path", ValueOf(*value.bluetooth_path));
+  }
+  if (value.display_name) {
+    dict.Set("display_name", ValueOf(*value.display_name));
+  }
+  dict.Set("id", ValueOf(value.id));
+  dict.Set("name", ValueOf(value.name));
+  if (value.product_id) {
+    dict.Set("product_id", ValueOf(*value.product_id));
+  }
+  if (value.serial_number) {
+    dict.Set("serial_number", ValueOf(*value.serial_number));
+  }
+  if (value.vendor_id) {
+    dict.Set("vendor_id", ValueOf(*value.vendor_id));
+  }
+  return dict;
+}
+
+base::Value ValueOf(const SerialPort& value) {
+  return base::Value(FieldsOf(value));
+}
+
+base::DictValue FieldsOf(const UsbEndpoint& value) {
+  base::DictValue dict;
+  dict.Set("inbound", ValueOf(value.inbound));
+  dict.Set("number", ValueOf(value.number));
+  dict.Set("packet_size", ValueOf(value.packet_size));
+  dict.Set("type", ValueOf(value.type));
+  return dict;
+}
+
+base::Value ValueOf(const UsbEndpoint& value) {
+  return base::Value(FieldsOf(value));
+}
+
+base::DictValue FieldsOf(const UsbAlternate& value) {
+  base::DictValue dict;
+  dict.Set("endpoints", ValueOf(value.endpoints));
+  dict.Set("interface_class", ValueOf(value.interface_class));
+  dict.Set("interface_protocol", ValueOf(value.interface_protocol));
+  dict.Set("interface_subclass", ValueOf(value.interface_subclass));
+  dict.Set("name", ValueOf(value.name));
+  dict.Set("setting", ValueOf(value.setting));
+  return dict;
+}
+
+base::Value ValueOf(const UsbAlternate& value) {
+  return base::Value(FieldsOf(value));
+}
+
+base::DictValue FieldsOf(const UsbInterface& value) {
+  base::DictValue dict;
+  dict.Set("alternates", ValueOf(value.alternates));
+  dict.Set("number", ValueOf(value.number));
+  return dict;
+}
+
+base::Value ValueOf(const UsbInterface& value) {
+  return base::Value(FieldsOf(value));
+}
+
+base::DictValue FieldsOf(const UsbConfiguration& value) {
+  base::DictValue dict;
+  dict.Set("interfaces", ValueOf(value.interfaces));
+  dict.Set("name", ValueOf(value.name));
+  dict.Set("value", ValueOf(value.value));
+  return dict;
+}
+
+base::Value ValueOf(const UsbConfiguration& value) {
+  return base::Value(FieldsOf(value));
+}
+
+base::DictValue FieldsOf(const UsbDevice& value) {
+  base::DictValue dict;
+  dict.Set("active_configuration", ValueOf(value.active_configuration));
+  dict.Set("configurations", ValueOf(value.configurations));
+  dict.Set("device_class", ValueOf(value.device_class));
+  dict.Set("device_protocol", ValueOf(value.device_protocol));
+  dict.Set("device_subclass", ValueOf(value.device_subclass));
+  dict.Set("device_version_major", ValueOf(value.device_version_major));
+  dict.Set("device_version_minor", ValueOf(value.device_version_minor));
+  dict.Set("device_version_subminor", ValueOf(value.device_version_subminor));
+  dict.Set("id", ValueOf(value.id));
+  if (value.manufacturer_name) {
+    dict.Set("manufacturer_name", ValueOf(*value.manufacturer_name));
+  }
+  dict.Set("product_id", ValueOf(value.product_id));
+  dict.Set("product_name", ValueOf(value.product_name));
+  if (value.serial_number) {
+    dict.Set("serial_number", ValueOf(*value.serial_number));
+  }
+  dict.Set("usb_version_major", ValueOf(value.usb_version_major));
+  dict.Set("usb_version_minor", ValueOf(value.usb_version_minor));
+  dict.Set("usb_version_subminor", ValueOf(value.usb_version_subminor));
+  dict.Set("vendor_id", ValueOf(value.vendor_id));
+  return dict;
+}
+
+base::Value ValueOf(const UsbDevice& value) {
+  return base::Value(FieldsOf(value));
+}
+
+base::DictValue FieldsOf(const Devices& value) {
+  base::DictValue dict;
+  if (value.hid) {
+    dict.Set("hid", ValueOf(*value.hid));
+  }
+  if (value.serial) {
+    dict.Set("serial", ValueOf(*value.serial));
+  }
+  if (value.usb) {
+    dict.Set("usb", ValueOf(*value.usb));
+  }
+  return dict;
+}
+
+base::Value ValueOf(const Devices& value) {
+  return base::Value(FieldsOf(value));
+}
+
+base::DictValue FieldsOf(const EventDeviceRequest& value) {
+  base::DictValue dict;
+  dict.Set("ask", ValueOf(value.ask));
+  dict.Set("devices", ValueOf(value.devices));
+  dict.Set("frame", ValueOf(value.frame));
+  dict.Set("main_frame", ValueOf(value.main_frame));
+  dict.Set("security_origin", ValueOf(value.security_origin));
+  dict.Set("session", ValueOf(value.session));
+  if (value.window) {
+    dict.Set("window", ValueOf(*value.window));
+  }
+  return dict;
+}
+
+base::DictValue FieldsOf(const EventDeviceChanged& value) {
+  base::DictValue dict;
+  dict.Set("added", ValueOf(value.added));
+  dict.Set("devices", ValueOf(value.devices));
+  dict.Set("frame", ValueOf(value.frame));
+  dict.Set("main_frame", ValueOf(value.main_frame));
+  dict.Set("session", ValueOf(value.session));
+  if (value.window) {
+    dict.Set("window", ValueOf(*value.window));
+  }
+  return dict;
+}
+
 base::DictValue FieldsOf(const EventSelectClientCertificate& value) {
   base::DictValue dict;
   dict.Set("ask", ValueOf(value.ask));
@@ -1268,6 +1559,28 @@ base::DictValue FieldsOf(const EventServiceWorkerConsoleMessage& value) {
   dict.Set("source", ValueOf(value.source));
   dict.Set("source_url", ValueOf(value.source_url));
   dict.Set("version_id", ValueOf(value.version_id));
+  return dict;
+}
+
+base::DictValue FieldsOf(const EventDevicePermissionCheck& value) {
+  base::DictValue dict;
+  dict.Set("ask", ValueOf(value.ask));
+  dict.Set("devices", ValueOf(value.devices));
+  dict.Set("origin", ValueOf(value.origin));
+  dict.Set("session", ValueOf(value.session));
+  return dict;
+}
+
+base::DictValue FieldsOf(const EventDeviceRevoked& value) {
+  base::DictValue dict;
+  dict.Set("devices", ValueOf(value.devices));
+  dict.Set("frame", ValueOf(value.frame));
+  dict.Set("main_frame", ValueOf(value.main_frame));
+  dict.Set("origin", ValueOf(value.origin));
+  dict.Set("session", ValueOf(value.session));
+  if (value.window) {
+    dict.Set("window", ValueOf(*value.window));
+  }
   return dict;
 }
 
@@ -1657,6 +1970,30 @@ base::DictValue WriteLine(const EventCertificateError& line) {
   return dict;
 }
 
+base::DictValue WriteLine(const EventCertificateCheck& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "certificate_check");
+  return dict;
+}
+
+base::DictValue WriteLine(const EventDisplayMediaRequest& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "display_media_request");
+  return dict;
+}
+
+base::DictValue WriteLine(const EventDeviceRequest& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "device_request");
+  return dict;
+}
+
+base::DictValue WriteLine(const EventDeviceChanged& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "device_changed");
+  return dict;
+}
+
 base::DictValue WriteLine(const EventSelectClientCertificate& line) {
   base::DictValue dict = FieldsOf(line);
   dict.Set("type", "select_client_certificate");
@@ -1708,6 +2045,18 @@ base::DictValue WriteLine(const EventServiceWorkerRegistrationCompleted& line) {
 base::DictValue WriteLine(const EventServiceWorkerConsoleMessage& line) {
   base::DictValue dict = FieldsOf(line);
   dict.Set("type", "service_worker_console_message");
+  return dict;
+}
+
+base::DictValue WriteLine(const EventDevicePermissionCheck& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "device_permission_check");
+  return dict;
+}
+
+base::DictValue WriteLine(const EventDeviceRevoked& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "device_revoked");
   return dict;
 }
 
@@ -1775,6 +2124,18 @@ std::string_view NameOf(KeyInputType value) {
       return "keyDown";
     case KeyInputType::kKeyUp:
       return "keyUp";
+  }
+  NOTREACHED();
+}
+
+std::string_view NameOf(UsbEndpointType value) {
+  switch (value) {
+    case UsbEndpointType::kBulk:
+      return "bulk";
+    case UsbEndpointType::kInterrupt:
+      return "interrupt";
+    case UsbEndpointType::kIsochronous:
+      return "isochronous";
   }
   NOTREACHED();
 }

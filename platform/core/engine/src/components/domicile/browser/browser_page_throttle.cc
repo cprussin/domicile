@@ -6,6 +6,8 @@
 #include <memory>
 
 #include "base/logging.h"
+#include "components/domicile/browser/agent_site_throttle.h"
+#include "components/domicile/browser/agent_local_files_throttle.h"
 #include "components/domicile/browser/app_navigation_throttle.h"
 #include "components/domicile/browser/browser_pages.h"
 #include "components/domicile/browser/link_tracking_throttle.h"
@@ -26,6 +28,11 @@ void BrowserPageThrottle::MaybeCreateAndAdd(
   if (WebViewGuest::FromWebContents(
           registry.GetNavigationHandle().GetWebContents())) {
     registry.AddThrottle(std::make_unique<BrowserPageThrottle>(registry));
+    // Before the app and the shell, which are not asked about a page the
+    // agent may not go to.
+    AgentSiteThrottle::Add(registry);
+    // Before the shell is asked: no agent's press takes a page there.
+    AgentLocalFilesThrottle::Add(registry);
     // The app that owns the page decides before the shell, as Electron's
     // will-navigate does, on a page it may show.
     AppNavigationThrottle::Add(registry);

@@ -127,6 +127,8 @@ export type Opener = { app: InstalledApp; command: string[] };
 /** What opens a file. */
 export type Openers = {
   contentType: string;
+  /** Whether an application opens it. */
+  known: boolean;
   /**
    * The one `domicile open` runs first, then each type's defaults and the
    * rest that declare it, nearest type first. Every listed application that

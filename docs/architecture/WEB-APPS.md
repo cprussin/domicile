@@ -131,6 +131,9 @@ runs `domicile open --app <entry.js>`.
   user runs opens an app window, so its own pages need no address. A page
   elsewhere, such as a sign-in, shows its site and connection, as Chrome does
   for an installed app.
+- **Its page is in `display-mode: standalone`**, as in a window Chrome opens
+  with `--app`, whatever its manifest asks for. Sites hide "Install our app"
+  and draw their own Back button by it.
 - **The bar is per-window state in manganese, apart from the engine's flag.**
   `address-bar toggle|show|hide` shows an app window's bar, or hides a browser
   window's, on the same page; `isApp` decides History, profiles and discard. A

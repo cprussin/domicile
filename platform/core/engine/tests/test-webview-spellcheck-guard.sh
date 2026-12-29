@@ -5,7 +5,7 @@
 # The checks are ordered: a suggestion only means something once a word was
 # misspelled. Key cases:
 #
-#   - A missing dictionary blames the build's copy or patch 0246.
+#   - A missing dictionary blames the build's packing or patch 0246.
 #   - A menu with no word blames the profile or AsWebViewContextMenu.
 #   - A word left unreplaced blames ReplaceMisspelling.
 #   - A word still misspelled after adding it blames AddToDictionary.
@@ -98,7 +98,7 @@ expect "no menu at all is the control's failure too" "fail" \
 echo
 echo "the positive run"
 expect "suggested, replaced and added is the pass" "pass" "$(verdict 0)"
-expect "a missing dictionary blames the build's copy" "yes" \
+expect "a missing dictionary blames the build's packing" "yes" \
   "$(blames "domicile_dictionaries" 0 SAW_MISSING=1)"
 expect "a menu with no word blames the menu or the profile" "yes" \
   "$(blames "AsWebViewContextMenu" 0 SAW_FIRST_WORD=0)"

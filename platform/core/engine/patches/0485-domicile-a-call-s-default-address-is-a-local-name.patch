@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 10:00:00 +0000
+Subject: [PATCH] domicile: a call's default address is a .local name
+
+WebRTC's `default_public_and_private_interfaces` offers a call the address of
+the interface that reaches the internet. Chromium offers it as it is, so the
+page reads it. EmptyNetworkManager, which that policy uses, never passed on
+the responder that makes `.local` names of addresses, as
+FilteringNetworkManager does.
+
+- It does now, so a profile that hides the local address can use the policy
+  and its calls still connect on the local network (protection_settings.cc).
+- FilteringNetworkManager shows the address once a page may use the camera or
+  microphone. This never does.
+- An Electron app that sets this policy offers the name too.
+
+Verified: compiled, not built. guard-browser-protections.sh asserts it at the
+next engine build.
+---
+ third_party/blink/renderer/platform/p2p/empty_network_manager.cc | 8 ++++++++
+ third_party/blink/renderer/platform/p2p/empty_network_manager.h  | 3 +++
+ 2 files changed, 11 insertions(+)
+
+diff --git a/third_party/blink/renderer/platform/p2p/empty_network_manager.cc b/third_party/blink/renderer/platform/p2p/empty_network_manager.cc
+index f7a1bcdbb9c4b..df38188d3c17c 100644
+--- a/third_party/blink/renderer/platform/p2p/empty_network_manager.cc
++++ b/third_party/blink/renderer/platform/p2p/empty_network_manager.cc
+@@ -82,6 +82,14 @@ bool EmptyNetworkManager::GetDefaultLocalAddress(
+       family, ipaddress);
+ }
+ 
++webrtc::MdnsResponderInterface* EmptyNetworkManager::GetMdnsResponder() const {
++  DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
++  if (!network_manager_for_signaling_thread_) {
++    return nullptr;
++  }
++  return network_manager_for_signaling_thread_->GetMdnsResponder();
++}
++
+ void EmptyNetworkManager::OnNetworksChanged() {
+   DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
+ 
+diff --git a/third_party/blink/renderer/platform/p2p/empty_network_manager.h b/third_party/blink/renderer/platform/p2p/empty_network_manager.h
+index 5ec40054eb689..38241844ebef1 100644
+--- a/third_party/blink/renderer/platform/p2p/empty_network_manager.h
++++ b/third_party/blink/renderer/platform/p2p/empty_network_manager.h
+@@ -39,6 +39,9 @@ class EmptyNetworkManager : public webrtc::NetworkManagerBase {
+   std::vector<const webrtc::Network*> GetNetworks() const override;
+   bool GetDefaultLocalAddress(int family,
+                               webrtc::IPAddress* ipaddress) const override;
++  // Domicile's engine fork: without one, a policy that offers the default
++  // local address names it as it is.
++  webrtc::MdnsResponderInterface* GetMdnsResponder() const override;
+ 
+  private:
+   friend class EmptyNetworkManagerTest;
+-- 
+2.51.0
+

@@ -4,6 +4,7 @@
 #ifndef COMPONENTS_DOMICILE_BROWSER_ELECTRON_APP_H_
 #define COMPONENTS_DOMICILE_BROWSER_ELECTRON_APP_H_
 
+#include <deque>
 #include <map>
 #include <memory>
 #include <optional>
@@ -14,16 +15,18 @@
 #include <vector>
 
 #include "base/functional/callback.h"
+#include "base/functional/function_ref.h"
 #include "base/memory/raw_ref.h"
 #include "base/memory/weak_ptr.h"
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "components/domicile/browser/browser_window_listing.h"
+#include "components/domicile/browser/electron_devices.h"
 #include "components/domicile/browser/electron_network_calls.h"
 #include "components/domicile/browser/electron_protocol.h"
 #include "components/domicile/browser/electron_sign_ins.h"
+#include "components/domicile/browser/screen_grant.h"
 #include "components/domicile/browser/web_view_partition.h"
-#include "components/domicile/mojom/web_view_guest.mojom-shared.h"
 #include "components/domicile/mojom/web_view_names.mojom-shared.h"
 #include "url/gurl.h"
 
@@ -32,6 +35,10 @@ namespace domicile {
 // An ipcMain handler's answer to an invoke: its result, or why it failed.
 using ElectronAnswer =
     base::OnceCallback<void(base::expected<base::Value, std::string>)>;
+
+// What a script or a page call gave, undefined as none, or why it failed.
+using ElectronPageAnswer = base::OnceCallback<void(
+    base::expected<std::optional<base::Value>, std::string>)>;
 
 // What a window's page says to its app through its preload's ipcRenderer.
 // A page's new window that its opener keeps a handle on, held unshown while
@@ -43,22 +50,26 @@ class ElectronHeldPage {
 };
 
 struct ElectronPageCalls {
-  // ipcRenderer.send. `leaving`, here and in the next three, is the document
-  // that sent it when another has replaced it, and nothing for the page shown.
+  // ipcRenderer.send. `frame` is the one that sent it, here and in the next
+  // three; none for the main frame. `leaving` is the document that did, when
+  // another has replaced it.
   base::RepeatingCallback<void(std::string channel,
                                base::ListValue args,
+                               std::optional<ElectronFrame> frame,
                                std::optional<ElectronLeavingPage> leaving)>
       sent;
   // ipcRenderer.invoke. `answer` runs once, with a failure when the page goes
   // or its window closes first, or is dropped when the app goes.
   base::RepeatingCallback<void(std::string channel,
                                base::ListValue args,
+                               std::optional<ElectronFrame> frame,
                                std::optional<ElectronLeavingPage> leaving,
                                ElectronAnswer answer)>
       invoked;
   // ipcRenderer.sendSync: as invoked, while the page waits.
   base::RepeatingCallback<void(std::string channel,
                                base::ListValue args,
+                               std::optional<ElectronFrame> frame,
                                std::optional<ElectronLeavingPage> leaving,
                                ElectronAnswer answer)>
       sent_sync;
@@ -66,6 +77,7 @@ struct ElectronPageCalls {
   base::RepeatingCallback<void(std::string channel,
                                base::Value message,
                                std::vector<std::string> ports,
+                               std::optional<ElectronFrame> frame,
                                std::optional<ElectronLeavingPage> leaving)>
       posted;
   // A message on one of the page's ports, and the page closing one.
@@ -132,8 +144,12 @@ struct ElectronPageCalls {
   // The desk's id of the app's window `window`, which the page's desktop
   // getUserMedia() captures when it names it as win.getMediaSourceId does;
   // nothing when `window` names none of the app's windows, or a view.
+  base::RepeatingCallback<std::optional<std::string>(int window)> window_source;
+  // The desk's id of the app's window `window`, which the page may show in an
+  // element of its own: nothing unless the app opened it for this page's
+  // <webview>.
   base::RepeatingCallback<std::optional<std::string>(int window)>
-      window_source;
+      webview_window;
 };
 
 // A window's menu bar, as the desk lists it: the menu's entries as JSON
@@ -151,6 +167,8 @@ struct ElectronDeskMenuBar {
 // ElectronShowMessageBox), how many buttons it has, and the button that
 // answers when the shell can't, as when the window closes first.
 struct ElectronDeskMessageBox {
+  // The app's number for it, which CloseMessageBox names.
+  int box = 0;
   std::string message_box;
   int buttons = 0;
   int cancel_id = 0;
@@ -199,14 +217,6 @@ class ElectronResponder {
 
 class ElectronApp;
 
-// What setPermissionRequestHandler is asked for a page's request for
-// `permissions` from `origin`, which Chrome groups into one prompt: Electron's
-// name for them. Nothing when Electron has no name for one, or groups them
-// apart, and the shell is asked instead.
-std::optional<ElectronPermissionDetails> ElectronPermissionFor(
-    const std::vector<mojom::WebViewPermission>& permissions,
-    const GURL& origin);
-
 // What the app does to one of its pages' downloads, which
 // electron_downloads.h implements over the DownloadItem.
 class ElectronDownloadControl {
@@ -234,8 +244,6 @@ class ElectronSession {
 
   // Whether the app handles `scheme`'s requests in this session.
   bool Handles(std::string_view scheme) const;
-  // Whether it handles any.
-  bool HandlesProtocols() const { return !schemes_.empty(); }
   // The schemes it handles that the network does not: file: and the app's
   // own, which a document needs a loader for before it asks. file: only for a
   // document that `reads_files`.
@@ -267,7 +275,8 @@ class ElectronSession {
                       const std::optional<std::string>& window,
                       ElectronWebRequestDetails details);
 
-  // Whether the app has a permission request handler in this session.
+  // Whether the app has a permission request handler in this session. Without
+  // one, what its pages ask for is granted, as in Electron.
   bool HandlesPermissions() const { return handles_permissions_; }
   // Asks the app's handler about `details`, a request desk window `window`'s
   // page made. `answered` runs once, with the handler's answer or, when the
@@ -277,15 +286,17 @@ class ElectronSession {
                      ElectronPermissionDetails details,
                      base::OnceCallback<void(bool granted)> answered);
 
-  // Whether the app has a permission check handler in this session.
+  // Whether the app has a permission check handler in this session. Without
+  // one, its pages' checks are granted.
   bool HandlesPermissionChecks() const { return handles_permission_checks_; }
   // What the app's check handler said of `name`, a permission by Electron's
   // name, for a frame of `requesting_origin` in desk window `window`'s page
-  // of `embedding_origin`, both serialized: nothing when it has not answered
-  // for those origins yet. Electron asks its handler on every check, which
-  // the engine can't wait for, so this also asks the app again, once at a
-  // time for those origins, and a later check reads its newer answer.
-  std::optional<bool> CheckPermission(const std::string& window,
+  // (none for a worker's) of `embedding_origin`, both serialized: nothing when
+  // it has not answered for those origins yet. Electron asks its handler on
+  // every check, which the engine can't wait for, so this also asks the app
+  // again, once at a time for those origins, and a later check reads its newer
+  // answer.
+  std::optional<bool> CheckPermission(const std::optional<std::string>& window,
                                       std::string_view name,
                                       const std::string& requesting_origin,
                                       const std::string& embedding_origin);
@@ -309,15 +320,80 @@ class ElectronSession {
                    ElectronSignInAsks::LoginAnswered answered);
   // Asks its `certificate-error` listeners whether to trust a certificate the
   // engine could not verify; a refusal when the app goes first.
-  void AskAboutCertificateError(const std::string& window,
-                                const ElectronCertificateErrorAsk& error,
-                                ElectronSignInAsks::CertificateAnswered answered);
+  void AskAboutCertificateError(
+      const std::string& window,
+      const ElectronCertificateErrorAsk& error,
+      ElectronSignInAsks::CertificateAnswered answered);
   // Asks its `select-client-certificate` listeners which of the offered
   // certificates to sign in with; none when the app goes first.
   void AskForClientCertificate(
       const std::optional<std::string>& window,
       const ElectronClientCertificateAsk& select,
       ElectronSignInAsks::ClientCertificateAnswered answered);
+
+  // Whether the app checks this session's certificates itself, as
+  // setCertificateVerifyProc.
+  bool ChecksCertificates() const { return checks_certificates_; }
+  // Asks it about `check`, whose ask and session this fills in. `answered`
+  // runs once, with a certificate_check_answer's result or, when the app goes
+  // first, with a failure.
+  void AskToCheckCertificate(electron_wire::EventCertificateCheck check,
+                             base::OnceCallback<void(int result)> answered);
+
+  // The proxy the app gave this session's requests, as setProxy; none while
+  // they use the engine's own.
+  const std::optional<ElectronSetProxy>& proxy() const { return proxy_; }
+  bool HasProxy() const { return proxy_.has_value(); }
+
+  // The TLS the app left this session's connections, as setSSLConfig; none
+  // while they use the engine's own.
+  const std::optional<electron_wire::RequestSetSslConfig>& ssl_config() const {
+    return ssl_config_;
+  }
+  bool HasSslConfig() const { return ssl_config_.has_value(); }
+
+  // Whether the app says what its pages' getDisplayMedia() share, as
+  // setDisplayMediaRequestHandler.
+  bool HandlesDisplayMedia() const { return handles_display_media_; }
+  // Asks it about `request`, made by desk window `window`'s page, whose ask,
+  // session and window this fills in. `answered` runs once, with what the app
+  // lets the page have, or nothing when it refuses or goes first. It is
+  // dropped when the window closes first.
+  void AskDisplayMedia(
+      const std::string& window,
+      electron_wire::EventDisplayMediaRequest request,
+      base::OnceCallback<void(std::optional<ScreenGrant>)> answered);
+
+  // Asks the app which device `request`, desk window `window`'s page's, gets;
+  // this fills in its ask, session and window. `answered` runs once, with the
+  // id of the one it gives, or none, also when the app goes first. It is
+  // dropped when the window closes first.
+  void AskDevice(const std::string& window,
+                 electron_wire::EventDeviceRequest request,
+                 base::OnceCallback<void(std::optional<std::string>)> answered);
+  // Tells it of a device that came or went meanwhile.
+  void TellDevice(const std::string& window,
+                  electron_wire::EventDeviceChanged change);
+  // Tells it of a device that desk window `window`'s page gave up.
+  void TellDeviceRevoked(const std::string& window,
+                         electron_wire::EventDeviceRevoked revoked);
+  // Asks its device permission handler whether `origin` may use `device`, the
+  // one `devices` is. device_picks() has the answer once `answered` runs, also
+  // when the app goes first.
+  void AskDevicePermission(const url::Origin& origin,
+                           const ElectronDeviceKey& device,
+                           electron_wire::Devices devices,
+                           base::OnceClosure answered);
+  // Runs `next` once all it was asked so far is answered: what needs no asking
+  // keeps its place among what does.
+  void AfterDevicePermissions(base::OnceClosure next);
+  // The devices this session's pages may use.
+  ElectronDevicePicks& device_picks() { return device_picks_; }
+  // The USB interface classes its pages may not claim, as the app's handler
+  // said; none for WebUSB's own.
+  const std::optional<std::vector<uint8_t>>& usb_protected_classes() const {
+    return usb_protected_classes_;
+  }
 
   // Tells the app's `preconnect` listeners that a page's resource hint
   // opened a connection to `url`.
@@ -343,6 +419,12 @@ class ElectronSession {
   std::set<ElectronWebRequestEvent> web_request_events_;
   bool handles_permissions_ = false;
   bool handles_permission_checks_ = false;
+  bool checks_certificates_ = false;
+  std::optional<ElectronSetProxy> proxy_;
+  std::optional<electron_wire::RequestSetSslConfig> ssl_config_;
+  bool handles_display_media_ = false;
+  ElectronDevicePicks device_picks_;
+  std::optional<std::vector<uint8_t>> usb_protected_classes_;
   // The check handler's answers, by (requesting, embedding) origin: the
   // permissions it granted.
   using CheckOrigins = std::pair<std::string, std::string>;
@@ -383,6 +465,11 @@ struct ElectronWindowPage {
   std::string user_agent;
   // Without it, its pages read other origins' answers.
   bool web_security = true;
+  // Without it, its pages' own scripts don't run.
+  bool javascript = true;
+  ElectronBlinkFeatures blink_features;
+  // Whether `preload` runs in its pages' frames too.
+  bool preload_in_frames = false;
 };
 
 // What an Electron app's windows are on the desk: app windows, named by the
@@ -391,12 +478,18 @@ class ElectronDesk {
  public:
   virtual ~ElectronDesk() = default;
 
-  // Opens an app window at `url` that shows `page`, in `partition`. A `view`
-  // is a WebContentsView's page, listed only while a window holds it. With a
-  // `history`, the page opens with it, at its entry `url`, instead of loading
-  // `url`. Returns its id, or nothing when there is no shell to open it in.
+  // Registers an app's own `schemes` in every process that will read its URLs,
+  // then runs `done`.
+  virtual void RegisterSchemes(std::vector<ElectronScheme> schemes,
+                               base::OnceClosure done) = 0;
+  // Opens an app window at `url`, loaded with `load`, that shows `page`, in
+  // `partition`. A `view` is a WebContentsView's page, listed only while a
+  // window holds it. With a `history`, the page opens with it, at its entry
+  // `url`, instead of loading `url`. Returns its id, or nothing when there is
+  // no shell to open it in.
   virtual std::optional<std::string> Open(
       const GURL& url,
+      const ElectronLoadOptions& load,
       const std::optional<ElectronHistory>& history,
       const WebViewPartition& partition,
       bool view,
@@ -422,6 +515,9 @@ class ElectronDesk {
       ElectronDeskMessageBox box,
       base::OnceCallback<void(int response, bool checkbox_checked)>
           answered) = 0;
+  // Takes the app's box `box` off window `id`, answering it with its cancel
+  // button, if it still waits there.
+  virtual void CloseMessageBox(const std::string& id, int box) = 0;
   // Shows `menu` over window `id`, in place of any it shows, which closes
   // with nothing chosen, and runs `closed` with the entry the user chose, or
   // 0 once it is put away: by the user, by ClosePopupMenu or by the window
@@ -431,7 +527,9 @@ class ElectronDesk {
                              base::OnceCallback<void(int command)> closed) = 0;
   // Puts away the popup menu window `id` shows, if it shows one.
   virtual void ClosePopupMenu(const std::string& id) = 0;
-  virtual void Load(const std::string& id, const GURL& url) = 0;
+  virtual void Load(const std::string& id,
+                    const GURL& url,
+                    const ElectronLoadOptions& load) = 0;
   virtual void Focus(const std::string& id) = 0;
   // Shows entry `index` of window `id`'s page's history, if it has one.
   virtual void GoToIndex(const std::string& id, int index) = 0;
@@ -453,6 +551,10 @@ class ElectronDesk {
   // Ends window `id`'s page's search, doing `action` with its match.
   virtual void StopFindInPage(const std::string& id,
                               ElectronStopFindAction action) = 0;
+  // Downloads `url` as window `id`'s page would, sending `headers` too.
+  virtual void DownloadUrl(const std::string& id,
+                           const GURL& url,
+                           const ElectronHeaders& headers) = 0;
   // The title the desktop shows for window `id`, over its page's.
   virtual void SetTitle(const std::string& id, const std::string& title) = 0;
   // Whether the desktop shows window `id`. A hidden window stays open, its
@@ -480,17 +582,16 @@ class ElectronDesk {
   // `id`'s page, for its preload's ipcRenderer.
   virtual void SendToPage(const std::string& id,
                           const std::string& channel,
-                          const std::string& args_json) = 0;
+                          const std::string& args_json,
+                          const std::optional<ElectronFrame>& frame) = 0;
   // webContents.executeJavaScript: runs `code` in the main world of window
   // `id`'s page, as if the user had acted when `user_gesture`, and runs
   // `done` once with what it gave, after a promise it gives settles, or why
   // it gave nothing, which a page that goes first is.
-  virtual void ExecuteJavaScript(
-      const std::string& id,
-      const std::string& code,
-      bool user_gesture,
-      base::OnceCallback<void(base::expected<base::Value, std::string>)>
-          done) = 0;
+  virtual void ExecuteJavaScript(const std::string& id,
+                                 const std::string& code,
+                                 bool user_gesture,
+                                 ElectronPageAnswer done) = 0;
   // webContents.postMessage: `message_json` on `channel`, and a port in the
   // page for each of `ports`.
   virtual void PostToPage(const std::string& id,
@@ -511,7 +612,7 @@ class ElectronDesk {
   // See electron_page_call.h.
   virtual void CallPage(const std::string& id,
                         ElectronPageMethod method,
-                        ElectronAnswer done) = 0;
+                        ElectronPageAnswer done) = 0;
   // Does `action` to window `id`'s page; see electron_page_reports.h. Returns
   // why the page refuses it, as for an answer to a question it never asked.
   // ElectronApp does set_page_user_agent itself, with SetUserAgent.
@@ -552,7 +653,8 @@ class ElectronDesk {
   virtual void ClearCache(const WebViewPartition& partition,
                           base::OnceClosure done) = 0;
   // Ends the session as its app goes: one in memory keeps nothing, and one on
-  // disk loses its session cookies.
+  // disk loses its session cookies. Another run of the app there keeps both,
+  // and has its own proxy and TLS from then on.
   virtual void EndSession(const WebViewPartition& partition) = 0;
   // A call on the session's network or the rest of its storage
   // (electron_network_calls.h): its result, or why it failed.
@@ -567,6 +669,20 @@ class ElectronDesk {
       const WebViewPartition& partition,
       base::RepeatingCallback<void(const ElectronServiceWorkerChange& change)>
           changed) = 0;
+  // The app checks the partition's certificates itself from now on, or anew,
+  // or no more: a check's answer from before counts for nothing.
+  virtual void CertificateChecksChanged(const WebViewPartition& partition) = 0;
+  // The app has its first word in the partition's session. Its storage may
+  // still use the proxy and TLS of the app's last run, which its pages and
+  // workers keep until they go: from now on it has neither until the app gives
+  // it one.
+  virtual void SessionStarted(const WebViewPartition& partition) = 0;
+  // The app gave the partition a proxy, or another, or gives it none any more.
+  // `done` runs once its network uses what it has now.
+  virtual void ProxyChanged(const WebViewPartition& partition,
+                            base::OnceClosure done) = 0;
+  // The app said which TLS the partition's connections may use, or another.
+  virtual void SslConfigChanged(const WebViewPartition& partition) = 0;
 };
 
 // One connection to the Electron socket: one running app. Turns its request
@@ -576,19 +692,16 @@ class ElectronApp {
  public:
   using Send = base::RepeatingCallback<void(std::string line)>;
 
-  // `engine` and `schemes`, the apps' own schemes the engine registered as it
-  // started, are what hello's answer names.
-  ElectronApp(ElectronDesk& desk,
-              Send send,
-              ElectronEngineInfo engine,
-              std::vector<ElectronScheme> schemes = {});
+  // `engine` is what hello's answer names.
+  ElectronApp(ElectronDesk& desk, Send send, ElectronEngineInfo engine);
   ElectronApp(const ElectronApp&) = delete;
   ElectronApp& operator=(const ElectronApp&) = delete;
   // Closes the app's windows: an app whose main process is gone cannot run
   // them.
   ~ElectronApp();
 
-  // Answers one request line.
+  // Answers one request line, or holds it until the schemes the app
+  // registered before it are.
   void Take(std::string_view line);
 
   // Reports the app's windows that closed or changed title, from the desk's
@@ -609,8 +722,9 @@ class ElectronApp {
   // hello.
   void GpuInfoUpdated();
 
-  // The app's session whose storage is `partition`: what its workers load
-  // through. Nothing when the app has none there.
+  // The app's session whose storage is `partition`: what its workers with no
+  // page of their own, shared and service ones, load through. Nothing when
+  // the app has none there.
   base::WeakPtr<ElectronSession> SessionIn(
       const WebViewPartition& partition) const;
 
@@ -631,6 +745,8 @@ class ElectronApp {
 
     // webContents.setUserAgent's, over its session's; empty for none.
     std::string user_agent;
+    // For a <webview>'s page, the window whose page has the element.
+    std::optional<ElectronWindow> embedder;
   };
 
   // A page's protocol request, waiting on the app's handler.
@@ -646,8 +762,14 @@ class ElectronApp {
     ElectronWebRequestAnswered answered;
   };
 
+  // Tells the app window `number`'s page is titled `title`, unless it knows.
+  void ReportTitle(ElectronWindow number, const std::string& title);
+
   // Session `name`, made the first time the app names it.
   ElectronSession& SessionNamed(const std::string& name);
+  // Answers one request line, held no longer.
+  void AnswerLine(std::string_view line);
+  void SchemesRegistered();
   void HandleProtocol(const ElectronHandleProtocol& handle);
   void ListenForWebRequests(ElectronWebRequestListen listen);
   void SendWebRequest(const std::string& session,
@@ -669,6 +791,22 @@ class ElectronApp {
   void AnswerPermission(const ElectronPermissionAnswer& answer);
   void HandlePermissionChecks(const ElectronPermissionCheckHandler& handler);
   void AnswerPermissionChecks(ElectronPermissionCheckAnswers answers);
+  void HandleCertificateChecks(
+      const electron_wire::RequestCertificateCheckHandler& handler);
+  void AnswerCertificateCheck(
+      const electron_wire::RequestCertificateCheckAnswer& answer);
+  void SetSslConfig(electron_wire::RequestSetSslConfig config);
+  void HandleDisplayMedia(
+      const electron_wire::RequestDisplayMediaHandler& handler);
+  void AnswerDisplayMedia(
+      const electron_wire::RequestDisplayMediaAnswer& answer);
+  void AnswerDevice(electron_wire::RequestDeviceAnswer answer);
+  void HandleDevicePermissions(
+      const electron_wire::RequestDevicePermissionHandler& handler);
+  void AnswerDevicePermission(
+      const electron_wire::RequestDevicePermissionAnswer& answer);
+  void ProtectUsbClasses(
+      const electron_wire::RequestUsbProtectedClasses& protect);
   int StartDownloadAsk(
       const std::string& session,
       const std::string& window,
@@ -703,6 +841,10 @@ class ElectronApp {
   bool Opens(ElectronWindow number,
              const std::string& session,
              const GURL& url);
+  // The same of the base address `load` gives a data: page, if any.
+  bool OpensOver(ElectronWindow number,
+                 const std::string& session,
+                 const ElectronLoadOptions& load);
 
   void Open(const ElectronOpenWindow& open);
   // Asks the desk for window `id`, unless the app asked believing it had the
@@ -727,18 +869,21 @@ class ElectronApp {
   void PageSent(ElectronWindow number,
                 std::string channel,
                 base::ListValue args,
+                std::optional<ElectronFrame> frame,
                 std::optional<ElectronLeavingPage> leaving);
   // ipcRenderer.invoke and sendSync, which differ only in their event.
   void PageInvoked(ElectronWindow number,
                    bool sync,
                    std::string channel,
                    base::ListValue args,
+                   std::optional<ElectronFrame> frame,
                    std::optional<ElectronLeavingPage> leaving,
                    ElectronAnswer answer);
   void PagePosted(ElectronWindow number,
                   std::string channel,
                   base::Value message,
                   std::vector<std::string> ports,
+                  std::optional<ElectronFrame> frame,
                   std::optional<ElectronLeavingPage> leaving);
   void PagePortPosted(ElectronWindow number,
                       std::string port,
@@ -792,6 +937,7 @@ class ElectronApp {
   void ClosePopupMenu(const ElectronClosePopupMenu& close);
   void PopupMenuClosed(ElectronWindow number, int popup, int command);
   void ShowMessageBox(const ElectronShowMessageBox& box);
+  void CloseMessageBox(const ElectronCloseMessageBox& close);
   void MessageBoxAnswered(ElectronWindow number,
                           int box,
                           int response,
@@ -815,7 +961,10 @@ class ElectronApp {
   const raw_ref<ElectronDesk> desk_;
   const Send send_;
   const ElectronEngineInfo engine_;
-  const std::vector<ElectronScheme> schemes_;
+  // Whether the desk is registering the app's schemes, and the lines the app
+  // sent meanwhile, which may name URLs in them.
+  bool registering_schemes_ = false;
+  std::deque<std::string> held_lines_;
   // app.userAgentFallback; empty leaves pages the engine's.
   std::string user_agent_fallback_;
   // Set by the app's hello.
@@ -882,14 +1031,37 @@ class ElectronApp {
       service_worker_watches_;
   // The pages' sign-in and certificate questions waiting on the app.
   ElectronSignInAsks sign_ins_;
+  // The certificates waiting on its checks, by ask.
+  std::map<int, base::OnceCallback<void(int result)>> certificate_checks_;
+  int next_certificate_check_ = 1;
+  // The pages' getDisplayMedia() waiting on the app's handlers, by ask.
+  struct DisplayMediaAsk {
+    // Nothing when no window of the app's made it.
+    std::optional<ElectronWindow> window;
+    base::OnceCallback<void(std::optional<ScreenGrant>)> answered;
+  };
+  std::map<int, DisplayMediaAsk> display_media_asks_;
+  int next_display_media_ask_ = 1;
+  // The pages' device requests waiting on the app's listeners, by ask.
+  struct DeviceAsk {
+    // Nothing when no window of the app's made it.
+    std::optional<ElectronWindow> window;
+    base::OnceCallback<void(std::optional<std::string>)> answered;
+  };
+  std::map<int, DeviceAsk> device_asks_;
+  int next_device_ask_ = 1;
+  // The devices waiting on its device permission handlers, by ask.
+  std::map<int, base::OnceCallback<void(bool allowed)>> device_permission_asks_;
+  int next_device_permission_ask_ = 1;
   base::WeakPtrFactory<ElectronApp> weak_factory_{this};
 };
 
-// Which of `sessions`, one storage's in each of an app's connections, answers a
-// worker's load there: the first whose app handles schemes, so a connection that
-// doesn't never hides one that does, or else the first.
+// Which of `sessions`, one storage's in each of an app's connections, answers
+// for a load there: the first that `serves`, so a connection that doesn't
+// never hides one that does, or else the first.
 base::WeakPtr<ElectronSession> ElectronSessionServing(
-    const std::vector<base::WeakPtr<ElectronSession>>& sessions);
+    const std::vector<base::WeakPtr<ElectronSession>>& sessions,
+    base::FunctionRef<bool(const ElectronSession&)> serves);
 
 }  // namespace domicile
 

@@ -3,6 +3,7 @@
 import type { ConfigPath } from "./config-document";
 import { parseDocument, valueAt } from "./config-document";
 import type {
+  AssistantAccess,
   BrowserProfiles,
   ConfigOverride,
   DeskKeys,
@@ -13,10 +14,14 @@ import type {
   InstalledExtension,
   InstalledThemes,
   KnownAgents,
+  KnownShell,
+  MadeDesktop,
   MediaDevices,
   Monitor,
   SettingsFiles,
   SettingsHost,
+  ShellPermissionChange,
+  ShellTrial,
   SiteData,
   SitePrivacy,
   SiteProtection,
@@ -48,10 +53,14 @@ export type FakeHostState = {
   monitors?: Monitor[] | undefined;
   /** The shell's and apps' keys; none by default. */
   deskKeys?: DeskKeys | undefined;
+  /** The shells running and agreed to; none by default. */
+  shells?: KnownShell[] | undefined;
   /** The agents in now and remembered; none by default. */
   agents?: KnownAgents | undefined;
   /** Agents on the web; no status and nobody signed in by default. */
   webAgents?: WebAgents | undefined;
+  /** The assistant's sign-in and API keys; not installed by default. */
+  assistant?: AssistantAccess | undefined;
   /** The browser profiles the engine runs; one default profile if unset. */
   profiles?: BrowserProfiles | undefined;
   /** Whether detailed logging is on; off by default. */
@@ -64,6 +73,10 @@ export type FakeHostState = {
   historySources?: HistorySource[] | undefined;
   /** Whether the shell has a tour; it has none by default. */
   tour?: boolean | undefined;
+  /** The desktops the assistant wrote; none by default. */
+  madeDesktops?: MadeDesktop[] | undefined;
+  /** The desktop's shell; Manganese, as configured, by default. */
+  trial?: ShellTrial | undefined;
   /** The reason every write is refused, if any. */
   refuse?: string | undefined;
 };
@@ -107,11 +120,26 @@ export const fakeHost = (initial: FakeHostState) => {
   const imported: string[] = [];
   /** How many times Downloads was opened. */
   const downloadsOpened = { times: 0 };
+  /** Each made desktop whose folder was opened. */
+  const foldersOpened: string[] = [];
+  /** Each shell tried, by its package and version, or a made one's name. */
+  const tried: string[] = [];
+  const trial = (): ShellTrial =>
+    state.trial ?? {
+      backTo: undefined,
+      shell: "Manganese",
+      state: "configured",
+    };
+  const onTrial = (next: ShellTrial) => {
+    state.trial = next;
+    return Promise.resolve(structuredClone(next));
+  };
   const host: SettingsHost = {
     agents: () =>
       Promise.resolve(
         structuredClone(state.agents ?? { connected: [], remembered: [] }),
       ),
+    assistant: () => Promise.resolve(structuredClone(state.assistant)),
     browserProfiles: () =>
       Promise.resolve(
         structuredClone(
@@ -209,6 +237,12 @@ export const fakeHost = (initial: FakeHostState) => {
     },
     importSources: () =>
       Promise.resolve(structuredClone(state.historySources ?? [])),
+    leaveShell: () =>
+      onTrial({
+        backTo: undefined,
+        shell: trial().backTo ?? trial().shell,
+        state: "configured",
+      }),
     // The folder holds one extension, which loads off in every profile.
     loadUnpacked: (directory) => {
       loaded.push(directory);
@@ -231,6 +265,8 @@ export const fakeHost = (initial: FakeHostState) => {
       }
       return Promise.resolve(id);
     },
+    madeDesktops: () =>
+      Promise.resolve(structuredClone(state.madeDesktops ?? [])),
     mediaDevices: () => Promise.resolve(structuredClone(state.media)),
     monitors: () => Promise.resolve(structuredClone(state.monitors ?? [])),
     onChange: (listener) => {
@@ -241,6 +277,10 @@ export const fakeHost = (initial: FakeHostState) => {
     },
     openDownloads: () => {
       downloadsOpened.times += 1;
+      return Promise.resolve();
+    },
+    openMadeDesktop: (name) => {
+      foldersOpened.push(name);
       return Promise.resolve();
     },
     openUrl: (url) => {
@@ -282,6 +322,16 @@ export const fakeHost = (initial: FakeHostState) => {
     },
     retryWebAgents: () => {
       retried.times += 1;
+      return Promise.resolve();
+    },
+    setAssistantKey: (provider, key) => {
+      if (state.assistant !== undefined) {
+        const others = state.assistant.keys.filter((kept) => kept !== provider);
+        state.assistant = {
+          ...state.assistant,
+          keys: key === undefined ? others : others.concat(provider),
+        };
+      }
       return Promise.resolve();
     },
     setConfigOverride: (path, value) => {
@@ -354,6 +404,14 @@ export const fakeHost = (initial: FakeHostState) => {
       state.media = { ...state.media, [list]: [...preferred, ...others] };
       return Promise.resolve();
     },
+    setShellPermission: (change) => {
+      state.shells = state.shells?.map((known) =>
+        known.spec === change.shell ? changed(known, change) : known,
+      );
+      return state.refuse === undefined
+        ? Promise.resolve()
+        : Promise.reject(new Error(state.refuse));
+    },
     setSitePermission: (site) => {
       const others = state.sites.sites.filter(
         (stored) =>
@@ -407,6 +465,14 @@ export const fakeHost = (initial: FakeHostState) => {
           : [...others, changed];
       return Promise.resolve();
     },
+    shells: () => Promise.resolve(structuredClone(state.shells ?? [])),
+    shellTrial: () => Promise.resolve(structuredClone(trial())),
+    signOutAssistant: () => {
+      if (state.assistant !== undefined) {
+        state.assistant.account = { kind: "signed-out" };
+      }
+      return Promise.resolve();
+    },
     signOutWebAgent: (client) => {
       if (state.webAgents !== undefined) {
         state.webAgents = {
@@ -442,10 +508,24 @@ export const fakeHost = (initial: FakeHostState) => {
         structuredClone(state.themes ?? { cursors: [], icons: [] }),
       ),
     tourOffered: () => Promise.resolve(state.tour ?? false),
+    tryMadeDesktop: (name) => {
+      tried.push(name);
+      return state.refuse === undefined
+        ? onTrial({ backTo: trial().shell, shell: name, state: "trying" })
+        : Promise.reject(new Error(state.refuse));
+    },
+    tryShell: (name, version) => {
+      tried.push(`${name}@${version}`);
+      return state.refuse === undefined
+        ? onTrial({ backTo: trial().shell, shell: name, state: "trying" })
+        : Promise.reject(new Error(state.refuse));
+    },
     uninstallExtension: (id) => {
       uninstalled.push(id);
       return Promise.resolve();
     },
+    useManganese: () =>
+      onTrial({ backTo: undefined, shell: "Manganese", state: "configured" }),
     webAgents: () =>
       Promise.resolve(
         structuredClone(state.webAgents ?? { signedIn: [], status: undefined }),
@@ -477,6 +557,7 @@ export const fakeHost = (initial: FakeHostState) => {
     configured,
     downloadsOpened,
     exported,
+    foldersOpened,
     host,
     imported,
     loaded,
@@ -487,6 +568,7 @@ export const fakeHost = (initial: FakeHostState) => {
     setupAsked,
     state,
     switched,
+    tried,
     uninstalled,
     writes,
   };
@@ -501,3 +583,28 @@ const atDefault = (flag: EngineFlag): EngineFlag => ({
   chosen: 0,
   text: undefined,
 });
+
+/** `known` after the user's `change`. */
+const changed = (
+  known: KnownShell,
+  change: ShellPermissionChange,
+): KnownShell => {
+  switch (change.kind) {
+    case "switch": {
+      const { allowed, permission, site } = change;
+      return {
+        ...known,
+        permissions: known.permissions.map((each) =>
+          each.permission === permission && each.site === site
+            ? { ...each, allowed }
+            : each,
+        ),
+      };
+    }
+    case "take_folder":
+      return {
+        ...known,
+        folders: known.folders?.filter((folder) => folder !== change.folder),
+      };
+  }
+};

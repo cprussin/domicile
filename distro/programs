@@ -3,14 +3,18 @@
 # lists match.
 domicile
 domicile-compositor
+domicile-confine
 domicile-open-url
 domicile-xdg-open
 domicile-xdg-email
 domicile-history
 domicile-settings
 domicile-app-host
+domicile-assistant
 domicile-miracast
 domicile-recorder
 domicile-scanner
 domicile-speech
 domicile-speech-model
+domicile-voice
+domicile-files

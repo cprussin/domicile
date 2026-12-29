@@ -18,6 +18,8 @@ const page = (zoom = 1) => {
       inspect: called("inspect"),
       print: called("print"),
       reload: called("reload"),
+      reloadIgnoringCache: called("reloadIgnoringCache"),
+      savePage: called("savePage"),
       setZoom: called("setZoom"),
       zoom,
     },
@@ -31,6 +33,7 @@ describe("runPageCommand", () => {
       BrowserCommand.Back,
       BrowserCommand.Forward,
       BrowserCommand.Reload,
+      BrowserCommand.ReloadIgnoringCache,
       BrowserCommand.ZoomIn,
       BrowserCommand.ZoomReset,
     ]) {
@@ -40,6 +43,7 @@ describe("runPageCommand", () => {
       ["goBack"],
       ["goForward"],
       ["reload"],
+      ["reloadIgnoringCache"],
       ["setZoom", 1.1],
       ["setZoom", 1],
     ]);
@@ -49,6 +53,7 @@ describe("runPageCommand", () => {
     const { calls, view } = page();
     expect(runPageCommand(view, BrowserCommand.FocusAddress)).toBe(false);
     expect(runPageCommand(view, BrowserCommand.Find)).toBe(false);
+    expect(runPageCommand(view, BrowserCommand.Fullscreen)).toBe(false);
     expect(calls).toEqual([]);
   });
 });

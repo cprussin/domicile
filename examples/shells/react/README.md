@@ -6,7 +6,8 @@ The shell from [SHELL-QUICKSTART.md](/docs/SHELL-QUICKSTART.md), in React:
 - A box at the bottom that runs the command typed in it, such as `firefox`.
 - Meta+Enter opens `kitty`.
 
-`shell.tsx` is the whole shell.
+`shell.tsx` is the whole shell. `package.json` lists
+`programs`, for starting apps: turn it on when Domicile asks.
 
 ```sh
 domicile ./shell.tsx

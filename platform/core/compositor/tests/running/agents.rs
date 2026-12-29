@@ -52,6 +52,7 @@ pub fn let_in(
             agent: "Claude Code".to_string(),
             sign_in: None,
             debugging,
+            pass: None,
         },
     })
     .unwrap();

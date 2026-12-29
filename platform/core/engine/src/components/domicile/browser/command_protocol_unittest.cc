@@ -58,6 +58,7 @@ struct Told {
   std::string module;
   std::optional<ShellFiles> files;
   std::vector<std::string> origins;
+  wire::ShellPackage package;
   bool ran = false;
   base::FilePath app_root;
   std::string app_module;
@@ -103,11 +104,17 @@ struct Told {
   std::string devtools_window;
   std::string inspected_window;
   std::optional<std::string> devtools_agent;
+  std::optional<url::Origin> devtools_site;
+  bool devtools_only_shared = false;
   std::string devtools_method;
   std::optional<base::DictValue> devtools_params;
   std::optional<DebugPipe> debug_pipe;
   std::optional<int> min_log_level;
   std::string vmodule;
+  TrialCard shown_card;
+  // Set while a trial's card is up.
+  TrialCardAnswered card;
+  std::optional<uint32_t> hid_card;
 };
 
 // The id the recording `load_unpacked` gives what it loads, and the one the
@@ -198,12 +205,14 @@ std::string Answer(std::string_view line,
                                        const std::string& module,
                                        ShellFiles files,
                                        const std::vector<std::string>& origins,
+                                       const wire::ShellPackage& package,
                                        ShellLoaded loaded) {
     told->asked = true;
     told->root = root;
     told->module = module;
     told->files = files;
     told->origins = origins;
+    told->package = package;
     if (told->hold_load) {
       told->held_load = std::move(loaded);
       return;
@@ -516,10 +525,13 @@ std::string Answer(std::string_view line,
   auto send_devtools = [told, has_window](
                            const std::string& window,
                            const std::optional<std::string>& agent,
-                           const std::string& method, base::DictValue params,
-                           DevToolsAnswered answered) {
+                           const std::optional<url::Origin>& site,
+                           bool only_shared, const std::string& method,
+                           base::DictValue params, DevToolsAnswered answered) {
     told->devtools_window = window;
     told->devtools_agent = agent;
+    told->devtools_site = site;
+    told->devtools_only_shared = only_shared;
     told->devtools_method = method;
     told->devtools_params = std::move(params);
     if (!has_window) {
@@ -567,6 +579,19 @@ std::string Answer(std::string_view line,
                                                          {.id = "7"}}
                       : std::vector<BrowserWindowLayout>();
   };
+  // A card stays up until the test takes it down.
+  auto show_trial_card = [told, has_window](const TrialCard& card,
+                                            TrialCardAnswered answered) {
+    told->shown_card = card;
+    if (!has_window) {
+      std::move(answered).Run(base::unexpected("no shell is up"));
+      return;
+    }
+    told->card = std::move(answered);
+  };
+  auto hide_trial_card = [told](uint32_t revision) {
+    told->hid_card = revision;
+  };
   told->reply.clear();
   AnswerCommand(line,
                 {.load_shell = load_shell,
@@ -604,7 +629,9 @@ std::string Answer(std::string_view line,
                  .open_devtools = open_devtools,
                  .set_log_levels = set_log_levels,
                  .list_browser_windows = list_browser_windows,
-                 .find_private_areas = find_private_areas},
+                 .find_private_areas = find_private_areas,
+                 .show_trial_card = show_trial_card,
+                 .hide_trial_card = hide_trial_card},
                 base::BindOnce([](std::string* out,
                                   std::string line) { *out = std::move(line); },
                                &told->reply));
@@ -636,7 +663,8 @@ std::string WhyOf(const std::string& reply) {
 
 constexpr char kLoadOther[] =
     R"({"type":"load_shell","version":1,)"
-    R"("root":"/home/someone/desktop/dist","module":"desktop.js"})";
+    R"("root":"/home/someone/desktop/dist","module":"desktop.js",)"
+    R"("package":{"spec":"my-shell"}})";
 
 TEST(CommandProtocolTest, LoadsTheShellARequestNames) {
   Told told;
@@ -656,7 +684,8 @@ TEST(CommandProtocolTest, LoadsAShellFromTheDevServerARequestNames) {
   Told told;
   const std::string reply = Answer(
       R"({"type":"load_shell","version":1,"root":"/run/user/1000/dev.sock",)"
-      R"("module":"@domicile/shell.js","dev_server":true})",
+      R"("module":"@domicile/shell.js","dev_server":true,)"
+      R"("package":{"spec":"my-shell"}})",
       &told);
 
   EXPECT_EQ(TypeOf(reply), "loaded");
@@ -669,7 +698,8 @@ TEST(CommandProtocolTest, LoadsAShellWithTheOriginsItNames) {
   Told told;
   const std::string reply =
       Answer(R"({"type":"load_shell","version":1,"root":"/x/dist",)"
-             R"("module":"shell.js","origins":["https://api.example.com"]})",
+             R"("module":"shell.js","origins":["https://api.example.com"],)"
+             R"("package":{"spec":"my-shell"}})",
              &told);
 
   EXPECT_EQ(TypeOf(reply), "loaded");
@@ -681,11 +711,82 @@ TEST(CommandProtocolTest, RefusesAShellNamingWhatIsNotAnOrigin) {
   Told told;
   const std::string reply = Answer(
       R"({"type":"load_shell","version":1,"root":"/x/dist",)"
-      R"("module":"shell.js","origins":["https://a.test; script-src *"]})",
+      R"("module":"shell.js","origins":["https://a.test; script-src *"],)"
+      R"("package":{"spec":"my-shell"}})",
       &told);
 
   EXPECT_EQ(TypeOf(reply), "refused");
   EXPECT_THAT(WhyOf(reply), HasSubstr("script-src *"));
+  EXPECT_FALSE(told.asked);
+}
+
+TEST(CommandProtocolTest, LoadsAShellWithThePermissionsItsPackageLists) {
+  Told told;
+  const std::string reply = Answer(
+      R"({"type":"load_shell","version":1,"root":"/x/dist",)"
+      R"("module":"shell.js",)"
+      R"("package":{"spec":"my-shell","permissions":["sound"]}})",
+      &told);
+
+  EXPECT_EQ(TypeOf(reply), "loaded");
+  EXPECT_EQ(told.package,
+            (wire::ShellPackage{.permissions = std::vector<wire::Permission>{
+                                    wire::Permission::kSound},
+                                .spec = "my-shell"}));
+}
+
+TEST(CommandProtocolTest, LoadsAShellWithWhatItsPackageListsForOneSite) {
+  Told told;
+  const std::string reply = Answer(
+      R"({"type":"load_shell","version":1,"root":"/x/dist",)"
+      R"("module":"shell.js","package":{"spec":"my-shell","permissions":[],)"
+      R"("sites":[{"site":"https://mail.example.com"}]}})",
+      &told);
+
+  EXPECT_EQ(TypeOf(reply), "loaded");
+  EXPECT_EQ(told.package.sites,
+            (std::vector<wire::ListedSite>{
+                {.site = "https://mail.example.com"}}));
+}
+
+TEST(CommandProtocolTest, LoadsAShellWithItsNameAndWhetherItCameWithDomicile) {
+  Told told;
+  const std::string reply =
+      Answer(R"({"type":"load_shell","version":1,"root":"/x/dist",)"
+             R"("module":"shell.js",)"
+             R"("package":{"spec":"/opt/manganese","name":"manganese",)"
+             R"("bundled":true}})",
+             &told);
+
+  EXPECT_EQ(TypeOf(reply), "loaded");
+  EXPECT_EQ(told.package, (wire::ShellPackage{.bundled = true,
+                                              .name = "manganese",
+                                              .spec = "/opt/manganese"}));
+}
+
+TEST(CommandProtocolTest, RefusesAShellListingWhatIsNotAPermission) {
+  Told told;
+  const std::string reply = Answer(
+      R"({"type":"load_shell","version":1,"root":"/x/dist",)"
+      R"("module":"shell.js",)"
+      R"("package":{"spec":"my-shell","permissions":["everything"]}})",
+      &told);
+
+  EXPECT_EQ(TypeOf(reply), "refused");
+  EXPECT_THAT(WhyOf(reply), HasSubstr("everything"));
+  EXPECT_FALSE(told.asked);
+}
+
+TEST(CommandProtocolTest, RefusesAShellThatNamesNoPackage) {
+  // Taken as no list, it would allow the shell everything.
+  Told told;
+  const std::string reply = Answer(
+      R"({"type":"load_shell","version":1,"root":"/x/dist",)"
+      R"("module":"shell.js"})",
+      &told);
+
+  EXPECT_EQ(TypeOf(reply), "refused");
+  EXPECT_THAT(WhyOf(reply), HasSubstr("package"));
   EXPECT_FALSE(told.asked);
 }
 
@@ -789,14 +890,16 @@ TEST(CommandProtocolTest, RefusesAVersionItDoesNotSpeak) {
   // refused with a reason.
   Told told;
   const std::string newer = Answer(
-      R"({"type":"load_shell","version":2,"root":"/x","module":"shell.js"})",
+      R"({"type":"load_shell","version":2,"root":"/x","module":"shell.js",)"
+      R"("package":{"spec":"my-shell"}})",
       &told);
   EXPECT_EQ(TypeOf(newer), "refused");
   EXPECT_THAT(WhyOf(newer), HasSubstr("version"));
 
   // A missing version is also a mismatch.
   EXPECT_EQ(
-      TypeOf(Answer(R"({"type":"load_shell","root":"/x","module":"s.js"})",
+      TypeOf(Answer(R"({"type":"load_shell","root":"/x","module":"s.js",)"
+                    R"("package":{"spec":"my-shell"}})",
                     &told)),
       "refused");
 
@@ -817,20 +920,24 @@ TEST(CommandProtocolTest, RefusesAShellThatIsMissingHalfOfItself) {
   // A shell needs both its root and its module; neither has a usable default.
   Told told;
   EXPECT_EQ(
-      TypeOf(Answer(R"({"type":"load_shell","version":1,"module":"s.js"})",
+      TypeOf(Answer(R"({"type":"load_shell","version":1,"module":"s.js",)"
+                    R"("package":{"spec":"my-shell"}})",
                     &told)),
       "refused");
   EXPECT_EQ(TypeOf(Answer(
-                R"({"type":"load_shell","version":1,"root":"/x/dist"})",
+                R"({"type":"load_shell","version":1,"root":"/x/dist",)"
+                R"("package":{"spec":"my-shell"}})",
                 &told)),
             "refused");
   // An empty field counts as missing.
   EXPECT_EQ(TypeOf(Answer(
-                R"({"type":"load_shell","version":1,"root":"","module":"s.js"})",
+                R"({"type":"load_shell","version":1,"root":"","module":"s.js",)"
+                R"("package":{"spec":"my-shell"}})",
                 &told)),
             "refused");
   EXPECT_EQ(TypeOf(Answer(
-                R"({"type":"load_shell","version":1,"root":"/x","module":""})",
+                R"({"type":"load_shell","version":1,"root":"/x","module":"",)"
+                R"("package":{"spec":"my-shell"}})",
                 &told)),
             "refused");
   EXPECT_FALSE(told.asked);
@@ -841,7 +948,8 @@ TEST(CommandProtocolTest, RefusesARootThatIsNotAbsolute) {
   // which the sender does not know.
   Told told;
   const std::string reply = Answer(
-      R"({"type":"load_shell","version":1,"root":"dist","module":"s.js"})",
+      R"({"type":"load_shell","version":1,"root":"dist","module":"s.js",)"
+      R"("package":{"spec":"my-shell"}})",
       &told);
   EXPECT_EQ(TypeOf(reply), "refused");
   EXPECT_THAT(WhyOf(reply), HasSubstr("absolute"));
@@ -886,7 +994,8 @@ TEST(CommandProtocolTest, IgnoresFieldsItDoesNotKnow) {
   Told told;
   const std::string reply = Answer(
       R"({"type":"load_shell","version":1,"root":"/x/dist",)"
-      R"("module":"shell.js","because":"the bundler rebuilt"})",
+      R"("module":"shell.js","package":{"spec":"my-shell"},)"
+      R"("because":"the bundler rebuilt"})",
       &told);
   EXPECT_EQ(TypeOf(reply), "loaded");
   EXPECT_EQ(told.module, "shell.js");
@@ -2102,6 +2211,18 @@ TEST(CommandProtocolTest, SendsADevToolsMethodForAnAgentSeat) {
                           &told)),
             "devtools");
   EXPECT_EQ(told.devtools_agent, "agent-3");
+  EXPECT_FALSE(told.devtools_only_shared);
+}
+
+// An agent the user shared only some windows with, which the page it drives
+// takes to no other local file.
+TEST(CommandProtocolTest, SendsADevToolsMethodForAnAgentWithOnlySomeWindows) {
+  Told told;
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"devtools","version":1,"window":"w1",)"
+                          R"("only_shared":true,"method":"Page.reload"})",
+                          &told)),
+            "devtools");
+  EXPECT_TRUE(told.devtools_only_shared);
 }
 
 // What the agent's input gives the page is the agent's: a file chooser or a
@@ -2127,6 +2248,15 @@ TEST(CommandProtocolTest, APressAKeyATapOrASwipeGivesUserActivation) {
   EXPECT_FALSE(GivesUserActivation("Page.reload", base::DictValue()));
 }
 
+TEST(CommandProtocolTest, AHoverTextOrAFocusRunsAPagesHandlers) {
+  EXPECT_TRUE(RunsPageHandlers("Input.dispatchMouseEvent"));
+  EXPECT_TRUE(RunsPageHandlers("Input.insertText"));
+  EXPECT_TRUE(RunsPageHandlers("DOM.focus"));
+  EXPECT_TRUE(RunsPageHandlers("DOM.scrollIntoViewIfNeeded"));
+  EXPECT_FALSE(RunsPageHandlers("Accessibility.getFullAXTree"));
+  EXPECT_FALSE(RunsPageHandlers("Page.captureScreenshot"));
+}
+
 // A tap or a swipe, each a whole gesture, so a page made for fingers can be
 // driven.
 TEST(CommandProtocolTest, SendsATapAndASwipe) {
@@ -2140,6 +2270,63 @@ TEST(CommandProtocolTest, SendsATapAndASwipe) {
               "devtools")
         << method;
     EXPECT_EQ(told.devtools_method, method);
+  }
+}
+
+TEST(CommandProtocolTest, KeepsADevToolsMethodOnItsSite) {
+  Told told;
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"devtools","version":1,"window":"w1",)"
+                          R"("site":"https://example.com",)"
+                          R"("method":"Page.reload"})",
+                          &told)),
+            "devtools");
+  EXPECT_EQ(told.devtools_site,
+            url::Origin::Create(GURL("https://example.com")));
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"devtools","version":1,"window":"w1",)"
+                          R"("method":"Page.reload"})",
+                          &told)),
+            "devtools");
+  EXPECT_EQ(told.devtools_site, std::nullopt);
+}
+
+// A site that is no origin would keep the page nowhere, so nothing is sent.
+TEST(CommandProtocolTest, RefusesADevToolsMethodOnNoSite) {
+  for (const char* site : {"", "example.com", "about:blank", "data:,hi"}) {
+    Told told;
+    EXPECT_EQ(
+        TypeOf(Answer(
+            base::StrCat({R"({"type":"devtools","version":1,"window":"w1",)",
+                          R"("site":")", site, R"(","method":"Page.reload"})"}),
+            &told)),
+        "refused")
+        << site;
+    EXPECT_TRUE(told.devtools_method.empty()) << site;
+  }
+}
+
+TEST(CommandProtocolTest, WhatAPageHearsCanNavigateAndReadsCannot) {
+  constexpr std::string_view kReads[] = {
+      kChooseFilesMethod,
+      kCloseMethod,
+      kDialogMethod,
+      kFileChooserMethod,
+      kFocusMethod,
+      kLoadingMethod,
+      // Only the shell's page takes it, and no agent is kept on a site there.
+      kPressMethod,
+      "Accessibility.getFullAXTree",
+      "Accessibility.getPartialAXTree",
+      "Accessibility.queryAXTree",
+      "DOM.getBoxModel",
+      "DOM.getContentQuads",
+      "DOMSnapshot.captureSnapshot",
+      "Page.captureScreenshot",
+      "Page.getLayoutMetrics",
+      "Page.getNavigationHistory",
+  };
+  for (std::string_view method : kDevToolsMethods) {
+    EXPECT_EQ(CanNavigate(method), !std::ranges::contains(kReads, method))
+        << method;
   }
 }
 
@@ -2340,6 +2527,72 @@ TEST(CommandProtocolTest, RefusesToOpenDevToolsOnNothingSayingWhy) {
              /*has_window=*/false);
   EXPECT_EQ(TypeOf(gone), "refused");
   EXPECT_THAT(WhyOf(gone), HasSubstr("no browser window w9"));
+}
+
+constexpr char kTryingHarbor[] =
+    R"({"type":"show_trial_card","version":1,"revision":7,"trying":"Harbor",)"
+    R"("back_to":"Manganese","changes":{"made":2,"changing":true,)"
+    R"("note":null}})";
+
+TEST(CommandProtocolTest, SaysWhatWasPickedOnATrialsCardOnceItIs) {
+  using command_wire::TrialCardPick;
+  for (const auto& [picked, name] :
+       {std::pair(TrialCardPick::kKeep, "keep"),
+        std::pair(TrialCardPick::kBack, "back"),
+        std::pair(TrialCardPick::kUndo, "undo"),
+        std::pair(TrialCardPick::kStop, "stop"),
+        std::pair(TrialCardPick::kHidden, "hidden")}) {
+    Told told;
+    EXPECT_EQ(Answer(kTryingHarbor, &told), "") << name;
+    EXPECT_EQ(told.shown_card.revision, 7u);
+    EXPECT_EQ(told.shown_card.trying, "Harbor");
+    EXPECT_EQ(told.shown_card.back_to, "Manganese");
+    EXPECT_EQ(told.shown_card.changes,
+              (command_wire::TrialChanges{.changing = true, .made = 2}));
+
+    std::move(told.card).Run(command_wire::ReplyTrialCard{.picked = picked});
+    EXPECT_EQ(TypeOf(told.reply), "trial_card") << name;
+    EXPECT_THAT(told.reply,
+                HasSubstr(base::StrCat({R"("picked":")", name, R"(")"})));
+  }
+}
+
+TEST(CommandProtocolTest, SaysTheChangeAskedForOnATrialsCard) {
+  Told told;
+  Answer(kTryingHarbor, &told);
+  std::move(told.card).Run(command_wire::ReplyTrialCard{
+      .change = "A bigger bar",
+      .picked = command_wire::TrialCardPick::kChange});
+  EXPECT_THAT(told.reply, HasSubstr(R"("change":"A bigger bar")"));
+  EXPECT_THAT(told.reply, HasSubstr(R"("picked":"change")"));
+}
+
+TEST(CommandProtocolTest, RefusesATrialsCardItCannotShow) {
+  Told told;
+  const std::string refused =
+      Answer(kTryingHarbor, &told, /*has_window=*/false);
+  EXPECT_EQ(TypeOf(refused), "refused");
+  EXPECT_THAT(WhyOf(refused), HasSubstr("no shell is up"));
+
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"show_trial_card","version":1})", &told)),
+            "refused");
+}
+
+TEST(CommandProtocolTest, OnlyATrialsCardAwaitsTheUser) {
+  EXPECT_TRUE(AwaitsTheUser(kTryingHarbor));
+  for (const char* line : {R"({"type":"hide_trial_card","version":1})",
+                           R"({"version":1})", "show_trial_card", ""}) {
+    EXPECT_FALSE(AwaitsTheUser(line)) << line;
+  }
+}
+
+TEST(CommandProtocolTest, HidesATrialsCard) {
+  Told told;
+  EXPECT_EQ(
+      TypeOf(Answer(R"({"type":"hide_trial_card","version":1,"revision":8})",
+                    &told)),
+      "set");
+  EXPECT_EQ(told.hid_card, 8u);
 }
 
 }  // namespace

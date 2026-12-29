@@ -87,16 +87,21 @@ describe(useMailLinks, () => {
     ]);
 
     act(() => {
-      rendered.result.current.choose("alias@domicile-desktop.com");
+      rendered.result.current.choose({
+        address: "alias@domicile-desktop.com",
+        icon: EnvelopeSimpleIcon,
+        inbox: "Home",
+      });
     });
 
     expect(written).toStrictEqual([
       ["Home", LINK, "alias@domicile-desktop.com"],
     ]);
     expect(rendered.result.current.asking).toBeUndefined();
-    expect(rendered.result.current.lastChoice).toBe(
-      "alias@domicile-desktop.com",
-    );
+    expect(rendered.result.current.lastChoice).toMatchObject({
+      address: "alias@domicile-desktop.com",
+      inbox: "Home",
+    });
   });
 
   it("writes at once from the one address there is", async () => {

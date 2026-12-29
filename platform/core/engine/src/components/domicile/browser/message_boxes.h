@@ -41,6 +41,11 @@ class MessageBoxes {
   // for whichever shows, or to a button the box doesn't have.
   base::expected<Answered, std::string> Answer(int box, int response);
 
+  // Takes the box the app numbered `box`, whether it shows or waits its turn.
+  // Returns what answers it with its cancel button, or null when it was
+  // answered already.
+  base::OnceClosure Close(int box);
+
   // Answers every box with its cancel button, as its window closed.
   void Cancel();
 

@@ -7,6 +7,7 @@ import {
   choicesFor,
   launchOf,
   openWithOf,
+  visitedQueryOf,
 } from "./choices";
 import { fileRow } from "./file-row";
 import { Launch } from "./launch";
@@ -105,10 +106,83 @@ const search = (query: string, isPrivate = false, inProfile?: BrowserProfile) =>
 /** The ordinary search for `query`, then the private one. */
 const searches = (query: string) => [search(query), search(query, true)];
 
+/** Pages the browser found in the history, best first. */
+const BUSH = { title: "Kate Bush", url: "https://katebush.com/" };
+const FAN = { title: "", url: "https://fans.example/kate" };
+
+describe("visited pages", () => {
+  it("come under the matching apps and windows", () => {
+    const rows = choicesFor(
+      "mail",
+      ["mail.txt"],
+      [],
+      [MAIL],
+      PROFILES.slice(0, 1),
+      [],
+      [BUSH, FAN],
+    );
+
+    expect(rows.slice(0, 4)).toStrictEqual([
+      Choice.Bookmark(MAIL),
+      Choice.Visited(BUSH),
+      Choice.Visited(FAN),
+      Choice.File("mail.txt"),
+    ]);
+  });
+
+  it("leave Enter what it would take without them", () => {
+    expect(
+      choicesFor("kate bush", [], [], [], [], [], [BUSH]).slice(0, 2),
+    ).toStrictEqual([search("kate bush"), Choice.Visited(BUSH)]);
+    expect(
+      choicesFor("!work kate", [], [], [], PROFILES, [], [BUSH]),
+    ).toStrictEqual([search("kate", false, WORK), Choice.Visited(BUSH, WORK)]);
+  });
+
+  it("leave out the address already offered as typed", () => {
+    expect(
+      choicesFor("katebush.com", [], [], [], [], [], [BUSH]).filter(
+        ({ kind }) => kind === ChoiceKind.Visited,
+      ),
+    ).toStrictEqual([]);
+  });
+
+  it("open as a web row does", () => {
+    expect(launchOf(Choice.Visited(BUSH))).toStrictEqual(
+      Launch.Browsed(BUSH.url, false, undefined),
+    );
+    expect(launchOf(Choice.Visited(BUSH, WORK))).toStrictEqual(
+      Launch.Browsed(BUSH.url, false, "work"),
+    );
+  });
+});
+
+describe("visitedQueryOf", () => {
+  it("asks the profile the rows open in", () => {
+    expect(visitedQueryOf("kate bush", PROFILES)).toStrictEqual({
+      profile: undefined,
+      text: "kate bush",
+    });
+    expect(visitedQueryOf("!work kate", PROFILES)).toStrictEqual({
+      profile: "work",
+      text: "kate",
+    });
+  });
+
+  it("asks nothing for a private query, or for the open pages", () => {
+    const nothing = { profile: undefined, text: "" };
+
+    expect(visitedQueryOf("!p kate", PROFILES)).toStrictEqual(nothing);
+    expect(visitedQueryOf("!p kate", [])).toStrictEqual(nothing);
+    expect(visitedQueryOf("!private kate", PROFILES)).toStrictEqual(nothing);
+    expect(visitedQueryOf("!t kate", PROFILES)).toStrictEqual(nothing);
+  });
+});
+
 describe("choicesFor", () => {
   it("offers only the files for an empty box", () => {
     // An empty query has nothing to search for.
-    expect(choicesFor("   ", FOUND, [], [], [], [])).toStrictEqual(
+    expect(choicesFor("   ", FOUND, [], [], [], [], [])).toStrictEqual(
       FOUND.map(Choice.File),
     );
   });
@@ -116,12 +190,12 @@ describe("choicesFor", () => {
   it("offers the files the host found, then a search for the words", () => {
     // The search is the fallback, even when a file matched.
     expect(
-      choicesFor("today", ["Notes/today.org"], [], [], [], []),
+      choicesFor("today", ["Notes/today.org"], [], [], [], [], []),
     ).toStrictEqual([Choice.File("Notes/today.org"), ...searches("today")]);
   });
 
   it("offers a search alone for words no file matched", () => {
-    expect(choicesFor("kate bush", [], [], [], [], [])).toStrictEqual(
+    expect(choicesFor("kate bush", [], [], [], [], [], [])).toStrictEqual(
       searches("kate bush"),
     );
   });
@@ -130,7 +204,7 @@ describe("choicesFor", () => {
     // `notes.org` is both a domain and a file. The site ranks first. The site
     // and the search are each offered in a private browser too.
     expect(
-      choicesFor("notes.org", ["notes.org"], [], [], [], []),
+      choicesFor("notes.org", ["notes.org"], [], [], [], [], []),
     ).toStrictEqual([
       Choice.Site("https://notes.org", false),
       Choice.Site("https://notes.org", true),
@@ -142,7 +216,7 @@ describe("choicesFor", () => {
   describe("with !p", () => {
     it("offers only the private site and search for the words", () => {
       expect(
-        choicesFor("!p notes.org", ["notes.org"], [EDITOR], [MAIL], [], []),
+        choicesFor("!p notes.org", ["notes.org"], [EDITOR], [MAIL], [], [], []),
       ).toStrictEqual([
         Choice.Site("https://notes.org", true),
         search("notes.org", true),
@@ -150,13 +224,15 @@ describe("choicesFor", () => {
     });
 
     it("reads the tag anywhere in the line", () => {
-      expect(choicesFor("kate !p bush", [], [], [], [], [])).toStrictEqual([
+      expect(choicesFor("kate !p bush", [], [], [], [], [], [])).toStrictEqual([
         search("kate bush", true),
       ]);
     });
 
     it("sends a tagged query to its engine privately", () => {
-      expect(choicesFor("!p !yt kate bush", [], [], [], [], [])).toStrictEqual([
+      expect(
+        choicesFor("!p !yt kate bush", [], [], [], [], [], []),
+      ).toStrictEqual([
         Choice.TaggedSearch(
           {
             engine: Engine.YouTube,
@@ -170,11 +246,13 @@ describe("choicesFor", () => {
     });
 
     it("offers nothing for the tag alone", () => {
-      expect(choicesFor(" !p ", FOUND, [EDITOR], [], [], [])).toStrictEqual([]);
+      expect(choicesFor(" !p ", FOUND, [EDITOR], [], [], [], [])).toStrictEqual(
+        [],
+      );
     });
 
     it("leaves a !p inside a word alone", () => {
-      expect(choicesFor("hello!p", [], [], [], [], [])).toStrictEqual(
+      expect(choicesFor("hello!p", [], [], [], [], [], [])).toStrictEqual(
         searches("hello!p"),
       );
     });
@@ -183,20 +261,20 @@ describe("choicesFor", () => {
   it("offers a tagged query on its engine first, then the rows it would get anyway", () => {
     // The tagged search ranks first. The rows for the line as typed follow,
     // with a Google search so it doesn't repeat the first row.
-    expect(choicesFor("!wiki notes", ["Notes/"], [], [], [], [])).toStrictEqual(
-      [
-        Choice.TaggedSearch(
-          {
-            engine: Engine.Wikipedia,
-            query: "notes",
-            url: "https://en.wikipedia.org/wiki/Special:Search?search=notes",
-          },
-          false,
-        ),
-        Choice.File("Notes/"),
-        ...searches("!wiki notes"),
-      ],
-    );
+    expect(
+      choicesFor("!wiki notes", ["Notes/"], [], [], [], [], []),
+    ).toStrictEqual([
+      Choice.TaggedSearch(
+        {
+          engine: Engine.Wikipedia,
+          query: "notes",
+          url: "https://en.wikipedia.org/wiki/Special:Search?search=notes",
+        },
+        false,
+      ),
+      Choice.File("Notes/"),
+      ...searches("!wiki notes"),
+    ]);
   });
 
   describe("with !g", () => {
@@ -212,19 +290,19 @@ describe("choicesFor", () => {
 
     it("offers only the Google search, skipping the matches", () => {
       expect(
-        choicesFor("!g notes.org", ["notes.org"], [EDITOR], [MAIL], [], []),
+        choicesFor("!g notes.org", ["notes.org"], [EDITOR], [MAIL], [], [], []),
       ).toStrictEqual([google("notes.org", false)]);
     });
 
     it("offers only the private Google search with !p", () => {
-      expect(choicesFor("!p !g notes.org", [], [], [], [], [])).toStrictEqual([
-        google("notes.org", true),
-      ]);
+      expect(
+        choicesFor("!p !g notes.org", [], [], [], [], [], []),
+      ).toStrictEqual([google("notes.org", true)]);
     });
   });
 
   it("offers the page a !gh name goes to above the search for it", () => {
-    expect(choicesFor("!gh cprussin", [], [], [], [], [])).toStrictEqual([
+    expect(choicesFor("!gh cprussin", [], [], [], [], [], [])).toStrictEqual([
       Choice.TaggedSite(
         {
           engine: Engine.GitHub,
@@ -247,7 +325,7 @@ describe("choicesFor", () => {
 
   describe("a tag being typed", () => {
     it("offers every tag for a bare !, above the rows the line gets", () => {
-      expect(choicesFor("!", [], [], [], [], [])).toStrictEqual([
+      expect(choicesFor("!", [], [], [], [], [], [])).toStrictEqual([
         Choice.Tag("!g", Engine.Google, "!g "),
         Choice.Tag("!gh", Engine.GitHub, "!gh "),
         Choice.Tag("!im", Engine.GoogleImages, "!im "),
@@ -262,16 +340,16 @@ describe("choicesFor", () => {
 
     it("offers the tags the last word starts, filled in after the words", () => {
       expect(
-        choicesFor("kate bush !y", [], [], [], [], []).slice(0, 1),
+        choicesFor("kate bush !y", [], [], [], [], [], []).slice(0, 1),
       ).toStrictEqual([Choice.Tag("!yt", Engine.YouTube, "kate bush !yt ")]);
     });
 
     it("leaves out a tag the line already has", () => {
-      expect(choicesFor("!p !", [], [], [], [], [])[5]).toStrictEqual(
+      expect(choicesFor("!p !", [], [], [], [], [], [])[5]).toStrictEqual(
         Choice.Tag("!wiki", Engine.Wikipedia, "!p !wiki "),
       );
       expect(
-        choicesFor("!yt cats !", [], [], [], [], []).slice(0, 7),
+        choicesFor("!yt cats !", [], [], [], [], [], []).slice(0, 7),
       ).toStrictEqual([
         Choice.Tag("!g", Engine.Google, "!yt cats !g "),
         Choice.Tag("!gh", Engine.GitHub, "!yt cats !gh "),
@@ -284,7 +362,7 @@ describe("choicesFor", () => {
     });
 
     it("offers no tags for a whole tag after words, so Enter searches", () => {
-      expect(choicesFor("kate bush !g", [], [], [], [], [])).toStrictEqual([
+      expect(choicesFor("kate bush !g", [], [], [], [], [], [])).toStrictEqual([
         Choice.TaggedSearch(
           {
             engine: Engine.Google,
@@ -294,16 +372,18 @@ describe("choicesFor", () => {
           false,
         ),
       ]);
-      expect(choicesFor("kate bush !yt", [], [], [], [], [])[0]?.kind).toBe(
+      expect(choicesFor("kate bush !yt", [], [], [], [], [], [])[0]?.kind).toBe(
         ChoiceKind.TaggedSearch,
       );
-      expect(choicesFor("kate bush !p", [], [], [], [], [])[0]?.kind).toBe(
+      expect(choicesFor("kate bush !p", [], [], [], [], [], [])[0]?.kind).toBe(
         ChoiceKind.Search,
       );
     });
 
     it("still offers tags for a whole tag with nothing to search", () => {
-      expect(choicesFor("!g", [], [], [], [], []).slice(0, 2)).toStrictEqual([
+      expect(
+        choicesFor("!g", [], [], [], [], [], []).slice(0, 2),
+      ).toStrictEqual([
         Choice.Tag("!g", Engine.Google, "!g "),
         Choice.Tag("!gh", Engine.GitHub, "!gh "),
       ]);
@@ -311,7 +391,7 @@ describe("choicesFor", () => {
 
     it("offers no tags once the word is done or matches none", () => {
       const kinds = (query: string) =>
-        choicesFor(query, [], [], [], [], []).map(({ kind }) => kind);
+        choicesFor(query, [], [], [], [], [], []).map(({ kind }) => kind);
       expect(kinds("!y ")).not.toContain(ChoiceKind.Tag);
       expect(kinds("!zz")).not.toContain(ChoiceKind.Tag);
       expect(kinds("hello!")).not.toContain(ChoiceKind.Tag);
@@ -321,7 +401,7 @@ describe("choicesFor", () => {
   describe("a profile tag", () => {
     it("offers a tag for each profile, but a site tag keeps its name", () => {
       expect(
-        choicesFor("!", [], [], [], PROFILES, []).filter(
+        choicesFor("!", [], [], [], PROFILES, [], []).filter(
           (choice) => choice.kind === ChoiceKind.ProfileTag,
         ),
       ).toStrictEqual([
@@ -334,33 +414,37 @@ describe("choicesFor", () => {
 
     it("makes the default private profile's tag the same as !p", () => {
       expect(
-        choicesFor("!p", [], [], [], PROFILES, []).slice(0, 2),
+        choicesFor("!p", [], [], [], PROFILES, [], []).slice(0, 2),
       ).toStrictEqual([
         Choice.ProfileTag("!p", PRIVATE, "!p "),
         Choice.ProfileTag("!private", PRIVATE, "!private "),
       ]);
       expect(
-        choicesFor("!private notes.org", [], [], [], PROFILES, []),
+        choicesFor("!private notes.org", [], [], [], PROFILES, [], []),
       ).toStrictEqual([
         Choice.Site("https://notes.org", true, PRIVATE),
         search("notes.org", true, PRIVATE),
       ]);
       expect(
-        choicesFor("!p notes.org", [], [], [], PROFILES, []),
+        choicesFor("!p notes.org", [], [], [], PROFILES, [], []),
       ).toStrictEqual(
-        choicesFor("!private notes.org", [], [], [], PROFILES, []),
+        choicesFor("!private notes.org", [], [], [], PROFILES, [], []),
       );
     });
 
     it("puts a row in each profile but the default beside an ordinary one", () => {
       // In the desk's order, the private profile among them.
-      expect(choicesFor("kate bush", [], [], [], PROFILES, [])).toStrictEqual([
+      expect(
+        choicesFor("kate bush", [], [], [], PROFILES, [], []),
+      ).toStrictEqual([
         search("kate bush"),
         search("kate bush", false, WORK),
         search("kate bush", true, PRIVATE),
         search("kate bush", false, CLASHING),
       ]);
-      expect(choicesFor("notes.org", [], [], [], PROFILES, [])).toStrictEqual([
+      expect(
+        choicesFor("notes.org", [], [], [], PROFILES, [], []),
+      ).toStrictEqual([
         Choice.Site("https://notes.org", false),
         Choice.Site("https://notes.org", false, WORK),
         Choice.Site("https://notes.org", true, PRIVATE),
@@ -374,7 +458,7 @@ describe("choicesFor", () => {
 
     it("keeps a private row until the desk lists a private profile", () => {
       expect(
-        choicesFor("kate bush", [], [], [], [DEFAULT, WORK], []),
+        choicesFor("kate bush", [], [], [], [DEFAULT, WORK], [], []),
       ).toStrictEqual([
         search("kate bush"),
         search("kate bush", false, WORK),
@@ -391,6 +475,7 @@ describe("choicesFor", () => {
           [MAIL],
           PROFILES,
           [],
+          [],
         ),
       ).toStrictEqual([
         Choice.Site("https://notes.org", false, WORK),
@@ -405,7 +490,7 @@ describe("choicesFor", () => {
 
     it("puts a site tag's rows in the profile", () => {
       expect(
-        choicesFor("!yt !work cats", [], [], [], PROFILES, [])[0],
+        choicesFor("!yt !work cats", [], [], [], PROFILES, [], [])[0],
       ).toStrictEqual(
         Choice.TaggedSearch(
           {
@@ -421,14 +506,14 @@ describe("choicesFor", () => {
 
     it("wins over !p", () => {
       expect(
-        choicesFor("!p !work cats", [], [], [], PROFILES, []),
+        choicesFor("!p !work cats", [], [], [], PROFILES, [], []),
       ).toStrictEqual([search("cats", false, WORK)]);
     });
   });
 
   it("searches for words that start with a dot", () => {
     for (const words of [".net 8 release date", ".net 8/9", "...", ".../x"]) {
-      expect(choicesFor(words, [], [], [], [], [])).toStrictEqual(
+      expect(choicesFor(words, [], [], [], [], [], [])).toStrictEqual(
         searches(words),
       );
     }
@@ -437,7 +522,7 @@ describe("choicesFor", () => {
   it("offers a path spelled like one, whether or not the host found it", () => {
     // The host only searches home, so a path-like query gets its own row, on
     // top: it can't be a hostname or a search.
-    expect(choicesFor("/etc/hosts", [], [], [], [], [])).toStrictEqual([
+    expect(choicesFor("/etc/hosts", [], [], [], [], [], [])).toStrictEqual([
       Choice.File("/etc/hosts"),
       ...searches("/etc/hosts"),
     ]);
@@ -445,22 +530,34 @@ describe("choicesFor", () => {
 
   it("offers a path in a hidden folder, which the host's search leaves out", () => {
     const path = ".config/domicile/config.json";
-    expect(choicesFor(path, [], [], [], [], [])).toStrictEqual([
+    expect(choicesFor(path, [], [], [], [], [], [])).toStrictEqual([
       Choice.File(path),
       ...searches(path),
     ]);
   });
 
   it("offers the applications above the files, and a search below both", () => {
-    expect(choicesFor("text", ["text.md"], [EDITOR], [], [], [])).toStrictEqual(
-      [Choice.App(EDITOR), Choice.File("text.md"), ...searches("text")],
-    );
+    expect(
+      choicesFor("text", ["text.md"], [EDITOR], [], [], [], []),
+    ).toStrictEqual([
+      Choice.App(EDITOR),
+      Choice.File("text.md"),
+      ...searches("text"),
+    ]);
   });
 
   it("offers the open windows the words name between the applications and the files, by title first", () => {
     // NEWS matches by its site alone, so it follows READER, whose title does.
     expect(
-      choicesFor("news", ["news.txt"], [EDITOR], [], [], [NEWS, INBOX, READER]),
+      choicesFor(
+        "news",
+        ["news.txt"],
+        [EDITOR],
+        [],
+        [],
+        [NEWS, INBOX, READER],
+        [],
+      ),
     ).toStrictEqual([
       Choice.App(EDITOR),
       Choice.Window(READER),
@@ -473,7 +570,7 @@ describe("choicesFor", () => {
   it("offers only the open windows that hold every word, in any case", () => {
     // "Front" is in NEWS's title and "News" in its site; READER lacks "front".
     expect(
-      choicesFor("Front News", [], [], [], [], [NEWS, INBOX, READER]),
+      choicesFor("Front News", [], [], [], [], [NEWS, INBOX, READER], []),
     ).toStrictEqual([Choice.Window(NEWS), ...searches("Front News")]);
   });
 
@@ -488,56 +585,81 @@ describe("choicesFor", () => {
           [],
           [],
           [NEWS, INBOX, READER],
+          [],
         ),
       ).toStrictEqual([Choice.Window(NEWS)]);
     });
 
     it("offers every open page, in the shell's order, for the tag alone", () => {
       expect(
-        choicesFor("!t ", FOUND, [EDITOR], [MAIL], [], [INBOX, READER, NEWS]),
+        choicesFor(
+          "!t ",
+          FOUND,
+          [EDITOR],
+          [MAIL],
+          [],
+          [INBOX, READER, NEWS],
+          [],
+        ),
       ).toStrictEqual([Choice.Window(INBOX), Choice.Window(NEWS)]);
     });
 
     it("reads the tag anywhere in the line", () => {
       expect(
-        choicesFor("front !t", [], [], [], [], [NEWS, INBOX]),
+        choicesFor("front !t", [], [], [], [], [NEWS, INBOX], []),
       ).toStrictEqual([Choice.Window(NEWS)]);
     });
 
     it("offers only the private pages with !p", () => {
       expect(
-        choicesFor("!p !t ", [], [], [], [], [NEWS, INBOX, READER]),
+        choicesFor("!p !t ", [], [], [], [], [NEWS, INBOX, READER], []),
       ).toStrictEqual([Choice.Window(INBOX)]);
     });
 
     it("offers only the private pages with the private profile's tag", () => {
       expect(
-        choicesFor("!t !private ", [], [], [], PROFILES, [NEWS, INBOX]),
+        choicesFor("!t !private ", [], [], [], PROFILES, [NEWS, INBOX], []),
       ).toStrictEqual([Choice.Window(INBOX)]);
     });
 
     it("offers only a profile's pages with its tag", () => {
       const ticket = { ...NEWS, id: "browser:9", profile: "work" };
       expect(
-        choicesFor("!work !t ", [], [], [], PROFILES, [NEWS, INBOX, ticket]),
+        choicesFor(
+          "!work !t ",
+          [],
+          [],
+          [],
+          PROFILES,
+          [NEWS, INBOX, ticket],
+          [],
+        ),
       ).toStrictEqual([Choice.Window(ticket)]);
     });
 
     it("keeps its tag from a profile with the same name", () => {
       expect(
-        choicesFor("!t ", [], [], [], [profile("t", "Travel")], [NEWS, INBOX]),
+        choicesFor(
+          "!t ",
+          [],
+          [],
+          [],
+          [profile("t", "Travel")],
+          [NEWS, INBOX],
+          [],
+        ),
       ).toStrictEqual([Choice.Window(NEWS), Choice.Window(INBOX)]);
     });
 
     it("wins over a site tag", () => {
       expect(
-        choicesFor("!t !yt inbox", [], [], [], [], [NEWS, INBOX]),
+        choicesFor("!t !yt inbox", [], [], [], [], [NEWS, INBOX], []),
       ).toStrictEqual([Choice.Window(INBOX)]);
     });
 
     it("keeps a word that only an object's prototype holds", () => {
       expect(
-        choicesFor("!t constructor", [], [], [], [], [NEWS, INBOX]),
+        choicesFor("!t constructor", [], [], [], [], [NEWS, INBOX], []),
       ).toStrictEqual([]);
     });
   });
@@ -546,7 +668,7 @@ describe("choicesFor", () => {
     // Applications and bookmarks share one ranked list.
     const paint = { ...EDITOR, id: "paint.desktop", name: "Paint" };
     expect(
-      choicesFor("", ["notes.org"], [paint, EDITOR], [MAIL], [], []),
+      choicesFor("", ["notes.org"], [paint, EDITOR], [MAIL], [], [], []),
     ).toStrictEqual([
       Choice.Bookmark(MAIL),
       Choice.App(paint),
@@ -558,23 +680,22 @@ describe("choicesFor", () => {
   it("puts a name that starts with the query first, application or bookmark", () => {
     const tea = { ...MAIL, name: "Tea Timer", url: "https://tea.example.com" };
     expect(
-      choicesFor("te", [], [EDITOR], [tea], [], []).slice(0, 2),
+      choicesFor("te", [], [EDITOR], [tea], [], [], []).slice(0, 2),
     ).toStrictEqual([Choice.Bookmark(tea), Choice.App(EDITOR)]);
     const meter = { ...MAIL, name: "Meter", url: "https://meter.example.com" };
     expect(
-      choicesFor("te", [], [EDITOR], [meter], [], []).slice(0, 2),
+      choicesFor("te", [], [EDITOR], [meter], [], [], []).slice(0, 2),
     ).toStrictEqual([Choice.App(EDITOR), Choice.Bookmark(meter)]);
   });
 
   it("offers the applications for an empty box, above the files", () => {
-    expect(choicesFor("", ["notes.org"], [EDITOR], [], [], [])).toStrictEqual([
-      Choice.App(EDITOR),
-      Choice.File("notes.org"),
-    ]);
+    expect(
+      choicesFor("", ["notes.org"], [EDITOR], [], [], [], []),
+    ).toStrictEqual([Choice.App(EDITOR), Choice.File("notes.org")]);
   });
 
   it("offers a tagged query's rows above the applications", () => {
-    expect(choicesFor("!gh text", [], [EDITOR], [], [], [])).toStrictEqual([
+    expect(choicesFor("!gh text", [], [EDITOR], [], [], [], [])).toStrictEqual([
       Choice.TaggedSite(
         {
           engine: Engine.GitHub,
@@ -599,7 +720,7 @@ describe("choicesFor", () => {
   it("reads a typed ~/ as the home the host names its answers from", () => {
     // No duplicate when the host found it too.
     expect(
-      choicesFor("~/notes.org", ["notes.org"], [], [], [], []),
+      choicesFor("~/notes.org", ["notes.org"], [], [], [], [], []),
     ).toStrictEqual([Choice.File("notes.org"), ...searches("~/notes.org")]);
   });
 });
@@ -611,9 +732,14 @@ describe("launchOf", () => {
     );
   });
 
-  it("runs an application's command", () => {
-    expect(launchOf(Choice.App(EDITOR))).toStrictEqual(
-      Launch.Ran(["gedit", "--new-window"]),
+  it("starts an application by its id", () => {
+    expect(launchOf(Choice.App(EDITOR))).toStrictEqual(Launch.Ran(EDITOR.id));
+  });
+
+  it("opens a web app's window", () => {
+    const webApp = { appId: "sms", name: "SMS", url: "https://sms.example/" };
+    expect(launchOf(Choice.App({ ...EDITOR, webApp }))).toStrictEqual(
+      Launch.WebAppOpened(webApp),
     );
   });
 

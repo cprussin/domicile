@@ -117,6 +117,23 @@ Call Of(const electron_wire::RequestSessionCallClearAuthCache&) {
   return ElectronClearAuthCache{};
 }
 
+Call Of(const electron_wire::RequestSessionCallClearHostResolverCache&) {
+  return ElectronClearHostResolverCache{};
+}
+
+Call Of(const electron_wire::RequestSessionCallCloseAllConnections&) {
+  return ElectronCloseAllConnections{};
+}
+
+Call Of(const electron_wire::RequestSessionCallForceReloadProxyConfig&) {
+  return ElectronForceReloadProxyConfig{};
+}
+
+Call Of(const electron_wire::RequestSessionCallResolveProxy& line) {
+  // Any text, as Electron takes it: what is no URL gets the proxy any URL does.
+  return ElectronResolveProxy{.url = GURL(line.url)};
+}
+
 Call Of(const electron_wire::RequestSessionCallClearCodeCaches& line) {
   ASSIGN_OR_RETURN(std::vector<GURL> urls, UrlsOf("urls", line.urls));
   return ElectronClearCodeCaches{.urls =

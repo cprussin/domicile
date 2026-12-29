@@ -12,13 +12,13 @@ class Origin;
 
 namespace domicile {
 
-// Whether `origin` is the shell's, `domicile://shell`.
+// Whether `origin` is a shell's, `domicile://shell` or `domicile://shell-<id>`.
 //
 // Gates what only the shell may do, such as embed a client's window. Web
 // content cannot hold this origin: see docs/architecture/DOMICILE-SCHEME.md.
 bool IsShellOrigin(const url::Origin& origin);
 
-// Whether `address` is one the shell is served from, under `domicile://shell/`.
+// Whether `address` is one a shell is served from, under its origin.
 //
 // Stricter than IsShellOrigin on its origin: a `blob:` address the shell made
 // has the shell's origin and is not one of its files.

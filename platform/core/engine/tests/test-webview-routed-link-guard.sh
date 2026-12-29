@@ -57,6 +57,7 @@ verdict() { # $1 NEGATIVE, then NAME=value overrides
     SAW_PRESS=1
     SAW_ROUTED=1
     SAW_ASKED=1
+    SAW_BEHIND=1
     SAW_MOVED=0
     SITE="http://127.0.0.1:1"
     SOURCE="cross-site http://127.0.0.1:1/"
@@ -86,6 +87,7 @@ reason() { # $1 NEGATIVE, then NAME=value overrides
     SAW_PRESS=1
     SAW_ROUTED=1
     SAW_ASKED=1
+    SAW_BEHIND=1
     SAW_MOVED=0
     SITE="http://127.0.0.1:1"
     SOURCE="cross-site http://127.0.0.1:1/"
@@ -165,6 +167,10 @@ expect "a routed line with no ask blames the report" "yes" \
   "$(blames "TOOK IT AND SAID NOTHING" 0 SAW_ASKED=0)"
 expect "a routed line with no ask does not blame the routing" "no" \
   "$(blames "NEVER ASKED" 0 SAW_ASKED=0)"
+expect "a window not asked for behind is a failure" "fail" \
+  "$(verdict 0 SAW_BEHIND=0)"
+expect "a window not asked for behind blames the disposition" "yes" \
+  "$(blames "disposition" 0 SAW_BEHIND=0)"
 expect "a window that loaded as the user's own is a failure" "fail" \
   "$(verdict 0 'SOURCE="none absent"')"
 expect "a window that loaded as the user's own blames the initiator" "yes" \

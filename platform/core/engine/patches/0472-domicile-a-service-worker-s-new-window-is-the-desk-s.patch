@@ -16,7 +16,7 @@ build.
  1 file changed, 7 insertions(+), 8 deletions(-)
 
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index c15272d866ce7..1e658830279ef 100644
+index 86a8c3f4cf9ef..19a9b8906f6aa 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -5,6 +5,7 @@

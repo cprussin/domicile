@@ -9,6 +9,9 @@
             guest, `GUARD page-handle=B` for whether window.open() returned a
             window, and `GUARD page-message M` for each message the window
             posts back.
+  /writer   /page, whose button opens /never and writes into the window it
+            gets. Logs `GUARD page-wrote`.
+  /never    a page whose answer never comes, so its window keeps loading.
   /child    the window's page. Logs `GUARD child-loaded opener=B name=N` and
             posts `hello` to its opener, which shows the two can script each
             other.
@@ -18,10 +21,13 @@ Served over HTTP because `crux` cannot reach arbitrary hosts.
 
 import argparse
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PAGE = "/page"
 CHILD = "/child"
+WRITER = "/writer"
+NEVER = "/never"
 
 # Fixed halves of the viewport, so the guard's computed press points do not
 # depend on fonts or margins.
@@ -85,16 +91,31 @@ CHILD_HTML = """<!doctype html>
 """
 
 
-class TwoPages(BaseHTTPRequestHandler):
+WRITER_HTML = PAGE_HTML.replace(
+    'window.open("/child", "named", "width=320,height=240");',
+    """window.open("/never", "named", "width=320,height=240");
+        setTimeout(() => {
+          opened.document.body.append("written by the opener");
+          say("page-wrote");
+        }, 2000);""",
+)
+
+
+class Pages(BaseHTTPRequestHandler):
     """Answers the paths above, and everything else with a 404."""
 
     def do_GET(self):  # noqa: N802 - the name is BaseHTTPRequestHandler's
         if self.path == PAGE:
             body = PAGE_HTML
+        elif self.path == WRITER:
+            body = WRITER_HTML
         elif self.path == CHILD:
             body = CHILD_HTML
+        elif self.path == NEVER:
+            threading.Event().wait()
+            return
         else:
-            self.send_error(404, "this server has two pages and that is neither")
+            self.send_error(404, "this server has no such page")
             return
 
         encoded = body.encode("utf-8")
@@ -121,7 +142,7 @@ def main():
     arguments = parser.parse_args()
 
     # Loopback only: nothing outside this machine should reach the fixture.
-    server = ThreadingHTTPServer(("127.0.0.1", arguments.port), TwoPages)
+    server = ThreadingHTTPServer(("127.0.0.1", arguments.port), Pages)
     # Flushed before serve_forever, since the guard waits for this line.
     print("serving %s on 127.0.0.1:%d" % (PAGE, server.server_address[1]), flush=True)
     server.serve_forever()

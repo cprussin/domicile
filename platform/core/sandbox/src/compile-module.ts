@@ -480,9 +480,9 @@ const hasImportAttributes = (program: SyntaxNode) =>
   nodesUnder(program).some(
     (node) =>
       ((node.attributes?.length ?? 0) > 0 && !importsJson(node)) ||
-      (node.type === "CallExpression" &&
-        node.callee?.type === "Import" &&
-        (node.arguments?.length ?? 0) > 1),
+      (node.type === "ImportExpression" &&
+        node.options !== null &&
+        node.options !== undefined),
   );
 
 /**
@@ -539,16 +539,33 @@ const dynamicImports = (program: SyntaxNode): string[] => {
     }),
   );
   return nodes.flatMap((node) => {
-    const specifier = node.arguments?.[0];
-    return node.type === "CallExpression" &&
-      (node.callee?.type === "Import" ||
-        (node.callee?.type === "Identifier" &&
-          requires.has(node.callee.name ?? ""))) &&
-      specifier?.type === "StringLiteral" &&
+    const specifier = loadedSpecifier(node, requires);
+    return specifier?.type === "StringLiteral" &&
       typeof specifier.value === "string"
       ? [specifier.value]
       : [];
   });
+};
+
+/** What `node` loads when it is `import(…)` or a call to one of `requires`. */
+const loadedSpecifier = (
+  node: SyntaxNode,
+  requires: ReadonlySet<string | undefined>,
+): SyntaxNode | undefined => {
+  switch (node.type) {
+    case "ImportExpression": {
+      return node.source ?? undefined;
+    }
+    case "CallExpression": {
+      return node.callee?.type === "Identifier" &&
+        requires.has(node.callee.name ?? "")
+        ? node.arguments?.[0]
+        : undefined;
+    }
+    default: {
+      return undefined;
+    }
+  }
 };
 
 /** The names a module imports from each specifier, by `import { … }`, `export { … } from` and a namespace's members. */

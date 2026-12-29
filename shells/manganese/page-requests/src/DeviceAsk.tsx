@@ -1,11 +1,5 @@
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
-import {
-  ChoiceList,
-  RadioRow,
-} from "@domicile-desktop/sdk-component-library/ChoiceRow";
-import { EmptyState } from "@domicile-desktop/sdk-component-library/EmptyState";
-import { Loading } from "@domicile-desktop/sdk-component-library/Loading";
-import { DevicesIcon } from "@phosphor-icons/react/dist/ssr/Devices";
+import { DevicePicker } from "@domicile-desktop/sdk-component-library/DevicePicker";
 import type { RefCallback } from "react";
 import { useState } from "react";
 
@@ -58,37 +52,13 @@ export const DeviceAsk = ({ ref, request }: Props) => {
       ref={ref}
       title={request.title}
     >
-      {request.devices === undefined && (
-        <Loading icon={DevicesIcon}>Looking for devices…</Loading>
-      )}
-      {request.devices?.length === 0 && (
-        <EmptyState
-          hint="Plug in or turn on the device, and it shows up here."
-          icon={DevicesIcon}
-          title="No devices found"
+      <div className={devicesStyles}>
+        <DevicePicker
+          devices={request.devices}
+          onValueChange={setPicked}
+          value={chosen}
         />
-      )}
-      {request.devices !== undefined && request.devices.length > 0 && (
-        <div className={devicesStyles}>
-          <ChoiceList<number | null>
-            aria-label="Devices"
-            onValueChange={(id) => {
-              setPicked(id ?? undefined);
-            }}
-            // The radio group's word for nothing picked.
-            value={chosen ?? null}
-          >
-            {request.devices.map(({ id, name }) => (
-              <RadioRow
-                icon={<DevicesIcon weight="duotone" />}
-                key={id}
-                name={name}
-                value={id}
-              />
-            ))}
-          </ChoiceList>
-        </div>
-      )}
+      </div>
     </PageModal>
   );
 };

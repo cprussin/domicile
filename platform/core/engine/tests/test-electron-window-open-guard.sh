@@ -57,22 +57,38 @@ says() { # $1 MEASURED, $2 what the sentence must contain
 }
 
 # MEASURED is "<link-asked> <link-alone> <popup-asked> <popup-opened>
-# <denied-closed>".
+# <popup-titled> <denied-closed> <blank-ran> <undrawn-ran>".
 echo "the claim — the app decides on its page's new windows"
-expect "everything in its place is the pass" "pass" "$(verdict "1 1 1 1 1")"
-expect "an app not asked is a failure" "fail" "$(verdict "0 0 1 1 1")"
-expect "and names the patch" "yes" "$(says "0 0 1 1 1" "0239")"
-expect "a denied link that opened is a failure" "fail" "$(verdict "1 0 1 1 1")"
-expect "a popup not asked about is a failure" "fail" "$(verdict "1 1 0 0 0")"
+expect "everything in its place is the pass" "pass" "$(verdict "1 1 1 1 1 1 1 1")"
+expect "an app not asked is a failure" "fail" "$(verdict "0 0 1 1 1 1 1 1")"
+expect "and names the patch" "yes" "$(says "0 0 1 1 1 1 1 1" "0239")"
+expect "a denied link that opened is a failure" "fail" "$(verdict "1 0 1 1 1 1 1 1")"
+expect "a popup not asked about is a failure" "fail" "$(verdict "1 1 0 0 0 0 1 1")"
 expect "and names AddNewContents" "yes" \
-  "$(says "1 1 0 0 0" "AddNewContents")"
+  "$(says "1 1 0 0 0 0 1 1" "AddNewContents")"
 expect "an allowed popup not opened is a failure" "fail" \
-  "$(verdict "1 1 1 0 1")"
-expect "and names Adopt" "yes" "$(says "1 1 1 0 1" "ElectronDesk::Adopt")"
+  "$(verdict "1 1 1 0 0 1 1 1")"
+expect "and names Adopt" "yes" "$(says "1 1 1 0 0 1 1 1" "ElectronDesk::Adopt")"
+expect "a title the app never heard is a failure" "fail" \
+  "$(verdict "1 1 1 1 0 1 1 1")"
+expect "and names AnswerWindowOpen" "yes" \
+  "$(says "1 1 1 1 0 1 1 1" "AnswerWindowOpen")"
 
 echo
 echo "the control — a denied popup closes"
-expect "one left open is a failure" "fail" "$(verdict "1 1 1 1 0")"
+expect "one left open is a failure" "fail" "$(verdict "1 1 1 1 1 0 1 1")"
+
+echo
+echo "the claim — an allowed about:blank popup runs its app's script"
+expect "one that did not is a failure" "fail" "$(verdict "1 1 1 1 1 1 0 1")"
+expect "and names Adopted" "yes" \
+  "$(says "1 1 1 1 1 1 0 1" "ElectronPage::Adopted")"
+
+echo
+echo "the control — a page runs in a popup nothing draws"
+expect "one that did not is a failure" "fail" "$(verdict "1 1 1 1 1 1 1 0")"
+expect "and names the patch" "yes" "$(says "1 1 1 1 1 1 1 0" "0414")"
+
 expect "an empty measurement is a failure" "fail" "$(verdict "")"
 
 [ "$FAILED" -eq 0 ] && echo "all ok"

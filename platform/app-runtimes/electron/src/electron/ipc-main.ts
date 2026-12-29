@@ -25,9 +25,9 @@ export type IpcSender = {
    */
   readonly ipc?: IpcMain;
   /**
-   * The page's main frame, the one frame that sends: an event's
-   * `senderFrame`, which apps check before they answer (Slack drops a message
-   * without one).
+   * The page's main frame: an event's `senderFrame`, unless another frame
+   * sent it. Apps check it before they answer (Slack drops a message without
+   * one).
    */
   readonly mainFrame?: SenderFrame;
   /**
@@ -36,6 +36,13 @@ export type IpcSender = {
    */
   readonly emit?: (event: string, ...args: unknown[]) => boolean;
   readonly listenerCount?: (event: string) => number;
+};
+
+/** A frame of a page but its main frame, with a preload that sends. */
+export type IpcFrame = {
+  readonly processId: number;
+  readonly routingId: number;
+  readonly send: (channel: string, ...args: unknown[]) => void;
 };
 
 type Handler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
@@ -48,11 +55,9 @@ export type IpcMainEvent = ReturnType<typeof messageEvent>;
 
 /**
  * The `ipcMain` an Electron app sees, and what the host calls with each
- * page's `send` and `invoke`, whose arguments the app gets as its own
- * (app-owned.ts). Each call's `leaving` is the frame that sent it when another
- * page has replaced that frame's: the event's `senderFrame`, whose `reply` goes
- * nowhere. `rethrow` throws what a `sendSync` listener threw, once the page has
- * its answer.
+ * page's `send` and `invoke`, each from the page's main frame or from `frame`,
+ * whose arguments the app gets as its own (app-owned.ts). `rethrow` throws what
+ * a `sendSync` listener threw, once the page has its answer.
  */
 export const createIpcMain = (rethrow: typeof throwApart = throwApart) => {
   const ipcMain = new IpcMain();
@@ -61,13 +66,13 @@ export const createIpcMain = (rethrow: typeof throwApart = throwApart) => {
       sender: IpcSender,
       channel: string,
       args: unknown[],
-      leaving?: SenderFrame,
+      frame?: IpcFrame,
     ) =>
       (sender.ipc?.handles(channel) ? sender.ipc : ipcMain).invoked(
         sender,
         channel,
         args.map(appOwned),
-        leaving,
+        frame,
       ),
     ipcMain,
     /** A page's `ipcRenderer.postMessage`, with the ports that came with it. */
@@ -76,29 +81,25 @@ export const createIpcMain = (rethrow: typeof throwApart = throwApart) => {
       channel: string,
       message: unknown,
       ports: readonly MessagePortMain[],
-      leaving?: SenderFrame,
+      frame?: IpcFrame,
     ) => {
       const owned = appOwned(message);
-      emitHeard(
-        sender.ipc,
-        channel,
-        { ...messageEvent(sender, leaving), ports },
-        owned,
-      );
-      emitHeard(
-        ipcMain,
-        channel,
-        { ...messageEvent(sender, leaving), ports },
-        owned,
-      );
+      for (const hears of [sender.ipc, ipcMain]) {
+        emitHeard(
+          hears,
+          channel,
+          { ...messageEvent(sender, frame), ports },
+          owned,
+        );
+      }
     },
     receive: (
       sender: IpcSender,
       channel: string,
       args: unknown[],
-      leaving?: SenderFrame,
+      frame?: IpcFrame,
     ) => {
-      const event = messageEvent(sender, leaving);
+      const event = messageEvent(sender, frame);
       const owned = args.map(appOwned);
       sender.emit?.("ipc-message", event, channel, ...owned);
       emitHeard(sender.ipc, channel, event, ...owned);
@@ -114,7 +115,7 @@ export const createIpcMain = (rethrow: typeof throwApart = throwApart) => {
       sender: IpcSender,
       channel: string,
       args: unknown[],
-      leaving?: SenderFrame,
+      frame?: IpcFrame,
     ): Promise<Result<{ readonly result: unknown }, string>> =>
       (sender.listenerCount?.("ipc-message-sync") ?? 0) +
         (sender.ipc?.listenerCount(channel) ?? 0) +
@@ -124,7 +125,7 @@ export const createIpcMain = (rethrow: typeof throwApart = throwApart) => {
             Err(`Nothing listens for '${channel}' to set its returnValue`),
           )
         : new Promise((resolve) => {
-            const event = syncEvent(sender, leaving, resolve);
+            const event = syncEvent(sender, frame, resolve);
             const owned = args.map(appOwned);
             apart(
               () => {
@@ -196,7 +197,7 @@ export class IpcMain extends EventEmitter {
     sender: IpcSender,
     channel: string,
     args: unknown[],
-    leaving?: SenderFrame,
+    frame?: IpcFrame,
   ): Promise<Result<{ readonly result: unknown }, string>> => {
     const handler = this.#handlers.get(channel);
     if (handler === undefined) {
@@ -204,7 +205,7 @@ export class IpcMain extends EventEmitter {
     } else {
       try {
         return Ok({
-          result: await handler(invokeEvent(sender, leaving), ...args),
+          result: await handler(invokeEvent(sender, frame), ...args),
         });
       } catch (error) {
         return Err(String(error));
@@ -213,35 +214,33 @@ export class IpcMain extends EventEmitter {
   };
 }
 
-const invokeEvent = (sender: IpcSender, leaving: SenderFrame | undefined) => {
-  const frame = leaving ?? sender.mainFrame;
+const invokeEvent = (sender: IpcSender, frame: IpcFrame | undefined) => {
+  const senderFrame = frame ?? sender.mainFrame;
   return {
-    frameId: frame?.routingId ?? 0,
-    processId: frame?.processId ?? 0,
+    frameId: senderFrame?.routingId ?? 0,
+    processId: senderFrame?.processId ?? 0,
     sender,
-    senderFrame: frame ?? null,
+    senderFrame: senderFrame ?? null,
   };
 };
 
-const messageEvent = (sender: IpcSender, leaving: SenderFrame | undefined) => ({
-  ...invokeEvent(sender, leaving),
-  /** Answers on the `ipcRenderer` of the page that sent it, while it's up. */
+const messageEvent = (sender: IpcSender, frame: IpcFrame | undefined) => ({
+  ...invokeEvent(sender, frame),
+  /** Answers on the `ipcRenderer` of the frame that sent it. */
   reply: (channel: string, ...args: unknown[]) => {
-    if (leaving === undefined) {
-      sender.send(channel, ...args);
-    }
+    (frame ?? sender).send(channel, ...args);
   },
 });
 
 /** A `sendSync`'s event: setting its `returnValue` answers the page. */
 const syncEvent = (
   sender: IpcSender,
-  leaving: SenderFrame | undefined,
+  frame: IpcFrame | undefined,
   answer: (result: Result<{ readonly result: unknown }, string>) => void,
 ) => {
   const set: { value?: unknown } = {};
   return {
-    ...messageEvent(sender, leaving),
+    ...messageEvent(sender, frame),
     get returnValue(): unknown {
       return set.value;
     },

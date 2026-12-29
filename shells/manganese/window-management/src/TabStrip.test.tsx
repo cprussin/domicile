@@ -569,16 +569,12 @@ describe("TabStrip", () => {
     });
 
     it("runs the command its new-tab button names, rather than open the launcher", async () => {
-      const args = await new Promise<readonly string[]>((resolve) => {
+      const command = await new Promise<string>((resolve) => {
         const { getByRole } = renderOnDesk(
           <TitleControlsContext
             value={titleControlsOf(undefined, {
               afterTabs: [
-                <NewTabButton
-                  key="term"
-                  label="New terminal"
-                  run={["exec", "foot"]}
-                />,
+                <NewTabButton key="term" label="New terminal" run="terminal" />,
               ],
             })}
           >
@@ -588,7 +584,7 @@ describe("TabStrip", () => {
         fireEvent.click(getByRole("button", { name: "New terminal" }));
       });
 
-      expect(args).toEqual(["exec", "foot"]);
+      expect(command).toBe("terminal");
     });
 
     // 24px is the least WCAG 2.2 takes for a target with others beside it.

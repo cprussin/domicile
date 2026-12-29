@@ -160,7 +160,7 @@ const WEB_PAGE: App = { icon: undefined, name: "A web page" };
 
 /** The browser window a page shares, as a source of a cast. */
 const pageSource = ({ id, title, url }: BrowserWindow): Captured =>
-  Captured.BrowserWindow({ id, title: title === "" ? url : title });
+  Captured.BrowserWindow({ id, title: title || url || "Untitled window" });
 
 /** One share: who, each source it takes, and a stop button. */
 const Session = ({

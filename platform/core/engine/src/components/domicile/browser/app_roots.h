@@ -48,6 +48,10 @@ class AppRoots {
 // of the SHA-256 of the path.
 std::string AppHostFor(const base::FilePath& root);
 
+// The part of a host that stands for `name`: the first 32 hex digits of its
+// SHA-256.
+std::string HostIdOf(std::string_view name);
+
 // Whether `host` has the shape AppHostFor gives, whether or not an app is
 // served there.
 bool IsAppHost(std::string_view host);

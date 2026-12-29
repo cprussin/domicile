@@ -32,7 +32,8 @@ React samples leave out the imports of React's own hooks, `useDomicile`
 - `domicile load-extension <directory>` loads an unpacked extension, or
   reloads it after an edit, without a restart. A new one starts off in every
   browser profile: turn it on in Settings › Profiles
-  ([CLI.md](CLI.md#domicile-load-extension-directory)).
+  ([CLI.md](CLI.md#domicile-load-extension-directory)), or list it, which
+  turns it on in every profile that isn't private.
 - Extensions' media keys, and a key that opens a side panel, do nothing
   ([KNOWN-GAPS.md](KNOWN-GAPS.md#windows-and-clients)).
 
@@ -149,10 +150,10 @@ panel.append(view);
   the view as you show the panel so the popup's page gets the keys, and give it
   back on close ([Who gets the keyboard](WRITING-A-SHELL.md#who-gets-the-keyboard)).
 - **Closing:** close the panel on `domicile-close` (the popup called
-  `window.close()`), on a press outside it, and on Escape. Escape reaches you
-  only while your page has focus, not while the popup's page does
-  ([The keyboard](SHELL-BROWSER-WINDOWS.md#the-keyboard)), so take it with
-  `keyboard.grab` while the view has focus.
+  `window.close()`), on a press outside it, and on Escape. The popup's page has the
+  key first, to close an open list or a dialog of its own. The view fires
+  `domicile-guest-keydown` with `key` `Escape` when the page did not use it, or
+  did not answer within a second.
 - **Files, pickers and menus:** the popup fires `domicile-file-chooser`,
   `domicile-picker` and `domicile-context-menu` like a browser window.
   Unclaimed, its file, date and color fields, downloads and right click do
@@ -212,6 +213,29 @@ domicile.extensions.on("commandPressed", ({ id, name, profile }) => {
 - `_execute_action` runs the action as Chrome's key does: nothing when it is
   disabled, and `extensions.on("popup")` when it has a popup.
 
+## Address bar keywords
+
+An extension can take what the user types after a keyword of its own
+(`chrome.omnibox`), such as `gh`. Your address bar hands it over through the
+page's `<webview>`:
+
+- `await view.extensionKeywords()` lists each extension's `id`, `name`,
+  `keyword` and `description`, which says what it does with the text, whose
+  place `%s` marks. Of two with one keyword, the first counts. Ask each time the
+  user starts to type.
+- For a line that starts with a keyword and a space, call
+  `await view.suggestFromExtension(id, text)` with what follows, on each change.
+  It gives a new `description` and the `suggestions`, each with a `description`
+  to show. An extension may never answer: the next call resolves the last one
+  with none.
+- On Enter, call `view.enterToExtension(id, text)`, or give it a taken
+  suggestion's `content`. The extension may then act on the page.
+- When the user leaves without Enter, call `view.stopTypingToExtension()`.
+
+These need the `extensions` permission: without it the list is empty. A private
+page lists only the extensions allowed there. Suggestions may hold the user's
+own data, so mark them `data-domicile-private`.
+
 ## Menus
 
 - **The action's menu:** `await extensions.menu(id)` gives the items the
@@ -270,7 +294,8 @@ or between such windows. The page is not reloaded.
 "Unlock") opens an ordinary browser window
 ([The engine owns browser windows](SHELL-BROWSER-WINDOWS.md#the-engine-owns-browser-windows)):
 
-- It is listed with `popupWindow` (its `chrome.windows` id) and the requested
+- It is listed with `popupWindow` (its `chrome.windows` id, or an id of its own
+  for a side panel, which `chrome.windows` leaves out) and the requested
   `width` and `height` (0 if unset). Placement is yours. Manganese floats one
   with a size and tiles one without, such as a side panel.
 - It shows an extension's page, so draw it with no address bar, as Chrome does.

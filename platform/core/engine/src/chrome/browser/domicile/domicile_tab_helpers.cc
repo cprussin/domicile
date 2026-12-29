@@ -127,6 +127,7 @@ enum class PageOf {
   // An app window's page, or an app module's own <webview>'s.
   kApp,
   kElectron,
+  kSidePanel,
 };
 
 // What any page gets, in a window or not.
@@ -173,6 +174,13 @@ void AttachInWindow(content::WebContents& guest,
   if (WebViewGuest::FromWebContents(&guest)->extension_popup()) {
     extensions::SetViewType(&guest,
                             extensions::mojom::ViewType::kExtensionPopup);
+    return;
+  }
+  // Nor is a side panel, whose own calls ask for the user's tab. An extension
+  // finds its panel by the type (runtime.getContexts).
+  if (page_of == PageOf::kSidePanel) {
+    extensions::SetViewType(&guest,
+                            extensions::mojom::ViewType::kExtensionSidePanel);
     return;
   }
 
@@ -244,6 +252,10 @@ void AttachHeldPageHelpers(content::WebContents& guest) {
 
 void AttachShownPageHelpers(content::WebContents& guest) {
   AttachInWindow(guest, PageOf::kBrowser, /*window_id=*/std::nullopt);
+}
+
+void AttachSidePanelHelpers(content::WebContents& guest) {
+  Attach(guest, PageOf::kSidePanel, /*window_id=*/std::nullopt);
 }
 
 void AttachReplacementTabHelpers(bool records_history,

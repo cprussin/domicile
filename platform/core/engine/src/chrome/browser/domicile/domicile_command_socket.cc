@@ -35,7 +35,9 @@
 #include "chrome/browser/domicile/domicile_flags.h"
 #include "chrome/browser/domicile/domicile_history.h"
 #include "chrome/browser/domicile/domicile_media_devices.h"
+#include "chrome/browser/domicile/domicile_shell_package.h"
 #include "chrome/browser/domicile/domicile_site_data.h"
+#include "chrome/browser/domicile/domicile_trial_card.h"
 #include "chrome/browser/profiles/profile.h"
 #include "base/task/bind_post_task.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection.h"
@@ -59,6 +61,7 @@
 #include "components/permissions/permissions_client.h"
 #include "components/prefs/pref_service.h"
 #include "components/domicile/common/domicile_scheme.h"
+#include "components/domicile/common/written_lines.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
@@ -169,6 +172,9 @@ constexpr base::TimeDelta kShellRunsWithin = base::Seconds(5);
 // shell document's `@view-transition` crossfades the splash into the built
 // shell. Shell files are served `no-store` (ShellURLLoaderFactory), so a
 // rebuilt shell with the same URLs is read fresh.
+//
+// A shell with a host of its own (ShellHostFor) comes from another origin, which
+// no transition crosses. It opens as the first page did, without the fade.
 void LoadTheServedShell() {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
   content::WebContents* shell = FindShellContents();
@@ -176,13 +182,17 @@ void LoadTheServedShell() {
     return;
   }
   content::RenderFrameHost* page = shell->GetPrimaryMainFrame();
-  content::NavigationController::LoadURLParams params(
-      shell->GetLastCommittedURL());
+  const GURL shown = shell->GetLastCommittedURL();
+  const GURL served = ShellSource::Get().Served(shown);
+  content::NavigationController::LoadURLParams params(served);
   params.transition_type = ui::PAGE_TRANSITION_LINK;
+  // Also keeps the old page out of the back-forward cache.
   params.should_replace_current_entry = true;
-  params.is_renderer_initiated = true;
-  params.initiator_origin = page->GetLastCommittedOrigin();
-  params.source_site_instance = page->GetSiteInstance();
+  if (served.host() == shown.host()) {
+    params.is_renderer_initiated = true;
+    params.initiator_origin = page->GetLastCommittedOrigin();
+    params.source_site_instance = page->GetSiteInstance();
+  }
   shell->GetController().LoadURLWithParams(params);
   LOG(INFO) << "domicile: now serving " << ShellSource::Get().Module()
             << " out of "
@@ -197,6 +207,8 @@ void LoadTheServedShell() {
 ShellSwap& TheShellSwap() {
   static base::NoDestructor<ShellSwap> swap(
       ShellSource::Get(), base::BindRepeating(&LoadTheServedShell),
+      // The old shell's page keeps what the old shell lists.
+      base::BindRepeating(&PinShellPage),
       // Drops the old shell's shortcut claims on a swap to another shell.
       base::BindRepeating(&ShortcutRegistry::ShellChanged,
                           base::Unretained(&ShortcutRegistry::Get())),
@@ -204,8 +216,8 @@ ShellSwap& TheShellSwap() {
   return *swap;
 }
 
-// Swaps in the shell at `root`/`module`, as `files` says and loading from
-// `origins`, and answers once it ran or the old one is back, or refuses when
+// Swaps in the shell at `root`/`module`, as `files` says, loading from
+// `origins` and doing what `package` lists, and answers once it ran or the old one is back, or refuses when
 // there is no page to load it into.
 //
 // The source is set before the navigation because the navigation reads it.
@@ -213,6 +225,7 @@ void LoadShellIntoAPage(const base::FilePath& root,
                         const std::string& module,
                         ShellFiles files,
                         const std::vector<std::string>& origins,
+                        const wire::ShellPackage& package,
                         ShellLoaded loaded,
                         bool has_a_page) {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
@@ -220,7 +233,7 @@ void LoadShellIntoAPage(const base::FilePath& root,
     std::move(loaded).Run(base::unexpected(kNoShellWindow));
     return;
   }
-  TheShellSwap().Swap(root, module, files, origins,
+  TheShellSwap().Swap(root, module, files, origins, package,
                       base::BindOnce(
                           [](ShellLoaded loaded, const ShellOutcome& ran) {
                             if (ran.has_value()) {
@@ -239,9 +252,11 @@ void LoadShellIntoTheShellWindow(const base::FilePath& root,
                                  const std::string& module,
                                  ShellFiles files,
                                  const std::vector<std::string>& origins,
+                                 const wire::ShellPackage& package,
                                  ShellLoaded loaded) {
   WhenTheShellWindowCanTakeIt(base::BindOnce(
-      &LoadShellIntoAPage, root, module, files, origins, std::move(loaded)));
+      &LoadShellIntoAPage, root, module, files, origins, package,
+      std::move(loaded)));
 }
 
 // Serves the app module `module` under `root` and opens an app window pinned
@@ -843,7 +858,7 @@ void SetEngineLogLevels(int min_level, const std::string& vmodule) {
 // and loading a shell navigates a window. `reply` may be called from any
 // thread, and later for `load_shell`, `run_app`,
 // `open_url`, `load_unpacked`, the History app's commands, site data,
-// `devtools` and `private_areas`.
+// `devtools`, `private_areas` and `show_trial_card`.
 void AnswerOnUIThread(const std::string& line, ServerReply reply) {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
   // Shared with the reply, which most commands give after this returns.
@@ -887,7 +902,9 @@ void AnswerOnUIThread(const std::string& line, ServerReply reply) {
                  .open_devtools = &OpenDevToolsOn,
                  .set_log_levels = &SetEngineLogLevels,
                  .list_browser_windows = &ListDeskBrowserWindows,
-                 .find_private_areas = &FindShellPrivateAreas},
+                 .find_private_areas = &FindShellPrivateAreas,
+                 .show_trial_card = &ShowTrialCard,
+                 .hide_trial_card = &HideTrialCard},
                 base::BindOnce(
                     [](scoped_refptr<
                            base::RefCountedData<std::optional<DebugPipe>>>

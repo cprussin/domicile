@@ -165,6 +165,10 @@
                 "type": "string"
               }
             },
+            "package": {
+              "description": "The package the shell is.",
+              "$ref": "#/$defs/Package"
+            },
             "root": {
               "type": "string"
             },
@@ -182,7 +186,81 @@
             "type",
             "version",
             "root",
-            "module"
+            "module",
+            "package"
+          ]
+        },
+        {
+          "description": "Shows a card over the shell being tried, with a way to keep it and one\nback. Answered once the user picks something or the card is gone.",
+          "type": "object",
+          "properties": {
+            "back_to": {
+              "description": "The name of the one going back serves.",
+              "type": "string"
+            },
+            "changes": {
+              "description": "What the card says of the changes made to the shell. Without it,\nthe card takes none.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TrialChanges"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "revision": {
+              "description": "A card older than the last one shown or hidden is not shown.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "trying": {
+              "description": "The tried shell's name, for a person to read.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "show_trial_card"
+            },
+            "version": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "version",
+            "revision",
+            "trying",
+            "back_to",
+            "changes"
+          ]
+        },
+        {
+          "description": "Takes down any card older than `revision`.",
+          "type": "object",
+          "properties": {
+            "revision": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "hide_trial_card"
+            },
+            "version": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "version",
+            "revision"
           ]
         },
         {
@@ -965,7 +1043,16 @@
             "method": {
               "type": "string"
             },
+            "only_shared": {
+              "type": "boolean"
+            },
             "params": true,
+            "site": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "type": {
               "type": "string",
               "const": "devtools"
@@ -1460,6 +1547,26 @@
         "pinned"
       ]
     },
+    "ListedSite": {
+      "description": "A site a shell may use as the user: [`Permission::SignedInPages`] there\nalone.",
+      "type": "object",
+      "properties": {
+        "reason": {
+          "description": "Why it wants to, in its own words, where its package lists the site.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "site": {
+          "description": "The website a shell may use, as its origin: `https://mail.example.com`. Not\none over http, which anyone on the way could answer for.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "site"
+      ]
+    },
     "MediaDevice": {
       "description": "One camera or microphone.",
       "type": "object",
@@ -1506,6 +1613,46 @@
       "enum": [
         "camera",
         "microphone"
+      ]
+    },
+    "Package": {
+      "description": "The package a shell is. The names are text here because a site's\npermissions already have the name `Permission` on this socket.",
+      "type": "object",
+      "properties": {
+        "bundled": {
+          "description": "Left out unless it came with Domicile.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "Its name for itself. Left out when it has none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "permissions": {
+          "description": "Left out for a package with no list, which allows everything.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "sites": {
+          "description": "What it may use on one site each, beyond `permissions`. Left out for\nnone.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ListedSite"
+          }
+        },
+        "spec": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "spec"
       ]
     },
     "Permission": {
@@ -1892,6 +2039,30 @@
           ]
         },
         {
+          "description": "The user picked something on the trial's card, or it is gone.",
+          "type": "object",
+          "properties": {
+            "change": {
+              "description": "What to change, in the user's words, for `change`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "picked": {
+              "$ref": "#/$defs/TrialCardPick"
+            },
+            "type": {
+              "type": "string",
+              "const": "trial_card"
+            }
+          },
+          "required": [
+            "type",
+            "picked"
+          ]
+        },
+        {
           "description": "A DevTools Protocol method's result.",
           "type": "object",
           "properties": {
@@ -2169,6 +2340,69 @@
       "required": [
         "defaults",
         "sites"
+      ]
+    },
+    "TrialCardPick": {
+      "description": "What the user picked on the card over a shell they are trying.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "undo",
+            "stop"
+          ]
+        },
+        {
+          "description": "The user keeps the shell.",
+          "type": "string",
+          "const": "keep"
+        },
+        {
+          "description": "The user goes back.",
+          "type": "string",
+          "const": "back"
+        },
+        {
+          "description": "The user asks for a change, takes the last one back or gives up the one\nbeing made. The card stays up until the next `show_trial_card` or\n`hide_trial_card`.",
+          "type": "string",
+          "const": "change"
+        },
+        {
+          "description": "`hide_trial_card` took it down, or a newer one took its place.",
+          "type": "string",
+          "const": "hidden"
+        }
+      ]
+    },
+    "TrialChanges": {
+      "description": "What the card over a tried shell says of the changes made to it.",
+      "type": "object",
+      "properties": {
+        "changing": {
+          "description": "Whether one is being made.",
+          "type": "boolean",
+          "default": false
+        },
+        "made": {
+          "description": "How many changes Undo can take back.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "note": {
+          "description": "What to say of the last thing asked for, when it made no change.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "made",
+        "changing",
+        "note"
       ]
     }
   }

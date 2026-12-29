@@ -4,9 +4,10 @@ import type { AddressInfo } from "node:net";
 import { json, text } from "node:stream/consumers";
 import { cookieSession, siteCookie } from "./cookies.fixture.ts";
 import { createNet } from "./net.ts";
-import { NETWORK } from "./network.fixture.ts";
+import { APP_NETWORK, NETWORK } from "./network.fixture.ts";
+import { createSessionNetwork } from "./network.ts";
 
-const net = createNet(NETWORK, undefined);
+const net = createNet(() => NETWORK, undefined);
 
 const server = Bun.serve({
   fetch: async (request) =>
@@ -262,13 +263,13 @@ describe("net.request", () => {
   it("sends no body for an empty one, which fetch refuses for a GET", async () => {
     const bodies: unknown[] = [];
     const request = createNet(
-      {
+      () => ({
         ...NETWORK,
         fetch: (_input, init) => {
           bodies.push(init?.body);
           return Promise.resolve(new Response("hi"));
         },
-      },
+      }),
       undefined,
     ).request("http://a.test/");
     const status = statusOf(request);
@@ -318,6 +319,95 @@ describe("ClientRequest's login", () => {
     unheard.end();
 
     expect(await statuses).toEqual([401, 401]);
+  });
+});
+
+describe("ClientRequest's login, for a proxy", () => {
+  /** `net` past a proxy that asks for me:secret, by an answer or a failure. */
+  const past = (scheme: "http" | "https") => {
+    const sent: (string | undefined)[] = [];
+    const network = createSessionNetwork(
+      {
+        ...APP_NETWORK,
+        through: ({ proxy }) => ({
+          connect: APP_NETWORK.connect,
+          fetch: () => {
+            sent.push(proxy?.authorization);
+            const challenge = 'Basic realm="office"';
+            if (proxy?.authorization === `Basic ${btoa("me:secret")}`) {
+              return Promise.resolve(new Response("hello"));
+            } else if (scheme === "http") {
+              return Promise.resolve(
+                new Response("who?", {
+                  headers: { "proxy-authenticate": challenge },
+                  status: 407,
+                }),
+              );
+            } else {
+              const cause = Object.assign(
+                new Error("net::ERR_TUNNEL_CONNECTION_FAILED"),
+                { challenge },
+              );
+              return Promise.reject(new TypeError("fetch failed", { cause }));
+            }
+          },
+        }),
+      },
+      () => Promise.resolve("PROXY proxy.test:8080"),
+    );
+    return { net: createNet(() => network, undefined), sent };
+  };
+
+  for (const scheme of ["http", "https"] as const) {
+    it(`asks until the sign-in is right, which the session keeps, for ${scheme}`, async () => {
+      const { net, sent } = past(scheme);
+      const asked: unknown[] = [];
+      const request = net.request(`${scheme}://a.test/`);
+      request.on("login", (authInfo, callback) => {
+        asked.push(authInfo);
+        callback("me", asked.length === 1 ? "wrong" : "secret");
+      });
+      const status = statusOf(request);
+      request.end();
+
+      expect(await status).toBe(200);
+      const authInfo = {
+        host: "proxy.test",
+        isProxy: true,
+        port: 8080,
+        realm: "office",
+        scheme: "basic",
+      };
+      expect(asked).toEqual([authInfo, authInfo]);
+
+      const later = net.request(`${scheme}://a.test/`);
+      const laterStatus = statusOf(later);
+      later.end();
+      expect(await laterStatus).toBe(200);
+      expect(sent).toEqual([
+        undefined,
+        `Basic ${btoa("me:wrong")}`,
+        `Basic ${btoa("me:secret")}`,
+        `Basic ${btoa("me:secret")}`,
+      ]);
+    });
+  }
+
+  it("leaves the proxy's answer, or its failure, when the callback gives nothing", async () => {
+    const answered = past("http").net.request("http://a.test/");
+    answered.on("login", (_authInfo, callback) => callback());
+    const status = statusOf(answered);
+    answered.end();
+    expect(await status).toBe(407);
+
+    const failed = past("https").net.request("https://a.test/");
+    failed.on("login", (_authInfo, callback) => callback());
+    const failure = new Promise((resolve) => failed.on("error", resolve));
+    failed.end();
+    expect(await failure).toHaveProperty(
+      "message",
+      "net::ERR_TUNNEL_CONNECTION_FAILED",
+    );
   });
 });
 
@@ -514,7 +604,7 @@ describe("ClientRequest's session cookies", () => {
   it("goes by the default session, or the partition named", async () => {
     const own = cookieSession([siteCookie("own", "localhost")]);
     const named = cookieSession([siteCookie("a", "localhost")]);
-    const withSessions = createNet(NETWORK, undefined, {
+    const withSessions = createNet(() => NETWORK, undefined, {
       defaultSession: own,
       fromPartition: (partition) => (partition === "" ? own : named),
     });

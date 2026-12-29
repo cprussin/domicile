@@ -22,6 +22,7 @@ site: [domicile-desktop.com/docs](https://domicile-desktop.com/docs).
 - [Clipboard](CLIPBOARD.md)
 - [Dictation](DICTATION.md)
 - [Passwords](PASSWORDS.md)
+- [The assistant](ASSISTANT.md)
 - [Screenshots and recordings](SCREENSHOTS.md)
 - [Locking and sleep](LOCK-AND-IDLE.md)
 - [Monitors and casting](MONITORS.md)

@@ -1,10 +1,12 @@
 import { describe, expect, it, jest } from "bun:test";
-import { Ok } from "@cprussin/option-result";
+import { Err, Ok } from "@cprussin/option-result";
 import { OnOneScreen } from "@domicile-desktop/manganese-window-management/screens/fixture";
 import type { Files } from "@domicile-desktop/sdk/desktop/files";
+import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import { DisplayProvider } from "@domicile-desktop/sdk-component-library/DisplayProvider";
 import type { Theme } from "@domicile-desktop/sdk-component-library/theme-core";
 import { THEMES } from "@domicile-desktop/sdk-component-library/theme-core";
+import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
 import { act, fireEvent, render } from "@testing-library/react";
 import { css } from "../styled-system/css";
 import { token } from "../styled-system/tokens";
@@ -710,6 +712,33 @@ describe("Wallpaper", () => {
         expect(layer(container, theme, "fallback")).toEqual([]);
       }
       jest.useRealTimers();
+    });
+
+    it("shows as soon as a photograph's file can't be read", async () => {
+      const logged = spyOnConsoleError().mockImplementation(() => undefined);
+      const files: Pick<Files, "read"> = {
+        read: () =>
+          Promise.resolve(
+            Err({ kind: SystemErrorKind.NotFound, message: "no such file" }),
+          ),
+      };
+      const photos = { dark: ["/srv/night.jpg"], light: ["/srv/day.jpg"] };
+      const { container } = render(
+        <Wallpaper
+          files={files}
+          order={inOrder}
+          photos={photos}
+          theme="dark"
+        />,
+        { wrapper: OnOneScreen },
+      );
+      await act(() => Promise.resolve());
+
+      expect(layer(container, "dark", "fallback")).toEqual([
+        WALLPAPER_FALLBACKS.dark,
+      ]);
+      expect(logged).toHaveBeenCalled();
+      logged.mockRestore();
     });
 
     it("shows as soon as a photograph fails to load", () => {

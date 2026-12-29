@@ -145,6 +145,11 @@ export type PortalAnswer =
       path: string;
     }
   | {
+      kind: "preview_print";
+      options: PrintOptions;
+      printer?: string | null | undefined;
+    }
+  | {
       kind: "stop";
     }
   | {

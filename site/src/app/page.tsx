@@ -35,6 +35,7 @@ const DomicilePage = () => (
         { href: "/docs/how-it-works", label: "How it works" },
         { href: "#docs", label: "Docs" },
         { href: "/manganese", label: "Manganese" },
+        { href: "/shells", label: "Shells" },
         { href: "/docs/release-notes", label: "Release notes" },
       ]}
       sticky

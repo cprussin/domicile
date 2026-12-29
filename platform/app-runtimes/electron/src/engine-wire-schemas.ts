@@ -70,6 +70,136 @@ export const cookieChangeCauseSchema = z.enum([
   "expired-overwrite",
 ]);
 
+/** One item of a HID report, as its descriptor says it. */
+export const hidReportItemSchema = z.object({
+  has_null: z.boolean(),
+  has_preferred_state: z.boolean(),
+  is_absolute: z.boolean(),
+  is_array: z.boolean(),
+  is_buffered_bytes: z.boolean(),
+  is_constant: z.boolean(),
+  is_linear: z.boolean(),
+  is_range: z.boolean(),
+  is_volatile: z.boolean(),
+  logical_maximum: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  logical_minimum: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  physical_maximum: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  physical_minimum: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  report_count: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  report_size: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  unit: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  unit_exponent: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  usages: z.array(z.number().int().min(-2_147_483_648).max(2_147_483_647)),
+  wrap: z.boolean(),
+});
+
+/** A report a HID device sends or takes. */
+export const hidReportSchema = z.object({
+  id: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  items: z.array(hidReportItemSchema),
+});
+
+/** A collection of a HID device. */
+export const hidCollectionSchema = z.object({
+  feature_reports: z.array(hidReportSchema),
+  input_reports: z.array(hidReportSchema),
+  output_reports: z.array(hidReportSchema),
+  parent: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
+  type: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  usage: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  usage_page: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+});
+
+/** A HID device a page may be given: Electron's HIDDevice. */
+export const hidDeviceSchema = z.object({
+  collections: z.array(hidCollectionSchema),
+  guid: z.string().optional(),
+  id: z.string(),
+  name: z.string(),
+  product_id: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  serial_number: z.string().optional(),
+  vendor_id: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+});
+
+/** A serial port a page may be given: Electron's SerialPort. */
+export const serialPortSchema = z.object({
+  bluetooth_path: z.string().optional(),
+  display_name: z.string().optional(),
+  id: z.string(),
+  name: z.string(),
+  product_id: z
+    .number()
+    .int()
+    .min(-2_147_483_648)
+    .max(2_147_483_647)
+    .optional(),
+  serial_number: z.string().optional(),
+  vendor_id: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
+});
+
+/** An endpoint of a USB interface. */
+export const usbEndpointSchema = z.object({
+  inbound: z.boolean(),
+  number: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  packet_size: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  type: z.enum(["bulk", "interrupt", "isochronous"]),
+});
+
+/** One setting of a USB interface. */
+export const usbAlternateSchema = z.object({
+  endpoints: z.array(usbEndpointSchema),
+  interface_class: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  interface_protocol: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  interface_subclass: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  name: z.string(),
+  setting: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+});
+
+/** An interface of a USB device. */
+export const usbInterfaceSchema = z.object({
+  alternates: z.array(usbAlternateSchema),
+  number: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+});
+
+/** A configuration of a USB device. */
+export const usbConfigurationSchema = z.object({
+  interfaces: z.array(usbInterfaceSchema),
+  name: z.string(),
+  value: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+});
+
+/** A USB device a page may be given: Electron's USBDevice. */
+export const usbDeviceSchema = z.object({
+  active_configuration: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  configurations: z.array(usbConfigurationSchema),
+  device_class: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  device_protocol: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  device_subclass: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  device_version_major: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  device_version_minor: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  device_version_subminor: z
+    .number()
+    .int()
+    .min(-2_147_483_648)
+    .max(2_147_483_647),
+  id: z.string(),
+  manufacturer_name: z.string().optional(),
+  product_id: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  product_name: z.string(),
+  serial_number: z.string().optional(),
+  usb_version_major: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  usb_version_minor: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  usb_version_subminor: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  vendor_id: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+});
+
+/** Devices of the one kind a page asked for: the kind's list is there, even when it is empty. */
+export const devicesSchema = z.object({
+  hid: z.array(hidDeviceSchema).optional(),
+  serial: z.array(serialPortSchema).optional(),
+  usb: z.array(usbDeviceSchema).optional(),
+});
+
 /** A download's DownloadItem state, by Electron's names. */
 export const downloadStateSchema = z.enum([
   "progressing",
@@ -88,12 +218,6 @@ export const editFlagsSchema = z.object({
   can_redo: z.boolean(),
   can_select_all: z.boolean(),
   can_undo: z.boolean(),
-});
-
-/** One of the app's own schemes the engine registered as it started. */
-export const schemeSchema = z.object({
-  privileges: z.array(z.string()),
-  scheme: z.string(),
 });
 
 /** One entry of a page's history: an address and its title. */
@@ -245,7 +369,6 @@ export const runningServiceWorkerSchema = z.object({
 export const electronEventSchema = z.union([
   z.object({
     chrome_version: z.string(),
-    schemes: z.array(schemeSchema),
     type: z.literal("ready"),
     user_agent: z.string(),
   }),
@@ -454,6 +577,7 @@ export const electronEventSchema = z.union([
   z.object({
     args: z.array(z.unknown()),
     channel: z.string(),
+    frame: frameSchema.optional(),
     leaving: leavingPageSchema.optional(),
     type: z.literal("ipc_message"),
     window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
@@ -461,6 +585,7 @@ export const electronEventSchema = z.union([
   z.object({
     args: z.array(z.unknown()),
     channel: z.string(),
+    frame: frameSchema.optional(),
     invoke: z.number().int().min(-2_147_483_648).max(2_147_483_647),
     leaving: leavingPageSchema.optional(),
     type: z.literal("ipc_invoke"),
@@ -469,6 +594,7 @@ export const electronEventSchema = z.union([
   z.object({
     args: z.array(z.unknown()),
     channel: z.string(),
+    frame: frameSchema.optional(),
     invoke: z.number().int().min(-2_147_483_648).max(2_147_483_647),
     leaving: leavingPageSchema.optional(),
     type: z.literal("ipc_send_sync"),
@@ -476,6 +602,7 @@ export const electronEventSchema = z.union([
   }),
   z.object({
     channel: z.string(),
+    frame: frameSchema.optional(),
     leaving: leavingPageSchema.optional(),
     message: z.unknown(),
     ports: z.array(z.string()),
@@ -547,9 +674,12 @@ export const electronEventSchema = z.union([
   }),
   z.object({
     ask: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    external_url: z.string().optional(),
+    main_frame: z.boolean(),
     media_types: z.array(z.string()).optional(),
     permission: z.string(),
     requesting_url: z.string(),
+    security_origin: z.string().optional(),
     session: z.string(),
     type: z.literal("permission_request"),
     window: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
@@ -746,6 +876,48 @@ export const electronEventSchema = z.union([
   }),
   z.object({
     ask: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    chain: z.array(certificateSchema).min(1),
+    error: z.string(),
+    error_code: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    hostname: z.string(),
+    known_root: z.boolean(),
+    session: z.string(),
+    type: z.literal("certificate_check"),
+    validated_chain: z.array(certificateSchema).min(1),
+  }),
+  z.object({
+    ask: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    audio: z.boolean(),
+    frame: frameSchema,
+    main_frame: z.boolean(),
+    security_origin: z.string(),
+    session: z.string(),
+    type: z.literal("display_media_request"),
+    user_gesture: z.boolean(),
+    video: z.boolean(),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
+  }),
+  z.object({
+    ask: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    devices: devicesSchema,
+    frame: frameSchema,
+    main_frame: z.boolean(),
+    security_origin: z.string(),
+    session: z.string(),
+    type: z.literal("device_request"),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
+  }),
+  z.object({
+    added: z.boolean(),
+    devices: devicesSchema,
+    frame: frameSchema,
+    main_frame: z.boolean(),
+    session: z.string(),
+    type: z.literal("device_changed"),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
+  }),
+  z.object({
+    ask: z.number().int().min(-2_147_483_648).max(2_147_483_647),
     chains: z.array(z.array(certificateSchema).min(1)).min(1),
     session: z.string(),
     type: z.literal("select_client_certificate"),
@@ -799,5 +971,21 @@ export const electronEventSchema = z.union([
     source_url: z.string(),
     type: z.literal("service_worker_console_message"),
     version_id: z.number().int(),
+  }),
+  z.object({
+    ask: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    devices: devicesSchema,
+    origin: z.string(),
+    session: z.string(),
+    type: z.literal("device_permission_check"),
+  }),
+  z.object({
+    devices: devicesSchema,
+    frame: frameSchema,
+    main_frame: z.boolean(),
+    origin: z.string(),
+    session: z.string(),
+    type: z.literal("device_revoked"),
+    window: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
   }),
 ]);

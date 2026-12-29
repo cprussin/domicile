@@ -1,4 +1,5 @@
 import { useBar } from "@domicile-desktop/manganese-bar/bar-context";
+import { openSettings } from "@domicile-desktop/manganese-bar/own-apps";
 import { useDomicile } from "@domicile-desktop/sdk-react/domicile-provider";
 import { Tray as TrayRow } from "./Tray";
 import { TrayIconsMenu } from "./TrayIconsMenu";
@@ -39,8 +40,7 @@ export const Tray = () => {
           }}
           onPin={pins.pin}
           onSettings={() => {
-            // As the launcher runs it.
-            domicile.processes.launch(["domicile-settings"]);
+            openSettings(domicile);
           }}
           onUnpin={pins.unpin}
           order={order.order}

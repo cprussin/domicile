@@ -33,8 +33,9 @@ pub const DOMICILE_CONSOLE: &str = "DOMICILE_CONSOLE";
 /// writes no `"` in a script's name, so the last one is the engine's.
 const SOURCE: &str = "\", source: ";
 
-/// Where the shell is served from. See `docs/architecture/DOMICILE-SCHEME.md`.
-const SHELL_PAGES: &str = "domicile://shell/";
+/// Where a shell is served from: `domicile://shell/`, or an address of its own
+/// that starts with the second. See `docs/architecture/DOMICILE-SCHEME.md`.
+const SHELL_PAGES: [&str; 2] = ["domicile://shell/", "domicile://shell-"];
 
 /// Reads the engine's stderr one line at a time.
 ///
@@ -196,10 +197,11 @@ impl Prefixed<'_> {
     /// Whether this is a `console` message from one of the shell's pages.
     fn is_the_shells(&self) -> bool {
         self.file == DOMICILE_CONSOLE
-            && self
-                .message
-                .rsplit_once(SOURCE)
-                .is_some_and(|(_, source)| source.starts_with(SHELL_PAGES))
+            && self.message.rsplit_once(SOURCE).is_some_and(|(_, source)| {
+                SHELL_PAGES
+                    .iter()
+                    .any(|address| source.starts_with(address))
+            })
     }
 
     fn fields(&self) -> Vec<(&'static str, String)> {

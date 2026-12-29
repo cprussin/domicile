@@ -1,54 +1,50 @@
 import { describe, expect, it } from "bun:test";
-
-import { fakeDesktop } from "./fake-desktop";
+import { Err, Ok } from "@cprussin/option-result";
+import type { Openers, SystemError } from "@domicile-desktop/sdk/system";
+import { SystemErrorKind } from "@domicile-desktop/sdk/system";
+import { fakeDesktop, installedApp } from "./fake-desktop";
 import { nothingOpens, opens, pickAnyApp } from "./opens";
 
-/** A desktop whose `domicile open --which` answers `code` and `stdout`. */
-const desktop = (code: number, stdout: string) => {
-  const asked: (readonly string[])[] = [];
-  const domicile = fakeDesktop({}, (argv) => {
-    asked.push(argv);
-    return { code, stderr: "", stdout };
-  });
-  return { asked, domicile };
-};
-
-const fail = (error: unknown): never => {
-  throw new Error(`expected a value: ${JSON.stringify(error)}`);
-};
+const viewer = installedApp("viewer.desktop", "Viewer");
+const DESKTOP = fakeDesktop({}, undefined, undefined, {
+  openers: {
+    "a.kra": {
+      contentType: "application/x-krita",
+      known: false,
+      openers: [{ app: viewer, command: ["viewer", "a.kra"] }],
+    },
+    "a.pdf": {
+      contentType: "application/pdf",
+      known: true,
+      openers: [{ app: viewer, command: ["viewer", "a.pdf"] }],
+    },
+  },
+});
 
 describe(opens, () => {
-  it("is true when domicile open names an app for the file", async () => {
-    const { asked, domicile } = desktop(0, "viewer.desktop\n");
-
-    expect((await opens(domicile, "/home/me/a.pdf")).unwrapOrElse(fail)).toBe(
-      true,
-    );
-    expect(asked).toEqual([["domicile", "open", "--which", "/home/me/a.pdf"]]);
+  it("is true when an app opens the file", async () => {
+    expect(await opens(DESKTOP, "a.pdf")).toStrictEqual(Ok(true));
   });
 
-  it("asks of a path under home from the home, where processes run", async () => {
-    const { asked, domicile } = desktop(0, "viewer.desktop\n");
-
-    await opens(domicile, "-a.pdf");
-
-    expect(asked).toEqual([["domicile", "open", "--which", "./-a.pdf"]]);
+  it("is false when none does, though it offers every app", async () => {
+    expect(await opens(DESKTOP, "a.kra")).toStrictEqual(Ok(false));
   });
 
-  it("is false when domicile open finds none", async () => {
-    const { domicile } = desktop(1, "");
-
-    expect((await opens(domicile, "/home/me/a.kra")).unwrapOrElse(fail)).toBe(
-      false,
-    );
+  it("is false of a file that is gone", async () => {
+    expect(await opens(DESKTOP, "gone.pdf")).toStrictEqual(Ok(false));
   });
 
-  it("is false when domicile open names nothing", async () => {
-    const { domicile } = desktop(0, "\n");
+  it("says why it can't tell", async () => {
+    const refused = {
+      kind: SystemErrorKind.PermissionDenied,
+      message: "a.pdf",
+    };
+    const apps = {
+      ...DESKTOP.apps,
+      openers: () => Promise.resolve(Err<Openers, SystemError>(refused)),
+    };
 
-    expect((await opens(domicile, "/home/me/a.kra")).unwrapOrElse(fail)).toBe(
-      false,
-    );
+    expect(await opens({ apps }, "a.pdf")).toStrictEqual(Err(refused));
   });
 });
 

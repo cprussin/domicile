@@ -123,8 +123,15 @@ const CALLS: {
   "apps.defaults": Returns.Promise,
   "apps.icons": Returns.Promise,
   "apps.installed": Returns.Promise,
+  "apps.linkOpener": Returns.Promise,
   "apps.names": Returns.Promise,
+  "apps.open": Returns.Promise,
   "apps.openers": Returns.Promise,
+  "apps.openFile": Returns.Promise,
+  "apps.openLink": Returns.Promise,
+  "apps.openTerminal": Returns.Promise,
+  "apps.runCommand": Returns.Promise,
+  "apps.showInFolder": Returns.Promise,
   "apps.terminal": Returns.Promise,
   "browser.answerMessageBox": Returns.Nothing,
   "browser.answerPopupMenu": Returns.Nothing,
@@ -151,6 +158,7 @@ const CALLS: {
   "browser.setWindowState": Returns.Nothing,
   "browser.siteFor": Returns.Promise,
   "browser.stopSharing": Returns.Nothing,
+  "browser.suggestPages": Returns.Promise,
   "capture.preview": Returns.Promise,
   "capture.screenRecord": Returns.Promise,
   "capture.screenshot": Returns.Promise,
@@ -168,6 +176,7 @@ const CALLS: {
   "downloads.cancel": Returns.Nothing,
   "downloads.clear": Returns.Nothing,
   "downloads.remove": Returns.Nothing,
+  "downloads.retry": Returns.Nothing,
   "effects.register": Returns.Promise,
   "extensions.activate": Returns.Nothing,
   "extensions.configure": Returns.Promise,
@@ -177,7 +186,9 @@ const CALLS: {
   "extensions.runMenuItem": Returns.Nothing,
   "extensions.setProfile": Returns.Nothing,
   "extensions.uninstall": Returns.Promise,
+  "files.askForFolder": Returns.Promise,
   "files.createDir": Returns.Promise,
+  "files.pickedFolders": Returns.Promise,
   "files.read": Returns.Promise,
   "files.readDir": Returns.Promise,
   "files.readText": Returns.Promise,
@@ -198,9 +209,12 @@ const CALLS: {
   "keyboard.tapOnScreen": Returns.Promise,
   "keyboard.typeOnScreen": Returns.Promise,
   "keyboard.ungrab": Returns.Nothing,
+  "network.setAutoJoin": Returns.Promise,
   "notifications.dismiss": Returns.Nothing,
   "notifications.invoke": Returns.Nothing,
   "notifications.reply": Returns.Nothing,
+  "permissions.allows": Returns.Promise,
+  "permissions.ask": Returns.Promise,
   "pictureInPicture.act": Returns.Nothing,
   "pictureInPicture.resize": Returns.Nothing,
   "pictureInPicture.seek": Returns.Nothing,
@@ -212,9 +226,11 @@ const CALLS: {
   "portals.answer": Returns.Nothing,
   "portals.changeAgent": Returns.Nothing,
   "portals.discardRecording": Returns.Nothing,
+  "portals.drawPrint": Returns.Promise,
   "portals.fireShortcut": Returns.Nothing,
   "portals.forgetAgent": Returns.Promise,
   "portals.pauseRecording": Returns.Nothing,
+  "portals.printPage": Returns.Promise,
   "portals.resumeRecording": Returns.Nothing,
   "portals.stopCapturing": Returns.Nothing,
   "processes.launch": Returns.Nothing,
@@ -232,6 +248,7 @@ const CALLS: {
   "shell.answer": Returns.Promise,
   "shell.commands": Returns.Promise,
   "shell.links": Returns.Promise,
+  "sound.loudness": Returns.Promise,
   "theme.captured": Returns.Nothing,
   "theme.set": Returns.Nothing,
   "tray.activate": Returns.Nothing,
@@ -276,6 +293,7 @@ const EVENTS: { readonly [E in EventName]: true } = {
   "seats.change": true,
   "session.idlechange": true,
   "session.lockchange": true,
+  "session.passphrasechange": true,
   "shell.optionschange": true,
   "theme.change": true,
   "theme.windowschange": true,
@@ -318,7 +336,9 @@ const CHANGED: {
   gestures: {},
   googleCast: { receivers: "googleCast.change" },
   keyboard: { modifiers: "keyboard.modifierschange" },
+  network: {},
   notifications: { list: "notifications.change" },
+  permissions: {},
   pictureInPicture: { videos: "pictureInPicture.change" },
   pointer: {},
   portals: {
@@ -330,8 +350,14 @@ const CHANGED: {
   },
   processes: {},
   seats: { list: "seats.change" },
-  session: { idle: "session.idlechange", locked: "session.lockchange" },
+  session: {
+    checkingPassphrase: "session.passphrasechange",
+    idle: "session.idlechange",
+    locked: "session.lockchange",
+    passphraseLength: "session.passphrasechange",
+  },
   shell: { options: "shell.optionschange" },
+  sound: {},
   theme: { current: "theme.change", windows: "theme.windowschange" },
   tray: { items: "tray.change" },
   windows: { focused: "windows.focuschange", list: "windows.change" },
@@ -354,6 +380,8 @@ const INITIAL: AllOf<
   "appearance.reducedMotion": false,
   "googleCast.receivers": [],
   "pictureInPicture.videos": [],
+  "session.checkingPassphrase": false,
+  "session.passphraseLength": 0,
   "windows.list": [],
 };
 
@@ -362,6 +390,7 @@ export const fakeWindow = (
   appId: string,
   fields: Partial<ClientWindow> = {},
 ): ClientWindow => ({
+  alreadyOpen: false,
   anchor: undefined,
   appId,
   clientFrame: false,
@@ -423,6 +452,7 @@ export const fakeBrowserWindow = (
   menuBarVisible: true,
   messageBox: undefined,
   opener: undefined,
+  opensBehind: false,
   parent: undefined,
   partition: "",
   pid: undefined,
@@ -698,7 +728,10 @@ export class FakeDesktop {
     );
   }
 
-  /** A browser window or view closed. `browser.restoreClosed` reopens it. */
+  /**
+   * A browser window or view closed. `browser.restoreClosed` reopens it, unless
+   * it was private.
+   */
   closeBrowser(id: string): void {
     const closed = mustBeOpen(
       this.#browsers(),
@@ -706,7 +739,9 @@ export class FakeDesktop {
       (each) => each.id === id,
       id,
     );
-    this.#closedBrowsers.set(id, closed);
+    if (!closed.isPrivate) {
+      this.#closedBrowsers.set(id, closed);
+    }
     this.#setBrowsers(this.#browsers().filter((window) => window.id !== id));
   }
 

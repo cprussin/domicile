@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, jest } from "bun:test";
 import { Err, Ok } from "@cprussin/option-result";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
@@ -696,6 +696,147 @@ describe("FilePicker", () => {
     });
   });
 
+  describe("uploading a folder", () => {
+    const uploading = async (site: string) => {
+      const answered = picker(ChooserMode.UploadFolder, {
+        currentFolder: `${HOME}/Pictures`,
+        site,
+      });
+      await rows();
+      return { answered };
+    };
+
+    const click = (name: string, detail = 1) => {
+      // `userEvent` would move the clock.
+      fireEvent.click(screen.getByRole("button", { name }), { detail });
+    };
+
+    /** Asks to upload, then runs `then` with the clock held. */
+    const askThen = (then: () => void) => {
+      // Holds `performance.now` too, which the question times its yes by.
+      jest.useFakeTimers();
+      try {
+        click("Upload");
+        then();
+      } finally {
+        jest.useRealTimers();
+      }
+    };
+
+    it("names the site, and asks before it sends everything", async () => {
+      const { answered } = await uploading("photos.example.com");
+      expect(
+        screen.getByRole("dialog", {
+          name: "Upload a folder to photos.example.com",
+        }),
+      ).toBeVisible();
+
+      askThen(() => {
+        expect(
+          screen.getByRole("alertdialog", {
+            name: "Upload everything in “Pictures” to photos.example.com?",
+          }),
+        ).toHaveAccessibleDescription(
+          "The site gets a copy of every file in it, and in the folders inside it.",
+        );
+        jest.advanceTimersByTime(1000);
+        click("Upload everything");
+      });
+
+      expect(await answered).toStrictEqual([`${HOME}/Pictures`]);
+    });
+
+    it("sends nothing on Enter alone", async () => {
+      const { answered } = await uploading("example.com");
+      await userEvent.type(box(), "{Control>}{Enter}{/Control}");
+      expect(screen.getByRole("button", { name: "Go back" })).toHaveFocus();
+
+      await userEvent.keyboard("{Enter}");
+
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(box()).toHaveFocus();
+      await cancel(answered);
+    });
+
+    // The question's buttons take the place of the one that brought it.
+    it("keeps the question on a double click", async () => {
+      const { answered } = await uploading("example.com");
+
+      askThen(() => {
+        jest.advanceTimersByTime(1000);
+        click("Upload everything", 2);
+        click("Go back", 2);
+      });
+
+      expect(await unanswered(answered)).toBe(true);
+      expect(screen.getByRole("alertdialog")).toBeVisible();
+      await userEvent.keyboard("{Escape}");
+      await cancel(answered);
+    });
+
+    // A page can have someone click one spot over and over, as in a game.
+    it("sends nothing on steady clicking", async () => {
+      const { answered } = await uploading("example.com");
+
+      askThen(() => {
+        for (const _ of [1, 2, 3]) {
+          jest.advanceTimersByTime(900);
+          click("Upload everything");
+        }
+      });
+
+      expect(await unanswered(answered)).toBe(true);
+      expect(
+        within(screen.getByRole("alertdialog"))
+          .getAllByRole("button")
+          .map(({ textContent }) => textContent),
+      ).toStrictEqual(["Upload everything", "Go back"]);
+      await userEvent.keyboard("{Escape}");
+      await cancel(answered);
+    });
+
+    it("ends the question once a path is typed", async () => {
+      const { answered } = await uploading("example.com");
+      await userEvent.click(screen.getByRole("button", { name: "Upload" }));
+
+      await userEvent.type(box(), "/");
+
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      await cancel(answered);
+    });
+
+    it("asks about another folder only once it is chosen", async () => {
+      const { answered } = await uploading("example.com");
+      await userEvent.click(screen.getByRole("button", { name: "Upload" }));
+
+      await userEvent.click(screen.getByRole("option", { name: "trips" }));
+
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      await cancel(answered);
+    });
+
+    it.each([
+      [HOME, "your home folder"],
+      ["/", "the whole computer"],
+    ])("says what %s is", async (currentFolder, called) => {
+      const answered = picker(ChooserMode.UploadFolder, {
+        currentFolder,
+        site: undefined,
+      });
+      await rows();
+
+      await userEvent.click(screen.getByRole("button", { name: "Upload" }));
+
+      expect(
+        screen.getByRole("alertdialog", {
+          name: `Upload everything in ${called} to this site?`,
+        }),
+      ).toBeVisible();
+      await userEvent.keyboard("{Escape}");
+      await cancel(answered);
+    });
+  });
+
   describe("saving several files in a folder", () => {
     it("saves in the folder it is in with Enter", async () => {
       const answered = picker(ChooserMode.SaveInFolder);
@@ -1184,6 +1325,7 @@ describe("FilePicker", () => {
     [ChooserMode.Open, "Open a file"],
     [ChooserMode.OpenMultiple, "Open files"],
     [ChooserMode.OpenFolder, "Choose a folder"],
+    [ChooserMode.UploadFolder, "Upload a folder to this site"],
     [ChooserMode.Save, "Save as"],
     [ChooserMode.SaveInFolder, "Save in a folder"],
   ])("says what it is asking for", async (mode, title) => {

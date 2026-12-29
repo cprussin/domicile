@@ -52,6 +52,7 @@ class MODULES_EXPORT DomicileBrowserWindow final : public ScriptWrappable {
                         bool ignores_pointer,
                         const String& shape,
                         const String& opener,
+                        bool opens_behind,
                         const String& agent,
                         std::optional<int32_t> pid,
                         std::optional<int32_t> extension_window);
@@ -94,6 +95,7 @@ class MODULES_EXPORT DomicileBrowserWindow final : public ScriptWrappable {
   const String& shape() const { return shape_; }
   // Null for none, as the empty string the browser sends.
   const String& opener() const { return opener_; }
+  bool opensBehind() const { return opens_behind_; }
   // Null for none, as the empty string the browser sends.
   const String& agent() const { return agent_; }
   std::optional<int32_t> pid() const { return pid_; }
@@ -133,6 +135,7 @@ class MODULES_EXPORT DomicileBrowserWindow final : public ScriptWrappable {
   bool ignores_pointer_ = false;
   String shape_;
   String opener_;
+  bool opens_behind_ = false;
   String agent_;
   std::optional<int32_t> pid_;
   std::optional<int32_t> extension_window_;

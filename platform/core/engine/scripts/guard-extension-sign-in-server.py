@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Serves the pages guard-extension-sign-in.sh loads.
+"""Serves the pages guard-extension-sign-in.sh and
+guard-extension-chrome-windows.sh load.
 
   /start    a page whose window tells the extension where this site is
   /sign-in  a sign-in page. With `?step=allow` it goes to the address in
             `?back=`, with a code, once the user can see it; with any other
             step it stays
+  /opened, /uninstalled and /from-frame
+            pages the second guard's extension opens
+  /frame    a page that opens the address in `?open=`, then /from-frame
 """
 
 import argparse
@@ -19,6 +23,20 @@ START = """<!doctype html>
     <title>the guard's page</title>
   </head>
   <body></body>
+</html>
+"""
+
+OPENED = """<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>a page the extension opened</title>
+  </head>
+  <body>
+    <script>
+      console.log(`GUARD loaded ${location.pathname}`);
+    </script>
+  </body>
 </html>
 """
 
@@ -48,14 +66,38 @@ SIGN_IN = """<!doctype html>
 </html>
 """
 
+FRAME = """<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>a site's page inside the extension's</title>
+  </head>
+  <body>
+    <script>
+      window.open(new URLSearchParams(location.search).get("open"));
+      window.open("/from-frame");
+    </script>
+  </body>
+</html>
+"""
+
+PAGES = {
+    "/start": START,
+    "/sign-in": SIGN_IN,
+    "/opened": OPENED,
+    "/frame": FRAME,
+    "/from-frame": OPENED,
+    "/uninstalled": OPENED,
+}
+
 
 class Site(BaseHTTPRequestHandler):
     """Answers the paths above, and everything else with a 404."""
 
     def do_GET(self):  # noqa: N802 - the name is BaseHTTPRequestHandler's
-        page = {"/start": START, "/sign-in": SIGN_IN}.get(urlsplit(self.path).path)
+        page = PAGES.get(urlsplit(self.path).path)
         if page is None:
-            self.send_error(404, "this server has two pages")
+            self.send_error(404, "this server has no such page")
         else:
             encoded = page.encode("utf-8")
             self.send_response(200)

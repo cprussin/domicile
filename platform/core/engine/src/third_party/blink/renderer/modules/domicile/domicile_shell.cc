@@ -23,6 +23,7 @@
 #include "third_party/blink/renderer/core/loader/render_blocking_resource_manager.h"
 #include "third_party/blink/renderer/core/origin_trials/origin_trial_context.h"
 #include "third_party/blink/renderer/core/script/classic_script.h"
+#include "third_party/blink/renderer/modules/domicile/domicile_console.h"
 #include "third_party/blink/renderer/modules/domicile/domicile_host.h"
 #include "third_party/blink/renderer/modules/domicile/domicile_layer_script.h"
 #include "third_party/blink/renderer/platform/bindings/script_state.h"
@@ -82,13 +83,17 @@ constexpr char kRunShell[] = R"js((async (module, host, layer, drawn) => {
       "background:#2b0b0b;color:#ffd7d7;z-index:2147483647");
     document.body.append(said);
   };
+  // An error's stack starts with what the error says, and names where: the
+  // launcher turns that into the author's own line (author_lines.rs).
+  const told = (failure) =>
+    failure instanceof Error ? failure.stack : String(failure);
   try {
     const shell = await import(module).catch((failure) => {
-      say("the shell module at " + module + " did not load: " + failure +
-        ". The engine serves it out of --domicile-shell-root under the name " +
+      say("the shell module at " + module + " did not load. The engine " +
+        "serves it out of --domicile-shell-root under the name " +
         "--domicile-shell-module gave; a module that imports a file which " +
         "is not there, will not parse, or throws while it loads fails here " +
-        "too.");
+        "too. " + told(failure));
     });
     if (shell === undefined) {
       return;
@@ -99,14 +104,14 @@ constexpr char kRunShell[] = R"js((async (module, host, layer, drawn) => {
         desktop = layer.desktop(host);
       } catch (failure) {
         say("the engine could not build the desktop to hand the shell: " +
-          failure);
+          told(failure));
         return;
       }
       try {
         const returned = shell.Shell(document.body, desktop);
         if (typeof returned?.then === "function") {
           returned.then(undefined, (failure) => {
-            const what = "the shell's Shell rejected: " + failure;
+            const what = "the shell's Shell rejected: " + told(failure);
             if (document.body.childElementCount === 0) {
               say(what);
             } else {
@@ -115,13 +120,13 @@ constexpr char kRunShell[] = R"js((async (module, host, layer, drawn) => {
           });
         }
       } catch (failure) {
-        say("the shell's Shell threw: " + failure);
+        say("the shell's Shell threw: " + told(failure));
       }
     } else if (typeof shell.HostShell === "function") {
       try {
         shell.HostShell(document.body, host);
       } catch (failure) {
-        say("the shell's HostShell threw: " + failure);
+        say("the shell's HostShell threw: " + told(failure));
       }
     } else {
       say("the shell module at " + module + " has no Shell export. A shell " +
@@ -200,16 +205,25 @@ const char DomicileShell::kSupplementName[] = "DomicileShell";
 void DomicileShell::Install(LocalDOMWindow& window) {
   const KURL& url = window.Url();
   if (!url.ProtocolIs(domicile::kDomicileScheme) ||
-      url.Host() != StringView(domicile::kDomicileShellHost)) {
+      !domicile::IsShellHost(url.Host().ToString().Utf8())) {
     return;
   }
-  // <app> and canvas.embedExternalSurface() exist only here, and <webview>
-  // here and in an app's document (DomicileApp). See DomicileExternalSurface
-  // and DomicileWebView in runtime_enabled_features.json5.
+  // A shell's file in a frame has an origin of its own and may not reach the
+  // desktop: asking for it would kill the renderer. See
+  // NavigationRequest::ComputePoliciesToCommit.
+  if (window.GetSecurityOrigin()->IsOpaque()) {
+    return;
+  }
+  // <app>, canvas.embedExternalSurface() and the control channel's interfaces
+  // exist only here, and <webview> here and in an app's document
+  // (DomicileApp). See DomicileExternalSurface, DomicileControlChannel and
+  // DomicileWebView in runtime_enabled_features.json5.
   window.GetOriginTrialContext()->AddFeature(
       mojom::blink::OriginTrialFeature::kDomicileExternalSurface);
   window.GetOriginTrialContext()->AddFeature(
       mojom::blink::OriginTrialFeature::kDomicileWebView);
+  window.GetOriginTrialContext()->AddFeature(
+      mojom::blink::OriginTrialFeature::kDomicileControlChannel);
   // The window object is cleared more than once for some documents; the
   // shell runs once.
   if (Supplement<LocalDOMWindow>::From<DomicileShell>(window)) {
@@ -269,7 +283,6 @@ void DomicileShell::Run() {
     LetTheDocumentDraw();
     return;
   }
-
   ScriptState* script_state = ToScriptStateForMainWorld(window->GetFrame());
   if (!script_state) {
     LetTheDocumentDraw();
@@ -277,6 +290,7 @@ void DomicileShell::Run() {
   }
   ScriptState::Scope scope(script_state);
   v8::Isolate* isolate = script_state->GetIsolate();
+  WriteObjectsToTheLog(script_state);
 
   // The document's own URL as the script's, so `import()` resolves and is
   // fetched as the shell document's own request -- which is what

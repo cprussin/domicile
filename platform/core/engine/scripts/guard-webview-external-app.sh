@@ -16,7 +16,12 @@
 # happy-dom has no guest and no browser to launch from.
 #
 # The page is guard-webview-external-app-server.py's: a plain top half and a
-# `domicile-guard:hello` link filling the bottom half.
+# `domicile-guard:hello` link filling the bottom half, but for a `mailto:` link
+# in its right quarter.
+#
+# The engine runs with this guard's own `xdg-settings`, which says which
+# application opens a link, and `xdg-email`, which writes down what it was given,
+# so nothing starts on this machine and nothing installed here is found.
 #
 # Assertions, in order; each is meaningful only if the previous one holds:
 #
@@ -33,10 +38,13 @@
 #   the shell answered               its dismiss() did not throw
 #   the browser got the answer       domicile_external_apps logged it
 #   a second press asks again        each press in the page allows one more
+#   a mail link asks too             no application opens mail here, and Chrome
+#                                     opens mailto: without asking (patch 0514)
 #
 # NEGATIVE=1 is the control: the press lands on the plain half, which opens
-# nothing. Nothing may be reported, or the positive run's report could come
-# from the press or the load rather than the link.
+# nothing, then on the mail link, which an application opens here. Nothing may be
+# reported, or the positive run's report could come from the press or the load
+# rather than the link. The mail must reach `xdg-email`, unasked as in Chrome.
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -63,6 +71,7 @@ NEGATIVE="${NEGATIVE:-0}"
 OUT="${OUT:-out/Domicile}"
 BROKER="${BROKER:-/tmp/domicile-webview-external-app-broker}"
 PROFILE="${PROFILE:-/tmp/domicile-webview-external-app-profile}"
+PROGRAMS="${PROGRAMS:-/tmp/domicile-webview-external-app-programs}"
 WIDTH="${WIDTH:-1024}"
 HEIGHT="${HEIGHT:-768}"
 
@@ -78,6 +87,9 @@ CHROME_Y=$((STRIP_HEIGHT / 2))
 WINDOW_X=$((WIDTH / 2))
 PLAIN_Y=$((STRIP_HEIGHT + (HEIGHT - STRIP_HEIGHT) / 4))
 LINK_Y=$((STRIP_HEIGHT + 3 * (HEIGHT - STRIP_HEIGHT) / 4))
+# The middle of the mail link, beside the other at the same height.
+MAIL_X=$((7 * WIDTH / 8))
+MAIL="mailto:guard@example.com"
 
 # Time for the shell to load and its guest to attach and navigate, and for
 # each report the positive run waits on.
@@ -97,6 +109,7 @@ cleanup() {
     kill "${STARTED[@]}" 2>/dev/null
   fi
   remove_profile "$PROFILE"
+  rm -rf "$PROGRAMS"
 }
 trap cleanup EXIT
 
@@ -110,7 +123,23 @@ command -v python3 >/dev/null || {
 }
 
 fresh_broker
-rm -rf "$PROFILE"; mkdir -p "$PROFILE"
+rm -rf "$PROFILE" "$PROGRAMS"; mkdir -p "$PROFILE" "$PROGRAMS"
+
+# What the engine runs to find a link's application and to open mail. The
+# control has an application for mail and none for the other link.
+MAIL_APP=""
+[ "$NEGATIVE" = "1" ] && MAIL_APP="mailer.desktop"
+cat >"$PROGRAMS/xdg-settings" <<PROGRAM
+#!/bin/sh
+[ "\$1 \$3" = "get mailto" ] && echo "$MAIL_APP"
+exit 0
+PROGRAM
+cat >"$PROGRAMS/xdg-email" <<PROGRAM
+#!/bin/sh
+echo "\$1" >>"$PROGRAMS/mailed"
+PROGRAM
+chmod +x "$PROGRAMS/xdg-settings" "$PROGRAMS/xdg-email"
+: >"$PROGRAMS/mailed"
 
 # Waits for `$2` to appear in `$3`, for `$1` quarter-seconds.
 wait_for_line() { # $1 tries, $2 pattern, $3 file
@@ -142,7 +171,7 @@ echo "serving a page with an app link at $SITE/page"
 # 2. The engine, on a domicile:// document, because the browser binds
 #    WebViewGuestHost for that origin only.
 rm -f "$ENGINE_LOG"
-"$CHROMIUM/$OUT/chrome" \
+PATH="$PROGRAMS:$PATH" "$CHROMIUM/$OUT/chrome" \
   --ozone-platform=headless \
   --disable-gpu \
   --app="domicile://shell/?strip=$STRIP_HEIGHT&src=$SITE/page" \
@@ -198,12 +227,18 @@ asks() {
   grep -cF "$ASKED_LINE" "$ENGINE_LOG"
 }
 
-# 5. The link, or the plain half in the control.
+MAIL_ASKED_LINE="domicile: a <webview>'s page asked to open a mailto: link; asking the shell."
+
+# 5. The links, or the plain half and the mail link in the control.
 if [ "$NEGATIVE" = "1" ]; then
   click "$WINDOW_X" "$PLAIN_Y" ||
     echo "the press on the page could not be driven; see $INPUT_LOG" >&2
   wait_for_line 20 "GUARD page-mousedown" "$ENGINE_LOG" ||
     echo "the page never reported the press" >&2
+  click "$MAIL_X" "$LINK_Y" ||
+    echo "the press on the mail link could not be driven; see $INPUT_LOG" >&2
+  wait_for_line 40 "$MAIL" "$PROGRAMS/mailed" ||
+    echo "the mail link never reached xdg-email" >&2
   # A fixed wait, not a poll, because the control expects an absence.
   sleep 5
 else
@@ -218,6 +253,10 @@ else
     [ "$(asks)" -ge 2 ] && break
     sleep 0.25
   done
+  click "$MAIL_X" "$LINK_Y" ||
+    echo "the press on the mail link could not be driven; see $INPUT_LOG" >&2
+  wait_for_line 40 "$MAIL_ASKED_LINE" "$ENGINE_LOG" ||
+    echo "the browser never asked the shell about the mail link" >&2
 fi
 
 saw() { # $1 pattern
@@ -233,13 +272,16 @@ SAW_HEARD=$(saw "GUARD external-app url=domicile-guard:hello origin=$SITE mayRem
 SAW_ANSWERED=$(saw "GUARD external-app-answered")
 SAW_SETTLED=$(saw "$SETTLED_LINE")
 SAW_AGAIN=$([ "$(asks)" -ge 2 ] && echo 1 || echo 0)
+SAW_MAIL_ASKED=$(saw "$MAIL_ASKED_LINE")
+SAW_MAILED=$(grep -qF "$MAIL" "$PROGRAMS/mailed" && echo 1 || echo 0)
 SAW_ANY=$( (grep -qF "GUARD external-app" "$ENGINE_LOG" ||
-  grep -qF "$ASKED_LINE" "$ENGINE_LOG") && echo 1 || echo 0)
+  grep -qF "asked to open a" "$ENGINE_LOG") && echo 1 || echo 0)
 
 echo
 echo "shell=$SAW_SHELL page=$SAW_PAGE"
 echo "presses: chrome=$SAW_CHROME page=$SAW_PRESS"
 echo "link: asked=$SAW_ASKED heard=$SAW_HEARD answered=$SAW_ANSWERED settled=$SAW_SETTLED again=$SAW_AGAIN any=$SAW_ANY"
+echo "mail link: asked=$SAW_MAIL_ASKED launched=$SAW_MAILED"
 echo
 
 # The verdict: names the component to blame. Checks run in dependency order.
@@ -261,12 +303,16 @@ elif [ "$SAW_PRESS" != "1" ]; then
 Nothing below was measured"
 elif [ "$NEGATIVE" = "1" ]; then
   if [ "$SAW_ANY" = "1" ]; then
-    FAILURE="the control pressed the half of the page that opens nothing and \
-a request was reported anyway, so the positive run's report may come from \
-the press or the load rather than the link"
+    FAILURE="the control pressed the half of the page that opens nothing, and \
+a mail link an application opens, and a request was reported anyway. The \
+positive run's report may come from the press or the load rather than the \
+link, or patch 0514 asks about mail that has an application"
+  elif [ "$SAW_MAILED" != "1" ]; then
+    FAILURE="an application opens mail here and the mail link never reached \
+xdg-email"
   else
     PASSED="the control is sharp: a press that opened nothing reported no \
-request"
+request, and a mail link with an application opened unasked"
   fi
 elif [ "$SAW_ASKED" != "1" ]; then
   FAILURE="the page opened an app link and the browser never asked the \
@@ -286,9 +332,17 @@ elif [ "$SAW_AGAIN" != "1" ]; then
   FAILURE="a second press on the link asked nothing. Chromium opens one such \
 link per press it hears of, through the ExternalProtocolObserver that \
 domicile_tab_helpers gives each page"
+elif [ "$SAW_MAIL_ASKED" != "1" ] && [ "$SAW_MAILED" = "1" ]; then
+  FAILURE="no application opens mail here, and the browser ran xdg-email for \
+the mail link without telling the shell, so nothing says that nothing opened. \
+Patch 0514 did not turn the launch into a question"
+elif [ "$SAW_MAIL_ASKED" != "1" ]; then
+  FAILURE="the mail link asked nothing and launched nothing. The press missed \
+it, or Chrome blocked it"
 else
   PASSED="the page opened an app link, the shell was asked in place of \
-Chrome's dialog, its answer reached the browser, and so did a second press"
+Chrome's dialog, its answer reached the browser, and so did a second press \
+and a mail link no application opens"
 fi
 
 if [ -n "$PASSED" ]; then

@@ -1,6 +1,7 @@
 import type { DomicilePointedElement } from "@domicile-desktop/sdk/domicile-host";
 import { logger } from "@domicile-desktop/sdk/logger";
 import {
+  WEBVIEW_DOCUMENT_CHANGE_EVENT,
   WEBVIEW_GUEST_KEYDOWN_EVENT,
   WEBVIEW_OUTLINES_EVENT,
   WEBVIEW_PICK_EVENT,
@@ -61,7 +62,7 @@ export type Undo = { run: () => void; site: string };
  * A browser window's pick mode: while on, the engine keeps the mouse from
  * the page and reports what is under it, and a press picks an element or lets
  * it go again. The picks follow their elements as the page scrolls, and go
- * when the page becomes another or the mode ends.
+ * when the page becomes another, loads again or the mode ends.
  */
 export const usePagePicks = ({
   address,
@@ -81,15 +82,19 @@ export const usePagePicks = ({
     setNotice((said) => ({ serial: (said?.serial ?? 0) + 1, text, undo }));
   }, []);
 
+  const clear = useCallback(() => {
+    setPicks([]);
+    setHovered(undefined);
+    setMatches(NO_MATCHES);
+  }, []);
+
   // Another page's elements are not on this one. Adjusted during render, so
   // the old picks are never drawn or copied under the new address.
   const place = pickedPlace(address);
   const [shown, setShown] = useState({ picking, place });
   if (shown.place !== place || shown.picking !== picking) {
     setShown({ picking, place });
-    setPicks([]);
-    setHovered(undefined);
-    setMatches(NO_MATCHES);
+    clear();
     if (picking && !shown.picking) {
       setNotice(undefined);
     } else if (shown.picking && !picking && notice?.undo === undefined) {
@@ -170,12 +175,15 @@ export const usePagePicks = ({
           escaped();
         }
       };
+      // A reload or a form can load a new document at the same address.
+      view.addEventListener(WEBVIEW_DOCUMENT_CHANGE_EVENT, clear);
       view.addEventListener(WEBVIEW_PICK_HOVER_EVENT, hover);
       view.addEventListener(WEBVIEW_PICK_EVENT, press);
       view.addEventListener(WEBVIEW_OUTLINES_EVENT, moved);
       view.addEventListener(WEBVIEW_GUEST_KEYDOWN_EVENT, key);
       view.startPicking();
       return () => {
+        view.removeEventListener(WEBVIEW_DOCUMENT_CHANGE_EVENT, clear);
         view.removeEventListener(WEBVIEW_PICK_HOVER_EVENT, hover);
         view.removeEventListener(WEBVIEW_PICK_EVENT, press);
         view.removeEventListener(WEBVIEW_OUTLINES_EVENT, moved);
@@ -184,7 +192,7 @@ export const usePagePicks = ({
         view.outline([], "");
       };
     }
-  }, [picking, view]);
+  }, [clear, picking, view]);
 
   return {
     hovered,

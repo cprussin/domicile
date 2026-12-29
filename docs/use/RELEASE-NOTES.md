@@ -3,6 +3,140 @@
 What's new in manganese, the desktop, in each release. What's new for people
 building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 
+## 1.5.0
+
+_Unreleased_
+
+### Typing goes where you click
+
+- Keys typed right after a click or a shortcut go to the window it brought you to.
+- Clicking a window while a browser window has the focus always focuses it.
+- Reload, Back and buttons in the bar leave the focus in the page you were in.
+- Clicking the lock screen's background keeps your typing in the password field.
+- Keys you type into an app while manganese reloads reach the app.
+- Dead keys make accented letters in browser windows without an input method installed.
+
+### A Files app
+
+Browse your folders with a preview beside them, search what is in your files, and drag to move or copy, with Undo for each change. Drag a file onto a web page or another app to hand it over, drag one back in to copy it, or a picture off a page to save it. USB sticks show up with their free space and an Eject button, and ones locked with a password ask for it. "Show in folder" in any app picks the file there, and a right click opens a terminal in a folder, pins it to the sidebar, or makes and unpacks zips. It has vim-style keys too, down to `3dd`, marks and `:%s/old/new/` renames: press `?` for the list.
+
+[Files](../FILES.md)
+
+### Electron apps
+
+- Sites inside an app, such as Zulip's servers and Wire's accounts, show as part of its window: the app's menus and dialogs open over them, and they no longer blink out under one.
+- What an app adds to the pages embedded in its windows works.
+
+### Other desktops, safely
+
+- Domicile asks before a desktop you installed first runs, with a switch for each private thing it wants.
+- A desktop can ask for one website, such as your mail, instead of all of them.
+- Change those answers in Settings › Privacy › What shells can do. [What shells can do](CONFIGURE.md#what-shells-can-do)
+- Tell the assistant what you want your desktop to look like, and it makes one for you to try with your windows still open.
+- Browse other people's desktops in Settings and try one. Keep it, or go back.
+- If one you use turns out to do harm, Domicile tells you why and offers to switch you to Manganese.
+- An installed desktop stays at its version until you update it, and shows what an update changes first. [Shells from npm](CONFIGURE.md#shells-from-npm)
+- Domicile says who published a desktop from npm, and warns you when an update comes from someone else. [Shells from npm](CONFIGURE.md#shells-from-npm)
+
+### An assistant that uses your apps
+
+Press Meta+I and say what you want done, or hold it and talk. The assistant does it with your apps, in windows of its own, on your ChatGPT plan. It asks before it sends, pays, deletes or publishes. [The assistant](ASSISTANT.md)
+
+- Ask aloud, and it answers aloud, with a voice that runs on your own computer.
+- Press Meta+Shift+I to talk back and forth, hands-free. [Hands-free](ASSISTANT.md#hands-free)
+- Speak over it to interrupt it.
+- Use Claude, Gemini, OpenAI's API or OpenRouter instead, with an API key of your own. [Use another model](ASSISTANT.md#use-another-model)
+- With an OpenAI API key, hands-free can be a live call. [Live voice](ASSISTANT.md#live-voice)
+
+### Settings
+
+- A `domicile.json` you rename to `domicile.tsx` loads right away, without logging out. [A config module](CONFIGURE.md#a-config-module)
+
+### Browser
+
+- What an extension downloads shows in the downloads list.
+- **Retry** in the downloads list starts a failed download again.
+- Calls and file sharing between two devices on your own network connect, with your address there still hidden.
+- A tab playing sound shows a speaker. Press it to mute the site, and again to hear it.
+- When a site names the kinds of file it takes, such as pictures or drawings, the file picker shows those and lets you switch, with "All files" when the site allows it.
+- See a page before you print it: the print dialog shows its pages beside the options and redraws them as you change the paper or layout. Other apps' print dialogs get a Preview button.
+- Clicking the icon of an extension that lives in a side panel opens it. Click again to close it.
+- An extension you loaded from a folder or the Chrome Web Store turns on when you list it in your config. [Extensions](BROWSER.md#extensions)
+
+### Apps
+
+- Files, links, text and images drag from native apps into pages, and from one native app to another.
+- Pages an app opens with form data, extra headers or a referrer load as it asked, and a question it takes back closes.
+- Electron apps that hand what their windows send them to a background worker work, instead of failing on it.
+- Electron apps that are a single script, such as Antares and Aonsoku from nixpkgs, open.
+- KopiaUI opens: an Electron app whose first address or script isn't there goes on, as on other desktops. Camunda Modeler opens too, with all its menus.
+- Standard Notes, Logseq, Netron, Delta Chat and YouTube Music Desktop open: an Electron app may add to JavaScript's built-in objects, or ask for a page feature that isn't there.
+- T3 Code from nixpkgs finds its server and opens. Other apps that nixpkgs runs on a shared Electron behave as they do on other desktops.
+- Goose from nixpkgs finds its server and opens: an Electron app may check the certificates of the servers it connects to itself, as on other desktops.
+- Electron apps with a proxy setting of their own use it for everything they load.
+- Electron apps that pick their own TLS versions or ciphers open, and use only those.
+- Every Electron app opens the first time you run it, with no need to log in again. [Electron apps](ELECTRON-APPS.md)
+- Electron apps that block requests now also block their workers' requests and their pages' WebSockets.
+- Electron apps that check certificates themselves, such as to pin their server's, are asked about their pages' connections.
+- A page an Electron app refused for its certificate no longer offers "Continue anyway", as in Electron.
+- An Electron app that denies screen capture to a page is now obeyed when the page captures one of the app's own windows.
+- A site that asks for a folder is named in the picker, which asks again before it sends everything in the folder.
+- A window a site opened and wrote into is listed with no address, not with a site that wrote none of it.
+
+### Privacy
+
+- Your password goes straight to Domicile, not through the shell that draws the lock screen. Press Ctrl+Alt+Delete before you type it, every time, to be sure the lock screen is real. [Locking and sleep](LOCK-AND-IDLE.md#check-that-a-lock-screen-is-real)
+- An extension that searches the web can no longer take over the window of an app such as Settings or History.
+- Ads and trackers that load over a WebSocket are blocked too.
+- A site always asks what to share. One that asked just after another site's share was cut off could be given that share's window or screen.
+- Websites no longer find Domicile's own interfaces, which told them you use it.
+- The downloads panel marks what you download in a private window, so an agent's screenshots leave out its name.
+- An agent you share only some windows with can't take a page to another site, or open a window from it. [Agents](../AGENTS.md)
+
+### Fixes
+
+- **Night light on DisplayLink and HDR monitors:** the launcher, dialogs and the volume pop-up are as warm as the rest of the screen, not orange.
+- **Sharper apps on a second monitor:** an app's text is as sharp on a monitor with a lower scale than the one beside it as on its own.
+- Taking a failed download off the list deletes the part of it left in your folder.
+- Canceling an unencrypted download takes away the question about keeping it.
+- A site's question whether to open an app closes when the page goes to another site.
+- After the desktop falls back to drawing without your graphics card and its browser then restarts, app windows come back instead of staying blank until they draw again.
+- A link or form you open in a new window with a middle or Ctrl click works as in Chrome: the site hears where you came from, and a form's data is sent. A blocked popup you open, and a window a site's notification or an extension opens, load as theirs too, not as if you had typed the address.
+- The night light keeps HDR highlights and wide colors on a monitor in HDR.
+- The pointer on a monitor in HDR is as bright as the white of a page, not as bright as the monitor goes.
+- The address bar and the launcher offer pages you have visited as you type, by title or address. A private window offers none. [The address bar](BROWSER.md#the-address-bar)
+- Extensions' keywords work in the address bar: type the word, a space and your text, and the extension suggests and takes it. [The address bar](BROWSER.md#the-address-bar)
+- A space typed in the address bar as the page loads is no longer lost.
+- Save a whole page: **Save page as…** in its right-click menu, or Ctrl+S when the page has no use for the key. [Keys](KEYS.md)
+- A mail link says when no app on your computer opens mail, instead of doing nothing.
+- Escape in an extension's popup closes an open list first, then the popup.
+- When two pages ask to share your screen at once, each gets its picker in turn. The second used to be refused.
+- The screen share picker closes when its page reloads or goes to another address.
+- Sharing a monitor in a call that asks to leave out the computer's sound no longer sends people their own voices back.
+- A shadow that takes the text's color fades smoothly, and no longer stops the desktop.
+- Domicile takes about 80 MiB less disk space: its spelling dictionaries are compressed until you use one.
+- Turkish text is spell-checked.
+- A download, or a link for another app, that opens in a new window no longer gets lost, and leaves no empty window behind.
+- What a site asks as its new window opens, such as a sign-in or a dialog, always shows. It was often answered no without asking you.
+- A desktop run in a window of another desktop fills it from the start. It could stay the size the window opened at until you resized it.
+- A video or call in a browser window still keeps your screen on after the desktop recovers from a crash.
+- After the desktop recovers from a crash, your input method (fcitx5, IBus) still types into the field you were in, and an app's menus still move together with its window.
+- Holding a shortcut over a web page, such as Meta+M to dictate, no longer types its letter into the page over and over.
+
+#### Electron apps
+
+- Zooming with Ctrl+= and Ctrl+- works in VS Code and other apps that zoom their own page.
+- A pop-up window an app opens shows its own title instead of the app's name.
+- An app gets what its page sends as its window closes, such as unsaved changes or the window's state.
+
+#### Lock and idle
+
+- The screens of a locked desktop go dark while an agent is still in a page.
+
+#### Accessibility
+
+- A screen reader you turn on for the first time reads the desktop at once, instead of after your next login.
+
 ## 1.4.0
 
 _December 28, 2026_
@@ -182,6 +316,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 ### Fixes
 
+- Electron apps that add to JavaScript's built-in objects open, such as Standard Notes, Logseq and Delta Chat. [Design](../architecture/ELECTRON-APPS.md)
+
 #### Electron apps
 
 For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
@@ -307,14 +443,14 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Buttons in an extension's popup that open or save a file work, as do its date and color fields. A right click on a field, link or picture there opens its menu.
 - A permission question from an extension, such as Vimium's for the clipboard, gives the extension's name instead of its ID.
 - Ctrl+F5 reloads the page, as Ctrl+R does.
-- Clicking the address bar selects the whole address, so what you type replaces it. It was added to the end before.
-- Enter in the address bar goes to the address with no suggestions showing. After Ctrl+L, or a click back into an address you had typed, it did nothing.
-- A link or text you drop on the address bar replaces the address, ready for Enter, instead of landing in the middle of it.
 - Extensions that open a tab in a chosen place, such as GoFullPage, OneTab, Tampermonkey and Vimium, open it, instead of doing nothing.
 - AdGuard's settings open in front of the page you were on, not behind it.
 - An extension that needs another permission asks you for it by name, instead of failing. It gets none until you choose **Allow**. [Extensions](BROWSER.md#extensions)
 - A question that opens under your pointer, such as an extension's for more permissions, isn't answered by the second half of a double-click.
 - An extension's popup that closes while one of its drop-down lists is open no longer restarts the desktop's browser engine, which took every page down for a moment.
+- Clicking the address bar selects the whole address, so what you type replaces it. It was added to the end before.
+- Enter in the address bar goes to the address with no suggestions showing. After Ctrl+L, or a click back into an address you had typed, it did nothing.
+- A link or text you drop on the address bar replaces the address, ready for Enter, instead of landing in the middle of it.
 - Switching off, removing or reloading an extension closes its windows, which stayed open and did nothing.
 - Every email, phone or Zoom link you click opens its app. After the first, the rest did nothing until you clicked something of the desktop's.
 - Extensions that block pop-ups or group tabs by where they came from hear which page opened a window.

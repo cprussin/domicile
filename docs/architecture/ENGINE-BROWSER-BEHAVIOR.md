@@ -67,6 +67,8 @@ Patch `0110`:
   Chrome's controllers still list the devices and grant the one picked.
 - Web Bluetooth's chooser goes the same way. Its scanning prompt, which picks
   no device, is refused.
+- An Electron app's page asks its app, which picks instead
+  ([ELECTRON-APPS.md](ELECTRON-APPS.md)).
 - A page outside any guest gets no device.
 
 ## New windows
@@ -83,9 +85,23 @@ Patch `0110`:
   `AddNewContents` lists it once the page shows it.
 - A middle click and an extension's window open at the address with no
   opener (`ReportNewWindow`).
-- A window at an address a page's link or a service worker picked loads as its
-  own, not as if the user had typed the address (`LoadSource`). A window the
-  shell opens, as from the page menu's "Open link", loads as the user's.
+- What a new window's page asks before a `<webview>` shows it waits for one
+  (`AskOnceShown`): a file, a link for an application, a sign-in, a permission,
+  a dialog, any other prompt. Then the shell is asked, or Domicile's own screen.
+  A navigation doesn't wait, nor does a screen share, which the desktop's picker
+  asks about.
+- A window that closes undrawn answers no. An Electron app's page and an
+  extension's sign-in never wait: their windows can stay hidden until they have
+  loaded.
+- A window whose address loads no page, a download or a link for an
+  application, closes once that is answered (`CloseIfNothingLoaded`).
+- A window at an address a page, an extension, a service worker or a sign-in
+  provider picked loads as its own, not as if the user had typed the address
+  (`GuestLoadOptions`). A window the shell opens, as from the page menu's "Open
+  link", loads as the user's.
+- Chrome's code that opens a tab with no window in mind, as for an uninstalled
+  extension's page or a click on a closed page's notification, gets a browser
+  window (`DeskOpener`, patch `0512`). Without a shell it makes Chrome's.
 
 ## Navigations
 
@@ -122,7 +138,8 @@ Patch `0110`:
   `BeforeUnloadFired` if the page agrees. A page with no handler closes at
   once. A second close waits while the question is up; a page that hangs in
   its handler closes after 500 ms. `window.close()` and `chrome.tabs.remove`
-  close without asking.
+  close without asking, but wait for a download's Save question
+  (`WebViewGuest::CloseContents`).
 - Patch `0114` only lists the event's files for the build.
 
 ## Links for applications
@@ -247,6 +264,9 @@ asks the shell instead (the sections above). `RefuseChromeDialogs`
 - Payment Request is off (`payment_request_enabled` in patch `0183`'s
   `OverrideWebPreferences`), since it asks with a Chrome sheet. A site falls
   back to its own checkout form.
+- `EyeDropper` is off, and the dropper in an `<input type="color">`'s popup
+  (patch `0491`): it draws in a Chrome window. A site falls back to its own
+  picker.
 - Picture-in-picture video is the shell's (patch `0213`,
   `domicile_picture_in_picture.cc`). Chrome floats it in a window of its own;
   here each video is listed in `DomicileHost.pictureInPictureVideos`, the
@@ -255,8 +275,10 @@ asks the shell instead (the sections above). `RefuseChromeDialogs`
   closes it. `seekPictureInPictureVideo` moves it. A `<webview>`'s context
   menu offers `picture-in-picture` over a video Blink can float. The video's
   frame sink is made a child of the shell's while the element shows it.
-  Document picture-in-picture stays: its window is the page's own, and a
-  `<webview>` opens it as a shell window.
+  Document picture-in-picture stays: its window is the page's own. It is
+  listed as a browser window with the size the page asked for, which a shell
+  floats, and closes with the page or once either goes elsewhere. It stays on
+  its workspace, unlike Chrome's, which is over every window.
 
 ## Host shortcuts when nested
 
@@ -319,9 +341,11 @@ The engine leaves out Chrome's own UI, which the shell replaces.
 - `guard-webview-permissions.sh`: permission requests and site settings.
 - `guard-webview-device-request.sh`: device requests.
 - `guard-webview-dialog.sh` and `guard-webview-beforeunload.sh`: dialogs.
+- `guard-first-question.sh`: what a page asks before its window is shown.
 - `guard-webview-partition.sh`: partitions.
 - `guard-webview-will-navigate.sh`: will-navigate.
 - `guard-webview-external-app.sh`: links for applications.
+- `guard-webview-empty-window.sh`: new windows that load no page.
 - `guard-webview-sign-in.sh`: sign-ins.
 - `guard-webview-file-access.sh`: file access prompts.
 - `guard-webview-page-failure.sh`: error pages.

@@ -25,6 +25,7 @@ describe("importGraph", () => {
         `,
         "/home/me/desk/mail/mail.css": "span { color: red; }",
       }),
+      () => false,
     );
 
     expect([...graph.files.keys()].sort()).toEqual([
@@ -52,6 +53,7 @@ describe("importGraph", () => {
         "/desk/domicile.ts": `import a from "${specifier}"; export { a };`,
         [`/desk/${file}`]: "0",
       }),
+      () => false,
     );
 
     expect([...files.keys()]).toContain(`/desk/${file}`);
@@ -65,6 +67,7 @@ describe("importGraph", () => {
         "/desk/a.ts": "0",
         "/desk/domicile.ts": `import "./a.js";`,
       }),
+      () => false,
     );
 
     expect([...files.keys()]).toContain("/desk/a.js");
@@ -77,6 +80,7 @@ describe("importGraph", () => {
       const { packages } = importGraph(
         `/desk/${config}`,
         disk({ [`/desk/${config}`]: `import "vite";` }),
+        () => false,
       );
 
       expect([...packages]).toEqual(["vite"]);
@@ -100,6 +104,7 @@ describe("importGraph", () => {
         "/desk/fonts.css": "",
         "/desk/mono.woff2": "",
       }),
+      () => false,
     );
 
     expect([...files.keys()].sort()).toEqual([
@@ -120,6 +125,7 @@ describe("importGraph", () => {
           new URL("./worker.ts", import.meta.url), { type: "module" });`,
         "/desk/worker.ts": `import "zod";`,
       }),
+      () => false,
     );
 
     expect([...files.keys()]).toContain("/desk/worker.ts");
@@ -134,6 +140,7 @@ describe("importGraph", () => {
         "/desk/src/note.ts": "",
         "/desk/src/shell.ts": `import "/src/note"; import "/@fonts/sans";`,
       }),
+      () => false,
       "/desk",
     );
 
@@ -152,6 +159,7 @@ describe("importGraph", () => {
         "/desk/parts/idle.ts": `import "@/parts/idle"; import "./screen";`,
         "/desk/parts/screen.ts": "0",
       }),
+      () => false,
       "/desk",
       (specifier) =>
         specifier === "@/parts/idle" ? "/desk/parts/idle.ts" : undefined,
@@ -173,8 +181,47 @@ describe("importGraph", () => {
           "/desk/bar.ts": `const bar = 1;\nexport const items = [;`,
           "/desk/domicile.ts": `import "./bar";`,
         }),
+        () => false,
       ),
     ).toThrow("/desk/bar.ts:2: Unexpected ;");
+  });
+
+  it("reads an installed package's file, and nothing it imports", () => {
+    const graph = importGraph(
+      "/desk/domicile.ts",
+      disk({
+        "/desk/domicile.ts": `import "./node_modules/kit/index.js";`,
+        "/desk/node_modules/kit/index.js": `import "../../../secret.js"; import "zod";`,
+        "/secret.js": "",
+      }),
+      () => false,
+    );
+
+    expect([...graph.files.keys()]).toEqual([
+      "/desk/domicile.ts",
+      "/desk/node_modules/kit/index.js",
+    ]);
+    expect([...graph.packages]).toEqual([]);
+  });
+
+  it("follows a file a build wrote only to others a build wrote", () => {
+    const graph = importGraph(
+      "/desk/domicile.ts",
+      disk({
+        "/desk/domicile.ts": `import "./styled-system/css.js";`,
+        "/desk/styled-system/css.js": `import "./cx.js"; import "../../secret.js"; import "zod";`,
+        "/desk/styled-system/cx.js": "",
+        "/secret.js": "",
+      }),
+      (file) => file.startsWith("/desk/styled-system/"),
+    );
+
+    expect([...graph.files.keys()]).toEqual([
+      "/desk/domicile.ts",
+      "/desk/styled-system/css.js",
+      "/desk/styled-system/cx.js",
+    ]);
+    expect([...graph.packages]).toEqual([]);
   });
 
   it("refuses a relative import that names no file", () => {
@@ -182,6 +229,7 @@ describe("importGraph", () => {
       importGraph(
         "/desk/domicile.ts",
         disk({ "/desk/domicile.ts": `import "./gone";` }),
+        () => false,
       ),
     ).toThrow("./gone");
   });
@@ -208,6 +256,7 @@ describe("importGraph", () => {
         "/desk/unused.scss": "",
         "/desk/wall.png": "",
       }),
+      () => false,
     );
     expect([...graph.files.keys()].sort()).toEqual([
       "/desk/_colors.scss",

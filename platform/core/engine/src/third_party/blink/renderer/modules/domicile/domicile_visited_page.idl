@@ -1,0 +1,11 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+// A page in a browser profile's history. See
+// DomicileHost.suggestVisitedPages().
+dictionary DomicileVisitedPage {
+  required USVString url;
+
+  // Empty for a page that named none.
+  required DOMString title;
+};

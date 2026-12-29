@@ -14,9 +14,9 @@ element instead (domicile_external_apps.h). This patch carries the
 parts in files Chromium owns:
 
 - `external_protocol_handler.{h,cc}`: SetDialogOverride, run in place
-  of the dialog before the outermost WebContents is taken, so the
-  override sees the guest. Chrome's block list and remembered choices
-  still decide whether to ask.
+  of the dialog once the page that asked is known to be still there. It
+  is given the guest, not the outermost WebContents. Chrome's block list
+  and remembered choices still decide whether to ask.
 - Three lists, so that `DomicileExternalAppEvent`, the event a
   `<webview>` dispatches for the shell to answer, is compiled and
   reaches the page, as patch 0114 does for dialogs.
@@ -32,7 +32,7 @@ job builds it on `crux`.
  5 files changed, 32 insertions(+)
 
 diff --git a/chrome/browser/external_protocol/external_protocol_handler.cc b/chrome/browser/external_protocol/external_protocol_handler.cc
-index 1211d15..d1ec008 100644
+index 1211d15..c314bf6 100644
 --- a/chrome/browser/external_protocol/external_protocol_handler.cc
 +++ b/chrome/browser/external_protocol/external_protocol_handler.cc
 @@ -72,6 +72,9 @@ bool g_accept_requests = true;
@@ -45,21 +45,21 @@ index 1211d15..d1ec008 100644
  // Prefix for schemes that apps declare must not be launched by web content.
  // See crbug.com/539667062.
  constexpr std::string_view kLocalOnlySchemePrefix = "local+";
-@@ -286,6 +289,14 @@ void OnDefaultSchemeClientWorkerFinished(
+@@ -306,6 +309,14 @@ void OnDefaultSchemeClientWorkerFinished(
        return;
      }
  
-+    // DOMICILE: see ExternalProtocolHandler::SetDialogOverride. Before the
-+    // outermost WebContents is taken, so the override sees the guest.
++    // DOMICILE: see ExternalProtocolHandler::SetDialogOverride. Given the
++    // page's own WebContents, so the override sees the guest.
 +    if (g_dialog_override && !delegate) {
-+      g_dialog_override(escaped_url, web_contents, initiating_origin,
-+                        std::move(initiator_document));
++      g_dialog_override(escaped_url, web_contents_getter.Run(),
++                        initiating_origin, std::move(initiator_document));
 +      return;
 +    }
 +
-     // Anchor to the outermost WebContents, for e.g. embedded <webview>s.
-     web_contents = web_contents->GetOutermostWebContents();
-     CHECK(web_contents);
+     // Skip if the WebContents instance is not prepared to show a dialog.
+     if (!web_modal::WebContentsModalDialogManager::FromWebContents(
+             web_contents)) {
 @@ -458,6 +469,11 @@ void ExternalProtocolHandler::SetDelegateForTesting(Delegate* delegate) {
    g_external_protocol_handler_delegate = delegate;
  }

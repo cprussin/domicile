@@ -14,6 +14,7 @@ import {
   WEBVIEW_DIALOG_EVENT,
   WEBVIEW_DIALOG_WITHDRAWN_EVENT,
   WEBVIEW_FILE_CHOOSER_EVENT,
+  WEBVIEW_GUEST_KEYDOWN_EVENT,
   WEBVIEW_LOADING_CHANGE_EVENT,
   WEBVIEW_PERMISSION_REQUEST_EVENT,
   WEBVIEW_PICKER_EVENT,
@@ -538,51 +539,40 @@ describe("ExtensionAction", () => {
       expect(elsewhere).toHaveFocus();
     });
 
-    it("closes the popup on Escape, which its page would keep", async () => {
-      const fake = new FakeDesktop();
+    it("closes the popup on an Escape its page did not use", async () => {
       const asked: (ExtensionPopup | undefined)[] = [];
-      const view = await renderLoading(fake.domicile, (popup) => {
+      const view = await renderLoading(new FakeDesktop().domicile, (popup) => {
         asked.push(popup);
       });
       finishLoading(view);
-      await waitFor(() => {
-        expect(view).toHaveFocus();
-      });
 
-      fake.press("Escape");
+      fireEvent(
+        view,
+        new KeyboardEvent(WEBVIEW_GUEST_KEYDOWN_EVENT, {
+          ctrlKey: true,
+          key: "r",
+        }),
+      );
+      expect(asked).toStrictEqual([]);
+      fireEvent(
+        view,
+        new KeyboardEvent(WEBVIEW_GUEST_KEYDOWN_EVENT, { key: "Escape" }),
+      );
 
       expect(asked).toStrictEqual([undefined]);
     });
 
-    it("gives Escape back as focus goes to something over the page, which the engine says no blur for", async () => {
+    it("leaves Escape to the page, which may have a list to close", async () => {
       const fake = new FakeDesktop();
       const view = await renderLoading(fake.domicile);
       finishLoading(view);
       await waitFor(() => {
         expect(view).toHaveFocus();
       });
-
-      fireEvent.focusIn(screen.getByRole("dialog"));
-
-      expect(fake.calls).toContainEqual(["keyboard.ungrab", "Escape"]);
-    });
-
-    it("gives Escape back as the page loses the keyboard", async () => {
-      const fake = new FakeDesktop();
-      const view = await renderLoading(fake.domicile);
-      finishLoading(view);
-      await waitFor(() => {
-        expect(view).toHaveFocus();
-      });
-
-      view.blur();
 
       expect(
         fake.calls.filter(([call]) => call.startsWith("keyboard.")),
-      ).toStrictEqual([
-        ["keyboard.grab", "Escape"],
-        ["keyboard.ungrab", "Escape"],
-      ]);
+      ).toStrictEqual([]);
     });
   });
 

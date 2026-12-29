@@ -10,6 +10,19 @@ Meta+Shift+Return locks the screen. Your password unlocks it.
   volume and keyboard layout, which you can change.
 - Notifications wait until you unlock.
 
+## Check that a lock screen is real
+
+Press Ctrl+Alt+Delete before you type your password. It locks the screen, and
+only Domicile answers it, so what you type next goes to the real lock and never
+to the desktop or app that drew what you see.
+
+- Do it before every try, also after a wrong password: a screen that only looks
+  locked can appear at any time, and can say your password was wrong.
+- Use the keys marked Ctrl, Alt and Delete, even if your layout moves them.
+- It also clears a password you have started to type.
+- It does nothing if [the screen can't lock](#if-it-wont-unlock), or if Domicile
+  runs in a window on another desktop that takes those keys itself.
+
 ## Blank and lock when away
 
 <!-- tab: Settings app -->

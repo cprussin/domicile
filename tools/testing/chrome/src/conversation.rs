@@ -51,6 +51,7 @@ pub fn greet(
         &ChromeMessage::Hello {
             protocol_version: PROTOCOL_VERSION,
             checked: false,
+            shell: None,
         },
     )?;
     let mut early = Vec::new();

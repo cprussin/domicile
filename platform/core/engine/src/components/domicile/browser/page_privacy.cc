@@ -33,7 +33,8 @@ BlockedPopupList::BlockedPopupList() = default;
 BlockedPopupList::~BlockedPopupList() = default;
 
 bool BlockedPopupList::Add(const GURL& url,
-                           const LoadSource& source,
+                           const content::Referrer& referrer,
+                           const std::optional<url::Origin>& initiator_origin,
                            BlockedPopup::Reason reason) {
   if (url.possibly_invalid_spec().size() > kLongestUrl) {
     return false;
@@ -41,7 +42,8 @@ bool BlockedPopupList::Add(const GURL& url,
   BlockedPopup popup;
   popup.id = next_id_++;
   popup.url = url;
-  popup.source = source;
+  popup.referrer = referrer;
+  popup.initiator_origin = initiator_origin;
   popup.reason = reason;
   popups_.push_back(std::move(popup));
   if (popups_.size() > kMost) {
@@ -191,10 +193,12 @@ void PagePrivacy::CountBlocked() {
   ChangedSoon();
 }
 
-void PagePrivacy::AddBlockedPopup(const GURL& url,
-                                  const LoadSource& source,
-                                  BlockedPopup::Reason reason) {
-  if (blocked_popups_.Add(url, source, reason)) {
+void PagePrivacy::AddBlockedPopup(
+    const GURL& url,
+    const content::Referrer& referrer,
+    const std::optional<url::Origin>& initiator_origin,
+    BlockedPopup::Reason reason) {
+  if (blocked_popups_.Add(url, referrer, initiator_origin, reason)) {
     ChangedSoon();
   }
 }

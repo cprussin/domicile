@@ -22,9 +22,13 @@
 #   the window's page has the cookie        the window is on the setter's side
 #   a private reader opened after every     private data lasts only while a
 #   private page closed does not have it    private page is open
+#   the history search finds the ordinary   a shell offers visited pages for the
+#   reader by the start of its title        first letters
+#   it finds no private page, and nothing   a private window offers and records
+#   at all in the private profile           none
 #
 # NEGATIVE=1 sets the cookie in an ordinary <webview> and opens an ordinary
-# window. The private reader must not see it, and the window must not be
+# window, which the history search must then find. The private reader must not see it, and the window must not be
 # listed as private, so a run where every page shares one cookie jar, or where
 # every window says private, cannot pass.
 set -u
@@ -159,6 +163,8 @@ SAW_CLOSED=$(saw "GUARD closed-private" "$ENGINE_LOG")
 SAW_AFTER=$(saw "GUARD read as=after " "$HTTP_LOG")
 AFTER_HAS=$(saw "GUARD read as=after cookie=seen=1" "$HTTP_LOG")
 SAW_ENDED=$(saw "domicile: ended private browsing" "$ENGINE_LOG")
+SUGGESTED="$(grep -oE "GUARD suggested default=[^ ]* private=[^ ]* " "$ENGINE_LOG" | head -1)"
+SUGGEST_FAILED="$(grep -oE "GUARD suggest-failed [^\"]*" "$ENGINE_LOG" | head -1)"
 # WebViewGuest's own line for a private guest. Diagnostic only.
 SAW_MADE=$(saw "domicile: made a private guest" "$ENGINE_LOG")
 
@@ -167,6 +173,7 @@ echo "shell=$SAW_SHELL set=$SAW_SET crash=$SAW_CRASH made-private=$SAW_MADE"
 echo "normal: read=$SAW_NORMAL has=$NORMAL_HAS"
 echo "private: read=$SAW_PRIVATE has=$PRIVATE_HAS"
 echo "window: listed=$SAW_WINDOW private=$WINDOW_PRIVATE read=$SAW_WINDOW_READ has=$WINDOW_HAS"
+echo "history: ${SUGGESTED:-${SUGGEST_FAILED:-not searched}}"
 echo "after: closed=$SAW_CLOSED ended=$SAW_ENDED read=$SAW_AFTER has=$AFTER_HAS"
 echo
 
@@ -238,14 +245,33 @@ elif [ "$AFTER_HAS" = "1" ]; then
   FAILURE="private browsing ended, but a new private page still has the old \
 cookie, so it was made in the ending off-the-record profile. Check \
 BrowserProfileRegistry::ContextOf finishes the ending profile first"
+elif [ -z "$SUGGESTED" ]; then
+  FAILURE="THE SHELL CANNOT SEARCH THE HISTORY: \
+${SUGGEST_FAILED:-it never answered}. That is DomicileHost's \
+suggestVisitedPages or BrowserWindows.SuggestPages"
+elif ! grep -qE "default=([a-z]+,)*normal[, ]" <<<"$SUGGESTED"; then
+  FAILURE="the history search did not find the ordinary reader by the start of \
+its title ($SUGGESTED). Check SuggestPagesIn, and that a <webview>'s page has a \
+HistoryTabHelper"
+elif ! grep -qE " private= $" <<<"$SUGGESTED"; then
+  FAILURE="A PRIVATE PROFILE OFFERS VISITED PAGES ($SUGGESTED): \
+BrowserWindows.SuggestPages answers with the history of the profile it is made \
+from"
+elif grep -qE "[=,]private[, ]" <<<"$SUGGESTED"; then
+  FAILURE="A PRIVATE PAGE IS IN THE HISTORY ($SUGGESTED), so it is offered in \
+ordinary windows"
+elif [ "$(grep -cE "[=,]window[, ]" <<<"$SUGGESTED")" != "$NEGATIVE" ]; then
+  FAILURE="the opened window's page is in the history when it is private, or is \
+not when it is ordinary ($SUGGESTED)"
 elif [ "$NEGATIVE" = "1" ]; then
   PASSED="the control is sharp: a cookie set in an ordinary <webview> reaches \
-an ordinary reader and window and not a private reader, and the window is not \
-listed as private"
+an ordinary reader and window and not a private reader, the window is not \
+listed as private, and the history search finds it"
 else
   PASSED="a cookie set in a private <webview> reaches a private reader and a \
 private window, never an ordinary reader, and is gone once every private page \
-closes; the window is listed as private"
+closes; the window is listed as private; and the history search finds the \
+ordinary reader, no private page, and nothing for a private profile"
 fi
 
 if [ -n "$PASSED" ]; then

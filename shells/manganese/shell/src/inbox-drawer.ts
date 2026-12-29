@@ -1,4 +1,4 @@
-import type { WebApp } from "@domicile-desktop/manganese-launcher/app-search";
+import type { WebApp } from "@domicile-desktop/manganese-launcher/found-apps";
 import type {
   Inbox,
   InboxReading as Reading,
@@ -104,14 +104,22 @@ export const openInbox = (
       break;
     }
     case InboxKind.Window: {
-      domicile.browser.openApp(inbox.url, {
-        id: inbox.appId,
-        reuse: AppReuse.Focus,
-        ...profileOf(inbox),
-      });
+      openWebApp(domicile, inbox);
       break;
     }
   }
+};
+
+/** Opens `app`'s one window, or brings it up. */
+export const openWebApp = (
+  domicile: Domicile,
+  app: Omit<WebApp, "name">,
+): void => {
+  domicile.browser.openApp(app.url, {
+    id: app.appId,
+    reuse: AppReuse.Focus,
+    ...profileOf(app),
+  });
 };
 
 /**
@@ -135,8 +143,11 @@ export const launcherAppsOf = (inboxes: readonly Inbox[]): WebApp[] =>
   });
 
 /** An inbox window's browser profile, as `openApp` takes it: none for its site's. */
-const profileOf = ({ profile }: { profile?: string }): { profile?: string } =>
-  profile === undefined ? {} : { profile };
+const profileOf = ({
+  profile,
+}: {
+  profile?: string | undefined;
+}): { profile?: string } => (profile === undefined ? {} : { profile });
 
 /**
  * The app ids whose windows run in the background: each inbox in a window's.
@@ -221,11 +232,7 @@ const useWindowCounts = (domicile: Domicile, inboxes: readonly Inbox[]) => {
       opening.current = new Set(missing.map(({ appId }) => appId));
       for (const inbox of missing) {
         if (!asked.has(inbox.appId)) {
-          domicile.browser.openApp(inbox.url, {
-            id: inbox.appId,
-            reuse: AppReuse.Focus,
-            ...profileOf(inbox),
-          });
+          openWebApp(domicile, inbox);
         }
       }
     }

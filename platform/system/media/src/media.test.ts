@@ -10,6 +10,7 @@ import type {
   SystemError,
 } from "@domicile-desktop/sdk/system";
 import { Bus, Listened, SystemErrorKind } from "@domicile-desktop/sdk/system";
+import { onlyRecorded } from "@domicile-desktop/test-support/lock-screen-readouts";
 
 import type { Player } from "./media";
 import {
@@ -19,6 +20,8 @@ import {
   readPlayers,
   watchPlayers,
 } from "./media";
+
+const checkRecorded = onlyRecorded("system-media");
 
 const MPV = "org.mpris.MediaPlayer2.mpv";
 const SPOTIFY = "org.mpris.MediaPlayer2.spotify";
@@ -130,10 +133,12 @@ const fakeBus = (answer: { current: Answer }, refused?: SystemError) => {
     domicile: {
       dbus: {
         call: (call: DbusCall) => {
+          checkRecorded(call);
           calls.push(call);
           return Promise.resolve(answer.current(call));
         },
         match: (match: DbusMatch) => {
+          checkRecorded(match);
           matches.push(match);
           return Promise.resolve(
             refused !== undefined && match.path === "/org/mpris/MediaPlayer2"

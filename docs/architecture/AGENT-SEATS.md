@@ -134,7 +134,9 @@ it does to a client. It asks the browser instead:
   moving over it takes nothing (`TakenBy` in
   `components/domicile/browser/agent_seat_takeover.h`), nor does their press on
   what the shell draws over it, such as the overview or a dialog: the browser
-  asks the shell's page where a press goes (`DomicileFindPressedWidget`).
+  asks the shell's page where a press goes (`DomicileFindPressedWidget`). It
+  asks the same of the user's pointer before it refuses an agent the window
+  that pointer is over.
 
 ### Taking over
 
@@ -235,6 +237,28 @@ picker in the user's shell: an `<input type="file">`, a page's
 - MCP: an act that leaves the page waiting says so, and
   `browser_choose_files` answers it.
 
+### Page dialogs
+
+An `alert()`, `confirm()`, `prompt()` or `beforeunload` pauses its page, so no
+DevTools method there is answered until the dialog is.
+
+- The shell shows it whoever opened it. The agent reads it with
+  `Domicile.dialog` and answers it with `Domicile.answerDialog`, and the first
+  answer wins: the agent's takes the dialog off the shell.
+- The input that opened it is answered as it opens. Any other method is refused
+  at once, naming the dialog, rather than after its 10 seconds.
+- MCP: a tool the page refuses says what the dialog asks, and
+  `browser_answer_dialog` answers it. An agent let into some windows only needs
+  it, since it can't press the shell's button.
+
+### What the shell draws out of sight
+
+A window on a workspace nobody sees is laid out behind the desk, so a click by
+position on its dialogs, menus and bar lands on whatever covers them.
+`Domicile.press` presses such an element itself, as script's `click()` does.
+`browser_click` in `shell` asks it first, and clicks by position when nothing
+covers the element, or for another button, a double click or a held key.
+
 ### Shell primitives
 
 Any shell can build the mockup's UX from these:
@@ -267,6 +291,20 @@ domicile.seats.answer(seatId, windowId, handOver); // an agent's `asking`
   some windows has no seat, so holds nothing. The seat holds the
   window with neither its keyboard nor its pointer, so the shell marks it from
   the start of the act, even in an app the user is in.
+- An agent shared only some windows drives each browser window with `domicile
+  agent-pipe --site <origin>`, the origin the window was shared on. A view it
+  drives is held to its own: the origin it showed when the agent first reached
+  it. Off it, or to take the page off it, the engine refuses the method. One
+  with no origin, such as an app's own `file:` page, can't be held there:
+  `domicile mcp` doesn't navigate it, and refuses it once it shows a site. The
+  agent's input also keeps the page there (`WebViewGuest::KeepAgentOn`):
+  `AgentSiteThrottle` cancels each navigation the page starts to another
+  origin, or that a redirect sends there, or that it starts in a window it
+  opened before, and the page opens no window. A link in a PDF is held too,
+  though Chrome's viewer follows it as an extension. The user's input, their
+  bar, or an agent with no `--site` ends that. A frame inside the page may show
+  and go to other sites: it is part of the window the user shared, and can't
+  take the page with it.
 - Every tool that acts on a window takes an optional `window`; left out, it
   is the window the agent's seat keyboard is in (`focused_by` in
   `list-windows --json`), never the user's focus. The CLI does the same:

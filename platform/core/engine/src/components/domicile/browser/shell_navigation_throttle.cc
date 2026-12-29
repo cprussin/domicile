@@ -7,6 +7,7 @@
 
 #include "base/logging.h"
 #include "components/domicile/browser/shell_origin.h"
+#include "components/domicile/browser/shell_source.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/navigation_throttle_registry.h"
 #include "content/public/browser/render_frame_host.h"
@@ -17,13 +18,25 @@
 namespace domicile {
 namespace {
 
+// Whether the shell's page is the one `navigation` replaces.
+bool ReplacesTheShells(content::NavigationHandle& navigation) {
+  return IsShellOrigin(navigation.GetWebContents()
+                           ->GetPrimaryMainFrame()
+                           ->GetLastCommittedOrigin());
+}
+
 // Whether the shell's page started `navigation`, or is the page it replaces.
 bool IsTheShells(content::NavigationHandle& navigation) {
   return IsShellOrigin(
              navigation.GetInitiatorOrigin().value_or(url::Origin())) ||
-         IsShellOrigin(navigation.GetWebContents()
-                           ->GetPrimaryMainFrame()
-                           ->GetLastCommittedOrigin());
+         ReplacesTheShells(navigation);
+}
+
+// Whether `address` is the shell's that is served now. Another shell's holds
+// what that shell stored.
+bool IsTheServedShells(const GURL& address) {
+  return IsShellAddress(address) &&
+         address.host() == ShellSource::Get().Host();
 }
 
 }  // namespace
@@ -32,9 +45,13 @@ bool IsTheShells(content::NavigationHandle& navigation) {
 void ShellNavigationThrottle::MaybeAdd(
     content::NavigationThrottleRegistry& registry) {
   content::NavigationHandle& navigation = registry.GetNavigationHandle();
-  // The browser's own navigations are the user's or Domicile's.
+  // The browser's own navigations are the user's or Domicile's. In a window of
+  // its own, as a link clicked with Ctrl held opens, even the shell's address is
+  // refused: that page would stay when another shell loads.
   if (navigation.IsInOutermostMainFrame() && navigation.IsRendererInitiated() &&
-      IsTheShells(navigation) && !IsShellAddress(navigation.GetURL())) {
+      IsTheShells(navigation) &&
+      !(ReplacesTheShells(navigation) &&
+        IsTheServedShells(navigation.GetURL()))) {
     registry.AddThrottle(std::make_unique<ShellNavigationThrottle>(registry));
   }
 }

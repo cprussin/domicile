@@ -15,6 +15,32 @@ pub const PATH: &AsciiSet = &UNRESERVED.remove(b'/');
 /// [`UNRESERVED`], keeping `@`: for a `mailto:` address.
 pub const ADDRESS: &AsciiSet = &UNRESERVED.remove(b'@');
 
+/// The bytes GLib's `g_filename_to_uri` keeps in a path. Thumbnails are named
+/// by a hash of its URIs, so it must match exactly.
+pub const GLIB_PATH: &AsciiSet = &PATH
+    .remove(b'!')
+    .remove(b'$')
+    .remove(b'&')
+    .remove(b'\'')
+    .remove(b'(')
+    .remove(b')')
+    .remove(b'*')
+    .remove(b'+')
+    .remove(b',')
+    .remove(b':')
+    .remove(b'=')
+    .remove(b'@');
+
+/// `text`'s scheme (RFC 3986), lowercase, or `None` when it is no address.
+/// Nothing after the scheme is checked.
+pub fn scheme(text: &str) -> Option<String> {
+    let (scheme, _) = text.split_once(':')?;
+    let mut chars = scheme.chars();
+    (chars.next()?.is_ascii_alphabetic()
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+    .then(|| scheme.to_ascii_lowercase())
+}
+
 /// `path`, in UTF-8 or not, as a `file://` URI.
 pub fn file_uri(path: &(impl AsRef<[u8]> + ?Sized)) -> String {
     format!("file://{}", percent_encode(path.as_ref(), PATH))
@@ -51,6 +77,14 @@ mod tests {
         assert_eq!(
             file_uri("/home/ada/My Picture#1.png"),
             "file:///home/ada/My%20Picture%231.png"
+        );
+    }
+
+    #[test]
+    fn a_glib_path_keeps_what_glib_does() {
+        assert_eq!(
+            percent_encoded("/a (1)&'!$*+,:=@;[é]#?.png", GLIB_PATH),
+            "/a%20(1)&'!$*+,:=@%3B%5B%C3%A9%5D%23%3F.png"
         );
     }
 

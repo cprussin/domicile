@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "base/base64.h"
+#include "base/files/file_path.h"
 #include "base/strings/utf_string_conversions.h"
 #include "components/domicile/browser/page_drag_drop_data.h"
 #include "content/public/common/drop_data.h"
@@ -114,6 +115,22 @@ TEST(PageDragTest, ALinkIsItsAddressAndTitle) {
   const std::u16string expected = u"https://example.com/\nA title";
   EXPECT_EQ(*titled, std::string(reinterpret_cast<const char*>(expected.data()),
                                  expected.size() * sizeof(char16_t)));
+}
+
+TEST(PageDragTest, FilesGoAloneAsTheirAddresses) {
+  content::DropData data;
+  data.text = u"/home/me/a b.txt";
+  data.filenames.emplace_back(base::FilePath("/home/me/a b.txt"),
+                              base::FilePath());
+  data.filenames.emplace_back(base::FilePath("/home/me/c"), base::FilePath());
+
+  const base::ListValue items = PageDragItems(ContentsOfDrop(data));
+
+  EXPECT_EQ(items.size(), 1u);
+  const std::optional<std::string> files = Offered(items, "text/uri-list");
+  ASSERT_TRUE(files);
+  EXPECT_TRUE(files->starts_with(
+      "file:///home/me/a%20b.txt\r\nfile:///home/me/c"));
 }
 
 // A page picks its drag's contents, and a window that is dropped a `file:`

@@ -98,6 +98,12 @@ base::Value ValueOf(const std::array<T, N>& value);
 template <typename T>
 base::Value ValueOf(const base::flat_map<std::string, T>& value);
 
+base::DictValue FieldsOf(const ShellPublisher& value);
+base::Value ValueOf(const ShellPublisher& value);
+base::DictValue FieldsOf(const ListedSite& value);
+base::Value ValueOf(const ListedSite& value);
+base::DictValue FieldsOf(const ShellPackage& value);
+base::Value ValueOf(const ShellPackage& value);
 base::DictValue FieldsOf(const ChromeLineHello& value);
 base::DictValue FieldsOf(const ChromeLineAppHello& value);
 base::DictValue FieldsOf(const ChromeLineSpawn& value);
@@ -107,12 +113,19 @@ base::DictValue FieldsOf(const ChromeLineDeskCursor& value);
 base::DictValue FieldsOf(const ChromeLineAgentInputReached& value);
 base::DictValue FieldsOf(const ChromeLinePersonInAgentsWindow& value);
 base::DictValue FieldsOf(const ChromeLineAnswerAgent& value);
+base::DictValue FieldsOf(const ShellAnswerAgreed& value);
+base::DictValue FieldsOf(const ShellAnswerDeclined& value);
+base::DictValue FieldsOf(const ShellAnswerUnanswered& value);
+base::DictValue FieldsOf(const ShellAnswer& value);
+base::Value ValueOf(const ShellAnswer& value);
+base::DictValue FieldsOf(const ChromeLineAnswerAboutShell& value);
 base::DictValue FieldsOf(const Surrounding& value);
 base::Value ValueOf(const Surrounding& value);
 base::DictValue FieldsOf(const TextField& value);
 base::Value ValueOf(const TextField& value);
 base::DictValue FieldsOf(const ChromeLineTextInput& value);
 base::DictValue FieldsOf(const ChromeLineKeyForInputMethod& value);
+base::DictValue FieldsOf(const ChromeLineLockAndAnswer& value);
 base::DictValue FieldsOf(const HostLineAppClosed& value);
 
 template <typename T>
@@ -147,10 +160,78 @@ base::Value ValueOf(const base::flat_map<std::string, T>& value) {
   return base::Value(std::move(dict));
 }
 
+std::string_view TagOf(const ShellAnswerAgreed&) {
+  return "agreed";
+}
+
+std::string_view TagOf(const ShellAnswerDeclined&) {
+  return "declined";
+}
+
+std::string_view TagOf(const ShellAnswerUnanswered&) {
+  return "unanswered";
+}
+
+base::DictValue FieldsOf(const ShellPublisher& value) {
+  base::DictValue dict;
+  if (value.repository) {
+    dict.Set("repository", ValueOf(*value.repository));
+  }
+  return dict;
+}
+
+base::Value ValueOf(const ShellPublisher& value) {
+  return base::Value(FieldsOf(value));
+}
+
+base::DictValue FieldsOf(const ListedSite& value) {
+  base::DictValue dict;
+  if (value.reason) {
+    dict.Set("reason", ValueOf(*value.reason));
+  }
+  dict.Set("site", ValueOf(value.site));
+  return dict;
+}
+
+base::Value ValueOf(const ListedSite& value) {
+  return base::Value(FieldsOf(value));
+}
+
+base::DictValue FieldsOf(const ShellPackage& value) {
+  base::DictValue dict;
+  if (value.bundled) {
+    dict.Set("bundled", ValueOf(*value.bundled));
+  }
+  if (value.name) {
+    dict.Set("name", ValueOf(*value.name));
+  }
+  if (value.permissions) {
+    dict.Set("permissions", ValueOf(*value.permissions));
+  }
+  if (value.publisher) {
+    dict.Set("publisher", ValueOf(*value.publisher));
+  }
+  if (value.reasons) {
+    dict.Set("reasons", ValueOf(*value.reasons));
+  }
+  if (value.sites) {
+    dict.Set("sites", ValueOf(*value.sites));
+  }
+  dict.Set("spec", ValueOf(value.spec));
+  return dict;
+}
+
+base::Value ValueOf(const ShellPackage& value) {
+  return base::Value(FieldsOf(value));
+}
+
 base::DictValue FieldsOf(const ChromeLineHello& value) {
   base::DictValue dict;
   dict.Set("checked", ValueOf(value.checked));
   dict.Set("protocol_version", ValueOf(value.protocol_version));
+  if (value.shell) {
+    dict.Set("shell", ValueOf(*value.shell));
+  }
   return dict;
 }
 
@@ -218,6 +299,45 @@ base::DictValue FieldsOf(const ChromeLineAnswerAgent& value) {
   return dict;
 }
 
+base::DictValue FieldsOf(const ShellAnswerAgreed& value) {
+  base::DictValue dict;
+  dict.Set("allowed", ValueOf(value.allowed));
+  return dict;
+}
+
+base::DictValue FieldsOf(const ShellAnswerDeclined& value) {
+  (void)value;
+  base::DictValue dict;
+  return dict;
+}
+
+base::DictValue FieldsOf(const ShellAnswerUnanswered& value) {
+  (void)value;
+  base::DictValue dict;
+  return dict;
+}
+
+base::DictValue FieldsOf(const ShellAnswer& value) {
+  return std::visit(
+      [](const auto& held) {
+        base::DictValue dict = FieldsOf(held);
+        dict.Set("kind", TagOf(held));
+        return dict;
+      },
+      value);
+}
+
+base::Value ValueOf(const ShellAnswer& value) {
+  return base::Value(FieldsOf(value));
+}
+
+base::DictValue FieldsOf(const ChromeLineAnswerAboutShell& value) {
+  base::DictValue dict;
+  dict.Set("answer", ValueOf(value.answer));
+  dict.Set("id", ValueOf(value.id));
+  return dict;
+}
+
 base::DictValue FieldsOf(const Surrounding& value) {
   base::DictValue dict;
   dict.Set("anchor", ValueOf(value.anchor));
@@ -258,6 +378,12 @@ base::DictValue FieldsOf(const ChromeLineKeyForInputMethod& value) {
   base::DictValue dict;
   dict.Set("keycode", ValueOf(value.keycode));
   dict.Set("pressed", ValueOf(value.pressed));
+  return dict;
+}
+
+base::DictValue FieldsOf(const ChromeLineLockAndAnswer& value) {
+  base::DictValue dict;
+  dict.Set("ask", ValueOf(value.ask));
   return dict;
 }
 
@@ -311,6 +437,12 @@ base::DictValue WriteLine(const ChromeLineAnswerAgent& line) {
   return dict;
 }
 
+base::DictValue WriteLine(const ChromeLineAnswerAboutShell& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "answer_about_shell");
+  return dict;
+}
+
 base::DictValue WriteLine(const ChromeLineTextInput& line) {
   base::DictValue dict = FieldsOf(line);
   dict.Set("type", "text_input");
@@ -323,10 +455,125 @@ base::DictValue WriteLine(const ChromeLineKeyForInputMethod& line) {
   return dict;
 }
 
+base::DictValue WriteLine(const ChromeLineLockAndAnswer& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "lock_and_answer");
+  return dict;
+}
+
 base::DictValue WriteLine(const HostLineAppClosed& line) {
   base::DictValue dict = FieldsOf(line);
   dict.Set("type", "app_closed");
   return dict;
+}
+
+std::optional<Permission> PermissionNamed(std::string_view name) {
+  if (name == "battery") {
+    return Permission::kBattery;
+  }
+  if (name == "brightness") {
+    return Permission::kBrightness;
+  }
+  if (name == "sound") {
+    return Permission::kSound;
+  }
+  if (name == "bluetooth") {
+    return Permission::kBluetooth;
+  }
+  if (name == "network") {
+    return Permission::kNetwork;
+  }
+  if (name == "commands") {
+    return Permission::kCommands;
+  }
+  if (name == "apps") {
+    return Permission::kApps;
+  }
+  if (name == "casting") {
+    return Permission::kCasting;
+  }
+  if (name == "keep-awake") {
+    return Permission::kKeepAwake;
+  }
+  if (name == "notify") {
+    return Permission::kNotify;
+  }
+  if (name == "web-pages") {
+    return Permission::kWebPages;
+  }
+  if (name == "menus") {
+    return Permission::kMenus;
+  }
+  if (name == "icon-theme") {
+    return Permission::kIconTheme;
+  }
+  if (name == "media") {
+    return Permission::kMedia;
+  }
+  if (name == "hardware") {
+    return Permission::kHardware;
+  }
+  if (name == "displays") {
+    return Permission::kDisplays;
+  }
+  if (name == "links") {
+    return Permission::kLinks;
+  }
+  if (name == "search-files") {
+    return Permission::kSearchFiles;
+  }
+  if (name == "clipboard-history") {
+    return Permission::kClipboardHistory;
+  }
+  if (name == "notification-center") {
+    return Permission::kNotificationCenter;
+  }
+  if (name == "app-requests") {
+    return Permission::kAppRequests;
+  }
+  if (name == "agents") {
+    return Permission::kAgents;
+  }
+  if (name == "assistant") {
+    return Permission::kAssistant;
+  }
+  if (name == "screen") {
+    return Permission::kScreen;
+  }
+  if (name == "screen-keyboard") {
+    return Permission::kScreenKeyboard;
+  }
+  if (name == "dictation") {
+    return Permission::kDictation;
+  }
+  if (name == "fill-logins") {
+    return Permission::kFillLogins;
+  }
+  if (name == "browser") {
+    return Permission::kBrowser;
+  }
+  if (name == "signed-in-pages") {
+    return Permission::kSignedInPages;
+  }
+  if (name == "extensions") {
+    return Permission::kExtensions;
+  }
+  if (name == "downloads") {
+    return Permission::kDownloads;
+  }
+  if (name == "plain-keys") {
+    return Permission::kPlainKeys;
+  }
+  if (name == "files") {
+    return Permission::kFiles;
+  }
+  if (name == "programs") {
+    return Permission::kPrograms;
+  }
+  if (name == "dbus") {
+    return Permission::kDbus;
+  }
+  return std::nullopt;
 }
 
 }  // namespace domicile::wire

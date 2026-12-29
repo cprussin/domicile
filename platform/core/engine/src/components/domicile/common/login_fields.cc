@@ -39,8 +39,10 @@ std::optional<LoginFields> FindLoginFields(
   }
   std::optional<size_t> username;
   for (size_t i = 0; i < fields.size(); ++i) {
+    // One the user is typing in is no search box in passing.
     const bool together = !fields[*password].form.has_value() ||
-                          fields[i].form == fields[*password].form;
+                          fields[i].form == fields[*password].form ||
+                          fields[i].focused;
     if (!fields[i].password && together &&
         Order(fields[i]) < Order(fields[*password]) &&
         (!username.has_value() ||

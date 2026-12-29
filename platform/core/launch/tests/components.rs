@@ -16,6 +16,7 @@ const INSTALLED: &[&str] = &[
     "/usr/bin/domicile",
     "/usr/bin/domicile-compositor",
     "/usr/libexec/domicile/engine",
+    "/usr/libexec/domicile/own-screen",
 ];
 
 fn installed(path: &Path) -> bool {
@@ -23,12 +24,13 @@ fn installed(path: &Path) -> bool {
 }
 
 #[test]
-fn the_two_are_found_beside_the_binary() {
+fn each_is_found_beside_the_binary() {
     assert_eq!(
         components(Path::new("/usr/bin/domicile"), &nothing, &installed).unwrap(),
         Components {
             compositor: PathBuf::from("/usr/bin/domicile-compositor"),
             engine: PathBuf::from("/usr/libexec/domicile/engine"),
+            own_screen: PathBuf::from("/usr/libexec/domicile/own-screen"),
         }
     );
 }
@@ -41,6 +43,7 @@ fn a_store_path_finds_its_own_siblings() {
         [
             "/nix/store/abc-domicile/bin/domicile-compositor",
             "/nix/store/abc-domicile/libexec/domicile/engine",
+            "/nix/store/abc-domicile/libexec/domicile/own-screen",
         ]
         .iter()
         .any(|there| Path::new(there) == path)

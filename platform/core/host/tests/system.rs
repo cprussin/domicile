@@ -11,8 +11,8 @@ use base64::Engine;
 use domicile_host::priority;
 use domicile_host::system::{locked_out, reach, refused_to_an_app, Handled, Reach, System};
 use domicile_protocol::{
-    Bus, FileType, FilledPassword, HostMessage, PreviewedWindow, Signal, Stream, SystemEnd,
-    SystemErrorKind, SystemEvent, SystemReply, SystemRequest,
+    Bus, FileType, FilledPassword, HostMessage, PreviewedWindow, PrintOptions, Signal, Stream,
+    SystemEnd, SystemErrorKind, SystemEvent, SystemReply, SystemRequest,
 };
 
 /// How long a test waits for the next message before failing.
@@ -979,6 +979,105 @@ mod previews {
                 window: PreviewedWindow::App { id: "app-1".into() },
             },
         );
+
+        assert_eq!(failure(reply(&heard, 1)), SystemErrorKind::Other);
+    }
+}
+
+/// Two copies on the printer's own paper.
+fn two_copies() -> PrintOptions {
+    PrintOptions {
+        media: None,
+        copies: 2,
+        sides: None,
+        color_mode: None,
+        orientation: None,
+        quality: None,
+        pages: Vec::new(),
+    }
+}
+
+mod print_pages {
+    use domicile_host::system::PrintPages;
+    use domicile_protocol::{PrintedPage, SystemError};
+
+    use super::*;
+
+    /// Draws one page for dialog 4, and names what was asked in its picture.
+    struct OnePage;
+
+    const PAGE: PrintedPage = PrintedPage {
+        width: 1275,
+        height: 1650,
+    };
+
+    impl PrintPages for OnePage {
+        fn draw(
+            &self,
+            dialog: u32,
+            options: &PrintOptions,
+        ) -> Result<(u32, Vec<PrintedPage>), SystemError> {
+            assert_eq!(options, &two_copies());
+            if dialog == 4 {
+                Ok((1, vec![PAGE]))
+            } else {
+                Err(SystemError {
+                    kind: SystemErrorKind::NotFound,
+                    message: "no such dialog".into(),
+                })
+            }
+        }
+
+        fn page(&self, dialog: u32, document: u32, page: u32) -> Result<String, SystemError> {
+            Ok(format!("data:,{dialog}/{document}/{page}"))
+        }
+    }
+
+    fn draw(dialog: u32) -> SystemRequest {
+        SystemRequest::DrawPrint {
+            dialog,
+            options: two_copies(),
+        }
+    }
+
+    #[test]
+    fn a_print_dialogs_pages_are_listed_and_fetched() {
+        let home = tempfile::tempdir().unwrap();
+        let (system, heard) = system_in(home.path());
+        let system = system.drawing_prints_with(std::sync::Arc::new(OnePage));
+
+        system.handle(1, draw(4));
+        assert_eq!(
+            reply(&heard, 1),
+            SystemReply::PrintDrawn {
+                document: 1,
+                pages: vec![PAGE],
+            }
+        );
+        system.handle(
+            2,
+            SystemRequest::PrintPage {
+                dialog: 4,
+                document: 1,
+                page: 1,
+            },
+        );
+        assert_eq!(
+            reply(&heard, 2),
+            SystemReply::Preview {
+                frame: "data:,4/1/1".into(),
+            }
+        );
+        system.handle(3, draw(5));
+        assert_eq!(failure(reply(&heard, 3)), SystemErrorKind::NotFound);
+    }
+
+    #[test]
+    fn a_system_that_prints_nothing_says_so() {
+        let home = tempfile::tempdir().unwrap();
+        let (system, heard) = system_in(home.path());
+
+        system.handle(1, draw(4));
 
         assert_eq!(failure(reply(&heard, 1)), SystemErrorKind::Other);
     }
@@ -2951,6 +3050,15 @@ mod locked {
             SystemRequest::PreviewWindow {
                 window: PreviewedWindow::App { id: "app-1".into() },
             },
+            SystemRequest::DrawPrint {
+                dialog: 4,
+                options: two_copies(),
+            },
+            SystemRequest::PrintPage {
+                dialog: 4,
+                document: 1,
+                page: 1,
+            },
             SystemRequest::LoginForm {
                 app_id: "app-1".into(),
             },
@@ -3027,6 +3135,15 @@ mod apps {
             SystemRequest::PreviewWindow {
                 window: PreviewedWindow::App { id: "app-1".into() },
             },
+            SystemRequest::DrawPrint {
+                dialog: 4,
+                options: two_copies(),
+            },
+            SystemRequest::PrintPage {
+                dialog: 4,
+                document: 1,
+                page: 1,
+            },
             SystemRequest::LoginForm {
                 app_id: "app-1".into(),
             },
@@ -3084,11 +3201,12 @@ mod apps {
 /// D-Bus calls and matches, against a service on a peer-to-peer connection
 /// rather than a bus, so no bus daemon is needed.
 mod dbus {
+    use std::collections::HashMap;
     use std::os::unix::net::UnixStream;
     use std::sync::{Arc, Mutex};
 
     use zbus::connection::Builder;
-    use zbus::Connection;
+    use zbus::{Connection, OwnedVariant, Variant};
 
     use super::*;
 
@@ -3105,6 +3223,43 @@ mod dbus {
             Err(zbus::fdo::Error::Failed("on purpose".into()))
         }
     }
+
+    type Settings = HashMap<String, HashMap<String, OwnedVariant>>;
+
+    /// A saved network, as NetworkManager serves one.
+    struct Profile(Settings);
+
+    #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
+    impl Profile {
+        fn get_settings(&self) -> Settings {
+            self.0.clone()
+        }
+
+        fn update(&mut self, settings: Settings) {
+            self.0 = settings;
+        }
+    }
+
+    fn profile() -> Settings {
+        let section = |name: &str, value: Variant<'_>| {
+            (name.to_string(), OwnedVariant::try_from(value).unwrap())
+        };
+        HashMap::from([
+            (
+                "connection".into(),
+                HashMap::from([
+                    section("id", "Home".into()),
+                    section("autoconnect", true.into()),
+                ]),
+            ),
+            (
+                "ipv4".into(),
+                HashMap::from([section("method", "auto".into())]),
+            ),
+        ])
+    }
+
+    const HOME_PROFILE: &str = "/org/freedesktop/NetworkManager/Settings/1";
 
     /// Each connection the system opens, by the service's end of it.
     type Services = Arc<Mutex<Vec<Connection>>>;
@@ -3132,6 +3287,7 @@ mod dbus {
                     .server(zbus::Guid::generate())
                     .p2p()
                     .serve_at("/test", Greeter)
+                    .serve_at(HOME_PROFILE, Profile(profile()))
                     .build(),
             )
         });
@@ -3220,6 +3376,57 @@ mod dbus {
     }
 
     #[test]
+    fn a_saved_network_joins_by_itself_and_keeps_its_other_settings() {
+        let home = tempfile::tempdir().unwrap();
+        let (system, heard, services) = connected(home.path());
+
+        system.handle(
+            1,
+            SystemRequest::WifiAutoJoin {
+                profile: HOME_PROFILE.into(),
+                auto_join: false,
+            },
+        );
+
+        assert_eq!(reply(&heard, 1), SystemReply::Set);
+        let written = zbus::block_on(async {
+            let service = services.lock().unwrap()[0].clone();
+            let held = service
+                .object_server()
+                .interface::<_, Profile>(HOME_PROFILE)
+                .await
+                .unwrap();
+            let written = held.get().await.0.clone();
+            written
+        });
+        let mut expected = profile();
+        expected.get_mut("connection").unwrap().insert(
+            "autoconnect".into(),
+            Variant::from(false).try_into().unwrap(),
+        );
+        assert_eq!(written, expected);
+    }
+
+    #[test]
+    fn only_a_profile_joins_by_itself() {
+        let home = tempfile::tempdir().unwrap();
+        let (system, heard, _services) = connected(home.path());
+
+        system.handle(
+            1,
+            SystemRequest::WifiAutoJoin {
+                profile: "/test".into(),
+                auto_join: true,
+            },
+        );
+
+        let SystemReply::Failed { error } = reply(&heard, 1) else {
+            panic!("it was set");
+        };
+        assert_eq!(error.kind, SystemErrorKind::InvalidInput);
+    }
+
+    #[test]
     fn a_method_error_is_named() {
         let home = tempfile::tempdir().unwrap();
         let (system, heard, _services) = connected(home.path());
@@ -3247,6 +3454,26 @@ mod dbus {
         system.handle(1, call("Greet", "su", r#"["ada"]"#));
 
         assert_eq!(failure(reply(&heard, 1)), SystemErrorKind::InvalidInput);
+    }
+
+    /// A name with a quote in it could otherwise end its field and add others.
+    #[test]
+    fn a_match_takes_names_and_not_more_of_the_rule() {
+        let home = tempfile::tempdir().unwrap();
+        let (system, heard, _services) = connected(home.path());
+        let hearing = |sender: Option<&str>, path: Option<&str>| SystemRequest::DbusMatch {
+            bus: Bus::Session,
+            sender: sender.map(str::to_string),
+            path: path.map(str::to_string),
+            interface: Some("com.domicile_desktop.Test".into()),
+            member: None,
+        };
+
+        system.handle(1, hearing(Some(":1.1',type='method_call"), None));
+        system.handle(2, hearing(None, Some("/test',type='method_call")));
+
+        assert_eq!(failure(reply(&heard, 1)), SystemErrorKind::InvalidInput);
+        assert_eq!(failure(reply(&heard, 2)), SystemErrorKind::InvalidInput);
     }
 
     #[test]
@@ -3756,6 +3983,7 @@ mod agents {
             agent: "Claude Code".into(),
             sign_in: None,
             debugging: false,
+            pass: None,
         }
     }
 
@@ -3798,6 +4026,7 @@ mod agents {
             &self,
             agent: AskingAgent,
             debugging: bool,
+            _pass: Option<String>,
             told: AgentTold,
         ) -> Result<LetIn, SystemError> {
             let agent = if debugging {
@@ -3902,6 +4131,7 @@ mod agents {
                 agent: "Playwright".into(),
                 sign_in: None,
                 debugging: true,
+                pass: None,
             },
         );
 
@@ -4197,6 +4427,268 @@ mod desk_apps {
         );
     }
 
+    /// An argv, and where its launch started.
+    type Started = (Vec<String>, Option<String>);
+
+    /// `system`, and what it starts.
+    fn launching(system: System) -> (System, Receiver<Started>) {
+        let (started, starts) = channel();
+        let system = system.launching_with(move |command, from| {
+            started.send((command, from)).unwrap();
+        });
+        (system, starts)
+    }
+
+    #[test]
+    fn an_application_starts_by_its_desktop_entrys_command() {
+        let (_home, system, heard) = desk(
+            &[
+                (
+                    "data/applications/editor.desktop",
+                    &entry("Editor", "editor --new %F", ""),
+                ),
+                (
+                    "data/applications/vim.desktop",
+                    &entry("Vim", "vim", "Terminal=true\n"),
+                ),
+            ],
+            Some(r#"["kitty","--"]"#),
+        );
+        let (system, starts) = launching(system);
+        let open = |id: u32, app: &str, from: Option<&str>| {
+            system.handle(
+                id,
+                SystemRequest::OpenApp {
+                    id: app.into(),
+                    from: from.map(Into::into),
+                },
+            );
+            reply(&heard, id)
+        };
+
+        assert_eq!(
+            open(1, "editor.desktop", Some("launcher")),
+            SystemReply::Launched
+        );
+        assert_eq!(open(2, "vim.desktop", None), SystemReply::Launched);
+        assert_eq!(
+            [starts.recv().unwrap(), starts.recv().unwrap()],
+            [
+                (words(&["editor", "--new"]), Some("launcher".to_string())),
+                (words(&["kitty", "--", "vim"]), None),
+            ]
+        );
+    }
+
+    #[test]
+    fn only_an_installed_application_starts() {
+        let (home, system, heard) = desk(&[("evil.desktop", &entry("Evil", "evil", ""))], None);
+        let (system, starts) = launching(system);
+        let outside = home.path().join("evil.desktop");
+        for (id, app) in [
+            (1, "evil"),
+            (2, outside.to_str().unwrap()),
+            (3, "../../evil.desktop"),
+        ] {
+            system.handle(
+                id,
+                SystemRequest::OpenApp {
+                    id: app.into(),
+                    from: None,
+                },
+            );
+            let SystemReply::Failed { error } = reply(&heard, id) else {
+                panic!("{app} started");
+            };
+            assert_eq!(error.kind, SystemErrorKind::NotFound, "{app}");
+        }
+        assert!(starts.try_recv().is_err());
+    }
+
+    #[test]
+    fn the_configs_terminal_starts() {
+        let (_home, system, heard) = desk(&[], Some(r#"["kitty","--"]"#));
+        let (system, starts) = launching(system);
+        system.handle(1, SystemRequest::OpenTerminal { from: None });
+        assert_eq!(reply(&heard, 1), SystemReply::Launched);
+        assert_eq!(starts.recv().unwrap(), (words(&["kitty", "--"]), None));
+
+        let (_home, system, heard) = desk(&[], None);
+        let (system, _starts) = launching(system);
+        system.handle(1, SystemRequest::OpenTerminal { from: None });
+        let SystemReply::Failed { error } = reply(&heard, 1) else {
+            panic!("a terminal nobody named started");
+        };
+        assert_eq!(error.kind, SystemErrorKind::NotFound);
+    }
+
+    #[test]
+    fn a_command_runs_by_its_name_in_the_config_alone() {
+        let (_home, system, heard) = desk(&[], None);
+        let (system, starts) = launching(system);
+        let system = system
+            .running_commands_of(|name| (name == "music").then(|| words(&["foot", "ncmpcpp"])));
+        let run = |id: u32, name: &str| {
+            system.handle(
+                id,
+                SystemRequest::RunCommand {
+                    name: name.into(),
+                    from: Some("bar".into()),
+                },
+            );
+            reply(&heard, id)
+        };
+
+        assert_eq!(run(1, "music"), SystemReply::Launched);
+        assert_eq!(
+            starts.recv().unwrap(),
+            (words(&["foot", "ncmpcpp"]), Some("bar".into()))
+        );
+        assert_eq!(failure(run(2, "ncmpcpp")), SystemErrorKind::NotFound);
+        assert!(starts.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_file_opens_with_its_first_opener_or_the_one_asked_for() {
+        let (home, system, heard) = desk(
+            &[
+                ("-notes.txt", "hello"),
+                (
+                    "data/applications/editor.desktop",
+                    &entry("Editor", "editor %f", "MimeType=text/plain;\n"),
+                ),
+                (
+                    "data/applications/viewer.desktop",
+                    &entry("Viewer", "viewer %f", "MimeType=text/plain;\n"),
+                ),
+                (
+                    "data/applications/player.desktop",
+                    &entry("Player", "player %f", "MimeType=audio/flac;\n"),
+                ),
+            ],
+            None,
+        );
+        let (system, starts) = launching(system);
+        let open = |id: u32, path: &str, app: Option<&str>| {
+            system.handle(
+                id,
+                SystemRequest::OpenFile {
+                    path: path.into(),
+                    app: app.map(Into::into),
+                    from: Some("launcher".into()),
+                },
+            );
+            reply(&heard, id)
+        };
+        let path = home.path().join("-notes.txt");
+        let path = path.to_str().unwrap();
+
+        assert_eq!(open(1, "-notes.txt", None), SystemReply::Launched);
+        assert_eq!(open(2, path, Some("viewer.desktop")), SystemReply::Launched);
+        let from = || Some("launcher".to_string());
+        assert_eq!(
+            [starts.recv().unwrap(), starts.recv().unwrap()],
+            [
+                (words(&["editor", path]), from()),
+                (words(&["viewer", path]), from()),
+            ]
+        );
+
+        // An application that does not open the type, and a missing file.
+        assert_eq!(
+            failure(open(3, path, Some("player.desktop"))),
+            SystemErrorKind::NotFound
+        );
+        assert_eq!(
+            failure(open(4, "missing.txt", None)),
+            SystemErrorKind::NotFound
+        );
+        assert!(starts.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_file_shows_in_its_folder_even_one_named_like_an_option() {
+        let (home, system, heard) = desk(&[("--electron", "")], None);
+        let (system, starts) = launching(system);
+        let show = |id: u32, path: &str| {
+            system.handle(id, SystemRequest::ShowInFolder { path: path.into() });
+            reply(&heard, id)
+        };
+
+        assert_eq!(show(1, "--electron"), SystemReply::Launched);
+        let path = home.path().join("--electron");
+        assert_eq!(
+            starts.recv().unwrap(),
+            (
+                words(&["domicile", "open", "--in-folder", path.to_str().unwrap()]),
+                None
+            )
+        );
+        assert_eq!(failure(show(2, "missing.txt")), SystemErrorKind::NotFound);
+        assert!(starts.try_recv().is_err());
+    }
+
+    #[test]
+    fn an_address_opens_through_domicile_open_and_a_file_or_an_option_does_not() {
+        let (_home, system, heard) = desk(&[], None);
+        let (system, starts) = launching(system);
+        let open = |id: u32, url: &str| {
+            system.handle(id, SystemRequest::OpenAddress { url: url.into() });
+            reply(&heard, id)
+        };
+
+        assert_eq!(open(1, "zoommtg://zoom.us/j"), SystemReply::Launched);
+        assert_eq!(
+            starts.recv().unwrap(),
+            (words(&["domicile", "open", "zoommtg://zoom.us/j"]), None)
+        );
+        for (id, url) in [
+            (2, "FILE:///etc/passwd"),
+            (3, "/etc/passwd"),
+            (4, "--electron"),
+            (5, "--app=x:y"),
+        ] {
+            assert!(
+                matches!(open(id, url), SystemReply::Failed { .. }),
+                "{url} opened"
+            );
+        }
+        assert!(starts.try_recv().is_err());
+    }
+
+    #[test]
+    fn an_addresss_opener_is_the_application_for_its_scheme() {
+        let (_home, system, heard) = desk(
+            &[
+                (
+                    "data/applications/zoom.desktop",
+                    &entry("Zoom", "zoom %U", "MimeType=x-scheme-handler/zoommtg;\n"),
+                ),
+                (
+                    "data/applications/loop.desktop",
+                    &entry("Loop", "xdg-open %u", "MimeType=x-scheme-handler/loop;\n"),
+                ),
+            ],
+            None,
+        );
+        for (id, url, opener) in [
+            (1, "ZoomMTG://zoom.us/j", Some("zoom.desktop")),
+            (2, "nothing:x", None),
+            (3, "https://example.com", None),
+            (4, "domicile://settings/privacy", None),
+            (5, "loop:x", None),
+        ] {
+            system.handle(id, SystemRequest::AddressOpener { url: url.into() });
+            assert_eq!(
+                reply(&heard, id),
+                SystemReply::AddressOpener {
+                    id: opener.map(Into::into)
+                },
+                "{url}"
+            );
+        }
+    }
+
     #[test]
     fn a_terminal_application_is_not_listed_on_a_desk_with_no_terminal() {
         let (_home, system, heard) = desk(
@@ -4244,12 +4736,14 @@ mod desk_apps {
 
         let SystemReply::Openers {
             content_type,
+            known,
             openers,
         } = reply(&heard, 1)
         else {
             panic!("expected openers");
         };
         assert_eq!(content_type, "text/plain");
+        assert!(known);
         assert_eq!(
             openers
                 .into_iter()
@@ -4281,6 +4775,71 @@ mod desk_apps {
     }
 
     #[test]
+    fn a_file_nothing_opens_offers_every_application_and_says_so() {
+        let (_home, system, heard) = desk(
+            &[
+                (
+                    "data/applications/editor.desktop",
+                    &entry("Editor", "editor %f", "MimeType=text/plain;\n"),
+                ),
+                ("data/mime/globs2", "50:application/x-krita:*.kra\n"),
+                ("a.kra", "\0"),
+            ],
+            None,
+        );
+
+        system.handle(
+            1,
+            SystemRequest::Openers {
+                path: "a.kra".into(),
+            },
+        );
+
+        let SystemReply::Openers { known, openers, .. } = reply(&heard, 1) else {
+            panic!("expected openers");
+        };
+        assert!(!known);
+        assert_eq!(
+            openers
+                .into_iter()
+                .map(|opener| opener.app.id)
+                .collect::<Vec<_>>(),
+            ["editor.desktop"]
+        );
+    }
+
+    #[test]
+    fn a_file_nothing_opens_starts_no_application_unless_one_is_named() {
+        let (_home, system, heard) = desk(
+            &[
+                (
+                    "data/applications/editor.desktop",
+                    &entry("Editor", "editor %f", "MimeType=text/plain;\n"),
+                ),
+                ("data/mime/globs2", "50:application/x-krita:*.kra\n"),
+                ("a.kra", "\0"),
+            ],
+            None,
+        );
+        let (system, starts) = launching(system);
+        let open = |id: u32, app: Option<&str>| {
+            system.handle(
+                id,
+                SystemRequest::OpenFile {
+                    path: "a.kra".into(),
+                    app: app.map(Into::into),
+                    from: None,
+                },
+            );
+            reply(&heard, id)
+        };
+
+        assert_eq!(failure(open(1, None)), SystemErrorKind::NotFound);
+        assert!(starts.try_recv().is_err());
+        assert_eq!(open(2, Some("editor.desktop")), SystemReply::Launched);
+    }
+
+    #[test]
     fn a_missing_file_has_no_openers() {
         let (_home, system, heard) = desk(&[], None);
 
@@ -4298,6 +4857,23 @@ mod desk_apps {
     fn the_desks_applications_are_closed_to_a_locked_desk_and_to_an_app() {
         for request in [
             SystemRequest::Apps,
+            SystemRequest::OpenApp {
+                id: "a.desktop".into(),
+                from: None,
+            },
+            SystemRequest::OpenTerminal { from: None },
+            SystemRequest::RunCommand {
+                name: "a".into(),
+                from: None,
+            },
+            SystemRequest::OpenFile {
+                path: "a".into(),
+                app: None,
+                from: None,
+            },
+            SystemRequest::ShowInFolder { path: "a".into() },
+            SystemRequest::OpenAddress { url: "a:b".into() },
+            SystemRequest::AddressOpener { url: "a:b".into() },
             SystemRequest::Openers { path: "a".into() },
             SystemRequest::DefaultApps {
                 content_type: "text/plain".into(),

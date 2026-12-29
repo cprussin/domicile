@@ -12,11 +12,10 @@ export type TabRail = {
   /** Opens the launcher, so what it opens joins the group as a tab. */
   newTab: () => void;
   /**
-   * Runs `domicile <args>`, such as `["open", url]` or `["exec", "foot"]`,
-   * after focusing the open tab, so a window it opens joins the group as a
-   * tab beside it.
+   * Runs the program the config's `commands` names `command`, after focusing
+   * the open tab, so a window it opens joins the group as a tab beside it.
    */
-  run: (args: readonly string[]) => void;
+  run: (command: string) => void;
   /** Floats or tiles the whole group. */
   toggleFloating: () => void;
   /** Fills the screen with the whole group, or gives it back. */

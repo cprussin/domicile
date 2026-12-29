@@ -86,7 +86,7 @@ export const ExtensionAction = ({
   // `null` because React passes it to a callback ref on unmount.
   const [view, setView] = useState<HTMLWebViewElement | null>(null);
   const shown = useShown(view);
-  usePopupKeyboard(domicile.keyboard, view, shown, () => {
+  usePopupKeyboard(view, shown, () => {
     onOpen(undefined);
   });
   const shownPopup = opened?.id === id ? opened : undefined;

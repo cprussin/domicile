@@ -7,10 +7,10 @@ use std::process::ExitCode;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::thread;
 
-use domicile_speech::listening::{Act, Event, Listening};
+use domicile_speech::listening::{Act, Event, Listening, Manner};
 use domicile_speech::message::{Command, Message};
-use domicile_speech::microphone::{Microphone, Samples};
-use domicile_speech::model_files::{directory, installed, FILES};
+use domicile_speech::microphone::{From, Recording, Samples};
+use domicile_speech::model_files::{bytes, directory, installed, FILES, MODEL};
 use domicile_speech::parakeet::Parakeet;
 use domicile_xdg::base_dirs::process_env;
 
@@ -31,20 +31,30 @@ fn main() -> ExitCode {
 }
 
 fn dictate() -> Result<(), String> {
-    let model = directory(&process_env).ok_or("no HOME to find the speech model in")?;
-    if !installed(&model) {
-        let bytes = FILES.iter().map(|file| file.bytes).sum();
+    let manner = Manner::read(std::env::args().skip(1)).map_err(|why| why.to_string())?;
+    let model = directory(MODEL, &process_env).ok_or("no HOME to find the speech model in")?;
+    if !installed(&model, &FILES) {
+        let bytes = bytes(&FILES);
         return say(&Message::NotDownloaded { bytes }).map_err(|why| format!("stdout: {why}"));
     }
 
     let (happened, events) = channel();
     let (mut microphone, samples) =
-        Microphone::on().map_err(|why| format!("parec did not start: {why}"))?;
+        Recording::on(From::Microphone).map_err(|why| format!("parec did not start: {why}"))?;
     let pieces = transcriber(model, happened.clone());
     hear(samples, happened.clone());
+    let _speakers = match manner.until_pause {
+        true => {
+            let (speakers, samples) = Recording::on(From::Speakers)
+                .map_err(|why| format!("parec did not start for the speakers: {why}"))?;
+            overhear(samples, happened.clone());
+            Some(speakers)
+        }
+        false => None,
+    };
     obey(happened);
 
-    let mut listening = Listening::default();
+    let mut listening = Listening::new(manner);
     loop {
         let event = events.recv().expect("stdin's thread reports its end");
         for act in listening.on(event) {
@@ -55,24 +65,41 @@ fn dictate() -> Result<(), String> {
                     .map_err(|why| format!("the microphone stayed on: {why}"))?,
                 // A transcriber that ended has reported why, which is an
                 // event still to come.
-                Act::Transcribe(piece) => drop(pieces.send(piece)),
+                Act::Load => drop(pieces.send(Work::Load)),
+                Act::Transcribe(piece) => drop(pieces.send(Work::Piece(piece))),
+                Act::Glimpse(piece) => drop(pieces.send(Work::Glimpse(piece))),
                 Act::Exit(result) => return result,
             }
         }
     }
 }
 
-/// Reads the model while the speaker speaks, then transcribes each piece.
-fn transcriber(model: PathBuf, happened: Sender<Event>) -> Sender<Vec<f32>> {
-    let (pieces, given): (Sender<Vec<f32>>, Receiver<Vec<f32>>) = channel();
+/// What to do before what was said is needed, and what to transcribe.
+enum Work {
+    /// Read the model.
+    Load,
+    Piece(Vec<f32>),
+    /// A piece so far.
+    Glimpse(Vec<f32>),
+}
+
+/// Reads the model once it is asked for, then transcribes each piece.
+fn transcriber(model: PathBuf, happened: Sender<Event>) -> Sender<Work> {
+    let (pieces, given): (Sender<Work>, Receiver<Work>) = channel();
     thread::spawn(move || {
-        let parakeet = match Parakeet::load(&model) {
-            Ok(parakeet) => parakeet,
-            Err(why) => return report(&happened, Event::Transcribed(Err(why.to_string()))),
-        };
-        for piece in given {
-            let text = parakeet.transcribe(&piece).map_err(|why| why.to_string());
-            report(&happened, Event::Transcribed(text));
+        let mut loaded = None;
+        for work in given {
+            let parakeet = match loaded.take().map_or_else(|| Parakeet::load(&model), Ok) {
+                Ok(parakeet) => loaded.insert(parakeet),
+                Err(why) => return report(&happened, Event::Transcribed(Err(why.to_string()))),
+            };
+            let text =
+                |samples: &[f32]| parakeet.transcribe(samples).map_err(|why| why.to_string());
+            match work {
+                Work::Load => {}
+                Work::Piece(piece) => report(&happened, Event::Transcribed(text(&piece))),
+                Work::Glimpse(piece) => report(&happened, Event::Glimpsed(text(&piece))),
+            }
         }
     });
     pieces
@@ -90,6 +117,23 @@ fn hear(samples: Samples<impl io::Read + Send + 'static>, happened: Sender<Event
             }
         }
         report(&happened, Event::MicrophoneOff(None));
+    });
+}
+
+/// Reports what the speakers play until the program exits. Without that it
+/// would take their voice for the user's, so an early end is a failure.
+fn overhear(samples: Samples<impl io::Read + Send + 'static>, happened: Sender<Event>) {
+    thread::spawn(move || {
+        for read in samples {
+            match read {
+                Ok(played) => report(&happened, Event::Played(played)),
+                Err(why) => {
+                    return report(&happened, Event::MicrophoneOff(Some(why.to_string())));
+                }
+            }
+        }
+        let why = "what the speakers play can no longer be told apart";
+        report(&happened, Event::MicrophoneOff(Some(why.into())));
     });
 }
 

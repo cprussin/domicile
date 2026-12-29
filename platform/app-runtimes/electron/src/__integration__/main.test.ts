@@ -8,7 +8,7 @@ import {
 } from "bun:test";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { env } from "node:process";
 import { fileURLToPath } from "node:url";
 
@@ -113,6 +113,27 @@ app.whenReady().then(async () => {
   });
   console.log(JSON.stringify({ title: window.getTitle() }));
   app.quit();
+});
+`;
+
+// What an app does with what a page sent: tells its kinds apart, keeps it, and
+// hands it to a worker, which clones it.
+const MESSAGE_JS = `
+const { app, BrowserWindow, ipcMain } = require("electron");
+const { isDeepStrictEqual, types } = require("node:util");
+app.whenReady().then(() => {
+  ipcMain.handle("keep", (_event, sent) => {
+    const kept = structuredClone(sent);
+    console.log(JSON.stringify({
+      buffer: Buffer.isBuffer(sent.bytes) && Buffer.isBuffer([...sent.set][0]) && Buffer.isBuffer(sent.map.get("a")),
+      date: kept.at.getTime(),
+      map: types.isMap(sent.map) && sent.map.constructor === Map,
+      proxies: [sent, sent.map, sent.list, sent.list[0]].filter(types.isProxy).length,
+      same: isDeepStrictEqual(sent.list, [{ b: 1 }]),
+    }));
+    app.quit();
+  });
+  new BrowserWindow().loadURL("https://page.test/").catch(() => undefined);
 });
 `;
 
@@ -251,6 +272,8 @@ const run = async (
   engine: FakeEngine | undefined,
   /** A directory of programs the host finds before the system's. */
   programs?: string,
+  /** What the launcher sets for this app. */
+  launched: Readonly<Record<string, string>> = {},
 ) => {
   const {
     DBUS_SESSION_BUS_ADDRESS: _theirBus,
@@ -274,6 +297,7 @@ const run = async (
         }),
         XDG_CACHE_HOME: join(home, ".cache"),
         XDG_CONFIG_HOME: join(home, ".config"),
+        ...launched,
       },
       stderr: "pipe",
       stdout: "pipe",
@@ -355,6 +379,39 @@ describe("electron-host", () => {
     expect(seen.appPath).toBe(join(seen.resourcesPath, "app.asar"));
   });
 
+  it("names a folder to an app whose wrapper names its archive", async () => {
+    const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
+    const resources = join(home, "install/resources");
+    await writeAsar(join(resources, "app.asar"), {
+      "main.js": {
+        content: `const { app } = require("electron");
+const { statSync } = require("node:fs");
+const [, named, ...rest] = process.argv;
+console.log(JSON.stringify({ isApp: named === app.getAppPath(), isDirectory: statSync(named).isDirectory(), rest }));
+app.quit();`,
+      },
+      "package.json": {
+        content: `{"main":"main.js","name":"modeler","version":"5.54.0"}`,
+      },
+    });
+
+    engine = await startFakeEngine();
+    desktopBus = await startFakeDesktopBus({ colorScheme: 1, contrast: 0 });
+    const { code, stdout } = await run(
+      resources,
+      home,
+      [join(resources, "app.asar"), "a.bpmn"],
+      engine,
+    );
+
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout)).toEqual({
+      isApp: true,
+      isDirectory: true,
+      rest: ["a.bpmn"],
+    });
+  });
+
   it("runs an app given as its own directory, where it is, with arguments it can freeze", async () => {
     const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
     const app = join(home, "lib/webcord");
@@ -379,6 +436,80 @@ app.quit();
       appPath: app,
       argv: ["-m"],
       name: "webcord",
+    });
+    expect(code).toBe(0);
+  });
+
+  it("tells an app a generic Electron would run that it isn't packaged", async () => {
+    const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
+    const app = join(home, "lib/t3code");
+    await mkdir(app, { recursive: true });
+    await writeFile(
+      join(app, "package.json"),
+      `{"main":"main.js","name":"t3code","version":"1.0.0"}`,
+    );
+    await writeFile(
+      join(app, "main.js"),
+      `const { app } = require("electron");
+console.log(JSON.stringify({ argv: process.argv.slice(1), defaultApp: process.defaultApp, isPackaged: app.isPackaged }));
+app.quit();
+`,
+    );
+
+    engine = await startFakeEngine();
+    desktopBus = await startFakeDesktopBus({ colorScheme: 1, contrast: 0 });
+    const { code, stdout } = await run(
+      app,
+      home,
+      [app, "-m"],
+      engine,
+      undefined,
+      {
+        DOMICILE_ELECTRON_UNPACKAGED: "1",
+      },
+    );
+
+    expect(JSON.parse(stdout)).toEqual({
+      argv: [app, "-m"],
+      defaultApp: true,
+      isPackaged: false,
+    });
+    expect(code).toBe(0);
+  });
+
+  it("runs an app that is one script, which goes by Electron's name", async () => {
+    const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
+    const main = join(home, "lib/player/main/index.js");
+    await mkdir(dirname(main), { recursive: true });
+    // Node tells it's an ES module by its imports: no package.json says so.
+    await writeFile(
+      main,
+      `import { app } from "electron";
+import { sep } from "node:path";
+console.log(JSON.stringify({ appPath: app.getAppPath(), argv: process.argv.slice(1), name: app.getName(), sep, userData: app.getPath("userData"), version: app.getVersion() }));
+app.quit();
+`,
+    );
+
+    engine = await startFakeEngine();
+    desktopBus = await startFakeDesktopBus({ colorScheme: 1, contrast: 0 });
+    const { code, stdout } = await run(main, home, [main], engine, undefined, {
+      DOMICILE_ELECTRON_SCRIPT_APP: "player",
+      DOMICILE_ELECTRON_UNPACKAGED: "1",
+    });
+
+    expect(JSON.parse(stdout)).toEqual({
+      appPath: dirname(main),
+      argv: [main],
+      name: "Electron",
+      sep: "/",
+      userData: join(home, ".config/Electron"),
+      version: ELECTRON_VERSION,
+    });
+    // Its own, though other such apps go by Electron's name too.
+    expect(engine.heard[0]).toMatchObject({
+      partition: "persist:electron-script-player",
+      type: "hello",
     });
     expect(code).toBe(0);
   });
@@ -867,6 +998,52 @@ app.on("ready", () => { throw new Error("the listener failed"); });
     });
   });
 
+  it("gives the app what a page sent as its own values, never proxies", async () => {
+    const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
+    const resources = join(home, "install/resources");
+    await writeAsar(join(resources, "app.asar"), {
+      "main.js": { content: MESSAGE_JS },
+      "package.json": {
+        content: `{"main":"main.js","name":"notes","version":"1.2.3"}`,
+      },
+    });
+    const bytes = { $domicileBytes: "AAE=" };
+    engine = await startFakeEngine((request) =>
+      request.type === "open_window"
+        ? [
+            { type: "window_opened", window: 1 },
+            {
+              args: [
+                {
+                  at: { $domicileValue: ["date", 5] },
+                  bytes,
+                  list: [{ b: 1 }],
+                  map: { $domicileValue: ["map", [["a", bytes]]] },
+                  set: { $domicileValue: ["set", [bytes]] },
+                },
+              ],
+              channel: "keep",
+              invoke: 1,
+              type: "ipc_invoke",
+              window: 1,
+            },
+          ]
+        : answerAsDefault(request),
+    );
+    desktopBus = await startFakeDesktopBus({ colorScheme: 2, contrast: 0 });
+
+    const { code, stderr, stdout } = await run(resources, home, [], engine);
+
+    expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+    expect(JSON.parse(stdout)).toEqual({
+      buffer: true,
+      date: 5,
+      map: true,
+      proxies: 0,
+      same: true,
+    });
+  });
+
   it("asks the app's will-download where its page's download goes", async () => {
     const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
     const resources = join(home, "install/resources");
@@ -979,7 +1156,7 @@ app.on("ready", () => { throw new Error("the listener failed"); });
         content: `
 console.error = () => {};
 process.stderr.write = () => true;
-require("electron").protocol.registerSchemesAsPrivileged([{ scheme: "notes" }]);
+require("electron").protocol.registerSchemesAsPrivileged([{ scheme: "chrome" }]);
 `,
       },
       "package.json": {

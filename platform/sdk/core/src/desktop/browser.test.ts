@@ -33,6 +33,7 @@ describe("browser", () => {
         menuBarVisible: true,
         messageBox: undefined,
         opener: undefined,
+        opensBehind: false,
         parent: undefined,
         partition: "",
         pid: undefined,
@@ -52,6 +53,16 @@ describe("browser", () => {
         y: 0,
       },
     ]);
+  });
+
+  it("lists which windows were asked for behind the user's", () => {
+    const fake = new FakeDomicileHost();
+    fake.openBrowser("https://a.example/");
+    fake.openBrowser("https://b.example/", { opensBehind: true });
+
+    expect(
+      desktop(fake.host).browser.windows?.map(({ opensBehind }) => opensBehind),
+    ).toStrictEqual([false, true]);
   });
 
   it("lists the window whose page opened each one", () => {
@@ -513,6 +524,21 @@ describe("browser", () => {
       });
 
     expect(fake.calls).toStrictEqual([["browserWindowHintTargets", "1"]]);
+  });
+
+  it("asks for the pages visited in a profile, or in the default one", () => {
+    const fake = new FakeDomicileHost();
+    const { browser } = desktop(fake.host);
+    const unanswered = () => {
+      /* never answered */
+    };
+    browser.suggestPages("ads").catch(unanswered);
+    browser.suggestPages("ads", { profile: "work" }).catch(unanswered);
+
+    expect(fake.calls).toStrictEqual([
+      ["suggestVisitedPages", "ads", ""],
+      ["suggestVisitedPages", "ads", "work"],
+    ]);
   });
 
   it("presses one in place", () => {

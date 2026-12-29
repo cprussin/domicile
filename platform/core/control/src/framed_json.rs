@@ -6,12 +6,22 @@ use std::io::{Error, ErrorKind, Read, Write};
 
 use serde_json::Value;
 
-/// The largest message read or written. A settings file, or a page of
-/// history with its icons, is far smaller.
-const MOST_A_MESSAGE_HOLDS: u32 = 16 * 1024 * 1024;
+/// The largest message read or written: what a folder of a million files takes
+/// to list.
+const MOST_A_MESSAGE_HOLDS: u32 = 256 * 1024 * 1024;
 
 /// Reads one message, or `None` once the app closes the input.
 pub fn read_message(input: &mut impl Read) -> std::io::Result<Option<Value>> {
+    read_body(input)?
+        .map(|body| {
+            serde_json::from_slice(&body).map_err(|why| Error::new(ErrorKind::InvalidData, why))
+        })
+        .transpose()
+}
+
+/// Reads the JSON of one message as it was sent, or `None` once the app closes
+/// the input. JSON that can't be read leaves the next message as it is.
+pub fn read_body(input: &mut impl Read) -> std::io::Result<Option<Vec<u8>>> {
     let mut length = [0_u8; 4];
     match input.read_exact(&mut length) {
         Err(why) if why.kind() == ErrorKind::UnexpectedEof => return Ok(None),
@@ -26,9 +36,7 @@ pub fn read_message(input: &mut impl Read) -> std::io::Result<Option<Value>> {
     }
     let mut body = vec![0_u8; length as usize];
     input.read_exact(&mut body)?;
-    serde_json::from_slice(&body)
-        .map(Some)
-        .map_err(|why| Error::new(ErrorKind::InvalidData, why))
+    Ok(Some(body))
 }
 
 /// Writes one message and flushes it.

@@ -10,6 +10,12 @@
 //!  "module":"domicile-dev-shell.js","dev_server":true}
 //! {"type":"loaded"}   |   {"type":"refused","why":"…"}
 //!
+//! {"type":"show_trial_card","version":1,"revision":1,"trying":"Harbor","back_to":"Manganese","changes":null}
+//! {"type":"trial_card","picked":"keep","change":null}   |   {"type":"refused","why":"…"}
+//!
+//! {"type":"hide_trial_card","version":1,"revision":2}
+//! {"type":"set"}
+//!
 //! {"type":"open_url","version":1,"url":"https://example.com/"}
 //! {"type":"open_url","version":1,"url":"https://example.com/","app":true}
 //! {"type":"opened"}   |   {"type":"refused","why":"…"}
@@ -126,7 +132,7 @@ use domicile_control::{
     site_data::SiteData,
     site_permissions::{Permission, Setting, SitePermission, SiteSettings},
     site_privacy::{SitePrivacy, SitePrivacyChange, SiteProtection},
-    AppReuse,
+    AppReuse, TrialChanges,
 };
 
 /// The protocol version the supervisor sends and the engine checks.
@@ -193,6 +199,12 @@ pub enum Reply {
     EngineFlags(EngineFlags),
     /// Whether the touchpads rest while a keyboard types.
     DisableWhileTyping { enabled: bool },
+    /// The user picked something on the trial's card, or it is gone.
+    TrialCard {
+        picked: TrialCardPick,
+        /// What to change, in the user's words, for `change`.
+        change: Option<String>,
+    },
     /// A DevTools Protocol method's result.
     #[serde(rename = "devtools")]
     DevTools { result: serde_json::Value },
@@ -205,6 +217,39 @@ pub enum Reply {
     PrivateAreas { areas: Vec<PrivateArea> },
     /// The engine refused, with its reason.
     Refused { why: String },
+}
+
+/// What the user picked on the card over a shell they are trying.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TrialCardPick {
+    /// The user keeps the shell.
+    Keep,
+    /// The user goes back.
+    Back,
+    /// The user asks for a change, takes the last one back or gives up the one
+    /// being made. The card stays up until the next `show_trial_card` or
+    /// `hide_trial_card`.
+    Change,
+    Undo,
+    Stop,
+    /// `hide_trial_card` took it down, or a newer one took its place.
+    Hidden,
+}
+
+/// The card over a shell the user is trying.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrialCard {
+    /// Which card this is. The engine shows no card older than one it was
+    /// told to show or hide, since two requests can arrive out of order.
+    pub revision: u32,
+    /// The tried shell's name, for a person to read.
+    pub trying: String,
+    /// The name of the one going back serves.
+    pub back_to: String,
+    /// What it says of the changes made to the shell, or none while nothing
+    /// takes any.
+    pub changes: Option<TrialChanges>,
 }
 
 /// A browser window as the user has it now, as `browser_windows` lists it.
@@ -247,6 +292,34 @@ pub fn load_shell_line(shell: &Shell) -> String {
         root: &shell.root,
         dev_server: shell.files == ShellFiles::DevServer,
         origins: &shell.origins,
+        package: Package {
+            spec: &shell.package.spec,
+            name: shell.package.name.as_deref(),
+            bundled: shell.package.bundled,
+            permissions: shell.package.permissions.as_deref(),
+            sites: &shell.package.sites,
+        },
+        version: VERSION,
+    })
+}
+
+/// The request to show `card` over the shell being tried. Answered once the
+/// user picks something or the card is gone. See
+/// `docs/architecture/TRYING-A-SHELL.md`.
+pub fn show_trial_card_line(card: &TrialCard) -> String {
+    line(&Command::ShowTrialCard {
+        revision: card.revision,
+        trying: &card.trying,
+        back_to: &card.back_to,
+        changes: card.changes.as_ref(),
+        version: VERSION,
+    })
+}
+
+/// The request to take down any card older than `revision`.
+pub fn hide_trial_card_line(revision: u32) -> String {
+    line(&Command::HideTrialCard {
+        revision,
         version: VERSION,
     })
 }
@@ -525,10 +598,15 @@ pub fn set_log_levels_line(min_level: i32, vmodule: &str) -> String {
 
 /// The request to send DevTools Protocol `method` with `params` to browser
 /// window `window`, by its id in the engine, for agent session `agent` when
-/// given: the page it drives copies to that seat's clipboard.
+/// given: the page it drives copies to that seat's clipboard. With `site`, the
+/// engine keeps the page on that origin; see its `command_protocol.h`.
+/// `only_shared` is for an agent the user shared only some windows with, which
+/// reaches no other local file from one.
 pub fn devtools_line(
     window: &str,
     agent: Option<u32>,
+    site: Option<&str>,
+    only_shared: bool,
     method: &str,
     params: &serde_json::Value,
 ) -> String {
@@ -536,6 +614,8 @@ pub fn devtools_line(
         version: VERSION,
         window,
         agent: agent.map(|session| format!("agent-{session}")),
+        site,
+        only_shared,
         method,
         params,
     })
@@ -599,6 +679,27 @@ pub fn reply(line: &str) -> Result<Reply, serde_json::Error> {
     serde_json::from_str(line)
 }
 
+/// The package a shell is. The names are text here because a site's
+/// permissions already have the name `Permission` on this socket.
+#[derive(Serialize, JsonSchema)]
+struct Package<'a> {
+    spec: &'a str,
+    /// Its name for itself. Left out when it has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<&'a str>,
+    /// Left out unless it came with Domicile.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    bundled: bool,
+    /// Left out for a package with no list, which allows everything.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<Vec<String>>")]
+    permissions: Option<&'a [domicile_protocol::Permission]>,
+    /// What it may use on one site each, beyond `permissions`. Left out for
+    /// none.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    sites: &'a [domicile_protocol::ListedSite],
+}
+
 /// A request to the engine, as `command_schema` names it.
 ///
 /// Field order matches the documented key order, so live lines are easy to
@@ -616,6 +717,27 @@ enum Command<'a> {
         /// Left out for none.
         #[serde(skip_serializing_if = "<[_]>::is_empty")]
         origins: &'a [ShellOrigin],
+        /// The package the shell is.
+        package: Package<'a>,
+    },
+    /// Shows a card over the shell being tried, with a way to keep it and one
+    /// back. Answered once the user picks something or the card is gone.
+    ShowTrialCard {
+        version: u32,
+        /// A card older than the last one shown or hidden is not shown.
+        revision: u32,
+        /// The tried shell's name, for a person to read.
+        trying: &'a str,
+        /// The name of the one going back serves.
+        back_to: &'a str,
+        /// What the card says of the changes made to the shell. Without it,
+        /// the card takes none.
+        changes: Option<&'a TrialChanges>,
+    },
+    /// Takes down any card older than `revision`.
+    HideTrialCard {
+        version: u32,
+        revision: u32,
     },
     RunApp {
         version: u32,
@@ -784,6 +906,12 @@ enum Command<'a> {
         // The agent seat, `agent-<session>`; left out for none.
         #[serde(skip_serializing_if = "Option::is_none")]
         agent: Option<String>,
+        // The origin the page has to be on and is kept on; left out for any.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        site: Option<&'a str>,
+        // Left out for no.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        only_shared: bool,
         method: &'a str,
         // Left out for none: the engine sends an empty object.
         #[serde(skip_serializing_if = "serde_json::Value::is_null")]

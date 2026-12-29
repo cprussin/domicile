@@ -56,6 +56,7 @@ const EVENT_NAMES = [
   "idlechanged",
   "lockedchanged",
   "watchedpointerchanged",
+  "passphrasechanged",
   "themechanged",
   "windowsthemechanged",
   "modifierschanged",
@@ -153,6 +154,9 @@ export const HostShell = (_root, desktop) => {
     },
     notificationschanged: (on) => {
       host.onnotificationschanged = on ? markHeard : null;
+    },
+    passphrasechanged: (on) => {
+      host.onpassphrasechanged = on ? markHeard : null;
     },
     pictureinpicturevideoschanged: (on) => {
       host.onpictureinpicturevideoschanged = on ? markHeard : null;

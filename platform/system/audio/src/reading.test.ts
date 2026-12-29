@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import { SoundSource } from "@domicile-desktop/sdk/sound-source";
 
 import type { Audio, AudioChoice } from "./audio";
-import { Meter } from "./audio";
 import {
   FILTERED_LIST,
   INFO,
@@ -164,23 +164,23 @@ describe("reading", () => {
 
   it("meters an output off its monitor, an input off itself and a stream off itself", () => {
     expect(read().meters).toStrictEqual(
-      new Map<string, Meter>([
+      new Map<string, SoundSource>([
         [
           "output:alsa_output.analog-stereo",
-          Meter.Source("alsa_output.analog-stereo.monitor"),
+          SoundSource.Device("alsa_output.analog-stereo.monitor"),
         ],
         [
           "input:alsa_output.analog-stereo.monitor",
-          Meter.Source("alsa_output.analog-stereo.monitor"),
+          SoundSource.Device("alsa_output.analog-stereo.monitor"),
         ],
         [
           "input:alsa_input.analog-stereo",
-          Meter.Source("alsa_input.analog-stereo"),
+          SoundSource.Device("alsa_input.analog-stereo"),
         ],
-        ["playback:42", Meter.Stream(42)],
-        ["playback:43", Meter.Stream(43)],
-        ["playback:44", Meter.Stream(44)],
-        ["playback:45", Meter.Stream(45)],
+        ["playback:42", SoundSource.Stream(42)],
+        ["playback:43", SoundSource.Stream(43)],
+        ["playback:44", SoundSource.Stream(44)],
+        ["playback:45", SoundSource.Stream(45)],
       ]),
     );
   });

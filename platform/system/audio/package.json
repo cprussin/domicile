@@ -5,7 +5,7 @@
     "@domicile-desktop/sdk": "workspace:*",
     "zod": "catalog:"
   },
-  "description": "Volume, mute, devices, streams and level meters for a Domicile shell, through pactl and parec.",
+  "description": "Volume, mute, devices, streams and level meters for a Domicile shell, through pactl.",
   "devDependencies": {
     "@cprussin/tsconfig": "catalog:",
     "@domicile-desktop/test-support": "workspace:*",
@@ -60,12 +60,6 @@
           "src/watch-audio.ts": 1
         },
         "why": "Reads and sets volumes and devices, and follows their changes, through PulseAudio's pactl."
-      },
-      "parec": {
-        "files": {
-          "src/meters.ts": 1
-        },
-        "why": "Reads audio levels for the sound panel's meters."
       }
     }
   },

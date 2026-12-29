@@ -1,7 +1,7 @@
 // Copyright 2026 Connor Prussin
 // SPDX-License-Identifier: MIT
 
-// A call on a D-Bus connection that is lost fails.
+// What is heard and asked of a D-Bus connection that is lost.
 
 #include <dbus/dbus.h>
 #include <poll.h>
@@ -18,6 +18,7 @@
 #include "base/memory/scoped_refptr.h"
 #include "base/posix/eintr_wrapper.h"
 #include "base/run_loop.h"
+#include "base/scoped_environment_variable_override.h"
 #include "base/test/task_environment.h"
 #include "base/test/test_future.h"
 #include "base/threading/thread.h"
@@ -32,8 +33,8 @@ namespace {
 
 constexpr char kInterface[] = "org.example.Test";
 
-// A message bus for one client. It answers every call, and hangs up after the
-// first that is not to the bus itself.
+// A message bus for one client. It answers every call, and hangs up and takes
+// no other client after the first that is not to the bus itself.
 class ShortLivedBus {
  public:
   ShortLivedBus() : thread_("ShortLivedBus") {
@@ -53,7 +54,6 @@ class ShortLivedBus {
 
   ~ShortLivedBus() {
     thread_.Stop();
-    dbus_server_disconnect(server_);
     dbus_server_unref(server_);
   }
 
@@ -87,6 +87,8 @@ class ShortLivedBus {
         dbus_message_unref(call);
       }
     }
+    // First, so that a client that joins again at once is refused.
+    dbus_server_disconnect(server_);
     dbus_connection_close(client_);
     dbus_connection_unref(client_);
   }
@@ -145,6 +147,35 @@ TEST(LostBusTest, ACallOnALostConnectionFails) {
 
   EXPECT_FALSE(Call(proxy));
 
+  bus->ShutdownAndBlock();
+}
+
+// A service on it is gone, whatever has its unique name on the next bus.
+TEST(LostBusTest, EachServiceIsSaidToBeGone) {
+  base::test::TaskEnvironment environment(
+      base::test::TaskEnvironment::MainThreadType::IO);
+  ShortLivedBus server;
+  // Only the session bus is joined again. libdbus reads this once, and no other
+  // test here joins that bus.
+  base::ScopedEnvironmentVariableOverride address("DBUS_SESSION_BUS_ADDRESS",
+                                                  server.Address());
+  dbus::Bus::Options options;
+  options.bus_type = dbus::Bus::SESSION;
+  options.connection_type = dbus::Bus::PRIVATE;
+  options.rejoins = true;
+  auto bus = base::MakeRefCounted<dbus::Bus>(std::move(options));
+  base::test::TestFuture<const std::string&> owner;
+  const dbus::Bus::ServiceOwnerChangeCallback on_owner =
+      owner.GetRepeatingCallback();
+  bus->ListenForServiceOwnerChange("org.example.Test", on_owner);
+
+  ASSERT_TRUE(Call(
+      bus->GetObjectProxy("org.example.Test", dbus::ObjectPath("/"))));
+
+  EXPECT_EQ(owner.Get(), "");
+
+  bus->UnlistenForServiceOwnerChange("org.example.Test", on_owner);
+  base::RunLoop().RunUntilIdle();
   bus->ShutdownAndBlock();
 }
 

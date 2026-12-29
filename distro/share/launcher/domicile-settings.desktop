@@ -2,7 +2,8 @@
 Type=Application
 Name=Settings
 Comment=Change the desktop's settings, shell, extensions and site permissions
-Exec=@bin@/domicile-settings
+Exec=@bin@/domicile-settings %u
+MimeType=x-scheme-handler/domicile-shell;
 Icon=@icon@
 X-Domicile-Preview=@preview@
 Terminal=false

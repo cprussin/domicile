@@ -54,12 +54,13 @@ TEST(PageTargetsTest, APressMovesThenPressesTheMainButton) {
   EXPECT_FALSE(press[2].GetModifiers() & blink::WebInputEvent::kLeftButtonDown);
 }
 
-TEST(PageTargetsTest, APressForANewWindowHoldsCtrl) {
+TEST(PageTargetsTest, APressForANewWindowHoldsCtrlAndShift) {
   const std::vector<blink::WebMouseEvent> press =
       PressAt(gfx::PointF(10, 20), gfx::Vector2d(), true);
   ASSERT_EQ(press.size(), 3u);
   for (const blink::WebMouseEvent& event : press) {
     EXPECT_TRUE(event.GetModifiers() & blink::WebInputEvent::kControlKey);
+    EXPECT_TRUE(event.GetModifiers() & blink::WebInputEvent::kShiftKey);
   }
 }
 

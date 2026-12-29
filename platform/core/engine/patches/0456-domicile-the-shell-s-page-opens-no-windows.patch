@@ -1,0 +1,93 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: the shell's page opens no windows
+
+A window the shell's page opened would share its origin and stay when
+another shell loads, where it could reach the new page. A shell shows
+windows with <webview>, so its page is refused. window.open() asks
+CanCreateWindow; a link clicked with Ctrl or Shift held opens through
+OpenURLFromTab instead, from a frame in the page too.
+---
+ chrome/browser/chrome_content_browser_client.cc             |  8 ++++++++
+ .../ui/browser_web_contents_delegate/BUILD.gn               |  1 +
+ .../browser_web_contents_delegate.cc                        | 14 ++++++++++++++
+ 3 files changed, 23 insertions(+)
+
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index e99e710..28df2a3 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -4860,6 +4860,14 @@ bool ChromeContentBrowserClient::CanCreateWindow(
+   CHECK(profile, base::NotFatalUntil::M163);
+   *no_javascript_access = false;
+ 
++  // Domicile's engine fork. The shell shows windows with <webview>. One its
++  // page opened would have its origin, and outlive a change of shell.
++  if (domicile::IsShellOrigin(
++          web_contents->GetPrimaryMainFrame()->GetLastCommittedOrigin())) {
++    LOG(WARNING) << "domicile: the shell's page may not open a window.";
++    return false;
++  }
++
+   // A privileged WebContents (see //chrome's PrivilegedWebContents) must not
+   // create related windows: the new window would share an opener relationship
+   // (and, for same-site targets, a process) with the privileged page. Deny
+diff --git a/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn b/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn
+index bc9ef2c..7535cb6 100644
+--- a/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn
++++ b/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn
+@@ -40,6 +40,7 @@ if (!is_android) {
+       "//chrome/browser/ui/views/frame:contents_web_view",
+       "//chrome/browser/ui/web_applications",
+       "//components/domicile:page_drag_drop_data",
++      "//components/domicile:shell_origin",
+       "//components/find_in_page",
+       "//components/headless/console_message_logger",
+       "//components/javascript_dialogs",
+diff --git a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+index 3ee19fb..ba1a83a 100644
+--- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
++++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "base/check_deref.h"
+ #include "base/feature_list.h"
++#include "base/logging.h"
+ #include "base/memory/weak_ptr.h"
+ #include "base/metrics/histogram_macros.h"
+ #include "base/notimplemented.h"
+@@ -68,6 +69,7 @@
+ #include "components/custom_handlers/protocol_handler_registry.h"
+ #include "components/custom_handlers/register_protocol_handler_permission_request.h"
+ #include "components/domicile/browser/page_drag_drop_data.h"
++#include "components/domicile/browser/shell_origin.h"
+ #include "components/find_in_page/find_tab_helper.h"
+ #include "components/headless/console_message_logger/headless_console_message_logger.h"
+ #include "components/javascript_dialogs/tab_modal_dialog_manager.h"
+@@ -82,6 +84,7 @@
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/navigation_entry.h"
+ #include "content/public/browser/page_navigator.h"
++#include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/render_process_host.h"
+ #include "content/public/browser/render_widget_host_view.h"
+ #include "content/public/browser/site_instance.h"
+@@ -640,6 +643,17 @@ content::WebContents* BrowserWebContentsDelegate::OpenURLFromTab(
+                                   std::move(navigation_handle_callback));
+   }
+ 
++  // Domicile's engine fork: the shell's page opens no window, by a link clicked
++  // with Ctrl or Shift held either, nor does a frame in it. window.open() is
++  // refused in ChromeContentBrowserClient::CanCreateWindow.
++  if (source && params.is_renderer_initiated &&
++      params.disposition != ui::mojom::WindowOpenDisposition::kCurrentTab &&
++      domicile::IsShellOrigin(
++          source->GetPrimaryMainFrame()->GetLastCommittedOrigin())) {
++    LOG(WARNING) << "domicile: the shell's page may not open a window.";
++    return nullptr;
++  }
++
+   tabs::TabInterface* const source_tab =
+       source ? tabs::TabInterface::MaybeGetFromContents(source) : nullptr;
+   const bool is_already_split =

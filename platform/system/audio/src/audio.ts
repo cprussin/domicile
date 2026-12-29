@@ -4,6 +4,8 @@
 // which survives a server restart. A stream id is `playback:` or `recording:`
 // plus the stream index, which lasts as long as the stream.
 
+import type { SoundSource } from "@domicile-desktop/sdk/sound-source";
+
 /** A port of a device, or a profile of a card: something to switch it to. */
 export type AudioChoice = {
   /** What `setPort` and `setProfile` name it by. */
@@ -82,21 +84,6 @@ export type AudioCard = {
   profile: string | undefined;
 };
 
-export enum MeterKind {
-  /** A source by name: an input, or an output's monitor. */
-  Source,
-  /** A playback stream by index, as pavucontrol meters one. */
-  Stream,
-}
-
-/** Where a level meter records from. */
-export const Meter = {
-  Source: (name: string) => ({ kind: MeterKind.Source as const, name }),
-  Stream: (index: number) => ({ index, kind: MeterKind.Stream as const }),
-};
-
-export type Meter = ReturnType<(typeof Meter)[keyof typeof Meter]>;
-
 /** Every output, input, stream and card. */
 export type Audio = {
   outputs: readonly AudioDevice[];
@@ -105,5 +92,5 @@ export type Audio = {
   recording: readonly AudioStream[];
   cards: readonly AudioCard[];
   /** Where each meterable device or stream id is metered from. */
-  meters: ReadonlyMap<string, Meter>;
+  meters: ReadonlyMap<string, SoundSource>;
 };

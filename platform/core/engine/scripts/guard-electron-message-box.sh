@@ -12,8 +12,9 @@
 # 127.0.0.1, and a shell of its own (guard-electron-message-box-module.js)
 # that says each box as it reads it and answers "Quit?" and "Second?". A
 # python client plays `electron-host`: it opens a window, asks "Quit?" and
-# "Second?" back to back, waits for both answers, asks "Third?", which the
-# shell leaves, and destroys the window under it. It asserts:
+# "Second?" back to back, waits for both answers, asks "Put away?", which the
+# shell leaves, and puts it away itself, then asks "Third?", which the shell
+# leaves too, and destroys the window under it. It asserts:
 #
 #   ready    the socket took the hello
 #   listed   the shell read "Quit?" with its buttons, default, cancel and
@@ -21,6 +22,8 @@
 #   first    the app heard "Quit?" answered with Quit, its checkbox checked
 #   second   the app heard "Second?" answered with Cancel, listed only after
 #            "Quit?" was answered, whose second press left it alone
+#   put away the app heard "Put away?" answered with its cancel button when
+#            it closed the box
 #   closed   the app heard "Third?" answered with its cancel button when its
 #            window closed
 #
@@ -198,7 +201,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0", flush=True)
     sys.exit(0)
 connection.settimeout(None)
 
@@ -212,16 +215,21 @@ ask(1, "Quit?", ["Cancel", "Quit"], 1, 0, "Don't ask again")
 ask(2, "Second?", ["Cancel", "OK"], 1, 0)
 first = answer_to(1)
 second = answer_to(2)
-ask(3, "Third?", ["Save", "Don't Save", "Cancel"], 0, 2)
+ask(3, "Put away?", ["OK", "Cancel"], 0, 1)
+# The shell leaves it; give it time to be listed before the app closes it.
+time.sleep(2)
+send({"type": "close_message_box", "window": 1, "box": 3})
+put_away = answer_to(3)
+ask(4, "Third?", ["Save", "Don't Save", "Cancel"], 0, 2)
 # The shell leaves it; give it time to be listed before the window goes.
 time.sleep(2)
 send({"type": "destroy_window", "window": 1})
-closed = answer_to(3)
+closed = answer_to(4)
 
-print("measured: %d %d %d %d" % (
+print("measured: %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     answered(first, 1, True), answered(second, 0, False),
-    answered(closed, 2, False)), flush=True)
+    answered(put_away, 1, False), answered(closed, 2, False)), flush=True)
 server.shutdown()
 PY
 
@@ -229,22 +237,22 @@ APP_MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 LISTED=0
 grep -qF "GUARD box id=1 Quit? buttons=Cancel,Quit default=1 cancel=0 checkbox=Don't ask again" \
   "$ENGINE_LOG" && LISTED=1
-read -r READY FIRST SECOND CLOSED <<<"${APP_MEASURED:-0 0 0 0}"
-MEASURED="$READY $LISTED $FIRST $SECOND $CLOSED"
+read -r READY FIRST SECOND PUT_AWAY CLOSED <<<"${APP_MEASURED:-0 0 0 0 0}"
+MEASURED="$READY $LISTED $FIRST $SECOND $PUT_AWAY $CLOSED"
 echo
 echo "measured: $MEASURED"
-echo "  (ready listed first second closed)"
+echo "  (ready listed first second put-away closed)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-message-box-guard.sh`
 # runs this block directly. MEASURED is
-# "<ready> <listed> <first> <second> <closed>".
+# "<ready> <listed> <first> <second> <put-away> <closed>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1")
+"1 1 1 1 1 1")
   PASSED="the app's boxes were listed with its window one at a time, the \\
-shell's answers reached the app, and closing the window answered the last \\
-with its cancel button"
+shell's answers reached the app, and the app closing one and closing the \\
+window under another answered each with its cancel button"
   ;;
 "0 "*)
   FAILURE="the Electron socket did not take the app's hello -- \\
@@ -263,7 +271,12 @@ with the button and the checkbox"
   FAILURE="the app's second box was never answered: once the first is \\
 answered, the window must list the next one it asked"
   ;;
-"1 1 1 1 0")
+"1 1 1 1 0 "*)
+  FAILURE="THE APP COULD NOT PUT ITS BOX AWAY: close_message_box must reach \\
+DeskWindows::CloseMessageBox, and the app hear its box answered with its \\
+cancel button"
+  ;;
+"1 1 1 1 1 0")
   FAILURE="A BOX OVER A CLOSED WINDOW WAS NEVER ANSWERED: closing a window \\
 must answer its boxes with their cancel buttons, as the app waits on each"
   ;;

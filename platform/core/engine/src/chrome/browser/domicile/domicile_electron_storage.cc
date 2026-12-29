@@ -48,6 +48,29 @@ content::StoragePartition* StorageOf(const WebViewPartition& partition) {
       context, kWebViewPartitionDomain, partition.name, !partition.persist));
 }
 
+std::optional<WebViewPartition> ElectronPartitionOf(
+    content::StoragePartition& storage) {
+  std::optional<WebViewPartition> partition =
+      ElectronPartitionOf(storage.GetConfig());
+  // Apps' storage is the shell's profile's: another profile may have a
+  // partition of the same name.
+  if (!partition.has_value() || StorageOf(*partition) != &storage) {
+    return std::nullopt;
+  }
+  return partition;
+}
+
+std::optional<WebViewPartition> ElectronPartitionOf(
+    const content::StoragePartitionConfig& config) {
+  WebViewPartition partition{.name = config.partition_name(),
+                             .persist = !config.in_memory()};
+  if (config.partition_domain() != kWebViewPartitionDomain ||
+      !IsElectronPartition(partition)) {
+    return std::nullopt;
+  }
+  return partition;
+}
+
 namespace {
 
 electron_wire::CookieSameSite SameSiteOf(net::CookieSameSite same_site) {

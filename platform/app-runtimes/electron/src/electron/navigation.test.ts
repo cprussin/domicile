@@ -145,6 +145,57 @@ describe("a page's navigations", () => {
     expect(window.webContents.getURL()).toBe("https://notes.test/b#c");
   });
 
+  it("names the page a frame shows until another commits, as Electron does", () => {
+    const { say, window } = opened();
+    const { mainFrame } = window.webContents;
+    const commit = (url: string) =>
+      say({
+        http_response_code: 200,
+        http_status_text: "OK",
+        origin: new URL(url).origin,
+        type: "navigation_committed",
+        ...navigation(url),
+      });
+    expect(window.webContents.getURL()).toBe("");
+    expect(mainFrame.url).toBe("");
+    commit("https://feed.test/");
+
+    window.loadURL("https://notes.test/b").catch(() => undefined);
+    expect(window.webContents.getURL()).toBe("https://feed.test/");
+    expect(mainFrame.url).toBe("https://feed.test/");
+
+    commit("https://notes.test/b");
+    expect(window.webContents.getURL()).toBe("https://notes.test/b");
+    expect(mainFrame.url).toBe("https://notes.test/b");
+  });
+
+  it("names the page that failed, of no origin, while its error page shows", () => {
+    const { say, window } = opened();
+    const { mainFrame } = window.webContents;
+    const heardAt: string[] = [];
+    window.webContents.on("did-fail-load", () => heardAt.push(mainFrame.url));
+    say({
+      http_response_code: 200,
+      http_status_text: "OK",
+      origin: "https://notes.test",
+      type: "navigation_committed",
+      ...navigation("https://notes.test/"),
+    });
+
+    say({
+      error_code: -105,
+      error_description: "ERR_NAME_NOT_RESOLVED",
+      frame: main,
+      main_frame: true,
+      provisional: true,
+      type: "load_failed",
+      url: "https://gone.test/",
+      window: 1,
+    });
+    expect(heardAt).toEqual(["https://gone.test/"]);
+    expect(mainFrame.origin).toBe("null");
+  });
+
   it("gives a frame but the main frame as one the app can't script", () => {
     const { say, window } = opened();
     const frames: { url: string; processId: number; top: unknown }[] = [];
@@ -176,7 +227,7 @@ describe("a page's navigations", () => {
     ).not.toThrow();
     expect(() =>
       (frame as unknown as { send: (channel: string) => void }).send("a"),
-    ).toThrow("runs the app's scripts and IPC only in a page's main frame");
+    ).toThrow("a preload to hear IPC only in a sandboxed page");
 
     say({
       http_response_code: 200,

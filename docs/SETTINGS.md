@@ -10,14 +10,29 @@ such page. It is an app module
 ([APP-MODULES.md](architecture/APP-MODULES.md)), not an extension, so it is
 not in the Extensions page or any extension list.
 
-- **Pages:** the sidebar groups the desktop's (Appearance, Displays, Keyboard,
-  Touchpad & mouse, Power & lock, Apps), the browser's (Profiles, Privacy,
-  Extensions), then Agents and Advanced. Privacy opens Site
+- **Pages:** the sidebar groups the desktop's (Appearance, Shells, Displays,
+  Keyboard, Touchpad & mouse, Power & lock, Apps), the browser's (Profiles,
+  Privacy, Extensions), then Agents and Advanced. Privacy opens Site
   permissions and Site data. In a narrow window the list and the page take
   turns.
 - **Search:** `/` or Ctrl+F finds a page, a setting or an option the shell
   declares, by its name or a related word, and opens it with its row marked.
   Each setting is listed in `apps/settings/src/search.ts`.
+- **Shells:** the shells other people made, from
+  [the gallery](/shells/gallery/README.md), found by name, by what they're like
+  or by kind. Each opens on what it will ask for and where it comes from.
+  - **Try it** switches the desk to a shell until the user keeps it or goes back
+    ([TRYING-A-SHELL.md](architecture/TRYING-A-SHELL.md)). Domicile's own card
+    has Keep and Back, and the page has Back once a shell is kept.
+  - `domicile-settings shells/<shell>` opens one, and so does the website's
+    `domicile-shell:<shell>` link. Any site can write that link, so it opens no
+    other page and tries nothing by itself.
+  - A shell that was taken down says why and offers Manganese. While one is
+    running, the desktop also asks on
+    [its own screen](architecture/OWN-SCREEN.md#when-a-shell-is-taken-down).
+  - Above them are the desktops
+    [the assistant made](ASSISTANT.md#making-a-desktop), each with **Try it**
+    and **Show files**.
 - **Config pages:** Appearance, Displays, Keyboard, Touchpad & mouse,
   Power & lock, Apps, Privacy and Desktop options change the config
   ([SHELL-CONFIG.md](SHELL-CONFIG.md)). A change is written to the file as soon
@@ -60,6 +75,8 @@ not in the Extensions page or any extension list.
   remembered, with what it reaches and when it was last used. **Stop** ends
   its sessions; **Forget** makes a remembered agent ask again
   ([AGENTS.md](AGENTS.md)).
+- **Assistant:** whose ChatGPT plan [the assistant](ASSISTANT.md) uses, with
+  **Sign out**, and the shell's options for it.
 - **Site permissions:** each permission with the sites that have a setting of
   their own for it, or each site with all its permissions. **Remove site**
   clears all of a site's own settings. Changes take effect at once in open
@@ -69,6 +86,10 @@ not in the Extensions page or any extension list.
   **Remove** clears everything the site stores after a confirmation.
   History clears data by time range or for one row's site
   ([HISTORY.md](HISTORY.md)).
+- **What shells can do:** a switch for each permission the running shell is
+  asked about, then each other shell the user agreed to run. A change holds at
+  once ([SHELL-PERMISSIONS.md](SHELL-PERMISSIONS.md)). A shell that isn't
+  running goes by where it came from, since nothing keeps its name.
 - **Camera and microphone device:** under Camera and Microphone, the device a
   site gets when it does not ask for a particular one. A site that names a
   device still gets that device. Manganese's address bar site permissions panel picks
@@ -270,7 +291,9 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
                                                                                 which_monitors,
                                                                                 which_shell_bindings,
                                                                                 which_shell_commands,
-                                                                                which_global_shortcuts
+                                                                                which_global_shortcuts,
+                                                                                which_shells,
+                                                                                set_shell_permission
 ```
 
 | Part | Where |
@@ -284,6 +307,7 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
 | Extensions | The engine's `extensions`, `set_extension_enabled`, `configure_extension`, `load_unpacked`, `uninstall_extension` and `config_extensions` commands. |
 | Profiles | The engine's `browser_profiles`, `pin_browser_site` and `set_extension_enabled` with a `profile`, on the desk's `BrowserProfileRegistry` ([BROWSER-PROFILES.md](architecture/BROWSER-PROFILES.md)). The profiles themselves are the config's `browser`. |
 | Agents | The control socket's `agents`, `stop_agent` and `forget_agent`, which the compositor answers from its agent registry and `agents.json` ([AGENTS.md](AGENTS.md#design)). Agents on the web: the host reads `domicile mcp --relay`'s status from `$XDG_RUNTIME_DIR/domicile/web-agents.json` and signed-in agents from `$XDG_STATE_HOME/domicile/signed-in-agents.json`, and signs one out by dropping its refresh tokens there; a running `domicile mcp` sees the file change and drops its access tokens too. |
+| Assistant | `domicile-assistant`'s `Account` and `SignOut` on the session bus ([ASSISTANT.md](ASSISTANT.md)). |
 | Picking a folder | The host calls the `FileChooser` portal's `OpenFile` with `directory`, which the shell draws ([PORTALS.md](PORTALS.md)). A page cannot learn the path of a folder from `<input type="file">`. |
 | Site permissions | The engine's `site_permissions` and `set_site_permission` commands ([CONTROL-CHANNEL.md](/platform/core/engine/docs/CONTROL-CHANNEL.md#command-socket)). They read and write the shell profile's content settings as the address bar's panel does. |
 | Sites you changed | The engine's `site_privacy` and `set_site_privacy` commands, for the Privacy page. They read and clear each browser profile's sites with their own ad blocking or protections, which the shield in a browser window sets ([AD-BLOCKING.md](architecture/AD-BLOCKING.md)). |
@@ -291,6 +315,7 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
 | Flags | The engine's `engine_flags`, `set_engine_flag` and `reset_engine_flags` commands, on Chromium's `about_flags`. The control socket's `restart_engine` restarts the engine. |
 | Camera and microphone | The engine's `media_devices` and `set_media_device` commands. They read and write Chrome's device ranking in the shell profile's prefs, which Chrome uses for a site that names no device. |
 | Icon and pointer themes | The host's `themes` lists the themes under each XDG data directory's `icons`, and pointer themes where the engine looks: in `XCURSOR_PATH` alone when it is set, else in the same folders and `~/.icons` (`domicile_xdg::icon_theme::installed`, `domicile_xdg::data_dirs::cursor_dirs`): an icon theme lists `Directories`, a pointer theme has `cursors`. |
+| What shells can do | The host's `shells` and `set_shell_permission` ask the compositor, which holds the answers (`domicile_host::shell_questions`). It takes a change only for a shell the user agreed to run, since an answer is also what lets a shell run. While a shell that isn't Domicile's runs, one that switches a permission on is asked about on [Domicile's own screen](architecture/OWN-SCREEN.md) first. One it can't save holds until the desktop restarts, and Settings says so. |
 | Arranging monitors | A profile's map (`apps/settings/src/arrangement.ts`) draws each monitor that is on at its mode, turned and scaled, or 1920x1080 if it isn't plugged in. A drop lands against the nearest free edge, and writes a position for every monitor on the map. |
 | Monitors | The host's `monitors` asks the compositor `which_monitors`: each lit monitor's names (output name, connector, and its EDID name with either maker spelling), HDR state and mode. A profile monitor whose `display` names a plugged-in monitor that can't show HDR says "Not supported" in place of its switch. A monitor that isn't plugged in keeps its switch. The host follows the compositor's `displays` watch topic, so the page asks again when a monitor is plugged in. |
 | Shortcuts | The host's `desk_keys` asks `domicile`, which asks the compositor `which_shell_bindings`, `which_shell_commands` and `which_global_shortcuts`. It describes each binding by the shell command usage closest to it and names apps by their desktop entries (`domicile_launch::desk_keys`). The app adds the engine's `extensions` and finds the clashes (`desk-keys.ts`). |

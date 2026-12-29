@@ -7,12 +7,18 @@ Chrome checks spelling with Hunspell dictionaries it downloads from Google
 into the profile the first time a language is used. A desk's engine is
 packaged, and its pages should not reach Google to check a word.
 
-- DIR_APP_DICTIONARIES is `dictionaries/` beside the engine, which the
+- The dictionaries ship packed in `dictionaries/` beside the engine, which the
   build fills from //third_party/hunspell_dictionaries (the
   `domicile_dictionaries` target in //chrome/browser/domicile) and the
-  release tarball carries.
-- A dictionary missing there is never downloaded: the engine logs it, and
-  that language goes unchecked.
+  release tarball carries. Unpacked they are four times the size.
+- The first time a language is used, its dictionary is unpacked to where
+  Chrome would have downloaded it, as renderers map the file. A damaged one
+  there is replaced.
+- A dictionary missing beside the engine is never downloaded: the engine logs
+  it, and that language goes unchecked.
+- Turkish asks for the version the checkout has: Chromium names a newer one.
+  pack_dictionaries.py stops the build on such a name, so it says when the
+  checkout catches up.
 
 Which languages, and whether to check at all, is the config's `spellcheck`:
 see chrome/browser/domicile/domicile_spellcheck.h. Guarded by
@@ -22,15 +28,28 @@ when the dictionary loaded.
 Verified: not built. This repository cannot build Chromium; the engine
 job builds it on `crux`.
 ---
- .../spellcheck_hunspell_dictionary.cc         | 22 +++++++------------
- chrome/common/chrome_paths.cc                 | 10 +++++----
- 2 files changed, 14 insertions(+), 18 deletions(-)
+ chrome/browser/spellchecker/BUILD.gn              |  1 +
+ .../spellcheck_hunspell_dictionary.cc             | 41 ++++++++++++++-------
+ components/spellcheck/common/spellcheck_common.cc |  5 ++-
+ 3 files changed, 31 insertions(+), 16 deletions(-)
 
+diff --git a/chrome/browser/spellchecker/BUILD.gn b/chrome/browser/spellchecker/BUILD.gn
+index 8c3132b..9a88e28 100644
+--- a/chrome/browser/spellchecker/BUILD.gn
++++ b/chrome/browser/spellchecker/BUILD.gn
+@@ -81,6 +81,7 @@ source_set("impl") {
+     "//chrome/browser/profiles:profile",
+     "//chrome/browser/search",
+     "//chrome/common",
++    "//components/domicile:spelling_dictionary",
+     "//components/language/core/browser",
+     "//components/policy:generated",
+     "//components/pref_registry",
 diff --git a/chrome/browser/spellchecker/spellcheck_hunspell_dictionary.cc b/chrome/browser/spellchecker/spellcheck_hunspell_dictionary.cc
-index c1dc5b0..15069a7 100644
+index c1dc5b0..bf2bdb4 100644
 --- a/chrome/browser/spellchecker/spellcheck_hunspell_dictionary.cc
 +++ b/chrome/browser/spellchecker/spellcheck_hunspell_dictionary.cc
-@@ -15,6 +15,7 @@
+@@ -15,17 +15,20 @@
  #include "base/files/file_util.h"
  #include "base/functional/bind.h"
  #include "base/location.h"
@@ -38,13 +57,50 @@ index c1dc5b0..15069a7 100644
  #include "base/no_destructor.h"
  #include "base/notreached.h"
  #include "base/observer_list.h"
-@@ -413,21 +414,14 @@ void SpellcheckHunspellDictionary::InitializeDictionaryLocationComplete(
+ #include "base/path_service.h"
+ #include "base/strings/string_util.h"
++#include "base/synchronization/lock.h"
+ #include "base/task/single_thread_task_runner.h"
+ #include "base/task/thread_pool.h"
+ #include "base/threading/scoped_blocking_call.h"
+ #include "build/build_config.h"
+ #include "chrome/browser/spellchecker/spellcheck_service.h"
+ #include "chrome/common/chrome_paths.h"
++#include "components/domicile/browser/spelling_dictionary.h"
+ #include "components/spellcheck/browser/spellcheck_platform.h"
+ #include "components/spellcheck/common/spellcheck_common.h"
+ #include "components/spellcheck/common/spellcheck_features.h"
+@@ -405,6 +408,23 @@ SpellcheckHunspellDictionary::InitializeDictionaryLocation(
+   base::FilePath dict_path =
+       spellcheck::GetVersionedFileName(language, dict_dir);
+ 
++  // Domicile's engine fork: the dictionaries ship packed in `dictionaries/`
++  // beside the engine. One that is missing here, or damaged, is unpacked.
++  // One profile at a time: opening a damaged one deletes it, which could be
++  // the one another profile has just unpacked.
++  static base::NoDestructor<base::Lock> unpacking;
++  base::AutoLock lock(*unpacking);
++  DictionaryFile dictionary = OpenDictionaryFile(task_runner, dict_path);
++  if (dictionary.file.IsValid()) {
++    return dictionary;
++  }
++  const base::FilePath packed =
++      base::PathService::CheckedGet(base::DIR_MODULE)
++          .AppendASCII("dictionaries")
++          .Append(dict_path.BaseName().AddExtensionASCII("zst"));
++  if (!domicile::UnpackSpellingDictionary(packed, dict_path)) {
++    return dictionary;
++  }
+   return OpenDictionaryFile(task_runner, dict_path);
+ }
+ 
+@@ -413,21 +433,14 @@ void SpellcheckHunspellDictionary::InitializeDictionaryLocationComplete(
    CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M163);
    dictionary_file_ = std::move(file);
  
-+  // Domicile's engine fork: the dictionaries ship beside the engine
-+  // (chrome_paths.cc), so one is never downloaded from Google. A language
-+  // missing there is the engine's packaging bug, and says so.
++  // Domicile's engine fork: the dictionaries ship with the engine, so one is
++  // never downloaded from Google. A language missing there is the engine's
++  // packaging bug, and says so.
    if (!dictionary_file_.file.IsValid()) {
 -    // Notify browser tests that this dictionary is corrupted. Skip downloading
 -    // the dictionary in browser tests.
@@ -67,34 +123,19 @@ index c1dc5b0..15069a7 100644
    }
  
    InformListenersOfInitialization();
-diff --git a/chrome/common/chrome_paths.cc b/chrome/common/chrome_paths.cc
-index a7aa254..f42932e 100644
---- a/chrome/common/chrome_paths.cc
-+++ b/chrome/common/chrome_paths.cc
-@@ -288,20 +288,22 @@ bool PathProvider(int key, base::FilePath* result) {
-       break;
-     case chrome::DIR_APP_DICTIONARIES:
- #if !BUILDFLAG(IS_WIN)
--      // On most platforms, we can't write into the directory where
--      // binaries are stored, so keep dictionaries in the user data dir.
--      if (!base::PathService::Get(chrome::DIR_USER_DATA, &cur)) {
-+      // Domicile's engine fork: the Hunspell dictionaries ship beside the
-+      // engine, read-only, and are never downloaded. See
-+      // chrome/browser/domicile/domicile_spellcheck.h.
-+      if (!base::PathService::Get(base::DIR_MODULE, &cur)) {
-         return false;
-       }
-+      cur = cur.Append(FILE_PATH_LITERAL("dictionaries"));
- #else
-       // TODO(crbug.com/40840089): Migrate Windows to use `DIR_USER_DATA` like
-       // other platforms.
-       if (!base::PathService::Get(base::DIR_EXE, &cur)) {
-         return false;
-       }
--#endif
-       cur = cur.Append(FILE_PATH_LITERAL("Dictionaries"));
-       create_dir = true;
-+#endif
-       break;
-     case chrome::DIR_COMPONENTS:
-       if (!GetComponentDirectory(&cur)) {
+diff --git a/components/spellcheck/common/spellcheck_common.cc b/components/spellcheck/common/spellcheck_common.cc
+index ac60d94..7c49635 100644
+--- a/components/spellcheck/common/spellcheck_common.cc
++++ b/components/spellcheck/common/spellcheck_common.cc
+@@ -124,8 +124,9 @@ base::FilePath GetVersionedFileName(std::string_view input_language,
+   // version number if you're updating only dic_delta files.
+   static constexpr LanguageVersion kSpecialVersionString[] = {
+       // Jan 9, 2013: Add "FLAG num" to aff to avoid heapcheck crash.
+-      // Dec 2026: Update Turkish dictionary to Zemberek-based tr-TR-5-0.
+-      {"tr-TR", "-5-0"},
++      // Domicile's engine fork: not -5-0, which
++      // //third_party/hunspell_dictionaries doesn't have yet.
++      {"tr-TR", "-4-0"},
+ 
+       // Mar 4, 2014: Add Tajik dictionary.
+       {"tg-TG", "-5-0"},

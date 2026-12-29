@@ -83,6 +83,26 @@ std::optional<std::string> OpenBrowserWindow(const GURL& url,
 content::WebContents* OpenWindowForWorker(content::SiteInstance& worker,
                                           const content::OpenURLParams& asked);
 
+// Opens again the last browser window closed in the browser profile of
+// `context`, as mojom::BrowserWindows.RestoreClosed does, for an extension.
+// Not an app's, or one in a partition of its own, which are the shell's to
+// open. Returns its page, or null when none was kept or there is no shell.
+content::WebContents* RestoreLastClosedBrowserWindow(
+    content::BrowserContext& context);
+
+// Shows an extension's side panel at `panel`, in the browser profile of
+// `context`: raises the window it has, or opens one with no size, which the
+// shell tiles. Its page is no tab (AttachSidePanelHelpers). Returns false when
+// there is no shell.
+bool OpenSidePanelWindow(content::BrowserContext& context, const GURL& panel);
+
+// Closes the window of the side panel at `panel`. Returns whether one was open.
+bool CloseSidePanelWindow(content::BrowserContext& context, const GURL& panel);
+
+// Closes the side panels of extension `extension_id` in `context`.
+void CloseSidePanelWindowsOf(content::BrowserContext& context,
+                             const std::string& extension_id);
+
 // Opens an app window at `url` with `app_id`, or reuses one as `reuse` says,
 // for `domicile open --app`, in browser profile `profile` or for an empty
 // one the profile `url`'s site opens in. See mojom::BrowserWindows.OpenApp.
@@ -108,6 +128,7 @@ bool AShellCanOwnElectronWindows();
 // docs/architecture/ELECTRON-APPS.md.
 std::optional<std::string> OpenElectronWindow(
     const GURL& url,
+    const ElectronLoadOptions& load,
     const std::optional<ElectronHistory>& history,
     const WebViewPartition& partition,
     bool view,
@@ -158,6 +179,10 @@ void ShowElectronMessageBox(const std::string& id,
                             ElectronDeskMessageBox box,
                             base::OnceCallback<void(int, bool)> answered);
 
+// Takes the box its app numbered `box` off Electron window `id`, answering it
+// with its cancel button, if it still waits there.
+void CloseElectronMessageBox(const std::string& id, int box);
+
 // Shows `menu` over Electron window `id`, listed with it for the shell to
 // draw, in place of any it shows, and runs `closed` with the entry the user
 // chose, or 0 once it is put away. With no shell, it closes at once.
@@ -172,19 +197,18 @@ void CloseElectronPopupMenu(const std::string& id);
 // logging when no such window is open or its page has no preload.
 ElectronPage* ElectronPageOf(const std::string& id);
 
-// Loads `url` in browser window `id` of the shell's profile.
 // Browser window `id`'s page loads as `user_agent` from its next navigation
 // on, its page's own included: session.setUserAgent for an Electron app's.
 void SetBrowserWindowUserAgent(const std::string& id,
                                const std::string& user_agent);
-void LoadBrowserWindow(const std::string& id, const GURL& url);
+// Loads `url` with `load` in browser window `id` of the shell's profile.
+void LoadBrowserWindow(const std::string& id,
+                       const GURL& url,
+                       const ElectronLoadOptions& load);
 
 // Browser window `id`'s page, or null when there is no shell or no such
 // window.
 content::WebContents* BrowserWindowContents(const std::string& id);
-
-// The page of an Electron app's window in `context`, or null with none open.
-content::WebContents* AnElectronWindowIn(content::BrowserContext& context);
 
 // Lists the browser window whose page `page` is again, once an extension has
 // moved it to another chrome.windows window (ExtensionWindowOf), for the shell
@@ -272,7 +296,8 @@ void FindShellPrivateAreas(
 // every change, and takes the shell's opens and closes.
 //
 // Access control is the caller's, as for BindExtensionTray: it registers this
-// only for a document whose origin is domicile://.
+// only for a document whose origin is domicile://. A shell without the browser
+// permission gets nothing.
 void BindBrowserWindows(content::RenderFrameHost* frame,
                         mojo::PendingReceiver<mojom::BrowserWindows> receiver);
 

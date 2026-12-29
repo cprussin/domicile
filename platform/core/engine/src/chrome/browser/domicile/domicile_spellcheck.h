@@ -16,7 +16,7 @@ class BrowserContext;
 namespace domicile {
 
 // Spell checking in pages, with Chrome's SpellcheckService and the Hunspell
-// dictionaries that ship beside the engine (patch 0246: never downloaded).
+// dictionaries that ship packed beside the engine (patch 0246: never downloaded).
 //
 // - The config's `spellcheck` comes on the control channel and goes into
 //   every profile's prefs, and every profile loaded after.

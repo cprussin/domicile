@@ -203,7 +203,7 @@ export const HostShell = (_root, desktop) => {
         );
       }
       makeUpInput(term);
-      // The user's own press and key, each sent again once it is over.
+      // The user's own press, and the first key, each sent again once it is over.
       term.addEventListener(
         "pointerdown",
         (event) => {

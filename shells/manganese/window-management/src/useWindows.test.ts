@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { Err, None, Ok, Some } from "@cprussin/option-result";
+import { Err } from "@cprussin/option-result";
 import type { BrowserWindow } from "@domicile-desktop/sdk/desktop/browser";
 import {
   FakeDesktop,
@@ -48,6 +48,11 @@ const client = () => {
         fake.appear(appId, { title: appId });
       });
     },
+    /** What each call of `method` was given. */
+    asked: (method: string) =>
+      fake.calls
+        .filter(([name]) => name === method)
+        .map(([, ...given]) => given),
     get closed() {
       return called("browser.close");
     },
@@ -73,10 +78,6 @@ const client = () => {
     },
     get openedPrivately() {
       return called("browser.openPrivate");
-    },
-    /** The calls asking for a screenshot. */
-    get screenshots() {
-      return fake.calls.filter(([name]) => name === "capture.screenshot");
     },
     get spawned() {
       return called("processes.launch");
@@ -343,20 +344,15 @@ describe("the desk's browser windows", () => {
     profile: "default",
   });
 
-  it("runs the domicile command a tab strip's control names", () => {
+  it("runs the config's command a tab strip's control names", () => {
     const { host, result } = desktop([LEFT]);
     host.lists([EXAMPLE]);
 
     act(() => {
-      result.current.act(
-        WindowAction.NewTabRun(browserWindowId("1"), [
-          "open",
-          "file:///start.html",
-        ]),
-      );
+      result.current.act(WindowAction.NewTabRun(browserWindowId("1"), "start"));
     });
 
-    expect(host.spawned).toEqual([["domicile", "open", "file:///start.html"]]);
+    expect(host.asked("apps.runCommand")).toEqual([["start"]]);
   });
 
   it("leave the user's keyboard where it is when one an agent holds asks for it", () => {
@@ -749,31 +745,14 @@ describe("a command", () => {
     expect(host.opened).toEqual([]);
   });
 
-  describe("the terminal key", () => {
-    /** Press it on a desk whose config names `argv`, if anything. */
-    const pressed = async (argv?: string[]) => {
-      const { host, result } = desktop([LEFT, RIGHT]);
-      act(() => {
-        result.current.act(WindowAction.TerminalOpened());
-      });
-      await act(async () => {
-        host.fake.answer("apps.terminal", () =>
-          Ok(argv === undefined ? None() : Some(argv)),
-        );
-        await Bun.sleep(0);
-      });
-      return host.spawned;
-    };
+  it("asks the compositor for the terminal the desk's config names", () => {
+    const { host, result } = desktop([LEFT, RIGHT]);
 
-    it("launches the terminal the desk's config names", async () => {
-      expect(await pressed(["foot", "--server"])).toEqual([
-        ["foot", "--server"],
-      ]);
+    act(() => {
+      result.current.act(WindowAction.TerminalOpened());
     });
 
-    it("launches nothing when the config names none", async () => {
-      expect(await pressed()).toEqual([]);
-    });
+    expect(host.asked("apps.openTerminal")).toHaveLength(1);
   });
 
   it("asks the compositor to lock the desk", () => {
@@ -793,7 +772,7 @@ describe("a command", () => {
       result.current.act(WindowAction.ScreenshotTaken());
     });
 
-    expect(host.screenshots).toEqual([["capture.screenshot"]]);
+    expect(host.asked("capture.screenshot")).toEqual([[]]);
   });
 
   describe("a screenshot that fails", () => {
@@ -944,14 +923,14 @@ describe("a command", () => {
     expect(host.closed).toEqual(["2"]);
   });
 
-  it("runs the command of an application the launcher chose", () => {
+  it("starts an application the launcher chose by its id", () => {
     const { host, result } = desktop([LEFT, RIGHT]);
 
     act(() => {
-      result.current.act(WindowAction.AppLaunched(["gedit", "--new-window"]));
+      result.current.act(WindowAction.AppLaunched("gedit.desktop"));
     });
 
-    expect(host.spawned).toEqual([["gedit", "--new-window"]]);
+    expect(host.asked("apps.open")).toEqual([["gedit.desktop"]]);
   });
 
   it("opens a file the launcher chose with what opens it", () => {
@@ -967,7 +946,9 @@ describe("a command", () => {
     });
 
     expect(result.current.launcherOpen).toBe(false);
-    expect(host.spawned).toEqual([["xdg-open", "./Notes/today.txt"]]);
+    expect(host.asked("apps.openFile")).toEqual([
+      ["Notes/today.txt", { app: undefined }],
+    ]);
   });
 
   it("opens a window on the screen the keyboard is on", () => {

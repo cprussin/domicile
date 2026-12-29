@@ -74,6 +74,11 @@ std::string ElectronClientCertificateAsked(
           .window = window}));
 }
 
+std::string ElectronCertificateCheckAsked(
+    const electron_wire::EventCertificateCheck& check) {
+  return Line(electron_wire::WriteLine(check));
+}
+
 ElectronSignInAsks::ElectronSignInAsks() = default;
 
 ElectronSignInAsks::~ElectronSignInAsks() {

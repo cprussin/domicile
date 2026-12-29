@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useLayoutEffect } from "react";
 
 import { Slider } from "../Slider/Slider";
+import { STYLED } from "../styled-root";
 import { standaloneThemeSource } from "../ThemeSwitch/standalone-theme-source";
 import { ThemeSwitch } from "../ThemeSwitch/ThemeSwitch";
 import { Provider } from "./Provider";
@@ -36,6 +38,24 @@ describe(Provider, () => {
       expect(values).toEqual([moved]);
     },
   );
+
+  it("styles the whole page while it is mounted, before anything measures it", () => {
+    let measured: boolean | undefined;
+    const Measures = () => {
+      useLayoutEffect(() => {
+        measured = document.documentElement.hasAttribute(STYLED);
+      }, []);
+      return undefined;
+    };
+    const { unmount } = render(
+      <Provider theme={standaloneThemeSource()}>
+        <Measures />
+      </Provider>,
+    );
+    expect(measured).toBe(true);
+    unmount();
+    expect(document.documentElement.hasAttribute(STYLED)).toBe(false);
+  });
 
   it("keeps the direction the document has", () => {
     document.documentElement.dir = "rtl";

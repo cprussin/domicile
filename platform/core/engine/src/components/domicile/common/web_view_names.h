@@ -158,6 +158,8 @@ const char* WebViewFileChooserModeName(Enum value) {
       return "open-multiple";
     case Enum::kOpenFolder:
       return "open-folder";
+    case Enum::kUploadFolder:
+      return "upload-folder";
     case Enum::kSave:
       return "save";
   }
@@ -177,6 +179,9 @@ std::optional<Enum> WebViewFileChooserModeNamed(std::string_view name) {
   }
   if (name == "open-folder") {
     return Enum::kOpenFolder;
+  }
+  if (name == "upload-folder") {
+    return Enum::kUploadFolder;
   }
   if (name == "save") {
     return Enum::kSave;

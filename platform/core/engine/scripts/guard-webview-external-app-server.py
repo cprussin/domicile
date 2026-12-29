@@ -2,7 +2,8 @@
 """Serves the page guard-webview-external-app.sh presses to open an app link.
 
   /page     a plain top half and a bottom half that is one link to
-            `domicile-guard:hello`, a scheme no application handles. A press
+            `domicile-guard:hello`, a scheme no application handles, but for
+            the right quarter, a `mailto:` link. A press
             on the top half opens nothing. Logs `GUARD page-loaded` and `GUARD
             page-mousedown` for each press, which shows a press reached the
             guest.
@@ -26,12 +27,14 @@ PAGE_HTML = """<!doctype html>
     <style>
       html, body { margin: 0; height: 100%; }
       #plain { position: fixed; inset: 0 0 50% 0; background: #204060; }
-      #open { position: fixed; inset: 50% 0 0 0; display: block; }
+      #open { position: fixed; inset: 50% 25% 0 0; display: block; }
+      #mail { position: fixed; inset: 50% 0 0 75%; display: block; }
     </style>
   </head>
   <body>
     <div id="plain"></div>
     <a id="open" href="domicile-guard:hello">open</a>
+    <a id="mail" href="mailto:guard@example.com">write</a>
     <script>
       const say = (what) => {
         console.log(`GUARD ${what}`);

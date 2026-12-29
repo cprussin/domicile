@@ -1,7 +1,8 @@
-// The programs dictation runs: `domicile-speech`, which hears the microphone,
-// or another program that says the same lines, and `domicile-speech-model`,
-// which downloads what `domicile-speech` needs. See docs/SPEECH.md at the
-// repository's root.
+// The programs dictation and the assistant run: `domicile-speech`, which hears
+// the microphone, or another program that says the same lines,
+// `domicile-voice`, which reads aloud, and `domicile-speech-model`, which
+// downloads what `domicile-speech` and `domicile-voice` need. See
+// docs/SPEECH.md at the repository's root.
 
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import type { Subprocess } from "@domicile-desktop/sdk/system";
@@ -13,6 +14,8 @@ const speechSchema = z.discriminatedUnion("kind", [
   z.object({ bytes: z.number(), kind: z.literal("not_downloaded") }),
   z.object({ kind: z.literal("listening") }),
   z.object({ kind: z.literal("level"), level: z.number() }),
+  z.object({ kind: z.literal("begun") }),
+  z.object({ kind: z.literal("partial"), text: z.string() }),
   z.object({ kind: z.literal("transcribing") }),
   z.object({ kind: z.literal("text"), text: z.string() }),
 ]);
@@ -20,10 +23,40 @@ const speechSchema = z.discriminatedUnion("kind", [
 /** A line of `domicile-speech`. */
 export type Speech = z.infer<typeof speechSchema>;
 
+/** What {@link readAloud} comes to, as `domicile-voice` says it. */
+const readingSchema = z.discriminatedUnion("kind", [
+  z.object({ bytes: z.number(), kind: z.literal("not_downloaded") }),
+  z.object({ kind: z.literal("speaking") }),
+]);
+
+/** A line of `domicile-voice`. */
+export type Reading = z.infer<typeof readingSchema>;
+
 const progressSchema = z.object({ bytes: z.number(), held: z.number() });
 
 /** How much of the model is here. */
 export type Progress = z.infer<typeof progressSchema>;
+
+/** How {@link recordSpeech} listens. */
+export enum Hearing {
+  /** Says what it heard once it is stopped. */
+  AtTheEnd,
+  /** Says what it heard so far, too, as `partial`. */
+  Live,
+  /**
+   * As {@link Hearing.Live}, and waits for the user to speak, however long and
+   * over what the speakers play, and stops itself once they pause. Says when
+   * they start, as `begun`.
+   */
+  UntilAPause,
+}
+
+/** The program's arguments for each. */
+const HEARING = {
+  [Hearing.AtTheEnd]: [],
+  [Hearing.Live]: ["--live"],
+  [Hearing.UntilAPause]: ["--live", "--until-pause"],
+};
 
 /** Records the microphone, from now until `stop` or `cancel`. */
 export type SpeechRecording = {
@@ -34,6 +67,22 @@ export type SpeechRecording = {
   /** Settles once it is over; rejects with why when it failed. */
   ended: Promise<void>;
 };
+
+/** Reads a text aloud, until it is said or `stop`. */
+export type ReadingAloud = {
+  /** Goes quiet at once. */
+  stop: () => void;
+  /** Settles once it is over; rejects with why when it failed. */
+  ended: Promise<void>;
+};
+
+/** A model to download. */
+export enum Model {
+  /** What `domicile-speech` hears with. */
+  Speech,
+  /** What `domicile-voice` reads with. */
+  Voice,
+}
 
 /** Downloads the model, until it is here or `stop`. */
 export type ModelDownload = {
@@ -49,6 +98,7 @@ export const recordSpeech = (
   domicile: ProcessesDesktop,
   argv: readonly string[],
   onSpeech: (speech: Speech) => void,
+  hearing = Hearing.AtTheEnd,
 ): SpeechRecording => {
   const name = argv[0] ?? "domicile-speech";
   // A run that isn't canceled ends after its last line, `text` or
@@ -56,9 +106,10 @@ export const recordSpeech = (
   const run = { canceled: false, said: false };
   const program = startProgram(
     name,
-    argv.length === 0
-      ? domicile.processes.spawn(["domicile-speech"], { stdin: true })
-      : domicile.processes.spawn(argv, { stdin: true }),
+    domicile.processes.spawn(
+      argv.length === 0 ? ["domicile-speech", ...HEARING[hearing]] : argv,
+      { stdin: true },
+    ),
     (line) => {
       const speech = speechSchema.parse(JSON.parse(line));
       run.said ||= speech.kind === "text" || speech.kind === "not_downloaded";
@@ -85,13 +136,47 @@ export const recordSpeech = (
   };
 };
 
+/** Reads `text` aloud. */
+export const readAloud = (
+  domicile: ProcessesDesktop,
+  text: string,
+  onReading: (reading: Reading) => void,
+): ReadingAloud => {
+  const program = startProgram(
+    "domicile-voice",
+    domicile.processes.spawn(["domicile-voice"], { stdin: true }),
+    (line) => {
+      onReading(readingSchema.parse(JSON.parse(line)));
+    },
+  );
+  program.use((process) => {
+    const says = text
+      .split("\n")
+      .filter((line) => line.trim() !== "")
+      .map((line) => `say ${line}\n`);
+    process.write(`${says.join("")}end\n`);
+  });
+  return {
+    ended: program.ended,
+    stop: () => {
+      program.use((process) => {
+        process.closeStdin();
+      });
+    },
+  };
+};
+
 export const downloadModel = (
   domicile: ProcessesDesktop,
+  model: Model,
   onProgress: (progress: Progress) => void,
 ): ModelDownload => {
   const program = startProgram(
     "domicile-speech-model",
-    domicile.processes.spawn(["domicile-speech-model"], { stdin: true }),
+    domicile.processes.spawn(
+      ["domicile-speech-model", ...modelArguments(model)],
+      { stdin: true },
+    ),
     (line) => {
       onProgress(progressSchema.parse(JSON.parse(line)));
     },
@@ -104,6 +189,17 @@ export const downloadModel = (
       });
     },
   };
+};
+
+const modelArguments = (model: Model): string[] => {
+  switch (model) {
+    case Model.Speech: {
+      return [];
+    }
+    case Model.Voice: {
+      return ["voice"];
+    }
+  }
 };
 
 /** A program being started, which can be used before it has. */

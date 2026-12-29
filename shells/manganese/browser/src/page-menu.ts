@@ -32,6 +32,7 @@ export enum PageMenuCommand {
   ZoomOut = "ZoomOut",
   ZoomReset = "ZoomReset",
   Print = "Print",
+  SavePage = "SavePage",
   OpenLink = "OpenLink",
   SaveLinkAs = "SaveLinkAs",
   CopyLinkAddress = "CopyLinkAddress",
@@ -208,7 +209,10 @@ export const pageMenuFor = (
       ? [
           historyGroup(page),
           zoomGroup(page.zoom),
-          [item(PageMenuCommand.Print, "Print…", false, "Ctrl+Shift+P")],
+          [
+            item(PageMenuCommand.SavePage, "Save page as…", false, "Ctrl+S"),
+            item(PageMenuCommand.Print, "Print…", false, "Ctrl+Shift+P"),
+          ],
         ]
       : groups),
     [
@@ -277,6 +281,7 @@ const OF_A_WINDOW: ReadonlySet<PageMenuCommand> = new Set([
   PageMenuCommand.ZoomOut,
   PageMenuCommand.ZoomReset,
   PageMenuCommand.Print,
+  PageMenuCommand.SavePage,
   PageMenuCommand.PickElements,
   PageMenuCommand.HideElement,
 ]);
@@ -351,6 +356,10 @@ export const choosePageCommand = (
     }
     case PageMenuCommand.Print: {
       window.browse(BrowserCommand.Print);
+      break;
+    }
+    case PageMenuCommand.SavePage: {
+      window.browse(BrowserCommand.SavePage);
       break;
     }
     case PageMenuCommand.HideElement: {

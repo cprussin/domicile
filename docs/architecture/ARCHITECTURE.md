@@ -118,6 +118,8 @@ engine or Smithay:
 - `domicile-log`: how a desk's processes say a line: as written on a
   terminal, with the priority journald reads on the journal or as native
   journal entries, at the levels `domicile set-log-level` sets.
+- `domicile-drop-privileges`: lets a native program drop the network and
+  starting programs. See [RUNTIME-SANDBOX.md](RUNTIME-SANDBOX.md#native-programs).
 - `domicile-launch`: the `domicile` binary. Decides which page to serve, which
   Ozone platform to use, where the components are and how to start them. The
   `[[bin]]` only does I/O; all decisions live in tested modules.
@@ -157,15 +159,25 @@ engine or Smithay:
   InputCapture portals hand out. It runs on the compositor's Wayland loop
   and turns input into `SeatInput`, which takes the engine's input path, so
   the lock refuses it.
+- `domicile-assistant`: the built-in assistant, which D-Bus starts for the
+  shell. It thinks with the user's ChatGPT plan and works the desk as a client
+  of `domicile mcp`, so it needs nothing of the compositor. See
+  [ASSISTANT.md](../ASSISTANT.md).
 - `domicile-miracast`: the Miracast service, which D-Bus starts for the
   shell's `Cast` bar item. Its RTSP session and format negotiation are pure
   and tested; NetworkManager, Avahi, the portal and GStreamer are reached at
   run time. See [CASTING-TO-TVS.md](../CASTING-TO-TVS.md).
 - `domicile-scanner`: the service the Scanner app spawns to find scanners,
   set their options and scan pages, through SANE.
-- `domicile-speech`, `domicile-speech-model`: speech to text on this
-  computer, for dictation. The first hears the microphone and has no network;
-  the second downloads the model. See [SPEECH.md](../SPEECH.md).
+- `domicile-speech`, `domicile-voice`, `domicile-speech-model`: speech to text
+  and back on this computer, for dictation and the assistant. The first hears
+  the microphone and the second reads aloud, with no network; the third
+  downloads their models. See [SPEECH.md](../SPEECH.md).
+- `domicile-files`: the service the Files app spawns to list, search
+  and change folders, and to keep the trash other file managers share.
+- `domicile-confine`: runs a program that can open only the files it is given.
+  The builder installs and builds shells in it. See
+  [SHELL-BUILD-CONFINEMENT.md](SHELL-BUILD-CONFINEMENT.md).
 - `domicile-relay`: a server, not part of a desk, that passes web agents'
   connections to desks without decrypting them. See
   [AGENTS.md](../AGENTS.md#the-relay).
@@ -206,12 +218,14 @@ Web side:
 - `platform/system/installed-apps`: installed applications and bookmarks for a
   launcher, read through the desktop's `files`, `processes` and `dbus`.
 - `platform/system/audio`: the mixer's sound server, through `pactl` and
-  `parec` on the SDK's system calls.
+  the SDK's loudness meter.
 - `tools/builder`: builds a shell from a user's TS/JS entry.
 - `platform/sdk/vite`: the Vite config that builds a shell or app as the
   module Domicile loads.
 - `platform/sdk/playwright`: drives a running desktop from a Playwright script,
   through the `domicile` command.
+- `platform/sdk/create-shell`: `bun create @domicile-desktop/shell`, which
+  starts a shell project.
 - `shells/manganese/shell`: the reference desktop, composed from the
   `shells/manganese/*` libraries: the bar and one package per bar item,
   window management, the browser UI, the launcher, notifications, clipboard,
@@ -221,6 +235,8 @@ Web side:
   share.
 - `shells/splash`: the page shown while `domicile` builds a shell on
   first start.
+- `apps/own-screen`: the page that asks what a shell may do, on
+  [Domicile's own screen](OWN-SCREEN.md).
 - `examples/shells/effects`: an example shell that builds the
   reference shader effects in [MOTION.md](MOTION.md#reference-effects).
 - `platform/system/network`, `platform/system/bluetooth`: NetworkManager, iwd

@@ -41,8 +41,9 @@ class ShellSwapTest : public testing::Test {
   void Swap(const std::string& root,
             const std::string& module,
             ShellFiles files = ShellFiles::kDirectory,
-            const std::vector<std::string>& origins = {}) {
-    swap_.Swap(base::FilePath(root), module, files, origins,
+            const std::vector<std::string>& origins = {},
+            const std::optional<wire::ShellPackage>& package = std::nullopt) {
+    swap_.Swap(base::FilePath(root), module, files, origins, package,
                base::BindOnce(
                    [](std::vector<ShellOutcome>* answers, const ShellOutcome& ran) {
                      answers->push_back(ran);
@@ -60,6 +61,8 @@ class ShellSwapTest : public testing::Test {
 
   void Changed() { changed_at_.push_back(loads_.size()); }
 
+  void Leaving() { left_.push_back(source_.Root().Append(source_.Module())); }
+
   base::test::SingleThreadTaskEnvironment task_environment_{
       base::test::TaskEnvironment::TimeSource::MOCK_TIME};
   ShellSource source_{Serving("/run/splash", "splash.js")};
@@ -67,8 +70,12 @@ class ShellSwapTest : public testing::Test {
   std::vector<ShellOutcome> answers_;
   // How many loads had run each time the swap said the shell changed.
   std::vector<size_t> changed_at_;
+  // The module the source still named each time the swap was to change it.
+  std::vector<base::FilePath> left_;
   ShellSwap swap_{source_,
                   base::BindRepeating(&ShellSwapTest::Load,
+                                      base::Unretained(this)),
+                  base::BindRepeating(&ShellSwapTest::Leaving,
                                       base::Unretained(this)),
                   base::BindRepeating(&ShellSwapTest::Changed,
                                       base::Unretained(this)),
@@ -127,6 +134,30 @@ TEST_F(ShellSwapTest, GivesEachShellItsOwnOrigins) {
   EXPECT_EQ(source_.Root(), base::FilePath("/a/dist"));
   EXPECT_EQ(source_.Origins(),
             std::vector<std::string>({"https://a.example.com"}));
+}
+
+TEST_F(ShellSwapTest, GivesEachShellItsOwnPackage) {
+  // A shell that did not run hands its permissions to none after it.
+  const wire::ShellPackage a{.spec = "a"};
+  const wire::ShellPackage b{
+      .permissions = std::vector<wire::Permission>{wire::Permission::kFiles},
+      .spec = "b"};
+  Swap("/a/dist", "shell.js", ShellFiles::kDirectory, {}, a);
+  EXPECT_EQ(source_.Package(), std::make_optional(a));
+  Heard(std::nullopt);
+
+  Swap("/b/dist", "shell.js", ShellFiles::kDirectory, {}, b);
+  EXPECT_EQ(source_.Package(), std::make_optional(b));
+  Heard(kWhy);
+  EXPECT_EQ(source_.Package(), std::make_optional(a));
+}
+
+TEST_F(ShellSwapTest, SaysItIsLeavingWhileTheSourceStillNamesTheShellBefore) {
+  // Going back leaves the failed shell too.
+  Swap("/a/dist", "shell.js");
+  Heard(kWhy);
+  EXPECT_THAT(left_, ElementsAre(base::FilePath("/run/splash/splash.js"),
+                                 base::FilePath("/a/dist/shell.js")));
 }
 
 TEST_F(ShellSwapTest, StaysOnTheSameShellReloadedWhenItDidNotRun) {

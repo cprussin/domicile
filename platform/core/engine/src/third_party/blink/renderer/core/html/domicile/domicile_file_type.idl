@@ -1,0 +1,11 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+// A kind of file a DomicileFileChooserEvent offers.
+dictionary DomicileFileType {
+  // The page's name for it, such as "Pictures", or its extensions.
+  required DOMString name;
+
+  // Lower case, without the dot. Empty for any file.
+  required sequence<DOMString> extensions;
+};

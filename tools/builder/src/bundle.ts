@@ -3,12 +3,13 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import { shellBuild } from "@domicile-desktop/sdk-vite";
+import { noSuchImport, shellBuild } from "@domicile-desktop/sdk-vite";
 import type { Plugin } from "vite";
 import { build } from "vite";
 
 import type { Found } from "./found-files";
 import { findFiles } from "./found-files";
+import { holdsHome } from "./home";
 import { postcssConfigLoads } from "./postcss-config";
 import { manganeseIn, projectOf } from "./project";
 import { stylesheets } from "./stylesheets";
@@ -52,7 +53,7 @@ export const bundle = async (
   domicile: string,
   config?: string,
 ): Promise<Found> => {
-  const project = projectOf(entry, existsSync);
+  const project = projectOf(entry, existsSync, holdsHome);
   const shell = shellBuild({ entry, workspaces: [domicile] });
   const merged = await withViteConfig(config, "build", {
     base: "./",
@@ -96,7 +97,10 @@ export const fromDomicile = (domicile: string): Plugin => {
       } else if (source === "@domicile-desktop/manganese") {
         return anchor;
       } else {
-        return this.resolve(source, anchor, { skipSelf: true });
+        // Vite throws for a path a package doesn't export.
+        return this.resolve(source, anchor, { skipSelf: true }).catch(() =>
+          this.error(noSuchImport(source, importer ?? "The entry")),
+        );
       }
     },
   };

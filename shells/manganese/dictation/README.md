@@ -6,6 +6,7 @@ held.
 ## Exports
 
 - `@domicile-desktop/manganese-dictation/Dictation`
+- `@domicile-desktop/manganese-dictation/programs`
 - `@domicile-desktop/manganese-dictation/useDictation`
 
 ## More

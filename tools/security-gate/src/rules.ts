@@ -21,6 +21,8 @@ export const VERIFY: Readonly<Record<string, string>> = {
     "Check where each write goes and what goes in it: a file the session, a shell or a tool reads at its start (~/.bashrc, autostart, a systemd unit) runs any program.",
   "flake-input":
     "Check the input's owner and repository are the ones meant, spelled exactly, that the pull request needs it, and that a new revision is on the branch it follows upstream, not only in a fork.",
+  "gallery-shell":
+    "Read the shell's code at that version, from its repository: people install it from Domicile's own gallery. Check it does what its page says, that each permission has a reason, that it sends nothing it needn't, and that its name can't be taken for another's. New versions that ask for no more list without another signature.",
   "install-script":
     "Check which package may now run scripts on install, and read what its install script does.",
   "new-dependency":
@@ -69,7 +71,7 @@ export const FIX: Readonly<Record<string, string>> = {
   "new-global":
     "Name the global plainly, or list the access in its package's policy `globals`, by its exact text and file, with why. That policy change is what gets signed.",
   "new-host-exposure":
-    "Change the code so it hands nothing on: call what it needs where it needs it, or take a built-in's members by name. Only the Electron host's host-hand-offs.ts and the sandbox's host-globals.ts may hand host power on, listed in the package's policy `exposesHost` by its exact text and file, with why and what code gets it; no policy allows it anywhere else.",
+    "Change the code so it hands nothing on: call what it needs where it needs it, or take a built-in's members by name. Only the Electron host's host-hand-offs.ts, the sandbox's host-globals.ts and the page sandbox's host-window.ts may hand host power on, listed in the package's policy `exposesHost` by its exact text and file, with why and what code gets it; no policy allows it anywhere else.",
   "new-native":
     "Remove it, or list it in its package's policy `native`, by its exact text and file, with why and why nothing else does. That policy change is what gets signed.",
   "new-network":

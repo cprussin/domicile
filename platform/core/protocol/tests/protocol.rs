@@ -6,9 +6,9 @@
 use domicile_protocol::{
     negotiate, ActivityKind, AdBlocking, AdaptiveSync, AppCursorImage, AppFrame, Appearance,
     BrowserProfile, BrowserProtections, ChromeMessage, ClipboardEntry, CursorHiding, CursorImage,
-    CursorShape, CursorTheme, DisplayHdr, DisplayInfo, DisplayTransform, ExtensionSettings,
-    HostMessage, Owner, Passphrase, PointerConstraint, PointerOverWindow, SurfaceRect,
-    PROTOCOL_VERSION,
+    CursorShape, CursorTheme, Devices, DisplayHdr, DisplayInfo, DisplayTransform,
+    ExtensionSettings, HostMessage, Owner, Passphrase, PointerConstraint, PointerOverWindow,
+    PortalAnswer, ShellAnswer, SurfaceRect, PROTOCOL_VERSION,
 };
 
 fn chrome_round_trip(msg: &ChromeMessage) {
@@ -77,6 +77,7 @@ fn chrome_messages_round_trip() {
     chrome_round_trip(&ChromeMessage::Hello {
         protocol_version: PROTOCOL_VERSION,
         checked: true,
+        shell: None,
     });
     chrome_round_trip(&ChromeMessage::AppHello {
         protocol_version: PROTOCOL_VERSION,
@@ -199,6 +200,7 @@ fn chrome_messages_round_trip() {
         passphrase: Passphrase::from("open sesame"),
     });
     chrome_round_trip(&ChromeMessage::Lock);
+    chrome_round_trip(&ChromeMessage::LockAndAnswer { ask: 7 });
 }
 
 /// A file search carries a query and no path, so a page cannot choose which
@@ -695,6 +697,8 @@ fn wire_shape_is_pinned() {
         },
         toplevel_id: "Vb1vFz0gXrYJ8Kq2sLmN4tPw6dHc9eRa".into(),
         frame: 0,
+        transient_for: None,
+        already_open: false,
     })
     .unwrap();
     assert_eq!(v["size"], serde_json::json!([640.0, 480.0]));
@@ -916,11 +920,73 @@ fn a_window_appears_at_its_synced_frame() {
             },
             toplevel_id: "Vb1vFz0gXrYJ8Kq2sLmN4tPw6dHc9eRa".into(),
             frame,
+            transient_for: None,
+            already_open: false,
         })
         .unwrap()
     };
     assert_eq!(at(0).get("frame"), None);
     assert_eq!(at(7)["frame"], 7);
+}
+
+/// A dialog whose client named its parent before drawing is announced with
+/// it; a window with none says nothing of one.
+#[test]
+fn a_dialog_appears_with_its_parent() {
+    let appeared = |transient_for| {
+        serde_json::to_value(HostMessage::AppAppeared {
+            app_id: "app-2".into(),
+            title: None,
+            desktop_id: None,
+            size: [240.0, 236.0],
+            dialog: true,
+            client_frame: false,
+            owner: Owner {
+                pid: 1,
+                uid: 1000,
+                gid: 1000,
+                pidfd_inode: None,
+                sandbox: None,
+            },
+            toplevel_id: "Vb1vFz0gXrYJ8Kq2sLmN4tPw6dHc9eRa".into(),
+            frame: 0,
+            transient_for,
+            already_open: false,
+        })
+        .unwrap()
+    };
+    assert_eq!(appeared(None).get("transient_for"), None);
+    assert_eq!(appeared(Some("app-1".into()))["transient_for"], "app-1");
+}
+
+/// A chrome that said `hello` hears again of each window open then, and is
+/// told so: it is not a window that opened.
+#[test]
+fn a_window_heard_of_again_says_it_was_open_already() {
+    let appeared = |already_open| {
+        serde_json::to_value(HostMessage::AppAppeared {
+            app_id: "app-2".into(),
+            title: None,
+            desktop_id: None,
+            size: [240.0, 236.0],
+            dialog: false,
+            client_frame: false,
+            owner: Owner {
+                pid: 1,
+                uid: 1000,
+                gid: 1000,
+                pidfd_inode: None,
+                sandbox: None,
+            },
+            toplevel_id: "Vb1vFz0gXrYJ8Kq2sLmN4tPw6dHc9eRa".into(),
+            frame: 0,
+            transient_for: None,
+            already_open,
+        })
+        .unwrap()
+    };
+    assert_eq!(appeared(false).get("already_open"), None);
+    assert_eq!(appeared(true)["already_open"], true);
 }
 
 /// A page that renders `<app frame>` asks for synced frames with the tag
@@ -1040,6 +1106,66 @@ fn the_shell_answers_an_agents_ask_on_the_wire() {
             window: "w7".into(),
             hand_over: true,
         }
+    );
+}
+
+/// As [`the_users_answers_about_a_shell_on_the_wire`], from what Domicile's own
+/// page answers an application with.
+#[test]
+fn the_users_answer_for_an_app_on_the_wire() {
+    assert_eq!(
+        serde_json::from_str::<ChromeMessage>(
+            r#"{"answer":{"kind":"access"},"id":3,"type":"answer_for_app"}"#
+        )
+        .expect("parsed"),
+        ChromeMessage::AnswerForApp {
+            id: 3,
+            answer: PortalAnswer::Access,
+        }
+    );
+    assert_eq!(
+        serde_json::from_str::<ChromeMessage>(
+            r#"{"answer":{"clipboard":true,"devices":{"keyboard":true,"pointer":true,"touchscreen":false},"kind":"remote_desktop"},"id":5,"type":"answer_for_app"}"#
+        )
+        .expect("parsed"),
+        ChromeMessage::AnswerForApp {
+            id: 5,
+            answer: PortalAnswer::RemoteDesktop {
+                devices: Devices {
+                    keyboard: true,
+                    pointer: true,
+                    touchscreen: false,
+                },
+                clipboard: true,
+            },
+        }
+    );
+}
+
+/// The browser process writes these lines itself, for no page
+/// (`ControlChannel`'s `ShellQuestionSink`).
+#[test]
+fn the_users_answers_about_a_shell_on_the_wire() {
+    let answer = |json: &str| match serde_json::from_str(json).expect("parsed") {
+        ChromeMessage::AnswerAboutShell { id: 7, answer } => answer,
+        other => panic!("{other:?} is not the answer to question 7"),
+    };
+
+    assert_eq!(
+        answer(
+            r#"{"answer":{"allowed":["screen"],"kind":"agreed"},"id":7,"type":"answer_about_shell"}"#
+        ),
+        ShellAnswer::Agreed {
+            allowed: vec!["screen".into()]
+        }
+    );
+    assert_eq!(
+        answer(r#"{"answer":{"kind":"declined"},"id":7,"type":"answer_about_shell"}"#),
+        ShellAnswer::Declined
+    );
+    assert_eq!(
+        answer(r#"{"answer":{"kind":"unanswered"},"id":7,"type":"answer_about_shell"}"#),
+        ShellAnswer::Unanswered
     );
 }
 

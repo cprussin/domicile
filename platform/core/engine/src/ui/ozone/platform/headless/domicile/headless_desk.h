@@ -53,6 +53,15 @@ gfx::PointF DeskHostPointOf(const std::vector<display::Display>& displays,
                             const gfx::Rect& host,
                             const gfx::PointF& location);
 
+// Returns the desk pixel at `location` in the window whose bounds are `host`,
+// the inverse of `DeskHostPointOf`: where a pointer warped there goes, as
+// DRM's `PointerCrossingFor` answers. A place no display holds becomes the
+// nearest one on the host's own display.
+gfx::PointF DeskPixelOf(const std::vector<display::Display>& displays,
+                        const std::vector<DomicileDisplayLayout>& layout,
+                        const gfx::Rect& host,
+                        const gfx::PointF& location);
+
 }  // namespace ui
 
 #endif  // UI_OZONE_PLATFORM_HEADLESS_DOMICILE_HEADLESS_DESK_H_

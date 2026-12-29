@@ -17,8 +17,10 @@ namespace domicile {
 //   third-party cookies".
 // - Global Privacy Control: Chrome's own, universal_optout's pref.
 // - The local address: `webrtc.ip_handling_policy`, as
-//   `default_public_interface_only`, which lets a call through on the
-//   interface that reaches the internet and names no other.
+//   `default_public_and_private_interfaces`, which lets a call through on
+//   the interface that reaches the internet and names no other. Its address
+//   on the local network is a `.local` name, whatever the page may use, so
+//   calls between two devices there connect.
 // - Tracking in links: `domicile.link_tracking.remove`, which
 //   LinkTrackingThrottle reads.
 // - The device's details: `domicile.device_details.hide`, which

@@ -323,6 +323,49 @@ describe(ThemeProvider, () => {
       });
     });
 
+    it("goes back when pressed again during the wipe, whose end leaves the next one alone", async () => {
+      const turning = renderTurning();
+      const probe = screen.getByTestId("theme");
+      const root = document.documentElement;
+
+      await userEvent.click(probe);
+      await waitFor(() => {
+        expect(probe).toHaveAttribute("data-painted", "light");
+      });
+      const endFirst = wipe.end;
+      wipe.start?.(true);
+      await waitFor(() => {
+        expect(turning.done).toBeDefined();
+      });
+      turning.done?.();
+
+      await userEvent.click(probe);
+      await waitFor(() => {
+        expect(probe).toHaveAttribute("data-painted", "dark");
+      });
+      await act(async () => {
+        endFirst?.();
+        await Promise.resolve();
+      });
+      expect(probe).toHaveAttribute("data-flipping", "true");
+      expect(root).toHaveAttribute("data-theme-flip-to", "dark");
+
+      wipe.start?.(true);
+      await waitFor(() => {
+        expect(turning.theme).toBe("dark");
+      });
+      turning.done?.();
+      await act(async () => {
+        wipe.end?.();
+        await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(probe).toHaveAttribute("data-flipping", "false");
+      });
+      expect(probe).toHaveTextContent("dark");
+      expect(root).not.toHaveAttribute("data-theme-flip-to");
+    });
+
     it("turns the windows when the wipe is skipped", async () => {
       const turning = renderTurning();
 

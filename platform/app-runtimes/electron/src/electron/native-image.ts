@@ -351,15 +351,25 @@ const readImage = (path: string) => {
 
 /**
  * `buffer` as the PNG or JPEG it is, whatever `size` is; else as a BGRA bitmap
- * of `size`, or empty when it isn't one either, as Electron reads it.
+ * of `size`, or empty when it is too short for one, as Electron reads it.
  */
 const fromBuffer = (buffer: Uint8Array, size: Size, scaleFactor?: number) => {
   const picture = pictureOf(buffer);
-  return picture.kind === "empty" &&
-    buffer.length > 0 &&
-    buffer.length === size.width * size.height * 4
-    ? fromBgra(buffer, size, scaleFactor)
+  const length = size.width * size.height * 4;
+  return picture.kind === "empty" && length > 0 && buffer.length >= length
+    ? fromBgra(buffer.subarray(0, length), size, scaleFactor)
     : new NativeImage(picture, scaleFactor);
+};
+
+/** The bytes of a data: URL's `data`, percent-encoded over any base64. */
+const bytesOf = (data: string, isBase64: boolean) => {
+  const bytes = Buffer.from(
+    data.replaceAll(/%([\da-f]{2})/gi, (_match, byte: string) =>
+      String.fromCodePoint(Number.parseInt(byte, 16)),
+    ),
+    "latin1",
+  );
+  return isBase64 ? Buffer.from(bytes.toString("latin1"), "base64") : bytes;
 };
 
 /** Electron's `nativeImage` module. */
@@ -382,12 +392,14 @@ export const nativeImage = {
       options?.scaleFactor,
     ),
 
-  /** The base64 PNG or JPEG that `url` says it is, or an empty image, as in Electron. */
+  /** The PNG or JPEG that `url` says it is, or an empty image, as in Electron. */
   createFromDataURL: (url: string) => {
-    const [, kind, data] =
-      /^data:image\/(png|jpeg)(?:;[^,]*)?;base64,(.*)$/is.exec(url) ?? [];
+    const [, kind, parameters = "", data] =
+      /^data:image\/(png|jpeg)((?:;[^,]*)?),(.*)$/is.exec(url) ?? [];
     const picture =
-      data === undefined ? EMPTY : pictureOf(Buffer.from(data, "base64"));
+      data === undefined
+        ? EMPTY
+        : pictureOf(bytesOf(data, /;base64$/i.test(parameters)));
     return new NativeImage(
       picture.kind === kind?.toLowerCase() ? picture : EMPTY,
     );

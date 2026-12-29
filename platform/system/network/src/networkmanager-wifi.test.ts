@@ -4,7 +4,7 @@ import { Err, None, Ok, Some } from "@cprussin/option-result";
 import type { DbusBody, SystemError } from "@domicile-desktop/sdk/system";
 import { Bus, SystemErrorKind } from "@domicile-desktop/sdk/system";
 
-import type { Replies } from "./fake-bus";
+import type { Replies } from "./fake-bus.fixture";
 import {
   byKey,
   DONE,
@@ -12,7 +12,7 @@ import {
   propertiesChanged,
   reports,
   SERVICE_UNKNOWN,
-} from "./fake-bus";
+} from "./fake-bus.fixture";
 import {
   connectNetworkManagerWifi,
   disconnectNetworkManagerWifi,
@@ -669,51 +669,19 @@ describe("NetworkManager Wi-Fi requests", () => {
     ]);
   });
 
-  describe("joining automatically", () => {
-    it("writes the profile back with autoconnect changed and the rest as read", async () => {
-      const replies = recorded(true, HOME);
-      replies.set(`${PROFILE} Update`, Ok(DONE));
-      const bus = fakeBus(byKey(replies));
+  it("sets whether a saved network is joined automatically", async () => {
+    const bus = fakeBus(() => Ok(DONE));
 
-      expect(
-        await setNetworkManagerWifiAutoJoin(
-          bus.domicile,
-          CONNECTED,
-          savedHome,
-          false,
-        ),
-      ).toStrictEqual(Ok("done"));
-      expect(bus.calls.at(-1)).toStrictEqual(
-        request(PROFILE, `${NM}.Settings.Connection`, "Update", "a{sa{sv}}", [
-          {
-            ...HOME_SECTIONS,
-            connection: {
-              autoconnect: { signature: "b", value: false },
-              id: { signature: "s", value: "Home" },
-              timestamp: { signature: "t", value: HOME_JOINED },
-            },
-          },
-        ]),
-      );
-    });
-
-    it("reports a failure to read the profile, and writes nothing", async () => {
-      const replies = recorded(true, HOME);
-      replies.set(`${PROFILE} GetSettings`, Err(SERVICE_UNKNOWN));
-      const bus = fakeBus(byKey(replies));
-
-      expect(
-        await setNetworkManagerWifiAutoJoin(
-          bus.domicile,
-          CONNECTED,
-          savedHome,
-          true,
-        ),
-      ).toStrictEqual(Err(SERVICE_UNKNOWN));
-      expect(bus.calls.map(({ member }) => member)).toStrictEqual([
-        "GetSettings",
-      ]);
-    });
+    expect(
+      await setNetworkManagerWifiAutoJoin(
+        bus.domicile,
+        CONNECTED,
+        savedHome,
+        false,
+      ),
+    ).toStrictEqual(Ok("done"));
+    expect(bus.autoJoins).toStrictEqual([[PROFILE, false]]);
+    expect(bus.calls).toStrictEqual([]);
   });
 
   describe("connecting", () => {

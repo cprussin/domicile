@@ -20,6 +20,7 @@
 #include "base/json/json_writer.h"
 #include "base/no_destructor.h"
 #include "base/notreached.h"
+#include "base/numerics/safe_conversions.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
@@ -120,12 +121,22 @@ base::expected<ElectronHeaders, std::string> HeadersOf(
       return base::unexpected(
           base::StrCat({"\"", name, "\" is not a header name"}));
     } else if (!net::HttpUtil::IsValidHeaderValue(value)) {
-      return base::unexpected(base::StrCat(
-          {"header ", name, " has a value no response can carry"}));
+      return base::unexpected(
+          base::StrCat({"header ", name, " has a value no header can carry"}));
     }
     headers.emplace_back(std::move(name), std::move(value));
   }
   return base::ok(std::move(headers));
+}
+
+// The bytes `text` holds in base64, or why it holds none.
+base::expected<std::string, std::string> Base64Of(std::string_view key,
+                                                  std::string_view text) {
+  std::string bytes;
+  if (!base::Base64Decode(text, &bytes)) {
+    return base::unexpected(base::StrCat({"\"", key, "\" must be base64"}));
+  }
+  return base::ok(std::move(bytes));
 }
 
 constexpr std::string_view kElectronStorages[] = {
@@ -134,6 +145,10 @@ constexpr std::string_view kElectronStorages[] = {
 };
 
 }  // namespace
+
+bool IsElectronPartition(const WebViewPartition& partition) {
+  return partition.name.starts_with("electron-");
+}
 
 base::expected<WebViewPartition, std::string> ElectronSessionPartition(
     const WebViewPartition& app,
@@ -146,7 +161,7 @@ base::expected<WebViewPartition, std::string> ElectronSessionPartition(
     return app;
   }
   // ":" keeps a session's name apart from the app's own and from any other
-  // app's, whose names never hold one.
+  // app's: a hello's partition never holds one.
   return WebViewPartition{
       .name = base::StrCat({app.name, ":", (*parsed)->name}),
       .persist = (*parsed)->persist};
@@ -196,6 +211,9 @@ Read Convert(electron_wire::RequestHello hello) {
     return Refuse(std::move(partition.error()));
   } else if (!partition->has_value()) {
     return Refuse("an app cannot use the profile's own partition");
+  } else if (!IsElectronPartition(**partition) ||
+             (*partition)->name.contains(':')) {
+    return Refuse("an app's partition is \"electron-\" and its name, no \":\"");
   } else if (hello.electron_version.empty()) {
     return Refuse(
         "\"electron_version\" must be a string that is not empty: the "
@@ -215,8 +233,7 @@ base::expected<ElectronNode, std::string> NodeOf(electron_wire::Node node) {
   if (!std::ranges::all_of(preloads, [](const std::string& preload) {
         return base::FilePath(preload).IsAbsolute();
       })) {
-    return base::unexpected(
-        "\"node\"'s \"preloads\" must be absolute paths");
+    return base::unexpected("\"node\"'s \"preloads\" must be absolute paths");
   }
   ElectronNode made{.preloads = std::move(preloads),
                     .integration = node.integration,
@@ -253,8 +270,80 @@ base::expected<ElectronHistory, std::string> HistoryOf(
   return made;
 }
 
+// What a load of `url` carries besides it.
+base::expected<ElectronLoadOptions, std::string> LoadOptionsOf(
+    std::optional<electron_wire::LoadOptions> load,
+    const GURL& url) {
+  ElectronLoadOptions made;
+  if (!load.has_value()) {
+    return made;
+  }
+  if (load->referrer.has_value()) {
+    made.referrer = GURL(load->referrer->url);
+    made.referrer_policy = load->referrer->policy;
+    if (!made.referrer.is_valid()) {
+      return base::unexpected(
+          base::StrCat({load->referrer->url, " is not a URL"}));
+    }
+  }
+  if (load->headers.has_value()) {
+    ASSIGN_OR_RETURN(made.headers, HeadersOf(std::move(*load->headers)));
+  }
+  if (load->post_data.has_value()) {
+    ASSIGN_OR_RETURN(made.post_data, Base64Of("post_data", *load->post_data));
+  }
+  if (load->base_url_for_data_url.has_value()) {
+    // Content dies of a data load of any other address.
+    if (!url.SchemeIs(url::kDataScheme)) {
+      return base::unexpected(
+          "only a data: URL loads with a \"base_url_for_data_url\"");
+    } else if (made.post_data.has_value()) {
+      return base::unexpected(
+          "a load with a \"base_url_for_data_url\" has no \"post_data\"");
+    }
+    ASSIGN_OR_RETURN(made.base_url_for_data_url,
+                     UrlFrom(*load->base_url_for_data_url));
+  }
+  return made;
+}
+
 // The page `line` opens, for window `window` at `url`: an open_window's, or a
 // window_open_answer's that allows the window.
+// Whether `name` could be a Blink feature's.
+bool IsBlinkFeatureName(std::string_view name) {
+  return !name.empty() && std::ranges::all_of(name, [](char each) {
+    return base::IsAsciiAlphaNumeric(each);
+  });
+}
+
+// `names` as the Blink features `on` a page, or why the app may not have them:
+// no app reaches the shell's own API or the browser's Mojo interfaces.
+base::expected<ElectronBlinkFeatures, std::string> BlinkFeaturesOf(
+    std::optional<std::vector<std::string>> on,
+    std::optional<std::vector<std::string>> off) {
+  ElectronBlinkFeatures features{
+      .on = std::move(on).value_or(std::vector<std::string>()),
+      .off = std::move(off).value_or(std::vector<std::string>())};
+  for (const std::vector<std::string>* names : {&features.on, &features.off}) {
+    for (const std::string& name : *names) {
+      if (!IsBlinkFeatureName(name)) {
+        return base::unexpected(
+            base::StrCat({"\"", name, "\" is not a Blink feature's name"}));
+      }
+    }
+  }
+  for (const std::string& name : features.on) {
+    if (base::StartsWith(name, "Domicile",
+                         base::CompareCase::INSENSITIVE_ASCII) ||
+        base::StartsWith(name, "MojoJS",
+                         base::CompareCase::INSENSITIVE_ASCII)) {
+      return base::unexpected(base::StrCat(
+          {"no app may turn on the Blink feature \"", name, "\""}));
+    }
+  }
+  return features;
+}
+
 template <typename Line>
 Read OpenWindowOf(Line& line, ElectronWindow window, GURL url) {
   std::optional<ElectronNode> node;
@@ -281,6 +370,18 @@ Read OpenWindowOf(Line& line, ElectronWindow window, GURL url) {
         "a view has no title or hidden of its own: its window has them",
         window);
   }
+  if (node.has_value() && line.preload_in_frames) {
+    // Its frames' renderers may be sandboxed, without the Node.js its preload
+    // needs.
+    return Refuse("a page with Node.js runs its preload in its main frame only",
+                  window);
+  }
+  base::expected<ElectronBlinkFeatures, std::string> blink_features =
+      BlinkFeaturesOf(std::move(line.blink_features),
+                      std::move(line.disabled_blink_features));
+  if (!blink_features.has_value()) {
+    return Refuse(std::move(blink_features.error()), window);
+  }
   return ElectronOpenWindow{
       .window = window,
       .url = std::move(url),
@@ -294,7 +395,10 @@ Read OpenWindowOf(Line& line, ElectronWindow window, GURL url) {
       .title = std::move(line.title).value_or(""),
       .hidden = line.hidden,
       .user_agent = std::move(line.user_agent).value_or(""),
-      .web_security = line.web_security};
+      .web_security = line.web_security,
+      .javascript = line.javascript,
+      .blink_features = std::move(*blink_features),
+      .preload_in_frames = line.preload_in_frames};
 }
 
 Read Convert(electron_wire::RequestOpenWindow line) {
@@ -311,9 +415,27 @@ Read Convert(electron_wire::RequestOpenWindow line) {
     }
     history = std::move(*made);
   }
+  if (history.has_value() && line.load.has_value()) {
+    return Refuse("a page that opens with a \"history\" has no \"load\"",
+                  line.window);
+  }
+  base::expected<ElectronLoadOptions, std::string> load =
+      LoadOptionsOf(std::move(line.load), *url);
+  if (!load.has_value()) {
+    return Refuse(std::move(load.error()), line.window);
+  }
+  if (line.embedder.has_value() &&
+      (!line.view || *line.embedder < 1 || *line.embedder == line.window)) {
+    return Refuse(
+        "a page with an \"embedder\" is a view, and in another window's page",
+        line.window);
+  }
   Read open = OpenWindowOf(line, line.window, std::move(*url));
   if (open.has_value()) {
-    std::get<ElectronOpenWindow>(*open).history = std::move(history);
+    ElectronOpenWindow& opened = std::get<ElectronOpenWindow>(*open);
+    opened.embedder = line.embedder;
+    opened.history = std::move(history);
+    opened.load = std::move(*load);
   }
   return open;
 }
@@ -371,7 +493,13 @@ Read Convert(electron_wire::RequestLoadUrl line) {
   if (!url.has_value()) {
     return Refuse(std::move(url.error()), line.window);
   }
-  return ElectronLoadUrl{.window = line.window, .url = std::move(*url)};
+  base::expected<ElectronLoadOptions, std::string> load =
+      LoadOptionsOf(std::move(line.load), *url);
+  if (!load.has_value()) {
+    return Refuse(std::move(load.error()), line.window);
+  }
+  return ElectronLoadUrl{
+      .window = line.window, .url = std::move(*url), .load = std::move(*load)};
 }
 
 Read Convert(electron_wire::RequestFocusWindow line) {
@@ -441,6 +569,25 @@ Read Convert(electron_wire::RequestFindInPage line) {
 
 Read Convert(electron_wire::RequestStopFindInPage line) {
   return ElectronStopFindInPage{.window = line.window, .action = line.action};
+}
+
+Read Convert(electron_wire::RequestDownloadUrl line) {
+  GURL url(line.url);
+  // What a page may hold as well as what a window may show.
+  if (!url.is_valid() ||
+      !(url.SchemeIs(url::kDataScheme) || url.SchemeIsBlob() ||
+        IsElectronHandleableScheme(url.scheme()))) {
+    return Refuse(base::StrCat({line.url, " is not a URL to download"}),
+                  line.window);
+  }
+  base::expected<ElectronHeaders, std::string> headers =
+      HeadersOf(std::move(line.headers));
+  if (!headers.has_value()) {
+    return Refuse(std::move(headers.error()), line.window);
+  }
+  return ElectronDownloadUrl{.window = line.window,
+                             .url = std::move(url),
+                             .headers = std::move(*headers)};
 }
 
 Read Convert(electron_wire::RequestSetTitle line) {
@@ -519,6 +666,7 @@ base::expected<base::DictValue, std::string> MenuEntryOf(
   kept.Set("checked", entry.checked);
   if (entry.accelerator.has_value()) {
     kept.Set("accelerator", *entry.accelerator);
+    kept.Set("registerAccelerator", entry.register_accelerator);
   }
   if (entry.icon.has_value()) {
     kept.Set("icon", *entry.icon);
@@ -566,8 +714,7 @@ Read Convert(electron_wire::RequestPopupMenu line) {
   if (line.popup < 1) {
     return Refuse("\"popup\" must be a whole number from 1", line.window);
   } else if (line.menu.empty()) {
-    return Refuse("\"menu\" must be a list of entries, not empty",
-                  line.window);
+    return Refuse("\"menu\" must be a list of entries, not empty", line.window);
   } else if (line.x.has_value() != line.y.has_value()) {
     return Refuse("\"x\" and \"y\" must both be given, or both be left out",
                   line.window);
@@ -588,8 +735,7 @@ Read Convert(electron_wire::RequestShowMessageBox line) {
   if (line.box < 1) {
     return Refuse("\"box\" must be a whole number from 1", line.window);
   } else if (line.buttons.empty() || line.buttons.size() > kMostButtons) {
-    return Refuse("\"buttons\" must be a list of 1 to 16 labels",
-                  line.window);
+    return Refuse("\"buttons\" must be a list of 1 to 16 labels", line.window);
   }
   const int count = static_cast<int>(line.buttons.size());
   if (line.default_id < -1 || line.default_id >= count) {
@@ -622,6 +768,13 @@ Read Convert(electron_wire::RequestShowMessageBox line) {
                                 .cancel_id = line.cancel_id};
 }
 
+Read Convert(electron_wire::RequestCloseMessageBox line) {
+  if (line.box < 1) {
+    return Refuse("\"box\" must be a whole number from 1", line.window);
+  }
+  return ElectronCloseMessageBox{.window = line.window, .box = line.box};
+}
+
 constexpr char kNotPort[] =
     "\"port\" must name a port: \"m\" or \"r\", then a number";
 
@@ -635,9 +788,14 @@ base::ListValue ListOf(std::vector<base::Value> values) {
 }
 
 Read Convert(electron_wire::RequestIpcSend line) {
-  return ElectronSendToPage{.window = line.window,
-                            .channel = std::move(line.channel),
-                            .args = ListOf(std::move(line.args))};
+  ElectronSendToPage send{.window = line.window,
+                          .channel = std::move(line.channel),
+                          .args = ListOf(std::move(line.args))};
+  if (line.frame.has_value()) {
+    send.frame = ElectronFrame{.process = line.frame->process,
+                               .routing = line.frame->routing};
+  }
+  return send;
 }
 
 Read Convert(electron_wire::RequestIpcPost line) {
@@ -710,6 +868,19 @@ Read Convert(electron_wire::RequestDestroyWindow line) {
   return ElectronDestroyWindow{.window = line.window};
 }
 
+Read Convert(electron_wire::RequestRegisterSchemes line) {
+  ElectronRegisterSchemes registered;
+  for (const electron_wire::Scheme& asked : line.schemes) {
+    base::expected<ElectronScheme, std::string> scheme =
+        MakeElectronScheme(asked.scheme, asked.privileges);
+    if (!scheme.has_value()) {
+      return Refuse(std::move(scheme.error()));
+    }
+    registered.schemes.push_back(std::move(*scheme));
+  }
+  return registered;
+}
+
 Read HandleProtocol(std::string session, std::string scheme, bool handle) {
   if (!IsElectronHandleableScheme(scheme)) {
     return Refuse(base::StrCat({"an app cannot handle ", scheme, ":"}));
@@ -731,16 +902,6 @@ Read Convert(electron_wire::RequestUnhandleProtocol line) {
 
 constexpr std::string_view kNotProtocolRequest =
     "\"request\" must be a whole number from 1";
-
-// The bytes `text` holds in base64, or why it holds none.
-base::expected<std::string, std::string> Base64Of(std::string_view key,
-                                                  std::string_view text) {
-  std::string bytes;
-  if (!base::Base64Decode(text, &bytes)) {
-    return base::unexpected(base::StrCat({"\"", key, "\" must be base64"}));
-  }
-  return base::ok(std::move(bytes));
-}
 
 base::expected<ElectronResponse, std::string> ResponseOf(
     electron_wire::RequestProtocolResponse line) {
@@ -832,11 +993,34 @@ Read Convert(electron_wire::RequestPermissionAnswer line) {
 // media's kinds apart, as electron-host's permissions.ts asks them.
 const std::set<std::string_view>& ElectronPermissionCheckNames() {
   static const base::NoDestructor<std::set<std::string_view>> names(
-      std::set<std::string_view>{
-          "clipboard-read", "clipboard-sanitized-write", "geolocation",
-          "idle-detection", "media:audio", "media:video", "midi", "midiSysex",
-          "notifications", "storage-access", "top-level-storage-access",
-          "window-management"});
+      std::set<std::string_view>{"background-fetch",
+                                 "background-sync",
+                                 "clipboard-read",
+                                 "clipboard-sanitized-write",
+                                 "display-capture",
+                                 "geolocation",
+                                 "idle-detection",
+                                 "keyboardLock",
+                                 "local-fonts",
+                                 "local-network",
+                                 "local-network-access",
+                                 "loopback-network",
+                                 "media:audio",
+                                 "media:video",
+                                 "mediaKeySystem",
+                                 "midi",
+                                 "midiSysex",
+                                 "notifications",
+                                 "payment-handler",
+                                 "periodic-background-sync",
+                                 "persistent-storage",
+                                 "pointerLock",
+                                 "screen-wake-lock",
+                                 "sensors",
+                                 "speaker-selection",
+                                 "storage-access",
+                                 "top-level-storage-access",
+                                 "window-management"});
   return *names;
 }
 
@@ -966,6 +1150,14 @@ Method MethodOf(electron_wire::RequestSessionCallCookiesFlush) {
 
 Method MethodOf(electron_wire::RequestSessionCallCookiesWatch) {
   return ElectronWatchCookies{};
+}
+
+Method MethodOf(electron_wire::RequestSessionCallSetProxy line) {
+  return ElectronSetProxy{
+      .mode = line.mode,
+      .pac_script = std::move(line.pac_script).value_or(""),
+      .proxy_rules = std::move(line.proxy_rules).value_or(""),
+      .bypass_rules = std::move(line.bypass_rules).value_or("")};
 }
 
 Method MethodOf(electron_wire::RequestSessionCallClearStorageData line) {
@@ -1124,6 +1316,60 @@ Read Convert(electron_wire::RequestCertificateAnswer line) {
   }
   return ElectronSignInReply(
       ElectronCertificateReply{.ask = line.ask, .allow = line.allow});
+}
+
+Read Convert(electron_wire::RequestCertificateCheckHandler line) {
+  return line;
+}
+
+Read Convert(electron_wire::RequestCertificateCheckAnswer line) {
+  return line;
+}
+
+Read Convert(electron_wire::RequestSetSslConfig line) {
+  if (!std::ranges::all_of(line.disabled_cipher_suites, [](int32_t suite) {
+        return base::IsValueInRangeForNumericType<uint16_t>(suite);
+      })) {
+    return Refuse("\"disabled_cipher_suites\" must be numbers to 65535");
+  }
+  // One alone always fits: the engine's own are the oldest and the newest.
+  if (line.min_version.has_value() && line.max_version.has_value() &&
+      *line.min_version > *line.max_version) {
+    return Refuse("\"min_version\" must not be newer than \"max_version\"");
+  }
+  return line;
+}
+
+Read Convert(electron_wire::RequestDisplayMediaHandler line) {
+  return line;
+}
+
+Read Convert(electron_wire::RequestDisplayMediaAnswer line) {
+  if ((line.share == electron_wire::RequestDisplayMediaAnswerShare::kWindow) !=
+      line.window.has_value()) {
+    return Refuse(
+        "\"window\" must come with \"share\": \"window\", and only then");
+  }
+  if ((line.sound_window.has_value() || line.mute.has_value()) && !line.audio) {
+    return Refuse("\"sound_window\" and \"mute\" are for a page that hears");
+  }
+  return line;
+}
+
+Read Convert(electron_wire::RequestDeviceAnswer line) {
+  return line;
+}
+
+Read Convert(electron_wire::RequestDevicePermissionHandler line) {
+  return line;
+}
+
+Read Convert(electron_wire::RequestDevicePermissionAnswer line) {
+  return line;
+}
+
+Read Convert(electron_wire::RequestUsbProtectedClasses line) {
+  return line;
 }
 
 Read Convert(electron_wire::RequestClientCertificateAnswer line) {
@@ -1395,6 +1641,39 @@ std::string ElectronWillPreventUnload(int ask, ElectronWindow window) {
       electron_wire::EventWillPreventUnload{.ask = ask, .window = window});
 }
 
+std::string ElectronDisplayMediaAsked(
+    const electron_wire::EventDisplayMediaRequest& request) {
+  return LineOf(request);
+}
+
+std::string ElectronDeviceAsked(
+    const electron_wire::EventDeviceRequest& request) {
+  return LineOf(request);
+}
+
+std::string ElectronDeviceChanged(
+    const electron_wire::EventDeviceChanged& change) {
+  return LineOf(change);
+}
+
+std::string ElectronDevicePermissionChecked(
+    const electron_wire::EventDevicePermissionCheck& check) {
+  return LineOf(check);
+}
+
+std::string ElectronDeviceRevoked(
+    const electron_wire::EventDeviceRevoked& revoked) {
+  return LineOf(revoked);
+}
+
+namespace {
+
+std::optional<std::string> SpecOf(const std::optional<GURL>& url) {
+  return url.has_value() ? std::optional(url->spec()) : std::nullopt;
+}
+
+}  // namespace
+
 std::string ElectronPermissionRequest(
     int ask,
     std::optional<ElectronWindow> window,
@@ -1402,11 +1681,14 @@ std::string ElectronPermissionRequest(
     const ElectronPermissionDetails& details) {
   return LineOf(electron_wire::EventPermissionRequest{
       .ask = ask,
+      .external_url = SpecOf(details.external_url),
+      .main_frame = details.main_frame,
       .media_types = details.media_types.empty()
                          ? std::nullopt
                          : std::optional(details.media_types),
       .permission = details.permission,
       .requesting_url = details.requesting_url.spec(),
+      .security_origin = SpecOf(details.security_origin),
       .session = std::string(session),
       .window = window});
 }
@@ -1495,13 +1777,15 @@ bool ElectronCookieMatches(const ElectronCookie& cookie,
 std::string ElectronJavaScriptResult(
     ElectronWindow window,
     int call,
-    const base::expected<base::Value, std::string>& result) {
+    const base::expected<std::optional<base::Value>, std::string>& result) {
   electron_wire::EventJavascriptResult event{.call = call, .window = window};
   if (!result.has_value()) {
     event.error = result.error();
     return LineOf(event);
   }
-  event.result = result->Clone();
+  if (result->has_value()) {
+    event.result = (*result)->Clone();
+  }
   base::DictValue line = electron_wire::WriteLine(event);
   std::string written;
   if (base::JSONWriter::Write(line, &written)) {
@@ -1561,15 +1845,10 @@ std::string ElectronCookieChanged(std::string_view session,
                                         .session = std::string(session)});
 }
 
-std::string ElectronReady(const std::vector<ElectronScheme>& schemes,
-                          const ElectronEngineInfo& engine) {
-  electron_wire::EventReady ready{.chrome_version = engine.chrome_version,
-                                  .user_agent = engine.user_agent};
-  for (const ElectronScheme& scheme : schemes) {
-    ready.schemes.push_back({.privileges = ElectronSchemePrivileges(scheme),
-                             .scheme = scheme.scheme});
-  }
-  return LineOf(ready);
+std::string ElectronReady(const ElectronEngineInfo& engine) {
+  return LineOf(
+      electron_wire::EventReady{.chrome_version = engine.chrome_version,
+                                .user_agent = engine.user_agent});
 }
 
 std::string ElectronRefused(std::string_view why) {
@@ -1738,10 +2017,12 @@ std::string ElectronIpcMessage(
     ElectronWindow window,
     std::string_view channel,
     const base::ListValue& args,
+    const std::optional<ElectronFrame>& frame,
     const std::optional<ElectronLeavingPage>& leaving) {
   return LineOf(
       electron_wire::EventIpcMessage{.args = ValuesOf(args),
                                      .channel = std::string(channel),
+                                     .frame = WireFrame(frame),
                                      .leaving = WireLeavingPage(leaving),
                                      .window = window});
 }
@@ -1751,10 +2032,12 @@ std::string ElectronIpcInvoke(
     int invoke,
     std::string_view channel,
     const base::ListValue& args,
+    const std::optional<ElectronFrame>& frame,
     const std::optional<ElectronLeavingPage>& leaving) {
   return LineOf(
       electron_wire::EventIpcInvoke{.args = ValuesOf(args),
                                     .channel = std::string(channel),
+                                    .frame = WireFrame(frame),
                                     .invoke = invoke,
                                     .leaving = WireLeavingPage(leaving),
                                     .window = window});
@@ -1765,10 +2048,12 @@ std::string ElectronIpcSendSync(
     int invoke,
     std::string_view channel,
     const base::ListValue& args,
+    const std::optional<ElectronFrame>& frame,
     const std::optional<ElectronLeavingPage>& leaving) {
   return LineOf(
       electron_wire::EventIpcSendSync{.args = ValuesOf(args),
                                       .channel = std::string(channel),
+                                      .frame = WireFrame(frame),
                                       .invoke = invoke,
                                       .leaving = WireLeavingPage(leaving),
                                       .window = window});
@@ -1778,8 +2063,10 @@ std::string ElectronIpcPost(ElectronWindow window,
                             std::string_view channel,
                             const base::Value& message,
                             const std::vector<std::string>& ports,
+                            const std::optional<ElectronFrame>& frame,
                             const std::optional<ElectronLeavingPage>& leaving) {
   return LineOf(electron_wire::EventIpcPost{.channel = std::string(channel),
+                                            .frame = WireFrame(frame),
                                             .leaving = WireLeavingPage(leaving),
                                             .message = message.Clone(),
                                             .ports = ports,
@@ -1794,8 +2081,8 @@ std::string ElectronPortMessage(ElectronWindow window,
 }
 
 std::string ElectronPortClosed(ElectronWindow window, std::string_view port) {
-  return LineOf(
-      electron_wire::EventPortClosed{.port = std::string(port), .window = window});
+  return LineOf(electron_wire::EventPortClosed{.port = std::string(port),
+                                               .window = window});
 }
 
 std::string ElectronPageGone(ElectronWindow window) {

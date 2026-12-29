@@ -63,7 +63,7 @@ fake_build() { # args.gn contents, or empty for none
   mkdir -p "$BUILD/dictionaries"
   for file in icudtl.dat resources.pak chrome_100_percent.pak \
               locales/en-US.pak locales/en-US.pak.info \
-              dictionaries/en-US-10-1.bdic; do
+              dictionaries/en-US-10-2.bdic.zst; do
     : >"$BUILD/$file"
   done
   printf '\0\1\2\3' >"$BUILD/icudtl.dat"
@@ -152,7 +152,7 @@ expect "the locales' paks ship" yes \
 expect "the locales' .pak.info stay behind" no \
   "$([ -e "$WORK/unpacked/locales/en-US.pak.info" ] && echo yes || echo no)"
 expect "the spelling dictionaries ship" yes \
-  "$([ -f "$WORK/unpacked/dictionaries/en-US-10-1.bdic" ] && echo yes || echo no)"
+  "$([ -f "$WORK/unpacked/dictionaries/en-US-10-2.bdic.zst" ] && echo yes || echo no)"
 expect "chrome ships stripped" stripped "$(symbols "$WORK/unpacked/chrome")"
 expect "a library ships stripped" stripped \
   "$(symbols "$WORK/unpacked/libdomicile_engine.so")"

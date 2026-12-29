@@ -46,14 +46,17 @@ readings() { # $1 NEGATIVE, then NAME=value overrides
   SAW_AFTER=1
   AFTER_HAS=0
   SAW_ENDED=1
+  SUGGEST_FAILED=""
   if [ "$NEGATIVE" = "1" ]; then
     NORMAL_HAS=1
     PRIVATE_HAS=0
     WINDOW_PRIVATE=0
+    SUGGESTED="GUARD suggested default=window,normal private= "
   else
     NORMAL_HAS=0
     PRIVATE_HAS=1
     WINDOW_PRIVATE=1
+    SUGGESTED="GUARD suggested default=normal private= "
   fi
   shift
   for override in "$@"; do
@@ -120,6 +123,21 @@ expect "and names PrivatePageClosed when nothing ended" "yes" \
   "$(blames "PrivatePageClosed" 0 AFTER_HAS=1 SAW_ENDED=0)"
 expect "and names ContextOf when it ended" "yes" \
   "$(blames "BrowserProfileRegistry::ContextOf" 0 AFTER_HAS=1)"
+
+echo
+echo "the history search"
+expect "none is a failure" "yes" \
+  "$(blames "CANNOT SEARCH" 0 SUGGESTED=)"
+expect "not finding the ordinary reader is a failure" "yes" \
+  "$(blames "did not find" 0 "SUGGESTED='default= private= '")"
+expect "a private profile finding any is a failure" "yes" \
+  "$(blames "OFFERS VISITED" 0 "SUGGESTED='default=normal private=normal '")"
+expect "finding the private reader is a failure" "yes" \
+  "$(blames "IS IN THE HISTORY" 0 "SUGGESTED='default=private,normal private= '")"
+expect "finding the private window is a failure" "yes" \
+  "$(blames "opened window's page" 0 "SUGGESTED='default=normal,window private= '")"
+expect "not finding the ordinary window is a failure" "yes" \
+  "$(blames "opened window's page" 1 "SUGGESTED='default=normal private= '")"
 
 echo
 echo "the control — the cookie set in an ordinary <webview>"

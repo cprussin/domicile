@@ -94,13 +94,14 @@ const LISTS: readonly WebViewNames[] = [
     names: WEBVIEW_PAGE_FAILURES,
   },
   {
-    about:
-      "What a page in a <webview> needs picked.\n\nBlink's five modes reduced to four: folder upload and folder open look the same to the user.",
+    about: "What a page in a <webview> needs picked.",
     docs: {
       open: "One existing file.",
       "open-folder": "One existing directory.",
       "open-multiple": "One or more existing files.",
       save: "One path to write, which need not exist.",
+      "upload-folder":
+        "One existing directory, whose every file the site gets.",
     },
     list: "WEBVIEW_FILE_CHOOSER_MODES",
     mojom: "WebViewFileChooserMode",

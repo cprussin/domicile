@@ -15,7 +15,7 @@ import { lstat, readFile, readlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { anyHost, READ } from "./endpoints";
-import { HOST_EXPOSERS } from "./host-exposers";
+import { HOST_EXPOSERS, HOST_EXPOSERS_IN_WORDS } from "./host-exposers";
 import type { PackagePolicy } from "./policy";
 import { policyMap } from "./policy";
 import { POLICY_FILE, readPolicy } from "./policy-file";
@@ -112,7 +112,7 @@ if (process.argv.includes("--write")) {
       for (const path of Object.keys(files)) {
         if (!HOST_EXPOSERS.has(`${root}/${path}`)) {
           problems.push(
-            `exposesHost ${entry} in ${root}: ${path} may not hand host power on; only the Electron host's host-hand-offs.ts and the sandbox's host-globals.ts may`,
+            `exposesHost ${entry} in ${root}: ${path} may not hand host power on; only ${HOST_EXPOSERS_IN_WORDS} may`,
           );
         }
       }

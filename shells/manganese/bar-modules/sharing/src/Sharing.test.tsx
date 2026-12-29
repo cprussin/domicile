@@ -68,8 +68,14 @@ const sharing = (host: FakeHost, engine = new FakeDesktop()) => ({
     agents: () => {
       throw new Error("the bar lists no remembered agents");
     },
+    drawPrint: () => {
+      throw new Error("the bar draws no prints");
+    },
     forgetAgent: () => {
       throw new Error("the bar forgets no agents");
+    },
+    printPage: () => {
+      throw new Error("the bar shows no printed pages");
     },
   }),
   session: engine.domicile.session,
@@ -296,6 +302,21 @@ describe("Sharing", () => {
         screen.getByRole("button", { name: "Stop sharing" }),
       );
       expect(engine.calls.at(-1)).toStrictEqual(["browser.stopSharing", "1"]);
+    });
+
+    // As a window its opener wrote into.
+    it("is named in the panel with no title or address", async () => {
+      const { engine } = planShared();
+      act(() => {
+        engine.changeBrowser("1", { title: "", url: "" });
+      });
+      await userEvent.click(
+        screen.getByRole("button", { name: "Sharing window" }),
+      );
+
+      expect(
+        await screen.findByRole("list", { name: "Shared with a web page" }),
+      ).toHaveTextContent("Untitled windowBrowser window");
     });
 
     it("goes away when the share ends", () => {

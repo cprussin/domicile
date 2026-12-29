@@ -9,7 +9,20 @@ const kilobytes = (bytes: number) => Math.round(bytes / 1024);
 let lastUsage = process.cpuUsage();
 let lastTime = process.hrtime.bigint();
 
+/** Whether a generic Electron would run the app. */
+let unpackaged = false;
+
+/**
+ * Has `electronProcess` say `defaultApp`, as Electron's own app does, which
+ * runs an unpackaged one. Told rather than read here: a utility process
+ * loads this file too, with no environment to parse.
+ */
+export const sayUnpackaged = () => {
+  unpackaged = true;
+};
+
 export const electronProcess = (resourcesPath: string) => ({
+  ...(unpackaged && { defaultApp: true }),
   contextIsolated: false,
   crash: () => {
     process.abort();

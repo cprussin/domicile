@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Comment=Browse, preview, search and arrange your files
+Keywords=file manager;folder;explorer;browse;documents;pictures;downloads;trash;USB;drive;
+Exec=@bin@/domicile open --app domicile://files
+Icon=@icon@
+X-Domicile-Preview=@preview@
+Terminal=false

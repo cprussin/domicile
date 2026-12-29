@@ -17,6 +17,8 @@ const command = (...words: readonly string[]) => KeyAction.SendShell(words);
  * runs it, not manganese.
  */
 export const exec = (...argv: readonly string[]) => KeyAction.Exec(argv);
+/** Run the program the desk's config names `name` in its `commands`. */
+export const run = (name: string) => KeyAction.Run(name);
 /**
  * Open the terminal the desk's config names (`terminal`). Does nothing on a
  * desk that names none.
@@ -82,6 +84,17 @@ export const nightLight = () => command("night-light");
 export const tour = () => command("tour");
 /** Take a screenshot, picking the area in a dialog. */
 export const screenshot = () => command("screenshot");
+/**
+ * The assistant: a tap opens it to type to, and holding the chord talks to it.
+ * Bind it to a chord with Ctrl, Alt or Meta, or its key types too.
+ */
+export const assistant = () =>
+  KeyAction.Hold(command("assistant", "start"), command("assistant", "stop"));
+/**
+ * Talk with the assistant hands-free: it answers when you pause and keeps
+ * listening, until the same command ends it.
+ */
+export const assistantHandsFree = () => command("assistant", "hands-free");
 /**
  * Dictate into the focused window while the chord is held. Bind it to a chord
  * with Ctrl, Alt or Meta, or its key types into the window too.
@@ -198,6 +211,7 @@ export const DEFAULT_KEYBINDINGS: ModeKeybindings = {
   "Meta+e": layout("toggle split"),
   "Meta+f": fullscreen(),
   "Meta+g": group(),
+  "Meta+i": assistant(),
   "Meta+m": dictation(),
   "Meta+minus": scratchpad(),
   "Meta+o": overview(),
@@ -205,6 +219,7 @@ export const DEFAULT_KEYBINDINGS: ModeKeybindings = {
   "Meta+Shift+a": focus("child"),
   "Meta+Shift+c": hints(true),
   "Meta+Shift+f": fullscreen(true),
+  "Meta+Shift+i": assistantHandsFree(),
   "Meta+Shift+minus": move("scratchpad"),
   "Meta+Shift+q": kill(),
   "Meta+Shift+Return": lock(),

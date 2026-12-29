@@ -652,8 +652,8 @@ extension with an action. See
 - **Extension icons**: every click calls `extensions.activate(id)`, giving the
   extension `activeTab` on the focused browser window.
   - With a popup, the click opens the popup in a `<webview>` panel under the
-    icon. An outside click or the popup's `window.close()` closes it.
-    Escape closes it only if focus is on the shell, not inside the popup.
+    icon. An outside click, the popup's `window.close()` or Escape closes it.
+    The popup's page has Escape first, so an open list closes before the popup.
   - Without a popup, the click fires `action.onClicked`.
   - Right-click opens the items the extension adds to its action's menu
     (`chrome.contextMenus`), and nothing when it adds none. Items an

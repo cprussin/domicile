@@ -9,10 +9,15 @@
 #include "base/functional/bind.h"
 #include "base/logging.h"
 #include "base/memory/weak_ptr.h"
+#include "base/task/sequenced_task_runner.h"
 #include "base/types/optional_util.h"
+#include "chrome/browser/domicile/domicile_electron_page.h"
+#include "chrome/browser/domicile/domicile_permissions.h"
 #include "chrome/browser/external_protocol/external_protocol_handler.h"
 #include "chrome/browser/profiles/profile.h"
+#include "components/domicile/browser/electron_protocol.h"
 #include "components/domicile/browser/web_view_guest.h"
+#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/weak_document_ptr.h"
 #include "content/public/browser/web_contents.h"
 #include "mojo/public/cpp/bindings/message.h"
@@ -25,6 +30,18 @@ namespace {
 constexpr char kNotRememberable[] =
     "domicile: a <webview> asked to remember a link for a site that may not "
     "be remembered.";
+
+// Closes the window of a page opened only for a link to an application, which
+// has nothing to show. On a later task, as Chrome closes such a tab: the
+// navigation that brought the link may be on the stack.
+void CloseIfOpenedForTheLink(content::WebContents* contents) {
+  WebViewGuest* guest = WebViewGuest::FromWebContents(contents);
+  if (guest) {
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&WebViewGuest::CloseIfNothingLoaded,
+                                  guest->GetWeakPtr()));
+  }
+}
 
 // Runs as the shell's answer arrives, so a bad one is reported against the
 // message that carried it.
@@ -44,7 +61,11 @@ void Answered(const GURL& url,
             << ": link was answered: " << (open ? "open" : "not opened")
             << (open && remember ? ", remembered." : ".");
   // The page closed while the shell asked.
-  if (!open || !contents) {
+  if (!contents) {
+    return;
+  }
+  if (!open) {
+    CloseIfOpenedForTheLink(contents.get());
     return;
   }
   if (remember) {
@@ -77,10 +98,42 @@ void AskTheShell(const GURL& url,
                      std::move(initiator_document)));
 }
 
+// Chrome's ExternalProtocolHandler::AppOverride: an Electron app's permission
+// request handler decides about its pages' links, and one without a handler
+// opens them, as in Electron.
+bool AskTheApp(const GURL& url,
+               content::WebContents& web_contents,
+               content::WeakDocumentPtr initiator_document) {
+  if (!ElectronPage::FromWebContents(&web_contents)) {
+    return false;
+  }
+  // A link the page left by is its main frame's, as in Electron.
+  content::RenderFrameHost* frame =
+      initiator_document.AsRenderFrameHostIfValid();
+  AskElectronApp(
+      frame ? *frame : *web_contents.GetPrimaryMainFrame(),
+      {.permission = "openExternal", .external_url = url},
+      base::BindOnce(
+          [](const GURL& url, base::WeakPtr<content::WebContents> contents,
+             content::WeakDocumentPtr initiator_document, bool open) {
+            LOG(INFO) << "domicile: an Electron page's " << url.GetScheme()
+                      << ": link was answered: "
+                      << (open ? "open." : "not opened.");
+            if (open && contents) {
+              ExternalProtocolHandler::LaunchUrlWithoutSecurityCheck(
+                  url, contents.get(), std::move(initiator_document));
+            }
+          },
+          url, web_contents.GetWeakPtr(), initiator_document));
+  return true;
+}
+
 }  // namespace
 
 void UseTheShellForExternalApps() {
   ExternalProtocolHandler::SetDialogOverride(&AskTheShell);
+  ExternalProtocolHandler::SetLaunched(&CloseIfOpenedForTheLink);
+  ExternalProtocolHandler::SetAppOverride(&AskTheApp);
 }
 
 }  // namespace domicile

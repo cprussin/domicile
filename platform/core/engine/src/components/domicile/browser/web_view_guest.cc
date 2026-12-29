@@ -14,7 +14,9 @@
 #include <utility>
 #include <vector>
 
+#include "base/auto_reset.h"
 #include "base/check.h"
+#include "base/check_op.h"
 #include "base/containers/span.h"
 #include "base/files/file_enumerator.h"
 #include "base/files/file_util.h"
@@ -39,45 +41,53 @@
 #include "base/task/thread_pool.h"
 #include "base/time/time.h"
 #include "base/types/expected.h"
+#include "components/domicile/browser/agent_site.h"
 #include "components/domicile/browser/browser_window_listing.h"
 #include "components/domicile/browser/context_menu.h"
 #include "components/domicile/browser/desk_downloads.h"
 #include "components/domicile/browser/desk_faults.h"
 #include "components/domicile/browser/desk_lock.h"
+#include "components/domicile/browser/dragged_files.h"
+#include "components/domicile/browser/escape_watch.h"
 #include "components/domicile/browser/extension_tray_entry.h"
 #include "components/domicile/browser/favicon_bitmap.h"
 #include "components/domicile/browser/favicon_candidates.h"
 #include "components/domicile/browser/file_choice.h"
 #include "components/domicile/browser/frame_edits.h"
+#include "components/domicile/browser/held_modifiers.h"
 #include "components/domicile/browser/history_menu.h"
 #include "components/domicile/browser/page_matches.h"
+#include "components/domicile/browser/page_privacy.h"
 #include "components/domicile/browser/placeholder_stage.h"
+#include "components/domicile/browser/popup_blocking.h"
+#include "components/domicile/browser/portal_file_chooser.h"
 #include "components/domicile/browser/portal_picker.h"
 #include "components/domicile/browser/render_process.h"
 #include "components/domicile/browser/screen_capture.h"
-#include "components/domicile/browser/tab_share.h"
 #include "components/domicile/browser/shortcut_registry.h"
-#include "components/domicile/browser/page_privacy.h"
-#include "components/domicile/browser/popup_blocking.h"
 #include "components/domicile/browser/site_permissions.h"
 #include "components/domicile/browser/site_privacy.h"
-#include "components/user_prefs/user_prefs.h"
+#include "components/domicile/browser/tab_share.h"
 #include "components/domicile/browser/unfocused_web_views.h"
+#include "components/domicile/browser/web_view_in_page.h"
+#include "components/domicile/browser/web_view_url.h"
+#include "components/domicile/common/domicile_scheme.h"
+#include "components/domicile/mojom/page_matches.mojom.h"
+#include "components/download/public/common/download_item.h"
 #include "components/permissions/permission_decision_auto_blocker.h"
 #include "components/permissions/permissions_client.h"
-#include "components/domicile/browser/web_view_url.h"
-#include "components/domicile/mojom/page_matches.mojom.h"
 #include "components/security_interstitials/content/security_interstitial_page.h"
 #include "components/security_interstitials/content/security_interstitial_tab_helper.h"
 #include "components/security_interstitials/content/ssl_blocking_page.h"
 #include "components/security_interstitials/core/controller_client.h"
 #include "components/security_state/content/content_utils.h"
 #include "components/security_state/core/security_state.h"
+#include "components/user_prefs/user_prefs.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/desktop_media_id.h"
 #include "content/public/browser/desktop_streams_registry.h"
+#include "content/public/browser/document_picture_in_picture_window_controller.h"
 #include "content/public/browser/document_service.h"
-#include "components/download/public/common/download_item.h"
 #include "content/public/browser/domicile_agent_input.h"
 #include "content/public/browser/domicile_clipboard.h"
 #include "content/public/browser/download_item_utils.h"
@@ -85,21 +95,24 @@
 #include "content/public/browser/host_zoom_map.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
+#include "content/public/browser/navigation_entry_restore_context.h"
 #include "content/public/browser/navigation_handle.h"
-#include "content/public/browser/restore_type.h"
 #include "content/public/browser/page.h"
 #include "content/public/browser/page_navigator.h"
+#include "content/public/browser/picture_in_picture_window_controller.h"
 #include "content/public/browser/reload_type.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_process_host.h"
 #include "content/public/browser/render_view_host.h"
 #include "content/public/browser/render_widget_host.h"
+#include "content/public/browser/render_widget_host_view.h"
+#include "content/public/browser/restore_type.h"
 #include "content/public/browser/site_instance.h"
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/storage_partition_config.h"
 #include "content/public/browser/unowned_inner_web_contents_client.h"
 #include "content/public/browser/web_contents_media_capture_id.h"
-#include "content/public/browser/render_widget_host_view.h"
+#include "content/public/common/drop_data.h"
 #include "content/public/common/javascript_dialog_type.h"
 #include "content/public/common/referrer.h"
 #include "content/public/common/result_codes.h"
@@ -109,7 +122,9 @@
 #include "mojo/public/cpp/bindings/associated_remote.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "mojo/public/cpp/bindings/message.h"
+#include "mojo/public/cpp/bindings/self_owned_receiver.h"
 #include "net/base/net_errors.h"
+#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
 #include "net/http/http_request_headers.h"
 #include "net/http/http_response_headers.h"
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
@@ -117,27 +132,47 @@
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "third_party/blink/public/common/loader/network_utils.h"
 #include "third_party/blink/public/common/page/page_zoom.h"
+#include "third_party/blink/public/common/page_state/page_state.h"
 #include "third_party/blink/public/mojom/choosers/file_chooser.mojom.h"
 #include "third_party/blink/public/mojom/context_menu/context_menu.mojom.h"
 #include "third_party/blink/public/mojom/favicon/favicon_url.mojom.h"
 #include "third_party/blink/public/mojom/frame/find_in_page.mojom.h"
 #include "third_party/blink/public/mojom/frame/fullscreen.mojom.h"
 #include "third_party/blink/public/mojom/frame/media_player_action.mojom.h"
+#include "third_party/blink/public/mojom/frame/user_activation_notification_type.mojom.h"
+#include "third_party/blink/public/mojom/manifest/display_mode.mojom.h"
 #include "third_party/blink/public/mojom/media/capture_handle_config.mojom.h"
+#include "third_party/blink/public/mojom/picture_in_picture_window_options/picture_in_picture_window_options.mojom.h"
 #include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
 #include "ui/base/page_transition_types.h"
+#include "ui/events/keycodes/dom/dom_code.h"
+#include "ui/events/keycodes/dom/dom_key.h"
+#include "ui/events/keycodes/dom/keycode_converter.h"
 #include "ui/gfx/geometry/point_conversions.h"
 #include "ui/gfx/geometry/point_f.h"
 #include "ui/gfx/geometry/size.h"
 #include "ui/gfx/image/image.h"
-#include "ui/events/keycodes/dom/dom_code.h"
-#include "ui/events/keycodes/dom/dom_key.h"
-#include "ui/events/keycodes/dom/keycode_converter.h"
 
 namespace domicile {
 namespace {
+
+// A history entry for `contents` at `url`, as a restored window's: a reload,
+// from nobody.
+std::unique_ptr<content::NavigationEntry> RestoredEntry(
+    const GURL& url,
+    const std::u16string& title,
+    content::WebContents& contents) {
+  std::unique_ptr<content::NavigationEntry> entry =
+      content::NavigationController::CreateNavigationEntry(
+          url, content::Referrer(), /*initiator_origin=*/std::nullopt,
+          /*initiator_base_url=*/std::nullopt, ui::PAGE_TRANSITION_RELOAD,
+          /*is_renderer_initiated=*/false, /*extra_headers=*/std::string(),
+          contents.GetBrowserContext(), /*blob_url_loader_factory=*/nullptr);
+  entry->SetTitle(title);
+  return entry;
+}
 
 // Bad-message reason for a CreateGuest naming another document's frame.
 constexpr char kNotItsOwnFrame[] =
@@ -155,11 +190,31 @@ constexpr char kNoLoginForm[] =
 // The desk's browser windows. See SetBrowserWindowHost.
 BrowserWindowHost* g_browser_window_host = nullptr;
 
+// The browser profile of the page whose link OpenURLFromTab is opening, or
+// null. See IsOpeningFromLink.
+content::BrowserContext* g_opening_from_link = nullptr;
+
 BrowserWindowHost& Host() {
   // //chrome sets it in StartDesk, before any profile can bind anything. A
   // guest finding none means the fork never set it.
   CHECK(g_browser_window_host);
   return *g_browser_window_host;
+}
+
+// The size to float a page's document picture-in-picture window at: what the
+// page asked for, no smaller than Chrome's kMinWindowSize, or a square near
+// what Chrome gives a page that asks for none.
+gfx::Size PictureInPictureSize(
+    const blink::mojom::PictureInPictureWindowOptions& options) {
+  constexpr gfx::Size kMinSize(240, 52);
+  constexpr gfx::Size kDefaultSize(300, 300);
+  if (options.width == 0 || options.height == 0) {
+    return kDefaultSize;
+  }
+  gfx::Size size(base::saturated_cast<int>(options.width),
+                 base::saturated_cast<int>(options.height));
+  size.SetToMax(kMinSize);
+  return size;
 }
 
 // The capture handle `capturer`, of `origin`, sees of a capture of
@@ -199,6 +254,32 @@ media::mojom::CaptureHandlePtr CaptureHandleFor(content::WebContents& capturer,
   return handle;
 }
 
+content::WebContentsMediaCaptureId CaptureIdOf(content::WebContents& captured,
+                                               bool mute) {
+  content::RenderFrameHost& page = captured.GetPrimaryPage().GetMainDocument();
+  return content::WebContentsMediaCaptureId(
+      page.GetProcess()->GetDeprecatedID(), page.GetRoutingID(),
+      /*disable_local_echo=*/mute);
+}
+
+// `answer`, with browser window `window`'s sound in place of its own, muted
+// while captured if `mute`; just `answer` without a window, or once either has
+// closed.
+blink::mojom::StreamDevicesSetPtr WithWindowSound(
+    base::WeakPtr<content::WebContents> capturer,
+    const std::optional<std::string>& window,
+    bool mute,
+    blink::mojom::StreamDevicesSetPtr answer) {
+  if (!capturer || !window || !answer) {
+    return answer;
+  }
+  WebViewGuest* const heard =
+      Host().Find(*capturer->GetBrowserContext(), *window);
+  return heard ? WithSoundOf(CaptureIdOf(heard->contents(), mute),
+                             std::move(answer))
+               : std::move(answer);
+}
+
 // The answer for `capturer`'s `getDisplayMedia()` of browser window
 // `window`'s page as a tab, or null once either has closed. See ScreenChoice.
 blink::mojom::StreamDevicesSetPtr BrowserWindowTab(
@@ -216,16 +297,13 @@ blink::mojom::StreamDevicesSetPtr BrowserWindowTab(
     return nullptr;
   }
   content::WebContents& captured = guest->contents();
-  content::RenderFrameHost& page = captured.GetPrimaryPage().GetMainDocument();
-  const content::WebContentsMediaCaptureId tab(
-      page.GetProcess()->GetDeprecatedID(), page.GetRoutingID(),
-      /*disable_local_echo=*/mute);
   // As Chrome's own tab capture (desktop_capture_devices_util.cc).
   const int zoom_percent = base::ClampRound(
       100 * blink::ZoomLevelToZoomFactor(
                 content::HostZoomMap::GetZoomLevel(&captured)));
-  return TabCapture(tab, CaptureHandleFor(*capturer, origin, captured),
-                    zoom_percent, audio);
+  return TabCapture(CaptureIdOf(captured, mute),
+                    CaptureHandleFor(*capturer, origin, captured), zoom_percent,
+                    audio);
 }
 
 // The answer for `capturer`'s `getDisplayMedia()` of browser window `window`
@@ -340,6 +418,12 @@ ExtensionMenusCallback& ExtensionMenusSlot() {
   return *menus;
 }
 
+// Storage for SetExtensionKeywords's callback.
+ExtensionKeywordsCallback& ExtensionKeywordsSlot() {
+  static base::NoDestructor<ExtensionKeywordsCallback> keywords;
+  return *keywords;
+}
+
 // Storage for SetExtensionKeys's callback.
 ExtensionKeysCallback& ExtensionKeysSlot() {
   static base::NoDestructor<ExtensionKeysCallback> keys;
@@ -356,6 +440,88 @@ PersonKeyedCallback& PersonKeyedSlot() {
 UnseenChangedCallback& UnseenChangedSlot() {
   static base::NoDestructor<UnseenChangedCallback> changed;
   return *changed;
+}
+
+// Storage for SetAskOwnScreenForFiles's callback.
+AskOwnScreenForFilesCallback& AskOwnScreenForFilesSlot() {
+  static base::NoDestructor<AskOwnScreenForFilesCallback> ask;
+  return *ask;
+}
+
+// Storage for SetAskOwnScreenPrompt's callback.
+AskOwnScreenPromptCallback& AskOwnScreenPromptSlot() {
+  static base::NoDestructor<AskOwnScreenPromptCallback> ask;
+  return *ask;
+}
+
+// Storage for SetAskOwnScreenForDevice's callback.
+AskOwnScreenForDeviceCallback& AskOwnScreenForDeviceSlot() {
+  static base::NoDestructor<AskOwnScreenForDeviceCallback> ask;
+  return *ask;
+}
+
+// Storage for SetAskOwnScreenToOpenLink's callback.
+AskOwnScreenToOpenLinkCallback& AskOwnScreenToOpenLinkSlot() {
+  static base::NoDestructor<AskOwnScreenToOpenLinkCallback> ask;
+  return *ask;
+}
+
+// Storage for SetAskOwnScreenToSignIn's callback.
+AskOwnScreenToSignInCallback& AskOwnScreenToSignInSlot() {
+  static base::NoDestructor<AskOwnScreenToSignInCallback> ask;
+  return *ask;
+}
+
+// Storage for SetAskOwnScreenForIdentity's callback.
+AskOwnScreenForIdentityCallback& AskOwnScreenForIdentitySlot() {
+  static base::NoDestructor<AskOwnScreenForIdentityCallback> ask;
+  return *ask;
+}
+
+// Whether a yes to a prompt gives a site or an extension something, rather than
+// only says what the page does next.
+bool HandsSomethingOver(mojom::WebViewPromptKind kind) {
+  switch (kind) {
+    case mojom::WebViewPromptKind::kFileView:
+    case mojom::WebViewPromptKind::kFileEdit:
+    case mojom::WebViewPromptKind::kFileDangerous:
+    case mojom::WebViewPromptKind::kFileInsecure:
+    case mojom::WebViewPromptKind::kClientCertificate:
+    case mojom::WebViewPromptKind::kBluetoothPin:
+    case mojom::WebViewPromptKind::kBluetoothConfirm:
+    case mojom::WebViewPromptKind::kExtensionPermissions:
+    case mojom::WebViewPromptKind::kExtensionInstall:
+    case mojom::WebViewPromptKind::kExtensionReEnable:
+      return true;
+    case mojom::WebViewPromptKind::kFileRestricted:
+    case mojom::WebViewPromptKind::kResendForm:
+    case mojom::WebViewPromptKind::kUnresponsive:
+      return false;
+  }
+  NOTREACHED();
+}
+
+// Whether `kind` asks about the page itself, so its question goes when the page
+// does. The others outlive it, or whoever asks withdraws them.
+bool GoesWithItsPage(mojom::WebViewPromptKind kind) {
+  switch (kind) {
+    case mojom::WebViewPromptKind::kFileView:
+    case mojom::WebViewPromptKind::kFileEdit:
+    case mojom::WebViewPromptKind::kFileRestricted:
+    case mojom::WebViewPromptKind::kFileDangerous:
+    case mojom::WebViewPromptKind::kBluetoothPin:
+    case mojom::WebViewPromptKind::kBluetoothConfirm:
+    case mojom::WebViewPromptKind::kResendForm:
+      return true;
+    case mojom::WebViewPromptKind::kFileInsecure:
+    case mojom::WebViewPromptKind::kClientCertificate:
+    case mojom::WebViewPromptKind::kExtensionPermissions:
+    case mojom::WebViewPromptKind::kExtensionInstall:
+    case mojom::WebViewPromptKind::kExtensionReEnable:
+    case mojom::WebViewPromptKind::kUnresponsive:
+      return false;
+  }
+  NOTREACHED();
 }
 
 // The guests' camera and microphone. See SetMediaAccess.
@@ -433,11 +599,13 @@ class WebViewGuestHost final
                    mojo::PendingReceiver<mojom::WebViewGuestHost> receiver,
                    GuestCreatedCallback created,
                    WebViewEmbedder embedder,
+                   MayCallback may,
                    base::SelfDeletingPassKey key)
       : DocumentService(frame, std::move(receiver), key),
         WebContentsObserver(content::WebContents::FromRenderFrameHost(&frame)),
         created_(std::move(created)),
-        embedder_(embedder) {}
+        embedder_(embedder),
+        may_(std::move(may)) {}
 
  private:
   ~WebViewGuestHost() override = default;
@@ -479,6 +647,9 @@ class WebViewGuestHost final
                        : extension_popup  ? "an extension's popup"
                                           : "a browser profile")
                    << ", which only the shell shows; it shows nothing.";
+      return;
+    }
+    if (extension_popup && !may_.Run(wire::Permission::kExtensions)) {
       return;
     }
     // A shell's markup, not a bad message, as above.
@@ -632,7 +803,7 @@ class WebViewGuestHost final
     WebViewGuest::CreateAndAttach(render_frame_host(), *placeholder,
                                   std::move(guest), std::move(client),
                                   extension_popup, private_browsing, profile,
-                                  partition, embedder_, created_);
+                                  partition, embedder_, may_, created_);
   }
 
   // Puts a page behind `placeholder`: the browser window `window` names, or a
@@ -677,7 +848,7 @@ class WebViewGuestHost final
       return;
     }
     shown->AttachToElement(render_frame_host(), placeholder, std::move(guest),
-                           std::move(client));
+                           std::move(client), may_);
   }
 
   // The frame `placeholder_frame` names, or null if the browser has none.
@@ -700,6 +871,9 @@ class WebViewGuestHost final
 
   // Whose document this serves. See WebViewEmbedder.
   const WebViewEmbedder embedder_;
+
+  // What it may do.
+  const MayCallback may_;
 
   base::WeakPtrFactory<WebViewGuestHost> weak_factory_{this};
 };
@@ -743,8 +917,8 @@ class GuestLink : public base::SupportsUserData::Data {
   base::WeakPtr<WebViewGuest> guest_;
 };
 
-// Maps Blink's five modes to the picker's four. See WebViewFileChooserMode in
-// the mojom. No default, so a new Blink mode breaks the build.
+// Maps Blink's modes to the picker's. No default, so a new Blink mode breaks
+// the build.
 mojom::WebViewFileChooserMode AsWebViewFileChooserMode(
     blink::mojom::FileChooserParams::Mode mode) {
   switch (mode) {
@@ -753,6 +927,7 @@ mojom::WebViewFileChooserMode AsWebViewFileChooserMode(
     case blink::mojom::FileChooserParams::Mode::kOpenMultiple:
       return mojom::WebViewFileChooserMode::kOpenMultiple;
     case blink::mojom::FileChooserParams::Mode::kUploadFolder:
+      return mojom::WebViewFileChooserMode::kUploadFolder;
     case blink::mojom::FileChooserParams::Mode::kOpenDirectory:
       return mojom::WebViewFileChooserMode::kOpenFolder;
     case blink::mojom::FileChooserParams::Mode::kSave:
@@ -818,8 +993,11 @@ void FolderRead(scoped_refptr<content::FileSelectListener> listener,
 //
 // A free function, not a method, because content requires every listener to
 // be answered once, even after the guest is gone.
+//
+// `picked` gets the folder the files are from.
 void FilesChosen(scoped_refptr<content::FileSelectListener> listener,
                  blink::mojom::FileChooserParams::Mode mode,
+                 base::OnceCallback<void(const base::FilePath&)> picked,
                  const std::optional<std::vector<std::string>>& paths) {
   if (!paths.has_value()) {
     listener->FileSelectionCanceled();
@@ -834,6 +1012,7 @@ void FilesChosen(scoped_refptr<content::FileSelectListener> listener,
   }
   LOG(INFO) << "domicile: a <webview>'s file chooser was answered with "
             << chosen->size() << " path(s).";
+  std::move(picked).Run(PickedFolder(AsWebViewFileChooserMode(mode), *chosen));
   if (mode == blink::mojom::FileChooserParams::Mode::kUploadFolder) {
     const base::FilePath folder = chosen->front();
     base::ThreadPool::PostTaskAndReplyWithResult(
@@ -881,6 +1060,36 @@ void DialogFilesChosen(
   std::move(chosen).Run(std::move(resolved));
 }
 
+// Gives a page the files its shell chose, or none: a page can send them
+// anywhere, and what it saves can replace them, so the shell must be allowed
+// the user's files itself.
+void FilesTheShellMayName(
+    const MayCallback& may,
+    base::OnceCallback<void(const std::optional<std::vector<std::string>>&)>
+        answered,
+    const std::optional<std::vector<std::string>>& paths) {
+  std::move(answered).Run(paths.has_value() && may.Run(wire::Permission::kFiles)
+                              ? paths
+                              : std::nullopt);
+}
+
+// Gives a page the files the user picked on Domicile's own screen, or none.
+// Checked here: what `answered` does with paths that don't fit is report a bad
+// message, and no message brought these.
+void FilesTheUserPicked(
+    mojom::WebViewFileChooserMode mode,
+    base::OnceCallback<void(const std::optional<std::vector<std::string>>&)>
+        answered,
+    const std::optional<std::vector<std::string>>& paths) {
+  if (paths.has_value() && !ChosenPaths(mode, *paths).has_value()) {
+    LOG(ERROR) << "domicile: Domicile's own screen picked files a page did not "
+                  "ask for; it gets none.";
+    std::move(answered).Run(std::nullopt);
+    return;
+  }
+  std::move(answered).Run(paths);
+}
+
 }  // namespace
 
 // static
@@ -894,10 +1103,12 @@ void WebViewGuest::CreateAndAttach(
     const std::string& profile,
     const std::optional<WebViewPartition>& partition,
     WebViewEmbedder embedder,
+    MayCallback may,
     const GuestCreatedCallback& created) {
   std::unique_ptr<WebViewGuest> guest = base::WrapUnique(new WebViewGuest(
       owner, std::move(receiver), std::move(client), extension_popup));
   guest->embedder_ = embedder;
+  guest->may_ = std::move(may);
   guest->owned_guest_contents_ = guest->MakeContents(
       ParamsFor(*owner.GetBrowserContext(), private_browsing, profile,
                 partition),
@@ -1060,7 +1271,41 @@ void WebViewGuest::AttachToElement(
     content::RenderFrameHost& owner,
     content::RenderFrameHost& placeholder,
     mojo::PendingReceiver<mojom::WebViewGuest> receiver,
-    mojo::PendingRemote<mojom::WebViewGuestClient> client) {
+    mojo::PendingRemote<mojom::WebViewGuestClient> client,
+    MayCallback may) {
+  if (ShowIn(owner, placeholder, std::move(client), std::move(may))) {
+    receiver_.Bind(std::move(receiver));
+  }
+}
+
+bool WebViewGuest::AttachToPage(WebViewGuest& holder,
+                                content::RenderFrameHost& placeholder) {
+  CHECK(is_app_page() && holder.is_app_page());
+  mojo::PendingRemote<mojom::WebViewGuestClient> client;
+  mojo::PendingReceiver<mojom::WebViewGuestClient> element =
+      client.InitWithNewPipeAndPassReceiver();
+  // Its asks are the holder's to the shell, which may do what it may there.
+  if (!ShowIn(*placeholder.GetParent(), placeholder, std::move(client),
+              base::BindRepeating(
+                  [](base::WeakPtr<WebViewGuest> holder,
+                     const PermissionUse& use) {
+                    return holder && holder->may_.Run(use);
+                  },
+                  holder.GetWeakPtr()))) {
+    return false;
+  }
+  mojo::MakeSelfOwnedReceiver(
+      std::make_unique<WebViewInPage>(
+          holder.GetWeakPtr(), GetWeakPtr(), placeholder.GetFrameTreeNodeId(),
+          base::BindOnce(&WebViewGuest::ElementGone, GetWeakPtr())),
+      std::move(element));
+  return true;
+}
+
+bool WebViewGuest::ShowIn(content::RenderFrameHost& owner,
+                          content::RenderFrameHost& placeholder,
+                          mojo::PendingRemote<mojom::WebViewGuestClient> client,
+                          MayCallback may) {
   CHECK(!window_id_.empty());
 
   // A window shows in one frame at a time; a second element shows nothing.
@@ -1068,14 +1313,14 @@ void WebViewGuest::AttachToElement(
     LOG(WARNING) << "domicile: a <webview> named browser window " << window_id_
                  << ", which another <webview> is already showing; it shows "
                     "nothing.";
-    return;
+    return false;
   }
 
   // Replace any binding from an element that has gone.
   element_picker_.reset();
   owner_rfh_id_ = owner.GetGlobalId();
   receiver_.reset();
-  receiver_.Bind(std::move(receiver));
+  may_ = std::move(may);
   client_.reset();
   client_.Bind(std::move(client));
   client_.set_disconnect_handler(
@@ -1085,6 +1330,7 @@ void WebViewGuest::AttachToElement(
   // As in CreateAndAttach, the given frame may not be safe to swap.
   placeholder.PrepareForInnerWebContentsAttach(base::BindOnce(
       &WebViewGuest::AttachWindowTo, weak_factory_.GetWeakPtr()));
+  return true;
 }
 
 void WebViewGuest::AttachWindowTo(
@@ -1115,6 +1361,27 @@ void WebViewGuest::AttachWindowTo(
             << " to a <webview>.";
 
   ReportEverything();
+
+  if (asked_before_shown_.has_value()) {
+    std::vector<base::OnceClosure> asked = *std::move(asked_before_shown_);
+    asked_before_shown_.reset();
+    for (base::OnceClosure& ask : asked) {
+      std::move(ask).Run();
+    }
+  }
+}
+
+void WebViewGuest::AskOnceShown(base::OnceClosure ask) {
+  if (asked_before_shown_.has_value()) {
+    asked_before_shown_->push_back(std::move(ask));
+  } else {
+    std::move(ask).Run();
+  }
+}
+
+void WebViewGuest::StopWaitingToBeShown() {
+  // Taken first: each answers as it is dropped, and the page may ask again.
+  const auto dropped = std::exchange(asked_before_shown_, std::nullopt);
 }
 
 bool WebViewGuest::IsAttached() const {
@@ -1182,9 +1449,12 @@ void WebViewGuest::ReportEverything() {
   if (page_fullscreen_) {
     client_->PageFullscreenChanged(true);
   }
-  if (wake_lock_) {
+  if (KeepsScreensOn()) {
     client_->WakeLockChanged(true);
   }
+  reported_playing_ = false;
+  reported_muted_ = false;
+  ReportSound();
   reported_site_permissions_.clear();
   ReportSitePermissions();
   reported_site_privacy_.reset();
@@ -1216,8 +1486,9 @@ WebViewGuest::WebViewGuest(content::WebContents& shell,
       window_id_(window_id),
       owner_contents_(shell.GetWeakPtr()),
       receiver_(this) {
-  // No element yet; see Unclient.
+  // No element yet; see Unclient and AskOnceShown.
   Unclient();
+  asked_before_shown_.emplace();
 }
 
 // Destroys a browser window's WebContents first, while members still exist for
@@ -1259,6 +1530,12 @@ void WebViewGuest::SetExtensionMenus(ExtensionMenusCallback menus) {
 }
 
 // static
+void WebViewGuest::SetExtensionKeywords(ExtensionKeywordsCallback keywords) {
+  CHECK(ExtensionKeywordsSlot().is_null());
+  ExtensionKeywordsSlot() = std::move(keywords);
+}
+
+// static
 void WebViewGuest::SetPersonKeyed(PersonKeyedCallback keyed) {
   CHECK(PersonKeyedSlot().is_null());
   PersonKeyedSlot() = std::move(keyed);
@@ -1275,6 +1552,44 @@ void WebViewGuest::SetExtensionKeys(ExtensionKeysCallback keys) {
 }
 
 // static
+void WebViewGuest::SetAskOwnScreenForFiles(AskOwnScreenForFilesCallback ask) {
+  CHECK(AskOwnScreenForFilesSlot().is_null());
+  AskOwnScreenForFilesSlot() = std::move(ask);
+}
+
+// static
+void WebViewGuest::SetAskOwnScreenPrompt(AskOwnScreenPromptCallback ask) {
+  CHECK(AskOwnScreenPromptSlot().is_null());
+  AskOwnScreenPromptSlot() = std::move(ask);
+}
+
+// static
+void WebViewGuest::SetAskOwnScreenForDevice(AskOwnScreenForDeviceCallback ask) {
+  CHECK(AskOwnScreenForDeviceSlot().is_null());
+  AskOwnScreenForDeviceSlot() = std::move(ask);
+}
+
+// static
+void WebViewGuest::SetAskOwnScreenToOpenLink(
+    AskOwnScreenToOpenLinkCallback ask) {
+  CHECK(AskOwnScreenToOpenLinkSlot().is_null());
+  AskOwnScreenToOpenLinkSlot() = std::move(ask);
+}
+
+// static
+void WebViewGuest::SetAskOwnScreenToSignIn(AskOwnScreenToSignInCallback ask) {
+  CHECK(AskOwnScreenToSignInSlot().is_null());
+  AskOwnScreenToSignInSlot() = std::move(ask);
+}
+
+// static
+void WebViewGuest::SetAskOwnScreenForIdentity(
+    AskOwnScreenForIdentityCallback ask) {
+  CHECK(AskOwnScreenForIdentitySlot().is_null());
+  AskOwnScreenForIdentitySlot() = std::move(ask);
+}
+
+// static
 void WebViewGuest::SetMediaAccess(MediaAccess* access) {
   CHECK(!g_media_access);
   g_media_access = access;
@@ -1287,9 +1602,33 @@ WebViewGuest* WebViewGuest::FromWebContents(content::WebContents* contents) {
   return link == nullptr ? nullptr : link->guest();
 }
 
+// static
+WebViewGuest* WebViewGuest::Around(content::WebContents* contents) {
+  WebViewGuest* guest = nullptr;
+  for (content::WebContents* at = contents; at != nullptr && guest == nullptr;
+       at = at->GetOuterWebContents()) {
+    guest = FromWebContents(at);
+  }
+  return guest;
+}
+
 void WebViewGuest::ChooseDownloadPath(
     const base::FilePath& suggested_path,
     base::OnceCallback<void(std::optional<base::FilePath>)> chosen) {
+  // The page the window has now: a move to another browser profile may have
+  // replaced this one since the download started.
+  WebViewGuest* shown =
+      window_id_.empty()
+          ? nullptr
+          : Host().Find(*guest_contents_->GetBrowserContext(), window_id_);
+  WebViewGuest& asked = shown != nullptr ? *shown : *this;
+  // Its window closed. An agent's stays with the agent: the user is not asked
+  // about it.
+  if (asked.left_its_window_ && !agent_drove_last_) {
+    AskThePortalForDownloadPath(suggested_path, std::move(chosen));
+    return;
+  }
+  ++asked.downloads_asking_;
   // Logged before asking; the download guard greps for it.
   LOG(INFO) << "domicile: a <webview>'s download asked the shell where to go.";
 
@@ -1297,30 +1636,72 @@ void WebViewGuest::ChooseDownloadPath(
   //
   // Wrapped so a pipe closing unanswered still answers //chrome, which holds
   // the download until then.
-  AskForFiles(mojom::WebViewFileChooserMode::kSave, {},
-              SuggestedName(suggested_path),
-              StartFolder(suggested_path),
-              base::BindOnce(&DownloadPathChosen, std::move(chosen)));
+  asked.AskForFiles(
+      guest_contents_->GetPrimaryMainFrame()->GetLastCommittedOrigin(),
+      mojom::WebViewFileChooserMode::kSave, {}, {},
+      SuggestedName(suggested_path), StartFolder(suggested_path),
+      base::BindOnce(&DownloadPathChosen,
+                     std::move(chosen).Then(
+                         base::BindOnce(&WebViewGuest::DownloadAnswered,
+                                        asked.weak_factory_.GetWeakPtr()))));
 }
 
-void WebViewGuest::ChooseFiles(
+void WebViewGuest::DownloadAnswered() {
+  --downloads_asking_;
+  if (closes_once_answered_ && downloads_asking_ == 0 && !left_its_window_) {
+    // Posted: the answer can come from the element, which closing tells.
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE,
+        base::BindOnce(&WebViewGuest::Close, weak_factory_.GetWeakPtr()));
+  }
+}
+
+void WebViewGuest::LeftItsWindow() {
+  left_its_window_ = true;
+  StopWaitingToBeShown();
+}
+
+int WebViewGuest::ChooseFiles(
     mojom::WebViewFileChooserMode mode,
     const std::vector<std::string>& accept,
+    std::vector<mojom::WebViewFileTypePtr> types,
     const base::FilePath& suggested_path,
     base::OnceCallback<void(std::optional<std::vector<base::FilePath>>)>
         chosen) {
-  AskForFiles(mode, accept, SuggestedName(suggested_path),
+  AskForFiles(guest_contents_->GetPrimaryMainFrame()->GetLastCommittedOrigin(),
+              mode, accept, std::move(types), SuggestedName(suggested_path),
               StartFolder(suggested_path),
               base::BindOnce(&DialogFilesChosen, mode, std::move(chosen)));
+  return last_files_;
+}
+
+void WebViewGuest::WithdrawFiles(int id) {
+  if (id == last_files_) {
+    own_screen_files_.RunAndReset();
+  }
 }
 
 void WebViewGuest::NoteAgentInput(std::optional<std::string> seat) {
   agent_drove_last_ = true;
+  agent_site_.reset();
+  own_sign_in_refused_ = false;
+  agent_keeps_to_file_ = false;
   agent_seat_driving_ = std::move(seat);
+}
+
+void WebViewGuest::KeepAgentOn(url::Origin site) {
+  agent_site_ = std::move(site);
+}
+
+void WebViewGuest::LetAgentLeave() {
+  agent_site_.reset();
 }
 
 void WebViewGuest::NotePersonInput() {
   agent_drove_last_ = false;
+  agent_site_.reset();
+  own_sign_in_refused_ = false;
+  agent_keeps_to_file_ = false;
   agent_seat_driving_.reset();
   DropAgentFileRequest();
 }
@@ -1374,8 +1755,35 @@ base::expected<void, std::string> WebViewGuest::AnswerAgentFileRequest(
   return base::ok();
 }
 
-void WebViewGuest::AskForFiles(mojom::WebViewFileChooserMode mode,
+void WebViewGuest::AskedBy(MayCallback may) {
+  may_ = std::move(may);
+}
+
+base::CallbackListSubscription WebViewGuest::AddDialogOpenedCallback(
+    base::RepeatingClosure opened) {
+  return dialog_opened_.Add(std::move(opened));
+}
+
+base::expected<void, std::string> WebViewGuest::AnswerDialogForAgent(
+    bool accepted,
+    const std::u16string& user_input) {
+  if (!dialogs_.shown().has_value()) {
+    return base::unexpected(base::StrCat(
+        {"browser window ", window_id_, "'s page is waiting on no dialog"}));
+  }
+  LOG(INFO) << "domicile: an agent " << (accepted ? "accepted" : "dismissed")
+            << " browser window " << window_id_ << "'s dialog.";
+  // The shell's goes first: the page may open its next one as it is answered.
+  // Only its own: another page of the window may have one up.
+  WithdrawDialog();
+  dialogs_.Answer(accepted, user_input);
+  return base::ok();
+}
+
+void WebViewGuest::AskForFiles(const url::Origin& origin,
+                               mojom::WebViewFileChooserMode mode,
                                std::vector<std::string> accept,
+                               std::vector<mojom::WebViewFileTypePtr> types,
                                std::string suggested_name,
                                std::string folder,
                                FilesAnswered answered) {
@@ -1384,12 +1792,20 @@ void WebViewGuest::AskForFiles(mojom::WebViewFileChooserMode mode,
   // download, waits for it.
   FilesAnswered once = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
       std::move(answered), std::nullopt);
+  // A sandboxed frame's origin is opaque: named for the site it came from.
+  const url::SchemeHostPort& site = origin.GetTupleOrPrecursorTupleIfOpaque();
+  ++last_files_;
   if (!agent_drove_last_) {
-    client_->FileChooserRequested(mode, accept, suggested_name,
-                                  base::GetHomeDir().AsUTF8Unsafe(), folder,
-                                  std::move(once));
+    // Unretained, here and below: this owns what AskOnceShown holds.
+    AskOnceShown(base::BindOnce(&WebViewGuest::AskUserForFiles,
+                                base::Unretained(this), site.GetURL(), mode,
+                                std::move(accept), std::move(types),
+                                std::move(suggested_name), std::move(folder),
+                                std::move(once)));
     return;
   }
+  // Takes back the last one, which is canceled, as a shell's picker does.
+  own_screen_files_.RunAndReset();
   // Logged before holding; the agent file chooser guard greps for it.
   LOG(INFO) << "domicile: an agent's input in browser window " << window_id_
             << " asked for a file; holding it for the agent, not the shell.";
@@ -1397,6 +1813,7 @@ void WebViewGuest::AskForFiles(mojom::WebViewFileChooserMode mode,
   // picker does.
   FilesAnswered replaced = std::move(agent_files_answered_);
   agent_file_request_ = AgentFileRequest{
+      .origin = site.Serialize(),
       .mode = mode,
       .accept = std::move(accept),
       .suggested_name = std::move(suggested_name),
@@ -1408,6 +1825,68 @@ void WebViewGuest::AskForFiles(mojom::WebViewFileChooserMode mode,
   }
 }
 
+void WebViewGuest::AskUserForFiles(const GURL& origin,
+                                   mojom::WebViewFileChooserMode mode,
+                                   const std::vector<std::string>& accept,
+                                   std::vector<mojom::WebViewFileTypePtr> types,
+                                   const std::string& suggested_name,
+                                   const std::string& folder,
+                                   FilesAnswered answered) {
+  // As in AskForFiles.
+  own_screen_files_.RunAndReset();
+  if (!may_.Run(wire::Permission::kFiles)) {
+    LOG(INFO) << "domicile: the shell may not read the user's files; asking "
+                 "for the page's on Domicile's own screen.";
+    own_screen_files_ = AskOwnScreenForFilesSlot().Run(
+        origin, mode, accept, types, suggested_name, folder,
+        base::BindOnce(&FilesTheUserPicked, mode, std::move(answered)));
+    return;
+  }
+  client_->FileChooserRequested(
+      origin, mode, accept, std::move(types), suggested_name,
+      base::GetHomeDir().AsUTF8Unsafe(), folder,
+      base::BindOnce(&FilesTheShellMayName, may_, std::move(answered)));
+}
+
+void WebViewGuest::AskInTurn(WebViewQuestion question,
+                             int asker,
+                             ShowQuestion show) {
+  turns_.Ask(question, asker,
+             base::BindOnce(
+                 [](WebViewGuest* guest, ShowQuestion show,
+                    base::OnceClosure answered) {
+                   std::move(show).Run(guest->element(), std::move(answered));
+                 },
+                 // Its own turns run it.
+                 base::Unretained(this), std::move(show)));
+}
+
+bool WebViewGuest::ShellMay(wire::Permission permission) const {
+  return may_.Run(permission);
+}
+
+PermissionUse WebViewGuest::ReadingThePage() const {
+  CHECK(guest_contents_);
+  const content::RenderFrameHost& page =
+      *guest_contents_->GetPrimaryMainFrame();
+  return ReadingFrame(page.GetLastCommittedURL(),
+                      page.GetLastCommittedOrigin(), /*is_main_frame=*/true);
+}
+
+bool WebViewGuest::MayReadEveryFrame() const {
+  CHECK(guest_contents_);
+  bool may = true;
+  // The page's own frames: the contents hold those of the pages left for the
+  // back/forward cache too.
+  guest_contents_->GetPrimaryMainFrame()->ForEachRenderFrameHost(
+      [this, &may](content::RenderFrameHost* frame) {
+        may = may && may_.Run(ReadingFrame(frame->GetLastCommittedURL(),
+                                           frame->GetLastCommittedOrigin(),
+                                           !frame->GetParent()));
+      });
+  return may;
+}
+
 void WebViewGuest::AskPermission(
     const GURL& origin,
     std::vector<mojom::WebViewPermission> permissions,
@@ -1417,35 +1896,90 @@ void WebViewGuest::AskPermission(
                "the shell.";
   // Wrapped, as in ChooseFiles: the page waits for an answer, and a pipe
   // closing unanswered must still give one.
-  client_->PermissionRequested(
-      origin, std::move(permissions),
-      mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(answered),
-                                                  std::nullopt));
+  AskOnceShown(base::BindOnce(
+      &WebViewGuest::AskInTurn, base::Unretained(this),
+      WebViewQuestion::kPermission, asker_,
+      base::BindOnce(
+          [](const GURL& origin,
+             const std::vector<mojom::WebViewPermission>& permissions,
+             PermissionAnswered once, mojom::WebViewGuestClient& element,
+             base::OnceClosure answered) {
+            element.PermissionRequested(
+                origin, permissions, std::move(once).Then(std::move(answered)));
+          },
+          origin, std::move(permissions),
+          mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(answered),
+                                                      std::nullopt))));
 }
 
 void WebViewGuest::WithdrawPermissionRequest() {
-  client_->PermissionRequestWithdrawn();
+  AskOnceShown(base::BindOnce(
+      [](WebViewGuest* guest) {
+        if (guest->turns_.Withdraw(WebViewQuestion::kPermission,
+                                   guest->asker_)) {
+          guest->client_->PermissionRequestWithdrawn();
+        }
+      },
+      base::Unretained(this)));
 }
 
-void WebViewGuest::AskForDevice(const std::string& title,
+void WebViewGuest::AskForDevice(const GURL& origin,
+                                const std::string& title,
                                 bool multiple,
                                 DeviceAnswered answered) {
+  // Wrapped, as in AskPermission.
+  DeviceAnswered once = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+      std::move(answered), std::nullopt);
+  // The last one was answered or withdrawn.
+  own_screen_device_.reset();
+  if (!may_.Run(wire::Permission::kAppRequests)) {
+    LOG(INFO) << "domicile: a <webview>'s page asked for a device; asking on "
+                 "Domicile's own screen.";
+    own_screen_device_ =
+        AskOwnScreenForDeviceSlot().Run(origin, title, std::move(once));
+    return;
+  }
   // Logged before asking; the device guard greps for it.
   LOG(INFO) << "domicile: a <webview>'s page asked for a device; asking the "
                "shell.";
-  // Wrapped, as in AskPermission.
-  client_->DeviceRequested(
-      title, multiple,
-      mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(answered),
-                                                  std::nullopt));
+  waiting_devices_.reset();
+  AskInTurn(WebViewQuestion::kDevice, asker_,
+            base::BindOnce(
+                [](WebViewGuest* guest, const std::string& title, bool multiple,
+                   DeviceAnswered once, mojom::WebViewGuestClient& element,
+                   base::OnceClosure answered) {
+                  element.DeviceRequested(
+                      title, multiple,
+                      std::move(once).Then(std::move(answered)));
+                  if (guest->waiting_devices_.has_value()) {
+                    element.DevicesOffered(
+                        *std::exchange(guest->waiting_devices_, std::nullopt));
+                  }
+                },
+                // As in AskInTurn.
+                base::Unretained(this), title, multiple, std::move(once)));
 }
 
 void WebViewGuest::OfferDevices(std::vector<mojom::WebViewDevicePtr> devices) {
-  client_->DevicesOffered(std::move(devices));
+  if (own_screen_device_) {
+    own_screen_device_->offer.Run(devices);
+    return;
+  }
+  if (turns_.IsUp(WebViewQuestion::kDevice, asker_)) {
+    client_->DevicesOffered(std::move(devices));
+  } else {
+    waiting_devices_ = std::move(devices);
+  }
 }
 
 void WebViewGuest::WithdrawDeviceRequest() {
-  client_->DeviceRequestWithdrawn();
+  if (own_screen_device_) {
+    own_screen_device_.reset();
+    return;
+  }
+  if (turns_.Withdraw(WebViewQuestion::kDevice, asker_)) {
+    client_->DeviceRequestWithdrawn();
+  }
 }
 
 void WebViewGuest::AskToNavigate(const GURL& url,
@@ -1468,14 +2002,57 @@ void WebViewGuest::AskToOpenExternalApp(
     const std::optional<url::Origin>& origin,
     bool may_remember,
     ExternalAppAnswered answered) {
+  // Wrapped, as in AskPermission: unanswered opens nothing.
+  ExternalAppAnswered once = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+      std::move(answered), false, false);
+  link_asked_on_ =
+      guest_contents_->GetPrimaryMainFrame()->GetLastCommittedOrigin();
+  AskOnceShown(base::BindOnce(&WebViewGuest::AskUserToOpenLink,
+                              base::Unretained(this), url,
+                              origin.has_value() ? origin->GetURL() : GURL(),
+                              may_remember, std::move(once)));
+}
+
+void WebViewGuest::AskUserToOpenLink(const GURL& url,
+                                     const GURL& site,
+                                     bool may_remember,
+                                     ExternalAppAnswered answered) {
+  // Takes back the last one, as the element does.
+  own_screen_link_.RunAndReset();
+  if (!may_.Run(wire::Permission::kAppRequests)) {
+    LOG(INFO) << "domicile: a <webview>'s page asked to open a "
+              << url.GetScheme() << ": link; asking on Domicile's own screen.";
+    own_screen_link_ = AskOwnScreenToOpenLinkSlot().Run(url, site, may_remember,
+                                                        std::move(answered));
+    return;
+  }
   // Logged before asking; the external app guard greps for it.
   LOG(INFO) << "domicile: a <webview>'s page asked to open a "
             << url.GetScheme() << ": link; asking the shell.";
-  // Wrapped, as in AskPermission: unanswered opens nothing.
-  client_->ExternalAppRequested(
-      url, origin.has_value() ? origin->GetURL() : GURL(), may_remember,
-      mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(answered), false,
-                                                  false));
+  AskInTurn(
+      WebViewQuestion::kExternalApp, asker_,
+      base::BindOnce(
+          [](const GURL& url, const GURL& site, bool may_remember,
+             ExternalAppAnswered once, mojom::WebViewGuestClient& element,
+             base::OnceClosure answered) {
+            element.ExternalAppRequested(
+                url, site, may_remember,
+                std::move(once).Then(std::move(answered)));
+          },
+          url, site, may_remember, std::move(answered)));
+}
+
+void WebViewGuest::CloseIfNothingLoaded() {
+  content::NavigationController& history = guest_contents_->GetController();
+  // A page moved from another profile has a history before it loads.
+  if (window_id_.empty() || is_app_page() || !history.IsInitialNavigation() ||
+      !history.GetLastCommittedEntry()->IsInitialEntry()) {
+    return;
+  }
+  // The new window guard greps for this.
+  LOG(INFO) << "domicile: closing browser window " << window_id_
+            << ", whose address loaded no page.";
+  Close();
 }
 
 int WebViewGuest::AskToSignIn(const GURL& url,
@@ -1484,129 +2061,328 @@ int WebViewGuest::AskToSignIn(const GURL& url,
                               bool secure,
                               SignInAnswered answered) {
   const int id = ++last_sign_in_;
-  open_sign_in_ = id;
-  // Logged before asking; the sign-in guard greps for it.
-  LOG(INFO) << "domicile: a <webview>'s " << (proxy ? "proxy" : "site")
-            << " asked to sign in; asking the shell.";
   // Wrapped, as in AskPermission: unanswered cancels. Bound to a weak
   // pointer, so an answer after the guest is gone still runs `answered`.
-  client_->SignInRequested(
-      url, realm, proxy, secure,
-      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-          base::BindOnce(
-              [](base::WeakPtr<WebViewGuest> guest, int id,
-                 SignInAnswered answered, bool sign_in,
-                 const std::string& username, const std::string& password) {
-                if (guest && guest->open_sign_in_ == id) {
-                  guest->open_sign_in_ = 0;
-                }
-                if (!sign_in) {
-                  std::move(answered).Run(std::nullopt);
-                  return;
-                }
-                std::move(answered).Run(std::make_pair(
-                    base::UTF8ToUTF16(username), base::UTF8ToUTF16(password)));
-              },
-              weak_factory_.GetWeakPtr(), id, std::move(answered)),
-          false, std::string(), std::string()));
+  auto once = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+      base::BindOnce(
+          [](base::WeakPtr<WebViewGuest> guest, int id, SignInAnswered answered,
+             bool sign_in, const std::string& username,
+             const std::string& password) {
+            if (guest && guest->open_sign_in_ == id) {
+              guest->open_sign_in_ = 0;
+            }
+            if (!sign_in) {
+              std::move(answered).Run(std::nullopt);
+              return;
+            }
+            std::move(answered).Run(std::make_pair(
+                base::UTF8ToUTF16(username), base::UTF8ToUTF16(password)));
+          },
+          weak_factory_.GetWeakPtr(), id, std::move(answered)),
+      false, std::string(), std::string());
+  AskOnceShown(base::BindOnce(&WebViewGuest::AskUserToSignIn,
+                              base::Unretained(this), id, url, realm, proxy,
+                              secure, std::move(once)));
   return id;
 }
 
+void WebViewGuest::AskUserToSignIn(int id,
+                                   const GURL& url,
+                                   const std::string& realm,
+                                   bool proxy,
+                                   bool secure,
+                                   SignedIn answered) {
+  open_sign_in_ = id;
+  if (!may_.Run(wire::Permission::kAppRequests)) {
+    AskOwnScreenForSignIn(id, url, realm, proxy, secure, std::move(answered));
+    return;
+  }
+  // The user let the shell answer meanwhile.
+  std::ignore = std::exchange(own_sign_in_, std::nullopt);
+  // Logged before asking; the sign-in guard greps for it.
+  LOG(INFO) << "domicile: a <webview>'s " << (proxy ? "proxy" : "site")
+            << " asked to sign in; asking the shell.";
+  AskInTurn(
+      WebViewQuestion::kSignIn, asker_,
+      base::BindOnce(
+          [](const GURL& url, const std::string& realm, bool proxy, bool secure,
+             SignedIn once, mojom::WebViewGuestClient& element,
+             base::OnceClosure answered) {
+            element.SignInRequested(url, realm, proxy, secure,
+                                    std::move(once).Then(std::move(answered)));
+          },
+          url, realm, proxy, secure, std::move(answered)));
+}
+
+void WebViewGuest::AskOwnScreenForSignIn(int id,
+                                         const GURL& url,
+                                         const std::string& realm,
+                                         bool proxy,
+                                         bool secure,
+                                         SignedIn answered) {
+  if (own_sign_in_.has_value()) {
+    if (own_sign_in_->url == url && own_sign_in_->realm == realm &&
+        own_sign_in_->proxy == proxy) {
+      own_sign_in_->waiting.emplace(id, std::move(answered));
+      return;
+    }
+    LOG(INFO) << "domicile: a <webview>'s page asked for a second sign-in "
+                 "while the user answers one; canceled.";
+    return;
+  }
+  if (own_sign_in_refused_) {
+    LOG(INFO) << "domicile: a <webview>'s page asked to sign in again after "
+                 "the user canceled; canceled.";
+    return;
+  }
+  LOG(INFO) << "domicile: a <webview>'s " << (proxy ? "proxy" : "site")
+            << " asked to sign in; asking on Domicile's own screen.";
+  own_sign_in_.emplace(
+      OwnSignIn{.first = id, .url = url, .realm = realm, .proxy = proxy});
+  own_sign_in_->waiting.emplace(id, std::move(answered));
+  base::ScopedClosureRunner asking = AskOwnScreenToSignInSlot().Run(
+      url, proxy, secure,
+      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+          base::BindOnce(&WebViewGuest::OwnScreenSignedIn,
+                         weak_factory_.GetWeakPtr(), id),
+          false, std::string(), std::string()));
+  // Answered already if no shell is up to ask it above.
+  if (own_sign_in_.has_value()) {
+    own_sign_in_->asking = std::move(asking);
+  }
+}
+
+// `id` is the request that put the question up. One taken back answers too,
+// with no: nobody waits for it, and it is no refusal.
+void WebViewGuest::OwnScreenSignedIn(int id,
+                                     bool sign_in,
+                                     const std::string& username,
+                                     const std::string& password) {
+  if (!own_sign_in_.has_value() || own_sign_in_->first != id) {
+    return;
+  }
+  OwnSignIn answered = *std::exchange(own_sign_in_, std::nullopt);
+  own_sign_in_refused_ = !sign_in;
+  for (auto& [request, waiting] : answered.waiting) {
+    std::move(waiting).Run(sign_in, username, password);
+  }
+}
+
 void WebViewGuest::WithdrawSignIn(int id) {
+  AskOnceShown(base::BindOnce(&WebViewGuest::TakeBackSignIn,
+                              base::Unretained(this), id));
+}
+
+void WebViewGuest::TakeBackSignIn(int id) {
+  if (own_sign_in_.has_value() && own_sign_in_->waiting.erase(id) != 0) {
+    if (own_sign_in_->waiting.empty()) {
+      std::ignore = std::exchange(own_sign_in_, std::nullopt);
+    }
+    return;
+  }
   if (open_sign_in_ != id || id == 0) {
     return;
   }
   open_sign_in_ = 0;
-  client_->SignInWithdrawn();
+  if (turns_.Withdraw(WebViewQuestion::kSignIn, asker_)) {
+    client_->SignInWithdrawn();
+  }
 }
 
 int WebViewGuest::AskPrompt(mojom::WebViewPromptPtr prompt,
                             PromptAnswered answered) {
-  const int id = ++last_prompt_;
-  open_prompt_ = id;
-  // Logged before asking; the prompt guard greps for it.
-  LOG(INFO) << "domicile: a <webview> needs an answer to a "
-            << prompt->kind << " prompt; asking the shell.";
+  // Its own number, not this page's: a page's prompts wait for each other.
+  const int id = turns_.Join();
+  if (GoesWithItsPage(prompt->kind)) {
+    page_prompts_.insert(id);
+  }
+  ++unanswered_prompts_;
   // Wrapped, as in AskToSignIn: unanswered is no.
-  client_->PromptRequested(
-      std::move(prompt),
-      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-          base::BindOnce(
-              [](base::WeakPtr<WebViewGuest> guest, int id,
-                 PromptAnswered answered, bool accepted, int32_t choice,
-                 const std::string& text) {
-                if (guest && guest->open_prompt_ == id) {
-                  guest->open_prompt_ = 0;
-                }
-                // Logged for the prompt guard. Never the text, which may be a
-                // PIN.
-                LOG(INFO) << "domicile: a <webview>'s prompt was answered: "
-                          << (accepted ? "yes." : "no.");
-                std::move(answered).Run(accepted, choice, text);
-              },
-              weak_factory_.GetWeakPtr(), id, std::move(answered)),
-          false, 0, std::string()));
+  PromptAnswered once = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+      base::BindOnce(
+          [](base::WeakPtr<WebViewGuest> guest, int id, PromptAnswered answered,
+             bool accepted, int choice, std::string text) {
+            if (guest) {
+              --guest->unanswered_prompts_;
+              guest->page_prompts_.erase(id);
+              guest->own_screen_prompts_.erase(id);
+            }
+            // Logged for the prompt guard. Never the text, which may be a PIN.
+            LOG(INFO) << "domicile: a <webview>'s prompt was answered: "
+                      << (accepted ? "yes." : "no.");
+            std::move(answered).Run(accepted, choice, std::move(text));
+          },
+          weak_factory_.GetWeakPtr(), id, std::move(answered)),
+      false, 0, std::string());
+  AskOnceShown(base::BindOnce(&WebViewGuest::AskUserPrompt,
+                              base::Unretained(this), id, std::move(prompt),
+                              std::move(once)));
   return id;
 }
 
-void WebViewGuest::WithdrawPrompt(int id) {
-  if (open_prompt_ != id || id == 0) {
+void WebViewGuest::AskUserPrompt(int id,
+                                 mojom::WebViewPromptPtr prompt,
+                                 PromptAnswered answered) {
+  if (HandsSomethingOver(prompt->kind) &&
+      !may_.Run(wire::Permission::kAppRequests)) {
+    LOG(INFO) << "domicile: a <webview> needs an answer to a " << prompt->kind
+              << " prompt; asking on Domicile's own screen.";
+    own_screen_prompts_[id] =
+        AskOwnScreenPromptSlot().Run(*prompt, std::move(answered));
     return;
   }
-  open_prompt_ = 0;
-  client_->PromptWithdrawn();
+  // Logged before asking; the prompt guard greps for it.
+  LOG(INFO) << "domicile: a <webview> needs an answer to a " << prompt->kind
+            << " prompt; asking the shell.";
+  AskInTurn(
+      WebViewQuestion::kPrompt, id,
+      base::BindOnce(
+          [](mojom::WebViewPromptPtr prompt, PromptAnswered once,
+             mojom::WebViewGuestClient& element, base::OnceClosure answered) {
+            element.PromptRequested(
+                std::move(prompt),
+                base::BindOnce(
+                    [](PromptAnswered once, bool accepted, int32_t choice,
+                       const std::string& text) {
+                      std::move(once).Run(accepted, choice, text);
+                    },
+                    std::move(once))
+                    .Then(std::move(answered)));
+          },
+          std::move(prompt), std::move(answered)));
+}
+
+void WebViewGuest::WithdrawPrompt(int id) {
+  AskOnceShown(base::BindOnce(&WebViewGuest::TakeBackPrompt,
+                              base::Unretained(this), id));
+}
+
+void WebViewGuest::TakeBackPrompt(int id) {
+  // Destroyed out of the map: taken back, a prompt erases its own entry.
+  if (const auto asked = own_screen_prompts_.extract(id)) {
+    return;
+  }
+  if (turns_.Withdraw(WebViewQuestion::kPrompt, id)) {
+    client_->PromptWithdrawn();
+  }
 }
 
 int WebViewGuest::AskIdentity(mojom::WebViewIdentityRequestPtr request,
                               IdentityAnswered answered) {
   const int id = ++last_identity_;
+  // Wrapped, as in AskPrompt: unanswered is kNone.
+  auto once = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+      base::BindOnce(
+          [](base::WeakPtr<WebViewGuest> guest, int id,
+             IdentityAnswered answered, mojom::WebViewIdentityAction action,
+             int32_t index) {
+            if (guest && guest->open_identity_ == id) {
+              guest->open_identity_ = 0;
+            }
+            // Logged for the sign-in-with guard.
+            LOG(INFO) << "domicile: a <webview>'s sign-in step was "
+                         "answered: "
+                      << action << ".";
+            std::move(answered).Run(action, index);
+          },
+          weak_factory_.GetWeakPtr(), id, std::move(answered)),
+      mojom::WebViewIdentityAction::kNone, 0);
+  AskOnceShown(base::BindOnce(&WebViewGuest::AskUserForIdentity,
+                              base::Unretained(this), id, std::move(request),
+                              std::move(once)));
+  return id;
+}
+
+void WebViewGuest::AskUserForIdentity(int id,
+                                      mojom::WebViewIdentityRequestPtr request,
+                                      IdentityAnswered answered) {
   open_identity_ = id;
+  own_identity_.RunAndReset();
+  if (!may_.Run(wire::Permission::kAppRequests)) {
+    KeepIdentityFromShell(*request, std::move(answered));
+    return;
+  }
   // Logged before asking; the sign-in-with guard greps for it.
   LOG(INFO) << "domicile: a <webview>'s page signs in with an identity "
                "provider; asking the shell to show its "
             << request->step << " step.";
-  // Wrapped, as in AskPrompt: unanswered is kNone.
-  client_->IdentityRequested(
-      std::move(request),
-      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-          base::BindOnce(
-              [](base::WeakPtr<WebViewGuest> guest, int id,
-                 IdentityAnswered answered,
-                 mojom::WebViewIdentityAction action, int32_t index) {
-                if (guest && guest->open_identity_ == id) {
-                  guest->open_identity_ = 0;
-                }
-                // Logged for the sign-in-with guard.
-                LOG(INFO) << "domicile: a <webview>'s sign-in step was "
-                             "answered: "
-                          << action << ".";
-                std::move(answered).Run(action, index);
-              },
-              weak_factory_.GetWeakPtr(), id, std::move(answered)),
-          mojom::WebViewIdentityAction::kNone, 0));
-  return id;
+  AskInTurn(
+      WebViewQuestion::kIdentity, asker_,
+      base::BindOnce(
+          [](mojom::WebViewIdentityRequestPtr request, IdentityAnswered once,
+             mojom::WebViewGuestClient& element, base::OnceClosure answered) {
+            element.IdentityRequested(
+                std::move(request), std::move(once).Then(std::move(answered)));
+          },
+          std::move(request), std::move(answered)));
+}
+
+void WebViewGuest::KeepIdentityFromShell(
+    const mojom::WebViewIdentityRequest& request,
+    IdentityAnswered answered) {
+  switch (request.step) {
+    case mojom::WebViewIdentityStep::kLoading:
+    case mojom::WebViewIdentityStep::kVerifying:
+      // Nothing to ask. Held, because an answer would end the sign-in.
+      own_identity_ = base::ScopedClosureRunner(
+          base::BindOnce([](IdentityAnswered) {}, std::move(answered)));
+      return;
+    case mojom::WebViewIdentityStep::kAccounts:
+    case mojom::WebViewIdentityStep::kSignedOut:
+    case mojom::WebViewIdentityStep::kError:
+      break;
+  }
+  if (!request.button) {
+    // The screen would cover the desk for something nobody asked for.
+    LOG(INFO) << "domicile: a <webview>'s page offers to sign in unasked, and "
+                 "the shell may not answer; it is not offered.";
+    std::move(answered).Run(mojom::WebViewIdentityAction::kNone, 0);
+    return;
+  }
+  LOG(INFO) << "domicile: a <webview>'s page signs in with an identity "
+               "provider; asking on Domicile's own screen, step "
+            << request.step << ".";
+  own_identity_ = AskOwnScreenForIdentitySlot().Run(
+      guest_contents_->GetPrimaryMainFrame()
+          ->GetLastCommittedOrigin()
+          .GetTupleOrPrecursorTupleIfOpaque()
+          .GetURL(),
+      request, std::move(answered));
 }
 
 void WebViewGuest::WithdrawIdentity(int id) {
+  AskOnceShown(base::BindOnce(&WebViewGuest::TakeBackIdentity,
+                              base::Unretained(this), id));
+}
+
+void WebViewGuest::TakeBackIdentity(int id) {
   if (open_identity_ != id || id == 0) {
     return;
   }
   open_identity_ = 0;
   // The sign-in-with guard greps for it.
   LOG(INFO) << "domicile: a <webview>'s sign-in step was withdrawn.";
-  client_->IdentityWithdrawn();
+  if (own_identity_) {
+    own_identity_.RunAndReset();
+    return;
+  }
+  if (turns_.Withdraw(WebViewQuestion::kIdentity, asker_)) {
+    client_->IdentityWithdrawn();
+  }
 }
 
 WebViewGuest* WebViewGuest::OpenWindowAt(const GURL& url,
-                                         const LoadSource& source) {
+                                         const GuestLoadOptions& load,
+                                         bool behind) {
   // A page in an app's <webview> is in the app's storage, which a browser
   // window does not share: its window has the profile's own. See
   // WebViewEmbedder::kApp.
-  return Host().Open(
-      *guest_contents_->GetBrowserContext(), NewWindowFrom::kPage, url,
-      embedder_ == WebViewEmbedder::kApp ? std::optional<WebViewPartition>()
-                                         : partition(),
-      source);
+  return Host().Open(*guest_contents_->GetBrowserContext(),
+                     NewWindowFrom::kPage, url, load,
+                     embedder_ == WebViewEmbedder::kApp
+                         ? std::optional<WebViewPartition>()
+                         : partition(),
+                     behind);
 }
 
 void WebViewGuest::BindPagePicker(
@@ -1635,47 +2411,80 @@ void WebViewGuest::Pick(mojom::WebViewPickerPtr picker,
   LOG(INFO) << "domicile: a <webview>'s page needs a " << picker->kind
             << " picker; asking the shell.";
   // Wrapped, as in AskPrompt: unanswered is no.
-  client_->PickerRequested(
-      std::move(picker),
-      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-          base::BindOnce(
-              [](base::WeakPtr<WebViewGuest> guest, mojo::ReceiverId id,
-                 PickCallback callback, bool picked,
-                 const std::string& value) {
-                if (guest && guest->open_picker_ == id) {
-                  guest->open_picker_.reset();
-                }
-                // Logged for the picker guard. Never the value.
-                LOG(INFO) << "domicile: a <webview>'s picker was answered: "
-                          << (picked ? "picked." : "kept.");
-                std::move(callback).Run(picked, value);
-              },
-              weak_factory_.GetWeakPtr(), *open_picker_, std::move(callback)),
-          false, std::string()));
+  auto once = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+      base::BindOnce(
+          [](base::WeakPtr<WebViewGuest> guest, mojo::ReceiverId id,
+             PickCallback callback, bool picked, const std::string& value) {
+            if (guest && guest->open_picker_ == id) {
+              guest->open_picker_.reset();
+            }
+            // Logged for the picker guard. Never the value.
+            LOG(INFO) << "domicile: a <webview>'s picker was answered: "
+                      << (picked ? "picked." : "kept.");
+            std::move(callback).Run(picked, value);
+          },
+          weak_factory_.GetWeakPtr(), *open_picker_, std::move(callback)),
+      false, std::string());
+  AskInTurn(
+      WebViewQuestion::kPicker, asker_,
+      base::BindOnce(
+          [](mojom::WebViewPickerPtr picker,
+             base::OnceCallback<void(bool, const std::string&)> once,
+             mojom::WebViewGuestClient& element, base::OnceClosure answered) {
+            element.PickerRequested(std::move(picker),
+                                    std::move(once).Then(std::move(answered)));
+          },
+          std::move(picker), std::move(once)));
 }
 
 void WebViewGuest::PagePickerClosed() {
   if (open_picker_ == page_pickers_.current_receiver()) {
     open_picker_.reset();
-    client_->PickerWithdrawn();
+    if (turns_.Withdraw(WebViewQuestion::kPicker, asker_)) {
+      client_->PickerWithdrawn();
+    }
   }
 }
 
 void WebViewGuest::Navigate(const GURL& url) {
-  NavigateFor(url, LoadSource());
+  NavigateWith(url, GuestLoadOptions());
 }
 
-void WebViewGuest::NavigateFor(const GURL& url, const LoadSource& source) {
+void WebViewGuest::NavigateWith(const GURL& url,
+                                const GuestLoadOptions& options) {
   // This object is destroyed with the guest's WebContents, so guest_contents_
   // is never null here.
   // Navigating before the attach finishes is safe: content brings the guest
   // up during the attach.
   CHECK(guest_contents_);
+  // The user's, who may go anywhere, as may its redirects.
+  agent_site_.reset();
+  Load(url, options);
+}
+
+bool WebViewGuest::NavigateForExtension(const GURL& url) {
+  CHECK(guest_contents_);
+  if (agent_site_.has_value() && !IsOnAgentSite(*agent_site_, url)) {
+    LOG(INFO) << "domicile: an agent is kept on " << agent_site_->Serialize()
+              << "; an extension did not take its page to "
+              << url.possibly_invalid_spec() << ".";
+    return false;
+  }
+  Load(url, GuestLoadOptions());
+  return true;
+}
+
+void WebViewGuest::Load(const GURL& url, const GuestLoadOptions& options) {
+  // The page that asked to close goes, so the window stays for this one.
+  closes_once_answered_ = false;
 
   // The URL often comes from a page (`target="_blank"`) or an extension
-  // (`tabs.update`), and a guest on domicile:// would give it shell access.
+  // (`tabs.update`), and a guest on domicile:// would give it shell access,
+  // as would a data: page with that origin.
   // Show about:blank#blocked, as content does, so the address bar explains.
-  const bool may_show = MayShowInWebView(url, app_host_);
+  const bool may_show = MayShowInWebView(url, app_host_) &&
+                        MayShowInWebView(options.base_url_for_data_url,
+                                         app_host_);
   if (!may_show) {
     LOG(WARNING) << "domicile: a <webview> may not show "
                  << url.possibly_invalid_spec() << "; it is blocked.";
@@ -1683,15 +2492,41 @@ void WebViewGuest::NavigateFor(const GURL& url, const LoadSource& source) {
   content::NavigationController::LoadURLParams params(
       may_show ? url : GURL(content::kBlockedURL));
   params.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
-  params.initiator_origin = source.initiator;
-  params.referrer = source.referrer;
   // A window given a user agent (an Electron session's) loads as it.
   if (!guest_contents_->GetUserAgentOverride().ua_string_override.empty()) {
     params.override_user_agent =
         content::NavigationController::UA_OVERRIDE_TRUE;
   }
+  if (may_show) {
+    params.referrer = options.referrer;
+    // about:blank and data: take the initiator's origin or process, which a
+    // window with no opener shares nothing of.
+    if (!url.SchemeIs(url::kAboutScheme) && !url.SchemeIs(url::kDataScheme)) {
+      params.initiator_origin = options.initiator_origin;
+    }
+    params.extra_headers = options.extra_headers;
+    if (!options.base_url_for_data_url.is_empty()) {
+      params.load_type = content::NavigationController::LOAD_TYPE_DATA;
+      params.base_url_for_data_url = options.base_url_for_data_url;
+    } else if (options.post_data) {
+      params.load_type = content::NavigationController::LOAD_TYPE_HTTP_POST;
+      params.post_data = options.post_data;
+    }
+  }
   guest_contents_->GetController().LoadURLWithParams(params);
 }
+
+WebViewGuest::HistoryEntry::HistoryEntry(GURL url,
+                                         std::u16string title,
+                                         std::optional<blink::PageState> state)
+    : url(std::move(url)), title(std::move(title)), state(std::move(state)) {}
+WebViewGuest::HistoryEntry::HistoryEntry(const HistoryEntry&) = default;
+WebViewGuest::HistoryEntry::HistoryEntry(HistoryEntry&&) = default;
+WebViewGuest::HistoryEntry& WebViewGuest::HistoryEntry::operator=(
+    const HistoryEntry&) = default;
+WebViewGuest::HistoryEntry& WebViewGuest::HistoryEntry::operator=(
+    HistoryEntry&&) = default;
+WebViewGuest::HistoryEntry::~HistoryEntry() = default;
 
 void WebViewGuest::RestoreHistory(const std::vector<HistoryEntry>& entries,
                                   int index) {
@@ -1701,6 +2536,9 @@ void WebViewGuest::RestoreHistory(const std::vector<HistoryEntry>& entries,
   // As Navigate: a user agent the window was given is the entries' too.
   const bool overriding =
       !guest_contents_->GetUserAgentOverride().ua_string_override.empty();
+  // One for all of them: entries that shared a frame's document share it again.
+  const std::unique_ptr<content::NavigationEntryRestoreContext> context =
+      content::NavigationEntryRestoreContext::Create();
   std::vector<std::unique_ptr<content::NavigationEntry>> restored;
   for (const HistoryEntry& entry : entries) {
     const bool may_show = MayShowInWebView(entry.url, app_host_);
@@ -1710,16 +2548,12 @@ void WebViewGuest::RestoreHistory(const std::vector<HistoryEntry>& entries,
                    << "; its restored entry is blocked.";
     }
     std::unique_ptr<content::NavigationEntry> made =
-        content::NavigationController::CreateNavigationEntry(
-            may_show ? entry.url : GURL(content::kBlockedURL),
-            content::Referrer(),
-            /*initiator_origin=*/std::nullopt,
-            /*initiator_base_url=*/std::nullopt, ui::PAGE_TRANSITION_RELOAD,
-            /*is_renderer_initiated=*/false,
-            /*extra_headers=*/std::string(),
-            guest_contents_->GetBrowserContext(),
-            /*blob_url_loader_factory=*/nullptr);
-    made->SetTitle(entry.title);
+        RestoredEntry(may_show ? entry.url : GURL(content::kBlockedURL),
+                      entry.title, *guest_contents_);
+    // It holds the address too, so a blocked one goes without.
+    if (may_show && entry.state.has_value()) {
+      made->SetPageState(*entry.state, context.get());
+    }
     made->SetIsOverridingUserAgent(overriding);
     restored.push_back(std::move(made));
   }
@@ -1745,9 +2579,14 @@ void WebViewGuest::PinToApp(const std::string& app_host) {
   app_host_ = app_host;
 }
 
+void WebViewGuest::ShowAsWebApp() {
+  web_app_ = true;
+}
+
 void WebViewGuest::GoBack() {
   CHECK(guest_contents_);
 
+  agent_site_.reset();
   // GoBack does nothing with no history, which is a normal case, not a bad
   // message.
   guest_contents_->GetController().GoBack();
@@ -1823,6 +2662,7 @@ void WebViewGuest::GoToHistoryEntry(int32_t id) {
   // after the shell listed it, as when the page navigated with the menu open.
   const std::optional<int> index = IndexOfEntry(history, id);
   if (index.has_value()) {
+    agent_site_.reset();
     history.GoToIndex(*index);
   }
 }
@@ -1901,16 +2741,7 @@ void WebViewGuest::MoveHistoryFrom(WebViewGuest& source,
     for (int i = 0; i < count; ++i) {
       content::NavigationEntry& entry = *from.GetEntryAtIndex(i);
       std::unique_ptr<content::NavigationEntry> moved =
-          content::NavigationController::CreateNavigationEntry(
-              entry.GetURL(), content::Referrer(),
-              /*initiator_origin=*/std::nullopt,
-              /*initiator_base_url=*/std::nullopt,
-              ui::PAGE_TRANSITION_RELOAD,
-              /*is_renderer_initiated=*/false,
-              /*extra_headers=*/std::string(),
-              guest_contents_->GetBrowserContext(),
-              /*blob_url_loader_factory=*/nullptr);
-      moved->SetTitle(entry.GetTitle());
+          RestoredEntry(entry.GetURL(), entry.GetTitle(), *guest_contents_);
       entries.push_back(std::move(moved));
     }
     const int selected =
@@ -1919,6 +2750,13 @@ void WebViewGuest::MoveHistoryFrom(WebViewGuest& source,
             : current;
     history.Restore(selected, content::RestoreType::kRestored, &entries);
     moved_page_unloaded_ = move.kind == PageMove::Kind::kNavigate;
+    if (moved_page_unloaded_) {
+      // `source` may have been on its way too, its old page another profile's.
+      moved_page_profile_ =
+          source.moved_page_profile_.empty()
+              ? Host().ProfileOf(*source.guest_contents_->GetBrowserContext())
+              : source.moved_page_profile_;
+    }
   }
 
   if (move.kind == PageMove::Kind::kNavigate) {
@@ -1927,6 +2765,7 @@ void WebViewGuest::MoveHistoryFrom(WebViewGuest& source,
     content::NavigationController::LoadURLParams params(
         may_show ? move.url : GURL(content::kBlockedURL));
     params.referrer = move.referrer;
+    params.initiator_origin = move.initiator_origin;
     params.transition_type = move.transition;
     history.LoadURLWithParams(params);
   } else {
@@ -1945,12 +2784,29 @@ void WebViewGuest::LoadMovedPage() {
   moved_page_unloaded_ = false;
   LOG(INFO) << "domicile: browser window " << window_id_
             << " loads its old page again, as what it moved for is no page.";
+  const std::string profile = std::exchange(moved_page_profile_, {});
+  moved_page_returning_ = true;
+  // Here all the same when that profile was removed since.
+  if (profile == Host().ProfileOf(*guest_contents_->GetBrowserContext()) ||
+      !Host().Reopen(*this, profile, PageMove())) {
+    LoadMovedPageHere();
+  }
+}
+
+void WebViewGuest::LoadMovedPageHere() {
+  content::NavigationController& history = guest_contents_->GetController();
+  if (!std::exchange(moved_page_returning_, false) ||
+      history.GetPendingEntry() != nullptr) {
+    return;
+  }
   // The move's own load cleared what Restore set.
   history.SetNeedsReload();
   history.LoadIfNecessary();
 }
 
 void WebViewGuest::Replaced(bool unloaded) {
+  // The window's page is the next guest's to load, or to send back.
+  moved_page_unloaded_ = false;
   // Before the pipe closes, so the element hears it.
   client_->Replaced(unloaded);
   // The element picks and outlines in the new page.
@@ -1978,6 +2834,7 @@ void WebViewGuest::MoveToProfile(const std::string& profile,
 
 void WebViewGuest::GoForward() {
   CHECK(guest_contents_);
+  agent_site_.reset();
   guest_contents_->GetController().GoForward();
 }
 
@@ -1989,9 +2846,17 @@ void WebViewGuest::Stop() {
 
 void WebViewGuest::Reload() {
   CHECK(guest_contents_);
+  agent_site_.reset();
   // With `check_for_repost`, reloading a POST result asks first, through
   // ShowRepostFormWarningDialog, instead of reposting without asking.
   guest_contents_->GetController().Reload(content::ReloadType::NORMAL,
+                                          /*check_for_repost=*/true);
+}
+
+void WebViewGuest::ReloadIgnoringCache() {
+  CHECK(guest_contents_);
+  // Asks before reposting a form, as Reload does.
+  guest_contents_->GetController().Reload(content::ReloadType::BYPASSING_CACHE,
                                           /*check_for_repost=*/true);
 }
 
@@ -2107,7 +2972,7 @@ const WebViewGuest* WebViewGuest::OwnerGuest() const {
 
 content::GlobalRenderFrameHostId WebViewGuest::ShellPageFrame() const {
   // Ends at the guest whose owner is no guest: the shell's page. Only an app's
-  // window is both, so this takes at most one step.
+  // window and its page's <webview> have one that is.
   const WebViewGuest* guest = this;
   for (const WebViewGuest* outer = OwnerGuest(); outer != nullptr;
        outer = outer->OwnerGuest()) {
@@ -2139,13 +3004,7 @@ content::KeyboardEventProcessingResult WebViewGuest::PreHandleKeyboardEvent(
   const auto rest = locked ? content::KeyboardEventProcessingResult::HANDLED
                            : content::KeyboardEventProcessingResult::NOT_HANDLED;
 
-  const int modifiers = event.GetModifiers();
-  const Modifiers held{
-      (modifiers & blink::WebInputEvent::kAltKey) != 0,
-      (modifiers & blink::WebInputEvent::kControlKey) != 0,
-      (modifiers & blink::WebInputEvent::kShiftKey) != 0,
-      (modifiers & blink::WebInputEvent::kMetaKey) != 0,
-  };
+  const Modifiers held = HeldModifiers(event);
 
   // Every event, including releases: the shell tracks modifier state (Alt to
   // drag, Shift to resize). The registry drops unchanged states. Done before
@@ -2181,7 +3040,8 @@ content::KeyboardEventProcessingResult WebViewGuest::PreHandleKeyboardEvent(
     return rest;
   }
 
-  // Chords match on the first press only: no auto-repeats.
+  // Chords match on the first press only. The page hears no repeat of one, or
+  // holding Meta+M would type "mmm" into it.
   const bool pressed =
       event.GetType() == blink::WebInputEvent::Type::kRawKeyDown ||
       event.GetType() == blink::WebInputEvent::Type::kKeyDown;
@@ -2191,8 +3051,11 @@ content::KeyboardEventProcessingResult WebViewGuest::PreHandleKeyboardEvent(
       (held.alt || held.ctrl || held.meta)) {
     run_extension_command = ExtensionKeys().Run(*guest_contents_, event);
   }
-  if (!pressed || (modifiers & blink::WebInputEvent::kIsAutoRepeat) != 0) {
-    return run_extension_command
+  if (!pressed) {
+    return rest;
+  }
+  if ((event.GetModifiers() & blink::WebInputEvent::kIsAutoRepeat) != 0) {
+    return run_extension_command || ShortcutRegistry::Get().TakesRepeat(chord)
                ? content::KeyboardEventProcessingResult::HANDLED
                : rest;
   }
@@ -2230,6 +3093,28 @@ content::KeyboardEventProcessingResult WebViewGuest::PreHandleKeyboardEvent(
   return content::KeyboardEventProcessingResult::NOT_HANDLED;
 }
 
+void WebViewGuest::WatchEscape(content::RenderWidgetHost& widget) {
+  content::RenderFrameHost* frame = guest_contents_->GetFocusedFrame();
+  // Unretained: this owns the watch.
+  escape_ = std::make_unique<EscapeWatch>(
+      widget,
+      /*list=*/frame != nullptr && frame->GetRenderWidgetHost() != &widget,
+      base::BindOnce(
+          [](WebViewGuest* guest) {
+            // A dialog the key opened holds the page until it is answered.
+            if (!guest->dialogs_.shown()) {
+              guest->EscapeUnhandled();
+            }
+          },
+          base::Unretained(this)));
+}
+
+void WebViewGuest::EscapeUnhandled() {
+  client_->UnhandledKeyDown("Escape", "Escape", /*alt_key=*/false,
+                            /*ctrl_key=*/false, /*shift_key=*/false,
+                            /*meta_key=*/false, /*repeat=*/false);
+}
+
 bool WebViewGuest::HandleKeyboardEvent(
     content::WebContents* source,
     const input::NativeWebKeyboardEvent& event) {
@@ -2247,10 +3132,14 @@ bool WebViewGuest::HandleKeyboardEvent(
       (modifiers & (blink::WebInputEvent::kAltKey |
                     blink::WebInputEvent::kControlKey |
                     blink::WebInputEvent::kMetaKey)) != 0;
+  const ui::DomKey key(event.dom_key);
+  const bool function = key >= ui::DomKey::F1 && key <= ui::DomKey::F24;
 
-  if (pressed && chord) {
+  if (pressed && !chord && extension_popup_ && key == ui::DomKey::ESCAPE) {
+    EscapeUnhandled();
+  } else if (pressed && (chord || function)) {
     client_->UnhandledKeyDown(
-        ui::KeycodeConverter::DomKeyToKeyString(ui::DomKey(event.dom_key)),
+        ui::KeycodeConverter::DomKeyToKeyString(key),
         ui::KeycodeConverter::DomCodeToCodeString(
             static_cast<ui::DomCode>(event.dom_code)),
         (modifiers & blink::WebInputEvent::kAltKey) != 0,
@@ -2259,12 +3148,10 @@ bool WebViewGuest::HandleKeyboardEvent(
         (modifiers & blink::WebInputEvent::kMetaKey) != 0,
         (modifiers & blink::WebInputEvent::kIsAutoRepeat) != 0);
   } else if (event.GetType() == blink::WebInputEvent::Type::kKeyUp &&
-             ui::KeycodeConverter::IsDomKeyForModifier(
-                 ui::DomKey(event.dom_key))) {
-    client_->UnhandledModifierUp(
-        ui::KeycodeConverter::DomKeyToKeyString(ui::DomKey(event.dom_key)),
-        ui::KeycodeConverter::DomCodeToCodeString(
-            static_cast<ui::DomCode>(event.dom_code)));
+             ui::KeycodeConverter::IsDomKeyForModifier(key)) {
+    client_->UnhandledModifierUp(ui::KeycodeConverter::DomKeyToKeyString(key),
+                                 ui::KeycodeConverter::DomCodeToCodeString(
+                                     static_cast<ui::DomCode>(event.dom_code)));
   }
   return false;
 }
@@ -2281,6 +3168,13 @@ bool WebViewGuest::DomicileHoldKeyboardEvent(
     content::WebContents* source,
     content::RenderWidgetHost* widget,
     const input::NativeWebKeyboardEvent& event) {
+  // Here and not in PreHandleKeyboardEvent, which does not say who gets the
+  // key: an open list is a widget of its own.
+  if (extension_popup_ && ui::DomKey(event.dom_key) == ui::DomKey::ESCAPE &&
+      event.GetType() == blink::WebInputEvent::Type::kRawKeyDown &&
+      (event.GetModifiers() & blink::WebInputEvent::kIsAutoRepeat) == 0) {
+    WatchEscape(*widget);
+  }
   return app_page_ && app_page_->HoldsKeyboardEvent(widget, event);
 }
 
@@ -2303,7 +3197,18 @@ void WebViewGuest::SetContentsBounds(content::WebContents* source,
                                      const gfx::Rect& bounds) {
   if (app_page_) {
     app_page_->ContentsBoundsAsked(bounds);
+    return;
   }
+  content::WebContents* shell = guest_contents_->GetOuterWebContents();
+  if ((!opened_as_popup_ && !popup_window_.has_value()) || shell == nullptr) {
+    return;
+  }
+  // From the screen's coordinates to the shell's document's.
+  const gfx::Point corner = shell->GetContainerBounds().origin();
+  const gfx::Rect in_shell = bounds - corner.OffsetFromOrigin();
+  LOG(INFO) << "domicile: a popup's page asked for its window at "
+            << in_shell.ToString() << ".";
+  client_->BoundsRequested(in_shell);
 }
 
 bool WebViewGuest::HandleContextMenu(
@@ -2482,6 +3387,51 @@ void WebViewGuest::RunContextMenuExtensionItem(int32_t menu, int32_t item) {
   context_menu_extensions_->Run(item, *guest_contents_, *frame);
 }
 
+GuestExtensionKeywords* WebViewGuest::ExtensionKeywords() {
+  CHECK(guest_contents_);
+  if (!ShellMay(wire::Permission::kExtensions)) {
+    return nullptr;
+  }
+  if (!extension_keywords_) {
+    // //chrome sets it in StartDesk, with the window host.
+    CHECK(!ExtensionKeywordsSlot().is_null());
+    extension_keywords_ = ExtensionKeywordsSlot().Run(*guest_contents_);
+  }
+  return extension_keywords_.get();
+}
+
+void WebViewGuest::ListExtensionKeywords(
+    ListExtensionKeywordsCallback callback) {
+  GuestExtensionKeywords* keywords = ExtensionKeywords();
+  std::move(callback).Run(
+      keywords == nullptr ? std::vector<mojom::WebViewExtensionKeywordPtr>()
+                          : keywords->List());
+}
+
+void WebViewGuest::SuggestFromExtension(const std::string& id,
+                                        const std::string& text,
+                                        SuggestFromExtensionCallback callback) {
+  GuestExtensionKeywords* keywords = ExtensionKeywords();
+  if (keywords == nullptr) {
+    std::move(callback).Run(mojom::WebViewExtensionSuggestions::New());
+  } else {
+    keywords->Suggest(id, text, std::move(callback));
+  }
+}
+
+void WebViewGuest::EnterToExtension(const std::string& id,
+                                    const std::string& text) {
+  if (GuestExtensionKeywords* keywords = ExtensionKeywords()) {
+    keywords->Enter(id, text);
+  }
+}
+
+void WebViewGuest::StopTypingToExtension() {
+  if (GuestExtensionKeywords* keywords = ExtensionKeywords()) {
+    keywords->Stop();
+  }
+}
+
 bool WebViewGuest::IsNewestContextMenu(int32_t menu) {
   // The element only sends ids it received, so this is a bad message.
   if (menu <= 0 || menu > context_menu_id_) {
@@ -2521,6 +3471,11 @@ void WebViewGuest::Print() {
   Printer().Run(*guest_contents_);
 }
 
+void WebViewGuest::SavePage() {
+  CHECK(guest_contents_);
+  guest_contents_->OnSavePage();
+}
+
 void StoreSitePermission(content::BrowserContext& context,
                          const GURL& site,
                          mojom::WebViewPermission permission,
@@ -2542,6 +3497,13 @@ void WebViewGuest::SetSitePermission(
   if (!HasSitePermissions(site)) {
     LOG(WARNING) << "domicile: the shell set a site permission for a page "
                     "with no site; it is dropped.";
+    return;
+  }
+  // What it could not answer, it cannot answer ahead of time either.
+  if (setting == mojom::WebViewPermissionSetting::kAllow &&
+      !may_.Run(wire::Permission::kAppRequests)) {
+    LOG(WARNING) << "domicile: the shell allowed a site a permission, and may "
+                    "not answer what is asked of the user; it is dropped.";
     return;
   }
   StoreSitePermission(*guest_contents_->GetBrowserContext(), site, permission,
@@ -2745,17 +3707,22 @@ void WebViewGuest::OpenBlockedPopup(int32_t id) {
   LOG(INFO) << "domicile: the shell opened what popup blocking stopped: "
             << popup->url.possibly_invalid_spec();
   if (popup->page_went()) {
+    // The user's, as Navigate.
+    agent_site_.reset();
     // Where the page itself was going, as a click on a link would take it.
     content::NavigationController::LoadURLParams params(popup->url);
-    params.initiator_origin = popup->source.initiator;
-    params.referrer = popup->source.referrer;
+    params.referrer = popup->referrer;
+    params.initiator_origin = popup->initiator_origin;
     params.transition_type = ui::PAGE_TRANSITION_LINK;
     params.is_renderer_initiated = false;
     guest_contents_->GetController().LoadURLWithParams(params);
   } else {
     // A window of its own, as the user opening a link in one: with no
     // opener, which a page's script can no longer reach.
-    ReportNewWindow(popup->url, popup->source);
+    ReportNewWindow(popup->url,
+                    {.referrer = popup->referrer,
+                     .initiator_origin = popup->initiator_origin},
+                    /*behind=*/false);
   }
 }
 
@@ -2823,15 +3790,65 @@ void WebViewGuest::RunFileChooser(
   LOG(INFO) << "domicile: a <webview>'s page asked for a file; asking the "
                "shell.";
 
-  // Blink clears `default_file_name` except for saves.
-  //
-  // Wrapped, as in ChooseDownloadPath, so an unanswered pipe cancels the
-  // chooser instead of leaving the page waiting.
-  AskForFiles(AsWebViewFileChooserMode(params.mode),
-              AcceptedExtensions(params.accept_types),
-              SuggestedName(params.default_file_name),
-              StartFolder(params.default_file_name),
-              base::BindOnce(&FilesChosen, std::move(listener), params.mode));
+  const url::Origin origin = render_frame_host->GetLastCommittedOrigin();
+  // Blink clears `default_file_name` except for saves, and it names no folder.
+  std::vector<std::string> accept = AcceptedExtensions(params.accept_types);
+  std::string suggested_name = SuggestedName(params.default_file_name);
+  const base::FilePath folder =
+      Host().LastPickedFolder(*guest_contents_->GetBrowserContext());
+  if (folder.empty()) {
+    AskForPageFiles(origin, std::move(listener), params.mode,
+                    std::move(accept), std::move(suggested_name), folder);
+    return;
+  }
+  // The folder may be gone since, as an unplugged drive's is.
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock()},
+      base::BindOnce(&base::DirectoryExists, folder),
+      base::BindOnce(
+          [](base::WeakPtr<WebViewGuest> guest, const url::Origin& origin,
+             scoped_refptr<content::FileSelectListener> listener,
+             blink::mojom::FileChooserParams::Mode mode,
+             std::vector<std::string> accept, std::string suggested_name,
+             const base::FilePath& folder, bool exists) {
+            if (!guest || !guest->guest_contents_) {
+              listener->FileSelectionCanceled();
+              return;
+            }
+            guest->AskForPageFiles(origin, std::move(listener), mode,
+                                   std::move(accept),
+                                   std::move(suggested_name),
+                                   exists ? folder : base::FilePath());
+          },
+          weak_factory_.GetWeakPtr(), origin, std::move(listener), params.mode,
+          std::move(accept), std::move(suggested_name), folder));
+}
+
+void WebViewGuest::AskForPageFiles(
+    const url::Origin& origin,
+    scoped_refptr<content::FileSelectListener> listener,
+    blink::mojom::FileChooserParams::Mode mode,
+    std::vector<std::string> accept,
+    std::string suggested_name,
+    const base::FilePath& folder) {
+  // The folder is the user's: an agent is not told it, and does not move it.
+  std::string start;
+  base::OnceCallback<void(const base::FilePath&)> picked = base::DoNothing();
+  if (!agent_drove_last_) {
+    start = folder.AsUTF8Unsafe();
+    picked = base::BindOnce(&WebViewGuest::RememberPickedFolder,
+                            weak_factory_.GetWeakPtr());
+  }
+  AskForFiles(origin, AsWebViewFileChooserMode(mode), std::move(accept), {},
+              std::move(suggested_name), std::move(start),
+              base::BindOnce(&FilesChosen, std::move(listener), mode,
+                             std::move(picked)));
+}
+
+void WebViewGuest::RememberPickedFolder(const base::FilePath& folder) {
+  if (guest_contents_) {
+    Host().SetLastPickedFolder(*guest_contents_->GetBrowserContext(), folder);
+  }
 }
 
 void WebViewGuest::EnumerateDirectory(
@@ -2850,9 +3867,20 @@ void WebViewGuest::NavigationStateChanged(
   // URL changes also arrive here. See the header for why the flags are
   // ignored.
   ReportPage();
+  if (changed_flags & content::INVALIDATE_TYPE_URL) {
+    address_known_ = true;
+    if (guest_contents_->GetController().IsInitialNavigation()) {
+      first_address_.Notify();
+    }
+  }
   // Zoom is per site, so navigation can change it.
   ReportZoom();
   ReportRenderProcess();
+}
+
+base::CallbackListSubscription WebViewGuest::OnFirstAddress(
+    base::RepeatingClosure changed) {
+  return first_address_.Add(std::move(changed));
 }
 
 void WebViewGuest::DidChangeVisibleSecurityState() {
@@ -3002,7 +4030,25 @@ gfx::Point WebViewGuest::InPage(content::RenderWidgetHostView& view,
 
 bool WebViewGuest::ShowRepostFormWarningDialog(content::WebContents* source) {
   CHECK(guest_contents_);
-  AskPrompt(
+  // Reset first: the last question's no would cancel this reload too.
+  resend_answered_.Reset(base::BindOnce(
+      [](WebViewGuest* guest, bool accepted, int, std::string) {
+        if (!guest->guest_contents_) {
+          return;
+        }
+        // Continue does nothing if a navigation replaced the reload.
+        content::NavigationController& history =
+            guest->guest_contents_->GetController();
+        if (accepted) {
+          history.ContinuePendingReload();
+        } else {
+          history.CancelPendingReload();
+        }
+      },
+      // Canceled with this.
+      base::Unretained(this)));
+  WithdrawPrompt(resend_prompt_);
+  resend_prompt_ = AskPrompt(
       mojom::WebViewPrompt::New(
           mojom::WebViewPromptKind::kResendForm,
           guest_contents_->GetPrimaryMainFrame()
@@ -3010,22 +4056,7 @@ bool WebViewGuest::ShowRepostFormWarningDialog(content::WebContents* source) {
               .GetURL(),
           base::UTF16ToUTF8(guest_contents_->GetTitle()),
           std::vector<std::string>(), std::string()),
-      base::BindOnce(
-          [](base::WeakPtr<WebViewGuest> guest, bool accepted, int,
-             std::string) {
-            if (!guest || !guest->guest_contents_) {
-              return;
-            }
-            // Continue does nothing if a navigation replaced the reload.
-            content::NavigationController& history =
-                guest->guest_contents_->GetController();
-            if (accepted) {
-              history.ContinuePendingReload();
-            } else {
-              history.CancelPendingReload();
-            }
-          },
-          weak_factory_.GetWeakPtr()));
+      resend_answered_.callback());
   return true;
 }
 
@@ -3082,6 +4113,12 @@ void WebViewGuest::RendererResponsive(
 
 void WebViewGuest::RenderFrameDeleted(
     content::RenderFrameHost* render_frame_host) {
+  // An iframe taken out, or a renderer that crashed: its document may still be
+  // there.
+  std::erase_if(screen_asks_, [render_frame_host](const auto& entry) {
+    return entry.second.document.AsRenderFrameHostIfValid() ==
+           render_frame_host;
+  });
   if (unresponsive_prompt_ == 0) {
     return;
   }
@@ -3181,44 +4218,46 @@ void WebViewGuest::DidUpdateFaviconURL(
     blink::mojom::FaviconUpdateReason reason) {
   // Report only changes; scripts touching any head link trigger this.
   std::vector<GURL> icons = FaviconsBestFirst(candidates);
-  if (icons != linked_favicons_) {
-    linked_favicons_ = std::move(icons);
+  if (icons == linked_favicons_) {
+    return;
+  }
+  const bool same = ShowsSameFavicon(linked_favicons_, icons, favicon_shown_);
+  linked_favicons_ = std::move(icons);
+  if (!same) {
     favicon_reports_.Changed();
   }
 }
 
 void WebViewGuest::ReportLinkedFavicon() {
   favicon_reads_.InvalidateWeakPtrs();
-  ReadFavicon(linked_favicons_);
+  ReadFavicon(0);
 }
 
-void WebViewGuest::ReadFavicon(std::vector<GURL> icons) {
+void WebViewGuest::ReadFavicon(size_t index) {
   CHECK(guest_contents_);
-  if (icons.empty()) {
+  favicon_shown_ = index;
+  if (index >= linked_favicons_.size()) {
     ReportFavicon(GURL());
   } else {
     // The guest's page may load it. The shell loads only from the origins it
     // names, and an extension's resources only when they are web accessible.
-    const GURL best = icons.front();
-    icons.erase(icons.begin());
     guest_contents_->DownloadImage(
-        best, /*is_favicon=*/true,
+        linked_favicons_[index], /*is_favicon=*/true,
         /*preferred_size=*/gfx::Size(kFaviconPixels, kFaviconPixels),
         /*max_bitmap_size=*/kFaviconPixels, /*bypass_cache=*/false,
         base::BindOnce(&WebViewGuest::FaviconRead,
-                       favicon_reads_.GetWeakPtr(), std::move(icons)));
+                       favicon_reads_.GetWeakPtr()));
   }
 }
 
-void WebViewGuest::FaviconRead(std::vector<GURL> others,
-                               int id,
+void WebViewGuest::FaviconRead(int id,
                                int http_status_code,
                                const GURL& image_url,
                                const std::vector<SkBitmap>& bitmaps,
                                const std::vector<gfx::Size>& sizes) {
   const SkBitmap* largest = LargestFavicon(bitmaps);
   if (largest == nullptr) {
-    ReadFavicon(std::move(others));
+    ReadFavicon(favicon_shown_ + 1);
   } else {
     scoped_refptr<base::RefCountedMemory> png =
         gfx::Image::CreateFrom1xBitmap(*largest).As1xPNGBytes();
@@ -3288,11 +4327,25 @@ security_interstitials::SecurityInterstitialPage* WarningOf(
 
 }  // namespace
 
+// The user asked for the page again, from the shell.
+void WebViewGuest::DidStartNavigation(
+    content::NavigationHandle* navigation_handle) {
+  if (navigation_handle->IsInPrimaryMainFrame() &&
+      !navigation_handle->IsRendererInitiated()) {
+    own_sign_in_refused_ = false;
+  }
+}
+
 void WebViewGuest::DidFinishNavigation(
     content::NavigationHandle* navigation_handle) {
+  if (navigation_handle->IsInPrimaryMainFrame() &&
+      navigation_handle->HasCommitted()) {
+    moved_page_returning_ = false;
+  }
   if (navigation_handle->IsInPrimaryMainFrame() && moved_page_unloaded_) {
     if (navigation_handle->HasCommitted()) {
       moved_page_unloaded_ = false;
+      moved_page_profile_.clear();
     } else {
       // Posted: the navigation lets go of its pending entry after this.
       base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
@@ -3300,10 +4353,20 @@ void WebViewGuest::DidFinishNavigation(
                                     weak_factory_.GetWeakPtr()));
     }
   }
+  // Any frame's: an iframe asks for itself.
+  EndLeftScreenAsks();
   if (!navigation_handle->IsInPrimaryMainFrame() ||
       !navigation_handle->HasCommitted() ||
       navigation_handle->IsSameDocument()) {
     return;
+  }
+  // The user took the page elsewhere, which ends the hold: their next page may
+  // send them on. An about:blank with the site's origin is still on it.
+  if (agent_site_.has_value() &&
+      !IsOnAgentSite(*agent_site_, navigation_handle->GetURL()) &&
+      !agent_site_->IsSameOriginWith(
+          navigation_handle->GetRenderFrameHost()->GetLastCommittedOrigin())) {
+    agent_site_.reset();
   }
   if (!navigation_handle->IsErrorPage()) {
     ReportPageFailure(nullptr);
@@ -3335,13 +4398,12 @@ void WebViewGuest::ReportPageFailure(GURL url,
   if (net::IsCertificateError(net_error)) {
     failure->kind = Kind::kCertificate;
     // Only Chrome's certificate page may be passed, and only when the error
-    // allows it (patch 0180's overridable()).
+    // allows it (patch 0180's overridable()). Never an Electron app's: the app
+    // answers for its certificates.
     failure->can_proceed =
-        warning &&
-        warning->GetTypeForTesting() ==
-            SSLBlockingPage::kTypeForTesting &&
-        static_cast<SSLBlockingPage*>(warning)
-            ->overridable();
+        !is_app_page() && warning &&
+        warning->GetTypeForTesting() == SSLBlockingPage::kTypeForTesting &&
+        static_cast<SSLBlockingPage*>(warning)->overridable();
   } else if (warning) {
     failure->kind = Kind::kWarning;
     failure->can_proceed = true;
@@ -3380,6 +4442,13 @@ void WebViewGuest::ProceedPastWarning() {
 }
 
 void WebViewGuest::PrimaryPageChanged(content::Page& page) {
+  client_->DocumentChanged();
+  ApplySiteMuted();
+  // Picking and outlining go on in the next page, if the shell may read it.
+  if (element_picker_ && element_picker_->IsFollowing() &&
+      !may_.Run(ReadingThePage())) {
+    StopFollowing();
+  }
   // A cross-site page has a main frame, and frame sink, of its own.
   if (!full_frame_rate_) {
     UnfocusedWebViews::Get().Track(this, page.GetMainDocument().GetGlobalId(),
@@ -3388,6 +4457,28 @@ void WebViewGuest::PrimaryPageChanged(content::Page& page) {
   EnableAutoResize();
   EndFind();
   WithdrawUnresponsivePrompt();
+  // The new page's own reload may be pending by the time the no arrives.
+  resend_answered_.Cancel();
+  for (const int id : std::exchange(page_prompts_, {})) {
+    WithdrawPrompt(id);
+  }
+  // As Chrome's dialog closes: a page that opens an app often moves on within
+  // its site, and still means it.
+  if (link_asked_on_.has_value() &&
+      !net::registry_controlled_domains::SameDomainOrHost(
+          *link_asked_on_, page.GetMainDocument().GetLastCommittedOrigin(),
+          net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES)) {
+    link_asked_on_.reset();
+    AskOnceShown(base::BindOnce(
+        [](WebViewGuest* guest) {
+          guest->own_screen_link_.RunAndReset();
+          if (guest->turns_.Withdraw(WebViewQuestion::kExternalApp,
+                                     guest->asker_)) {
+            guest->client_->ExternalAppWithdrawn();
+          }
+        },
+        base::Unretained(this)));
+  }
   favicon_reads_.InvalidateWeakPtrs();
   // A page left for the back/forward cache is frozen, not gone, so its asks
   // would wait until it is evicted. Each hears null, and asks the new page.
@@ -3450,14 +4541,24 @@ void WebViewGuest::ReportDescription(const std::string& description) {
 
 void WebViewGuest::CountMatches(const std::string& selector,
                                 CountMatchesCallback callback) {
-  CHECK(guest_contents_);
-  guest_contents_->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
+  if (!may_.Run(ReadingThePage())) {
+    std::move(callback).Run(std::nullopt);
+    return;
+  }
+  content::RenderFrameHost& frame = *guest_contents_->GetPrimaryMainFrame();
+  frame.ExecuteJavaScriptInIsolatedWorld(
       CountMatchesScript(selector),
-      // A frame that goes before the read runs drops the callback unrun.
+      // A frame that goes before the read runs drops the callback unrun. One
+      // that went to another page first may have counted in that one, which the
+      // shell may not be allowed to read.
       base::BindOnce(
-          [](CountMatchesCallback callback, base::Value result) {
-            std::move(callback).Run(CountFrom(result));
+          [](const content::WeakDocumentPtr& page,
+             CountMatchesCallback callback, base::Value result) {
+            std::move(callback).Run(page.AsRenderFrameHostIfValid() == nullptr
+                                        ? std::nullopt
+                                        : CountFrom(result));
           },
+          frame.GetWeakDocumentPtr(),
           mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(callback),
                                                       std::nullopt)),
       kChromeInternalWorld);
@@ -3466,7 +4567,10 @@ void WebViewGuest::CountMatches(const std::string& selector,
 void WebViewGuest::NextMatchCount(const std::string& selector,
                                   int32_t count,
                                   NextMatchCountCallback callback) {
-  CHECK(guest_contents_);
+  if (!may_.Run(ReadingThePage())) {
+    std::move(callback).Run(std::nullopt);
+    return;
+  }
   content::RenderFrameHost* frame = guest_contents_->GetPrimaryMainFrame();
   if (!frame->IsRenderFrameLive()) {
     std::move(callback).Run(std::nullopt);
@@ -3494,39 +4598,83 @@ void WebViewGuest::MatchCountAnswered(int id, std::optional<int32_t> next) {
   }
   NextMatchCountCallback callback = std::move(waiter->second.callback);
   match_waiters_.erase(waiter);
-  std::move(callback).Run(next);
+  // The page can go, and the user take the permission back, while an ask waits.
+  std::move(callback).Run(
+      guest_contents_ && may_.Run(ReadingThePage()) ? next : std::nullopt);
 }
+
+namespace {
+
+// Clicks in `document`, if ClickableScript answered that there is something to
+// click. The page is told the user acted, as a press tells it: without that,
+// Back skips the page a clicked link leaves, and a link to a new window is
+// blocked as a popup.
+void ClickIfThere(content::WeakDocumentPtr document,
+                  const std::string& selector,
+                  WebViewGuest::ClickMatchCallback callback,
+                  base::Value there) {
+  content::RenderFrameHost* frame = document.AsRenderFrameHostIfValid();
+  const std::optional<bool> found = ClickedFrom(there);
+  if (frame == nullptr || !found.value_or(false)) {
+    std::move(callback).Run(frame == nullptr ? std::nullopt : found);
+    return;
+  }
+  // On the same pipe as the script, so the page hears it first.
+  frame->NotifyUserActivation(
+      blink::mojom::UserActivationNotificationType::kInteraction);
+  frame->ExecuteJavaScriptInIsolatedWorld(
+      ClickMatchScript(selector, frame->GetLastCommittedOrigin()),
+      base::BindOnce(
+          [](WebViewGuest::ClickMatchCallback callback, base::Value result) {
+            std::move(callback).Run(ClickedFrom(result));
+          },
+          std::move(callback)),
+      kChromeInternalWorld);
+}
+
+}  // namespace
 
 void WebViewGuest::ClickMatch(const std::string& selector,
                               ClickMatchCallback callback) {
+  if (!may_.Run(ReadingThePage())) {
+    std::move(callback).Run(std::nullopt);
+    return;
+  }
   CHECK(guest_contents_);
-  guest_contents_->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
-      ClickMatchScript(selector),
-      // A frame that goes before the click runs drops the callback unrun.
-      base::BindOnce(
-          [](ClickMatchCallback callback, base::Value result) {
-            std::move(callback).Run(ClickedFrom(result));
-          },
-          mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(callback),
-                                                      std::nullopt)),
+  content::RenderFrameHost* frame = guest_contents_->GetPrimaryMainFrame();
+  // Asked first, so a page with nothing to click is not told the user acted.
+  // A frame that goes before either script runs drops the callback unrun.
+  frame->ExecuteJavaScriptInIsolatedWorld(
+      ClickableScript(selector, frame->GetLastCommittedOrigin()),
+      base::BindOnce(&ClickIfThere, frame->GetWeakDocumentPtr(), selector,
+                     mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+                         std::move(callback), std::nullopt)),
       kChromeInternalWorld);
 }
 
 void WebViewGuest::ElementAt(const gfx::PointF& at,
                              ElementAtCallback callback) {
-  CHECK(guest_contents_);
+  if (!may_.Run(ReadingThePage())) {
+    std::move(callback).Run(false, nullptr);
+    return;
+  }
   ReadElementAt(*guest_contents_->GetPrimaryMainFrame(), at,
                 std::move(callback));
 }
 
 void WebViewGuest::ElementFor(int32_t ref, ElementForCallback callback) {
-  CHECK(guest_contents_);
+  if (!may_.Run(ReadingThePage())) {
+    std::move(callback).Run(false, nullptr);
+    return;
+  }
   ReadElementFor(*guest_contents_->GetPrimaryMainFrame(), ref,
                  std::move(callback));
 }
 
 void WebViewGuest::StartPicking() {
-  ElementPicker().Start();
+  if (may_.Run(ReadingThePage())) {
+    ElementPicker().Start();
+  }
 }
 
 void WebViewGuest::StopPicking() {
@@ -3535,7 +4683,9 @@ void WebViewGuest::StopPicking() {
 
 void WebViewGuest::Outline(const std::vector<int32_t>& refs,
                            const std::string& selector) {
-  ElementPicker().Outline(refs, selector);
+  if (may_.Run(ReadingThePage())) {
+    ElementPicker().Outline(refs, selector);
+  }
 }
 
 PageElementPicker& WebViewGuest::ElementPicker() {
@@ -3549,16 +4699,37 @@ PageElementPicker& WebViewGuest::ElementPicker() {
 
 void WebViewGuest::PickHoverChanged(mojom::PointedElementPtr element,
                                     base::OnceClosure heard) {
+  // The user can take the permission back while the shell picks. A null element
+  // clears what it heard.
+  if (element && !may_.Run(ReadingThePage())) {
+    StopFollowing();
+    std::move(heard).Run();
+    return;
+  }
   client_->PickHoverChanged(std::move(element), std::move(heard));
 }
 
 void WebViewGuest::Picked(mojom::PointedElementPtr element) {
-  client_->Picked(std::move(element));
+  if (may_.Run(ReadingThePage())) {
+    client_->Picked(std::move(element));
+  }
 }
 
 void WebViewGuest::OutlinesChanged(mojom::PageOutlinesPtr outlines,
                                    base::OnceClosure heard) {
+  // As PickHoverChanged: no outlines clear what the shell heard.
+  if ((outlines->total > 0 || !outlines->elements.empty()) &&
+      !may_.Run(ReadingThePage())) {
+    StopFollowing();
+    std::move(heard).Run();
+    return;
+  }
   client_->OutlinesChanged(std::move(outlines), std::move(heard));
+}
+
+void WebViewGuest::StopFollowing() {
+  element_picker_->Stop();
+  element_picker_->Outline({}, std::string());
 }
 
 content::RenderFrameHost& WebViewGuest::LoginFrame() {
@@ -3576,6 +4747,10 @@ void WebViewGuest::BindLoginAgent(
 }
 
 void WebViewGuest::FindLogin(FindLoginCallback callback) {
+  if (!may_.Run(wire::Permission::kFillLogins)) {
+    std::move(callback).Run(nullptr);
+    return;
+  }
   content::RenderFrameHost& frame = LoginFrame();
   if (!frame.IsRenderFrameLive()) {
     login_frame_.reset();
@@ -3613,6 +4788,10 @@ void WebViewGuest::FindLogin(FindLoginCallback callback) {
 void WebViewGuest::FillLogin(const std::optional<std::string>& username,
                              const std::optional<std::string>& password,
                              FillLoginCallback callback) {
+  if (!may_.Run(wire::Permission::kFillLogins)) {
+    std::move(callback).Run(false);
+    return;
+  }
   // Not LoginFrame, which may show another site by now. The document is checked
   // too: a FindLogin sent as its frame goes elsewhere reaches the next one.
   if (!login_frame_.is_bound() || !login_document_.AsRenderFrameHostIfValid()) {
@@ -3626,6 +4805,10 @@ void WebViewGuest::FillLogin(const std::optional<std::string>& username,
 
 void WebViewGuest::AskForLogin(mojom::WebViewLoginRequestPtr request,
                                AskForLoginCallback callback) {
+  if (!may_.Run(wire::Permission::kFillLogins)) {
+    std::move(callback).Run(nullptr);
+    return;
+  }
   CHECK(guest_contents_);
   // The element refuses such a form, so only a broken renderer sends one.
   if (!request->url.SchemeIs(url::kHttpsScheme) ||
@@ -3675,6 +4858,81 @@ void WebViewGuest::OnContentSettingChanged(
     const ContentSettingsPattern& secondary_pattern,
     ContentSettingsTypeSet content_type_set) {
   ReportSitePermissions();
+  if (content_type_set.Contains(ContentSettingsType::SOUND)) {
+    ApplySiteMuted();
+  }
+}
+
+void WebViewGuest::SetSiteMuted(bool muted) {
+  CHECK(guest_contents_);
+  const GURL site =
+      guest_contents_->GetPrimaryMainFrame()->GetLastCommittedOrigin().GetURL();
+  // As in SetSitePermission.
+  if (!HasSitePermissions(site)) {
+    LOG(WARNING) << "domicile: the shell muted or unmuted the site of a page "
+                    "with none; it is dropped.";
+    return;
+  }
+  HostContentSettingsMap* map =
+      permissions::PermissionsClient::Get()->GetSettingsMap(
+          guest_contents_->GetBrowserContext());
+  // As Chrome's SetSitesMuted does. The default is to be heard.
+  map->SetContentSettingDefaultScope(
+      site, site, ContentSettingsType::SOUND,
+      muted ? CONTENT_SETTING_BLOCK : CONTENT_SETTING_DEFAULT);
+  // An extension may have set this page's own apart from its site's, and the
+  // user means what they hear.
+  guest_contents_->SetAudioMuted(muted);
+}
+
+// Chrome's SoundContentSettingObserver does this for a tab, which a guest is
+// not.
+void WebViewGuest::ApplySiteMuted() {
+  const GURL site =
+      guest_contents_->GetPrimaryMainFrame()->GetLastCommittedOrigin().GetURL();
+  const bool muted =
+      HasSitePermissions(site) &&
+      permissions::PermissionsClient::Get()
+              ->GetSettingsMap(guest_contents_->GetBrowserContext())
+              ->GetContentSetting(site, site, ContentSettingsType::SOUND) ==
+          CONTENT_SETTING_BLOCK;
+  // One already muted was by an extension, whose mute outlasts the site's.
+  if (muted == muted_for_site_ || (muted && guest_contents_->IsAudioMuted())) {
+    return;
+  }
+  muted_for_site_ = muted;
+  guest_contents_->SetAudioMuted(muted);
+}
+
+void WebViewGuest::OnAudioStateChanged(bool audible) {
+  if (audible) {
+    went_quiet_.Stop();
+  } else {
+    // As Chrome's RecentlyAudibleHelper does, so a pause between two sounds
+    // does not flash the shell's speaker.
+    constexpr base::TimeDelta kQuietAfter = base::Seconds(2);
+    // Unretained: this owns the timer.
+    went_quiet_.Start(FROM_HERE, kQuietAfter,
+                      base::BindOnce(&WebViewGuest::ReportSound,
+                                     base::Unretained(this)));
+  }
+  ReportSound();
+}
+
+void WebViewGuest::DidUpdateAudioMutingState(bool muted) {
+  ReportSound();
+}
+
+void WebViewGuest::ReportSound() {
+  const bool playing =
+      guest_contents_->IsCurrentlyAudible() || went_quiet_.IsRunning();
+  const bool muted = guest_contents_->IsAudioMuted();
+  if (playing == reported_playing_ && muted == reported_muted_) {
+    return;
+  }
+  reported_playing_ = playing;
+  reported_muted_ = muted;
+  client_->SoundChanged(playing, muted);
 }
 
 void WebViewGuest::ReportSitePermissions() {
@@ -3776,68 +5034,65 @@ bool PickedByExtension(content::WebContents& page,
              .type != content::DesktopMediaID::TYPE_NONE;
 }
 
+// Every guest's screen share pickers.
+PickerTurns& ScreenPickers() {
+  static base::NoDestructor<PickerTurns> turns;
+  return *turns;
+}
+
 }  // namespace
+
+namespace {
+
+// Whether the page that asked for `request`'s capture is still there.
+bool StillAsks(const content::MediaStreamRequest& request) {
+  const content::RenderFrameHost* frame = content::RenderFrameHost::FromID(
+      request.render_process_id, request.render_frame_id);
+  return frame && frame->IsActive() &&
+         frame->GetLastCommittedOrigin() == request.url_origin;
+}
+
+}  // namespace
+
+void WebViewGuest::EndLeftScreenAsks() {
+  std::erase_if(screen_asks_, [](const auto& entry) {
+    content::RenderFrameHost* const frame =
+        entry.second.document.AsRenderFrameHostIfValid();
+    // A page left for the back/forward cache is not active.
+    return frame == nullptr || !frame->IsActive();
+  });
+}
 
 void WebViewGuest::RequestMediaAccessPermission(
     content::WebContents* web_contents,
     const content::MediaStreamRequest& request,
     content::MediaResponseCallback callback) {
-  if (const std::optional<std::string> named = NamedWindowSource(request)) {
-    // The page's app named one of its own windows: it is captured as a tab,
-    // as a browser window picked in the desktop's picker is.
-    const bool audio = WantsScreenSound(request.audio_type);
-    blink::mojom::StreamDevicesSetPtr tab = BrowserWindowTab(
-        web_contents->GetWeakPtr(), request.url_origin, audio,
-        request.suppress_local_audio_playback, *named);
-    if (tab) {
-      std::unique_ptr<content::MediaStreamUI> share = ShareOf(*tab);
-      std::move(callback).Run(
-          *AsRequested(request.video_type, request.audio_type, std::move(tab)),
-          blink::mojom::MediaStreamRequestResult::OK, std::move(share));
-    } else {
-      std::move(callback).Run(
-          blink::mojom::StreamDevicesSet(),
-          blink::mojom::MediaStreamRequestResult::INVALID_STATE,
-          /*ui=*/nullptr);
-    }
-    return;
-  }
   if (IsScreenCapture(request.video_type)) {
-    if (!MayAskForScreen(
-            request.video_type,
-            /*is_electron_app=*/!window_source_finding_.is_null(),
-            [&] { return PickedByExtension(*web_contents, request); })) {
-      LOG(WARNING) << "domicile: a <webview>'s page asked to capture the "
-                      "screen as only an Electron app may; it is refused.";
-      std::move(callback).Run(
-          blink::mojom::StreamDevicesSet(),
-          blink::mojom::MediaStreamRequestResult::PERMISSION_DENIED,
-          /*ui=*/nullptr);
-      return;
-    }
-    const int choice = next_screen_choice_++;
-    const bool audio = WantsScreenSound(request.audio_type);
-    // Unretained: the guest owns the choice, which answers only while alive.
-    screen_choices_[choice] = std::make_unique<ScreenChoice>(
-        MakePortalPicker(), audio, base::BindOnce(&AskWhatThePortalPicked),
-        base::BindOnce(&PickedBrowserWindowTab, web_contents->GetWeakPtr(),
-                       request.url_origin, audio,
-                       request.suppress_local_audio_playback),
+    Media().MayCaptureScreen(
+        *web_contents, request,
         base::BindOnce(
-            [](WebViewGuest* guest, int choice,
-               blink::mojom::MediaStreamType video,
-               blink::mojom::MediaStreamType audio,
+            [](base::WeakPtr<WebViewGuest> guest,
+               base::WeakPtr<content::WebContents> web_contents,
+               const content::MediaStreamRequest& request,
                content::MediaResponseCallback callback,
-               blink::mojom::StreamDevicesSetPtr devices,
-               blink::mojom::MediaStreamRequestResult result) {
-              guest->screen_choices_.erase(choice);
-              std::unique_ptr<content::MediaStreamUI> share = ShareOf(*devices);
+               base::expected<ScreenGrant,
+                              blink::mojom::MediaStreamRequestResult> grant) {
+              // The app may take its time: a page that left meanwhile has no
+              // capture to be asked about.
+              if (grant.has_value() && guest && web_contents &&
+                  StillAsks(request)) {
+                guest->CaptureScreen(*web_contents, request, *grant,
+                                     std::move(callback));
+                return;
+              }
               std::move(callback).Run(
-                  *AsRequested(video, audio, std::move(devices)), result,
-                  std::move(share));
+                  blink::mojom::StreamDevicesSet(),
+                  grant.error_or(blink::mojom::MediaStreamRequestResult::
+                                     PERMISSION_DENIED),
+                  /*ui=*/nullptr);
             },
-            base::Unretained(this), choice, request.video_type,
-            request.audio_type, std::move(callback)));
+            GetWeakPtr(), web_contents->GetWeakPtr(), request,
+            std::move(callback)));
     return;
   }
   if (!IsDeviceCapture(request.audio_type, request.video_type)) {
@@ -3864,6 +5119,89 @@ void WebViewGuest::RequestMediaAccessPermission(
           },
           GetWeakPtr(), given_captures_.page(), request.url_origin,
           std::move(callback)));
+}
+
+void WebViewGuest::CaptureScreen(content::WebContents& web_contents,
+                                 const content::MediaStreamRequest& request,
+                                 const ScreenGrant& grant,
+                                 content::MediaResponseCallback callback) {
+  const bool hears = WantsScreenSound(request.audio_type) && grant.audio;
+  // Whether it hears what it sees, or another window.
+  const bool audio = hears && !grant.sound_window;
+  const bool mute = grant.mute.value_or(request.suppress_local_audio_playback);
+  const auto with_sound =
+      base::BindRepeating(&WithWindowSound, web_contents.GetWeakPtr(),
+                          hears ? grant.sound_window : std::nullopt, mute);
+  if (const std::optional<std::string> named =
+          grant.window ? grant.window : NamedWindowSource(request)) {
+    // The page's app named one of its own windows: it is captured as a tab,
+    // as a browser window picked in the desktop's picker is.
+    blink::mojom::StreamDevicesSetPtr tab = with_sound.Run(BrowserWindowTab(
+        web_contents.GetWeakPtr(), request.url_origin, audio, mute, *named));
+    if (tab) {
+      std::unique_ptr<content::MediaStreamUI> share = ShareOf(*tab);
+      std::move(callback).Run(
+          *AsRequested(request.video_type, request.audio_type, std::move(tab)),
+          blink::mojom::MediaStreamRequestResult::OK, std::move(share));
+    } else {
+      std::move(callback).Run(
+          blink::mojom::StreamDevicesSet(),
+          blink::mojom::MediaStreamRequestResult::INVALID_STATE,
+          /*ui=*/nullptr);
+    }
+    return;
+  }
+  if (!MayAskForScreen(
+          request.video_type,
+          /*is_electron_app=*/!window_source_finding_.is_null(),
+          [&] { return PickedByExtension(web_contents, request); })) {
+    LOG(WARNING) << "domicile: a <webview>'s page asked to capture the "
+                    "screen as only an Electron app may; it is refused.";
+    std::move(callback).Run(
+        blink::mojom::StreamDevicesSet(),
+        blink::mojom::MediaStreamRequestResult::PERMISSION_DENIED,
+        /*ui=*/nullptr);
+    return;
+  }
+  content::RenderFrameHost* const frame = content::RenderFrameHost::FromID(
+      request.render_process_id, request.render_frame_id);
+  CHECK(frame);
+  const int id = next_screen_ask_++;
+  ScreenAsk& ask = screen_asks_[id];
+  ask.document = frame->GetWeakDocumentPtr();
+  // Unretained, here and below: the guest owns the ask, whose turn and
+  // choice run these only while alive.
+  ScreenChoice::Answer answer = base::BindOnce(
+      [](WebViewGuest* guest, int id, blink::mojom::MediaStreamType video,
+         blink::mojom::MediaStreamType audio,
+         base::RepeatingCallback<blink::mojom::StreamDevicesSetPtr(
+             blink::mojom::StreamDevicesSetPtr)> with_sound,
+         content::MediaResponseCallback callback,
+         blink::mojom::StreamDevicesSetPtr devices,
+         blink::mojom::MediaStreamRequestResult result) {
+        guest->screen_asks_.erase(id);
+        devices = with_sound.Run(std::move(devices));
+        std::unique_ptr<content::MediaStreamUI> share = ShareOf(*devices);
+        std::move(callback).Run(*AsRequested(video, audio, std::move(devices)),
+                                result, std::move(share));
+      },
+      base::Unretained(this), id, request.video_type, request.audio_type,
+      with_sound, std::move(callback));
+  ask.turn = ScreenPickers().Wait(base::BindOnce(
+      [](WebViewGuest* guest, int id, ScreenSound sound,
+         ScreenChoice::CaptureBrowserWindow capture_browser_window,
+         ScreenChoice::Answer answer) {
+        guest->screen_asks_.at(id).choice = std::make_unique<ScreenChoice>(
+            MakePortalPicker(), sound,
+            base::BindOnce(&AskWhatThePortalPicked),
+            std::move(capture_browser_window), std::move(answer));
+      },
+      base::Unretained(this), id,
+      audio ? ScreenSoundOf(request.audio_type, request.exclude_system_audio)
+            : ScreenSound::kNone,
+      base::BindOnce(&PickedBrowserWindowTab, web_contents.GetWeakPtr(),
+                     request.url_origin, audio, mute),
+      std::move(answer)));
 }
 
 std::optional<std::string> WebViewGuest::NamedWindowSource(
@@ -3912,54 +5250,79 @@ void WebViewGuest::OnDownloadCreated(content::DownloadManager* manager,
   if (content::DownloadItemUtils::GetWebContents(item) != guest_contents_) {
     return;
   }
-  DeskDownloads::Get().Add(item, window_id_,
-                           base::BindRepeating(&WebViewGuest::AskToKeep,
-                                               weak_factory_.GetWeakPtr()));
+  // Saving a page before it finished loading leaves its window open, as in
+  // Chrome.
+  base::OnceClosure settled =
+      item->IsSavePackageDownload()
+          ? base::DoNothing()
+          : base::BindOnce(&WebViewGuest::CloseIfNothingLoaded,
+                           weak_factory_.GetWeakPtr());
+  DeskDownloads::Get().Add(
+      item, window_id_,
+      guest_contents_->GetBrowserContext()->IsOffTheRecord(),
+      window_id_.empty() || is_app_page()
+          ? base::BindRepeating(
+                [](base::WeakPtr<WebViewGuest> guest,
+                   const download::DownloadItem& item,
+                   base::OnceCallback<void(bool)> answered) {
+                  // `answered` runs with no where the page is gone.
+                  return guest ? guest->AskToKeep(item, std::move(answered))
+                               : base::ScopedClosureRunner();
+                },
+                weak_factory_.GetWeakPtr())
+          : base::BindRepeating(&WebViewGuest::AskWindowToKeep, window_id_),
+      std::move(settled));
 }
 
-void WebViewGuest::AskToKeep(const download::DownloadItem& item,
-                             base::OnceCallback<void(bool)> answered) {
+// static
+base::ScopedClosureRunner WebViewGuest::AskWindowToKeep(
+    const std::string& window,
+    const download::DownloadItem& item,
+    base::OnceCallback<void(bool)> answered) {
+  WebViewGuest* guest = Host().Find(
+      *content::DownloadItemUtils::GetBrowserContext(&item), window);
+  // `answered` runs with no where the window closed.
+  return guest == nullptr ? base::ScopedClosureRunner()
+                          : guest->AskToKeep(item, std::move(answered));
+}
+
+base::ScopedClosureRunner WebViewGuest::AskToKeep(
+    const download::DownloadItem& item,
+    base::OnceCallback<void(bool)> answered) {
   if (is_app_page()) {
     // Electron saves an app's download however it came.
     std::move(answered).Run(true);
-    return;
+    return base::ScopedClosureRunner();
   }
   const base::FilePath& path = item.GetTargetFilePath();
-  waiting_to_keep_.emplace_back(
+  const int id = AskPrompt(
       mojom::WebViewPrompt::New(
           mojom::WebViewPromptKind::kFileInsecure,
           url::Origin::Create(item.GetTabUrl()).GetURL(),
           path.BaseName().AsUTF8Unsafe(),
           std::vector<std::string>{path.AsUTF8Unsafe()}, std::string()),
-      std::move(answered));
-  if (!asking_to_keep_) {
-    AskToKeepNext();
-  }
-}
-
-void WebViewGuest::AskToKeepNext() {
-  asking_to_keep_ = !waiting_to_keep_.empty();
-  if (!asking_to_keep_) {
-    return;
-  }
-  auto [prompt, answered] = std::move(waiting_to_keep_.front());
-  waiting_to_keep_.pop_front();
-  AskPrompt(std::move(prompt),
-            base::BindOnce(
-                [](base::WeakPtr<WebViewGuest> guest,
-                   base::OnceCallback<void(bool)> answered, bool accepted, int,
-                   std::string) {
-                  std::move(answered).Run(accepted);
-                  // Posted: AskPrompt answers the prompt it replaces.
-                  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-                      FROM_HERE,
-                      base::BindOnce(&WebViewGuest::AskToKeepNext, guest));
-                },
-                weak_factory_.GetWeakPtr(), std::move(answered)));
+      base::BindOnce(
+          [](base::OnceCallback<void(bool)> answered, bool accepted, int,
+             std::string) { std::move(answered).Run(accepted); },
+          std::move(answered)));
+  return base::ScopedClosureRunner(
+      base::BindOnce(&WebViewGuest::WithdrawPrompt, weak_factory_.GetWeakPtr(),
+                     id));
 }
 
 void WebViewGuest::ManagerGoingDown(content::DownloadManager* manager) {
   download_manager_observation_.Reset();
+}
+
+void WebViewGuest::DidStartDrag(content::RenderFrameHost* source,
+                                const content::DropData& data) {
+  // As for an app's channel (PopulateChromeFrameBinders): the document is on
+  // the app's origin, in the window opened for it.
+  const url::Origin& origin = source->GetLastCommittedOrigin();
+  if (!app_host_.empty() && origin.scheme() == kDomicileScheme &&
+      origin.host() == app_host_ && data.drag_id) {
+    CarryDraggedFiles(*data.drag_id, origin, data.custom_data);
+  }
 }
 
 void WebViewGuest::DidReceiveFindReply(int request_id,
@@ -3969,6 +5332,13 @@ void WebViewGuest::DidReceiveFindReply(int request_id,
                                        bool final_update) {
   // Drop replies to a stopped or replaced search.
   if (find_text_.empty() || request_id < find_session_id_) {
+    return;
+  }
+  // Enough counts spell the text out, so they are for a shell that may read
+  // all of it. The page still shows its matches. None, rather than the count
+  // of an earlier text or of the page before a frame came.
+  if (!MayReadEveryFrame()) {
+    ReportFind(0, 0);
     return;
   }
   // -1 means "no change" in either field.
@@ -4020,6 +5390,42 @@ content::JavaScriptDialogManager* WebViewGuest::GetJavaScriptDialogManager(
   return this;
 }
 
+void WebViewGuest::AskDialog(const GURL& origin,
+                             mojom::WebViewDialogType type,
+                             const std::string& message,
+                             const std::string& default_prompt,
+                             GuestDialogs::Closed answer) {
+  // Wrapped, as in AskPermission: the page is paused until it gets an answer,
+  // and a pipe closing unanswered must still give one. Then it leaves, as an
+  // unclaimed event does; any other dialog is canceled.
+  const bool leaves = type == mojom::WebViewDialogType::kBeforeunload;
+  AskOnceShown(base::BindOnce(
+      &WebViewGuest::AskInTurn, base::Unretained(this),
+      WebViewQuestion::kDialog, asker_,
+      base::BindOnce(
+          [](const GURL& origin, mojom::WebViewDialogType type,
+             const std::string& message, const std::string& default_prompt,
+             base::OnceCallback<void(bool, const std::string&)> once,
+             mojom::WebViewGuestClient& element, base::OnceClosure answered) {
+            element.DialogRequested(origin, type, message, default_prompt,
+                                    std::move(once).Then(std::move(answered)));
+          },
+          origin, type, message, default_prompt,
+          mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+              base::BindOnce(&DialogAnswered, std::move(answer)), leaves,
+              std::string()))));
+}
+
+void WebViewGuest::WithdrawDialog() {
+  AskOnceShown(base::BindOnce(
+      [](WebViewGuest* guest) {
+        if (guest->turns_.Withdraw(WebViewQuestion::kDialog, guest->asker_)) {
+          guest->client_->DialogWithdrawn();
+        }
+      },
+      base::Unretained(this)));
+}
+
 void WebViewGuest::RunJavaScriptDialog(
     content::WebContents* web_contents,
     content::RenderFrameHost* render_frame_host,
@@ -4031,27 +5437,18 @@ void WebViewGuest::RunJavaScriptDialog(
   const GURL origin = render_frame_host->GetLastCommittedOrigin().GetURL();
   const mojom::WebViewDialogType type = ToDialogType(dialog_type);
   const bool opened = dialogs_.Open(
+      GuestDialogs::Shown{.type = type,
+                          .message = message_text,
+                          .default_prompt = default_prompt_text},
       std::move(callback),
-      base::BindOnce(
-          [](mojom::WebViewGuestClient* client, const GURL& origin,
-             mojom::WebViewDialogType type, const std::u16string& message,
-             const std::u16string& default_prompt,
-             GuestDialogs::Closed answer) {
-            // Wrapped, as in AskPermission: the page is paused until it gets
-            // an answer, and a pipe closing unanswered must still give one.
-            client->DialogRequested(
-                origin, type, base::UTF16ToUTF8(message),
-                base::UTF16ToUTF8(default_prompt),
-                mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-                    base::BindOnce(&DialogAnswered, std::move(answer)), false,
-                    std::string()));
-          },
-          client_.get(), origin, type, message_text, default_prompt_text));
+      base::BindOnce(&WebViewGuest::AskDialog, base::Unretained(this), origin,
+                     type, base::UTF16ToUTF8(message_text),
+                     base::UTF16ToUTF8(default_prompt_text)));
   // The dialog guard greps for these.
   if (opened) {
-    dialog_asks_app_ = false;
     LOG(INFO) << "domicile: a <webview>'s page opened a dialog; asking the "
                  "shell.";
+    dialog_opened_.Notify();
   } else {
     LOG(WARNING) << "domicile: a <webview>'s page opened a dialog while one "
                     "was open; dismissed.";
@@ -4070,7 +5467,7 @@ void WebViewGuest::RunBeforeUnloadDialog(
   auto [asked, refused] = base::SplitOnceCallback(std::move(callback));
   if (!unload_deciding_.is_null()) {
     const bool opened = dialogs_.OpenUnload(
-        std::move(asked),
+        /*shown=*/std::nullopt, std::move(asked),
         base::BindOnce(
             [](const UnloadDeciding& deciding, GuestDialogs::Closed answer) {
               deciding.Run(base::BindOnce(
@@ -4081,7 +5478,6 @@ void WebViewGuest::RunBeforeUnloadDialog(
             },
             unload_deciding_));
     if (opened) {
-      dialog_asks_app_ = true;
       LOG(INFO) << "domicile: an Electron page asked to stay; asking its app.";
     } else {
       LOG(WARNING) << "domicile: an Electron page asked to stay while a "
@@ -4091,25 +5487,17 @@ void WebViewGuest::RunBeforeUnloadDialog(
     return;
   }
   const bool opened = dialogs_.OpenUnload(
+      GuestDialogs::Shown{.type = mojom::WebViewDialogType::kBeforeunload},
       std::move(asked),
-      base::BindOnce(
-          [](mojom::WebViewGuestClient* client, const GURL& origin,
-             GuestDialogs::Closed answer) {
-            // Chrome shows no text from the page. A pipe closing unanswered
-            // leaves, as an unclaimed event does.
-            client->DialogRequested(
-                origin, mojom::WebViewDialogType::kBeforeunload,
-                std::string(), std::string(),
-                mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-                    base::BindOnce(&DialogAnswered, std::move(answer)), true,
-                    std::string()));
-          },
-          client_.get(), origin));
+      // Chrome shows no text from the page.
+      base::BindOnce(&WebViewGuest::AskDialog, base::Unretained(this), origin,
+                     mojom::WebViewDialogType::kBeforeunload, std::string(),
+                     std::string()));
   // The beforeunload guard greps for these.
   if (opened) {
-    dialog_asks_app_ = false;
     LOG(INFO) << "domicile: a <webview>'s page asked to stay; asking the "
                  "shell.";
+    dialog_opened_.Notify();
   } else {
     LOG(WARNING) << "domicile: a <webview>'s page asked to stay while a "
                     "dialog was open; it leaves.";
@@ -4119,8 +5507,9 @@ void WebViewGuest::RunBeforeUnloadDialog(
 
 void WebViewGuest::CancelDialogs(content::WebContents* web_contents,
                                  bool reset_state) {
-  if (dialogs_.Cancel() && !std::exchange(dialog_asks_app_, false)) {
-    client_->DialogWithdrawn();
+  const bool shell_shows_it = dialogs_.shown().has_value();
+  if (dialogs_.Answer(false, std::u16string()) && shell_shows_it) {
+    WithdrawDialog();
   }
 }
 
@@ -4188,6 +5577,10 @@ bool WebViewGuest::TakeNoopenerWindow(
     ui::mojom::WindowOpenDisposition disposition,
     const blink::mojom::WindowFeatures& features,
     const GURL& referrer) {
+  // Before an app is asked, which could open the window itself.
+  if (KeepsWindowsShut(target_url)) {
+    return true;
+  }
   if (window_opening_.is_null()) {
     return false;
   }
@@ -4200,6 +5593,17 @@ bool WebViewGuest::TakeNoopenerWindow(
   return true;
 }
 
+bool WebViewGuest::KeepsWindowsShut(const GURL& target_url) const {
+  if (!agent_site_.has_value()) {
+    return false;
+  }
+  // The agent site guard greps for this.
+  LOG(INFO) << "domicile: an agent is kept on " << agent_site_->Serialize()
+            << "; its page opened no window at "
+            << target_url.possibly_invalid_spec() << ".";
+  return true;
+}
+
 content::WebContents* WebViewGuest::AddNewContents(
     content::WebContents* source,
     std::unique_ptr<content::WebContents> new_contents,
@@ -4208,6 +5612,12 @@ content::WebContents* WebViewGuest::AddNewContents(
     const blink::mojom::WindowFeatures& window_features,
     bool user_gesture,
     bool* was_blocked) {
+  if (KeepsWindowsShut(target_url)) {
+    return nullptr;
+  }
+  // As a tab in Chrome: window.open() in a middle or Ctrl click asks for this.
+  const bool behind =
+      disposition == ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
   // A page in an app's <webview> keeps no opener: its window would be in the
   // app's storage. It opens as an ordinary browser window, as a link a native
   // program opens does. See WebViewEmbedder::kApp.
@@ -4222,12 +5632,10 @@ content::WebContents* WebViewGuest::AddNewContents(
     LOG(INFO) << "domicile: a page in an app's <webview> opened a window at "
               << target_url.possibly_invalid_spec()
               << "; it opens with no opener, in the profile's own storage.";
-    // The frame that opened it, which may not be the page's own. Without one,
-    // an origin of nobody's, so it never loads as the user's own address.
-    content::RenderFrameHost* const opener = new_contents->GetOpener();
-    const LoadSource asker(opener ? opener->GetLastCommittedOrigin()
-                                  : url::Origin());
-    if (WebViewGuest* window = OpenWindowAt(target_url, asker)) {
+    const WebViewGuest* made = FromWebContents(new_contents.get());
+    CHECK(made);
+    if (WebViewGuest* window =
+            OpenWindowAt(target_url, made->opened_by_, behind)) {
       WatchPopup(*guest_contents_, window->contents());
     }
     return nullptr;
@@ -4243,6 +5651,27 @@ content::WebContents* WebViewGuest::AddNewContents(
     window_opening_.Run(std::move(request), std::move(new_contents));
     return nullptr;
   }
+  WebViewGuest* opened = FromWebContents(new_contents.get());
+  CHECK(opened);
+  // Its options, not `disposition`, say which window is one: the renderer sends
+  // both, and content does not check that they agree.
+  const std::optional<blink::mojom::PictureInPictureWindowOptions>
+      picture_in_picture = new_contents->GetPictureInPictureOptions();
+  opened->opened_as_popup_ =
+      picture_in_picture.has_value() ||
+      disposition == ui::mojom::WindowOpenDisposition::kNewPopup;
+  if (picture_in_picture.has_value()) {
+    // As Chrome's PictureInPictureWindowManager. The controller closes the
+    // window with this page, and as the window navigates; a page has one, so
+    // the last is closed first.
+    content::DocumentPictureInPictureWindowController& controller =
+        *content::PictureInPictureWindowController::
+            GetOrCreateDocumentPictureInPictureController(
+                guest_contents_.get());
+    controller.Close(/*should_pause_video=*/false);
+    controller.SetChildWebContents(new_contents.get());
+    controller.Show();
+  }
   // A website's popup, and the page that opened it, are watched for what
   // popup blocking stops.
   WatchPopup(*guest_contents_, *new_contents);
@@ -4250,13 +5679,35 @@ content::WebContents* WebViewGuest::AddNewContents(
   // window, such as a call's, at that size. The shell places windows itself.
   // Content navigates the window after this returns. The shell hears which
   // window opened it, to open it from there.
-  Host().AdoptOpenedWindow(
-      std::move(new_contents), target_url,
-      gfx::Size(window_features.has_width ? window_features.bounds.width() : 0,
+  const gfx::Size size =
+      picture_in_picture.has_value()
+          ? PictureInPictureSize(*picture_in_picture)
+          : gfx::Size(
+                window_features.has_width ? window_features.bounds.width() : 0,
                 window_features.has_height ? window_features.bounds.height()
-                                           : 0),
-      window_id_);
+                                           : 0);
+  Host().AdoptOpenedWindow(std::move(new_contents), target_url, size,
+                           window_id_, behind);
   return nullptr;
+}
+
+void WebViewGuest::DidOpenRequestedURL(
+    content::WebContents* new_contents,
+    content::RenderFrameHost* source_render_frame_host,
+    const GURL& url,
+    const content::Referrer& referrer,
+    ui::mojom::WindowOpenDisposition disposition,
+    ui::PageTransition transition,
+    bool started_from_context_menu,
+    bool renderer_initiated) {
+  if (embedder_ != WebViewEmbedder::kApp) {
+    return;
+  }
+  WebViewGuest* opened = FromWebContents(new_contents);
+  CHECK(opened);
+  opened->opened_by_ = {
+      .referrer = referrer,
+      .initiator_origin = source_render_frame_host->GetLastCommittedOrigin()};
 }
 
 content::WebContents* WebViewGuest::OpenURLFromTab(
@@ -4295,6 +5746,9 @@ content::WebContents* WebViewGuest::OpenURLFromTab(
     case ui::mojom::WindowOpenDisposition::kNewBackgroundTab:
     case ui::mojom::WindowOpenDisposition::kNewPopup:
     case ui::mojom::WindowOpenDisposition::kNewWindow: {
+      if (KeepsWindowsShut(params.url)) {
+        return nullptr;
+      }
       // Same as CreateCustomWebContents; middle and Ctrl clicks arrive here
       // instead.
       //
@@ -4314,8 +5768,17 @@ content::WebContents* WebViewGuest::OpenURLFromTab(
       // Returned so extensions hear which page opened it
       // (webNavigation.onCreatedNavigationTarget), unless its site is another
       // browser profile's, whose extensions know nothing of this page.
+      // A middle or Ctrl click opens behind, and with Shift in front, as in
+      // Chrome.
+      const base::AutoReset<content::BrowserContext*> opening(
+          &g_opening_from_link, guest_contents_->GetBrowserContext());
       WebViewGuest* opened = ReportNewWindow(
-          params.url, LoadSource(params.initiator_origin, params.referrer));
+          params.url, {.referrer = params.referrer,
+                       .initiator_origin = params.initiator_origin,
+                       .extra_headers = params.extra_headers,
+                       .post_data = params.post_data},
+          params.disposition ==
+              ui::mojom::WindowOpenDisposition::kNewBackgroundTab);
       return opened != nullptr && opened->contents().GetBrowserContext() ==
                                       guest_contents_->GetBrowserContext()
                  ? &opened->contents()
@@ -4340,7 +5803,8 @@ content::WebContents* WebViewGuest::OpenURLFromTab(
 }
 
 WebViewGuest* WebViewGuest::ReportNewWindow(const GURL& target_url,
-                                            const LoadSource& source) {
+                                            const GuestLoadOptions& load,
+                                            bool behind) {
   // Nothing could write into a blank window with no opener, so refuse it
   // instead of opening one.
   if (!target_url.is_valid()) {
@@ -4352,7 +5816,7 @@ WebViewGuest* WebViewGuest::ReportNewWindow(const GURL& target_url,
   LOG(INFO) << "domicile: opened a browser window at "
             << target_url.possibly_invalid_spec() << " with no opener.";
 
-  return OpenWindowAt(target_url, source);
+  return OpenWindowAt(target_url, load, behind);
 }
 
 void WebViewGuest::CloseContents(content::WebContents* source) {
@@ -4362,11 +5826,27 @@ void WebViewGuest::CloseContents(content::WebContents* source) {
     unloaded_for_exit_.RunAndReset();
     return;
   }
+  // The question where a download goes is drawn in the window, and closing it
+  // cancels the download: a popup that starts one and closes would lose the
+  // file. The user can still close the window. An Electron app's closes when
+  // the app says.
+  if (downloads_asking_ > 0 && !app_page_) {
+    LOG(INFO) << "domicile: a <webview>'s page asked to close; its window "
+                 "waits for where its download goes.";
+    closes_once_answered_ = true;
+    return;
+  }
   LOG(INFO) << "domicile: a <webview>'s page asked to close.";
-  Close();
+  // window.close() runs no unload first.
+  if (unloaded_to_close_) {
+    Close();
+  } else {
+    CloseOnceUnloaded();
+  }
 }
 
 void WebViewGuest::AskToClose() {
+  StopWaitingToBeShown();
   // Content gives a page 500 ms to answer its beforeunload, and counts the time
   // the question is up. After that NeedToFireBeforeUnload is false, as for a
   // page that hangs, and the window would close unanswered.
@@ -4374,6 +5854,11 @@ void WebViewGuest::AskToClose() {
     // The beforeunload guard greps for this.
     LOG(INFO) << "domicile: a <webview>'s page is still asking to stay; its "
                  "window waits for the answer.";
+    // Another's question, such as a reload's, whose answer closes nothing.
+    if (!asked_to_close_) {
+      dialogs_.WhenItLeaves(base::BindOnce(&WebViewGuest::CloseOnceUnloaded,
+                                           weak_factory_.GetWeakPtr()));
+    }
     return;
   }
   if (guest_contents_->NeedToFireBeforeUnload()) {
@@ -4382,6 +5867,15 @@ void WebViewGuest::AskToClose() {
     asked_to_close_ = true;
     guest_contents_->DispatchBeforeUnload(/*auto_cancel=*/false);
   } else {
+    CloseOnceUnloaded();
+  }
+}
+
+void WebViewGuest::CloseOnceUnloaded() {
+  if (is_app_page()) {
+    unloaded_to_close_ = true;
+    guest_contents_->ClosePage();
+  } else {
     Close();
   }
 }
@@ -4389,6 +5883,7 @@ void WebViewGuest::AskToClose() {
 void WebViewGuest::UnloadForExit(base::OnceClosure unloaded) {
   unloading_for_exit_ = true;
   unloaded_for_exit_.ReplaceClosure(std::move(unloaded));
+  StopWaitingToBeShown();
   guest_contents_->ClosePage();
 }
 
@@ -4400,7 +5895,12 @@ void WebViewGuest::BeforeUnloadFired(content::WebContents* tab,
     return;
   }
   if (proceed) {
-    Close();
+    if (is_app_page()) {
+      // As CloseOnceUnloaded, but content calls ClosePage itself.
+      unloaded_to_close_ = true;
+    } else {
+      Close();
+    }
   } else {
     LOG(INFO) << "domicile: a <webview>'s page stayed open.";
   }
@@ -4433,6 +5933,12 @@ void WebViewGuest::ExitFullscreenModeForTab(
 bool WebViewGuest::IsFullscreenForTabOrPending(
     const content::WebContents* web_contents) {
   return page_fullscreen_;
+}
+
+blink::mojom::DisplayMode WebViewGuest::GetDisplayMode(
+    const content::WebContents* web_contents) {
+  return web_app_ ? blink::mojom::DisplayMode::kStandalone
+                  : blink::mojom::DisplayMode::kBrowser;
 }
 
 void WebViewGuest::SetPageFullscreen(bool fullscreen) {
@@ -4505,7 +6011,13 @@ void WebViewGuest::ScreenWakeLockChanged(content::WebContents* source,
   // prefix.
   LOG(INFO) << "domicile: a <webview>'s page "
             << (held ? "keeps" : "stopped keeping") << " the screens on.";
-  client_->WakeLockChanged(held);
+  client_->WakeLockChanged(KeepsScreensOn());
+}
+
+void WebViewGuest::WakeLockInside(bool held) {
+  wake_locks_inside_ += held ? 1 : -1;
+  CHECK_GE(wake_locks_inside_, 0);
+  client_->WakeLockChanged(KeepsScreensOn());
 }
 
 void WebViewGuest::ActivateContents(content::WebContents* contents) {
@@ -4570,10 +6082,18 @@ void WebViewGuest::EndPage() {
   weak_factory_.InvalidateWeakPtrs();
 }
 
-WebViewGuest* WebViewGuest::RequestWindow(const GURL& url) {
-  // An extension's tab or options page, or DevTools': the asker is only the
-  // desk's active tab, so its partition, an app's when an app has the focus,
-  // is no part of the request. guard-extension-tab-partition.sh checks it.
+// static
+bool WebViewGuest::IsOpeningFromLink(content::WebContents& contents) {
+  return contents.GetBrowserContext() == g_opening_from_link;
+}
+
+// static
+WebViewGuest* WebViewGuest::RequestWindow(content::BrowserContext& context,
+                                          const GURL& url,
+                                          bool behind,
+                                          const GuestLoadOptions& load) {
+  // guard-extension-tab-partition.sh checks that no app's partition is part of
+  // the request.
   if (!url.is_valid()) {
     LOG(WARNING) << "domicile: a browser window was asked for with no address "
                     "to open; refused, and no window is opened.";
@@ -4581,21 +6101,22 @@ WebViewGuest* WebViewGuest::RequestWindow(const GURL& url) {
   }
   LOG(INFO) << "domicile: opened a browser window at "
             << url.possibly_invalid_spec() << " in the profile's own storage.";
-  return Host().Open(*guest_contents_->GetBrowserContext(),
-                     NewWindowFrom::kExtension, url, std::nullopt,
-                     LoadSource());
+  return Host().Open(context, NewWindowFrom::kExtension, url, load,
+                     std::nullopt, behind);
 }
 
-void WebViewGuest::RequestPopupWindow(int window_id,
+// static
+bool WebViewGuest::RequestPopupWindow(content::BrowserContext& context,
+                                      int window_id,
                                       const GURL& url,
                                       int width,
-                                      int height) {
+                                      int height,
+                                      const GuestLoadOptions& load) {
   // guard-webview-popup-window.sh reads this to tell "never asked" from
   // "asked but nothing opened".
   LOG(INFO) << "domicile: an extension asked for popup window " << window_id
             << "; a browser window was opened for it.";
-  Host().OpenPopupWindow(*guest_contents_->GetBrowserContext(), window_id, url,
-                         width, height);
+  return Host().OpenPopupWindow(context, window_id, url, width, height, load);
 }
 
 base::CallbackListSubscription WebViewGuest::AddFocusedCallback(
@@ -4657,6 +6178,17 @@ void WebViewGuest::HearSizesWith(SizeHearing hearing) {
 
 void WebViewGuest::ReportToApp(base::WeakPtr<AppPage> page) {
   app_page_ = std::move(page);
+  // Its app may keep the window hidden, or show it once it has loaded.
+  StopWaitingToBeShown();
+  // A window an Electron app's page opened may have failed before it was known
+  // for the app's, which answers for its certificates.
+  if (is_app_page() && reported_page_failure_ &&
+      reported_page_failure_->kind ==
+          mojom::WebViewPageFailureKind::kCertificate) {
+    mojom::WebViewPageFailurePtr failure = reported_page_failure_.Clone();
+    failure->can_proceed = false;
+    ReportPageFailure(std::move(failure));
+  }
 }
 
 void WebViewGuest::KeepFullFrameRate() {
@@ -4692,9 +6224,11 @@ void WebViewGuest::WebContentsDestroyed() {
   UnfocusedWebViews::Get().Untrack(this);
   zoom_observation_.Reset();
   settings_observation_.Reset();
+  went_quiet_.Stop();
   download_manager_observation_.Reset();
   favicon_reports_.Stop();
   description_reads_.Stop();
+  extension_keywords_.reset();
   guest_contents_ = nullptr;
   if (private_context_) {
     // The host ends the profile on a later task, not under this page.
@@ -4709,10 +6243,12 @@ void BindWebViewGuestHost(
     content::RenderFrameHost* frame,
     mojo::PendingReceiver<mojom::WebViewGuestHost> receiver,
     GuestCreatedCallback created,
-    WebViewEmbedder embedder) {
+    WebViewEmbedder embedder,
+    MayCallback may) {
   // A DocumentService deletes itself with the document.
   base::MakeSelfDeleting<WebViewGuestHost>(*frame, std::move(receiver),
-                                           std::move(created), embedder);
+                                           std::move(created), embedder,
+                                           std::move(may));
 }
 
 }  // namespace domicile

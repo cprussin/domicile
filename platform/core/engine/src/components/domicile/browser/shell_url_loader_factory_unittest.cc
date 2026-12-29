@@ -5,8 +5,12 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "base/files/file_path.h"
+#include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
+#include "base/strings/strcat.h"
 #include "base/test/task_environment.h"
 #include "components/domicile/browser/shell_content_security_policy.h"
 #include "components/domicile/common/domicile_scheme.h"
@@ -239,14 +243,20 @@ TEST(ShellDocumentTest, IsServedWithTheShellsPolicy) {
   EXPECT_EQ(head->headers->GetNormalizedHeader("Content-Security-Policy")
                 .value_or(""),
             ShellContentSecurityPolicy({"https://api.example.com"}));
+  EXPECT_EQ(
+      head->headers->GetNormalizedHeader("Connection-Allowlist").value_or(""),
+      ShellConnectionAllowlist({"https://api.example.com"}));
 }
 
 TEST(ShellURLLoaderFactoryTest, ShellFilesCarryTheShellsPolicy) {
   // A worker takes its policy from its own script's response, not the page's.
-  EXPECT_EQ(ShellURLLoaderFactory::ShellFileHeaders({"https://api.example.com"})
-                ->GetNormalizedHeader("Content-Security-Policy")
-                .value_or(""),
-            ShellContentSecurityPolicy({"https://api.example.com"}));
+  const scoped_refptr<net::HttpResponseHeaders> headers =
+      ShellURLLoaderFactory::ShellFileHeaders({"https://api.example.com"});
+  EXPECT_EQ(
+      headers->GetNormalizedHeader("Content-Security-Policy").value_or(""),
+      ShellContentSecurityPolicy({"https://api.example.com"}));
+  EXPECT_EQ(headers->GetNormalizedHeader("Connection-Allowlist").value_or(""),
+            ShellConnectionAllowlist({"https://api.example.com"}));
 }
 
 TEST(ShellDocumentTest, CrossfadesFromTheShellBefore) {
@@ -404,27 +414,66 @@ TEST(ShellURLLoaderFactoryTest, ANavigationIsLeftToTheNavigationsGates) {
       GURL("domicile://shell/")));
 }
 
-// How the factory CreateForPage makes for `page` answers a request for `url`.
-// There is no shell root, so a request it allows fails as ERR_INVALID_URL.
-int AnswerTo(const char* page,
+// How `factory` answers a request for `url`.
+int AnswerOf(network::mojom::URLLoaderFactory& factory,
              const std::string& url,
              network::mojom::RequestMode mode,
              const std::optional<url::Origin>& initiator) {
-  mojo::Remote<network::mojom::URLLoaderFactory> factory(
-      ShellURLLoaderFactory::CreateForPage(base::FilePath(),
-                                           url::Origin::Create(GURL(page))));
   network::ResourceRequest request;
   request.url = GURL(url);
   request.mode = mode;
   request.request_initiator = initiator;
   mojo::PendingRemote<network::mojom::URLLoader> loader;
   network::TestURLLoaderClient client;
-  factory->CreateLoaderAndStart(
+  factory.CreateLoaderAndStart(
       loader.InitWithNewPipeAndPassReceiver(), /*request_id=*/0, /*options=*/0,
       request, client.CreateRemote(),
       net::MutableNetworkTrafficAnnotationTag(MISSING_TRAFFIC_ANNOTATION));
   client.RunUntilComplete();
   return client.completion_status().error_code;
+}
+
+// How the factory CreateForPage makes for `page` answers a request for `url`.
+// There is no shell root, so a request it allows fails as ERR_INVALID_URL.
+int AnswerTo(const char* page,
+             const std::string& url,
+             network::mojom::RequestMode mode,
+             const std::optional<url::Origin>& initiator,
+             ShellURLLoaderFactory::MayReadFilesCallback may_read_files =
+                 base::BindRepeating([] { return true; })) {
+  mojo::Remote<network::mojom::URLLoaderFactory> factory(
+      ShellURLLoaderFactory::CreateForPage(base::FilePath(),
+                                           url::Origin::Create(GURL(page)),
+                                           std::move(may_read_files)));
+  return AnswerOf(*factory.get(), url, mode, initiator);
+}
+
+// Another shell at its address would run with what it stored.
+TEST(ShellURLLoaderFactoryTest, ServesNoShellAtAnothersAddress) {
+  base::test::TaskEnvironment task_environment;
+  url::ScopedSchemeRegistryForTests scheme_registry;
+  url::AddStandardScheme(kDomicileScheme, url::SCHEME_WITH_HOST);
+
+  constexpr char kHarbor[] =
+      "domicile://shell-0123456789abcdef0123456789abcdef/";
+  for (const std::string& url :
+       {std::string(kHarbor), base::StrCat({kHarbor, "shell.js"})}) {
+    mojo::Remote<network::mojom::URLLoaderFactory> factory(
+        ShellURLLoaderFactory::Create(Root(), base::NullCallback()));
+    EXPECT_EQ(AnswerOf(*factory.get(), url,
+                       network::mojom::RequestMode::kNavigate, std::nullopt),
+              net::ERR_ACCESS_DENIED)
+        << url;
+  }
+  // The page a swap replaces has its own origin, and nothing more to load.
+  EXPECT_EQ(AnswerTo(kHarbor, base::StrCat({kHarbor, "shell.js"}),
+                     network::mojom::RequestMode::kCors,
+                     url::Origin::Create(GURL(kHarbor))),
+            net::ERR_INVALID_URL);
+  EXPECT_EQ(AnswerTo(kHarbor, "domicile://shell/shell.js",
+                     network::mojom::RequestMode::kCors,
+                     url::Origin::Create(GURL(kHarbor))),
+            net::ERR_ACCESS_DENIED);
 }
 
 TEST(ShellURLLoaderFactoryTest, APagesFactoryIgnoresWhoARequestSaysItIs) {
@@ -447,6 +496,28 @@ TEST(ShellURLLoaderFactoryTest, APagesFactoryIgnoresWhoARequestSaysItIs) {
                        network::mojom::RequestMode::kNavigate, std::nullopt),
               net::ERR_ACCESS_DENIED)
         << page;
+  }
+}
+
+TEST(ShellURLLoaderFactoryTest, AShellThatMayNotReadFilesHasNoHome) {
+  base::test::TaskEnvironment task_environment;
+  url::ScopedSchemeRegistryForTests scheme_registry;
+  url::AddStandardScheme(kDomicileScheme, url::SCHEME_WITH_HOST);
+
+  const url::Origin shell = url::Origin::Create(GURL("domicile://shell/"));
+  const ShellURLLoaderFactory::MayReadFilesCallback no =
+      base::BindRepeating([] { return false; });
+  for (const auto& may_read_files :
+       {no, ShellURLLoaderFactory::MayReadFilesCallback()}) {
+    EXPECT_EQ(AnswerTo("domicile://shell/", "domicile://home/notes.txt",
+                       network::mojom::RequestMode::kCors, shell,
+                       may_read_files),
+              net::ERR_ACCESS_DENIED);
+    // Its own files are not the user's.
+    EXPECT_EQ(AnswerTo("domicile://shell/", "domicile://shell/progress.json",
+                       network::mojom::RequestMode::kCors, shell,
+                       may_read_files),
+              net::ERR_INVALID_URL);
   }
 }
 

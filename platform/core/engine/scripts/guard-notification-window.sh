@@ -214,7 +214,8 @@ not the window a page is in"
   ;;
 "shell silent")
   FAILURE="the shell's notification never reached the server, so the control \
-measured nothing. This is the harness"
+measured nothing. It waits for the site icon, which the history backend gives \
+once it starts (patch 0481)"
   ;;
 *)
   FAILURE="there is no measurement here of any kind ($MEASURED)"

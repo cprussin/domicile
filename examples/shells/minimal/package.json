@@ -8,6 +8,12 @@
     "typescript": "^7.0.2",
     "vite": "^8.2.1"
   },
+  "domicile": {
+    "permissions": [
+      "app-requests",
+      "programs"
+    ]
+  },
   "engines": {
     "bun": ">=1.4.2"
   },

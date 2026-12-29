@@ -29,6 +29,16 @@ impl Pieces {
         })
     }
 
+    /// The recording since the last piece, so far.
+    pub fn heard(&self) -> &[f32] {
+        &self.heard
+    }
+
+    /// Forgets all but the last `samples`.
+    pub fn keep_last(&mut self, samples: usize) {
+        self.heard.drain(..self.heard.len().saturating_sub(samples));
+    }
+
     /// The rest of the recording.
     pub fn finish(self) -> Vec<f32> {
         self.heard

@@ -101,3 +101,4 @@ Show no Wikimedia site: its banners change with the season and the visitor.
 | `release-profiles-settings.png` | `release-profiles-settings` | Settings' Profiles page. |
 | `release-scanner.png` | `release-scanner` | The Scanner app finding a crooked letter on the glass. |
 | `release-colors.png` | `release-colors` | The desktop in its own colors, with Settings beside a document. |
+| `gallery-<package>-dark.png`, `gallery-<package>-light.png` | `shell-gallery` | Each shell in [the gallery](/shells/gallery/README.md) with LibreOffice, GIMP and Wikipedia open. The scene writes `shell-gallery.json`, which names each listed shell's by hash. |

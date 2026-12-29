@@ -85,8 +85,8 @@ export const Volume = ({
                 ask(server.setMuted(output.id, !output.muted));
               }
             }}
-            onWheel={({ deltaY }) => {
-              turn(deltaY);
+            onWheel={({ deltaY, nativeEvent: { wheelDeltaY } }) => {
+              turn(deltaY, wheelDeltaY);
             }}
             type="button"
           >

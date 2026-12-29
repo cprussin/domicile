@@ -24,6 +24,8 @@ import {
 import type { Extensions } from "./extensions";
 import { FoundSetting } from "./found-setting";
 import { fillScreen, leaveFullscreen } from "./fullscreen";
+import type { Gallery } from "./gallery";
+import { siteGallery } from "./gallery";
 import type {
   ConfigOverride,
   SettingsFiles,
@@ -46,6 +48,7 @@ import { AdvancedPage } from "./pages/AdvancedPage";
 import { AgentsPage } from "./pages/AgentsPage";
 import { AppearancePage } from "./pages/AppearancePage";
 import { AppsPage } from "./pages/AppsPage";
+import { AssistantPage } from "./pages/AssistantPage";
 import { DisplaysPage } from "./pages/DisplaysPage";
 import { ExtensionsPage } from "./pages/ExtensionsPage";
 import { FlagsPage } from "./pages/FlagsPage";
@@ -56,6 +59,8 @@ import { PowerPage } from "./pages/PowerPage";
 import { PrivacyPage } from "./pages/PrivacyPage";
 import { ProfilesPage } from "./pages/ProfilesPage";
 import { ShellPage } from "./pages/ShellPage";
+import { ShellPermissionsPage } from "./pages/ShellPermissionsPage";
+import { ShellsPage } from "./pages/ShellsPage";
 import { SiteDataPage } from "./pages/SiteDataPage";
 import { SearchResults } from "./SearchResults";
 import { ShellOptionGroups } from "./ShellOptionGroups";
@@ -85,6 +90,8 @@ const TOAST_MS = 6000;
 type Props = {
   host: SettingsHost;
   extensions: Extensions;
+  /** Reads the shell gallery. */
+  gallery?: Gallery;
   /** The time now, in epoch milliseconds. */
   clock?: () => number;
   /** Closes the app's window. */
@@ -110,6 +117,7 @@ export type Opened = Place & {
 export const App = ({
   clock = Date.now,
   extensions,
+  gallery = siteGallery,
   host,
   onClose = closeWindow,
 }: Props) => {
@@ -333,10 +341,12 @@ export const App = ({
                     extensions={extensions}
                     files={files}
                     flag={opened?.flag}
+                    gallery={gallery}
                     host={host}
                     moreOptions={moreOptions}
                     onDrafts={setDrafts}
                     onPage={open}
+                    onPlace={openPlace}
                     onSetup={() => {
                       fillScreen();
                       setSetup(SetupFrom.Settings);
@@ -344,6 +354,7 @@ export const App = ({
                     onWrite={write}
                     page={page}
                     report={report}
+                    shell={opened?.shell}
                     state={state}
                   />
                 </FoundSetting.Provider>
@@ -361,6 +372,9 @@ type PageContentProps = {
   page: PageId;
   /** The flag to open the Flags page on, if any. */
   flag: string | undefined;
+  /** The shell to show on the Shells page, if any. */
+  shell: string | undefined;
+  gallery: Gallery;
   host: SettingsHost;
   extensions: Extensions;
   files: SettingsFiles | undefined;
@@ -377,6 +391,8 @@ type PageContentProps = {
   onDrafts: Dispatch<SetStateAction<Drafts>>;
   /** Opens another page. */
   onPage: (page: PageId) => void;
+  /** Opens a place on a page. */
+  onPlace: (place: Place) => void;
   /** Runs setup again. */
   onSetup: () => void;
   /** The time now, in epoch milliseconds. */
@@ -392,14 +408,17 @@ const PageContent = ({
   extensions,
   files,
   flag,
+  gallery,
   host,
   moreOptions,
   onDrafts,
   onPage,
+  onPlace,
   onSetup,
   onWrite,
   page,
   report,
+  shell,
   state,
 }: PageContentProps) => {
   const { parent, title } = PAGES[page];
@@ -470,6 +489,8 @@ const PageContent = ({
       );
     case PageId.SiteData:
       return <SiteDataPage {...opened} host={host} report={report} />;
+    case PageId.ShellPermissions:
+      return <ShellPermissionsPage {...opened} host={host} report={report} />;
     case PageId.Flags:
       return (
         <FlagsPage
@@ -478,6 +499,35 @@ const PageContent = ({
           key={flag}
           linked={flag}
           report={report}
+        />
+      );
+    case PageId.Assistant:
+      return (
+        <AssistantPage
+          {...named}
+          host={host}
+          readOnly={
+            editor === undefined && state !== undefined
+              ? whyReadOnly(state)
+              : editor?.readOnly
+          }
+          report={report}
+          shellOptions={
+            editor === undefined ? undefined : withOptions(editor).shellOptions
+          }
+        />
+      );
+    case PageId.Shells:
+      return (
+        <ShellsPage
+          {...named}
+          gallery={gallery}
+          host={host}
+          onShell={(next) => {
+            onPlace({ page, shell: next });
+          }}
+          report={report}
+          shell={shell}
         />
       );
     case PageId.Agents:

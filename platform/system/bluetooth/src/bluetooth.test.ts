@@ -10,6 +10,7 @@ import type {
   SystemError,
 } from "@domicile-desktop/sdk/system";
 import { Bus, Listened, SystemErrorKind } from "@domicile-desktop/sdk/system";
+import { onlyRecorded } from "@domicile-desktop/test-support/lock-screen-readouts";
 import { nameOwners } from "@domicile-desktop/test-support/recorded-requests";
 
 import type { Bluetooth, BluetoothDesktop } from "./bluetooth";
@@ -23,6 +24,8 @@ import {
   stopDiscovery,
   watchBluetooth,
 } from "./bluetooth";
+
+const checkRecorded = onlyRecorded("system-bluetooth");
 
 const ADAPTER = "/org/bluez/hci0";
 const HEADPHONES = "/org/bluez/hci0/dev_AC_80_0A_1B_2C_3D";
@@ -136,6 +139,7 @@ const fakeBus = (
     domicile: {
       dbus: {
         call: (call: DbusCall) => {
+          checkRecorded(call);
           calls.push(call);
           const reply = replies.shift();
           if (reply === undefined) {
@@ -145,6 +149,7 @@ const fakeBus = (
           }
         },
         match: (match: DbusMatch) => {
+          checkRecorded(match);
           if (owners.is(match)) {
             return Promise.resolve(
               Ok<Listening<Listened<DbusSignal>>, SystemError>(

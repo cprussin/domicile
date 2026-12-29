@@ -1,12 +1,17 @@
-// The shell module guard-webview-wake-lock.sh loads: one browser window filling
-// the page. The window's page is guard-webview-wake-lock-server.py's.
+// The shell module guard-webview-wake-lock.sh and guard-webview-sound.sh load:
+// one browser window filling the page. The window's page is
+// guard-webview-wake-lock-server.py's or guard-webview-sound-server.py's.
 //
 // - A shell is a module the engine loads into its own document (see
 //   ShellURLLoaderFactory::ShellDocument), so the guard ships a module, not
 //   HTML.
 // - It must be served from domicile:// because the browser binds
 //   WebViewGuestHost only for the shell's origin.
-// - It logs each `domicile-wake-lock-change` with the element's `wakeLock`.
+// - It logs each `domicile-wake-lock-change` with the element's `wakeLock`, and
+//   each `domicile-sound-change` with its `playingSound` and `soundMuted`.
+// - The first time the page plays sound it mutes the site and loads the page
+//   again, logs `reloaded` with whether it is still muted, then lets the site
+//   be heard.
 
 export const HostShell = () => {
   /**
@@ -40,6 +45,28 @@ export const HostShell = () => {
   // bubbling.
   document.addEventListener("domicile-wake-lock-change", () => {
     say(`webview-wake-lock=${view.wakeLock}`);
+  });
+
+  let step = "wait";
+  document.addEventListener("domicile-sound-change", () => {
+    say(`webview-sound playing=${view.playingSound} muted=${view.soundMuted}`);
+    if (step === "wait" && view.playingSound) {
+      step = "mute";
+      view.setSiteMuted(true);
+    } else if (step === "mute" && view.soundMuted) {
+      step = "reload";
+      view.reload();
+    }
+  });
+  document.addEventListener("domicile-document-change", () => {
+    if (step === "reload") {
+      step = "done";
+      // Long enough for the page to be heard, were it not still muted.
+      setTimeout(() => {
+        say(`reloaded muted=${view.soundMuted}`);
+        view.setSiteMuted(false);
+      }, 1000);
+    }
   });
 
   document.body.style.margin = "0";

@@ -41,15 +41,7 @@
   "license": "MIT",
   "name": "@domicile-desktop/manganese-quick-settings",
   "policy": {
-    "layer": "manganese",
-    "programs": {
-      "domicile-settings": {
-        "files": {
-          "src/desk-parts.tsx": 1
-        },
-        "why": "Opens Settings from quick settings."
-      }
-    }
+    "layer": "manganese"
   },
   "private": false,
   "publishConfig": {

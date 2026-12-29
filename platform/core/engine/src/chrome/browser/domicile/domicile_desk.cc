@@ -14,24 +14,32 @@
 #include "chrome/browser/domicile/domicile_browser_profiles.h"
 #include "chrome/browser/domicile/domicile_browser_windows.h"
 #include "chrome/browser/domicile/domicile_chrome_dialogs.h"
+#include "chrome/browser/domicile/domicile_desk_focus.h"
 #include "chrome/browser/domicile/domicile_desk_functions.h"
 #include "chrome/browser/domicile/domicile_device_chooser.h"
 #include "chrome/browser/domicile/domicile_devtools.h"
 #include "chrome/browser/domicile/domicile_electron_socket.h"
+#include "chrome/browser/domicile/domicile_extension_keywords.h"
 #include "chrome/browser/domicile/domicile_extension_menus.h"
 #include "chrome/browser/domicile/domicile_external_apps.h"
 #include "chrome/browser/domicile/domicile_permissions.h"
 #include "chrome/browser/domicile/domicile_printing.h"
 #include "chrome/browser/domicile/domicile_prompts.h"
 #include "chrome/browser/domicile/domicile_sign_in.h"
+#include "chrome/browser/domicile/domicile_own_screen.h"
 #include "chrome/browser/domicile/domicile_spellcheck.h"
 #include "chrome/browser/domicile/domicile_window_controller.h"
+#include "chrome/browser/domicile/domicile_window_drag.h"
 #include "chrome/browser/extensions/domicile_desk_hooks.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/common/extensions/api/tabs.h"
+#include "components/dbus/thread_linux/dbus_thread_linux.h"
+#include "components/domicile/browser/accessibility_bus_watch.h"
 #include "components/domicile/browser/session_bus_hold.h"
 #include "components/domicile/browser/web_view_guest.h"
 #include "content/public/browser/web_contents.h"
+#include "dbus/bus.h"
+#include "ui/accessibility/platform/ax_platform_node_auralinux.h"
 
 namespace domicile {
 namespace {
@@ -94,6 +102,10 @@ class DeskHooks final : public extensions::domicile_desk::Desk {
     }
   }
 
+  bool IsOpening(content::WebContents& contents) override {
+    return WebViewGuest::IsOpeningFromLink(contents);
+  }
+
   void ForEachTab(const base::RepeatingCallback<void(content::WebContents*)>&
                       callback) override {
     for (DomicileWindowController* window : DomicileWindowController::All()) {
@@ -116,23 +128,41 @@ void StartDesk(Profile* profile) {
     // Before a key reads GNOME's settings: the desktop outlives its session
     // bus.
     KeepSessionBus();
+    // Chromium looks for a screen reader only as its first window opens. Not
+    // before that: ATK joins the accessibility bus once, with the root there
+    // is by then.
+    WatchAccessibilityBus(
+        *dbus_thread_linux::GetSharedSessionBus(), base::BindRepeating([] {
+          if (ui::AXPlatformNodeAuraLinux::application()) {
+            ui::AXPlatformNodeAuraLinux::StaticInitialize();
+          }
+        }));
     // Browser windows: tabs opened by guests and shown by <webview window>.
     StartBrowserWindows();
     // Browser profiles, which the compositor names on the control channel.
     StartBrowserProfiles();
+    // The desk's lock, which a shell page's focus owner enforces for pages.
+    StartDeskFocus();
     // Electron apps, whose windows are browser windows.
     StartElectronSocket();
     // DevTools for the context menu's "inspect" and <webview>.inspect().
     WebViewGuest::SetInspect(base::BindRepeating(&OpenDevTools));
-    // The system print dialog for <webview>.print().
+    // The desktop's print dialog, for pages and for <webview>.print().
+    StartPrinting();
     WebViewGuest::SetPrint(base::BindRepeating(&PrintPage));
     // The config's spell checking, and the context menu's "Add to
     // dictionary".
     StartSpellcheck();
     // Agents' own pointers and keyboards in the browser's pages.
     StartAgentInput();
+    // Questions about the shell, which it must not draw or hear of.
+    StartOwnScreen();
+    // What native windows drag, for the pages.
+    StartWindowDrags();
     // The extension items of the shell's context menus.
     UseChromeForGuestExtensionMenus();
+    // Extensions' keywords in the shell's address bars.
+    UseChromeForGuestExtensionKeywords();
     // Camera and microphone requests, asked through the shell's prompt.
     UseChromeForGuestMedia();
     // WebHID, WebUSB and Web Serial choosers, drawn by the shell.
@@ -151,7 +181,7 @@ void StartDesk(Profile* profile) {
   }();
   CHECK(installed);
 
-  PrintWithTheSystemDialog(*profile);
+  PrintWithPreview(*profile);
   DomicileWindowController::For(profile);
 }
 

@@ -55,6 +55,20 @@ pub fn connected_both(
 /// One list the queue publishes: the dialogs and the running sessions.
 pub type Published = (Vec<PortalRequest>, Vec<Capturing>);
 
+/// A queue a shell listens to, and each list of dialogs it publishes.
+pub fn queue_of_dialogs() -> (Arc<Queue>, Receiver<Vec<PortalRequest>>) {
+    let (publish, published) = channel();
+    let queue = Arc::new(Queue::default());
+    queue.listen(
+        move |items, _| {
+            let _ = publish.send(items);
+        },
+        |_| true,
+        |_| None,
+    );
+    (queue, published)
+}
+
 /// A queue a shell listens to, and each list it publishes.
 pub fn listened_queue() -> (Arc<Queue>, Receiver<Published>) {
     let (publish, published) = channel();
@@ -63,7 +77,7 @@ pub fn listened_queue() -> (Arc<Queue>, Receiver<Published>) {
         move |items, capturing| {
             let _ = publish.send((items, capturing));
         },
-        || true,
+        |_| true,
         |_| None,
     );
     (queue, published)

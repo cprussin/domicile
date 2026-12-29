@@ -41,10 +41,12 @@ void ShellReports::Heard(const std::string& serial, const ShellOutcome& ran) {
 
 ShellSwap::ShellSwap(ShellSource& source,
                      base::RepeatingClosure load,
+                     base::RepeatingClosure leaving,
                      base::RepeatingClosure changed,
                      base::TimeDelta patience)
     : source_(source),
       load_(std::move(load)),
+      leaving_(std::move(leaving)),
       changed_(std::move(changed)),
       patience_(patience) {}
 
@@ -54,12 +56,14 @@ void ShellSwap::Swap(const base::FilePath& root,
                      const std::string& module,
                      ShellFiles files,
                      const std::vector<std::string>& origins,
+                     const std::optional<wire::ShellPackage>& package,
                      Swapped swapped) {
   if (swapped_.is_null()) {
     previous_ = {.root = source_->Root(),
                  .module = source_->Module(),
                  .files = source_->Files(),
-                 .origins = source_->Origins()};
+                 .origins = source_->Origins(),
+                 .package = source_->Package()};
   } else {
     std::move(swapped_).Run(
         "domicile load-shell loaded another shell before this one ran");
@@ -68,7 +72,8 @@ void ShellSwap::Swap(const base::FilePath& root,
   Serve({.root = root,
          .module = module,
          .files = files,
-         .origins = origins});
+         .origins = origins,
+         .package = package});
   patience_timer_.Start(FROM_HERE, patience_,
                         base::BindOnce(&ShellSwap::Answer,
                                        base::Unretained(this), ShellOutcome()));
@@ -91,10 +96,12 @@ void ShellSwap::Heard(const std::string& serial, const ShellOutcome& ran) {
 }
 
 void ShellSwap::Serve(const Served& shell) {
+  leaving_.Run();
   if (shell.root != source_->Root() || shell.module != source_->Module()) {
     changed_.Run();
   }
-  source_->Set(shell.root, shell.module, shell.files, shell.origins);
+  source_->Set(shell.root, shell.module, shell.files, shell.origins,
+               shell.package);
   load_.Run();
 }
 

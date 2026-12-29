@@ -273,6 +273,36 @@ TEST(BrowserProfilesTest, TheConfigSwitchesTheExtensionsAProfileNames) {
   EXPECT_FALSE(DefaultSwitch(hidden));
 }
 
+// Listing an extension the user installed, which started off, turns it on as
+// it would have started had it been listed first. It never turns one off.
+TEST(BrowserProfilesTest, ListingAnExtensionTheUserInstalledTurnsItOn) {
+  const BrowserProfile personal{.id = "personal"};
+  const BrowserProfile hidden{.id = "private", .is_private = true};
+
+  EXPECT_EQ(StartingSwitch(personal, /*from_config=*/false,
+                           SwitchCause::kInstalled),
+            false);
+  EXPECT_EQ(
+      StartingSwitch(personal, /*from_config=*/true, SwitchCause::kListed),
+      true);
+  EXPECT_EQ(StartingSwitch(hidden, /*from_config=*/true, SwitchCause::kListed),
+            std::nullopt);
+}
+
+TEST(BrowserProfilesTest, OneOfTheConfigsStartsAtItsDefault) {
+  const BrowserProfile personal{.id = "personal"};
+  const BrowserProfile hidden{.id = "private", .is_private = true};
+
+  EXPECT_EQ(
+      StartingSwitch(personal, /*from_config=*/true, SwitchCause::kInstalled),
+      true);
+  EXPECT_EQ(
+      StartingSwitch(hidden, /*from_config=*/true, SwitchCause::kInstalled),
+      false);
+  EXPECT_EQ(StartingSwitch(personal, /*from_config=*/true, SwitchCause::kKept),
+            std::nullopt);
+}
+
 // The profiles of Message(sites), as ReadProfiles reads them.
 BrowserProfiles WithSites(const std::string& sites) {
   std::optional<BrowserProfiles> profiles =

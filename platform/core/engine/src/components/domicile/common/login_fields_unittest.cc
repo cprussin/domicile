@@ -45,6 +45,15 @@ TEST(LoginFieldsTest, AnotherFormsFieldIsNoUsername) {
   EXPECT_EQ(FindLoginFields(fields), (LoginFields{.password = 2}));
 }
 
+TEST(LoginFieldsTest, AFocusedFieldOutsideTheFormIsTheUsername) {
+  const std::vector<ShownField> fields = {
+      {.y = 10, .form = 1},
+      {.y = 20, .focused = true},
+      {.y = 40, .form = 2, .password = true}};
+  EXPECT_EQ(FindLoginFields(fields),
+            (LoginFields{.username = 1, .password = 2}));
+}
+
 TEST(LoginFieldsTest, APasswordInNoFormTakesTheNearestField) {
   const std::vector<ShownField> fields = {{.y = 10, .form = 1},
                                           {.y = 40, .password = true}};

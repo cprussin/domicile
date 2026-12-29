@@ -199,7 +199,7 @@ index a9e2686..518c4e1 100644
    // Keeps track if there is a dummy display. This happens on initialization
    // when there is no connection to the GPU to update the displays.
 diff --git a/ui/ozone/platform/drm/ozone_platform_drm.cc b/ui/ozone/platform/drm/ozone_platform_drm.cc
-index 4dc5c40..dfb0499 100644
+index 305eee7..5582f7d 100644
 --- a/ui/ozone/platform/drm/ozone_platform_drm.cc
 +++ b/ui/ozone/platform/drm/ozone_platform_drm.cc
 @@ -99,6 +99,8 @@ class OzonePlatformDrm : public OzonePlatform {
@@ -250,7 +250,7 @@ index 5e8aad3..cf3101b 100644
    return GetPlatformProperties().custom_frame_pref_default;
  }
 diff --git a/ui/ozone/public/ozone_platform.h b/ui/ozone/public/ozone_platform.h
-index 8137801..c15a2b7 100644
+index f2fec4d..50db951 100644
 --- a/ui/ozone/public/ozone_platform.h
 +++ b/ui/ozone/public/ozone_platform.h
 @@ -333,6 +333,12 @@ class COMPONENT_EXPORT(OZONE) OzonePlatform {

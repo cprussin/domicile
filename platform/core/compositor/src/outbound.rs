@@ -36,6 +36,7 @@ pub enum Outbound {
 }
 
 /// The sending half, held by the Wayland thread.
+#[derive(Clone)]
 pub struct OutboundSender {
     sender: Sender<Outbound>,
 }

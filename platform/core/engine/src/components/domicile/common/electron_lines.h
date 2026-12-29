@@ -62,6 +62,44 @@ struct History {
   friend bool operator==(const History&, const History&) = default;
 };
 
+// A Referrer's policy.
+enum class ReferrerPolicy {
+  kDefault,
+  kUnsafeUrl,
+  kNoReferrerWhenDowngrade,
+  kNoReferrer,
+  kOrigin,
+  kStrictOriginWhenCrossOrigin,
+  kSameOrigin,
+  kStrictOrigin,
+};
+
+// Electron's Referrer: the address a load says it came from, and how much of it
+// the server is told.
+struct Referrer {
+  ReferrerPolicy policy;
+  std::string url;
+
+  friend bool operator==(const Referrer&, const Referrer&) = default;
+};
+
+// What a load carries besides its address: loadURL's options.
+struct LoadOptions {
+  // baseURLForDataURL: what a data: page's relative addresses are resolved
+  // against, whose origin the page has. Left out for none, and for any other
+  // page.
+  std::optional<std::string> base_url_for_data_url;
+  // extraHeaders, as [name, value] pairs in order. Left out for none.
+  std::optional<std::vector<std::array<std::string, 2>>> headers;
+  // postData, in base64: the load is a POST with this body. The host reads the
+  // files it names. Left out for a GET.
+  std::optional<std::string> post_data;
+  // httpReferrer. Left out for none.
+  std::optional<Referrer> referrer;
+
+  friend bool operator==(const LoadOptions&, const LoadOptions&) = default;
+};
+
 // Node.js in a window's page, as Electron gives a window that isn't sandboxed:
 // its preload loads through Node's require, in its own world, or in the page's
 // without context isolation.
@@ -89,15 +127,31 @@ struct RequestOpenWindow {
   // webPreferences.additionalArguments, in the page's process.argv. Left out
   // for none.
   std::optional<std::vector<std::string>> arguments;
+  // webPreferences.enableBlinkFeatures: the Blink features turned on in the
+  // page, by name. Never one of the desktop's own. Left out for none.
+  std::optional<std::vector<std::string>> blink_features;
   // webPreferences.contextIsolation of a sandboxed page: whether its preload
   // runs in a world of its own, not the page's. A page with `node` has it
   // there.
   bool context_isolation = true;
+  // webPreferences.disableBlinkFeatures: the ones turned off. Left out for
+  // none.
+  std::optional<std::vector<std::string>> disabled_blink_features;
+  // For a `<webview>`'s page, a view: the window whose page has the element.
+  // Only that page shows it, in the element (`webFrame.defineWebview`), and no
+  // window holds it (`set_views`). Left out for any other page.
+  std::optional<int32_t> embedder;
   // Whether the window opens hidden, as `show: false`. Never a view.
   bool hidden = false;
   // navigationHistory.restore: the page opens with this history at entry
   // `index`, whose address `url` is, instead of loading `url`.
   std::optional<History> history;
+  // webPreferences.javascript: whether the page's own scripts run. Its preload
+  // does either way, as in Electron.
+  bool javascript = true;
+  // What the first load carries besides `url`. Left out for nothing, and with
+  // `history`.
+  std::optional<LoadOptions> load;
   // Node.js in the page of a window that isn't sandboxed; left out when it is.
   // Its `preloads` are files Node loads, so the top-level `preload` is left
   // out.
@@ -105,6 +159,10 @@ struct RequestOpenWindow {
   // The preload's source, run before each page's own scripts, for a sandboxed
   // page. Left out for none, and for a page with `node`.
   std::optional<std::string> preload;
+  // webPreferences.nodeIntegrationInSubFrames: whether the preload runs in the
+  // page's frames too, not in its main frame alone. Only a sandboxed page's
+  // may.
+  bool preload_in_frames = false;
   // Its session's Electron partition. Left out or empty for the app's own
   // session.
   std::optional<std::string> session;
@@ -143,12 +201,21 @@ struct RequestWindowOpenAnswer {
   std::optional<std::vector<std::string>> arguments;
   // The engine's number for the question, which the answer names.
   int32_t ask = 0;
+  // webPreferences.enableBlinkFeatures: the Blink features turned on in the
+  // page, by name. Never one of the desktop's own. Left out for none.
+  std::optional<std::vector<std::string>> blink_features;
   // webPreferences.contextIsolation of a sandboxed page: whether its preload
   // runs in a world of its own, not the page's. A page with `node` has it
   // there.
   bool context_isolation = true;
+  // webPreferences.disableBlinkFeatures: the ones turned off. Left out for
+  // none.
+  std::optional<std::vector<std::string>> disabled_blink_features;
   // Whether the window opens hidden, as `show: false`. Never a view.
   bool hidden = false;
+  // webPreferences.javascript: whether the page's own scripts run. Its preload
+  // does either way, as in Electron.
+  bool javascript = true;
   // Node.js in the page of a window that isn't sandboxed; left out when it is.
   // Its `preloads` are files Node loads, so the top-level `preload` is left
   // out.
@@ -156,6 +223,10 @@ struct RequestWindowOpenAnswer {
   // The preload's source, run before each page's own scripts, for a sandboxed
   // page. Left out for none, and for a page with `node`.
   std::optional<std::string> preload;
+  // webPreferences.nodeIntegrationInSubFrames: whether the preload runs in the
+  // page's frames too, not in its main frame alone. Only a sandboxed page's
+  // may.
+  bool preload_in_frames = false;
   // Its session's Electron partition. Left out or empty for the app's own
   // session.
   std::optional<std::string> session;
@@ -206,6 +277,8 @@ struct RequestSetViews {
 
 // webContents.loadURL.
 struct RequestLoadUrl {
+  // What the load carries besides `url`. Left out for nothing.
+  std::optional<LoadOptions> load;
   std::string url;
   // The window, numbered by the host from 1.
   int32_t window = 0;
@@ -358,6 +431,19 @@ struct RequestStopFindInPage {
                          const RequestStopFindInPage&) = default;
 };
 
+// webContents.downloadURL, and session.downloadURL through a window of the
+// session's.
+struct RequestDownloadUrl {
+  // The request's headers, as [name, value] pairs in order.
+  std::vector<std::array<std::string, 2>> headers;
+  std::string url;
+  // The window, numbered by the host from 1.
+  int32_t window = 0;
+
+  friend bool operator==(const RequestDownloadUrl&,
+                         const RequestDownloadUrl&) = default;
+};
+
 // win.setTitle, and a page title the app let through.
 struct RequestSetTitle {
   std::string title;
@@ -493,6 +579,8 @@ struct MenuEntry {
   int32_t id = 0;
   // Its text, with Electron's & before an access key.
   std::string label;
+  // Whether its accelerator's keys press it. When false, they are only shown.
+  bool register_accelerator = true;
   // A submenu entry's entries, at most 16 submenus deep. Left out for none.
   std::optional<std::vector<MenuEntry>> submenu;
   MenuItemType type;
@@ -574,12 +662,35 @@ struct RequestShowMessageBox {
                          const RequestShowMessageBox&) = default;
 };
 
+// A message box's `signal` aborted: puts the box away, answering it with its
+// cancel button, if it still waits.
+struct RequestCloseMessageBox {
+  // The show_message_box's number, from 1.
+  int32_t box = 0;
+  // The window, numbered by the host from 1.
+  int32_t window = 0;
+
+  friend bool operator==(const RequestCloseMessageBox&,
+                         const RequestCloseMessageBox&) = default;
+};
+
+// A frame of a page, by Chromium's ids for it.
+struct Frame {
+  int32_t process = 0;
+  int32_t routing = 0;
+
+  friend bool operator==(const Frame&, const Frame&) = default;
+};
+
 // webContents.send: a message to the page's ipcRenderer.
 struct RequestIpcSend {
   // Its arguments, as the page's structured clone made them JSON.
   std::vector<base::Value> args;
   // The IPC channel.
   std::string channel;
+  // The frame whose ipcRenderer hears it, one with a preload of its own
+  // (preload_in_frames). Left out for the main frame.
+  std::optional<Frame> frame;
   // The window, numbered by the host from 1.
   int32_t window = 0;
 
@@ -655,6 +766,24 @@ struct RequestIpcReply {
 
   friend bool operator==(const RequestIpcReply&,
                          const RequestIpcReply&) = default;
+};
+
+// An app's own scheme.
+struct Scheme {
+  // protocol.registerSchemesAsPrivileged's privileges, by name.
+  std::vector<std::string> privileges;
+  std::string scheme;
+
+  friend bool operator==(const Scheme&, const Scheme&) = default;
+};
+
+// protocol.registerSchemesAsPrivileged: the engine registers the app's own
+// schemes, in every process, before it reads the app's next line.
+struct RequestRegisterSchemes {
+  std::vector<Scheme> schemes;
+
+  friend bool operator==(const RequestRegisterSchemes&,
+                         const RequestRegisterSchemes&) = default;
 };
 
 // protocol.handle: the session's pages' requests for a scheme go to the app as
@@ -768,7 +897,8 @@ struct RequestWebRequestAnswer {
 };
 
 // The session's permission request handler is set, or cleared when `handle` is
-// false: its pages' permission requests go to the app, or are the shell's.
+// false: its pages' permission requests go to the app, or are granted, as in
+// Electron.
 struct RequestPermissionHandler {
   // Whether the app answers the session's permission requests.
   bool handle = false;
@@ -791,8 +921,8 @@ struct RequestPermissionAnswer {
 };
 
 // The session's permission check handler is set, or cleared when `handle` is
-// false: its pages' permission checks read the app's answers, or Chrome's.
-// Either way the answers the engine kept for the session go.
+// false: its pages' permission checks read the app's answers, or are granted,
+// as in Electron. Either way the answers the engine kept for the session go.
 struct RequestPermissionCheckHandler {
   // Whether the app answers the session's permission checks.
   bool handle = false;
@@ -1013,6 +1143,62 @@ struct RequestSessionCallClearCodeCaches {
                          const RequestSessionCallClearCodeCaches&) = default;
 };
 
+// Where a session's proxy comes from, by Electron's names.
+enum class ProxyMode {
+  kDirect,
+  kAutoDetect,
+  kPacScript,
+  kFixedServers,
+  kSystem,
+};
+
+// setProxy: the proxy the session's pages use, until the app says otherwise or
+// goes.
+struct RequestSessionCallSetProxy {
+  // The hosts that skip the servers, as Electron's proxyBypassRules. With
+  // "fixed_servers".
+  std::optional<std::string> bypass_rules;
+  ProxyMode mode;
+  // The PAC script's URL. With "pac_script".
+  std::optional<std::string> pac_script;
+  // The servers, as Electron's proxyRules. With "fixed_servers".
+  std::optional<std::string> proxy_rules;
+
+  friend bool operator==(const RequestSessionCallSetProxy&,
+                         const RequestSessionCallSetProxy&) = default;
+};
+
+// resolveProxy: the proxies a request to "url" would use, as a PAC script names
+// them.
+struct RequestSessionCallResolveProxy {
+  // The URL.
+  std::string url;
+
+  friend bool operator==(const RequestSessionCallResolveProxy&,
+                         const RequestSessionCallResolveProxy&) = default;
+};
+
+// forceReloadProxyConfig.
+struct RequestSessionCallForceReloadProxyConfig {
+
+  friend bool operator==(const RequestSessionCallForceReloadProxyConfig&,
+                         const RequestSessionCallForceReloadProxyConfig&) = default;
+};
+
+// closeAllConnections.
+struct RequestSessionCallCloseAllConnections {
+
+  friend bool operator==(const RequestSessionCallCloseAllConnections&,
+                         const RequestSessionCallCloseAllConnections&) = default;
+};
+
+// clearHostResolverCache.
+struct RequestSessionCallClearHostResolverCache {
+
+  friend bool operator==(const RequestSessionCallClearHostResolverCache&,
+                         const RequestSessionCallClearHostResolverCache&) = default;
+};
+
 // resolveHost's cacheUsage.
 enum class HostCacheUsage {
   kAllowed,
@@ -1138,6 +1324,11 @@ using RequestSessionCallMethod = std::variant<
     RequestSessionCallClearData,
     RequestSessionCallClearAuthCache,
     RequestSessionCallClearCodeCaches,
+    RequestSessionCallSetProxy,
+    RequestSessionCallResolveProxy,
+    RequestSessionCallForceReloadProxyConfig,
+    RequestSessionCallCloseAllConnections,
+    RequestSessionCallClearHostResolverCache,
     RequestSessionCallResolveHost,
     RequestSessionCallPreconnectSockets,
     RequestSessionCallStoragePath,
@@ -1608,6 +1799,107 @@ struct RequestCertificateAnswer {
                          const RequestCertificateAnswer&) = default;
 };
 
+// Whether the app checks each certificate the session's connections are given:
+// setCertificateVerifyProc.
+struct RequestCertificateCheckHandler {
+  // Whether it does.
+  bool handle = false;
+  // The session, by its Electron partition: "" for the app's own.
+  std::string session;
+
+  friend bool operator==(const RequestCertificateCheckHandler&,
+                         const RequestCertificateCheckHandler&) = default;
+};
+
+// A version of TLS the engine has.
+enum class TlsVersion {
+  kTls12,
+  kTls13,
+};
+
+// The TLS the session's connections may use, in place of what the app said
+// before: setSSLConfig. What it leaves out is the engine's own.
+struct RequestSetSslConfig {
+  // The cipher suites never used, by their TLS numbers, 0 to 65535.
+  std::vector<int32_t> disabled_cipher_suites;
+  // The newest version used.
+  std::optional<TlsVersion> max_version;
+  // The oldest version used.
+  std::optional<TlsVersion> min_version;
+  // The session, by its Electron partition: "" for the app's own.
+  std::string session;
+
+  friend bool operator==(const RequestSetSslConfig&,
+                         const RequestSetSslConfig&) = default;
+};
+
+// The app's answer to a certificate_check.
+struct RequestCertificateCheckAnswer {
+  // Its ask, from 1, which its answer names.
+  int32_t ask = 0;
+  // 0 to accept the certificate, -3 for the engine's own result, a
+  // certificate's net error to fail the connection with it, and anything else
+  // for a plain failure, -2.
+  int32_t result = 0;
+
+  friend bool operator==(const RequestCertificateCheckAnswer&,
+                         const RequestCertificateCheckAnswer&) = default;
+};
+
+// The session's display media handler is set, or cleared when `handle` is
+// false: its pages' getDisplayMedia() ask the app first, or open the desktop's
+// picker.
+struct RequestDisplayMediaHandler {
+  // Whether the app answers the session's getDisplayMedia().
+  bool handle = false;
+  // The session, by its Electron partition: "" for the app's own.
+  std::string session;
+
+  friend bool operator==(const RequestDisplayMediaHandler&,
+                         const RequestDisplayMediaHandler&) = default;
+};
+
+// "nothing" refuses, "picked" lets the user pick in the desktop's picker, and
+// "window" shares `window`'s page.
+enum class RequestDisplayMediaAnswerShare {
+  kNothing,
+  kPicked,
+  kWindow,
+};
+
+// The app's answer to a display_media_request.
+struct RequestDisplayMediaAnswer {
+  // Its ask, from 1.
+  int32_t ask = 0;
+  // Whether the page hears what is shared.
+  bool audio = false;
+  // Whether that sound stops playing aloud while the page hears it; without it,
+  // the page's own suppressLocalAudioPlayback says.
+  std::optional<bool> mute;
+  // "nothing" refuses, "picked" lets the user pick in the desktop's picker, and
+  // "window" shares `window`'s page.
+  RequestDisplayMediaAnswerShare share;
+  // The app's window whose page the page hears, in place of what is shared;
+  // only when it hears anything.
+  std::optional<int32_t> sound_window;
+  // The app's window to share, only with "window".
+  std::optional<int32_t> window;
+
+  friend bool operator==(const RequestDisplayMediaAnswer&,
+                         const RequestDisplayMediaAnswer&) = default;
+};
+
+// The app's answer to a device_request.
+struct RequestDeviceAnswer {
+  // Its ask, from 1.
+  int32_t ask = 0;
+  // The id of the device to give; without it the page gets none.
+  std::optional<std::string> device;
+
+  friend bool operator==(const RequestDeviceAnswer&,
+                         const RequestDeviceAnswer&) = default;
+};
+
 // The app's answer to a select_client_certificate.
 struct RequestClientCertificateAnswer {
   // Its ask, from 1, which its answer names.
@@ -1617,6 +1909,53 @@ struct RequestClientCertificateAnswer {
 
   friend bool operator==(const RequestClientCertificateAnswer&,
                          const RequestClientCertificateAnswer&) = default;
+};
+
+// The session's device permission handler is set, or cleared when `handle` is
+// false: it decides whether a page may use a device, in place of what the app
+// picked before.
+struct RequestDevicePermissionHandler {
+  // Whether the app decides.
+  bool handle = false;
+  // The session, by its Electron partition: "" for the app's own.
+  std::string session;
+
+  friend bool operator==(const RequestDevicePermissionHandler&,
+                         const RequestDevicePermissionHandler&) = default;
+};
+
+// The app's answer to a device_permission_check.
+struct RequestDevicePermissionAnswer {
+  // Its ask, from 1.
+  int32_t ask = 0;
+  // Whether the page may use the device.
+  bool granted = false;
+
+  friend bool operator==(const RequestDevicePermissionAnswer&,
+                         const RequestDevicePermissionAnswer&) = default;
+};
+
+// A USB interface class that WebUSB keeps from pages, by Electron's name.
+enum class UsbProtectedClass {
+  kAudio,
+  kHid,
+  kMassStorage,
+  kSmartCard,
+  kVideo,
+  kAudioVideo,
+  kWireless,
+};
+
+// The USB interface classes the session's pages may not claim, by its USB
+// protected classes handler.
+struct RequestUsbProtectedClasses {
+  // Absent for WebUSB's own list: the app has no handler.
+  std::optional<std::vector<UsbProtectedClass>> classes;
+  // The session, by its Electron partition: "" for the app's own.
+  std::string session;
+
+  friend bool operator==(const RequestUsbProtectedClasses&,
+                         const RequestUsbProtectedClasses&) = default;
 };
 
 // A line electron-host writes and the engine reads.
@@ -1638,6 +1977,7 @@ using Request = std::variant<
     RequestReplace,
     RequestFindInPage,
     RequestStopFindInPage,
+    RequestDownloadUrl,
     RequestSetTitle,
     RequestSetHidden,
     RequestSetUserAgentFallback,
@@ -1651,12 +1991,14 @@ using Request = std::variant<
     RequestSetMenuBar,
     RequestPopupMenu,
     RequestShowMessageBox,
+    RequestCloseMessageBox,
     RequestIpcSend,
     RequestIpcPost,
     RequestPortPost,
     RequestPortClose,
     RequestExecuteJavascript,
     RequestIpcReply,
+    RequestRegisterSchemes,
     RequestHandleProtocol,
     RequestUnhandleProtocol,
     RequestProtocolResponse,
@@ -1683,9 +2025,19 @@ using Request = std::variant<
     RequestSetPageUserAgent,
     RequestLoginAnswer,
     RequestCertificateAnswer,
-    RequestClientCertificateAnswer>;
+    RequestCertificateCheckHandler,
+    RequestSetSslConfig,
+    RequestCertificateCheckAnswer,
+    RequestDisplayMediaHandler,
+    RequestDisplayMediaAnswer,
+    RequestDeviceAnswer,
+    RequestClientCertificateAnswer,
+    RequestDevicePermissionHandler,
+    RequestDevicePermissionAnswer,
+    RequestUsbProtectedClasses>;
 
 // Each enum's value by its name on the wire.
+std::string_view NameOf(ReferrerPolicy value);
 std::string_view NameOf(WindowOpenAction value);
 std::string_view NameOf(EditCommand value);
 std::string_view NameOf(StopFindAction value);
@@ -1695,6 +2047,7 @@ std::string_view NameOf(WebRequestEvent value);
 std::string_view NameOf(DownloadAction value);
 std::string_view NameOf(CookieSameSite value);
 std::string_view NameOf(OriginMatchingMode value);
+std::string_view NameOf(ProxyMode value);
 std::string_view NameOf(HostCacheUsage value);
 std::string_view NameOf(DnsQueryType value);
 std::string_view NameOf(SecureDnsPolicy value);
@@ -1704,6 +2057,9 @@ std::string_view NameOf(ImageAnimationPolicy value);
 std::string_view NameOf(MouseButton value);
 std::string_view NameOf(InputType value);
 std::string_view NameOf(LoginAction value);
+std::string_view NameOf(TlsVersion value);
+std::string_view NameOf(RequestDisplayMediaAnswerShare value);
+std::string_view NameOf(UsbProtectedClass value);
 
 // `line` as the Request its `type` names, or where and why it is not
 // one. A `type` this engine does not read is an error too: ask
@@ -1766,6 +2122,9 @@ template <>
 inline constexpr std::string_view kTypeOf<RequestStopFindInPage> =
     "stop_find_in_page";
 template <>
+inline constexpr std::string_view kTypeOf<RequestDownloadUrl> =
+    "download_url";
+template <>
 inline constexpr std::string_view kTypeOf<RequestSetTitle> =
     "set_title";
 template <>
@@ -1805,6 +2164,9 @@ template <>
 inline constexpr std::string_view kTypeOf<RequestShowMessageBox> =
     "show_message_box";
 template <>
+inline constexpr std::string_view kTypeOf<RequestCloseMessageBox> =
+    "close_message_box";
+template <>
 inline constexpr std::string_view kTypeOf<RequestIpcSend> =
     "ipc_send";
 template <>
@@ -1822,6 +2184,9 @@ inline constexpr std::string_view kTypeOf<RequestExecuteJavascript> =
 template <>
 inline constexpr std::string_view kTypeOf<RequestIpcReply> =
     "ipc_reply";
+template <>
+inline constexpr std::string_view kTypeOf<RequestRegisterSchemes> =
+    "register_schemes";
 template <>
 inline constexpr std::string_view kTypeOf<RequestHandleProtocol> =
     "handle_protocol";
@@ -1901,8 +2266,35 @@ template <>
 inline constexpr std::string_view kTypeOf<RequestCertificateAnswer> =
     "certificate_answer";
 template <>
+inline constexpr std::string_view kTypeOf<RequestCertificateCheckHandler> =
+    "certificate_check_handler";
+template <>
+inline constexpr std::string_view kTypeOf<RequestSetSslConfig> =
+    "set_ssl_config";
+template <>
+inline constexpr std::string_view kTypeOf<RequestCertificateCheckAnswer> =
+    "certificate_check_answer";
+template <>
+inline constexpr std::string_view kTypeOf<RequestDisplayMediaHandler> =
+    "display_media_handler";
+template <>
+inline constexpr std::string_view kTypeOf<RequestDisplayMediaAnswer> =
+    "display_media_answer";
+template <>
+inline constexpr std::string_view kTypeOf<RequestDeviceAnswer> =
+    "device_answer";
+template <>
 inline constexpr std::string_view kTypeOf<RequestClientCertificateAnswer> =
     "client_certificate_answer";
+template <>
+inline constexpr std::string_view kTypeOf<RequestDevicePermissionHandler> =
+    "device_permission_handler";
+template <>
+inline constexpr std::string_view kTypeOf<RequestDevicePermissionAnswer> =
+    "device_permission_answer";
+template <>
+inline constexpr std::string_view kTypeOf<RequestUsbProtectedClasses> =
+    "usb_protected_classes";
 
 }  // namespace domicile::electron_wire
 

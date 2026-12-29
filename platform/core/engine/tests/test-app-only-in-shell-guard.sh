@@ -56,11 +56,15 @@ says() { # $1 MEASURED, $2 what the sentence must contain
   esac
 }
 
-SHELL='"GUARD shell element=app interface=defined embed=defined webview=webview webview-interface=defined"'
-SHELL_LACKS='"GUARD shell element=app interface=defined embed=defined webview=unknown webview-interface=undefined"'
-LACKS='"GUARD guest element=unknown interface=undefined embed=undefined webview=unknown webview-interface=undefined"'
-FLAGGED='"GUARD guest element=unknown interface=undefined embed=undefined webview=webview webview-interface=defined"'
-HAS_APP='"GUARD guest element=app interface=defined embed=defined webview=unknown webview-interface=undefined"'
+SHELL='"GUARD shell element=app interface=defined embed=defined webview=webview webview-interface=defined host=defined"'
+SHELL_LACKS='"GUARD shell element=app interface=defined embed=defined webview=unknown webview-interface=undefined host=defined"'
+LACKS='"GUARD guest element=unknown interface=undefined embed=undefined webview=unknown webview-interface=undefined domicile-names=none"'
+FLAGGED='"GUARD guest element=unknown interface=undefined embed=undefined webview=webview webview-interface=defined domicile-names=none"'
+FLAGGED_EVENTS="${FLAGGED/domicile-names=none/domicile-names=DomicileGuestEvent,DomicileWebViewLoadEvent}"
+FLAGGED_HOST="${FLAGGED/domicile-names=none/domicile-names=DomicileGuestEvent,DomicileHost}"
+HAS_APP='"GUARD guest element=app interface=defined embed=defined webview=unknown webview-interface=undefined domicile-names=none"'
+HAS_HOST='"GUARD guest element=unknown interface=undefined embed=undefined webview=unknown webview-interface=undefined domicile-names=DomicileHost,DomicileWindow"'
+SHELL_HOSTLESS='"GUARD shell element=app interface=defined embed=defined webview=webview webview-interface=defined host=undefined"'
 
 # MEASURED is "<gated|open> <shell line> <guest line> nested=<loaded|unloaded>
 # refused=<yes|no>".
@@ -77,6 +81,14 @@ expect "and names the features" "yes" \
   "$(says "gated $SHELL $HAS_APP nested=unloaded refused=no" "DomicileExternalSurface or DomicileWebView")"
 expect "a page with <webview> is a failure" "fail" \
   "$(verdict "gated $SHELL $FLAGGED nested=unloaded refused=no")"
+expect "a page with <webview>'s events is a failure" "fail" \
+  "$(verdict "gated $SHELL $FLAGGED_EVENTS nested=unloaded refused=no")"
+expect "a page with the shell's interfaces is a failure" "fail" \
+  "$(verdict "gated $SHELL $HAS_HOST nested=unloaded refused=no")"
+expect "and names their features" "yes" \
+  "$(says "gated $SHELL $HAS_HOST nested=unloaded refused=no" "DomicileControlChannel or DomicileAppChannel")"
+expect "a shell without DomicileHost is a failure" "fail" \
+  "$(verdict "gated $SHELL_HOSTLESS $LACKS nested=unloaded refused=no")"
 expect "a page that never reported is a failure" "fail" \
   "$(verdict "gated $SHELL  nested=unloaded refused=no")"
 expect "and says so" "yes" \
@@ -91,17 +103,19 @@ expect "a shell that never ran is a failure" "fail" \
 echo
 echo "the control — <webview> on everywhere by a flag"
 expect "a refused guest is the control's pass" "pass" \
-  "$(verdict "open $SHELL $FLAGGED nested=unloaded refused=yes")"
+  "$(verdict "open $SHELL $FLAGGED_EVENTS nested=unloaded refused=yes")"
 expect "a nested page that loaded is a failure" "fail" \
-  "$(verdict "open $SHELL $FLAGGED nested=loaded refused=no")"
+  "$(verdict "open $SHELL $FLAGGED_EVENTS nested=loaded refused=no")"
 expect "and blames the binder" "yes" \
-  "$(says "open $SHELL $FLAGGED nested=loaded refused=no" "WebViewGuestHost binder must refuse")"
+  "$(says "open $SHELL $FLAGGED_EVENTS nested=loaded refused=no" "WebViewGuestHost binder must refuse")"
 expect "no refusal is a blunt control" "fail" \
-  "$(verdict "open $SHELL $FLAGGED nested=unloaded refused=no")"
+  "$(verdict "open $SHELL $FLAGGED_EVENTS nested=unloaded refused=no")"
 expect "and says so" "yes" \
-  "$(says "open $SHELL $FLAGGED nested=unloaded refused=no" "blunt")"
+  "$(says "open $SHELL $FLAGGED_EVENTS nested=unloaded refused=no" "blunt")"
 expect "a flag that gave no element is a blunt control" "fail" \
   "$(verdict "open $SHELL $LACKS nested=unloaded refused=no")"
+expect "a flag that gave the page the shell's interfaces is a failure" "fail" \
+  "$(verdict "open $SHELL $FLAGGED_HOST nested=unloaded refused=yes")"
 expect "the gated pass is not the control's" "fail" \
   "$(verdict "open $SHELL $LACKS nested=unloaded refused=yes")"
 

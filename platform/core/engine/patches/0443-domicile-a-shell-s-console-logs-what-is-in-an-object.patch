@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a shell's console logs what is in an object
+
+V8 writes an object in a console message as `[object Object]`. The shell's
+console (modules/domicile/domicile_console.cc) writes its contents instead, and
+hands that text to the log here. DevTools still gets the object from V8.
+
+Verified: type-checked, not built.
+---
+ third_party/blink/renderer/core/frame/frame_console.cc | 7 ++++++-
+ third_party/blink/renderer/core/frame/frame_console.h  | 9 +++++++++
+ 2 files changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/third_party/blink/renderer/core/frame/frame_console.cc b/third_party/blink/renderer/core/frame/frame_console.cc
+index e708b9d..0e6b927 100644
+--- a/third_party/blink/renderer/core/frame/frame_console.cc
++++ b/third_party/blink/renderer/core/frame/frame_console.cc
+@@ -108,8 +108,13 @@ void FrameConsole::ReportMessageToClient(
+                  location->ColumnNumber());
+   }
+ 
++  // Domicile: see LogAs().
++  const bool is_logged_as =
++      source == mojom::blink::ConsoleMessageSource::kConsoleApi &&
++      !log_as_.IsNull();
+   frame_->GetChromeClient().AddMessageToConsole(
+-      frame_, source, level, message, location->LineNumber(), url, stack_trace);
++      frame_, source, level, is_logged_as ? log_as_ : message,
++      location->LineNumber(), url, stack_trace);
+ }
+ 
+ bool FrameConsole::ShouldReportDetailedMessage(
+diff --git a/third_party/blink/renderer/core/frame/frame_console.h b/third_party/blink/renderer/core/frame/frame_console.h
+index e3d297f..990e0d8 100644
+--- a/third_party/blink/renderer/core/frame/frame_console.h
++++ b/third_party/blink/renderer/core/frame/frame_console.h
+@@ -29,6 +29,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_FRAME_FRAME_CONSOLE_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_FRAME_FRAME_CONSOLE_H_
+ 
++#include "base/auto_reset.h"
+ #include "third_party/blink/public/mojom/devtools/console_message.mojom-blink-forward.h"
+ #include "third_party/blink/public/mojom/fetch/fetch_api_request.mojom-blink-forward.h"
+ #include "third_party/blink/public/mojom/fetch/fetch_api_request.mojom-shared.h"
+@@ -63,6 +64,13 @@ class CORE_EXPORT FrameConsole final : public GarbageCollected<FrameConsole> {
+                              const String& message,
+                              SourceLocation*);
+ 
++  // Domicile: while what it returns lives, a `console` call reports `text` to
++  // the client, or its own message if `text` is null. See
++  // modules/domicile/domicile_console.h.
++  [[nodiscard]] base::AutoReset<String> LogAs(const String& text) {
++    return base::AutoReset<String>(&log_as_, text);
++  }
++
+   void ReportResourceResponseReceived(
+       DocumentLoader*,
+       uint64_t request_identifier,
+@@ -81,6 +89,7 @@ class CORE_EXPORT FrameConsole final : public GarbageCollected<FrameConsole> {
+                                    const String& url) const;
+ 
+   Member<LocalFrame> frame_;
++  String log_as_;
+ };
+ 
+ }  // namespace blink
+-- 
+2.43.0
+

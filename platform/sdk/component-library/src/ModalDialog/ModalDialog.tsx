@@ -26,6 +26,7 @@ import { useStableRef } from "../_control/useStableRef";
 import { Button } from "../Button/Button";
 import type { ExtendProps } from "../extend-props";
 import { useScreenRegion } from "../Screen/DisplayProvider";
+import { STYLED_ROOT } from "../styled-root";
 import type { Visit } from "./pin";
 import { pinned, UNPINNED } from "./pin";
 import { useSpringFrom } from "./useSpringFrom";
@@ -173,7 +174,7 @@ const ModalDialogComponent = ({
       }}
     >
       {trigger !== undefined && <BaseDialog.Trigger render={trigger} />}
-      <BaseDialog.Portal className={portalStyles}>
+      <BaseDialog.Portal {...STYLED_ROOT} className={portalStyles}>
         {/*
         On the dialog's screen only, unless it is wide: its blur costs as much
         in the gaps between monitors as on them. base-ui's own clear backdrop

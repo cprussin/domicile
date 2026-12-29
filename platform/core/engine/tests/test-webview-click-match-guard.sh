@@ -37,9 +37,13 @@ run_block() { # $1 NEGATIVE, then NAME=value overrides
     SAW_BAD_SELECTOR=1
     CLICKED=true
     SAW_PRESS=1
+    SAW_FOLLOWED=1
+    CAN_GO_BACK=1
+    WENT_BACK=1
     WANT=true
     NEGATIVE="$1"
-    [ "$NEGATIVE" = "1" ] && CLICKED=false && SAW_PRESS=0 && WANT=false
+    [ "$NEGATIVE" = "1" ] && CLICKED=false && SAW_PRESS=0 && WANT=false &&
+      SAW_FOLLOWED=0 && CAN_GO_BACK=0 && WENT_BACK=0
     shift
     for override in "$@"; do
       eval "$override"
@@ -87,6 +91,16 @@ expect "a press the page never heard is a failure" "fail" \
   "$(verdict 0 SAW_PRESS=0)"
 expect "and says the events never reached it" "yes" \
   "$(blames "never reached" 0 SAW_PRESS=0)"
+expect "a link that opens nothing is a failure" "fail" \
+  "$(verdict 0 SAW_FOLLOWED=0 CAN_GO_BACK=0 WENT_BACK=0)"
+expect "and blames the click" "yes" \
+  "$(blames "ClickMatchScript" 0 SAW_FOLLOWED=0 CAN_GO_BACK=0 WENT_BACK=0)"
+expect "a followed link with no Back is a failure" "fail" \
+  "$(verdict 0 CAN_GO_BACK=0 WENT_BACK=0)"
+expect "and blames the missing activation" "yes" \
+  "$(blames "activation" 0 CAN_GO_BACK=0 WENT_BACK=0)"
+expect "a goBack() that goes nowhere is a failure" "fail" \
+  "$(verdict 0 WENT_BACK=0)"
 
 echo
 echo "the control run -- a selector the page has none of"

@@ -4,12 +4,14 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useInsertionEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { flushSync } from "react-dom";
 
+import { STYLED } from "../styled-root";
 import type { Theme } from "./theme-core";
 import {
   applyTheme,
@@ -41,6 +43,9 @@ const ThemeContext = createContext<ThemeControl | undefined>(undefined);
 /**
  * Provides {@link useTheme}. Mount it around the app root.
  *
+ * Styles the whole page. Without it, the prebuilt stylesheet reaches only
+ * popups and dialogs ({@link STYLED}).
+ *
  * Writes the theme to `<html>` and runs the {@link flipThemeWithAnimation}
  * wipe when the source reports a change. It keeps no theme of its own, and
  * ignores `prefers-color-scheme` and `localStorage`: the theme comes from the
@@ -60,6 +65,15 @@ export const ThemeProvider = ({
   // The theme the source reported last, which leads `painted` by the wait
   // before the wipe. Lets the effect below skip reports that change nothing.
   const reported = useRef(theme);
+
+  // Before any layout effect, so none measures the page unstyled.
+  useInsertionEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute(STYLED, "");
+    return () => {
+      root.removeAttribute(STYLED);
+    };
+  }, []);
 
   // Idempotent; the wipe or the page's entry point may have applied it
   // already.
@@ -102,8 +116,9 @@ export const ThemeProvider = ({
   }, [source]);
 
   const flip = useCallback(() => {
-    source.setTheme(OTHER_THEME[theme]);
-  }, [source, theme]);
+    // Not `theme`, which waits for the wipe to end.
+    source.setTheme(OTHER_THEME[reported.current]);
+  }, [source]);
 
   const value = useMemo(
     () => ({ flip, flipping, painted, theme }),

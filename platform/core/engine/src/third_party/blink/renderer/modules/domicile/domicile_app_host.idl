@@ -9,7 +9,7 @@
 // module's document in its own app window, and nowhere else.
 [
     Exposed=Window,
-    RuntimeEnabled=DomicileControlChannel,
+    RuntimeEnabled=DomicileAppChannel,
     SecureContext
 ] interface DomicileAppHost : EventTarget {
   // A system call, as DomicileHost.callSystem(). The compositor answers only

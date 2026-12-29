@@ -16,6 +16,7 @@ export const AgentDialogScene = () => (
     body={{
       agent: "Claude Code",
       current: { kind: "desk" },
+      pass: undefined,
       remembered: true,
       windows: WINDOWS,
     }}

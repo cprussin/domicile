@@ -137,7 +137,10 @@ fn every_call_the_libraries_send_is_a_readout() {
             "system-backlight",
             "system-audio",
             "system-bluetooth",
-            "system-media"
+            "system-media",
+            "system-network",
+            "miracast",
+            "assistant"
         ]
     );
 }

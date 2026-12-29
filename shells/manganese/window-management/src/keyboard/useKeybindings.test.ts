@@ -18,6 +18,7 @@ import { useKeybindings } from "./useKeybindings";
 /** A sample of manganese's bindings. */
 const KEYS: ShellKeybindings = {
   keybindings: {
+    "Meta+i": KeyAction.SendShell(["assistant", "start"]),
     "Meta+k": KeyAction.SendShell(["keymap", "next"]),
     "Meta+l": KeyAction.SendShell(["focus", "right"]),
     "Meta+m": KeyAction.SendShell(["dictation", "start"]),
@@ -31,6 +32,7 @@ const KEYS: ShellKeybindings = {
     "Meta+t": KeyAction.SendShell(["get-tree"]),
     "Meta+v": KeyAction.SendShell(["clipboard"]),
     "Meta+x": KeyAction.SendShell(["teleport"]),
+    "Meta+y": KeyAction.SendShell(["assistant", "stop"]),
     Print: KeyAction.SendShell(["screenshot"]),
     "swipe:4:down": KeyAction.SendShell(["layer", "down"]),
     "swipe:4:up": KeyAction.SendShell(["layer", "up"]),
@@ -262,6 +264,14 @@ describe("useKeybindings", () => {
       presses("Meta+m");
       presses("Meta+n");
       expect(acted).toStrictEqual([WindowAction.DictationStopped()]);
+    }
+  });
+
+  it("lets a talk to the assistant end, but not start, behind them", () => {
+    for (const { acted, presses } of [bound(true), bound(false, true)]) {
+      presses("Meta+i");
+      presses("Meta+y");
+      expect(acted).toStrictEqual([WindowAction.AssistantReleased()]);
     }
   });
 

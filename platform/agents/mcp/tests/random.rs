@@ -173,12 +173,22 @@ fn answered(random: &mut Random, words: &[String], args: &[String]) -> Value {
         (_, Some("Domicile.loading")) => json!({"loading": false}),
         (_, Some("Domicile.fileChooser")) => match random.chance(20) {
             true => json!({"chooser": {
+                "origin": text(random, words),
                 "mode": random.of(&["open", "openMultiple", "save", "uploadFolder"]),
                 "accept": ["image/*", text(random, words)],
                 "suggestedName": text(random, words),
             }}),
             false => json!({"chooser": null}),
         },
+        (_, Some("Domicile.dialog")) => match random.chance(20) {
+            true => json!({"dialog": {
+                "type": random.of(&["alert", "confirm", "prompt", "beforeunload"]),
+                "message": text(random, words),
+                "defaultValue": text(random, words),
+            }}),
+            false => json!({}),
+        },
+        (_, Some("Domicile.press")) => json!({"pressed": random.chance(50)}),
         (_, Some("Page.getLayoutMetrics")) => json!({
             "visualViewport": {"clientWidth": random.number()},
             "cssVisualViewport": {"clientWidth": random.number()},

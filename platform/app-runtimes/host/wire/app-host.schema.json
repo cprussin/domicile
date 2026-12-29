@@ -650,6 +650,25 @@
         {
           "type": "object",
           "properties": {
+            "shells": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/KnownShell"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "shells"
+            }
+          },
+          "required": [
+            "type",
+            "shells"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "agents": {
               "$ref": "#/$defs/KnownAgents"
             },
@@ -707,6 +726,38 @@
           ]
         },
         {
+          "type": "object",
+          "properties": {
+            "account": {
+              "description": "None where the assistant is not installed.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AssistantAccount"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "keys": {
+              "description": "Whose API keys it has.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/AssistantProvider"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "assistant"
+            }
+          },
+          "required": [
+            "type",
+            "account",
+            "keys"
+          ]
+        },
+        {
           "description": "Whether everything logs at debug or more.",
           "type": "object",
           "properties": {
@@ -745,6 +796,39 @@
             "type",
             "path",
             "unhidden"
+          ]
+        },
+        {
+          "description": "The desktop's shell, after the request.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "shell_trial"
+            }
+          },
+          "$ref": "#/$defs/ShellTrial",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "desktops": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/MadeDesktop"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "made_desktops"
+            }
+          },
+          "required": [
+            "type",
+            "desktops"
           ]
         },
         {
@@ -1376,6 +1460,35 @@
           ]
         },
         {
+          "description": "Every shell running or agreed to, with what each may use.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "shells"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "change": {
+              "$ref": "#/$defs/ShellPermissionChange"
+            },
+            "type": {
+              "type": "string",
+              "const": "set_shell_permission"
+            }
+          },
+          "required": [
+            "type",
+            "change"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "type": {
@@ -1516,7 +1629,231 @@
           "required": [
             "type"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "assistant"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "sign_out_assistant"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Whether the desktop's shell is the configured one, on trial or kept.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "shell_trial"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Try an npm package's shell. Only an exact version, so what runs is the\none the user read about.",
+          "type": "object",
+          "properties": {
+            "package": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "try_shell"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "package",
+            "version"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "leave_shell"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "The desktops the assistant wrote.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "made_desktops"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "try_made_desktop"
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ]
+        },
+        {
+          "description": "Opens the folder a desktop's files are in.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "open_made_desktop"
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ]
+        },
+        {
+          "description": "Run Domicile's own shell from now on, in place of any other.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "use_manganese"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "description": "None forgets it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "provider": {
+              "$ref": "#/$defs/AssistantProvider"
+            },
+            "type": {
+              "type": "string",
+              "const": "set_assistant_key"
+            }
+          },
+          "required": [
+            "type",
+            "provider"
+          ]
         }
+      ]
+    },
+    "AssistantAccount": {
+      "description": "Who is signed in.",
+      "oneOf": [
+        {
+          "description": "The keyring has not said yet.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "unknown"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "signed-out"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "The sign-in page is open.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "signing-in"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "email": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "signed-in"
+            }
+          },
+          "required": [
+            "kind",
+            "email"
+          ]
+        }
+      ]
+    },
+    "AssistantProvider": {
+      "description": "Who runs a model the user has an API key for.",
+      "type": "string",
+      "enum": [
+        "openai",
+        "claude",
+        "gemini",
+        "openrouter"
       ]
     },
     "BlockedKeys": {
@@ -2107,6 +2444,51 @@
         "remembered"
       ]
     },
+    "KnownShell": {
+      "description": "A shell the user runs or ran, and what it may do beyond the everyday, for\nSettings.",
+      "type": "object",
+      "properties": {
+        "bundled": {
+          "description": "Whether it is trusted with all it lists, as [`ShellPackage::bundled`].",
+          "type": "boolean"
+        },
+        "folders": {
+          "description": "The folders the user picked for it, which it can read.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "description": "The shell's name for itself, while it runs.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "permissions": {
+          "description": "What the user is asked about, in the order its package lists it. Empty\nfor a bundled one.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PermissionSwitch"
+          }
+        },
+        "running": {
+          "description": "Whether it draws the desktop now.",
+          "type": "boolean"
+        },
+        "spec": {
+          "description": "What the desktop was told to run, as [`ShellPackage::spec`].",
+          "type": "string"
+        }
+      },
+      "required": [
+        "spec",
+        "running",
+        "bundled",
+        "permissions"
+      ]
+    },
     "ListedBrowserProfile": {
       "description": "One browser profile.",
       "type": "object",
@@ -2158,6 +2540,26 @@
         "site",
         "profile",
         "pinned"
+      ]
+    },
+    "MadeDesktop": {
+      "description": "A desktop the assistant wrote.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "picture": {
+          "description": "A picture of it as a `data:` URL, or none before it was first shown.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "picture"
       ]
     },
     "MediaDevice": {
@@ -2257,6 +2659,209 @@
         "automatic-downloads"
       ]
     },
+    "Permission2": {
+      "description": "Something a shell may do beyond drawing the desktop, as its package lists\nit in `domicile.permissions`. See `docs/SHELL-PERMISSIONS.md`.",
+      "oneOf": [
+        {
+          "description": "The battery's charge.",
+          "type": "string",
+          "const": "battery"
+        },
+        {
+          "description": "The screen's brightness, and the light in the room.",
+          "type": "string",
+          "const": "brightness"
+        },
+        {
+          "description": "Volume, mute and the sound devices.",
+          "type": "string",
+          "const": "sound"
+        },
+        {
+          "description": "Bluetooth adapters and devices.",
+          "type": "string",
+          "const": "bluetooth"
+        },
+        {
+          "description": "The network and Wi-Fi: its state, joining and leaving. A profile's other\nsettings, such as its DNS servers, need [`Permission::Dbus`].",
+          "type": "string",
+          "const": "network"
+        },
+        {
+          "description": "The programs the config's `commands` names.",
+          "type": "string",
+          "const": "commands"
+        },
+        {
+          "description": "The applications installed on the desk: listing and starting them, and\nopening a file with one.",
+          "type": "string",
+          "const": "apps"
+        },
+        {
+          "description": "TVs near the desk, and casts to them.",
+          "type": "string",
+          "const": "casting"
+        },
+        {
+          "description": "Keeping the desktop from going idle.",
+          "type": "string",
+          "const": "keep-awake"
+        },
+        {
+          "description": "Notifying the user, hearing the notification pressed and taking it down.",
+          "type": "string",
+          "const": "notify"
+        },
+        {
+          "description": "Reading any web page, one on the local network too, with no cookies.",
+          "type": "string",
+          "const": "web-pages"
+        },
+        {
+          "description": "The tray: clicking applications' icons, and reading and clicking the\nmenus they show from them.",
+          "type": "string",
+          "const": "menus"
+        },
+        {
+          "description": "The icon theme the config names.",
+          "type": "string",
+          "const": "icon-theme"
+        },
+        {
+          "description": "What plays, and its controls.",
+          "type": "string",
+          "const": "media"
+        },
+        {
+          "description": "The machine's hardware, as the kernel describes it: `/sys`, and changes\nto its devices. Reads only.",
+          "type": "string",
+          "const": "hardware"
+        },
+        {
+          "description": "Adding and removing monitors that only a capture shows, how each one is\nset up, its white point, and turning it off and on.",
+          "type": "string",
+          "const": "displays"
+        },
+        {
+          "description": "Opening a web address in a browser window, and the links applications\nopen. An address can carry what the shell knows to a site.",
+          "type": "string",
+          "const": "links"
+        },
+        {
+          "description": "The names of the files in the home directory, by search.",
+          "type": "string",
+          "const": "search-files"
+        },
+        {
+          "description": "What was copied, and putting it back on the clipboard.",
+          "type": "string",
+          "const": "clipboard-history"
+        },
+        {
+          "description": "Applications' notifications: closing, pressing and answering them.",
+          "type": "string",
+          "const": "notification-center"
+        },
+        {
+          "description": "Answering what applications and sites ask the user: a file to open, the\nscreen to share, an agent to let in.",
+          "type": "string",
+          "const": "app-requests"
+        },
+        {
+          "description": "The agents let into the desk: seeing them, ending and forgetting them,\nand handing them windows.",
+          "type": "string",
+          "const": "agents"
+        },
+        {
+          "description": "Asking the desk's assistant, which can use the whole desktop, and\nanswering what it asks the user.",
+          "type": "string",
+          "const": "assistant"
+        },
+        {
+          "description": "Pictures and recordings of the screen.",
+          "type": "string",
+          "const": "screen"
+        },
+        {
+          "description": "Being an on-screen keyboard: what the focused field holds, and typing\ninto it.",
+          "type": "string",
+          "const": "screen-keyboard"
+        },
+        {
+          "description": "Hearing the microphone, as the words said into it.",
+          "type": "string",
+          "const": "dictation"
+        },
+        {
+          "description": "Finding where an application's window takes a login, and typing one\nthere.",
+          "type": "string",
+          "const": "fill-logins"
+        },
+        {
+          "description": "The browser: its windows, web views in the shell, and videos in\npicture-in-picture.",
+          "type": "string",
+          "const": "browser"
+        },
+        {
+          "description": "Using any website as the user: requests with the browser's cookies, and\nreading and clicking in the pages it shows. One permission, since either\ndoes what the other does.",
+          "type": "string",
+          "const": "signed-in-pages"
+        },
+        {
+          "description": "The browser's extensions: their buttons, menus, shortcuts and settings,\nand switching them on and off.",
+          "type": "string",
+          "const": "extensions"
+        },
+        {
+          "description": "The browser's downloads: seeing, canceling and clearing them.",
+          "type": "string",
+          "const": "downloads"
+        },
+        {
+          "description": "Binding a key that types text, with no Ctrl, Alt or Super held. The\nshell hears each press, in every window.",
+          "type": "string",
+          "const": "plain-keys"
+        },
+        {
+          "description": "Every file the user can read or write.",
+          "type": "string",
+          "const": "files"
+        },
+        {
+          "description": "Starting any program, and so anything the user can do.",
+          "type": "string",
+          "const": "programs"
+        },
+        {
+          "description": "Calling any D-Bus service, and hearing its signals.",
+          "type": "string",
+          "const": "dbus"
+        }
+      ]
+    },
+    "PermissionSwitch": {
+      "description": "Whether a shell may use `permission`.",
+      "type": "object",
+      "properties": {
+        "allowed": {
+          "type": "boolean"
+        },
+        "permission": {
+          "$ref": "#/$defs/Permission2"
+        },
+        "site": {
+          "description": "The one site it is for, or every one it applies to.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "permission",
+        "allowed"
+      ]
+    },
     "ProfileExtension": {
       "description": "One extension's switch in a profile.",
       "type": "object",
@@ -2331,6 +2936,86 @@
         "mode",
         "chord",
         "action"
+      ]
+    },
+    "ShellPermissionChange": {
+      "description": "What the user changed in Settings about a shell, by [`KnownShell::spec`].",
+      "oneOf": [
+        {
+          "description": "A switch they flipped.",
+          "type": "object",
+          "properties": {
+            "allowed": {
+              "type": "boolean"
+            },
+            "kind": {
+              "type": "string",
+              "const": "switch"
+            },
+            "permission": {
+              "$ref": "#/$defs/Permission2"
+            },
+            "shell": {
+              "type": "string"
+            },
+            "site": {
+              "description": "As [`PermissionSwitch::site`].",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "shell",
+            "permission",
+            "allowed"
+          ]
+        },
+        {
+          "description": "One of [`KnownShell::folders`] it may no longer read.",
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "take_folder"
+            },
+            "shell": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "shell",
+            "folder"
+          ]
+        }
+      ]
+    },
+    "ShellTrial": {
+      "description": "The shell a desktop serves and what going back would serve, each by a name\nfor a person to read.",
+      "type": "object",
+      "properties": {
+        "back_to": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "shell": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/TrialState"
+        }
+      },
+      "required": [
+        "state",
+        "shell"
       ]
     },
     "ShownExtension": {
@@ -2707,6 +3392,26 @@
       "enum": [
         "config",
         "shell"
+      ]
+    },
+    "TrialState": {
+      "description": "Whose choice the shell a desktop serves is.",
+      "oneOf": [
+        {
+          "description": "The config's, or the command line's.",
+          "type": "string",
+          "const": "configured"
+        },
+        {
+          "description": "The user is trying it.",
+          "type": "string",
+          "const": "trying"
+        },
+        {
+          "description": "The user tried it and kept it in place of the configured one.",
+          "type": "string",
+          "const": "kept"
+        }
       ]
     },
     "WebStatus": {

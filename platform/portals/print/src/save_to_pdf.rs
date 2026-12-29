@@ -3,6 +3,7 @@
 
 use domicile_protocol::{Media, Orientation, PrintOptions, Printer};
 
+use crate::preview::is_pdf;
 use crate::print_media::label;
 
 /// The papers a PDF can take, Letter first.
@@ -49,7 +50,7 @@ pub fn printer() -> Printer {
 /// Writes `document`, the application's own PDF, to `path`. Anything else is
 /// refused: Save to PDF converts nothing.
 pub fn save(path: &std::path::Path, document: &[u8]) -> Result<(), String> {
-    if document.starts_with(b"%PDF-") {
+    if is_pdf(document) {
         std::fs::write(path, document).map_err(|why| format!("{}: {why}", path.display()))
     } else {
         Err(format!("not a PDF for {}", path.display()))

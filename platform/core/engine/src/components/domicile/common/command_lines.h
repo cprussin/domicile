@@ -27,17 +27,87 @@
 
 namespace domicile::command_wire {
 
+// A site a shell may use as the user: [`Permission::SignedInPages`] there
+// alone.
+struct ListedSite {
+  // Why it wants to, in its own words, where its package lists the site.
+  std::optional<std::string> reason;
+  // The website a shell may use, as its origin: `https://mail.example.com`. Not
+  // one over http, which anyone on the way could answer for.
+  std::string site;
+
+  friend bool operator==(const ListedSite&, const ListedSite&) = default;
+};
+
+// The package a shell is. The names are text here because a site's
+// permissions already have the name `Permission` on this socket.
+struct Package {
+  // Left out unless it came with Domicile.
+  std::optional<bool> bundled;
+  // Its name for itself. Left out when it has none.
+  std::optional<std::string> name;
+  // Left out for a package with no list, which allows everything.
+  std::optional<std::vector<std::string>> permissions;
+  // What it may use on one site each, beyond `permissions`. Left out for
+  // none.
+  std::optional<std::vector<ListedSite>> sites;
+  std::string spec;
+
+  friend bool operator==(const Package&, const Package&) = default;
+};
+
 struct CommandLoadShell {
   // Left out for a directory, which every engine reads.
   std::optional<bool> dev_server;
   std::string module;
   // Left out for none.
   std::optional<std::vector<std::string>> origins;
+  // The package the shell is.
+  Package package;
   std::string root;
   uint32_t version = 0;
 
   friend bool operator==(const CommandLoadShell&,
                          const CommandLoadShell&) = default;
+};
+
+// What the card over a tried shell says of the changes made to it.
+struct TrialChanges {
+  // Whether one is being made.
+  bool changing = false;
+  // How many changes Undo can take back.
+  uint32_t made = 0;
+  // What to say of the last thing asked for, when it made no change.
+  std::optional<std::string> note;
+
+  friend bool operator==(const TrialChanges&, const TrialChanges&) = default;
+};
+
+// Shows a card over the shell being tried, with a way to keep it and one
+// back. Answered once the user picks something or the card is gone.
+struct CommandShowTrialCard {
+  // The name of the one going back serves.
+  std::string back_to;
+  // What the card says of the changes made to the shell. Without it,
+  // the card takes none.
+  std::optional<TrialChanges> changes;
+  // A card older than the last one shown or hidden is not shown.
+  uint32_t revision = 0;
+  // The tried shell's name, for a person to read.
+  std::string trying;
+  uint32_t version = 0;
+
+  friend bool operator==(const CommandShowTrialCard&,
+                         const CommandShowTrialCard&) = default;
+};
+
+// Takes down any card older than `revision`.
+struct CommandHideTrialCard {
+  uint32_t revision = 0;
+  uint32_t version = 0;
+
+  friend bool operator==(const CommandHideTrialCard&,
+                         const CommandHideTrialCard&) = default;
 };
 
 struct CommandRunApp {
@@ -380,7 +450,9 @@ struct CommandDisableWhileTyping {
 struct CommandDevtools {
   std::optional<std::string> agent;
   std::string method;
+  std::optional<bool> only_shared;
   std::optional<base::Value> params;
+  std::optional<std::string> site;
   uint32_t version = 0;
   std::string window;
 
@@ -426,6 +498,8 @@ struct CommandPrivateAreas {
 // Which one its `type` names.
 using Command = std::variant<
     CommandLoadShell,
+    CommandShowTrialCard,
+    CommandHideTrialCard,
     CommandRunApp,
     CommandOpenUrl,
     CommandSitePermissions,
@@ -484,6 +558,12 @@ inline constexpr std::string_view kTypeOf = std::string_view();
 template <>
 inline constexpr std::string_view kTypeOf<CommandLoadShell> =
     "load_shell";
+template <>
+inline constexpr std::string_view kTypeOf<CommandShowTrialCard> =
+    "show_trial_card";
+template <>
+inline constexpr std::string_view kTypeOf<CommandHideTrialCard> =
+    "hide_trial_card";
 template <>
 inline constexpr std::string_view kTypeOf<CommandRunApp> =
     "run_app";

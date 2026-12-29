@@ -7,6 +7,7 @@
 {"library":"system-backlight","request":{"call":"dbus_match","bus":"system","sender":"net.hadess.SensorProxy","path":"/net/hadess/SensorProxy","interface":"org.freedesktop.DBus.Properties","member":"PropertiesChanged"}}
 {"library":"system-backlight","request":{"call":"dbus_call","bus":"system","destination":"net.hadess.SensorProxy","path":"/net/hadess/SensorProxy","interface":"net.hadess.SensorProxy","member":"ClaimLight","signature":"","body":"[]"}}
 {"library":"system-backlight","request":{"call":"dbus_call","bus":"system","destination":"net.hadess.SensorProxy","path":"/net/hadess/SensorProxy","interface":"org.freedesktop.DBus.Properties","member":"GetAll","signature":"s","body":"[\"net.hadess.SensorProxy\"]"}}
+{"library":"system-backlight","request":{"call":"dbus_call","bus":"system","destination":"net.hadess.SensorProxy","path":"/net/hadess/SensorProxy","interface":"net.hadess.SensorProxy","member":"ReleaseLight","signature":"","body":"[]"}}
 {"library":"system-audio","request":{"call":"spawn","argv":["pactl","-f","json","subscribe"],"env":{"LC_ALL":"C"},"stdin":false}}
 {"library":"system-audio","request":{"call":"spawn","argv":["pactl","-f","json","info"],"env":{"LC_ALL":"C"},"stdin":false}}
 {"library":"system-audio","request":{"call":"spawn","argv":["pactl","-f","json","list"],"env":{"LC_ALL":"C"},"stdin":false}}
@@ -26,3 +27,7 @@
 {"library":"system-media","request":{"call":"dbus_call","bus":"session","destination":"org.mpris.MediaPlayer2.mpv","path":"/org/mpris/MediaPlayer2","interface":"org.mpris.MediaPlayer2.Player","member":"PlayPause","signature":"","body":"[]"}}
 {"library":"system-media","request":{"call":"dbus_call","bus":"session","destination":"org.mpris.MediaPlayer2.mpv","path":"/org/mpris/MediaPlayer2","interface":"org.mpris.MediaPlayer2.Player","member":"Next","signature":"","body":"[]"}}
 {"library":"system-media","request":{"call":"dbus_call","bus":"session","destination":"org.mpris.MediaPlayer2.mpv","path":"/org/mpris/MediaPlayer2","interface":"org.mpris.MediaPlayer2.Player","member":"Previous","signature":"","body":"[]"}}
+{"library":"system-network","request":{"call":"dbus_match","bus":"system","sender":"org.freedesktop.DBus","path":"/org/freedesktop/DBus","interface":"org.freedesktop.DBus","member":"NameOwnerChanged"}}
+{"library":"miracast","request":{"call":"dbus_match","bus":"session","sender":"org.freedesktop.DBus","path":"/org/freedesktop/DBus","interface":"org.freedesktop.DBus","member":"NameOwnerChanged"}}
+{"library":"assistant","request":{"call":"dbus_call","bus":"session","destination":"com.domicile_desktop.Assistant","path":"/com/domicile_desktop/Assistant","interface":"com.domicile_desktop.Assistant1","member":"Stop","signature":"","body":"[]"}}
+{"library":"assistant","request":{"call":"dbus_call","bus":"session","destination":"com.domicile_desktop.Assistant","path":"/com/domicile_desktop/Assistant","interface":"com.domicile_desktop.Assistant1","member":"HangUp","signature":"","body":"[]"}}

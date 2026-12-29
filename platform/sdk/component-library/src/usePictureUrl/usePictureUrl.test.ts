@@ -37,10 +37,16 @@ describe("usePictureUrl", () => {
     const logged = spyOnConsoleError().mockImplementation(() => {
       /* asserted below */
     });
-    const { result } = renderHook(() => usePictureUrl(files, "/missing.jpg"));
+    let failures = 0;
+    const { result } = renderHook(() =>
+      usePictureUrl(files, "/missing.jpg", () => {
+        failures += 1;
+      }),
+    );
     await act(() => Promise.resolve());
 
     expect(result.current).toBeUndefined();
+    expect(failures).toBe(1);
     expect(logged).toHaveBeenCalled();
     logged.mockRestore();
   });

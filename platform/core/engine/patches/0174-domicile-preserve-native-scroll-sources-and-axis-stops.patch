@@ -509,7 +509,7 @@ index f8b87d7..efeb7f9 100644
 +  const gfx::Vector2d delta(base::ClampRound<int>(ticks.x() * scroll_factor_),
 +                            base::ClampRound<int>(ticks.y() * scroll_factor_));
 +  MouseWheelEventParams params(input_device_.id, cursor_->GetLocation(), delta,
-+                               delta, Timestamp(evt));
++                               ticks, Timestamp(evt));
 +  params.native_scroll_source = libinput_event_pointer_get_axis_source(event) ==
 +                                        LIBINPUT_POINTER_AXIS_SOURCE_WHEEL_TILT
 +                                    ? NativeScrollSource::kWheelTilt

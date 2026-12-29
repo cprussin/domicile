@@ -56,24 +56,28 @@ says() { # $1 MEASURED, $2 what the sentence must contain
   esac
 }
 
-# MEASURED is "<ready> <listed> <first> <second> <closed>".
+# MEASURED is "<ready> <listed> <first> <second> <put-away> <closed>".
 echo "the claim — an app's boxes are listed one at a time, and answers reach the app"
-expect "everything heard is the pass" "pass" "$(verdict "1 1 1 1 1")"
-expect "no hello is a failure" "fail" "$(verdict "0 0 0 0 0")"
+expect "everything heard is the pass" "pass" "$(verdict "1 1 1 1 1 1")"
+expect "no hello is a failure" "fail" "$(verdict "0 0 0 0 0 0")"
 expect "and points at the socket's guard" "yes" \
-  "$(says "0 0 0 0 0" "guard-electron-socket.sh")"
-expect "a box the shell never read is a failure" "fail" "$(verdict "1 0 0 0 0")"
+  "$(says "0 0 0 0 0 0" "guard-electron-socket.sh")"
+expect "a box the shell never read is a failure" "fail" "$(verdict "1 0 0 0 0 0")"
 expect "and names ShowMessageBox" "yes" \
-  "$(says "1 0 0 0 0" "DeskWindows::ShowMessageBox")"
+  "$(says "1 0 0 0 0 0" "DeskWindows::ShowMessageBox")"
 expect "an answer that never reached the app is a failure" "fail" \
-  "$(verdict "1 1 0 0 0")"
+  "$(verdict "1 1 0 0 0 0")"
 expect "and names answerBrowserWindowMessageBox" "yes" \
-  "$(says "1 1 0 0 0" "answerBrowserWindowMessageBox")"
-expect "a queued box never listed is a failure" "fail" "$(verdict "1 1 1 0 0")"
-expect "and names the next box" "yes" "$(says "1 1 1 0 0" "list the next")"
+  "$(says "1 1 0 0 0 0" "answerBrowserWindowMessageBox")"
+expect "a queued box never listed is a failure" "fail" "$(verdict "1 1 1 0 0 0")"
+expect "and names the next box" "yes" "$(says "1 1 1 0 0 0" "list the next")"
+expect "a box the app could not put away is a failure" "fail" \
+  "$(verdict "1 1 1 1 0 0")"
+expect "and names the request" "yes" \
+  "$(says "1 1 1 1 0 0" "close_message_box")"
 expect "a box left unanswered by a closed window is a failure" "fail" \
-  "$(verdict "1 1 1 1 0")"
-expect "and names the cancel button" "yes" "$(says "1 1 1 1 0" "cancel button")"
+  "$(verdict "1 1 1 1 1 0")"
+expect "and names the cancel button" "yes" "$(says "1 1 1 1 1 0" "cancel button")"
 expect "an empty measurement is a failure" "fail" "$(verdict "")"
 
 [ "$FAILED" -eq 0 ] && echo "all ok"

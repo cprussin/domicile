@@ -20,7 +20,9 @@ bool MayShowInWebView(const GURL& url, std::string_view app_host) {
   const GURL page = url.SchemeIs(url::kViewSourceScheme)
                         ? GURL(url.GetContent())
                         : url;
-  if (page.SchemeIs(url::kViewSourceScheme)) {
+  // A javascript: address runs in the page already there, as its site.
+  if (page.SchemeIs(url::kViewSourceScheme) ||
+      page.SchemeIs(url::kJavaScriptScheme)) {
     return false;
   }
   const url::Origin origin = url::Origin::Create(page);

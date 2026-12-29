@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "components/domicile/common/web_view_names.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_domicile_file_type.h"
 #include "third_party/blink/renderer/core/event_interface_names.h"
 #include "third_party/blink/renderer/core/html/domicile/html_web_view_element.h"
 #include "third_party/blink/renderer/platform/bindings/exception_state.h"
@@ -32,16 +33,20 @@ constexpr char kClimbs[] = "A path must not climb with `..`.";
 // `preventDefault()` claims the chooser (see the header).
 DomicileFileChooserEvent::DomicileFileChooserEvent(
     const AtomicString& type,
+    const String& origin,
     domicile::mojom::blink::WebViewFileChooserMode mode,
     const Vector<String>& accept,
+    Vector<domicile::mojom::blink::WebViewFileTypePtr> types,
     const String& suggested_name,
     const String& home,
     const String& folder,
     Answer answer,
     HTMLWebViewElement& owner)
     : Event(type, Bubbles::kYes, Cancelable::kYes),
+      origin_(origin),
       mode_(mode),
       accept_(accept),
+      types_(std::move(types)),
       suggested_name_(suggested_name),
       home_(home),
       current_folder_(folder),
@@ -52,6 +57,17 @@ DomicileFileChooserEvent::~DomicileFileChooserEvent() = default;
 
 String DomicileFileChooserEvent::mode() const {
   return domicile::WebViewFileChooserModeName(mode_);
+}
+
+HeapVector<Member<DomicileFileType>> DomicileFileChooserEvent::types() const {
+  HeapVector<Member<DomicileFileType>> types;
+  for (const auto& offered : types_) {
+    auto* type = DomicileFileType::Create();
+    type->setName(offered->name);
+    type->setExtensions(offered->extensions);
+    types.push_back(type);
+  }
+  return types;
 }
 
 void DomicileFileChooserEvent::choose(const Vector<String>& paths,

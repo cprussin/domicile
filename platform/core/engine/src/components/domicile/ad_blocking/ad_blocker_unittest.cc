@@ -422,6 +422,18 @@ TEST(AdBlockerDecideTest, BlocksARedirectItHasNoStandInFor) {
             Kind::kBlock);
 }
 
+TEST(AdBlockerDecideTest, BlocksAWebSocketByItsAddressOrItsType) {
+  for (const char* rule : {"||ads.example^\n", "||ads.example^$websocket\n"}) {
+    EXPECT_EQ(BuiltOf({rule})
+                  ->Decide(GURL("wss://ads.example/feed"),
+                           GURL("https://news.example/"), "websocket", "GET",
+                           kStandard, kCookieBannersHidden)
+                  .kind,
+              Kind::kBlock)
+        << rule;
+  }
+}
+
 TEST(AdBlockerDecideTest, AnswersARedirectWithItsStandIn) {
   std::vector<AdBlocker::Scriptlet> resources = Scriptlets();
   resources.push_back(

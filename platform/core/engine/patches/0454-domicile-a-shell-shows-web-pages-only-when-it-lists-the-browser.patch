@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a shell shows web pages only when its package lists
+ the browser
+
+A shell without "browser" in its domicile.permissions gets no guest, and
+each guest asks at every use whether its shell may read pages and fill
+logins (docs/SHELL-PERMISSIONS.md). An app's own pages are not held to it.
+---
+ chrome/browser/chrome_browser_interface_binders.cc | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/browser/chrome_browser_interface_binders.cc b/chrome/browser/chrome_browser_interface_binders.cc
+index 5231ba0..bfab94c 100644
+--- a/chrome/browser/chrome_browser_interface_binders.cc
++++ b/chrome/browser/chrome_browser_interface_binders.cc
+@@ -718,8 +718,16 @@ void PopulateChromeFrameBinders(
+       [](content::RenderFrameHost* frame,
+          mojo::PendingReceiver<domicile::mojom::WebViewGuestHost> receiver) {
+         domicile::WebViewEmbedder embedder;
++        // An app shows its own pages, and may do as it likes in them.
++        domicile::MayCallback may = base::BindRepeating(
++            [](const domicile::PermissionUse&) { return true; });
+         if (domicile::IsShellOrigin(frame->GetLastCommittedOrigin())) {
++          if (!domicile::ShellMay(*frame,
++                                  domicile::wire::Permission::kBrowser)) {
++            return;
++          }
+           embedder = domicile::WebViewEmbedder::kShell;
++          may = domicile::WhatTheShellMayDo(*frame);
+         } else if (IsAppsOwnDocument(*frame)) {
+           // Pages of its own only: see WebViewEmbedder::kApp.
+           embedder = domicile::WebViewEmbedder::kApp;
+@@ -739,7 +747,7 @@ void PopulateChromeFrameBinders(
+             base::BindRepeating(embedder == domicile::WebViewEmbedder::kApp
+                                     ? &domicile::AttachAppTabHelpers
+                                     : &domicile::AttachTabHelpers),
+-            embedder);
++            embedder, std::move(may));
+       }));
+ 
+   // Domicile's engine fork: the extensions' tray, for the shell.
+-- 
+2.43.0
+

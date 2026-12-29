@@ -32,8 +32,8 @@ const quietly = (run: () => void) => {
 
 /** The desktop an app module is handed: part of a shell's. */
 const appsDesktop = (): AppDomicile => {
-  const { dbus, files, processes } = new FakeDesktop().domicile;
-  return { dbus, files, processes };
+  const { dbus, files, network, processes, sound } = new FakeDesktop().domicile;
+  return { dbus, files, network, processes, sound };
 };
 
 describe("useDomicile", () => {

@@ -94,7 +94,7 @@ struct Opened {
 
 /// Lets `name` in and opens the engine's pipe for it, or says why not.
 fn opened(name: &str, shell: bool, desk: Desk, patience: Patience) -> Result<Opened, String> {
-    let held = agent(desk.chrome, name, None, true, Some(patience.deciding))
+    let held = agent(desk.chrome, name, None, true, None, Some(patience.deciding))
         .map_err(|why| why.to_string())?;
     match held.reach() {
         AgentReach::Desk => {

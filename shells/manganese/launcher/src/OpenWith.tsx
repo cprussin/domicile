@@ -6,7 +6,7 @@ import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { ModalDialog } from "@domicile-desktop/sdk-component-library/ModalDialog";
 import { PanelNote } from "@domicile-desktop/sdk-component-library/PanelNote";
 import type { AppsDesktop } from "@domicile-desktop/system-apps/apps-desktop";
-import { opens, pickAnyApp } from "@domicile-desktop/system-apps/opens";
+import { pickAnyApp } from "@domicile-desktop/system-apps/opens";
 import { useEffect, useState } from "react";
 
 const log = logger("launcher");
@@ -14,7 +14,7 @@ const log = logger("launcher");
 type Props = {
   onClose: () => void;
   /** Called with the argv that opens the file with the application picked. */
-  onOpen: (argv: readonly string[]) => void;
+  onOpen: (desktopFileId: string) => void;
   /** The file, relative to home or absolute. */
   path: string;
   screen: string | undefined;
@@ -52,13 +52,13 @@ const AskedOf = ({ onClose, onOpen, path, screen, domicile }: Props) => {
         </PanelNote>
       </ModalDialog>
     ),
-    Ok: ({ claimed, contentType, openers }) => (
+    Ok: ({ contentType, known, openers }) => (
       <AppChooser
         choices={openers.map(({ app }) => withoutSuffix(app.id))}
         contentType={contentType}
         domicile={domicile}
-        filterable={!claimed}
-        note={claimed ? undefined : pickAnyApp(path)}
+        filterable={!known}
+        note={known ? undefined : pickAnyApp(path)}
         onCancel={onClose}
         onChoose={(id) => {
           const opener = openers.find(
@@ -67,7 +67,7 @@ const AskedOf = ({ onClose, onOpen, path, screen, domicile }: Props) => {
           if (opener === undefined) {
             throw new Error(`${id} was not offered to open ${path} with`);
           } else {
-            onOpen(opener.command);
+            onOpen(opener.app.id);
           }
         }}
         opened={opened}
@@ -77,29 +77,22 @@ const AskedOf = ({ onClose, onOpen, path, screen, domicile }: Props) => {
   });
 };
 
-/** What opens a file, and whether Enter would open it with one of them. */
-type Offered = Openers & { claimed: boolean };
-
 /** What opens `path` or why it can't be read, or `undefined` until read. */
 const useOpeners = (
   domicile: AppsDesktop,
   path: string,
-): Result<Offered, SystemError> | undefined => {
+): Result<Openers, SystemError> | undefined => {
   const [found, setFound] = useState<
-    Result<Offered, SystemError> | undefined
+    Result<Openers, SystemError> | undefined
   >();
 
   useEffect(() => {
     let current = true;
-    // Together, so the note and the filter come with the list.
-    Promise.all([domicile.apps.openers(path), opens(domicile, path)])
-      .then(([openers, opened]) => {
+    domicile.apps
+      .openers(path)
+      .then((openers) => {
         if (current) {
-          setFound(
-            openers.andThen((read) =>
-              opened.map((claimed) => ({ ...read, claimed })),
-            ),
-          );
+          setFound(openers);
         }
       })
       .catch((error: unknown) => {

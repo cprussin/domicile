@@ -11,7 +11,8 @@
 // Console output, which the engine writes to its log:
 //
 //   GUARD window id=…   a listed browser window
-//   GUARD notified      the shell notified (the control)
+//   GUARD notified …    the shell notified (the control), and may or may not
+//   GUARD notification  what became of that: `show`, `error` or `close`
 //
 // The engine's document calls `HostShell` once the module loads.
 
@@ -19,8 +20,13 @@ export const HostShell = (_root, desktop) => {
   const query = new URLSearchParams(location.search);
 
   if (query.get("leg") === "shell") {
-    new Notification("from-the-shell");
-    console.log("GUARD notified");
+    const notification = new Notification("from-the-shell");
+    for (const type of ["show", "error", "close"]) {
+      notification.addEventListener(type, () => {
+        console.log(`GUARD notification ${type}`);
+      });
+    }
+    console.log(`GUARD notified permission=${Notification.permission}`);
     return;
   }
 

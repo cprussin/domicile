@@ -54,11 +54,14 @@ const Calls = z.object({
  * `require` loads it later.
  * @param natives The natives the test watches; each other one answers with
  * its own name, which nothing reads.
+ * @param isMainFrame Whether the preload is a page's main frame's, or a
+ * frame's in it.
  * @returns What the bootstrap hands back: the calls the engine makes.
  */
 export const runBootstrap = async (
   preload: Preload | null,
   natives: Natives = {},
+  isMainFrame = true,
 ) => {
   const bootstrap: unknown = (0, eval)(await bootstrapSource());
   if (typeof bootstrap !== "function") {
@@ -76,6 +79,7 @@ export const runBootstrap = async (
       contextId: "context",
       electronVersion: "45.2.1",
       frameToken: "token",
+      isMainFrame,
       resourcesPath: "/opt/app/resources",
       routingId: 1,
     }),

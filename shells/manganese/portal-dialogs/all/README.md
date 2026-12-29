@@ -22,8 +22,9 @@ const Dialogs = () => <PortalDialogs domicile={useDomicile()} />;
   package, on the shared pieces in
   [`@domicile-desktop/manganese-portal-dialog`](../core/README.md).
 - It loads a prebuilt stylesheet for every dialog, so a shell needs no Panda
-  step. A shell that runs Panda includes
-  `shells/manganese/portal-dialogs/*/src` beside the component library's.
+  step. It styles only the dialogs, not the shell's page. A shell that runs
+  Panda includes `shells/manganese/portal-dialogs/*/src` beside the component
+  library's.
 
 See [PORTALS.md](/docs/PORTALS.md) for the props and each interface.
 

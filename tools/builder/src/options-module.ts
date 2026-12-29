@@ -5,6 +5,7 @@ import { shellBuild } from "@domicile-desktop/sdk-vite";
 import { build } from "vite";
 
 import { fromDomicile } from "./bundle";
+import { holdsHome } from "./home";
 import { projectOf } from "./project";
 import { stylesheets } from "./stylesheets";
 import { pluginsWithout, withViteConfig } from "./vite-config";
@@ -23,7 +24,7 @@ export const optionsModule = async (
   domicile: string,
   config: string | undefined,
 ): Promise<string> => {
-  const project = projectOf(entry, existsSync);
+  const project = projectOf(entry, existsSync, holdsHome);
   const merged = await withViteConfig(config, "build", {
     build: {
       copyPublicDir: false,

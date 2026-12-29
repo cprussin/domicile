@@ -6,15 +6,37 @@ Subject: [PATCH] domicile: an extension hears which page opened a window
 webNavigation.onCreatedNavigationTarget waits for the new tab to join a tab
 strip. A <webview> joins none, so the event never came. Send it at once for a
 tab the desk already lists.
+
+onBeforeNavigate comes after it, as in Chrome: a link's window starts to load
+before the page that opened it is told of (domicile_desk::IsOpening).
 ---
- .../web_navigation/web_navigation_tab_observer.cc          | 6 ++++++
- 1 file changed, 6 insertions(+)
+ .../web_navigation/web_navigation_tab_observer.cc         | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
 
 diff --git a/chrome/browser/extensions/api/web_navigation/web_navigation_tab_observer.cc b/chrome/browser/extensions/api/web_navigation/web_navigation_tab_observer.cc
-index 2ac969d..08a7735 100644
+index 2ac969d..9c76c3f 100644
 --- a/chrome/browser/extensions/api/web_navigation/web_navigation_tab_observer.cc
 +++ b/chrome/browser/extensions/api/web_navigation/web_navigation_tab_observer.cc
-@@ -223,6 +223,12 @@ void WebNavigationTabObserver::DidOpenRequestedURL(
+@@ -10,6 +10,7 @@
+ #include "chrome/browser/extensions/api/web_navigation/web_navigation_api.h"
+ #include "chrome/browser/extensions/api/web_navigation/web_navigation_api_helpers.h"
+ #include "chrome/browser/extensions/api/web_navigation/web_navigation_event_router.h"
++#include "chrome/browser/extensions/domicile_desk_hooks.h"
+ #include "chrome/browser/extensions/extension_tab_util.h"
+ #include "chrome/common/extensions/api/web_navigation.h"
+ #include "content/public/browser/navigation_handle.h"
+@@ -84,7 +85,9 @@ void WebNavigationTabObserver::DidStartNavigation(
+   // work for now.
+   if (ExtensionTabUtil::GetTabById(ExtensionTabUtil::GetTabId(web_contents()),
+                                    web_contents()->GetBrowserContext(), false,
+-                                   nullptr)) {
++                                   nullptr) &&
++      // Domicile's engine fork: a page is opening it, and tells of that first.
++      !domicile_desk::IsOpening(*web_contents())) {
+     DispatchCachedOnBeforeNavigate();
+   }
+ }
+@@ -223,6 +226,12 @@ void WebNavigationTabObserver::DidOpenRequestedURL(
    if (new_contents) {
      new_contents_is_present_in_tabstrip = ExtensionTabUtil::GetTabListInterface(
          *new_contents, &ignored_tab_list_interface, &ignored_tab_index);
@@ -29,4 +51,3 @@ index 2ac969d..08a7735 100644
        web_contents(), source_render_frame_host->GetProcess()->GetDeprecatedID(),
 -- 
 2.43.0
-

@@ -39,6 +39,7 @@ const SOURCES: Record<keyof typeof ELECTRON_EVENTS, readonly string[]> = {
   Screen: ["electron/screen.ts"],
   ServiceWorkers: ["electron/service-workers.ts"],
   Session: [
+    "electron/device-choosers.ts",
     "electron/downloads.ts",
     "electron/session.ts",
     "electron/session-calls.ts",
@@ -53,6 +54,7 @@ const SOURCES: Record<keyof typeof ELECTRON_EVENTS, readonly string[]> = {
     "electron/navigation.ts",
     "electron/page-events.ts",
     "electron/sign-ins.ts",
+    "electron/webviews.ts",
   ],
   WebContentsView: ["electron/browser-window.ts"],
   WebFrameMain: ["electron/browser-window.ts"],

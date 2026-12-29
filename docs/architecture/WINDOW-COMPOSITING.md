@@ -19,6 +19,26 @@ engine is forked: [ENGINE-FORK.md](ENGINE-FORK.md#problem).
 
 The CPU copies no pixels, and no frame crosses a socket.
 
+## Pixel for pixel
+
+A window's texels land on whole pixels of its monitor, one each.
+
+- **Why it takes a step:** the page is laid out at its densest monitor's scale.
+  On a monitor at a lower one, a window starts part way into a pixel, and its
+  box is a fraction of a pixel off the buffer its client drew for that monitor.
+  Drawn there, every texel would blend with its neighbors.
+- **How:** the window's quad names the texels it shows
+  (`TextureDrawQuad::domicile_texels`). When viz aggregates it into a monitor's
+  frame, `DrawPixelForPixel` rounds its corner to a pixel and gives it that many
+  pixels, if it is less than 1 pixel short of them or 3 past.
+- **Its frame redraws a little around each change** (`WindowDamage`), since its
+  pixels move.
+- **Side effect:** up to a pixel of what is behind shows at a window's right or
+  bottom edge.
+- **Still resampled:** a window on a monitor its client did not draw for, a
+  client without fractional scale, and a window in a layer the page draws apart,
+  such as one with a filter.
+
 Viz may promote a window's quad to direct scanout. Untested: `SCANOUT` requires
 a buffer allocated for a display, and no test setup has one.
 
@@ -157,9 +177,10 @@ compositor names, and the page embeds that id in the same render as the move.
   a sink's newest surface is not marked, so an unembedded frame lives until a
   newer one activates.
 - **Opt-in:** `ChromeMessage::SyncFrames` (`domicile.windows.syncFrames()`), reset by
-  the page's next `hello`. The compositor syncs only while every connected
-  chrome has asked (`ChromeHub::syncs_frames`) and the engine has
-  `domicile_surface_sync`. Unsynced commits go up at the newest frame.
+  the page's next `hello`. The engine says it again to a new compositor. The
+  compositor syncs only while every connected chrome has asked
+  (`ChromeHub::syncs_frames`) and the engine has `domicile_surface_sync`.
+  Unsynced commits go up at the newest frame.
 - **A page that ignores frames:** an `<app>` with no `frame` attribute embeds
   the newest frame the control channel named for it (`domicile::KnownFrames`,
   fed by `AppAppeared.frame` and `PopupPlaced.frames`).

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta content="dark" name="color-scheme" />
+    <title>a window the app has not answered for</title>
+  </head>
+  <body>
+    <script type="module">
+      // Both use the page's view. See guard-webview-undrawn-popup.sh.
+      await navigator.xr.requestSession("inline");
+      opener.undrawnRan = true;
+    </script>
+  </body>
+</html>

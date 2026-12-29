@@ -60,6 +60,8 @@ type Props = {
   onOpen: (path: string) => Promise<OpenResult>;
   /** Forgets the download `id`. */
   onRemove: (id: string) => void;
+  /** Starts the failed download `id` again. */
+  onRetry: (id: string) => void;
   /** Opens the folder the file at `path` is in. */
   onShowInFolder: (path: string) => void;
   /** Whether its panel opens by itself as a download starts. See `Bar`. */
@@ -244,6 +246,7 @@ const DownloadsPanel = ({
   onClear,
   onOpen,
   onRemove,
+  onRetry,
   onShowInFolder,
   rows,
 }: Actions & {
@@ -320,6 +323,17 @@ const DownloadsPanel = ({
                         </IconButton>
                       </>
                     )}
+                    {download.canRetry && (
+                      <Button
+                        label={`Retry ${name}`}
+                        onClick={() => {
+                          onRetry(download.id);
+                        }}
+                        size="xs"
+                      >
+                        Retry
+                      </Button>
+                    )}
                     <IconButton
                       label={`Remove ${name} from list`}
                       onClick={() => {
@@ -339,6 +353,10 @@ const DownloadsPanel = ({
                   <FileKindIcon kind={fileKind(download.path)} />
                 )
               }
+              // Marks a private download `data-domicile-private`, so an
+              // agent's screenshot and snapshot leave out its file name and
+              // site, as they do a private window's title.
+              isPrivate={download.offTheRecord}
               key={download.id}
               label={<FileName name={name} />}
               motion={motion}

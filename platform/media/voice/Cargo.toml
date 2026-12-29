@@ -1,0 +1,27 @@
+[package]
+name = "domicile-voice"
+description = "Reads text aloud on this computer, for the assistant's answers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+domicile-speech = { path = "../speech" }
+domicile-xdg = { path = "../../system/xdg" }
+# The noise each moment of speech starts from.
+fastrand = "2"
+# Runs the voice model. Pure Rust, so it links no native library.
+rten = "0.28"
+rten-tensor = "0.28"
+# Reads the voice, which is a safetensors file.
+safetensors = "0.8"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

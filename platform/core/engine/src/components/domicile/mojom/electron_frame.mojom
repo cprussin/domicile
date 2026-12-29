@@ -4,8 +4,10 @@
 module domicile.mojom;
 
 import "mojo/public/mojom/base/values.mojom";
+import "third_party/blink/public/mojom/tokens/tokens.mojom";
 
-// An Electron app window's main frame, for its preload and IPC. See
+// A frame of an Electron app window's page, for its preload and IPC: the main
+// frame, and the others of a page with nodeIntegrationInSubFrames. See
 // docs/architecture/ELECTRON-APPS.md.
 //
 // Both are associated with the frame's channel, so a Preload sent before a
@@ -40,6 +42,11 @@ struct ElectronNode {
 
 // The browser to the renderer.
 interface ElectronFrame {
+  // webPreferences.enableBlinkFeatures and disableBlinkFeatures, before
+  // Preload: the renderer's, as Electron's are, so the app's pages that share
+  // it have them too. The browser refuses the shell's and Mojo's.
+  SetBlinkFeatures(array<string> on, array<string> off);
+
   // Runs the window's preload in the next document this frame commits,
   // before the page's own scripts: `source` when the page is sandboxed, in a
   // world of its own with `context_isolation` and in the page's without, or,
@@ -70,10 +77,11 @@ interface ElectronFrame {
 
   // webContents.executeJavaScript: runs `code` in the document's main world,
   // as if the user had acted when `user_gesture`, and answers with what it
-  // gave once a promise it gives settles. No result when it threw or gave
-  // what has no JSON; the page's console says which.
+  // gave once a promise it gives settles: a list of it, empty for undefined.
+  // No list when it threw or gave what has no JSON; the page's console says
+  // which.
   ExecuteJavaScript(string code, bool user_gesture)
-      => (mojo_base.mojom.Value? result);
+      => (mojo_base.mojom.ListValue? result);
 
   // webContents.insertCSS: adds `css` to the document, as the user's style
   // sheet when `user`, and answers with its key for RemoveInsertedCSS.
@@ -89,7 +97,7 @@ interface ElectronFrame {
   ExecuteJavaScriptInWorld(int32 world,
                            array<ElectronScript> scripts,
                            bool user_gesture)
-      => (mojo_base.mojom.Value? result);
+      => (mojo_base.mojom.ListValue? result);
 };
 
 // One of executeJavaScriptInIsolatedWorld's scripts: its code, and the URL
@@ -114,7 +122,7 @@ interface ElectronFrameHost {
   SendSync(string channel, string args_json) => (bool ok, string answer);
 
   // ipcRenderer.postMessage. `ports` name the page's ports that went with
-  // it, each "r" and a number.
+  // it, each "r" and a number. Only the main frame has ports.
   Post(string channel, string message_json, array<string> ports);
 
   // `data_json` on port `port`, to the main process's end.
@@ -127,4 +135,15 @@ interface ElectronFrameHost {
   // SyntaxError): webContents' preload-error. `stack` is empty when the
   // thrown value had none.
   PreloadFailed(string name, string message, string stack);
+
+  // Shows the app's window `window` in `placeholder`, a frame the document
+  // made in its <webview>. Not `shown`, which the log explains, unless the app
+  // opened `window` for this page's <webview> and no element shows it.
+  ShowWebview(blink.mojom.LocalFrameToken placeholder, int32 window)
+      => (bool shown);
+
+  // webFrame.setZoomLevel: the page zoomed itself to `level`, within
+  // Chromium's limits. Its own zoom for as long as this frame lasts, not its
+  // site's.
+  SetZoomLevel(double level);
 };

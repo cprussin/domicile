@@ -18,6 +18,7 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/time/time.h"
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "chrome/browser/domicile/domicile_browser_windows.h"
@@ -26,13 +27,19 @@
 #include "chrome/browser/extensions/api/side_panel/side_panel_service.h"
 #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
 #include "chrome/browser/extensions/extension_tab_util.h"
+#include "chrome/browser/extensions/open_tab_helper.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/search_engines/template_url_service_factory.h"
+#include "chrome/browser/ui/navigator/browser_navigator_params.h"
+#include "chrome/common/extensions/api/search.h"
+#include "chrome/common/extensions/api/sessions.h"
 #include "chrome/common/extensions/api/side_panel.h"
 #include "chrome/common/extensions/api/tab_groups.h"
 #include "chrome/common/extensions/api/tabs.h"
 #include "chrome/common/extensions/api/windows.h"
 #include "components/domicile/browser/desk_tabs.h"
 #include "components/domicile/browser/web_view_guest.h"
+#include "components/search_engines/util.h"
 #include "components/sessions/content/session_tab_helper.h"
 #include "components/zoom/zoom_controller.h"
 #include "content/public/browser/host_zoom_map.h"
@@ -59,6 +66,8 @@
 namespace domicile {
 namespace {
 
+namespace search = extensions::api::search;
+namespace sessions_api = extensions::api::sessions;
 namespace tab_groups = extensions::api::tab_groups;
 namespace tabs = extensions::api::tabs;
 namespace windows = extensions::api::windows;
@@ -78,9 +87,14 @@ constexpr char kGroupParamsError[] =
 constexpr char kGroupInPopupError[] =
     "Tabs can only be grouped in normal windows.";
 
-// Returned when the desk has no window to ask the shell through.
+// Returned when the window to focus has no tab to ask the shell through.
 constexpr char kNoWindowToAskError[] =
-    "No browser window on this Domicile desk to ask the shell through.";
+    "No tab in this window to ask the shell through.";
+
+// Returned when the page's agent is kept on a site. See
+// WebViewGuest::KeepAgentOn.
+constexpr char kKeptOnSiteError[] =
+    "An agent the user shared this page with uses it, so it can't go there.";
 
 // Returned when there is no shell to show a new tab.
 constexpr char kNoShellError[] = "No shell on this Domicile desk to open a tab.";
@@ -92,6 +106,23 @@ constexpr char kNoOptionsPageError[] = "Could not create an options page.";
 constexpr char kOpenedInAnotherProfileError[] =
     "The site opened in another browser profile, whose tabs this extension "
     "can't see.";
+
+// search.query's errors, in Chrome's words.
+constexpr char kNoSearchTextError[] = "Empty text parameter.";
+constexpr char kTabAndDispositionError[] =
+    "Cannot set both 'disposition' and 'tabId'.";
+constexpr char kNoSearchEngineError[] = "Missing default search provider.";
+
+// sessions.restore's errors, in Chrome's words.
+constexpr char kNoClosedSessionsError[] =
+    "There are no recently closed sessions.";
+constexpr char kInvalidSessionIdError[] = "Invalid session id: \"*\".";
+constexpr char kRestoreInPrivateError[] =
+    "Can not restore sessions in incognito mode.";
+
+// tabs.highlight's errors, in Chrome's words.
+constexpr char kNoHighlightedTabError[] = "No highlighted tab";
+constexpr char kTabIndexNotFoundError[] = "No tab at index: *.";
 
 // tabs.move's error for no ids, in Chrome's words.
 constexpr char kNoTabsToMoveError[] = "No tabs given.";
@@ -112,6 +143,12 @@ constexpr char kZoomOutOfRangeError[] =
 // The desk of the calling profile, or null.
 DomicileWindowController* DeskOf(ExtensionFunction& function) {
   return DomicileWindowController::Find(function.browser_context());
+}
+
+// The same, made for a profile that has opened no page yet.
+DomicileWindowController& DeskToOpenOn(ExtensionFunction& function) {
+  return DomicileWindowController::For(
+      Profile::FromBrowserContext(function.browser_context()));
 }
 
 // The desks `function` sees: its profile's, and its private profile's too for
@@ -233,18 +270,58 @@ std::vector<int> IdsOf(const TabIds& ids) {
   return ids.as_integers.value_or(std::vector<int>());
 }
 
-// The page to open a window on `desk` through, which gives it its profile: the
-// active tab, or with no tab an Electron app's window, which is none. Null with
-// neither.
-content::WebContents* AskerOn(DomicileWindowController& desk) {
-  content::WebContents* active = desk.CurrentWindow().GetActiveTab();
-  return active == nullptr ? AnElectronWindowIn(*desk.profile()) : active;
-}
-
 WebViewGuest& GuestOf(content::WebContents& tab) {
   WebViewGuest* guest = WebViewGuest::FromWebContents(&tab);
   CHECK(guest);
   return *guest;
+}
+
+// What a new tab or window at `url` that `function`'s extension asks for loads
+// with: Chrome's rule, which leaves an extension's page and Chrome's own to
+// load as the user's.
+GuestLoadOptions LoadFor(const ExtensionFunction& function, const GURL& url) {
+  NavigateParams params(Profile::FromBrowserContext(function.browser_context()),
+                        url, ui::PAGE_TRANSITION_LINK);
+  extensions::OpenTabHelper::MaybeSetInitiatorOrigin(function, params);
+  return {.initiator_origin = params.initiator_origin};
+}
+
+// Opens `url` as a tab of `window`, or says why it can't. An `active` one is in
+// front before this returns, as in Chrome, not once the shell focuses it:
+// AdGuard then asks for the window's focus, which its active tab gets. Any
+// other opens behind the window the user is in. Its load carries `load`.
+base::expected<content::WebContents*, std::string> OpenTab(
+    DomicileWindowController& window,
+    const GURL& url,
+    bool active,
+    const GuestLoadOptions& load) {
+  WebViewGuest* created = nullptr;
+  {
+    const base::AutoReset<int> joins =
+        DomicileWindowController::For(window.profile()).NewTabsJoin(window);
+    created = WebViewGuest::RequestWindow(*window.profile(), url,
+                                          /*behind=*/!active, load);
+  }
+  if (created == nullptr) {
+    return base::unexpected(kNoShellError);
+  }
+  content::WebContents& tab = created->contents();
+  // The site's profile may be another: `browser.sites` in the config.
+  if (tab.GetBrowserContext() != window.profile()) {
+    return base::unexpected(kOpenedInAnotherProfileError);
+  }
+  if (active) {
+    window.Activate(tab);
+  }
+  return &tab;
+}
+
+// Whether `function`'s caller may take no other window to `url`: it is in a
+// page whose agent is kept on a site, as the PDF viewer following a link is.
+bool KeptOnSite(ExtensionFunction& function, const GURL& url) {
+  const WebViewGuest* guest =
+      WebViewGuest::Around(function.GetSenderWebContents());
+  return guest != nullptr && guest->KeepsWindowsShut(url);
 }
 
 // Why no extension may move `tab`, in `window`, to another window, in Chrome's
@@ -259,6 +336,18 @@ std::optional<std::string> WhyTabStays(DomicileWindowController& window,
     return ExtensionTabUtil::kCanOnlyMoveTabsWithinNormalWindowsError;
   }
   if (GuestOf(tab).window_id().empty()) {
+    return kNotOnADesk;
+  }
+  return std::nullopt;
+}
+
+// Why no extension may navigate `tab`, or nothing if one may. An app module's
+// window is its app's, and Chrome too refuses to navigate DevTools.
+std::optional<std::string> WhyTabKeepsItsPage(content::WebContents& tab) {
+  if (tab.GetLastCommittedURL().SchemeIs(content::kChromeDevToolsScheme)) {
+    return extensions::tabs_constants::kNotAllowedForDevToolsError;
+  }
+  if (!GuestOf(tab).app_host().empty()) {
     return kNotOnADesk;
   }
   return std::nullopt;
@@ -469,23 +558,21 @@ class DeskTabsUpdateFunction : public ExtensionFunction {
       url = *prepared;
     }
 
-    // An app module's window is its app's, and Chrome too refuses to navigate
-    // DevTools.
     if (url.has_value()) {
-      if (tab->GetLastCommittedURL().SchemeIs(content::kChromeDevToolsScheme)) {
-        return RespondNow(
-            Error(extensions::tabs_constants::kNotAllowedForDevToolsError));
+      if (std::optional<std::string> refusal = WhyTabKeepsItsPage(*tab)) {
+        return RespondNow(Error(*std::move(refusal)));
       }
-      if (!GuestOf(*tab).app_host().empty()) {
-        return RespondNow(Error(kNotOnADesk));
+      if (WebViewGuest::Around(GetSenderWebContents()) != &GuestOf(*tab) &&
+          KeptOnSite(*this, *url)) {
+        return RespondNow(Error(kKeptOnSiteError));
       }
     }
 
     if (update.muted) {
       tab->SetAudioMuted(*update.muted);
     }
-    if (url.has_value()) {
-      GuestOf(*tab).Navigate(*url);
+    if (url.has_value() && !GuestOf(*tab).NavigateForExtension(*url)) {
+      return RespondNow(Error(kKeptOnSiteError));
     }
     // The shell decides focus. The reply reflects the current state; the tab
     // becomes active once the shell focuses it.
@@ -521,8 +608,10 @@ class DeskTabsCreateFunction : public ExtensionFunction {
     if (current && window != nullptr && window->IsPopup()) {
       window = &CurrentDeskOf(*this)->CurrentWindow();
     }
-    const bool on_desk = current || (window != nullptr && !window->IsPopup());
-    if (!on_desk) {
+    if (current && window == nullptr) {
+      window = &DeskToOpenOn(*this).CurrentWindow();
+    }
+    if (window == nullptr || window->IsPopup()) {
       return RespondNow(Error(kNotOnADesk));
     }
 
@@ -534,41 +623,156 @@ class DeskTabsCreateFunction : public ExtensionFunction {
     if (!url.has_value()) {
       return RespondNow(Error(std::move(url.error())));
     }
+    if (KeptOnSite(*this, *url)) {
+      return RespondNow(Error(kKeptOnSiteError));
+    }
 
     // An extension's own page opens on the profile's desk, as Chrome opens a
     // spanning extension's pages in a normal window.
-    DomicileWindowController* own = DeskOf(*this);
-    if (url->SchemeIs(extensions::kExtensionScheme) && window != nullptr &&
-        window->profile() != own->profile()) {
-      window = &own->CurrentWindow();
+    DomicileWindowController& own = DeskToOpenOn(*this);
+    if (url->SchemeIs(extensions::kExtensionScheme) &&
+        window->profile() != own.profile()) {
+      window = &own.CurrentWindow();
     }
 
-    DomicileWindowController* desk =
-        window == nullptr ? nullptr
-                          : DomicileWindowController::Find(window->profile());
-    content::WebContents* asker = desk == nullptr ? nullptr : AskerOn(*desk);
-    if (asker == nullptr) {
-      return RespondNow(Error(kNoWindowToAskError));
+    base::expected<content::WebContents*, std::string> tab =
+        OpenTab(*window, *url,
+                create.active.value_or(create.selected.value_or(true)),
+                LoadFor(*this, *url));
+    if (!tab.has_value()) {
+      return RespondNow(Error(std::move(tab.error())));
     }
-    WebViewGuest* created = nullptr;
-    {
-      const base::AutoReset<int> joins = desk->NewTabsJoin(*window);
-      created = GuestOf(*asker).RequestWindow(*url);
+    return RespondNow(WithArguments(TabValue(*this, **tab)));
+  }
+};
+
+// search.query: searches with the profile's search engine, in the tab named,
+// the active one or a new one. Chrome's looks for a browser window's tab strip
+// and navigates any tab. A new window is the shell's to make, so it opens as a
+// new tab does.
+class DeskSearchQueryFunction : public ExtensionFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("search.query", SEARCH_QUERY)
+
+ private:
+  ~DeskSearchQueryFunction() override = default;
+
+  // The tab named, else the extension's own page that asks, when it is a tab,
+  // else the active one, as Chrome chooses.
+  content::WebContents* TabToSearchIn(std::optional<int> tab_id) {
+    content::WebContents* sender = GetSenderWebContents();
+    if (!tab_id.has_value() && sender != nullptr) {
+      for (DomicileWindowController* desk : DesksOf(*this)) {
+        if (desk->WindowOf(*sender) != nullptr) {
+          return sender;
+        }
+      }
     }
-    if (created == nullptr) {
-      return RespondNow(Error(kNoShellError));
+    return TabOrActive(*this, tab_id);
+  }
+
+  ResponseAction Run() override {
+    std::optional<search::Query::Params> params =
+        search::Query::Params::Create(args());
+    EXTENSION_FUNCTION_VALIDATE(params);
+    const auto& query = params->query_info;
+    if (query.text.empty()) {
+      return RespondNow(Error(kNoSearchTextError));
     }
-    content::WebContents& tab = created->contents();
-    // The site's profile may be another: `browser.sites` in the config.
-    if (tab.GetBrowserContext() != window->profile()) {
-      return RespondNow(Error(kOpenedInAnotherProfileError));
+    if (query.tab_id && query.disposition != search::Disposition::kNone) {
+      return RespondNow(Error(kTabAndDispositionError));
     }
-    // In front before this answers, as in Chrome, not once the shell focuses
-    // it: AdGuard then asks for the window's focus, which its active tab gets.
-    if (create.active.value_or(create.selected.value_or(true))) {
-      window->Activate(tab);
+
+    const GURL url = GetDefaultSearchURLForSearchTerms(
+        TemplateURLServiceFactory::GetForProfile(
+            Profile::FromBrowserContext(browser_context())),
+        base::UTF8ToUTF16(query.text));
+    if (!url.is_valid()) {
+      return RespondNow(Error(kNoSearchEngineError));
     }
-    return RespondNow(WithArguments(TabValue(*this, tab)));
+
+    switch (query.disposition) {
+      case search::Disposition::kNone:
+      case search::Disposition::kCurrentTab: {
+        content::WebContents* tab = TabToSearchIn(query.tab_id);
+        if (tab == nullptr) {
+          return RespondNow(Error(TabNotFound(query.tab_id)));
+        }
+        if (std::optional<std::string> refusal = WhyTabKeepsItsPage(*tab)) {
+          return RespondNow(Error(*std::move(refusal)));
+        }
+        if (WebViewGuest::Around(GetSenderWebContents()) != &GuestOf(*tab) &&
+            KeptOnSite(*this, url)) {
+          return RespondNow(Error(kKeptOnSiteError));
+        }
+        if (!GuestOf(*tab).NavigateForExtension(url)) {
+          return RespondNow(Error(kKeptOnSiteError));
+        }
+        return RespondNow(NoArguments());
+      }
+      case search::Disposition::kNewTab:
+      case search::Disposition::kNewWindow: {
+        if (KeptOnSite(*this, url)) {
+          return RespondNow(Error(kKeptOnSiteError));
+        }
+        DomicileWindowController* window = CurrentWindowOf(*this);
+        if (window == nullptr) {
+          window = &DeskToOpenOn(*this).CurrentWindow();
+        } else if (window->IsPopup()) {
+          window = &CurrentDeskOf(*this)->CurrentWindow();
+        }
+        base::expected<content::WebContents*, std::string> tab =
+            OpenTab(*window, url, /*active=*/true, GuestLoadOptions());
+        if (!tab.has_value()) {
+          return RespondNow(Error(std::move(tab.error())));
+        }
+        return RespondNow(NoArguments());
+      }
+    }
+  }
+};
+
+// sessions.restore: opens the profile's last closed browser window again, as
+// the shell's own "reopen" does. The desk lists none (sessions.getRecentlyClosed
+// is empty), so no id names one.
+class DeskSessionsRestoreFunction : public ExtensionFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("sessions.restore", SESSIONS_RESTORE)
+
+ private:
+  ~DeskSessionsRestoreFunction() override = default;
+
+  ResponseAction Run() override {
+    std::optional<sessions_api::Restore::Params> params =
+        sessions_api::Restore::Params::Create(args());
+    EXTENSION_FUNCTION_VALIDATE(params);
+    if (browser_context()->IsOffTheRecord()) {
+      return RespondNow(Error(kRestoreInPrivateError));
+    }
+    if (params->session_id) {
+      return RespondNow(Error(extensions::ErrorUtils::FormatErrorMessage(
+          kInvalidSessionIdError, *params->session_id)));
+    }
+    content::WebContents* tab =
+        RestoreLastClosedBrowserWindow(*browser_context());
+    if (tab == nullptr) {
+      return RespondNow(Error(kNoClosedSessionsError));
+    }
+    DomicileWindowController* window =
+        WindowOfTab(*this, ExtensionTabUtil::GetTabId(tab));
+    CHECK(window);
+    window->Activate(*tab);
+
+    sessions_api::Session session;
+    // Now, as Chrome answers for a session it restores.
+    session.last_modified = static_cast<int>(base::Time::Now().ToTimeT());
+    session.tab = ExtensionTabUtil::CreateTabObject(
+        tab,
+        ExtensionTabUtil::GetScrubTabBehavior(extension(),
+                                              source_context_type(), tab),
+        extension());
+    return RespondNow(
+        ArgumentList(sessions_api::Restore::Results::Create(session)));
   }
 };
 
@@ -593,25 +797,10 @@ class DeskRuntimeOpenOptionsPageFunction : public ExtensionFunction {
       GuestOf(*open).RequestFocus();
       return RespondNow(NoArguments());
     }
-    WebViewGuest* asker = Asker(desk);
-    if (asker == nullptr) {
-      return RespondNow(Error(kNoWindowToAskError));
-    }
-    if (asker->RequestWindow(url) == nullptr) {
+    if (WebViewGuest::RequestWindow(*browser_context(), url) == nullptr) {
       return RespondNow(Error(kNoShellError));
     }
     return RespondNow(NoArguments());
-  }
-
-  // As AskerOn, or with neither the calling page: the extension's popup, which
-  // the shell shows with no browser window open. Null for a service worker.
-  WebViewGuest* Asker(DomicileWindowController* desk) {
-    content::WebContents* on_desk = desk == nullptr ? nullptr : AskerOn(*desk);
-    if (on_desk != nullptr) {
-      return &GuestOf(*on_desk);
-    }
-    content::WebContents* caller = GetSenderWebContents();
-    return caller == nullptr ? nullptr : WebViewGuest::FromWebContents(caller);
   }
 
   // The tab of `desk` that shows `url`, whatever its fragment, or null.
@@ -1204,6 +1393,57 @@ class DeskWindowsGetAllFunction : public DeskWindowReadFunction {
   }
 };
 
+// tabs.highlight: brings the first tab asked for to the front, as Chrome does.
+// A desk highlights one tab of a window, so the others stay as they are.
+class DeskTabsHighlightFunction : public DeskWindowReadFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("tabs.highlight", TABS_HIGHLIGHT)
+
+ private:
+  ~DeskTabsHighlightFunction() override = default;
+
+  ResponseAction Run() override {
+    std::optional<tabs::Highlight::Params> params =
+        tabs::Highlight::Params::Create(args());
+    EXTENSION_FUNCTION_VALIDATE(params);
+    const auto& highlight = params->highlight_info;
+    const int window_id = highlight.window_id.value_or(kCurrentWindowId);
+    DomicileWindowController* window = WindowNamed(*this, window_id);
+    if (window == nullptr) {
+      return RespondNow(Error(window_id == kCurrentWindowId
+                                  ? ExtensionTabUtil::kNoCurrentWindowError
+                                  : WindowNotFound(window_id)));
+    }
+    std::vector<int> indices;
+    if (highlight.tabs.as_integers) {
+      indices = *highlight.tabs.as_integers;
+    } else {
+      EXTENSION_FUNCTION_VALIDATE(highlight.tabs.as_integer);
+      indices.push_back(*highlight.tabs.as_integer);
+    }
+    if (indices.empty()) {
+      return RespondNow(Error(kNoHighlightedTabError));
+    }
+    for (int index : indices) {
+      if (window->GetWebContentsAt(index) == nullptr) {
+        return RespondNow(Error(extensions::ErrorUtils::FormatErrorMessage(
+            kTabIndexNotFoundError, base::NumberToString(index))));
+      }
+    }
+
+    content::WebContents& tab = *window->GetWebContentsAt(indices.front());
+    // A popup's one tab is always the active one.
+    if (!window->IsPopup()) {
+      window->Activate(tab);
+    }
+    GuestOf(tab).RequestFocus();
+    windows::QueryOptions populated;
+    populated.populate = true;
+    return RespondNow(
+        WithArguments(WindowValue(*window, std::move(populated))));
+  }
+};
+
 class DeskWindowsUpdateFunction : public DeskWindowReadFunction {
  public:
   DECLARE_EXTENSION_FUNCTION("windows.update", WINDOWS_UPDATE)
@@ -1297,21 +1537,24 @@ class DeskWindowsCreateFunction : public DeskWindowReadFunction {
     if (!url.has_value()) {
       return RespondNow(Error(std::move(url.error())));
     }
-
-    DomicileWindowController* desk = DeskOf(*this);
-    content::WebContents* asker = desk == nullptr ? nullptr : AskerOn(*desk);
-    if (asker == nullptr) {
-      return RespondNow(Error(kNoWindowToAskError));
+    if (KeptOnSite(*this, *url)) {
+      return RespondNow(Error(kKeptOnSiteError));
     }
-    DomicileWindowController& popup = desk->OpenWindow(DeskWindowType::kPopup);
+
+    DomicileWindowController& desk = DeskToOpenOn(*this);
+    DomicileWindowController& popup = desk.OpenWindow(DeskWindowType::kPopup);
+    const int popup_id = popup.GetWindowId();
     // Retained until the window gets its tab or is removed. Usually responds
     // before RequestPopupWindow returns.
     popup.WhenNextTab(base::BindOnce(&DeskWindowsCreateFunction::Opened,
-                                     base::WrapRefCounted(this),
-                                     popup.GetWindowId()));
-    GuestOf(*asker).RequestPopupWindow(popup.GetWindowId(), *url,
-                                       create.width.value_or(0),
-                                       create.height.value_or(0));
+                                     base::WrapRefCounted(this), popup_id));
+    if (!WebViewGuest::RequestPopupWindow(*browser_context(), popup_id, *url,
+                                          create.width.value_or(0),
+                                          create.height.value_or(0),
+                                          LoadFor(*this, *url))) {
+      // Responds that there is no such window.
+      desk.CloseWindow(popup_id);
+    }
     return did_respond() ? AlreadyResponded() : RespondLater();
   }
 
@@ -1463,36 +1706,18 @@ class DeskActionOpenPopupFunction : public ExtensionFunction {
   }
 };
 
-// The extension's side panel page, as sidePanel.open and close find it: a
-// tab's own panel, else the extension's global one, as Chrome picks. An
+// `extension`'s side panel page in `context`, as sidePanel.open and close find
+// it: a tab's own panel, else the extension's global one, as Chrome picks. An
 // invalid GURL when it has none, or turned it off.
-GURL SidePanelOf(ExtensionFunction& function, std::optional<int> tab_id) {
+GURL SidePanelOf(content::BrowserContext* context,
+                 const extensions::Extension& extension,
+                 std::optional<int> tab_id) {
   extensions::api::side_panel::PanelOptions options =
-      extensions::SidePanelService::Get(function.browser_context())
-          ->GetOptions(*function.extension(), tab_id);
+      extensions::SidePanelService::Get(context)->GetOptions(extension, tab_id);
   if (!options.path.has_value() || !options.enabled.value_or(false)) {
     return GURL();
   }
-  return function.extension()->GetResourceURL(*options.path);
-}
-
-// The desk's popup window already showing side panel `panel`, or null. Matched
-// on the page's address without its query or fragment, which a panel's own
-// navigation changes.
-DomicileWindowController* SidePanelWindow(DomicileWindowController& desk,
-                                          const GURL& panel) {
-  GURL::Replacements bare;
-  bare.ClearQuery();
-  bare.ClearRef();
-  const GURL wanted = panel.ReplaceComponents(bare);
-  for (DomicileWindowController* window : desk.Windows()) {
-    content::WebContents* tab = window->GetActiveTab();
-    if (window->IsPopup() && tab != nullptr &&
-        tab->GetLastCommittedURL().ReplaceComponents(bare) == wanted) {
-      return window;
-    }
-  }
-  return nullptr;
+  return extension.GetResourceURL(*options.path);
 }
 
 // sidePanel.open and close's checks, shared: a target, the desk, the window
@@ -1510,7 +1735,8 @@ std::optional<std::string> SidePanelCheck(ExtensionFunction& function,
   if (window_id.has_value() && WindowNamed(function, *window_id) == nullptr) {
     return WindowNotFound(*window_id);
   }
-  panel = SidePanelOf(function, tab_id);
+  panel =
+      SidePanelOf(function.browser_context(), *function.extension(), tab_id);
   if (!panel.is_valid()) {
     // In Chrome's words.
     return tab_id.has_value()
@@ -1522,76 +1748,96 @@ std::optional<std::string> SidePanelCheck(ExtensionFunction& function,
   return std::nullopt;
 }
 
-// sidePanel.open: the desk has no side panel, so the panel opens as a popup
-// window of its own with no size asked, which the shell tiles like any window,
-// or the one already showing it is raised. A tile is taller than the 600 an
-// action's popup may grow to, so an extension that checks its height (Phantom
-// does) lays itself out as a side panel. Phantom opens in its side panel by default from 26.37, so a desk
-// that refused this opened nothing.
+// sidePanel.open and close: finds the panel the call names, a tab's or its
+// window's, and has the desk act on it.
+template <typename Params>
+class SidePanelWindowFunction : public ExtensionFunction {
+ protected:
+  ~SidePanelWindowFunction() override = default;
+
+ private:
+  ResponseAction Run() override {
+    EXTENSION_FUNCTION_VALIDATE(extension());
+    std::optional<Params> params = Params::Create(args());
+    EXTENSION_FUNCTION_VALIDATE(params);
+    GURL panel;
+    if (std::optional<std::string> error = SidePanelCheck(
+            *this, params->options.tab_id, params->options.window_id, panel)) {
+      return RespondNow(Error(std::move(*error)));
+    }
+    if (!Act(*DeskOf(*this)->profile(), panel)) {
+      return RespondNow(Error(kNoShellError));
+    }
+    return RespondNow(NoArguments());
+  }
+
+  // Whether there was a shell to act.
+  virtual bool Act(content::BrowserContext& context, const GURL& panel) = 0;
+};
+
+// sidePanel.open: the desk has no side panel, so the panel opens in a window of
+// its own with no size asked, which the shell tiles like any window, or the one
+// already showing it is raised. It is no tab, as Chrome's is not, so the panel
+// asking for the active tab gets the user's page. A tile is taller than the 600
+// an action's popup may grow to, so an extension that checks its height
+// (Phantom does) lays itself out as a side panel. Phantom opens in its side
+// panel by default from 26.37, so a desk that refused this opened nothing.
 //
 // Unlike Chrome's, it asks for no user gesture: the desk's action clicks carry
 // none.
-class DeskSidePanelOpenFunction : public ExtensionFunction {
+class DeskSidePanelOpenFunction
+    : public SidePanelWindowFunction<
+          extensions::api::side_panel::Open::Params> {
  public:
   DECLARE_EXTENSION_FUNCTION("sidePanel.open", SIDEPANEL_OPEN)
 
  private:
   ~DeskSidePanelOpenFunction() override = default;
 
-  ResponseAction Run() override {
-    EXTENSION_FUNCTION_VALIDATE(extension());
-    std::optional<extensions::api::side_panel::Open::Params> params =
-        extensions::api::side_panel::Open::Params::Create(args());
-    EXTENSION_FUNCTION_VALIDATE(params);
-    GURL panel;
-    if (std::optional<std::string> error = SidePanelCheck(
-            *this, params->options.tab_id, params->options.window_id, panel)) {
-      return RespondNow(Error(std::move(*error)));
-    }
-
-    DomicileWindowController* desk = DeskOf(*this);
-    if (DomicileWindowController* open = SidePanelWindow(*desk, panel)) {
-      GuestOf(*open->GetActiveTab()).RequestFocus();
-      return RespondNow(NoArguments());
-    }
-    content::WebContents* asker = AskerOn(*desk);
-    if (asker == nullptr) {
-      return RespondNow(Error(kNoWindowToAskError));
-    }
-    DomicileWindowController& window = desk->OpenWindow(DeskWindowType::kPopup);
-    GuestOf(*asker).RequestPopupWindow(window.GetWindowId(), panel, 0, 0);
-    return RespondNow(NoArguments());
+  bool Act(content::BrowserContext& context, const GURL& panel) override {
+    return OpenSidePanelWindow(context, panel);
   }
 };
 
 // sidePanel.close: closes the side panel's window, if one is open.
-class DeskSidePanelCloseFunction : public ExtensionFunction {
+class DeskSidePanelCloseFunction
+    : public SidePanelWindowFunction<
+          extensions::api::side_panel::Close::Params> {
  public:
   DECLARE_EXTENSION_FUNCTION("sidePanel.close", SIDEPANEL_CLOSE)
 
  private:
   ~DeskSidePanelCloseFunction() override = default;
 
-  ResponseAction Run() override {
-    EXTENSION_FUNCTION_VALIDATE(extension());
-    std::optional<extensions::api::side_panel::Close::Params> params =
-        extensions::api::side_panel::Close::Params::Create(args());
-    EXTENSION_FUNCTION_VALIDATE(params);
-    GURL panel;
-    if (std::optional<std::string> error = SidePanelCheck(
-            *this, params->options.tab_id, params->options.window_id, panel)) {
-      return RespondNow(Error(std::move(*error)));
-    }
-
-    if (DomicileWindowController* open =
-            SidePanelWindow(*DeskOf(*this), panel)) {
-      GuestOf(*open->GetActiveTab()).RequestClose();
-    }
-    return RespondNow(NoArguments());
+  bool Act(content::BrowserContext& context, const GURL& panel) override {
+    CloseSidePanelWindow(context, panel);
+    return true;
   }
 };
 
 }  // namespace
+
+void ToggleSidePanel(content::BrowserContext* context,
+                     const extensions::Extension& extension,
+                     int tab_id) {
+  // An extension that runs spanning is of the original profile, from a private
+  // page too.
+  DomicileWindowController* desk = DomicileWindowController::Find(
+      Profile::FromBrowserContext(context)->GetOriginalProfile());
+  CHECK(desk);
+  const GURL panel = SidePanelOf(context, extension, tab_id);
+  CHECK(panel.is_valid());
+  if (CloseSidePanelWindow(*desk->profile(), panel)) {
+    LOG(INFO) << "domicile: " << extension.id()
+              << "'s action closes its side panel.";
+  } else if (OpenSidePanelWindow(*desk->profile(), panel)) {
+    LOG(INFO) << "domicile: " << extension.id()
+              << "'s action opens its side panel.";
+  } else {
+    LOG(WARNING) << "domicile: " << extension.id()
+                 << "'s action has no shell to open its side panel in.";
+  }
+}
 
 void RegisterDeskFunctions() {
   ExtensionFunctionRegistry& registry =
@@ -1600,7 +1846,10 @@ void RegisterDeskFunctions() {
   registry.RegisterFunction<DeskTabsQueryFunction>();
   registry.RegisterFunction<DeskTabsUpdateFunction>();
   registry.RegisterFunction<DeskTabsCreateFunction>();
+  registry.RegisterFunction<DeskSearchQueryFunction>();
+  registry.RegisterFunction<DeskSessionsRestoreFunction>();
   registry.RegisterFunction<DeskTabsRemoveFunction>();
+  registry.RegisterFunction<DeskTabsHighlightFunction>();
   registry.RegisterFunction<DeskTabsMoveFunction>();
   registry.RegisterFunction<DeskTabsGroupFunction>();
   registry.RegisterFunction<DeskTabsUngroupFunction>();

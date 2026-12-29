@@ -18,6 +18,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/values.h"
+#include "chrome/browser/domicile/domicile_browser_windows.h"
 #include "chrome/browser/extensions/api/tabs/tabs_api.h"
 #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
 #include "chrome/browser/extensions/extension_tab_util.h"
@@ -36,6 +37,7 @@
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "extensions/browser/event_router.h"
@@ -49,6 +51,7 @@
 #include "extensions/common/mojom/context_type.mojom.h"
 #include "ui/base/mojom/window_show_state.mojom.h"
 #include "ui/gfx/geometry/rect.h"
+#include "ui/gfx/geometry/size.h"
 #include "ui/gfx/image/image.h"
 #include "url/gurl.h"
 #include "url/origin.h"
@@ -111,6 +114,17 @@ content::WebContents* TabAtDispatch(content::BrowserContext* context,
     }
   }
   return nullptr;
+}
+
+// The size `page`, the shell's or a tab, is drawn at. Empty for none and for a
+// tab the shell does not draw, which has no size of its own.
+gfx::Size SizeOf(content::WebContents* page) {
+  if (page == nullptr || (page != DeskShellContents() &&
+                          page->GetOuterWebContents() == nullptr)) {
+    return gfx::Size();
+  }
+  content::RenderWidgetHostView* view = page->GetRenderWidgetHostView();
+  return view == nullptr ? gfx::Size() : view->GetViewBounds().size();
 }
 
 // Sets a windows event's filter as WindowsEventRouter's WillDispatchWindowEvent
@@ -407,6 +421,11 @@ void DomicileWindowController::OnExtensionUnloaded(
       reason == extensions::UnloadedExtensionReason::PROFILE_SHUTDOWN) {
     return;
   }
+  // No tabs, so not among the pages below.
+  for (DomicileWindowController* desk :
+       Visible(profile(), /*include_private=*/true)) {
+    CloseSidePanelWindowsOf(*desk->profile(), extension->id());
+  }
   // Collected first: a window goes with its last tab.
   std::vector<base::WeakPtr<content::WebContents>> pages;
   for (DomicileWindowController* desk :
@@ -443,6 +462,37 @@ DomicileWindowController* DomicileWindowController::Find(
   return context == nullptr ? nullptr
                             : static_cast<DomicileWindowController*>(
                                   context->GetUserData(kDeskUserDataKey));
+}
+
+// static
+void DomicileWindowController::FocusLeft() {
+  for (DomicileWindowController* desk : ProfilesDesks()) {
+    desk->BroadcastNoFocus();
+  }
+}
+
+// static
+void DomicileWindowController::FocusCameBack() {
+  for (DomicileWindowController* window : Live()) {
+    for (int i = 0; i < window->GetTabCount(); ++i) {
+      if (window->GetWebContentsAt(i)->ContainsOrIsFocusedWebContents()) {
+        For(window->profile()->GetOriginalProfile()).BroadcastFocus(*window);
+        return;
+      }
+    }
+  }
+}
+
+// static
+std::vector<DomicileWindowController*>
+DomicileWindowController::ProfilesDesks() {
+  std::vector<DomicileWindowController*> desks;
+  for (DomicileWindowController* window : Live()) {
+    if (window->IsDesk() && !window->profile()->IsOffTheRecord()) {
+      desks.push_back(window);
+    }
+  }
+  return desks;
 }
 
 // static
@@ -581,6 +631,10 @@ void DomicileWindowController::CloseWindow(int window_id) {
   if (last_focused_ == window_id) {
     last_focused_ = GetWindowId();
   }
+  DomicileWindowController* told = Find(profile()->GetOriginalProfile());
+  if (told != nullptr && told->told_focused_ == window_id) {
+    told->BroadcastNoFocus();
+  }
   if (last_focused_normal_ == window_id) {
     last_focused_normal_ = GetWindowId();
     NotifyActiveTabChanged();
@@ -623,9 +677,11 @@ void DomicileWindowController::MoveTab(int tab_id,
     std::unique_ptr<Tab> tab = from->Detach(tab_id);
     to.Attach(tab_id, std::move(tab), index, focused);
   }
-  // The focus came along, so no page takes it again.
-  if (last && focused_at_ != 0 && focused_at_ == FocusCount()) {
-    For(profile()->GetOriginalProfile()).BroadcastFocus(to);
+  // The focus came along, so no page takes it again. It may have left the
+  // window since for an <app>, and the tab moves without it.
+  DomicileWindowController& told = For(profile()->GetOriginalProfile());
+  if (last && told.told_focused_ == from_id) {
+    told.BroadcastFocus(to);
   }
   NotifyActiveTabChanged();
   if (!from->IsDesk() && from->GetTabCount() == 0) {
@@ -759,7 +815,14 @@ void DomicileWindowController::TookFocus(DomicileWindowController& window) {
   }
   VLOG(1) << "domicile: extension window " << GetWindowId()
           << " took focus, last focused " << last_focused_;
-  For(profile()->GetOriginalProfile()).BroadcastFocus(window);
+  // Another profile's extensions see none of this one's windows.
+  DomicileWindowController& told = For(profile()->GetOriginalProfile());
+  for (DomicileWindowController* other : ProfilesDesks()) {
+    if (other != &told) {
+      other->BroadcastNoFocus();
+    }
+  }
+  told.BroadcastFocus(window);
   // From another desk: a profile's desk and its private profile's take turns
   // as the active tab's, as this desk's normal windows do.
   if (!was_last || current != &CurrentWindow()) {
@@ -773,15 +836,32 @@ void DomicileWindowController::BroadcastFocus(
   if (told_focused_ == window.GetWindowId()) {
     return;
   }
-  told_focused_ = window.GetWindowId();
+  TellFocused(window.GetWindowId(), window.GetWindowTypeText(),
+              window.profile()->IsOffTheRecord());
+}
+
+void DomicileWindowController::BroadcastNoFocus() {
+  CHECK(IsDesk());
+  if (told_focused_ == extension_misc::kUnknownWindowId) {
+    return;
+  }
+  TellFocused(extension_misc::kUnknownWindowId,
+              extensions::api::tabs::ToString(
+                  extensions::api::tabs::WindowType::kNormal),
+              /*in_private=*/false);
+}
+
+void DomicileWindowController::TellFocused(int window_id,
+                                           const std::string& window_type,
+                                           bool in_private) {
+  told_focused_ = window_id;
   // No profile to keep it to, as in WindowsEventRouter: a private window's
   // focus is news to an extension that can't see it too.
   auto event = std::make_unique<extensions::Event>(
       extensions::events::WINDOWS_ON_FOCUS_CHANGED,
       extensions::api::windows::OnFocusChanged::kEventName, nullptr);
   event->will_dispatch_callback = base::BindRepeating(
-      &WillDispatchFocusChanged, window.GetWindowId(),
-      window.GetWindowTypeText(), window.profile()->IsOffTheRecord());
+      &WillDispatchFocusChanged, window_id, window_type, in_private);
   Broadcast(profile(), std::move(event));
 }
 
@@ -980,8 +1060,7 @@ base::DictValue DomicileWindowController::CreateWindowValueForExtension(
     const extensions::Extension* extension,
     PopulateTabBehavior populate_tab_behavior,
     extensions::mojom::ContextType context) const {
-  // Like BrowserExtensionWindowController, minus the size, which only the
-  // shell knows. The schema makes it optional.
+  // Like BrowserExtensionWindowController.
   base::DictValue window;
   window.Set(extension_misc::kId, GetWindowId());
   window.Set("type", GetWindowTypeText());
@@ -997,6 +1076,14 @@ base::DictValue DomicileWindowController::CreateWindowValueForExtension(
   if (!IsPopup()) {
     window.Set("left", 0);
     window.Set("top", 0);
+  }
+  // The whole desk's, for a normal window, or the popup's page's. Left out
+  // until it is drawn: the schema makes it optional.
+  if (const gfx::Size size =
+          SizeOf(IsPopup() ? GetActiveTab() : DeskShellContents());
+      !size.IsEmpty()) {
+    window.Set("width", size.width());
+    window.Set("height", size.height());
   }
   window.Set("incognito", profile()->IsOffTheRecord());
   window.Set("alwaysOnTop", false);
@@ -1022,20 +1109,12 @@ base::ListValue DomicileWindowController::CreateTabList(
   return list;
 }
 
-// Asks the shell, through the active tab's element, to open the options page
-// as a new window, as `target="_blank"` does. Returns false with no active
-// tab.
+// Opens the options page as a new window. Returns false with no shell.
 bool DomicileWindowController::OpenOptionsPage(
     const extensions::Extension* extension,
     const GURL& url,
     bool open_in_tab) {
-  // Through a normal window's tab: a popup's is an extension page.
-  content::WebContents* active = Desk().CurrentWindow().GetActiveTab();
-  if (active == nullptr) {
-    return false;
-  }
-  WebViewGuest::FromWebContents(active)->RequestWindow(url);
-  return true;
+  return WebViewGuest::RequestWindow(*profile(), url) != nullptr;
 }
 
 // A focused popup tab only updates the desk's last-focused window. A normal

@@ -62,30 +62,30 @@ index c2cb34a..2cfc3cb 100644
      return;
    }
 diff --git a/chrome/browser/extensions/BUILD.gn b/chrome/browser/extensions/BUILD.gn
-index 48a91fc..263cd3d 100644
+index af4e5bf..69ff9e2 100644
 --- a/chrome/browser/extensions/BUILD.gn
 +++ b/chrome/browser/extensions/BUILD.gn
-@@ -626,6 +626,7 @@ source_set("extensions") {
-     "//components/crx_file",
+@@ -627,6 +627,7 @@ source_set("extensions") {
      "//components/data_sharing/public",
      "//components/data_sharing/public:features",
+     "//components/domicile:desk_downloads",
 +    "//components/domicile:web_view_partition",
      "//components/download/content/public",
      "//components/embedder_support",
      "//components/enterprise",
 diff --git a/chrome/browser/extensions/api/downloads/downloads_api.cc b/chrome/browser/extensions/api/downloads/downloads_api.cc
-index baa0dcc..21136b3 100644
+index 9e3a84b..3886f43 100644
 --- a/chrome/browser/extensions/api/downloads/downloads_api.cc
 +++ b/chrome/browser/extensions/api/downloads/downloads_api.cc
-@@ -56,6 +56,7 @@
- #include "chrome/browser/ui/extensions/download_danger_dialog.h"
+@@ -57,6 +57,7 @@
  #include "chrome/browser/ui/extensions/download_open_dialog.h"
  #include "chrome/common/extensions/api/downloads.h"
+ #include "components/domicile/browser/desk_downloads.h"
 +#include "components/domicile/browser/web_view_partition.h"
  #include "components/download/public/common/download_danger_type.h"
  #include "components/download/public/common/download_interrupt_reasons.h"
  #include "components/download/public/common/download_item.h"
-@@ -63,6 +64,8 @@
+@@ -64,6 +65,8 @@
  #include "components/safe_browsing/core/common/safe_browsing_prefs.h"
  #include "components/web_modal/web_contents_modal_dialog_manager.h"
  #include "content/public/browser/browser_thread.h"
@@ -94,7 +94,7 @@ index baa0dcc..21136b3 100644
  #include "content/public/browser/render_frame_host.h"
  #include "content/public/browser/render_view_host.h"
  #include "content/public/browser/render_widget_host_view.h"
-@@ -510,10 +513,24 @@ void InitSortTypeMap(SortTypeMap* sorter_types_ptr) {
+@@ -511,10 +514,24 @@ void InitSortTypeMap(SortTypeMap* sorter_types_ptr) {
    *sorter_types_ptr = SortTypeMap(std::move(v));
  }
  

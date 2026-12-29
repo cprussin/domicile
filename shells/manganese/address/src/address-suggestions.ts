@@ -1,9 +1,10 @@
 // The suggestions under a browser window's address bar.
 //
-// What Enter would do comes first, as in Chromium, then matching visits.
-// Visits are only the addresses this shell sent the window to: the engine
-// reports no address for links followed inside a guest.
+// What Enter would do comes first, as in Chromium, then the pages the browser
+// finds in the profile's history. Before anything is typed, only the pages this
+// window has shown.
 
+import type { VisitedPage } from "@domicile-desktop/sdk/desktop/browser";
 import type { TypedAddress } from "./typed-address";
 import { TypedAddressKind, typedAddress } from "./typed-address";
 
@@ -26,9 +27,10 @@ export const AddressSuggestion = {
   }),
   /** The address the typed line would load. */
   Site: (url: string) => ({ kind: AddressSuggestionKind.Site as const, url }),
-  /** Somewhere this window has already been sent. */
-  Visited: (url: string) => ({
+  /** A page the user has been to. An untitled one has an empty `title`. */
+  Visited: (url: string, title: string) => ({
     kind: AddressSuggestionKind.Visited as const,
+    title,
     url,
   }),
 };
@@ -38,30 +40,38 @@ export type AddressSuggestion = ReturnType<
 >;
 
 /**
- * The suggestions for `typed`, given the addresses `visited` (oldest first).
+ * The suggestions for `typed`: `found`, the visited pages the browser finds for
+ * it, or for an empty line `shown`, the addresses the window has shown, oldest
+ * first.
  *
- * An empty line offers recent visits only. An address visited again is offered
- * once, at its latest visit.
+ * An address shown again is offered once, at its latest visit.
  */
 export const addressSuggestions = (
   typed: string,
-  visited: readonly string[],
+  shown: readonly string[],
+  found: readonly VisitedPage[],
 ): readonly AddressSuggestion[] => {
   const typedAction = typedAddress(typed);
-  const recent = [...new Set([...visited].reverse())];
-  if (typedAction === undefined) {
-    return recent.slice(0, MOST).map(AddressSuggestion.Visited);
-  } else {
-    const matching = recent
-      .filter(
-        (url) =>
-          url !== typedAction.url &&
-          url.toLowerCase().includes(typed.trim().toLowerCase()),
-      )
-      .map(AddressSuggestion.Visited);
-    return [suggestionFor(typedAction), ...matching].slice(0, MOST);
-  }
+  return typedAction === undefined
+    ? [...new Set([...shown].reverse())]
+        .slice(0, MOST)
+        .map((url) => AddressSuggestion.Visited(url, ""))
+    : [
+        suggestionFor(typedAction),
+        ...found
+          .filter(({ url }) => !isSamePage(url, typedAction.url))
+          .map(({ title, url }) => AddressSuggestion.Visited(url, title)),
+      ].slice(0, MOST);
 };
+
+/**
+ * Whether two addresses are one, however they are spelled: the history has
+ * `https://example.com/` for the line `example.com`.
+ */
+export const isSamePage = (one: string, other: string): boolean =>
+  URL.canParse(one) &&
+  URL.canParse(other) &&
+  new URL(one).href === new URL(other).href;
 
 /** The typed line's own action as a suggestion. */
 const suggestionFor = (action: TypedAddress): AddressSuggestion => {

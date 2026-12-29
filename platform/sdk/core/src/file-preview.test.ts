@@ -72,6 +72,14 @@ describe("previewFile", () => {
       ).toStrictEqual(FilePreview.Text("a".repeat(8 * 1024)));
     });
 
+    it("shows as much of it as asked", async () => {
+      expect(
+        await previewFile(holding({ long: "a".repeat(9000) }), "long", {
+          textBytes: 9000,
+        }),
+      ).toStrictEqual(FilePreview.Text("a".repeat(9000)));
+    });
+
     it("drops a character the limit cuts in two", async () => {
       // "é" is two bytes; the second is past the limit.
       const cut = new Uint8Array([

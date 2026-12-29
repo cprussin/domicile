@@ -1,9 +1,10 @@
-import type { Meter } from "./audio";
+import type { SoundSource } from "@domicile-desktop/sdk/sound-source";
+
 import type { Levels, Meters, SoundServer } from "./sound-server";
 
 /** One open mixer: the ids it meters and where their levels go. */
 type Mixer = {
-  wanted: ReadonlyMap<string, Meter>;
+  wanted: ReadonlyMap<string, SoundSource>;
   onLevels: (levels: Levels) => void;
 };
 

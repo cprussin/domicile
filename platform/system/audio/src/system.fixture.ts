@@ -1,11 +1,15 @@
-// A stand-in for the compositor's processes, for tests: `run` answers from a
-// script, and `spawn` hands out processes a test feeds and ends.
+// A stand-in for the compositor's processes and meters, for tests: `run`
+// answers from a script, `spawn` hands out processes a test feeds and ends, and
+// `loudness` meters a test feeds.
 
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 import type { Processes } from "@domicile-desktop/sdk/desktop/processes";
+import type { Sound } from "@domicile-desktop/sdk/desktop/sound";
+import type { SoundSource } from "@domicile-desktop/sdk/sound-source";
 import type {
   Exit,
+  Listening,
   Ran,
   Signal,
   SpawnOptions,
@@ -13,6 +17,9 @@ import type {
   SystemError,
 } from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
+import { onlyRecorded } from "@domicile-desktop/test-support/lock-screen-readouts";
+
+const checkRecorded = onlyRecorded("system-audio");
 
 /** A spawned process a test drives. */
 export type FakeProcess = {
@@ -24,6 +31,15 @@ export type FakeProcess = {
   exit: (code: number) => void;
   /** The signals it was sent. */
   killed: (Signal | undefined)[];
+};
+
+/** A meter a test feeds. */
+export type FakeMeter = {
+  source: SoundSource;
+  hear: (loudness: number) => void;
+  /** Ends it, as when the sound server goes away. */
+  fail: (message: string) => void;
+  stopped: () => boolean;
 };
 
 /** What `run` answers for an argv: output and exit code. */
@@ -46,6 +62,7 @@ export class FakeSystem implements Pick<Processes, "run" | "spawn"> {
     argv: readonly string[],
     options?: Omit<SpawnOptions, "stdin">,
   ): Promise<Result<Ran, SystemError>> => {
+    checkRecorded({ argv, env: options?.env });
     this.ran.push([argv, options]);
     const { code = 0, stderr = "", stdout } = this.#answer(argv);
     return Promise.resolve(Ok({ code, signal: undefined, stderr, stdout }));
@@ -55,6 +72,7 @@ export class FakeSystem implements Pick<Processes, "run" | "spawn"> {
     argv: readonly string[],
     options?: SpawnOptions,
   ): Promise<Result<Subprocess, SystemError>> => {
+    checkRecorded({ argv, env: options?.env });
     if (this.spawnFails) {
       return Promise.resolve(
         Err({ kind: SystemErrorKind.NotFound, message: `no ${argv[0]}` }),
@@ -78,6 +96,64 @@ export class FakeSystem implements Pick<Processes, "run" | "spawn"> {
     }
   };
 }
+
+export class FakeSound implements Sound {
+  readonly metered: FakeMeter[] = [];
+  /** Whether `loudness` fails, as with no recorder installed. */
+  fails = false;
+
+  loudness = (
+    source: SoundSource,
+  ): Promise<Result<Listening<number>, SystemError>> => {
+    if (this.fails) {
+      return Promise.resolve(
+        Err({ kind: SystemErrorKind.NotFound, message: "no recorder" }),
+      );
+    } else {
+      const { listening, meter } = fakeMeter(source);
+      this.metered.push(meter);
+      return Promise.resolve(Ok(listening));
+    }
+  };
+}
+
+const fakeMeter = (source: SoundSource) => {
+  const ended = Promise.withResolvers<Result<"stopped", SystemError>>();
+  const state = { stopped: false };
+  const items = new TransformStream<number, number>();
+  const writer = items.writable.getWriter();
+  const crash = (error: unknown) => {
+    throw error;
+  };
+  // Stopping one that failed is allowed, and changes nothing.
+  const once = { over: false };
+  const end = (how: Result<"stopped", SystemError>) => {
+    if (!once.over) {
+      once.over = true;
+      writer.close().catch(crash);
+      ended.resolve(how);
+    }
+  };
+  const listening: Listening<number> = {
+    ended: ended.promise,
+    items: items.readable,
+    stop: () => {
+      state.stopped = true;
+      end(Ok("stopped"));
+    },
+  };
+  const meter: FakeMeter = {
+    fail: (message) => {
+      end(Err({ kind: SystemErrorKind.Other, message }));
+    },
+    hear: (loudness) => {
+      writer.write(loudness).catch(crash);
+    },
+    source,
+    stopped: () => state.stopped,
+  };
+  return { listening, meter };
+};
 
 const fakeProcess = (
   argv: readonly string[],

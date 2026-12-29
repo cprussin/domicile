@@ -1,0 +1,83 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 02:00:00 +0000
+Subject: [PATCH] domicile: a download whose page closed asks the desktop
+
+A download asks where to go before it gets a target. When its page had closed
+by then, Chrome's DownloadFilePicker had no WebContents to ask in and canceled
+it, so the file was lost: Chrome asks nothing by default, and saves it.
+
+Ask the desktop's own file picker, over its FileChooser portal, as the shell's
+own page does.
+---
+ chrome/browser/download/chrome_download_manager_delegate.cc | 47 +++++++++++++++++++++++++++++------------------
+ 1 file changed, 29 insertions(+), 18 deletions(-)
+
+diff --git a/chrome/browser/download/chrome_download_manager_delegate.cc b/chrome/browser/download/chrome_download_manager_delegate.cc
+index 5d828aa95c2a8..5ae9293bef44b 100644
+--- a/chrome/browser/download/chrome_download_manager_delegate.cc
++++ b/chrome/browser/download/chrome_download_manager_delegate.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/download/chrome_download_manager_delegate.h"
+ 
+ #include "components/domicile/browser/electron_downloads.h"
++#include "components/domicile/browser/portal_file_chooser.h"
+ #include "components/domicile/browser/web_view_guest.h"
+ 
+ #include <algorithm>
+@@ -1875,24 +1876,34 @@ void ChromeDownloadManagerDelegate::Show
+   // does not hold every later download in the profile.
+   content::WebContents* web_contents =
+       content::DownloadItemUtils::GetWebContents(download);
+-  if (domicile::WebViewGuest* guest =
+-          web_contents ? domicile::WebViewGuest::FromWebContents(web_contents)
+-                       : nullptr) {
+-    guest->ChooseDownloadPath(
+-        suggested_path,
+-        base::BindOnce(
+-            [](base::WeakPtr<ChromeDownloadManagerDelegate> delegate,
+-               DownloadTargetDeterminerDelegate::ConfirmationCallback callback,
+-               std::optional<base::FilePath> path) {
+-              if (!delegate) {
+-                return;
+-              }
+-              std::move(callback).Run(
+-                  path ? DownloadConfirmationResult::CONFIRMED
+-                       : DownloadConfirmationResult::CANCELED,
+-                  path ? ui::SelectedFileInfo(*path) : ui::SelectedFileInfo());
+-            },
+-            weak_ptr_factory_.GetWeakPtr(), std::move(callback)));
++  domicile::WebViewGuest* const guest =
++      web_contents ? domicile::WebViewGuest::FromWebContents(web_contents)
++                   : nullptr;
++  // One whose page closed before its file came asks on the desktop, where
++  // Chrome's picker cancels it. An extension's has no page to begin with, and
++  // Chrome's picker asks there itself.
++  const bool page_closed =
++      !web_contents && download->GetDownloadSource() !=
++                           download::DownloadSource::EXTENSION_API;
++  if (guest || page_closed) {
++    auto chosen = base::BindOnce(
++        [](base::WeakPtr<ChromeDownloadManagerDelegate> delegate,
++           DownloadTargetDeterminerDelegate::ConfirmationCallback callback,
++           std::optional<base::FilePath> path) {
++          if (!delegate) {
++            return;
++          }
++          std::move(callback).Run(
++              path ? DownloadConfirmationResult::CONFIRMED
++                   : DownloadConfirmationResult::CANCELED,
++              path ? ui::SelectedFileInfo(*path) : ui::SelectedFileInfo());
++        },
++        weak_ptr_factory_.GetWeakPtr(), std::move(callback));
++    if (guest) {
++      guest->ChooseDownloadPath(suggested_path, std::move(chosen));
++    } else {
++      domicile::AskThePortalForDownloadPath(suggested_path, std::move(chosen));
++    }
+     return;
+   }
+ 
+-- 
+2.51.0
+

@@ -46,16 +46,28 @@ export type ElectronRequest =
   | {
       /** webPreferences.additionalArguments, in the page's process.argv. Left out for none. */
       arguments?: readonly string[] | undefined;
+      /** webPreferences.enableBlinkFeatures: the Blink features turned on in the page, by name. Never one of the desktop's own. Left out for none. */
+      blink_features?: readonly string[] | undefined;
       /** webPreferences.contextIsolation of a sandboxed page: whether its preload runs in a world of its own, not the page's. A page with `node` has it there. */
       context_isolation?: boolean | undefined;
+      /** webPreferences.disableBlinkFeatures: the ones turned off. Left out for none. */
+      disabled_blink_features?: readonly string[] | undefined;
+      /** For a `<webview>`'s page, a view: the window whose page has the element. Only that page shows it, in the element (`webFrame.defineWebview`), and no window holds it (`set_views`). Left out for any other page. */
+      embedder?: number | undefined;
       /** Whether the window opens hidden, as `show: false`. Never a view. */
       hidden?: boolean | undefined;
       /** navigationHistory.restore: the page opens with this history at entry `index`, whose address `url` is, instead of loading `url`. */
       history?: History | undefined;
+      /** webPreferences.javascript: whether the page's own scripts run. Its preload does either way, as in Electron. */
+      javascript?: boolean | undefined;
+      /** What the first load carries besides `url`. Left out for nothing, and with `history`. */
+      load?: LoadOptions | undefined;
       /** Node.js in the page of a window that isn't sandboxed; left out when it is. Its `preloads` are files Node loads, so the top-level `preload` is left out. */
       node?: Node | undefined;
       /** The preload's source, run before each page's own scripts, for a sandboxed page. Left out for none, and for a page with `node`. */
       preload?: string | undefined;
+      /** webPreferences.nodeIntegrationInSubFrames: whether the preload runs in the page's frames too, not in its main frame alone. Only a sandboxed page's may. */
+      preload_in_frames?: boolean | undefined;
       /** Its session's Electron partition. Left out or empty for the app's own session. */
       session?: string | undefined;
       /** A window's own title, which the desktop shows over its page's. Left out for none; never a view's. */
@@ -77,14 +89,22 @@ export type ElectronRequest =
       arguments?: readonly string[] | undefined;
       /** The engine's number for the question, which the answer names. */
       ask: number;
+      /** webPreferences.enableBlinkFeatures: the Blink features turned on in the page, by name. Never one of the desktop's own. Left out for none. */
+      blink_features?: readonly string[] | undefined;
       /** webPreferences.contextIsolation of a sandboxed page: whether its preload runs in a world of its own, not the page's. A page with `node` has it there. */
       context_isolation?: boolean | undefined;
+      /** webPreferences.disableBlinkFeatures: the ones turned off. Left out for none. */
+      disabled_blink_features?: readonly string[] | undefined;
       /** Whether the window opens hidden, as `show: false`. Never a view. */
       hidden?: boolean | undefined;
+      /** webPreferences.javascript: whether the page's own scripts run. Its preload does either way, as in Electron. */
+      javascript?: boolean | undefined;
       /** Node.js in the page of a window that isn't sandboxed; left out when it is. Its `preloads` are files Node loads, so the top-level `preload` is left out. */
       node?: Node | undefined;
       /** The preload's source, run before each page's own scripts, for a sandboxed page. Left out for none, and for a page with `node`. */
       preload?: string | undefined;
+      /** webPreferences.nodeIntegrationInSubFrames: whether the preload runs in the page's frames too, not in its main frame alone. Only a sandboxed page's may. */
+      preload_in_frames?: boolean | undefined;
       /** Its session's Electron partition. Left out or empty for the app's own session. */
       session?: string | undefined;
       /** A window's own title, which the desktop shows over its page's. Left out for none; never a view's. */
@@ -107,6 +127,8 @@ export type ElectronRequest =
       window: number;
     }
   | {
+      /** What the load carries besides `url`. Left out for nothing. */
+      load?: LoadOptions | undefined;
       type: "load_url";
       url: string;
       /** The window, numbered by the host from 1. */
@@ -185,6 +207,14 @@ export type ElectronRequest =
   | {
       action: StopFindAction;
       type: "stop_find_in_page";
+      /** The window, numbered by the host from 1. */
+      window: number;
+    }
+  | {
+      /** The request's headers, as [name, value] pairs in order. */
+      headers: readonly (readonly [string, string])[];
+      type: "download_url";
+      url: string;
       /** The window, numbered by the host from 1. */
       window: number;
     }
@@ -296,10 +326,19 @@ export type ElectronRequest =
       window: number;
     }
   | {
+      /** The show_message_box's number, from 1. */
+      box: number;
+      type: "close_message_box";
+      /** The window, numbered by the host from 1. */
+      window: number;
+    }
+  | {
       /** Its arguments, as the page's structured clone made them JSON. */
       args: readonly unknown[];
       /** The IPC channel. */
       channel: string;
+      /** The frame whose ipcRenderer hears it, one with a preload of its own (preload_in_frames). Left out for the main frame. */
+      frame?: Frame | undefined;
       type: "ipc_send";
       /** The window, numbered by the host from 1. */
       window: number;
@@ -347,6 +386,10 @@ export type ElectronRequest =
       invoke: number;
       result?: unknown | undefined;
       type: "ipc_reply";
+    }
+  | {
+      schemes: readonly Scheme[];
+      type: "register_schemes";
     }
   | {
       /** The scheme, without its colon. */
@@ -606,6 +649,55 @@ export type ElectronRequest =
       method: "clear_code_caches";
       /** Only these scripts' caches. Every one when left out. */
       urls?: readonly string[] | undefined;
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      /** The hosts that skip the servers, as Electron's proxyBypassRules. With "fixed_servers". */
+      bypass_rules?: string | undefined;
+      method: "set_proxy";
+      mode: ProxyMode;
+      /** The PAC script's URL. With "pac_script". */
+      pac_script?: string | undefined;
+      /** The servers, as Electron's proxyRules. With "fixed_servers". */
+      proxy_rules?: string | undefined;
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "resolve_proxy";
+      /** The URL. */
+      url: string;
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "force_reload_proxy_config";
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "close_all_connections";
+    }
+  | {
+      /** Names the call in its session_result, from 1. */
+      call: number;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "session_call";
+      method: "clear_host_resolver_cache";
     }
   | {
       /** Names the call in its session_result, from 1. */
@@ -982,12 +1074,93 @@ export type ElectronRequest =
       type: "certificate_answer";
     }
   | {
+      /** Whether it does. */
+      handle: boolean;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "certificate_check_handler";
+    }
+  | {
+      /** The cipher suites never used, by their TLS numbers, 0 to 65535. */
+      disabled_cipher_suites: readonly number[];
+      /** The newest version used. */
+      max_version?: TlsVersion | undefined;
+      /** The oldest version used. */
+      min_version?: TlsVersion | undefined;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "set_ssl_config";
+    }
+  | {
+      /** Its ask, from 1, which its answer names. */
+      ask: number;
+      /** 0 to accept the certificate, -3 for the engine's own result, a certificate's net error to fail the connection with it, and anything else for a plain failure, -2. */
+      result: number;
+      type: "certificate_check_answer";
+    }
+  | {
+      /** Whether the app answers the session's getDisplayMedia(). */
+      handle: boolean;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "display_media_handler";
+    }
+  | {
+      /** Its ask, from 1. */
+      ask: number;
+      /** Whether the page hears what is shared. */
+      audio: boolean;
+      /** Whether that sound stops playing aloud while the page hears it; without it, the page's own suppressLocalAudioPlayback says. */
+      mute?: boolean | undefined;
+      /** "nothing" refuses, "picked" lets the user pick in the desktop's picker, and "window" shares `window`'s page. */
+      share: "nothing" | "picked" | "window";
+      /** The app's window whose page the page hears, in place of what is shared; only when it hears anything. */
+      sound_window?: number | undefined;
+      type: "display_media_answer";
+      /** The app's window to share, only with "window". */
+      window?: number | undefined;
+    }
+  | {
+      /** Its ask, from 1. */
+      ask: number;
+      /** The id of the device to give; without it the page gets none. */
+      device?: string | undefined;
+      type: "device_answer";
+    }
+  | {
       /** Its ask, from 1, which its answer names. */
       ask: number;
       /** The index of the one chosen in what the engine offered. Left out for none. */
       certificate?: number | undefined;
       type: "client_certificate_answer";
+    }
+  | {
+      /** Whether the app decides. */
+      handle: boolean;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "device_permission_handler";
+    }
+  | {
+      /** Its ask, from 1. */
+      ask: number;
+      /** Whether the page may use the device. */
+      granted: boolean;
+      type: "device_permission_answer";
+    }
+  | {
+      /** Absent for WebUSB's own list: the app has no handler. */
+      classes?: readonly UsbProtectedClass[] | undefined;
+      /** The session, by its Electron partition: "" for the app's own. */
+      session: string;
+      type: "usb_protected_classes";
     };
+
+/** A frame of a page, by Chromium's ids for it. */
+export type Frame = {
+  process: number;
+  routing: number;
+};
 
 /** navigationHistory.restore: the history a page opens with and the entry it shows. */
 export type History = {
@@ -1026,6 +1199,18 @@ export type InputType =
   | "contextMenu"
   | "mouseWheel";
 
+/** What a load carries besides its address: loadURL's options. */
+export type LoadOptions = {
+  /** baseURLForDataURL: what a data: page's relative addresses are resolved against, whose origin the page has. Left out for none, and for any other page. */
+  base_url_for_data_url?: string | undefined;
+  /** extraHeaders, as [name, value] pairs in order. Left out for none. */
+  headers?: readonly (readonly [string, string])[] | undefined;
+  /** postData, in base64: the load is a POST with this body. The host reads the files it names. Left out for a GET. */
+  post_data?: string | undefined;
+  /** httpReferrer. Left out for none. */
+  referrer?: Referrer | undefined;
+};
+
 /** How the app answers a sign-in: with a username and password, by canceling it, or by leaving it to the shell, which asks the user, when no listener took it. */
 export type LoginAction = "sign_in" | "cancel" | "default";
 
@@ -1043,6 +1228,8 @@ export type MenuEntry = {
   id: number;
   /** Its text, with Electron's & before an access key. */
   label: string;
+  /** Whether its accelerator's keys press it. When false, they are only shown. */
+  register_accelerator?: boolean | undefined;
   /** A submenu entry's entries, at most 16 submenus deep. Left out for none. */
   submenu?: readonly MenuEntry[] | undefined;
   type: MenuItemType;
@@ -1078,12 +1265,40 @@ export type Node = {
 export type OriginMatchingMode =
   "third-parties-included" | "origin-in-all-contexts";
 
+/** Where a session's proxy comes from, by Electron's names. */
+export type ProxyMode =
+  "direct" | "auto_detect" | "pac_script" | "fixed_servers" | "system";
+
 /** A rectangle of a window's page, in its CSS pixels from its top left. */
 export type Rect = {
   height: number;
   width: number;
   x: number;
   y: number;
+};
+
+/** Electron's Referrer: the address a load says it came from, and how much of it the server is told. */
+export type Referrer = {
+  policy: ReferrerPolicy;
+  url: string;
+};
+
+/** A Referrer's policy. */
+export type ReferrerPolicy =
+  | "default"
+  | "unsafe-url"
+  | "no-referrer-when-downgrade"
+  | "no-referrer"
+  | "origin"
+  | "strict-origin-when-cross-origin"
+  | "same-origin"
+  | "strict-origin";
+
+/** An app's own scheme. */
+export type Scheme = {
+  /** protocol.registerSchemesAsPrivileged's privileges, by name. */
+  privileges: readonly string[];
+  scheme: string;
 };
 
 /** resolveHost's secureDnsPolicy. */
@@ -1130,6 +1345,19 @@ export type SyntheticInput = {
   /** Where in the page. */
   y?: number | undefined;
 };
+
+/** A version of TLS the engine has. */
+export type TlsVersion = "tls1_2" | "tls1_3";
+
+/** A USB interface class that WebUSB keeps from pages, by Electron's name. */
+export type UsbProtectedClass =
+  | "audio"
+  | "hid"
+  | "mass-storage"
+  | "smart-card"
+  | "video"
+  | "audio-video"
+  | "wireless";
 
 /** Where a window holds one of its views, in CSS pixels from the top left of the window's page, as the app asked: the shell lays the view out there or elsewhere. */
 export type ViewPlacement = {

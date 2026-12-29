@@ -41,7 +41,7 @@ TEST_F(ProtectionSettingsTest, EveryProtectionOnSetsChromesOwnPrefs) {
   EXPECT_TRUE(
       prefs_.GetBoolean(universal_optout::prefs::kUniversalOptOutEnabled));
   EXPECT_EQ(prefs_.GetString(kWebRTCIPHandlingPolicy),
-            "default_public_interface_only");
+            "default_public_and_private_interfaces");
   EXPECT_TRUE(prefs_.GetBoolean(kRemoveLinkTrackingPref));
   EXPECT_TRUE(prefs_.GetBoolean(kHideDeviceDetailsPref));
   EXPECT_TRUE(prefs_.GetBoolean(kHideCookieBannersPref));

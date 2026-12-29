@@ -11,7 +11,7 @@
 
 namespace domicile {
 
-// Whether `page` is the shell's own page: any path on domicile://shell.
+// Whether `page` is the shell's own page: any path on a shell's host.
 bool IsTheShellsPage(const GURL& page);
 
 // The line the engine dies with when the shell at `page` loses its renderer:
@@ -29,7 +29,12 @@ void DieIfTheShellDied(const GURL& page,
                        base::TerminationStatus status,
                        int exit_code);
 
-// From now on DieIfTheShellDied returns for the shell's page too. Called as the
+// Ends the engine if `page` is the shell's, whose renderer died before the page
+// committed. DieIfTheShellDied never hears of that one: with nothing committed,
+// the window has no page to name. SadTabHelper calls it (patch 0124).
+void DieIfTheShellDiedLoading(const GURL& page);
+
+// From now on both return for the shell's page too. Called as the
 // engine starts to exit: a session's end signals the renderers as well, so the
 // shell's may go first, and the engine still has to end cleanly.
 void ExpectTheShellToDie();

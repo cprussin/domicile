@@ -17,6 +17,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/values.h"
+#include "chrome/browser/domicile/domicile_desk_functions.h"
 #include "chrome/browser/domicile/domicile_extension_tray.h"
 #include "chrome/browser/extensions/commands/command_service.h"
 #include "chrome/browser/extensions/context_menu_helpers.h"
@@ -464,9 +465,15 @@ void RunCommandIn(content::WebContents& page,
     return;
   }
   LOG(INFO) << "domicile: ran the action of " << id << ".";
-  if (runner->RunAction(extension, /*grant_tab_permissions=*/true) ==
-      extensions::ExtensionAction::ShowAction::kShowPopup) {
-    RequestExtensionPopup(&context, id, action->GetPopupUrl(tab));
+  switch (runner->RunAction(extension, /*grant_tab_permissions=*/true)) {
+    case extensions::ExtensionAction::ShowAction::kNone:
+      return;
+    case extensions::ExtensionAction::ShowAction::kShowPopup:
+      RequestExtensionPopup(&context, id, action->GetPopupUrl(tab));
+      return;
+    case extensions::ExtensionAction::ShowAction::kToggleSidePanel:
+      ToggleSidePanel(&context, *extension, tab);
+      return;
   }
 }
 

@@ -135,6 +135,11 @@ const AtomicString& Watchedpointerchanged() {
   return *name;
 }
 
+const AtomicString& Passphrasechanged() {
+  static const base::NoDestructor<AtomicString> name("passphrasechanged");
+  return *name;
+}
+
 const AtomicString& Themechanged() {
   static const base::NoDestructor<AtomicString> name("themechanged");
   return *name;

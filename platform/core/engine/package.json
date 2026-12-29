@@ -10,6 +10,10 @@
   "name": "@domicile-desktop/engine",
   "policy": {
     "endpoints": {
+      "http://www.w3.org/2000/svg": {
+        "kind": "not-fetched",
+        "why": "The SVG namespace of the images the SVG limits guard draws. Never fetched."
+      },
       "https://github.com/cprussin/domicile/issues": {
         "kind": "opened",
         "why": "A link in the notifications that report an engine or desktop crash, opened only when the user presses it."
@@ -93,6 +97,12 @@
       }
     },
     "globals": {
+      "frame.contentWindow": {
+        "files": {
+          "scripts/guard-shell-frames.js": 1
+        },
+        "why": "Guard fixture only: reads how many frames the guard's own frame holds (`length`), to tell one that shows an error from one that is apart."
+      },
       "window.content_cosmetic = window.content_cosmetic || {}": {
         "files": {
           "src/components/domicile/renderer/procedural_filters/procedural_filters.js": 1
@@ -108,17 +118,17 @@
         },
         "why": "The alloc-token allocation functions the engine library's link wraps (__alloc_token_* only), each sent to the process's allocator by process_allocator.c."
       },
-      "args = [ rebase_path(\"//third_party/hunspell_dictionaries\", root_build_dir), rebase_path(\"$root_out_dir/dictionaries\", root_build_dir), rebase_path(outputs[0], root_build_dir), ]": {
-        "files": {
-          "src/chrome/browser/domicile/BUILD.gn": 1
-        },
-        "why": "What an action's build-time script is run with: paths in the build tree it reads and writes (rebase_path of its inputs, outputs and Chromium directories), and for js2c Node's own js2c tool built for the host."
-      },
       "args = [ rebase_path(\"$js2c_dir/node_js2c\"), rebase_path(\"//electron\"), ] + rebase_path(outputs, \"//electron\") + rebase_path(sources, \"//electron\")": {
         "files": {
           "src/electron/BUILD.gn": 1
         },
         "why": "What an action's build-time script is run with: paths in the build tree it reads and writes (rebase_path of its inputs, outputs and Chromium directories), and for js2c Node's own js2c tool built for the host."
+      },
+      "args = [ rebase_path(get_label_info(\"//third_party/zstd:zstd($host_toolchain)\", \"root_out_dir\") + \"/zstd\", root_build_dir), rebase_path(inputs[0], root_build_dir), rebase_path(\"//third_party/hunspell_dictionaries\", root_build_dir), rebase_path(\"$root_out_dir/dictionaries\", root_build_dir), rebase_path(outputs[0], root_build_dir), rebase_path(depfile, root_build_dir), ]": {
+        "files": {
+          "src/chrome/browser/domicile/BUILD.gn": 1
+        },
+        "why": "What an action's build-time script is run with: Chromium's own zstd, built for the host, and paths in the build tree it reads and writes (rebase_path of its inputs, outputs and Chromium directories)."
       },
       "args = [ rebase_path(inputs[0], root_build_dir), rebase_path(outputs[0], root_build_dir), ]": {
         "files": {
@@ -156,6 +166,12 @@
         },
         "why": "The component's own export macro (IS_*_IMPL), which marks the symbols the component exports; it renames nothing."
       },
+      "depfile = \"$root_out_dir/dictionaries.d\"": {
+        "files": {
+          "src/chrome/browser/domicile/BUILD.gn": 1
+        },
+        "why": "Where the build-time script lists the spelling dictionaries it packed, in the build folder, so ninja runs it again when one changes."
+      },
       "enable_webui_generate_code_cache = false": {
         "files": {
           "src/build/args/domicile_trim.gn": 1
@@ -192,6 +208,12 @@
         },
         "why": "Adds one --wrap link flag per alloc-token allocation function listed in _alloc_token_functions."
       },
+      "inputs = [ \"//components/spellcheck/common/spellcheck_common.cc\" ]": {
+        "files": {
+          "src/chrome/browser/domicile/BUILD.gn": 1
+        },
+        "why": "The table the build-time script beside this BUILD.gn reads: which spelling dictionaries Chromium asks for. Read as text, never run."
+      },
       "inputs = [ \"domicile_layer.js\" ]": {
         "files": {
           "src/third_party/blink/renderer/modules/domicile/BUILD.gn": 1
@@ -221,6 +243,12 @@
           "src/components/domicile/engine/BUILD.gn": 1
         },
         "why": "Starts the engine library's link flags empty when alloc tokens are on, before the --wrap flags below."
+      },
+      "memfd_create(\"domicile-print\", MFD_CLOEXEC)": {
+        "files": {
+          "src/components/domicile/browser/print_portal.cc": 1
+        },
+        "why": "Holds the PDF of one print in memory, so the desktop's print portal is handed a file no program can find by a path. Nothing in it runs."
       },
       "node_module_version = 154": {
         "files": {
@@ -300,17 +328,17 @@
         },
         "why": "An action's build-time script, one of the engine's own Python scripts beside its BUILD.gn (copying spellcheck dictionaries, embedding a script or Electron's JS into a header)."
       },
-      "script = \"copy_dictionaries.py\"": {
-        "files": {
-          "src/chrome/browser/domicile/BUILD.gn": 1
-        },
-        "why": "An action's build-time script, one of the engine's own Python scripts beside its BUILD.gn (copying spellcheck dictionaries, embedding a script or Electron's JS into a header)."
-      },
       "script = \"make_domicile_layer.py\"": {
         "files": {
           "src/third_party/blink/renderer/modules/domicile/BUILD.gn": 1
         },
         "why": "An action's build-time script, one of the engine's own Python scripts beside its BUILD.gn (copying spellcheck dictionaries, embedding a script or Electron's JS into a header)."
+      },
+      "script = \"pack_dictionaries.py\"": {
+        "files": {
+          "src/chrome/browser/domicile/BUILD.gn": 1
+        },
+        "why": "An action's build-time script, one of the engine's own Python scripts beside its BUILD.gn (packing spellcheck dictionaries, embedding a script or Electron's JS into a header)."
       },
       "script = \"renderer/procedural_filters/embed_script.py\"": {
         "files": {
@@ -358,10 +386,15 @@
         "scripts/guard-app-routes-input.js": 1,
         "scripts/guard-app-window-reuse.js": 2,
         "scripts/guard-browser-protections.js": 1,
+        "scripts/guard-closing-download.js": 1,
         "scripts/guard-debug-pipe.js": 1,
         "scripts/guard-domicile-fetch.js": 3,
         "scripts/guard-electron-schemes-app/worker.js": 2,
+        "scripts/guard-electron-web-request-app/worker.js": 2,
         "scripts/guard-exit-unload.js": 1,
+        "scripts/guard-extension-chrome-windows-extension/offscreen.js": 2,
+        "scripts/guard-extension-chrome-windows.js": 1,
+        "scripts/guard-extension-first-page-extension/content.js": 1,
         "scripts/guard-extension-installer.js": 1,
         "scripts/guard-extension-open-popup.js": 1,
         "scripts/guard-extension-page.js": 2,
@@ -370,6 +403,7 @@
         "scripts/guard-extension-tab-partition.js": 1,
         "scripts/guard-extension-tray-extension/popup.js": 1,
         "scripts/guard-extension-tray.js": 1,
+        "scripts/guard-focus-order.js": 3,
         "scripts/guard-hidden-elements.js": 1,
         "scripts/guard-iframe-renderer-lingers.js": 1,
         "scripts/guard-notification-site-icon.js": 1,
@@ -380,13 +414,18 @@
         "scripts/guard-popup-blocking.js": 1,
         "scripts/guard-profile-routing.js": 2,
         "scripts/guard-reopen-closed.js": 2,
+        "scripts/guard-shell-frames.js": 2,
         "scripts/guard-shell-local-network.js": 1,
+        "scripts/guard-shell-opens-no-window.js": 2,
+        "scripts/guard-shell-package.js": 1,
         "scripts/guard-shell-pdf.js": 1,
         "scripts/guard-shell-script-src.js": 1,
-        "scripts/guard-shell-stays.js": 4,
+        "scripts/guard-shell-sites.js": 2,
+        "scripts/guard-shell-stays.js": 6,
         "scripts/guard-shell-web-apis-worker.js": 1,
         "scripts/guard-shell-web-apis.js": 1,
         "scripts/guard-site-privacy.js": 2,
+        "scripts/guard-svg-image-limits.js": 2,
         "scripts/guard-webview-activate.js": 1,
         "scripts/guard-webview-active-tab.js": 1,
         "scripts/guard-webview-app-window-extension/background.js": 1,
@@ -406,6 +445,7 @@
         "scripts/guard-webview-device-request.js": 1,
         "scripts/guard-webview-dialog.js": 1,
         "scripts/guard-webview-discard.js": 3,
+        "scripts/guard-webview-empty-window.js": 1,
         "scripts/guard-webview-escape.js": 1,
         "scripts/guard-webview-external-app.js": 1,
         "scripts/guard-webview-file-chooser.js": 1,
@@ -429,15 +469,18 @@
         "scripts/guard-webview-new-window.js": 1,
         "scripts/guard-webview-notifications.js": 1,
         "scripts/guard-webview-page-failure.js": 2,
+        "scripts/guard-webview-page-window.js": 1,
         "scripts/guard-webview-partition.js": 3,
         "scripts/guard-webview-paused.js": 1,
         "scripts/guard-webview-permissions.js": 1,
         "scripts/guard-webview-popup-window-extension/popup.js": 1,
         "scripts/guard-webview-popup-window-extension/window.js": 1,
         "scripts/guard-webview-popup-window.js": 2,
+        "scripts/guard-webview-press-keeps-focus.js": 1,
         "scripts/guard-webview-print.js": 1,
         "scripts/guard-webview-private.js": 3,
-        "scripts/guard-webview-resend-form.js": 1,
+        "scripts/guard-webview-reload-cache.js": 1,
+        "scripts/guard-webview-resend-form.js": 2,
         "scripts/guard-webview-reshown-tiles.js": 1,
         "scripts/guard-webview-routed-link.js": 1,
         "scripts/guard-webview-scale-animation.js": 1,
@@ -460,21 +503,21 @@
         "scripts/spike-css-page.js": 3,
         "scripts/spike-resize-page.js": 1,
         "src/chrome/browser/domicile/BUILD.gn": 3,
-        "src/chrome/browser/domicile/domicile_ad_blocking.cc": 32,
-        "src/chrome/browser/domicile/domicile_ad_blocking.h": 1,
+        "src/chrome/browser/domicile/domicile_ad_blocking.cc": 34,
+        "src/chrome/browser/domicile/domicile_ad_blocking.h": 2,
         "src/chrome/browser/domicile/domicile_browser_windows.cc": 2,
         "src/chrome/browser/domicile/domicile_command_socket.cc": 3,
         "src/chrome/browser/domicile/domicile_debug_pipe.cc": 4,
-        "src/chrome/browser/domicile/domicile_electron_certificates.cc": 7,
-        "src/chrome/browser/domicile/domicile_electron_certificates.h": 1,
-        "src/chrome/browser/domicile/domicile_electron_loader.cc": 19,
-        "src/chrome/browser/domicile/domicile_electron_loader.h": 1,
-        "src/chrome/browser/domicile/domicile_electron_network.cc": 21,
-        "src/chrome/browser/domicile/domicile_electron_page.cc": 4,
-        "src/chrome/browser/domicile/domicile_electron_socket.cc": 3,
+        "src/chrome/browser/domicile/domicile_electron_certificates.cc": 6,
+        "src/chrome/browser/domicile/domicile_electron_certificates.h": 2,
+        "src/chrome/browser/domicile/domicile_electron_loader.cc": 22,
+        "src/chrome/browser/domicile/domicile_electron_loader.h": 3,
+        "src/chrome/browser/domicile/domicile_electron_network.cc": 23,
+        "src/chrome/browser/domicile/domicile_electron_page.cc": 5,
+        "src/chrome/browser/domicile/domicile_electron_proxy.cc": 1,
+        "src/chrome/browser/domicile/domicile_electron_proxy.h": 1,
+        "src/chrome/browser/domicile/domicile_electron_socket.cc": 6,
         "src/chrome/browser/domicile/domicile_electron_storage.cc": 12,
-        "src/chrome/browser/domicile/domicile_electron_web_request.cc": 17,
-        "src/chrome/browser/domicile/domicile_electron_web_request.h": 3,
         "src/chrome/browser/domicile/domicile_history.cc": 1,
         "src/chrome/browser/domicile/domicile_page_unloading.cc": 1,
         "src/chrome/browser/domicile/domicile_prompts.cc": 4,
@@ -484,7 +527,7 @@
         "src/components/domicile/ad_blocking/ad_blocker.h": 1,
         "src/components/domicile/ad_blocking/BUILD.gn": 3,
         "src/components/domicile/ad_blocking/domains.cc": 1,
-        "src/components/domicile/BUILD.gn": 22,
+        "src/components/domicile/BUILD.gn": 37,
         "src/components/domicile/browser/app_channel.cc": 2,
         "src/components/domicile/browser/app_channel.h": 2,
         "src/components/domicile/browser/browser_profiles.cc": 1,
@@ -492,9 +535,22 @@
         "src/components/domicile/browser/command_server.h": 2,
         "src/components/domicile/browser/control_channel.cc": 1,
         "src/components/domicile/browser/control_channel.h": 2,
+        "src/components/domicile/browser/electron_app.cc": 1,
+        "src/components/domicile/browser/electron_cert_verifier.cc": 7,
+        "src/components/domicile/browser/electron_cert_verifier.h": 3,
         "src/components/domicile/browser/electron_line_socket.cc": 4,
         "src/components/domicile/browser/electron_line_socket.h": 1,
+        "src/components/domicile/browser/electron_listened_request.cc": 6,
+        "src/components/domicile/browser/electron_listened_request.h": 4,
         "src/components/domicile/browser/electron_protocol.cc": 1,
+        "src/components/domicile/browser/electron_proxy.cc": 3,
+        "src/components/domicile/browser/electron_proxy.h": 3,
+        "src/components/domicile/browser/electron_ssl_config.cc": 1,
+        "src/components/domicile/browser/electron_ssl_config.h": 2,
+        "src/components/domicile/browser/electron_web_request.cc": 17,
+        "src/components/domicile/browser/electron_web_request.h": 4,
+        "src/components/domicile/browser/electron_web_socket.cc": 5,
+        "src/components/domicile/browser/electron_web_socket.h": 2,
         "src/components/domicile/browser/file_choice.cc": 1,
         "src/components/domicile/browser/link_tracking_throttle.cc": 1,
         "src/components/domicile/browser/login_page_interceptor.cc": 8,
@@ -507,7 +563,7 @@
         "src/components/domicile/browser/shell_url_loader_factory.cc": 5,
         "src/components/domicile/browser/shell_url_loader_factory.h": 4,
         "src/components/domicile/browser/site_privacy.cc": 1,
-        "src/components/domicile/browser/web_view_guest.cc": 5,
+        "src/components/domicile/browser/web_view_guest.cc": 6,
         "src/components/domicile/renderer/cosmetic_filters.cc": 1,
         "src/components/domicile/renderer/procedural_filters/procedural_filters.js": 4,
         "src/content/browser/domicile/domicile_code_cache.cc": 1

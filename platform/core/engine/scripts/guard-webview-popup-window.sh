@@ -249,12 +249,12 @@ had nothing to open: the installer, or ExtensionTray"
   ;;
 "popup 1 1 0 "* | "control 1 1 0 "*)
   FAILURE="the browser window never showed its page, so nothing was focused \
-and there was no active tab to ask through. The guest, or the page server"
+so the popup had no page beside it. The guest, or the page server"
   ;;
 "popup 1 1 1 0 "* | "control 1 1 1 0 "*)
   FAILURE="no window for the popup window reached the shell: the popup's \
-windows.create was refused or had no tab to ask through -- the engine log says \
-which (kNotOnADesk, no active tab) -- or WebViewGuest::RequestPopupWindow \
+windows.create was refused or found no shell -- the engine log says \
+which (kNotOnADesk, no shell) -- or WebViewGuest::RequestPopupWindow \
 opened no browser window ('opened browser window' in the log), or the list \
 never carried it"
   ;;

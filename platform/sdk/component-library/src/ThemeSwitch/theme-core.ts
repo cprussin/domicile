@@ -82,7 +82,7 @@ export type FlipThemeOptions = {
  * Uses `document.startViewTransition` for the wipe when available and applies
  * the theme instantly otherwise. Call it when a new theme arrives from the
  * source, not on click: the change may come from a config edit or another
- * monitor.
+ * monitor. A flip during another's wipe ends that wipe, and commits in its place.
  */
 export const flipThemeWithAnimation = ({
   previous,
@@ -92,6 +92,8 @@ export const flipThemeWithAnimation = ({
   turnWindows,
 }: FlipThemeOptions): void => {
   const root = document.documentElement;
+  latestFlip += 1;
+  const thisFlip = latestFlip;
   // Set: move both icons below the window.
   root.setAttribute("data-theme-setting", "");
   window.setTimeout(() => {
@@ -132,7 +134,9 @@ export const flipThemeWithAnimation = ({
       // the update callback runs before the capture has been drawn.
       const turnWindowsBehindWipe = () =>
         turnWindows().finally(() => {
-          root.removeAttribute(HOLDING_ATTRIBUTE);
+          if (thisFlip === latestFlip) {
+            root.removeAttribute(HOLDING_ATTRIBUTE);
+          }
         });
       transition.ready
         .then(turnWindowsBehindWipe, turnWindowsBehindWipe)
@@ -140,14 +144,19 @@ export const flipThemeWithAnimation = ({
           log.error("Failed to turn the desk's windows", error);
         });
       const cleanup = () => {
-        root.removeAttribute("data-theme-flipping");
-        root.removeAttribute("data-theme-flip-to");
-        startRise();
+        if (thisFlip === latestFlip) {
+          root.removeAttribute("data-theme-flipping");
+          root.removeAttribute("data-theme-flip-to");
+          startRise();
+        }
       };
       transition.finished.then(cleanup, cleanup);
     }
   }, SET_DURATION_MS);
 };
+
+/** Numbers the flips, so a replaced one leaves what the page shows alone. */
+let latestFlip = 0;
 
 // Matches the set transition in `slotStyles` so the two can't drift.
 const SET_DURATION_MS = Number.parseFloat(token("durations.fast"));

@@ -3,10 +3,12 @@
 
 #include "components/domicile/browser/message_boxes.h"
 
+#include <algorithm>
 #include <optional>
 #include <utility>
 
 #include "base/check.h"
+#include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/strings/strcat.h"
@@ -56,6 +58,18 @@ base::expected<MessageBoxes::Answered, std::string> MessageBoxes::Answer(
   Answered answered = std::move(shown.answered);
   asked_.pop_front();
   return answered;
+}
+
+base::OnceClosure MessageBoxes::Close(int box) {
+  auto closed = std::ranges::find(
+      asked_, box, [](const Asked& asked) { return asked.box.box; });
+  if (closed == asked_.end()) {
+    return base::OnceClosure();
+  }
+  base::OnceClosure cancel = base::BindOnce(
+      std::move(closed->answered), closed->box.cancel_id, /*checked=*/false);
+  asked_.erase(closed);
+  return cancel;
 }
 
 void MessageBoxes::Cancel() {

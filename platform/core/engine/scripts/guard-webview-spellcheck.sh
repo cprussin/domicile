@@ -8,9 +8,9 @@
 #
 # Headless and software-composited, like guard-webview-context-menu.sh.
 #
-# Chrome checks spelling with the Hunspell dictionaries beside the engine
-# (patch 0246), which it never downloads, so a suggestion here means the build
-# put them there and Chrome loaded one. A fresh profile checks in en-US, the
+# Chrome checks spelling with the Hunspell dictionaries packed beside the
+# engine (patch 0246), which it never downloads, so a suggestion here means the
+# build put them there and Chrome unpacked one. A fresh profile checks in en-US, the
 # engine's language, with no config.
 #
 # Assertions, in order (each depends on the one before):
@@ -222,8 +222,8 @@ a menu with no misspelled word"
   fi
 elif [ "$SAW_MISSING" = "1" ]; then
   FAILURE="the engine has no dictionary for en-US beside it: the build's \
-domicile_dictionaries target did not copy //third_party/hunspell_dictionaries \
-into dictionaries/, or patch 0246's DIR_APP_DICTIONARIES points elsewhere"
+domicile_dictionaries target did not pack //third_party/hunspell_dictionaries \
+into dictionaries/, or patch 0246 looks for it elsewhere"
 elif [ "$SAW_FIRST_WORD" != "1" ]; then
   FAILURE="the menu over \"recieve\" carried no misspelled word. Either \
 Chrome checked no spelling (SpellcheckService, the profile's prefs) or the \

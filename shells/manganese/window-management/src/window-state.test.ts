@@ -91,6 +91,7 @@ const listed = (
   menuBarVisible: true,
   messageBox: undefined,
   opener: undefined,
+  opensBehind: false,
   parent: undefined,
   partition: "",
   pid: undefined,
@@ -1480,6 +1481,48 @@ describe("the workspaces", () => {
     expect(float?.root).toMatchObject({ layout: Layout.Tabbed });
     expect(float?.width).toBe(workspaceHere(before).floats[0]?.width);
     expect(activeIdOf(state)).toBe(APP("notes"));
+  });
+
+  it("opens a tab asked for behind the user's window in its group, keeping their focus", () => {
+    const state = reduce(
+      NO_WINDOWS,
+      WindowAction.BrowserWindowsListed([listed("1", "https://a.example/")]),
+      WindowAction.BrowserWindowsListed([
+        listed("1", "https://a.example/"),
+        { ...listed("2", "https://b.example/"), opensBehind: true },
+      ]),
+    );
+
+    expect(workspaceHere(state).tiling.root).toMatchObject({
+      children: [{ id: BROWSER("1") }, { id: BROWSER("2") }],
+    });
+    expect(activeIdOf(state)).toBe(BROWSER("1"));
+  });
+
+  it("keeps a window fullscreen when a tab opens behind it", () => {
+    const state = reduce(
+      desktop("kitty"),
+      WindowAction.FullscreenToggled(false),
+      WindowAction.BrowserWindowsListed([
+        { ...listed("1", "https://a.example/"), opensBehind: true },
+      ]),
+    );
+
+    expect(workspaceHere(state).fullscreen).toMatchObject({
+      id: APP("kitty"),
+    });
+    expect(activeIdOf(state)).toBe(APP("kitty"));
+  });
+
+  it("focuses a tab asked for behind when no window has the focus", () => {
+    const state = reduce(
+      NO_WINDOWS,
+      WindowAction.BrowserWindowsListed([
+        { ...listed("1", "https://a.example/"), opensBehind: true },
+      ]),
+    );
+
+    expect(activeIdOf(state)).toBe(BROWSER("1"));
   });
 
   it("opens a browser window an agent opened beside the user's, keeping their focus", () => {
@@ -2980,6 +3023,55 @@ describe("the pointer", () => {
   });
 });
 
+describe("a popup whose page moves or resizes its window", () => {
+  const SMALL = { height: 700, width: 900, x: 100, y: 0 };
+  const floated = reduce(
+    desktop("kitty"),
+    WindowAction.ScreensDescribed([{ box: SMALL, name: "small" }]),
+    WindowAction.FloatToggled(),
+    WindowAction.WindowResized(APP("kitty"), {
+      height: 300,
+      width: 400,
+      x: 50,
+      y: 40,
+    }),
+  );
+  const asked = (state: WindowState, x: number, y: number, by: number) =>
+    reduceWindows(
+      state,
+      WindowAction.BoundsRequested(APP("kitty"), {
+        height: by,
+        width: by,
+        x,
+        y,
+      }),
+    );
+
+  it("moves and grows by what it asked", () => {
+    expect(workspaceHere(asked(floated, 20, -10, 100)).floats[0]).toMatchObject(
+      { height: 400, width: 500, x: 70, y: 30 },
+    );
+  });
+
+  it("stays whole on its screen", () => {
+    expect(
+      workspaceHere(asked(floated, 2000, -500, 0)).floats[0],
+    ).toMatchObject({ height: 300, width: 400, x: 500, y: 0 });
+    expect(workspaceHere(asked(floated, 0, 0, 5000)).floats[0]).toMatchObject({
+      height: 700,
+      width: 900,
+      x: 0,
+      y: 0,
+    });
+  });
+
+  it("leaves a tile alone", () => {
+    const tiled = desktop("kitty");
+
+    expect(asked(tiled, 20, 20, 100)).toBe(tiled);
+  });
+});
+
 // The drag follows the pointer on `window`, so it goes on after the window
 // changes layers under it.
 describe("a drag of a window that changed layers since the press", () => {
@@ -4193,7 +4285,7 @@ describe("the launcher", () => {
       WindowAction.AppAppeared("mail", "mail"),
       WindowAction.FocusStepped(Direction.Left),
       WindowAction.FocusStepped(Direction.Left),
-      WindowAction.NewTabRun(APP("mail"), ["open", "https://example.com/"]),
+      WindowAction.NewTabRun(APP("mail"), "start"),
     );
 
     expect(state.launcherOpen).toBe(false);
@@ -4230,7 +4322,7 @@ describe("the launcher", () => {
     const launched = reduce(
       NO_WINDOWS,
       WindowAction.LauncherToggled(),
-      WindowAction.AppLaunched(["gedit"]),
+      WindowAction.AppLaunched("gedit.desktop"),
     );
 
     expect(launched.launcherOpen).toBe(false);

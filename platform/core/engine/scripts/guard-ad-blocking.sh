@@ -110,6 +110,10 @@
 #   strict:  S D A B H                 the same
 #   off:     L K N L S                 the control: the server's script ran
 #                                      and the rest is untouched
+# and, as the server is asked for a WebSocket to `/ads/socket`:
+#
+#   default, strict: never             a WebSocket is checked too (patch 0460)
+#   off:     asked                     the control
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -733,6 +737,20 @@ the pixels)"
 the run did not get as far as reading"
   ;;
 esac
+
+# Which profiles' WebSocket to a listed address reached the server, which
+# only off's may.
+SOCKETS="$(awk '/^GUARD served as=[a-z]+ what=socket$/ {
+  sub(/^as=/, "", $3)
+  print $3
+}' "$HTTP_LOG" | sort -u | tr '\n' ' ')"
+if [ -n "$PASSED" ] && [ "$SOCKETS" != "off " ]; then
+  PASSED=""
+  FAILURE="the server was asked for a listed WebSocket by \"$SOCKETS\", not by \
+off alone: the blocker is not asked about WebSockets \
+(ChromeContentBrowserClient::CreateWebSocket, CheckWebSocket), or off's never \
+got there and proves nothing"
+fi
 
 if [ -n "$PASSED" ]; then
   echo "PASS: $PASSED"

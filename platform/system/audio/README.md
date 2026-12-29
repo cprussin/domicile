@@ -1,7 +1,7 @@
 # @domicile-desktop/system-audio
 
 A shell's mixer: devices, streams, cards, volume, mute and level meters, read
-from PulseAudio or PipeWire through `pactl` and `parec`.
+from PulseAudio or PipeWire through `pactl`, metered by `domicile.sound`.
 
 - Runs them with `domicile.processes`' `spawn` and `run`, in the C
   locale. They must be on the compositor's `PATH`; the flake's wrapper adds
@@ -28,8 +28,9 @@ meters.meter(new Map([[id, audio.meters.get(id)]]));
   (`Asked.Overtaken`).
 - Volumes are kept between 0 and 1.5 (pavucontrol's maximum); NaN is refused.
   Ids not of the form `watch` reports are refused before `pactl` runs.
-- Meters run one `parec` per id and report peaks 20 times a second. Metering a
-  microphone records it: call `stop` when the meters are not shown.
+- Meters report how loud each id is 20 times a second
+  (`domicile.sound.loudness`). A metered microphone shows as in use: call
+  `stop` when the meters are not shown.
 - The library's own meters, other mixers' meters and PipeWire filter streams
   are left out of the stream lists.
 - A filter device (e.g. speaker correction) lists what it passes through in
@@ -46,7 +47,7 @@ meters.meter(new Map([[id, audio.meters.get(id)]]));
 | Module | What it is |
 | --- | --- |
 | `./sound-server` | `soundServer(domicile)` and its types. |
-| `./audio` | `Audio` and its devices, streams, cards and `Meter`s. |
+| `./audio` | `Audio` and its devices, streams and cards, and the `SoundSource` each is metered from. |
 | `./audio-error` | `AudioError`: why a request was refused. |
 | `./asked` | `Asked`: what became of a request. |
 
@@ -70,4 +71,4 @@ bun run turbo test --filter @domicile-desktop/system-audio
 ```
 
 Unit tests read recorded `pactl -f json` output (`src/pactl.fixture.ts`)
-through fake `processes` (`src/system.fixture.ts`).
+through fake `processes` and `sound` (`src/system.fixture.ts`).

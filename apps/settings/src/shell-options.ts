@@ -39,6 +39,7 @@ export type OptionGroup = {
 const PAGE_CALLED: Readonly<Record<OptionPage, PageId>> = {
   appearance: PageId.Appearance,
   apps: PageId.Apps,
+  assistant: PageId.Assistant,
   displays: PageId.Displays,
   keyboard: PageId.Keyboard,
   pointer: PageId.Pointer,

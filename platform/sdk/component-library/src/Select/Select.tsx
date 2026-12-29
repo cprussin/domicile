@@ -20,8 +20,12 @@ import { useStableRef } from "../_control/useStableRef";
 import { wrapperBase } from "../_control/wrapperBase";
 import type { Size } from "../control-sizes";
 import type { ExtendProps } from "../extend-props";
-import { usePopupBoundary } from "../PopupBoundary/PopupBoundary";
+import {
+  useTriggerScreen,
+  WithinBoundary,
+} from "../PopupBoundary/PopupBoundary";
 import { useClosedWithScene } from "../PopupScene/PopupScene";
+import { STYLED_ROOT } from "../styled-root";
 import "../stylesheet";
 
 export { SIZES, type Size } from "../control-sizes";
@@ -112,7 +116,7 @@ export const Select = <V,>({
   >(undefined);
   // The popup anchors to the wrapper, not the trigger, so `--anchor-width`
   // is the visible field's width.
-  const { attach, boundary: around } = usePopupBoundary(false);
+  const { attach, screen } = useTriggerScreen();
   // The list is portaled out of the panel, so it takes the panel's tone
   // itself and is dark in either theme, as the panel is.
   const [overPhoto, setOverPhoto] = useState(false);
@@ -206,42 +210,46 @@ export const Select = <V,>({
           />
         </BaseSelect.Trigger>
       </div>
-      <BaseSelect.Portal>
+      <BaseSelect.Portal {...STYLED_ROOT}>
         <BaseSelect.Backdrop className={backdropStyles} />
-        <BaseSelect.Positioner
-          align="start"
-          // Keeps the popup's edge aligned with the wrapper. The default
-          // aligns item text with the trigger, which a prefix icon pushes
-          // past the wrapper's edge.
-          alignItemWithTrigger={false}
-          anchor={wrapperRef}
-          className={positionerStyles}
-          collisionBoundary={boundary ?? around}
-          data-tone={overPhoto ? "overPhoto" : undefined}
-          side="bottom"
-          sideOffset={6}
-        >
-          <BaseSelect.Popup className={popupStyles}>
-            <BaseSelect.List className={listStyles}>
-              {options.map((option, index) => (
-                <BaseSelect.Item
-                  className={itemStyles}
-                  disabled={option.disabled}
-                  key={index}
-                  label={textLabelForOption(option)}
-                  value={option.value}
-                >
-                  <BaseSelect.ItemText className={itemTextStyles}>
-                    {option.label}
-                  </BaseSelect.ItemText>
-                  <BaseSelect.ItemIndicator className={itemIndicatorStyles}>
-                    <CheckIcon />
-                  </BaseSelect.ItemIndicator>
-                </BaseSelect.Item>
-              ))}
-            </BaseSelect.List>
-          </BaseSelect.Popup>
-        </BaseSelect.Positioner>
+        <WithinBoundary screen={screen}>
+          {(around) => (
+            <BaseSelect.Positioner
+              align="start"
+              // Keeps the popup's edge aligned with the wrapper. The default
+              // aligns item text with the trigger, which a prefix icon pushes
+              // past the wrapper's edge.
+              alignItemWithTrigger={false}
+              anchor={wrapperRef}
+              className={positionerStyles}
+              collisionBoundary={boundary ?? around}
+              data-tone={overPhoto ? "overPhoto" : undefined}
+              side="bottom"
+              sideOffset={6}
+            >
+              <BaseSelect.Popup className={popupStyles}>
+                <BaseSelect.List className={listStyles}>
+                  {options.map((option, index) => (
+                    <BaseSelect.Item
+                      className={itemStyles}
+                      disabled={option.disabled}
+                      key={index}
+                      label={textLabelForOption(option)}
+                      value={option.value}
+                    >
+                      <BaseSelect.ItemText className={itemTextStyles}>
+                        {option.label}
+                      </BaseSelect.ItemText>
+                      <BaseSelect.ItemIndicator className={itemIndicatorStyles}>
+                        <CheckIcon />
+                      </BaseSelect.ItemIndicator>
+                    </BaseSelect.Item>
+                  ))}
+                </BaseSelect.List>
+              </BaseSelect.Popup>
+            </BaseSelect.Positioner>
+          )}
+        </WithinBoundary>
       </BaseSelect.Portal>
     </BaseSelect.Root>
   );

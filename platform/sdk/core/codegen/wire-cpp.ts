@@ -1005,6 +1005,22 @@ ${declaration.values
   NOTREACHED();
 }`;
 
+/** `<name>Named`, which reads a value that reached the engine as its name. */
+const namedDefinition = (declaration: EnumDeclaration): string =>
+  `${namedDeclaration(declaration)} {
+${declaration.values
+  .map(
+    (value) => `  if (name == ${literal(value)}) {
+    return ${declaration.name}::${enumeratorOf(value)};
+  }
+`,
+  )
+  .join("")}  return std::nullopt;
+}`;
+
+const namedDeclaration = ({ name }: EnumDeclaration): string =>
+  `std::optional<${name}> ${name}Named(std::string_view name)`;
+
 /** The C++ include guard of the header at `path`. */
 /** The structs a list holds before they are complete, declared ahead. */
 const aheadOf = (names: Iterable<string>): string =>
@@ -1418,6 +1434,8 @@ export type WriterOptions = {
   readonly namespace?: string;
   /** A reader whose header declares types the lines hold too, to reuse. */
   readonly beside?: { readonly path: string; readonly reader: Reader };
+  /** The enums that reach the engine as names it has to read. */
+  readonly named?: readonly string[];
 };
 
 /** Some of a union's lines, which the engine writes. */
@@ -1681,6 +1699,10 @@ export const writerOfLines = (
       ? ""
       : `#include "${options.beside.path}"\n`;
   const ownEnums = enumsOf(own);
+  // The header beside it has no such lookup of an enum it declares.
+  const named = enumsOf(declarations).filter(
+    ({ name }) => options.named?.includes(name) ?? false,
+  );
   const header = `${headerComment(options.header)}
 
 #ifndef ${guard}
@@ -1708,6 +1730,13 @@ ${
 ${ownEnums
   .map((declaration) => `std::string_view NameOf(${declaration.name} value);`)
   .join("\n")}
+`
+}${
+  named.length === 0
+    ? ""
+    : `
+// The value a name stands for, if any.
+${named.map((declaration) => `${namedDeclaration(declaration)};`).join("\n")}
 `
 }
 // Each line as its reader reads it, tag and all.
@@ -1765,7 +1794,7 @@ ${roots
 }`,
   )
   .join("\n\n")}
-${ownEnums.length === 0 ? "" : `\n${ownEnums.map(nameOfDefinition).join("\n\n")}\n`}
+${ownEnums.length + named.length === 0 ? "" : `\n${[...ownEnums.map(nameOfDefinition), ...named.map(namedDefinition)].join("\n\n")}\n`}
 }  // namespace ${namespace}
 `;
   return { header, source };

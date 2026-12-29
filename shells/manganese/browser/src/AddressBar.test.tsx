@@ -39,6 +39,7 @@ const BAR = {
   privacy: undefined,
   security: ConnectionSafety.Secure,
   sitePermissions: [],
+  suggestPages: () => Promise.resolve([]),
   visited: ["https://example.com"],
   zoom: 1,
 } as const;
@@ -874,7 +875,16 @@ describe("AddressBar", () => {
   });
 
   describe("the suggestions", () => {
-    it("offers where the window has been, and loads the one that is taken", async () => {
+    /** What the browser finds: the guide, for the first letters of its title. */
+    const suggestPages = (text: string) =>
+      Promise.resolve(
+        "the guide".startsWith(text) && text !== ""
+          ? [{ title: "The guide", url: "https://docs.example.com/guide" }]
+          : [],
+      );
+    const GUIDE = "The guide · https://docs.example.com/guide";
+
+    it("offers the visited pages the browser finds, and loads the one taken", async () => {
       const sent: string[] = [];
       render(
         <AddressBar
@@ -882,17 +892,153 @@ describe("AddressBar", () => {
           onNavigate={(url) => {
             sent.push(url);
           }}
-          visited={["https://example.com", "https://docs.example.com/guide"]}
+          suggestPages={suggestPages}
         />,
       );
 
       await userEvent.clear(address());
-      await userEvent.type(address(), "docs");
-      await userEvent.click(
-        await screen.findByText("https://docs.example.com/guide"),
-      );
+      await userEvent.type(address(), "the gu");
+      await userEvent.click(await screen.findByText(GUIDE));
 
       expect(sent).toStrictEqual(["https://docs.example.com/guide"]);
+    });
+
+    it("searches for the line on Enter, not the page under it", async () => {
+      const sent: string[] = [];
+      render(
+        <AddressBar
+          {...BAR}
+          onNavigate={(url) => {
+            sent.push(url);
+          }}
+          suggestPages={suggestPages}
+        />,
+      );
+
+      await userEvent.clear(address());
+      await userEvent.type(address(), "the gu");
+      await screen.findByText(GUIDE);
+      await userEvent.keyboard("{Enter}");
+
+      expect(sent).toStrictEqual(["https://google.com/search?q=the%20gu"]);
+    });
+
+    it("hides a visited page from an agent's screenshot", async () => {
+      render(<AddressBar {...BAR} suggestPages={suggestPages} />);
+
+      await userEvent.clear(address());
+      await userEvent.type(address(), "the gu");
+
+      expect(await screen.findByText(GUIDE)).toHaveAttribute(
+        "data-domicile-private",
+      );
+    });
+
+    it("offers the window's own pages before anything is typed, but not a private window's", async () => {
+      const own = "https://shown.example.com";
+      const { rerender } = render(<AddressBar {...BAR} visited={[own]} />);
+      await userEvent.clear(address());
+      await userEvent.keyboard("{ArrowDown}");
+      expect(await screen.findByText(own)).toBeVisible();
+
+      rerender(<AddressBar {...BAR} isPrivate visited={[own]} />);
+
+      expect(screen.queryByText(own)).toBeNull();
+    });
+  });
+
+  describe("a line for an extension", () => {
+    const setup = () => {
+      const heard: string[][] = [];
+      const typing = {
+        enter: (id: string, text: string) => {
+          heard.push(["enter", id, text]);
+        },
+        list: () =>
+          Promise.resolve([
+            { description: "", id: "gh-id", keyword: "gh", name: "GitHub" },
+          ]),
+        stop: () => {
+          heard.push(["stop"]);
+        },
+        suggest: (id: string, text: string) => {
+          heard.push(["suggest", id, text]);
+          return Promise.resolve({
+            description: "Search GitHub for %s",
+            suggestions:
+              text === "is"
+                ? [{ content: "issues/12", description: "Issue 12" }]
+                : [],
+          });
+        },
+      };
+      const sent: string[] = [];
+      let left = 0;
+      render(
+        <AddressBar
+          {...BAR}
+          extensionTyping={typing}
+          onLeave={() => {
+            left += 1;
+          }}
+          onNavigate={(url) => {
+            sent.push(url);
+          }}
+        />,
+      );
+      return { heard, left: () => left, sent };
+    };
+
+    const typeLine = async (line: string) => {
+      await userEvent.clear(address());
+      await userEvent.type(address(), line);
+    };
+
+    it("goes to the extension letter by letter, and on Enter, not to a search", async () => {
+      const { heard, left, sent } = setup();
+
+      await typeLine("gh is");
+      expect(await screen.findByText("Search GitHub for is")).toBeVisible();
+      await userEvent.keyboard("{Enter}");
+
+      expect(heard).toStrictEqual([
+        ["suggest", "gh-id", ""],
+        ["suggest", "gh-id", "i"],
+        ["suggest", "gh-id", "is"],
+        ["enter", "gh-id", "is"],
+        ["stop"],
+      ]);
+      expect(sent).toStrictEqual([]);
+      expect(left()).toBe(1);
+      expect(address()).toHaveValue(BAR.address);
+    });
+
+    it("offers what the extension suggests, hidden from an agent's screenshot", async () => {
+      const { heard } = setup();
+
+      await typeLine("gh is");
+      const issue = await screen.findByText("Issue 12");
+      expect(issue).toHaveAttribute("data-domicile-private");
+      await userEvent.click(issue);
+
+      expect(heard.slice(3)).toStrictEqual([
+        ["enter", "gh-id", "issues/12"],
+        ["stop"],
+      ]);
+      expect(address()).toHaveValue(BAR.address);
+    });
+
+    it("tells the extension when the user leaves its keyword", async () => {
+      const { heard, sent } = setup();
+
+      await typeLine("gh i");
+      await screen.findByText("Search GitHub for i");
+      await userEvent.keyboard("{Escape}");
+
+      expect(heard.at(-1)).toStrictEqual(["stop"]);
+      await typeLine("ghost{Enter}");
+      expect(sent).toStrictEqual(["https://google.com/search?q=ghost"]);
+      expect(heard.at(-1)).toStrictEqual(["stop"]);
     });
   });
 

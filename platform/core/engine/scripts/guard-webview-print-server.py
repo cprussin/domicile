@@ -4,7 +4,9 @@
   /page     logs `GUARD page-loaded`, then `GUARD page-beforeprint N` and
             `GUARD page-afterprint N` around each print, numbered from 1. After
             the first print ends, it prints itself with `window.print()`, so
-            the second print is the page's own.
+            the second print is the page's own. It holds /frame.
+  /frame    a frame of another site, so of another process. A page is not
+            drawn until its frames are.
 
 Served over HTTP because `crux` cannot reach arbitrary hosts.
 """
@@ -14,6 +16,7 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PAGE = "/page"
+FRAME = "/frame"
 
 PAGE_HTML = """<!doctype html>
 <html lang="en">
@@ -23,7 +26,12 @@ PAGE_HTML = """<!doctype html>
   </head>
   <body>
     <p>A page to print.</p>
+    <iframe id="frame"></iframe>
     <script>
+      // This server under its other name, which is another site.
+      document.getElementById("frame").src =
+        `http://localhost:${location.port}/frame`;
+
       const say = (what) => {
         console.log(`GUARD ${what}`);
       };
@@ -50,15 +58,30 @@ PAGE_HTML = """<!doctype html>
 """
 
 
-class OnePage(BaseHTTPRequestHandler):
-    """Answers the path above, and everything else with a 404."""
+FRAME_HTML = """<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>a frame to print</title>
+  </head>
+  <body>
+    <p>A frame of another site.</p>
+  </body>
+</html>
+"""
+
+PAGES = {PAGE: PAGE_HTML, FRAME: FRAME_HTML}
+
+
+class Pages(BaseHTTPRequestHandler):
+    """Answers the paths above, and everything else with a 404."""
 
     def do_GET(self):  # noqa: N802 - the name is BaseHTTPRequestHandler's
-        if self.path != PAGE:
-            self.send_error(404, "this server has one page and that is not it")
+        if self.path not in PAGES:
+            self.send_error(404, "this server has no such page")
             return
 
-        encoded = PAGE_HTML.encode("utf-8")
+        encoded = PAGES[self.path].encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(encoded)))
@@ -82,7 +105,7 @@ def main():
     arguments = parser.parse_args()
 
     # Loopback only: nothing outside this machine should reach the fixture.
-    server = ThreadingHTTPServer(("127.0.0.1", arguments.port), OnePage)
+    server = ThreadingHTTPServer(("127.0.0.1", arguments.port), Pages)
     # Flushed before serve_forever, since the guard waits for this line.
     print("serving %s on 127.0.0.1:%d" % (PAGE, server.server_address[1]), flush=True)
     server.serve_forever()

@@ -18,7 +18,9 @@ The user guide's [Agents](use/AGENTS.md) page is the short version of this.
    - **Only these windows**: the windows you check. The agent reads and drives
      them through their accessibility trees and their own screenshots, and
      never moves your pointer or types elsewhere. Private browser windows are
-     never offered.
+     never offered. A browser window stays on the site you shared it on: a
+     link, form or script the agent sets off loads nothing from another site
+     and opens no window, until you use the page yourself.
    - Either way, an agent never sees a private window: its desktop
      `screenshot` blacks each one out, labeled "Contents hidden: private
      window", and `list_windows` lists it without its title or address. With
@@ -117,12 +119,22 @@ desktop is full control. Blocking script there
 would protect nothing, since the whole desktop already lets an agent start
 any program.
 
+With only some windows, an agent stays on the local file a browser window
+shows: the engine cancels a link its input follows to another file, in the page
+or a frame, and refuses `browser_eval` there. An Electron app's pages, which are
+local files too, work as usual.
+
 A file chooser an agent's click or key opens, such as an upload button's,
 goes to the agent, never to a picker in the user's shell. The act says the
 page waits on it, and `browser_choose_files` answers it with absolute paths
 or cancels it. Paths take the whole desktop: with only some windows, it only
 cancels. The user's own press or key in that page sends its next
 chooser to the shell again.
+
+A page that calls `alert()`, `confirm()` or `prompt()`, or asks whether to
+leave it, answers no tool until its dialog is answered. Every tool then says
+what the page asks, and `browser_answer_dialog` answers it. The user sees the
+same dialog in their shell, and whoever answers first decides.
 
 ### Full control without asking
 
@@ -216,6 +228,10 @@ agent ── MCP (stdio) ── domicile mcp ── domicile agent <name> ──
   are its own word, so it is remembered, and a stop holds, by its sign-in as
   well (`AskingAgent`): another that signs in under the same name is asked
   about.
+- **An agent a shell started can carry a pass.** `DOMICILE_AGENT_PASS` in its
+  environment comes back as the dialog's `pass`, so the shell can know it and
+  answer for a user who agreed already ([ASSISTANT.md](ASSISTANT.md#being-let-in)).
+  Only the shell reads it, and the compositor makes nothing of it.
 - **Only the whole desk is remembered.** A list of windows means nothing in
   the next session, so `PortalAnswer::Agent { remember }` is refused with
   windows. The compositor keeps remembered agents, by name and sign-in, with when each was
@@ -278,6 +294,78 @@ agent ── MCP (stdio) ── domicile mcp ── domicile agent <name> ──
   The first tool call of each session logs its client and its `_meta` keys,
   to see what another client names its chats with. The `Host` and `Origin` checks keep
   a web page on another site from reaching a server on `localhost`.
+
+## Asking first
+
+`domicile mcp --ask-first` (`mcp::risk`) asks its client before a step that
+could do harm. The rules read the window as it is when the step runs, and never
+ask the agent, since a page can steer it.
+
+Known steps, by what the element is called:
+
+- A click on a button or menu item whose name holds a word such as Send, Pay,
+  Delete, Publish, Share or Allow. On a link, only its first word counts.
+- Any button on a page whose address names a checkout, payment or billing.
+- Enter in a text field other than a search or address field, Ctrl+Enter in
+  any, and Enter or Space on a button that would ask when clicked. Ctrl+J and
+  Ctrl+M are Enter too. `browser_type` refuses a line break that would press
+  Enter: one alone, or any in a date or time field.
+- Delete outside a text field.
+- Text typed with `type_text` that holds a key above: a new line is Enter, and
+  a space with a button focused presses it.
+- Files given to a page.
+- Accepting a dialog a page shows, such as "Delete this?".
+- A click on anything, or a drop, where a button above is drawn over it or
+  under the pointer: the click presses that. So does a drop on a folder named
+  Trash, Bin or Deleted.
+
+Carrying steps, which give a site text that could hold anything the agent has
+read:
+
+- Typing into a page, into another browser (`BROWSERS` in `risk.rs`), or into an
+  app that shows a page.
+  Its scripts read each letter, sent or not.
+- Opening an address, with `open` or `browser_navigate`.
+
+Unread steps:
+
+- `exec`, `browser_eval`, and every shell command but those that only arrange
+  windows or read (`ARRANGES` in `risk.rs`).
+- `open` of a file, or of an address no browser loads.
+- `browser_navigate` going back, forward or reloading, named by the site it
+  leaves. Reloading can send a form again.
+- Typing, switches and buttons in the shell's own page and in Domicile's apps,
+  such as Settings.
+- A click on something with no name, or at a point where no button above is
+  drawn, and a raw `drag`.
+- A click that lands in a frame of another site, which can't be read.
+- Enter, or a key held with Ctrl or Alt, in a terminal or where the focus can't
+  be read.
+- Pasting into a page, which gives it what was copied.
+- A page's one-key shortcuts, pressed or typed outside a field.
+- Text that goes on past a Tab or a new line, which may move to a button.
+
+What is asked spells out characters that can't be seen or that turn text
+around, as `\u{202e}`.
+
+Each step names what one yes could cover from then on (`again`), or nothing for
+a known step. After a yes the step is read again, and asked again if it changed.
+One that changes after a third yes, such as a button that counts down, is
+refused.
+
+Limits:
+
+- The words are English. A button in another language runs unasked unless it
+  is on a checkout page.
+- A page can name a button anything, and its own keys and scripts can send
+  what a harmless click started. The rules catch an honest page's buttons.
+- Single letters pressed one at a time in a page's field don't ask, though they
+  could spell something out.
+- Most of a page's own Ctrl shortcuts don't ask.
+
+A call the user's Stop or refusal kept from the desktop answers with
+`com.domicile-desktop/kept-out` in its `_meta`, so a client can end its work
+rather than have its model ask again.
 
 ## The relay
 

@@ -89,13 +89,23 @@ fn a_chrome_that_connects_late_is_told_about_a_window_already_open() {
         });
 
     // With one client, any non-empty id is that client's.
-    let HostMessage::AppAppeared { app_id, .. } = appeared else {
+    let HostMessage::AppAppeared {
+        app_id,
+        already_open,
+        ..
+    } = appeared
+    else {
         unreachable!("the wait matched on this variant")
     };
     assert!(
         !app_id.to_string().is_empty(),
         "the late chrome was told about a window with no id, which is a window \
          nothing can be said about afterward"
+    );
+    assert!(
+        already_open,
+        "a window open before the chrome said hello is not one that opened: a \
+         shell that focuses new windows would take the user's keyboard to it"
     );
 
     // The replay also sends `focus_changed`, which a new page cannot learn any
@@ -219,6 +229,76 @@ fn an_app_does_not_get_the_egl_vendor_the_launcher_picked_for_the_desk() {
 #[test]
 fn an_app_gets_the_egl_vendor_the_user_set() {
     assert_eq!(an_apps_egl_vendor("/users.json", false), "/users.json");
+}
+
+/// A chrome that opens the terminal starts the config's, on this
+/// compositor's display, without naming it.
+#[test]
+fn an_opened_terminal_is_the_configs() {
+    let directory = tempfile::tempdir().expect("a directory to report into");
+    let reported = directory.path().join("opened-terminal");
+    let compositor = Compositor::started_with(&format!(
+        r#"{{
+  "output": {{ "displays": [{{ "name": "left", "size": [1920, 1080] }}] }},
+  "terminal": ["sh", "-c", "printf '%s' \"$WAYLAND_DISPLAY\" > {0}.new && mv {0}.new {0}"]
+}}"#,
+        reported.display()
+    ));
+    let mut chrome = compositor.chrome();
+
+    chrome
+        .say(&ChromeMessage::SystemRequest {
+            id: 1,
+            request: SystemRequest::OpenTerminal { from: None },
+        })
+        .expect("the chrome socket takes a system request");
+
+    assert_eq!(
+        compositor.await_file(&reported),
+        compositor.wayland_display()
+    );
+}
+
+/// A command runs by its name in the config, a reloaded one included.
+#[test]
+fn a_shell_runs_the_configs_commands_by_name() {
+    let directory = tempfile::tempdir().expect("a directory to report into");
+    let reported = |name: &str| directory.path().join(name);
+    let config = |name: &str| {
+        format!(
+            r#"{{
+  "output": {{ "displays": [{{ "name": "left", "size": [1920, 1080] }}] }},
+  "commands": {{ "music": ["sh", "-c", "printf ran > {0}.new && mv {0}.new {0}"] }},
+  "shell_options": {{ "edit": "{name}" }}
+}}"#,
+            reported(name).display()
+        )
+    };
+    let compositor = Compositor::started_with(&config("first"));
+    let mut chrome = compositor.chrome();
+    let run = |id: u32| ChromeMessage::SystemRequest {
+        id,
+        request: SystemRequest::RunCommand {
+            name: "music".into(),
+            from: None,
+        },
+    };
+
+    chrome
+        .say(&run(1))
+        .expect("the chrome socket takes a system request");
+    assert_eq!(compositor.await_file(&reported("first")), "ran");
+
+    compositor.reconfigure(&config("second"));
+    chrome
+        .wait_for(|message| {
+            matches!(message, HostMessage::ShellConfig { options, .. } if options.contains("second"))
+        })
+        .expect("the chrome is told the options the edit set");
+    chrome
+        .say(&run(2))
+        .expect("the chrome socket takes a system request");
+    assert_eq!(compositor.await_file(&reported("second")), "ran");
 }
 
 /// An empty spawn does not stop the compositor reading that chrome.

@@ -7,7 +7,9 @@
 #
 #   - A print() the browser never ran blames the element or WebViewGuest.
 #   - A print that never reached the page blames AttachPrinting.
-#   - A window.print() that never finished blames Print Preview being on.
+#   - A print the desktop never saw blames PagePrint, and one it never got a
+#     drawing for blames the renderer.
+#   - A window.print() that was never drawn blames Print Preview being off.
 #   - A crash fails anywhere, the control included.
 #   - In the control, any print the page saw fails.
 #
@@ -49,9 +51,14 @@ judge() { # $1 NEGATIVE, then NAME=value overrides
     SAW_ASKED=1
     SAW_PRINTED=1
     SAW_BEFORE=1
+    SAW_DESKTOP=1
+    SAW_UPRIGHT=1
+    SAW_TURNED=1
     SAW_AFTER=1
     SAW_OWN_BEFORE=1
+    SAW_OWN_DRAWN=1
     SAW_OWN_AFTER=1
+    SAW_PICTURE=1
     SAW_ANY=1
     NEGATIVE="$1"
     shift
@@ -84,7 +91,8 @@ blames() { # $1 word, then the args judge takes
 # The control never calls print(), so nothing prints.
 control() {
   verdict 1 SAW_ASKED=0 SAW_PRINTED=0 SAW_BEFORE=0 SAW_AFTER=0 \
-    SAW_OWN_BEFORE=0 SAW_OWN_AFTER=0 SAW_ANY=0 "$@"
+    SAW_DESKTOP=0 SAW_UPRIGHT=0 SAW_TURNED=0 \
+    SAW_PICTURE=0 SAW_OWN_BEFORE=0 SAW_OWN_DRAWN=0 SAW_OWN_AFTER=0 SAW_ANY=0 "$@"
 }
 
 echo "a run that never got as far as measuring anything"
@@ -110,12 +118,22 @@ expect "a print() the browser never ran blames WebViewGuest" "yes" \
   "$(blames "WebViewGuest::Print" 0 SAW_PRINTED=0)"
 expect "a print the page never started blames AttachPrinting" "yes" \
   "$(blames "AttachPrinting" 0 SAW_BEFORE=0)"
-expect "a print the page never finished blames the dialog" "yes" \
-  "$(blames "dialog" 0 SAW_AFTER=0)"
+expect "a print the desktop never saw blames PagePrint" "yes" \
+  "$(blames "PagePrint did not run" 0 SAW_DESKTOP=0 SAW_UPRIGHT=0)"
+expect "a page that was never drawn blames the renderer" "yes" \
+  "$(blames "the renderer never" 0 SAW_UPRIGHT=0 SAW_TURNED=0)"
+expect "a page that was never turned blames its settings" "yes" \
+  "$(blames "PrintSettingsFor" 0 SAW_TURNED=0)"
+expect "a print the page never finished blames PagePrint::End" "yes" \
+  "$(blames "PagePrint::End" 0 SAW_AFTER=0)"
+expect "a drawing that never became a picture blames the PDF reader" "yes" \
+  "$(blames "StartPrintPictures" 0 SAW_PICTURE=0)"
 expect "a window.print() that never started is a failure" "fail" \
   "$(verdict 0 SAW_OWN_BEFORE=0)"
-expect "a window.print() that never finished blames Print Preview" "yes" \
-  "$(blames "PrintWithTheSystemDialog" 0 SAW_OWN_AFTER=0)"
+expect "a window.print() that was never drawn blames Print Preview" "yes" \
+  "$(blames "PrintWithPreview" 0 SAW_OWN_DRAWN=0 SAW_OWN_AFTER=0)"
+expect "a window.print() that never finished is a failure" "fail" \
+  "$(verdict 0 SAW_OWN_AFTER=0)"
 
 echo
 echo "the control run — no print()"

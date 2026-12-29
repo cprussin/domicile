@@ -72,6 +72,33 @@ TEST(MessageBoxesTest, AnAnswerNamingNoBoxIsToTheOneThatShows) {
   EXPECT_TRUE(boxes.empty());
 }
 
+TEST(MessageBoxesTest, CloseCancelsOneBoxWhetherItShowsOrWaits) {
+  MessageBoxes boxes;
+  Answer first;
+  Answer second;
+  Answer third;
+  const auto ask = [&boxes](int number, Answer& answer) {
+    ElectronDeskMessageBox box = Box("Quit?", 3);
+    box.box = number;
+    boxes.Ask(std::move(box), answer.GetCallback());
+  };
+  ask(7, first);
+  ask(8, second);
+  ask(9, third);
+
+  boxes.Close(8).Run();
+  EXPECT_EQ(second.Take(), std::tuple(2, false));
+  EXPECT_EQ(boxes.Shown(), R"({"id":1,"message":"Quit?"})");
+
+  boxes.Close(7).Run();
+  EXPECT_EQ(first.Take(), std::tuple(2, false));
+  EXPECT_EQ(boxes.Shown(), R"({"id":3,"message":"Quit?"})");
+  EXPECT_FALSE(third.IsReady());
+
+  // Its answer raced the close.
+  EXPECT_TRUE(boxes.Close(7).is_null());
+}
+
 TEST(MessageBoxesTest, CancelAnswersEveryBoxWithItsCancelButton) {
   MessageBoxes boxes;
   Answer first;

@@ -4,8 +4,8 @@ and the other extension guards that name a directory.
 
 It answers the browser's `hello` with a `welcome`, the `browser_profiles` it
 was given as JSON or a desk's defaults (guard_browser_profiles.py), and one
-`extensions` message naming the directories it was given as `unpacked` -- none, for the installer guard's control -- and
-the `settings` it was given, as JSON. A profile's `protections` default to
+`extensions` message naming the directories it was given as `unpacked` -- none,
+for the installer guard's control -- and the `settings` it was given, as JSON. A profile's `protections` default to
 all on, as `domicile-config`'s do. That is what the real compositor sends
 at the handshake from a desk's `[browser]` and `[extensions]`, spelled as
 `domicile-protocol` spells it (`wire/host-messages.jsonl`).
@@ -13,6 +13,10 @@ at the handshake from a desk's `[browser]` and `[extensions]`, spelled as
 It says `sent the extensions` once the line is written, which is the guard's
 reading of whether the list crossed at all: a run with no mark and no such
 line is a channel that never connected, not an installer that did nothing.
+
+With `--list-once FILE DIRECTORY` it sends the list again once FILE exists,
+naming DIRECTORY too, as a desk whose config the user edits, and then says
+`sent the edited extensions`.
 
 It locks and unlocks the desk when the shell asks, whatever the passphrase.
 """
@@ -22,6 +26,7 @@ import json
 import os
 import socket
 import sys
+import threading
 import time
 
 import guard_browser_profiles
@@ -34,13 +39,8 @@ def send(connection, message):
     print("sent: %s" % line.strip(), flush=True)
 
 
-def greet(connection, unpacked, settings, profiles, profiles_after):
-    """Send the welcome, the profiles `profiles_after` seconds later, and the
-    list."""
-    send(connection, {"type": "welcome", "protocol_version": 1})
-    time.sleep(profiles_after)
-    send(connection, guard_browser_profiles.message(profiles))
-    print("sent the browser profiles", flush=True)
+def send_extensions(connection, unpacked, settings):
+    """Send the list, as at the handshake and at each edit of the config."""
     send(
         connection,
         {
@@ -50,7 +50,33 @@ def greet(connection, unpacked, settings, profiles, profiles_after):
             "settings": settings,
         },
     )
+
+
+def send_edited(connection, unpacked, settings, list_once):
+    """Send the list again, naming the directory of `list_once` too, once its
+    file exists."""
+    edited, directory = list_once
+    while not os.path.exists(edited):
+        time.sleep(0.1)
+    send_extensions(connection, unpacked + [directory], settings)
+    print("sent the edited extensions", flush=True)
+
+
+def greet(connection, unpacked, settings, profiles, profiles_after, list_once):
+    """Send the welcome, the profiles `profiles_after` seconds later, and the
+    list, which `list_once` edits later."""
+    send(connection, {"type": "welcome", "protocol_version": 1})
+    time.sleep(profiles_after)
+    send(connection, guard_browser_profiles.message(profiles))
+    print("sent the browser profiles", flush=True)
+    send_extensions(connection, unpacked, settings)
     print("sent the extensions", flush=True)
+    if list_once is not None:
+        threading.Thread(
+            target=send_edited,
+            args=(connection, unpacked, settings, list_once),
+            daemon=True,
+        ).start()
 
 
 def type_of(line):
@@ -62,7 +88,7 @@ def type_of(line):
     return json.loads(line).get("type")
 
 
-def serve(path, unpacked, settings, profiles, profiles_after):
+def serve(path, unpacked, settings, profiles, profiles_after, list_once):
     """Accept on `path`, send the welcome and the list on `hello`, and read
     until EOF."""
     if os.path.exists(path):
@@ -90,7 +116,12 @@ def serve(path, unpacked, settings, profiles, profiles_after):
                     kind = type_of(line)
                     if kind == "hello":
                         greet(
-                            connection, unpacked, settings, profiles, profiles_after
+                            connection,
+                            unpacked,
+                            settings,
+                            profiles,
+                            profiles_after,
+                            list_once,
                         )
                     elif kind in ("lock", "unlock"):
                         send(
@@ -126,6 +157,13 @@ def main():
         help="seconds between the welcome and the browser profiles, as a "
         "compositor slower than the shell's first page; none by default",
     )
+    parser.add_argument(
+        "--list-once",
+        nargs=2,
+        metavar=("FILE", "DIRECTORY"),
+        default=None,
+        help="send the list again, naming DIRECTORY too, once FILE exists",
+    )
     arguments = parser.parse_args()
     profiles = (
         None
@@ -139,6 +177,7 @@ def main():
             json.loads(arguments.settings),
             profiles,
             arguments.profiles_after,
+            arguments.list_once,
         )
     except KeyboardInterrupt:
         return 0

@@ -1,0 +1,12 @@
+{
+  "background": {
+    "service_worker": "background.js"
+  },
+  "description": "Makes the calls guard-extension-calls.sh reads the answers of.",
+  "devtools_page": "devtools.html",
+  "host_permissions": ["http://127.0.0.1/*"],
+  "manifest_version": 3,
+  "name": "Domicile calls guard",
+  "permissions": ["history", "search", "sessions", "tabs"],
+  "version": "1"
+}

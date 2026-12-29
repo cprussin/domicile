@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 02:00:00 +0000
+Subject: [PATCH] domicile: a browser profile's first page waits for its extensions' scripts
+
+UserScriptListener holds a page's load until the content scripts of the
+extensions in its profile are ready. It hears of extensions from the profile's
+registry, which it watches from OnProfileAdded on. ProfileManager::DoFinalInit
+loads the profile's extensions before that, so a profile's first page was never
+held, and ran no extension when it won the race.
+
+- OnProfileAdded takes up the extensions already loaded. Their scripts still
+  load: DoFinalInit starts that and adds the profile in one task.
+
+Verified: not built. guard-extension-first-page.sh asserts it at the next
+engine build.
+---
+ chrome/browser/extensions/user_script_listener.cc | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/chrome/browser/extensions/user_script_listener.cc b/chrome/browser/extensions/user_script_listener.cc
+index 91ca147504a24..f3a3e7b13384f 100644
+--- a/chrome/browser/extensions/user_script_listener.cc
++++ b/chrome/browser/extensions/user_script_listener.cc
+@@ -233,6 +233,14 @@ void UserScriptListener::OnProfileAdded(
+   CHECK(!extension_registry_observations_.IsObservingSource(registry),
+         base::NotFatalUntil::M161);
+   extension_registry_observations_.AddObservation(registry);
++
++  // Domicile's engine fork: a profile is added once its extensions are loaded,
++  // so this missed them, while their scripts still load. A desk opens a window
++  // in the profile at once, whose page would run none of them.
++  for (const scoped_refptr<const Extension>& extension :
++       registry->enabled_extensions()) {
++    OnExtensionLoaded(profile, extension.get());
++  }
+ }
+ 
+ void UserScriptListener::OnExtensionLoaded(
+-- 
+2.51.0
+

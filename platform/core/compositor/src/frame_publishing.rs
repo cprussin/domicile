@@ -7,8 +7,9 @@ use std::time::Instant;
 
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::Buffer as _;
+use smithay::backend::renderer::gles::{GlesError, GlesRenderer, GlesTexture};
 use smithay::reexports::wayland_server::protocol::{wl_buffer, wl_surface::WlSurface};
-use smithay::utils::{Rectangle, Transform};
+use smithay::utils::Rectangle;
 use smithay::wayland::compositor::with_states;
 use smithay::wayland::dmabuf::get_dmabuf;
 use smithay::wayland::shm::with_buffer_contents;
@@ -16,14 +17,15 @@ use tracing::{error, info};
 
 use crate::buffer_transform::Sampled;
 use crate::dmabuf_descriptor::descriptor_from;
-use crate::engine_session::{EngineSession, Remapped, Submission, Submitted};
+use crate::engine::NEWEST_BOX;
+use crate::engine_session::{EngineSession, Refused, Remapped, Submission, Submitted};
 use crate::frame_descriptor::FrameDescriptor;
 use crate::frame_pacing::Paced;
 use crate::memory_frames::{MemoryError, MemoryFrame};
 use crate::shm_upload::{render_modifiers, shm_shape, upload_fourcc, CopyError};
 use crate::single_pixel::SinglePixel;
 use crate::surface_commit::{committed_buffer, CommittedBuffer, Mapping};
-use crate::uploads::{Shape, Stale, UploadId, Uploads};
+use crate::uploads::{Area, Shape, Stale, UploadId, Uploads};
 use crate::window_geometry::Configured;
 use crate::DomicileCompositor;
 use crate::{advertise_dmabuf, casting, engine_damage, gbm, shm_upload};
@@ -108,22 +110,21 @@ struct CopiedFrame {
     fence: Option<OwnedFd>,
 }
 
-/// An shm frame an engine on the GPU could not take, because this compositor
-/// cannot copy frames to the GPU, kept in memory for when the engine falls
-/// back to the CPU. See [`DomicileCompositor::engine_composites`].
+/// A copy of a window's newest frame that the engine did not take, kept in
+/// memory until it does. See [`DomicileCompositor::show_the_kept_frame`].
 ///
-/// A client that drew before the fallback may not draw again, so without it
-/// the window stays blank.
+/// - The engine composites on the GPU and this compositor cannot copy frames
+///   to it. The frame shows if the engine falls back to the CPU.
+/// - The frame was copied for an engine on the CPU, and one that restarted
+///   onto the GPU refused it. It shows once copied to the GPU.
+///
+/// A client that drew once may not draw again, so without it the window stays
+/// blank.
 pub struct KeptFrame {
-    copied: CopiedFrame,
-    /// The buffer's size in pixels.
-    size: (u32, u32),
-    surface: WlSurface,
-    buffer: wl_buffer::WlBuffer,
+    /// An [`Upload::Memory`], out of [`Uploads`] while kept.
+    id: UploadId,
     sampled: Sampled,
-    pixels_a_point: (f64, f64),
     at_box: u64,
-    box_size: Option<(u32, u32)>,
 }
 
 /// Why an shm client's frame could not be shown. Logged once per client.
@@ -177,8 +178,16 @@ impl DomicileCompositor {
         let Some(committed) = committed_buffer(commit.buffer) else {
             return Published::NotShown;
         };
-        if self.engine.is_none() {
+        let Some(session) = self.engine.as_mut() else {
             return Published::NotShown;
+        };
+        session.describe(
+            app_id,
+            crate::color_management::committed_color(commit.surface),
+        );
+        // This frame is newer.
+        if let Some(kept) = self.kept_frames.remove(app_id) {
+            self.uploads.give_back(kept.id);
         }
         let damage = self.shown.damage(
             app_id,
@@ -197,7 +206,8 @@ impl DomicileCompositor {
                     Submitted::Client(commit.buffer.clone()),
                     &FrameDescriptor::Dmabuf(descriptor_from(dmabuf)),
                     None,
-                    commit,
+                    commit.sampled,
+                    commit.at_box,
                     damage,
                     Published::Held,
                 );
@@ -236,6 +246,16 @@ impl DomicileCompositor {
         configured: Configured,
         at_box: u64,
     ) -> Option<Paced> {
+        // A kept frame goes up later, as its client last mapped it.
+        if let Some(kept) = self.kept_frames.get_mut(app_id) {
+            let size = self
+                .uploads
+                .get(kept.id)
+                .expect("a kept frame is one of the uploads")
+                .size();
+            kept.sampled = mapping.sampled(size, configured);
+            kept.at_box = at_box;
+        }
         let session = self.engine.as_mut()?;
         let uploads = &self.uploads;
         let sample = |buffer: &Submitted| {
@@ -279,24 +299,21 @@ impl DomicileCompositor {
         submitted: Submitted,
         descriptor: &FrameDescriptor,
         fence: Option<OwnedFd>,
-        commit: &Commit,
+        sampled: Sampled,
+        at_box: u64,
         damage: (i32, i32, i32, i32),
         shown: Published,
     ) -> Published {
         let Some(session) = self.engine.as_mut() else {
             return Published::NotShown;
         };
-        session.describe(
-            app_id,
-            crate::color_management::committed_color(commit.surface),
-        );
         let submission = session.submit(
             app_id,
             submitted,
             descriptor,
-            commit.sampled,
+            sampled,
             damage,
-            commit.at_box,
+            at_box,
             fence,
             Instant::now(),
         );
@@ -331,10 +348,6 @@ impl DomicileCompositor {
         commit: &Commit,
         damage: (i32, i32, i32, i32),
     ) -> Published {
-        // A newer frame replaces one kept for the CPU.
-        if let Some(kept) = self.kept_frames.remove(app_id) {
-            self.uploads.give_back(kept.copied.id);
-        }
         let copied = match self.copy_shm_frame(app_id, commit) {
             Ok(copied) => copied,
             Err(why) if why.is_the_gpu_copy() => {
@@ -360,7 +373,8 @@ impl DomicileCompositor {
             Submitted::Upload(copied.id),
             &copied.descriptor,
             copied.fence,
-            commit,
+            commit.sampled,
+            commit.at_box,
             damage,
             Published::Copied {
                 texture: copied.texture,
@@ -368,7 +382,14 @@ impl DomicileCompositor {
         );
         if published == Published::NotShown {
             // Never reached viz, so nothing will release it.
-            self.uploads.give_back(copied.id);
+            self.keep_or_give_back(
+                app_id,
+                KeptFrame {
+                    id: copied.id,
+                    sampled: commit.sampled,
+                    at_box: commit.at_box,
+                },
+            );
         } else if let Some(dmabuf) = self
             .uploads
             .get(copied.id)
@@ -399,6 +420,8 @@ impl DomicileCompositor {
     /// advertised again for it.
     pub fn engine_composites(&mut self, in_memory: bool) {
         if in_memory == self.software_compositing {
+            // A restarted engine can refuse a frame before it says this.
+            self.show_the_kept_frames();
             return;
         }
         if in_memory {
@@ -434,9 +457,7 @@ impl DomicileCompositor {
             }
             None => {}
         }
-        if in_memory {
-            self.show_the_kept_frames();
-        }
+        self.show_the_kept_frames();
     }
 
     /// Copy a frame the engine on the GPU could not take into memory, for when
@@ -450,88 +471,190 @@ impl DomicileCompositor {
                 return;
             }
         };
-        let shape = Source::of(commit.buffer)
-            .expect("a frame copied to memory has a source")
-            .shape();
         self.kept_frames.insert(
             app_id.to_owned(),
             KeptFrame {
-                copied,
-                size: (shape.width, shape.height),
-                surface: commit.surface.clone(),
-                buffer: commit.buffer.clone(),
+                id: copied.id,
                 sampled: commit.sampled,
-                pixels_a_point: commit.pixels_a_point,
                 at_box: commit.at_box,
-                box_size: commit.box_size,
             },
         );
     }
 
-    /// Submit each frame kept for the CPU, now that the engine composites
-    /// there. A client that drew before the fallback shows without drawing
-    /// again.
+    /// Takes back the frame that waited for `app_id`'s window, which the
+    /// engine refused. One in memory shows once the engine takes it.
+    pub fn waiting_frame_refused(&mut self, app_id: &str, refused: Refused) {
+        let id = match refused.buffer {
+            Submitted::Upload(id) if self.is_in_memory(id) => id,
+            buffer => {
+                error!(
+                    app_id,
+                    "the engine would not take the frame that waited for this window"
+                );
+                self.returned(buffer);
+                return;
+            }
+        };
+        self.keep_or_give_back(
+            app_id,
+            KeptFrame {
+                id,
+                sampled: refused.sampled,
+                at_box: refused.at_box,
+            },
+        );
+        // The engine said it is on the GPU before it refused this.
+        if !self.software_compositing {
+            self.show_the_kept_frame(app_id);
+        }
+    }
+
+    fn is_in_memory(&self, id: UploadId) -> bool {
+        matches!(self.uploads.get(id), Some(Upload::Memory(_)))
+    }
+
+    /// Keeps an upload the engine refused if it is in memory, or gives it
+    /// back.
+    ///
+    /// A frame already kept is newer: the refused one was put back on a
+    /// restarted engine, and a commit since would have replaced the kept one.
+    fn keep_or_give_back(&mut self, app_id: &str, refused: KeptFrame) {
+        if self.is_in_memory(refused.id) && !self.kept_frames.contains_key(app_id) {
+            self.kept_frames.insert(app_id.to_owned(), refused);
+        } else {
+            self.uploads.give_back(refused.id);
+        }
+    }
+
+    /// The engine was replaced, and the new one numbers its boxes afresh.
+    pub fn kept_frames_outlive_the_engine(&mut self) {
+        for kept in self.kept_frames.values_mut() {
+            kept.at_box = NEWEST_BOX;
+        }
+    }
+
+    /// Submit each kept frame, now that the engine said how it composites.
     fn show_the_kept_frames(&mut self) {
-        for (app_id, kept) in std::mem::take(&mut self.kept_frames) {
-            let commit = Commit {
-                surface: &kept.surface,
-                buffer: &kept.buffer,
-                sampled: kept.sampled,
-                pixels_a_point: kept.pixels_a_point,
-                at_box: kept.at_box,
-                box_size: kept.box_size,
-                damage: None,
-            };
-            let damage = self.shown.damage(
-                &app_id,
-                engine_damage::Next {
-                    damage: None,
-                    at_box: kept.at_box,
-                    box_size: kept.box_size,
-                    crop: kept.sampled.crop,
-                    buffer: kept.size,
-                },
-            );
-            let texture = kept.copied.texture;
-            let published = self.submit_to_the_engine(
-                &app_id,
-                Submitted::Upload(kept.copied.id),
-                &kept.copied.descriptor,
-                None,
-                &commit,
-                damage,
-                Published::Copied { texture },
-            );
-            match published {
-                Published::Copied { .. } => {
-                    info!(
-                        app_id,
-                        "the engine composites on the CPU now, so this window's kept frame shows"
-                    );
-                    self.shown.shown(
-                        &app_id,
-                        engine_damage::Frame {
-                            at_box: kept.at_box,
-                            crop: kept.sampled.crop,
-                            buffer: kept.size,
-                            upright: kept.sampled.transform == Transform::Normal,
-                            texture,
-                        },
-                    );
-                    self.frame_shown(&app_id);
-                }
-                Published::Waiting { .. } => self.shown.missed(&app_id),
-                Published::Held => unreachable!("a copied frame is never held"),
-                Published::NotShown => {
+        let app_ids: Vec<String> = self.kept_frames.keys().cloned().collect();
+        for app_id in app_ids {
+            self.show_the_kept_frame(&app_id);
+        }
+    }
+
+    /// Submit `app_id`'s kept frame, if it has one: as it is to an engine on
+    /// the CPU, or copied to the GPU for one there. Its client need not draw
+    /// again. It stays kept if it cannot be copied or the engine refuses it.
+    fn show_the_kept_frame(&mut self, app_id: &str) {
+        let Some(kept) = self.kept_frames.remove(app_id) else {
+            return;
+        };
+        let copied = match self.copy_the_kept_frame(app_id, &kept) {
+            Ok(copied) => copied,
+            Err(why) => {
+                if self.shm_refused.first(app_id) {
                     error!(
                         app_id,
-                        "the engine on the CPU refused this window's kept frame"
+                        %why,
+                        "this client's window is blank until it draws again or the engine \
+                         composites on the CPU"
                     );
-                    self.uploads.give_back(kept.copied.id);
-                    self.shown.missed(&app_id);
                 }
+                self.kept_frames.insert(app_id.to_owned(), kept);
+                return;
             }
+        };
+        // It is older: a commit since would have replaced the kept one.
+        let older = self
+            .engine
+            .as_mut()
+            .and_then(|session| session.take_what_was_waiting(app_id));
+        if let Some(older) = older {
+            self.returned(older);
         }
+        let published = self.submit_to_the_engine(
+            app_id,
+            Submitted::Upload(copied.id),
+            &copied.descriptor,
+            copied.fence,
+            kept.sampled,
+            kept.at_box,
+            (0, 0, 0, 0),
+            Published::Copied {
+                texture: copied.texture,
+            },
+        );
+        if published == Published::NotShown {
+            error!(
+                app_id,
+                "the engine refused this window's kept frame, so it is blank until it draws again"
+            );
+            if copied.id != kept.id {
+                self.uploads.give_back(copied.id);
+            }
+            self.kept_frames.insert(app_id.to_owned(), kept);
+            return;
+        }
+        info!(
+            app_id,
+            in_memory = self.software_compositing,
+            "the engine took this window's kept frame"
+        );
+        if copied.id != kept.id {
+            self.uploads.give_back(kept.id);
+        }
+        // A cast reads dmabufs, so it misses a window in memory. A hidden
+        // subsurface has no last buffer.
+        if let (Some(dmabuf), Some(last)) = (
+            self.uploads.get(copied.id).and_then(Upload::dmabuf),
+            self.last_buffers.get(app_id),
+        ) {
+            self.casting.shown(
+                app_id,
+                casting::Shown {
+                    dmabuf: dmabuf.clone(),
+                    sampled: kept.sampled,
+                    pixels_a_point: last.pixels_a_point(),
+                },
+            );
+        }
+        if matches!(published, Published::Copied { .. }) {
+            self.frame_shown(app_id);
+            let frame = self
+                .engine
+                .as_ref()
+                .and_then(|session| session.frame_of(app_id))
+                .expect("the engine took a frame of this window's");
+            self.frame_pacing.callbacks.submitted(app_id, frame);
+        }
+    }
+
+    /// The kept frame as the engine takes it: its own memory on the CPU, or a
+    /// copy on the GPU.
+    fn copy_the_kept_frame(
+        &mut self,
+        app_id: &str,
+        kept: &KeptFrame,
+    ) -> Result<CopiedFrame, ShmRefused> {
+        let Some(Upload::Memory(frame)) = self.uploads.get(kept.id) else {
+            unreachable!("a kept frame is in memory")
+        };
+        if self.software_compositing {
+            return Ok(CopiedFrame {
+                id: kept.id,
+                descriptor: FrameDescriptor::Shm(frame.describe()),
+                texture: None,
+                fence: None,
+            });
+        }
+        let shape = frame.shape();
+        self.need_the_gpu();
+        let graphics = self.graphics.as_mut().ok_or(ShmRefused::NoRenderer)?;
+        let gpu = graphics.gpu().ok_or(ShmRefused::NoRenderer)?;
+        let Some(Upload::Memory(frame)) = self.uploads.get(kept.id) else {
+            unreachable!("a kept frame is in memory")
+        };
+        let texture = frame.import(&mut gpu.renderer).map_err(CopyError::from)?;
+        self.draw_on_the_gpu(app_id, shape, None, |_| Ok(texture))
     }
 
     /// Copy the commit's buffer into a free buffer of `app_id`'s: on the GPU,
@@ -610,6 +733,37 @@ impl DomicileCompositor {
         app_id: &str,
         commit: &Commit,
     ) -> Result<CopiedFrame, ShmRefused> {
+        let source = Source::of(commit.buffer).ok_or(ShmRefused::Unreadable)?;
+        let shape = source.shape();
+        // A single pixel is uploaded whole, not through the surface's texture.
+        let current =
+            matches!(source, Source::Shm(_)) && self.shown.texture_is_current(app_id, shape.fourcc);
+        let damage = shm_upload::uploaded(commit.damage, current, (shape.width, shape.height));
+        // What changed since the frame before, if the texture held it; the
+        // buffer then needs only that and what it missed since it was drawn.
+        let changed = commit.damage.filter(|_| current);
+        let copied = self.draw_on_the_gpu(app_id, shape, changed, |renderer| match source {
+            Source::Shm(_) => with_states(commit.surface, |states| {
+                shm_upload::import(renderer, commit.buffer, states, shape, &damage)
+            }),
+            Source::SinglePixel(pixel) => pixel.import(renderer),
+        })?;
+        Ok(CopiedFrame {
+            texture: source.texture(),
+            ..copied
+        })
+    }
+
+    /// Draw the texture `import` makes, a `shape` frame that `changed` since
+    /// the window's last one, into a free GPU buffer of `app_id`'s. `None`
+    /// changed the whole frame.
+    fn draw_on_the_gpu(
+        &mut self,
+        app_id: &str,
+        shape: Shape,
+        changed: Option<Area>,
+        import: impl FnOnce(&mut GlesRenderer) -> Result<GlesTexture, GlesError>,
+    ) -> Result<CopiedFrame, ShmRefused> {
         let fenced = self
             .engine
             .as_ref()
@@ -619,8 +773,6 @@ impl DomicileCompositor {
         let formats = graphics.abilities().drawn();
         let gpu = graphics.gpu().ok_or(ShmRefused::NoRenderer)?;
         let gbm = gpu.gbm.as_ref().ok_or(ShmRefused::NoAllocator)?;
-        let source = Source::of(commit.buffer).ok_or(ShmRefused::Unreadable)?;
-        let shape = source.shape();
         let drawn = Shape {
             fourcc: upload_fourcc(&formats, shape.fourcc),
             ..shape
@@ -634,13 +786,6 @@ impl DomicileCompositor {
         )?;
         they_were_dropped(self.engine.as_mut(), &taken.dropped);
         let size = (shape.width as i32, shape.height as i32).into();
-        // A single pixel is uploaded whole, not through the surface's texture.
-        let current =
-            matches!(source, Source::Shm(_)) && self.shown.texture_is_current(app_id, shape.fourcc);
-        let damage = shm_upload::uploaded(commit.damage, current, (shape.width, shape.height));
-        // What changed since the frame before, if the texture held it; the
-        // buffer then needs only that and what it missed since it was drawn.
-        let changed = commit.damage.filter(|_| current);
         let area = match self.uploads.to_draw(taken.id, changed) {
             Stale::Whole => None,
             Stale::Nothing => Some(Rectangle::default()),
@@ -649,27 +794,23 @@ impl DomicileCompositor {
             }
         };
         let Some(Upload::Gpu(target)) = self.uploads.get_mut(taken.id) else {
-            unreachable!("an engine on the GPU has only GPU buffers")
+            unreachable!("only GPU buffers fit")
         };
-        let texture = match source {
-            Source::Shm(_) => with_states(commit.surface, |states| {
-                shm_upload::import(&mut gpu.renderer, commit.buffer, states, shape, &damage)
-            }),
-            Source::SinglePixel(pixel) => pixel.import(&mut gpu.renderer),
-        };
-        let copied = texture.map_err(CopyError::from).and_then(|texture| {
-            shm_upload::copy(&mut gpu.renderer, &texture, target, size, area, fenced)
-        });
+        let copied = import(&mut gpu.renderer)
+            .map_err(CopyError::from)
+            .and_then(|texture| {
+                shm_upload::copy(&mut gpu.renderer, &texture, target, size, area, fenced)
+            });
         match copied {
             Ok(fence) => {
                 self.uploads.drew(taken.id, changed);
                 let Some(Upload::Gpu(target)) = self.uploads.get(taken.id) else {
-                    unreachable!("an engine on the GPU has only GPU buffers")
+                    unreachable!("only GPU buffers fit")
                 };
                 Ok(CopiedFrame {
                     id: taken.id,
                     descriptor: FrameDescriptor::Dmabuf(descriptor_from(target)),
-                    texture: source.texture(),
+                    texture: None,
                     fence,
                 })
             }

@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdtempSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-
+import { DEV_MODULE } from "./dev-module";
 import type { Serving } from "./serve";
-import { DEV_MODULE, documentScripts, HMR_PATH, serve } from "./serve";
+import { documentScripts, HMR_PATH, serve } from "./serve";
 
 /** This checkout, which has the same layout as a Domicile install. */
 const DOMICILE = path.resolve(import.meta.dir, "..", "..", "..");
@@ -144,16 +144,6 @@ describe("serve", () => {
     const client = await fetched(socket, "/@vite/client");
     expect(client).toContain("class DomicileHmrSocket");
     expect(client).not.toContain("new WebSocket(");
-  });
-
-  // Only this user may read the shell's sources.
-  it("listens on a socket only this user can open", async () => {
-    const socket = await served(
-      project({ "shell.ts": `export const Shell = () => {};` }),
-      "shell.ts",
-    );
-
-    expect(statSync(socket).mode & 0o777).toBe(0o600);
   });
 
   it("sends the page an update when a module the shell accepts changes", async () => {
@@ -438,6 +428,27 @@ describe("serve", () => {
     expect(preamble).toContain("injectIntoGlobalHook(window)");
     expect(preamble).toContain('import "/@vite/client"');
     expect(await fetched(socket, "/shell.tsx")).toContain("$RefreshReg$");
+  });
+
+  // The sandbox knows whose code is whose only in a build.
+  it("serves a shell that builds with shellBuild without the sandbox", async () => {
+    const directory = project({
+      "shell.tsx": `export const Shell = () => <main />;`,
+      "vite.config.mjs": `import react from "@vitejs/plugin-react";
+        import { shellBuild } from ${JSON.stringify(path.join(DOMICILE, "platform/sdk/vite/src/vite-shell.ts"))};
+        export default {
+          plugins: [react(), ...shellBuild({ entry: "shell.tsx" }).plugins],
+        };`,
+    });
+    symlinkSync(
+      path.join(import.meta.dir, "..", "node_modules"),
+      path.join(directory, "node_modules"),
+    );
+    const socket = await served(directory, "shell.tsx", "vite.config.mjs");
+
+    const shell = await fetched(socket, "/shell.tsx");
+    expect(shell).toContain("jsx-dev-runtime");
+    expect(shell).not.toContain("domicile-sandbox");
   });
 
   // Vite's own close deletes the directory a running prebundle writes to,

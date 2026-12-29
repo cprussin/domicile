@@ -22,10 +22,12 @@
 #   icon       the page's icon
 #   sound      a tone in it starting and stopping
 #   changed    its mute, its zoom and its group
-#   opened     the page it opened, and which page that was
+#   opened     the page it opened and the one its link did: which page that was,
+#              then its load
 #   active     that page becoming the active tab as it opened, and the first
 #              one as it closed
-#   removed    that page closing
+#   removed    those pages closing
+#   left       the focus leaving a popup window as it closed
 #   options    the shell drew the extension's options page
 #   closed     it closed as the extension was unloaded
 #
@@ -164,11 +166,12 @@ sleep 2
 saw() { # $1 fixed string
   grep -qF -- "$1" "$ENGINE_LOG" 2>/dev/null && echo 1 || echo 0
 }
-# 1 when the fixture heard each event exactly once.
+# 1 when the fixture heard each event exactly once before its popup window.
 heard() { # $@ events
   local event
   for event in "$@"; do
-    [ "$(grep -cF -- "\"GUARD heard $event\"" "$ENGINE_LOG" 2>/dev/null)" = 1 ] || {
+    [ "$(sed '/"GUARD popup /q' "$ENGINE_LOG" 2>/dev/null |
+      grep -cF -- "\"GUARD heard $event\"")" = 1 ] || {
       echo 0
       return
     }
@@ -177,6 +180,12 @@ heard() { # $@ events
 }
 PAGE="$(sed -n 's/.*"GUARD page tab=\([0-9]*\) window=.*/\1/p' "$ENGINE_LOG" | head -1)"
 DESK="$(sed -n 's/.*"GUARD page tab=[0-9]* window=\([0-9]*\)".*/\1/p' "$ENGINE_LOG" | head -1)"
+LINKED="$(sed -n 's/.*"GUARD linked tab=\([0-9]*\)".*/\1/p' "$ENGINE_LOG" | head -1)"
+# 1 when the fixture heard which page opened tab $1 before it heard it load.
+told_first() {
+  sed -n "s/.*\"GUARD heard \(opened\|before\) tab=$1[ \"].*/\1/p" "$ENGINE_LOG" |
+    head -1 | grep -cx opened
+}
 CHILD="$(sed -n 's/.*"GUARD child tab=\([0-9]*\)".*/\1/p' "$ENGINE_LOG" | head -1)"
 
 INSTALLED=$(saw '"GUARD installed"')
@@ -187,23 +196,29 @@ SOUND=$(heard "audible tab=$PAGE audible=true" "audible tab=$PAGE audible=false"
 CHANGED=$(heard "muted tab=$PAGE muted=true" "zoom tab=$PAGE from=1 to=1.5" \
   "grouped tab=$PAGE")
 OPENED=0
-[ -n "$CHILD" ] &&
-  OPENED=$(heard "created tab=$CHILD" "opened tab=$CHILD by=$PAGE")
+[ -n "$CHILD" ] && [ -n "$LINKED" ] &&
+  OPENED=$(heard "created tab=$CHILD" "opened tab=$CHILD by=$PAGE" \
+    "before tab=$CHILD" "opened tab=$LINKED by=$PAGE" "before tab=$LINKED")
+[ "$(told_first "$CHILD")$(told_first "$LINKED")" = 11 ] || OPENED=0
 # The first page is the active tab twice: as it opens, and as the other closes.
-# What the options page does to it is not counted.
+# What the pages after it do to it is not counted.
 ACTIVE=$(heard "activated tab=$CHILD")
-[ "$(sed '/"GUARD options"/q' "$ENGINE_LOG" |
+[ "$(sed "/\"GUARD heard opened tab=$LINKED /q" "$ENGINE_LOG" |
   grep -cF "\"GUARD heard activated tab=$PAGE\"")" = 2 ] || ACTIVE=0
-REMOVED=$(heard "removed tab=$CHILD")
-# The third window: the page's, the one it opened, the options page's.
-THIRD="$(sed -n 's/.*"GUARD drawn window=\([^"]*\)".*/\1/p' "$ENGINE_LOG" | sed -n 3p)"
+REMOVED=$(heard "removed tab=$CHILD" "removed tab=$LINKED")
+LEFT=0
+sed '1,/"GUARD popup /d;/"GUARD options"/q' "$ENGINE_LOG" |
+  grep -qF '"GUARD heard focus window=-1"' && LEFT=1
+# The fifth window: the page's, the two it opened, the popup, the options
+# page's.
+LAST="$(sed -n 's/.*"GUARD drawn window=\([^"]*\)".*/\1/p' "$ENGINE_LOG" | sed -n 5p)"
 OPTIONS=0
-[ -n "$THIRD" ] && OPTIONS=$(saw '"GUARD done"')
+[ -n "$LAST" ] && OPTIONS=$(saw '"GUARD done"')
 CLOSED=0
-[ "$OPTIONS" = 1 ] && CLOSED=$(saw "\"GUARD gone window=$THIRD\"")
+[ "$OPTIONS" = 1 ] && CLOSED=$(saw "\"GUARD gone window=$LAST\"")
 
 MEASURED="$INSTALLED $SHOWN $ICON $SOUND $CHANGED $OPENED $ACTIVE $REMOVED \
-$OPTIONS $CLOSED"
+$LEFT $OPTIONS $CLOSED"
 echo
 echo "measured: $MEASURED"
 echo "what the extension and the shell said:"
@@ -211,11 +226,11 @@ grep -F '"GUARD ' "$ENGINE_LOG" | sed -E 's/.*"(GUARD [^"]*)".*/\1/' | tail -40 
 
 # WHICH END TO BLAME. `platform/core/engine/tests/test-extension-events-guard.sh`
 # runs this block directly. MEASURED is "<installed> <shown> <icon> <sound>
-# <changed> <opened> <active> <removed> <options> <closed>".
+# <changed> <opened> <active> <removed> <left> <options> <closed>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1 1 1 1 1")
+"1 1 1 1 1 1 1 1 1 1 1")
   PASSED="an extension heard a window's tabs open, take focus, change and \
 close, each event once, and its options \
 page opened on the desk and closed with it"
@@ -242,8 +257,8 @@ DomicileWindowController's OnAudioStateChanged"
 WebViewGuest::ZoomTo and DomicileWindowController::Updated"
   ;;
 "1 1 1 1 1 0 "*)
-  FAILURE="the page it opened, or which page opened it, was not heard once: \
-webNavigation.onCreatedNavigationTarget (patch 0426)"
+  FAILURE="which page opened another was not heard once, or came after its \
+load: webNavigation.onCreatedNavigationTarget and onBeforeNavigate (patch 0426)"
   ;;
 "1 1 1 1 1 1 0 "*)
   FAILURE="the active tab was not heard to change as a page opened and \
@@ -253,11 +268,15 @@ closed: DomicileWindowController::NotifyActiveTabChanged"
   FAILURE="the page's closing was not heard once: DomicileWindowController's Tab"
   ;;
 "1 1 1 1 1 1 1 1 0 "*)
+  FAILURE="the focus was not heard to leave a popup window that closed: \
+DomicileWindowController::CloseWindow"
+  ;;
+"1 1 1 1 1 1 1 1 1 0 "*)
   FAILURE="the shell never drew the extension's options page: \
 DeskRuntimeOpenOptionsPageFunction. Chrome's own opens a browser window \
 outside the shell"
   ;;
-"1 1 1 1 1 1 1 1 1 0"*)
+"1 1 1 1 1 1 1 1 1 1 0"*)
   FAILURE="the extension reloaded and its options page stayed open: \
 DomicileWindowController::OnExtensionUnloaded"
   ;;

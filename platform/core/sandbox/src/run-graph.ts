@@ -24,6 +24,7 @@ import {
   sep,
 } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { keepAdditions } from "./additions.ts";
 import {
   attributeBinds,
   bindAsTheBinder,
@@ -55,6 +56,7 @@ import {
   captureHostGlobals,
   clockGlobals,
   compileWebAssemblyFromBytes,
+  extendableConstructors,
   ON_BUN,
   quietly,
 } from "./host-globals.ts";
@@ -156,8 +158,19 @@ export const runSandboxed = (
     });
     keepEvaluationNamed();
     bindAsTheBinder();
+    // `lockdown` in its two steps, with what an app may add in between.
     // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
-    lockdown(LOCKDOWN_OPTIONS);
+    repairIntrinsics(LOCKDOWN_OPTIONS);
+    // A file of the graph's isn't the app's, though the app loads it too: the
+    // sandboxed copy's frames name the same file.
+    keepAdditions(
+      extendableConstructors(),
+      (file) =>
+        outsideFiles.has(file) &&
+        !Object.hasOwn(graph.modules, relative(root, file)),
+    );
+    // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, set by repairIntrinsics
+    hardenIntrinsics();
     // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
     markFrameless(new Compartment().globalThis, isNative, sourceOf);
     const globals = { ...hostGlobals, ...clockGlobals() };

@@ -13,7 +13,8 @@ const TURNING_MS = 500;
 type Step = { at: number; output: string; volume: number };
 
 /**
- * Turns the default output's volume with the wheel; pass it each `deltaY`.
+ * Turns the default output's volume with the wheel; pass it what
+ * {@link useWheelSteps} takes.
  *
  * While the wheel turns, a step starts from the volume the last one asked for:
  * the server reports it too late for quick notches.

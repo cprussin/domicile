@@ -32,8 +32,8 @@ export type GrabOptions = {
 };
 
 /**
- * The seat's modifiers, which count only keys forwarded to a client. See
- * "Reading held modifiers" in platform/sdk/core/docs/ELEMENTS.md.
+ * The modifiers held, whichever window has the keyboard. See "Reading held
+ * modifiers" in platform/sdk/core/docs/ELEMENTS.md.
  */
 export type Modifiers = {
   alt: boolean;
@@ -43,7 +43,7 @@ export type Modifiers = {
 };
 
 export type KeyboardListeners = {
-  /** A grabbed chord was pressed, in a `<webview>` or on the page. */
+  /** A grabbed chord was pressed, whichever window has the keyboard. */
   shortcut: (shortcut: Shortcut) => void;
   /** A pressed chord's key or one of its modifiers came up. */
   shortcutrelease: (shortcut: Shortcut) => void;
@@ -51,7 +51,7 @@ export type KeyboardListeners = {
 };
 
 export type Keyboard = {
-  /** `undefined` until the compositor says. */
+  /** `undefined` until the first change. */
   readonly modifiers: Modifiers | undefined;
   /**
    * Route `chord`, in sway's grammar such as `Meta+Shift+l`, to the page

@@ -2,7 +2,7 @@
 """Serves the pages guard-extension-events.sh opens.
 
 - `/page` has an icon, `/icon.png`, and `guardPlay()` and `guardStop()`, which
-  start and stop a tone.
+  start and stop a tone. It links to `/child`.
 - `/child` is what `/page` opens. It has no icon.
 
 Prints "serving /page on 127.0.0.1:N" once it listens, which served_port reads.
@@ -36,7 +36,7 @@ PAGE = b"""<!doctype html>
       globalThis.guardStop = () => context.close();
     </script>
   </head>
-  <body></body>
+  <body><a href="/child">another page</a></body>
 </html>
 """
 

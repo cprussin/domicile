@@ -18,9 +18,12 @@ tiles beside your apps like any other.
 A new tab is a new window: it opens beside the one you were in, in the same
 group. Meta+W merges groups side by side into one group of tabs.
 
+- Middle-click or Ctrl+click a link to open it in a tab behind the page you are
+  on, and Ctrl+Shift+click to go to it.
+
 Meta+Shift+T brings back the window you closed last, beside the window it was
-next to, with its back and forward history and its address bar shown or hidden
-as it was. Press it again for the one before.
+next to, with its back and forward history, what you had typed in it, and its
+address bar shown or hidden as it was. Press it again for the one before.
 It brings back apps' windows too, by starting the app again. Private windows
 aren't kept.
 
@@ -46,8 +49,19 @@ Each browser window has one, with:
 - **Site permissions**: what this site may use, such as camera, microphone,
   notifications and location. Change them there.
 - **Zoom**: out, in, and the level, which resets to 100% when clicked.
-- **Downloads**, while there are any: how far each has come. A finished
-  download leaves the list once its file is moved, renamed or deleted.
+- **Downloads**, while there are any: how far each has come. **Retry** starts a
+  failed one again. A finished download leaves the list once its file is moved,
+  renamed or deleted.
+
+As you type, it offers pages you have visited whose title or address starts a
+word with what you typed, the ones you go to most first. Press Down or click to
+open one. Enter opens or searches for what you typed. Each profile offers only
+its own pages, and an agent's screenshots leave them out.
+
+Some extensions take what you type after a word of theirs, such as `gh`. Type
+the word, a space and your text: the extension's own suggestions show under it,
+and Enter hands it the text instead of searching. In a private window, only an
+extension you allowed there does.
 
 Right-click a page for its menu: open a link in a new window, copy or save an
 image, search for the selection, or print the page.
@@ -111,7 +125,7 @@ Profiles it leaves out follow, by id.
 The launcher offers each site and search a second time, private. A private
 window's address bar is tinted and says "Private", and its cookies and history
 are forgotten when the last private window closes. Windows a private window
-opens are private too.
+opens are private too. A private window never offers pages you have visited.
 
 Type `!p` anywhere in the launcher to see only private choices.
 
@@ -204,7 +218,8 @@ List Chrome Web Store ids, or folders of unpacked extensions:
 ```
 
 Listed extensions install without asking, turned on in every profile but
-private ones. Taking one off the list uninstalls it.
+private ones, even one you had loaded and left off. Taking one off the list
+uninstalls it.
 
 An extension that needs more later asks first, naming each permission. It gets
 them only if you choose **Allow**.
@@ -267,7 +282,7 @@ Every profile keeps these from the sites you visit, unless you turn one off:
   Control, which some places' laws make sites honor.
 - **Hide your local network address.** Video calls and other sites see the
   address your network shows the internet, not the one on your home or office
-  network.
+  network. Calls between two devices on that network still connect directly.
 
 Ads are blocked with the lists uBlock Origin uses by default: EasyList,
 EasyPrivacy, Peter Lowe's list, and uBlock Origin's own filters, Privacy,
@@ -383,9 +398,9 @@ menus. So:
   passkey prompt of its own.
 - **No Chrome sign-in or sync.** Chrome's settings and profile menu aren't
   here.
-- **No `chrome://` pages and no Print Preview.** Ctrl+Shift+P, or **Print…** in
-  the page's right-click menu, prints through the desktop's print dialog.
-- **No Save page as.** Links, images, video and audio can be saved.
+- **No `chrome://` pages.** Ctrl+Shift+P, or **Print…** in the page's
+  right-click menu, prints through the desktop's print dialog, which shows the
+  pages first.
 - **Manifest V3 extensions only.** uBlock Origin Lite works; uBlock Origin
   does not.
 - **Some extension features are missing,** such as reordering or pinning tabs.

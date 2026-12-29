@@ -1,0 +1,110 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: the display color matrix applies to the finished
+ frame
+
+SkiaRenderer applies a display's color matrix to each quad as it draws it
+into the root render pass. A backdrop filter then reads pixels the matrix
+has already changed. Under a night light, `backdrop-filter: saturate()`
+saturates the warmth as well, and the area turns orange.
+
+The root pass is drawn into a layer, and the matrix applies as the layer is
+popped, as a gamma ramp applies to the whole scanout. A pass that has a
+color conversion layer (HDR) uses that one. The layer covers the frame's
+damage, and only while a matrix is set.
+
+Verified: not built. This repository cannot build Chromium; the engine
+job builds it on `crux`.
+---
+ components/viz/service/display/skia_renderer.cc | 29 +++++++++++++++++++++++++
+ components/viz/service/display/skia_renderer.h  |  7 ++++++
+ 2 files changed, 36 insertions(+)
+
+diff --git a/components/viz/service/display/skia_renderer.cc b/components/viz/service/display/skia_renderer.cc
+index 46073cf..d76275d 100644
+--- a/components/viz/service/display/skia_renderer.cc
++++ b/components/viz/service/display/skia_renderer.cc
+@@ -1595,6 +1595,15 @@ void SkiaRenderer::BeginDrawingRenderPass(
+     SetScissorTestRect(render_pass_update_rect);
+   }
+ 
++  // Domicile: the output's color matrix goes on the finished pass, as a gamma
++  // ramp would. On each quad instead, a backdrop filter would read pixels it
++  // has already changed: a night light's warmth, saturated again.
++  sk_sp<SkColorFilter> color_matrix_filter;
++  if (is_root && current_canvas_ &&
++      output_surface_->color_matrix() != SkM44()) {
++    color_matrix_filter = GetContentColorFilter();
++  }
++
+   if (NeedsLayerForColorConversion(render_pass)) {
+     CHECK(!hdr_color_conversion_layer_reset_.has_value());
+     hdr_color_conversion_layer_reset_.emplace(current_canvas_.get(),
+@@ -1609,6 +1618,7 @@ void SkiaRenderer::BeginDrawingRenderPass(
+ 
+     SkPaint no_blend;
+     no_blend.setBlendMode(SkBlendMode::kSrc);
++    no_blend.setColorFilter(color_matrix_filter);
+     const gfx::ColorSpace blend_color_space =
+         current_frame()->display_color_spaces.GetRasterAndCompositeColorSpace(
+             gfx::ContentColorUsage::kHDR);
+@@ -1618,7 +1628,19 @@ void SkiaRenderer::BeginDrawingRenderPass(
+         SkCanvas::SaveLayerRec(&layer_bounds, &no_blend,
+                                /*backdrop=*/nullptr, color_space.get(),
+                                SkCanvas::SaveLayerFlagsSet::kF16ColorType));
++  } else if (color_matrix_filter) {
++    CHECK(!domicile_color_matrix_layer_reset_.has_value());
++    domicile_color_matrix_layer_reset_.emplace(current_canvas_.get(),
++                                               /*do_save=*/true);
++    // As above: popping the layer replaces the pixels of the update rect only.
++    const SkRect layer_bounds = gfx::RectToSkRect(render_pass_update_rect);
++    current_canvas_->clipRect(layer_bounds);
++    SkPaint no_blend;
++    no_blend.setBlendMode(SkBlendMode::kSrc);
++    no_blend.setColorFilter(color_matrix_filter);
++    current_canvas_->saveLayer(&layer_bounds, &no_blend);
+   }
++  domicile_layer_takes_color_matrix_ = color_matrix_filter != nullptr;
+ 
+   if (needs_clear) {
+     ClearFramebuffer();
+@@ -3104,6 +3126,11 @@ SkColorMatrix ToColorMatrix(const SkM44& mat) {
+ }  // namespace
+ 
+ sk_sp<SkColorFilter> SkiaRenderer::GetContentColorFilter() {
++  // Domicile: the layer this quad is drawn into takes the filter.
++  if (domicile_layer_takes_color_matrix_) {
++    return nullptr;
++  }
++
+   sk_sp<SkColorFilter> color_transform = nullptr;
+   bool is_root =
+       current_frame()->current_render_pass == current_frame()->root_render_pass;
+@@ -3639,6 +3666,8 @@ void SkiaRenderer::FinishDrawingRenderPass() {
+   // Pops a layer that is pushed at the start of |BeginDrawingRenderPass|. This
+   // applies color space conversion for HDR passes, if present.
+   hdr_color_conversion_layer_reset_.reset();
++  domicile_color_matrix_layer_reset_.reset();
++  domicile_layer_takes_color_matrix_ = false;
+ 
+   if (BufferQueue* queue = GetRenderPassBufferQueue(
+           GetRenderPassBackingId(current_frame()->current_render_pass))) {
+diff --git a/components/viz/service/display/skia_renderer.h b/components/viz/service/display/skia_renderer.h
+index e2fd074..add5fd1 100644
+--- a/components/viz/service/display/skia_renderer.h
++++ b/components/viz/service/display/skia_renderer.h
+@@ -571,6 +571,13 @@ class VIZ_SERVICE_EXPORT SkiaRenderer
+   // blend-friendly color space.
+   std::optional<SkAutoCanvasRestore> hdr_color_conversion_layer_reset_;
+ 
++  // Domicile: whether the root render pass is drawn into a layer that takes
++  // the output's color matrix as it is popped. False while drawing anything
++  // else.
++  bool domicile_layer_takes_color_matrix_ = false;
++  // Domicile: that layer, when the pass has no color conversion layer to be it.
++  std::optional<SkAutoCanvasRestore> domicile_color_matrix_layer_reset_;
++
+   bool UsingSkiaForDelegatedInk() const;
+   uint32_t debug_tint_modulate_count_ = 0;
+ 

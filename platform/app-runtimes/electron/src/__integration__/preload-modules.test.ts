@@ -548,3 +548,79 @@ describe("a preload's IPC values", () => {
     expect(sent).toEqual([]);
   });
 });
+
+describe("webFrame.defineWebview", () => {
+  it("gives the engine a function's own source, and refuses a string", async () => {
+    const given: unknown[][] = [];
+    const { electron } = await runBootstrap(null, {
+      defineWebview: (...args: unknown[]) => {
+        given.push(args);
+      },
+    });
+    const { defineWebview } = z
+      .object({ defineWebview: z.custom<(...args: unknown[]) => void>() })
+      .parse(electron.webFrame);
+    const hooks = {};
+    const define = () => "mine";
+    // What a page could have put in its place.
+    define.toString = () => "() => 'theirs'";
+
+    defineWebview(define, hooks);
+
+    expect(given).toEqual([['() => "mine"', hooks]]);
+    expect(() => {
+      defineWebview("() => 'made up'", hooks);
+    }).toThrow("Type error");
+  });
+});
+
+describe("a preload in a page's frame", () => {
+  it("knows it is one, and sends but passes no ports", async () => {
+    const sent: unknown[] = [];
+    const threw: unknown[] = [];
+    const { port1 } = new MessageChannel();
+    await runBootstrap(
+      (require, process) => {
+        const { ipcRenderer, webFrame } = FrameElectron.parse(
+          require("electron"),
+        );
+        ipcRenderer.send("ran", FrameProcess.parse(process).isMainFrame);
+        for (const refused of [
+          () => ipcRenderer.postMessage("port", null, [port1]),
+          () => webFrame.top,
+        ]) {
+          try {
+            refused();
+          } catch (error) {
+            threw.push(String(error));
+          }
+        }
+      },
+      { send: (...args: unknown[]) => sent.push(args) },
+      false,
+    );
+    port1.close();
+
+    expect(sent).toEqual([["ran", "[false]"]]);
+    expect(threw).toEqual([
+      expect.stringContaining("only from a page's main frame"),
+      expect.stringContaining("a frame's webFrame.top"),
+    ]);
+  });
+});
+
+const FrameProcess = z.object({ isMainFrame: z.boolean() });
+
+const FrameElectron = z.object({
+  ipcRenderer: z.object({
+    postMessage: z.custom<
+      (channel: string, message: unknown, transfer: unknown[]) => void
+    >((value) => typeof value === "function"),
+    send: z.custom<(channel: string, ...args: unknown[]) => void>(
+      (value) => typeof value === "function",
+    ),
+  }),
+  webFrame: z.custom<{ readonly top: unknown }>(
+    (value) => typeof value === "object",
+  ),
+});

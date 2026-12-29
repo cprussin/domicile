@@ -119,6 +119,12 @@ echo '{"step":"failed","why":"Unexpected end of file"}'
 exit 1
 "#;
 
+/// One that says what it is asked, and builds it as a prebuilt shell.
+const SAYS_WHAT_IT_BUILDS: &str = r#"#!/bin/sh
+printf '%s\n' "$@" > "$HOME/built"
+echo '{"step":"built","cached":true,"root":"'"$HOME"'/shells/manganese","module":"shell.js","origins":[],"package":{"spec":"my-shell","permissions":[]}}'
+"#;
+
 /// A `domicile` run with stand-ins for the engine and the compositor.
 struct Login {
     home: tempfile::TempDir,
@@ -138,6 +144,17 @@ impl Login {
         last: Option<&str>,
         given: &[&str],
     ) -> Login {
+        Login::with_kept(config, builder, last, None, given)
+    }
+
+    /// With `kept` as what is saved of a shell the user kept.
+    fn with_kept(
+        config: &[(&str, &str)],
+        builder: &str,
+        last: Option<&str>,
+        kept: Option<&str>,
+        given: &[&str],
+    ) -> Login {
         let home = tempfile::tempdir().expect("a directory");
         let at = |name: &str| home.path().join(name);
         for made in [
@@ -153,6 +170,7 @@ impl Login {
         program(&at("engine/chrome"), ENGINE);
         program(&at("compositor"), COMPOSITOR);
         std::fs::write(at("shells/manganese/shell.js"), "export {};\n").expect("a shell");
+        std::fs::write(at("shells/splash/shell.js"), "export {};\n").expect("a shell");
         std::fs::write(at("shells/splash/shell.js"), "export {};\n").expect("a splash");
         program(&at("builder"), builder);
         for (name, text) in config {
@@ -162,6 +180,9 @@ impl Login {
         if let Some(last) = last {
             std::fs::write(at("state/domicile/last-config.json"), last).expect("a last config");
         }
+        if let Some(kept) = kept {
+            std::fs::write(at("state/domicile/kept-shell.json"), kept).expect("a kept shell");
+        }
         let desktop = Command::new(env!("CARGO_BIN_EXE_domicile"))
             .args(given)
             .current_dir(home.path())
@@ -170,6 +191,7 @@ impl Login {
             .env("DOMICILE_BUILDER", at("builder"))
             .env("DOMICILE_COMPOSITOR", at("compositor"))
             .env("DOMICILE_ENGINE", at("engine"))
+            .env("DOMICILE_OWN_SCREEN", at("own-screen"))
             .env("DOMICILE_SHELLS", at("shells"))
             .env("HOME", home.path())
             .env("OZONE", "headless")
@@ -247,8 +269,9 @@ fn a_login_with_a_mistake_starts_on_the_last_config() {
         let said = login.compositor_said().expect("the compositor starts");
 
         // It is given the config too, which it watches for the fix.
-        let config = login.at("config/domicile/domicile.json");
-        assert_eq!(given(&said, "--config"), config.to_str());
+        let config = given(&said, "--config").expect("it is given a config");
+        let watched = std::fs::read_link(config).expect("a link to the config");
+        assert_eq!(watched, login.at("config/domicile/domicile.json"));
         let kept = login.at("state/domicile/last-config.json");
         assert_eq!(given(&said, "--kept-config"), kept.to_str());
         assert_eq!(given(&said, "--config-may-not-load"), Some("yes"));
@@ -357,6 +380,68 @@ fn a_config_module_with_no_shell_starts_domiciles_own() {
     );
 }
 
+#[test]
+fn a_config_module_that_appears_is_taken_up() {
+    let configs: [&[(&str, &str)]; 3] = [
+        &[],
+        &[("domicile.json", DARK)],
+        &[("domicile.json", DARK), ("domicile.ts", "export {}")],
+    ];
+    for files in configs {
+        let mut login = Login::with_files(files, EVALUATES_SETTINGS, Some(LIGHT), &[]);
+        let said = login.compositor_said().expect("the compositor starts");
+        let config = given(&said, "--config").expect("it is given a config");
+
+        for (name, _) in files {
+            std::fs::remove_file(login.at("config/domicile").join(name)).expect("it was there");
+        }
+        std::fs::write(login.at("config/domicile/domicile.tsx"), "export {}").expect("a config");
+
+        assert!(
+            holds(Path::new(config), "{}\n", Duration::from_secs(20)),
+            "{files:?}"
+        );
+    }
+}
+
+#[test]
+fn a_json_config_that_comes_back_is_taken_up() {
+    let started: [&[(&str, &str)]; 2] =
+        [&[("domicile.json", DARK)], &[("domicile.tsx", "export {}")]];
+    for files in started {
+        let mut login = Login::with_files(files, EVALUATES_SETTINGS, Some(LIGHT), &[]);
+        let said = login.compositor_said().expect("the compositor starts");
+        let config = Path::new(given(&said, "--config").expect("it is given a config"));
+        let json = login.at("config/domicile/domicile.json");
+        let module = login.at("config/domicile/domicile.tsx");
+        let within = Duration::from_secs(20);
+
+        if json.exists() {
+            std::fs::remove_file(&json).expect("it was there");
+            std::fs::write(&module, "export {}").expect("a config");
+        }
+        assert!(holds(config, "{}\n", within), "{files:?}");
+        std::fs::remove_file(&module).expect("it was there");
+        std::fs::write(&json, DARK).expect("a config");
+        assert!(holds(config, DARK, within), "{files:?}");
+
+        // The compositor reads later edits through the link.
+        assert_eq!(std::fs::read_link(config).expect("a link"), json);
+    }
+}
+
+/// Whether `file` comes to hold `text` `within` that long.
+fn holds(file: &Path, text: &str, within: Duration) -> bool {
+    let asked = Instant::now();
+    while asked.elapsed() < within {
+        if std::fs::read_to_string(file).is_ok_and(|held| held == text) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
 /// The engine's stand-in has no command socket, so this answers on it.
 #[test]
 fn a_shell_that_fails_to_build_behind_the_splash_gives_way_to_domiciles_own() {
@@ -396,4 +481,29 @@ fn first_line(listener: UnixListener, within: Duration) -> Option<String> {
         said.send(line).expect("the test waits");
     });
     heard.recv_timeout(within).ok()
+}
+
+#[test]
+fn a_mistake_in_the_config_leaves_a_shell_from_npm_running() {
+    let last = r#"{"shell":"my-shell","min_release_age":7}"#;
+    let kept = r#"{"instead_of":"@domicile-desktop/manganese","shell":"my-shell"}"#;
+    for (last, kept, typed, waits) in [
+        // The last config names it, or the session's command line, or the user
+        // kept it and no config was ever taken up.
+        (Some(last), None, None, Some("7")),
+        (Some(last), None, Some("my-shell"), Some("7")),
+        (None, None, Some("my-shell"), None),
+        (None, Some(kept), None, None),
+    ] {
+        let given_to_it: Vec<&str> = typed.into_iter().collect();
+        let files = [("domicile.json", A_MISTAKE)];
+        let mut login = Login::with_kept(&files, SAYS_WHAT_IT_BUILDS, last, kept, &given_to_it);
+
+        login.compositor_said().expect("the compositor starts");
+
+        let built = std::fs::read_to_string(login.at("built")).expect("the shell is built");
+        let built: Vec<String> = built.lines().map(str::to_string).collect();
+        assert_eq!(given(&built, "--package"), Some("my-shell"));
+        assert_eq!(given(&built, "--min-release-age"), waits);
+    }
 }

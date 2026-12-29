@@ -15,6 +15,7 @@ export const DomicilePage = ({ children }: { children: ReactNode }) => (
       links={[
         { href: "/", label: "Domicile" },
         { href: "/manganese", label: "Manganese" },
+        { href: "/shells", label: "Shells" },
       ]}
     />
     {children}

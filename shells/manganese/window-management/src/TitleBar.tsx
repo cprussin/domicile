@@ -20,6 +20,7 @@ import { CROSSING, raised } from "./placement";
 import type { Rect } from "./rect";
 import type { Restack } from "./restacking";
 import { SlidingScreen } from "./sliding-screen";
+import { TabSound } from "./TabSound";
 import { tabButtonStyles } from "./tab-button-styles";
 import { TabContext } from "./tab-context";
 import { TitleControlsContext } from "./title-controls";
@@ -387,6 +388,7 @@ export const TitleBar = ({
                 weight="bold"
               />
             )}
+            <TabSound windows={group?.windows ?? [window]} />
             {hidden && isUrgent && (
               <BellRingingIcon
                 aria-label="Wants your attention"

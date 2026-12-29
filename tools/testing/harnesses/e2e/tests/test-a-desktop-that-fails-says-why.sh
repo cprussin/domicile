@@ -35,6 +35,10 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/dist"
 : >"$WORK/dist/shell.js"
 
+# The user agreed to it before, so nothing is asked.
+mkdir -p "$WORK/state/domicile"
+printf '{"shells":{"%s":{}}}' "$WORK/dist/shell.js" >"$WORK/state/domicile/shell-answers.json"
+
 # Stub engine: creates the broker socket, then stays alive.
 mkdir -p "$WORK/engine"
 cat >"$WORK/engine/chrome" <<'ENGINE'
@@ -112,6 +116,8 @@ run_domicile() {
       XDG_RUNTIME_DIR="$WORK/runtime" \
       DOMICILE_ENGINE="$WORK/engine" \
       DOMICILE_COMPOSITOR="$WORK/domicile-compositor" \
+      DOMICILE_OWN_SCREEN="$WORK/own-screen" \
+      XDG_STATE_HOME="$WORK/state" \
       "$@" \
       timeout "$patience" "$DOMICILE" "$WORK/dist/shell.js" >"$log" 2>&1
   STATUS=$?

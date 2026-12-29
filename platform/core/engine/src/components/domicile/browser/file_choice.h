@@ -46,6 +46,13 @@ std::string SuggestedName(const base::FilePath& suggested);
 // kOpenMultiple, which takes at least one.
 bool IsAnswerFor(mojom::WebViewFileChooserMode mode, size_t count);
 
+// The folder a page's next picker starts in once `chosen` answered `mode`, as
+// Chrome's do: the folder picked, or the one the first file is in.
+//
+// `chosen` must answer `mode`: see IsAnswerFor.
+base::FilePath PickedFolder(mojom::WebViewFileChooserMode mode,
+                            const std::vector<base::FilePath>& chosen);
+
 // The file extensions an `accept` list names, lowercase and without the dot.
 //
 // The picker filters by file name, so MIME types such as `image/*` become
@@ -64,8 +71,16 @@ mojom::WebViewFileChooserMode ModeForDialog(ui::SelectFileDialog::Type type);
 // AcceptedExtensions.
 //
 // Empty, meaning any file, when there are no types or the dialog includes
-// "all files". The picker has no filter switcher, so it must show every file.
+// "all files": a picker that offers no DialogTypes must show every file.
 std::vector<std::string> DialogExtensions(
+    const ui::SelectFileDialog::FileTypeInfo* types);
+
+// The kinds of file a dialog's `types` offer, for a picker to switch between:
+// each under its description, or its extensions when it has none, then
+// "All files" when the dialog includes them.
+//
+// Empty when the dialog names no kind.
+std::vector<mojom::WebViewFileTypePtr> DialogTypes(
     const ui::SelectFileDialog::FileTypeInfo* types);
 
 }  // namespace domicile

@@ -131,8 +131,11 @@ describe("audioContainer", () => {
         bytes("RIFF raff WAVE"),
         bytes("in Music/notes.mp3\n"),
         bytes(""),
+        // "W" in UTF-16, after its byte order mark.
+        new Uint8Array([0xff, 0xfe, 0x57, 0x00]),
       ].map(audioContainer),
     ).toStrictEqual([
+      undefined,
       undefined,
       undefined,
       undefined,

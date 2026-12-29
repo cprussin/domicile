@@ -1,0 +1,145 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: pages' WebSockets go through the ad blocker
+
+Chromium opens a page's WebSocket with no URLLoaderFactory, so patch 0287's
+proxy never sees one. The browser intercepts the WebSockets ad blocking may
+stop, checks each, and hands the rest on to extensions' webRequest, or to the
+network as content does. See chrome/browser/domicile/domicile_ad_blocking.h.
+---
+ chrome/browser/chrome_content_browser_client.cc | 91 ++++++++++++++++++-----
+ 1 file changed, 74 insertions(+), 17 deletions(-)
+
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 28df2a3..b7f5c04 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -7693,14 +7693,9 @@ ChromeContentBrowserClient::
+   return prefetch_handler;
+ }
+ 
+-bool ChromeContentBrowserClient::WillInterceptWebSocket(
+-    content::RenderFrameHost* frame,
+-    content::BrowserContext* browser_context) {
+-  // Domicile's engine fork: an Electron app's webRequest listeners hear its
+-  // pages' WebSockets. See chrome/browser/domicile/domicile_electron_loader.h.
+-  if (domicile::ListensForElectronWebSockets(frame)) {
+-    return true;
+-  }
++// Domicile's engine fork: whether an extension may intercept `frame`'s
++// WebSockets, which is all Chrome's WillInterceptWebSocket asks.
++static bool ExtensionsInterceptWebSocket(content::RenderFrameHost* frame) {
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+   // Domicile's engine fork: extensions don't see an Electron app's requests.
+   if (!frame || domicile::IsHiddenFromExtensions(frame)) {
+@@ -7722,6 +7717,17 @@ bool ChromeContentBrowserClient::WillInterceptWebSocket(
+ #endif
+ }
+ 
++bool ChromeContentBrowserClient::WillInterceptWebSocket(
++    content::RenderFrameHost* frame,
++    content::BrowserContext* browser_context) {
++  // Domicile's engine fork: an Electron app's webRequest listeners hear its
++  // pages' WebSockets, and ad blocking may stop a website's. See
++  // chrome/browser/domicile/domicile_electron_loader.h.
++  return domicile::ListensForElectronWebSockets(frame) ||
++         domicile::MayBlockWebSockets(frame) ||
++         ExtensionsInterceptWebSocket(frame);
++}
++
+ content::ContentBrowserClient::WebSocketOptions
+ ChromeContentBrowserClient::GetWebSocketOptions(
+     content::RenderFrameHost* frame) {
+@@ -7735,22 +7741,17 @@ ChromeContentBrowserClient::GetWebSocketOptions(
+   return options;
+ }
+ 
+-void ChromeContentBrowserClient::CreateWebSocket(
++// Domicile's engine fork: opens a WebSocket through extensions' webRequest,
++// which is all Chrome's CreateWebSocket does.
++static void CreateWebSocketThroughExtensions(
+     content::RenderFrameHost* frame,
+-    WebSocketFactory factory,
++    content::ContentBrowserClient::WebSocketFactory factory,
+     const GURL& url,
+     const net::SiteForCookies& site_for_cookies,
+     const std::optional<std::string>& user_agent,
+     mojo::PendingRemote<network::mojom::WebSocketHandshakeClient>
+         handshake_client,
+     content::ContentBrowserClient::WebSocketOptions options) {
+-  // Domicile's engine fork: as WillInterceptWebSocket says.
+-  if (domicile::ListensForElectronWebSockets(frame)) {
+-    domicile::OpenElectronWebSocket(*frame, std::move(factory), url, user_agent,
+-                                    std::move(handshake_client),
+-                                    std::move(options.header_client));
+-    return;
+-  }
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+   // TODO(crbug.com/40195467): Request w/o a frame also should be proxied.
+   if (!frame) {
+@@ -7767,6 +7768,62 @@ void ChromeContentBrowserClient::CreateWebSocket(
+ #endif
+ }
+ 
++void ChromeContentBrowserClient::CreateWebSocket(
++    content::RenderFrameHost* frame,
++    WebSocketFactory factory,
++    const GURL& url,
++    const net::SiteForCookies& site_for_cookies,
++    const std::optional<std::string>& user_agent,
++    mojo::PendingRemote<network::mojom::WebSocketHandshakeClient>
++        handshake_client,
++    content::ContentBrowserClient::WebSocketOptions options) {
++  // Domicile's engine fork: as WillInterceptWebSocket says.
++  if (domicile::ListensForElectronWebSockets(frame)) {
++    domicile::OpenElectronWebSocket(*frame, std::move(factory), url, user_agent,
++                                    std::move(handshake_client),
++                                    std::move(options.header_client));
++    return;
++  }
++  if (!domicile::MayBlockWebSockets(frame)) {
++    CreateWebSocketThroughExtensions(
++        frame, std::move(factory), url, site_for_cookies, user_agent,
++        std::move(handshake_client), std::move(options));
++    return;
++  }
++  // Domicile's engine fork: ad blocking first, so a WebSocket it blocks
++  // reaches no extension's webRequest, as a request it blocks doesn't.
++  domicile::CheckWebSocket(
++      *frame, url, std::move(handshake_client),
++      base::BindOnce(
++          [](content::GlobalRenderFrameHostId frame_id,
++             WebSocketFactory factory, const GURL& url,
++             const net::SiteForCookies& site_for_cookies,
++             const std::optional<std::string>& user_agent,
++             content::ContentBrowserClient::WebSocketOptions options,
++             mojo::PendingRemote<network::mojom::WebSocketHandshakeClient>
++                 handshake_client) {
++            content::RenderFrameHost* frame =
++                content::RenderFrameHost::FromID(frame_id);
++            if (ExtensionsInterceptWebSocket(frame)) {
++              CreateWebSocketThroughExtensions(
++                  frame, std::move(factory), url, site_for_cookies, user_agent,
++                  std::move(handshake_client), std::move(options));
++              return;
++            }
++            std::vector<network::mojom::HttpHeaderPtr> headers;
++            if (user_agent.has_value()) {
++              headers.push_back(network::mojom::HttpHeader::New(
++                  net::HttpRequestHeaders::kUserAgent, *user_agent));
++            }
++            std::move(factory).Run(url, std::move(headers),
++                                   std::move(handshake_client),
++                                   mojo::NullRemote(),
++                                   std::move(options.header_client));
++          },
++          frame->GetGlobalId(), std::move(factory), url, site_for_cookies,
++          user_agent, std::move(options)));
++}
++
+ void ChromeContentBrowserClient::WillCreateWebTransport(
+     int process_id,
+     int frame_routing_id,
+-- 
+2.43.0

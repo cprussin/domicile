@@ -26,7 +26,9 @@ class MODULES_EXPORT DomicileDownload final : public ScriptWrappable {
                    int64_t received_bytes,
                    int64_t total_bytes,
                    const String& window,
-                   const String& page);
+                   const String& page,
+                   bool off_the_record,
+                   bool can_retry);
   ~DomicileDownload() override;
 
   const String& id() const { return id_; }
@@ -36,6 +38,8 @@ class MODULES_EXPORT DomicileDownload final : public ScriptWrappable {
   int64_t totalBytes() const { return total_bytes_; }
   const String& window() const { return window_; }
   const String& page() const { return page_; }
+  bool offTheRecord() const { return off_the_record_; }
+  bool canRetry() const { return can_retry_; }
 
   void Trace(Visitor*) const override;
 
@@ -47,6 +51,8 @@ class MODULES_EXPORT DomicileDownload final : public ScriptWrappable {
   int64_t total_bytes_;
   String window_;
   String page_;
+  bool off_the_record_;
+  bool can_retry_;
 };
 
 }  // namespace blink

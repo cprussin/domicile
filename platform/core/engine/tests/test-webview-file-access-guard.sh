@@ -46,10 +46,14 @@ judge() { # $1 NEGATIVE, then NAME=value overrides
     SAW_CHROME=1
     SAW_PAGE=1
     SAW_GUEST=1
+    SAW_KINDS=1
     SAW_OPENED=1
     SAW_ASKED=1
     SAW_HEARD=1
+    SAW_WITHDRAWN=0
     SAW_ANSWERED=1
+    SAW_SECOND=1
+    SAW_WAITED=1
     SAW_SETTLED=1
     SAW_REFUSED=0
     WRITTEN=1
@@ -96,6 +100,8 @@ expect "no press at all blames the harness" "yes" \
   "$(blames "harness" 0 SAW_CHROME=0)"
 expect "an empty window names the guest" "yes" \
   "$(blames "the guest" 0 SAW_PAGE=0)"
+expect "kinds of file not offered name the types" "yes" \
+  "$(blames "types()" 0 SAW_KINDS=0 SAW_OPENED=0)"
 expect "a file never opened names the file picker" "yes" \
   "$(blames "file picker" 0 SAW_OPENED=0)"
 
@@ -111,6 +117,12 @@ expect "an answer that threw is a failure" "fail" \
   "$(verdict 0 SAW_ANSWERED=0)"
 expect "an answer the browser never got blames the reply" "yes" \
   "$(blames "AskPrompt" 0 SAW_SETTLED=0)"
+expect "a second question that took the first's place blames the turns" "yes" \
+  "$(blames "turn of its own" 0 SAW_WITHDRAWN=1 SAW_ANSWERED=0 SAW_SETTLED=0)"
+expect "no second question is a failure" "yes" \
+  "$(blames "nothing here waited" 0 SAW_SECOND=0 SAW_WAITED=0)"
+expect "a second question never asked after blames WebViewTurns" "yes" \
+  "$(blames "WebViewTurns" 0 SAW_WAITED=0)"
 expect "a yes that wrote nothing is a failure" "fail" \
   "$(verdict 0 WRITTEN=0)"
 

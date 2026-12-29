@@ -10,6 +10,14 @@ window's back and forward list holds two entries. Each load logs its step and
 so the guard tells a window restored at step 2 with its list (history=2) from
 one that loaded step 1 again or lost its list.
 
+Step 2 types in a text field and a password field and sets `history.state` the
+first time it loads. Each load of it logs what it found there:
+
+  GUARD kept state=S text=T password=P
+
+with `none` for nothing, so the guard tells a page given back what was typed
+from one loaded afresh.
+
 Served over HTTP for guard-webview-guest-page.py's reason: `crux` reaches no
 arbitrary host, and a bundled fixture cannot change under the guard.
 """
@@ -30,6 +38,8 @@ PAGE = """<!doctype html>
     <title>a page that says which step it is</title>
   </head>
   <body>
+    <input id="text" />
+    <input id="password" type="password" />
     <script>
       const step = new URLSearchParams(location.search).get("step");
       console.log(`GUARD page step=${step} history=${history.length}`);
@@ -37,6 +47,23 @@ PAGE = """<!doctype html>
         addEventListener("load", () => {
           setTimeout(() => location.assign("?step=2"), 0);
         });
+      } else if (step === "2") {
+        const text = document.querySelector("#text");
+        const password = document.querySelector("#password");
+        // Blink gives fields their text back in a task of its own, which can run
+        // after `load`.
+        setTimeout(() => {
+          console.log(
+            `GUARD kept state=${history.state ?? "none"}` +
+              ` text=${text.value || "none"}` +
+              ` password=${password.value || "none"}`,
+          );
+          if (history.state === null) {
+            text.value = "typed";
+            password.value = "secret";
+            history.replaceState("set", "");
+          }
+        }, 500);
       }
     </script>
   </body>

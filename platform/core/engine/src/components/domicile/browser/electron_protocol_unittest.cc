@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -45,36 +46,45 @@ TEST(ElectronProtocolTest, HelloNamesTheAppAndItsPartition) {
 }
 
 TEST(ElectronProtocolTest, HelloNamesTheElectronAndResourcesItsPagesAreTold) {
-  EXPECT_EQ(WhyRefused(R"({"type":"hello","version":1,"app_id":"a",)"
-                       R"("partition":"persist:a","resources_path":"/r"})"),
-            "hello: has no `electron_version`");
-  EXPECT_EQ(WhyRefused(R"({"type":"hello","version":1,"app_id":"a",)"
-                       R"("partition":"persist:a","electron_version":"",)"
-                       R"("resources_path":"/r"})"),
-            "\"electron_version\" must be a string that is not empty: the "
-            "Electron the app's pages are told they run on");
   EXPECT_EQ(
       WhyRefused(R"({"type":"hello","version":1,"app_id":"a",)"
-                 R"("partition":"persist:a","electron_version":"45.2.1"})"),
+                 R"("partition":"persist:electron-a","resources_path":"/r"})"),
+      "hello: has no `electron_version`");
+  EXPECT_EQ(
+      WhyRefused(R"({"type":"hello","version":1,"app_id":"a",)"
+                 R"("partition":"persist:electron-a","electron_version":"",)"
+                 R"("resources_path":"/r"})"),
+      "\"electron_version\" must be a string that is not empty: the "
+      "Electron the app's pages are told they run on");
+  EXPECT_EQ(
+      WhyRefused(
+          R"({"type":"hello","version":1,"app_id":"a",)"
+          R"("partition":"persist:electron-a","electron_version":"45.2.1"})"),
       "hello: has no `resources_path`");
-  EXPECT_EQ(WhyRefused(R"({"type":"hello","version":1,"app_id":"a",)"
-                       R"("partition":"persist:a","electron_version":"45.2.1",)"
-                       R"("resources_path":"resources"})"),
-            "\"resources_path\" must be an absolute path");
+  EXPECT_EQ(
+      WhyRefused(
+          R"({"type":"hello","version":1,"app_id":"a",)"
+          R"("partition":"persist:electron-a","electron_version":"45.2.1",)"
+          R"("resources_path":"resources"})"),
+      "\"resources_path\" must be an absolute path");
 }
 
 TEST(ElectronProtocolTest, HelloFromAnotherVersionIsRefusedWithOurs) {
-  EXPECT_EQ(WhyRefused(R"({"type":"hello","version":2,"app_id":"a",)"
-                       R"("partition":"persist:a","electron_version":"45.2.1",)"
-                       R"("resources_path":"/r"})"),
-            "this engine speaks version 1");
+  EXPECT_EQ(
+      WhyRefused(
+          R"({"type":"hello","version":2,"app_id":"a",)"
+          R"("partition":"persist:electron-a","electron_version":"45.2.1",)"
+          R"("resources_path":"/r"})"),
+      "this engine speaks version 1");
 }
 
 TEST(ElectronProtocolTest, HelloNeedsAnAppId) {
-  EXPECT_EQ(WhyRefused(R"({"type":"hello","version":1,"app_id":"",)"
-                       R"("partition":"persist:a","electron_version":"45.2.1",)"
-                       R"("resources_path":"/r"})"),
-            "\"app_id\" must be a string that is not empty");
+  EXPECT_EQ(
+      WhyRefused(
+          R"({"type":"hello","version":1,"app_id":"",)"
+          R"("partition":"persist:electron-a","electron_version":"45.2.1",)"
+          R"("resources_path":"/r"})"),
+      "\"app_id\" must be a string that is not empty");
 }
 
 TEST(ElectronProtocolTest, AnAppNeverSharesTheProfilesPartition) {
@@ -83,6 +93,15 @@ TEST(ElectronProtocolTest, AnAppNeverSharesTheProfilesPartition) {
                        R"("partition":"","electron_version":"45.2.1",)"
                        R"("resources_path":"/r"})"),
             "an app cannot use the profile's own partition");
+  // Another page's, and one an app's session has.
+  for (const std::string_view taken :
+       {"persist:bank", "persist:electron-a:persist"}) {
+    EXPECT_EQ(
+        WhyRefused(base::StrCat(
+            {R"({"type":"hello","version":1,"app_id":"a","partition":")", taken,
+             R"(","electron_version":"45.2.1","resources_path":"/r"})"})),
+        R"(an app's partition is "electron-" and its name, no ":")");
+  }
 }
 
 TEST(ElectronProtocolTest, OpenWindowCarriesTheHostsNumberAndUrl) {
@@ -104,6 +123,95 @@ TEST(ElectronProtocolTest, AFileUrlParsesForTheAppToServe) {
   ASSERT_TRUE(request.has_value()) << request.error().why;
   EXPECT_EQ(std::get<ElectronLoadUrl>(*request).url,
             GURL("file:///opt/app/index.html"));
+}
+
+TEST(ElectronProtocolTest, ALoadCarriesItsOptionsTheFirstOneToo) {
+  const std::string load =
+      R"("load":{"referrer":{"url":"https://b.test/c","policy":"unsafe-url"},)"
+      R"("headers":[["pragma","no-cache"],["X-Empty",""]],)"
+      R"("post_data":"YT0x"}})";
+  const auto later = ParseElectronRequest(
+      R"({"type":"load_url","window":1,"url":"https://a.test/",)" + load);
+  const auto first = ParseElectronRequest(
+      R"({"type":"open_window","window":1,"url":"https://a.test/",)" + load);
+
+  ASSERT_TRUE(later.has_value()) << later.error().why;
+  ASSERT_TRUE(first.has_value()) << first.error().why;
+  for (const ElectronLoadOptions& options :
+       {std::get<ElectronLoadUrl>(*later).load,
+        std::get<ElectronOpenWindow>(*first).load}) {
+    EXPECT_EQ(options.referrer, GURL("https://b.test/c"));
+    EXPECT_EQ(options.referrer_policy,
+              electron_wire::ReferrerPolicy::kUnsafeUrl);
+    EXPECT_EQ(options.headers,
+              (ElectronHeaders{{"pragma", "no-cache"}, {"X-Empty", ""}}));
+    EXPECT_EQ(options.post_data, "a=1");
+    EXPECT_TRUE(options.base_url_for_data_url.is_empty());
+  }
+}
+
+TEST(ElectronProtocolTest, AnEmptyPostIsStillAPost) {
+  const auto request = ParseElectronRequest(
+      R"({"type":"load_url","window":1,"url":"https://a.test/",)"
+      R"("load":{"post_data":""}})");
+
+  ASSERT_TRUE(request.has_value()) << request.error().why;
+  EXPECT_EQ(std::get<ElectronLoadUrl>(*request).load.post_data, "");
+}
+
+TEST(ElectronProtocolTest, OnlyADataUrlLoadsWithABase) {
+  const auto request = ParseElectronRequest(
+      R"({"type":"load_url","window":1,"url":"data:text/html,a",)"
+      R"("load":{"base_url_for_data_url":"https://b.test/dir/"}})");
+  ASSERT_TRUE(request.has_value()) << request.error().why;
+  EXPECT_EQ(std::get<ElectronLoadUrl>(*request).load.base_url_for_data_url,
+            GURL("https://b.test/dir/"));
+
+  const auto why = [](const std::string& url, const std::string& load) {
+    return WhyRefused(R"({"type":"load_url","window":1,"url":")" + url +
+                      R"(","load":{)" + load + "}}");
+  };
+  EXPECT_EQ(
+      why("https://a.test/", R"("base_url_for_data_url":"https://b.test/")"),
+      "only a data: URL loads with a \"base_url_for_data_url\"");
+  EXPECT_EQ(why("data:text/html,a",
+                R"("base_url_for_data_url":"https://b.test/","post_data":"")"),
+            "a load with a \"base_url_for_data_url\" has no \"post_data\"");
+  // The page would have the shell's origin.
+  EXPECT_EQ(
+      why("data:text/html,a", R"("base_url_for_data_url":"domicile://shell/")"),
+      "domicile: URLs do not open in an app window");
+}
+
+TEST(ElectronProtocolTest, ABadLoadOptionIsRefused) {
+  const auto why = [](const std::string& load) {
+    return WhyRefused(
+        R"({"type":"load_url","window":1,"url":"https://a.test/","load":{)" +
+        load + "}}");
+  };
+  EXPECT_EQ(why(R"("referrer":{"url":"b","policy":"default"})"),
+            "b is not a URL");
+  // A line's end in a value would be another header.
+  EXPECT_EQ(why(R"("headers":[["x","a\nCookie: b"]])"),
+            "header x has a value no header can carry");
+  EXPECT_EQ(why(R"("headers":[["a b","c"]])"), "\"a b\" is not a header name");
+  EXPECT_EQ(why(R"("post_data":"*")"), "\"post_data\" must be base64");
+  EXPECT_EQ(
+      WhyRefused(R"({"type":"open_window","window":1,"url":"https://a.test/",)"
+                 R"("history":{"entries":[{"url":"https://a.test/",)"
+                 R"("title":""}],"index":0},"load":{}})"),
+      "a page that opens with a \"history\" has no \"load\"");
+}
+
+TEST(ElectronProtocolTest, CloseMessageBoxNamesItsBox) {
+  const auto request = ParseElectronRequest(
+      R"({"type":"close_message_box","window":2,"box":7})");
+  ASSERT_TRUE(request.has_value()) << request.error().why;
+  const auto& close = std::get<ElectronCloseMessageBox>(*request);
+  EXPECT_EQ(close.window, 2);
+  EXPECT_EQ(close.box, 7);
+  EXPECT_EQ(WhyRefused(R"({"type":"close_message_box","window":2,"box":0})"),
+            "\"box\" must be a whole number from 1");
 }
 
 TEST(ElectronProtocolTest, OtherSchemesDoNotOpenAndTheRefusalIsTheWindows) {
@@ -211,11 +319,10 @@ TEST(ElectronProtocolTest, ABadResponseIsRefusedAsItsRequests) {
                     R"("headers":[["bad name","x"]],"body":""})"),
             (ElectronRefusal{.why = "\"bad name\" is not a header name",
                              .request = 4}));
-  EXPECT_EQ(
-      refusal(R"({"type":"protocol_response","request":4,"status":200,)"
-              R"("headers":[["x","a\r\nb"]],"body":""})"),
-      (ElectronRefusal{.why = "header x has a value no response can carry",
-                       .request = 4}));
+  EXPECT_EQ(refusal(R"({"type":"protocol_response","request":4,"status":200,)"
+                    R"("headers":[["x","a\r\nb"]],"body":""})"),
+            (ElectronRefusal{.why = "header x has a value no header can carry",
+                             .request = 4}));
   EXPECT_EQ(refusal(R"({"type":"protocol_response","request":4,"status":200,)"
                     R"("headers":[],"body":"!!"})"),
             (ElectronRefusal{.why = "\"body\" must be base64", .request = 4}));
@@ -490,6 +597,34 @@ TEST(ElectronProtocolTest, AStopFindSaysWhatBecomesOfTheMatch) {
             "stop_find_in_page: has no `action`");
 }
 
+TEST(ElectronProtocolTest, ADownloadNamesItsAddressAndHeaders) {
+  const auto download = ParseElectronRequest(
+      R"({"type":"download_url","window":3,"url":"https://a.test/x",)"
+      R"("headers":[["Accept","*/*"]]})");
+  ASSERT_TRUE(download.has_value());
+  const auto& asked = std::get<ElectronDownloadUrl>(*download);
+  EXPECT_EQ(asked.url, GURL("https://a.test/x"));
+  EXPECT_EQ(asked.headers, (ElectronHeaders{{"Accept", "*/*"}}));
+
+  for (const std::string held :
+       {"data:text/plain,a", "blob:https://a.test/1b9d6bcd"}) {
+    EXPECT_TRUE(
+        ParseElectronRequest(
+            R"({"type":"download_url","window":3,"headers":[],"url":")" + held +
+            R"("})")
+            .has_value());
+  }
+  EXPECT_NE(WhyRefused(R"({"type":"download_url","window":3,"url":"x",)"
+                       R"("headers":[]})"),
+            "");
+  EXPECT_NE(WhyRefused(R"({"type":"download_url","window":3,)"
+                       R"("url":"javascript:1","headers":[]})"),
+            "");
+  EXPECT_NE(WhyRefused(R"({"type":"download_url","window":3,)"
+                       R"("url":"https://a.test/x","headers":[["A\nB","c"]]})"),
+            "");
+}
+
 TEST(ElectronProtocolTest, AnUnknownRequestIsNamed) {
   EXPECT_EQ(WhyRefused(R"({"type":"fly"})"), "no request is named fly");
 }
@@ -499,20 +634,27 @@ TEST(ElectronProtocolTest, ALineThatIsNotAnObjectIsRefused) {
   EXPECT_EQ(WhyRefused("{}"), "a request must have a \"type\"");
 }
 
-TEST(ElectronProtocolTest, ReadySaysWhichSchemesTheEngineRegistered) {
-  EXPECT_EQ(ElectronReady({{.scheme = "app", .standard = true, .secure = true},
-                           {.scheme = "claude-media"}},
-                          {}),
-            "{\"chrome_version\":\"\",\"schemes\":[{\"privileges\":"
-            "[\"standard\",\"secure\"],\"scheme\":\"app\"},"
-            "{\"privileges\":[],\"scheme\":\"claude-media\"}],"
-            "\"type\":\"ready\",\"user_agent\":\"\"}\n");
+TEST(ElectronProtocolTest, RegisterSchemesCarriesEachWithItsPrivileges) {
+  const auto request = ParseElectronRequest(
+      R"({"type":"register_schemes","schemes":[)"
+      R"({"scheme":"app","privileges":["standard","secure"]},)"
+      R"({"scheme":"claude-media","privileges":[]}]})");
+  ASSERT_TRUE(request.has_value()) << request.error().why;
+  const auto* registered = std::get_if<ElectronRegisterSchemes>(&*request);
+  ASSERT_NE(registered, nullptr);
+  EXPECT_EQ(registered->schemes,
+            (std::vector<ElectronScheme>{
+                {.scheme = "app", .standard = true, .secure = true},
+                {.scheme = "claude-media"}}));
+  EXPECT_EQ(WhyRefused(R"({"type":"register_schemes","schemes":[)"
+                       R"({"scheme":"chrome","privileges":[]}]})"),
+            "an app cannot register chrome:");
 }
 
 TEST(ElectronProtocolTest, ReadySaysTheEnginesUserAgentAndChromeVersion) {
-  EXPECT_EQ(ElectronReady({}, {.user_agent = "Mozilla/5.0 Chrome/160.0.0.0",
-                               .chrome_version = "160.0.8155.0"}),
-            "{\"chrome_version\":\"160.0.8155.0\",\"schemes\":[],"
+  EXPECT_EQ(ElectronReady({.user_agent = "Mozilla/5.0 Chrome/160.0.0.0",
+                           .chrome_version = "160.0.8155.0"}),
+            "{\"chrome_version\":\"160.0.8155.0\","
             "\"type\":\"ready\",\"user_agent\":\"Mozilla/5.0 "
             "Chrome/160.0.0.0\"}\n");
 }
@@ -541,6 +683,46 @@ TEST(ElectronProtocolTest, OpenWindowMayOpenAView) {
   EXPECT_EQ(WhyRefused(R"({"type":"open_window","window":1,)"
                        R"("url":"https://a.test/","view":1})"),
             "open_window: `view` is not true or false");
+}
+
+TEST(ElectronProtocolTest, OpenWindowMayOpenAWebviewsPage) {
+  const auto open = [](std::string_view rest) {
+    return base::StrCat({R"({"type":"open_window","window":2,)"
+                         R"("url":"https://a.test/",)",
+                         rest, "}"});
+  };
+  const auto webview =
+      ParseElectronRequest(open(R"("view":true,"embedder":1)"));
+
+  ASSERT_TRUE(webview.has_value());
+  EXPECT_EQ(std::get<ElectronOpenWindow>(*webview).embedder, 1);
+  for (const char* wrong : {R"("embedder":1)", R"("view":true,"embedder":2)",
+                            R"("view":true,"embedder":0)"}) {
+    EXPECT_EQ(WhyRefused(open(wrong)),
+              "a page with an \"embedder\" is a view, and in another window's "
+              "page");
+  }
+}
+
+TEST(ElectronProtocolTest, NoAppTurnsOnTheShellsOrMojosFeatures) {
+  const auto on = [](std::string_view name) {
+    return base::StrCat({R"({"type":"open_window","window":1,)"
+                         R"("url":"https://a.test/","blink_features":[")",
+                         name, R"("]})"});
+  };
+  const auto plain = ParseElectronRequest(on("CSSVariables"));
+  ASSERT_TRUE(plain.has_value());
+  EXPECT_EQ(std::get<ElectronOpenWindow>(*plain).blink_features,
+            (ElectronBlinkFeatures{.on = {"CSSVariables"}}));
+  for (const char* refused :
+       {"DomicileShell", "domicileWebView", "MojoJS", "MojoJSTest"}) {
+    EXPECT_EQ(WhyRefused(on(refused)),
+              base::StrCat(
+                  {"no app may turn on the Blink feature \"", refused, "\""}));
+  }
+  EXPECT_EQ(WhyRefused(on("A,MojoJS")),
+            "\"A,MojoJS\" is not a Blink feature's name");
+  EXPECT_EQ(WhyRefused(on("")), "\"\" is not a Blink feature's name");
 }
 
 TEST(ElectronProtocolTest, OpenWindowMayGiveATitleAndOpenHidden) {
@@ -594,9 +776,11 @@ TEST(ElectronProtocolTest, OpenWindowMayGiveItsPageNode) {
   EXPECT_EQ(WhyRefused(R"({"type":"open_window","window":1,)"
                        R"("url":"file:///a/","node":{"integration":1}})"),
             "open_window: `node.integration` is not true or false");
-  EXPECT_EQ(WhyRefused(R"({"type":"open_window","window":1,)"
-                       R"("url":"file:///a/","node":{"preloads":["/app/a.js","p.js"]}})"),
-            "\"node\"'s \"preloads\" must be absolute paths");
+  EXPECT_EQ(
+      WhyRefused(
+          R"({"type":"open_window","window":1,)"
+          R"("url":"file:///a/","node":{"preloads":["/app/a.js","p.js"]}})"),
+      "\"node\"'s \"preloads\" must be absolute paths");
   EXPECT_EQ(WhyRefused(R"({"type":"open_window","window":1,)"
                        R"("url":"file:///a/","node":{"env":{"A":1}}})"),
             "open_window: `node.env[A]` is not a string");
@@ -775,7 +959,9 @@ TEST(ElectronProtocolTest, ASetMenuBarKeepsTheMenusEntries) {
           R"("sublabel":"dropped","submenu":[{"id":2,"type":"normal",)"
           R"("label":"Quit","enabled":true,"visible":true,"checked":false,)"
           R"("accelerator":"CmdOrCtrl+Q",)"
-          R"("icon":"data:image/png;base64,AA=="}]}]})");
+          R"("icon":"data:image/png;base64,AA=="},{"id":3,"type":"normal",)"
+          R"("label":"Bold","enabled":true,"visible":true,"checked":false,)"
+          R"("accelerator":"CmdOrCtrl+B","register_accelerator":false}]}]})");
 
   ASSERT_TRUE(request.has_value()) << request.error().why;
   const auto& bar = std::get<ElectronSetMenuBar>(*request);
@@ -786,7 +972,10 @@ TEST(ElectronProtocolTest, ASetMenuBarKeepsTheMenusEntries) {
             R"([{"checked":false,"enabled":true,"id":1,"label":"&File",)"
             R"("submenu":[{"accelerator":"CmdOrCtrl+Q","checked":false,)"
             R"("enabled":true,"icon":"data:image/png;base64,AA==","id":2,)"
-            R"("label":"Quit","type":"normal","visible":true}],)"
+            R"("label":"Quit","registerAccelerator":true,"type":"normal",)"
+            R"("visible":true},{"accelerator":"CmdOrCtrl+B","checked":false,)"
+            R"("enabled":true,"id":3,"label":"Bold",)"
+            R"("registerAccelerator":false,"type":"normal","visible":true}],)"
             R"("type":"submenu","visible":true}])");
   EXPECT_EQ(std::get<ElectronSetMenuBar>(
                 *ParseElectronRequest(
@@ -830,12 +1019,11 @@ TEST(ElectronProtocolTest, ABadPopupMenuIsRefusedAsTheWindows) {
       R"({"id":3,"type":"normal","label":"Settings","enabled":true,)"
       R"("visible":true,"checked":false})";
   const std::string menu = std::string(R"("menu":[)") + kEntry + "]";
-  EXPECT_EQ(
-      ParseElectronRequest(R"({"type":"popup_menu","window":2,"popup":0,)" +
-                           menu + "}")
-          .error(),
-      (ElectronRefusal{.why = "\"popup\" must be a whole number from 1",
-                       .window = 2}));
+  EXPECT_EQ(ParseElectronRequest(
+                R"({"type":"popup_menu","window":2,"popup":0,)" + menu + "}")
+                .error(),
+            (ElectronRefusal{.why = "\"popup\" must be a whole number from 1",
+                             .window = 2}));
   EXPECT_EQ(
       ParseElectronRequest(R"({"type":"popup_menu","window":2,)" + menu + "}")
           .error(),
@@ -843,18 +1031,15 @@ TEST(ElectronProtocolTest, ABadPopupMenuIsRefusedAsTheWindows) {
   EXPECT_EQ(
       WhyRefused(R"({"type":"popup_menu","window":2,"popup":1,"menu":[]})"),
       "\"menu\" must be a list of entries, not empty");
-  EXPECT_EQ(
-      WhyRefused(R"({"type":"popup_menu","window":2,"popup":1,)" + menu +
-                 R"(,"x":1})"),
-      "\"x\" and \"y\" must both be given, or both be left out");
-  EXPECT_EQ(
-      WhyRefused(R"({"type":"popup_menu","window":2,"popup":1,)" + menu +
-                 R"(,"x":1,"y":"2"})"),
-      "popup_menu: `y` is not a number");
-  EXPECT_EQ(
-      WhyRefused(R"({"type":"popup_menu","window":2,"popup":1,)" + menu +
-                 R"(,"y":1.5,"x":1})"),
-      "popup_menu: `y` is not a whole number in its type's range");
+  EXPECT_EQ(WhyRefused(R"({"type":"popup_menu","window":2,"popup":1,)" + menu +
+                       R"(,"x":1})"),
+            "\"x\" and \"y\" must both be given, or both be left out");
+  EXPECT_EQ(WhyRefused(R"({"type":"popup_menu","window":2,"popup":1,)" + menu +
+                       R"(,"x":1,"y":"2"})"),
+            "popup_menu: `y` is not a number");
+  EXPECT_EQ(WhyRefused(R"({"type":"popup_menu","window":2,"popup":1,)" + menu +
+                       R"(,"y":1.5,"x":1})"),
+            "popup_menu: `y` is not a whole number in its type's range");
   EXPECT_EQ(WhyRefused(R"({"type":"popup_menu","window":2,"popup":1,)"
                        R"("menu":[1]})"),
             "popup_menu: `menu[0]` is not an object");
@@ -959,8 +1144,8 @@ TEST(ElectronProtocolTest, ABadShowMessageBoxIsRefusedAsTheWindows) {
 }
 
 TEST(ElectronProtocolTest, EventsAreOneLineEach) {
-  EXPECT_EQ(ElectronReady({}, {}),
-            "{\"chrome_version\":\"\",\"schemes\":[],\"type\":\"ready\","
+  EXPECT_EQ(ElectronReady({}),
+            "{\"chrome_version\":\"\",\"type\":\"ready\","
             "\"user_agent\":\"\"}\n");
   EXPECT_EQ(ElectronRefused("no"), "{\"type\":\"refused\",\"why\":\"no\"}\n");
   EXPECT_EQ(ElectronWindowOpened(1),
@@ -997,8 +1182,9 @@ TEST(ElectronProtocolTest, EventsAreOneLineEach) {
       "\"type\":\"page_state\",\"waiting\":true,\"window\":2}\n");
   EXPECT_EQ(
       ElectronPageStateChanged(
-          2, ElectronPageState{.gone = ElectronPageState::Gone{
-                                   .reason = "oom", .exit_code = 137}}),
+          2,
+          ElectronPageState{.gone = ElectronPageState::Gone{.reason = "oom",
+                                                            .exit_code = 137}}),
       "{\"entries\":[],\"focused\":false,\"frame_token\":\"\","
       "\"gone\":{\"exit_code\":137,\"reason\":\"oom\"},\"index\":0,"
       "\"loading\":false,\"pid\":0,\"process_id\":0,\"routing_id\":0,"
@@ -1101,6 +1287,36 @@ TEST(ElectronProtocolTest, IpcSendCarriesItsChannelAndArguments) {
             (ElectronRefusal{.why = "ipc_send: has no `args`", .window = 2}));
 }
 
+TEST(ElectronProtocolTest, IpcNamesAFrameWithAPreloadOfItsOwn) {
+  const ElectronFrame frame{.process = 4, .routing = 2};
+  const auto request = ParseElectronRequest(
+      R"({"type":"ipc_send","window":2,"channel":"ping","args":[],)"
+      R"("frame":{"process":4,"routing":2}})");
+
+  ASSERT_TRUE(request.has_value()) << request.error().why;
+  EXPECT_EQ(std::get<ElectronSendToPage>(*request).frame, frame);
+  EXPECT_EQ(
+      ElectronIpcMessage(1, "ping", base::ListValue(), frame, std::nullopt),
+      R"({"args":[],"channel":"ping",)"
+      R"("frame":{"process":4,"routing":2},"type":"ipc_message",)"
+      R"("window":1})"
+      "\n");
+}
+
+TEST(ElectronProtocolTest, OnlyASandboxedPagesPreloadRunsInItsFrames) {
+  const auto open = [](std::string_view rest) {
+    return base::StrCat({R"({"type":"open_window","window":1,)"
+                         R"("url":"https://a.test/","preload_in_frames":true,)",
+                         rest, "}"});
+  };
+  const auto sandboxed = ParseElectronRequest(open(R"("preload":"p")"));
+
+  ASSERT_TRUE(sandboxed.has_value()) << sandboxed.error().why;
+  EXPECT_TRUE(std::get<ElectronOpenWindow>(*sandboxed).preload_in_frames);
+  EXPECT_EQ(WhyRefused(open(R"("node":{})")),
+            "a page with Node.js runs its preload in its main frame only");
+}
+
 TEST(ElectronProtocolTest, ExecuteJavaScriptCarriesItsCodeAndGesture) {
   const auto request = ParseElectronRequest(
       R"({"type":"execute_javascript","window":2,"call":5,"code":"1 + 1",)"
@@ -1134,6 +1350,12 @@ TEST(ElectronProtocolTest, AJavaScriptResultIsTheWindowsOneLine) {
   EXPECT_EQ(ElectronJavaScriptResult(2, 5, base::Value(2)),
             "{\"call\":5,\"result\":2,\"type\":\"javascript_result\","
             "\"window\":2}\n");
+  // null is a value, and undefined none.
+  EXPECT_EQ(ElectronJavaScriptResult(2, 5, base::Value()),
+            "{\"call\":5,\"result\":null,\"type\":\"javascript_result\","
+            "\"window\":2}\n");
+  EXPECT_EQ(ElectronJavaScriptResult(2, 5, std::nullopt),
+            "{\"call\":5,\"type\":\"javascript_result\",\"window\":2}\n");
   EXPECT_EQ(ElectronJavaScriptResult(2, 6, base::unexpected("it threw")),
             "{\"call\":6,\"error\":\"it threw\",\"type\":"
             "\"javascript_result\",\"window\":2}\n");
@@ -1179,11 +1401,11 @@ TEST(ElectronProtocolTest, IpcEventsAreOneLineEach) {
   base::ListValue args;
   args.Append(1);
   args.Append("a");
-  EXPECT_EQ(ElectronIpcMessage(1, "ping", args, std::nullopt),
+  EXPECT_EQ(ElectronIpcMessage(1, "ping", args, std::nullopt, std::nullopt),
             R"({"args":[1,"a"],"channel":"ping","type":"ipc_message",)"
             R"("window":1})"
             "\n");
-  EXPECT_EQ(ElectronIpcInvoke(2, 7, "get", args, std::nullopt),
+  EXPECT_EQ(ElectronIpcInvoke(2, 7, "get", args, std::nullopt, std::nullopt),
             R"({"args":[1,"a"],"channel":"get","invoke":7,)"
             R"("type":"ipc_invoke","window":2})"
             "\n");
@@ -1196,19 +1418,20 @@ TEST(ElectronProtocolTest, IpcEventsNameTheReplacedPageThatSentThem) {
   const std::string leaving =
       R"("leaving":{"frame":{"process":5,"routing":7},)"
       R"("origin":"https://a.test","url":"https://a.test/b"},)";
-  EXPECT_EQ(ElectronIpcMessage(1, "c", base::ListValue(), page),
+  EXPECT_EQ(ElectronIpcMessage(1, "c", base::ListValue(), std::nullopt, page),
             R"({"args":[],"channel":"c",)" + leaving +
                 R"("type":"ipc_message","window":1})"
                 "\n");
-  EXPECT_EQ(ElectronIpcInvoke(1, 2, "c", base::ListValue(), page),
+  EXPECT_EQ(ElectronIpcInvoke(1, 2, "c", base::ListValue(), std::nullopt, page),
             R"({"args":[],"channel":"c","invoke":2,)" + leaving +
                 R"("type":"ipc_invoke","window":1})"
                 "\n");
-  EXPECT_EQ(ElectronIpcSendSync(1, 3, "c", base::ListValue(), page),
-            R"({"args":[],"channel":"c","invoke":3,)" + leaving +
-                R"("type":"ipc_send_sync","window":1})"
-                "\n");
-  EXPECT_EQ(ElectronIpcPost(1, "c", base::Value("hi"), {}, page),
+  EXPECT_EQ(
+      ElectronIpcSendSync(1, 3, "c", base::ListValue(), std::nullopt, page),
+      R"({"args":[],"channel":"c","invoke":3,)" + leaving +
+          R"("type":"ipc_send_sync","window":1})"
+          "\n");
+  EXPECT_EQ(ElectronIpcPost(1, "c", base::Value("hi"), {}, std::nullopt, page),
             R"({"channel":"c",)" + leaving +
                 R"("message":"hi","ports":[],"type":"ipc_post","window":1})"
                 "\n");
@@ -1283,11 +1506,12 @@ TEST(ElectronProtocolTest, PortRequestsNameTheirPort) {
 TEST(ElectronProtocolTest, SyncPortAndPageEventsAreOneLineEach) {
   base::ListValue args;
   args.Append(1);
-  EXPECT_EQ(ElectronIpcSendSync(1, 3, "get", args, std::nullopt),
+  EXPECT_EQ(ElectronIpcSendSync(1, 3, "get", args, std::nullopt, std::nullopt),
             R"({"args":[1],"channel":"get","invoke":3,)"
             R"("type":"ipc_send_sync","window":1})"
             "\n");
-  EXPECT_EQ(ElectronIpcPost(1, "port", base::Value("hi"), {"r1"}, std::nullopt),
+  EXPECT_EQ(ElectronIpcPost(1, "port", base::Value("hi"), {"r1"}, std::nullopt,
+                            std::nullopt),
             R"({"channel":"port","message":"hi","ports":["r1"],)"
             R"("type":"ipc_post","window":1})"
             "\n");
@@ -1384,29 +1608,29 @@ TEST(ElectronProtocolTest, AWebRequestEventIsOneLine) {
             R"("resource_type":"mainFrame","session":"persist:x",)"
             R"("type":"web_request","url":"https://a.test/","window":1})"
             "\n");
-  EXPECT_EQ(ElectronWebRequest(ElectronWebRequestEvent::kErrorOccurred,
-                               std::nullopt, std::nullopt, "",
-                               ElectronWebRequestDetails{
-                                   .id = 8,
-                                   .url = GURL("https://a.test/x.js"),
-                                   .method = "GET",
-                                   .resource_type = "script",
-                                   .referrer = "https://a.test/",
-                                   .frame = ElectronFrame{.process = 4,
-                                                          .routing = 2},
-                                   .status_code = 404,
-                                   .status_line = "HTTP/1.1 404 Not Found",
-                                   .error = "net::ERR_ABORTED",
-                                   .from_cache = true,
-                                   .ip = "192.0.2.1"}),
-            R"({"error":"net::ERR_ABORTED","event":"error_occurred",)"
-            R"("frame":{"process":4,"routing":2},"from_cache":true,"id":8,)"
-            R"("ip":"192.0.2.1","main_frame":false,"method":"GET",)"
-            R"("referrer":"https://a.test/","resource_type":"script",)"
-            R"("session":"","status_code":404,)"
-            R"("status_line":"HTTP/1.1 404 Not Found","type":"web_request",)"
-            R"("url":"https://a.test/x.js"})"
-            "\n");
+  EXPECT_EQ(
+      ElectronWebRequest(ElectronWebRequestEvent::kErrorOccurred, std::nullopt,
+                         std::nullopt, "",
+                         ElectronWebRequestDetails{
+                             .id = 8,
+                             .url = GURL("https://a.test/x.js"),
+                             .method = "GET",
+                             .resource_type = "script",
+                             .referrer = "https://a.test/",
+                             .frame = ElectronFrame{.process = 4, .routing = 2},
+                             .status_code = 404,
+                             .status_line = "HTTP/1.1 404 Not Found",
+                             .error = "net::ERR_ABORTED",
+                             .from_cache = true,
+                             .ip = "192.0.2.1"}),
+      R"({"error":"net::ERR_ABORTED","event":"error_occurred",)"
+      R"("frame":{"process":4,"routing":2},"from_cache":true,"id":8,)"
+      R"("ip":"192.0.2.1","main_frame":false,"method":"GET",)"
+      R"("referrer":"https://a.test/","resource_type":"script",)"
+      R"("session":"","status_code":404,)"
+      R"("status_line":"HTTP/1.1 404 Not Found","type":"web_request",)"
+      R"("url":"https://a.test/x.js"})"
+      "\n");
 }
 
 TEST(ElectronProtocolTest, APermissionHandlerIsSetOrCleared) {
@@ -1639,22 +1863,27 @@ TEST(ElectronProtocolTest, NavigationEventsAreOneLineEach) {
 }
 
 TEST(ElectronProtocolTest, APermissionRequestIsOneLine) {
-  EXPECT_EQ(
-      ElectronPermissionRequest(
-          3, 1, "persist:x",
-          ElectronPermissionDetails{.permission = "media",
-                                    .requesting_url = GURL("https://a.test/"),
-                                    .media_types = {"video", "audio"}}),
-      R"({"ask":3,"media_types":["video","audio"],)"
-      R"("permission":"media","requesting_url":"https://a.test/",)"
-      R"("session":"persist:x","type":"permission_request","window":1})"
-      "\n");
+  EXPECT_EQ(ElectronPermissionRequest(
+                3, 1, "persist:x",
+                ElectronPermissionDetails{
+                    .permission = "media",
+                    .requesting_url = GURL("https://a.test/b"),
+                    .main_frame = true,
+                    .media_types = {"video", "audio"},
+                    .security_origin = GURL("https://a.test/")}),
+            R"({"ask":3,"main_frame":true,"media_types":["video","audio"],)"
+            R"("permission":"media","requesting_url":"https://a.test/b",)"
+            R"("security_origin":"https://a.test/",)"
+            R"("session":"persist:x","type":"permission_request","window":1})"
+            "\n");
   EXPECT_EQ(
       ElectronPermissionRequest(
           4, std::nullopt, "",
-          ElectronPermissionDetails{.permission = "notifications",
-                                    .requesting_url = GURL("https://a.test/")}),
-      R"({"ask":4,"permission":"notifications",)"
+          ElectronPermissionDetails{.permission = "openExternal",
+                                    .requesting_url = GURL("https://a.test/"),
+                                    .external_url = GURL("zoommtg:join")}),
+      R"({"ask":4,"external_url":"zoommtg:join","main_frame":false,)"
+      R"("permission":"openExternal",)"
       R"("requesting_url":"https://a.test/","session":"",)"
       R"("type":"permission_request"})"
       "\n");
@@ -2136,6 +2365,44 @@ TEST(ElectronProtocolTest, ANetworkSessionCallCarriesElectronsOptions) {
                 .path = base::FilePath("/home/a/code")})));
 }
 
+TEST(ElectronProtocolTest, AProxyCallCarriesElectronsSettings) {
+  const auto method =
+      [](std::string_view arguments) -> std::optional<ElectronSessionMethod> {
+    auto call = ParseElectronRequest(base::StrCat(
+        {R"({"type":"session_call","call":1,"session":"",)", arguments, "}"}));
+    EXPECT_TRUE(call.has_value()) << call.error().why;
+    return call.has_value()
+               ? std::optional(std::get<ElectronSessionCall>(*call).method)
+               : std::nullopt;
+  };
+  EXPECT_EQ(method(R"("method":"set_proxy","mode":"fixed_servers",)"
+                   R"("proxy_rules":"a.test:8080","bypass_rules":"b.test")"),
+            ElectronSessionMethod(ElectronSetProxy{
+                .mode = electron_wire::ProxyMode::kFixedServers,
+                .proxy_rules = "a.test:8080",
+                .bypass_rules = "b.test"}));
+  EXPECT_EQ(method(R"("method":"set_proxy","mode":"pac_script",)"
+                   R"("pac_script":"https://a.test/a.pac")"),
+            ElectronSessionMethod(
+                ElectronSetProxy{.mode = electron_wire::ProxyMode::kPacScript,
+                                 .pac_script = "https://a.test/a.pac"}));
+  EXPECT_EQ(method(R"("method":"resolve_proxy","url":"https://a.test/")"),
+            ElectronSessionMethod(ElectronNetworkCall(
+                ElectronResolveProxy{.url = GURL("https://a.test/")})));
+  EXPECT_EQ(method(R"("method":"resolve_proxy","url":"a.test")"),
+            ElectronSessionMethod(ElectronNetworkCall(
+                ElectronResolveProxy{.url = GURL("a.test")})));
+  EXPECT_EQ(method(R"("method":"force_reload_proxy_config")"),
+            ElectronSessionMethod(
+                ElectronNetworkCall(ElectronForceReloadProxyConfig{})));
+  EXPECT_EQ(method(R"("method":"close_all_connections")"),
+            ElectronSessionMethod(
+                ElectronNetworkCall(ElectronCloseAllConnections{})));
+  EXPECT_EQ(method(R"("method":"clear_host_resolver_cache")"),
+            ElectronSessionMethod(
+                ElectronNetworkCall(ElectronClearHostResolverCache{})));
+}
+
 TEST(ElectronProtocolTest, ABadNetworkSessionCallIsRefusedAsTheCalls) {
   const auto both = ParseElectronRequest(
       R"({"type":"session_call","call":1,"session":"","method":"clear_data",)"
@@ -2151,11 +2418,10 @@ TEST(ElectronProtocolTest, ABadNetworkSessionCallIsRefusedAsTheCalls) {
                  R"("method":"preconnect_sockets","url":"https://a.test/",)"
                  R"("sockets":7})"),
       "\"sockets\" must be a whole number from 1 to 6");
-  EXPECT_EQ(
-      WhyRefused(R"({"type":"session_call","call":2,"session":"",)"
-                 R"("method":"preconnect_sockets","url":"file:///a",)"
-                 R"("sockets":1})"),
-      "\"url\" must be an http or https URL");
+  EXPECT_EQ(WhyRefused(R"({"type":"session_call","call":2,"session":"",)"
+                       R"("method":"preconnect_sockets","url":"file:///a",)"
+                       R"("sockets":1})"),
+            "\"url\" must be an http or https URL");
   EXPECT_EQ(WhyRefused(R"({"type":"session_call","call":3,"session":"",)"
                        R"("method":"clear_data","data_types":["everything"]})"),
             "\"everything\" is not a type clearData knows");
@@ -2223,10 +2489,11 @@ TEST(ElectronProtocolTest, APagesValueIsReadOnlyIfItsEventCanBeWritten) {
 
   const std::optional<base::Value> args = ElectronPageJson(nested(198));
   ASSERT_TRUE(args.has_value());
-  EXPECT_EQ(ElectronIpcMessage(1, "a", args->GetList(), std::nullopt),
-            base::StrCat({R"({"args":)", nested(198),
-                          R"(,"channel":"a","type":"ipc_message","window":1})",
-                          "\n"}));
+  EXPECT_EQ(
+      ElectronIpcMessage(1, "a", args->GetList(), std::nullopt, std::nullopt),
+      base::StrCat({R"({"args":)", nested(198),
+                    R"(,"channel":"a","type":"ipc_message","window":1})",
+                    "\n"}));
   EXPECT_FALSE(ElectronPageJson(nested(199)).has_value());
 }
 

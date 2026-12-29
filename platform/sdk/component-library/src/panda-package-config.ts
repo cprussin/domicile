@@ -6,9 +6,10 @@ import { defineConfig } from "@pandacss/dev";
 import { domicilePreset } from "./pandacss-preset";
 
 /**
- * The Panda config of a package whose CSS a shell emits: the shell scans the
- * package's source, so this config only generates `styled-system/` for the
- * package's own imports and tests. `presets` add to the library's.
+ * The Panda config of an app, or of a package whose CSS a shell emits: the
+ * shell scans that package's source, so there this only generates
+ * `styled-system/` for the package's own imports and tests. `presets` add to
+ * the library's.
  */
 export const packagePandaConfig = (...presets: Preset[]) =>
   defineConfig({

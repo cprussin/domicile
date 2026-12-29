@@ -1,0 +1,21 @@
+{
+  "description": "The files service the Files app spawns: lists, searches and changes folders, and keeps the trash",
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "license": "MIT",
+  "name": "@domicile-desktop/files",
+  "policy": {
+    "layer": "platform",
+    "programs": {
+      "/proc/self/exe": {
+        "files": {
+          "src/pdf.rs": 1
+        },
+        "why": "Starts itself for each PDF searched, with a CPU and memory limit, so a hostile one can't hang or crash the service."
+      }
+    }
+  },
+  "private": true,
+  "version": "0.0.0"
+}

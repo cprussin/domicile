@@ -6,7 +6,9 @@
 //   and between the navigation and saying settled.
 //
 // With `?slow=`, once settled, it takes the window there, and `?settle=` ms
-// after that moved the window to another profile, back to `?from=`.
+// after that moved the window to another profile, back to `?from=`. Then it
+// takes the window twice to `?file=`, a download from a site of the other
+// profile, and saves it as `saved` in the home.
 //
 // It logs to the console, which the engine writes to its log:
 //
@@ -17,6 +19,9 @@
 //                          change of it
 //   GUARD settled          `?settle=` ms after navigating
 //   GUARD left-slow        `?settle=` ms after going back to `?from=`
+//   GUARD downloading      the shell set `src` to `?file=`
+//   GUARD downloaded       the desk lists the download as complete
+//   GUARD download-settled twice `?settle=` ms after the second `downloading`
 //
 // The page logs where it is and its visibility itself; see
 // guard-profile-routing-server.py.
@@ -54,6 +59,7 @@ export const HostShell = (_root, desktop) => {
   const from = required(parameters, "from");
   const to = required(parameters, "to");
   const slow = parameters.get("slow");
+  const file = slow === null ? null : required(parameters, "file");
   const settle = Number(required(parameters, "settle"));
 
   document.body.style.margin = "0";
@@ -66,13 +72,39 @@ export const HostShell = (_root, desktop) => {
   // Runs once, as the window's profile next changes.
   let moved = null;
 
+  const download = (view, done) => {
+    say("downloading");
+    go(view, file);
+    setTimeout(() => {
+      done();
+    }, 2 * settle);
+  };
+
+  document.addEventListener("domicile-file-chooser", (event) => {
+    event.preventDefault();
+    event.choose(["saved"]);
+  });
+
+  host.addEventListener("downloadschanged", () => {
+    if (host.downloads.some(({ state }) => state === "complete")) {
+      say("downloaded");
+    }
+  });
+
   // `slow` answers nothing, so its page is still on its way as the window
   // leaves for `from`.
   const leaveSlow = (view) => {
     moved = () => {
       setTimeout(() => {
         go(view, from);
-        setTimeout(() => say("left-slow"), settle);
+        setTimeout(() => {
+          say("left-slow");
+          download(view, () => {
+            download(view, () => {
+              say("download-settled");
+            });
+          });
+        }, settle);
       }, settle);
     };
     go(view, slow);

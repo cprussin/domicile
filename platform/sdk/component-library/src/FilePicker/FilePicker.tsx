@@ -4,38 +4,23 @@ import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import { ArrowBendLeftUpIcon } from "@phosphor-icons/react/dist/ssr/ArrowBendLeftUp";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/ssr/CaretRight";
 import { CheckIcon } from "@phosphor-icons/react/dist/ssr/Check";
-import { DesktopIcon } from "@phosphor-icons/react/dist/ssr/Desktop";
-import { DownloadSimpleIcon } from "@phosphor-icons/react/dist/ssr/DownloadSimple";
 import { EyeIcon } from "@phosphor-icons/react/dist/ssr/Eye";
 import { EyeSlashIcon } from "@phosphor-icons/react/dist/ssr/EyeSlash";
-import { FileIcon } from "@phosphor-icons/react/dist/ssr/File";
 import { FileArrowUpIcon } from "@phosphor-icons/react/dist/ssr/FileArrowUp";
-import { FileAudioIcon } from "@phosphor-icons/react/dist/ssr/FileAudio";
-import { FileCodeIcon } from "@phosphor-icons/react/dist/ssr/FileCode";
-import { FileDashedIcon } from "@phosphor-icons/react/dist/ssr/FileDashed";
-import { FileImageIcon } from "@phosphor-icons/react/dist/ssr/FileImage";
-import { FilePdfIcon } from "@phosphor-icons/react/dist/ssr/FilePdf";
 import { FilesIcon } from "@phosphor-icons/react/dist/ssr/Files";
-import { FileTextIcon } from "@phosphor-icons/react/dist/ssr/FileText";
-import { FileVideoIcon } from "@phosphor-icons/react/dist/ssr/FileVideo";
-import { FileZipIcon } from "@phosphor-icons/react/dist/ssr/FileZip";
-import { FilmStripIcon } from "@phosphor-icons/react/dist/ssr/FilmStrip";
 import { FloppyDiskIcon } from "@phosphor-icons/react/dist/ssr/FloppyDisk";
 import { FolderIcon } from "@phosphor-icons/react/dist/ssr/Folder";
 import { FolderOpenIcon } from "@phosphor-icons/react/dist/ssr/FolderOpen";
 import { FolderPlusIcon } from "@phosphor-icons/react/dist/ssr/FolderPlus";
 import { HardDrivesIcon } from "@phosphor-icons/react/dist/ssr/HardDrives";
 import { HouseIcon } from "@phosphor-icons/react/dist/ssr/House";
-import { ImageIcon } from "@phosphor-icons/react/dist/ssr/Image";
 import { LockIcon } from "@phosphor-icons/react/dist/ssr/Lock";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
-import { MusicNotesIcon } from "@phosphor-icons/react/dist/ssr/MusicNotes";
-import { UsersIcon } from "@phosphor-icons/react/dist/ssr/Users";
 import { WarningIcon } from "@phosphor-icons/react/dist/ssr/Warning";
 import type { FocusEvent, KeyboardEvent, ReactNode, Ref } from "react";
 import { useId, useMemo, useRef, useState } from "react";
 
-import { css } from "../../styled-system/css";
+import { css, cx } from "../../styled-system/css";
 import { flex, grid, hstack, vstack } from "../../styled-system/patterns";
 import { focusOnAttach } from "../_control/focusOnAttach";
 import { useStableRef } from "../_control/useStableRef";
@@ -50,6 +35,7 @@ import { Clash, clashOf } from "./clash";
 import { FileKind, fileKindOf, kindLabel } from "./file-kind";
 import type { FileRequest } from "./file-request";
 import { ChooserMode } from "./file-request";
+import { fileGlyphOf, USER_FOLDER_GLYPHS } from "./glyphs";
 import { onScreen } from "./on-screen";
 import { pathIn } from "./path-in";
 import type { Row } from "./rows";
@@ -57,7 +43,6 @@ import { RowKind, rowsIn } from "./rows";
 import { stemEnd } from "./stem";
 import { ListingState, useListing } from "./useListing";
 import type { UserPlace } from "./user-folders";
-import { UserFolder } from "./user-folders";
 import { useScrolledPage } from "./useScrolledPage";
 import { useUserFolders } from "./useUserFolders";
 import { crumbsOf, parentOf, shownPath, walked } from "./walk-path";
@@ -80,18 +65,6 @@ const ROW_ICON_SIZE = 20;
 /** The icon size for empty-state placeholders. */
 const PLACEHOLDER_ICON_SIZE = 40;
 
-/** Each user folder's sidebar icon. */
-const USER_FOLDER_GLYPHS: Record<UserFolder, typeof FolderIcon> = {
-  [UserFolder.Desktop]: DesktopIcon,
-  [UserFolder.Documents]: FileTextIcon,
-  [UserFolder.Downloads]: DownloadSimpleIcon,
-  [UserFolder.Music]: MusicNotesIcon,
-  [UserFolder.Pictures]: ImageIcon,
-  [UserFolder.Public]: UsersIcon,
-  [UserFolder.Templates]: FileDashedIcon,
-  [UserFolder.Videos]: FilmStripIcon,
-};
-
 type Props = {
   /**
    * The box that has the keyboard: the filter, or the name when saving. The
@@ -100,6 +73,8 @@ type Props = {
   ref?: Ref<HTMLInputElement> | undefined;
   /** What to pick and how to answer. */
   request: FileRequest;
+  /** Whether it dims what is behind it. It does unless this is `false`. */
+  scrim?: boolean | undefined;
 };
 
 /** A sidebar entry. */
@@ -122,19 +97,19 @@ type NewFolder = { failure: string | undefined; name: string };
  * Opening, a click or arrow key selects a file; Enter, a double click or the
  * button chooses it. Saving, the arrows pick a folder to enter and Enter
  * saves, asking first before replacing a file, which a second Enter does.
- * Clicking a directory enters it.
+ * Uploading a folder asks first too. Clicking a directory enters it.
  *
  * Keys: arrows move, Enter opens, Backspace in an empty box goes up,
  * Ctrl+Enter confirms, Ctrl+H shows hidden files and Escape cancels. In
  * multi-select, Tab marks a file, as in fzf, and Ctrl+A every file listed.
  */
-export const FilePicker = ({ ref, request }: Props) => {
+export const FilePicker = ({ ref, request, scrim = true }: Props) => {
   const titleId = useId();
   const listId = useId();
   const results = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const replaceTitleId = useId();
-  const replaceNoteId = useId();
+  const questionTitleId = useId();
+  const questionNoteId = useId();
   const failureId = useId();
   const [box, setBox] = useStableRef(ref);
   const [directory, setDirectory] = useState(
@@ -148,9 +123,9 @@ export const FilePicker = ({ ref, request }: Props) => {
   // Marked file paths for multi-select, in marking order.
   const [marks, setMarks] = useState<readonly string[]>([]);
   const [name, setName] = useState(request.suggestedName);
-  // Whether the user is asked to confirm replacing a file. A new name or
-  // folder ends the question.
-  const [replacing, setReplacing] = useState(false);
+  // Whether the user is asked to confirm replacing a file or uploading a
+  // folder. Typing or a new folder ends the question.
+  const [confirming, setConfirming] = useState(false);
   // Whether dotfiles show without a dot typed.
   const [hidden, setHidden] = useState(false);
   const [newFolder, setNewFolder] = useState<NewFolder | undefined>(undefined);
@@ -185,7 +160,7 @@ export const FilePicker = ({ ref, request }: Props) => {
   );
   const current = highlighted === undefined ? undefined : rows[highlighted];
   const multiple = request.mode === ChooserMode.OpenMultiple;
-  const answer = answerOf({
+  const picked = answerOf({
     clash,
     current,
     directory,
@@ -194,7 +169,13 @@ export const FilePicker = ({ ref, request }: Props) => {
     mode: request.mode,
     name,
   });
-  const asking = replacing && clash === Clash.File;
+  const answer =
+    picked === undefined || request.takes?.(picked) === false
+      ? undefined
+      : picked;
+  const asksFirst =
+    clash === Clash.File || request.mode === ChooserMode.UploadFolder;
+  const asking = confirming && asksFirst;
 
   const stepTo = (at: number) => {
     setStepped(rows[at]?.path);
@@ -204,15 +185,18 @@ export const FilePicker = ({ ref, request }: Props) => {
     setDirectory(to);
     setQuery("");
     setStepped(undefined);
-    setReplacing(false);
+    setConfirming(false);
   };
 
-  // Chooses the answer, asking first if it replaces a file. The name keeps the
-  // keyboard, so what is typed past the question goes to it, not to Replace.
+  // Chooses the answer, asking first if it replaces a file or uploads a folder.
+  // A file's name keeps the keyboard, so what is typed past the question goes to
+  // it, not to Replace. Only the question's button uploads a folder.
   const confirm = () => {
     if (answer !== undefined) {
-      if (clash === Clash.File && !asking) {
-        setReplacing(true);
+      if (request.mode === ChooserMode.UploadFolder) {
+        setConfirming(true);
+      } else if (clash === Clash.File && !asking) {
+        setConfirming(true);
         box.current?.focus();
       } else {
         choose(answer);
@@ -220,9 +204,9 @@ export const FilePicker = ({ ref, request }: Props) => {
     }
   };
 
-  // Back from the replace question to the name.
+  // Back from the question to the box.
   const reconsider = () => {
-    setReplacing(false);
+    setConfirming(false);
     box.current?.focus();
   };
 
@@ -283,7 +267,7 @@ export const FilePicker = ({ ref, request }: Props) => {
       case ChooserMode.Save: {
         setName(row.name);
         setStepped(undefined);
-        setReplacing(false);
+        setConfirming(false);
         break;
       }
     }
@@ -321,7 +305,7 @@ export const FilePicker = ({ ref, request }: Props) => {
   return (
     <dialog
       aria-labelledby={titleId}
-      className={scrimStyles}
+      className={cx(coverStyles, scrim ? scrimStyles : clearStyles)}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
@@ -341,9 +325,14 @@ export const FilePicker = ({ ref, request }: Props) => {
           <span className={modeGlyphStyles}>
             <ModeGlyph mode={request.mode} />
           </span>
-          <h2 className={titleStyles} id={titleId}>
-            {request.title ?? titleOf(request.mode)}
-          </h2>
+          <div className={titlesStyles}>
+            <h2 className={titleStyles} id={titleId}>
+              {request.title ?? titleOf(request)}
+            </h2>
+            {request.subtitle !== undefined && (
+              <span className={subtitleStyles}>{request.subtitle}</span>
+            )}
+          </div>
         </header>
         <aside className={sidebarStyles}>
           <nav aria-label="Places" className={placesStyles}>
@@ -450,7 +439,6 @@ export const FilePicker = ({ ref, request }: Props) => {
             onChange={(event) => {
               if (saving) {
                 setName(event.target.value);
-                setReplacing(false);
               } else {
                 const to = walked({
                   directory,
@@ -460,6 +448,7 @@ export const FilePicker = ({ ref, request }: Props) => {
                 setDirectory(to.directory);
                 setQuery(to.filter);
               }
+              setConfirming(false);
               setStepped(undefined);
             }}
             onFocus={saving ? selectStem : undefined}
@@ -637,37 +626,15 @@ export const FilePicker = ({ ref, request }: Props) => {
           </div>
         </section>
         {asking && answer !== undefined ? (
-          <footer
-            aria-describedby={replaceNoteId}
-            aria-labelledby={replaceTitleId}
-            className={replaceStyles}
-            role="alertdialog"
-          >
-            <span className={replaceGlyphStyles}>
-              <WarningIcon size={20} weight="fill" />
-            </span>
-            <div className={replaceTextStyles}>
-              <strong className={replaceTitleStyles} id={replaceTitleId}>
-                {`Replace “${name}”?`}
-              </strong>
-              <span className={replaceNoteStyles} id={replaceNoteId}>
-                {`It is already in ${shownPath(directory, request.home)}. Its contents will be lost.`}
-              </span>
-            </div>
-            <div className={actionsStyles}>
-              <Button onClick={reconsider} variant="ghost">
-                Go back
-              </Button>
-              <Button
-                onClick={() => {
-                  choose(answer);
-                }}
-                variant="danger"
-              >
-                Replace
-              </Button>
-            </div>
-          </footer>
+          <Question
+            noteId={questionNoteId}
+            onBack={reconsider}
+            onYes={() => {
+              choose(answer);
+            }}
+            titleId={questionTitleId}
+            {...questionOf(request, directory, name)}
+          />
         ) : (
           <footer className={footerStyles}>
             {saving ? (
@@ -704,14 +671,14 @@ export const FilePicker = ({ ref, request }: Props) => {
                 />
               )}
               <Button onClick={request.cancel} variant="ghost">
-                Cancel
+                {request.cancelLabel ?? "Cancel"}
               </Button>
               <Button
                 disabled={answer === undefined}
                 onClick={confirm}
                 variant="accent"
               >
-                {request.acceptLabel ?? confirmOf(request.mode)}
+                {acceptLabelOf(request, answer ?? [])}
               </Button>
             </div>
           </footer>
@@ -728,9 +695,15 @@ const NARROW = "@container (max-width: 42rem)";
 // the library's glass scrim (see `ModalDialog`) and resets the native
 // `dialog` box.
 const scrimStyles = css({
-  _starting: { opacity: 0 },
   backdropFilter: "blur({spacing.2.5}) saturate(140%)",
   backgroundColor: "color-mix(in oklab, {colors.backdrop} 55%, transparent)",
+});
+
+// The browser gives a <dialog> a background of its own.
+const clearStyles = css({ backgroundColor: "transparent" });
+
+const coverStyles = css({
+  _starting: { opacity: 0 },
   blockSize: "auto",
   border: "none",
   color: "foreground",
@@ -792,6 +765,7 @@ const panelStyles = grid({
   gridTemplateColumns: "{spacing.52} minmax(0, 1fr)",
   gridTemplateRows: "auto minmax(0, 1fr) auto",
   inlineSize: "100%",
+  maxBlockSize: "100%",
   maxInlineSize: 240,
   overflow: "hidden",
   position: "relative",
@@ -812,11 +786,24 @@ const modeGlyphStyles = css({
   display: "inline-flex",
 });
 
+const titlesStyles = css({ minInlineSize: 0 });
+
+const subtitleStyles = css({
+  color: "muted",
+  display: "block",
+  fontSize: "sm",
+  marginBlockStart: 0.5,
+  truncate: true,
+});
+
 const titleStyles = css({
   fontSize: "md",
   fontWeight: "semibold",
   lineHeight: "tight",
   margin: 0,
+  minInlineSize: 0,
+  // A long site's end, which says whose it is, stays in view.
+  overflowWrap: "anywhere",
 });
 
 // A strip over the list when narrow.
@@ -1072,8 +1059,8 @@ const footerStyles = hstack({
   paddingInline: 4,
 });
 
-// The footer while asking whether to replace a file.
-const replaceStyles = hstack({
+// The footer while asking whether to go ahead.
+const questionStyles = hstack({
   backgroundColor: "color-mix(in oklab, {colors.warning} 12%, transparent)",
   borderBlockStart:
     "1px solid color-mix(in oklab, {colors.warning} 40%, transparent)",
@@ -1084,27 +1071,26 @@ const replaceStyles = hstack({
   paddingInline: 4,
 });
 
-const replaceGlyphStyles = css({
+const questionGlyphStyles = css({
   color: "warning",
   display: "inline-flex",
   flexShrink: 0,
 });
 
-const replaceTextStyles = flex({
+const questionTextStyles = flex({
   direction: "column",
   flex: "1 1 auto",
   minInlineSize: 0,
 });
 
-const replaceTitleStyles = css({
+// Wraps, so a long name never hides the end of a site's.
+const questionTitleStyles = css({
   fontSize: "sm",
   fontWeight: "semibold",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
+  overflowWrap: "anywhere",
 });
 
-const replaceNoteStyles = css({
+const questionNoteStyles = css({
   color: "muted",
   fontSize: "xs",
 });
@@ -1191,7 +1177,8 @@ const ModeGlyph = ({ mode }: { mode: ChooserMode }) => {
     case ChooserMode.OpenMultiple: {
       return <FilesIcon size={20} weight="fill" />;
     }
-    case ChooserMode.OpenFolder: {
+    case ChooserMode.OpenFolder:
+    case ChooserMode.UploadFolder: {
       return <FolderOpenIcon size={20} weight="fill" />;
     }
     case ChooserMode.Save:
@@ -1211,8 +1198,104 @@ const CrumbGlyph = ({ label }: { label: string }) =>
 
 /** The name box's icon: the kind of file the name makes. */
 const NameGlyph = ({ name }: { name: string }) => {
-  const Glyph = glyphOf(fileKindOf(name));
+  const Glyph = fileGlyphOf(fileKindOf(name));
   return <Glyph size={ICON_SIZE} weight="duotone" />;
+};
+
+type Asked = {
+  note: string;
+  /** Whether Enter goes back, and yes waits. */
+  guarded: boolean;
+  title: string;
+  /** The label of the button that goes ahead. */
+  yes: string;
+};
+
+/**
+ * How long yes waits, in milliseconds, from the question or the last press of
+ * it. Longer than the steady clicking a page can ask for, as a game does.
+ */
+const YES_WAITS_MS = 1000;
+
+/** The footer that asks before it goes ahead. */
+const Question = ({
+  guarded,
+  note,
+  noteId,
+  onBack,
+  onYes,
+  title,
+  titleId,
+  yes,
+}: Asked & {
+  noteId: string;
+  onBack: () => void;
+  onYes: () => void;
+  titleId: string;
+}) => {
+  const [askedAt] = useState(() => performance.now());
+  const pressedAt = useRef(askedAt);
+  // Neither button takes the second half of a double click on the one that
+  // asked, whose place the last of them has.
+  const back = (
+    <Button
+      onClick={({ detail }) => {
+        if (detail < 2) {
+          onBack();
+        }
+      }}
+      ref={guarded ? focusOnAttach : undefined}
+      variant="ghost"
+    >
+      Go back
+    </Button>
+  );
+  const goAhead = (
+    <Button
+      onClick={({ detail }) => {
+        const now = performance.now();
+        const waited = now - pressedAt.current >= YES_WAITS_MS;
+        pressedAt.current = now;
+        if (detail < 2 && (!guarded || waited)) {
+          onYes();
+        }
+      }}
+      variant="danger"
+    >
+      {yes}
+    </Button>
+  );
+  return (
+    <footer
+      aria-describedby={noteId}
+      aria-labelledby={titleId}
+      className={questionStyles}
+      role="alertdialog"
+    >
+      <span className={questionGlyphStyles}>
+        <WarningIcon size={20} weight="fill" />
+      </span>
+      <div className={questionTextStyles}>
+        <strong className={questionTitleStyles} id={titleId}>
+          {title}
+        </strong>
+        <span className={questionNoteStyles} id={noteId}>
+          {note}
+        </span>
+      </div>
+      {guarded ? (
+        <div className={actionsStyles}>
+          {goAhead}
+          {back}
+        </div>
+      ) : (
+        <div className={actionsStyles}>
+          {back}
+          {goAhead}
+        </div>
+      )}
+    </footer>
+  );
 };
 
 /** What is wrong with the name, if anything. Holds its place when empty. */
@@ -1277,7 +1360,7 @@ const RowGlyph = ({
         );
       }
       case RowKind.File: {
-        const Glyph = glyphOf(fileKindOf(row.name));
+        const Glyph = fileGlyphOf(fileKindOf(row.name));
         return (
           <Glyph
             size={ROW_ICON_SIZE}
@@ -1396,6 +1479,7 @@ const Selection = ({
       <>
         <span className={selectionGlyphStyles}>
           {mode === ChooserMode.OpenFolder ||
+          mode === ChooserMode.UploadFolder ||
           mode === ChooserMode.SaveInFolder ? (
             <FolderIcon size={ICON_SIZE} weight="fill" />
           ) : (
@@ -1500,6 +1584,7 @@ const answerOf = ({
       return marks.length > 0 ? marks : file;
     }
     case ChooserMode.OpenFolder:
+    case ChooserMode.UploadFolder:
     case ChooserMode.SaveInFolder: {
       return [directory];
     }
@@ -1548,35 +1633,6 @@ const describe = (row: Row): string => {
   }
 };
 
-const glyphOf = (kind: FileKind): typeof FileIcon => {
-  switch (kind) {
-    case FileKind.Archive: {
-      return FileZipIcon;
-    }
-    case FileKind.Audio: {
-      return FileAudioIcon;
-    }
-    case FileKind.Code: {
-      return FileCodeIcon;
-    }
-    case FileKind.Document: {
-      return FileTextIcon;
-    }
-    case FileKind.Image: {
-      return FileImageIcon;
-    }
-    case FileKind.Pdf: {
-      return FilePdfIcon;
-    }
-    case FileKind.Video: {
-      return FileVideoIcon;
-    }
-    case FileKind.Other: {
-      return FileIcon;
-    }
-  }
-};
-
 /** A row's `data-tone`, which sets its tile color. */
 const toneOf = (row: Row): string => {
   switch (row.kind) {
@@ -1621,7 +1677,7 @@ const fileToneOf = (kind: FileKind): string => {
   }
 };
 
-const titleOf = (mode: ChooserMode): string => {
+const titleOf = ({ mode, site }: FileRequest): string => {
   switch (mode) {
     case ChooserMode.Open: {
       return "Open a file";
@@ -1632,6 +1688,9 @@ const titleOf = (mode: ChooserMode): string => {
     case ChooserMode.OpenFolder: {
       return "Choose a folder";
     }
+    case ChooserMode.UploadFolder: {
+      return `Upload a folder to ${site ?? UNKNOWN_SITE}`;
+    }
     case ChooserMode.Save: {
       return "Save as";
     }
@@ -1640,6 +1699,14 @@ const titleOf = (mode: ChooserMode): string => {
     }
   }
 };
+
+const acceptLabelOf = (
+  { acceptLabel, mode }: FileRequest,
+  paths: readonly string[],
+): string =>
+  typeof acceptLabel === "function"
+    ? acceptLabel(paths)
+    : (acceptLabel ?? confirmOf(mode));
 
 const confirmOf = (mode: ChooserMode): string => {
   switch (mode) {
@@ -1650,10 +1717,47 @@ const confirmOf = (mode: ChooserMode): string => {
     case ChooserMode.OpenFolder: {
       return "Choose";
     }
+    case ChooserMode.UploadFolder: {
+      return "Upload";
+    }
     case ChooserMode.Save:
     case ChooserMode.SaveInFolder: {
       return "Save";
     }
+  }
+};
+
+/** What is asked before an answer that replaces a file or uploads a folder. */
+const questionOf = (
+  { home, mode, site }: FileRequest,
+  directory: string,
+  name: string,
+): Asked =>
+  mode === ChooserMode.UploadFolder
+    ? {
+        // A held or repeated Enter uploads nothing.
+        guarded: true,
+        note: "The site gets a copy of every file in it, and in the folders inside it.",
+        title: `Upload everything in ${folderCalled(directory, home)} to ${site ?? UNKNOWN_SITE}?`,
+        yes: "Upload everything",
+      }
+    : {
+        guarded: false,
+        note: `It is already in ${shownPath(directory, home)}. Its contents will be lost.`,
+        title: `Replace “${name}”?`,
+        yes: "Replace",
+      };
+
+const UNKNOWN_SITE = "this site";
+
+/** `directory` as a sentence names it. */
+const folderCalled = (directory: string, home: string): string => {
+  if (directory === home) {
+    return "your home folder";
+  } else if (directory === "/") {
+    return "the whole computer";
+  } else {
+    return `“${directory.slice(directory.lastIndexOf("/") + 1)}”`;
   }
 };
 

@@ -21,6 +21,9 @@
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_history.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_blocked_popup.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_history_entry.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_domicile_extension_keyword.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_domicile_extension_suggestion.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_domicile_extension_suggestions.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_login.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_login_form.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_login_request.h"
@@ -38,6 +41,7 @@
 #include "third_party/blink/renderer/core/frame/local_frame.h"
 #include "third_party/blink/renderer/core/frame/remote_frame.h"
 #include "third_party/blink/renderer/core/frame/remote_frame_view.h"
+#include "third_party/blink/renderer/core/geometry/dom_rect_read_only.h"
 #include "third_party/blink/renderer/core/html/domicile/domicile_context_menu_event.h"
 #include "third_party/blink/renderer/core/html/domicile/domicile_device_request_event.h"
 #include "third_party/blink/renderer/core/html/domicile/domicile_dialog_event.h"
@@ -63,6 +67,7 @@
 #include "third_party/blink/renderer/platform/weborigin/kurl.h"
 #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
 #include "third_party/blink/renderer/platform/wtf/functional.h"
+#include "ui/gfx/geometry/rect_f.h"
 
 namespace blink {
 
@@ -81,6 +86,9 @@ constexpr char kHistoryChangeEvent[] = "domicile-history-change";
 constexpr char kLoadingChangeEvent[] = "domicile-loading-change";
 constexpr char kLoadProgressChangeEvent[] = "domicile-load-progress-change";
 constexpr char kPageChangeEvent[] = "domicile-page-change";
+
+// The guest shows a new document, which `url` alone does not say.
+constexpr char kDocumentChangeEvent[] = "domicile-document-change";
 
 // An unhandled chord, as a KeyboardEvent with its own type so shell `keydown`
 // listeners do not mistake it for a key in the shell's document. The zoom
@@ -119,6 +127,7 @@ constexpr char kContentSizeChangeEvent[] = "domicile-content-size-change";
 constexpr char kPageFullscreenChangeEvent[] =
     "domicile-page-fullscreen-change";
 constexpr char kWakeLockChangeEvent[] = "domicile-wake-lock-change";
+constexpr char kSoundChangeEvent[] = "domicile-sound-change";
 constexpr char kPickHoverEvent[] = "domicile-pick-hover";
 constexpr char kOutlinesEvent[] = "domicile-outlines";
 // An element was picked. See domicile_pick_event.h.
@@ -183,6 +192,8 @@ constexpr char kWillNavigateEvent[] = "domicile-will-navigate";
 constexpr char kCloseEvent[] = "domicile-close";
 // An extension asked to raise this window.
 constexpr char kFocusRequestEvent[] = "domicile-focus-request";
+// A popup's page asked to move or resize its window.
+constexpr char kBoundsRequestEvent[] = "domicile-bounds-request";
 
 // Marks the <webview> as an extension action popup, so its guest is a popup
 // rather than a tab. Read once, on requesting the guest; only presence
@@ -266,6 +277,7 @@ void HTMLWebViewElement::Trace(Visitor* visitor) const {
   visitor->Trace(identity_);
   visitor->Trace(picker_);
   visitor->Trace(pointer_listener_);
+  visitor->Trace(requested_bounds_);
   HTMLFrameElementBase::Trace(visitor);
 }
 
@@ -640,6 +652,12 @@ void HTMLWebViewElement::reload() {
   }
 }
 
+void HTMLWebViewElement::reloadIgnoringCache() {
+  if (guest_.is_bound()) {
+    guest_->ReloadIgnoringCache();
+  }
+}
+
 // Does not set `zoom_`: the browser's result may differ (e.g. another window
 // on the site zooms), so only ZoomChanged updates it.
 void HTMLWebViewElement::setZoom(double factor,
@@ -686,6 +704,13 @@ void HTMLWebViewElement::inspect() {
 void HTMLWebViewElement::print() {
   if (guest_.is_bound()) {
     guest_->Print();
+  }
+}
+
+// A no-op with no guest, like inspect().
+void HTMLWebViewElement::savePage() {
+  if (guest_.is_bound()) {
+    guest_->SavePage();
   }
 }
 
@@ -796,6 +821,17 @@ void HTMLWebViewElement::setSitePermission(const String& permission,
   guest_->SetSitePermission(*named, *stored);
 }
 
+// Reported back as `soundMuted`, as above.
+void HTMLWebViewElement::setSiteMuted(bool muted,
+                                      ExceptionState& exception_state) {
+  if (site_permissions_.empty() || !guest_.is_bound()) {
+    exception_state.ThrowDOMException(DOMExceptionCode::kInvalidStateError,
+                                      "This page has no site to mute.");
+    return;
+  }
+  guest_->SetSiteMuted(muted);
+}
+
 namespace {
 
 HeapVector<Member<DomicileMediaDevice>> Listed(
@@ -828,6 +864,37 @@ void SettleMediaDevice(ScriptPromiseResolver<IDLUndefined>* resolver,
     resolver->RejectWithDOMException(DOMExceptionCode::kNotFoundError,
                                      refusal);
   }
+}
+
+void ResolveExtensionKeywords(
+    ScriptPromiseResolver<IDLSequence<DomicileExtensionKeyword>>* resolver,
+    Vector<domicile::mojom::blink::WebViewExtensionKeywordPtr> keywords) {
+  HeapVector<Member<DomicileExtensionKeyword>> listed;
+  for (const auto& keyword : keywords) {
+    auto* each = DomicileExtensionKeyword::Create();
+    each->setId(keyword->id);
+    each->setName(keyword->name);
+    each->setKeyword(keyword->keyword);
+    each->setDescription(keyword->description);
+    listed.push_back(each);
+  }
+  resolver->Resolve(listed);
+}
+
+void ResolveExtensionSuggestions(
+    ScriptPromiseResolver<DomicileExtensionSuggestions>* resolver,
+    domicile::mojom::blink::WebViewExtensionSuggestionsPtr answer) {
+  HeapVector<Member<DomicileExtensionSuggestion>> listed;
+  for (const auto& suggestion : answer->suggestions) {
+    auto* each = DomicileExtensionSuggestion::Create();
+    each->setContent(suggestion->content);
+    each->setDescription(suggestion->description);
+    listed.push_back(each);
+  }
+  auto* suggestions = DomicileExtensionSuggestions::Create();
+  suggestions->setDescription(answer->description);
+  suggestions->setSuggestions(std::move(listed));
+  resolver->Resolve(suggestions);
 }
 
 void SettleCount(ScriptPromiseResolver<IDLLong>* resolver,
@@ -899,6 +966,63 @@ ScriptPromise<IDLUndefined> HTMLWebViewElement::setMediaDevice(
           BindOnce(&SettleMediaDevice, WrapPersistent(resolver)),
           BindOnce(&RejectUnanswered, WrapPersistent(resolver))));
   return promise;
+}
+
+ScriptPromise<IDLSequence<DomicileExtensionKeyword>>
+HTMLWebViewElement::extensionKeywords(ScriptState* script_state,
+                                      ExceptionState& exception_state) {
+  if (!guest_.is_bound()) {
+    exception_state.ThrowDOMException(DOMExceptionCode::kInvalidStateError,
+                                      "This <webview> has no page yet.");
+    return EmptyPromise();
+  }
+  auto* resolver = MakeGarbageCollected<
+      ScriptPromiseResolver<IDLSequence<DomicileExtensionKeyword>>>(
+      script_state, exception_state.GetContext());
+  auto promise = resolver->Promise();
+  guest_->ListExtensionKeywords(mojo::WrapCallbackWithDropHandler(
+      BindOnce(&ResolveExtensionKeywords, WrapPersistent(resolver)),
+      BindOnce(&RejectUnanswered, WrapPersistent(resolver))));
+  return promise;
+}
+
+ScriptPromise<DomicileExtensionSuggestions>
+HTMLWebViewElement::suggestFromExtension(ScriptState* script_state,
+                                         const String& id,
+                                         const String& text,
+                                         ExceptionState& exception_state) {
+  if (!guest_.is_bound()) {
+    exception_state.ThrowDOMException(DOMExceptionCode::kInvalidStateError,
+                                      "This <webview> has no page yet.");
+    return EmptyPromise();
+  }
+  auto* resolver =
+      MakeGarbageCollected<ScriptPromiseResolver<DomicileExtensionSuggestions>>(
+          script_state, exception_state.GetContext());
+  auto promise = resolver->Promise();
+  guest_->SuggestFromExtension(
+      id, text,
+      mojo::WrapCallbackWithDropHandler(
+          BindOnce(&ResolveExtensionSuggestions, WrapPersistent(resolver)),
+          BindOnce(&RejectUnanswered, WrapPersistent(resolver))));
+  return promise;
+}
+
+void HTMLWebViewElement::enterToExtension(const String& id,
+                                          const String& text,
+                                          ExceptionState& exception_state) {
+  if (!guest_.is_bound()) {
+    exception_state.ThrowDOMException(DOMExceptionCode::kInvalidStateError,
+                                      "This <webview> has no page yet.");
+    return;
+  }
+  guest_->EnterToExtension(id, text);
+}
+
+void HTMLWebViewElement::stopTypingToExtension() {
+  if (guest_.is_bound()) {
+    guest_->StopTypingToExtension();
+  }
 }
 
 // The selector is parsed here first, against the shell's own document, so a
@@ -1229,6 +1353,10 @@ void HTMLWebViewElement::PageChanged(
   DispatchEvent(*Event::CreateBubble(AtomicString(kPageChangeEvent)));
 }
 
+void HTMLWebViewElement::DocumentChanged() {
+  DispatchEvent(*Event::CreateBubble(AtomicString(kDocumentChangeEvent)));
+}
+
 void HTMLWebViewElement::UnhandledKeyDown(const String& key,
                                           const String& code,
                                           bool alt_key,
@@ -1291,6 +1419,9 @@ void HTMLWebViewElement::Replaced(bool unloaded) {
   if (wake_lock_) {
     WakeLockChanged(false);
   }
+  if (playing_sound_ || sound_muted_) {
+    SoundChanged(false, false);
+  }
   if (!render_process_gone_.empty()) {
     RenderProcessChanged(
         domicile::mojom::blink::WebViewRenderProcess::kRunning, 0);
@@ -1307,6 +1438,8 @@ void HTMLWebViewElement::Replaced(bool unloaded) {
   if (!outlines_->elements.empty() || outlines_->total > 0) {
     SetOutlines(domicile::mojom::blink::PageOutlines::New());
   }
+  // The new page may be at the same address.
+  DocumentChanged();
   // A handler of these may have removed this element.
   if (!isConnected()) {
     return;
@@ -1408,6 +1541,13 @@ void HTMLWebViewElement::WakeLockChanged(bool held) {
   DispatchEvent(*Event::CreateBubble(AtomicString(kWakeLockChangeEvent)));
 }
 
+void HTMLWebViewElement::SoundChanged(bool playing, bool muted) {
+  playing_sound_ = playing;
+  sound_muted_ = muted;
+
+  DispatchEvent(*Event::CreateBubble(AtomicString(kSoundChangeEvent)));
+}
+
 void HTMLWebViewElement::PickHoverChanged(
     domicile::mojom::blink::PointedElementPtr element,
     PickHoverChangedCallback callback) {
@@ -1484,15 +1624,20 @@ void HTMLWebViewElement::ZoomRequested(bool zoom_in) {
 // Held in `waiting_choosers_` until answered. If no listener calls
 // `preventDefault()`, the shell has no picker, so cancel immediately.
 void HTMLWebViewElement::FileChooserRequested(
+    const KURL& origin,
     domicile::mojom::blink::WebViewFileChooserMode mode,
     const Vector<String>& accept,
+    Vector<domicile::mojom::blink::WebViewFileTypePtr> types,
     const String& suggested_name,
     const String& home,
     const String& folder,
     FileChooserRequestedCallback callback) {
   auto* event = MakeGarbageCollected<DomicileFileChooserEvent>(
-      AtomicString(kFileChooserEvent), mode, accept, suggested_name, home,
-      folder, std::move(callback), *this);
+      AtomicString(kFileChooserEvent),
+      origin.IsValid() ? SecurityOrigin::Create(origin)->ToString()
+                       : g_empty_string,
+      mode, accept, std::move(types), suggested_name, home, folder,
+      std::move(callback), *this);
   waiting_choosers_.insert(event);
   DispatchEvent(*event);
   if (!event->defaultPrevented()) {
@@ -1633,11 +1778,7 @@ void HTMLWebViewElement::ExternalAppRequested(
     const KURL& origin,
     bool may_remember,
     ExternalAppRequestedCallback callback) {
-  if (external_app_) {
-    external_app_->DismissIfUnanswered();
-    DispatchEvent(
-        *Event::CreateBubble(AtomicString(kExternalAppWithdrawnEvent)));
-  }
+  ExternalAppWithdrawn();
   auto* event = MakeGarbageCollected<DomicileExternalAppEvent>(
       AtomicString(kExternalAppEvent), url.GetString(),
       origin.IsValid() ? SecurityOrigin::Create(origin)->ToString()
@@ -1647,6 +1788,15 @@ void HTMLWebViewElement::ExternalAppRequested(
   DispatchEvent(*event);
   if (!event->defaultPrevented()) {
     event->DismissIfUnanswered();
+  }
+}
+
+// Only for a request still held: one the shell answered is already gone.
+void HTMLWebViewElement::ExternalAppWithdrawn() {
+  if (external_app_) {
+    external_app_->DismissIfUnanswered();
+    DispatchEvent(
+        *Event::CreateBubble(AtomicString(kExternalAppWithdrawnEvent)));
   }
 }
 
@@ -1691,8 +1841,8 @@ void HTMLWebViewElement::SignInAnswered(DomicileSignInEvent& event) {
   }
 }
 
-// Held in `prompt_` until answered. A newer prompt replaces an older one,
-// which is answered no and withdrawn from the shell first.
+// Held in `prompt_` until answered. The browser asks one at a time, but a page
+// that moves to another element can leave one here: it is withdrawn first.
 void HTMLWebViewElement::PromptRequested(
     domicile::mojom::blink::WebViewPromptPtr prompt,
     PromptRequestedCallback callback) {
@@ -1990,6 +2140,11 @@ void HTMLWebViewElement::CloseRequested() {
 // Bubbles, like CloseRequested.
 void HTMLWebViewElement::FocusRequested() {
   DispatchEvent(*Event::CreateBubble(AtomicString(kFocusRequestEvent)));
+}
+
+void HTMLWebViewElement::BoundsRequested(const gfx::Rect& bounds) {
+  requested_bounds_ = DOMRectReadOnly::FromRectF(gfx::RectF(bounds));
+  DispatchEvent(*Event::CreateBubble(AtomicString(kBoundsRequestEvent)));
 }
 
 void HTMLWebViewElement::FileChooserAnswered(DomicileFileChooserEvent& event) {

@@ -32,8 +32,12 @@ import type { GoogleCast } from "./google-cast";
 import { googleCast } from "./google-cast";
 import type { Keyboard } from "./keyboard";
 import { keyboard } from "./keyboard";
+import type { NetworkSettings } from "./network";
+import { network } from "./network";
 import type { Notifications } from "./notifications";
 import { notifications } from "./notifications";
+import type { Permissions } from "./permissions";
+import { permissions } from "./permissions";
 import type { PictureInPicture } from "./picture-in-picture";
 import { pictureInPicture } from "./picture-in-picture";
 import type { Pointer } from "./pointer";
@@ -48,6 +52,8 @@ import type { Session } from "./session";
 import { session } from "./session";
 import type { ShellNamespace } from "./shell";
 import { shell } from "./shell";
+import type { Sound } from "./sound";
+import { sound } from "./sound";
 import type { On } from "./subscribe";
 import { hostEvent, on } from "./subscribe";
 import { system } from "./system-calls";
@@ -89,13 +95,17 @@ export type Domicile = {
   readonly googleCast: GoogleCast;
   readonly keyboard: Keyboard;
   readonly notifications: Notifications;
+  /** What this shell may do, and asking the user for more. */
+  readonly permissions: Permissions;
   readonly pictureInPicture: PictureInPicture;
   readonly pointer: Pointer;
   readonly portals: Portals;
+  readonly network: NetworkSettings;
   readonly processes: Processes;
   readonly seats: Seats;
   readonly session: Session;
   readonly shell: ShellNamespace;
+  readonly sound: Sound;
   readonly theme: Theme;
   readonly tray: Tray;
   readonly windows: Windows;
@@ -137,11 +147,13 @@ const build = (host: DomicileHost): Domicile => {
     gestures: gestures(host),
     googleCast: googleCast(host),
     keyboard: keyboard(host, calls),
+    network: network(calls),
     notifications: notifications(host),
     on: on<DomicileListeners>({
       compositorreplaced: (listener) =>
         hostEvent(host, "compositorreplaced", () => listener()),
     }),
+    permissions: permissions(calls),
     pictureInPicture: pictureInPicture(host),
     pointer: pointer(host),
     portals: portals(host, calls),
@@ -149,6 +161,7 @@ const build = (host: DomicileHost): Domicile => {
     seats: seats(host),
     session: session(host, calls),
     shell: shell(host, calls),
+    sound: sound(calls),
     theme: theme(host),
     tray: tray(host, bus),
     windows: windows(host, calls),

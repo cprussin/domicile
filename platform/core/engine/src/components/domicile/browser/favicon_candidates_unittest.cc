@@ -78,5 +78,30 @@ TEST(FaviconCandidatesTest, OnlyTheBest32OfAPagesIconsAreListed) {
   EXPECT_EQ(best_first.back(), GURL("https://site.example/9.png"));
 }
 
+TEST(FaviconCandidatesTest, OnlyAWorseIconMayChangeUnderTheOneShown) {
+  const GURL large("https://site.example/large.png");
+  const GURL broken("https://site.example/broken.png");
+  const GURL one("data:image/png,1");
+  const GURL two("data:image/png,2");
+
+  EXPECT_TRUE(ShowsSameFavicon({large, one}, {large, two}, 0));
+  EXPECT_TRUE(ShowsSameFavicon({large, one}, {large}, 0));
+  EXPECT_TRUE(ShowsSameFavicon({broken, large, one}, {broken, large, two}, 1));
+
+  EXPECT_FALSE(ShowsSameFavicon({one}, {two}, 0));
+  EXPECT_FALSE(ShowsSameFavicon({one}, {large, one}, 0));
+  EXPECT_FALSE(ShowsSameFavicon({broken, one}, {broken, two}, 1));
+  EXPECT_FALSE(ShowsSameFavicon({broken, one}, {broken}, 1));
+}
+
+TEST(FaviconCandidatesTest, APageThatShowsNoIconShowsTheNextItLinks) {
+  const GURL broken("https://site.example/broken.png");
+  const GURL icon("https://site.example/icon.png");
+
+  EXPECT_FALSE(ShowsSameFavicon({}, {icon}, 0));
+  // Every icon it linked failed.
+  EXPECT_FALSE(ShowsSameFavicon({broken}, {broken, icon}, 1));
+}
+
 }  // namespace
 }  // namespace domicile

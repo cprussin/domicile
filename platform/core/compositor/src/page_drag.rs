@@ -3,6 +3,9 @@
 //! The engine runs the drag. It sends what the drag carries, then each step
 //! over a window's `<app>`. Each time the drag is over a window, the seat
 //! holds a drag of the compositor's own there, which ends when it leaves.
+//!
+//! The steps of a drag the browser runs for a native window's
+//! (`crate::window_drag`) move that one instead, which the pointer ends.
 
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
@@ -114,7 +117,8 @@ impl DomicileCompositor {
         let at = surface_point(with_states(&surface, window_geometry), at);
         let (surface, at) = self.input_target(surface, at);
         self.yield_to_the_person(&surface, false);
-        if self.page_drag.over.replace(app_id.to_string()).is_none() {
+        let entered = self.page_drag.over.replace(app_id.to_string()).is_none();
+        if entered && !self.window_drag.is_held() {
             self.start_the_page_drag(at);
         }
         self.move_the_page_drag(Some(surface), at);
@@ -133,12 +137,17 @@ impl DomicileCompositor {
         if self.page_drag.over.is_some() {
             // Off every window first: ending the grab over one drops there.
             self.move_the_page_drag(None, (0.0, 0.0));
-            self.end_the_page_drag();
+            if self.window_drag.is_held() {
+                self.page_drag_is_over_nothing();
+            } else {
+                self.end_the_page_drag();
+            }
         }
     }
 
     fn page_drag_drops(&mut self, app_id: &str) {
-        if self.page_drag.over.as_deref() == Some(app_id) {
+        // The pointer's release drops a window's drag.
+        if self.page_drag.over.as_deref() == Some(app_id) && !self.window_drag.is_held() {
             debug!(%app_id, "a page's drag dropped on a window");
             self.end_the_page_drag();
         }
@@ -169,7 +178,7 @@ impl DomicileCompositor {
         );
     }
 
-    fn move_the_page_drag(&mut self, over: Option<WlSurface>, at: (f64, f64)) {
+    pub fn move_the_page_drag(&mut self, over: Option<WlSurface>, at: (f64, f64)) {
         let pointer = self.seat.get_pointer().unwrap();
         let (serial, time) = (SERIAL_COUNTER.next_serial(), self.now_ms());
         pointer.motion(
@@ -182,6 +191,10 @@ impl DomicileCompositor {
             },
         );
         pointer.frame(self);
+    }
+
+    pub fn page_drag_is_over_nothing(&mut self) {
+        self.page_drag.over = None;
     }
 
     /// Ends the seat's drag, which drops on the window it is over if that

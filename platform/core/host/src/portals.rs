@@ -33,8 +33,8 @@ pub enum Refusal {
 /// Why a dialog was not put to the shell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum NotAsked {
-    /// No chrome is connected to answer.
-    #[error("no shell is listening for portal dialogs")]
+    /// Nobody can answer: no shell, and no screen of Domicile's own.
+    #[error("nobody can answer portal dialogs")]
     NoShell,
     /// The application has [`MOST_WAITING`] waiting.
     #[error("the application has {MOST_WAITING} portal dialogs waiting")]

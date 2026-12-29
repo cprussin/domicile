@@ -1,0 +1,139 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a native window is drawn pixel for pixel
+
+On a monitor at a lower scale than the desk page's, a native window's
+corner and size fall between pixels, so viz blended every texel of its
+buffer with its neighbors.
+
+- A window's texture quad says how many texels it shows.
+- The aggregator puts them on whole pixels of the monitor
+  (`components/viz/service/display/domicile/pixel_for_pixel.h`).
+
+Verified: not built. This repository cannot build Chromium; the engine
+job builds it on `crux`.
+---
+ components/viz/common/quads/texture_draw_quad.h           | 6 ++++++
+ components/viz/service/BUILD.gn                           | 1 +
+ components/viz/service/display/surface_aggregator.cc      | 4 ++++
+ services/viz/public/cpp/compositing/quads_mojom_traits.cc | 4 ++++
+ services/viz/public/cpp/compositing/quads_mojom_traits.h  | 8 ++++++++
+ services/viz/public/mojom/compositing/quads.mojom         | 2 ++
+ 6 files changed, 25 insertions(+)
+
+diff --git a/components/viz/common/quads/texture_draw_quad.h b/components/viz/common/quads/texture_draw_quad.h
+index de41b0c..3ce1853 100644
+--- a/components/viz/common/quads/texture_draw_quad.h
++++ b/components/viz/common/quads/texture_draw_quad.h
+@@ -15,6 +15,7 @@
+ #include "components/viz/common/viz_common_export.h"
+ #include "third_party/skia/include/core/SkColor.h"
+ #include "ui/gfx/geometry/rect.h"
++#include "ui/gfx/geometry/size.h"
+ #include "ui/gfx/video_types.h"
+ 
+ namespace mojo {
+@@ -134,6 +135,11 @@ class VIZ_COMMON_EXPORT TextureDrawQuad : public DrawQuad {
+   // This optional damage is in target render pass coordinate space.
+   std::optional<gfx::Rect> damage_rect;
+ 
++  // Domicile: how many texels `rect` shows, set to have viz draw them on whole
++  // pixels, one each, where the display's scale leaves them about that big.
++  // See //components/viz/service/display/domicile/pixel_for_pixel.h.
++  std::optional<gfx::Size> domicile_texels;
++
+   struct VIZ_COMMON_EXPORT RoundedDisplayMasksInfo {
+     static constexpr size_t kMaxRoundedDisplayMasksCount = 2;
+     static constexpr size_t kOriginRoundedDisplayMaskIndex = 0;
+diff --git a/components/viz/service/BUILD.gn b/components/viz/service/BUILD.gn
+index 4e1d280..6ff5296 100644
+--- a/components/viz/service/BUILD.gn
++++ b/components/viz/service/BUILD.gn
+@@ -297,6 +297,7 @@ viz_component("service") {
+ 
+     # Domicile: what the shell hides from captures of the desk.
+     "//components/viz/service/display/domicile:hidden_from_captures",
++    "//components/viz/service/display/domicile:pixel_for_pixel",
+ 
+     # Domicile: when a frame sink that gets no begin frames says so.
+     "//components/viz/service/frame_sinks/domicile:starvation",
+diff --git a/components/viz/service/display/surface_aggregator.cc b/components/viz/service/display/surface_aggregator.cc
+index 1c5e450..17cfbf8 100644
+--- a/components/viz/service/display/surface_aggregator.cc
++++ b/components/viz/service/display/surface_aggregator.cc
+@@ -43,6 +43,7 @@
+ #include "components/viz/service/display/display_resource_provider.h"
+ #include "components/viz/service/display/domicile/hidden_from_captures.h"
+ #include "components/viz/service/display/domicile/hidden_from_captures_id.h"
++#include "components/viz/service/display/domicile/pixel_for_pixel.h"
+ #include "components/viz/service/display/domicile/shader_effects.h"
+ #include "components/viz/service/display/overlay_candidate.h"
+ #include "components/viz/service/display/resolved_frame_data.h"
+@@ -1503,6 +1504,9 @@ void SurfaceAggregator::CopyQuadsToPass(
+                                    SkColors::kBlack, false);
+         } else {
+           dest_quad = dest_pass->CopyFromAndAppendDrawQuad(quad);
++          domicile::DrawPixelForPixel(*texture_quad,
++                                      dest_pass->transform_to_root_target,
++                                      *dest_pass->shared_quad_state_list.back());
+           if (override_filter_quality.has_value()) {
+             static_cast<TextureDrawQuad*>(dest_quad)->nearest_neighbor =
+                 override_filter_quality == cc::PaintFlags::FilterQuality::kNone;
+diff --git a/services/viz/public/cpp/compositing/quads_mojom_traits.cc b/services/viz/public/cpp/compositing/quads_mojom_traits.cc
+index f58aa45..422f71e 100644
+--- a/services/viz/public/cpp/compositing/quads_mojom_traits.cc
++++ b/services/viz/public/cpp/compositing/quads_mojom_traits.cc
+@@ -238,6 +238,10 @@ StructTraits<viz::mojom::TextureQuadStateDataView, viz::DrawQuad>::Read(
+     return base::unexpected(DeserializationError());
+   }
+ 
++  if (!data.ReadDomicileTexels(&quad->domicile_texels)) {
++    return base::unexpected(DeserializationError());
++  }
++
+   return base::ok();
+ }
+ 
+diff --git a/services/viz/public/cpp/compositing/quads_mojom_traits.h b/services/viz/public/cpp/compositing/quads_mojom_traits.h
+index 09b0f45..f3fd63b 100644
+--- a/services/viz/public/cpp/compositing/quads_mojom_traits.h
++++ b/services/viz/public/cpp/compositing/quads_mojom_traits.h
+@@ -38,6 +38,7 @@
+ #include "ui/gfx/geometry/mojom/geometry_mojom_traits.h"
+ #include "ui/gfx/geometry/rect.h"
+ #include "ui/gfx/geometry/rect_f.h"
++#include "ui/gfx/geometry/size.h"
+ #include "ui/gfx/hdr_metadata.h"
+ #include "ui/gfx/mojom/hdr_metadata_mojom_traits.h"
+ 
+@@ -528,6 +529,13 @@ struct StructTraits<viz::mojom::TextureQuadStateDataView, viz::DrawQuad> {
+     return quad->damage_rect;
+   }
+ 
++  static const std::optional<gfx::Size>& domicile_texels(
++      const viz::DrawQuad& input) {
++    const viz::TextureDrawQuad* quad =
++        viz::TextureDrawQuad::MaterialCast(&input);
++    return quad->domicile_texels;
++  }
++
+   static base::expected<void, DeserializationError> Read(
+       viz::mojom::TextureQuadStateDataView data,
+       viz::DrawQuad* out);
+diff --git a/services/viz/public/mojom/compositing/quads.mojom b/services/viz/public/mojom/compositing/quads.mojom
+index 142b12d..c7a59fe 100644
+--- a/services/viz/public/mojom/compositing/quads.mojom
++++ b/services/viz/public/mojom/compositing/quads.mojom
+@@ -102,6 +102,8 @@ struct TextureQuadState {
+   bool is_normalized_coords;
+   ProtectedVideoState protected_video_type;
+   gfx.mojom.Rect? damage_rect;
++  // Domicile: see TextureDrawQuad::domicile_texels.
++  gfx.mojom.Size? domicile_texels;
+   OverlayPriority overlay_priority_hint;
+   RoundedDisplayMasksInfo rounded_display_masks_info;
+ };
+-- 
+2.43.0
+

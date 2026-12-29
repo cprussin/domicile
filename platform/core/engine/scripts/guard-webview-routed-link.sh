@@ -34,6 +34,8 @@
 #                                     server hears `Sec-Fetch-Site: cross-site`
 #                                     and the page's referrer, as from Chrome.
 #                                     `none` is an address the user typed
+#   it was asked for behind          listed with `opensBehind`, which keeps
+#                                     the shell from taking the user to it
 #
 # A listed window without the engine's line fails: the list alone would pass
 # on a fork with no `OpenURLFromTab` override.
@@ -221,6 +223,8 @@ SAW_ROUTED=$(saw "domicile: a <webview> routed a second-window gesture")
 # A browser window at the link's address in the desk's list: the delegate's
 # result reached the shell.
 SAW_ASKED=$(saw "GUARD new-window url=$LINK")
+# Whether that window is listed to open behind the one the user is in.
+SAW_BEHIND=$(saw "GUARD new-window url=$LINK behind=true")
 # Whether the guest navigated itself. A middle click must not; the control
 # must. Read from the element, since /opened also loads in the new window.
 SAW_MOVED=$(saw "GUARD first-page url=$LINK")
@@ -230,7 +234,7 @@ SOURCE=$(sed -n 's/^GUARD opened-request site=\(.*\) referrer=\(.*\)$/\1 \2/p' "
 
 echo
 echo "shell=$SAW_SHELL page=$SAW_PAGE button=$BUTTON"
-echo "the shell's document saw: press=$SAW_CHROME asked=$SAW_ASKED"
+echo "the shell's document saw: press=$SAW_CHROME asked=$SAW_ASKED behind=$SAW_BEHIND"
 echo "the browser process said: routed=$SAW_ROUTED"
 echo "the page in the window saw: press=$SAW_PRESS moved=$SAW_MOVED"
 echo "the link's server heard: ${SOURCE:-nothing}"
@@ -323,19 +327,30 @@ elif [ -z "$SOURCE" ]; then
 here says who the load was for. That is the new window's page"
 elif [ "$SOURCE" = "cross-site absent" ]; then
   FAILURE="the new window's request named no referrer, and Chrome's names the \
-page's site. The LoadSource OpenURLFromTab makes carries it to NavigateFor"
+page's site. The GuestLoadOptions OpenURLFromTab makes carry it to Load"
 elif [ "$SOURCE" != "cross-site $SITE/" ]; then
   FAILURE="THE WINDOW LOADED AS IF THE USER HAD TYPED THE ADDRESS, or as \
 something else that is not the page: its server heard \"$SOURCE\", and from the \
 page's link it is \"cross-site $SITE/\". The initiator OpenURLFromTab was given \
-was lost before NavigateFor"
+was lost before Load"
+elif [ "$SAW_BEHIND" != "1" ]; then
+  FAILURE="THE WINDOW WOULD TAKE THE USER WITH IT: the shell was told of the \
+window and not that a middle click asked for it, so it opens it in front. The \
+listed window's opensBehind comes from the disposition OpenURLFromTab gets"
 else
   PASSED="a middle click on an ordinary link reached the guest's delegate, \
 which opened a browser window at the address, which the shell heard in the \
-desk's list, and which loaded as the page's own link, \
+desk's list, to open behind, and which loaded as the page's own link, \
 -- and left the page where it was. Which is what a user middle-clicking a link \
 in a browser window gets, measured end to end, with the browser's own line \
 saying it was THIS delegate rather than the target=_blank path that answered"
+fi
+
+if [ -n "$PASSED" ] && [ "$NEGATIVE" != "1" ] &&
+  [ "$(saw "GUARD opened-referrer kept")" != "1" ]; then
+  PASSED=""
+  FAILURE="the new window's page got no referrer, so OpenURLFromTab dropped what \
+the link sends with it (GuestLoadOptions, the referrer, initiator and body)"
 fi
 
 if [ -n "$PASSED" ]; then

@@ -42,6 +42,8 @@ export const Shell = mount(Focused);
   and says which are pending and which were refused.
 - `./use-named-icons`: `useNamedIcons(domicile, names, icons, failure)`, the
   icons a lookup finds for `names`, looked up again on unlock.
+- `./use-visited-pages`: `useVisitedPages(suggest, text)`, the visited pages
+  `browser.suggestPages` finds for what is typed.
 - `./superseded`: `superseded(error)`, whether a host request such as
   `files.search` failed only because a newer one replaced it.
 - Hooks over the desktop's core state, each rerendering on change:

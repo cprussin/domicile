@@ -39,8 +39,9 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# The prebuilt splash, as the install has it.
-mkdir -p "$WORK/shells/splash"
+# The prebuilt splash and Domicile's own shell, as the install has them.
+mkdir -p "$WORK/shells/splash" "$WORK/shells/manganese"
+: >"$WORK/shells/manganese/shell.js"
 echo "export const Shell = () => {};" >"$WORK/shells/splash/shell.js"
 
 # Stub builder: each step a second apart, then built, or failed when the
@@ -59,7 +60,7 @@ if grep -q broken "$entry"; then
 fi
 mkdir -p "$cache/built"
 : >"$cache/built/shell.js"
-printf '{"step":"built","root":"%s","module":"shell.js","origins":[],"cached":false}\n' "$cache/built"
+printf '{"step":"built","root":"%s","module":"shell.js","origins":[],"package":{"spec":"/desk"},"cached":false}\n' "$cache/built"
 BUILDER
 chmod +x "$WORK/builder"
 
@@ -95,14 +96,28 @@ while True:
 ENGINE
 chmod +x "$WORK/engine/chrome"
 
+# Stub compositor: answers the question about a new shell with $WORK/user-says,
+# once there is one. It hangs up on anything else, which may come first.
 cat >"$WORK/domicile-compositor" <<COMPOSITOR
-#!/bin/sh
-while [ \$# -gt 0 ]; do
-  case "\$1" in --session) session="\$2"; shift ;; esac
-  shift
-done
-: >"\$session"
-exec sleep 60
+#!/usr/bin/env python3
+import json, os, socket, sys, time
+
+arguments = dict(zip(sys.argv[1::2], sys.argv[2::2]))
+listening = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+listening.bind(arguments["--chrome-socket"])
+listening.listen(4)
+open(arguments["--session"], "w").close()
+while True:
+    connection, _ = listening.accept()
+    asked = connection.makefile("rb").readline()
+    with open("$WORK/compositor-heard", "a") as heard:
+        heard.write(asked.decode())
+    if asked and json.loads(asked)["type"] == "ask_to_run_shell":
+        while not os.path.exists("$WORK/user-says"):
+            time.sleep(0.05)
+        answer = open("$WORK/user-says").read().strip()
+        connection.sendall((json.dumps({"type": "shell_settled", "answer": answer}) + "\n").encode())
+    connection.close()
 COMPOSITOR
 chmod +x "$WORK/domicile-compositor"
 
@@ -110,7 +125,8 @@ FAILED=0
 
 # Starts a desktop on `$WORK/entry.ts` and waits for it to come up.
 start() {
-  rm -rf "$WORK/runtime" "$WORK/engine-argv" "$WORK/engine-heard"
+  rm -rf "$WORK/runtime" "$WORK/engine-argv" "$WORK/engine-heard" \
+    "$WORK/compositor-heard" "$WORK/user-says"
   mkdir -p "$WORK/runtime"
   LOG="$WORK/desktop.log"
   env OZONE=headless \
@@ -120,6 +136,7 @@ start() {
       XDG_STATE_HOME="$WORK/state" \
       DOMICILE_ENGINE="$WORK/engine" \
       DOMICILE_COMPOSITOR="$WORK/domicile-compositor" \
+      DOMICILE_OWN_SCREEN="$WORK/own-screen" \
       DOMICILE_BUILDER="$WORK/builder" \
       DOMICILE_SHELLS="$WORK/shells" \
       "$DOMICILE" "$WORK/entry.ts" >"$LOG" 2>&1 &
@@ -172,7 +189,20 @@ else
   FAILED=1
 fi
 
-echo "== the built shell waits for the splash to end =="
+echo "== the built shell, which is new here, waits for the user =="
+WANT='{"type":"ask_to_run_shell","shell":{"spec":"/desk","permissions":[]},"starting":true}'
+if wait_for ask_to_run_shell "$WORK/compositor-heard" &&
+   grep -qxF "$WANT" "$WORK/compositor-heard" &&
+   ! grep -q '"built"' "$SPLASH/progress.json"; then
+  echo "PASS: the compositor was told $WANT"
+else
+  echo "FAIL: the splash was told $(cat "$SPLASH/progress.json" 2>/dev/null), and the compositor heard:"
+  sed 's/^/    /' "$WORK/compositor-heard" 2>/dev/null
+  FAILED=1
+fi
+echo agreed >"$WORK/user-says"
+
+echo "== then for the splash to end =="
 WAITED=0
 until grep -q '"built"' "$SPLASH/progress.json" 2>/dev/null || [ "$WAITED" -ge 100 ]; do
   sleep 0.1
@@ -192,9 +222,27 @@ fi
 : >"$SPLASH/ended"
 
 echo "== the built shell replaces the splash =="
-WANT="{\"type\":\"load_shell\",\"version\":1,\"root\":\"$WORK/cache/domicile/shells/built\",\"module\":\"shell.js\"}"
+WANT="{\"type\":\"load_shell\",\"version\":1,\"root\":\"$WORK/cache/domicile/shells/built\",\"module\":\"shell.js\",\"package\":{\"spec\":\"/desk\",\"permissions\":[]}}"
 if wait_for "\"load_shell\"" "$WORK/engine-heard" && grep -qxF "$WANT" "$WORK/engine-heard" 2>/dev/null; then
   echo "PASS: the engine was told $WANT"
+else
+  echo "FAIL: the engine heard:"
+  sed 's/^/    /' "$WORK/engine-heard" 2>/dev/null
+  echo "    and the desktop said:"
+  sed 's/^/    /' "$LOG"
+  FAILED=1
+fi
+stop
+
+echo "== Domicile's own shell starts when the user turns theirs down =="
+start
+echo declined >"$WORK/user-says"
+wait_for '"built"' "$SPLASH/progress.json"
+: >"$SPLASH/ended"
+if wait_for '"load_shell"' "$WORK/engine-heard" &&
+   grep -qF "\"root\":\"$WORK/shells/manganese\"" "$WORK/engine-heard" &&
+   ! grep -qF "$WORK/cache" "$WORK/engine-heard"; then
+  echo "PASS: the engine was told $(cat "$WORK/engine-heard")"
 else
   echo "FAIL: the engine heard:"
   sed 's/^/    /' "$WORK/engine-heard" 2>/dev/null

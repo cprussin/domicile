@@ -11,66 +11,40 @@
 
 #include "base/check.h"
 #include "base/functional/bind.h"
-#include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
-#include "base/strings/string_number_conversions.h"
+#include "base/no_destructor.h"
+#include "chrome/browser/domicile/domicile_browser_windows.h"
 #include "chrome/browser/domicile/domicile_electron_page.h"
+#include "chrome/browser/domicile/domicile_electron_socket.h"
+#include "chrome/browser/domicile/domicile_electron_storage.h"
 #include "components/domicile/browser/electron_app.h"
+#include "components/domicile/browser/electron_cert_verifier.h"
+#include "components/domicile/browser/electron_protocol.h"
 #include "components/domicile/browser/electron_sign_ins.h"
 #include "components/domicile/browser/web_view_guest.h"
+#include "components/domicile/browser/web_view_partition.h"
+#include "content/public/browser/browser_context.h"
 #include "content/public/browser/client_certificate_delegate.h"
 #include "content/public/browser/web_contents.h"
-#include "net/base/hash_value.h"
 #include "net/base/net_errors.h"
-#include "net/cert/x509_cert_types.h"
 #include "net/cert/x509_certificate.h"
 #include "net/ssl/ssl_cert_request_info.h"
 #include "net/ssl/ssl_info.h"
 #include "net/ssl/ssl_private_key.h"
-#include "third_party/boringssl/src/include/openssl/pool.h"
+#include "services/network/public/mojom/network_context.mojom.h"
 #include "url/gurl.h"
 
 namespace domicile {
 namespace {
 
-electron_wire::CertificatePrincipal PrincipalOf(
-    const net::CertPrincipal& principal) {
-  return {.commonName = principal.common_name,
-          .country = principal.country_name,
-          .locality = principal.locality_name,
-          .organizations = principal.organization_names,
-          .organizationUnits = principal.organization_unit_names,
-          .state = principal.state_or_province_name};
-}
-
-electron_wire::Certificate CertificateOf(
-    const net::X509Certificate& certificate) {
-  std::string pem;
-  // A certificate net parsed has DER to encode: a failure is a bug.
-  CHECK(net::X509Certificate::GetPEMEncoded(certificate.cert_buffer(), &pem));
-  return {.data = std::move(pem),
-          .fingerprint =
-              net::HashValue(net::HASH_VALUE_SHA256,
-                             net::X509Certificate::CalculateFingerprint256(
-                                 certificate.cert_buffer()))
-                  .ToString(),
-          .issuer = PrincipalOf(certificate.issuer()),
-          .issuerName = certificate.issuer().common_name,
-          .serialNumber = base::HexEncode(certificate.serial_number()),
-          .subject = PrincipalOf(certificate.subject()),
-          .subjectName = certificate.subject().common_name,
-          .validExpiry = certificate.valid_expiry().InSecondsFSinceUnixEpoch(),
-          .validStart = certificate.valid_start().InSecondsFSinceUnixEpoch()};
-}
-
 // The page's app's session and its window, when `contents` is an Electron
 // app's page.
-struct ElectronPageOf {
+struct AskingPage {
   base::WeakPtr<ElectronSession> session;
   std::string window;
 };
 
-std::optional<ElectronPageOf> PageOf(content::WebContents* contents) {
+std::optional<AskingPage> PageOf(content::WebContents* contents) {
   if (contents == nullptr) {
     return std::nullopt;
   }
@@ -79,27 +53,11 @@ std::optional<ElectronPageOf> PageOf(content::WebContents* contents) {
   if (!session || guest == nullptr) {
     return std::nullopt;
   }
-  return ElectronPageOf{.session = std::move(session),
-                        .window = guest->window_id()};
+  return AskingPage{.session = std::move(session),
+                    .window = guest->window_id()};
 }
 
 }  // namespace
-
-std::vector<electron_wire::Certificate> ElectronCertificateChainOf(
-    const net::X509Certificate& certificate) {
-  std::vector<electron_wire::Certificate> chain = {CertificateOf(certificate)};
-  for (const bssl::UniquePtr<CRYPTO_BUFFER>& intermediate :
-       certificate.intermediate_buffers()) {
-    scoped_refptr<net::X509Certificate> issuer =
-        net::X509Certificate::CreateFromBuffer(bssl::UpRef(intermediate.get()),
-                                               {});
-    if (!issuer) {
-      break;
-    }
-    chain.push_back(CertificateOf(*issuer));
-  }
-  return chain;
-}
 
 bool AskElectronAboutCertificateError(
     content::WebContents* contents,
@@ -108,7 +66,7 @@ bool AskElectronAboutCertificateError(
     const GURL& request_url,
     bool is_primary_main_frame_request,
     base::OnceCallback<void(content::CertificateRequestResultType)>& callback) {
-  std::optional<ElectronPageOf> page = PageOf(contents);
+  std::optional<AskingPage> page = PageOf(contents);
   if (!page.has_value()) {
     return false;
   }
@@ -137,12 +95,16 @@ bool AskElectronAboutCertificateError(
   return true;
 }
 
+bool IsAskedAboutEachCertificateError(content::WebContents* contents) {
+  return PageOf(contents).has_value();
+}
+
 bool AskElectronForClientCertificate(
     content::WebContents* contents,
     const net::SSLCertRequestInfo& request,
     net::ClientCertIdentityList& certificates,
     std::unique_ptr<content::ClientCertificateDelegate>& delegate) {
-  std::optional<ElectronPageOf> page = PageOf(contents);
+  std::optional<AskingPage> page = PageOf(contents);
   if (!page.has_value()) {
     return false;
   }
@@ -189,6 +151,60 @@ bool AskElectronForClientCertificate(
           },
           std::move(certificates), std::move(delegate)));
   return true;
+}
+
+namespace {
+
+// The verifiers in front of Electron apps' networks. More than one of a
+// partition only while one that crashed goes.
+struct Fronted {
+  WebViewPartition partition;
+  base::WeakPtr<ElectronCertVerifier> verifier;
+};
+std::vector<Fronted>& AllFronted() {
+  static base::NoDestructor<std::vector<Fronted>> fronted;
+  return *fronted;
+}
+
+// The session that checks `partition`'s certificates now, for a network of
+// `context`.
+base::WeakPtr<ElectronSession> CheckerOf(
+    const base::WeakPtr<content::BrowserContext>& context,
+    const WebViewPartition& partition) {
+  // Apps' storage is the shell's profile's: another may have a partition of the
+  // same name. Asked now, as a network may start again while no shell is up.
+  const content::BrowserContext* shell = DeskShellContext();
+  if (shell != nullptr && shell != context.get()) {
+    return nullptr;
+  }
+  return ElectronSessionIn(partition, &ElectronSession::ChecksCertificates);
+}
+
+}  // namespace
+
+void FrontElectronCertificates(
+    content::BrowserContext& context,
+    const content::StoragePartitionConfig& config,
+    network::mojom::CertVerifierServiceRemoteParams& params) {
+  const std::optional<WebViewPartition> partition = ElectronPartitionOf(config);
+  if (!partition.has_value()) {
+    return;
+  }
+  std::vector<Fronted>& all = AllFronted();
+  std::erase_if(all, [](const Fronted& each) { return !each.verifier; });
+  all.push_back(
+      {.partition = *partition,
+       .verifier = ElectronCertVerifier::Front(
+           params,
+           base::BindRepeating(&CheckerOf, context.GetWeakPtr(), *partition))});
+}
+
+void ForgetElectronCertificateResults(const WebViewPartition& partition) {
+  for (const Fronted& each : AllFronted()) {
+    if (each.verifier && each.partition == partition) {
+      each.verifier->ForgetResults();
+    }
+  }
 }
 
 }  // namespace domicile

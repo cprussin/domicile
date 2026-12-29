@@ -5,7 +5,11 @@ import type { ComponentProps } from "react";
 import { useEffect, useState } from "react";
 import { themes } from "storybook/theming";
 
+import { STYLED } from "../src/styled-root";
 import "./storybook.css";
+
+// As a `Provider` does, for the stories without one.
+document.documentElement.setAttribute(STYLED, "");
 
 // Docs container whose theme follows the `addon-themes` selection, so the docs
 // page switches theme with the story canvas.

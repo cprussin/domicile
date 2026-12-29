@@ -17,7 +17,7 @@ describe("launching", () => {
     const fake = new FakeDesktop();
     fake.answer("apps.terminal", () => Ok(Some(["foot"])));
     fake.answer("apps.openers", () =>
-      Ok({ contentType: "inode/directory", openers: [] }),
+      Ok({ contentType: "inode/directory", known: false, openers: [] }),
     );
     launching(fake.domicile).home();
     await Bun.sleep(0);

@@ -44,6 +44,18 @@ describe("reasonFor", () => {
     ).toBe('"./one" names no file');
   });
 
+  it("is what a plugin of Domicile's says, without the build's stack", () => {
+    const why = '/desk/domicile.tsx imports "@domicile-desktop/x"';
+    const failure = (plugin: string) =>
+      Object.assign(new Error(`Build failed with 1 error: ${why}\n    at x`), {
+        errors: [Object.assign(new Error(why), { plugin })],
+      });
+
+    expect(reasonFor(failure("domicile:from-domicile"))).toBe(why);
+    // Another's may say where only in the whole.
+    expect(reasonFor(failure("vite:css"))).toStartWith("Build failed");
+  });
+
   it("is any other error's message", () => {
     expect(reasonFor(new Error("no network"))).toBe("no network");
     expect(reasonFor("stopped")).toBe("stopped");

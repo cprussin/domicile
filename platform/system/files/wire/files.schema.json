@@ -1,0 +1,1150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FilesMessage",
+  "description": "A message between the Files app and `domicile-files`: a request, the service's reply to it, or an event.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/FilesReply"
+    },
+    {
+      "$ref": "#/$defs/FilesEvent"
+    },
+    {
+      "$ref": "#/$defs/FilesRequest"
+    }
+  ],
+  "$defs": {
+    "Clash": {
+      "description": "What to do with an item whose name is taken where it goes.",
+      "oneOf": [
+        {
+          "description": "Leave it where it is, as [`Trouble::Taken`].",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "refuse"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Give it a new name, such as `photo (2).jpg`.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "keep_both"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Put what has the name in the trash. `at` is the local time, as\n`2026-12-22T21:30:00`.",
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "replace"
+            }
+          },
+          "required": [
+            "type",
+            "at"
+          ]
+        }
+      ]
+    },
+    "Failure": {
+      "description": "An item something was not done to. `why` is for the logs; `trouble` is for\nthe user.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "trouble": {
+          "$ref": "#/$defs/Trouble"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "trouble",
+        "why"
+      ]
+    },
+    "FilesEvent": {
+      "description": "A message the service sends unasked.",
+      "oneOf": [
+        {
+          "description": "How many bytes of the `total` the request with the id `transfer` has\ncopied, zipped or unpacked.",
+          "type": "object",
+          "properties": {
+            "done": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "total": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "transfer": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "progress"
+            }
+          },
+          "required": [
+            "type",
+            "transfer",
+            "done",
+            "total"
+          ]
+        },
+        {
+          "description": "More of what the request with the id `search` looks for.",
+          "type": "object",
+          "properties": {
+            "hits": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Hit"
+              }
+            },
+            "search": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "found"
+            }
+          },
+          "required": [
+            "type",
+            "search",
+            "hits"
+          ]
+        }
+      ]
+    },
+    "FilesReply": {
+      "description": "The reply to one request.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "items": {
+              "description": "In no order.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Item"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "listing"
+            },
+            "unnamed": {
+              "description": "How many more items have names that are not UTF-8, which no\nmessage can carry.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "items",
+            "unnamed"
+          ]
+        },
+        {
+          "description": "The item has its new name, and is here.",
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "renamed"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ]
+        },
+        {
+          "description": "The file was made, and is here.",
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "saved"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "appended"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "folders": {
+              "description": "The folders the items are in, to watch.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "items": {
+              "description": "In no order.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/TrashedItem"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "trash"
+            },
+            "unnamed": {
+              "description": "How many more items have names that are not UTF-8.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "items",
+            "unnamed",
+            "folders"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "apps": {
+              "description": "The one to open it with first, or every app that opens files when\nnone is for its type.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Opener"
+              }
+            },
+            "known": {
+              "description": "Whether any is for its type.",
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "openers"
+            }
+          },
+          "required": [
+            "type",
+            "apps",
+            "known"
+          ]
+        },
+        {
+          "description": "In bytes.",
+          "type": "object",
+          "properties": {
+            "free": {
+              "description": "What this user can still fill.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "total": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "space"
+            }
+          },
+          "required": [
+            "type",
+            "free",
+            "total"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "changed": {
+              "description": "When the file changed, in seconds since 1970.",
+              "type": "integer",
+              "format": "int64"
+            },
+            "picture": {
+              "description": "A PNG in base64, if one is kept that is newer than the file.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "thumbnail"
+            }
+          },
+          "required": [
+            "type",
+            "changed",
+            "picture"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "thumbnail_kept"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Each item was moved to `moved`'s `to`, or is in `failed`.",
+          "type": "object",
+          "properties": {
+            "failed": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Failure"
+              }
+            },
+            "moved": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Move"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "moved"
+            }
+          },
+          "required": [
+            "type",
+            "moved",
+            "failed"
+          ]
+        },
+        {
+          "description": "Each item was moved or copied to `moved`'s `to`, or is in `failed`, or in\nboth when a move could not delete the original. A\ncopied folder's `failed` can name items in it, left out of the copy.\nA zip was made or unpacked at the one `to`.",
+          "type": "object",
+          "properties": {
+            "failed": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Failure"
+              }
+            },
+            "moved": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Move"
+              }
+            },
+            "replaced": {
+              "description": "What was in the way, now in the trash.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Move"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "transferred"
+            }
+          },
+          "required": [
+            "type",
+            "moved",
+            "replaced",
+            "failed"
+          ]
+        },
+        {
+          "description": "The search is over. `all` is false when it stopped at the most a\nsearch finds, or was canceled.",
+          "type": "object",
+          "properties": {
+            "all": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "searched"
+            }
+          },
+          "required": [
+            "type",
+            "all"
+          ]
+        },
+        {
+          "description": "The request was told to stop, if it was still going.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "canceled"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Each item is gone, but those in `failed`.",
+          "type": "object",
+          "properties": {
+            "failed": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Failure"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "deleted"
+            }
+          },
+          "required": [
+            "type",
+            "failed"
+          ]
+        },
+        {
+          "description": "Not done. `why` is for the logs; `trouble` is for the user.",
+          "type": "object",
+          "properties": {
+            "trouble": {
+              "$ref": "#/$defs/Trouble"
+            },
+            "type": {
+              "type": "string",
+              "const": "refused"
+            },
+            "why": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "trouble",
+            "why"
+          ]
+        }
+      ]
+    },
+    "FilesRequest": {
+      "description": "A request from the app. Each is answered when it is done, so a slow one\nholds up no other. Paths are absolute.",
+      "oneOf": [
+        {
+          "description": "What `folder` holds, one level deep.",
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "list"
+            }
+          },
+          "required": [
+            "type",
+            "folder"
+          ]
+        },
+        {
+          "description": "Gives the item at `path` a new name in the same folder. Refused as\n[`Trouble::Taken`] when another item has it.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "rename"
+            }
+          },
+          "required": [
+            "type",
+            "path",
+            "name"
+          ]
+        },
+        {
+          "description": "Moves each item into the folder `into`, telling a\n[`FilesEvent::Progress`] as it copies to another drive.",
+          "type": "object",
+          "properties": {
+            "clash": {
+              "$ref": "#/$defs/Clash"
+            },
+            "into": {
+              "type": "string"
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "move"
+            }
+          },
+          "required": [
+            "type",
+            "paths",
+            "into",
+            "clash"
+          ]
+        },
+        {
+          "description": "Copies each item into the folder `into`, as [`FilesRequest::Move`]\ndoes. A copy beside its original always gets a new name.",
+          "type": "object",
+          "properties": {
+            "clash": {
+              "$ref": "#/$defs/Clash"
+            },
+            "into": {
+              "type": "string"
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "copy"
+            }
+          },
+          "required": [
+            "type",
+            "paths",
+            "into",
+            "clash"
+          ]
+        },
+        {
+          "description": "Makes a zip called `name` of the items, beside the first, telling a\n[`FilesEvent::Progress`]. It gets a new name when another item has it.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "compress"
+            }
+          },
+          "required": [
+            "type",
+            "paths",
+            "name"
+          ]
+        },
+        {
+          "description": "Unpacks the zip at `path` beside it, telling a\n[`FilesEvent::Progress`]: one item as it is, more in a folder with the\nzip's name.",
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "extract"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ]
+        },
+        {
+          "description": "Makes a file called `name` in the folder `into` of `contents`, in\nbase64. It gets a new name when another item has it. When there is\n`more`, it is hidden until a [`FilesRequest::Keep`] of the path told.",
+          "type": "object",
+          "properties": {
+            "contents": {
+              "type": "string"
+            },
+            "into": {
+              "type": "string"
+            },
+            "more": {
+              "type": "boolean"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "save"
+            }
+          },
+          "required": [
+            "type",
+            "into",
+            "name",
+            "contents",
+            "more"
+          ]
+        },
+        {
+          "description": "Adds `contents`, in base64, to the end of the file at `path`: the rest\nof one too large for a message.",
+          "type": "object",
+          "properties": {
+            "contents": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "append"
+            }
+          },
+          "required": [
+            "type",
+            "path",
+            "contents"
+          ]
+        },
+        {
+          "description": "Gives the file at `path`, now whole, its name, as a\n[`FilesRequest::Save`] with no more does.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "keep"
+            }
+          },
+          "required": [
+            "type",
+            "path",
+            "name"
+          ]
+        },
+        {
+          "description": "Finds what matches `query` in `folder` and every folder in it. Each\n[`FilesEvent::Found`] holds some, names before contents.",
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string"
+            },
+            "query": {
+              "$ref": "#/$defs/Query"
+            },
+            "type": {
+              "type": "string",
+              "const": "search"
+            }
+          },
+          "required": [
+            "type",
+            "folder",
+            "query"
+          ]
+        },
+        {
+          "description": "Stops the move, copy, zip or search the request with the id `request` asked\nfor. Its reply says what was done by then.",
+          "type": "object",
+          "properties": {
+            "request": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "cancel"
+            }
+          },
+          "required": [
+            "type",
+            "request"
+          ]
+        },
+        {
+          "description": "Puts each item in the trash of the drive it is on. `at` is the local\ntime, as `2026-12-22T21:30:00`.",
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "string"
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "trash"
+            }
+          },
+          "required": [
+            "type",
+            "paths",
+            "at"
+          ]
+        },
+        {
+          "description": "What the trash holds, on every drive.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "list_trash"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "The apps that open the item at `path`.",
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "openers"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ]
+        },
+        {
+          "description": "How much room the drive that `path` is on has.",
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "space"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ]
+        },
+        {
+          "description": "The kept thumbnail of the file at `path`.",
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "thumbnail"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ]
+        },
+        {
+          "description": "Keeps `picture`, a PNG of at most 256 pixels a side in base64, as the\nthumbnail of the file at `path`, for every app of the desk. `changed` is\nwhat [`FilesReply::Thumbnail`] said before the picture was drawn.",
+          "type": "object",
+          "properties": {
+            "changed": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "path": {
+              "type": "string"
+            },
+            "picture": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "keep_thumbnail"
+            }
+          },
+          "required": [
+            "type",
+            "path",
+            "picture",
+            "changed"
+          ]
+        },
+        {
+          "description": "Moves each trashed item, by its [`TrashedItem::path`], back to where\nit was.",
+          "type": "object",
+          "properties": {
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "put_back"
+            }
+          },
+          "required": [
+            "type",
+            "paths"
+          ]
+        },
+        {
+          "description": "Deletes each item forever, in the trash or not. Refuses a folder that\nholds a mounted drive or the trash itself.",
+          "type": "object",
+          "properties": {
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "delete"
+            }
+          },
+          "required": [
+            "type",
+            "paths"
+          ]
+        }
+      ]
+    },
+    "Hit": {
+      "description": "One thing a search found.",
+      "type": "object",
+      "properties": {
+        "item": {
+          "$ref": "#/$defs/Item"
+        },
+        "line": {
+          "description": "The line of its text a word is in, when the name alone does not match.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "item",
+        "line"
+      ]
+    },
+    "Item": {
+      "description": "One thing in a folder.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "What it is, or for a link what it leads to.",
+          "$ref": "#/$defs/ItemKind"
+        },
+        "link": {
+          "type": "boolean"
+        },
+        "modified_ms": {
+          "description": "When its contents last changed, in milliseconds since 1970, if the\ndrive says.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        },
+        "size": {
+          "description": "In bytes. 0 for anything but a file.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "link",
+        "size",
+        "modified_ms"
+      ]
+    },
+    "ItemKind": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "file",
+            "folder"
+          ]
+        },
+        {
+          "description": "A link that leads nowhere.",
+          "type": "string",
+          "const": "broken_link"
+        },
+        {
+          "description": "A device, pipe or socket.",
+          "type": "string",
+          "const": "special"
+        }
+      ]
+    },
+    "Move": {
+      "description": "Where an item was and where it is.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "Opener": {
+      "description": "An app that opens a file.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Its desktop file id, which `domicile open --with` takes.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "Query": {
+      "description": "What a search looks for. Hidden items and what links lead to are left out.",
+      "type": "object",
+      "properties": {
+        "changed_since_ms": {
+          "description": "Only what changed since, in milliseconds since 1970.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "endings": {
+          "description": "Only files with one of these endings, such as `jpg`, unless empty.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "larger_than": {
+          "description": "Only files of more bytes.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "text": {
+          "description": "Words that must each be in the name, or in the words of a text file,\nOffice document or PDF.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "endings"
+      ]
+    },
+    "TrashedItem": {
+      "description": "One thing in the trash.",
+      "type": "object",
+      "properties": {
+        "deleted": {
+          "description": "The local time it was trashed, as `2026-12-22T21:30:00`, if the trash\nsays.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "item": {
+          "description": "Its name here is the trash's, which can differ from the one in `was`.",
+          "$ref": "#/$defs/Item"
+        },
+        "path": {
+          "description": "Where it is in the trash.",
+          "type": "string"
+        },
+        "was": {
+          "description": "Where it was, if the trash says.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "was",
+        "deleted",
+        "item"
+      ]
+    },
+    "Trouble": {
+      "description": "Why something was not done, as the app words it.",
+      "oneOf": [
+        {
+          "description": "Another item has the name.",
+          "type": "string",
+          "const": "taken"
+        },
+        {
+          "description": "The drive takes no such name.",
+          "type": "string",
+          "const": "bad_name"
+        },
+        {
+          "description": "The item is gone.",
+          "type": "string",
+          "const": "missing"
+        },
+        {
+          "description": "The drive has no trash this user can use.",
+          "type": "string",
+          "const": "no_trash"
+        },
+        {
+          "description": "The drive is full.",
+          "type": "string",
+          "const": "no_room"
+        },
+        {
+          "description": "The drive takes no file this large.",
+          "type": "string",
+          "const": "too_big"
+        },
+        {
+          "description": "A folder cannot go into itself, or an item replace the folder it is in.",
+          "type": "string",
+          "const": "into_itself"
+        },
+        {
+          "description": "The zip is damaged, or packed in a way this service can't read.",
+          "type": "string",
+          "const": "damaged"
+        },
+        {
+          "description": "The zip has a password.",
+          "type": "string",
+          "const": "locked"
+        },
+        {
+          "description": "The app canceled it.",
+          "type": "string",
+          "const": "canceled"
+        },
+        {
+          "description": "The drive failed, or is no longer connected.",
+          "type": "string",
+          "const": "no_answer"
+        },
+        {
+          "description": "It holds a mounted drive, or the trash.",
+          "type": "string",
+          "const": "in_use"
+        },
+        {
+          "description": "This user may not, or the drive is read-only.",
+          "type": "string",
+          "const": "not_allowed"
+        },
+        {
+          "description": "Anything else.",
+          "type": "string",
+          "const": "other"
+        }
+      ]
+    }
+  }
+}

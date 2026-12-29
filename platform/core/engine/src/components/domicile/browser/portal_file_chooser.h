@@ -50,6 +50,12 @@ void AskThePortalForFiles(mojom::WebViewFileChooserMode mode,
                           const base::FilePath& suggested,
                           PortalFilesChosen chosen);
 
+// Asks the backend where to save a download whose page has closed, which has no
+// window to ask in. `chosen` gets nothing for a cancel.
+void AskThePortalForDownloadPath(
+    const base::FilePath& suggested,
+    base::OnceCallback<void(std::optional<base::FilePath>)> chosen);
+
 }  // namespace domicile
 
 #endif  // COMPONENTS_DOMICILE_BROWSER_PORTAL_FILE_CHOOSER_H_

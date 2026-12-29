@@ -45,12 +45,16 @@
 # COVERED=1 checks instead that a click on what the shell draws over the
 # agent's window, such as its overview or a screenshot's markup, is not a click
 # in that window: the shell draws a sheet over the whole page, and the user
-# clicks the sheet. It asserts the same, `pressed` being the sheet's.
+# clicks the sheet. It asserts the same, `pressed` being the sheet's, and:
+#
+#   clicked     with the user's pointer still on the sheet, the agent's click in
+#               the window under it is not refused, and reaches its page
 #
 # Control: NEGATIVE=1 clicks in the agent's page instead, away from the
 # <select>. The probe's click must reach that page (a second
 # `guest-mousedown`, after the agent's), and the browser must say the user
-# reached the agent's window (`person_in_agents_window`). So the probe's input
+# reached the agent's window (`person_in_agents_window`) and refuse the agent's
+# next click there, as the user is in that window. So the probe's input
 # is real desk input that reaches pages, and the positive run's click reaching
 # the user's field is the fix. Without it the open list takes that click, and
 # `pressed` fails.
@@ -123,6 +127,9 @@ if [ "$UNSEEN" = "1" ]; then
   USER_KEY=()
   [ "$NEGATIVE" = "1" ] || SHELL_QUERY="$SHELL_QUERY&unseen"
 elif [ "$NEGATIVE" = "1" ] || [ "$COVERED" = "1" ]; then
+  # The agent clicks again near here, with the user's pointer where it was.
+  AGENT_X=600
+  AGENT_Y=$((STRIP_HEIGHT + 400))
   USER_X=700
   USER_Y=$((STRIP_HEIGHT + 500))
 else
@@ -314,6 +321,15 @@ if [ "$UNSEEN" != "1" ]; then
   wait_for_line 20 "GUARD guest-select value=two" "$ENGINE_LOG"
 fi
 
+# 9. The agent clicks in its window again, the user's pointer still over it.
+CLICKED="not sent"
+if [ -n "${AGENT_X:-}" ]; then
+  agent "{\"kind\":\"pointer\",\"x\":$AGENT_X,\"y\":$AGENT_Y}" >/dev/null
+  CLICKED="$(agent "{\"kind\":\"button\",\"button\":$BTN_LEFT,\"pressed\":true}")"
+  agent "{\"kind\":\"button\",\"button\":$BTN_LEFT,\"pressed\":false}" >/dev/null
+  sleep 1
+fi
+
 # The shell's last activeElement, as its module reports it.
 ACTIVE="$(sed -n 's/.*GUARD active=\([^" ]*\).*/\1/p' "$ENGINE_LOG" | tail -1)"
 
@@ -341,6 +357,7 @@ echo "agent pointed: $POINTED"
 echo "agent pressed: $PRESSED"
 echo "agent's list opened: $OPENED_LIST"
 echo "agent's keys: down $DOWN, return $RETURN"
+echo "agent clicked again: $CLICKED"
 echo "shell's activeElement: ${ACTIVE:0:200}"
 echo "user: pressed=$SAW_USER_PRESS typed=$SAW_USER_INPUT; window-reached=$SAW_REACHED kept=$KEPT claimed=$CLAIMED"
 echo "agent's <select>: changed-on-down=$CHANGED_ON_DOWN picked=$SAW_PICKED"
@@ -380,8 +397,10 @@ elif [ "$UNSEEN" = "1" ]; then
     PASSED="the list an agent opened in a page drawn unseen was not drawn: the user's click where it opened reached the page under it and picked nothing"
   fi
 elif [ "$NEGATIVE" = "1" ]; then
-  if [ "$CLAIMED" = "1" ] && [ "$PAGE_PRESSES" -ge 2 ]; then
-    PASSED="the control is sharp: the user's click in the agent's page reached it and the browser said so, so the positive run's input is real"
+  if [ "$CLAIMED" = "1" ] && [ "$PAGE_PRESSES" -ge 2 ] && [[ "$CLICKED" != *"the user is using this window"* ]]; then
+    FAILURE="AN AGENT CLICKED IN THE WINDOW THE USER IS IN: with the user's pointer in the page, its click was answered $CLICKED"
+  elif [ "$CLAIMED" = "1" ] && [ "$PAGE_PRESSES" -ge 2 ]; then
+    PASSED="the control is sharp: the user's click in the agent's page reached it, the browser said so and refused the agent's next click there, so the positive run's input is real"
   else
     FAILURE="the user's click in the agent's page never reached it: claimed=$CLAIMED, the page saw $PAGE_PRESSES presses (the agent's and the user's make 2), so the positive run cannot tell a fixed grab from input that never arrived"
   fi
@@ -393,6 +412,8 @@ elif [ "$CLAIMED" = "1" ] || [ "$SAW_REACHED" = "1" ] || [ "$KEPT" != "1" ]; the
   FAILURE="THE USER'S CLICK ELSEWHERE TOOK THE AGENT'S WINDOW: claimed=$CLAIMED, window-reached=$SAW_REACHED, the shell's activeElement is ${ACTIVE:0:120}"
 elif [ "$CHANGED_ON_DOWN" = "1" ] || [ "$SAW_PICKED" != "1" ]; then
   FAILURE="THE AGENT LOST ITS LIST: after the user's click elsewhere, its Down changed the <select> at once (changed-on-down=$CHANGED_ON_DOWN) or its Return picked nothing (picked=$SAW_PICKED)"
+elif [ "$COVERED" = "1" ] && { [[ "$CLICKED" == *'"refused"'* ]] || [ "$PAGE_PRESSES" -lt 2 ]; }; then
+  FAILURE="THE AGENT'S CLICK WAS REFUSED UNDER WHAT THE SHELL DRAWS: with the user's pointer on the shell's sheet over the window, it was answered $CLICKED, and the page saw $PAGE_PRESSES presses (the agent's two make 2)"
 else
   PASSED="the user's click reached the shell and their key their field while the agent's <select> was open, the agent kept its window and its list, and picked from it"
 fi

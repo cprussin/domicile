@@ -2,13 +2,19 @@
 // glob leads to. Only the bundler finds them, so the cache keeps their list
 // from a project's last build, and keys the next on what they hold then.
 
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import path from "node:path";
 
 import type { Plugin } from "vite";
 import { z } from "zod";
 
-/** Files by their real paths, with their text. */
+/** Files by their real paths, each with a hash of what it held. */
 export type Found = ReadonlyMap<string, string>;
 
 /**
@@ -27,8 +33,8 @@ export const findFiles = (
     handler: (id) => {
       const file = id.replace(/\?.*$/, "");
       // A plugin may make up a path, which names no file.
-      if (path.isAbsolute(file) && !skips(file) && existsSync(file)) {
-        files.set(file, textOf(file));
+      if (path.isAbsolute(file) && !skips(file) && isFile(file)) {
+        files.set(file, hashOf(file));
       }
       return null;
     },
@@ -37,34 +43,55 @@ export const findFiles = (
   name: "domicile:find-files",
 });
 
-/** The files `list` names, as they are now. One since deleted is empty. */
-export const foundIn = (list: string): Found =>
-  new Map(
+/**
+ * The files `list` names from `project`, as they are now. One since deleted is
+ * empty.
+ */
+export const foundIn = (list: string, project: string): Found => {
+  const root = realpathSync(project);
+  return new Map(
     listSchema
       .parse(JSON.parse(list))
-      .map((file) => [file, existsSync(file) ? textOf(file) : ""]),
+      .map((name) => path.resolve(root, name))
+      .map((file) => [file, isFile(file) ? hashOf(file) : ""]),
   );
+};
 
 const listSchema = z.array(z.string());
 
+/** What a build `found`, for {@link readBy} to read in another program. */
+export const passed = (found: Found): string => JSON.stringify([...found]);
+
+/** What the program that wrote `text` found. */
+export const readBy = (text: string): Found =>
+  new Map(foundSchema.parse(JSON.parse(text)));
+
+const foundSchema = z.array(z.tuple([z.string(), z.string()]));
+
 /** What {@link foundIn} reads. */
-export const listOf = (found: Found): string =>
-  JSON.stringify([...found.keys()].sort());
+export const listOf = (found: Found, project: string): string =>
+  JSON.stringify(namedFrom(project, found).map(([name]) => name));
 
 /**
- * `key`, a project's cache key, for a build of `entry` that `found` these too.
- *
- * It also covers:
- * - the entry's real path: `found` has real paths, which a link to another
- *   version of the project leaves behind.
- * - the names beside each file in the project, since a glob can match a new one.
+ * What was `found`, named from `project`'s real path: that stays the same when
+ * an update moves the project there, or a link to it goes to another version.
  */
-export const keyWith = (
-  key: string,
-  found: Found,
-  entry: string,
+const namedFrom = (
   project: string,
-): string => {
+  found: Found,
+): readonly (readonly [string, string])[] => {
+  const root = realpathSync(project);
+  return [...found]
+    .map(([file, hash]) => [path.relative(root, file), hash] as const)
+    .sort(([a], [b]) => (a < b ? -1 : 1));
+};
+
+/**
+ * `key`, a project's cache key, for a build that `found` these too. It also
+ * covers the names beside each file in the project, since a glob can match a
+ * new one.
+ */
+export const keyWith = (key: string, found: Found, project: string): string => {
   const root = realpathSync(project);
   const directories = new Set(
     [...found.keys()]
@@ -77,8 +104,7 @@ export const keyWith = (
     .update(
       JSON.stringify([
         key,
-        realpathSync(entry),
-        [...found].sort(([a], [b]) => (a < b ? -1 : 1)),
+        namedFrom(project, found),
         [...directories].sort().map((directory) => namesIn(directory)),
       ]),
     )
@@ -93,5 +119,9 @@ const namesIn = (directory: string): readonly string[] =>
         .sort()
     : [];
 
-/** A file's text, a character for each byte, so any change shows. */
-const textOf = (file: string): string => readFileSync(file, "latin1");
+const hashOf = (file: string): string =>
+  new Bun.CryptoHasher("sha256").update(readFileSync(file)).digest("hex");
+
+/** Whether `file` is one. A shell's code may name a pipe, which never ends. */
+const isFile = (file: string): boolean =>
+  statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;

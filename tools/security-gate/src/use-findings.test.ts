@@ -43,6 +43,7 @@ describe("useFindings", () => {
     for (const [root, file] of [
       [electron, "src/host-hand-offs.ts"],
       ["platform/core/sandbox", "src/host-globals.ts"],
+      ["platform/sdk/vite", "src/sandbox/runtime/host-window.ts"],
     ] as const) {
       expect(found(`${root}/${file}`, root, listing(root, file))).toEqual([]);
       expect(found(`${root}/${file}`, root, {})).toEqual([
@@ -59,7 +60,7 @@ describe("useFindings", () => {
       [`${electron}-copy`, "src/host-hand-offs.ts"],
     ] as const) {
       expect(found(`${root}/${file}`, root, listing(root, file))).toEqual([
-        `new-host-exposure: ${root}/${file}:3 uses the host object given to code it runs \`p = process\`, which no policy may allow outside the Electron host's host-hand-offs.ts and the sandbox's host-globals.ts.`,
+        `new-host-exposure: ${root}/${file}:3 uses the host object given to code it runs \`p = process\`, which no policy may allow outside the Electron host's host-hand-offs.ts, the sandbox's host-globals.ts and the page sandbox's host-window.ts.`,
       ]);
     }
   });

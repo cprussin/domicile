@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 02:00:00 +0000
+Subject: [PATCH] domicile: an extension's notification carries the extension's name
+
+A desktop heads a notification with its application's name. An extension's gave
+the browser's, "Chromium", and nothing said which extension it was from.
+
+- SendNotify names the extension, which chrome.notifications already gives as
+  the notification's display source. A site's notification keeps the browser's
+  name, and its site in x-kde-origin-name.
+
+Verified: not built. guard-extension-notification.sh asserts it at the next
+engine build.
+---
+ chrome/browser/notifications/notification_platform_bridge_linux.cc | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/chrome/browser/notifications/notification_platform_bridge_linux.cc b/chrome/browser/notifications/notification_platform_bridge_linux.cc
+index 4eea22cf876e3..104b24a3155eb 100644
+--- a/chrome/browser/notifications/notification_platform_bridge_linux.cc
++++ b/chrome/browser/notifications/notification_platform_bridge_linux.cc
+@@ -1199,6 +1199,12 @@ class NotificationPlatformBridgeLinuxImp
+     std::string app_name = has_web_app_desktop_entry
+                                ? data->web_app_name
+                                : l10n_util::GetStringUTF8(IDS_PRODUCT_NAME);
++    // Domicile's engine fork: an extension's is headed by the extension, whose
++    // name chrome.notifications gives as the display source. It has no origin
++    // to name, as a site's has.
++    if (data->notification_type == NotificationHandler::Type::EXTENSION) {
++      app_name = base::UTF16ToUTF8(notification->display_source());
++    }
+ 
+     // Let servers use the icon from the web app's or profile's desktop entry.
+     const bool has_custom_desktop_entry =
+-- 
+2.51.0
+

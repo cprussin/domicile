@@ -72,6 +72,10 @@ export const agentReachSchema = z.union([
 export const agentDialogSchema = z.object({
   agent: z.string(),
   current: agentReachSchema.nullish().transform((value) => value ?? undefined),
+  pass: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
   remembered: z.boolean().optional(),
   windows: z.array(agentWindowSchema),
 });
@@ -242,18 +246,6 @@ export const castSourceSchema = z.union([
   }),
 ]);
 
-/** A rectangle of the desktop, in logical pixels. */
-export const deskRectSchema = z.object({
-  position: z.tuple([
-    z.number().int().min(-2_147_483_648).max(2_147_483_647),
-    z.number().int().min(-2_147_483_648).max(2_147_483_647),
-  ]),
-  size: z.tuple([
-    z.number().int().min(-2_147_483_648).max(2_147_483_647),
-    z.number().int().min(-2_147_483_648).max(2_147_483_647),
-  ]),
-});
-
 /** IPP's `print-color-mode`, as far as a dialog offers it. */
 export const colorModeSchema = z.enum(["color", "monochrome"]);
 
@@ -299,6 +291,18 @@ export const printOptionsSchema = z.object({
     .nullish()
     .transform((value) => value ?? undefined),
   sides: sidesSchema.nullish().transform((value) => value ?? undefined),
+});
+
+/** A rectangle of the desktop, in logical pixels. */
+export const deskRectSchema = z.object({
+  position: z.tuple([
+    z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  ]),
+  size: z.tuple([
+    z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  ]),
 });
 
 /** One answer a [`FileChoice`] offers. */
@@ -525,6 +529,17 @@ export const printerSchema = z.object({
 });
 
 /**
+ * How a print dialog can show the document's pages. In all but
+ * [`Self::Offered`] the shell gets them with [`SystemRequest::DrawPrint`].
+ */
+export const printPreviewSchema = z.enum([
+  "live",
+  "document",
+  "prepared",
+  "offered",
+]);
+
+/**
  * A print dialog: the printers CUPS offers, each with what it supports, and
  * saving to a PDF.
  */
@@ -535,6 +550,9 @@ export const printDialogSchema = z.object({
     .transform((value) => value ?? undefined),
   home: z.string(),
   pdf: printerSchema,
+  preview: printPreviewSchema
+    .nullish()
+    .transform((value) => value ?? undefined),
   printer: z
     .string()
     .nullish()

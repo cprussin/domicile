@@ -12,11 +12,15 @@ domicile-xdg = { path = "../../system/xdg" }
 # features read ONNX files and the operators onnxruntime's quantizer writes.
 rten = "0.28"
 rten-tensor = "0.28"
+# Takes what the speakers play out of what the microphone hears: WebRTC's echo
+# canceller, in Rust.
+sonora = "0.3"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+fastrand = "2"
 tempfile.workspace = true
 
 [lints]

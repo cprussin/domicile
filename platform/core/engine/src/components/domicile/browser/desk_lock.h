@@ -4,6 +4,8 @@
 #ifndef COMPONENTS_DOMICILE_BROWSER_DESK_LOCK_H_
 #define COMPONENTS_DOMICILE_BROWSER_DESK_LOCK_H_
 
+#include "base/functional/callback.h"
+
 namespace domicile {
 
 // Whether the desk is locked, as last reported by the compositor.
@@ -20,6 +22,10 @@ class DeskLock {
  public:
   static bool IsLocked();
   static void Set(bool locked);
+
+  // Runs `changed` after each change, on the thread that made it. Keeps one
+  // callback; null drops it.
+  static void OnChange(base::RepeatingClosure changed);
 };
 
 }  // namespace domicile

@@ -1,7 +1,7 @@
 // The stand-in for Electron's main-process `WebSocket` (also `net.WebSocket`):
-// The app's own WebSocket, with Electron's options. With `useSessionCookies` the
-// handshake carries the session's cookies, read before it starts, so the
-// socket connects a moment later. Cookies the handshake's answer sets are not
+// The app's own WebSocket, with Electron's options. It connects a moment later,
+// once the session's proxy is known, and its cookies, which the handshake
+// carries with `useSessionCookies`. Cookies the handshake's answer sets are not
 // kept: the WebSocket API doesn't show the answer's headers.
 
 import type { Network } from "./network.ts";
@@ -51,7 +51,7 @@ type Forwarded = (typeof FORWARDED)[number];
 /** Electron's `WebSocket` class, its sessions found in `sessions`. */
 export const createWebSocket = <S extends SocketSession>(
   sessions: Sessions<S>,
-  network: Network,
+  networkOf: (session: S) => Network,
 ) =>
   class WebSocket extends EventTarget {
     static readonly CONNECTING = CONNECTING;
@@ -88,25 +88,26 @@ export const createWebSocket = <S extends SocketSession>(
         origin: options.origin ?? httpOrigin(this.url),
         ...options.headers,
       };
-      if (options.useSessionCookies === true) {
-        const session =
-          options.session ?? sessions.fromPartition(options.partition ?? "");
-        session.cookies
-          .get({ url: httpUrl(this.url) })
-          .then((cookies) => {
-            if (!this.#closedEarly) {
-              this.#connect(options.protocols, {
-                ...headers,
-                ...(cookies.length > 0 && { cookie: cookieHeader(cookies) }),
-              });
-            }
-          })
-          .catch((error: unknown) => {
-            this.#fail(error);
-          });
-      } else {
-        this.#connect(options.protocols, headers);
-      }
+      const session =
+        options.session ?? sessions.fromPartition(options.partition ?? "");
+      const network = networkOf(session);
+      const connect = async () => {
+        const cookies =
+          options.useSessionCookies === true
+            ? await session.cookies.get({ url: httpUrl(this.url) })
+            : [];
+        const socket = await network.connect(this.url, {
+          headers: {
+            ...headers,
+            ...(cookies.length > 0 && { cookie: cookieHeader(cookies) }),
+          },
+          protocols: options.protocols,
+        });
+        this.#connected(socket);
+      };
+      connect().catch((error: unknown) => {
+        this.#fail(error);
+      });
     }
 
     get readyState(): number {
@@ -170,11 +171,11 @@ export const createWebSocket = <S extends SocketSession>(
       }
     }
 
-    #connect(
-      protocols: string | string[] | undefined,
-      headers: Record<string, string>,
-    ) {
-      const socket = network.connect(this.url, { headers, protocols });
+    #connected(socket: globalThis.WebSocket) {
+      if (this.#closedEarly) {
+        socket.close();
+        return;
+      }
       setBinaryType(socket, this.#binaryType);
       for (const type of FORWARDED) {
         socket.addEventListener(type, (event) => {
@@ -185,6 +186,9 @@ export const createWebSocket = <S extends SocketSession>(
     }
 
     #fail(error: unknown) {
+      if (this.#closedEarly) {
+        return;
+      }
       this.#closedEarly = true;
       this.#emit("error", new ErrorEvent("error", { error }));
       this.#emit(

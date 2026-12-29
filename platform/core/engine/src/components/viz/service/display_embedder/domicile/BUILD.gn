@@ -1,0 +1,36 @@
+# Copyright 2026 Connor Prussin
+# SPDX-License-Identifier: MIT
+
+# How many screen buffers a monitor keeps while little on it changes. Linked
+# from //components/viz/service, which makes GN load this file; tested from
+# //components/domicile:unit_tests.
+source_set("spare_buffers") {
+  sources = [
+    "spare_buffers.cc",
+    "spare_buffers.h",
+  ]
+
+  public_deps = [ "//base" ]
+}
+
+source_set("unit_tests") {
+  testonly = true
+
+  sources = [
+    "buffer_queue_spares_unittest.cc",
+    "spare_buffers_unittest.cc",
+  ]
+
+  deps = [
+    ":spare_buffers",
+    "//base",
+    "//base/test:test_support",
+    "//components/viz/common",
+    "//components/viz/service",
+    "//components/viz/test:test_support",
+    "//gpu/command_buffer/common",
+    "//testing/gtest",
+    "//ui/gfx",
+    "//ui/gfx/geometry",
+  ]
+}

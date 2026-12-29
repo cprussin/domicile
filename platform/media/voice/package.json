@@ -1,0 +1,21 @@
+{
+  "description": "Reads text aloud on this computer, for the assistant's answers",
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "license": "MIT",
+  "name": "@domicile-desktop/voice",
+  "policy": {
+    "layer": "platform",
+    "programs": {
+      "pacat": {
+        "files": {
+          "src/loudspeaker.rs": 1
+        },
+        "why": "Plays the speech this process makes on the default output. It is given sound only, never text, and is stopped with the speech."
+      }
+    }
+  },
+  "private": true,
+  "version": "0.0.0"
+}

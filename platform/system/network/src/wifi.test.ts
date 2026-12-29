@@ -3,7 +3,7 @@ import type { Option } from "@cprussin/option-result";
 import { Err, None, Ok } from "@cprussin/option-result";
 import type { DbusBody, DbusCall } from "@domicile-desktop/sdk/system";
 
-import { DONE, fakeBus, reports, SERVICE_UNKNOWN } from "./fake-bus";
+import { DONE, fakeBus, reports, SERVICE_UNKNOWN } from "./fake-bus.fixture";
 import {
   connectWifi,
   disconnectWifi,
@@ -139,9 +139,6 @@ describe("Wi-Fi requests", () => {
   // whether a connection came up once asked.
   const replyTo = ({ member }: DbusCall): DbusBody => {
     switch (member) {
-      case "GetSettings": {
-        return { body: [{ connection: {} }], signature: "a{sa{sv}}" };
-      }
       case "ActivateConnection": {
         return { body: ["/active"], signature: "o" };
       }
@@ -178,7 +175,6 @@ describe("Wi-Fi requests", () => {
     ["disconnectWifi", WifiBackend.Iwd, "Disconnect", IWD],
     ["forgetWifi", WifiBackend.NetworkManager, "Delete", NETWORK_MANAGER],
     ["forgetWifi", WifiBackend.Iwd, "Forget", IWD],
-    ["setWifiAutoJoin", WifiBackend.NetworkManager, "Update", NETWORK_MANAGER],
     ["setWifiAutoJoin", WifiBackend.Iwd, "Set", IWD],
   ] as const)(
     "%s on backend %d calls %s on %s",
@@ -202,4 +198,19 @@ describe("Wi-Fi requests", () => {
       ).toContainEqual([member, destination]);
     },
   );
+
+  it("sets NetworkManager's automatic joining through the compositor", async () => {
+    const bus = fakeBus(() => Ok(DONE));
+    const system = { ...bus.domicile, processes: { run: NO_RUN } };
+
+    expect(
+      await setWifiAutoJoin(
+        system,
+        wifi(WifiBackend.NetworkManager),
+        saved,
+        false,
+      ),
+    ).toStrictEqual(Ok("done"));
+    expect(bus.autoJoins).toStrictEqual([[saved.profile, false]]);
+  });
 });

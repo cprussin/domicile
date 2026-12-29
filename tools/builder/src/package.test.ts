@@ -5,7 +5,10 @@ import {
   noModule,
   originsOf,
   packageProject,
+  permissionsOf,
   prebuiltOf,
+  reasonsOf,
+  sitesOf,
   unpublished,
 } from "./package";
 
@@ -62,5 +65,45 @@ describe("a package that can't be a shell", () => {
     expect(noModule("my-shell")).toBe(
       `my-shell has no module to start: its package.json names none, or one the package does not have. Its author needs "domicile": { "shell": "dist/shell.js" } in it for a built one, or "exports" for an entry Domicile builds.`,
     );
+  });
+});
+
+describe("permissionsOf", () => {
+  it("tells an empty list, which allows nothing, from none", () => {
+    expect(
+      permissionsOf('{"domicile":{"permissions":["sound","keep-awake"]}}'),
+    ).toEqual(["sound", "keep-awake"]);
+    expect(permissionsOf('{"domicile":{"permissions":[]}}')).toEqual([]);
+    expect(
+      permissionsOf('{"domicile":{"shell":"dist/shell.js"}}'),
+    ).toBeUndefined();
+    expect(permissionsOf("{}")).toBeUndefined();
+  });
+});
+
+describe("reasonsOf", () => {
+  it("reads why the shell wants each permission", () => {
+    expect(
+      reasonsOf('{"domicile":{"reasons":{"screen":"For the Record button"}}}'),
+    ).toEqual({ screen: "For the Record button" });
+    expect(reasonsOf('{"domicile":{"permissions":["screen"]}}')).toEqual({});
+    expect(reasonsOf("{}")).toEqual({});
+  });
+});
+
+describe("sitesOf", () => {
+  it("reads the websites a package lists", () => {
+    expect(
+      sitesOf(
+        '{"domicile":{"sites":{"https://a.example":{"reason":"For mail"},"https://b.example":{}}}}',
+      ),
+    ).toEqual([
+      {
+        reason: "For mail",
+        site: "https://a.example",
+      },
+      { reason: undefined, site: "https://b.example" },
+    ]);
+    expect(sitesOf("{}")).toEqual([]);
   });
 });

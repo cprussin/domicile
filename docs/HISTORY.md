@@ -79,9 +79,10 @@ Snap. It imports one when asked, and never on its own.
 - **App windows record nothing.** An app ([WEB-APPS.md](architecture/WEB-APPS.md))
   is not browsing, so Settings, History and every `domicile open --app` window
   stay out of the history.
-- **Extension pages are hidden.** Chrome records `chrome-extension://` URLs,
-  and the shell's window records `domicile://shell/`. The app hides every
-  `chrome-extension://` and `domicile://` page from the list.
+- **The desktop's own pages are not recorded.** The engine keeps `domicile://`
+  pages, the shell's among them, out of the history (patch 0481).
+- **Extension pages are hidden.** Chrome records `chrome-extension://` URLs. The
+  app hides them, and any `domicile://` page an older engine recorded.
 
 ## Launcher entries
 
@@ -92,6 +93,7 @@ Snap. It imports one when asked, and never on its own.
 | `domicile-history.desktop` | `domicile-history` |
 | `domicile-settings.desktop` | `domicile-settings` ([SETTINGS.md](SETTINGS.md)) |
 | `domicile-scanner.desktop` | `domicile open --app domicile://scanner` ([SCANNING.md](SCANNING.md)) |
+| `domicile-files.desktop` | `domicile open --app domicile://files` ([FILES.md](FILES.md)) |
 | `domicile-screenshot.desktop` | `domicile screenshot` |
 | `domicile-screen-record.desktop` | `domicile screen-record` ([PORTALS.md](PORTALS.md#screen-recording)) |
 | `domicile-shutdown.desktop` | `domicile power-off`: `systemctl poweroff` after a yes in Domicile's Access dialog |

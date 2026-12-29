@@ -1,0 +1,16 @@
+{
+  "action": {
+    "default_title": "Domicile keyword guard"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "description": "Takes what is typed after its address bar keyword, for guard-extension-keyword.sh.",
+  "manifest_version": 3,
+  "name": "Domicile keyword guard",
+  "omnibox": {
+    "keyword": "dk"
+  },
+  "permissions": ["activeTab", "scripting"],
+  "version": "1"
+}

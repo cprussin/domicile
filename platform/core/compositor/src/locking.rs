@@ -149,6 +149,8 @@ impl DomicileCompositor {
             Unlocking::Opened => {
                 info!("the passphrase opened this desktop");
                 self.tell_the_chromes_whether_the_desk_is_locked();
+                // The lock refused what this answered while it was up.
+                self.hub.settle_who_answers_apps();
                 self.take_up_the_waiting_keymaps();
                 self.the_agents_hold_changed("this desktop opened to its agents");
             }
@@ -194,6 +196,9 @@ impl DomicileCompositor {
     fn tell_the_chromes_whether_the_desk_is_locked(&self) {
         self.hub
             .broadcast(crate::lock::announced(self.the_desk_is_locked()));
+        self.hub.shell_permissions.locked(self.the_desk_is_locked());
+        self.hub
+            .on_own_screen(|screen| screen.locked(self.the_desk_is_locked()));
         self.tell_the_portal_about_the_screensaver();
     }
 

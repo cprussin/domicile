@@ -202,6 +202,24 @@ describe("Agents", () => {
       expect(fake.calls).toContainEqual(["seats.takeOver", "1"]);
     });
 
+    // As a window its opener wrote into.
+    it("lists a browser window with no title or address", async () => {
+      const fake = new FakeDesktop();
+      fake.openBrowser("");
+      fake.set({ seats: { list: [seat({ focused: "1", holds: ["1"] })] } });
+      render(<Agents clock={clock} domicile={fake.domicile} />);
+      captures(fake, CLAUDE);
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Claude Code" }),
+      );
+
+      expect(
+        await screen.findByRole("button", {
+          name: "Take over Untitled window",
+        }),
+      ).toBeVisible();
+    });
+
     it("lists the windows the user took from it, and gives one back", async () => {
       const fake = new FakeDesktop();
       fake.appear("report", { title: "Expense report" });

@@ -9,9 +9,12 @@ import type {
   SystemError,
 } from "@domicile-desktop/sdk/system";
 import { Bus, Listened, SystemErrorKind } from "@domicile-desktop/sdk/system";
+import { onlyRecorded } from "@domicile-desktop/test-support/lock-screen-readouts";
 import { nameOwners } from "@domicile-desktop/test-support/recorded-requests";
 import type { Battery } from "./battery";
 import { readBattery, watchBattery } from "./battery";
+
+const checkRecorded = onlyRecorded("system-battery");
 
 const DEVICE = "/org/freedesktop/UPower/devices/DisplayDevice";
 
@@ -74,6 +77,7 @@ const upower = (
     asked,
     dbus: {
       call: (call: DbusCall) => {
+        checkRecorded(call);
         asked.push(call);
         const answer = queued.shift() ?? reply;
         return Promise.resolve(
@@ -83,6 +87,7 @@ const upower = (
         );
       },
       match: (match: DbusMatch) => {
+        checkRecorded(match);
         if (owners.is(match)) {
           return Promise.resolve(
             Ok<Listening<Listened<DbusSignal>>, SystemError>(owners.listening),

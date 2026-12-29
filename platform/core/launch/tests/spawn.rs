@@ -10,6 +10,7 @@ use domicile_launch::spawn::{
     let_the_engine_open_links, let_the_engine_take_input, send_frames_in_memory,
     skip_the_vulkan_drivers, the_engine_takes_input, Runtime,
 };
+use domicile_protocol::{ListedSite, Permission, ShellPackage, Site};
 
 /// A built shell, split as `shell_path` returns it: the directory the engine
 /// serves and the module the generated document loads.
@@ -19,6 +20,7 @@ use domicile_launch::spawn::{
 fn shell() -> Shell {
     Shell {
         files: ShellFiles::Directory,
+        package: ShellPackage::unlisted("/desktops/mine"),
         origins: Vec::new(),
         root: PathBuf::from("/d/dist"),
         module: PathBuf::from("main.js"),
@@ -177,6 +179,101 @@ fn an_engine_is_told_the_origins_its_shell_names() {
         !args.iter().any(|arg| arg.contains("shell-origins")),
         "{args:?}"
     );
+}
+
+#[test]
+fn an_engine_is_told_the_package_its_shell_is_and_what_it_lists() {
+    let told = |permissions: Option<Vec<Permission>>| {
+        args_of(&engine(
+            Path::new("/l/engine"),
+            &Shell {
+                package: ShellPackage {
+                    spec: "github:me/shell,1".to_string(),
+                    name: None,
+                    bundled: false,
+                    permissions,
+                    sites: Vec::new(),
+                    publisher: None,
+                    reasons: Default::default(),
+                },
+                ..shell()
+            },
+            "wayland",
+            &runtime(),
+            None,
+        ))
+        .into_iter()
+        .filter(|arg| arg.starts_with("--domicile-shell-p"))
+        .collect::<Vec<_>>()
+    };
+    let package = "--domicile-shell-package=github:me/shell,1";
+    assert_eq!(
+        told(Some(vec![Permission::Sound, Permission::KeepAwake])),
+        [package, "--domicile-shell-permissions=sound,keep-awake"]
+    );
+    // An empty list is not no list: it allows nothing.
+    assert_eq!(
+        told(Some(Vec::new())),
+        [package, "--domicile-shell-permissions="]
+    );
+    assert_eq!(told(None), [package]);
+}
+
+#[test]
+fn an_engine_is_told_what_its_shell_lists_for_one_site() {
+    let on = |site: &str| ListedSite {
+        site: Site::try_from(site.to_string()).expect("a site"),
+        reason: Some("For the unread count".to_string()),
+    };
+    let args = args_of(&engine(
+        Path::new("/l/engine"),
+        &Shell {
+            package: ShellPackage {
+                sites: vec![on("https://a.example"), on("https://b.example:8443")],
+                ..ShellPackage::unlisted("a-shell")
+            },
+            ..shell()
+        },
+        "wayland",
+        &runtime(),
+        None,
+    ));
+    assert!(args
+        .contains(&"--domicile-shell-sites=https://a.example,https://b.example:8443".to_string()));
+}
+
+#[test]
+fn an_engine_is_told_its_shells_name_and_whether_it_came_with_domicile() {
+    let told = |name: Option<&str>, bundled: bool| {
+        args_of(&engine(
+            Path::new("/l/engine"),
+            &Shell {
+                package: ShellPackage {
+                    spec: "/desktops/mine".to_string(),
+                    name: name.map(str::to_string),
+                    bundled,
+                    permissions: None,
+                    sites: Vec::new(),
+                    publisher: None,
+                    reasons: Default::default(),
+                },
+                ..shell()
+            },
+            "wayland",
+            &runtime(),
+            None,
+        ))
+        .into_iter()
+        .filter(|arg| {
+            arg.starts_with("--domicile-shell-name") || arg.starts_with("--domicile-shell-bundled")
+        })
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        told(Some("My shell"), true),
+        ["--domicile-shell-name=My shell", "--domicile-shell-bundled"]
+    );
+    assert!(told(None, false).is_empty());
 }
 
 #[test]
@@ -472,6 +569,23 @@ fn a_machine_that_needs_more_flags_adds_its_own() {
     assert!(args.contains(&"--no-sandbox".to_string()), "{args:?}");
     assert!(args.contains(&"--disable-gpu".to_string()), "{args:?}");
     assert!(!args.iter().any(|arg| arg.is_empty()), "{args:?}");
+}
+
+#[test]
+fn a_flag_in_double_quotes_keeps_its_spaces() {
+    let args = args_of(&engine(
+        Path::new("/l/engine"),
+        &shell(),
+        "wayland",
+        &runtime(),
+        Some(r#"--no-sandbox "--host-resolver-rules=MAP * ~NOTFOUND" --disable-gpu"#),
+    ));
+    let added = [
+        "--no-sandbox",
+        "--host-resolver-rules=MAP * ~NOTFOUND",
+        "--disable-gpu",
+    ];
+    assert!(args.ends_with(&added.map(String::from)), "{args:?}");
 }
 
 #[test]

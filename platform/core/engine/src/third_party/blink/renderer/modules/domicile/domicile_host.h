@@ -6,10 +6,10 @@
 
 #include <optional>
 
+#include "base/callback_list.h"
 #include "base/time/time.h"
-#include "components/domicile/common/focus_asks.h"
-#include "components/domicile/common/forwarded_keys.h"
 #include "components/domicile/common/held_chords.h"
+#include "components/domicile/common/renewals.h"
 #include "components/domicile/common/warp_landing.h"
 #include "components/domicile/mojom/browser_windows.mojom-blink.h"
 #include "components/domicile/mojom/cast_sinks.mojom-blink.h"
@@ -70,6 +70,7 @@ class DomicileInstalledExtension;
 class DomicileWindow;
 class DomicileFileSearch;
 class DomicileHintTarget;
+class DomicileVisitedPage;
 class DomicileFetchHeader;
 class DomicileFetchResponse;
 struct DomicileWindowState;
@@ -124,7 +125,8 @@ class MODULES_EXPORT DomicileHost final
   void ReportShellFailed(const String& serial, const String& why);
 
   // AppInputClient:
-  void AppPressed(HTMLAppElement& app, const String& app_id) override;
+  bool AppPressed(HTMLAppElement& app, const String& app_id) override;
+  String KeyboardWindowOf(const String& app_id) const override;
   void AppPointerMotion(const String& app_id,
                         const gfx::PointF& point,
                         const gfx::SizeF& size,
@@ -157,6 +159,7 @@ class MODULES_EXPORT DomicileHost final
                       ui::NativeScrollSource source,
                       bool stop_x,
                       bool stop_y) override;
+  void InputMark(uint64_t mark) override;
 
   // Run a command on the machine running the desktop.
   //
@@ -244,6 +247,8 @@ class MODULES_EXPORT DomicileHost final
   // pointer where the value is smaller. `DomicileWindowState` holds its
   // `V8DomicileCursorShape` the same way.
   void setTheme(ScriptState*, V8DomicileTheme theme, ExceptionState&);
+  // Offer what is typed at a locked desk, which only the browser process has.
+  void unlockTyped(ScriptState*, ExceptionState&);
   // Offer a passphrase at a locked desk. Answered with `lockedchanged` to
   // every chrome, and only when the desk actually opened -- see the IDL,
   // where that is written down as the property it is rather than as a
@@ -479,6 +484,13 @@ class MODULES_EXPORT DomicileHost final
     SetAttributeEventListener(domicile_event_names::Watchedpointerchanged(),
                               listener);
   }
+  EventListener* onpassphrasechanged() {
+    return GetAttributeEventListener(domicile_event_names::Passphrasechanged());
+  }
+  void setOnpassphrasechanged(EventListener* listener) {
+    SetAttributeEventListener(domicile_event_names::Passphrasechanged(),
+                              listener);
+  }
   EventListener* onthemechanged() {
     return GetAttributeEventListener(domicile_event_names::Themechanged());
   }
@@ -628,6 +640,11 @@ class MODULES_EXPORT DomicileHost final
   ScriptPromise<IDLString> browserSiteFor(ScriptState*,
                                           const String& url,
                                           ExceptionState&);
+  ScriptPromise<IDLSequence<DomicileVisitedPage>> suggestVisitedPages(
+      ScriptState*,
+      const String& text,
+      const String& profile,
+      ExceptionState&);
   ScriptPromise<IDLUndefined> pinBrowserSite(ScriptState*,
                                              const String& site,
                                              const String& profile,
@@ -678,8 +695,9 @@ class MODULES_EXPORT DomicileHost final
     return downloads_.Get();
   }
 
-  // Cancel or remove downloads. The next `downloadschanged` reflects it.
+  // Cancel, retry or remove downloads. The next `downloadschanged` reflects it.
   void cancelDownload(ScriptState*, const String& id, ExceptionState&);
+  void retryDownload(ScriptState*, const String& id, ExceptionState&);
   void removeDownload(ScriptState*, const String& id, ExceptionState&);
   void clearDownloads(ScriptState*, ExceptionState&);
 
@@ -755,6 +773,8 @@ class MODULES_EXPORT DomicileHost final
   DOMPointReadOnly* watchedPointer() const {
     return pointer_watched_ ? watched_pointer_.Get() : nullptr;
   }
+  uint32_t passphraseLength() const { return passphrase_length_; }
+  bool checkingPassphrase() const { return checking_passphrase_; }
   std::optional<V8DomicileTheme> theme() const;
   std::optional<V8DomicileTheme> windowsTheme() const;
   std::optional<bool> altKey() const;
@@ -785,7 +805,10 @@ class MODULES_EXPORT DomicileHost final
                    bool client_frame,
                    domicile::mojom::blink::WindowOwnerPtr owner,
                    const String& toplevel_id,
-                   uint32_t frame) override;
+                   uint32_t frame,
+                   const String& transient_for,
+                   bool already_open,
+                   uint64_t serial) override;
   void AppResized(const String& app_id, double width, double height) override;
   void AppMinSize(const String& app_id, double width, double height) override;
   void AppMaxSize(const String& app_id, double width, double height) override;
@@ -797,7 +820,7 @@ class MODULES_EXPORT DomicileHost final
                    double height,
                    bool grab,
                    Vector<domicile::mojom::blink::AppFramePtr> frames) override;
-  void AppClosed(const String& app_id) override;
+  void AppClosed(const String& app_id, uint64_t serial) override;
   void AppCursor(const String& app_id,
                  domicile::mojom::blink::CursorShape cursor,
                  domicile::mojom::blink::AppCursorImagePtr image) override;
@@ -812,11 +835,14 @@ class MODULES_EXPORT DomicileHost final
   void AppAnchored(const String& app_id, const String& anchor) override;
   void AppLaunchedFrom(const String& app_id, const String& from) override;
   void AppUrgent(const String& app_id, bool urgent) override;
-  void ShortcutPressed(domicile::mojom::blink::ShortcutPtr shortcut) override;
+  void ShortcutPressed(domicile::mojom::blink::ShortcutPtr shortcut,
+                       uint64_t serial) override;
   void ShortcutReleased(domicile::mojom::blink::ShortcutPtr shortcut) override;
-  void GesturePerformed(domicile::mojom::blink::GesturePtr gesture) override;
+  void GesturePerformed(domicile::mojom::blink::GesturePtr gesture,
+                        uint64_t serial) override;
   void ModifierTapped(domicile::mojom::blink::TapModifier modifier,
-                      base::TimeDelta held) override;
+                      base::TimeDelta held,
+                      uint64_t serial) override;
   void Modifiers(bool alt, bool ctrl, bool shift, bool meta) override;
   void Files(const String& query,
              const Vector<String>& files,
@@ -832,13 +858,16 @@ class MODULES_EXPORT DomicileHost final
   void Idle(bool idle) override;
   void Locked(bool locked) override;
   void PointerMoved(const std::optional<gfx::PointF>& at) override;
+  void PassphraseTyped(uint32_t length, bool checking) override;
   void WindowsThemeChanged(domicile::mojom::blink::Theme theme) override;
   void AppearanceChanged(const String& accent_color,
                          bool high_contrast,
                          bool reduced_motion) override;
   void ShellConfig(const String& config) override;
   void FocusChanged(const String& app_id) override;
-  void FocusRequested(const String& app_id) override;
+  void WindowKeyDelivered(const String& app_id) override;
+  void FocusRefused(const String& app_id) override;
+  void FocusRequested(const String& app_id, uint64_t serial) override;
   void System(const String& message) override;
   void PortalRequests(const String& message) override;
   void ConfigOverrides(const String& message) override;
@@ -943,10 +972,14 @@ class MODULES_EXPORT DomicileHost final
   // rather than by the page: the shell's window IS the desktop, the compositor
   // never sees it, and a shell that forgot to say would leave every client laid
   // out against the compositor's startup placeholder. Sent as the channel
-  // binds and again on every `resize` and every change of `devicePixelRatio`.
+  // binds, to each new compositor, and on every `resize` and every change of
+  // `devicePixelRatio`.
   // See platform/sdk/core/README.md.
   void ReportGeometry();
   void ReportDesktopSize();
+  void TellFramesAreSynced();
+  // Asks the compositor `file_search_query_`.
+  void SearchForFiles();
   // Re-arms `density_query_` at the new ratio: a `(resolution: Ndppx)` query
   // matches one ratio, so hearing the next change means asking a new one.
   void ReportDevicePixelRatio();
@@ -957,17 +990,14 @@ class MODULES_EXPORT DomicileHost final
   void ResolveChords();
   // The chord grabbed by name that `press` is, or empty.
   String ChordFor(const DomicilePress& press) const;
-  // Gives `press` back to the browser process unless a chord grabbed by name
-  // is still on it.
-  void UngrabUnclaimed(const DomicilePress& press);
+  // Tells the browser process whether `press` is the desktop's, and whether
+  // under an inhibitor, from every chord grabbed by name on it: gives it back
+  // once none is.
+  void Regrab(const DomicilePress& press);
   // Whether the window with the keyboard holds a shortcuts inhibitor, so the
   // desktop's chords are its keys.
   bool KeyboardWindowInhibitsShortcuts() const;
-  // Tells the browser process when `KeyboardWindowInhibitsShortcuts` changes,
-  // so the gestures it grabs go to that window. Called after each change to
-  // the keyboard window or to a window's inhibitor.
-  void TellWhetherTheKeyboardWindowInhibits();
-  // Whether `press` is a chord a grab passed `whileInhibited` for.
+  // Whether `press` is a chord any grab passed `whileInhibited` for.
   bool StaysWhileInhibited(const DomicilePress& press) const;
   // Tells the browser process whether this page takes taps of `modifier`,
   // and whether under an inhibitor, from every name grabbed on it.
@@ -984,26 +1014,21 @@ class MODULES_EXPORT DomicileHost final
   // `shortcutrelease` for each held chord it lets go.
   void ReleaseChords(const DomicilePress& up);
 
-  // The keyboard's routing, which was `keyboard-input.ts`. A key is delivered
-  // to this document and never to an element -- a client is a surface, not a
-  // browsing context -- so each is sent to `keyboard_app_`.
-  //
-  // Give `app_id` the keyboard: here, and in the compositor's seat.
+  // Asks for the compositor's keyboard for `app_id`. The browser's focus owner
+  // sends a window's keys; see chrome/browser/domicile/domicile_desk_focus.h.
   void FocusAppKeyboard(const String& app_id);
-  // And take it back to the page.
+  // And asks for it back for the page.
   void FocusChromeKeyboard();
-  // Which window a press is for, or null for the page. A window whose <app>
-  // has left the page gives the keyboard back: see the .cc.
-  String KeyboardTarget();
-  void ForwardKeyDown(Event* event);
-  void ForwardKeyUp(Event* event);
+  // Records the serial of a chord, gesture, tap or window event the browser
+  // sent.
+  void Handled(uint64_t serial);
+  uint64_t NewestSerial() const;
+  // Tells the browser the page handled event `serial`, once its listeners
+  // returned: the keys after it wait for this. Nothing for 0.
+  void EventDone(uint64_t serial);
   // A press off every <app> takes the keyboard back to the page, unless the
   // shell says the press was for the window after all.
   void ReleaseKeyboardOffApp(Event* event);
-  // Every key this page forwarded and has not heard come up, released. Takes
-  // the event that says the page stopped hearing them, and reads nothing of it.
-  void ReleaseHeldKeys(Event*);
-  void ReleaseIntoGuest(Event* event);
   // The window a popup belongs to, however many popups deep; a toplevel is
   // its own.
   String WindowOf(const String& app_id) const;
@@ -1019,6 +1044,12 @@ class MODULES_EXPORT DomicileHost final
            const char* type,
            const String& app_id,
            std::optional<Element*> pressed);
+  // Ask's dispatch, cancelable or not.
+  bool Dispatch(Element& target,
+                const char* type,
+                const String& app_id,
+                std::optional<Element*> pressed,
+                bool cancelable);
   // Dispatch the bubbling `type` on the <app> showing `app_id`, if there is
   // one, with `{appId}` as its detail.
   void Tell(const String& app_id, const char* type);
@@ -1057,6 +1088,15 @@ class MODULES_EXPORT DomicileHost final
   // in the IDL.
   Member<ScriptPromiseResolver<DomicileFileSearch>> file_search_;
   String file_search_query_;
+  // What each compositor is told again. Up while the channel is bound: the
+  // browser queues what is said while there is no compositor.
+  domicile::Renewals compositor_;
+  base::CallbackListSubscription density_held_;
+  base::CallbackListSubscription desktop_size_held_;
+  // Held once the page has said it renders `<app frame>`.
+  base::CallbackListSubscription synced_frames_held_;
+  // Held until the search is answered.
+  base::CallbackListSubscription file_search_held_;
   // The desk's state, which its attributes read: what the compositor -- or,
   // for `extensions_`, the browser -- last said, and null or nullopt until it
   // has said anything. Each list replaced wholesale, for `displays_`'s reason.
@@ -1074,6 +1114,8 @@ class MODULES_EXPORT DomicileHost final
   std::optional<bool> locked_;
   bool pointer_watched_ = false;
   Member<DOMPointReadOnly> watched_pointer_;
+  uint32_t passphrase_length_ = 0;
+  bool checking_passphrase_ = false;
   std::optional<V8DomicileTheme> theme_;
   std::optional<V8DomicileTheme> windows_theme_;
   std::optional<bool> alt_key_;
@@ -1192,21 +1234,13 @@ class MODULES_EXPORT DomicileHost final
   // `keyup` on the window, once a chord is held.
   Member<NativeEventListener> key_up_listener_;
 
-  // The window the page's keys go to, or null for the page itself: the last
+  // The window with the keys, or null for the page itself: the last
   // one reached for -- a press, a `focusApp()` -- or the one the compositor
   // says has the keyboard, whichever said so last.
   String keyboard_app_;
-  // What the page asked the compositor for since, so an older answer does not
-  // move `keyboard_app_` off the window it reached for last.
-  domicile::FocusAsks<String> focus_asks_;
-  // What `TellWhetherTheKeyboardWindowInhibits` last told the browser.
-  bool told_inhibits_ = false;
-  // The window each forwarded press was sent for, until the key comes up. A
-  // release is owed for every press wherever the keyboard has moved since: the
-  // seat's state outlives every window, and a lock key left down latches. And
-  // the keys whose press the engine took as a grabbed chord, until they come
-  // up: their release is the desktop's too.
-  domicile::ForwardedKeys<String> forwarded_keys_;
+  // The newest serial of a chord, gesture or tap the browser sent. The page
+  // asks for the keys with this or its newest press's, whichever is newer.
+  uint64_t handled_serial_ = 0;
   // What RouteInput() listens with.
   HeapVector<Member<NativeEventListener>> input_listeners_;
 };

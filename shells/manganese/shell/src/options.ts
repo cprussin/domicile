@@ -12,6 +12,25 @@ const HALF_HOURS = Array.from(
  * Settings app's pages. See `docs/WRITING-A-SHELL.md#options`.
  */
 export const options = defineOptions({
+  assistant: onPage("assistant", {
+    // Hands-free is then a call, which takes an OpenAI API key.
+    liveVoice: option.toggle(
+      "Live voice when hands-free (sends your voice to OpenAI)",
+      false,
+    ),
+    // `recommended` is the ChatGPT plan's, or the first API key's.
+    model: option.choice(
+      "Model",
+      ["recommended", "openai", "claude", "gemini", "openrouter"],
+      "recommended",
+    ),
+    // One model by its id, over the choice above.
+    modelId: option.text("Exact model (optional)", ""),
+    programs: option.toggle("Run programs and change files", true),
+    // The user can say no each time, too.
+    shareWindow: option.toggle("Share the window I'm in", true),
+    speak: option.toggle("Speak answers when I talk", true),
+  }),
   brightness: onPage("displays", {
     automatic: option.toggle("Adjust brightness automatically", true),
   }),

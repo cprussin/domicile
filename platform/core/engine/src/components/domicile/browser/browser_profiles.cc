@@ -356,6 +356,19 @@ bool DefaultSwitch(const BrowserProfile& profile) {
   return !profile.is_private;
 }
 
+std::optional<bool> StartingSwitch(const BrowserProfile& profile,
+                                   bool from_config,
+                                   SwitchCause cause) {
+  switch (cause) {
+    case SwitchCause::kKept:
+      return std::nullopt;
+    case SwitchCause::kInstalled:
+      return from_config && DefaultSwitch(profile);
+    case SwitchCause::kListed:
+      return DefaultSwitch(profile) ? std::optional<bool>(true) : std::nullopt;
+  }
+}
+
 void RegisterExtensionRecordPrefs(PrefRegistrySimple* registry) {
   registry->RegisterListPref(kSwitchedPref);
   registry->RegisterListPref(kUninstalledPref);

@@ -21,6 +21,7 @@
         "$TURBO_ROOT$/shells/manganese/bar-modules/*/package.json",
         "$TURBO_ROOT$/shells/manganese/inboxes/*/package.json",
         "$TURBO_ROOT$/shells/manganese/portal-dialogs/*/package.json",
+        "$TURBO_ROOT$/shells/gallery/package.json",
         "$TURBO_ROOT$/shells/simple/package.json",
         "$TURBO_ROOT$/shells/splash/package.json",
         "$TURBO_ROOT$/site/package.json",

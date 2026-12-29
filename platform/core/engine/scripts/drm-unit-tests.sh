@@ -10,9 +10,9 @@
 # `EvdevWarpTest`, patch 0195; `InTimeOrderTest`, patch 0331), the native
 # input lifecycle suites, `WaylandPointerTest` and
 # `WaylandKeyboardWithoutKeymapTest` (see
-# platform/core/engine/tests/test-modifiers-wait-for-a-keymap.sh), and three
-# headless suites, `HeadlessDeskTest`, `HeadlessDeskInputTest` and
-# `HeadlessDeskCursorsTest` (see
+# platform/core/engine/tests/test-modifiers-wait-for-a-keymap.sh), and four
+# headless suites, `HeadlessDeskTest`, `HeadlessDeskInputTest`,
+# `HeadlessDeskCursorsTest` and `HeadlessDeskEventSourceTest` (see
 # docs/architecture/A-HEADLESS-DESKTOP.md).
 #
 #   ./platform/core/engine/scripts/drm-unit-tests.sh        # the suites this fork wrote
@@ -50,7 +50,7 @@ SUITES=(
   DrmInputControllerTest:7
   DrmCursorFactoryTest:5
   DrmCursorFactoryThemeTest:9
-  DrmCursorTintTest:4
+  DrmCursorTintTest:8
   DrmClipboardTest:13
   DrmEdidSerialTest:18
   DrmConnectorNameTest:6
@@ -82,16 +82,17 @@ SUITES=(
   WaylandPointerTest:19
   WaylandPointerGesturesTest:2
   WaylandKeyboardWithoutKeymapTest:1
-  HeadlessDeskTest:10
-  HeadlessDeskInputTest:11
+  HeadlessDeskTest:14
+  HeadlessDeskInputTest:12
   HeadlessDeskCursorsTest:4
+  HeadlessDeskEventSourceTest:1
   DrmColorCommitTest:5
   DrmDisplayColorTest:4
   DrmCursorHotspotTest:2
   DrmPageFlipTimeoutTest:12
   DrmDamageClipsTest:5
   DrmInputMethodTest:16
-  DeskInputMethodTest:5
+  DeskInputMethodTest:6
 )
 
 cd "$ENGINE_OUT"

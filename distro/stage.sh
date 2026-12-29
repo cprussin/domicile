@@ -51,7 +51,7 @@ shell_dir() { # name
     *) echo "shells/$1" ;;
   esac
 }
-APP_MODULES=(settings history scanner)
+APP_MODULES=(settings history scanner files)
 # The entry of each process the workspace ships: the builder's on Bun, the
 # Electron host's on the engine's Node.
 SANDBOXED=(
@@ -91,6 +91,7 @@ done
 for module in "${APP_MODULES[@]}"; do
   need "$WORKSPACE/apps/$module/.vite/app/$module.js" "built $module app"
 done
+need "$WORKSPACE/apps/own-screen/.vite/page/index.html" "built page for Domicile's own screen"
 need "$BUN" "bun"
 
 rm -rf "$STAGE"
@@ -149,6 +150,7 @@ done
 for module in "${APP_MODULES[@]}"; do
   cp -a "$WORKSPACE/apps/$module/.vite/app" "$LIBEXEC/app-modules/$module"
 done
+cp -a "$WORKSPACE/apps/own-screen/.vite/page" "$LIBEXEC/own-screen"
 
 # Fills `@bin@`, `@icon@` and `@preview@` in a template from `distro/share/`.
 fill() { # template, destination, icon name
@@ -162,6 +164,7 @@ fill() { # template, destination, icon name
 
 fill "$ROOT/distro/share/domicile-session.desktop" "$USR/share/wayland-sessions/domicile.desktop"
 fill "$ROOT/distro/share/domicile-open-url.desktop" "$USR/share/applications/domicile-open-url.desktop"
+fill "$ROOT/distro/share/domicile-open-folder.desktop" "$USR/share/applications/domicile-open-folder.desktop"
 install -D -m 644 "$ROOT/distro/share/domicile-mimeapps.list" \
   "$USR/share/applications/domicile-mimeapps.list"
 
@@ -175,6 +178,7 @@ launcher() { # id, directory holding <id>.svg and <id>-preview.svg
 launcher history "$WORKSPACE/apps/history/icons"
 launcher settings "$WORKSPACE/apps/settings/icons"
 launcher scanner "$WORKSPACE/apps/scanner/icons"
+launcher files "$WORKSPACE/apps/files/icons"
 launcher screenshot "$ROOT/distro/share/launcher"
 launcher screen-record "$ROOT/distro/share/launcher"
 launcher shutdown "$ROOT/distro/share/launcher"
@@ -185,6 +189,10 @@ fill "$ROOT/distro/share/com.domicile_desktop.Miracast.service" \
   "$USR/share/dbus-1/services/com.domicile_desktop.Miracast.service"
 fill "$ROOT/distro/share/domicile-miracast.service" \
   "$USR/lib/systemd/user/domicile-miracast.service"
+fill "$ROOT/distro/share/com.domicile_desktop.Assistant.service" \
+  "$USR/share/dbus-1/services/com.domicile_desktop.Assistant.service"
+fill "$ROOT/distro/share/domicile-assistant.service" \
+  "$USR/lib/systemd/user/domicile-assistant.service"
 
 install -D -m 644 "$ROOT/distro/share/domicile.portal" \
   "$USR/share/xdg-desktop-portal/portals/domicile.portal"

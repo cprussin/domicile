@@ -40,6 +40,60 @@ export const appNameSchema = z.object({
   name: z.string(),
 });
 
+/**
+ * Something a shell may do beyond drawing the desktop, as its package lists
+ * it in `domicile.permissions`. See `docs/SHELL-PERMISSIONS.md`.
+ */
+export const permissionSchema = z.enum([
+  "battery",
+  "brightness",
+  "sound",
+  "bluetooth",
+  "network",
+  "commands",
+  "apps",
+  "casting",
+  "keep-awake",
+  "notify",
+  "web-pages",
+  "menus",
+  "icon-theme",
+  "media",
+  "hardware",
+  "displays",
+  "links",
+  "search-files",
+  "clipboard-history",
+  "notification-center",
+  "app-requests",
+  "agents",
+  "assistant",
+  "screen",
+  "screen-keyboard",
+  "dictation",
+  "fill-logins",
+  "browser",
+  "signed-in-pages",
+  "extensions",
+  "downloads",
+  "plain-keys",
+  "files",
+  "programs",
+  "dbus",
+]);
+
+/**
+ * A site a shell may use as the user: [`Permission::SignedInPages`] there
+ * alone.
+ */
+export const listedSiteSchema = z.object({
+  reason: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  site: z.string(),
+});
+
 /** The text around a field's cursor, in [`TextField`]. */
 export const surroundingSchema = z.object({
   anchor: z.number().int().min(0).max(4_294_967_295),
@@ -84,6 +138,12 @@ export const foundIconSchema = z.object({
   name: z.string(),
   symbolic: z.boolean(),
   url: z.string(),
+});
+
+/** A page [`SystemReply::PrintDrawn`] lists: its picture's size in pixels. */
+export const printedPageSchema = z.object({
+  height: z.number().int().min(0).max(4_294_967_295),
+  width: z.number().int().min(0).max(4_294_967_295),
 });
 
 /**
@@ -214,6 +274,11 @@ export const systemReplySchema = z.union([
     kind: z.literal("preview"),
   }),
   z.object({
+    document: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("print_drawn"),
+    pages: z.array(printedPageSchema),
+  }),
+  z.object({
     kind: z.literal("login_form"),
     password: z
       .string()
@@ -249,13 +314,47 @@ export const systemReplySchema = z.union([
     }).shape,
   ),
   z.object({
+    allowed: z.boolean(),
+    kind: z.literal("permitted"),
+  }),
+  z.object({
+    allowed: z
+      .array(permissionSchema)
+      .nullish()
+      .transform((value) => value ?? undefined),
+    kind: z.literal("permissions"),
+    sites: z.array(listedSiteSchema).optional(),
+  }),
+  z.object({
+    kind: z.literal("folder"),
+    path: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    kind: z.literal("folders"),
+    paths: z.array(z.string()),
+  }),
+  z.object({
     apps: z.array(installedAppSchema),
     kind: z.literal("apps"),
   }),
   z.object({
     content_type: z.string(),
     kind: z.literal("openers"),
+    known: z.boolean(),
     openers: z.array(openerSchema),
+  }),
+  z.object({
+    kind: z.literal("launched"),
+  }),
+  z.object({
+    id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    kind: z.literal("address_opener"),
   }),
   z.object({
     ids: z.array(z.string()),
@@ -359,6 +458,10 @@ export const systemEventSchema = z.union([
   z.object({
     kind: z.literal("changed"),
     path: z.string(),
+  }),
+  z.object({
+    kind: z.literal("loudness"),
+    peak: z.number().int().min(0).max(65_535),
   }),
   z.object({
     kind: z.literal("device_changed"),

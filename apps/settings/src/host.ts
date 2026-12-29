@@ -9,6 +9,7 @@ import type {
   MediaKind,
   Permission,
   Setting,
+  ShellPermissionChange,
   SitePermission,
   SitePrivacyChange,
   Target,
@@ -40,7 +41,13 @@ export const PERMISSIONS = [
   "automatic-downloads",
 ] as const satisfies readonly Permission[];
 
-export type { Permission, SitePermission, SitePrivacyChange, Target };
+export type {
+  Permission,
+  ShellPermissionChange,
+  SitePermission,
+  SitePrivacyChange,
+  Target,
+};
 
 export const SETTINGS = [
   "ask",
@@ -136,6 +143,31 @@ export type WebAgents = {
   status: Reply<"web_agents">["status"];
 };
 
+/** Whose ChatGPT plan the assistant uses. */
+export type AssistantAccount = NonNullable<Reply<"assistant">["account"]>;
+/**
+ * The desktop's shell: the config's, one on trial or one the user kept, and
+ * the shell going back returns to, if any.
+ */
+export type ShellTrial = {
+  backTo: string | undefined;
+  shell: string;
+  state: Reply<"shell_trial">["state"];
+};
+
+/** A desktop the assistant wrote, and a picture of it once it was shown. */
+export type MadeDesktop = { name: string; picture: string | undefined };
+
+/** Whose models the assistant can use with the user's own API key. */
+export type AssistantProvider = Reply<"assistant">["keys"][number];
+
+/** What the assistant can think with. */
+export type AssistantAccess = {
+  account: AssistantAccount;
+  /** Who the user has an API key for. */
+  keys: AssistantProvider[];
+};
+
 /** A camera or microphone. */
 export type MediaDevice = Reply<"media_devices">["cameras"][number];
 
@@ -157,6 +189,12 @@ export type Monitor = Reply<"monitors">["monitors"][number];
  * {@link InstalledExtension}.
  */
 export type DeskKeys = Omit<Reply<"desk_keys">, "type">;
+
+/**
+ * A shell that is running or that the user agreed to run, with a switch for
+ * each permission it is asked about.
+ */
+export type KnownShell = Reply<"shells">["shells"][number];
 
 /**
  * An extension's chrome://extensions settings, spelled as the config's
@@ -313,6 +351,13 @@ export type SettingsHost = {
   monitors: () => Promise<Monitor[]>;
   /** The shell's and apps' keys. */
   deskKeys: () => Promise<DeskKeys>;
+  /** The running shells, then the others the user agreed to run. */
+  shells: () => Promise<KnownShell[]>;
+  /**
+   * Changes what a shell may use, at once. Refused when it could not be saved,
+   * though the change then holds until the desktop restarts.
+   */
+  setShellPermission: (change: ShellPermissionChange) => Promise<void>;
   /** The temporary changes to the config, in the order they were made. */
   configOverrides: () => Promise<ConfigOverride[]>;
   /**
@@ -340,6 +385,18 @@ export type SettingsHost = {
   webAgents: () => Promise<WebAgents>;
   /** Signs agent `client` on the web out, so the user must allow it again. */
   signOutWebAgent: (client: string) => Promise<void>;
+  /**
+   * The assistant's sign-in and API keys, or `undefined` where it is not
+   * installed.
+   */
+  assistant: () => Promise<AssistantAccess | undefined>;
+  /** Gives the assistant an API key, or has it forget the one it has. */
+  setAssistantKey: (
+    provider: AssistantProvider,
+    key: string | undefined,
+  ) => Promise<void>;
+  /** Signs the user out of the assistant. */
+  signOutAssistant: () => Promise<void>;
   /** Has the desk try for its certificate again now, not when it would. */
   retryWebAgents: () => Promise<void>;
   /** Whether the desktop logs everything at debug, until it restarts. */
@@ -367,6 +424,25 @@ export type SettingsHost = {
   importSources: () => Promise<HistorySource[]>;
   /** Copies `source`'s history here. Resolves with how many visits it added. */
   importHistory: (source: string) => Promise<number>;
+  /** The desktop's shell. */
+  shellTrial: () => Promise<ShellTrial>;
+  /**
+   * Switches the desktop to the shell in `name` on npm at `version`, until
+   * the user keeps it or goes back, on a card Domicile draws. Windows stay
+   * open. A shell they never ran is asked about first, and a no changes
+   * nothing.
+   */
+  tryShell: (name: string, version: string) => Promise<ShellTrial>;
+  /** Goes back from the shell the user kept. */
+  leaveShell: () => Promise<ShellTrial>;
+  /** The desktops the assistant wrote. */
+  madeDesktops: () => Promise<MadeDesktop[]>;
+  /** {@link tryShell} for one of them. */
+  tryMadeDesktop: (name: string) => Promise<ShellTrial>;
+  /** Opens the folder one of them is in. */
+  openMadeDesktop: (name: string) => Promise<void>;
+  /** Runs Domicile's own shell from now on, in place of any other. */
+  useManganese: () => Promise<ShellTrial>;
   /** Calls `listener` when a file changes on disk. Returns an unsubscribe. */
   onChange: (listener: () => void) => () => void;
 };
@@ -399,6 +475,10 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
           lastUsedMs: last_used_ms,
         })),
       };
+    },
+    assistant: async () => {
+      const { account, keys } = await ask({ type: "assistant" }, "assistant");
+      return account === undefined ? undefined : { account, keys };
     },
     browserProfiles: async () => {
       const reply = await ask({ type: "browser_profiles" }, "browser_profiles");
@@ -500,12 +580,18 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
       const reply = await ask({ type: "import_sources" }, "import_sources");
       return reply.sources;
     },
+    leaveShell: async () =>
+      trialOf(await ask({ type: "leave_shell" }, "shell_trial")),
     loadUnpacked: async (directory) => {
       const reply = await ask(
         { directory, type: "load_unpacked" },
         "loaded_unpacked",
       );
       return reply.extension;
+    },
+    madeDesktops: async () => {
+      const reply = await ask({ type: "made_desktops" }, "made_desktops");
+      return reply.desktops;
     },
     mediaDevices: async () => {
       const reply = await ask({ type: "media_devices" }, "media_devices");
@@ -524,6 +610,9 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
     },
     openDownloads: async () => {
       await ask({ type: "open_downloads" }, "opened");
+    },
+    openMadeDesktop: async (name) => {
+      await ask({ name, type: "open_made_desktop" }, "opened");
     },
     openUrl: async (url) => {
       await ask({ type: "open_url", url }, "opened");
@@ -560,6 +649,9 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
     retryWebAgents: async () => {
       await ask({ type: "retry_web_agents" }, "done");
     },
+    setAssistantKey: async (provider, key) => {
+      await ask({ key, provider, type: "set_assistant_key" }, "done");
+    },
     setConfigOverride: async (path, value) =>
       overridesOf(
         await ask(
@@ -595,11 +687,23 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
     setMediaDevice: async (kind, device) => {
       await ask({ device, kind, type: "set_media_device" }, "stored");
     },
+    setShellPermission: async (change) => {
+      await ask({ change, type: "set_shell_permission" }, "stored");
+    },
     setSitePermission: async (site) => {
       await ask({ site, type: "set_site_permission" }, "stored");
     },
     setSitePrivacy: async (change) => {
       await ask({ change, type: "set_site_privacy" }, "stored");
+    },
+    shells: async () => {
+      const reply = await ask({ type: "shells" }, "shells");
+      return reply.shells;
+    },
+    shellTrial: async () =>
+      trialOf(await ask({ type: "shell_trial" }, "shell_trial")),
+    signOutAssistant: async () => {
+      await ask({ type: "sign_out_assistant" }, "done");
     },
     signOutWebAgent: async (client) => {
       await ask({ client, type: "sign_out_web_agent" }, "done");
@@ -630,9 +734,17 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
       const reply = await ask({ type: "tour_offered" }, "tour_offered");
       return reply.offered;
     },
+    tryMadeDesktop: async (name) =>
+      trialOf(await ask({ name, type: "try_made_desktop" }, "shell_trial")),
+    tryShell: async (name, version) =>
+      trialOf(
+        await ask({ package: name, type: "try_shell", version }, "shell_trial"),
+      ),
     uninstallExtension: async (extension) => {
       await ask({ extension, type: "uninstall_extension" }, "uninstalled");
     },
+    useManganese: async () =>
+      trialOf(await ask({ type: "use_manganese" }, "shell_trial")),
     webAgents: async () => {
       const { signed_in, status } = await ask(
         { type: "web_agents" },
@@ -652,6 +764,12 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
     },
   };
 };
+
+const trialOf = ({
+  back_to,
+  shell,
+  state,
+}: Reply<"shell_trial">): ShellTrial => ({ backTo: back_to, shell, state });
 
 /** The overrides in `reply`, each value read from its JSON. */
 const overridesOf = (reply: Reply<"config_overrides">): ConfigOverride[] =>

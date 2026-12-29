@@ -367,6 +367,17 @@ describe("focusLeaves", () => {
     expect(focusLeaves(full, Direction.Left)).toBe(true);
   });
 
+  it("is no way out of a dialog over a fullscreen window", () => {
+    // As from any float. The group under it has an edge to leave by.
+    const group = childFocused(
+      fullscreenToggled(parentFocused(reached(tiling("a", "b"), "a")), false),
+    );
+    const dialog = openedCentered(group, "d", SCREEN, 300, 300, false);
+
+    expect(focusLeaves(group, Direction.Left)).toBe(true);
+    expect(focusLeaves(dialog, Direction.Left)).toBe(false);
+  });
+
   it("is no way out of a window filling every screen", () => {
     // Matches sway: there is no other screen to move to.
     const global = fullscreenToggled(tiling("a", "b"), true);

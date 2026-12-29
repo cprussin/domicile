@@ -88,6 +88,18 @@ const SCANNER: Source = {
   schema: path.join(ROOT, "platform/media/scanner/wire/scanner.schema.json"),
 };
 
+const FILES: Source = {
+  generated: [
+    "Generated from `platform/system/files/wire/files.schema.json` by",
+    "`platform/sdk/core/codegen/generate-wire.ts`. Do not edit. Change",
+    "`platform/system/files/src/wire.rs`, write its schema afresh (see",
+    "`tests/files_schema.rs` there) and run `bun run generate` in",
+    "`platform/sdk/core`.",
+    "",
+  ],
+  schema: path.join(ROOT, "platform/system/files/wire/files.schema.json"),
+};
+
 /** Written by hand: only TypeScript and C++ speak the Electron socket. */
 const ELECTRON: Source = {
   generated: [
@@ -132,7 +144,7 @@ const WIRE_ENUMS = [CURSOR_SHAPE, DISPLAY_TRANSFORM, THEME];
  * They have a file of their own: the engine's layer bundles `wire-enums.ts`,
  * and a zod enum there is in the bundle whether or not the layer reads it.
  */
-const SHELL_ENUMS = ["PointerConstraint"];
+const SHELL_ENUMS = ["Permission", "PointerConstraint"];
 
 const ENGINE = "platform/core/engine/src";
 
@@ -151,6 +163,9 @@ const HOST_LINES: Omit<ReaderOptions, "header"> = {
     "spellcheck",
     "input_method",
     "agent_input",
+    "ask_about_shell",
+    "shell_permissions",
+    "window_drag",
     "composition",
     "key_passed",
     "welcome",
@@ -184,6 +199,7 @@ const HOST_LINES: Omit<ReaderOptions, "header"> = {
     "notifications",
     "idle",
     "locked",
+    "lock_answered",
     "focus_changed",
     "focus_requested",
   ],
@@ -209,12 +225,16 @@ const WRITTEN_LINES: Omit<WriterOptions, "header" | "beside"> = {
         "agent_input_reached",
         "person_in_agents_window",
         "answer_agent",
+        "answer_about_shell",
         "text_input",
         "key_for_input_method",
+        "lock_and_answer",
       ],
     },
     { name: HOST_LINES.name, union: HOST_LINES.union, writes: ["app_closed"] },
   ],
+  // The shell's, off the engine's command line and command socket.
+  named: ["Permission"],
   path: "components/domicile/common/written_lines.h",
 };
 
@@ -459,6 +479,35 @@ const OUTPUTS: readonly Output[] = [
   },
   {
     about: [
+      "What `domicile-files` answers and tells the Files app, which parses it. A",
+      "parse drops keys it does not know, so a newer service can add fields.",
+    ],
+    from: FILES,
+    target: "apps/files/src/files-wire-schemas.ts",
+    write: (root, header) =>
+      jsonSchemaToZod(root, {
+        header,
+        only: ["FilesEvent", "FilesReply"],
+        reading: WIRE,
+      }),
+  },
+  {
+    about: [
+      "What the Files app asks `domicile-files`, as the service reads it. Types",
+      "only: the service checks each request.",
+    ],
+    from: FILES,
+    target: "apps/files/src/files-wire-types.ts",
+    write: (root, header) =>
+      jsonSchemaToTypeScript(root, {
+        header,
+        only: ["FilesRequest"],
+        optionalMayBeUndefined: true,
+        readonlyArrays: true,
+      }),
+  },
+  {
+    about: [
       "The chrome socket's lines, both ways. A parse drops keys it does not know,",
       "so a newer compositor can add fields.",
     ],
@@ -476,6 +525,19 @@ const OUTPUTS: readonly Output[] = [
         header,
         lines: { types: ["portal_requests"], union: "HostMessage" },
         only: ["PortalRequest"],
+        reading: WIRE,
+      }),
+  },
+  {
+    about: [
+      "What an agent asks for and what a call may share, which `app-request.ts`",
+      "reads.",
+    ],
+    target: "apps/own-screen/src/own-screen-wire-schemas.ts",
+    write: (root, header) =>
+      jsonSchemaToZod(root, {
+        header,
+        only: ["AgentReach", "CastPick"],
         reading: WIRE,
       }),
   },
@@ -650,7 +712,7 @@ const isTypeScript = (target: string): boolean => target.endsWith(".ts");
 
 const generate = (directory: string | undefined): void => {
   const roots = new Map(
-    [PROTOCOL, COMMAND, APP_HOST, SCANNER, ELECTRON].map((source) => [
+    [PROTOCOL, COMMAND, APP_HOST, SCANNER, FILES, ELECTRON].map((source) => [
       source,
       parseRootSchema(JSON.parse(readFileSync(source.schema, "utf8"))),
     ]),

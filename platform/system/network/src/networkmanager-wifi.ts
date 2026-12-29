@@ -29,6 +29,7 @@ import type {
   SavedWifi,
   Wifi,
   WifiConnection,
+  WifiDesktop,
   WifiDevice,
   WifiNetwork,
 } from "./wifi-state";
@@ -159,12 +160,12 @@ const joins = async (
   domicile: NetworkDesktop,
   active: string,
 ): Promise<Result<boolean, SystemError>> => {
-  // Listens before it reads, so no change is missed.
+  // Listens before it reads, so no change is missed. The compositor lets a
+  // shell hear every change NetworkManager reports, and none by its path.
   const changes = await matchService(domicile.dbus, {
     bus: Bus.System,
     interface: "org.freedesktop.DBus.Properties",
     member: "PropertiesChanged",
-    path: active,
     sender: SERVICE,
   });
   return changes.andThenAsync(async (listening) => {
@@ -230,35 +231,14 @@ export const forgetNetworkManagerWifi = async (
 ): Promise<Result<"done", SystemError>> =>
   done(await call(domicile, saved.profile, PROFILE, "Delete"));
 
-/**
- * Whether NetworkManager joins a saved network by itself. Writes the profile
- * back as read with `connection.autoconnect` changed; NetworkManager keeps
- * the secrets, which a read leaves out.
- */
+/** Whether NetworkManager joins a saved network by itself. */
 export const setNetworkManagerWifiAutoJoin = async (
-  domicile: NetworkDesktop,
+  domicile: Pick<WifiDesktop, "network">,
   _wifi: WifiDevice,
   saved: SavedWifi,
   autoJoin: boolean,
 ): Promise<Result<"done", SystemError>> =>
-  (await call(domicile, saved.profile, PROFILE, "GetSettings")).andThenAsync(
-    async ({ body }) => {
-      const [{ connection, ...sections }] = rawSettingsSchema.parse(body);
-      return done(
-        await domicile.dbus.call(
-          request(saved.profile, PROFILE, "Update", "a{sa{sv}}", [
-            {
-              ...sections,
-              connection: {
-                ...connection,
-                autoconnect: { signature: "b", value: autoJoin },
-              },
-            },
-          ]),
-        ),
-      );
-    },
-  );
+  done(await domicile.network.setAutoJoin(saved.profile, autoJoin));
 
 const request = (
   path: string,
@@ -718,11 +698,6 @@ const settingsSchema = z.tuple([
 ]);
 
 type Settings = z.infer<typeof settingsSchema>[0];
-
-/** A profile's settings as read, to write back. */
-const rawSettingsSchema = z.tuple([
-  z.record(z.string(), z.record(z.string(), z.unknown())),
-]);
 
 const ip4Schema = z.object({
   AddressData: variant(

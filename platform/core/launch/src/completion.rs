@@ -104,6 +104,8 @@ pub struct Sources<'a> {
     /// What the shell says can follow the `send-shell` words typed, for
     /// placeholders only it knows, such as `<name>` in `workspace <name>`.
     pub shell_values: &'a dyn Fn(&[String]) -> Vec<String>,
+    /// Shells installed as packages.
+    pub shells: &'a dyn Fn() -> Vec<String>,
     /// Programs on `PATH` whose names start with the word.
     pub programs: &'a dyn Fn(&str) -> Vec<String>,
 }
@@ -133,6 +135,8 @@ enum Value {
     Profile,
     /// A shell to run: a path, or a package.
     Shell,
+    /// A shell installed as a package.
+    InstalledShell,
     /// A program on `PATH`.
     Program,
     /// A command's name.
@@ -251,7 +255,8 @@ fn takes(verb: &str) -> Option<Takes> {
         rest: None,
     };
     Some(match verb {
-        "which-shell" | "lock" | "power-off" | "reboot" | "log-out" => NOTHING,
+        "which-shell" | "take-changes" | "keep-shell" | "leave-shell" | "lock" | "power-off"
+        | "reboot" | "log-out" => NOTHING,
         "screen-record" => Takes {
             flags: &[
                 Flag {
@@ -286,7 +291,8 @@ fn takes(verb: &str) -> Option<Takes> {
             args: &[],
             rest: None,
         },
-        "load-shell" => one(&[Value::Shell]),
+        "load-shell" | "try-shell" => one(&[Value::Shell]),
+        "update-shell" => one(&[Value::InstalledShell]),
         "dev" | "check-config" => one(&[Value::File]),
         "load-extension" => one(&[Value::Directory]),
         "send-shell" => Takes {
@@ -330,6 +336,18 @@ fn takes(verb: &str) -> Option<Takes> {
                 },
                 Flag {
                     name: "--which",
+                    value: None,
+                },
+                Flag {
+                    name: "--with",
+                    value: Some(Value::Free),
+                },
+                Flag {
+                    name: "--in-folder",
+                    value: None,
+                },
+                Flag {
+                    name: "--terminal",
                     value: None,
                 },
                 Flag {
@@ -387,6 +405,8 @@ fn takes(verb: &str) -> Option<Takes> {
                 ("double-click", "Click the left button twice"),
                 ("right-click", "Click the right button"),
                 ("middle-click", "Click the middle button"),
+                ("back-click", "Click the side button that goes back"),
+                ("forward-click", "Click the side button that goes forward"),
             ]),
         ]),
         "drag" => agent_then(&[Value::Free, Value::Free]),
@@ -479,6 +499,10 @@ fn takes(verb: &str) -> Option<Takes> {
         "mcp" => Takes {
             flags: &[
                 Flag {
+                    name: "--ask-first",
+                    value: None,
+                },
+                Flag {
                     name: "--http",
                     value: Some(Value::Free),
                 },
@@ -555,12 +579,20 @@ fn takes(verb: &str) -> Option<Takes> {
                     value: Some(Value::AgentSession),
                 },
                 Flag {
+                    name: "--only-shared",
+                    value: None,
+                },
+                Flag {
                     name: "--window",
                     value: Some(Value::WindowOrShell),
                 },
                 Flag {
                     name: "--view",
                     value: Some(Value::View),
+                },
+                Flag {
+                    name: "--site",
+                    value: Some(Value::Free),
                 },
             ],
             args: &[Value::Free, Value::Free],
@@ -700,6 +732,12 @@ fn values(value: Value, before: &[String], current: &str, sources: &Sources) -> 
             "Domicile's own shell".to_string(),
         )]),
         Value::Shell => Completion::Files,
+        Value::InstalledShell => listed(
+            (sources.shells)()
+                .into_iter()
+                .map(|shell| (shell, String::new()))
+                .collect(),
+        ),
         Value::Program => listed(
             (sources.programs)(current)
                 .into_iter()
