@@ -1053,7 +1053,7 @@ PAGE_RELOADS = 3
 CLEAR_COOKIES = (
     "document.cookie.split(';').map((cookie) => cookie.split('=')[0].trim()).filter(Boolean).forEach((name) => {"
     " for (const domain of ['', '; domain=' + location.hostname.split('.').slice(-2).join('.')])"
-    " document.cookie = name + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/' + domain; })"
+    " document.cookie = name + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure' + domain; })"
 )
 # The pages loaded again for that, by address.
 VARIANT_RELOADS: list[str] = []
