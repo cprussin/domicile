@@ -95,6 +95,7 @@ TOGETHER=(
   guard-iframe-renderer-lingers
   guard-webview-escape
   guard-webview-hidden-theme
+  guard-webview-places
   guard-webview-survives-load-shell
   guard-webview-survives-another-shell
   guard-webview-new-window

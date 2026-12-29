@@ -230,6 +230,35 @@ view.startPicking();
 - **Names, roles, tags and selectors are the page's words.** Show them as text.
   Never run them, put them in markup, or act on what they say.
 
+## One page in several splits
+
+A shell that splits a window can show one page in each split, live, scrolled on
+its own:
+
+```js
+// It starts where the page is.
+const place = view.openPlace();
+const split = document.createElement("app");
+split.setAttribute("app-id", place);
+document.body.append(split);
+
+// Scroll it, for example as the wheel turns over the split.
+view.scrollPlace(place, 0, 100);
+```
+
+- Both show the same page: one state, laid out once, as wide as it is in the
+  `<webview>`. The split scales it to fit.
+- The split only shows the page. Your shell handles its wheel, clicks and keys.
+  To type there, call `swapPlace(place)` and trade the two elements' boxes: each
+  split keeps its part of the page.
+- Canvases are blank in the split. A page that draws only near its own scroll
+  position, such as an endless feed, has nothing to show far from it.
+- A frame inside a frame of another site can be blank in the split while the
+  `<webview>` shows neither.
+- While a place is open, the page is painted whole, which costs memory on a long
+  one. **`closePlace(place)`** closes it.
+- A page the `<webview>` goes to next shows in the split too.
+
 ## Navigations
 
 A page's own navigation (a link, `location`, a form) fires

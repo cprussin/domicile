@@ -1,10 +1,11 @@
 // The shell guard-agent-private-areas.sh drives: a private <webview>, a
-// normal one, and marks of what shows a private page: one in an open shadow
+// normal one, an <app> that draws each a second time, and marks of what shows a private page: one in an open shadow
 // root, one with a ringed dot hung off its corner, as a tab's icon has, one
 // whose text its parent cuts short, one holding an input its component library
 // hides at the page's corner, and two not drawn, under `opacity: 0` and
-// `visibility: hidden`. `private_areas` must answer the private page and what
-// each drawn mark draws, and never the normal page or an undrawn mark. The
+// `visibility: hidden`. `private_areas` must answer the private page, its
+// <app> and what each drawn mark draws, and never the normal page, its <app> or
+// an undrawn mark. The
 // shell logs once each page has drawn.
 
 /** A <webview> at a fixed place, with `private` set before it attaches. */
@@ -18,6 +19,18 @@ const view = (left, isPrivate) => {
   made.style.top = "50px";
   made.style.inlineSize = "320px";
   made.style.blockSize = "200px";
+  return made;
+};
+
+/** An <app> that draws `page` a second time, at a fixed place. */
+const place = (page, left) => {
+  const made = document.createElement("app");
+  made.setAttribute("app-id", page.openPlace());
+  made.style.position = "absolute";
+  made.style.left = `${left}px`;
+  made.style.top = "400px";
+  made.style.inlineSize = "80px";
+  made.style.blockSize = "40px";
   return made;
 };
 
@@ -90,13 +103,14 @@ export const HostShell = (root) => {
   // `private_areas` must count it. A private page's console is not logged.
   const script =
     'requestAnimationFrame(() => requestAnimationFrame(() => { history.replaceState(null, "", "#drawn"); }));';
-  for (const [page, which] of [
-    [pages[0], "private"],
-    [pages[1], "normal"],
+  for (const [page, which, placeLeft] of [
+    [pages[0], "private", 500],
+    [pages[1], "normal", 600],
   ]) {
     const said = () => {
       if (page.url.endsWith("#drawn")) {
         page.removeEventListener("domicile-page-change", said);
+        root.append(place(page, placeLeft));
         console.log(`GUARD private-areas ${which} page drawn`);
       }
     };

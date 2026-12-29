@@ -20,8 +20,9 @@ namespace domicile {
 inline constexpr char kPrivateAttribute[] = "data-domicile-private";
 
 // The script `private_areas` runs in the shell's page, in a world of its own:
-// for each element marked kPrivateAttribute, through open shadow roots, the
-// box of what it draws, as [x, y, width, height] in CSS pixels.
+// for each element marked kPrivateAttribute, and each <app> of the app ids it is
+// called with, through open shadow roots, the box of what it draws, as
+// [x, y, width, height] in CSS pixels. Call MarkedPrivateScript() for it.
 //
 // What a mark draws is its own box and every descendant's, each grown by its
 // box shadows and outline, so a dot hung off a tab's icon is covered too. A
@@ -31,7 +32,7 @@ inline constexpr char kPrivateAttribute[] = "data-domicile-private";
 // than less. What is not drawn, under `opacity: 0`, `visibility: hidden` or
 // `clip-path: inset(50%)`, covers nothing, such as a tooltip mounted unseen at
 // the page's corner before it is placed, or an input kept there for its form.
-inline constexpr char16_t kMarkedPrivateScript[] = uR"JS((() => {
+inline constexpr char16_t kMarkedPrivateScript[] = uR"JS(((apps) => {
   // How far `style`'s box shadows and outline draw past its border box:
   // [left, top, right, bottom].
   const reach = (style) => {
@@ -155,13 +156,19 @@ inline constexpr char16_t kMarkedPrivateScript[] = uR"JS((() => {
   };
   const visit = (root) =>
     [...root.querySelectorAll("*")].flatMap((element) => [
-      ...(element.hasAttribute("data-domicile-private")
+      ...(element.hasAttribute("data-domicile-private") ||
+      (element.localName === "app" &&
+        apps.includes(element.getAttribute("app-id")))
         ? [area(element)].filter((found) => found !== undefined)
         : []),
       ...(element.shadowRoot === null ? [] : visit(element.shadowRoot)),
     ]);
   return visit(document);
-})())JS";
+}))JS";
+
+// The script to run while private pages are drawn in the <app>s of `apps` too
+// (see WebViewGuest::PlaceAppIds).
+std::u16string MarkedPrivateScript(std::vector<std::string> apps);
 
 // What kMarkedPrivateScript `said`, each box grown to whole pixels, or why it
 // is not what the script returns.

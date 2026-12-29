@@ -6,6 +6,7 @@ module domicile.mojom;
 import "components/domicile/mojom/page_elements.mojom";
 import "components/domicile/mojom/page_login.mojom";
 import "components/domicile/mojom/web_view_names.mojom";
+import "mojo/public/mojom/base/unguessable_token.mojom";
 import "third_party/blink/public/mojom/tokens/tokens.mojom";
 import "ui/gfx/geometry/mojom/geometry.mojom";
 import "url/mojom/url.mojom";
@@ -1094,6 +1095,18 @@ interface WebViewGuest {
   // The element rejects a selector it cannot parse first, and more refs than
   // kMaxOutlinedElements.
   Outline(array<int32> refs, string selector);
+
+  // Draws the page a second time, scrolled to where it is now, for an <app> to
+  // show (kPagePlaceAppIdPrefix in page_places.mojom). A page that replaces
+  // this one is drawn there too. The element names each place once, and only
+  // scrolls, swaps and closes open ones; anything else is a bad message.
+  OpenPlace(mojo_base.mojom.UnguessableToken id);
+  // Scrolls it by CSS pixels, or as far as the page goes.
+  ScrollPlace(mojo_base.mojom.UnguessableToken id, gfx.mojom.Vector2dF by);
+  // Scrolls the page to where the place is, and the place to where the page
+  // was.
+  SwapPlace(mojo_base.mojom.UnguessableToken id);
+  ClosePlace(mojo_base.mojom.UnguessableToken id);
 
   // The login form in the page's focused frame, or its main one with none
   // focused. Null when it shows none, or the frame is another site's with no

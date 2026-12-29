@@ -13,11 +13,21 @@
 #include "base/location.h"
 #include "base/memory/ref_counted.h"
 #include "base/strings/strcat.h"
+#include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "ui/gfx/geometry/rect_conversions.h"
 #include "ui/gfx/geometry/rect_f.h"
 
 namespace domicile {
+
+std::u16string MarkedPrivateScript(std::vector<std::string> apps) {
+  base::ListValue ids;
+  for (std::string& app : apps) {
+    ids.Append(std::move(app));
+  }
+  return base::StrCat({kMarkedPrivateScript, u"(",
+                       base::UTF8ToUTF16(base::WriteJson(ids).value()), u")"});
+}
 
 base::expected<std::vector<gfx::Rect>, std::string> MarkedPrivateAreas(
     const base::Value& said) {

@@ -1408,6 +1408,30 @@ declare global {
      */
     outlines(): DomicilePageOutlines;
     /**
+     * Draws the page a second time, scrolled to where it is in the view, and
+     * answers the `app-id` of an `<app>` that shows it. Both are the same live
+     * page, laid out once: as wide as it is in the view, scaled to fit the
+     * `<app>`. Canvases are blank there. Your shell handles input over the
+     * `<app>`. A page the view shows next is drawn there too. The place closes
+     * when the view leaves the document. Throws an `InvalidStateError` before
+     * the view has a page.
+     */
+    openPlace(): string;
+    /**
+     * Scrolls an open place by CSS pixels, or as far as the page goes. Throws
+     * an `InvalidStateError` for one that isn't open, as
+     * {@link HTMLWebViewElement.swapPlace} and
+     * {@link HTMLWebViewElement.closePlace} do.
+     */
+    scrollPlace(place: string, x: number, y: number): void;
+    /**
+     * Scrolls the page to where the place is, and the place to where the page
+     * was. For a shell that trades the view and the `<app>`, so each split
+     * keeps its part of the page.
+     */
+    swapPlace(place: string): void;
+    closePlace(place: string): void;
+    /**
      * The login form in the page's focused frame, or its main one with none
      * focused: the focused password field, else the topmost, and the nearest
      * field above it in its form, or a focused field on its own. Resolves `null` when it

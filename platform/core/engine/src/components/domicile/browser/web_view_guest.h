@@ -34,6 +34,7 @@
 #include "components/domicile/browser/login_page.h"
 #include "components/domicile/browser/paced_report.h"
 #include "components/domicile/browser/page_element_picker.h"
+#include "components/domicile/browser/page_places.h"
 #include "components/domicile/browser/picker_turns.h"
 #include "components/domicile/browser/screen_choice.h"
 #include "components/domicile/browser/screen_grant.h"
@@ -81,6 +82,7 @@
 #include "ui/base/page_transition_types.h"
 #include "ui/gfx/geometry/point.h"
 #include "ui/gfx/geometry/point_f.h"
+#include "ui/gfx/geometry/vector2d_f.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
 
@@ -817,6 +819,9 @@ class WebViewGuest : public mojom::WebViewGuest,
   // viewer, or null. `contents` may be null.
   static WebViewGuest* Around(content::WebContents* contents);
 
+  // The app ids of the <app>s that may draw this page too. See OpenPlace.
+  std::vector<std::string> PlaceAppIds() const;
+
   // Asks the shell where to save a download from this page, as a `kSave` file
   // chooser. The shell draws the dialog, not Chrome (see RunFileChooser). A
   // window asks in the page it has now, as in AskWindowToKeep.
@@ -1436,6 +1441,11 @@ class WebViewGuest : public mojom::WebViewGuest,
   void StopPicking() override;
   void Outline(const std::vector<int32_t>& refs,
                const std::string& selector) override;
+  void OpenPlace(const base::UnguessableToken& id) override;
+  void ScrollPlace(const base::UnguessableToken& id,
+                   const gfx::Vector2dF& by) override;
+  void SwapPlace(const base::UnguessableToken& id) override;
+  void ClosePlace(const base::UnguessableToken& id) override;
 
   // PageElementPicker::Listener:
   void PickHoverChanged(mojom::PointedElementPtr element,
@@ -2536,6 +2546,12 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Ends both, for a page the shell may not read.
   void StopFollowing();
   std::unique_ptr<PageElementPicker> element_picker_;
+
+  // Where else the element's page is drawn. Null until it asks, and gone with
+  // it.
+  std::unique_ptr<PagePlaces> page_places_;
+  void BindPagePlaces(
+      mojo::PendingAssociatedReceiver<mojom::PagePlaces> receiver);
 
   // The last SitePermissionsChanged sent. Empty, as the element starts.
   std::vector<

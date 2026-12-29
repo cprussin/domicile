@@ -58,6 +58,7 @@
 #include "components/domicile/browser/history_menu.h"
 #include "components/domicile/browser/page_matches.h"
 #include "components/domicile/browser/page_privacy.h"
+#include "components/domicile/browser/page_sinks.h"
 #include "components/domicile/browser/placeholder_stage.h"
 #include "components/domicile/browser/popup_blocking.h"
 #include "components/domicile/browser/portal_file_chooser.h"
@@ -1318,6 +1319,7 @@ bool WebViewGuest::ShowIn(content::RenderFrameHost& owner,
 
   // Replace any binding from an element that has gone.
   element_picker_.reset();
+  page_places_.reset();
   owner_rfh_id_ = owner.GetGlobalId();
   receiver_.reset();
   may_ = std::move(may);
@@ -1399,6 +1401,7 @@ bool WebViewGuest::IsShown() const {
 void WebViewGuest::ElementGone() {
   receiver_.reset();
   element_picker_.reset();
+  page_places_.reset();
   Unclient();
   // The find bar belonged to the element.
   find_text_.clear();
@@ -2811,6 +2814,7 @@ void WebViewGuest::Replaced(bool unloaded) {
   client_->Replaced(unloaded);
   // The element picks and outlines in the new page.
   element_picker_.reset();
+  page_places_.reset();
   receiver_.reset();
   Unclient();
   find_text_.clear();
@@ -4455,6 +4459,9 @@ void WebViewGuest::PrimaryPageChanged(content::Page& page) {
                                    OwnerGuest());
   }
   EnableAutoResize();
+  if (page_places_) {
+    page_places_->PageChanged();
+  }
   EndFind();
   WithdrawUnresponsivePrompt();
   // The new page's own reload may be pending by the time the no arrives.
@@ -4686,6 +4693,50 @@ void WebViewGuest::Outline(const std::vector<int32_t>& refs,
   if (may_.Run(ReadingThePage())) {
     ElementPicker().Outline(refs, selector);
   }
+}
+
+void WebViewGuest::OpenPlace(const base::UnguessableToken& id) {
+  CHECK(guest_contents_);
+  if (!page_places_) {
+    // Unretained: the guest owns the places.
+    page_places_ = std::make_unique<PagePlaces>(
+        base::BindRepeating(&WebViewGuest::BindPagePlaces,
+                            base::Unretained(this)),
+        GetPageSinks());
+  }
+  if (!page_places_->Open(id)) {
+    receiver_.ReportBadMessage("domicile: opened one place twice");
+  }
+}
+
+void WebViewGuest::ScrollPlace(const base::UnguessableToken& id,
+                               const gfx::Vector2dF& by) {
+  if (!page_places_ || !page_places_->ScrollBy(id, by)) {
+    receiver_.ReportBadMessage("domicile: scrolled a place that is not open");
+  }
+}
+
+void WebViewGuest::SwapPlace(const base::UnguessableToken& id) {
+  if (!page_places_ || !page_places_->Swap(id)) {
+    receiver_.ReportBadMessage("domicile: swapped a place that is not open");
+  }
+}
+
+void WebViewGuest::ClosePlace(const base::UnguessableToken& id) {
+  if (!page_places_ || !page_places_->Close(id)) {
+    receiver_.ReportBadMessage("domicile: closed a place that is not open");
+  }
+}
+
+std::vector<std::string> WebViewGuest::PlaceAppIds() const {
+  return page_places_ ? page_places_->AppIds() : std::vector<std::string>();
+}
+
+void WebViewGuest::BindPagePlaces(
+    mojo::PendingAssociatedReceiver<mojom::PagePlaces> receiver) {
+  guest_contents_->GetPrimaryMainFrame()
+      ->GetRemoteAssociatedInterfaces()
+      ->GetInterface(std::move(receiver));
 }
 
 PageElementPicker& WebViewGuest::ElementPicker() {
@@ -6221,6 +6272,7 @@ base::CallbackListSubscription WebViewGuest::AddZoomChangedCallback(
 
 void WebViewGuest::WebContentsDestroyed() {
   element_picker_.reset();
+  page_places_.reset();
   UnfocusedWebViews::Get().Untrack(this);
   zoom_observation_.Reset();
   settings_observation_.Reset();

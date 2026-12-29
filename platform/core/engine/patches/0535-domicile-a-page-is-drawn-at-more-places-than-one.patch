@@ -1,0 +1,385 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a page is drawn at more places than one
+
+A shell that splits a window shows one page in two places, each scrolled on
+its own. A second copy of the page would have a state of its own.
+
+A page's main frame hands each paint to its places too (DomicilePagePlaces,
+page_places.mojom), before its own compositor clears what changed. Each draws
+it with cc layers of its own (DomicilePlaceLayers) on a surface of its own
+(DomicilePlaceCompositor), which the shell shows with <app>.
+
+- cc: a layer says whether it is a surface's, to show that surface again.
+- PaintChunksToCcLayer can draw a page's scrollers where they are. A drawing
+  scrolled apart from its page can't use the page's own scroll offsets.
+- A page with an open place is painted whole, not only near its viewport, and
+  its frames draw though its viewport shows none of them.
+
+guard-webview-places.sh covers it.
+---
+ cc/layers/layer.cc                                                |  4 ++++
+ cc/layers/layer.h                                                 |  4 ++++
+ cc/layers/surface_layer.cc                                        |  4 ++++
+ cc/layers/surface_layer.h                                         |  1 +
+ third_party/blink/renderer/core/DEPS                              |  2 ++
+ third_party/blink/renderer/core/frame/build.gni                   |  2 ++
+ third_party/blink/renderer/core/frame/frame_view.cc               |  7 ++++++-
+ third_party/blink/renderer/core/frame/local_frame.cc              |  5 +++++
+ third_party/blink/renderer/core/frame/local_frame_view.cc         |  3 +++
+ third_party/blink/renderer/core/frame/remote_frame_view.cc        |  6 ++++++
+ third_party/blink/renderer/core/paint/cull_rect_updater.cc        |  7 +++++++
+ third_party/blink/renderer/platform/BUILD.gn                      |  5 +++++
+ .../platform/graphics/compositing/paint_chunks_to_cc_layer.cc     | 17 ++++++++++++-----
+ .../platform/graphics/compositing/paint_chunks_to_cc_layer.h      | 13 ++++++++++++-
+ third_party/blink/renderer/platform/widget/compositing/DEPS       |  6 ++++++
+ 15 files changed, 79 insertions(+), 7 deletions(-)
+
+diff --git a/cc/layers/layer.cc b/cc/layers/layer.cc
+index 2faccc752..4b43c256b 100644
+--- a/cc/layers/layer.cc
++++ b/cc/layers/layer.cc
+@@ -1681,6 +1681,10 @@ void Layer::WaitForProtectedSequenceCompletion() const {
+     layer_tree_host_->WaitForProtectedSequenceCompletion();
+ }
+ 
++const SurfaceLayer* Layer::AsSurfaceLayer() const {
++  return nullptr;
++}
++
+ bool Layer::IsUsingLayerLists() const {
+   return IsAttached() && layer_tree_host_->IsUsingLayerLists();
+ }
+diff --git a/cc/layers/layer.h b/cc/layers/layer.h
+index cf62681d8..9ddd4666a 100644
+--- a/cc/layers/layer.h
++++ b/cc/layers/layer.h
+@@ -51,6 +51,7 @@ class LayerImpl;
+ class LayerTreeHost;
+ class LayerTreeHostCommon;
+ class LayerTreeImpl;
++class SurfaceLayer;
+ class MicroBenchmark;
+ class PictureLayer;
+ class PropertyTrees;
+@@ -113,6 +114,9 @@ class CC_EXPORT Layer : public base::RefCounted<Layer>,
+   // A unique and stable id for the Layer. Ids are always positive.
+   int id() const { return layer_id_; }
+ 
++  // This, when it shows a surface. Domicile's engine fork.
++  virtual const SurfaceLayer* AsSurfaceLayer() const;
++
+   // Returns a pointer to the highest ancestor of this layer, or itself.
+   Layer* RootLayer();
+   // Returns a pointer to the direct ancestor of this layer if it exists,
+diff --git a/cc/layers/surface_layer.cc b/cc/layers/surface_layer.cc
+index c0d84edb0..5b8cab7ae 100644
+--- a/cc/layers/surface_layer.cc
++++ b/cc/layers/surface_layer.cc
+@@ -49,6 +49,10 @@ SurfaceLayer::~SurfaceLayer() {
+   DCHECK(!layer_tree_host());
+ }
+ 
++const SurfaceLayer* SurfaceLayer::AsSurfaceLayer() const {
++  return this;
++}
++
+ void SurfaceLayer::SetSurfaceId(const viz::SurfaceId& surface_id,
+                                 const DeadlinePolicy& deadline_policy) {
+   if (surface_range_.Read(*this).end() == surface_id &&
+diff --git a/cc/layers/surface_layer.h b/cc/layers/surface_layer.h
+index 28bd1bb0e..6840a79f1 100644
+--- a/cc/layers/surface_layer.h
++++ b/cc/layers/surface_layer.h
+@@ -62,6 +62,7 @@ class CC_EXPORT SurfaceLayer : public Layer {
+   void SetOverrideChildPaintFlags(bool override_child_paint_flags);
+ 
+   // Layer overrides.
++  const SurfaceLayer* AsSurfaceLayer() const override;
+   std::unique_ptr<LayerImpl> CreateLayerImpl(
+       LayerTreeImpl* tree_impl) const override;
+   bool RequiresSetNeedsDisplayOnHdrHeadroomChange() const override;
+diff --git a/third_party/blink/renderer/core/DEPS b/third_party/blink/renderer/core/DEPS
+index e3cb82b81..7b85c0635 100644
+--- a/third_party/blink/renderer/core/DEPS
++++ b/third_party/blink/renderer/core/DEPS
+@@ -75,6 +75,8 @@ include_rules = [
+     "+components/subresource_filter/core/common/scoped_rule.h",
+     # Domicile's engine fork: what <webview> asks for a guest over.
+     "+components/domicile/mojom/web_view_guest.mojom-blink.h",
++    # And what its browser asks a page to be drawn twice over.
++    "+components/domicile/mojom/page_places.mojom-blink.h",
+     "+components/performance_manager/public/mojom/coordination_unit.mojom-blink.h",
+     "+components/performance_manager/public/mojom/web_memory.mojom-blink.h",
+     "+components/viz/common/frame_timing_details.h",
+diff --git a/third_party/blink/renderer/core/frame/build.gni b/third_party/blink/renderer/core/frame/build.gni
+index bb3a29f7d..fe2c01940 100644
+--- a/third_party/blink/renderer/core/frame/build.gni
++++ b/third_party/blink/renderer/core/frame/build.gni
+@@ -40,6 +40,8 @@ blink_core_sources_frame = [
+   "csp/trusted_types_directive.h",
+   "domicile_device_details.cc",
+   "domicile_device_details.h",
++  "domicile_page_places.cc",
++  "domicile_page_places.h",
+   "frame_content_as_text.h",
+   "frame_content_as_text.cc",
+   "deprecation/deprecation.cc",
+diff --git a/third_party/blink/renderer/core/frame/frame_view.cc b/third_party/blink/renderer/core/frame/frame_view.cc
+index 324649cc2..3c517d236 100644
+--- a/third_party/blink/renderer/core/frame/frame_view.cc
++++ b/third_party/blink/renderer/core/frame/frame_view.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "third_party/blink/public/common/frame/frame_visual_properties.h"
+ #include "third_party/blink/public/mojom/frame/lifecycle.mojom-shared.h"
++#include "third_party/blink/renderer/core/frame/domicile_page_places.h"
+ #include "third_party/blink/renderer/core/frame/frame_client.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
+ #include "third_party/blink/renderer/core/frame/remote_frame.h"
+@@ -297,8 +298,12 @@ void FrameView::UpdateViewportIntersection(
+   bool zero_viewport_intersection = viewport_intersection.IsEmpty();
+   bool is_display_none = !owner_layout_object;
+   bool has_zero_area = Size().IsEmpty();
++  // Domicile: a place may show a frame that the page's viewport doesn't.
++  const bool shown_in_place =
++      DomicilePagePlaces::AreOpen(owner_document.GetFrame()->LocalFrameRoot());
+   bool should_throttle =
+-      (is_display_none || (zero_viewport_intersection && !has_zero_area));
++      (is_display_none ||
++       (zero_viewport_intersection && !has_zero_area && !shown_in_place));
+ 
+   bool subtree_throttled = false;
+   Frame* parent_frame = GetFrame().Tree().Parent();
+diff --git a/third_party/blink/renderer/core/frame/local_frame.cc b/third_party/blink/renderer/core/frame/local_frame.cc
+index 33bf8e422..fb427953e 100644
+--- a/third_party/blink/renderer/core/frame/local_frame.cc
++++ b/third_party/blink/renderer/core/frame/local_frame.cc
+@@ -153,6 +153,7 @@
+ #include "third_party/blink/renderer/core/fileapi/public_url_manager.h"
+ #include "third_party/blink/renderer/core/fragment_directive/text_fragment_handler.h"
+ #include "third_party/blink/renderer/core/frame/csp/content_security_policy.h"
++#include "third_party/blink/renderer/core/frame/domicile_page_places.h"
+ #include "third_party/blink/renderer/core/frame/event_handler_registry.h"
+ #include "third_party/blink/renderer/core/frame/frame_console.h"
+ #include "third_party/blink/renderer/core/frame/frame_overlay.h"
+@@ -551,6 +552,10 @@ void LocalFrame::Init(
+ 
+   GetInterfaceRegistry()->AddInterface(BindRepeating(
+       &LocalFrame::BindTextFragmentReceiver, WrapWeakPersistent(this)));
++  if (IsMainFrame()) {
++    GetInterfaceRegistry()->AddAssociatedInterface(
++        BindRepeating(&DomicilePagePlaces::Bind, WrapWeakPersistent(this)));
++  }
+   DCHECK(!mojo_handler_);
+   mojo_handler_ = MakeGarbageCollected<LocalFrameMojoHandler>(*this);
+ 
+diff --git a/third_party/blink/renderer/core/frame/local_frame_view.cc b/third_party/blink/renderer/core/frame/local_frame_view.cc
+index d42231f27..1d92d2503 100644
+--- a/third_party/blink/renderer/core/frame/local_frame_view.cc
++++ b/third_party/blink/renderer/core/frame/local_frame_view.cc
+@@ -90,6 +90,7 @@
+ #include "third_party/blink/renderer/core/fragment_directive/fragment_directive_utils.h"
+ #include "third_party/blink/renderer/core/fragment_directive/text_fragment_handler.h"
+ #include "third_party/blink/renderer/core/frame/browser_controls.h"
++#include "third_party/blink/renderer/core/frame/domicile_page_places.h"
+ #include "third_party/blink/renderer/core/frame/find_in_page.h"
+ #include "third_party/blink/renderer/core/frame/frame_overlay.h"
+ #include "third_party/blink/renderer/core/frame/frame_owner.h"
+@@ -3475,6 +3476,8 @@ void LocalFrameView::RunPaintLifecyclePhase(PaintBenchmarkMode benchmark_mode) {
+     needed_full_update = !paint_artifact_compositor_ ||
+                          paint_artifact_compositor_->NeedsUpdate() ==
+                              PaintArtifactCompositor::UpdateType::kFull;
++    DomicilePagePlaces::Painted(
++        *this, paint_controller_persistent_data_->GetPaintArtifact());
+     PushPaintArtifactToCompositor(paint_controller.has_value());
+   }
+ 
+diff --git a/third_party/blink/renderer/core/frame/remote_frame_view.cc b/third_party/blink/renderer/core/frame/remote_frame_view.cc
+index 6f286f302..71a0f8fbf 100644
+--- a/third_party/blink/renderer/core/frame/remote_frame_view.cc
++++ b/third_party/blink/renderer/core/frame/remote_frame_view.cc
+@@ -17,6 +17,7 @@
+ #include "third_party/blink/public/mojom/frame/lifecycle.mojom-shared.h"
+ #include "third_party/blink/public/mojom/use_counter/metrics/web_feature.mojom-blink.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
++#include "third_party/blink/renderer/core/frame/domicile_page_places.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
+ #include "third_party/blink/renderer/core/frame/local_frame_view.h"
+ #include "third_party/blink/renderer/core/frame/remote_frame.h"
+@@ -240,6 +241,11 @@ gfx::Rect RemoteFrameView::ComputeCompositingRect() const {
+     return gfx::Rect(Size());
+   }
+ 
++  // Domicile: a place may show any part of the frame.
++  if (DomicilePagePlaces::AreOpen(local_root_view->GetFrame())) {
++    return gfx::Rect(Size());
++  }
++
+   // For main frames we constrain the rect that gets painted to the viewport.
+   // If the local frame root is an OOPIF itself, then we use the root's
+   // intersection rect. This represents a conservative maximum for the area
+diff --git a/third_party/blink/renderer/core/paint/cull_rect_updater.cc b/third_party/blink/renderer/core/paint/cull_rect_updater.cc
+index 21fcf1ff9..812ca1205 100644
+--- a/third_party/blink/renderer/core/paint/cull_rect_updater.cc
++++ b/third_party/blink/renderer/core/paint/cull_rect_updater.cc
+@@ -9,6 +9,7 @@
+ 
+ #include "base/trace_event/trace_event.h"
+ #include "third_party/blink/public/common/features.h"
++#include "third_party/blink/renderer/core/frame/domicile_page_places.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
+ #include "third_party/blink/renderer/core/frame/local_frame_view.h"
+ #include "third_party/blink/renderer/core/frame/pagination_state.h"
+@@ -133,6 +134,12 @@ bool ShouldUseInfiniteCullRect(
+     return true;
+   }
+ 
++  // Its places show parts of the page far from its viewport.
++  if (IsA<LayoutView>(object) &&
++      DomicilePagePlaces::AreOpen(*object.GetFrame())) {
++    return true;
++  }
++
+   if (object.IsInCanvasSubtree()) {
+     // TODO(crbug.com/532229486): Support cull rects under canvas.
+     subtree_should_use_infinite_cull_rect = true;
+diff --git a/third_party/blink/renderer/platform/BUILD.gn b/third_party/blink/renderer/platform/BUILD.gn
+index c0d80baff..0f61928d6 100644
+--- a/third_party/blink/renderer/platform/BUILD.gn
++++ b/third_party/blink/renderer/platform/BUILD.gn
+@@ -1017,6 +1017,8 @@ component("platform") {
+     "graphics/compositing/chunk_to_layer_mapper.h",
+     "graphics/compositing/content_layer_client_impl.cc",
+     "graphics/compositing/content_layer_client_impl.h",
++    "graphics/compositing/domicile_place_layers.cc",
++    "graphics/compositing/domicile_place_layers.h",
+     "graphics/compositing/layers_as_json.cc",
+     "graphics/compositing/layers_as_json.h",
+     "graphics/compositing/paint_artifact_compositor.cc",
+@@ -1718,6 +1720,8 @@ component("platform") {
+     "webrtc/webrtc_video_utils.h",
+     "widget/compositing/blink_categorized_worker_pool_delegate.cc",
+     "widget/compositing/blink_categorized_worker_pool_delegate.h",
++    "widget/compositing/domicile_place_compositor.cc",
++    "widget/compositing/domicile_place_compositor.h",
+     "widget/compositing/layer_tree_settings.cc",
+     "widget/compositing/layer_tree_settings.h",
+     "widget/compositing/layer_tree_view.cc",
+@@ -2408,6 +2412,7 @@ source_set("blink_platform_unittests_sources") {
+     "graphics/bitmap_image_test.cc",
+     "graphics/color_test.cc",
+     "graphics/compositing/chunk_to_layer_mapper_test.cc",
++    "graphics/compositing/domicile_place_layers_test.cc",
+     "graphics/compositing/paint_artifact_compositor_test.cc",
+     "graphics/compositing/paint_chunks_to_cc_layer_test.cc",
+     "graphics/compositing/pending_layer_test.cc",
+diff --git a/third_party/blink/renderer/platform/graphics/compositing/paint_chunks_to_cc_layer.cc b/third_party/blink/renderer/platform/graphics/compositing/paint_chunks_to_cc_layer.cc
+index b759eeda7..0bd0c6d5a 100644
+--- a/third_party/blink/renderer/platform/graphics/compositing/paint_chunks_to_cc_layer.cc
++++ b/third_party/blink/renderer/platform/graphics/compositing/paint_chunks_to_cc_layer.cc
+@@ -174,7 +174,9 @@ class ConversionContext {
+       const gfx::Vector2dF& layer_offset,
+       Result& result,
+       const HeapVector<StateEntry>* outer_state_stack = nullptr,
+-      const PaintFrameSecurityOrigin* expected_frame_origin = nullptr)
++      const PaintFrameSecurityOrigin* expected_frame_origin = nullptr,
++      PaintChunksToCcLayer::ScrollersInPage scrollers =
++          PaintChunksToCcLayer::ScrollersInPage::kScrollAsDrawn)
+       : chunk_to_layer_mapper_(layer_state, layer_offset),
+         current_transform_(&layer_state.Transform()),
+         current_clip_(&layer_state.Clip()),
+@@ -183,7 +185,8 @@ class ConversionContext {
+             &current_transform_->NearestScrollTranslationNode()),
+         result_(result),
+         outer_state_stack_(outer_state_stack),
+-        expected_frame_origin_(expected_frame_origin) {}
++        expected_frame_origin_(expected_frame_origin),
++        scrollers_(scrollers) {}
+   ~ConversionContext();
+ 
+  private:
+@@ -405,6 +408,7 @@ class ConversionContext {
+   // current ConversionContext in EmitDrawScrollingContentsOp().
+   const HeapVector<StateEntry>* outer_state_stack_ = nullptr;
+   const PaintFrameSecurityOrigin* expected_frame_origin_ = nullptr;
++  const PaintChunksToCcLayer::ScrollersInPage scrollers_;
+ };
+ 
+ template <typename Result>
+@@ -1074,7 +1078,8 @@ template <>
+ ScrollTranslationAction
+ ConversionContext<cc::DisplayItemList>::ComputeScrollTranslationAction(
+     const TransformPaintPropertyNode& target_transform) const {
+-  if (!RuntimeEnabledFeatures::RasterInducingScrollEnabled()) {
++  if (!RuntimeEnabledFeatures::RasterInducingScrollEnabled() ||
++      scrollers_ == PaintChunksToCcLayer::ScrollersInPage::kDrawnInPlace) {
+     return {};
+   }
+ 
+@@ -1265,9 +1270,11 @@ void PaintChunksToCcLayer::ConvertInto(
+     const gfx::Vector2dF& layer_offset,
+     RasterUnderInvalidationCheckingParams* under_invalidation_checking_params,
+     cc::DisplayItemList& cc_list,
+-    const PaintFrameSecurityOrigin* expected_frame_origin) {
++    const PaintFrameSecurityOrigin* expected_frame_origin,
++    ScrollersInPage scrollers) {
+   ConversionContext(layer_state, layer_offset, cc_list,
+-                    /*outer_state_stack=*/nullptr, expected_frame_origin)
++                    /*outer_state_stack=*/nullptr, expected_frame_origin,
++                    scrollers)
+       .Convert(chunks);
+   if (under_invalidation_checking_params) {
+     auto& params = *under_invalidation_checking_params;
+diff --git a/third_party/blink/renderer/platform/graphics/compositing/paint_chunks_to_cc_layer.h b/third_party/blink/renderer/platform/graphics/compositing/paint_chunks_to_cc_layer.h
+index 880f3a7b8..ef97669b1 100644
+--- a/third_party/blink/renderer/platform/graphics/compositing/paint_chunks_to_cc_layer.h
++++ b/third_party/blink/renderer/platform/graphics/compositing/paint_chunks_to_cc_layer.h
+@@ -47,6 +47,16 @@ class PLATFORM_EXPORT PaintChunksToCcLayer {
+   STATIC_ONLY(PaintChunksToCcLayer);
+ 
+  public:
++  // How ConvertInto() draws the scrollers inside the layer.
++  enum class ScrollersInPage {
++    // cc can scroll them without a new list, by their nodes in its scroll
++    // tree.
++    kScrollAsDrawn,
++    // Where Blink has them, for a layer tree without those nodes. Domicile's
++    // engine fork.
++    kDrawnInPlace,
++  };
++
+   // Converts a list of Blink paint chunks and display items into cc display
+   // items, inserting appropriate begin/end items with respect to property
+   // tree state. The converted items are appended into a unfinalized cc display
+@@ -65,7 +75,8 @@ class PLATFORM_EXPORT PaintChunksToCcLayer {
+       const gfx::Vector2dF& layer_offset,
+       RasterUnderInvalidationCheckingParams*,
+       cc::DisplayItemList&,
+-      const PaintFrameSecurityOrigin* expected_frame_origin = nullptr);
++      const PaintFrameSecurityOrigin* expected_frame_origin = nullptr,
++      ScrollersInPage = ScrollersInPage::kScrollAsDrawn);
+ 
+   // Similar to ConvertInto(), but returns a PaintRecord.
+   static PaintRecord Convert(
+diff --git a/third_party/blink/renderer/platform/widget/compositing/DEPS b/third_party/blink/renderer/platform/widget/compositing/DEPS
+index 5b62a35a0..b3882d117 100644
+--- a/third_party/blink/renderer/platform/widget/compositing/DEPS
++++ b/third_party/blink/renderer/platform/widget/compositing/DEPS
+@@ -11,6 +11,12 @@ include_rules = [
+ ]
+ 
+ specific_include_rules = {
++  "domicile_place_compositor\\.cc": [
++    "+gpu/command_buffer/client/shared_memory_limits.h",
++    "+gpu/command_buffer/common/scheduling_priority.h",
++    "+gpu/ipc/client/gpu_channel_host.h",
++    "+services/viz/public/cpp/gpu/context_provider_command_buffer.h",
++  ],
+   ".*unittest.cc": [
+     "+components/viz/test",
+   ],
+-- 
+2.50.1
+

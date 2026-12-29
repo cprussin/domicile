@@ -35,6 +35,8 @@ source_set("browser") {
     ":browser_window_capture_target",
     ":browser_window_listing",
     ":display_capture_target",
+    # Public for the same reason: //content says the broker makes them.
+    ":page_sinks",
     # Public for the same reason: //content fits a page's popup on its monitor.
     ":desk_geometry",
     # Public for the same reason: //content binds a page to the broker only if
@@ -105,6 +107,42 @@ source_set("browser_window_capture_target") {
   public_deps = [
     "//base",
     "//components/viz/common",
+    "//ui/gfx/geometry",
+  ]
+}
+
+# Frame sinks for the browser's own drawings of its pages. A target of its own
+# because the broker in //content makes them, and :page_places, which needs no
+# broker, asks for them.
+source_set("page_sinks") {
+  sources = [
+    "browser/page_sinks.cc",
+    "browser/page_sinks.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//components/domicile/mojom",
+    "//components/viz/common",
+    "//mojo/public/cpp/bindings",
+    "//services/viz/public/mojom",
+  ]
+}
+
+# Where else a <webview>'s page is drawn. No //content, for its tests: the guest
+# binds the page.
+source_set("page_places") {
+  sources = [
+    "browser/page_places.cc",
+    "browser/page_places.h",
+  ]
+
+  public_deps = [
+    ":page_sinks",
+    "//base",
+    "//components/domicile/mojom",
+    "//components/viz/common",
+    "//mojo/public/cpp/bindings",
     "//ui/gfx/geometry",
   ]
 }
@@ -1239,6 +1277,7 @@ source_set("web_view_guest") {
     ":screen_capture",
     ":screen_grant",
     ":shortcut_registry",
+    ":page_places",
     ":page_privacy",
     # What a shell may read (ReadingThePage).
     ":shell_package",
@@ -3359,6 +3398,7 @@ source_set("unit_tests") {
     "browser/paced_report_unittest.cc",
     "browser/page_elements_unittest.cc",
     "browser/page_matches_unittest.cc",
+    "browser/page_places_unittest.cc",
     "browser/page_targets_unittest.cc",
     "browser/page_privacy_unittest.cc",
     "browser/placeholder_stage_unittest.cc",
@@ -3549,6 +3589,7 @@ source_set("unit_tests") {
     ":login_fields",
     ":login_page",
     ":page_matches",
+    ":page_places",
     ":page_targets",
     ":picture_in_picture_videos",
     ":placeholder_stage",
