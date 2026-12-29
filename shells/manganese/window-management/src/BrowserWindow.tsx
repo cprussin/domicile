@@ -117,7 +117,7 @@ import {
 } from "@domicile-desktop/sdk/webview-element";
 import { FilePicker } from "@domicile-desktop/sdk-component-library/FilePicker";
 import { desktopFolders } from "@domicile-desktop/sdk-component-library/folders";
-import type { ComponentProps, FocusEvent } from "react";
+import type { ComponentProps, FocusEvent, RefCallback } from "react";
 import {
   memo,
   useCallback,
@@ -278,6 +278,11 @@ type Props = {
   /** Ctrl+Shift+A: pick one of the open pages, as in Chrome's tab search. */
   onSearchPages: () => void;
   /**
+   * Whether the window wants the user's attention, with {@link Props.window}:
+   * as it mounts, then on each change.
+   */
+  onUrgent?: ((window: string, urgent: boolean) => void) | undefined;
+  /**
    * How many times `browser pick` has run, when this window was the last it
    * ran on. A new count turns the pick mode on or off.
    */
@@ -363,6 +368,7 @@ export const BrowserWindow = ({
   onPageFullscreen,
   onReach,
   onSearchPages,
+  onUrgent,
   pickAsk,
   popupWindow,
   rect,
@@ -481,12 +487,14 @@ export const BrowserWindow = ({
     shown.url,
     sitePermissions,
   );
-  // The address bar's panel while it asks that request. It leaves the keyboard
-  // where the user types, and is focused only as the window gets it.
+  // What asks that request: the address bar's panel, or the question over the
+  // page. It leaves the keyboard where the user types, and is focused only as
+  // the window gets it.
   const [permissionBox, setPermissionBox] = useState<HTMLElement | null>(null);
   // The device the page asked for. The engine draws no chooser; this window
   // asks over the page, address bar or not.
   const deviceRequest = useDeviceRequest(view);
+  const [deviceBox, setDeviceBox] = useState<HTMLElement | null>(null);
   // The `alert()`, `confirm()`, `prompt()` or `beforeunload` the page is
   // paused on, and the element in it to focus. The engine draws no dialog.
   const dialogRequest = useDialogRequest(view);
@@ -580,6 +588,7 @@ export const BrowserWindow = ({
   // app's view the user works in may cover the problem.
   const waiting =
     blocking ??
+    deviceBox ??
     identityBox ??
     appAskBox ??
     pagePickerBox ??
@@ -834,6 +843,21 @@ export const BrowserWindow = ({
   const menuBar = useAppMenuBar(domicile, window);
   // What an Electron app asks of its window's looks and input.
   const looks = useAppWindowLooks(domicile, window);
+  // The page's dialog the user had the window's keyboard for. The page waits
+  // on any other, so the window wants attention, as a client's refused the
+  // keyboard does until it gets it.
+  const [attended, setAttended] = useState<typeof dialogRequest>(undefined);
+  if (holdsKeyboard && attended !== dialogRequest) {
+    setAttended(dialogRequest);
+  }
+  const urgent =
+    looks.urgent || (dialogRequest !== undefined && dialogRequest !== attended);
+  const tellUrgent = useEffectEvent((urgent: boolean) => {
+    onUrgent?.(window, urgent);
+  });
+  useEffect(() => {
+    tellUrgent(urgent);
+  }, [urgent]);
   const [openMenu, setOpenMenu] = useState<number | undefined>(undefined);
   const [menuBarShown, setMenuBarShown] = useState(false);
   // Whether Alt is down with nothing pressed with it, so letting it go is a
@@ -1146,8 +1170,7 @@ export const BrowserWindow = ({
       )}
       // Exposes the motion on the element for tests and debugging.
       data-motion={motion}
-      // An Electron app asks for the user's attention (`flashFrame`).
-      data-urgent={looks.urgent ? "" : undefined}
+      data-urgent={urgent ? "" : undefined}
       hidden={rect === undefined}
       // A leaving window is unreachable by keyboard.
       inert={leaving}
@@ -1410,25 +1433,12 @@ export const BrowserWindow = ({
                 onAnswer={appPopup.answer}
               />
             )}
-          {(askedOverPage !== undefined || deviceRequest !== undefined) && (
-            <div className={asksStyles}>
-              {askedOverPage !== undefined && (
-                <div className={askStyles}>
-                  <PermissionAskOverPage
-                    domicile={domicile}
-                    request={askedOverPage}
-                  />
-                </div>
-              )}
-              {deviceRequest !== undefined && (
-                <div className={askStyles}>
-                  <DeviceAsk
-                    key={deviceRequest.serial}
-                    request={deviceRequest}
-                  />
-                </div>
-              )}
-            </div>
+          {askedOverPage !== undefined && (
+            <PermissionAskOverPage
+              domicile={domicile}
+              ref={setPermissionBox}
+              request={askedOverPage}
+            />
           )}
           <PageModalReachContext
             value={
@@ -1468,6 +1478,18 @@ export const BrowserWindow = ({
             {dialogRequest === undefined &&
               signIn === undefined &&
               prompt === undefined &&
+              deviceRequest !== undefined && (
+                <DeviceAsk
+                  // A new list per request, so each starts with none picked.
+                  key={`device ${deviceRequest.serial.toString()}`}
+                  ref={setDeviceBox}
+                  request={deviceRequest}
+                />
+              )}
+            {dialogRequest === undefined &&
+              signIn === undefined &&
+              prompt === undefined &&
+              deviceRequest === undefined &&
               identity !== undefined && (
                 <IdentityAsk
                   // A new card per step, so each starts unanswered.
@@ -1480,6 +1502,7 @@ export const BrowserWindow = ({
             {dialogRequest === undefined &&
               signIn === undefined &&
               prompt === undefined &&
+              deviceRequest === undefined &&
               externalApp !== undefined &&
               linkOpener !== undefined && (
                 <ExternalAppAsk
@@ -1514,20 +1537,40 @@ export const BrowserWindow = ({
   );
 };
 
-/** The page's permission request, in a window with no address bar to ask it. */
+/**
+ * The page's permission request, in a window with no address bar to ask it.
+ * Escape dismisses it, as it does in the address bar's panel.
+ */
 const PermissionAskOverPage = ({
   domicile,
+  ref,
   request,
 }: {
   domicile: Domicile;
+  /** Gets the question, to focus as its window gets the keyboard. */
+  ref: RefCallback<HTMLElement>;
   request: PermissionRequest;
 }) => {
   const extension = useExtensionName(domicile, request.origin);
   return (
-    <PermissionAsk
-      asker={extension ?? siteOf(request.origin)}
-      request={request}
-    />
+    // biome-ignore lint/a11y/noNoninteractiveElementInteractions: Escape closes the question wherever focus is in it, as PageModal's does
+    // biome-ignore lint/a11y/noStaticElementInteractions: as above
+    <div
+      className={askStyles}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          request.dismiss();
+        }
+      }}
+      ref={ref}
+      tabIndex={-1}
+    >
+      <PermissionAsk
+        asker={extension ?? siteOf(request.origin)}
+        request={request}
+      />
+    </div>
   );
 };
 
@@ -1859,20 +1902,19 @@ const pageStyles = flex({
   position: "relative",
 });
 
-// At the top of the page, where Chrome's prompts hang from its address bar.
-const asksStyles = flex({
-  direction: "column",
-  gap: 2,
+// At the top of the page, where Chrome's prompts hang from its address bar,
+// and lifted off it.
+const askStyles = css({
+  borderRadius: "lg",
+  boxShadow: "lifted",
   inlineSize: 88,
   insetBlockStart: 2,
   insetInlineStart: "50%",
   maxInlineSize: "calc(100% - {spacing.4})",
+  outlineStyle: "none",
   position: "absolute",
   transform: "translateX(-50%)",
 });
-
-// Lifted off the page.
-const askStyles = css({ borderRadius: "lg", boxShadow: "lifted" });
 
 // A `<webview>` is a replaced element with a 300x150 intrinsic size, so it
 // must be stretched. `min-block-size: 0` lets it shrink below that size so
@@ -1896,9 +1938,8 @@ const isAppsOwnPage = (
       window.id === id && window.isApp && window.profile === undefined,
   ) ?? false;
 
-// An Electron app's window asking for the user's attention, as sway draws an
-// urgent window's border. An attribute selector, so it outranks the edge's
-// own color.
+// A window that wants the user's attention, as sway draws an urgent window's
+// border. An attribute selector, so it outranks the edge's own color.
 const urgentStyles = css({ "&[data-urgent]": { borderColor: "warning" } });
 
 // The title bar draws the top edge.

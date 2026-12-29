@@ -6,6 +6,7 @@ import { AnimatedLayoutIcon } from "@domicile-desktop/sdk-component-library/Anim
 import { PopupBoundary } from "@domicile-desktop/sdk-component-library/PopupBoundary";
 import { Tooltip } from "@domicile-desktop/sdk-component-library/Tooltip";
 import { AppWindowIcon } from "@phosphor-icons/react/dist/ssr/AppWindow";
+import { BellRingingIcon } from "@phosphor-icons/react/dist/ssr/BellRinging";
 import { ScreencastIcon } from "@phosphor-icons/react/dist/ssr/Screencast";
 import type { ReactElement, PointerEvent as ReactPointerEvent } from "react";
 import { Children, useContext, useMemo, useRef, useState } from "react";
@@ -92,6 +93,11 @@ type Props = {
    * as on a call. A hidden tab says so; a shown window's `WindowMarks` do.
    */
   isShared?: boolean | undefined;
+  /**
+   * Whether the window it names, or one in the group it stands for, wants the
+   * user's attention. A hidden tab says so; a shown window's edge does.
+   */
+  isUrgent?: boolean | undefined;
   /**
    * Whether the window is being dragged. Disables easing so the bar keeps up
    * with the pointer and its contents.
@@ -197,6 +203,7 @@ export const TitleBar = ({
   description,
   isPrivate = false,
   isShared = false,
+  isUrgent = false,
   dragging,
   floating,
   focus,
@@ -382,6 +389,15 @@ export const TitleBar = ({
               />
             )}
             <TabSound windows={group?.windows ?? [window]} />
+            {hidden && isUrgent && (
+              <BellRingingIcon
+                aria-label="Wants your attention"
+                className={urgentMarkStyles}
+                role="img"
+                size={14}
+                weight="fill"
+              />
+            )}
             <span
               className={titleStyles({ hoverable: fill.hoverable, lit })}
               data-title={title}
@@ -998,6 +1014,9 @@ const groupMarkStyles = hstack({
 
 // The red of a shared window's ring, which a hidden tab's window doesn't show.
 const sharedMarkStyles = css({ color: "danger", flexShrink: 0 });
+
+// The color of an urgent window's edge.
+const urgentMarkStyles = css({ color: "warning", flexShrink: 0 });
 
 // Sized to the title's line, like a browser tab's icon.
 const iconStyles = css({

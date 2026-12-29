@@ -2582,7 +2582,9 @@ describe("BrowserWindow", () => {
       ComponentProps<typeof BrowserWindow>,
       "barHiddenAt" | "isPrivate" | "popupWindow"
     > &
-      Partial<Pick<ComponentProps<typeof BrowserWindow>, "domicile">>;
+      Partial<
+        Pick<ComponentProps<typeof BrowserWindow>, "domicile" | "focused">
+      >;
 
     const permissionsWindow = (kind: Kind = {}) => (
       <BrowserWindow
@@ -2591,9 +2593,9 @@ describe("BrowserWindow", () => {
         covered={false}
         depth={0}
         domicile={silentDomicile}
+        focused
         {...kind}
         dragging={false}
-        focused
         frame={FRAME}
         fullscreen={false}
         motion="resting"
@@ -2628,7 +2630,9 @@ describe("BrowserWindow", () => {
               answers.push("allow");
             },
             deny: () => undefined,
-            dismiss: () => undefined,
+            dismiss: () => {
+              answers.push("dismiss");
+            },
             origin,
             permissions: ["camera"],
           },
@@ -2757,6 +2761,27 @@ describe("BrowserWindow", () => {
       expect(screen.queryByRole("region", { name: "Request" })).toBeNull();
     });
 
+    // The page keeps the keyboard as it asks, as with the address bar's panel.
+    it("dismisses the request over the page with Escape", async () => {
+      const answers: string[] = [];
+      const { container, rerender } = renderWindow({
+        focused: false,
+        popupWindow: 7,
+      });
+      asksForTheCamera(view(container), answers);
+      const request = screen.getByRole("region", { name: "Request" });
+
+      rerender(permissionsWindow({ popupWindow: 7 }));
+      await waitFor(() => {
+        expect(request.parentElement).toHaveFocus();
+      });
+      await userEvent.keyboard("{Enter}");
+      expect(answers).toStrictEqual([]);
+
+      await userEvent.keyboard("{Escape}");
+      expect(answers).toStrictEqual(["dismiss"]);
+    });
+
     it("answers a fullscreen page's request over the page", async () => {
       const answers: string[] = [];
       const { container } = renderWindow();
@@ -2883,6 +2908,15 @@ describe("BrowserWindow", () => {
           },
         ),
       );
+
+      // The page waits on it, so a focused window gives it the keyboard.
+      await waitFor(() => {
+        expect(
+          screen.getByRole("alertdialog", {
+            name: "example.com wants to connect to a HID device",
+          }),
+        ).toHaveFocus();
+      });
 
       await userEvent.click(
         await screen.findByRole("radio", { name: "Nano X" }),
@@ -5135,6 +5169,65 @@ describe("an Electron app's window looks and input", () => {
     return { container, host };
   };
 
+  /** An unfocused window whose page calls `confirm()`, and what it reports. */
+  const pageWindow = () => {
+    const host = new FakeDesktop();
+    host.openBrowser("https://example.com/");
+    const told: boolean[] = [];
+    const drawing = (focused: boolean) => (
+      <BrowserWindow
+        behindPanel={false}
+        clickThrough={false}
+        covered={false}
+        depth={0}
+        domicile={host.domicile}
+        dragging={false}
+        focused={focused}
+        frame={FRAME}
+        fullscreen={false}
+        motion="resting"
+        onBoundsRequest={() => undefined}
+        onDescription={noDescription}
+        onFocusRequest={() => undefined}
+        onIcon={noIcon}
+        onMotionEnded={nothingEnded}
+        onPageFullscreen={noFullscreen}
+        onReach={() => undefined}
+        onSearchPages={() => undefined}
+        onUrgent={(_window, urgent) => {
+          told.push(urgent);
+        }}
+        rect={ON_SCREEN}
+        resizing={false}
+        window="1"
+      />
+    );
+    const { container, rerender } = render(drawing(false));
+    return {
+      asks: () => {
+        fireEvent(
+          view(container),
+          Object.assign(new Event(WEBVIEW_DIALOG_EVENT, { cancelable: true }), {
+            accept: () => undefined,
+            defaultValue: "",
+            dialogType: "confirm",
+            dismiss: () => undefined,
+            message: "Delete it?",
+            origin: "https://example.com",
+          }),
+        );
+      },
+      drawn: (focused: boolean): HTMLElement => {
+        rerender(drawing(focused));
+        return browser();
+      },
+      told,
+      withdraws: () => {
+        fireEvent(view(container), new Event(WEBVIEW_DIALOG_WITHDRAWN_EVENT));
+      },
+    };
+  };
+
   /** The box holding the page and the app's views. */
   const pageBox = (container: HTMLElement): HTMLElement => {
     const box = view(container).parentElement;
@@ -5167,6 +5260,38 @@ describe("an Electron app's window looks and input", () => {
       host.changeBrowser("1", { urgent: false });
     });
     expect(browser()).not.toHaveAttribute("data-urgent");
+  });
+
+  it("wants attention for a message its page waits on, until it has the keyboard", () => {
+    const element = pageWindow();
+    const { asks, drawn } = element;
+    expect(drawn(false)).not.toHaveAttribute("data-urgent");
+
+    asks();
+    expect(drawn(false)).toHaveAttribute("data-urgent");
+    expect(drawn(true)).not.toHaveAttribute("data-urgent");
+    // The user has seen it, and left it for later.
+    expect(drawn(false)).not.toHaveAttribute("data-urgent");
+    expect(element.told).toStrictEqual([false, true, false]);
+  });
+
+  it("stops wanting attention once the message is withdrawn", () => {
+    const { asks, drawn, withdraws } = pageWindow();
+
+    asks();
+    withdraws();
+
+    expect(drawn(false)).not.toHaveAttribute("data-urgent");
+  });
+
+  it("wants no attention for a message in the window with the keyboard", () => {
+    const { asks, drawn, told } = pageWindow();
+    drawn(true);
+
+    asks();
+
+    expect(drawn(true)).not.toHaveAttribute("data-urgent");
+    expect(told).toStrictEqual([false]);
   });
 
   it("lets the pointer through while its app ignores the mouse", () => {

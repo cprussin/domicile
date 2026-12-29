@@ -1,29 +1,57 @@
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { DevicePicker } from "@domicile-desktop/sdk-component-library/DevicePicker";
-import { useId, useState } from "react";
+import type { RefCallback } from "react";
+import { useState } from "react";
 
 import { css } from "../styled-system/css";
-import { vstack } from "../styled-system/patterns";
+import { PageModal } from "./PageModal";
 import type { DeviceRequest } from "./useDeviceRequest";
 
-type Props = { request: DeviceRequest };
+type Props = {
+  /** Gets the dialog, to focus. */
+  ref?: RefCallback<HTMLElement> | undefined;
+  request: DeviceRequest;
+};
 
 /**
  * A page's device request: Chrome's question, the devices to pick from, and
  * the two answers. Nothing starts picked, as in Chrome's chooser.
+ *
+ * A `PageModal`: Escape cancels, and connecting takes its button. Takes no
+ * focus itself: the caller focuses `ref`'s element as its own focus rules
+ * allow.
  */
-export const DeviceAsk = ({ request }: Props) => {
-  const titleId = useId();
+export const DeviceAsk = ({ ref, request }: Props) => {
   const [picked, setPicked] = useState<number | undefined>(undefined);
   // A device unplugged after it was picked no longer counts.
   const chosen = request.devices?.some(({ id }) => id === picked)
     ? picked
     : undefined;
   return (
-    <section aria-labelledby={titleId} className={askingStyles}>
-      <span className={askingTextStyles} id={titleId}>
-        {request.title}
-      </span>
+    <PageModal
+      footer={
+        <>
+          <Button onClick={request.cancel} variant="outline">
+            Cancel
+          </Button>
+          <Button
+            disabled={chosen === undefined}
+            type="submit"
+            variant="accent"
+          >
+            Connect
+          </Button>
+        </>
+      }
+      onDismiss={request.cancel}
+      onSubmit={() => {
+        if (chosen !== undefined) {
+          request.choose(chosen);
+        }
+      }}
+      ref={ref}
+      title={request.title}
+    >
       <div className={devicesStyles}>
         <DevicePicker
           devices={request.devices}
@@ -31,49 +59,9 @@ export const DeviceAsk = ({ request }: Props) => {
           value={chosen}
         />
       </div>
-      <div className={answersStyles}>
-        <Button onClick={request.cancel} size="sm" variant="primary">
-          Cancel
-        </Button>
-        <Button
-          disabled={chosen === undefined}
-          onClick={() => {
-            if (chosen !== undefined) {
-              request.choose(chosen);
-            }
-          }}
-          size="sm"
-          variant="accent"
-        >
-          Connect
-        </Button>
-      </div>
-    </section>
+    </PageModal>
   );
 };
 
-// Tinted with the accent, as `PermissionAsk` is.
-const askingStyles = vstack({
-  alignItems: "stretch",
-  backgroundColor: "color-mix(in oklab, {colors.accent} 10%, {colors.card})",
-  border: "1px solid color-mix(in oklab, {colors.accent} 35%, {colors.border})",
-  borderRadius: "lg",
-  gap: 2.5,
-  padding: 3,
-});
-
-const askingTextStyles = css({
-  color: "foreground",
-  fontSize: "sm",
-  fontWeight: "semibold",
-  overflowWrap: "anywhere",
-});
-
-const devicesStyles = css({ maxBlockSize: 40, overflowY: "auto" });
-
-// Equal halves, Cancel first, as in Chrome's chooser.
-const answersStyles = css({
-  "& > *": { flex: "1 1 0" },
-  display: "flex",
-  gap: 2,
-});
+// A long list scrolls, which keeps the buttons in the window.
+const devicesStyles = css({ maxBlockSize: 60, overflowY: "auto" });

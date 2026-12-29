@@ -579,6 +579,7 @@ export enum WindowActionKind {
   BrowserIconChanged,
   BrowserOpened,
   BoundsRequested,
+  BrowserUrgent,
   BrowserWindowsListed,
   ChildFocused,
   ClipboardDismissed,
@@ -884,6 +885,16 @@ export const WindowAction = {
     kind: WindowActionKind.BrowserOpened as const,
     profile,
     src,
+  }),
+
+  /**
+   * The window of the engine's browser window `windowId` started or stopped
+   * wanting the user's attention.
+   */
+  BrowserUrgent: (windowId: string, urgent: boolean) => ({
+    kind: WindowActionKind.BrowserUrgent as const,
+    urgent,
+    windowId,
   }),
 
   /**
@@ -1956,6 +1967,13 @@ const reduceAction = (
       // window itself arrives with the engine's next list.
       return { ...state, launcherOpen: false };
     }
+    case WindowActionKind.BrowserUrgent: {
+      return browserUrgent(
+        state,
+        browserWindowId(action.windowId),
+        action.urgent,
+      );
+    }
     case WindowActionKind.BrowserWindowsListed: {
       return placedNewTab(
         state,
@@ -2963,6 +2981,7 @@ const pagesShown = (
           barHiddenAt: drawn.barHiddenAt,
           description: drawn.description,
           icon: drawn.icon,
+          isUrgent: drawn.isUrgent,
         };
   });
 
@@ -3483,6 +3502,18 @@ const describeBrowser = (
   windowsChanged(state, (window) =>
     window.id === id && window.kind === WindowKind.Browser
       ? { ...window, description }
+      : window,
+  );
+
+/** Sets whether browser window `id` wants the user's attention. */
+const browserUrgent = (
+  state: WindowState,
+  id: string,
+  isUrgent: boolean,
+): WindowState =>
+  windowsChanged(state, (window) =>
+    window.id === id && window.kind === WindowKind.Browser
+      ? { ...window, isUrgent }
       : window,
   );
 

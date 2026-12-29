@@ -976,7 +976,9 @@ fires when one changes, and each is false or `undefined` for any other window:
   CSS pixels from the page's top left. Draw the page and pass it clicks only
   within them. An app that sets an empty shape has none again.
 
-Manganese draws an urgent window's edge in the warning color, makes the whole
+Manganese draws an urgent window's edge in the warning color, puts a bell on
+its hidden tab and a dot on its workspace, and does the same for a page that
+waits on an `alert()` in a window without the keyboard. It makes the whole
 window `pointer-events: none` while it ignores the pointer, and clips its
 page to its shape with `clip-path` (`useAppWindowLooks`).
 
@@ -1451,7 +1453,8 @@ frame.addEventListener(WEBVIEW_DEVICE_REQUEST_EVENT, (event) => {
   for example on navigation. Stop showing it.
 
 Manganese draws it over the page (`shells/manganese/page-requests/src/DeviceAsk.tsx`),
-and above an extension's popup.
+and above an extension's popup. It takes the keyboard with no button selected,
+and Escape cancels.
 
 ## Dialogs
 
