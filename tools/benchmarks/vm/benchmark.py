@@ -25,7 +25,11 @@ WINDOW_SECONDS = int(os.environ.get("BENCH_WINDOW_SECONDS", "300"))
 # Whether Domicile logs windows and input at debug while the apps start
 # (`focus_log`): a diagnostic, never set on a night to publish, as it costs
 # Domicile's launches extra logging. The run records it.
-FOCUS_LOG = os.environ.get("BENCH_FOCUS_LOG") == "1"
+# TEMPORARY, for one diagnostic dispatch (the lone browser window that gets
+# no keyboard, 12-29): on for every run, so the summary refuses the night
+# (`focusLog`). Set back to False before any night to publish.
+DIAGNOSE_FOCUS = True
+FOCUS_LOG = DIAGNOSE_FOCUS or os.environ.get("BENCH_FOCUS_LOG") == "1"
 INTERVAL_SECONDS = 10
 # The wait between the last reads before the window and its start.
 QUIET_BEFORE_WINDOW_SECONDS = 30
@@ -1007,6 +1011,13 @@ def start_browser():
     # On Domicile one command opens every page and splits the first out
     # beside Slack, in the VM (`bench-domicile-open-pages`); elsewhere one
     # command opens Chromium with every page.
+    diagnosing = FOCUS_LOGGED and WORKLOAD == "web"
+    if diagnosing:
+        focus_trace_start()
+        # DevTools reads could change the outcome themselves: not in the
+        # third boot.
+        if RUN in (1, 2):
+            focus_poll_start()
     starts = [in_the_session(argv, f"/tmp/browser-{index}.log") for index, argv in enumerate(DESKTOP["browser"][:1])]
     for index, argv in enumerate(DESKTOP["browser"][1:], 1):
         in_the_session(argv, f"/tmp/browser-{index}.log")
@@ -1037,6 +1048,8 @@ def start_browser():
         raise RuntimeError(f"{masked(shown['url'])[:112]} has not drawn")
     MEASURED["browserFirstPaintSeconds"] = round(painted / 1000 - started, 2)
     RAW["browserLaunch"] = {"started": started, "loadEnded": ends, "firstPaint": painted / 1000}
+    if diagnosing:
+        focus_trace_stop()
 
 
 def start_editor():
@@ -2638,6 +2651,77 @@ def focused():
     ]
 
 
+def focus_trace_start():
+    """Records the engine's trace (with navigation, content and input) from
+    just before the pages open: it waits for the engine's processes to
+    attach, then says Recording."""
+    machine.succeed(
+        f"{session_command(['domicile', 'trace', '--seconds', '60', '--category', 'navigation', '--category', 'content', '--category', 'input', '/tmp/focus.pftrace'])}"
+        " >/tmp/focus-trace.log 2>&1 & echo $! >/tmp/focus-trace.pid"
+    )
+    machine.wait_until_succeeds("grep -q Recording /tmp/focus-trace.log", timeout=dt.timedelta(seconds=90))
+
+
+def focus_trace_stop():
+    """Waits for the trace's 60 s to end (at least 10 s past the pages'
+    load), then copies it out."""
+    machine.sleep(dt.timedelta(seconds=10))
+    machine.wait_until_succeeds("! kill -0 $(cat /tmp/focus-trace.pid)", timeout=dt.timedelta(seconds=120))
+    print(machine.succeed("cat /tmp/focus-trace.log; ls -la /tmp/focus.pftrace || true"))
+    machine.execute(f"cp /tmp/focus.pftrace /tmp/{DESKTOP['name']}-{WORKLOAD}-{RUN}-focus.pftrace")
+    machine.copy_from_machine(f"/tmp/{DESKTOP['name']}-{WORKLOAD}-{RUN}-focus.pftrace")
+
+
+# Every 200 ms for 15 s: each shell and page's visibility, focus and active
+# element, by DevTools, with the time.
+FOCUS_POLL = r"""
+end=$(( $(date +%s%N) + 15000000000 ))
+while [ "$(date +%s%N)" -lt "$end" ]; do
+  now=$(date +%s.%N)
+  curl -sf --max-time 1 http://127.0.0.1:9222/json/list 2>/dev/null |
+    awk -F'"' '/"type":/ { type = $4 } /"url":/ { url = $4 } /"webSocketDebuggerUrl":/ { if (type !~ /worker$/) print url "\t" $4 }' |
+    while IFS="$(printf '\t')" read -r url socket; do
+      case "$url" in domicile://shell*|http*) ;; *) continue ;; esac
+      state=$(timeout 2 bench-eval "$socket" '[document.visibilityState, document.hasFocus(), document.activeElement?.localName ?? null]' 2>&1)
+      echo "$now ${url:0:60} $state"
+    done
+  sleep 0.2
+done
+"""
+
+
+def focus_poll_start():
+    """Starts FOCUS_POLL in the background, its lines in /tmp/focus-poll.txt."""
+    machine.succeed(f"cat >/tmp/focus-poll.sh <<'POLL'\n{FOCUS_POLL}\nPOLL\n(bash /tmp/focus-poll.sh >/tmp/focus-poll.txt 2>&1 &)")
+
+
+def focus_diagnosis_end():
+    """After the run: the poll's lines, the whole desktop log and the
+    user's journal copied out; if the front page still has no keyboard,
+    `domicile focus-window` on it and the states again."""
+    machine.execute(f"cp /tmp/focus-poll.txt /tmp/{DESKTOP['name']}-{WORKLOAD}-{RUN}-focus-poll.txt")
+    machine.execute(f"cp /tmp/desktop.log /tmp/{DESKTOP['name']}-{WORKLOAD}-{RUN}-desktop.log")
+    machine.execute(f"journalctl _UID=1000 -o short-monotonic --no-pager >/tmp/{DESKTOP['name']}-{WORKLOAD}-{RUN}-user-journal.txt")
+    for name in ("focus-poll.txt", "desktop.log", "user-journal.txt"):
+        path = f"/tmp/{DESKTOP['name']}-{WORKLOAD}-{RUN}-{name}"
+        if machine.execute(f"test -s {path}")[0] == 0:
+            machine.copy_from_machine(path)
+    if focused():
+        return
+    windows = json.loads(machine.succeed(session_command(DESKTOP["windows"])))
+    print(f"windows before focus-window: {masked(json.dumps(windows))[:4000]}")
+    # The page's window: the one the desk calls focused, else the last opened.
+    front = next((window for window in windows if window.get("focused")), windows[-1] if windows else None)
+    if front is None:
+        print("no window for focus-window")
+        return
+    print(machine.execute(session_command(["domicile", "focus-window", str(front["id"])]))[1])
+    machine.sleep(dt.timedelta(seconds=2))
+    print(f"focused after focus-window: {focused()}")
+    for shell in [t for t in json.loads(cdp_targets(9222)) if t.get("url", "").startswith("domicile://shell")]:
+        print(f"the shell's page after focus-window: {evaluate(shell, '[document.hasFocus(), document.activeElement?.localName ?? null]')}")
+
+
 def focus_log():
     """Prints what Domicile logged of focus while the apps started, and
     which apps' pages have the keyboard, then, if it logged at debug
@@ -2982,6 +3066,8 @@ try:
         # screenshot's own work.
         top = json.loads(machine.succeed("bench-top"))
         screenshot(f"{DESKTOP['name']}-{WORKLOAD}-{RUN}-end")
+        if FOCUS_LOGGED and WORKLOAD == "web":
+            focus_diagnosis_end()
         if lost is not None:
             raise lost
         if opened:
