@@ -141,7 +141,8 @@ page (another title): such a page is loaded again, up to 3 times, after the
 launch is timed and before the settle, with the site's readable cookies
 cleared first, on every desktop alike, and the run
 fails if it never comes in the usual version ("Loaded again for another
-version" lists each). The log lists each page's visibility and running animations before the
+version" lists each). Such a run's browser launch, timed on the other
+version, is left out of its figure. The log lists each page's visibility and running animations before the
 window. Manganese opens each window as
 a tab of the focused group, so the run moves the first page and the editor out
 of their groups (`split h`): Slack, the browser's pages (as tabs) and the

@@ -1070,7 +1070,7 @@ def steady_pages(targets):
         for _ in range(PAGE_RELOADS):
             if evaluate(target, "document.title").startswith(prefix):
                 break
-            VARIANT_RELOADS.append(masked(target["url"])[:60])
+            VARIANT_RELOADS.append(masked(target["url"])[:112])
             origin = evaluate(target, "performance.timeOrigin")
             # The site's cookies the page can read go first: a site that
             # picks the version by cookie would otherwise serve the same
