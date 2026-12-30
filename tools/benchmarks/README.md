@@ -1552,7 +1552,7 @@ differs by desktop (launches 17–141% of a core), so those stretches are
 recorded, not held; a backup there still shows in the imported backup
 pool and the per-service gates. Each stretch also records where crux's
 CPU outside every service went (`otherLoad.*.kernel`: the root cgroup's
-own CPU, about the kernel threads', as the runner's sandbox can't see other
+own CPU, about the kernel threads' and interrupts', as the runner's sandbox can't see other
 processes; the CPU's system, irq and softirq time; each softirq's count;
 reclaim, compaction and huge-page counts; KSM's scans), and a refused
 window's reason quotes it, so a burst names its kind. crux's

@@ -116,7 +116,7 @@ const loadSchema = z.object({
     })
     .optional(),
   /** Where crux's CPU outside every service went (benchmark.py's
-   * kernel_work_since): kernel threads, the CPU's modes, softirqs, the
+   * kernel_work_since): kernel threads and interrupts, the CPU's modes, softirqs, the
    * kernel's memory work and KSM's scans; absent from older runs. */
   kernel: z
     .object({
@@ -3756,7 +3756,7 @@ const variantReloads = (rows: readonly Row[]): string[] => {
         [
           "### Loaded again for another version",
           "",
-          "GitHub now and then serves a visitor another version of a page. A page that came in another version than the usual was loaded again, after the launch was timed and before the settle, by the same rule on every desktop, so each desktop held the same version over the window. That run's browser launch, timed on the version that came first, is left out of its figure; the run's other figures are over the window, which held the usual version. Each is listed once per load.",
+          "GitHub now and then serves a visitor another version of a page. A page that came in another version than the usual was loaded again, after the launch was timed and before the settle, by the same rule on every desktop, so each desktop held the same version over the window. That run's browser launch, timed on the version that came first, is left out of its figure, so that cell counts fewer runs and can't be marked ≠ below 5; its first paint (Hacker News), which loaded beside that version, is kept; the window held the usual version. Each is listed once per load.",
           "",
           ...made,
         ].join("\n"),

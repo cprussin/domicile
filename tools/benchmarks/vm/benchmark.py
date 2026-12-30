@@ -1615,8 +1615,8 @@ VMSTAT = re.compile(r"^(pgscan_kswapd|pgsteal_kswapd|pgscan_direct|compact_stall
 
 def kernel_work():
     """Where crux's CPU outside every service goes, so a burst names
-    itself: the root cgroup's CPU less its children's (kernel threads, as
-    the runners' sandbox can't see other processes), the CPU's modes, each
+    itself: the root cgroup's CPU less its children's (kernel threads and
+    interrupts, as the runners' sandbox can't see other processes), the CPU's modes, each
     softirq's count, the kernel's memory work and KSM's scans. Each None
     where crux doesn't have it."""
     def usage(path):
@@ -1653,8 +1653,8 @@ def kernel_work():
 
 
 def kernel_work_since(start, end):
-    """`kernel_work` from `start` to `end`: the kernel threads' CPU in
-    seconds, the modes' in seconds, the rest as counts."""
+    """`kernel_work` from `start` to `end`: the kernel threads' and
+    interrupts' CPU in seconds, the modes' in seconds, the rest as counts."""
     hertz = os.sysconf("SC_CLK_TCK")
     return {
         "threadsCpuSeconds": None
