@@ -2859,7 +2859,12 @@ const intervalSplit = (load: Load): string => {
     return "";
   }
   const total = (pick: (i: (typeof intervals)[number]) => number | null) =>
-    intervals.reduce((sum, i) => sum + Math.max(0, pick(i) ?? 0), 0);
+    // The root's ticks less its children's exact use: about, summed
+    // before it is held at 0.
+    Math.max(
+      0,
+      intervals.reduce((sum, i) => sum + (pick(i) ?? 0), 0),
+    );
   const busiest = intervals.reduce((a, b) =>
     b.rootOnly.usage / b.seconds > a.rootOnly.usage / a.seconds ? b : a,
   );

@@ -1658,7 +1658,7 @@ def cgroup_cpu(path):
     try:
         with open(f"{path}/cpu.stat") as file:
             fields = dict(line.split() for line in file)
-    except (FileNotFoundError, ValueError):
+    except (OSError, ValueError):
         return None
     return {key: int(fields.get(f"{key}_usec", 0)) for key in ("usage", "user", "system")}
 
@@ -1682,7 +1682,7 @@ def crux_sample():
             procs = sum(1 for line in file if line.strip() not in ("", "0"))
     except OSError:
         procs = None
-    return {"at": time.time(), "root": cgroup_cpu("/sys/fs/cgroup"), "top": top, "stat": stat, "rootProcs": procs}
+    return {"at": time.monotonic(), "root": cgroup_cpu("/sys/fs/cgroup"), "top": top, "stat": stat, "rootProcs": procs}
 
 
 def crux_intervals(readings):
@@ -1695,7 +1695,13 @@ def crux_intervals(readings):
     for before, after in zip(readings, readings[1:]):
         if before["root"] is None or after["root"] is None:
             continue
-        both = sorted(set(before["top"]) & set(after["top"]))
+        # A cgroup made again under the same name started its count over:
+        # it came and went.
+        both = sorted(
+            name
+            for name in set(before["top"]) & set(after["top"])
+            if after["top"][name]["usage"] >= before["top"][name]["usage"]
+        )
         used = {name: {key: after["top"][name][key] - before["top"][name][key] for key in ("usage", "user", "system")} for name in both}
         made.append({
             "seconds": round(after["at"] - before["at"], 2),
@@ -1706,7 +1712,7 @@ def crux_intervals(readings):
             # /proc/stat's ninth field: time in guests, counted in user too.
             "guestSeconds": round((after["stat"][8] - before["stat"][8]) / hertz, 2) if len(after["stat"]) > 8 else None,
             "top": {name: round(cpu["usage"] / 1e6, 2) for name, cpu in used.items()},
-            "cameAndWent": sorted(set(before["top"]) ^ set(after["top"])),
+            "cameAndWent": sorted((set(before["top"]) | set(after["top"])) - set(both)),
             "rootProcs": after["rootProcs"],
         })
     return made
