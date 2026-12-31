@@ -21,6 +21,8 @@ export enum KeptBecause {
   WindowChanged,
   /** No window had the keyboard at the press. */
   NoWindow,
+  /** The cursor left the words shown as they were said. */
+  CursorMoved,
   /** The window refused it. */
   NotTyped,
 }

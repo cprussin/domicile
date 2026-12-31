@@ -5,6 +5,7 @@ what was said into the focused window. Source: `src/`.
 
 ```
 Meta+M down ── `dictation start` ─▶ domicile-transcribe ─ listening, level ─▶ pill
+                                                              └ partial ─▶ shown in the editor
 Meta+M up ──── `dictation stop` ──▶ `stop` ─ transcribing, text ─▶ typed or kept
 ```
 
@@ -36,6 +37,15 @@ leaves once the text is in.
 - **Any other window**, or a desk whose input method is another, such as
   fcitx5, gets it as key presses from `domicile type`, once the chord's
   modifiers are up.
+- **While the user speaks**, an editor that takes text input shows the words
+  so far as provisional text (a preedit), which the text then replaces.
+  Canceling takes it back. Only its last 4000 bytes show, the most a Wayland
+  message carries.
+- **Each text waits** until the editor answered the one before, or 50 ms: foot
+  drops one that crosses its answer.
+- **An editor that lets go of the provisional text**, as at a click elsewhere in
+  the window, may keep it: Chromium does. Nothing more is shown or typed, and
+  a card keeps the text to copy.
 - Enter is never pressed.
 
 ## Setup

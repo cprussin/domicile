@@ -1,7 +1,8 @@
 # Dictation
 
-Hold Meta+M and talk. Let go, and what you said is typed where your cursor is,
-with punctuation.
+Hold Meta+M and talk. Your words appear at your cursor as you say them,
+underlined while they can still change. Let go, and they are typed there, with
+punctuation.
 
 ![A sentence spoken into a note](../media/tour-dictation.png)
 
@@ -9,8 +10,10 @@ with punctuation.
   the screen is red while it is on and gray once it is off.
 - Press Escape, or Cancel on the pill, to throw it away.
 - Enter is never pressed, so you can read a message before you send it.
-- If you switch windows before the words are ready, nothing is typed. A card
-  keeps them for you to copy, until you dictate something else.
+- If you switch windows or click elsewhere before the words are ready, a card
+  keeps them for you to copy, until you dictate something else. Some apps also
+  keep the words that had appeared.
+- A few apps don't show words as you talk. They get them when you let go.
 - It understands English.
 
 It works in any window you can type in: pages, terminals and apps.

@@ -41,6 +41,9 @@ const notTyped = (because: KeptBecause): string => {
     case KeptBecause.NoWindow: {
       return "Not typed: no window is open to type in";
     }
+    case KeptBecause.CursorMoved: {
+      return "Not typed: the cursor moved";
+    }
     case KeptBecause.NotTyped: {
       return "Not typed: the window didn’t take it";
     }

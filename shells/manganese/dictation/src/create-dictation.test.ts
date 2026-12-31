@@ -6,9 +6,12 @@ import { DictationState, KeptBecause } from "./state";
 
 /** A dictation over programs the test plays, with window `a` focused. */
 const played = ({
+  moved = false,
   ready = () => Promise.resolve(),
   refuses = false,
 }: {
+  /** Whether the cursor left the words shown. */
+  moved?: boolean;
   /** Settles once the window can be typed into. */
   ready?: () => Promise<void>;
   /** Whether the window refuses what is typed. */
@@ -44,7 +47,14 @@ const played = ({
     report: () => did.push("reported"),
     startTyping: () => ({
       end: () => did.push("left the editor"),
+      moved: () => moved,
       ready,
+      show: (words, follows) => {
+        did.push(`showed ${words}${follows ? " after the last" : ""}`);
+        return refuses
+          ? Promise.reject(new Error("no"))
+          : Promise.resolve(true);
+      },
       type: (said, follows) => {
         did.push(`typed ${said}${follows ? " after the last" : ""}`);
         return refuses ? Promise.reject(new Error("no")) : Promise.resolve();
@@ -95,6 +105,36 @@ describe(createDictation, () => {
       "typed Hi.",
       "left the editor",
     ]);
+  });
+
+  it("shows what was said so far in the window, while it has the keyboard", () => {
+    const { dictation, did, recording } = played();
+    dictation.press();
+    recording().say({ kind: "listening" });
+    recording().say({ kind: "partial", text: "We" });
+    dictation.focus("b");
+    recording().say({ kind: "partial", text: "We should" });
+    dictation.focus("a");
+    recording().say({ kind: "partial", text: "We should go" });
+    dictation.cancel();
+    recording().say({ kind: "partial", text: "We should go." });
+    expect(did).toEqual([
+      "microphone on",
+      "showed We",
+      "showed We should go",
+      "cancel",
+      "left the editor",
+    ]);
+  });
+
+  it("goes on when the window refuses to show words", async () => {
+    const { dictation, did, recording } = played({ refuses: true });
+    dictation.press();
+    recording().say({ kind: "listening" });
+    recording().say({ kind: "partial", text: "We" });
+    await settled();
+    expect(did).toContain("reported");
+    expect(dictation.state()).toEqual(DictationState.Listening(1000, []));
   });
 
   it("says when a dictation follows another in its window", async () => {
@@ -152,6 +192,18 @@ describe(createDictation, () => {
       expect(dictation.state()).toEqual(state);
       expect(did).not.toContain("typed Hi.");
     }
+  });
+
+  it("keeps what was said when the cursor left the words shown", async () => {
+    const { dictation, did, recording } = played({ moved: true });
+    dictation.press();
+    recording().say({ kind: "partial", text: "Hi" });
+    recording().say({ kind: "text", text: "Hi." });
+    await settled();
+    expect(dictation.state()).toEqual(
+      DictationState.Kept("Hi.", KeptBecause.CursorMoved),
+    );
+    expect(did).not.toContain("typed Hi.");
   });
 
   it("keeps what was said when the keyboard moved, and lets it go", async () => {
