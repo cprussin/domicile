@@ -9,7 +9,7 @@ _Unreleased_
 
 ### Dictation shows your words as you talk, and cleans them up
 
-Hold Meta+M, and what you say appears at your cursor about a second behind you, instead of only when you let go. Where an app can't show them, they appear above the pill at the bottom of the screen. Your "um"s, repeats and false starts are left out, and it all still happens on your computer. A card offers the one-time download this needs, 484 MB.
+Hold Meta+M, and what you say appears at your cursor about a second behind you, instead of only when you let go. Where an app can't show them, they appear above the pill at the bottom of the screen. Your "um"s, repeats and false starts are left out, and it all still happens on your computer. A card offers the one-time download this needs, 484 MB. Turn either off in Settings › Apps.
 
 [Dictation](DICTATION.md)
 

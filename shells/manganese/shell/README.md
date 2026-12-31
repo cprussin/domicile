@@ -71,6 +71,10 @@ in `src/options.ts`:
 
 - **`clock.format`**: `24h` (the default) or `12h`.
 - **`clock.seconds`**: whether the clock shows seconds. Default `true`.
+- **`dictation.showWords`**: show what is dictated while it is said. Default
+  `true`.
+- **`dictation.cleanUp`**: leave "um"s and false starts out of what is dictated.
+  Default `true`.
 - **`effects.windows`**: shader effects, such as the blur of a workspace
   switch. Default `true`.
 - **`wallpaper.rotate`**: change the wallpaper every minute. Default `true`.

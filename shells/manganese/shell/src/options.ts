@@ -19,6 +19,11 @@ export const options = defineOptions({
     format: option.choice("Clock format", ["24h", "12h"], "24h"),
     seconds: option.toggle("Show seconds", true),
   }),
+  // biome-ignore assist/source/useSortedKeys: Settings shows them in this order
+  dictation: onPage("apps", {
+    showWords: option.toggle("Show words as I talk", true),
+    cleanUp: option.toggle("Clean up what I say", true),
+  }),
   effects: onPage("appearance", {
     // Shader effects: workspace switches blur, the overview blurs the
     // wallpaper, and the theme wipe has a soft edge.

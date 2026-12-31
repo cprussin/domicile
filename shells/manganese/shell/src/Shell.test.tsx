@@ -3917,6 +3917,36 @@ describe("Shell", () => {
       ]);
     });
 
+    it("tidies what is said unless Settings says not to", async () => {
+      for (const [cleanUp, tidying] of [
+        [true, ["domicile-transcribe", "domicile-tidy-speech"]],
+        [false, ["domicile-transcribe"]],
+      ] as const) {
+        const { unmount } = await renderingShell([LEFT], undefined, {
+          ...MANGANESE_KEYS,
+          keybindings: { "Meta+m": dictation() },
+        });
+        const started: string[] = [];
+        domicile.fake.answer("processes.spawn", (argv) => {
+          if (argv[0]?.startsWith("domicile-") === true) {
+            started.push(argv.join(" "));
+          }
+          return new Promise(() => undefined);
+        });
+        act(() => {
+          domicile.fake.set({
+            shell: { options: { dictation: { cleanUp } } },
+          });
+        });
+        await act(async () => {
+          domicile.fake.press("Meta+m");
+          await settled();
+        });
+        expect(started.toSorted()).toEqual([...tidying].toSorted());
+        unmount();
+      }
+    });
+
     it("gives a window's shortcuts back with `shortcuts-inhibitor`, saying why it could not", async () => {
       await renderingShell([LEFT], undefined, {
         ...MANGANESE_KEYS,
