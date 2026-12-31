@@ -11,6 +11,7 @@ const played = ({
   ready = () => Promise.resolve(),
   refuses = false,
   shows = () => Promise.resolve(true),
+  showsWords = true,
 }: {
   /** The bytes of the tidying model, when it is not here. */
   lacks?: number;
@@ -22,6 +23,8 @@ const played = ({
   refuses?: boolean;
   /** Settles with whether the words need no other place to show. */
   shows?: (words: string) => Promise<boolean>;
+  /** Whether words show before they are typed. */
+  showsWords?: boolean;
 } = {}) => {
   const did: string[] = [];
   const recordings: {
@@ -55,6 +58,7 @@ const played = ({
       };
     },
     report: () => did.push("reported"),
+    showsWords: () => showsWords,
     startTidying: (onChange) => {
       tidying.onChange = onChange;
       return {
@@ -245,6 +249,19 @@ describe(createDictation, () => {
     recording().say({ kind: "partial", text: "We go" });
     await settled();
     expect(dictation.state()).toEqual(DictationState.Listening(1000, [], ""));
+  });
+
+  it("shows no words until they are typed when it is not to", async () => {
+    const { dictation, did, recording } = played({ showsWords: false });
+    dictation.press();
+    recording().say({ kind: "listening" });
+    dictation.focus("b");
+    recording().say({ kind: "partial", text: "We" });
+    expect(dictation.state()).toEqual(DictationState.Listening(1000, [], ""));
+    dictation.focus("a");
+    recording().say({ kind: "text", text: "We go." });
+    await settled();
+    expect(did).toEqual(["microphone on", "typed We go.", "left the editor"]);
   });
 
   it("goes by the window's answer to the newest words", async () => {

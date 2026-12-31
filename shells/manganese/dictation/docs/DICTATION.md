@@ -16,6 +16,10 @@ Meta+M up ──── `dictation stop` ──▶ `stop` ─ transcribing, text 
   takes it from its `speech` option.
 - The pill says **Listening** only once the microphone's first samples come,
   and **Writing**, with the microphone off, after.
+- `cleansUp` and `showsWords`, manganese's `dictation.cleanUp` and
+  `dictation.showWords` options, turn [tidying](#tidying) and words shown as they
+  are said on. A dictation reads them as it goes, and the download leaves out the
+  model that tidies while `cleansUp` is off.
 - The window is the one with the keyboard at the press. If another window, a
   panel or the lock screen has it when the text is ready, nothing is typed and
   a card keeps the text to copy.

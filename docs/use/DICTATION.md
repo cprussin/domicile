@@ -30,6 +30,16 @@ The first time you hold Meta+M, a card offers to download what dictation needs,
 1.1 GB. If you used dictation before 1.5, a card offers the 484 MB that clean up
 what you say. You do this once. If the download stops, it goes on from there.
 
+## Change how it works
+
+On Settings' **Apps** page, both on unless you turn them off:
+
+- **Show words as I talk:** off, nothing shows until you let go.
+- **Clean up what I say:** off, every word is typed as you said it, "um"s
+  included, and the first download is 661 MB.
+
+A change takes effect the next time you hold the keys.
+
 ## Privacy
 
 Your voice is turned into text on your own computer. It is never sent anywhere

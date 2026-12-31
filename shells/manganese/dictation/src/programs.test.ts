@@ -112,7 +112,18 @@ describe(downloadModel, () => {
   it("hears how far it is", async () => {
     const { domicile } = desk('{"held":40,"bytes":100}\n');
     const heard: number[] = [];
-    await downloadModel(domicile, ({ held }) => heard.push(held)).ended;
+    await downloadModel(domicile, true, ({ held }) => heard.push(held)).ended;
     expect(heard).toEqual([40]);
+  });
+
+  it("leaves out the model that tidies when nothing is to be tidied", () => {
+    for (const [tidies, argv] of [
+      [true, ["domicile-speech-models"]],
+      [false, ["domicile-speech-models", "--without-tidying"]],
+    ] as const) {
+      const { did, domicile } = desk("");
+      downloadModel(domicile, tidies, () => undefined);
+      expect(did).toEqual([[argv, { stdin: true }]]);
+    }
   });
 });

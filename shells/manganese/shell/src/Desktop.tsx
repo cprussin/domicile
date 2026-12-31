@@ -653,9 +653,11 @@ export const Desktop = ({
   const portal = useCaptivePortal(domicile);
 
   const dictation = useDictation(domicile, {
+    cleansUp: shellOptions.dictation.cleanUp,
     locked: lock.locked,
     modifierHeld: anyHeld,
     program: shellOptions.speech,
+    showsWords: shellOptions.dictation.showWords,
   });
 
   // Shift is spent whether or not a window was floated: the user pressed it

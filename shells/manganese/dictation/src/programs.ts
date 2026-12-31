@@ -131,13 +131,18 @@ export const tidySpeech = (
   };
 };
 
+/** Downloads what dictation needs, with what `tidies` it if that is wanted. */
 export const downloadModel = (
   domicile: ProcessesDesktop,
+  tidies: boolean,
   onProgress: (progress: Progress) => void,
 ): ModelDownload => {
   const program = startProgram(
     "domicile-speech-models",
-    domicile.processes.spawn(["domicile-speech-models"], { stdin: true }),
+    domicile.processes.spawn(
+      ["domicile-speech-models", ...(tidies ? [] : ["--without-tidying"])],
+      { stdin: true },
+    ),
     (line) => {
       onProgress(progressSchema.parse(JSON.parse(line)));
     },

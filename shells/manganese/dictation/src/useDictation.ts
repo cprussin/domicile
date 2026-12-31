@@ -13,13 +13,20 @@ import { waits } from "./waits";
 const log = logger("dictation");
 
 type Options = {
+  /** Whether "um"s and false starts are left out, and punctuation fixed. */
+  cleansUp: boolean;
   /** Whether the desk is locked, which ends a dictation. */
   locked: boolean;
   /** Whether any modifier is down. */
   modifierHeld: boolean;
   /** The argv a press records through; `domicile-transcribe` while empty. */
   program: readonly string[];
+  /** Whether words show as they are said, before they are typed. */
+  showsWords: boolean;
 };
+
+/** What each dictation reads anew, so a change takes effect at the next one. */
+type Choices = Pick<Options, "cleansUp" | "program" | "showsWords">;
 
 /**
  * The desk's dictation. While one is under way, Escape cancels it, whichever
@@ -27,12 +34,11 @@ type Options = {
  */
 export const useDictation = (
   domicile: Domicile,
-  { locked, modifierHeld, program }: Options,
+  { cleansUp, locked, modifierHeld, program, showsWords }: Options,
 ): Dictation => {
-  // Read at each press, so a new program takes effect at the next one.
-  const latestProgram = useRef(program);
+  const latest = useRef<Choices>({ cleansUp, program, showsWords });
   const [{ dictation, modifiers }] = useState(() =>
-    dictationOn(domicile, latestProgram),
+    dictationOn(domicile, latest),
   );
 
   useLayoutEffect(() => {
@@ -40,8 +46,8 @@ export const useDictation = (
   }, [modifiers, modifierHeld]);
 
   useLayoutEffect(() => {
-    latestProgram.current = program;
-  }, [program]);
+    latest.current = { cleansUp, program, showsWords };
+  }, [cleansUp, program, showsWords]);
 
   useEffect(() => {
     if (locked) {
@@ -70,7 +76,7 @@ export const useDictationFocus = (
 
 const dictationOn = (
   domicile: Domicile,
-  program: { readonly current: readonly string[] },
+  latest: { readonly current: Choices },
 ) => {
   const modifiers = waits();
   const report = (why: unknown) => {
@@ -78,14 +84,17 @@ const dictationOn = (
   };
   return {
     dictation: createDictation({
-      download: (onProgress) => downloadModel(domicile, onProgress),
+      download: (onProgress) =>
+        downloadModel(domicile, latest.current.cleansUp, onProgress),
       now: Date.now,
-      record: (onSpeech) => recordSpeech(domicile, program.current, onSpeech),
+      record: (onSpeech) =>
+        recordSpeech(domicile, latest.current.program, onSpeech),
       report,
+      showsWords: () => latest.current.showsWords,
       // The user's own program may write another language, which the model
       // that tidies does not know.
       startTidying: (onChange) =>
-        program.current.length === 0
+        latest.current.cleansUp && latest.current.program.length === 0
           ? startTidying(domicile, onChange, report)
           : asSaid,
       startTyping: () => startTyping(domicile, modifiers.until),

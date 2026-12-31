@@ -21,6 +21,8 @@ import type { Typing } from "./typing";
 export type DictationParts = {
   record: (onSpeech: (speech: Speech) => void) => SpeechRecording;
   download: (onProgress: (progress: Progress) => void) => ModelDownload;
+  /** Whether words show before they are typed. */
+  showsWords: () => boolean;
   startTyping: () => Typing;
   /** `onChange` is called when the words so far read another way. */
   startTidying: (onChange: () => void) => Tidier;
@@ -74,6 +76,7 @@ export const createDictation = ({
   now,
   record,
   report,
+  showsWords,
   startTidying,
   startTyping,
 }: DictationParts): Dictation => {
@@ -199,8 +202,9 @@ export const createDictation = ({
   /** Shows what was said so far: in the window, or on the desk if it can't. */
   const show = (session: Session) => {
     const { into, tidier, typing } = session;
+    // Asked even while none show: it has them tidied meanwhile.
     const words = tidier.soFar(at.said);
-    if (words !== "") {
+    if (words !== "" && showsWords()) {
       at.shown = words;
       if (into === undefined || at.focused !== into) {
         showUnshown(words);
