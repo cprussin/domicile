@@ -16,6 +16,9 @@
 //!   page's capture) has its next ask without a token restore the same pick.
 //! - The capture is listed for the shell's sharing indicator until it ends.
 //!   Closing the session, the shell's stop, or every stream ending ends it.
+//! - The shell's [`PortalAnswer::Switch`] moves a capture of one source to
+//!   another window. Its node, sound node and restore token stay the
+//!   application's, and name the new window from then on.
 //!
 //! See `docs/PORTALS.md`.
 
@@ -29,15 +32,15 @@ use domicile_host::cast_grants::{
     matched, mostly_on, Grants, Open, Persist, Placed, Restored, Shared,
 };
 use domicile_protocol::{
-    Captured, CapturedMonitor, CapturingKind, CastPick, CastSource, FrozenDesk, PortalAnswer,
-    PortalKind, ScreenCastDialog,
+    Captured, CapturedMonitor, CapturingKind, CastPick, CastSource, CastWindow, FrozenDesk,
+    PortalAnswer, PortalKind, ScreenCastDialog,
 };
 use tracing::{debug, info, warn};
 use zbus::message::Header;
 use zbus::object_server::ObjectServer;
 use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
-use domicile_casting::{Candidate, Casting, CursorMode, Event, Heard, Region, Source, StreamId};
+use domicile_casting::{Candidate, Casting, CursorMode, Event, Region, Source, StreamId, Window};
 use domicile_portal::queue::{ask_in_session, Queue};
 use domicile_portal::reply::{reply, Replier, Reply};
 use domicile_portal::session;
@@ -161,6 +164,12 @@ struct CastSession {
     shown: Vec<(StreamId, Captured)>,
     /// The restore token a running `Start` restores with.
     restoring: Option<String>,
+    /// The restore token `Start` answered with.
+    token: Option<String>,
+    /// The window the shell switches to next.
+    next: Option<CastWindow>,
+    /// Whether a switch is under way, which takes `next` when it is done.
+    switching: bool,
 }
 
 /// What an application asked for in `SelectSources`.
@@ -443,33 +452,41 @@ impl ScreenCast {
         };
         {
             let mut picks = self.picks.lock().unwrap();
-            for ((stream, node), candidate) in streams.iter().zip(&picked) {
-                picks.insert(*node, pick(*stream, candidate, silent));
+            for ((stream, node, sound), candidate) in streams.iter().zip(&picked) {
+                picks.insert(*node, pick(*stream, candidate, sound.clone()));
             }
         }
         let shown: Vec<(StreamId, Captured)> = streams
             .iter()
             .zip(&picked)
-            .map(|((stream, _), candidate)| (*stream, captured(candidate, &screens)))
+            .map(|((stream, ..), candidate)| (*stream, captured(candidate, &screens)))
             .collect();
-        let capture = self.queue.begin(
+        let capture = self.queue.begin_controlled(
             app_id.clone(),
             CapturingKind::ScreenCast {
                 sources: shown.iter().map(|(_, source)| source.clone()).collect(),
             },
             {
-                let casting = self.casting.clone();
-                let streams: Vec<StreamId> = streams.iter().map(|(stream, _)| *stream).collect();
-                move || {
-                    for stream in streams {
-                        casting.stop(stream);
+                let switching = Switching {
+                    backend: self.clone(),
+                    ending: ending.clone(),
+                    app_id: app_id.clone(),
+                };
+                let streams: Vec<StreamId> = streams.iter().map(|(stream, ..)| *stream).collect();
+                move |answer| match answer {
+                    PortalAnswer::Switch { window } => switching.switch(window.clone()),
+                    // The queue lets nothing else through but a stop.
+                    _ => {
+                        for stream in &streams {
+                            switching.backend.casting.stop(*stream);
+                        }
                     }
                 }
             },
         );
         if !ending.captured(capture, shown) {
             // Ended perhaps before its pick was noted.
-            for (stream, _) in &streams {
+            for (stream, ..) in &streams {
                 ending.forget(*stream);
             }
             return (2, HashMap::new());
@@ -480,11 +497,14 @@ impl ScreenCast {
                 streams
                     .iter()
                     .zip(&picked)
-                    .map(|((_, node), candidate)| (*node, stream_properties(candidate)))
+                    .map(|((_, node, _), candidate)| (*node, stream_properties(candidate)))
                     .collect::<Vec<_>>(),
             )),
         )]);
         if let Some(token) = self.remember(&app_id, &selected, &picked, &monitors) {
+            if let Some(session) = self.sessions.lock().unwrap().get_mut(&session_handle) {
+                session.token = Some(token.clone());
+            }
             results.insert(
                 "persist_mode".to_string(),
                 owned(Variant::from(selected.persist.mode())),
@@ -597,14 +617,15 @@ impl ScreenCast {
     }
 
     /// Start a stream of each of `picked` on the session and wait for its
-    /// node. `None`, with every stream stopped, when one cannot start.
+    /// node and the name of its sound node. `None`, with every stream stopped,
+    /// when one cannot start.
     async fn cast(
         &self,
         picked: &[Candidate],
         cursor: CursorMode,
         silent: bool,
         ending: &Ending,
-    ) -> Option<Vec<(StreamId, u32)>> {
+    ) -> Option<Vec<(StreamId, u32, Option<String>)>> {
         let started: Vec<_> = picked
             .iter()
             .map(|candidate| {
@@ -635,7 +656,10 @@ impl ScreenCast {
             Some(
                 streams
                     .into_iter()
-                    .filter_map(|(stream, node)| Some((stream, node?)))
+                    .filter_map(|(stream, ready)| {
+                        let (node, sound) = ready?;
+                        Some((stream, node, sound))
+                    })
                     .collect(),
             )
         } else {
@@ -643,6 +667,28 @@ impl ScreenCast {
                 self.casting.stop(stream);
             }
             None
+        }
+    }
+
+    /// Has the token `selected` restores with name `window` from now on, or
+    /// nothing when it can't be kept: the application must not restore what
+    /// the user switched away from.
+    fn regrant(&self, app_id: &str, selected: &Selected, window: Candidate, monitors: &[Placed]) {
+        if self
+            .remember(app_id, selected, &[window], monitors)
+            .is_none()
+        {
+            let token = selected.restore.as_deref();
+            let revoked = self.grants.lock().unwrap().grant(
+                app_id,
+                Persist::No,
+                token,
+                Vec::new(),
+                fresh_token,
+            );
+            if let Err(why) = revoked {
+                tracing::error!(%why, "a screen cast grant could not be revoked");
+            }
         }
     }
 
@@ -696,6 +742,101 @@ impl ScreenCast {
             tracing::error!(%why, "a screen cast grant could not be saved; the application will ask again");
             None
         })
+    }
+}
+
+/// Moves a running capture of one stream to the windows the shell names.
+struct Switching {
+    backend: ScreenCast,
+    ending: Ending,
+    app_id: String,
+}
+
+impl Switching {
+    /// Switches to `window`, after a switch under way. Of several asked for
+    /// meanwhile, only the last is.
+    fn switch(&self, window: CastWindow) {
+        {
+            let mut sessions = self.ending.sessions.lock().unwrap();
+            let Some(session) = sessions.get_mut(&self.ending.handle) else {
+                return;
+            };
+            session.next = Some(window);
+            if std::mem::replace(&mut session.switching, true) {
+                return;
+            }
+        }
+        let switching = Switching {
+            backend: self.backend.clone(),
+            ending: self.ending.clone(),
+            app_id: self.app_id.clone(),
+        };
+        zruntime::spawn(async move {
+            while let Some(window) = switching.next() {
+                if let Err(why) = switching.switch_to(window).await {
+                    warn!(%why, handle = %switching.ending.handle, "a screen cast kept its window");
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Takes the window asked for last, or ends the switching.
+    fn next(&self) -> Option<CastWindow> {
+        let mut sessions = self.ending.sessions.lock().unwrap();
+        let session = sessions.get_mut(&self.ending.handle)?;
+        let next = session.next.take();
+        session.switching = next.is_some();
+        next
+    }
+
+    /// Has the session's stream show `window`, grants it in place of the one
+    /// the application's restore token named, then lists it.
+    async fn switch_to(&self, window: CastWindow) -> Result<(), String> {
+        let casting = &self.backend.casting;
+        let gone = || "the desktop is gone".to_string();
+        let listed = casting.list().await.ok_or_else(gone)?;
+        let (window, candidate) = match window {
+            CastWindow::Window { id } => {
+                let candidate = listed
+                    .iter()
+                    .find(|candidate| candidate.source == Source::Window(id.clone()))
+                    .cloned()
+                    .ok_or_else(|| format!("window {id} is not open"))?;
+                (Window::App(id), candidate)
+            }
+            CastWindow::BrowserWindow { id, title } => {
+                (Window::Browser(id.clone()), browser_window(id, title))
+            }
+        };
+        let (stream, capture, granted) = {
+            let sessions = self.ending.sessions.lock().unwrap();
+            let session = sessions
+                .get(&self.ending.handle)
+                .ok_or("the session closed")?;
+            let (Some(stream), Some(capture)) = (session.streams.first(), session.capture) else {
+                return Err("the cast ended".into());
+            };
+            (
+                *stream,
+                capture,
+                session.selected.clone().zip(session.token.clone()),
+            )
+        };
+        let (changed, heard) = reply();
+        casting.change(stream, window, Box::new(move |result| changed.send(result)));
+        heard.await.ok_or_else(gone)??;
+        self.ending.shows(stream, &candidate);
+        if let Some((selected, token)) = granted {
+            let selected = Selected {
+                restore: Some(token),
+                ..selected
+            };
+            self.backend
+                .regrant(&self.app_id, &selected, candidate, &placed(&listed));
+        }
+        self.ending.relist(capture);
+        Ok(())
     }
 }
 
@@ -794,6 +935,22 @@ impl Ending {
             .unwrap()
             .get(&self.handle)
             .is_some_and(|session| session.streams.contains(&stream))
+    }
+
+    /// `stream` now shows `candidate`, a window.
+    fn shows(&self, stream: StreamId, candidate: &Candidate) {
+        for pick in self.picks.lock().unwrap().values_mut() {
+            if pick.stream == stream {
+                *pick = self::pick(stream, candidate, Some(std::mem::take(&mut pick.sound)));
+            }
+        }
+        if let Some(session) = self.sessions.lock().unwrap().get_mut(&self.handle) {
+            for (shown, source) in &mut session.shown {
+                if *shown == stream {
+                    *source = captured(candidate, &[]);
+                }
+            }
+        }
     }
 
     /// `stream`'s node shows nothing any more.
@@ -999,15 +1156,19 @@ fn sender(session_handle: &OwnedObjectPath) -> String {
         .to_string()
 }
 
-/// Stream `stream`'s listener: hands its node to `ready`, and tells `ending`
+/// Stream `stream`'s listener: hands its node and sound node to `ready`, and tells `ending`
 /// when it ends.
-fn listener(stream: StreamId, ready: Replier<u32>, ending: Ending) -> domicile_casting::Listener {
+fn listener(
+    stream: StreamId,
+    ready: Replier<(u32, Option<String>)>,
+    ending: Ending,
+) -> domicile_casting::Listener {
     let mut ready = Some(ready);
     Box::new(move |event| match event {
-        Event::Ready { node, .. } => {
+        Event::Ready { node, sound } => {
             if let Some(ready) = ready.take() {
                 info!(?node, handle = %ending.handle, "a screen cast stream started");
-                ready.send(node);
+                ready.send((node, sound));
             }
         }
         Event::Ended(why) => {
@@ -1148,17 +1309,8 @@ fn asked_for(selected: &Selected, source: &Source) -> bool {
     selected.types & types != 0
 }
 
-/// What `stream` of `candidate` shows, with no sound when `silent`.
-fn pick(stream: StreamId, candidate: &Candidate, silent: bool) -> Pick {
-    let sound = match &candidate.source {
-        _ if silent => None,
-        Source::Window(id) => candidate.process.map(|process| Heard::Window {
-            id: id.clone(),
-            process,
-        }),
-        Source::Monitor(_) | Source::Region(_) => Some(Heard::Everything),
-        Source::BrowserWindow(_) => None,
-    };
+/// What `stream` of `candidate` shows, its sound in sound node `sound`.
+fn pick(stream: StreamId, candidate: &Candidate, sound: Option<String>) -> Pick {
     Pick {
         stream,
         source_type: source_type(&candidate.source),
@@ -1166,7 +1318,7 @@ fn pick(stream: StreamId, candidate: &Candidate, silent: bool) -> Pick {
             Source::BrowserWindow(id) => id.clone(),
             _ => String::new(),
         },
-        sound: sound.map(|heard| heard.node_name()).unwrap_or_default(),
+        sound: sound.unwrap_or_default(),
     }
 }
 
@@ -1480,10 +1632,26 @@ mod tests {
                         if !hold.swap(false, Ordering::SeqCst) {
                             listener(Event::Ready {
                                 node: 42,
-                                sound: None,
+                                sound: sound_of(&source),
                             });
                         }
                         listeners.borrow_mut().insert(stream, (source, listener));
+                    }
+                    Heard::Msg(Request::Change {
+                        stream,
+                        window,
+                        changed,
+                    }) => {
+                        let source = Source::from(window);
+                        let result = if source == Source::BrowserWindow("closed".into()) {
+                            Err("it closed".into())
+                        } else {
+                            let mut listeners = listeners.borrow_mut();
+                            listeners.get_mut(&stream).expect("it is cast").0 = source.clone();
+                            Ok(())
+                        };
+                        changed(result);
+                        let _ = told.send(format!("change {source:?}"));
                     }
                     Heard::Msg(Request::Stop { stream }) => {
                         let stopped = listeners.borrow_mut().remove(&stream);
@@ -1512,6 +1680,15 @@ mod tests {
             }
         });
         (Casting::new(requests), casts, gone)
+    }
+
+    /// The sound node the compositor gives a stream of `source`.
+    fn sound_of(source: &Source) -> Option<String> {
+        match source {
+            Source::Window(id) => Some(format!("domicile-sound-window-{id}")),
+            Source::Monitor(_) | Source::Region(_) => Some("domicile-sound-desk".into()),
+            Source::BrowserWindow(_) => None,
+        }
     }
 
     fn windows() -> Vec<Candidate> {
@@ -2718,6 +2895,137 @@ mod tests {
                 .all(|(items, _)| items.is_empty()),
             "no dialog was shown"
         );
+    }
+
+    /// The id the first capture is listed under: the picker's was 1.
+    const CAPTURE: u32 = 2;
+
+    /// Has the shell switch the first capture to `window`, and waits until it
+    /// is listed as `now`.
+    fn switch(served: &Served, window: CastWindow, now: &Captured) {
+        served
+            .queue
+            .answer(CAPTURE, PortalAnswer::Switch { window });
+        while !lists(served, now) {}
+    }
+
+    /// Whether the next list published is of `now` alone.
+    fn lists(served: &Served, now: &Captured) -> bool {
+        let (_, capturing) = served
+            .published
+            .recv_timeout(Duration::from_secs(20))
+            .expect("a list");
+        capturing.iter().any(|capture| {
+            matches!(&capture.kind, CapturingKind::ScreenCast { sources }
+                if sources == std::slice::from_ref(now))
+        })
+    }
+
+    fn todo() -> (CastWindow, Captured) {
+        (
+            CastWindow::Window { id: "app-4".into() },
+            Captured::Window {
+                id: "app-4".into(),
+                title: "Todo".into(),
+                app_id: String::new(),
+            },
+        )
+    }
+
+    #[test]
+    fn the_shell_switches_a_capture_to_another_window_on_the_same_node() {
+        let served = served(Grants::default());
+        select(&served.client, kept(2, None));
+        let (_, results) = pick_notes(&served);
+        heard(&served.casts);
+
+        let (window, listed) = todo();
+        switch(&served, window, &listed);
+        assert_eq!(heard(&served.casts), r#"change Window("app-4")"#);
+        // Its consumer listens to the node it was given.
+        let sound = "domicile-sound-window-app-3".to_string();
+        assert_eq!(
+            picked(&served).expect("a pick"),
+            (2, String::new(), sound.clone())
+        );
+
+        let meet = CastWindow::BrowserWindow {
+            id: "7".into(),
+            title: "Meet".into(),
+        };
+        let listed = Captured::BrowserWindow {
+            id: "7".into(),
+            title: "Meet".into(),
+        };
+        switch(&served, meet, &listed);
+        heard(&served.casts);
+        assert_eq!(picked(&served).expect("a pick"), (2, "7".into(), sound));
+
+        // Meet restarts its capture, which shows what the user switched to.
+        let restore = closed_with_its_token(&served, &results);
+        select(&served.client, kept(2, Some(restore)));
+        start(&served.client).join().expect("Start returned");
+        assert_eq!(heard(&served.casts), r#"start BrowserWindow("7") Hidden"#);
+    }
+
+    #[test]
+    fn a_capture_that_cannot_switch_stays_listed_as_it_was() {
+        let served = served(Grants::default());
+        select(&served.client, vec![("types", Variant::from(2u32))]);
+        pick_notes(&served);
+        heard(&served.casts);
+        let (_, capturing) = served.published.try_iter().last().expect("a list");
+
+        let window = CastWindow::BrowserWindow {
+            id: "closed".into(),
+            title: String::new(),
+        };
+        served
+            .queue
+            .answer(CAPTURE, PortalAnswer::Switch { window });
+        assert_eq!(heard(&served.casts), r#"change BrowserWindow("closed")"#);
+        assert!(
+            served.published.try_iter().all(|(_, now)| now == capturing),
+            "it is listed as it was"
+        );
+
+        // And it still switches.
+        let (window, listed) = todo();
+        switch(&served, window, &listed);
+    }
+
+    /// A browser window is not granted past a restart, and the window the
+    /// user left must not come back.
+    #[test]
+    fn a_kept_capture_switched_to_what_cannot_be_kept_is_asked_for_again() {
+        let directory = tempfile::tempdir().expect("a directory");
+        let grants = Grants::load(directory.path().join("grants.json")).expect("loaded");
+        let served = served(grants);
+        let saved = |restore: Option<OwnedVariant>| {
+            let mut options = kept(2, restore);
+            options[1] = ("persist_mode", Variant::from(2u32));
+            options
+        };
+        select(&served.client, saved(None));
+        let (_, results) = pick_notes(&served);
+        heard(&served.casts);
+        let (title, id) = ("Meet".to_string(), "7".to_string());
+        switch(
+            &served,
+            CastWindow::BrowserWindow {
+                id: id.clone(),
+                title: title.clone(),
+            },
+            &Captured::BrowserWindow { id, title },
+        );
+        heard(&served.casts);
+        let restore = closed_with_its_token(&served, &results);
+
+        select(&served.client, saved(Some(restore)));
+        served.published.try_iter().for_each(drop);
+        let (response, _) = pick_notes(&served);
+
+        assert_eq!(response, 0, "the picker was up");
     }
 
     #[test]

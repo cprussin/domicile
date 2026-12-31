@@ -58,6 +58,18 @@ export type CastPick =
       type: "region";
     };
 
+/** A window a running [`CapturingKind::ScreenCast`] switches to. */
+export type CastWindow =
+  | {
+      id: string;
+      type: "window";
+    }
+  | {
+      id: string;
+      title: string;
+      type: "browser_window";
+    };
+
 /** The chord the user chose for one shortcut of a [`ShortcutsDialog`]. */
 export type ChosenTrigger = {
   id: string;
@@ -193,6 +205,10 @@ export type PortalAnswer =
     }
   | {
       kind: "change";
+    }
+  | {
+      kind: "switch";
+      window: CastWindow;
     }
   | {
       kind: "pause";

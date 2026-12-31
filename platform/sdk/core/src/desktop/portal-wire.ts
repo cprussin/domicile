@@ -12,6 +12,7 @@ import type {
   AppChooserBody,
   BoundShortcut,
   CapturingBase,
+  CastWindow,
   FileChooserBody,
   LauncherBody,
   PortalRequestBase,
@@ -72,6 +73,7 @@ import type {
   PortalAnswer as WireAnswer,
   PrintOptions as WirePrintOptions,
   AgentReach as WireReach,
+  CastWindow as WireWindow,
 } from "./portal-wire-types";
 
 /** What the portal functions need of the desktop `Shell` is handed. */
@@ -199,6 +201,15 @@ export const stopCapturing = (host: PortalHost, id: number): void => {
 /** Ask the user again what agent session `id` reaches. */
 export const changeAgent = (host: PortalHost, id: number): void => {
   answerPortalRequest(host, id, PortalAnswer.Change());
+};
+
+/** Have screen cast `id`, of one source, show `window` instead. */
+export const switchCast = (
+  host: PortalHost,
+  id: number,
+  window: CastWindow,
+): void => {
+  answerPortalRequest(host, id, PortalAnswer.Switch(window));
 };
 
 /** Pause recording `id`. Its file leaves the pause out. */
@@ -736,6 +747,8 @@ const wireAnswer = (answer: PortalAnswer): WireAnswer => {
       };
     case PortalAnswerKind.Change:
       return { kind: "change" };
+    case PortalAnswerKind.Switch:
+      return { kind: "switch", window: wireWindow(answer.window) };
     case PortalAnswerKind.Refused:
       return { kind: "refused" };
   }
@@ -763,6 +776,11 @@ const wireOptions = (options: PrintOptions): WirePrintOptions => ({
   quality: wireOf(QUALITIES, options.quality),
   sides: wireOf(SIDES, options.sides),
 });
+
+const wireWindow = (window: CastWindow): WireWindow =>
+  window.kind === CastSourceKind.Window
+    ? { id: window.id, type: "window" }
+    : { id: window.id, title: window.title, type: "browser_window" };
 
 const wireSource = (source: CastSource): CastPick => {
   switch (source.kind) {

@@ -249,6 +249,7 @@ impl Print {
             | PortalAnswer::PickColor { .. }
             | PortalAnswer::Agent { .. }
             | PortalAnswer::Change
+            | PortalAnswer::Switch { .. }
             | PortalAnswer::GlobalShortcuts { .. }
             | PortalAnswer::Pressed
             | PortalAnswer::Released

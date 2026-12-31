@@ -7,6 +7,7 @@ import type { DomicileHost } from "../domicile-host";
 import type {
   BoundShortcut,
   Capturing,
+  CastWindow,
   KnownAgents,
   PortalAnswer,
   PortalRequest,
@@ -20,6 +21,7 @@ import {
   pauseRecording,
   resumeRecording,
   stopCapturing,
+  switchCast,
   watchAgentsFullControl,
   watchBoundShortcuts,
   watchCapturing,
@@ -55,6 +57,13 @@ export type Portals = {
   answer: (id: number, answer: PortalAnswer) => void;
   /** End capturing session `id`. */
   stopCapturing: (id: number) => void;
+  /**
+   * Have screen cast `id`, a {@link CapturingKind.ScreenCast} of one source,
+   * show `window` instead: the application's share goes on, with the window's
+   * sound if it had any. {@link Portals.capturing} lists the window once it
+   * shows. It goes on as it was if the window can't be shown.
+   */
+  switchCast: (id: number, window: CastWindow) => void;
   /**
    * Ask the user again what agent session `id` reaches, in a
    * {@link PortalKind.Agent} dialog with its reach as `current`.
@@ -155,6 +164,9 @@ export const portals = (
     },
     stopCapturing: (id) => {
       stopCapturing(host, id);
+    },
+    switchCast: (id, window) => {
+      switchCast(host, id, window);
     },
     get wallpaper() {
       return latest.wallpaper;

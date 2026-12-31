@@ -207,8 +207,9 @@ impl<W, S> Portals<W, S> {
     }
 
     /// What session `id` takes `answer` with. A stop fits any session; a
-    /// pause, resume or discard fits a recording, and a change an agent. A
-    /// stop or a discard takes the session off the list.
+    /// pause, resume or discard fits a recording, a change an agent, and a
+    /// switch a screen cast of one source. A stop or a discard takes the
+    /// session off the list.
     pub fn control(&mut self, id: u32, answer: &PortalAnswer) -> Result<S, Refusal>
     where
         S: Clone,
@@ -220,9 +221,14 @@ impl<W, S> Portals<W, S> {
             .ok_or(Refusal::Unknown)?;
         let recording = matches!(self.sessions[index].0.kind, CapturingKind::Recording { .. });
         let agent = matches!(self.sessions[index].0.kind, CapturingKind::Agent(_));
+        let casts_one = matches!(
+            &self.sessions[index].0.kind,
+            CapturingKind::ScreenCast { sources } if sources.len() == 1
+        );
         match answer {
             PortalAnswer::Stop => Ok(self.sessions.remove(index).1),
             PortalAnswer::Change if agent => Ok(self.sessions[index].1.clone()),
+            PortalAnswer::Switch { .. } if casts_one => Ok(self.sessions[index].1.clone()),
             PortalAnswer::Discard if recording => Ok(self.sessions.remove(index).1),
             PortalAnswer::Pause | PortalAnswer::Resume if recording => {
                 Ok(self.sessions[index].1.clone())
@@ -268,8 +274,8 @@ impl<W, S> Portals<W, S> {
 mod tests {
     use super::*;
     use domicile_protocol::{
-        AccessDialog, AppChooserDialog, Capturing, Devices, Inhibited, Inhibition, PortalAnswer,
-        SHELL_APP_ID,
+        AccessDialog, AppChooserDialog, Captured, Capturing, CastWindow, Devices, Inhibited,
+        Inhibition, PortalAnswer, SHELL_APP_ID,
     };
 
     fn access() -> PortalKind {
@@ -578,6 +584,30 @@ mod tests {
         );
         assert_eq!(portals.control(id, &PortalAnswer::Stop), Ok("stop it"));
         assert_eq!(portals.capturing(), []);
+    }
+
+    #[test]
+    fn only_a_screen_cast_of_one_source_switches() {
+        let mut portals = listening();
+        let window = |id: &str| Captured::Window {
+            id: id.into(),
+            title: String::new(),
+            app_id: String::new(),
+        };
+        let cast = |sources| CapturingKind::ScreenCast { sources };
+        let one = portals.begin("one".into(), cast(vec![window("app-1")]), "cast");
+        let two = vec![window("app-1"), window("app-2")];
+        let several = portals.begin("one".into(), cast(two), "several");
+        let input = portals.begin("one".into(), remote_desktop(), "input");
+        let switch = PortalAnswer::Switch {
+            window: CastWindow::Window { id: "app-3".into() },
+        };
+
+        assert_eq!(portals.control(one, &switch), Ok("cast"));
+        for other in [several, input] {
+            assert_eq!(portals.control(other, &switch), Err(Refusal::Mismatched));
+        }
+        assert_eq!(portals.capturing().len(), 3, "a switch ends none");
     }
 
     #[test]

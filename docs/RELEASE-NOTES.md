@@ -4,6 +4,14 @@ What's new for shells and apps built on Domicile, in each release. What's new
 in the manganese desktop is in
 [manganese's release notes](use/RELEASE-NOTES.md).
 
+## 1.5.0
+
+_Unreleased_
+
+### Portals
+
+- A shell can switch a running screen cast to another window with `domicile.portals.switchCast(id, window)`. The app keeps its stream, and the window's sound follows. [Portals](PORTALS.md)
+
 ## 1.4.0
 
 _December 28, 2026_

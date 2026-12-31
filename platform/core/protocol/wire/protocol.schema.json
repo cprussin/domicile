@@ -1332,6 +1332,49 @@
         }
       ]
     },
+    "CastWindow": {
+      "description": "A window a running [`CapturingKind::ScreenCast`] switches to.",
+      "oneOf": [
+        {
+          "description": "The window with this host app id.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "window"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ]
+        },
+        {
+          "description": "A browser window's page, by the engine's window id, with the title the\nshell names it by.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "browser_window"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "title"
+          ]
+        }
+      ]
+    },
     "ChosenTrigger": {
       "description": "The chord the user chose for one shortcut of a [`ShortcutsDialog`].",
       "type": "object",
@@ -7329,6 +7372,23 @@
           },
           "required": [
             "kind"
+          ]
+        },
+        {
+          "description": "Show `window` in place of what the [`CapturingKind::ScreenCast`] with\nthis id records, which is one source. Answers no request. The cast goes\non as it was if the window can't be shown; `sources` says which.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "switch"
+            },
+            "window": {
+              "$ref": "#/$defs/CastWindow"
+            }
+          },
+          "required": [
+            "kind",
+            "window"
           ]
         },
         {

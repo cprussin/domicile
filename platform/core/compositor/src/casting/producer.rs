@@ -34,7 +34,7 @@ use smithay::reexports::calloop::channel::Sender;
 use spa::pod::Pod;
 use tracing::{debug, info, warn};
 
-use crate::casting::audio::{self, Graph, Holders};
+use crate::casting::audio::{self, Graph, Hears, Holders};
 use crate::casting::cursor::{arrow, within, Plan, Sprite};
 use crate::casting::lifecycle::{Lifecycle, Phase, Step};
 use crate::casting::memory::Mapping;
@@ -83,6 +83,12 @@ pub enum ToPipewire {
         heard: Option<Heard>,
         listener: Listener,
     },
+    /// The stream shows something else: its sound node hears `heard` from now
+    /// on, or nothing.
+    Hear {
+        stream: StreamId,
+        heard: Option<Heard>,
+    },
     /// The source's frames changed size: negotiate again.
     Resize { stream: StreamId, size: (u32, u32) },
     /// A lent buffer holds a frame. Queue it once `fence` signals.
@@ -106,6 +112,7 @@ impl ToPipewire {
     pub fn stream(&self) -> StreamId {
         match self {
             Self::Start { stream, .. }
+            | Self::Hear { stream, .. }
             | Self::Resize { stream, .. }
             | Self::Filled { stream, .. }
             | Self::Starved { stream }
@@ -300,6 +307,14 @@ impl Producer {
                 heard,
                 listener,
             } => self.start(stream, offered, size, cursor, heard, listener),
+            ToPipewire::Hear { stream, heard } => {
+                if let Some(name) = self.cast(stream).and_then(|cast| cast.sound.clone()) {
+                    if let Some(sound) = self.sounds.borrow_mut().get_mut(&name) {
+                        sound.hears.change(heard);
+                    }
+                    self.relink();
+                }
+            }
             ToPipewire::Resize { stream, size } => {
                 if let Some(cast) = self.cast(stream) {
                     cast.resize(size);
@@ -346,16 +361,23 @@ impl Producer {
         heard: Option<Heard>,
         mut listener: Listener,
     ) {
-        let sound = heard.as_ref().map(Heard::node_name);
-        let started = self
-            .core()
-            .and_then(|core| Cast::new(id, core, &self.shared, offered, size, cursor, sound));
+        let sound = heard.map(|heard| {
+            let sounds = self.sounds.borrow();
+            let nodes = sounds
+                .iter()
+                .map(|(name, sound)| (name.as_str(), &sound.hears));
+            (audio::node_for(nodes, &heard), heard)
+        });
+        let started = self.core().and_then(|core| {
+            let sound = sound.as_ref().map(|(name, _)| name.clone());
+            Cast::new(id, core, &self.shared, offered, size, cursor, sound)
+        });
         match started {
             Ok(cast) => {
                 cast.state.borrow_mut().listener = Some(listener);
                 self.casts.borrow_mut().insert(id, cast);
-                if let Some(heard) = heard {
-                    self.hold_sound(id, heard);
+                if let Some((name, heard)) = sound {
+                    self.hold_sound(id, name, heard);
                 }
             }
             Err(why) => {
@@ -584,10 +606,9 @@ impl Producer {
         }
     }
 
-    /// Cast `cast` holds the sound node of what it `heard`, made if it is
-    /// not there.
-    fn hold_sound(self: &Rc<Self>, cast: StreamId, heard: Heard) {
-        let name = heard.node_name();
+    /// Cast `cast` holds sound node `name`, made to hear `heard` if it is not
+    /// there.
+    fn hold_sound(self: &Rc<Self>, cast: StreamId, name: String, heard: Heard) {
         if let Some(sound) = self.sounds.borrow_mut().get_mut(&name) {
             sound.holders.cast_started(cast);
             return;
@@ -616,7 +637,7 @@ impl Producer {
                 self.sounds.borrow_mut().insert(
                     name,
                     Sound {
-                        heard,
+                        hears: Hears::new(heard),
                         _node: node,
                         id: None,
                         links: HashMap::new(),
@@ -650,10 +671,9 @@ impl Producer {
             let Some(node) = sound.id else {
                 continue;
             };
-            let wanted = if sound.holders.heard() {
-                graph.wanted(node, &sound.heard, audio::parent)
-            } else {
-                HashSet::new()
+            let wanted = match sound.hears.heard() {
+                Some(heard) if sound.holders.heard() => graph.wanted(node, heard, audio::parent),
+                Some(_) | None => HashSet::new(),
             };
             sound.links.retain(|ports, _| wanted.contains(ports));
             for ports in wanted {
@@ -730,7 +750,7 @@ struct Held {
 /// A sound node, the links into it by (output, input) port, and what keeps
 /// it.
 struct Sound {
-    heard: Heard,
+    hears: Hears,
     _node: pw::node::Node,
     /// Its global id, once the registry names it.
     id: Option<u32>,

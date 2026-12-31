@@ -56,7 +56,8 @@ impl DomicileCompositor {
         self.need_the_gpu();
         let renderer = renderer(&mut self.graphics);
         let capturer = capturer(&mut self.engine, &mut self.compositor_casts.test_pattern);
-        self.casting.request(request, || open, renderer, capturer);
+        let due = self.casting.request(request, || open, renderer, capturer);
+        self.arm_the_cast_deadline(due);
         self.follow_the_casts();
     }
 

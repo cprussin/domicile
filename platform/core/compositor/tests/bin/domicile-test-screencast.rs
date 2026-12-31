@@ -1,7 +1,8 @@
-//! An application and a shell for `tools/testing/harnesses/e2e/tests/e2e-a-screen-cast-through-the-portal.sh`
-//! and `tools/testing/harnesses/e2e/tests/e2e-a-monitor-casts-through-the-portal.sh`.
+//! An application and a shell for `tools/testing/harnesses/e2e/tests/e2e-a-screen-cast-through-the-portal.sh`,
+//! `tools/testing/harnesses/e2e/tests/e2e-a-monitor-casts-through-the-portal.sh`
+//! and `tools/testing/harnesses/e2e/tests/e2e-a-screen-cast-switches-windows.sh`.
 //!
-//!     domicile-test-screencast CHROME_SOCKET (--window TITLE | --monitor)
+//!     domicile-test-screencast CHROME_SOCKET (--window TITLE [--switch-to TITLE] | --monitor)
 //!
 //! Connects to the compositor as its shell, and calls the ScreenCast backend
 //! on the session bus as an application's portal frontend would:
@@ -10,6 +11,8 @@
 //!    Then starts a session that may be restored, picks that window or the
 //!    first monitor in the source picker, and prints `node N`, `size W H`
 //!    when the stream has a size, and `capturing ID`.
+//!    To switch, waits for a line on standard input, then has the shell switch
+//!    the capture to the other window, and prints `switched` once it is listed.
 //! 2. Waits for a line on standard input, then for the capture to end on its
 //!    own (the check's consumer left), and prints `ended`.
 //! 3. Starts a second session with the first one's restore token, answering
@@ -31,8 +34,8 @@ use std::thread;
 use std::time::Duration;
 
 use domicile_protocol::{
-    Capturing, CastPick, CastSource, ChromeMessage, HostMessage, PortalAnswer, PortalKind,
-    PortalRequest, ScreenCastDialog,
+    Captured, Capturing, CapturingKind, CastPick, CastSource, CastWindow, ChromeMessage,
+    HostMessage, PortalAnswer, PortalKind, PortalRequest, ScreenCastDialog,
 };
 use test_chrome::Chrome;
 use zbus::Connection;
@@ -56,15 +59,22 @@ enum Wanted {
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let (socket, wanted) = match arguments.as_slice() {
-        [socket, flag, title] if flag == "--window" => (socket, Wanted::Window(title.clone())),
-        [socket, flag] if flag == "--monitor" => (socket, Wanted::Monitor),
+    let window = |title: &String| Wanted::Window(title.clone());
+    let (socket, wanted, switch_to) = match arguments.as_slice() {
+        [socket, flag, title] if flag == "--window" => (socket, window(title), None),
+        [socket, flag, title, then, other] if flag == "--window" && then == "--switch-to" => {
+            (socket, window(title), Some(other))
+        }
+        [socket, flag] if flag == "--monitor" => (socket, Wanted::Monitor, None),
         _ => {
-            eprintln!("usage: domicile-test-screencast CHROME_SOCKET (--window TITLE | --monitor)");
+            eprintln!(
+                "usage: domicile-test-screencast CHROME_SOCKET \
+                 (--window TITLE [--switch-to TITLE] | --monitor)"
+            );
             return ExitCode::from(2);
         }
     };
-    match run(Path::new(socket), &wanted) {
+    match run(Path::new(socket), &wanted, switch_to.map(String::as_str)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("domicile-test-screencast: {why}");
@@ -73,7 +83,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(socket: &Path, wanted: &Wanted) -> Result<(), String> {
+fn run(socket: &Path, wanted: &Wanted, switch_to: Option<&str>) -> Result<(), String> {
     let mut chrome =
         Chrome::connect(socket, Duration::from_secs(20)).map_err(|why| why.to_string())?;
     let bus =
@@ -100,6 +110,9 @@ fn run(socket: &Path, wanted: &Wanted) -> Result<(), String> {
     if let Wanted::Window(title) = wanted {
         titled(&mut chrome, title)?;
     }
+    let other = switch_to
+        .map(|title| titled(&mut chrome, title))
+        .transpose()?;
     let session = "/org/freedesktop/portal/desktop/session/1_1/first";
     select(&bus, session, selection(None))?;
     let starting = start(&bus, session);
@@ -124,12 +137,25 @@ fn run(socket: &Path, wanted: &Wanted) -> Result<(), String> {
     let capture = capturing(&mut chrome, |capturing| !capturing.is_empty())?;
     say(&format!("capturing {capture}"));
 
-    std::io::stdin()
-        .lock()
-        .lines()
-        .next()
-        .ok_or("standard input closed before the check said to go on")?
-        .map_err(|why| why.to_string())?;
+    if let Some(id) = other {
+        told_to_go_on()?;
+        chrome
+            .say(&ChromeMessage::AnswerPortalRequest {
+                id: capture,
+                answer: PortalAnswer::Switch {
+                    window: CastWindow::Window { id: id.clone() },
+                },
+            })
+            .map_err(|why| why.to_string())?;
+        capturing(&mut chrome, |capturing| {
+            matches!(capturing.first().map(|capture| &capture.kind),
+                Some(CapturingKind::ScreenCast { sources })
+                    if matches!(sources.as_slice(), [Captured::Window { id: now, .. }] if *now == id))
+        })?;
+        say("switched");
+    }
+
+    told_to_go_on()?;
     capturing(&mut chrome, |capturing| capturing.is_empty())?;
     say("ended");
 
@@ -155,6 +181,17 @@ fn run(socket: &Path, wanted: &Wanted) -> Result<(), String> {
     capturing(&mut chrome, |capturing| capturing.is_empty())?;
     say("closed");
     Ok(())
+}
+
+/// Waits for the check's next line on standard input.
+fn told_to_go_on() -> Result<(), String> {
+    std::io::stdin()
+        .lock()
+        .lines()
+        .next()
+        .ok_or("standard input closed before the check said to go on")?
+        .map(|_| ())
+        .map_err(|why| why.to_string())
 }
 
 /// Create a session at `session` and select sources with `options`.
@@ -209,19 +246,23 @@ fn started(
     }
 }
 
-/// Returns once the shell hears of a window titled `title`.
-fn titled(chrome: &mut Chrome, title: &str) -> Result<(), String> {
-    chrome
-        .wait_for(|message| {
-            matches!(
-                message,
-                HostMessage::AppAppeared { title: Some(named), .. }
-                | HostMessage::AppTitled { title: Some(named), .. }
-                    if named == title
-            )
-        })
-        .map(|_| ())
-        .map_err(|why| format!("no window titled {title:?} appeared: {why}"))
+/// The id of the window titled `title`, once the shell hears of one.
+fn titled(chrome: &mut Chrome, title: &str) -> Result<String, String> {
+    let named = chrome.wait_for(|message| {
+        matches!(
+            message,
+            HostMessage::AppAppeared { title: Some(named), .. }
+            | HostMessage::AppTitled { title: Some(named), .. }
+                if named == title
+        )
+    });
+    match named {
+        Ok(HostMessage::AppAppeared { app_id, .. } | HostMessage::AppTitled { app_id, .. }) => {
+            Ok(app_id)
+        }
+        Ok(_) => unreachable!("matched above"),
+        Err(why) => Err(format!("no window titled {title:?} appeared: {why}")),
+    }
 }
 
 /// The source picker's request id and the pick of what `wanted` names.

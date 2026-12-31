@@ -2461,6 +2461,17 @@ pub enum CastPick {
     },
 }
 
+/// A window a running [`CapturingKind::ScreenCast`] switches to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum CastWindow {
+    /// The window with this host app id.
+    Window { id: String },
+    /// A browser window's page, by the engine's window id, with the title the
+    /// shell names it by.
+    BrowserWindow { id: String, title: String },
+}
+
 /// One source a [`CapturingKind::ScreenCast`] records.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -2726,6 +2737,10 @@ pub enum PortalAnswer {
     /// Ask the user again what the [`CapturingKind::Agent`] with this id may
     /// reach. Answers no request.
     Change,
+    /// Show `window` in place of what the [`CapturingKind::ScreenCast`] with
+    /// this id records, which is one source. Answers no request. The cast goes
+    /// on as it was if the window can't be shown; `sources` says which.
+    Switch { window: CastWindow },
     /// Pause the [`CapturingKind::Recording`] with this id. Answers no
     /// request.
     Pause,
@@ -2770,6 +2785,7 @@ impl PortalAnswer {
             PortalAnswer::Canceled => 1,
             PortalAnswer::Refused
             | PortalAnswer::Change
+            | PortalAnswer::Switch { .. }
             | PortalAnswer::Pause
             | PortalAnswer::Resume
             | PortalAnswer::Discard

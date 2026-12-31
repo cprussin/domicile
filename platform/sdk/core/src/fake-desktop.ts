@@ -217,6 +217,7 @@ const CALLS: {
   "portals.pauseRecording": Returns.Nothing,
   "portals.resumeRecording": Returns.Nothing,
   "portals.stopCapturing": Returns.Nothing,
+  "portals.switchCast": Returns.Nothing,
   "processes.launch": Returns.Nothing,
   "processes.run": Returns.Promise,
   "processes.spawn": Returns.Promise,

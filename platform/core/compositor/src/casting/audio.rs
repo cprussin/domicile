@@ -19,6 +19,11 @@
 //! last cast and consumer by [`GRACE`] ([`Holders`]). Other portal consumers
 //! are not told of it.
 //!
+//! A cast that changes what it shows keeps its node, which its consumer
+//! holds, and the node hears the new source ([`Hears`]). Casts started later
+//! never join that node, so a source may have a second node, named with a
+//! number after its name.
+//!
 //! The rules are here, apart from PipeWire, so they are tested without a
 //! daemon. See [`super::producer`] for the nodes and links.
 
@@ -82,6 +87,51 @@ impl Holders {
     }
 }
 
+/// What a sound node hears.
+pub struct Hears {
+    heard: Option<Heard>,
+    /// Whether its cast changed what it shows, which makes the node its own.
+    changed: bool,
+}
+
+impl Hears {
+    pub fn new(heard: Heard) -> Self {
+        Self {
+            heard: Some(heard),
+            changed: false,
+        }
+    }
+
+    /// The node's cast shows something else, whose sound is `heard`.
+    pub fn change(&mut self, heard: Option<Heard>) {
+        self.heard = heard;
+        self.changed = true;
+    }
+
+    pub fn heard(&self) -> Option<&Heard> {
+        self.heard.as_ref()
+    }
+}
+
+/// The name of the node a cast that hears `heard` holds: the one of `nodes`
+/// other casts of it hold, or else a new one.
+pub fn node_for<'a>(
+    nodes: impl Iterator<Item = (&'a str, &'a Hears)> + Clone,
+    heard: &Heard,
+) -> String {
+    let joined = nodes
+        .clone()
+        .find(|(_, hears)| !hears.changed && hears.heard.as_ref() == Some(heard));
+    if let Some((name, _)) = joined {
+        return name.to_string();
+    }
+    let name = heard.node_name();
+    std::iter::once(name.clone())
+        .chain((2..).map(|number| format!("{name}-{number}")))
+        .find(|name| nodes.clone().all(|(taken, _)| taken != name))
+        .expect("the numbers do not run out")
+}
+
 /// The audio node's channels a port of `channel` feeds. Sound in other
 /// layouts folds down to stereo; the low-frequency channel is left out.
 pub fn feeds(channel: &str) -> &'static [&'static str] {
@@ -122,7 +172,7 @@ pub struct Graph {
 }
 
 impl Graph {
-    /// The links, as (output port, input port), from what `heard` hears into
+    /// The links, as (output port, input port), from what `heard` names into
     /// the audio node `node`. `parent` gives a process's parent.
     pub fn wanted(
         &self,
@@ -264,6 +314,37 @@ mod tests {
             5 | 9 => Some(1),
             _ => None,
         }
+    }
+
+    #[test]
+    fn casts_of_one_source_hold_one_node() {
+        let nodes = HashMap::from([(window(5).node_name(), Hears::new(window(5)))]);
+
+        assert_eq!(chosen(&nodes, &window(5)), "domicile-sound-window-app-1");
+        assert_eq!(chosen(&nodes, &Heard::Everything), "domicile-sound-desk");
+    }
+
+    /// A later cast of the window a share left must not hear, or be heard by,
+    /// what the share shows now.
+    #[test]
+    fn no_cast_joins_a_node_whose_cast_changed() {
+        let other = Heard::Window {
+            id: "app-2".into(),
+            process: 9,
+        };
+        let mut hears = Hears::new(window(5));
+        hears.change(Some(other.clone()));
+        let nodes = HashMap::from([(window(5).node_name(), hears)]);
+
+        assert_eq!(chosen(&nodes, &window(5)), "domicile-sound-window-app-1-2");
+        assert_eq!(chosen(&nodes, &other), "domicile-sound-window-app-2");
+    }
+
+    fn chosen(nodes: &HashMap<String, Hears>, heard: &Heard) -> String {
+        node_for(
+            nodes.iter().map(|(name, hears)| (name.as_str(), hears)),
+            heard,
+        )
     }
 
     #[test]

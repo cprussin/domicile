@@ -197,6 +197,7 @@ impl DomicileCompositor {
                 ..
             } => self.filled(stream, buffer, damage, fence),
             ToPipewire::Starved { .. } => {}
+            ToPipewire::Hear { .. } => unreachable!("a client's cast is silent"),
             ToPipewire::End { why, .. } => {
                 if let Some(copy) = self.screencopy.copies.casts.remove(&stream) {
                     debug!(?stream, ?why, "a Wayland capture client's cast ended");

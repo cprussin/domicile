@@ -1,6 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import { FakeDomicileHost } from "../fake-host";
-import { CapturingKind, PortalAnswer, PortalKind } from "../portal";
+import {
+  CapturingKind,
+  CastSource,
+  CastSourceKind,
+  PortalAnswer,
+  PortalKind,
+} from "../portal";
 import { desktop } from "./desktop";
 
 const push = (fake: FakeDomicileHost, line: object): void => {
@@ -89,6 +95,24 @@ describe("portals", () => {
     expect(fake.calls).toStrictEqual([
       ["answerPortalRequest", 4, JSON.stringify({ kind: "change" })],
     ]);
+  });
+
+  it("switches a cast to another window", () => {
+    const fake = new FakeDomicileHost();
+    const { portals } = desktop(fake.host);
+    portals.switchCast(4, { id: "app-2", kind: CastSourceKind.Window });
+    portals.switchCast(4, CastSource.BrowserWindow({ id: "7", title: "Meet" }));
+
+    expect(fake.calls).toStrictEqual(
+      [
+        { id: "app-2", type: "window" },
+        { id: "7", title: "Meet", type: "browser_window" },
+      ].map((window) => [
+        "answerPortalRequest",
+        4,
+        JSON.stringify({ kind: "switch", window }),
+      ]),
+    );
   });
 
   it("pauses, resumes and discards the shell's screen recording", () => {

@@ -60,6 +60,10 @@ pub type Developed = Box<dyn FnOnce(Result<Desk, String>) + Send>;
 /// thread, so it must not block.
 pub type DevelopedWindow = Box<dyn FnOnce(Result<Shot, String>) + Send>;
 
+/// Hears whether a stream took a new source, or why it kept its old one.
+/// Called on the Wayland thread, so it must not block.
+pub type Changed = Box<dyn FnOnce(Result<(), String>) + Send>;
+
 /// Whose sound a cast carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Heard {
@@ -104,6 +108,24 @@ pub enum Source {
     Monitor(String),
     /// A rectangle of the desktop, at the highest density it touches.
     Region(Region),
+}
+
+/// A window a running stream can change to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Window {
+    /// By its host app id.
+    App(String),
+    /// By the engine's window id.
+    Browser(String),
+}
+
+impl From<Window> for Source {
+    fn from(window: Window) -> Source {
+        match window {
+            Window::App(id) => Source::Window(id),
+            Window::Browser(id) => Source::BrowserWindow(id),
+        }
+    }
 }
 
 /// A rectangle of the desktop, in logical pixels.
@@ -188,6 +210,12 @@ pub enum Request {
     },
     Stop {
         stream: StreamId,
+    },
+    /// Show `window` in place of what `stream` shows.
+    Change {
+        stream: StreamId,
+        window: Window,
+        changed: Changed,
     },
     /// What can be cast now.
     List {
@@ -308,6 +336,16 @@ impl Casting {
     /// already ended.
     pub fn stop(&self, stream: StreamId) {
         self.send(Request::Stop { stream });
+    }
+
+    /// Shows all of `window` in place of what `stream` shows, on the same
+    /// node. `changed` hears it done, or why the stream goes on as it was.
+    pub fn change(&self, stream: StreamId, window: Window, changed: Changed) {
+        self.send(Request::Change {
+            stream,
+            window,
+            changed,
+        });
     }
 
     /// What can be cast now: the windows, in the order they opened, then the

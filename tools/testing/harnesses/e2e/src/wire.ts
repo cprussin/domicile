@@ -453,6 +453,19 @@ export const castSourceSchema = z.union([
   }),
 ]);
 
+/** A window a running [`CapturingKind::ScreenCast`] switches to. */
+export const castWindowSchema = z.union([
+  z.object({
+    id: z.string(),
+    type: z.literal("window"),
+  }),
+  z.object({
+    id: z.string(),
+    title: z.string(),
+    type: z.literal("browser_window"),
+  }),
+]);
+
 /** The chord the user chose for one shortcut of a [`ShortcutsDialog`]. */
 export const chosenTriggerSchema = z.object({
   id: z.string(),
@@ -1369,6 +1382,10 @@ export const portalAnswerSchema = z.union([
   }),
   z.object({
     kind: z.literal("change"),
+  }),
+  z.object({
+    kind: z.literal("switch"),
+    window: castWindowSchema,
   }),
   z.object({
     kind: z.literal("pause"),

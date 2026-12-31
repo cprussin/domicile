@@ -59,7 +59,9 @@ use domicile_casting::CursorMode;
 use domicile_casting::Ended;
 use domicile_casting::Heard;
 use domicile_casting::Rect;
-use domicile_casting::{Candidate, Consumer, Event, Listener, Region, Request, Source, StreamId};
+use domicile_casting::{
+    Candidate, Consumer, Event, Listener, Region, Request, Source, StreamId, Window,
+};
 use domicile_casting::{Desk, Developed, DevelopedWindow};
 
 /// How to read a surface's frame, as its commit brought it.
@@ -291,9 +293,20 @@ struct Cast {
     asked: (u32, u32),
     /// The part of a window shown, or `None` for all of it.
     part: Option<Part>,
+    /// The sound node it holds, or `None` for no sound.
+    sound: Option<Sound>,
     /// Its [`ToPipewire::Start`], held until its source's size is known: a
     /// browser window's page has none until it draws.
     unstarted: Option<ToPipewire>,
+}
+
+/// A cast's sound node.
+#[derive(Clone)]
+enum Sound {
+    /// The one every cast that hears this holds.
+    Shared(Heard),
+    /// Its own since it changed what it shows.
+    Own,
 }
 
 /// A part of a window, as it was picked.
@@ -401,14 +414,15 @@ impl Streams {
 
     /// Handles a caller's request. `open` lists the windows that can be cast
     /// now, which a shot also names; `capturer` is the engine, if one is
-    /// connected.
+    /// connected. Returns when to call [`Streams::tick`], if a filled frame
+    /// waits.
     pub fn request(
         &mut self,
         request: Request,
         open: impl FnOnce() -> Vec<Candidate>,
         renderer: Option<&mut GlesRenderer>,
         capturer: Option<&mut (dyn Capturer + 'static)>,
-    ) {
+    ) -> Option<Instant> {
         match request {
             Request::Start {
                 stream,
@@ -457,6 +471,14 @@ impl Streams {
             Request::ShootWindow { app_id, developed } => {
                 developed(self.shoot_window(&app_id, renderer));
             }
+            Request::Change {
+                stream,
+                window,
+                changed,
+            } => {
+                let open = open();
+                changed(self.change(stream, window, &open, renderer, capturer, Instant::now()));
+            }
             Request::Stop { stream } => {
                 if self.casts.contains_key(&stream) {
                     self.send(ToPipewire::End {
@@ -466,6 +488,7 @@ impl Streams {
                 }
             }
         }
+        self.next_due()
     }
 
     /// Window `app_id` alone, from the last frames it and its subsurfaces
@@ -606,6 +629,7 @@ impl Streams {
             }),
         };
         let heard = heard(&shows, process, silent);
+        let sound = heard.clone().map(Sound::Shared);
         let size = match (&shows, part.map(|part| part.rect)) {
             // Asks again with the first frame if the window is now smaller.
             (Shows::Window(_) | Shows::BrowserWindow(_), Some((_, _, width, height))) => {
@@ -651,9 +675,72 @@ impl Streams {
                 filling: false,
                 asked: size,
                 part,
+                sound,
                 unstarted,
             },
         );
+    }
+
+    /// Shows `window`, one of `open` or a browser window, in place of what
+    /// `stream` shows, and has its sound node hear it. The consumer keeps its
+    /// node, and agrees a new size if the window's differs. Fails, with the
+    /// stream as it was, if `window` can't be cast or another stream shares
+    /// the sound node, whose consumers would hear the change too.
+    fn change(
+        &mut self,
+        stream: StreamId,
+        window: Window,
+        open: &[Candidate],
+        renderer: Option<&mut GlesRenderer>,
+        mut capturer: Option<&mut (dyn Capturer + 'static)>,
+        now: Instant,
+    ) -> Result<(), String> {
+        let sound = match self.casts.get(&stream) {
+            Some(Cast {
+                unstarted: None,
+                sound,
+                ..
+            }) => sound.clone(),
+            Some(_) | None => return Err("the stream is not running".into()),
+        };
+        if let Some(Sound::Shared(heard)) = &sound {
+            let shared = self.casts.iter().any(|(other, cast)| {
+                *other != stream
+                    && matches!(&cast.sound, Some(Sound::Shared(other)) if other == heard)
+            });
+            if shared {
+                return Err("another cast carries the same sound".into());
+            }
+        }
+        let source = Source::from(window);
+        let candidate = open.iter().find(|candidate| candidate.source == source);
+        let process = candidate.and_then(|candidate| candidate.process);
+        let shows = self
+            .shows(
+                stream,
+                source,
+                None,
+                |_| candidate.is_some(),
+                capturer.as_deref_mut(),
+            )
+            .map_err(|why| format!("{why:?}"))?;
+        if sound.is_some() {
+            let heard = heard(&shows, process, false);
+            self.send(ToPipewire::Hear { stream, heard });
+        }
+        let most = shows_framerate(&shows, &self.screens);
+        let cast = self.casts.get_mut(&stream).expect("found above");
+        let before = std::mem::replace(&mut cast.shows, shows);
+        cast.part = None;
+        cast.sound = sound.map(|_| Sound::Own);
+        if let Some(pacing) = cast.pacing.as_mut() {
+            pacing.set_framerate(cast.framerate.min(most));
+            let (width, height) = cast.asked;
+            pacing.damaged(&[(0, 0, width as i32, height as i32)]);
+        }
+        self.no_longer_shown(stream, before, capturer);
+        self.offer(stream, Vec::new(), renderer, now);
+        Ok(())
     }
 
     /// What `stream` shows of `source`, with any capture it draws from
@@ -1325,30 +1412,39 @@ impl Streams {
                 self.clients.remove(&stream);
                 self.reads.forget_stream(stream);
                 self.free_what_was_read(renderer);
-                match self.casts.remove(&stream).map(|cast| cast.shows) {
-                    Some(Shows::Window(_)) => self.forget_what_is_not_cast(),
-                    Some(Shows::Desk { .. }) => {
-                        if let Some(capturer) = capturer {
-                            self.captures.forget(stream, capturer);
-                        }
-                    }
-                    // Stopping releases the frame it holds. A capture the
-                    // engine ended is gone already.
-                    Some(Shows::BrowserWindow(capture)) => {
-                        if let (Some(page), Some(capturer)) =
-                            (self.pages.remove(&capture), capturer)
-                        {
-                            capturer.stop(capture);
-                            for view in page.views {
-                                capturer.stop(view.capture);
-                            }
-                        }
-                    }
-                    None => {}
+                if let Some(cast) = self.casts.remove(&stream) {
+                    self.no_longer_shown(stream, cast.shows, capturer);
                 }
             }
         }
         self.next_due()
+    }
+
+    /// Lets go of what `stream` drew `shows` from.
+    fn no_longer_shown(
+        &mut self,
+        stream: StreamId,
+        shows: Shows,
+        capturer: Option<&mut (dyn Capturer + 'static)>,
+    ) {
+        match shows {
+            Shows::Window(_) => self.forget_what_is_not_cast(),
+            Shows::Desk { .. } => {
+                if let Some(capturer) = capturer {
+                    self.captures.forget(stream, capturer);
+                }
+            }
+            // Stopping releases the frame it holds. A capture the engine
+            // ended is gone already.
+            Shows::BrowserWindow(capture) => {
+                if let (Some(page), Some(capturer)) = (self.pages.remove(&capture), capturer) {
+                    capturer.stop(capture);
+                    for view in page.views {
+                        capturer.stop(view.capture);
+                    }
+                }
+            }
+        }
     }
 
     /// Frees the pixel buffers of the frames read, once none is being read.
@@ -2849,7 +2945,7 @@ mod tests {
     use domicile_casting::Ended;
     use domicile_casting::Heard;
     use domicile_casting::Rect;
-    use domicile_casting::{Candidate, Consumer, Region, Request, Source, StreamId};
+    use domicile_casting::{Candidate, Consumer, Region, Request, Source, StreamId, Window};
 
     /// An engine that numbers captures by display, captures browser windows
     /// from 100 up, and records stops and releases.
@@ -5182,6 +5278,153 @@ mod tests {
         ));
     }
 
+    /// Window `app-<number>` of process `number`.
+    fn window(number: u32) -> Candidate {
+        Candidate {
+            source: Source::Window(format!("app-{number}")),
+            title: String::new(),
+            app_id: String::new(),
+            bounds: None,
+            part: None,
+            process: Some(number),
+        }
+    }
+
+    /// A cast of `app-1`, with its sound, filling at 2x1, and what the
+    /// producer hears. Its start is heard already.
+    fn a_filling_window_cast() -> (Streams, StreamId, Channel<ToPipewire>, Instant) {
+        let (to_clients, heard) = channel();
+        let mut streams = Streams::new(channel().0, to_clients, None);
+        let stream = StreamId::numbered(1);
+        let now = Instant::now();
+        start_window(&mut streams, stream);
+        lend_and_fill(
+            &mut streams,
+            &mut Engine::default(),
+            stream,
+            (2, 1),
+            1000,
+            &[Arc::new(Mapping::new(c"test", 8).expect("a memfd"))],
+            now,
+        );
+        told(&heard);
+        (streams, stream, heard, now)
+    }
+
+    /// Starts `stream` of `app-1`, with its sound.
+    fn start_window(streams: &mut Streams, stream: StreamId) {
+        streams.request(
+            Request::Start {
+                stream,
+                source: Source::Window("app-1".into()),
+                part: None,
+                most_pixels: None,
+                cursor: CursorMode::Hidden,
+                consumer: Consumer::Client,
+                silent: false,
+                listener: Box::new(|_| {}),
+            },
+            || vec![window(1), window(2)],
+            None,
+            None,
+        );
+    }
+
+    /// Asks `stream` to show `to`, and says how that went.
+    fn change(
+        streams: &mut Streams,
+        stream: StreamId,
+        to: Window,
+        engine: &mut Engine,
+    ) -> Result<(), String> {
+        let (tell, told) = mpsc::channel();
+        streams.request(
+            Request::Change {
+                stream,
+                window: to,
+                changed: Box::new(move |changed| tell.send(changed).expect("the test listens")),
+            },
+            || vec![window(1), window(2)],
+            None,
+            Some(engine),
+        );
+        told.try_recv().expect("answered at once")
+    }
+
+    #[test]
+    fn a_running_cast_changes_to_another_window_and_its_sound() {
+        let (mut streams, stream, heard, now) = a_filling_window_cast();
+        let shot = || Ok(shot_of((2, 1), Transform::Normal).snapshot);
+        streams.kept(commit("app-1", (2, 1)), shot(), None, now);
+        told(&heard);
+        let buffer = BufferId(0);
+        streams.news(ToWayland::Lent { stream, buffer }, None, None, now);
+        let now = now + Duration::from_secs(1);
+        let to = Window::App("app-2".into());
+
+        assert_eq!(
+            change(&mut streams, stream, to, &mut Engine::default()),
+            Ok(())
+        );
+
+        assert!(matches!(
+            heard.try_recv(),
+            Ok(ToPipewire::Hear { heard: Some(Heard::Window { id, process: 2 }), .. })
+                if id == "app-2"
+        ));
+        assert_eq!(streams.windows(), HashSet::from(["app-2".to_string()]));
+        streams.kept(commit("app-1", (2, 1)), shot(), None, now);
+        assert_eq!(told(&heard), [], "it left this window");
+        // Whole, whatever the commit damaged: the buffer holds the old window.
+        streams.kept(commit("app-2", (2, 1)), shot(), None, now);
+        assert!(
+            matches!(told(&heard).as_slice(), [Told::Filled(rects)] if rects.contains(&(0, 0, 2, 1)))
+        );
+        let shot = shot_of((4, 3), Transform::Normal).snapshot;
+        streams.kept(commit("app-2", (4, 3)), Ok(shot), None, now);
+        assert_eq!(told(&heard), [Told::Other], "a resize");
+    }
+
+    #[test]
+    fn a_running_cast_changes_to_a_browser_window_and_back() {
+        let (mut streams, stream, heard, _) = a_filling_window_cast();
+        let mut engine = Engine::default();
+
+        let to = Window::Browser("7".into());
+        assert_eq!(change(&mut streams, stream, to, &mut engine), Ok(()));
+        assert_eq!(engine.browser_windows, ["7"]);
+        assert!(matches!(
+            heard.try_recv(),
+            Ok(ToPipewire::Hear { heard: None, .. })
+        ));
+
+        let to = Window::App("app-1".into());
+        assert_eq!(change(&mut streams, stream, to, &mut engine), Ok(()));
+        assert_eq!(engine.stopped, [BROWSER_WINDOW]);
+        assert!(streams.pages.is_empty());
+    }
+
+    #[test]
+    fn a_cast_that_cannot_change_goes_on_as_it_was() {
+        let (mut streams, stream, heard, _) = a_filling_window_cast();
+        let mut engine = Engine::default();
+
+        for closed in [
+            Window::App("app-9".into()),
+            Window::Browser("closed".into()),
+        ] {
+            assert!(change(&mut streams, stream, closed, &mut engine).is_err());
+        }
+        // Its node's other consumers would hear the new window.
+        start_window(&mut streams, StreamId::numbered(2));
+        told(&heard);
+        let to = Window::App("app-2".into());
+        assert!(change(&mut streams, stream, to, &mut engine).is_err());
+
+        assert_eq!(told(&heard), []);
+        assert_eq!(streams.windows(), HashSet::from(["app-1".to_string()]));
+    }
+
     /// The pointer over a monitor or a window is in its pixels, with its
     /// image at its density. Off it, or hidden, there is none.
     #[test]
@@ -5221,6 +5464,7 @@ mod tests {
             filling: false,
             asked: (1, 1),
             part: None,
+            sound: None,
             unstarted: None,
         }
     }
@@ -5262,6 +5506,7 @@ mod tests {
                     filling: false,
                     asked: (2, 1),
                     part: None,
+                    sound: None,
                     unstarted: None,
                 },
             );

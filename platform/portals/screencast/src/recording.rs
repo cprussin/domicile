@@ -673,6 +673,9 @@ mod tests {
                             });
                             listeners.lock().unwrap().insert(stream, listener);
                         }
+                        Arrived::Msg(Request::Change { .. }) => {
+                            unreachable!("a recording keeps its source")
+                        }
                         Arrived::Msg(Request::Stop { stream }) => {
                             let _ = did.send("stop".to_string());
                             if let Some(mut listener) = listeners.lock().unwrap().remove(&stream) {

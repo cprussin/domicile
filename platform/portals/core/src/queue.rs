@@ -8,7 +8,8 @@
 //! until it ends, and the shell stops it with [`PortalAnswer::Stop`]. A screen
 //! recording, listed with [`Queue::begin_controlled`], also takes
 //! [`PortalAnswer::Pause`], [`PortalAnswer::Resume`] and
-//! [`PortalAnswer::Discard`], and an agent's [`PortalAnswer::Change`].
+//! [`PortalAnswer::Discard`], an agent's [`PortalAnswer::Change`], and a
+//! screen cast of one source [`PortalAnswer::Switch`].
 
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -35,8 +36,8 @@ struct Listener {
 /// Hears the dialogs and the sessions on each change.
 type Publish = dyn Fn(Vec<PortalRequest>, Vec<Capturing>) + Send + Sync;
 
-/// Takes the shell's stop, a recording's pause, resume or discard, or an
-/// agent's change.
+/// Takes the shell's stop, a recording's pause, resume or discard, an
+/// agent's change, or a screen cast's switch.
 type Controller = Arc<dyn Fn(&PortalAnswer) + Send + Sync>;
 
 /// Resolves a `parent_window` to an app id.
@@ -81,6 +82,7 @@ impl Queue {
             answer,
             PortalAnswer::Stop
                 | PortalAnswer::Change
+                | PortalAnswer::Switch { .. }
                 | PortalAnswer::Pause
                 | PortalAnswer::Resume
                 | PortalAnswer::Discard
@@ -133,8 +135,8 @@ impl Queue {
         kind: CapturingKind,
         stop: impl FnOnce() + Send + 'static,
     ) -> u32 {
-        // Only a stop reaches a session that is not a recording, and it
-        // takes the session off the list, so it comes once.
+        // Only a stop reaches a session that holds input, and it takes the
+        // session off the list, so it comes once.
         let stop = Mutex::new(Some(stop));
         self.begin_controlled(app_id, kind, move |_| {
             if let Some(stop) = stop.lock().unwrap().take() {
@@ -144,7 +146,7 @@ impl Queue {
     }
 
     /// List a running session until [`Queue::end`]. `control` takes each
-    /// stop, pause, resume or discard the shell sends it.
+    /// stop, pause, resume, discard, change or switch the shell sends it.
     pub fn begin_controlled(
         &self,
         app_id: String,

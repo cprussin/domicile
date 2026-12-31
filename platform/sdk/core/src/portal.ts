@@ -737,6 +737,11 @@ export type PortalRequest = ReturnType<
   (typeof PortalRequest)[keyof typeof PortalRequest]
 >;
 
+/** A window a running cast can switch to. */
+export type CastWindow =
+  | Pick<ReturnType<typeof CastSource.Window>, "id" | "kind">
+  | Pick<ReturnType<typeof CastSource.BrowserWindow>, "id" | "kind" | "title">;
+
 export enum PortalAnswerKind {
   /**
    * The user allowed an {@link PortalKind.Access} or
@@ -789,6 +794,11 @@ export enum PortalAnswerKind {
   Agent,
   /** The user asked to change what a {@link CapturingKind.Agent} reaches. */
   Change,
+  /**
+   * The user switched a {@link CapturingKind.ScreenCast} of one source to
+   * another window.
+   */
+  Switch,
   /** The user dismissed or denied the dialog. */
   Canceled,
   /** The shell has no dialog for this kind. */
@@ -919,6 +929,11 @@ export const PortalAnswer = {
     kind: PortalAnswerKind.ScreenshotWindow as const,
   }),
   Stop: () => ({ kind: PortalAnswerKind.Stop as const }),
+  /** Shows `window` in place of what the cast with this id records. */
+  Switch: (window: CastWindow) => ({
+    kind: PortalAnswerKind.Switch as const,
+    window,
+  }),
 };
 
 export type PortalAnswer = ReturnType<

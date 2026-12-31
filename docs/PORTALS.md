@@ -495,6 +495,20 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   stops one by answering its id with `stop`. `<PortalDialogs />` draws the indicator;
   `omitScreenCasts` leaves screen casts to a shell that shows them itself, as
   manganese's bar does.
+- **A running cast can change windows.** The shell answers a running screen
+  cast of one source with `PortalAnswer.Switch(window)`
+  (`portals.switchCast`); anything else running refuses it.
+  - The application keeps its PipeWire node: the next frames are the new
+    window's, renegotiated to its size (`Casting::change`).
+  - The sound follows into the same node. A window's sound node is named for
+    the stream it was made for, so a node that has changed isn't lent to
+    another cast of the first window: that one's name ends in `-2`. A browser
+    window's cast has no sound.
+  - The restore token names the new window from then on, or is revoked if the
+    new window can't be restored.
+  - A cast that can't change, such as one whose window has just closed, goes
+    on as it was.
+  - Only the shell can ask: no portal call, page or `send_shell` command does.
 - **A cast to a TV answers its own request.** A ScreenCast request a cast
   started is claimed with `claimCastRequest` (`@domicile-desktop/sdk/cast`):
   extending the desk answers it with the TV's virtual monitor and shows
