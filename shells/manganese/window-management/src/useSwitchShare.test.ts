@@ -165,6 +165,11 @@ describe("useSwitchShare", () => {
       });
       return shared;
     };
+    const page = (id: string, title: string) => ({
+      id,
+      kind: CastSourceKind.BrowserWindow as const,
+      title,
+    });
     const NEWS_WINDOW = ShellWindow.Browser(
       "2",
       "https://news.test/",
@@ -187,15 +192,44 @@ describe("useSwitchShare", () => {
       expect(
         fake.calls.filter(([name]) => name === "browser.switchSharing"),
       ).toStrictEqual([
-        ["browser.switchSharing", "1", "2"],
-        ["browser.switchSharing", "2", "1"],
+        ["browser.switchSharing", "1", page("2", "News")],
+        ["browser.switchSharing", "2", page("1", "Meet")],
       ]);
     });
 
-    it("isn't offered on an app's window", async () => {
-      const { result } = await pages();
+    it("moves it to an app's window, which the desktop then casts", async () => {
+      const { fake, result, said, switchBack } = await pages();
+      expect(result.current.canSwitchTo(TERMINAL_WINDOW)).toBe(true);
 
-      expect(result.current.canSwitchTo(TERMINAL_WINDOW)).toBe(false);
+      act(() => {
+        result.current.switchTo(TERMINAL_WINDOW);
+      });
+      expect(said).toStrictEqual([]);
+      act(() => {
+        fake.set({
+          portals: {
+            capturing: [cast(9, TERMINAL)],
+          },
+        });
+      });
+      expect(said).toStrictEqual(["A web page now sees Terminal"]);
+
+      switchBack();
+      expect(fake.calls.at(-1)).toStrictEqual([
+        "portals.switchCast",
+        9,
+        { id: "1", kind: CastSourceKind.BrowserWindow, title: "Meet" },
+      ]);
+    });
+
+    it("isn't offered on an app's page that shows views", async () => {
+      const { fake, result } = await pages();
+      act(() => {
+        fake.openBrowser("https://view.test/");
+        fake.changeBrowser("3", { parent: "2" });
+      });
+
+      expect(result.current.canSwitchTo(NEWS_WINDOW)).toBe(false);
     });
 
     it("isn't offered when the page keeps its share on one window", async () => {

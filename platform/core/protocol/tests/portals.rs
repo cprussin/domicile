@@ -707,6 +707,7 @@ fn a_screen_cast_request_lists_the_sources_to_pick_from() {
             ],
             region: true,
             browser_windows: true,
+            switches: false,
             desk: None,
         }),
     };
@@ -718,12 +719,28 @@ fn a_screen_cast_request_lists_the_sources_to_pick_from() {
 }
 
 #[test]
+fn a_screen_cast_request_says_when_the_shell_is_switching() {
+    let written = serde_json::to_value(ScreenCastDialog {
+        multiple: false,
+        sources: vec![],
+        region: false,
+        browser_windows: true,
+        switches: true,
+        desk: None,
+    })
+    .expect("it serializes");
+
+    assert_eq!(written["switches"], true);
+}
+
+#[test]
 fn a_screen_cast_request_shows_the_desk_to_preview_its_sources() {
     let written = serde_json::to_value(ScreenCastDialog {
         multiple: false,
         sources: vec![],
         region: false,
         browser_windows: false,
+        switches: false,
         desk: Some(frozen()),
     })
     .expect("it serializes");
@@ -859,6 +876,7 @@ fn the_shell_answers_a_screen_cast_with_the_sources_picked() {
         sources: vec![],
         region: false,
         browser_windows: false,
+        switches: false,
         desk: None,
     });
     assert!(cast.accepts(&answer));

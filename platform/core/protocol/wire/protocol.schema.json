@@ -8313,6 +8313,10 @@
           "items": {
             "$ref": "#/$defs/CastSource"
           }
+        },
+        "switches": {
+          "description": "Whether the engine asks for a page whose running share the shell\nswitches to a window: the shell that asked for the switch answers it\nwith the window, and no shell shows it. See docs/PORTALS.md.",
+          "type": "boolean"
         }
       },
       "required": [

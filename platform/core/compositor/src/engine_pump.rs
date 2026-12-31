@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+use domicile_portal_screencast::EngineProcess;
 use domicile_protocol::HostMessage;
 use smithay::reexports::calloop::{
     generic::Generic,
@@ -49,6 +50,8 @@ pub struct EngineLink {
     /// joined, so the next hello is one to join.
     /// See [`crate::which_engine`].
     pub disconnected: bool,
+    /// Told `process`, for the ScreenCast portal.
+    pub portal: EngineProcess,
 }
 
 impl EngineLink {
@@ -60,6 +63,7 @@ impl EngineLink {
         // Record the serving process for later hellos. Keep the old one if the
         // kernel gave no credential.
         self.process = served_by.or(self.process);
+        self.portal.joined(self.process);
         replaced
     }
 
@@ -631,6 +635,7 @@ impl DomicileCompositor {
                 // The browser just dialed, which is the one that said hello
                 // unless it too has gone since.
                 self.engine_link.process = session.browser_pid().or(self.engine_link.process);
+                self.engine_link.portal.joined(self.engine_link.process);
                 thread_priority::raise_the_engine_thread();
                 self.watch_the_engines_fd();
                 // The new engine numbers its boxes and synced frames afresh,

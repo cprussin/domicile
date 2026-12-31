@@ -619,6 +619,9 @@ class MODULES_EXPORT DomicileHost final
                                   const String& id,
                                   const String& to,
                                   ExceptionState&);
+  void switchSharingToAppWindow(ScriptState*,
+                                const String& id,
+                                ExceptionState&);
   void reopenBrowserWindow(ScriptState*,
                            const String& id,
                            const String& profile,

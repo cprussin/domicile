@@ -36,6 +36,14 @@ class PortalPicker {
 // keeps open.
 std::unique_ptr<PortalPicker> MakePortalPicker();
 
+// The picker for a running share of a tab that the user has show an
+// application's window, in the shell. It asks for windows alone, as no other
+// capture of the engine's does: the compositor tells the shell by it that this
+// is the switch the user asked for, which the shell answers without a dialog
+// (`switches` in platform/portals/screencast). So nothing a page can cause may
+// use it.
+std::unique_ptr<PortalPicker> MakeSwitchPicker();
+
 // Asks the compositor what node `node`'s portal stream shows, with its
 // `com.domicile_desktop.ScreenCast.Pick`. webrtc gives the engine the node
 // alone.

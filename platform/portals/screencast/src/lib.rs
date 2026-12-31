@@ -20,12 +20,20 @@
 //!   another window. Its node, sound node and restore token stay the
 //!   application's, and name the new window from then on.
 //!
+//! - The engine asks for windows alone, with no token, only while the shell
+//!   switches a page's share of a browser window to an app's
+//!   ([`ScreenCast::switches`]). The shell answers that ask itself, so the
+//!   user is not asked twice, and no page can cause one.
+//!
 //! See `docs/PORTALS.md`.
 
 use std::collections::HashMap;
 use std::fs::File;
+use std::future::Future;
 use std::io::Read;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::{Duration, Instant};
 
 use domicile_host::cast_grants::{
@@ -84,6 +92,9 @@ const AFTER_THE_PICK: Duration = Duration::from_millis(500);
 /// an answer. See `docs/PORTALS.md`.
 const RESTARTED: Duration = Duration::from_secs(2);
 
+/// How long the shell has to answer the engine's ask for a switch.
+const SWITCHES_WITHIN: Duration = Duration::from_secs(5);
+
 /// `AvailableSourceTypes`: every type.
 const SOURCE_TYPES: u32 = MONITOR | WINDOW | VIRTUAL;
 
@@ -107,6 +118,24 @@ pub struct ScreenCast {
     asking: Asking,
     answered: Answered,
     cut_short: CutShorts,
+    engine: EngineProcess,
+}
+
+/// The process of the engine this desktop joined, which the compositor sets.
+#[derive(Clone, Default)]
+pub struct EngineProcess(Arc<AtomicU32>);
+
+impl EngineProcess {
+    /// `None` leaves it as it was: an engine that named no process.
+    pub fn joined(&self, process: Option<i32>) {
+        if let Some(process) = process.and_then(|process| u32::try_from(process).ok()) {
+            self.0.store(process, Ordering::Relaxed);
+        }
+    }
+
+    fn is(&self, process: u32) -> bool {
+        process != 0 && self.0.load(Ordering::Relaxed) == process
+    }
 }
 
 /// Each connection's open picker, by the sender part of its session handles.
@@ -201,8 +230,14 @@ impl Selected {
 impl ScreenCast {
     /// The backend over `queue`'s dialogs, casting through `casting`,
     /// keeping restore tokens in `grants`, and previewing on what `shoot`
-    /// takes.
-    pub fn new(queue: Arc<Queue>, casting: Casting, grants: Grants, shoot: Shoot) -> Self {
+    /// takes. `engine` is the only process whose asks switch a page's share.
+    pub fn new(
+        queue: Arc<Queue>,
+        casting: Casting,
+        grants: Grants,
+        shoot: Shoot,
+        engine: EngineProcess,
+    ) -> Self {
         ScreenCast {
             queue,
             casting,
@@ -213,6 +248,7 @@ impl ScreenCast {
             asking: Arc::default(),
             answered: Arc::default(),
             cut_short: Arc::default(),
+            engine,
         }
     }
 
@@ -374,8 +410,41 @@ impl ScreenCast {
         // canceled after the pick's answer, not before (see
         // `AFTER_THE_PICK`).
         let mut picker_up = None;
-        let (picked, silent) = match self.recalled(&app_id, &selected, &open, &monitors) {
+        let recalled = self.recalled(&app_id, &selected, &open, &monitors);
+        let switches =
+            recalled.is_none() && self.switches(connection, &session_handle, &selected).await;
+        let (picked, silent) = match recalled {
             Some(picked) => (picked, false),
+            None if switches => {
+                let asked = ask_in_session(
+                    &self.queue,
+                    connection.object_server(),
+                    &header,
+                    &session_handle,
+                    handle,
+                    app_id.clone(),
+                    &parent_window,
+                    PortalKind::ScreenCast(ScreenCastDialog {
+                        switches: true,
+                        ..dialog(&selected, &open, None)
+                    }),
+                );
+                match within(SWITCHES_WITHIN, asked).await {
+                    Some(PortalAnswer::ScreenCast { sources, .. }) => {
+                        match chosen(&sources, &open, &selected) {
+                            Some(picked) => (picked, false),
+                            None => {
+                                warn!(?sources, "a page's share can't switch to this");
+                                return (2, HashMap::new());
+                            }
+                        }
+                    }
+                    Some(_) | None => {
+                        warn!(%session_handle, "no shell said what a page's share switches to");
+                        return (1, HashMap::new());
+                    }
+                }
+            }
             None if same_share(
                 selected.types,
                 selected.restore.as_deref(),
@@ -406,7 +475,11 @@ impl ScreenCast {
                         answered: (selected.types == MONITOR).then(|| Arc::clone(&self.answered)),
                         session: session_handle.clone(),
                     });
-                    let kind = dialog(&selected, &open, preview(&self.shoot).await);
+                    let kind = PortalKind::ScreenCast(dialog(
+                        &selected,
+                        &open,
+                        preview(&self.shoot).await,
+                    ));
                     match ask_in_session(
                         &self.queue,
                         connection.object_server(),
@@ -539,6 +612,27 @@ impl ScreenCast {
 }
 
 impl ScreenCast {
+    /// Whether the engine asks for a switch: it asks for windows alone, as it
+    /// does for nothing else (`MakeSwitchPicker` in the engine's
+    /// `portal_picker.h`).
+    async fn switches(
+        &self,
+        connection: &zbus::Connection,
+        session_handle: &OwnedObjectPath,
+        selected: &Selected,
+    ) -> bool {
+        if selected.types != WINDOW || selected.restore.is_some() {
+            return false;
+        }
+        match process_of(connection, session_handle).await {
+            Ok(process) => self.engine.is(process),
+            Err(why) => {
+                debug!(%why, %session_handle, "a screen cast's application has no process");
+                false
+            }
+        }
+    }
+
     /// The closing of the picker up for `session_handle`'s connection,
     /// awaited. `None` when none is up, and then the caller puts one up.
     fn join(&self, session_handle: &OwnedObjectPath) -> Option<Reply<()>> {
@@ -1060,8 +1154,8 @@ pub(crate) fn dialog(
     selected: &Selected,
     open: &[Candidate],
     desk: Option<FrozenDesk>,
-) -> PortalKind {
-    PortalKind::ScreenCast(ScreenCastDialog {
+) -> ScreenCastDialog {
+    ScreenCastDialog {
         multiple: selected.multiple,
         sources: open
             .iter()
@@ -1083,8 +1177,9 @@ pub(crate) fn dialog(
             .collect(),
         region: selected.types & REGION_TYPES != 0,
         browser_windows: selected.types & WINDOW_TYPES != 0,
+        switches: false,
         desk,
-    })
+    }
 }
 
 /// A connection's picker while it is up. Dropped, it wakes the `Start`s
@@ -1154,6 +1249,31 @@ fn sender(session_handle: &OwnedObjectPath) -> String {
         .nth(1)
         .expect("a session handle has a sender")
         .to_string()
+}
+
+/// The process of the application whose session `session_handle` is.
+async fn process_of(
+    connection: &zbus::Connection,
+    session_handle: &OwnedObjectPath,
+) -> zbus::Result<u32> {
+    let name = format!(":{}", sender(session_handle).replace('_', "."));
+    let bus = zbus::fdo::DBusProxy::new(connection).await?;
+    Ok(bus
+        .get_connection_unix_process_id(zbus::names::BusName::try_from(name)?)
+        .await?)
+}
+
+/// `answer`, or `None` if it takes longer than `limit`.
+async fn within<T>(limit: Duration, answer: impl Future<Output = T>) -> Option<T> {
+    let mut answer = std::pin::pin!(answer);
+    let mut late = std::pin::pin!(zruntime::SharedRuntime::current()
+        .expect("this thread runs zbus's runtime")
+        .sleep(limit));
+    std::future::poll_fn(|context| match answer.as_mut().poll(context) {
+        Poll::Ready(answer) => Poll::Ready(Some(answer)),
+        Poll::Pending => late.as_mut().poll(context).map(|()| None),
+    })
+    .await
 }
 
 /// Stream `stream`'s listener: hands its node and sound node to `ready`, and tells `ending`
@@ -1504,7 +1624,7 @@ mod tests {
 
     use domicile_casting::{Candidate, Desk, Ended, Event, Region, Request, Source};
     use domicile_host::screenshot::Shot;
-    use domicile_portal::testing::connected;
+    use domicile_portal::testing::connected_both;
     use domicile_portal::OBJECT_PATH;
     use domicile_portal_screenshot::{Shoot, Shots};
 
@@ -1529,6 +1649,27 @@ mod tests {
     /// Where a held listing says it was asked for, and what lets it go on.
     type Gate = Arc<Mutex<Option<(Sender<()>, Receiver<()>)>>>;
 
+    /// The engine's process.
+    const ENGINE: i32 = 4321;
+
+    /// A session of the engine's connection, as [`Bus`] tells.
+    const ENGINES_SESSION: &str = "/org/freedesktop/portal/desktop/session/1_9/page";
+
+    /// A bus that says `:1.9` is the engine's.
+    struct Bus;
+
+    #[zbus::interface(name = "org.freedesktop.DBus")]
+    impl Bus {
+        #[zbus(name = "GetConnectionUnixProcessID")]
+        fn process(&self, name: String) -> u32 {
+            if name == ":1.9" {
+                4321
+            } else {
+                99
+            }
+        }
+    }
+
     /// The backend, over windows `app-3` ("Notes", `org.gnome.TextEditor`)
     /// and `app-4` ("Todo"), with grants kept in `grants`, on a desk that
     /// cannot be shot.
@@ -1550,13 +1691,18 @@ mod tests {
         let hold = Arc::new(AtomicBool::new(false));
         let gate = Gate::default();
         let (casting, casts, gone) = wayland_thread(Arc::clone(&hold), Arc::clone(&gate));
-        let backend = ScreenCast::new(Arc::clone(&queue), casting, grants, shoot);
+        let engine = EngineProcess::default();
+        engine.joined(Some(ENGINE));
+        let backend = ScreenCast::new(Arc::clone(&queue), casting, grants, shoot, engine);
         let picks = backend.picks();
-        let (server, client) = connected(|builder| {
-            builder
-                .serve_at(OBJECT_PATH, picks)
-                .serve_at(OBJECT_PATH, backend)
-        });
+        let (server, client) = connected_both(
+            |builder| {
+                builder
+                    .serve_at(OBJECT_PATH, picks)
+                    .serve_at(OBJECT_PATH, backend)
+            },
+            |builder| builder.serve_at("/org/freedesktop/DBus", Bus),
+        );
         Served {
             client,
             queue,
@@ -1965,12 +2111,105 @@ mod tests {
                     ],
                     region: false,
                     browser_windows: true,
+                    switches: false,
                     desk: None,
                 }),
             }]
         );
         served.queue.answer(items[0].id, PortalAnswer::Canceled);
         assert_eq!(starting.join().expect("Start returned").0, 1);
+    }
+
+    /// The dialog `Start` on `session` with `types` puts up, and the call.
+    #[allow(clippy::type_complexity)]
+    fn asked_on(
+        served: &Served,
+        session: &'static str,
+        types: u32,
+    ) -> (
+        PortalRequest,
+        thread::JoinHandle<(u32, HashMap<String, OwnedVariant>)>,
+    ) {
+        select_on(
+            &served.client,
+            session,
+            vec![("types", Variant::from(types))],
+        );
+        let starting = start_on(
+            &served.client,
+            session,
+            "/org/freedesktop/portal/desktop/request/1_9/c",
+        );
+        let (mut items, _) = next(&served.published);
+        (items.remove(0), starting)
+    }
+
+    fn switches(asked: &PortalRequest) -> bool {
+        match &asked.kind {
+            PortalKind::ScreenCast(dialog) => dialog.switches,
+            _ => panic!("a screen cast is asked for"),
+        }
+    }
+
+    #[test]
+    fn the_engines_ask_for_windows_alone_switches_a_pages_share() {
+        let served = served(Grants::default());
+
+        let (asked, starting) = asked_on(&served, ENGINES_SESSION, WINDOW);
+
+        assert!(switches(&asked));
+        served.queue.answer(
+            asked.id,
+            PortalAnswer::ScreenCast {
+                sources: vec![CastPick::Window {
+                    id: "app-4".into(),
+                    area: None,
+                }],
+                microphone: None,
+                seconds: None,
+                silent: false,
+            },
+        );
+        let (response, results) = starting.join().expect("Start returned");
+        assert_eq!((response, streams(&results).len()), (0, 1));
+        assert_eq!(heard(&served.casts), "start Window(\"app-4\") Hidden");
+    }
+
+    /// Only the user's own switch may be answered without asking them.
+    #[test]
+    fn no_other_ask_switches_a_pages_share() {
+        for (session, types) in [(ENGINES_SESSION, WINDOW | MONITOR), (SESSION, WINDOW)] {
+            let served = served(Grants::default());
+
+            let (asked, starting) = asked_on(&served, session, types);
+
+            assert!(!switches(&asked), "{session} asked for {types}");
+            served.queue.answer(asked.id, PortalAnswer::Canceled);
+            assert_eq!(starting.join().expect("Start returned").0, 1);
+        }
+    }
+
+    #[test]
+    fn an_answer_is_waited_for_a_while() {
+        let waited = |limit, answer| {
+            zbus::block_on(async move {
+                zruntime::spawn(async move {
+                    within(limit, async move {
+                        if answer {
+                            7
+                        } else {
+                            std::future::pending().await
+                        }
+                    })
+                    .await
+                })
+                .await
+                .expect("it finished")
+            })
+        };
+
+        assert_eq!(waited(Duration::from_secs(60), true), Some(7));
+        assert_eq!(waited(Duration::from_millis(1), false), None);
     }
 
     #[test]
@@ -2015,6 +2254,7 @@ mod tests {
                 ],
                 region: true,
                 browser_windows: true,
+                switches: false,
                 desk: None,
             })
         );

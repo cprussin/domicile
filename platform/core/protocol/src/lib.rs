@@ -2351,6 +2351,11 @@ pub struct ScreenCastDialog {
     /// compositor does not list them: the shell offers the engine's own list,
     /// and answers [`CastPick::BrowserWindow`].
     pub browser_windows: bool,
+    /// Whether the engine asks for a page whose running share the shell
+    /// switches to a window: the shell that asked for the switch answers it
+    /// with the window, and no shell shows it. See docs/PORTALS.md.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub switches: bool,
     /// A frame of the desk to preview the sources on, as the Screenshot
     /// dialog's. `None` when the desk could not be shot, such as before the
     /// engine connects.

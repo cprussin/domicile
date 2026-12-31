@@ -496,6 +496,7 @@ export const screenCastDialogSchema = z.object({
   multiple: z.boolean(),
   region: z.boolean(),
   sources: z.array(castSourceSchema),
+  switches: z.boolean().optional(),
 });
 
 /** A paper size. */

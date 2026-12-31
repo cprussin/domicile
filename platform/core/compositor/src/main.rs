@@ -958,6 +958,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Chrome requests to the Wayland thread.
     let (request_tx, request_rx) = channel::<ClientRequest>();
     // Cast and shot requests from any thread, such as the portals'.
+    let portal_engine = domicile_portal_screencast::EngineProcess::default();
     let (cast_requests, heard_cast_requests) = channel::<domicile_casting::Request>();
     // Passphrase verdicts from the checking thread.
     let (verdicts, heard_verdicts) = channel::<Verdict>();
@@ -1022,6 +1023,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     &domicile_xdg::base_dirs::process_env,
                 )
                 .map(|directory| directory.join("screen-cast-grants.v2.json")),
+                engine: portal_engine.clone(),
             },
         ),
     );
@@ -1377,6 +1379,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let dialed = engine.as_ref().and_then(EngineSession::browser_pid);
+    portal_engine.joined(dialed);
     let state = DomicileCompositor {
         compositor_state: CompositorState::new::<DomicileCompositor>(&dh),
         xdg_shell_state: XdgShellState::new_with_capabilities::<DomicileCompositor>(
@@ -1504,6 +1507,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         // this one died before its own page said hello, is a new engine.
         engine_link: engine_pump::EngineLink {
             process: dialed,
+            portal: portal_engine,
             ..Default::default()
         },
         blanking: blanking::Idling {

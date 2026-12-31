@@ -398,7 +398,8 @@ user's and every other partition, like a separate browser profile:
   `getDisplayMedia()` of the window alone, until the share ends.
   `browser.stopSharing(id)` ends it, and the page hears its tracks end. While
   it `isShareSwitchable`, `browser.switchSharing(id, to)` has the share show
-  window `to` instead, on the same tracks. A page can refuse that, with
+  window `to` instead, on the same tracks. An app's window is then one the
+  desktop casts, in `portals.capturing`. A page can refuse that, with
   `surfaceSwitching: "exclude"`, and never does it itself. A
   share the desktop casts, such as a native app's or a whole screen, is in
   `portals.capturing` instead ([PORTALS.md](PORTALS.md)).

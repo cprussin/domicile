@@ -10,7 +10,7 @@ _Unreleased_
 
 ### Browser windows
 
-- A shell can switch a page's running share of a browser window to another with `domicile.browser.switchSharing(id, to)`. The sharing page keeps its tracks. `isShareSwitchable` says whether it allows that. [Browser windows](SHELL-BROWSER-WINDOWS.md)
+- A shell can switch a page's running share of a browser window to another window, an app's included, with `domicile.browser.switchSharing(id, to)`. The sharing page keeps its tracks. `isShareSwitchable` says whether it allows that. [Browser windows](SHELL-BROWSER-WINDOWS.md)
 
 ### Portals
 

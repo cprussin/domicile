@@ -21,6 +21,7 @@ import type { Domicile, DomicileListeners } from "./desktop/desktop";
 import { DownloadState } from "./desktop/downloads";
 import type { Listeners, On, Unsubscribe } from "./desktop/subscribe";
 import type { ClientWindow } from "./desktop/windows";
+import { CastSourceKind } from "./portal";
 import { routedSite } from "./routed-site";
 import type { Listening, SystemError } from "./system";
 
@@ -762,13 +763,17 @@ export class FakeDesktop {
     this.answer("browser.stopSharing", (id) => {
       this.#changeIfOpen(id, NOT_SHARED);
     });
+    // An application's window is cast from then on, which a test pushes as
+    // `portals.capturing`.
     this.answer("browser.switchSharing", (id, to) => {
       this.#changeIfOpen(id, NOT_SHARED);
-      this.#changeIfOpen(to, {
-        isCaptured: true,
-        isShared: true,
-        isShareSwitchable: true,
-      });
+      if (to.kind === CastSourceKind.BrowserWindow) {
+        this.#changeIfOpen(to.id, {
+          isCaptured: true,
+          isShared: true,
+          isShareSwitchable: true,
+        });
+      }
     });
     this.answer("browser.close", (id) => {
       if (this.#browsers().some((window) => window.id === id)) {

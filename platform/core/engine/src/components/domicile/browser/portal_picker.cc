@@ -38,9 +38,9 @@ constexpr int kTimeoutMs = 2000;
 class PipeWirePicker final : public webrtc::BaseCapturerPipeWire,
                              public PortalPicker {
  public:
-  explicit PipeWirePicker(const webrtc::DesktopCaptureOptions& options)
-      : webrtc::BaseCapturerPipeWire(options,
-                                     webrtc::CaptureType::kAnyScreenContent) {}
+  PipeWirePicker(const webrtc::DesktopCaptureOptions& options,
+                 webrtc::CaptureType type)
+      : webrtc::BaseCapturerPipeWire(options, type) {}
 
   webrtc::DesktopCapturer& capturer() override { return *this; }
   uint32_t node() const override { return node_; }
@@ -57,15 +57,23 @@ class PipeWirePicker final : public webrtc::BaseCapturerPipeWire,
   uint32_t node_ = 0;
 };
 
-}  // namespace
-
-std::unique_ptr<PortalPicker> MakePortalPicker() {
+std::unique_ptr<PortalPicker> MakePicker(webrtc::CaptureType type) {
   webrtc::DesktopCaptureOptions options =
       content::desktop_capture::CreateDesktopCaptureOptions();
   // As content::desktop_capture::CreateScreenCapturer, whose capture restores
   // the pick.
   options.set_prefer_cursor_embedded(true);
-  return std::make_unique<PipeWirePicker>(options);
+  return std::make_unique<PipeWirePicker>(options, type);
+}
+
+}  // namespace
+
+std::unique_ptr<PortalPicker> MakePortalPicker() {
+  return MakePicker(webrtc::CaptureType::kAnyScreenContent);
+}
+
+std::unique_ptr<PortalPicker> MakeSwitchPicker() {
+  return MakePicker(webrtc::CaptureType::kWindow);
 }
 
 void AskWhatThePortalPicked(uint32_t node, ToldWhatThePortalPicked told) {

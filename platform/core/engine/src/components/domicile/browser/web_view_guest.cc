@@ -3816,6 +3816,17 @@ bool PickedByExtension(content::WebContents& page,
              .type != content::DesktopMediaID::TYPE_NONE;
 }
 
+// The share of a capture switched from a tab to what the desktop casts and
+// lists itself. Content keeps the tab's share when an answer brings none, which
+// would leave the tab's window listed as shared.
+std::unique_ptr<content::MediaStreamUI> UnlistedShare() {
+  return std::make_unique<TabShare>(
+      base::BindOnce([](base::RepeatingClosure stop,
+                        content::MediaStreamUI::SourceCallback change) {
+        return base::ScopedClosureRunner();
+      }));
+}
+
 // Answers `request`, a screen capture, with `tab`, or fails it when `tab` is
 // null: its window has closed.
 void AnswerWithTab(const content::MediaStreamRequest& request,
@@ -3840,8 +3851,10 @@ void WebViewGuest::RequestMediaAccessPermission(
     content::WebContents* web_contents,
     const content::MediaStreamRequest& request,
     content::MediaResponseCallback callback) {
-  if (request.request_type == blink::MEDIA_DEVICE_UPDATE) {
-    // The user picked the tab in the shell, so nothing is asked.
+  // The user has a running share of a tab show something else, in the shell.
+  const bool switches = request.request_type == blink::MEDIA_DEVICE_UPDATE;
+  if (switches && !request.requested_video_device_ids.empty()) {
+    // The shell named the tab, so nothing is asked.
     AnswerWithTab(request, ChangedTab(*web_contents, request),
                   std::move(callback));
     return;
@@ -3858,7 +3871,8 @@ void WebViewGuest::RequestMediaAccessPermission(
     return;
   }
   if (IsScreenCapture(request.video_type)) {
-    if (!MayAskForScreen(
+    if (!switches &&
+        !MayAskForScreen(
             request.video_type,
             /*is_electron_app=*/!window_source_finding_.is_null(),
             [&] { return PickedByExtension(*web_contents, request); })) {
@@ -3874,12 +3888,13 @@ void WebViewGuest::RequestMediaAccessPermission(
     const bool audio = WantsScreenSound(request.audio_type);
     // Unretained: the guest owns the choice, which answers only while alive.
     screen_choices_[choice] = std::make_unique<ScreenChoice>(
-        MakePortalPicker(), audio, base::BindOnce(&AskWhatThePortalPicked),
+        switches ? MakeSwitchPicker() : MakePortalPicker(), audio,
+        base::BindOnce(&AskWhatThePortalPicked),
         base::BindOnce(&PickedBrowserWindowTab, web_contents->GetWeakPtr(),
                        request.url_origin, audio,
                        request.suppress_local_audio_playback),
         base::BindOnce(
-            [](WebViewGuest* guest, int choice,
+            [](WebViewGuest* guest, int choice, bool switches,
                blink::mojom::MediaStreamType video,
                blink::mojom::MediaStreamType audio,
                content::MediaResponseCallback callback,
@@ -3887,11 +3902,15 @@ void WebViewGuest::RequestMediaAccessPermission(
                blink::mojom::MediaStreamRequestResult result) {
               guest->screen_choices_.erase(choice);
               std::unique_ptr<content::MediaStreamUI> share = ShareOf(*devices);
+              if (switches && !share &&
+                  result == blink::mojom::MediaStreamRequestResult::OK) {
+                share = UnlistedShare();
+              }
               std::move(callback).Run(
                   *AsRequested(video, audio, std::move(devices)), result,
                   std::move(share));
             },
-            base::Unretained(this), choice, request.video_type,
+            base::Unretained(this), choice, switches, request.video_type,
             request.audio_type, std::move(callback)));
     return;
   }

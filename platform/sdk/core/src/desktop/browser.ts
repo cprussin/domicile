@@ -11,6 +11,8 @@ import type {
   DomicileHost,
   DomicilePointedElement,
 } from "../domicile-host";
+import type { CastWindow } from "../portal";
+import { CastSourceKind } from "../portal";
 import type { ConfigNamespace } from "./config";
 import { changedExtensions, resetInConfig, switchInConfig } from "./config";
 import type { Defined } from "./defined";
@@ -282,12 +284,15 @@ export type Browser = {
    */
   stopSharing: (id: string) => void;
   /**
-   * Have every share of window `id`'s page show window `to`'s page instead,
-   * with its sound if the share had any. The sharing pages keep their tracks.
-   * Only while the window's `isShareSwitchable`. A share the desktop casts
-   * itself is switched with {@link Portals.switchCast}.
+   * Have every share of window `id`'s page show window `to` instead, with its
+   * sound if the share had any. The sharing pages keep their tracks. Only
+   * while the window's `isShareSwitchable`.
+   *
+   * A share moved to an application's window is one the desktop casts, in
+   * {@link Portals.capturing} from then on, and switched with
+   * {@link Portals.switchCast}.
    */
-  switchSharing: (id: string, to: string) => void;
+  switchSharing: (id: string, to: CastWindow) => void;
   /**
    * The user clicked entry `command` (its `id`) of window `id`'s menu bar;
    * its Electron app runs the entry.
@@ -356,6 +361,7 @@ export type BrowserHost = Pick<
   | "setBrowserWindowState"
   | "stopSharingBrowserWindow"
   | "switchSharingBrowserWindow"
+  | "switchSharingToAppWindow"
 >;
 
 /** What the shell made a window, as `setWindowState` reports it. */
@@ -368,6 +374,7 @@ export type WindowStateReport = {
 export const browser = (
   host: BrowserHost,
   config: ConfigNamespace,
+  answerSwitch: (window: string) => void,
 ): Browser => {
   const windowsOf = memoizeLast(
     (list: readonly DomicileBrowserWindow[] | null) =>
@@ -477,7 +484,16 @@ export const browser = (
       host.stopSharingBrowserWindow(id);
     },
     switchSharing: (id, to) => {
-      host.switchSharingBrowserWindow(id, to);
+      switch (to.kind) {
+        case CastSourceKind.BrowserWindow:
+          host.switchSharingBrowserWindow(id, to.id);
+          break;
+        case CastSourceKind.Window:
+          // The engine asks the desktop what to share, and this answers.
+          answerSwitch(to.id);
+          host.switchSharingToAppWindow(id);
+          break;
+      }
     },
     get views() {
       return viewsOf(host.browserWindows);

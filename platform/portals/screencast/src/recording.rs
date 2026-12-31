@@ -23,7 +23,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use domicile_host::fresh_file::fresh_file;
 use domicile_host::recording::{file_name, recordings_dir, Timer};
 use domicile_protocol::{
-    Captured, CapturingKind, CastPick, PortalAnswer, RecordMicrophone, SystemError,
+    Captured, CapturingKind, CastPick, PortalAnswer, PortalKind, RecordMicrophone, SystemError,
     SystemErrorKind, SHELL_APP_ID,
 };
 
@@ -117,7 +117,7 @@ pub fn for_the_shell(queue: &Queue, recordings: &Recordings) -> Result<PathBuf, 
         )
     });
     let open = open.ok_or_else(|| other("the windows could not be listed".into()))?;
-    let kind = dialog(&selected, &open, desk);
+    let kind = PortalKind::ScreenCast(dialog(&selected, &open, desk));
     let answer = zbus::block_on(ask_unbidden(queue, SHELL_APP_ID.into(), "", kind));
     let (picked, how) = match answer {
         PortalAnswer::ScreenCast {
@@ -750,6 +750,7 @@ mod tests {
         assert_eq!(
             asked.kind,
             PortalKind::ScreenCast(ScreenCastDialog {
+                switches: false,
                 multiple: false,
                 sources: vec![
                     CastSource::Window {

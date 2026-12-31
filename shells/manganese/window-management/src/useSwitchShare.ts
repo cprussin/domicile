@@ -48,7 +48,7 @@ type Shown = { cast: CastWindow; title: string };
 enum ShareKind {
   /** The desktop casts the window, to an application. */
   Cast,
-  /** A page shares a browser window, which only another can replace. */
+  /** A page shares a browser window. */
   Page,
 }
 
@@ -106,7 +106,7 @@ export const useSwitchShare = (
           portals.switchCast(from.id, to);
           break;
         case ShareKind.Page:
-          browser.switchSharing(from.shown.cast.id, to.id);
+          browser.switchSharing(from.shown.cast.id, to);
           break;
       }
     },
@@ -117,8 +117,11 @@ export const useSwitchShare = (
     const { current } = asked;
     if (current !== undefined && share !== undefined && done(current, share)) {
       asked.current = undefined;
+      // The desktop casts an application's window to the browser as a whole.
       const who =
-        share.kind === ShareKind.Cast ? appOf(share.appId).name : "A web page";
+        share.kind === ShareKind.Cast && current.from.kind === ShareKind.Cast
+          ? appOf(share.appId).name
+          : "A web page";
       notice.current = notices.add({
         data: {
           action: {
@@ -147,10 +150,10 @@ export const useSwitchShare = (
     canSwitchTo: (window) =>
       share?.kind === ShareKind.Cast ||
       (share?.kind === ShareKind.Page &&
-        window.kind === WindowKind.Browser &&
         // An Electron app's, which a page's share would leave out.
-        !browser.views?.some(
-          ({ parent }) => parent === browserIdOf(window.id),
+        !(
+          window.kind === WindowKind.Browser &&
+          browser.views?.some(({ parent }) => parent === browserIdOf(window.id))
         )),
     switchTo: useCallback(
       (window: ShellWindow) => {
@@ -164,13 +167,15 @@ export const useSwitchShare = (
   };
 };
 
-/** Whether `share` is the one `asked` moved, showing what it asked for. */
+/**
+ * Whether `share` is the one `asked` moved, showing what it asked for. A
+ * page's share of an application's window is one the desktop casts.
+ */
 const done = ({ at, from, to }: Asked, share: Share): boolean =>
   idOf(share.shown.cast) === to &&
   performance.now() - at < SWITCH_MS &&
-  (from.kind === ShareKind.Cast
-    ? share.kind === ShareKind.Cast && share.id === from.id
-    : share.kind === ShareKind.Page);
+  (from.kind === ShareKind.Page ||
+    (share.kind === ShareKind.Cast && share.id === from.id));
 
 /** The latest cast of one window among `capturing`. */
 const castIn = (

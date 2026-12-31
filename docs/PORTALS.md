@@ -509,6 +509,16 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   - A cast that can't change, such as one whose window has just closed, goes
     on as it was.
   - Only the shell can ask: no portal call, page or `send_shell` command does.
+- **A page's share of a browser window can move to an app's window.** The
+  engine captures a browser window as a tab, so the share only becomes a cast
+  then. The shell calls `browser.switchSharing`, and the engine asks this
+  portal for the window.
+  - The ask is marked `switches`: it comes from the engine's process, for
+    windows alone, with no restore token. The engine asks that way for nothing
+    else, so no page or app can cause one.
+  - The SDK answers it with the window the user chose, and leaves it out of
+    `portals.requests`. No answer in 5 seconds cancels it, and the share stays
+    on its window.
 - **A cast to a TV answers its own request.** A ScreenCast request a cast
   started is claimed with `claimCastRequest` (`@domicile-desktop/sdk/cast`):
   extending the desk answers it with the TV's virtual monitor and shows

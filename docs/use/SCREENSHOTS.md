@@ -56,7 +56,6 @@ window, and hear it if they heard the last one. **Switch back** on the notice
 undoes it.
 
 - A browser window shared in place of an app shows without its sound.
-- A web call sharing a browser window moves only to another browser window, not
-  to an app. A call that asks to stay on one window shows no button.
+- A web call that asks to stay on one window shows no button.
 
 Neither works while the screen is locked.

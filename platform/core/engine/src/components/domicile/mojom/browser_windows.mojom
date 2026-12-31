@@ -283,6 +283,11 @@ interface BrowserWindows {
   // as they all do when either window is unknown or `to` shows views.
   SwitchSharing(string id, string to);
 
+  // Has every share of window `id`'s page that may change show a window of an
+  // application instead, which the desktop's ScreenCast portal asks the shell
+  // for. A share stays as it is when the shell names none.
+  SwitchSharingToAppWindow(string id);
+
   // The user clicked entry `command` of window `id`'s menu bar; its app runs
   // the entry. A window that closed meanwhile, or has no menu, is a click
   // that raced it and does nothing. A `command` below 1 is a bad message.

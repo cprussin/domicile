@@ -1499,6 +1499,13 @@ export type DomicileHost = {
    */
   switchSharingBrowserWindow(id: string, to: string): void;
   /**
+   * Has every share of window `id`'s page show an application's window
+   * instead, as its isShareSwitchable says: the desktop's ScreenCast portal
+   * asks the shell which, in a dialog whose `switches` is set. Canceled, a
+   * share stays as it is. Throws TypeError for an empty id.
+   */
+  switchSharingToAppWindow(id: string): void;
+  /**
    * Moves window `id`'s page to browser profile `profile`, one of
    * `browserProfiles`, as a new page under the same id: the window keeps its
    * place, its <webview> shows the new page, and its back and forward list

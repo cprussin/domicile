@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { FakeDomicileHost } from "../fake-host";
+import { CastSource, CastSourceKind } from "../portal";
 import { AppReuse } from "./browser";
 import { desktop } from "./desktop";
 
@@ -153,11 +154,78 @@ describe("browser", () => {
 
   it("moves the shares of a window's page to another window", () => {
     const fake = new FakeDomicileHost();
-    desktop(fake.host).browser.switchSharing("1", "2");
+    desktop(fake.host).browser.switchSharing(
+      "1",
+      CastSource.BrowserWindow({ id: "2", title: "News" }),
+    );
 
     expect(fake.calls).toStrictEqual([
       ["switchSharingBrowserWindow", "1", "2"],
     ]);
+  });
+
+  describe("moving the shares of a window's page to an app's window", () => {
+    /** Pushes the engine's ask, as the compositor marks it, or an app's. */
+    const ask = (fake: FakeDomicileHost, switches: boolean) => {
+      fake.dispatch("portalrequests", {
+        data: JSON.stringify({
+          items: [
+            {
+              app_id: "com.domicile_desktop.Domicile",
+              body: {
+                browser_windows: true,
+                multiple: false,
+                region: false,
+                sources: [],
+                ...(switches ? { switches } : {}),
+              },
+              id: 6,
+              kind: "screen_cast",
+            },
+          ],
+          type: "portal_requests",
+        }),
+      });
+    };
+
+    it("answers the engine's ask with it, and shows no dialog", () => {
+      const fake = new FakeDomicileHost();
+      const { browser, portals } = desktop(fake.host);
+      browser.switchSharing("1", { id: "app-2", kind: CastSourceKind.Window });
+      ask(fake, true);
+
+      expect(portals.requests).toStrictEqual([]);
+      expect(fake.calls).toStrictEqual([
+        ["switchSharingToAppWindow", "1"],
+        [
+          "answerPortalRequest",
+          6,
+          JSON.stringify({
+            kind: "screen_cast",
+            sources: [{ id: "app-2", type: "window" }],
+          }),
+        ],
+      ]);
+    });
+
+    it("leaves an app's own ask to the user", () => {
+      const fake = new FakeDomicileHost();
+      const { browser, portals } = desktop(fake.host);
+      browser.switchSharing("1", { id: "app-2", kind: CastSourceKind.Window });
+      ask(fake, false);
+
+      expect(portals.requests?.map(({ id }) => id)).toStrictEqual([6]);
+      expect(fake.calls).toStrictEqual([["switchSharingToAppWindow", "1"]]);
+    });
+
+    it("answers nothing the user chose no window for", () => {
+      const fake = new FakeDomicileHost();
+      const { portals } = desktop(fake.host);
+      ask(fake, true);
+
+      expect(portals.requests).toStrictEqual([]);
+      expect(fake.calls).toStrictEqual([]);
+    });
   });
 
   it("reopens a closed window as a new one, in its profile", async () => {

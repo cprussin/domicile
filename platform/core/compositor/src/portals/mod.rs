@@ -68,7 +68,7 @@ use domicile_portal_print::Print;
 use domicile_portal_remote_desktop::Remoting;
 pub use domicile_portal_remote_desktop::Selection;
 use domicile_portal_screencast::recording::Recordings;
-use domicile_portal_screencast::ScreenCast;
+use domicile_portal_screencast::{EngineProcess, ScreenCast};
 use domicile_portal_screenshot::{Screenshot, Shoot, Shots};
 use domicile_portal_settings::{color_scheme, Appearance, Settings, ThemeOverrides};
 use domicile_portal_usb::Usb;
@@ -465,6 +465,8 @@ pub struct ScreenCasting {
     /// Where saved ScreenCast restore tokens are kept; `None` keeps them in
     /// memory.
     pub grants: Option<PathBuf>,
+    /// The engine this desktop joined, whose asks may switch a page's share.
+    pub engine: EngineProcess,
 }
 
 /// The config's look besides `mode` in each theme, as the shell is told it.
@@ -912,6 +914,7 @@ fn idle_screen_cast(queue: &Arc<Queue>) -> ScreenCast {
         ScreenCasting {
             casting: Casting::new(requests),
             grants: None,
+            engine: EngineProcess::default(),
         },
         Shots::none().shoot,
     )
@@ -928,7 +931,13 @@ fn screen_cast(queue: &Arc<Queue>, casting: ScreenCasting, shoot: Shoot) -> Scre
         }),
         None => Grants::default(),
     };
-    ScreenCast::new(Arc::clone(queue), casting.casting, grants, shoot)
+    ScreenCast::new(
+        Arc::clone(queue),
+        casting.casting,
+        grants,
+        shoot,
+        casting.engine,
+    )
 }
 
 /// Opens a `mailto:` URL with the page that claims `mailto` links in `links`,

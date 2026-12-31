@@ -2959,6 +2959,18 @@ void DomicileHost::switchSharingBrowserWindow(ScriptState*,
   }
 }
 
+void DomicileHost::switchSharingToAppWindow(ScriptState*,
+                                            const String& id,
+                                            ExceptionState& exception_state) {
+  if (id.empty()) {
+    exception_state.ThrowTypeError("id must be a browser window's id");
+    return;
+  }
+  if (Ready(exception_state)) {
+    windows_->SwitchSharingToAppWindow(id);
+  }
+}
+
 namespace {
 
 // The browser's answer to browserProfileFor().

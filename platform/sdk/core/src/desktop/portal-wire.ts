@@ -98,8 +98,56 @@ export const watchPortalRequests = (
   listener: (requests: readonly PortalRequest[]) => void,
 ): (() => void) =>
   watch(host, (message) => {
-    listener(message.items.map((item) => parseRequest(item)));
+    listener(
+      message.items
+        .filter((item) => switchIn(item) === undefined)
+        .map((item) => parseRequest(item)),
+    );
   });
+
+const switchSchema = z.object({
+  body: z.object({ switches: z.literal(true) }),
+  id: z.number(),
+  kind: z.literal("screen_cast"),
+});
+
+/** The id of `item`, if it is the engine's ask in {@link answerSwitches}. */
+const switchIn = (item: unknown): number | undefined =>
+  switchSchema.safeParse(item).data?.id;
+
+/** How long the compositor waits for the window a page's share moves to. */
+const SWITCHES_WITHIN_MS = 5000;
+
+/**
+ * Answers the engine's asks for the window a page's running share moves to,
+ * with the application's window last passed to the function it returns, by its
+ * id. {@link
+ * watchPortalRequests} leaves them out: the user has chosen already. An ask
+ * this page has no window for is left to the shell page that has.
+ */
+export const answerSwitches = (
+  host: PortalHost,
+): ((window: string) => void) => {
+  const chosen: { at: number; window?: string } = { at: 0 };
+  watch(host, ({ items }) => {
+    const { at, window } = chosen;
+    if (window !== undefined && performance.now() - at < SWITCHES_WITHIN_MS) {
+      for (const id of items.flatMap((item) => switchIn(item) ?? [])) {
+        host.answerPortalRequest(
+          id,
+          JSON.stringify({
+            kind: "screen_cast",
+            sources: [{ id: window, type: "window" }],
+          } satisfies WireAnswer),
+        );
+      }
+    }
+  });
+  return (window) => {
+    chosen.at = performance.now();
+    chosen.window = window;
+  };
+};
 
 /**
  * Call `listener` with every chord applications hold through the

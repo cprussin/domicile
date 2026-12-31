@@ -1289,12 +1289,15 @@ class DeskWindows final : public base::SupportsUserData::Data,
         content::DesktopMediaID::kNullId,
         content::WebContentsMediaCaptureId(page.GetProcess()->GetDeprecatedID(),
                                            page.GetRoutingID()));
-    // A copy, as a change ends its share here, and so changes the map.
-    const std::map<int, SharedPage> shares = from->shares;
-    for (const auto& [number, share] : shares) {
-      if (share.change) {
-        share.change.Run(tab, /*captured_surface_control_active=*/false);
-      }
+    ChangeShares(*from, tab);
+  }
+
+  // Has every share of window `id`'s page that may change show an application's
+  // window instead. Named no source, WebViewGuest asks the desktop for one.
+  void SwitchSharingToAppWindow(const std::string& id) {
+    const auto from = std::ranges::find(windows_, id, &Window::id);
+    if (from != windows_.end()) {
+      ChangeShares(*from, content::DesktopMediaID());
     }
   }
 
@@ -1438,6 +1441,19 @@ class DeskWindows final : public base::SupportsUserData::Data,
     // Whether it shows a sign-in an extension waits for (DeskOpener).
     bool sign_in = false;
   };
+
+  // Has every share of `window`'s page that may change show `source`, or what
+  // the desktop answers when that is null.
+  static void ChangeShares(const Window& window,
+                           const content::DesktopMediaID& source) {
+    // A copy, as a change ends its share here, and so changes the map.
+    const std::map<int, SharedPage> shares = window.shares;
+    for (const auto& [number, share] : shares) {
+      if (share.change) {
+        share.change.Run(source, /*captured_surface_control_active=*/false);
+      }
+    }
+  }
 
   // A web app the desk has had a window of.
   struct WebApp {
@@ -2296,6 +2312,10 @@ class BrowserWindowsService final
 
   void SwitchSharing(const std::string& id, const std::string& to) override {
     windows_->SwitchSharing(id, to);
+  }
+
+  void SwitchSharingToAppWindow(const std::string& id) override {
+    windows_->SwitchSharingToAppWindow(id);
   }
 
   void ClickMenu(const std::string& id, int32_t command) override {

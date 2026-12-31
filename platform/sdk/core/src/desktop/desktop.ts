@@ -38,6 +38,7 @@ import type { PictureInPicture } from "./picture-in-picture";
 import { pictureInPicture } from "./picture-in-picture";
 import type { Pointer } from "./pointer";
 import { pointer } from "./pointer";
+import { answerSwitches } from "./portal-wire";
 import type { Portals } from "./portals";
 import { portals } from "./portals";
 import type { Processes } from "./processes";
@@ -124,7 +125,7 @@ const build = (host: DomicileHost): Domicile => {
   return {
     appearance: appearance(host),
     apps: apps(calls),
-    browser: browser(host, changes),
+    browser: browser(host, changes, answerSwitches(host)),
     capture: capture(calls),
     clipboard: clipboard(host),
     config: changes,

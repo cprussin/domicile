@@ -654,6 +654,12 @@
   [CallWith=ScriptState, RaisesException] undefined switchSharingBrowserWindow(
       DOMString id,
       DOMString to);
+  // Has every share of window `id`'s page show an application's window
+  // instead, as its isShareSwitchable says: the desktop's ScreenCast portal
+  // asks the shell which, in a dialog whose `switches` is set. Canceled, a
+  // share stays as it is. Throws TypeError for an empty id.
+  [CallWith=ScriptState, RaisesException] undefined switchSharingToAppWindow(
+      DOMString id);
 
   // Moves window `id`'s page to browser profile `profile`, one of
   // `browserProfiles`, as a new page under the same id: the window keeps its
