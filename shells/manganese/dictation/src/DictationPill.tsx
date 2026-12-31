@@ -3,7 +3,7 @@ import { MicrophoneIcon } from "@phosphor-icons/react/dist/ssr/Microphone";
 import type { CSSProperties } from "react";
 import { useEffect, useState } from "react";
 import { css } from "../styled-system/css";
-import { hstack } from "../styled-system/patterns";
+import { hstack, stack } from "../styled-system/patterns";
 import type { DictationState } from "./state";
 import { DictationStateKind, LEVELS_KEPT } from "./state";
 import { titleOf } from "./title-of";
@@ -19,30 +19,42 @@ type Props = {
 /**
  * Says whether the microphone is on: red, with how loud it is and for how
  * long, while it is, and gray once it is off and its words are being written.
+ * Words the window can't show are above that.
  */
 export const DictationPill = ({ onCancel, state }: Props) => {
   const listening = state.kind === DictationStateKind.Listening;
   return (
-    <section aria-label="Dictation" className={pillStyles}>
-      <span
-        aria-hidden
-        className={microphoneStyles}
-        data-on={listening ? "" : undefined}
-      >
-        <MicrophoneIcon size={20} weight="fill" />
-      </span>
-      <span className={stateStyles}>{titleOf(state)}</span>
-      {listening ? (
-        <>
-          <Levels levels={state.levels} />
-          <Elapsed sinceMs={state.sinceMs} />
-        </>
-      ) : (
-        <span className={softStyles}>Microphone off</span>
+    <section
+      aria-label="Dictation"
+      className={pillStyles}
+      data-words={state.words === "" ? undefined : ""}
+    >
+      {state.words !== "" && (
+        <div className={wordsStyles}>
+          <p className={paragraphStyles}>{state.words}</p>
+        </div>
       )}
-      <Button onClick={onCancel} rounded size="lg">
-        Cancel
-      </Button>
+      <div className={rowStyles}>
+        <span
+          aria-hidden
+          className={microphoneStyles}
+          data-on={listening ? "" : undefined}
+        >
+          <MicrophoneIcon size={20} weight="fill" />
+        </span>
+        <span className={stateStyles}>{titleOf(state)}</span>
+        {listening ? (
+          <>
+            <Levels levels={state.levels} />
+            <Elapsed sinceMs={state.sinceMs} />
+          </>
+        ) : (
+          <span className={softStyles}>Microphone off</span>
+        )}
+        <Button onClick={onCancel} rounded size="lg">
+          Cancel
+        </Button>
+      </div>
     </section>
   );
 };
@@ -86,16 +98,44 @@ const Elapsed = ({ sinceMs }: { sinceMs: number }) => {
 /** Often enough that the seconds never lag by more than this. */
 const TICK_MS = 250;
 
-const pillStyles = hstack({
+const pillStyles = stack({
+  "&[data-words]": { borderRadius: "3xl", inlineSize: 120 },
   backgroundColor: "card",
   border: "1px solid {colors.border}",
   borderRadius: "full",
   boxShadow: "{shadows.lifted}",
   color: "foreground",
   fontSize: "lg",
-  gap: 3.5,
+  gap: 2,
+  maxInlineSize: "calc(100vw - {spacing.8})",
   paddingBlock: 2,
   paddingInline: 2,
+});
+
+// Two lines high however much was said, so the pill's height stays put.
+// Reversed so it stays scrolled to its end, where the newest words are.
+const wordsStyles = css({
+  _starting: { blockSize: 0, opacity: 0 },
+  blockSize: 14,
+  display: "flex",
+  flexDirection: "column-reverse",
+  lineHeight: "{spacing.7}",
+  marginBlockStart: 2,
+  marginInline: 3,
+  overflowWrap: "anywhere",
+  overflowY: "auto",
+  scrollbarWidth: "none",
+  // main-thread animation: runs once, as the first words show.
+  transition:
+    "block-size {durations.springs.smooth} {easings.springs.smooth}, opacity {durations.fast} {easings.out}",
+});
+
+const paragraphStyles = css({ margin: 0 });
+
+// The button keeps to the end where words make the pill wide.
+const rowStyles = hstack({
+  "& > button": { marginInlineStart: "auto" },
+  gap: 3.5,
   whiteSpace: "nowrap",
 });
 

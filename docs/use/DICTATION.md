@@ -17,7 +17,9 @@ own words otherwise, and never answers what you say or acts on it.
 - If you switch windows or click elsewhere before the words are ready, a card
   keeps them for you to copy, until you dictate something else. Some apps also
   keep the words that had appeared.
-- A few apps don't show words as you talk. They get them when you let go.
+- Some apps can't show words as you talk. The words appear above the pill, and
+  are typed when you let go.
+- In a password field, nothing shows until you let go.
 - It understands English.
 
 It works in any window you can type in: pages, terminals and apps.

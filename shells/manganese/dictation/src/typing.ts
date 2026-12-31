@@ -24,8 +24,8 @@ export type Typing = {
   ready: () => Promise<void>;
   /**
    * Shows `words` at the cursor, in place of the last ones shown, until `type`
-   * or `end`. Settles with whether they show: an editor that takes only key
-   * presses shows none.
+   * or `end`. Settles with whether they need no other place to show: an editor
+   * that takes only key presses shows none, and a secret shows nowhere.
    */
   show: (words: string, follows: boolean) => Promise<boolean>;
   /**
@@ -127,7 +127,9 @@ export const startTyping = (
     ready: () => (editor() === undefined ? modifiersUp() : Promise.resolve()),
     show: async (words, follows) => {
       const field = editor();
-      if (field === undefined || showing.moved) {
+      if (field !== undefined && secret(field)) {
+        return true;
+      } else if (field === undefined || showing.moved) {
         return false;
       } else {
         showing.over ??= field;

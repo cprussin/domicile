@@ -5,7 +5,7 @@ what was said into the focused window. Source: `src/`.
 
 ```
 Meta+M down ── `dictation start` ─▶ domicile-transcribe ─ listening, level ─▶ pill
-                                                              └ partial ─▶ shown in the editor
+                                                              └ partial ─▶ shown in the editor or over the pill
 Meta+M up ──── `dictation stop` ──▶ `stop` ─ transcribing, text ─▶ typed or kept
 ```
 
@@ -56,6 +56,10 @@ leaves once the text is in.
   so far as provisional text (a preedit), which the text then replaces.
   Canceling takes it back. Only its last 4000 bytes show, the most a Wayland
   message carries.
+- **Words the window doesn't show** are above the pill instead: in an editor that
+  takes only key presses, one that let go of them, and while another window has
+  the keyboard.
+- **A secret**, such as in a password field, shows nowhere while it is said.
 - **Each text waits** until the editor answered the one before, or 50 ms: foot
   drops one that crosses its answer.
 - **An editor that lets go of the provisional text**, as at a click elsewhere in

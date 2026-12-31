@@ -86,17 +86,23 @@ export const createDictation = ({
     /** What was said so far in the session. */
     said: string;
     session: Session | undefined;
+    /** The newest words shown. */
+    shown: string;
     state: DictationState;
     /** The window the last dictation went into. */
     typedInto: string | undefined;
+    /** Those of the words so far that show in no window. */
+    unshown: string;
   } = {
     downloading: undefined,
     focused: undefined,
     offered: false,
     said: "",
     session: undefined,
+    shown: "",
     state: DictationState.Idle(),
     typedInto: undefined,
+    unshown: "",
   };
 
   const enter = (state: DictationState) => {
@@ -147,7 +153,7 @@ export const createDictation = ({
           break;
         }
         case "listening": {
-          enter(DictationState.Listening(now(), []));
+          enter(DictationState.Listening(now(), [], at.unshown));
           break;
         }
         case "level": {
@@ -157,6 +163,7 @@ export const createDictation = ({
               DictationState.Listening(
                 sinceMs,
                 [...levels, speech.level].slice(-LEVELS_KEPT),
+                at.unshown,
               ),
             );
           }
@@ -168,7 +175,7 @@ export const createDictation = ({
           break;
         }
         case "transcribing": {
-          enter(DictationState.Writing());
+          enter(DictationState.Writing(at.unshown));
           break;
         }
         case "text": {
@@ -189,11 +196,41 @@ export const createDictation = ({
     }
   };
 
-  /** Shows what was said so far, if the window has the keyboard. */
-  const show = ({ into, tidier, typing }: Session) => {
+  /** Shows what was said so far: in the window, or on the desk if it can't. */
+  const show = (session: Session) => {
+    const { into, tidier, typing } = session;
     const words = tidier.soFar(at.said);
-    if (words !== "" && into !== undefined && at.focused === into) {
-      typing.show(words, at.typedInto === into).catch(report);
+    if (words !== "") {
+      at.shown = words;
+      if (into === undefined || at.focused !== into) {
+        showUnshown(words);
+      } else {
+        const settle = (unshown: string) => {
+          // Later words may show elsewhere.
+          if (at.session === session && at.shown === words) {
+            showUnshown(unshown);
+          }
+        };
+        typing.show(words, at.typedInto === into).then(
+          (settled) => {
+            settle(settled ? "" : words);
+          },
+          (why: unknown) => {
+            report(why);
+            settle(words);
+          },
+        );
+      }
+    }
+  };
+
+  /** Shows `words` on the desk, as no window shows them. */
+  const showUnshown = (words: string) => {
+    at.unshown = words;
+    if (at.state.kind === DictationStateKind.Listening) {
+      enter(DictationState.Listening(at.state.sinceMs, at.state.levels, words));
+    } else if (at.state.kind === DictationStateKind.Writing) {
+      enter(DictationState.Writing(words));
     }
   };
 
@@ -236,6 +273,8 @@ export const createDictation = ({
 
   const begin = () => {
     at.said = "";
+    at.shown = "";
+    at.unshown = "";
     const session: Session = {
       into: at.focused,
       kept: at.state.kind === DictationStateKind.Kept ? at.state : undefined,

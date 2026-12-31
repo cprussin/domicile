@@ -10,6 +10,7 @@ const played = ({
   moved = false,
   ready = () => Promise.resolve(),
   refuses = false,
+  shows = () => Promise.resolve(true),
 }: {
   /** The bytes of the tidying model, when it is not here. */
   lacks?: number;
@@ -19,6 +20,8 @@ const played = ({
   ready?: () => Promise<void>;
   /** Whether the window refuses what is typed. */
   refuses?: boolean;
+  /** Settles with whether the words need no other place to show. */
+  shows?: (words: string) => Promise<boolean>;
 } = {}) => {
   const did: string[] = [];
   const recordings: {
@@ -69,9 +72,7 @@ const played = ({
       ready,
       show: (words, follows) => {
         did.push(`showed ${words}${follows ? " after the last" : ""}`);
-        return refuses
-          ? Promise.reject(new Error("no"))
-          : Promise.resolve(true);
+        return refuses ? Promise.reject(new Error("no")) : shows(words);
       },
       type: (said, follows) => {
         did.push(`typed ${said}${follows ? " after the last" : ""}`);
@@ -114,10 +115,12 @@ describe(createDictation, () => {
     expect(dictation.state()).toEqual(DictationState.Idle());
     recording().say({ kind: "listening" });
     recording().say({ kind: "level", level: 0.5 });
-    expect(dictation.state()).toEqual(DictationState.Listening(1000, [0.5]));
+    expect(dictation.state()).toEqual(
+      DictationState.Listening(1000, [0.5], ""),
+    );
     dictation.release();
     recording().say({ kind: "transcribing" });
-    expect(dictation.state()).toEqual(DictationState.Writing());
+    expect(dictation.state()).toEqual(DictationState.Writing(""));
     recording().say({ kind: "text", text: "Hi." });
     await settled();
     expect(dictation.state()).toEqual(DictationState.Idle());
@@ -206,7 +209,60 @@ describe(createDictation, () => {
     recording().say({ kind: "partial", text: "We" });
     await settled();
     expect(did).toContain("reported");
-    expect(dictation.state()).toEqual(DictationState.Listening(1000, []));
+    expect(dictation.state()).toEqual(DictationState.Listening(1000, [], "We"));
+  });
+
+  it("shows words the window can't until it is typed", async () => {
+    const { dictation, recording } = played({
+      shows: () => Promise.resolve(false),
+    });
+    dictation.press();
+    recording().say({ kind: "listening" });
+    recording().say({ kind: "partial", text: "We um" });
+    await settled();
+    recording().say({ kind: "level", level: 0.5 });
+    expect(dictation.state()).toEqual(
+      DictationState.Listening(1000, [0.5], "We "),
+    );
+    recording().say({ kind: "transcribing" });
+    expect(dictation.state()).toEqual(DictationState.Writing("We "));
+    recording().say({ kind: "text", text: "We go." });
+    await settled();
+    expect(dictation.state()).toEqual(DictationState.Idle());
+    dictation.press();
+    recording().say({ kind: "listening" });
+    expect(dictation.state()).toEqual(DictationState.Listening(1000, [], ""));
+  });
+
+  it("shows words itself while their window lacks the keyboard", async () => {
+    const { dictation, recording } = played();
+    dictation.press();
+    recording().say({ kind: "listening" });
+    dictation.focus("b");
+    recording().say({ kind: "partial", text: "We" });
+    expect(dictation.state()).toEqual(DictationState.Listening(1000, [], "We"));
+    dictation.focus("a");
+    recording().say({ kind: "partial", text: "We go" });
+    await settled();
+    expect(dictation.state()).toEqual(DictationState.Listening(1000, [], ""));
+  });
+
+  it("goes by the window's answer to the newest words", async () => {
+    const first = Promise.withResolvers<boolean>();
+    const { dictation, recording } = played({
+      shows: (words) =>
+        words === "We" ? first.promise : Promise.resolve(false),
+    });
+    dictation.press();
+    recording().say({ kind: "listening" });
+    recording().say({ kind: "partial", text: "We" });
+    recording().say({ kind: "partial", text: "We go" });
+    await settled();
+    first.resolve(true);
+    await settled();
+    expect(dictation.state()).toEqual(
+      DictationState.Listening(1000, [], "We go"),
+    );
   });
 
   it("says when a dictation follows another in its window", async () => {
