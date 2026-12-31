@@ -55,21 +55,30 @@ describe(Dictation, () => {
   it("says the microphone is on only while it is", async () => {
     const { asked, enter } = drawn(DictationState.Idle());
     expect(screen.queryByRole("region")).toBeNull();
-    enter(DictationState.Listening(Date.now(), [0.5]));
+    enter(DictationState.Listening(Date.now(), [0.5], ""));
     expect(screen.getByRole("status")).toHaveTextContent("Listening");
     expect(screen.getByRole("timer")).toHaveTextContent("0:00");
-    enter(DictationState.Writing());
+    enter(DictationState.Writing(""));
     expect(screen.getByRole("status")).toHaveTextContent("Writing");
     expect(screen.getByText("Microphone off")).toBeInTheDocument();
     await press("Cancel");
     expect(asked).toEqual(["cancel"]);
   });
 
+  it("shows words the window can't, until they are typed", () => {
+    const { enter } = drawn(DictationState.Listening(Date.now(), [], "We"));
+    expect(screen.getByRole("region")).toHaveTextContent("We");
+    // Read out at each change, they would talk over the user.
+    expect(screen.getByRole("status")).toHaveTextContent(/^Listening$/u);
+    enter(DictationState.Writing("We go."));
+    expect(screen.getByRole("region")).toHaveTextContent("We go.");
+  });
+
   it("tells a screen reader what it is doing, from a place there before", () => {
     const { enter } = drawn(DictationState.Idle());
     const said = screen.getByRole("status");
     expect(said).toBeEmptyDOMElement();
-    enter(DictationState.Listening(Date.now(), []));
+    enter(DictationState.Listening(Date.now(), [], ""));
     expect(said).toHaveTextContent("Listening");
     enter(DictationState.Kept("Hi there.", KeptBecause.NoWindow));
     expect(said).toHaveTextContent("Not typed: no window is open to type in");
@@ -81,7 +90,7 @@ describe(Dictation, () => {
     render(<input aria-label="Message" />);
     const message = screen.getByRole("textbox");
     message.focus();
-    drawn(DictationState.Writing());
+    drawn(DictationState.Writing(""));
     await press("Cancel");
     expect(message).toHaveFocus();
   });

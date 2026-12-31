@@ -215,6 +215,14 @@ describe(startTyping, () => {
       }
     });
 
+    it("show nowhere while they are a secret", async () => {
+      const { did, domicile } = desk({ ...EDITOR, purpose: "password" });
+      const typing = startTyping(domicile, released);
+      await settled();
+      expect(await typing.show("We", false)).toBe(true);
+      expect(did).toEqual([]);
+    });
+
     it("show their end when they are too long for one message", async () => {
       const { did, domicile } = desk(EDITOR);
       const typing = startTyping(domicile, released);

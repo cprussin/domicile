@@ -50,12 +50,14 @@ export const DictationState = {
   }),
   /**
    * The microphone is on, since `sinceMs`. `levels` are the newest
-   * {@link LEVELS_KEPT}, each from 0 to 1, oldest first.
+   * {@link LEVELS_KEPT}, each from 0 to 1, oldest first. `words` are those so
+   * far that show nowhere else, or "".
    */
-  Listening: (sinceMs: number, levels: readonly number[]) => ({
+  Listening: (sinceMs: number, levels: readonly number[], words: string) => ({
     kind: DictationStateKind.Listening as const,
     levels,
     sinceMs,
+    words,
   }),
   /** The first press: the models are not here, and are `bytes` big. */
   Offered: (bytes: number) => ({
@@ -69,8 +71,14 @@ export const DictationState = {
   }),
   /** The download ended, so the next press dictates. */
   Ready: () => ({ kind: DictationStateKind.Ready as const }),
-  /** The microphone is off, and what it heard is being written. */
-  Writing: () => ({ kind: DictationStateKind.Writing as const }),
+  /**
+   * The microphone is off, and what it heard is being written. `words` are as
+   * for `Listening`.
+   */
+  Writing: (words: string) => ({
+    kind: DictationStateKind.Writing as const,
+    words,
+  }),
 };
 
 export type DictationState = ReturnType<
