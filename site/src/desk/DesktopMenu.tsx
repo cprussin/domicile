@@ -140,12 +140,16 @@ export const DesktopMenu = ({
 
 // Seen at a glance among the bar's plain links.
 const buttonStyles = css({
+  _hover: {
+    backgroundColor: "color-mix(in oklab, {colors.accent} 85%, white)",
+  },
   backgroundColor: "accent",
   borderRadius: "full",
   color: "background",
   fontWeight: "semibold",
   paddingBlock: 0.5,
   paddingInline: 3,
+  transition: "background-color {durations.fast} {easings.out}",
 });
 const listStyles = css({
   backgroundColor: "card",

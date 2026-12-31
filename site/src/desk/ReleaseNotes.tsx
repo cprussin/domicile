@@ -26,7 +26,9 @@ export const releaseNotesMenu = (go: (path: string) => void): BarMenu => ({
 
 // Outlined, so it's seen among the plain links.
 const linkStyles = css({
-  _hover: { backgroundColor: "accent", color: "background" },
+  _hover: {
+    backgroundColor: "color-mix(in oklab, {colors.accent} 20%, transparent)",
+  },
   borderColor: "accent",
   borderRadius: "full",
   borderWidth: "1px",
@@ -34,5 +36,6 @@ const linkStyles = css({
   fontWeight: "semibold",
   paddingBlock: 0.5,
   paddingInline: 3,
+  transition: "background-color {durations.fast} {easings.out}",
   whiteSpace: "nowrap",
 });

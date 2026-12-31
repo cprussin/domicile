@@ -347,7 +347,9 @@ const shellFor = async (
 /** The site's own links, in the bar: few, so the buttons stand out. */
 const SiteLinks = ({ onLeave }: { onLeave: () => void }) => (
   <span className={linksStyles}>
-    <a href="/docs">Docs</a>
+    <a className={plainLinkStyles} href="/docs">
+      Docs
+    </a>
     <a aria-label="GitHub" href={REPO} title="GitHub">
       <CommunityIcon icon="github" />
     </a>
@@ -363,13 +365,11 @@ const deskStyles = css({
   zIndex: 50,
 });
 const linksStyles = css({
-  "& a, & button": {
-    _hover: { textDecoration: "underline" },
-    cursor: "pointer",
-  },
+  "& a, & button": { cursor: "pointer" },
   alignItems: "center",
   display: "flex",
   fontSize: "sm",
   gap: 4,
   paddingInline: 2,
 });
+const plainLinkStyles = css({ _hover: { textDecoration: "underline" } });
