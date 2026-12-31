@@ -50,4 +50,9 @@ A window you share on its own also has a red outline and a **Shared** tag, whose
 workspace's number in the bar a red dot. People on the call see neither the
 outline nor the tag.
 
+To show another window without starting the share again, go to it and click
+**Share this window** on its top edge. The people on the call see the new
+window, and hear it if they heard the last one. **Switch back** on the notice
+undoes it. A browser window shared in place of an app shows without its sound.
+
 Neither works while the screen is locked.

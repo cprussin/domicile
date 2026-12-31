@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 
 import { springTransition } from "../__test__/spring-transition";
+import type { TextToastData } from "./Toaster";
 import { createToastManager, TextToaster, Toaster } from "./Toaster";
 
 /** A toaster over `manager`, each toast drawn as its title and description. */
@@ -344,5 +345,33 @@ describe(TextToaster, () => {
     expect(
       await screen.findByRole("dialog", { name: "Browsing data cleared" }),
     ).not.toHaveAccessibleDescription();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("closes a toast by its button, once it has acted", async () => {
+    const manager = textToaster();
+    const acted = await new Promise<string>((resolve) => {
+      act(() => {
+        manager.add({
+          data: {
+            action: {
+              label: "Switch back",
+              onClick: () => {
+                resolve("acted");
+              },
+            },
+          } satisfies TextToastData,
+          title: "Zoom now sees Terminal",
+        });
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Switch back" }));
+    });
+
+    expect(acted).toBe("acted");
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Zoom now sees Terminal" }),
+      ).not.toBeInTheDocument();
+    });
   });
 });

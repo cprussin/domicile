@@ -98,6 +98,7 @@ import type {
   Spot,
 } from "@domicile-desktop/manganese-window-management/pointer-warp";
 import type { Rect } from "@domicile-desktop/manganese-window-management/rect";
+import { ShareNotices } from "@domicile-desktop/manganese-window-management/ShareNotices";
 import { Stage } from "@domicile-desktop/manganese-window-management/Stage";
 import { popupSceneOf } from "@domicile-desktop/manganese-window-management/screens/popup-scene";
 import { shownWindowsOf } from "@domicile-desktop/manganese-window-management/screens/shown-windows";
@@ -125,6 +126,7 @@ import {
 } from "@domicile-desktop/manganese-window-management/useListedBrowserWindows";
 import { usePointerWarp } from "@domicile-desktop/manganese-window-management/usePointerWarp";
 import { usePressesEndAsItLocks } from "@domicile-desktop/manganese-window-management/usePressesEndAsItLocks";
+import { useSwitchShare } from "@domicile-desktop/manganese-window-management/useSwitchShare";
 import { useWindows } from "@domicile-desktop/manganese-window-management/useWindows";
 import {
   applicationOf,
@@ -596,6 +598,8 @@ export const Desktop = ({
     active: activeWindow,
     locked: lock.locked,
   });
+  const [shareNotices] = useState(createToastManager);
+  const share = useSwitchShare(domicile, shareNotices);
   const { toggle: toggleLogin } = logins;
   // How many bar items' panels hold the keyboard; see `useKeepsKeyboard`.
   const [heldPanels, setHeldPanels] = useState(0);
@@ -1202,6 +1206,7 @@ export const Desktop = ({
             handed={windows.handed}
             locked={lock.locked}
             modifiers={modifiers}
+            onShare={share.switchTo}
             {...stageActions}
             overview={sight}
             pickAsk={windows.pickAsk}
@@ -1212,6 +1217,7 @@ export const Desktop = ({
             scratchpad={windows.scratchpad}
             screenBoxes={screenBoxes}
             screens={screens}
+            shareOffered={share.offered}
             shut={shut}
             tabPictures={shellOptions.windows.tabPictures}
             unseen={unseen}
@@ -1446,6 +1452,11 @@ export const Desktop = ({
         {/* Like the toasts, and not on the lock screen. */}
         <LoginNotices
           manager={logins.notices}
+          screen={windows.focused}
+          shown={!lock.locked}
+        />
+        <ShareNotices
+          manager={shareNotices}
           screen={windows.focused}
           shown={!lock.locked}
         />

@@ -36,6 +36,8 @@ const seat = (overrides: Partial<Seat> = {}): Seat => ({
 const marks = (overrides: Partial<ComponentProps<typeof WindowMarks>> = {}) => (
   <WindowMarks
     fillsScreen={() => false}
+    offered={undefined}
+    onShare={() => undefined}
     onStop={() => undefined}
     onStopSharing={() => undefined}
     onTakeOver={() => undefined}
@@ -123,6 +125,52 @@ describe("WindowMarks", () => {
         fadeOut(ring);
       }
       expect(container.childElementCount).toBe(0);
+    });
+  });
+
+  describe("the window offered in place of the one shared", () => {
+    const offer = () =>
+      screen.queryByRole("button", { name: "Share this window" });
+
+    it("is shared from its button, and has no ring", async () => {
+      const chosen = await new Promise<string>((resolve) => {
+        const { container } = render(
+          marks({
+            offered: REPORT.id,
+            onShare: resolve,
+            shared: new Set([NOTES.id]),
+          }),
+        );
+        expect(container.querySelectorAll("[data-shared-ring]")).toHaveLength(
+          1,
+        );
+        void userEvent.click(
+          screen.getByRole("button", { name: "Share this window" }),
+        );
+      });
+
+      expect(chosen).toBe(REPORT.id);
+    });
+
+    it("has no button once it is the one shared", () => {
+      render(marks({ offered: NOTES.id, shared: new Set([NOTES.id]) }));
+
+      expect(offer()).toBeNull();
+    });
+
+    it("fades its button out once the user leaves it", () => {
+      const { container, rerender } = render(
+        marks({ offered: NOTES.id, shared: new Set([REPORT.id]) }),
+      );
+
+      rerender(marks({ offered: undefined, shared: new Set([REPORT.id]) }));
+      const leaving = container.querySelector("[data-tone][data-leaving]");
+      expect(leaving?.hasAttribute("inert")).toBe(true);
+
+      if (leaving !== null) {
+        fadeOut(leaving);
+      }
+      expect(offer()).toBeNull();
     });
   });
 

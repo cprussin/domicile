@@ -3,6 +3,16 @@
 What's new in manganese, the desktop, in each release. What's new for people
 building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 
+## 1.5.0
+
+_Unreleased_
+
+### Switch what you're sharing
+
+While an app shares a window, such as on a call, the window you're in has a **Share this window** button on its top edge. The call keeps going and shows that window instead. **Switch back** undoes it.
+
+[Sharing your screen](SCREENSHOTS.md)
+
 ## 1.4.0
 
 _December 28, 2026_

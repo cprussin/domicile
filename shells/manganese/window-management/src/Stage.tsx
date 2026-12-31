@@ -204,6 +204,8 @@ type Props = {
   onTabDrop: (target: NodeRef, edge: Direction, url: string) => void;
   /** A float resized to `box`, in the page's pixels, on the screen `on`. */
   onResize: (id: string, box: Rect, on: Geometry) => void;
+  /** Shares a window in place of the one shared now, from its top edge. */
+  onShare: (window: ShellWindow) => void;
   /** The user clicked a window or its chrome. */
   onSelect: (id: string) => void;
   /** One move of a tiled `edge`'s drag, in the tiling of the screen `on`. */
@@ -242,6 +244,8 @@ type Props = {
   unseen: ReadonlyMap<string, Unseen>;
   /** The windows hidden in the scratchpad. */
   scratchpad: readonly string[];
+  /** Whether a share can move to another window. See `useSwitchShare`. */
+  shareOffered: boolean;
   /** The open windows shown as closed. See `Shown.shut`. */
   shut: readonly string[];
   /** Whether a hidden tab's card shows a picture of its window. */
@@ -309,6 +313,7 @@ export const Stage = memo(
     onTabReload,
     onTabsClose,
     onSelect,
+    onShare,
     onStretch,
     overview,
     pickAsk,
@@ -319,6 +324,7 @@ export const Stage = memo(
     scratchpad,
     screenBoxes,
     screens,
+    shareOffered,
     shut,
     tabPictures,
     unseen,
@@ -1094,6 +1100,13 @@ export const Stage = memo(
         */}
               <WindowMarks
                 fillsScreen={(id) => desk.fullscreen.has(id)}
+                offered={shareOffered ? activeId : undefined}
+                onShare={(id) => {
+                  const window = windows.find((window) => window.id === id);
+                  if (window !== undefined) {
+                    onShare(window);
+                  }
+                }}
                 onStop={stopAgent}
                 onStopSharing={(id) => {
                   stopSharing(domicile, id);

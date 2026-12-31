@@ -34,6 +34,7 @@ Manganese's window management: sway's layout tree, tiling, floating, workspaces,
 - `@domicile-desktop/manganese-window-management/screens/useScreenFollowsPointer`
 - `@domicile-desktop/manganese-window-management/screens/useShared`
 - `@domicile-desktop/manganese-window-management/screens/useStageScreens`
+- `@domicile-desktop/manganese-window-management/ShareNotices`
 - `@domicile-desktop/manganese-window-management/Stage`
 - `@domicile-desktop/manganese-window-management/tab-context`
 - `@domicile-desktop/manganese-window-management/tab-rail-context`
@@ -48,6 +49,7 @@ Manganese's window management: sway's layout tree, tiling, floating, workspaces,
 - `@domicile-desktop/manganese-window-management/useGrabCursor`
 - `@domicile-desktop/manganese-window-management/useListedBrowserWindows`
 - `@domicile-desktop/manganese-window-management/usePointerWarp`
+- `@domicile-desktop/manganese-window-management/useSwitchShare`
 - `@domicile-desktop/manganese-window-management/useWindows`
 - `@domicile-desktop/manganese-window-management/window-effects`
 - `@domicile-desktop/manganese-window-management/window-state`

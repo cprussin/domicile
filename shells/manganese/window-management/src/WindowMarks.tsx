@@ -17,6 +17,13 @@ import { placedAt } from "./window-styles";
 type Props = {
   /** Whether window `id` fills its screen, so its marks go inside it. */
   fillsScreen: (id: string) => boolean;
+  /**
+   * The window the user can share in place of the one shared now, or
+   * `undefined` for none.
+   */
+  offered: string | undefined;
+  /** Shares window `id` in place of the one shared now. */
+  onShare: (id: string) => void;
   /** Ends seat `seatId`'s agent session, as the bar's Stop does. */
   onStop: (seatId: string) => void;
   /** Ends every share of window `id`. */
@@ -41,6 +48,9 @@ type Props = {
  * - amber, "Paused", on one the user took from its agent, and "Asking" on one
  *   an agent asks for. `AgentSeats`'s banners have those two's buttons.
  *
+ * While a window is shared, the one the user is in has a white "Share this
+ * window" button there instead, with no ring.
+ *
  * A window both shared and used has both rings, red inside violet, and both
  * tags.
  *
@@ -50,6 +60,8 @@ type Props = {
  */
 export const WindowMarks = ({
   fillsScreen,
+  offered,
+  onShare,
   onStop,
   onStopSharing,
   onTakeOver,
@@ -57,6 +69,12 @@ export const WindowMarks = ({
   shared,
   windows,
 }: Props) => {
+  const offers = useLingering(
+    windows.flatMap(({ id }) =>
+      id === offered && !shared.has(id) ? [id] : [],
+    ),
+    itself,
+  );
   const shares = useLingering(
     windows.flatMap(({ id }) => (shared.has(id) ? [id] : [])),
     itself,
@@ -70,8 +88,9 @@ export const WindowMarks = ({
   return windows.map((window) => {
     const share = shares.shown.find(({ item }) => item === window.id);
     const used = uses.shown.filter(({ item }) => item.appId === window.appId);
+    const offer = offers.shown.find(({ item }) => item === window.id);
     return (
-      (share !== undefined || used.length > 0) && (
+      (share !== undefined || offer !== undefined || used.length > 0) && (
         <div
           className={marksStyles}
           data-inside={fillsScreen(window.id) ? "" : undefined}
@@ -99,6 +118,17 @@ export const WindowMarks = ({
             />
           )}
           <div className={tagsStyles}>
+            {offer !== undefined && (
+              <ShareOffer
+                leaving={offer.leaving}
+                onLeft={() => {
+                  offers.left(window.id);
+                }}
+                onShare={() => {
+                  onShare(window.id);
+                }}
+              />
+            )}
             {share !== undefined && (
               <SharedTag
                 leaving={share.leaving}
@@ -219,6 +249,43 @@ const SharedRing = ({
 /** Whether `event` ends the element's own fade, not one inside it. */
 const fadedItself = (event: TransitionEvent): boolean =>
   event.target === event.currentTarget && event.propertyName === "opacity";
+
+/** The button that shares a window in place of the one shared now. */
+const ShareOffer = ({
+  leaving,
+  onLeft,
+  onShare,
+}: {
+  leaving: boolean;
+  onLeft: () => void;
+  onShare: () => void;
+}) => {
+  useLeftAnyway(leaving, onLeft);
+  return (
+    // The dark theme's white button in either theme, over any window.
+    <div
+      className={offerStyles}
+      data-leaving={leaving ? "" : undefined}
+      data-tone="overPhoto"
+      inert={leaving}
+      onTransitionEnd={(event) => {
+        if (leaving && fadedItself(event)) {
+          onLeft();
+        }
+      }}
+    >
+      <Button
+        beforeIcon={<ScreencastIcon aria-hidden size={13} weight="bold" />}
+        onClick={onShare}
+        rounded
+        size="sm"
+        variant="solid"
+      >
+        Share this window
+      </Button>
+    </div>
+  );
+};
 
 const SharedTag = ({
   leaving,
@@ -427,6 +494,28 @@ const tagsStyles = hstack({
   position: "absolute",
   transform: "translate(-50%, -50%)",
   zIndex: 1,
+});
+
+// It pops in as a tag does. Its shadow sets it off a white title bar.
+const offerStyles = css({
+  _starting: { opacity: 0, scale: "0.8" },
+  "& button": {
+    color: "color-mix(in oklab, {colors.danger} 75%, black)",
+    fontSize: "xs",
+    fontWeight: "semibold",
+  },
+  "&[data-leaving]": {
+    opacity: 0,
+    transition: "opacity {durations.fast} {easings.in}",
+  },
+  borderRadius: "full",
+  boxShadow: "lifted",
+  opacity: 1,
+  pointerEvents: "auto",
+  scale: "1",
+  transition:
+    "opacity {durations.normal} {easings.out}, scale {durations.springs.bouncy} {easings.springs.bouncy}",
+  whiteSpace: "nowrap",
 });
 
 // It pops in, and turns amber with its ring. Only its buttons take the
