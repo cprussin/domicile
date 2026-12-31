@@ -5,9 +5,10 @@
   "git": {
     "deploymentEnabled": {
       "**": false,
-      "site": true
+      "site": true,
+      "claude/project-thread-1kmk2z": true
     }
   },
-  "ignoreCommand": "bash vercel-ignore.sh",
-  "installCommand": "cd .. && bun install --frozen-lockfile --filter @domicile-desktop/site --filter ./"
+  "installCommand": "cd .. && bun install --frozen-lockfile --filter @domicile-desktop/site --filter ./",
+  "ignoreCommand": "exit 1"
 }
