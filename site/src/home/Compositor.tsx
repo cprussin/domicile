@@ -21,7 +21,7 @@ export const Compositor = ({ where }: Props) => (
   >
     <div className={hookStyles} data-where={where}>
       <h1 className={titleStyles} id="compositor-title">
-        You run too much Chromium.
+        Stop the Chromepocalypse.
       </h1>
       <div className={pitchStyles}>
         <p className={ledeStyles}>
@@ -95,7 +95,14 @@ const hookStyles = css({
 
 const titleStyles = css({
   fontFamily: "display",
-  fontSize: { base: "5xl", md: "7xl" },
+  // The long word fits its line at every width, down to a 320px phone's.
+  fontSize: {
+    base: "clamp({fontSizes.3xl}, 9.5vw, {fontSizes.4xl})",
+    lg: "5xl",
+    md: "6xl",
+    sm: "5xl",
+    xl: "7xl",
+  },
   fontWeight: "bold",
   letterSpacing: "tight",
   lineHeight: "none",
