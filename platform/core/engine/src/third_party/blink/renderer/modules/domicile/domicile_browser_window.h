@@ -34,6 +34,7 @@ class MODULES_EXPORT DomicileBrowserWindow final : public ScriptWrappable {
                         const String& app_id,
                         bool is_captured,
                         bool is_shared,
+                        bool is_share_switchable,
                         bool is_discarded,
                         const String& toplevel_id,
                         const String& parent,
@@ -70,6 +71,7 @@ class MODULES_EXPORT DomicileBrowserWindow final : public ScriptWrappable {
   const String& appId() const { return app_id_; }
   bool isCaptured() const { return is_captured_; }
   bool isShared() const { return is_shared_; }
+  bool isShareSwitchable() const { return is_share_switchable_; }
   bool isDiscarded() const { return is_discarded_; }
   const String& toplevelId() const { return toplevel_id_; }
   // Null for a window, as the empty string the browser sends for none.
@@ -115,6 +117,7 @@ class MODULES_EXPORT DomicileBrowserWindow final : public ScriptWrappable {
   String app_id_;
   bool is_captured_ = false;
   bool is_shared_ = false;
+  bool is_share_switchable_ = false;
   bool is_discarded_ = false;
   String toplevel_id_;
   String parent_;

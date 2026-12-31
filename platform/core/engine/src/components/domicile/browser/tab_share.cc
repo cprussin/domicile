@@ -21,11 +21,11 @@ gfx::NativeViewId TabShare::OnStarted(
     StateChangeCallback state_change) {
   // A capture starts once.
   CHECK(report_);
-  reported_ = std::move(report_).Run(std::move(stop));
+  reported_ = std::move(report_).Run(std::move(stop), std::move(source));
   return 0;
 }
 
-// The desk offers no change of source.
+// The tab it changes to is reported by a TabShare of its own.
 void TabShare::OnDeviceStoppedForSourceChange(
     const std::string& label,
     const content::DesktopMediaID& old_media_id,

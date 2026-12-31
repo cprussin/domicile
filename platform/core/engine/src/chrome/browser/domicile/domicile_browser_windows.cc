@@ -74,8 +74,10 @@
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/browser_thread.h"
+#include "content/public/browser/desktop_media_id.h"
 #include "content/public/browser/document_service.h"
 #include "content/public/browser/domicile_agent_input.h"
+#include "content/public/browser/media_stream_request.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/navigation_handle.h"
@@ -90,6 +92,7 @@
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/storage_partition_config.h"
 #include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_contents_media_capture_id.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "content/public/common/isolated_world_ids.h"
 #include "content/public/common/url_constants.h"
@@ -1230,9 +1233,12 @@ class DeskWindows final : public base::SupportsUserData::Data,
   }
 
   // Lists the window whose page `page` is as shared until the returned runner
-  // runs. `stop` ends the share. Counts nothing for a page that is no window.
-  base::ScopedClosureRunner Share(const content::WebContents& page,
-                                  base::RepeatingClosure stop) {
+  // runs. `stop` ends the share, and `change`, unless null, has it show another
+  // tab. Counts nothing for a page that is no window.
+  base::ScopedClosureRunner Share(
+      const content::WebContents& page,
+      base::RepeatingClosure stop,
+      content::MediaStreamUI::SourceCallback change) {
     auto found = std::ranges::find_if(windows_, [&page](const Window& window) {
       return &window.guest->contents() == &page;
     });
@@ -1240,7 +1246,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
       return base::ScopedClosureRunner();
     }
     const int share = next_share_++;
-    found->shares.emplace(share, std::move(stop));
+    found->shares.emplace(share, SharedPage{.stop = std::move(stop),
+                                            .change = std::move(change)});
     const std::string id = found->id;
     Changed();
     return base::ScopedClosureRunner(base::BindOnce(
@@ -1255,9 +1262,39 @@ class DeskWindows final : public base::SupportsUserData::Data,
       return;
     }
     // A copy, as a stop may end its share, and so change the map.
-    const std::map<int, base::RepeatingClosure> shares = found->shares;
-    for (const auto& [share, stop] : shares) {
-      stop.Run();
+    const std::map<int, SharedPage> shares = found->shares;
+    for (const auto& [number, share] : shares) {
+      share.stop.Run();
+    }
+  }
+
+  // Has every share of window `id`'s page that may change show window `to`'s
+  // page instead. Each is listed under `to` once its stream changed.
+  void SwitchSharing(const std::string& id, const std::string& to) {
+    const auto from = std::ranges::find(windows_, id, &Window::id);
+    const auto target = std::ranges::find(windows_, to, &Window::id);
+    if (from == windows_.end() || target == windows_.end() || from == target) {
+      return;
+    }
+    // A tab is the page alone, without its views. See PickedBrowserWindowTab.
+    if (ShowsViews(ListedBrowserWindows(), to)) {
+      LOG(WARNING) << "domicile: a share stays on its window: the one asked "
+                      "for shows views, which a tab leaves out.";
+      return;
+    }
+    content::RenderFrameHost& page =
+        target->guest->contents().GetPrimaryPage().GetMainDocument();
+    const content::DesktopMediaID tab(
+        content::DesktopMediaID::TYPE_WEB_CONTENTS,
+        content::DesktopMediaID::kNullId,
+        content::WebContentsMediaCaptureId(page.GetProcess()->GetDeprecatedID(),
+                                           page.GetRoutingID()));
+    // A copy, as a change ends its share here, and so changes the map.
+    const std::map<int, SharedPage> shares = from->shares;
+    for (const auto& [number, share] : shares) {
+      if (share.change) {
+        share.change.Run(tab, /*captured_surface_control_active=*/false);
+      }
     }
   }
 
@@ -1334,6 +1371,13 @@ class DeskWindows final : public base::SupportsUserData::Data,
     base::OnceCallback<void(int)> closed;
   };
 
+  // A share of a window's page running: what ends it, and what has it show
+  // another tab, or null when the sharing page allows none.
+  struct SharedPage {
+    base::RepeatingClosure stop;
+    content::MediaStreamUI::SourceCallback change;
+  };
+
   struct Window {
     std::string id;
     std::unique_ptr<WebViewGuest> guest;
@@ -1355,8 +1399,8 @@ class DeskWindows final : public base::SupportsUserData::Data,
     GURL opened_at;
     // The captures of its page running; see Capture.
     int captures = 0;
-    // What ends each share of its page running, by number; see Share.
-    std::map<int, base::RepeatingClosure> shares;
+    // Each share of its page running, by number; see Share.
+    std::map<int, SharedPage> shares;
     // An Electron app's WebContentsView page: listed only while a window
     // holds it, as `parent`, at `x`, `y`, `width` and `height` in its page,
     // `stack` from the bottom of its views, and `hidden` when the app hid it.
@@ -1472,10 +1516,12 @@ class DeskWindows final : public base::SupportsUserData::Data,
         window.app, window.app_id,
         // A share is a capture of the page alone.
         window.captures > 0 || !window.shares.empty(), !window.shares.empty(),
+        std::ranges::any_of(
+            window.shares,
+            [](const auto& share) { return !share.second.change.is_null(); }),
         window.watch->discarded(), window.parent, window.x, window.y,
         window.hidden, window.menu_bar.menu, window.menu_bar.visible,
-        window.menu_bar.auto_hide,
-        window.message_boxes.Shown(),
+        window.menu_bar.auto_hide, window.message_boxes.Shown(),
         window.popup_menu.has_value() ? window.popup_menu->listed
                                       : std::string(),
         window.wanted_state.maximized, window.wanted_state.minimized,
@@ -1967,9 +2013,12 @@ class Host final : public BrowserWindowHost {
     return Windows(context).Find(id);
   }
 
-  base::ScopedClosureRunner Share(content::WebContents& page,
-                                  base::RepeatingClosure stop) override {
-    return Windows(*page.GetBrowserContext()).Share(page, std::move(stop));
+  base::ScopedClosureRunner Share(
+      content::WebContents& page,
+      base::RepeatingClosure stop,
+      content::MediaStreamUI::SourceCallback change) override {
+    return Windows(*page.GetBrowserContext())
+        .Share(page, std::move(stop), std::move(change));
   }
 
   content::BrowserContext& ContextFor(content::BrowserContext& owner,
@@ -2243,6 +2292,10 @@ class BrowserWindowsService final
 
   void StopSharing(const std::string& id) override {
     windows_->StopSharing(id);
+  }
+
+  void SwitchSharing(const std::string& id, const std::string& to) override {
+    windows_->SwitchSharing(id, to);
   }
 
   void ClickMenu(const std::string& id, int32_t command) override {

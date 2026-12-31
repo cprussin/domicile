@@ -45,6 +45,7 @@ const sharing = async (...capturing: readonly Capturing[]) => {
   await act(() => Promise.resolve());
   return {
     closed,
+    fake,
     result,
     said,
     shares: (...now: readonly Capturing[]) => {
@@ -80,7 +81,7 @@ describe("useSwitchShare", () => {
       cast(4, MEET),
       cast(5, NOTES),
     );
-    expect(result.current.offered).toBe(true);
+    expect(result.current.canSwitchTo(TERMINAL_WINDOW)).toBe(true);
 
     act(() => {
       result.current.switchTo(TERMINAL_WINDOW);
@@ -133,7 +134,7 @@ describe("useSwitchShare", () => {
     shares();
 
     expect(closed).toHaveLength(1);
-    expect(result.current.offered).toBe(false);
+    expect(result.current.canSwitchTo(TERMINAL_WINDOW)).toBe(false);
   });
 
   it("leaves a screen and several windows as they are", async () => {
@@ -142,10 +143,68 @@ describe("useSwitchShare", () => {
       cast(6, NOTES, TERMINAL),
     );
 
-    expect(result.current.offered).toBe(false);
+    expect(result.current.canSwitchTo(TERMINAL_WINDOW)).toBe(false);
     act(() => {
       result.current.switchTo(TERMINAL_WINDOW);
     });
     expect(switched()).toStrictEqual([]);
+  });
+
+  describe("of a page's share of a browser window", () => {
+    const pages = async () => {
+      const shared = await sharing();
+      act(() => {
+        shared.fake.openBrowser("https://meet.test/");
+        shared.fake.openBrowser("https://news.test/");
+        shared.fake.changeBrowser("1", {
+          isShared: true,
+          isShareSwitchable: true,
+          title: "Meet",
+        });
+        shared.fake.changeBrowser("2", { title: "News" });
+      });
+      return shared;
+    };
+    const NEWS_WINDOW = ShellWindow.Browser(
+      "2",
+      "https://news.test/",
+      "News",
+      undefined,
+      false,
+      false,
+    );
+
+    it("moves it to another browser window, and back", async () => {
+      const { fake, result, said, switchBack } = await pages();
+      expect(result.current.canSwitchTo(NEWS_WINDOW)).toBe(true);
+
+      act(() => {
+        result.current.switchTo(NEWS_WINDOW);
+      });
+      expect(said).toStrictEqual(["A web page now sees News"]);
+
+      switchBack();
+      expect(
+        fake.calls.filter(([name]) => name === "browser.switchSharing"),
+      ).toStrictEqual([
+        ["browser.switchSharing", "1", "2"],
+        ["browser.switchSharing", "2", "1"],
+      ]);
+    });
+
+    it("isn't offered on an app's window", async () => {
+      const { result } = await pages();
+
+      expect(result.current.canSwitchTo(TERMINAL_WINDOW)).toBe(false);
+    });
+
+    it("isn't offered when the page keeps its share on one window", async () => {
+      const { fake, result } = await pages();
+      act(() => {
+        fake.changeBrowser("1", { isShareSwitchable: false });
+      });
+
+      expect(result.current.canSwitchTo(NEWS_WINDOW)).toBe(false);
+    });
   });
 });

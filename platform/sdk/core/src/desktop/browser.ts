@@ -282,6 +282,13 @@ export type Browser = {
    */
   stopSharing: (id: string) => void;
   /**
+   * Have every share of window `id`'s page show window `to`'s page instead,
+   * with its sound if the share had any. The sharing pages keep their tracks.
+   * Only while the window's `isShareSwitchable`. A share the desktop casts
+   * itself is switched with {@link Portals.switchCast}.
+   */
+  switchSharing: (id: string, to: string) => void;
+  /**
    * The user clicked entry `command` (its `id`) of window `id`'s menu bar;
    * its Electron app runs the entry.
    */
@@ -348,6 +355,7 @@ export type BrowserHost = Pick<
   | "setBrowserProfileExtensionEnabled"
   | "setBrowserWindowState"
   | "stopSharingBrowserWindow"
+  | "switchSharingBrowserWindow"
 >;
 
 /** What the shell made a window, as `setWindowState` reports it. */
@@ -467,6 +475,9 @@ export const browser = (
     },
     stopSharing: (id) => {
       host.stopSharingBrowserWindow(id);
+    },
+    switchSharing: (id, to) => {
+      host.switchSharingBrowserWindow(id, to);
     },
     get views() {
       return viewsOf(host.browserWindows);

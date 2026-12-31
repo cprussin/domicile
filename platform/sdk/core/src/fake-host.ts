@@ -261,6 +261,12 @@ export class FakeDomicileHost {
             calls.push([name, id]);
             this.shareBrowser(id, false);
           };
+        } else if (name === "switchSharingBrowserWindow") {
+          return (id: string, to: string) => {
+            calls.push([name, id, to]);
+            this.shareBrowser(id, false);
+            this.shareBrowser(to);
+          };
         } else if (name === "clearDownloads") {
           return () => {
             calls.push([name]);
@@ -400,6 +406,7 @@ export class FakeDomicileHost {
           isHidden,
           isPrivate,
           isShared: false,
+          isShareSwitchable: false,
           menu: null,
           menuBarAutoHide: false,
           menuBarVisible: true,
@@ -481,7 +488,12 @@ export class FakeDomicileHost {
     this.set({
       browserWindows: (this.#state.browserWindows ?? []).map((window) =>
         window.id === id
-          ? { ...window, isCaptured: shared, isShared: shared }
+          ? {
+              ...window,
+              isCaptured: shared,
+              isShared: shared,
+              isShareSwitchable: shared,
+            }
           : window,
       ),
     });

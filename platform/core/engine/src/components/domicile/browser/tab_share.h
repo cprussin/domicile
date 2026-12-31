@@ -16,12 +16,16 @@ namespace domicile {
 
 // Reports a page's capture of a browser window as a tab while it runs, for the
 // shell to mark the window as shared. Content owns it: it says when the capture
-// starts, and destroys this when it ends.
+// starts, and destroys this when it ends or shows another tab, which gets its
+// own.
 class TabShare final : public content::MediaStreamUI {
  public:
-  // Reports a capture that `stop` ends, until the returned runner runs.
+  // Reports a capture until the returned runner runs. `stop` ends it, and
+  // `change` has it show another tab. `change` is null when the page asked
+  // that its capture stay on one, with `surfaceSwitching: "exclude"`.
   using Report =
-      base::OnceCallback<base::ScopedClosureRunner(base::RepeatingClosure stop)>;
+      base::OnceCallback<base::ScopedClosureRunner(base::RepeatingClosure stop,
+                                                   SourceCallback change)>;
 
   explicit TabShare(Report report);
 

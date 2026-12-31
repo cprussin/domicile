@@ -8,6 +8,10 @@ in the manganese desktop is in
 
 _Unreleased_
 
+### Browser windows
+
+- A shell can switch a page's running share of a browser window to another with `domicile.browser.switchSharing(id, to)`. The sharing page keeps its tracks. `isShareSwitchable` says whether it allows that. [Browser windows](SHELL-BROWSER-WINDOWS.md)
+
 ### Portals
 
 - A shell can switch a running screen cast to another window with `domicile.portals.switchCast(id, window)`. The app keeps its stream, and the window's sound follows. [Portals](PORTALS.md)

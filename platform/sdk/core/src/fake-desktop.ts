@@ -151,6 +151,7 @@ const CALLS: {
   "browser.setWindowState": Returns.Nothing,
   "browser.siteFor": Returns.Promise,
   "browser.stopSharing": Returns.Nothing,
+  "browser.switchSharing": Returns.Nothing,
   "capture.preview": Returns.Promise,
   "capture.screenRecord": Returns.Promise,
   "capture.screenshot": Returns.Promise,
@@ -248,6 +249,13 @@ const CALLS: {
   "windows.setBounds": Returns.Nothing,
   "windows.setStates": Returns.Promise,
   "windows.syncFrames": Returns.Nothing,
+};
+
+/** What a window's page nobody shares says of it. */
+const NOT_SHARED = {
+  isCaptured: false,
+  isShared: false,
+  isShareSwitchable: false,
 };
 
 /** Every event, checked against `Domicile`'s types. */
@@ -419,6 +427,7 @@ export const fakeBrowserWindow = (
   isHidden: false,
   isPrivate: false,
   isShared: false,
+  isShareSwitchable: false,
   menu: undefined,
   menuBarAutoHide: false,
   menuBarVisible: true,
@@ -751,7 +760,15 @@ export class FakeDesktop {
       this.#changeIfOpen(id, { isDiscarded: true });
     });
     this.answer("browser.stopSharing", (id) => {
-      this.#changeIfOpen(id, { isCaptured: false, isShared: false });
+      this.#changeIfOpen(id, NOT_SHARED);
+    });
+    this.answer("browser.switchSharing", (id, to) => {
+      this.#changeIfOpen(id, NOT_SHARED);
+      this.#changeIfOpen(to, {
+        isCaptured: true,
+        isShared: true,
+        isShareSwitchable: true,
+      });
     });
     this.answer("browser.close", (id) => {
       if (this.#browsers().some((window) => window.id === id)) {

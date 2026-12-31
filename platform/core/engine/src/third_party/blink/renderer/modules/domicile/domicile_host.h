@@ -615,6 +615,10 @@ class MODULES_EXPORT DomicileHost final
   void stopSharingBrowserWindow(ScriptState*,
                                 const String& id,
                                 ExceptionState&);
+  void switchSharingBrowserWindow(ScriptState*,
+                                  const String& id,
+                                  const String& to,
+                                  ExceptionState&);
   void reopenBrowserWindow(ScriptState*,
                            const String& id,
                            const String& profile,

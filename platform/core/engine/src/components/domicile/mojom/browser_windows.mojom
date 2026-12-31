@@ -105,6 +105,10 @@ struct BrowserWindow {
   // a call does, until the share ends (StopSharing). A share the desktop casts
   // itself, as a native app's, is the ScreenCast portal's to list.
   bool shared;
+  // Whether a share of its page can show another window's instead
+  // (SwitchSharing): false when each sharing page asked with
+  // `surfaceSwitching: "exclude"`, and while `shared` is false.
+  bool share_switchable;
   // Whether the page is unloaded (Discard). It loads when a <webview> shows
   // it, so a shell that would rather not draws something else.
   bool discarded;
@@ -272,6 +276,12 @@ interface BrowserWindows {
   // sharing page hears its tracks end. A window nothing shares, or an unknown
   // one, does nothing.
   StopSharing(string id);
+
+  // Has every share of window `id`'s page show window `to`'s page instead. The
+  // sharing page keeps its tracks, with the new page's sound if it had the old
+  // one's. A share whose page asked with `surfaceSwitching: "exclude"` stays,
+  // as they all do when either window is unknown or `to` shows views.
+  SwitchSharing(string id, string to);
 
   // The user clicked entry `command` of window `id`'s menu bar; its app runs
   // the entry. A window that closed meanwhile, or has no menu, is a click

@@ -66,6 +66,12 @@
   // the portals' captures instead.
   readonly attribute boolean isShared;
 
+  // Whether a share of this window's page can show another window's instead,
+  // with DomicileHost.switchSharingBrowserWindow(). False when each sharing
+  // page asked for its share with `surfaceSwitching: "exclude"`, and while
+  // isShared is false.
+  readonly attribute boolean isShareSwitchable;
+
   // Whether the page is unloaded to free its memory, by discardBrowserWindow()
   // or by the engine while memory is short. It loads when a <webview> shows
   // the window.

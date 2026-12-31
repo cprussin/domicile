@@ -1217,7 +1217,9 @@ export const Desktop = ({
             scratchpad={windows.scratchpad}
             screenBoxes={screenBoxes}
             screens={screens}
-            shareOffered={share.offered}
+            shareOffered={
+              activeWindow !== undefined && share.canSwitchTo(activeWindow)
+            }
             shut={shut}
             tabPictures={shellOptions.windows.tabPictures}
             unseen={unseen}

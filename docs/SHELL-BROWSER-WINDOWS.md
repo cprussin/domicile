@@ -396,7 +396,10 @@ user's and every other partition, like a separate browser profile:
   a workspace no screen shows under the wallpaper.
 - **Mark a window while it `isShared`.** A page shares it, as on a call:
   `getDisplayMedia()` of the window alone, until the share ends.
-  `browser.stopSharing(id)` ends it, and the page hears its tracks end. A
+  `browser.stopSharing(id)` ends it, and the page hears its tracks end. While
+  it `isShareSwitchable`, `browser.switchSharing(id, to)` has the share show
+  window `to` instead, on the same tracks. A page can refuse that, with
+  `surfaceSwitching: "exclude"`, and never does it itself. A
   share the desktop casts, such as a native app's or a whole screen, is in
   `portals.capturing` instead ([PORTALS.md](PORTALS.md)).
 - **Lay out the hidden browser windows an agent may drive**, as for a

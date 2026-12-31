@@ -449,6 +449,13 @@ export type DomicileBrowserWindow = {
    */
   readonly isShared: boolean;
   /**
+   * Whether a share of this window's page can show another window's instead,
+   * with DomicileHost.switchSharingBrowserWindow(). False when each sharing
+   * page asked for its share with `surfaceSwitching: "exclude"`, and while
+   * isShared is false.
+   */
+  readonly isShareSwitchable: boolean;
+  /**
    * Whether the page is unloaded to free its memory, by discardBrowserWindow()
    * or by the engine while memory is short. It loads when a <webview> shows
    * the window.
@@ -1483,6 +1490,14 @@ export type DomicileHost = {
    * window nothing shares, or an unknown one, does nothing.
    */
   stopSharingBrowserWindow(id: string): void;
+  /**
+   * Has every share of window `id`'s page show window `to`'s page instead, as
+   * its isShareSwitchable says; the sharing pages keep their tracks, with the
+   * new page's sound if they had the old one's. Throws TypeError for an empty
+   * id. The shares stay as they are when either window is unknown, or `to`
+   * shows an Electron app's views.
+   */
+  switchSharingBrowserWindow(id: string, to: string): void;
   /**
    * Moves window `id`'s page to browser profile `profile`, one of
    * `browserProfiles`, as a new page under the same id: the window keeps its

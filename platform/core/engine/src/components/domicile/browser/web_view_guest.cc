@@ -116,6 +116,7 @@
 #include "third_party/blink/public/common/context_menu_data/context_menu_data.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "third_party/blink/public/common/loader/network_utils.h"
+#include "third_party/blink/public/common/mediastream/media_stream_request.h"
 #include "third_party/blink/public/common/page/page_zoom.h"
 #include "third_party/blink/public/mojom/choosers/file_chooser.mojom.h"
 #include "third_party/blink/public/mojom/context_menu/context_menu.mojom.h"
@@ -199,6 +200,32 @@ media::mojom::CaptureHandlePtr CaptureHandleFor(content::WebContents& capturer,
   return handle;
 }
 
+// The answer for `capturer`'s capture of page `captured` as a tab.
+blink::mojom::StreamDevicesSetPtr PageTab(content::WebContents& capturer,
+                                          const url::Origin& origin,
+                                          bool audio,
+                                          bool mute,
+                                          content::WebContents& captured) {
+  content::RenderFrameHost& page = captured.GetPrimaryPage().GetMainDocument();
+  const content::WebContentsMediaCaptureId tab(
+      page.GetProcess()->GetDeprecatedID(), page.GetRoutingID(),
+      /*disable_local_echo=*/mute);
+  // As Chrome's own tab capture (desktop_capture_devices_util.cc).
+  const int zoom_percent = base::ClampRound(
+      100 * blink::ZoomLevelToZoomFactor(
+                content::HostZoomMap::GetZoomLevel(&captured)));
+  return TabCapture(tab, CaptureHandleFor(capturer, origin, captured),
+                    zoom_percent, audio);
+}
+
+// The page `tab` captures, or null once it has closed.
+content::WebContents* CapturedPage(
+    const content::WebContentsMediaCaptureId& tab) {
+  return content::WebContents::FromRenderFrameHost(
+      content::RenderFrameHost::FromID(tab.render_process_id,
+                                       tab.main_render_frame_id));
+}
+
 // The answer for `capturer`'s `getDisplayMedia()` of browser window
 // `window`'s page as a tab, or null once either has closed. See ScreenChoice.
 blink::mojom::StreamDevicesSetPtr BrowserWindowTab(
@@ -212,20 +239,31 @@ blink::mojom::StreamDevicesSetPtr BrowserWindowTab(
   }
   WebViewGuest* const guest =
       Host().Find(*capturer->GetBrowserContext(), window);
-  if (guest == nullptr) {
+  return guest == nullptr
+             ? nullptr
+             : PageTab(*capturer, origin, audio, mute, guest->contents());
+}
+
+// The answer for `capturer`'s running capture as the user has it show another
+// tab (mojom::BrowserWindows.SwitchSharing), which `request` names, or null
+// once that has closed. The browser names it, never the page.
+blink::mojom::StreamDevicesSetPtr ChangedTab(
+    content::WebContents& capturer,
+    const content::MediaStreamRequest& request) {
+  if (request.requested_video_device_ids.empty()) {
     return nullptr;
   }
-  content::WebContents& captured = guest->contents();
-  content::RenderFrameHost& page = captured.GetPrimaryPage().GetMainDocument();
-  const content::WebContentsMediaCaptureId tab(
-      page.GetProcess()->GetDeprecatedID(), page.GetRoutingID(),
-      /*disable_local_echo=*/mute);
-  // As Chrome's own tab capture (desktop_capture_devices_util.cc).
-  const int zoom_percent = base::ClampRound(
-      100 * blink::ZoomLevelToZoomFactor(
-                content::HostZoomMap::GetZoomLevel(&captured)));
-  return TabCapture(tab, CaptureHandleFor(*capturer, origin, captured),
-                    zoom_percent, audio);
+  const content::DesktopMediaID source =
+      content::DesktopMediaID::Parse(request.requested_video_device_ids[0]);
+  if (source.type != content::DesktopMediaID::TYPE_WEB_CONTENTS) {
+    return nullptr;
+  }
+  content::WebContents* const captured = CapturedPage(source.web_contents_id);
+  return captured == nullptr
+             ? nullptr
+             : PageTab(capturer, request.url_origin,
+                       WantsScreenSound(request.audio_type),
+                       request.suppress_local_audio_playback, *captured);
 }
 
 // The answer for `capturer`'s `getDisplayMedia()` of browser window `window`
@@ -258,17 +296,15 @@ std::unique_ptr<content::MediaStreamUI> ShareOf(
   if (!tab.has_value()) {
     return nullptr;
   }
-  content::WebContents* page =
-      content::WebContents::FromRenderFrameHost(content::RenderFrameHost::FromID(
-          tab->render_process_id, tab->main_render_frame_id));
+  content::WebContents* const page = CapturedPage(*tab);
   if (page == nullptr) {
     // It closed as it was picked, so the capture fails.
     return nullptr;
   }
   return std::make_unique<TabShare>(base::BindOnce(
-      [](base::WeakPtr<content::WebContents> page,
-         base::RepeatingClosure stop) {
-        return page ? Host().Share(*page, std::move(stop))
+      [](base::WeakPtr<content::WebContents> page, base::RepeatingClosure stop,
+         content::MediaStreamUI::SourceCallback change) {
+        return page ? Host().Share(*page, std::move(stop), std::move(change))
                     : base::ScopedClosureRunner();
       },
       page->GetWeakPtr()));
@@ -3780,30 +3816,45 @@ bool PickedByExtension(content::WebContents& page,
              .type != content::DesktopMediaID::TYPE_NONE;
 }
 
+// Answers `request`, a screen capture, with `tab`, or fails it when `tab` is
+// null: its window has closed.
+void AnswerWithTab(const content::MediaStreamRequest& request,
+                   blink::mojom::StreamDevicesSetPtr tab,
+                   content::MediaResponseCallback callback) {
+  if (!tab) {
+    std::move(callback).Run(
+        blink::mojom::StreamDevicesSet(),
+        blink::mojom::MediaStreamRequestResult::INVALID_STATE,
+        /*ui=*/nullptr);
+    return;
+  }
+  std::unique_ptr<content::MediaStreamUI> share = ShareOf(*tab);
+  std::move(callback).Run(
+      *AsRequested(request.video_type, request.audio_type, std::move(tab)),
+      blink::mojom::MediaStreamRequestResult::OK, std::move(share));
+}
+
 }  // namespace
 
 void WebViewGuest::RequestMediaAccessPermission(
     content::WebContents* web_contents,
     const content::MediaStreamRequest& request,
     content::MediaResponseCallback callback) {
+  if (request.request_type == blink::MEDIA_DEVICE_UPDATE) {
+    // The user picked the tab in the shell, so nothing is asked.
+    AnswerWithTab(request, ChangedTab(*web_contents, request),
+                  std::move(callback));
+    return;
+  }
   if (const std::optional<std::string> named = NamedWindowSource(request)) {
     // The page's app named one of its own windows: it is captured as a tab,
     // as a browser window picked in the desktop's picker is.
-    const bool audio = WantsScreenSound(request.audio_type);
-    blink::mojom::StreamDevicesSetPtr tab = BrowserWindowTab(
-        web_contents->GetWeakPtr(), request.url_origin, audio,
-        request.suppress_local_audio_playback, *named);
-    if (tab) {
-      std::unique_ptr<content::MediaStreamUI> share = ShareOf(*tab);
-      std::move(callback).Run(
-          *AsRequested(request.video_type, request.audio_type, std::move(tab)),
-          blink::mojom::MediaStreamRequestResult::OK, std::move(share));
-    } else {
-      std::move(callback).Run(
-          blink::mojom::StreamDevicesSet(),
-          blink::mojom::MediaStreamRequestResult::INVALID_STATE,
-          /*ui=*/nullptr);
-    }
+    AnswerWithTab(
+        request,
+        BrowserWindowTab(web_contents->GetWeakPtr(), request.url_origin,
+                         WantsScreenSound(request.audio_type),
+                         request.suppress_local_audio_playback, *named),
+        std::move(callback));
     return;
   }
   if (IsScreenCapture(request.video_type)) {

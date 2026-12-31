@@ -180,6 +180,7 @@ describe("a loaded tree", () => {
           isHidden,
           isPrivate: false,
           isShared: false,
+          isShareSwitchable: false,
           menu: undefined,
           menuBarAutoHide: false,
           menuBarVisible: true,

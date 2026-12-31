@@ -191,9 +191,13 @@ class BrowserWindowHost {
 
   // Lists the window whose page `page` is as shared (BrowserWindow.shared)
   // until the returned runner runs. `stop` ends the share, for
-  // mojom::BrowserWindows.StopSharing. A page that is no window lists nothing.
-  virtual base::ScopedClosureRunner Share(content::WebContents& page,
-                                          base::RepeatingClosure stop) = 0;
+  // mojom::BrowserWindows.StopSharing, and `change` has it show another tab,
+  // for SwitchSharing, or is null when the sharing page allows none. A page
+  // that is no window lists nothing.
+  virtual base::ScopedClosureRunner Share(
+      content::WebContents& page,
+      base::RepeatingClosure stop,
+      content::MediaStreamUI::SourceCallback change) = 0;
 
   // The browser profile window `guest`'s page moves to as the user takes it
   // from `from` to `to`, or nothing when it stays: never for a private page

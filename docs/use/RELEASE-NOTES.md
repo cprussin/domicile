@@ -9,7 +9,7 @@ _Unreleased_
 
 ### Switch what you're sharing
 
-While an app shares a window, such as on a call, the window you're in has a **Share this window** button on its top edge. The call keeps going and shows that window instead. **Switch back** undoes it.
+While an app or a web page shares a window, such as on a call, the window you're in has a **Share this window** button on its top edge. The call keeps going and shows that window instead. **Switch back** undoes it.
 
 [Sharing your screen](SCREENSHOTS.md)
 

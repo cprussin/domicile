@@ -1,6 +1,7 @@
-// "Share this window": what an application already sees moves to the window
-// the user is in, on the same share.
+// "Share this window": what an application or a page already sees moves to the
+// window the user is in, on the same share.
 
+import type { Browser } from "@domicile-desktop/sdk/desktop/browser";
 import type { Portals } from "@domicile-desktop/sdk/desktop/portals";
 import type {
   Captured,
@@ -30,37 +31,51 @@ import {
 
 /** What the switch reads and does. */
 export type SwitchShareDesktop = NamingDesktop & {
+  readonly browser: Pick<Browser, "on" | "switchSharing" | "views" | "windows">;
   readonly portals: Pick<Portals, "capturing" | "on" | "switchCast">;
 };
 
 export type SwitchShare = {
-  /** Whether an application's share can move to another window. */
-  offered: boolean;
+  /** Whether a share running can move to `window`. */
+  canSwitchTo: (window: ShellWindow) => boolean;
   /** Moves the share to `window`. Does nothing when none is running. */
   switchTo: (window: ShellWindow) => void;
 };
 
-/** A share of one window, and the window. */
-type Share = { appId: string; id: number; window: SharedWindow };
+/** What a share shows, or can. */
+type Shown = { cast: CastWindow; title: string };
 
-type SharedWindow = Extract<
-  Captured,
-  { kind: CapturedKind.BrowserWindow | CapturedKind.Window }
->;
+enum ShareKind {
+  /** The desktop casts the window, to an application. */
+  Cast,
+  /** A page shares a browser window, which only another can replace. */
+  Page,
+}
+
+type Share =
+  | { appId: string; id: number; kind: ShareKind.Cast; shown: Shown }
+  | { kind: ShareKind.Page; shown: Shown };
+
+/** A switch the user asked for, until it shows. */
+type Asked = { at: number; from: Share; to: string };
 
 /** How long a notice stays, in milliseconds: time to see it's the wrong one. */
 const NOTICE_MS = 8000;
 
+/** How long a switch may take, in milliseconds. A later share is its own. */
+const SWITCH_MS = 5000;
+
 /**
- * Moves the latest share of one window to another. A share of a screen, a
- * region or several windows stays as it is. Once it has moved, `notices` says
- * who sees what now, with a "Switch back" button.
+ * Moves the latest share of one window to another: one the desktop casts, or
+ * else a page's of a browser window. A share of a screen, a region or several
+ * windows stays as it is. Once it has moved, `notices` says who sees what now,
+ * with a "Switch back" button.
  */
 export const useSwitchShare = (
   domicile: SwitchShareDesktop,
   notices: ToastManager,
 ): SwitchShare => {
-  const { portals } = domicile;
+  const { browser, portals } = domicile;
   const capturing = useSyncExternalStore(
     useCallback(
       (changed: () => void) => portals.on("change", changed),
@@ -68,88 +83,166 @@ export const useSwitchShare = (
     ),
     () => portals.capturing,
   );
-  const share = shareOf(capturing);
-  const appOf = useAppNames(domicile, share === undefined ? [] : [share.appId]);
-  // What the user asked a share to show, until it does.
-  const asked = useRef<{ from: SharedWindow; to: string; share: number }>(
-    undefined,
+  const pages = useSyncExternalStore(
+    useCallback(
+      (changed: () => void) => browser.on("change", changed),
+      [browser],
+    ),
+    () => browser.windows,
   );
-  const notice = useRef<{ id: string; share: number }>(undefined);
+  const share = castIn(capturing) ?? pageShareIn(pages);
+  const appOf = useAppNames(
+    domicile,
+    share?.kind === ShareKind.Cast ? [share.appId] : [],
+  );
+  const asked = useRef<Asked>(undefined);
+  const notice = useRef<string>(undefined);
 
   const move = useCallback(
     (from: Share, to: CastWindow) => {
-      asked.current = { from: from.window, share: from.id, to: idOf(to) };
-      portals.switchCast(from.id, to);
+      asked.current = { at: performance.now(), from, to: idOf(to) };
+      switch (from.kind) {
+        case ShareKind.Cast:
+          portals.switchCast(from.id, to);
+          break;
+        case ShareKind.Page:
+          browser.switchSharing(from.shown.cast.id, to.id);
+          break;
+      }
     },
-    [portals],
+    [browser, portals],
   );
 
   useEffect(() => {
     const { current } = asked;
-    if (
-      current !== undefined &&
-      share?.id === current.share &&
-      idOf(castOf(share.window)) === current.to
-    ) {
+    if (current !== undefined && share !== undefined && done(current, share)) {
       asked.current = undefined;
-      const id = notices.add({
+      const who =
+        share.kind === ShareKind.Cast ? appOf(share.appId).name : "A web page";
+      notice.current = notices.add({
         data: {
           action: {
             label: "Switch back",
             onClick: () => {
-              move(share, castOf(current.from));
+              move(share, current.from.shown.cast);
             },
           },
         } satisfies TextToastData,
         timeout: NOTICE_MS,
-        title: `${appOf(share.appId).name} now sees ${titleOf(share.window)}`,
+        title: `${who} now sees ${share.shown.title === "" ? "an untitled window" : share.shown.title}`,
       });
-      notice.current = { id, share: share.id };
     }
   }, [appOf, move, notices, share]);
 
   // Nothing is left to switch back.
-  const running = share?.id;
+  const running = share !== undefined;
   useEffect(() => {
-    if (notice.current !== undefined && notice.current.share !== running) {
-      notices.close(notice.current.id);
+    if (!running && notice.current !== undefined) {
+      notices.close(notice.current);
       notice.current = undefined;
     }
   }, [notices, running]);
 
-  const switchTo = useCallback(
-    (window: ShellWindow) => {
-      const running = shareOf(portals.capturing);
-      if (running !== undefined) {
-        move(running, castOfShell(window));
-      }
-    },
-    [move, portals],
-  );
-
-  return { offered: share !== undefined, switchTo };
+  return {
+    canSwitchTo: (window) =>
+      share?.kind === ShareKind.Cast ||
+      (share?.kind === ShareKind.Page &&
+        window.kind === WindowKind.Browser &&
+        // An Electron app's, which a page's share would leave out.
+        !browser.views?.some(
+          ({ parent }) => parent === browserIdOf(window.id),
+        )),
+    switchTo: useCallback(
+      (window: ShellWindow) => {
+        const from = castIn(portals.capturing) ?? pageShareIn(browser.windows);
+        if (from !== undefined) {
+          move(from, castOf(window));
+        }
+      },
+      [browser, move, portals],
+    ),
+  };
 };
 
-/** The latest share of one window among `capturing`. */
-const shareOf = (
+/** Whether `share` is the one `asked` moved, showing what it asked for. */
+const done = ({ at, from, to }: Asked, share: Share): boolean =>
+  idOf(share.shown.cast) === to &&
+  performance.now() - at < SWITCH_MS &&
+  (from.kind === ShareKind.Cast
+    ? share.kind === ShareKind.Cast && share.id === from.id
+    : share.kind === ShareKind.Page);
+
+/** The latest cast of one window among `capturing`. */
+const castIn = (
   capturing: readonly Capturing[] | undefined,
 ): Share | undefined =>
   capturing
-    ?.flatMap((session) => {
+    ?.flatMap((session): readonly Share[] => {
       if (session.kind === CapturingKind.ScreenCast) {
         const [source, ...others] = session.sources;
-        return source !== undefined && others.length === 0 && isWindow(source)
-          ? [{ appId: session.appId, id: session.id, window: source }]
-          : [];
+        const shown =
+          source === undefined || others.length > 0
+            ? undefined
+            : shownIn(source);
+        return shown === undefined
+          ? []
+          : [
+              {
+                appId: session.appId,
+                id: session.id,
+                kind: ShareKind.Cast,
+                shown,
+              },
+            ];
       } else {
         return [];
       }
     })
     .at(-1);
 
-const isWindow = (source: Captured): source is SharedWindow =>
-  source.kind === CapturedKind.Window ||
-  source.kind === CapturedKind.BrowserWindow;
+/** A page's share of a browser window that another can take the place of. */
+const pageShareIn = (windows: Browser["windows"]): Share | undefined => {
+  const window = windows?.findLast(
+    ({ isShareSwitchable }) => isShareSwitchable,
+  );
+  return window === undefined
+    ? undefined
+    : {
+        kind: ShareKind.Page,
+        shown: {
+          cast: {
+            id: window.id,
+            kind: CastSourceKind.BrowserWindow,
+            title: window.title,
+          },
+          title: window.title,
+        },
+      };
+};
+
+/** The window `source` is, or `undefined` for a screen or part of one. */
+const shownIn = (source: Captured): Shown | undefined => {
+  switch (source.kind) {
+    case CapturedKind.Window:
+      return {
+        cast: { id: source.id, kind: CastSourceKind.Window },
+        title: source.title,
+      };
+    case CapturedKind.BrowserWindow:
+      return {
+        cast: {
+          id: source.id,
+          kind: CastSourceKind.BrowserWindow,
+          title: source.title,
+        },
+        title: source.title,
+      };
+    case CapturedKind.Desk:
+    case CapturedKind.Monitor:
+    case CapturedKind.Region:
+      return undefined;
+  }
+};
 
 /** The window id of the window `cast` names. */
 const idOf = (cast: CastWindow): string =>
@@ -157,16 +250,7 @@ const idOf = (cast: CastWindow): string =>
     ? appWindowId(cast.id)
     : browserWindowId(cast.id);
 
-const castOf = (window: SharedWindow): CastWindow =>
-  window.kind === CapturedKind.Window
-    ? { id: window.id, kind: CastSourceKind.Window }
-    : {
-        id: window.id,
-        kind: CastSourceKind.BrowserWindow,
-        title: window.title,
-      };
-
-const castOfShell = (window: ShellWindow): CastWindow =>
+const castOf = (window: ShellWindow): CastWindow =>
   window.kind === WindowKind.App
     ? { id: window.appId, kind: CastSourceKind.Window }
     : {
@@ -174,6 +258,3 @@ const castOfShell = (window: ShellWindow): CastWindow =>
         kind: CastSourceKind.BrowserWindow,
         title: window.title,
       };
-
-const titleOf = ({ title }: SharedWindow): string =>
-  title === "" ? "an untitled window" : title;

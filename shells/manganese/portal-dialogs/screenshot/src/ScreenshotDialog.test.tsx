@@ -99,6 +99,7 @@ const browserWindow = (title: string): BrowserWindow => ({
   isHidden: false,
   isPrivate: false,
   isShared: false,
+  isShareSwitchable: false,
   menu: undefined,
   menuBarAutoHide: false,
   menuBarVisible: true,
