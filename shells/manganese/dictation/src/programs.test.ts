@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { Ok } from "@cprussin/option-result";
 import type { Subprocess, SystemError } from "@domicile-desktop/sdk/system";
-import type { Speech } from "./programs";
-import { downloadModel, recordSpeech } from "./programs";
+import type { Speech, Tidied } from "./programs";
+import { downloadModel, recordSpeech, tidySpeech } from "./programs";
 
 const bytes = (text: string) =>
   new ReadableStream<Uint8Array>({
@@ -88,6 +88,23 @@ describe(recordSpeech, () => {
     await expect(recording.ended).rejects.toThrow(
       "my-speech failed: parec did not start",
     );
+  });
+});
+
+describe(tidySpeech, () => {
+  it("has each text tidied over stdin, until it is closed", async () => {
+    const { did, domicile } = desk('{"kind":"tidied","text":"Hi."}\n');
+    const tidied: Tidied[] = [];
+    const program = tidySpeech(domicile, (answer) => tidied.push(answer));
+    program.ask('Um, "hi".');
+    program.end();
+    await program.ended;
+    expect(tidied).toEqual([{ kind: "tidied", text: "Hi." }]);
+    expect(did).toEqual([
+      [["domicile-tidy-speech"], { stdin: true }],
+      '{"text":"Um, \\"hi\\"."}\n',
+      "closed",
+    ]);
   });
 });
 

@@ -3,7 +3,9 @@ import { logger } from "@domicile-desktop/sdk/logger";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Dictation } from "./create-dictation";
 import { createDictation } from "./create-dictation";
-import { downloadModel, recordSpeech } from "./programs";
+import type { Tidier } from "./create-tidier";
+import { asSaid, createTidier } from "./create-tidier";
+import { downloadModel, recordSpeech, tidySpeech } from "./programs";
 import { DictationStateKind } from "./state";
 import { startTyping } from "./typing";
 import { waits } from "./waits";
@@ -71,19 +73,44 @@ const dictationOn = (
   program: { readonly current: readonly string[] },
 ) => {
   const modifiers = waits();
+  const report = (why: unknown) => {
+    log.error("failed", why);
+  };
   return {
     dictation: createDictation({
       download: (onProgress) => downloadModel(domicile, onProgress),
       now: Date.now,
       record: (onSpeech) => recordSpeech(domicile, program.current, onSpeech),
-      report: (why) => {
-        log.error("failed", why);
-      },
+      report,
+      // The user's own program may write another language, which the model
+      // that tidies does not know.
+      startTidying: (onChange) =>
+        program.current.length === 0
+          ? startTidying(domicile, onChange, report)
+          : asSaid,
       startTyping: () => startTyping(domicile, modifiers.until),
     }),
     modifiers,
   };
 };
+
+const startTidying = (
+  domicile: Domicile,
+  onChange: () => void,
+  report: (why: unknown) => void,
+): Tidier =>
+  createTidier({
+    onChange,
+    patience: () =>
+      new Promise((resolve) => {
+        setTimeout(resolve, TIDIES_FOR_MS);
+      }),
+    report,
+    start: (onTidied) => tidySpeech(domicile, onTidied),
+  });
+
+/** How long words wait to be tidied once the microphone is off. */
+const TIDIES_FOR_MS = 5000;
 
 /**
  * Escape alone, and with Meta still held for the default chord. Grabbed only

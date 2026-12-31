@@ -7,10 +7,10 @@ use std::process::ExitCode;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::thread;
 
+use domicile_speech_files::PARAKEET;
 use domicile_transcribe::listening::{Act, Event, Listening};
 use domicile_transcribe::message::{Command, Message};
 use domicile_transcribe::microphone::{Microphone, Samples};
-use domicile_transcribe::model_files::{directory, installed, FILES};
 use domicile_transcribe::parakeet::Parakeet;
 use domicile_xdg::base_dirs::process_env;
 
@@ -31,9 +31,11 @@ fn main() -> ExitCode {
 }
 
 fn dictate() -> Result<(), String> {
-    let model = directory(&process_env).ok_or("no HOME to find the speech model in")?;
-    if !installed(&model) {
-        let bytes = FILES.iter().map(|file| file.bytes).sum();
+    let model = PARAKEET
+        .directory(&process_env)
+        .ok_or("no HOME to find the speech model in")?;
+    if !PARAKEET.installed(&model) {
+        let bytes = PARAKEET.bytes();
         return say(&Message::NotDownloaded { bytes }).map_err(|why| format!("stdout: {why}"));
     }
 

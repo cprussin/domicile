@@ -104,6 +104,15 @@ describe(Dictation, () => {
     expect(asked).toEqual(["download", "dismiss", "stop download", "download"]);
   });
 
+  it("offers the model that tidies", async () => {
+    const { asked } = drawn(DictationState.OfferedTidying(484_219_808));
+    expect(
+      screen.getByRole("region", { name: "Clean up what you say" }),
+    ).toHaveTextContent("a one-time download of 484 MB");
+    await press("Download");
+    expect(asked).toEqual(["download"]);
+  });
+
   it("keeps what was not typed, to copy", async () => {
     const { asked } = drawn(
       DictationState.Kept("Hi there.", KeptBecause.WindowChanged),

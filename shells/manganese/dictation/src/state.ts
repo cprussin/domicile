@@ -10,6 +10,7 @@ export enum DictationStateKind {
   Kept,
   Failed,
   Offered,
+  OfferedTidying,
   Downloading,
   DownloadFailed,
   Ready,
@@ -56,10 +57,15 @@ export const DictationState = {
     levels,
     sinceMs,
   }),
-  /** The first press: the model is not here, and is `bytes` big. */
+  /** The first press: the models are not here, and are `bytes` big. */
   Offered: (bytes: number) => ({
     bytes,
     kind: DictationStateKind.Offered as const,
+  }),
+  /** Dictation works, but the model that tidies it, `bytes` big, is not here. */
+  OfferedTidying: (bytes: number) => ({
+    bytes,
+    kind: DictationStateKind.OfferedTidying as const,
   }),
   /** The download ended, so the next press dictates. */
   Ready: () => ({ kind: DictationStateKind.Ready as const }),

@@ -6,10 +6,13 @@ import { DictationState, KeptBecause } from "./state";
 
 /** A dictation over programs the test plays, with window `a` focused. */
 const played = ({
+  lacks = 0,
   moved = false,
   ready = () => Promise.resolve(),
   refuses = false,
 }: {
+  /** The bytes of the tidying model, when it is not here. */
+  lacks?: number;
   /** Whether the cursor left the words shown. */
   moved?: boolean;
   /** Settles once the window can be typed into. */
@@ -27,6 +30,10 @@ const played = ({
     done: () => void;
     fail: (why: Error) => void;
   }[] = [];
+  const tidying: { onChange: () => void; words: string } = {
+    onChange: () => undefined,
+    words: "tidy",
+  };
   const dictation = createDictation({
     download: (progress) => {
       const { promise, reject, resolve } = Promise.withResolvers<void>();
@@ -45,6 +52,17 @@ const played = ({
       };
     },
     report: () => did.push("reported"),
+    startTidying: (onChange) => {
+      tidying.onChange = onChange;
+      return {
+        end: () => undefined,
+        lacks: Promise.resolve(lacks),
+        // Plays an "um" as nothing and a "~" as what is tidied.
+        soFar: (said) => said.replace("um", "").replace("~", tidying.words),
+        whole: (said) =>
+          Promise.resolve(said.replace("um", "").replace("~", "tidied")),
+      };
+    },
     startTyping: () => ({
       end: () => did.push("left the editor"),
       moved: () => moved,
@@ -67,6 +85,10 @@ const played = ({
     did,
     download: () => last(downloads),
     recording: () => last(recordings),
+    tidies: (words: string) => {
+      tidying.words = words;
+      tidying.onChange();
+    },
   };
 };
 
@@ -102,6 +124,7 @@ describe(createDictation, () => {
     expect(did).toEqual([
       "microphone on",
       "microphone off",
+      "showed Hi.",
       "typed Hi.",
       "left the editor",
     ]);
@@ -125,6 +148,55 @@ describe(createDictation, () => {
       "cancel",
       "left the editor",
     ]);
+  });
+
+  it("shows and types what was said tidied", async () => {
+    const { dictation, did, recording, tidies } = played();
+    dictation.press();
+    tidies("tidy");
+    recording().say({ kind: "partial", text: "um" });
+    recording().say({ kind: "partial", text: "~" });
+    tidies("tidier");
+    recording().say({ kind: "text", text: "~." });
+    await settled();
+    expect(did).toEqual([
+      "microphone on",
+      "showed tidy",
+      "showed tidier",
+      "showed tidier.",
+      "typed tidied.",
+      "left the editor",
+    ]);
+  });
+
+  it("types nothing when only fillers were said", async () => {
+    const { dictation, did, recording } = played();
+    dictation.press();
+    recording().say({ kind: "text", text: "um" });
+    await settled();
+    expect(dictation.state()).toEqual(DictationState.Idle());
+    expect(did).toEqual(["microphone on", "left the editor"]);
+  });
+
+  it("offers the model that tidies, once", async () => {
+    const { dictation, recording } = played({ lacks: 7 });
+    for (const state of [
+      DictationState.OfferedTidying(7),
+      DictationState.Idle(),
+    ]) {
+      dictation.press();
+      recording().say({ kind: "text", text: "Hi." });
+      await settled();
+      expect(dictation.state()).toEqual(state);
+    }
+  });
+
+  it("offers both models at the first press", async () => {
+    const { dictation, recording } = played({ lacks: 7 });
+    dictation.press();
+    recording().say({ bytes: 100, kind: "not_downloaded" });
+    await settled();
+    expect(dictation.state()).toEqual(DictationState.Offered(107));
   });
 
   it("goes on when the window refuses to show words", async () => {
@@ -245,12 +317,13 @@ describe(createDictation, () => {
     }
   });
 
-  it("keeps what was said with no window to type into", () => {
+  it("keeps what was said with no window to type into", async () => {
     const { dictation, recording } = played();
     dictation.focus(undefined);
     dictation.press();
     dictation.focus("a");
     recording().say({ kind: "text", text: "Hi." });
+    await settled();
     expect(dictation.state()).toEqual(
       DictationState.Kept("Hi.", KeptBecause.NoWindow),
     );
@@ -302,6 +375,7 @@ describe(createDictation, () => {
     const { dictation, did, download, recording } = played();
     dictation.press();
     recording().say({ bytes: 100, kind: "not_downloaded" });
+    await settled();
     expect(dictation.state()).toEqual(DictationState.Offered(100));
     dictation.download();
     download().progress({ bytes: 100, held: 40 });

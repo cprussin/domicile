@@ -1,0 +1,16 @@
+[package]
+name = "domicile-speech-files"
+description = "Which files dictation's models are, and where they are kept"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+domicile-xdg = { path = "../../system/xdg" }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

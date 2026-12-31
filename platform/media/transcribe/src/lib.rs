@@ -9,7 +9,6 @@ pub mod level;
 pub mod listening;
 pub mod message;
 pub mod microphone;
-pub mod model_files;
 pub mod parakeet;
 pub mod pieces;
 pub mod spectrogram;

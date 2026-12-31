@@ -2,6 +2,7 @@
 // release turns it off, and what was said goes into the window that had the
 // keyboard at the press, if that window still has it.
 
+import type { Tidier } from "./create-tidier";
 import type {
   ModelDownload,
   Progress,
@@ -21,6 +22,8 @@ export type DictationParts = {
   record: (onSpeech: (speech: Speech) => void) => SpeechRecording;
   download: (onProgress: (progress: Progress) => void) => ModelDownload;
   startTyping: () => Typing;
+  /** `onChange` is called when the words so far read another way. */
+  startTidying: (onChange: () => void) => Tidier;
   now: () => number;
   /** Says why something failed, where the user is told only that it did. */
   report: (why: unknown) => void;
@@ -55,6 +58,7 @@ type Session = {
   /** The words a card was keeping at the press, held nowhere else. */
   kept: DictationState | undefined;
   recording: SpeechRecording;
+  tidier: Tidier;
   typing: Typing;
 };
 
@@ -70,12 +74,17 @@ export const createDictation = ({
   now,
   record,
   report,
+  startTidying,
   startTyping,
 }: DictationParts): Dictation => {
   const listeners = new Set<() => void>();
   const at: {
     downloading: Downloading | undefined;
     focused: string | undefined;
+    /** Whether the model that tidies was offered: once is enough. */
+    offered: boolean;
+    /** What was said so far in the session. */
+    said: string;
     session: Session | undefined;
     state: DictationState;
     /** The window the last dictation went into. */
@@ -83,6 +92,8 @@ export const createDictation = ({
   } = {
     downloading: undefined,
     focused: undefined,
+    offered: false,
+    said: "",
     session: undefined,
     state: DictationState.Idle(),
     typedInto: undefined,
@@ -100,6 +111,7 @@ export const createDictation = ({
     if (at.session === session) {
       at.session = undefined;
       session.typing.end();
+      session.tidier.end();
       enter(state);
     }
   };
@@ -109,11 +121,29 @@ export const createDictation = ({
     finish(session, session.kept ?? state);
   };
 
+  /** Ends `session` once its words are typed. */
+  const finishTyped = async (session: Session) => {
+    const lacks = await session.tidier.lacks;
+    if (lacks > 0 && !at.offered) {
+      at.offered = true;
+      finish(session, DictationState.OfferedTidying(lacks));
+    } else {
+      finish(session, DictationState.Idle());
+    }
+  };
+
+  /** Ends `session`, which can't start without a download of `bytes`. */
+  const offer = async (session: Session, bytes: number) => {
+    const lacks = await session.tidier.lacks;
+    at.offered = true;
+    finish(session, DictationState.Offered(bytes + lacks));
+  };
+
   const hear = (session: Session, speech: Speech) => {
     if (at.session === session) {
       switch (speech.kind) {
         case "not_downloaded": {
-          finish(session, DictationState.Offered(speech.bytes));
+          offer(session, speech.bytes).catch(report);
           break;
         }
         case "listening": {
@@ -133,7 +163,8 @@ export const createDictation = ({
           break;
         }
         case "partial": {
-          show(session, speech.text);
+          at.said = speech.text;
+          show(session);
           break;
         }
         case "transcribing": {
@@ -141,16 +172,27 @@ export const createDictation = ({
           break;
         }
         case "text": {
-          put(session, speech.text.trim());
+          at.said = speech.text;
+          show(session);
+          session.tidier
+            .whole(speech.text)
+            .then((said) => {
+              // It may have been canceled meanwhile.
+              if (at.session === session) {
+                put(session, said.trim());
+              }
+            })
+            .catch(report);
           break;
         }
       }
     }
   };
 
-  /** Shows `words`, which can still change, if the window has the keyboard. */
-  const show = ({ into, typing }: Session, words: string) => {
-    if (into !== undefined && at.focused === into) {
+  /** Shows what was said so far, if the window has the keyboard. */
+  const show = ({ into, tidier, typing }: Session) => {
+    const words = tidier.soFar(at.said);
+    if (words !== "" && into !== undefined && at.focused === into) {
       typing.show(words, at.typedInto === into).catch(report);
     }
   };
@@ -182,7 +224,7 @@ export const createDictation = ({
       session.typing.type(said, at.typedInto === into).then(
         () => {
           at.typedInto = into;
-          finish(session, DictationState.Idle());
+          return finishTyped(session);
         },
         (why: unknown) => {
           report(why);
@@ -193,11 +235,15 @@ export const createDictation = ({
   };
 
   const begin = () => {
+    at.said = "";
     const session: Session = {
       into: at.focused,
       kept: at.state.kind === DictationStateKind.Kept ? at.state : undefined,
       recording: record((speech) => {
         hear(session, speech);
+      }),
+      tidier: startTidying(() => {
+        show(session);
       }),
       typing: startTyping(),
     };

@@ -5,7 +5,7 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use domicile_transcribe::model_files::ModelFile;
+use domicile_speech_files::ModelFile;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
