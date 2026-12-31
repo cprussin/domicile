@@ -56,7 +56,13 @@
         "files": {
           "src/programs.ts": 1
         },
-        "why": "Downloads the speech model, once the user asks for it on the set-up card."
+        "why": "Downloads the models dictation runs, once the user asks for them on a card."
+      },
+      "domicile-tidy-speech": {
+        "files": {
+          "src/programs.ts": 1
+        },
+        "why": "Takes the \"um\"s and false starts out of what was said, on this computer, while the dictation chord is held and until the words are typed."
       },
       "domicile-transcribe": {
         "files": {

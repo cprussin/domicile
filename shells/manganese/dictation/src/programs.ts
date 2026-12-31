@@ -1,7 +1,7 @@
 // The programs dictation runs: `domicile-transcribe`, which hears the microphone,
-// or another program that says the same lines, and `domicile-speech-models`,
-// which downloads what `domicile-transcribe` needs. See docs/SPEECH.md at the
-// repository's root.
+// or another program that says the same lines, `domicile-tidy-speech`, which
+// tidies what was said, and `domicile-speech-models`, which downloads what the
+// two need. See docs/SPEECH.md at the repository's root.
 
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import type { Subprocess } from "@domicile-desktop/sdk/system";
@@ -21,9 +21,19 @@ const speechSchema = z.discriminatedUnion("kind", [
 /** A line of `domicile-transcribe`. */
 export type Speech = z.infer<typeof speechSchema>;
 
+/** What `domicile-tidy-speech` says. */
+const tidiedSchema = z.discriminatedUnion("kind", [
+  z.object({ bytes: z.number(), kind: z.literal("not_downloaded") }),
+  z.object({ kind: z.literal("loading") }),
+  z.object({ kind: z.literal("tidied"), text: z.string() }),
+]);
+
+/** A line of `domicile-tidy-speech`. */
+export type Tidied = z.infer<typeof tidiedSchema>;
+
 const progressSchema = z.object({ bytes: z.number(), held: z.number() });
 
-/** How much of the model is here. */
+/** How much of what was missing is here. */
 export type Progress = z.infer<typeof progressSchema>;
 
 /** Records the microphone, from now until `stop` or `cancel`. */
@@ -36,10 +46,19 @@ export type SpeechRecording = {
   ended: Promise<void>;
 };
 
-/** Downloads the model, until it is here or `stop`. */
+/** Tidies texts, from now until `end`. */
+export type TidyingProgram = {
+  /** Has `text` tidied. The answers come in the order of the texts. */
+  ask: (text: string) => void;
+  end: () => void;
+  /** Settles once it is over; rejects with why when it failed. */
+  ended: Promise<void>;
+};
+
+/** Downloads the models, until they are here or `stop`. */
 export type ModelDownload = {
   stop: () => void;
-  /** Settles once the model is here; rejects with why when it failed. */
+  /** Settles once the models are here; rejects with why when it failed. */
   ended: Promise<void>;
 };
 
@@ -83,6 +102,32 @@ export const recordSpeech = (
         process.write("stop\n");
       });
     },
+  };
+};
+
+export const tidySpeech = (
+  domicile: ProcessesDesktop,
+  onTidied: (tidied: Tidied) => void,
+): TidyingProgram => {
+  const program = startProgram(
+    "domicile-tidy-speech",
+    domicile.processes.spawn(["domicile-tidy-speech"], { stdin: true }),
+    (line) => {
+      onTidied(tidiedSchema.parse(JSON.parse(line)));
+    },
+  );
+  return {
+    ask: (text) => {
+      program.use((process) => {
+        process.write(`${JSON.stringify({ text })}\n`);
+      });
+    },
+    end: () => {
+      program.use((process) => {
+        process.closeStdin();
+      });
+    },
+    ended: program.ended,
   };
 };
 

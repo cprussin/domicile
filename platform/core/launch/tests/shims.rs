@@ -22,6 +22,10 @@ fn apps_find_the_installation_s_own_programs() {
             "domicile-speech-models",
             "/opt/domicile/bin/domicile-speech-models",
         ),
+        (
+            "domicile-tidy-speech",
+            "/opt/domicile/bin/domicile-tidy-speech",
+        ),
     ]
     .map(|(name, program)| (name, PathBuf::from(program)));
     assert_eq!(links, expected);

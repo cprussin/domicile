@@ -35,24 +35,27 @@ export const DictationCard = ({
   switch (state.kind) {
     case DictationStateKind.Offered: {
       return (
-        <Titled
-          buttons={
-            <>
-              <Button onClick={onDismiss} rounded>
-                Not now
-              </Button>
-              <Button onClick={onDownload} rounded variant="solid">
-                Download
-              </Button>
-            </>
-          }
+        <Offer
+          onDismiss={onDismiss}
+          onDownload={onDownload}
           title={titleOf(state)}
         >
-          <p className={wordsStyles}>
-            Dictation runs on this computer. What you say is never sent
-            anywhere. It needs a one-time download of {megabytes(state.bytes)}.
-          </p>
-        </Titled>
+          Dictation runs on this computer. What you say is never sent anywhere.
+          It needs a one-time download of {megabytes(state.bytes)}.
+        </Offer>
+      );
+    }
+    case DictationStateKind.OfferedTidying: {
+      return (
+        <Offer
+          onDismiss={onDismiss}
+          onDownload={onDownload}
+          title={titleOf(state)}
+        >
+          Dictation can take out your false starts and fix the punctuation as
+          you talk, on this computer. It needs a one-time download of{" "}
+          {megabytes(state.bytes)}.
+        </Offer>
       );
     }
     case DictationStateKind.Downloading: {
@@ -119,6 +122,32 @@ export const DictationCard = ({
     }
   }
 };
+
+const Offer = ({
+  children,
+  onDismiss,
+  onDownload,
+  title,
+}: Pick<Props, "onDismiss" | "onDownload"> & {
+  children: ReactNode;
+  title: string;
+}) => (
+  <Titled
+    buttons={
+      <>
+        <Button onClick={onDismiss} rounded>
+          Not now
+        </Button>
+        <Button onClick={onDownload} rounded variant="solid">
+          Download
+        </Button>
+      </>
+    }
+    title={title}
+  >
+    <p className={wordsStyles}>{children}</p>
+  </Titled>
+);
 
 const Done = ({ onDismiss }: { onDismiss: () => void }) => (
   <Button onClick={onDismiss} rounded>

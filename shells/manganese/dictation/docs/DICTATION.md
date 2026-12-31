@@ -25,6 +25,21 @@ Meta+M up ──── `dictation stop` ──▶ `stop` ─ transcribing, text 
   a dictation is under way. Locking the desk cancels too.
 - The pill and cards take no keyboard and are left out of captures.
 
+## Tidying
+
+`create-tidier.ts` has [`domicile-tidy-speech`](/docs/SPEECH.md#domicile-tidy-speech)
+tidy a dictation while it goes on:
+
+- **A sentence at a time**, once another follows it, so little is left at the
+  end. "No, Wednesday" stays with the sentence it corrects (`sentences.ts`).
+- **Checked:** an answer that adds words or loses ones not taken back is dropped
+  (`keeps-meaning.ts`).
+- **Without the program**, or for an answer dropped, only "um"s and stutters go
+  (`without-fillers.ts`). Words not tidied yet show this way too.
+- The text waits five seconds at most once the microphone is off.
+- What another speech program hears is typed as it is, since the model knows
+  English only.
+
 ## Typing
 
 `typing.ts` joins the desk as its input method at the press
@@ -50,5 +65,7 @@ leaves once the text is in.
 
 ## Setup
 
-The first press finds no model, and a card offers the download. The card can be
-hidden while it downloads; a press shows it again.
+The first press finds no model, and a card offers the download of both. The card
+can be hidden while it downloads; a press shows it again. With only the speech
+model here, dictation works, and a card offers the other one after the first
+dictation since the desk started.

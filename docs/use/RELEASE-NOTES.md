@@ -7,9 +7,9 @@ building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 
 _Unreleased_
 
-### Dictation shows your words as you talk
+### Dictation shows your words as you talk, and cleans them up
 
-Hold Meta+M, and what you say appears at your cursor about a second behind you, instead of only when you let go.
+Hold Meta+M, and what you say appears at your cursor about a second behind you, instead of only when you let go. Your "um"s, repeats and false starts are left out, and it all still happens on your computer. A card offers the one-time download this needs, 484 MB.
 
 [Dictation](DICTATION.md)
 

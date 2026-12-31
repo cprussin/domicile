@@ -15,6 +15,9 @@ export const titleOf = (
     case DictationStateKind.Offered: {
       return "Set up dictation";
     }
+    case DictationStateKind.OfferedTidying: {
+      return "Clean up what you say";
+    }
     case DictationStateKind.Downloading: {
       return "Setting up dictation";
     }

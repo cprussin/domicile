@@ -1,0 +1,13 @@
+{
+  "description": "Which files dictation's models are, and where they are kept",
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "license": "MIT",
+  "name": "@domicile-desktop/speech-files",
+  "policy": {
+    "layer": "platform"
+  },
+  "private": true,
+  "version": "0.0.0"
+}

@@ -1,0 +1,13 @@
+{
+  "description": "Takes the \"um\"s and false starts out of dictated text on this computer",
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "license": "MIT",
+  "name": "@domicile-desktop/tidy-speech",
+  "policy": {
+    "layer": "platform"
+  },
+  "private": true,
+  "version": "0.0.0"
+}

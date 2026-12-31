@@ -1,5 +1,6 @@
-//! Downloads the model `domicile-transcribe` runs. A program of its own, so the
-//! one that hears the microphone never uses the network. See
+//! Downloads the models `domicile-transcribe` and `domicile-tidy-speech` run. A
+//! program of its own, so the ones that hear the microphone and read what was
+//! said never use the network. See
 //! `docs/SPEECH.md`.
 
 pub mod curl;

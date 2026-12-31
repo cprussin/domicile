@@ -7,6 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+domicile-speech-files = { path = "../speech-files" }
 domicile-xdg = { path = "../../system/xdg" }
 # Runs the speech model. Pure Rust, so it links no native library. The default
 # features read ONNX files and the operators onnxruntime's quantizer writes.

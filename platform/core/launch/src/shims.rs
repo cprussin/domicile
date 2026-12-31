@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-const PROGRAMS: [(&str, &str); 7] = [
+const PROGRAMS: [(&str, &str); 8] = [
     ("xdg-open", "domicile-xdg-open"),
     // Chromium runs `xdg-email` for a page's `mailto:` link.
     ("xdg-email", "domicile-xdg-email"),
@@ -17,6 +17,7 @@ const PROGRAMS: [(&str, &str); 7] = [
     ("domicile-scanner", "domicile-scanner"),
     ("domicile-transcribe", "domicile-transcribe"),
     ("domicile-speech-models", "domicile-speech-models"),
+    ("domicile-tidy-speech", "domicile-tidy-speech"),
 ];
 
 /// Each link's name, and the program beside `domicile` it runs.

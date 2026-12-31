@@ -57,6 +57,7 @@ const drawn = (
     case DictationStateKind.Kept:
     case DictationStateKind.Failed:
     case DictationStateKind.Offered:
+    case DictationStateKind.OfferedTidying:
     case DictationStateKind.Downloading:
     case DictationStateKind.DownloadFailed:
     case DictationStateKind.Ready: {

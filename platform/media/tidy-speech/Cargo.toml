@@ -1,0 +1,25 @@
+[package]
+name = "domicile-tidy-speech"
+description = "Takes the \"um\"s and false starts out of dictated text on this computer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# Reads the model's file and multiplies by its quantized weights. Pure Rust, so
+# it links no native library.
+candle-core = "0.11"
+domicile-speech-files = { path = "../speech-files" }
+domicile-xdg = { path = "../../system/xdg" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# Splits text as the model does. `candle-core` reads one from the model's file.
+tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

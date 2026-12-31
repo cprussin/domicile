@@ -4,6 +4,10 @@ Hold Meta+M and talk. Your words appear at your cursor as you say them,
 underlined while they can still change. Let go, and they are typed there, with
 punctuation.
 
+Dictation leaves out your "um"s, repeats and false starts: "Let's meet on, let's
+meet Tuesday, no, Wednesday" is typed as "Let's meet Wednesday." It keeps your
+own words otherwise, and never answers what you say or acts on it.
+
 ![A sentence spoken into a note](../media/tour-dictation.png)
 
 - The microphone is on only while you hold the keys. A pill at the bottom of
@@ -21,7 +25,8 @@ It works in any window you can type in: pages, terminals and apps.
 ## The first time
 
 The first time you hold Meta+M, a card offers to download what dictation needs,
-661 MB. You do this once. If the download stops, it goes on from there.
+1.1 GB. If you used dictation before 1.5, a card offers the 484 MB that clean up
+what you say. You do this once. If the download stops, it goes on from there.
 
 ## Privacy
 
@@ -43,7 +48,8 @@ your language. Add the program, then each of its arguments, under
 - The program must write the lines and read the commands in
   [Speech to text](../SPEECH.md#another-program).
 - When the list is empty, dictation runs the built-in program. What this page
-  says of privacy, English and the download holds for that program only.
+  says of privacy, English, the download and cleaning up holds for that program
+  only.
 
 ## Use other keys
 
@@ -54,4 +60,6 @@ how.
 
 Speech is recognized by NVIDIA's
 [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2),
-used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It is
+cleaned up by [S1-mini](https://huggingface.co/superwhisper/s1-mini) by
+Superwhisper.

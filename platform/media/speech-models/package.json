@@ -1,5 +1,5 @@
 {
-  "description": "Downloads the speech model dictation runs",
+  "description": "Downloads the models dictation runs",
   "engines": {
     "bun": ">=1.4.2"
   },
@@ -10,6 +10,10 @@
       "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/resolve/84b478d541cdbf0c296a7ab5f1e20a6f8f998114": {
         "kind": "fetched",
         "why": "The speech model, at one pinned commit, once the user asks for it. Hugging Face redirects to its own file servers. Each file's SHA-256 is checked. It carries nothing about the user."
+      },
+      "https://huggingface.co/superwhisper/s1-mini-GGUF/resolve/34add00a48a2e5d24e5a4ee5405a99620a3a240c": {
+        "kind": "fetched",
+        "why": "The model that tidies what was said, at one pinned commit, once the user asks for it. Hugging Face redirects to its own file servers. The file's SHA-256 is checked. It carries nothing about the user."
       }
     },
     "layer": "platform",
@@ -18,7 +22,7 @@
         "files": {
           "src/curl.rs": 1
         },
-        "why": "Downloads the speech model's four files from Hugging Face, at one pinned commit, over HTTPS only. Each is checked against its SHA-256 before it is used."
+        "why": "Downloads the models' files from Hugging Face, each model at one pinned commit, over HTTPS only. Each file is checked against its SHA-256 before it is used."
       }
     }
   },

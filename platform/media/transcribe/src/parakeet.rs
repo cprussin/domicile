@@ -2,12 +2,12 @@
 
 use std::path::Path;
 
+use domicile_speech_files::{ModelFile, DECODER, ENCODER, JOINER, TOKENS};
 use rten::{Model, NodeId, RunError, ValueOrView};
 use rten_tensor::prelude::*;
 use rten_tensor::{NdTensor, Tensor};
 use thiserror::Error;
 
-use crate::model_files::{ModelFile, DECODER, ENCODER, JOINER, TOKENS};
 use crate::spectrogram::{spectrogram, BANDS};
 use crate::transducer::{read, Transducer};
 use crate::vocabulary::{Malformed, Vocabulary};

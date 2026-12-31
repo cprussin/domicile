@@ -1,13 +1,13 @@
 [package]
 name = "domicile-speech-models"
-description = "Downloads the speech model dictation runs"
+description = "Downloads the models dictation runs"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-domicile-transcribe = { path = "../transcribe" }
+domicile-speech-files = { path = "../speech-files" }
 domicile-xdg = { path = "../../system/xdg" }
 serde.workspace = true
 serde_json.workspace = true

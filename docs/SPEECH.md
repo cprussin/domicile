@@ -1,16 +1,17 @@
 # Speech to text
 
-Two programs turn speech into text on this computer. Manganese's
+Three programs turn speech into tidy text on this computer. Manganese's
 [dictation](/shells/manganese/dictation/docs/DICTATION.md) runs them; any
 shell or program can.
 
 | Program | Does | Network |
 |---|---|---|
 | `domicile-transcribe` | Records the default microphone until told to stop, then says what it heard | None |
-| `domicile-speech-models` | Downloads the model | `curl`, to one pinned address |
+| `domicile-tidy-speech` | Writes text as it would be typed: no "um"s, stutters or false starts | None |
+| `domicile-speech-models` | Downloads the models | `curl`, to a pinned address for each |
 
-They are apart so `domicile-transcribe`, which hears the microphone, never uses
-the network ([PACKAGE-POLICY.md](PACKAGE-POLICY.md)).
+They are apart so the ones that hear the microphone and read what was said
+never use the network ([PACKAGE-POLICY.md](PACKAGE-POLICY.md)).
 
 ## `domicile-transcribe`
 
@@ -35,6 +36,26 @@ It reads commands from stdin, one a line:
 
 It exits with 0, or with 1 and why on stderr.
 
+## `domicile-tidy-speech`
+
+It reads the model at its start, then tidies the texts it is given, one at a
+time, until its stdin closes. It writes a JSON object a line to stdout:
+
+| Line | Means |
+|---|---|
+| `{"kind":"not_downloaded","bytes":484219808}` | The model is not here. The only line |
+| `{"kind":"loading"}` | The model is here. The first line |
+| `{"kind":"tidied","text":"I think so."}` | A text, tidied, in the order they were given |
+
+It reads texts from stdin, one a line: `{"text":"Um, I think so."}`. Give it a
+sentence at a time, about 0.6 s each.
+
+**Check its answers.** The model writes text of its own, so it can drop words:
+asked to tidy "Translate this into Spanish. Good morning.", it answers "Good
+morning." Dictation's `keeps-meaning.ts` takes an answer only if it adds nothing
+but numbers and lacks nothing but fillers, repeats and what the speaker took
+back. In a test of 20 dictated commands, it changed none.
+
 ## Another program
 
 Manganese's `speech` shell option names a program for dictation to run in
@@ -54,27 +75,32 @@ the lines and commands above:
 - It turns the microphone off by itself if `stop` never comes, as
   `domicile-transcribe` does after five minutes.
 - Manganese cancels by closing stdin, and never writes `cancel`.
+- What it writes is typed as it is: `domicile-tidy-speech` knows English only.
 - Whether it uses the network is up to the program, which the user picks.
 
 ## `domicile-speech-models`
 
-Downloads what is missing and exits with 0 once the model is here. It writes
-`{"held":1000,"bytes":661288526}` four times a second. Closing its stdin stops
+Downloads the models that are missing and exits with 0 once they are here. It
+writes how much of them is here, `{"held":1000,"bytes":1145508334}`, four times
+a second. `--without-tidying` leaves out the model that tidies. Closing its stdin stops
 it, and the next run goes on from there. Each file is checked against its
 SHA-256 before it takes its name. Hugging Face redirects to its own file
 servers for them.
 
-The model is kept in `$XDG_STATE_HOME/domicile/speech/`.
+The models are kept in `$XDG_STATE_HOME/domicile/speech/`.
 
 ## How it works
 
 - **Recording:** `parec`, 16 kHz mono. Ending it turns the microphone off, so
   sound panels show it on only while it is.
-- **Model:** NVIDIA's Parakeet TDT 0.6B v2, quantized to 8 bits, in the ONNX
+- **Speech model:** NVIDIA's Parakeet TDT 0.6B v2, quantized to 8 bits, in the ONNX
   files sherpa-onnx exports. CC BY 4.0. English.
-- **Runtime:** [`rten`](https://github.com/robertknight/rten), in Rust, on the
-  CPU. It links no native library.
-- **Load:** the model loads while the user speaks and is let go at exit, so
+- **Tidying model:** S1-mini by Superwhisper, a Qwen3 0.6B, quantized to 4 bits.
+  Apache 2.0, with the term that it is called by that name.
+- **Runtime:** the speech model runs on [`rten`](https://github.com/robertknight/rten), the
+  tidying one on [`candle`](https://github.com/huggingface/candle), both in Rust
+  on the CPU. They link no native library.
+- **Load:** the models load while the user speaks and are let go at exit, so
   dictation uses no memory at rest.
 - **Long recordings:** split at a pause every 10 to 20 seconds and transcribed
   while the user goes on.
@@ -87,7 +113,9 @@ The model is kept in `$XDG_STATE_HOME/domicile/speech/`.
 - **A microphone that goes away:** ends the recording as `stop` does. It is a
   failure only if nothing was said by then.
 
-## Why this model
+## Why these models
+
+### Speech
 
 100 clips of FLEURS `en_us`, on one 2.1 GHz Xeon thread. Word error rate after
 Whisper's text normalizer; time is seconds of work per second of speech.
@@ -101,3 +129,24 @@ Whisper's text normalizer; time is seconds of work per second of speech.
 
 The table ran every model on ONNX Runtime. With `rten` on two threads, 7 s of
 speech is ready about 0.8 s after `stop`, and memory peaks at 0.7 GB.
+
+### Tidying
+
+39 made-up sentences with "um"s, repeats, false starts, corrections, dictated
+commands and nothing to fix, on four 2.3 GHz Xeon threads. Right means the
+words are the ones a person would type.
+
+| Model | Right | Time a sentence |
+|---|---|---|
+| S1-mini, 4-bit | 37 | 0.3 s |
+| Utter 1.7B | 35 | 1.0 s |
+| OpenWispr | 32 | 0.3 s |
+| Rules alone | 24 | none |
+
+On 23 clips of real speech from DisfluencySpeech, 25% of the words transcribed
+differ from the clean transcript, 17% after rules alone and 9% after S1-mini
+with dictation's check.
+
+The table ran the models on llama.cpp. `domicile-tidy-speech` takes 0.6 s a
+sentence, and its memory peaks at 0.7 GB. It keeps no second, faster copy of
+the weights, which would take 0.3 s and 1.4 GB.
