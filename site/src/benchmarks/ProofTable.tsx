@@ -12,7 +12,7 @@ export const ProofTable = ({ night }: { night: Night }) => (
         {night.preliminary ? "Preliminary: " : ""}medians of {night.runs} runs
         on each desktop, from{" "}
         <a href={`${RELEASES}/${night.release}`}>{night.release}</a> (
-        {night.date}).
+        {night.date}). A dash means no valid runs.
       </caption>
       <thead>
         <tr>
@@ -27,20 +27,24 @@ export const ProofTable = ({ night }: { night: Night }) => (
       <tbody>
         {Object.entries(night.measures).map(([key, measure]) => {
           const best = Math.min(
-            ...Object.values(measure.values).map(({ median }) => median),
+            ...Object.values(measure.values).flatMap((range) =>
+              range === undefined ? [] : [range.median],
+            ),
           );
           return (
             <tr key={key}>
               <th scope="row">{measure.label}</th>
               {DESKTOPS.map(({ id }) => {
-                const { median } = measure.values[id];
+                const median = measure.values[id]?.median;
                 return (
                   <td
                     className={cellStyles}
                     data-best={median === best}
                     key={id}
                   >
-                    {formatValue(median, measure.unit)}
+                    {median === undefined
+                      ? "–"
+                      : formatValue(median, measure.unit)}
                   </td>
                 );
               })}

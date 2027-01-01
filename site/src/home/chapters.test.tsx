@@ -59,13 +59,13 @@ describe("Compositor", () => {
 
 describe("Lighter", () => {
   test("claims how much faster a browser opens when the night shows it", () => {
-    render(<Lighter night={withDomicile("browserLaunch", 1)} />);
+    render(<Lighter night={withDomicile("browserLaunch", 1.1)} />);
 
     expect(screen.getByText(/opens 2.7× faster/)).toBeInTheDocument();
   });
 
   test("claims nothing when the night shows no clear win", () => {
-    render(<Lighter night={withDomicile("browserLaunch", 2.8)} />);
+    render(<Lighter night={withDomicile("browserLaunch", 3)} />);
 
     expect(screen.queryByText(/faster than on/)).not.toBeInTheDocument();
   });
@@ -77,7 +77,7 @@ describe("Lighter", () => {
   });
 
   test("claims no memory saved when the night shows no clear win", () => {
-    render(<Lighter night={withDomicile("busyMemory", 2050)} />);
+    render(<Lighter night={withDomicile("busyMemory", 1835)} />);
 
     expect(screen.queryByText(/% less memory/)).not.toBeInTheDocument();
   });

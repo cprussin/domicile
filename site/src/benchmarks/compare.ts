@@ -13,11 +13,16 @@ export type Range = {
 /** The desktops a benchmark night compares. */
 export type Desktop = "domicile" | "gnome" | "hyprland" | "plasma" | "sway";
 
-/** One measure of a night, lower being better, on every desktop. */
+/** One measure of a night, lower being better, on each desktop that has one. */
 export type Measure = {
   readonly label: string;
   readonly unit: "MiB" | "ms" | "s";
-  readonly values: Readonly<Record<Desktop, Range>>;
+  readonly values: Readonly<
+    { domicile: Range } & Record<
+      Exclude<Desktop, "domicile">,
+      Range | undefined
+    >
+  >;
 };
 
 /**
@@ -27,7 +32,7 @@ export type Measure = {
  */
 export const clearWin = (measure: Measure): number | undefined => {
   const { domicile, ...others } = measure.values;
-  const rivals = Object.values(others);
+  const rivals = Object.values(others).filter((range) => range !== undefined);
   const beatsEvery = rivals.every(
     (other) =>
       domicile.max < other.min &&

@@ -12,7 +12,9 @@ export const MeasureBars = ({
   preliminary: boolean;
 }) => {
   const longest = Math.max(
-    ...Object.values(measure.values).map(({ median }) => median),
+    ...Object.values(measure.values).flatMap((range) =>
+      range === undefined ? [] : [range.median],
+    ),
   );
   return (
     <figure aria-label={measure.label} className={figureStyles}>
@@ -21,8 +23,8 @@ export const MeasureBars = ({
       </figcaption>
       <ul className={listStyles}>
         {DESKTOPS.map(({ id, name }) => {
-          const { median } = measure.values[id];
-          return (
+          const median = measure.values[id]?.median;
+          return median === undefined ? undefined : (
             <li className={rowStyles} key={id}>
               <span className={nameStyles}>{name}</span>
               <span className={trackStyles}>
