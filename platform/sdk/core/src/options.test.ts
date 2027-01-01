@@ -103,6 +103,7 @@ describe("readOptions", () => {
   it("gives every option its default when the config sets none", () => {
     expect(readOptions(OPTIONS, undefined)).toEqual({
       dropped: [],
+      unknown: [],
       values: {
         clock: { format: "24h", seconds: false },
         gaps: 8,
@@ -153,8 +154,8 @@ describe("readOptions", () => {
   });
 
   it("drops an unknown key or a bad value and says where", () => {
-    const { dropped, values } = readOptions(OPTIONS, {
-      clock: { format: "13h", seconds: "yes" },
+    const { dropped, unknown, values } = readOptions(OPTIONS, {
+      clock: { format: "13h", hands: 3, seconds: "yes" },
       gaps: 65,
       hidden: [1],
       look: { colors: { background: { dark: "#000000" } } },
@@ -167,6 +168,9 @@ describe("readOptions", () => {
       "gaps: 65 is above 64",
       "hidden: [1] is not a list of text",
       'look: {"colors":{"background":{"dark":"#000000"}}} is not a theme',
+    ]);
+    expect(unknown).toEqual([
+      "clock.hands: no such option",
       "shape: no such option",
     ]);
   });
@@ -214,19 +218,27 @@ describe("watchShellOptions", () => {
   it("gives the values each change sets, and reports what it dropped", () => {
     const fake = new FakeDomicileHost();
     const heard: unknown[] = [];
-    const reported: string[] = [];
+    const reported: unknown[] = [];
     const stop = watchShellOptions(
       desktop(fake.host),
       CLOCK,
       (values) => heard.push(values),
-      (dropped) => reported.push(dropped),
+      (dropped, level) => reported.push([level, dropped]),
     );
 
     fake.set({ shellOptions: '{"format":"12h","shape":"round"}' });
+    fake.set({ shellOptions: '{"format":"13h"}' });
     stop();
     fake.set({ shellOptions: '{"format":"24h"}' });
 
-    expect(heard).toEqual([{ format: "24h" }, { format: "12h" }]);
-    expect(reported).toEqual(["shape: no such option"]);
+    expect(heard).toEqual([
+      { format: "24h" },
+      { format: "12h" },
+      { format: "24h" },
+    ]);
+    expect(reported).toEqual([
+      ["warn", "shape: no such option"],
+      ["error", 'format: "13h" is not one of 24h, 12h'],
+    ]);
   });
 });

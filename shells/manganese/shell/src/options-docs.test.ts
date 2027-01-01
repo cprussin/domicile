@@ -32,6 +32,9 @@ describe("the user guide's shell_options", () => {
       shell_options: Record<string, unknown>;
     };
 
-    expect(readOptions(options, shell_options).dropped).toEqual([]);
+    expect(readOptions(options, shell_options)).toMatchObject({
+      dropped: [],
+      unknown: [],
+    });
   });
 });

@@ -5,13 +5,14 @@
 //! lets the client draw into a buffer on screen.
 //!
 //! A hold that a newer commit replaced has a deadline, timed from that commit.
-//! Past it a client's buffer is released anyway and the caller logs an error,
-//! so a missing release cannot stop a client forever. The commit starts it
-//! whether or not its frame reaches viz: one waiting for its import, or
-//! refused, still replaces the hold for the client. Chromium draws nothing
-//! until every buffer of its last frame comes back, so such a hold kept would
-//! freeze its window for good. The
-//! newest hold for a surface has no deadline: viz keeps it because it is the
+//! Past it a client's buffer is released anyway, so a missing release cannot
+//! stop a client forever. The caller logs an error if the display drew a newer
+//! frame meanwhile, and a warning if it may still show that one.
+//!
+//! The commit starts the deadline whether or not its frame reaches viz: one
+//! waiting for its import, or refused, still replaces the hold for the client.
+//! Chromium draws nothing until every buffer of its last frame comes back, so
+//! such a hold kept would freeze its window for good. The newest hold for a surface has no deadline: viz keeps it because it is the
 //! frame on screen, for as long as the client is idle.
 //!
 //! Only a client's own buffer is taken back, since only its client waits on
@@ -53,6 +54,10 @@ use crate::engine::{BufferId, SurfaceId};
 ///
 /// Tens of frames at 60Hz, so a slow machine under load does not trip it.
 pub const HOLD_DEADLINE: Duration = Duration::from_millis(500);
+
+/// How long after the display draws a newer frame viz may take to let go of
+/// the older one's buffer. Several frames at 60Hz.
+const LETS_GO_WITHIN: Duration = Duration::from_millis(100);
 
 /// A buffer the engine was given and has not handed back.
 #[derive(Debug)]
@@ -99,6 +104,14 @@ impl<B: AtTheDeadline> Held<B> {
         }
     }
 
+    /// Why taking it back at `now` is an error, or only a warning.
+    fn why_expired(&self, now: Instant) -> Returned {
+        match self.drawn_past {
+            Some(drawn) if now.duration_since(drawn) >= LETS_GO_WITHIN => Returned::Expired,
+            _ => Returned::Undrawn,
+        }
+    }
+
     /// Whether its deadline started at least `deadline` before `now`.
     fn overdue(&self, now: Instant, deadline: Duration) -> bool {
         self.deadline_from()
@@ -120,8 +133,13 @@ pub enum Returned {
     /// Viz released it.
     Released,
     /// It sat past [`HOLD_DEADLINE`] and was taken back so the client can
-    /// draw. The caller logs an error.
+    /// draw, though the display drew a newer frame [`LETS_GO_WITHIN`] ago:
+    /// viz is leaking it or stalled. The caller logs an error.
     Expired,
+    /// As [`Returned::Expired`], but the display has not drawn a newer frame,
+    /// or only just. It shows what it last drew until it draws again, so viz
+    /// may still need the buffer. The caller logs a warning.
+    Undrawn,
     /// The surface or the engine went away, so nothing will release it.
     Abandoned,
 }
@@ -356,12 +374,13 @@ impl<B: AtTheDeadline> HeldBuffers<B> {
     }
 
     /// Removes and returns every superseded buffer past its deadline that is
-    /// [taken back](AtTheDeadline::taken_back). The caller logs each one.
+    /// [taken back](AtTheDeadline::taken_back), and whether viz should have let
+    /// go of it. The caller logs each one.
     ///
     /// The newest hold for a surface never expires: viz keeps it because it is
     /// on screen. The deadline runs from replacement, so viz has time to draw
     /// the newer frame before the old one is taken back.
-    pub fn expired(&mut self, now: Instant) -> Vec<((SurfaceId, BufferId), B)> {
+    pub fn expired(&mut self, now: Instant) -> Vec<((SurfaceId, BufferId), B, Returned)> {
         let deadline = self.deadline;
         let expired = self
             .held
@@ -369,7 +388,10 @@ impl<B: AtTheDeadline> HeldBuffers<B> {
             .flat_map(|(surface, holds)| {
                 holds
                     .extract_if(|_, held| held.buffer.taken_back() && held.overdue(now, deadline))
-                    .map(|(id, held)| ((*surface, id), held.buffer))
+                    .map(move |(id, held)| {
+                        let why = held.why_expired(now);
+                        ((*surface, id), held.buffer, why)
+                    })
             })
             .collect();
         self.held.retain(|_, holds| !holds.is_empty());
@@ -476,7 +498,7 @@ mod tests {
 
         assert_eq!(
             held.expired(at(now, 600)),
-            vec![((SURFACE, 2), Ok("client"))]
+            vec![((SURFACE, 2), Ok("client"), Returned::Undrawn)]
         );
         assert_eq!(held.overstayed(at(now, 600)), vec![(SURFACE, 1)]);
     }
@@ -675,7 +697,10 @@ mod tests {
             "the old one was on screen until 2600, so viz has had 499 ms to \
              hand it back, not 3099"
         );
-        assert_eq!(held.expired(at(now, 3_100)), vec![((SURFACE, 1), "old")]);
+        assert_eq!(
+            held.expired(at(now, 3_100)),
+            vec![((SURFACE, 1), "old", Returned::Undrawn)]
+        );
         assert_eq!(
             held.release(SURFACE, 2),
             Some("new"),
@@ -697,7 +722,49 @@ mod tests {
         assert_eq!(held.next_expiry(), Some(at(now, 600)));
         assert_eq!(
             held.expired(at(now, 600)),
-            vec![((SURFACE, 1), "on screen")]
+            vec![((SURFACE, 1), "on screen", Returned::Undrawn)]
+        );
+    }
+
+    // The display shows the frame it last drew until it draws again, and a
+    // desk where nothing moves, or one loading a shell, may not for longer
+    // than the deadline: viz hasn't finished with the buffer.
+    #[test]
+    fn a_buffer_the_display_has_not_drawn_past_is_no_leak() {
+        let now = Instant::now();
+        let mut held = HeldBuffers::with_deadline(Duration::from_millis(500));
+        held.hold(SURFACE, 1, 1, "drawn last", now);
+        held.hold(SURFACE, 2, 2, "newer", at(now, 10));
+        held.frame_done(SURFACE, 2, mono(20));
+        held.display_drew(mono(15), at(now, 25));
+
+        assert_eq!(
+            held.expired(at(now, 510)),
+            vec![((SURFACE, 1), "drawn last", Returned::Undrawn)]
+        );
+    }
+
+    // A draw lets go of the buffer some frames later, so one that has only
+    // started says nothing yet.
+    #[test]
+    fn a_buffer_the_display_drew_past_is_a_leak_once_viz_had_time_to_let_go() {
+        let taken_back_when_drawn_at = |drawn: u64| {
+            let now = Instant::now();
+            let mut held = HeldBuffers::with_deadline(Duration::from_millis(500));
+            held.hold(SURFACE, 1, 1, "older", now);
+            held.hold(SURFACE, 2, 2, "on screen", now);
+            held.frame_done(SURFACE, 2, mono(1));
+            held.display_drew(mono(drawn), at(now, drawn));
+            held.expired(at(now, 500))
+        };
+
+        assert_eq!(
+            taken_back_when_drawn_at(400),
+            vec![((SURFACE, 1), "older", Returned::Expired)]
+        );
+        assert_eq!(
+            taken_back_when_drawn_at(401),
+            vec![((SURFACE, 1), "older", Returned::Undrawn)]
         );
     }
 
@@ -727,7 +794,10 @@ mod tests {
         held.hold(SURFACE, 2, 2, "new", now);
         held.release(SURFACE, 2);
 
-        assert_eq!(held.expired(at(now, 500)), vec![((SURFACE, 1), "old")]);
+        assert_eq!(
+            held.expired(at(now, 500)),
+            vec![((SURFACE, 1), "old", Returned::Undrawn)]
+        );
         assert!(held.is_empty());
     }
 
@@ -874,7 +944,7 @@ mod tests {
 
         assert_eq!(
             held.expired(at(now, 600)),
-            vec![((SURFACE, 1), "leaked")],
+            vec![((SURFACE, 1), "leaked", Returned::Undrawn)],
             "only the superseded buffer is overdue"
         );
         assert_eq!(held.release(SURFACE, 2), Some("on screen"));
