@@ -6,13 +6,14 @@ import DomicilePage from "./page";
 
 const html = renderToStaticMarkup(<DomicilePage />);
 
-test("the page tells its story in order: what it is, lighter, building your own, tricks, trying it, installing, questions, docs", () => {
+test("the page tells its story in order: what it is, lighter, agents, building your own, tricks, trying it, installing, questions, docs", () => {
   const sections = [...html.matchAll(/<section[^>]* id="([^"]+)"/g)].map(
     ([, id]) => id,
   );
   expect(sections).toEqual([
     "compositor",
     "lighter",
+    "agents",
     "build",
     "tricks",
     "try",

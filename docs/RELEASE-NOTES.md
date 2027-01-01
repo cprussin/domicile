@@ -6,15 +6,7 @@ in the manganese desktop is in
 
 ## 1.4.0
 
-_January 1, 2027_
-
-### Shader effects
-
-![Windows closing in smoke, cloth and a swarm, and workspaces on a cube, all drawn by shader effects in the example shell](media/release-effects.png)
-
-Draw your own SkSL shaders over any element, including windows as they close: register one with `domicile.effects.register()`, then apply it with `filter: domicile-shader(…)`. Effects can deform an element through a mesh, sample images and draw past the element's bounds.
-
-[Shader effects](SHELL-SHADER-EFFECTS.md) · [`example-shell-effects`](/examples/shells/effects) · [Design](architecture/MOTION.md#shader-primitive)
+_January 2, 2027_
 
 ### Agents work beside the user
 
@@ -34,6 +26,14 @@ For shells, `domicile.seats` lists each agent's seat and the windows it holds, h
 - `domicile debug-pipe` lets a script drive your browser windows over the DevTools Protocol, as Playwright does. `@domicile-desktop/playwright` drives native apps too, and has a test fixture. It's off until you set `agents.debugging` in the config, and it asks for full control first.
 
 [Agents](AGENTS.md) · [Scripting with Playwright](PLAYWRIGHT.md) · [Writing a shell](WRITING-A-SHELL.md#agents-beside-the-user) · [Agent seats](architecture/AGENT-SEATS.md)
+
+### Shader effects
+
+![Windows closing in smoke, cloth and a swarm, and workspaces on a cube, all drawn by shader effects in the example shell](media/release-effects.png)
+
+Draw your own SkSL shaders over any element, including windows as they close: register one with `domicile.effects.register()`, then apply it with `filter: domicile-shader(…)`. Effects can deform an element through a mesh, sample images and draw past the element's bounds.
+
+[Shader effects](SHELL-SHADER-EFFECTS.md) · [`example-shell-effects`](/examples/shells/effects) · [Design](architecture/MOTION.md#shader-primitive)
 
 ### Privacy and ad blocking
 

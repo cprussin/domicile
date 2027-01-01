@@ -5,7 +5,7 @@ building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 
 ## 1.4.0
 
-_January 1, 2027_
+_January 2, 2027_
 
 ### Before you update
 
@@ -50,6 +50,19 @@ Once `domicile --version` says 1.4.0, remove the old key. Your computer trusts i
 - **Your own shell:** the same packages are renamed, and more changed. The desktop starts on manganese until yours builds. [Breaking changes](../RELEASE-NOTES.md#breaking-changes)
 - **Agents on the web:** one you told the desktop to remember asks once more.
 
+### Agents work beside you
+
+![Claude opening a page in its own window and searching there with its own pointer while you type in yours, then you taking its window over and giving it back](../media/release-agents.png)
+
+Keep working while an AI agent uses your desktop. Each agent gets its own pointer, keyboard and clipboard, and usually works on a workspace you aren't on. A ring marks each window it's using, with buttons to take the window over or stop the agent. Click or type in one to take it over too, and hand it back from the banner when you're done. Several agents can work at once without interrupting each other or you, and an agent asks before using a window you're in.
+
+- Claude Code, Codex, claude.ai and ChatGPT can all connect. Codex now connects as a local server, which answers about 40 times faster than a ChatGPT connector. [Codex](AGENTS.md#codex)
+- Share only the windows you pick, or give an agent the entire desktop, now called Full control, after a warning.
+- Agents' window lists and screenshots leave out your private windows. An agent with Full control can still run any program, so give it only to agents you trust.
+- The screens stay on, and don't lock by themselves, while an agent is using your desktop.
+
+[Set up an agent](AGENTS.md)
+
 ### Window effects and smoother motion
 
 ![A workspace switch, the overview, a theme change and a window closing, with manganese's window effects](../media/release-window-effects.png)
@@ -57,14 +70,6 @@ Once `domicile --version` says 1.4.0, remove the old key. Your computer trusts i
 Workspaces blur as they slide, the overview blurs your wallpaper, and windows and panels move on springs that turn back if you change your mind. Turn the blur off with **Window effects** in Settings, or cut all motion short with **Reduce motion**.
 
 [Window effects](APPEARANCE.md#window-effects)
-
-### Agents work beside you
-
-![Claude opening a page in its own window and searching there with its own pointer while you type in yours, then you taking its window over and giving it back](../media/release-agents.png)
-
-Keep working while an AI agent uses your desktop. Each agent gets its own pointer, keyboard and clipboard, and usually works on a workspace you aren't on. A ring marks each window it's using, with buttons to take the window over or stop the agent. Click or type in one to take it over too, and hand it back from the banner when you're done. Several agents can work at once without interrupting each other or you, and an agent asks before using a window you're in.
-
-[Agents](AGENTS.md)
 
 ### Privacy and ad blocking
 
@@ -173,10 +178,6 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - History has a calendar to go to a day, and a list of sites to see one at a time. [Browser](BROWSER.md#history-and-site-data)
 - **Import** and **Clear browsing data** are at the foot of History's sidebar, in reach however far you scroll. [Browser](BROWSER.md#history-and-site-data)
 - Closing tabs one after another keeps the next close button under the pointer, as in Chrome.
-- Codex can connect as a local server, which answers about 40 times faster than a ChatGPT connector. [Agents](AGENTS.md#codex)
-- Agents' window lists and screenshots leave out your private windows. An agent with Full control can still run any program, so give it only to agents you trust. [Agents](AGENTS.md)
-- The screens stay on, and don't lock by themselves, while an agent is using your desktop. [Agents](AGENTS.md)
-- Giving an agent the entire desktop is now called Full control, and warns you first. [Agents](AGENTS.md)
 - Save how your windows are arranged and load it back from a script: `domicile send-shell set-tree` takes what `get-tree` printed. It arranges windows that are still open, so it can't bring them back after a restart. [Keys](../../shells/manganese/window-management/docs/KEYS.md#commands)
 - `domicile send-shell` commands can name a window, such as `kill --window <id>`. [Keys](../../shells/manganese/window-management/docs/KEYS.md#commands)
 - On a remote machine you can't answer the dialog on, `domicile --agents-full-control` lets agents in without asking, and the bar says so the whole time. [Agents](AGENTS.md)
@@ -229,6 +230,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Quitting an app, or logging out, closes its windows first, so it saves your work or asks about it.
 - Editors that ask before they close, such as draw.io, get their answer, so closing one no longer loses your work.
 - Electron apps that request a page with `agent: false`, as some do to see whether their own server has started, no longer fail.
+- Ctrl+= and Ctrl+- zoom VS Code and VSCodium. They did nothing.
 - Apps that load their own files with a request, such as one to `app://`, get them, instead of an error.
 - More apps open, such as VSCodium, Signal, Joplin, Teams for Linux, Zulip, Wire, Session, WebCord, Headlamp, WebTorrent and r2modman.
 - Signal, Joplin, Ente, Legcord and other popular apps open on their first run, without a restart of the desktop.
@@ -347,6 +349,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Every email, phone or Zoom link you click opens its app. After the first, the rest did nothing until you clicked something of the desktop's.
 - Extensions that block pop-ups or group tabs by where they came from hear which page opened a window.
 - A link to a file on a site that opens in another browser profile no longer blanks the page you were on. The page loads again once the download starts.
+- A download, or a link for another app, that opens in a new window asks where to save or whether to open it, and leaves no empty window behind. From a fast site it was lost.
 - A site whose best icon is missing or broken shows its next best one instead of none.
 - A web call shows the right zoom for a browser window you share zoomed.
 - After the desktop recovers from a crash, sites know their old notifications are gone.
@@ -440,6 +443,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Casting to a TV from Intel Haswell graphics, such as a Surface Pro 3, shows video instead of a blank screen.
 - A Miracast cast waits for the TV you picked when another device connects first, instead of failing.
 - Sharing an app's window or a monitor in a browser call no longer adds a "Screen cast sound" microphone, which the call could switch to and mute you.
+- With several monitors, a recording or screen share draws the pointer where it is, instead of a monitor's width to the right.
 - Starting a new share no longer hangs every dialog.
 - Sharing a window or a screen that's playing sound starts on Ubuntu 24.04, and so does recording one, instead of hanging.
 - Sharing or recording part of a window keeps showing the part you picked when the window moves to a monitor with another scale.
@@ -488,6 +492,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Meta+two-finger scroll zooms the screen smoothly, instead of springing back as you go.
 - Scrolling in apps such as Brave and Firefox follows your fingers with less delay.
 - An agent already using your desktop can't do anything on it while it's locked. It could still list your windows, change the theme and open pages. [Agents](AGENTS.md)
+- The screens of a locked desktop go dark while an agent is still in a page.
 - An agent you shared some windows with can ask for Full control. The desktop asks you again, and refusing keeps the windows you shared. It was told you had already let it in.
 - An agent's click outside its last screenshot is refused, instead of landing where its pointer already was.
 - `domicile agent` on a locked desktop says it's locked, instead of that the desktop isn't answering.
