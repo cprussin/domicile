@@ -516,6 +516,14 @@ impl DomicileCompositor {
                         ),
                     }
                 }
+                Returned::Undrawn => tracing::warn!(
+                    app_id = self
+                        .engine
+                        .as_ref()
+                        .and_then(|session| session.app_for(release.surface)),
+                    "the display may still show a frame this window replaced; taking its \
+                     buffer back so the client can draw"
+                ),
                 Returned::Abandoned => {
                     tracing::debug!("a held buffer came back because its window went away")
                 }

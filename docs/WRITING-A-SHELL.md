@@ -1235,8 +1235,10 @@ watchShellOptions(domicile, options, (values) => {
 - `watchShellOptions(domicile, options, listener)` calls `listener` with the
   values now and on every change, and `useShellOptions(domicile, options)` is
   the values. A change needs no rebuild or reload.
-- An option the config leaves out takes its default. An unknown key or a bad
-  value is dropped and logged, so the shell starts whatever the file says.
+- An option the config leaves out takes its default. A bad value is dropped and
+  logged as an error, so the shell starts whatever the file says. An unknown
+  key is a warning, since it may be another shell's: `domicile set-log-level
+  warn shell` shows it.
 - The Settings app refuses to write a value the declaration refuses. A config
   module that computes `shell_options` is read-only in the form, like its other
   settings.

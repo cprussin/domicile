@@ -895,7 +895,7 @@ impl EngineSession {
         }
     }
     /// Client buffers viz kept past the deadline, taken back so the client
-    /// can draw. Each one is an engine bug, and the caller logs it.
+    /// can draw. The caller logs each one.
     ///
     /// The compositor's copies of shm frames viz kept past the deadline after
     /// taking a newer frame stay with viz until it releases them, and each is
@@ -922,12 +922,19 @@ impl EngineSession {
             .held
             .expired(now)
             .into_iter()
-            .partition(|((surface, id), _)| self.retired.take(*surface, *id));
+            .partition(|((surface, id), _, _)| self.retired.take(*surface, *id));
         // Their clients destroyed them, so they take no release.
-        for ((surface, id), _) in retired {
+        for ((surface, id), _, _) in retired {
             self.engine.forget(surface, id);
         }
-        returned(expired, Returned::Expired)
+        expired
+            .into_iter()
+            .map(|((surface, _), buffer, why)| Release {
+                buffer,
+                surface,
+                why,
+            })
+            .collect()
     }
 
     /// When [`EngineSession::overdue`] next has a buffer to take back or

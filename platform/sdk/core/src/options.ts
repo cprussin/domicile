@@ -221,11 +221,13 @@ export type OptionValue<E> =
                 ? ThemeOverrides
                 : never;
 
-/** The values a config gives, and why any it gave were dropped. */
+/** The values a config gives, and what it gave that is left out. */
 export type ReadOptions<T extends Options> = {
   readonly values: OptionValues<T>;
-  /** One line per value dropped: where it is, and what is wrong with it. */
+  /** One line per value refused: where it is, and what is wrong with it. */
   readonly dropped: readonly string[];
+  /** One line per key the shell doesn't declare. */
+  readonly unknown: readonly string[];
 };
 
 const groupSchema: z.ZodType<GroupOption> = z.strictObject({
@@ -328,9 +330,10 @@ export const readOptions = <T extends Options>(
   declared: T,
   given: Readonly<Record<string, unknown>> | undefined,
 ): ReadOptions<T> => {
-  const { dropped, values } = readGroup(declared, given ?? {}, "");
+  const { dropped, unknown, values } = readGroup(declared, given ?? {}, "");
   return {
     dropped,
+    unknown,
     // The values follow `declared` key by key, which the type cannot see.
     values: values as OptionValues<T>,
   };
@@ -391,19 +394,23 @@ export type ShellOptionsDesktop = {
  * changes them. Returns a function that stops listening.
  *
  * A value the config gives that `declared` refuses is dropped, takes its
- * default and is passed to `report`, so the shell starts whatever the config
- * says.
+ * default and is passed to `report` as an error, so the shell starts whatever
+ * the config says. A key `declared` lacks is a warning: the config is shared by
+ * every shell the user tries, and the key may be another one's.
  */
 export const watchShellOptions = <T extends Options>(
   { shell }: ShellOptionsDesktop,
   declared: T,
   listener: (values: OptionValues<T>) => void,
-  report: (dropped: string) => void = reportToConsole,
+  report: (dropped: string, level: "error" | "warn") => void = reportToConsole,
 ): (() => void) => {
   const heard = () => {
-    const { dropped, values } = readOptions(declared, shell.options);
+    const { dropped, unknown, values } = readOptions(declared, shell.options);
     for (const line of dropped) {
-      report(line);
+      report(line, "error");
+    }
+    for (const line of unknown) {
+      report(line, "warn");
     }
     listener(values);
   };
@@ -442,14 +449,18 @@ const refusedDefaults = (declared: Options, at: string): readonly string[] =>
     }
   });
 
-type Read = { values: Record<string, unknown>; dropped: string[] };
+type Read = {
+  values: Record<string, unknown>;
+  dropped: string[];
+  unknown: string[];
+};
 
 const readGroup = (
   declared: Options,
   given: Readonly<Record<string, unknown>>,
   at: string,
 ): Read => {
-  const unknown = Object.keys(given)
+  const undeclared = Object.keys(given)
     .filter((key) => !Object.hasOwn(declared, key))
     .map((key) => `${at}${key}: no such option`);
   const read = Object.entries(declared).map(([key, entry]) => ({
@@ -457,7 +468,11 @@ const readGroup = (
     ...readEntry(entry, given[key], `${at}${key}`),
   }));
   return {
-    dropped: [...read.flatMap(({ dropped }) => dropped), ...unknown].toSorted(),
+    dropped: read.flatMap(({ dropped }) => dropped).toSorted(),
+    unknown: [
+      ...read.flatMap(({ unknown }) => unknown),
+      ...undeclared,
+    ].toSorted(),
     values: Object.fromEntries(read.map(({ key, value }) => [key, value])),
   };
 };
@@ -466,30 +481,32 @@ const readEntry = (
   entry: Option | GroupOption,
   given: unknown,
   at: string,
-): { value: unknown; dropped: string[] } => {
+): { value: unknown; dropped: string[]; unknown: string[] } => {
   if (entry.kind === "group") {
     const group = recordSchema.safeParse(given === undefined ? {} : given);
     if (group.success) {
-      const { dropped, values } = readGroup(
+      const { dropped, unknown, values } = readGroup(
         entry.options,
         group.data,
         `${at}.`,
       );
-      return { dropped, value: values };
+      return { dropped, unknown, value: values };
     } else {
       return {
         dropped: [`${at}: ${JSON.stringify(given)} is not a group of options`],
+        unknown: [],
         value: readGroup(entry.options, {}, "").values,
       };
     }
   } else if (given === undefined) {
-    return { dropped: [], value: entry.default };
+    return { dropped: [], unknown: [], value: entry.default };
   } else {
     const problem = optionProblem(entry, given);
     return problem === undefined
-      ? { dropped: [], value: given }
+      ? { dropped: [], unknown: [], value: given }
       : {
           dropped: [`${at}: ${JSON.stringify(given)} ${problem}`],
+          unknown: [],
           value: entry.default,
         };
   }
@@ -497,9 +514,14 @@ const readEntry = (
 
 const recordSchema = z.record(z.string(), z.unknown());
 
-const reportToConsole = (dropped: string): void => {
-  // biome-ignore lint/suspicious/noConsole: the option takes its default, and the config's author should learn why
-  console.error(`shell_options.${dropped}`);
+const reportToConsole = (dropped: string, level: "error" | "warn"): void => {
+  if (level === "error") {
+    // biome-ignore lint/suspicious/noConsole: the option takes its default, and the config's author should learn why
+    console.error(`shell_options.${dropped}`);
+  } else {
+    // biome-ignore lint/suspicious/noConsole: the option has no effect, and the config's author can learn why
+    console.warn(`shell_options.${dropped}`);
+  }
 };
 
 /** Which of `limits` `value` is outside, or `undefined` if neither. */
