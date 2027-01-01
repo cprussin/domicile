@@ -1,7 +1,6 @@
 import { useProfileMark } from "@domicile-desktop/manganese-browser/useBrowserProfile";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import type { Seat } from "@domicile-desktop/sdk/desktop/seats";
-import { PreviewedWindow } from "@domicile-desktop/sdk/previewed-window";
 import { PopupBoundary } from "@domicile-desktop/sdk-component-library/PopupBoundary";
 import { TooltipGroup } from "@domicile-desktop/sdk-component-library/Tooltip";
 import type { ReactNode } from "react";
@@ -48,6 +47,7 @@ import { contentsOf, popupDepthOf, TILED, wellDepthOf } from "./placement";
 import type { Spot } from "./pointer-warp";
 import type { Popup, WindowPopup } from "./popup";
 import { popupsOf } from "./popup";
+import { engineWindowOf, previewedOf } from "./previewed-of";
 import type { ClosedKind } from "./recently-closed";
 import type { Rect } from "./rect";
 import type { Restack } from "./restacking";
@@ -92,7 +92,7 @@ import { WindowFrame } from "./WindowFrame";
 import { WindowMarks } from "./WindowMarks";
 import { WindowTitleBar } from "./WindowTitleBar";
 import type { ShellWindow } from "./window";
-import { browserIdOf, WindowKind, windowIconOf } from "./window";
+import { WindowKind, windowIconOf } from "./window";
 import type { WindowMotion } from "./window-motion";
 import { barMotion, isLeaving } from "./window-motion";
 import type { PickAsk } from "./window-state";
@@ -2197,29 +2197,6 @@ const descriptionOf = (window: ShellWindow): string | undefined =>
 /** Whether `window` is a private browser window. */
 const isPrivateWindow = (window: ShellWindow): boolean =>
   window.kind === WindowKind.Browser && window.isPrivate;
-
-/**
- * Returns the engine's id behind a browser window's window id. Every browser
- * window id is built from one, so a missing id is a wiring bug.
- */
-const engineWindowOf = (id: string): string => {
-  const engine = browserIdOf(id);
-  if (engine === undefined) {
-    throw new Error(`stage: ${id} is no browser window of the engine's`);
-  } else {
-    return engine;
-  }
-};
-
-/** The window `System.previewWindow` draws for `window`. */
-const previewedOf = (window: ShellWindow): PreviewedWindow => {
-  switch (window.kind) {
-    case WindowKind.App:
-      return PreviewedWindow.App(window.appId);
-    case WindowKind.Browser:
-      return PreviewedWindow.Browser(engineWindowOf(window.id));
-  }
-};
 
 /** A window to draw, and how the overview shows it, if open. */
 type SeenWindow = DrawnWindow & { seen: Seen | undefined };

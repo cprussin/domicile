@@ -1,6 +1,8 @@
 // An open window the launcher offers to switch to. The shell lists them; see
 // `launcher-windows.ts` in manganese.
 
+import type { PreviewedWindow } from "@domicile-desktop/sdk/previewed-window";
+
 /** An open window the launcher offers to switch to. */
 export type OpenWindow = {
   /** Its icon URL, or `undefined` for a glyph. */
@@ -11,6 +13,11 @@ export type OpenWindow = {
   isPage: boolean;
   /** Whether it is a private browser window. */
   isPrivate: boolean;
+  /**
+   * The window its preview draws, or `undefined` for none, such as a page
+   * unloaded to save memory, which drawing would load again.
+   */
+  picture: PreviewedWindow | undefined;
   /**
    * The id of the browser profile its page is in, or `undefined` for none,
    * such as a client's window.

@@ -2,6 +2,8 @@
 
 import { Engine } from "@domicile-desktop/manganese-address/search";
 import { ProfileChip } from "@domicile-desktop/manganese-browser/ProfileChip";
+import type { DrawPreview } from "@domicile-desktop/manganese-portal-dialog/useWindowPreview";
+import { useWindowPreview } from "@domicile-desktop/manganese-portal-dialog/useWindowPreview";
 import type { BrowserProfile } from "@domicile-desktop/sdk/desktop/browser";
 import type { FilePreview } from "@domicile-desktop/sdk/file-preview";
 import { FilePreviewKind } from "@domicile-desktop/sdk/file-preview";
@@ -46,7 +48,7 @@ import {
   useState,
 } from "react";
 import { css } from "../styled-system/css";
-import { hstack, vstack } from "../styled-system/patterns";
+import { center, hstack, vstack } from "../styled-system/patterns";
 import { AppGlancePreview } from "./AppGlancePreview";
 import { AudioPreview } from "./AudioPreview";
 import type { After } from "./after";
@@ -111,6 +113,8 @@ const NO_WINDOWS: readonly OpenWindow[] = [];
 const ICON_SIZE = 16;
 
 type Props = {
+  /** Draws an open window's picture, for its preview. */
+  drawWindow: DrawPreview;
   /** Whether it opened over a private browser, so the box starts with `!p`. */
   fromPrivate: boolean;
   /**
@@ -184,6 +188,7 @@ type Learn = (bookmark: string, icon: string) => void;
  */
 export const Launcher = memo(
   ({
+    drawWindow,
     fromPrivate,
     glances = NO_GLANCES,
     hint = PLACEHOLDER,
@@ -235,6 +240,7 @@ export const Launcher = memo(
       empty box without an effect to reset it.
     */}
       <Query
+        drawWindow={drawWindow}
         fromPrivate={fromPrivate}
         glances={glances}
         hint={hint}
@@ -255,6 +261,7 @@ export const Launcher = memo(
 );
 
 type QueryProps = {
+  drawWindow: DrawPreview;
   fromPrivate: boolean;
   glances: ReadonlyMap<string, AppGlance>;
   hint: string;
@@ -279,6 +286,7 @@ type QueryProps = {
  * `aria-activedescendant` marks the highlighted row.
  */
 const Query = ({
+  drawWindow,
   fromPrivate,
   glances,
   hint,
@@ -475,6 +483,7 @@ const Query = ({
         <section aria-label="Preview" className={previewStyles} ref={pane}>
           <PreviewOf
             choice={shown}
+            drawWindow={drawWindow}
             glances={glances}
             onLearn={learn}
             preview={preview}
@@ -863,11 +872,13 @@ const BookmarkTile = ({
  */
 const PreviewOf = ({
   choice,
+  drawWindow,
   glances,
   onLearn,
   preview,
 }: {
   choice: Choice | undefined;
+  drawWindow: DrawPreview;
   glances: ReadonlyMap<string, AppGlance>;
   onLearn: Learn;
   preview: Preview;
@@ -881,6 +892,7 @@ const PreviewOf = ({
   ) : (
     <ChoicePreview
       choice={choice}
+      drawWindow={drawWindow}
       glances={glances}
       onLearn={onLearn}
       preview={preview}
@@ -993,17 +1005,20 @@ const PlaceholderPicture = ({
  * - A site loads in a `<webview>` in its row's profile, or the default
  *   profile's with none. A bookmark loads in its own profile.
  *   `keepKeyboardIn` takes back focus from it.
+ * - An open window shows its picture, drawn by `drawWindow`.
  * - Images, videos, PDFs and songs load from `domicile://home/`. Song tags
  *   are read through the system calls.
  * - Other files show what `previewFile` reads of them.
  */
 const ChoicePreview = ({
   choice,
+  drawWindow,
   glances,
   onLearn,
   preview,
 }: {
   choice: Choice;
+  drawWindow: DrawPreview;
   glances: ReadonlyMap<string, AppGlance>;
   onLearn: Learn;
   preview: Preview;
@@ -1095,16 +1110,51 @@ const ChoicePreview = ({
           className={windowPreviewStyles}
           {...privateMark(choice.window.isPrivate)}
         >
-          <Placeholder
-            icon={windowGlyphOf(choice.window)}
-            note={`On workspace ${choice.window.workspace}. Press Enter to switch to it.`}
-            picture={choice.window.icon}
-            title={choice.window.title}
-          />
+          <WindowPreview draw={drawWindow} window={choice.window} />
         </div>
       );
     }
   }
+};
+
+/**
+ * An open window as it last drew itself, over its title and workspace. Its
+ * icon stands in when it has no picture, or none could be drawn.
+ */
+const WindowPreview = ({
+  draw,
+  window,
+}: {
+  draw: DrawPreview;
+  window: OpenWindow;
+}) => {
+  const frame = useWindowPreview(window.picture, draw);
+  const note = `On workspace ${window.workspace}. Press Enter to switch to it.`;
+  return window.picture === undefined || frame?.isErr() === true ? (
+    <Placeholder
+      icon={windowGlyphOf(window)}
+      note={note}
+      picture={window.icon}
+      title={window.title}
+    />
+  ) : (
+    <div className={windowPictureStyles}>
+      <div className={windowFrameStyles}>
+        {frame?.match({
+          Err: () => undefined,
+          Ok: (src) => (
+            <img
+              alt={window.title}
+              className={windowPictureImageStyles}
+              src={src}
+            />
+          ),
+        })}
+      </div>
+      <span className={placeholderTitleStyles}>{window.title}</span>
+      <span className={placeholderNoteStyles}>{note}</span>
+    </div>
+  );
 };
 
 /**
@@ -1497,6 +1547,32 @@ const previewStyles = css({
 // The pane's height, for the placeholder inside to center in.
 const windowPreviewStyles = css({
   blockSize: "100%",
+});
+
+// The picture over its caption.
+const windowPictureStyles = vstack({
+  blockSize: "100%",
+  color: "muted",
+  gap: 2,
+  padding: 4,
+  textAlign: "center",
+});
+
+// What the caption leaves of the pane, kept while the picture is drawn so the
+// caption holds still.
+const windowFrameStyles = center({
+  flex: 1,
+  inlineSize: "100%",
+  marginBlockEnd: 1,
+  minBlockSize: 0,
+});
+
+// Shrunk to fit rather than letterboxed, so its corners are the window's.
+const windowPictureImageStyles = css({
+  borderRadius: "sm",
+  display: "block",
+  maxBlockSize: "100%",
+  maxInlineSize: "100%",
 });
 
 // Fit within the pane, uncropped.

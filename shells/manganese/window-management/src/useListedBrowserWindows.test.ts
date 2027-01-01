@@ -6,6 +6,7 @@ import {
   useAgentsOpenedWindows,
   useCaptured,
   useDiscarded,
+  useDiscardedWindows,
 } from "./useListedBrowserWindows";
 import { browserWindowId } from "./window";
 
@@ -56,6 +57,21 @@ describe("useDiscarded", () => {
       fake.changeBrowser("1", { isDiscarded: false });
     });
     expect(result.current).toBe(false);
+  });
+});
+
+describe("useDiscardedWindows", () => {
+  it("lists the browser windows whose pages the engine unloaded", () => {
+    const fake = new FakeDesktop();
+    fake.openBrowser("https://example.com");
+    fake.openBrowser("https://example.org");
+    const { result } = renderHook(() => useDiscardedWindows(fake.domicile));
+    expect([...result.current]).toStrictEqual([]);
+
+    act(() => {
+      fake.changeBrowser("2", { isDiscarded: true });
+    });
+    expect([...result.current]).toStrictEqual([browserWindowId("2")]);
   });
 });
 

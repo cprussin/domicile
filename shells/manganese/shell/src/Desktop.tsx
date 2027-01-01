@@ -122,6 +122,7 @@ import { useKeptTree } from "@domicile-desktop/manganese-window-management/useKe
 import {
   useAgentsOpenedWindows,
   useCapturedWindows,
+  useDiscardedWindows,
 } from "@domicile-desktop/manganese-window-management/useListedBrowserWindows";
 import { usePointerWarp } from "@domicile-desktop/manganese-window-management/usePointerWarp";
 import { usePressesEndAsItLocks } from "@domicile-desktop/manganese-window-management/usePressesEndAsItLocks";
@@ -972,6 +973,7 @@ export const Desktop = ({
   // The windows the launcher offers to switch to.
   const { activeId, recent, windows: openWindows } = windows;
   const nameOfApp = useAppNames(domicile, openWindows.map(applicationOf));
+  const discarded = useDiscardedWindows(domicile);
   const launcherWindows = useMemo(
     () =>
       launcherWindowsOf(
@@ -979,8 +981,17 @@ export const Desktop = ({
         workspaceOf,
         clientIcons,
         (id) => nameOfApp(id).name,
+        discarded,
       ),
-    [activeId, clientIcons, nameOfApp, openWindows, recent, workspaceOf],
+    [
+      activeId,
+      clientIcons,
+      discarded,
+      nameOfApp,
+      openWindows,
+      recent,
+      workspaceOf,
+    ],
   );
   // Frames with their bars; the page's own boxes leave those out and still
   // count a hidden tab.
@@ -1257,6 +1268,7 @@ export const Desktop = ({
         >
           {(pinned) => (
             <Launcher
+              drawWindow={domicile.capture.preview}
               fromPrivate={activeIsPrivate(windows)}
               glances={glances}
               hint={launcherHint}

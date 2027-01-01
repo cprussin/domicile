@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { ShellWindow } from "@domicile-desktop/manganese-window-management/window";
+import { PreviewedWindow } from "@domicile-desktop/sdk/previewed-window";
 
 import { launcherWindowsOf } from "./launcher-windows";
 
@@ -15,12 +16,14 @@ const listed = (
   windows: readonly ShellWindow[],
   recent: readonly string[] = [],
   activeId?: string,
+  discarded: ReadonlySet<string> = new Set(),
 ) =>
   launcherWindowsOf(
     { activeId, recent, windows },
     () => "1",
     new Map([["foot", "foot.png"]]),
     (application) => (application === "foot" ? "Foot" : "An application"),
+    discarded,
   );
 
 describe("launcherWindowsOf", () => {
@@ -41,6 +44,7 @@ describe("launcherWindowsOf", () => {
         (id) => workspaces[id],
         new Map([["foot", "foot.png"]]),
         () => "Foot",
+        new Set(),
       ),
     ).toStrictEqual([
       {
@@ -48,6 +52,7 @@ describe("launcherWindowsOf", () => {
         id: "browser:7",
         isPage: true,
         isPrivate: false,
+        picture: PreviewedWindow.Browser("7"),
         profile: "work",
         source: "news.example.com",
         title: "Front page",
@@ -58,6 +63,7 @@ describe("launcherWindowsOf", () => {
         id: "app:3",
         isPage: false,
         isPrivate: false,
+        picture: PreviewedWindow.App("3"),
         profile: undefined,
         source: "Foot",
         title: "fish",
@@ -111,6 +117,15 @@ describe("launcherWindowsOf", () => {
     ).toMatchObject([
       { icon: "foot.png", isPage: false, source: "Foot" },
       { isPage: false, source: "maps.example.com" },
+    ]);
+  });
+
+  it("gives a page unloaded to save memory no picture, which would load it again", () => {
+    expect(
+      listed([NEWS, MAPS], [], undefined, new Set([NEWS.id])),
+    ).toMatchObject([
+      { id: NEWS.id, picture: undefined },
+      { id: MAPS.id, picture: PreviewedWindow.Browser("8") },
     ]);
   });
 

@@ -57,6 +57,7 @@
     "./picture-in-picture/page-of": "./src/picture-in-picture/page-of.ts",
     "./placement": "./src/placement.ts",
     "./pointer-warp": "./src/pointer-warp.ts",
+    "./previewed-of": "./src/previewed-of.ts",
     "./rect": "./src/rect.ts",
     "./Stage": "./src/Stage.tsx",
     "./screens/fixture": "./src/screens/fixture.tsx",

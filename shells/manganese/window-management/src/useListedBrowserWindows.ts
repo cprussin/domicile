@@ -35,6 +35,15 @@ export const useCapturedWindows = (
   useListedWindows(domicile, ({ isCaptured }) => isCaptured);
 
 /**
+ * The window ids of the browser windows whose pages the engine unloaded, as
+ * {@link useDiscarded} says of one.
+ */
+export const useDiscardedWindows = (
+  domicile: Pick<Domicile, "browser">,
+): ReadonlySet<string> =>
+  useListedWindows(domicile, ({ isDiscarded }) => isDiscarded);
+
+/**
  * The window ids of the browser windows an agent opened (`domicile open
  * --agent`), and those the pages in them opened, whichever seat holds them now.
  */
