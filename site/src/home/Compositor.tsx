@@ -56,6 +56,10 @@ export const Compositor = ({ where }: Props) => (
         <strong>The shell</strong> is a web app. Restyle the whole desktop with
         CSS; rewrite it in React.
       </li>
+      <li>
+        <strong>AI agents</strong> get a pointer and keyboard of their own, and
+        work beside you.
+      </li>
     </ul>
     <Media
       alt="SuperTuxKart, a web page and Big Buck Bunny side by side in one shell"
