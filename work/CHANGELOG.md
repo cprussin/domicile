@@ -1,0 +1,132 @@
+# @domicile-desktop/work-site
+
+## 0.1.0
+
+### Minor Changes
+
+- 826da87: The verification log marks passed checks whose code has changed since, with a "Needs retest" filter.
+- 7adf9c1: The verification log can skip a check that needs hardware or an account the maintainer lacks.
+- 802b8b2: Verification checks keep a log: who tested, how, the result, the version and the hardware.
+- ad2a012: The work dashboard matches the system theme, with a System / Light / Dark switch in its header.
+
+### Patch Changes
+
+- 4d00bde: The work site sorts sagas into "In 1.4.0", "In 1.4.0 if ready" and "After 1.4.0", and draws in-flight work under its saga.
+- d39b0e0: The work site builds on Vercel: the shared copy command reads the kit's own styles.
+- 53db396: The verification log reads a stable's checks from more than one issue when the first is full.
+- 824f52b: The verification log's filters count and show the checks of finished stables.
+- 4d00bde: Old `/work` links land on the work site's dashboard.
+- aafdd96: The work site keeps the maintainer signed in: it renews GitHub's eight-hour token until six months pass without a visit.
+- a770e8c: The work site also rebuilds when the kit it shares with the site changes.
+- 5eabf62: The work site reads GitHub at most every five minutes, so switching tabs no longer runs the hourly limit out.
+- 27a518b: The verify tab lists open stables oldest first, then checks not in a stable yet. The site now redeploys when a work-site change lands behind other commits in one push.
+- abb67cf: The websites' Vercel builds generate the shared kit's styles first, and the work site reads the pool data across as many data issues as the sync writes.
+- 706f5d6: Work in progress moved to its own app at work.domicile-desktop.com, with tab links and a GitHub sign-in for ticking verify checks; the site links and redirects there.
+- da5f953: The verify tab lists the stable that isn't deployed yet last.
+- Updated dependencies [6a51ea9]
+- Updated dependencies [5b1e64d]
+- Updated dependencies [3cc9d3d]
+- Updated dependencies [0e036c0]
+- Updated dependencies [6980188]
+- Updated dependencies [1fce39d]
+- Updated dependencies [a2bf607]
+- Updated dependencies [f934fff]
+- Updated dependencies [0bd9078]
+- Updated dependencies [492ef41]
+- Updated dependencies [f6dd352]
+- Updated dependencies [88a71a0]
+- Updated dependencies [8530c04]
+- Updated dependencies [dc1279f]
+- Updated dependencies [b26f914]
+- Updated dependencies [9c59e57]
+- Updated dependencies [99a0851]
+- Updated dependencies [e6e624b]
+- Updated dependencies [8635664]
+- Updated dependencies [b24d698]
+- Updated dependencies [71aa7cc]
+- Updated dependencies [ccf321b]
+- Updated dependencies [9032149]
+- Updated dependencies [e33f628]
+- Updated dependencies [37cbbde]
+- Updated dependencies [fb2d9c3]
+- Updated dependencies [50db8f5]
+- Updated dependencies [621459d]
+- Updated dependencies [7a54c77]
+- Updated dependencies [0034f1d]
+- Updated dependencies [b877231]
+- Updated dependencies [aee310e]
+- Updated dependencies [16fbdc4]
+- Updated dependencies [db55f37]
+- Updated dependencies [50b429c]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [c8a08d4]
+- Updated dependencies [bf4e447]
+- Updated dependencies [0ba7b37]
+- Updated dependencies [64647b2]
+- Updated dependencies [f934fff]
+- Updated dependencies [d9a6e1e]
+- Updated dependencies [aaf2e20]
+- Updated dependencies [6f8fea2]
+- Updated dependencies [5b6f014]
+- Updated dependencies [4521f7e]
+- Updated dependencies [20fe2b7]
+- Updated dependencies [5125095]
+- Updated dependencies [2467684]
+- Updated dependencies [e1bc029]
+- Updated dependencies [9045d2a]
+- Updated dependencies [c7b527c]
+- Updated dependencies [17eeea5]
+- Updated dependencies [689daa6]
+- Updated dependencies [0bf1cdc]
+- Updated dependencies [525150c]
+- Updated dependencies [0f3235c]
+- Updated dependencies [35faa36]
+- Updated dependencies [b9abd20]
+- Updated dependencies [ec55770]
+- Updated dependencies [4521f7e]
+- Updated dependencies [8ab0523]
+- Updated dependencies [56c09d7]
+- Updated dependencies [7244252]
+- Updated dependencies [4d479d1]
+- Updated dependencies [7ec5e72]
+- Updated dependencies [5bac2d8]
+- Updated dependencies [bb1ebae]
+- Updated dependencies [8fa0909]
+- Updated dependencies [27db304]
+- Updated dependencies [02e8509]
+- Updated dependencies [6ab65f6]
+- Updated dependencies [9d95c3f]
+- Updated dependencies [47c56ec]
+- Updated dependencies [11f0869]
+- Updated dependencies [8231489]
+- Updated dependencies [7710982]
+- Updated dependencies [fc08728]
+- Updated dependencies [6eaa778]
+- Updated dependencies [aef2cec]
+- Updated dependencies [894d8e4]
+- Updated dependencies [e53c8f2]
+- Updated dependencies [dd18fa8]
+- Updated dependencies [9b98109]
+- Updated dependencies [87eba5d]
+- Updated dependencies [f934fff]
+- Updated dependencies [c8cee4c]
+- Updated dependencies [dde534b]
+- Updated dependencies [33bb81c]
+- Updated dependencies [68fe399]
+- Updated dependencies [0966517]
+- Updated dependencies [78df226]
+- Updated dependencies [96b06ae]
+- Updated dependencies [ccabdf6]
+- Updated dependencies [cc64389]
+- Updated dependencies [cf5415d]
+- Updated dependencies [dd380a0]
+- Updated dependencies [f934fff]
+- Updated dependencies [d17c605]
+- Updated dependencies [18f4439]
+- Updated dependencies [4c5811c]
+- Updated dependencies [d529513]
+- Updated dependencies [8b4741d]
+- Updated dependencies [77ad5ec]
+- Updated dependencies [a64fb76]
+  - @domicile-desktop/sdk-component-library@3.0.0
+  - @domicile-desktop/site-kit@0.0.1
