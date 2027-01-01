@@ -36,8 +36,8 @@ screenshot is drawn on all of the area selected.
   draws it at each width in `src/narrow-bars.ts` and fails it when the site is
   cut off, or a question the page asks has no button to open from.
 - **The `Screenshot area` story** opens the screenshot dialog. The harness
-  selects an area on screen and fails it when the layer it is drawn on doesn't
-  fill the area.
+  selects areas on screen and fails it when the layer one is drawn on doesn't
+  fill it, or its bar of buttons runs off the page.
 - **`tests/test-a-stopped-harness-is-not-a-failure.sh`** stops a harness
   (`src/stopped-fixture.ts`) by SIGINT, SIGTERM and SIGHUP while a check waits
   on its page, and fails unless it dies of the signal, with its browser, rather

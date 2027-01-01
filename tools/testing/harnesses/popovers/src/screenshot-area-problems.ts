@@ -12,10 +12,14 @@ const DRAG: readonly [Point, ...Point[]] = [
   [640, 455],
 ];
 
+/** How far from the page's edges the areas at its corners are. */
+const EDGE = 4;
+
 /**
  * Selects an area of the desk `page` shows. At each step of the drag, the layer
  * it is drawn on must fill the area, as marks are kept where the layer shows
- * them.
+ * them. Then selects a small area at two corners and nearly all of the desk,
+ * whose bar must stay on the page.
  */
 export const screenshotAreaProblems = async (
   page: Page,
@@ -42,6 +46,43 @@ export const screenshotAreaProblems = async (
     }
   }
   await page.mouse.up();
+  return [...problems, ...(await barProblems(page))];
+};
+
+const barProblems = async (page: Page): Promise<readonly string[]> => {
+  const { height, width } = await page.evaluate(() => ({
+    height: window.innerHeight,
+    width: window.innerWidth,
+  }));
+  const [right, bottom] = [width - EDGE, height - EDGE];
+  const problems: string[] = [];
+  const areas: readonly (readonly [string, Point, Point])[] = [
+    ["an area at the top left", [EDGE, EDGE], [60, 40]],
+    ["an area at the bottom right", [right, bottom], [right - 60, bottom - 40]],
+    ["all of the desk", [width - 1, EDGE], [EDGE, bottom]],
+  ];
+  for (const [what, from, to] of areas) {
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move(...to);
+    await page.mouse.up();
+    const bar = page.getByRole("toolbar", { name: "Selected area" });
+    await bar.waitFor();
+    await page.waitForFunction(() => document.getAnimations().length === 0);
+    const box = await bar.boundingBox();
+    if (
+      box === null ||
+      box.x < 0 ||
+      box.y < 0 ||
+      box.x + box.width > width ||
+      box.y + box.height > height
+    ) {
+      problems.push(`the bar of ${what} runs off the page`);
+    }
+    // Back to no area, so the next drag is not on this one's bar.
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Select on screen" }).click();
+  }
   return problems;
 };
 

@@ -550,7 +550,7 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   "Select on screen" hides the dialog and the user drags over the live page,
   whose pixels are the desktop's logical pixels (`RegionPicker`). The area
   stays, with corners to resize it and a drag inside to move it, until the
-  user shares it, goes back (Back or Escape) or cancels.
+  user shares it or goes back (Back or Escape).
 
 - **The frontend installs launchers.** `Install`, `Uninstall`,
   `LaunchDesktopFile`, `GetDesktopEntry` and `GetIcon` are frontend methods:

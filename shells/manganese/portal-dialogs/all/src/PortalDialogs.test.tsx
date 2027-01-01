@@ -4191,20 +4191,6 @@ describe("screen cast", () => {
         ]);
       });
 
-      it("puts its buttons inside the area when there is no room below", async () => {
-        const host = new FakeHost();
-        render(<PortalDialogs domicile={host.domicile} />);
-        host.push([screenCast(false, MONITORS, true)]);
-        await userEvent.click(
-          screen.getByRole("button", { name: "Select on screen" }),
-        );
-        dragOnScreen([100, 50], [300, window.innerHeight - 10]);
-
-        expect(
-          screen.getByRole("toolbar", { name: "Selected area" }),
-        ).toHaveAttribute("data-inside");
-      });
-
       it("goes back to the picker", async () => {
         const host = new FakeHost();
         render(<PortalDialogs domicile={host.domicile} />);
@@ -4234,19 +4220,6 @@ describe("screen cast", () => {
           await screen.findByRole("button", { name: "Select on screen" }),
         ).toBeInTheDocument();
         expect(host.answers).toEqual([]);
-      });
-
-      it("cancels", async () => {
-        const host = new FakeHost();
-        render(<PortalDialogs domicile={host.domicile} />);
-        host.push([screenCast(false, MONITORS, true)]);
-        await userEvent.click(
-          screen.getByRole("button", { name: "Select on screen" }),
-        );
-        dragOnScreen([300, 200], [100, 50]);
-        await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-
-        expect(host.answers).toEqual([[5, PortalAnswer.Canceled()]]);
       });
 
       it("selects nothing with a click", async () => {

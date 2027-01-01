@@ -10,7 +10,7 @@
 // change height, and fails one that cuts off text or whose contents run over
 // its footer or edge on the way. Then draws an address bar in small windows, and
 // fails one that cuts off its site. Then selects an area for a screenshot, and
-// fails when what is drawn on it doesn't fill it.
+// fails when what is drawn on it doesn't fill it or its bar runs off the page.
 // See the package README.
 //
 //   bun src/harness.ts [--chromium <path>] [<crowd, dialog, bar or area>...]
@@ -171,7 +171,11 @@ const checkedArea = async (
   );
   const problems = await screenshotAreaProblems(page);
   await page.close();
-  return verdict("screenshot-area", problems, "is drawn on all of the area");
+  return verdict(
+    "screenshot-area",
+    problems,
+    "is drawn on all of the area, with its bar on the page",
+  );
 };
 
 const cutSiteProblems = async (page: Page): Promise<readonly string[]> => {

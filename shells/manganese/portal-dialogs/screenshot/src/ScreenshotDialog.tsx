@@ -1,8 +1,8 @@
 import { onFrame } from "@domicile-desktop/manganese-portal-dialog/on-frame";
 import { usePicking } from "@domicile-desktop/manganese-portal-dialog/picking";
 import type { PortalDialogProps } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
-import type { Region } from "@domicile-desktop/manganese-portal-dialog/RegionPicker";
 import { RegionPicker } from "@domicile-desktop/manganese-portal-dialog/RegionPicker";
+import type { Region } from "@domicile-desktop/manganese-portal-dialog/region";
 import { SelectOnScreenButton } from "@domicile-desktop/manganese-portal-dialog/SelectOnScreenButton";
 import type { Choice } from "@domicile-desktop/manganese-portal-dialog/SourcePicker";
 import { SourcePicker } from "@domicile-desktop/manganese-portal-dialog/SourcePicker";
@@ -301,9 +301,6 @@ export const ScreenshotDialog = ({
           ]}
           back={() => {
             setPicking(false);
-          }}
-          cancel={() => {
-            reply(Answer.Canceled());
           }}
           frozen={body}
           markup={{
