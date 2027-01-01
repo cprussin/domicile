@@ -7,9 +7,9 @@ import { WEBVIEW_FOCUS_REQUEST_EVENT } from "@domicile-desktop/sdk/webview-eleme
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { css } from "../../styled-system/css";
-import { CommunityIcon } from "../page/community";
-import { REPO } from "../page/repo";
+import { COMMUNITY, CommunityIcon } from "../page/community";
 import { chapterWindow, watchChapters } from "./chapter-watch";
+import { chatMenu } from "./chat-menu";
 import { DesktopMenu, desktopMenu } from "./DesktopMenu";
 import type { Desktop } from "./desktops";
 import { fakeScreen } from "./fake-screen";
@@ -359,6 +359,9 @@ const shellFor = async (
         releaseNotesMenu((path) => {
           window.location.assign(path);
         }),
+        chatMenu((url) => {
+          window.open(url, "_blank", "noopener");
+        }),
       ],
     });
   }
@@ -370,9 +373,19 @@ const SiteLinks = ({ onLeave }: { onLeave: () => void }) => (
     <a className={plainLinkStyles} href="/docs">
       Docs
     </a>
-    <a aria-label="GitHub" href={REPO} title="GitHub">
-      <CommunityIcon icon="github" />
-    </a>
+    {COMMUNITY.map(({ href, icon, label }) => (
+      <a
+        aria-label={label}
+        href={href}
+        key={icon}
+        rel="noopener"
+        // The desk takes a while to boot again.
+        target="_blank"
+        title={label}
+      >
+        <CommunityIcon icon={icon} />
+      </a>
+    ))}
     <ReleaseNotesLink />
     <DesktopMenu current="manganese" onLeave={onLeave} />
   </span>
