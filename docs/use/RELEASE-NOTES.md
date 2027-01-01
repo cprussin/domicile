@@ -10,6 +10,7 @@ _Unreleased_
 ### Fixes
 
 - The area you select on screen for a screenshot holds still while you drag it. [Screenshots](SCREENSHOTS.md)
+- Ctrl+C copies a screenshot while you type text on it. With some of the text selected, it copies that. [Screenshots](SCREENSHOTS.md)
 
 ## 1.4.0
 
