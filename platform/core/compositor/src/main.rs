@@ -74,6 +74,7 @@ mod agent_seats;
 mod anchors;
 mod app_logins;
 mod app_scope;
+mod app_sockets;
 mod bell;
 mod blanking;
 mod buffer_transform;
@@ -114,6 +115,7 @@ mod engine_session;
 mod engine_surfaces;
 mod engine_waiting;
 mod file_indexing;
+mod first_boxes;
 mod foreign_toplevels;
 mod frame_callbacks;
 mod frame_descriptor;
@@ -223,6 +225,7 @@ use crate::configure_answers::ConfigureAnswers;
 use crate::drive_walks::Mounts;
 use crate::engine_pump::poll_the_engine;
 use crate::file_indexing::{keep_the_index, kept_at, Heard, Kept};
+use crate::first_boxes::FirstBoxes;
 use crate::idle::Idle;
 use crate::keymap::{compiled_keymap, listed_keymaps};
 use crate::latency_run::spike_latency_point;
@@ -235,7 +238,7 @@ use crate::screens::{Advertised, Screens};
 use crate::spawning::{chrome_display, home_directory, start_client};
 use crate::subsurfaces::Subsurface;
 use crate::surface_commit::{LastBuffer, Role};
-use crate::windows::{SizeLimits, StatesFrom};
+use crate::windows::{LaidOut, SizeLimits};
 use domicile_config::{ConfigError, ConfigStore, Written};
 use domicile_eis::barriers::Zone;
 use domicile_host::clipboard::History;
@@ -458,9 +461,8 @@ struct DomicileCompositor {
     /// Frame callbacks of the windows the page hides. See
     /// [`crate::held_frames`].
     held_frames: HeldFrames<WlCallback>,
-    /// Whether a shell set each window's states. See
-    /// [`tile_unless_a_shell_says`](DomicileCompositor::tile_unless_a_shell_says).
-    states: HashMap<String, StatesFrom>,
+    /// The first `<app>` boxes that wait for the shell's states.
+    first_boxes: FirstBoxes<LaidOut>,
     /// The windows marked `suspended`, so the chromes hear only changes.
     suspended: HashSet<String>,
     /// Which frame of each window the chromes hear was presented. See
@@ -1450,7 +1452,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         gamma: Default::default(),
         display_colors: color_management::DisplayColors::default(),
         held_frames: HeldFrames::new(),
-        states: HashMap::new(),
+        first_boxes: FirstBoxes::new(),
         suspended: HashSet::new(),
         presentations: Presentations::new(),
         frame_pacing: frame_pacing::FramePacing {

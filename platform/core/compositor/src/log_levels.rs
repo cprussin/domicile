@@ -56,6 +56,7 @@ const MODULES: [(Subsystem, &[&str]); 13] = [
         Subsystem::Windows,
         &[
             "windows",
+            "first_boxes",
             "xdg_shell",
             "xdg_foreign",
             "decorations",
@@ -70,6 +71,7 @@ const MODULES: [(Subsystem, &[&str]); 13] = [
             "activation",
             "anchors",
             "app_scope",
+            "app_sockets",
             "spawning",
             "launches",
             "peer_process",
