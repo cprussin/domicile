@@ -50,6 +50,19 @@ Once `domicile --version` says 1.4.0, remove the old key. Your computer trusts i
 - **Your own shell:** the same packages are renamed, and more changed. The desktop starts on manganese until yours builds. [Breaking changes](../RELEASE-NOTES.md#breaking-changes)
 - **Agents on the web:** one you told the desktop to remember asks once more.
 
+### Agents work beside you
+
+![Claude opening a page in its own window and searching there with its own pointer while you type in yours, then you taking its window over and giving it back](../media/release-agents.png)
+
+Keep working while an AI agent uses your desktop. Each agent gets its own pointer, keyboard and clipboard, and usually works on a workspace you aren't on. A ring marks each window it's using, with buttons to take the window over or stop the agent. Click or type in one to take it over too, and hand it back from the banner when you're done. Several agents can work at once without interrupting each other or you, and an agent asks before using a window you're in.
+
+- Claude Code, Codex, claude.ai and ChatGPT can all connect. Codex now connects as a local server, which answers about 40 times faster than a ChatGPT connector. [Codex](AGENTS.md#codex)
+- Share only the windows you pick, or give an agent the entire desktop, now called Full control, after a warning.
+- Agents' window lists and screenshots leave out your private windows. An agent with Full control can still run any program, so give it only to agents you trust.
+- The screens stay on, and don't lock by themselves, while an agent is using your desktop.
+
+[Set up an agent](AGENTS.md)
+
 ### Window effects and smoother motion
 
 ![A workspace switch, the overview, a theme change and a window closing, with manganese's window effects](../media/release-window-effects.png)
@@ -57,14 +70,6 @@ Once `domicile --version` says 1.4.0, remove the old key. Your computer trusts i
 Workspaces blur as they slide, the overview blurs your wallpaper, and windows and panels move on springs that turn back if you change your mind. Turn the blur off with **Window effects** in Settings, or cut all motion short with **Reduce motion**.
 
 [Window effects](APPEARANCE.md#window-effects)
-
-### Agents work beside you
-
-![Claude opening a page in its own window and searching there with its own pointer while you type in yours, then you taking its window over and giving it back](../media/release-agents.png)
-
-Keep working while an AI agent uses your desktop. Each agent gets its own pointer, keyboard and clipboard, and usually works on a workspace you aren't on. A ring marks each window it's using, with buttons to take the window over or stop the agent. Click or type in one to take it over too, and hand it back from the banner when you're done. Several agents can work at once without interrupting each other or you, and an agent asks before using a window you're in.
-
-[Agents](AGENTS.md)
 
 ### Privacy and ad blocking
 
@@ -173,10 +178,6 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - History has a calendar to go to a day, and a list of sites to see one at a time. [Browser](BROWSER.md#history-and-site-data)
 - **Import** and **Clear browsing data** are at the foot of History's sidebar, in reach however far you scroll. [Browser](BROWSER.md#history-and-site-data)
 - Closing tabs one after another keeps the next close button under the pointer, as in Chrome.
-- Codex can connect as a local server, which answers about 40 times faster than a ChatGPT connector. [Agents](AGENTS.md#codex)
-- Agents' window lists and screenshots leave out your private windows. An agent with Full control can still run any program, so give it only to agents you trust. [Agents](AGENTS.md)
-- The screens stay on, and don't lock by themselves, while an agent is using your desktop. [Agents](AGENTS.md)
-- Giving an agent the entire desktop is now called Full control, and warns you first. [Agents](AGENTS.md)
 - Save how your windows are arranged and load it back from a script: `domicile send-shell set-tree` takes what `get-tree` printed. It arranges windows that are still open, so it can't bring them back after a restart. [Keys](../../shells/manganese/window-management/docs/KEYS.md#commands)
 - `domicile send-shell` commands can name a window, such as `kill --window <id>`. [Keys](../../shells/manganese/window-management/docs/KEYS.md#commands)
 - On a remote machine you can't answer the dialog on, `domicile --agents-full-control` lets agents in without asking, and the bar says so the whole time. [Agents](AGENTS.md)
