@@ -7,48 +7,7 @@ building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 
 _January 2, 2027_
 
-### Before you update
-
-The repositories are signed with a new key. Get it before you update, or your package manager refuses the update:
-
-- Debian and Ubuntu: `sudo curl -fsSL -o /etc/apt/keyrings/domicile.asc https://packages.domicile-desktop.com/domicile.asc`
-- Fedora: `sudo rpm --import https://packages.domicile-desktop.com/domicile.asc`, then answer yes when `sudo dnf upgrade` asks to import it
-- openSUSE: `sudo rpm --import https://packages.domicile-desktop.com/domicile.asc`
-- Arch: `curl -fsSL -o domicile.asc https://packages.domicile-desktop.com/domicile.asc`, then `sudo pacman-key --add domicile.asc` and `sudo pacman-key --lsign-key "$(gpg --show-keys --with-colons domicile.asc | awk -F: '/^fpr/ {print $10; exit}')"`
-- Nix: `packages.domicile-desktop.com-2:+TorPPTN/N/cgo1D2/+67rXvOw9VcJXx0Uw3kWaIAqo=`. On NixOS, put it in `nix.settings.trusted-public-keys` in place of the key ending `-1`, and run `sudo nixos-rebuild switch`, then update. Without it, your computer compiles Domicile itself.
-
-[Install](INSTALL.md)
-
-### If you may go back to 1.3
-
-Before you update, [copy your browser profile and settings](INSTALL.md#before-you-update). An older version empties the databases websites saved in a newer one, such as Element's encryption keys, and doesn't start with settings only the newer one has.
-
-### Update
-
-- Debian and Ubuntu: `sudo apt update && sudo apt install domicile`. `sudo apt-get upgrade` leaves you on 1.3, because 1.4.0 recommends new packages.
-- Fedora: `sudo dnf upgrade --refresh domicile`
-- openSUSE: `sudo zypper modifyrepo --refresh domicile && sudo zypper refresh domicile && sudo zypper update domicile`. The steps you installed 1.3 with left the refresh off, so zypper finds no update without this.
-- Arch: `sudo pacman -Syu`
-
-Then log out and back in. The desktop runs 1.3 until you do.
-
-### After you update
-
-Once `domicile --version` says 1.4.0, remove the old key. Your computer trusts it until you do:
-
-- Fedora and openSUSE: `sudo rpm -e "$(rpm -qa gpg-pubkey | grep 9124bf64)"`
-- Arch: `sudo pacman-key --delete 8345E644B941AB344CF8A291562DB04A9124BF64`. If you use Domicile's repository rather than the AUR, have pacman check its package list too: `sudo sed -i '/^\[domicile\]$/a SigLevel = Required' /etc/pacman.conf`
-
-### If you have your own config or scripts
-
-- **Keys:** Meta+C, Meta+M, Meta+T, Meta+Shift+C and Meta+Shift+T now do something, and so do Ctrl+L, Alt+D, Ctrl+Shift+A and Ctrl+Shift+C in browser windows. [Keys](KEYS.md)
-- **Password manager keys:** apps that use the same keys no longer get them, such as Ctrl+Shift+L in Visual Studio Code. [Passwords](PASSWORDS.md#set-up-a-password-manager)
-- **ChatGPT:** take it out of `electron.apps`, or it doesn't open. It no longer falls back to its own Chromium.
-- **Wallpapers:** a wallpaper from a web address, other than a Commons photo, needs its site named in the `package.json` beside your config. [Wallpaper](APPEARANCE.md#wallpaper)
-- **Scripts:** `domicile close-window` and `kill-window` take `--window <id>` instead of the id alone.
-- **Your own bar in `domicile.tsx`:** import `Agents` from `@domicile-desktop/manganese-bar-module-agents`. In items you wrote, `@domicile-desktop/react` is now `@domicile-desktop/sdk-react`, and `@domicile-desktop/component-library` is `@domicile-desktop/sdk-component-library`.
-- **Your own shell:** the same packages are renamed, and more changed. The desktop starts on manganese until yours builds. [Breaking changes](../RELEASE-NOTES.md#breaking-changes)
-- **Agents on the web:** one you told the desktop to remember asks once more.
+**Updating?** The repositories have a new key, and your package manager refuses the update without it. [Get it first](#before-you-update), and [copy your profile](#if-you-may-go-back-to-13) if you may go back to 1.3.
 
 ### Agents work beside you
 
@@ -101,6 +60,49 @@ The new Scanner app finds each page or photo on the glass, straightens it and sa
 Every change to Domicile passes an automatic security gate that refuses code reaching further than its package is allowed to.
 
 [Package policy](../PACKAGE-POLICY.md)
+
+### Before you update
+
+The repositories are signed with a new key. Get it before you update, or your package manager refuses the update:
+
+- Debian and Ubuntu: `sudo curl -fsSL -o /etc/apt/keyrings/domicile.asc https://packages.domicile-desktop.com/domicile.asc`
+- Fedora: `sudo rpm --import https://packages.domicile-desktop.com/domicile.asc`, then answer yes when `sudo dnf upgrade` asks to import it
+- openSUSE: `sudo rpm --import https://packages.domicile-desktop.com/domicile.asc`
+- Arch: `curl -fsSL -o domicile.asc https://packages.domicile-desktop.com/domicile.asc`, then `sudo pacman-key --add domicile.asc` and `sudo pacman-key --lsign-key "$(gpg --show-keys --with-colons domicile.asc | awk -F: '/^fpr/ {print $10; exit}')"`
+- Nix: `packages.domicile-desktop.com-2:+TorPPTN/N/cgo1D2/+67rXvOw9VcJXx0Uw3kWaIAqo=`. On NixOS, put it in `nix.settings.trusted-public-keys` in place of the key ending `-1`, and run `sudo nixos-rebuild switch`, then update. Without it, your computer compiles Domicile itself.
+
+[Install](INSTALL.md)
+
+### If you may go back to 1.3
+
+Before you update, [copy your browser profile and settings](INSTALL.md#before-you-update). An older version empties the databases websites saved in a newer one, such as Element's encryption keys, and doesn't start with settings only the newer one has.
+
+### Update
+
+- Debian and Ubuntu: `sudo apt update && sudo apt install domicile`. `sudo apt-get upgrade` leaves you on 1.3, because 1.4.0 recommends new packages.
+- Fedora: `sudo dnf upgrade --refresh domicile`
+- openSUSE: `sudo zypper modifyrepo --refresh domicile && sudo zypper refresh domicile && sudo zypper update domicile`. The steps you installed 1.3 with left the refresh off, so zypper finds no update without this.
+- Arch: `sudo pacman -Syu`
+
+Then log out and back in. The desktop runs 1.3 until you do.
+
+### After you update
+
+Once `domicile --version` says 1.4.0, remove the old key. Your computer trusts it until you do:
+
+- Fedora and openSUSE: `sudo rpm -e "$(rpm -qa gpg-pubkey | grep 9124bf64)"`
+- Arch: `sudo pacman-key --delete 8345E644B941AB344CF8A291562DB04A9124BF64`. If you use Domicile's repository rather than the AUR, have pacman check its package list too: `sudo sed -i '/^\[domicile\]$/a SigLevel = Required' /etc/pacman.conf`
+
+### If you have your own config or scripts
+
+- **Keys:** Meta+C, Meta+M, Meta+T, Meta+Shift+C and Meta+Shift+T now do something, and so do Ctrl+L, Alt+D, Ctrl+Shift+A and Ctrl+Shift+C in browser windows. [Keys](KEYS.md)
+- **Password manager keys:** apps that use the same keys no longer get them, such as Ctrl+Shift+L in Visual Studio Code. [Passwords](PASSWORDS.md#set-up-a-password-manager)
+- **ChatGPT:** take it out of `electron.apps`, or it doesn't open. It no longer falls back to its own Chromium.
+- **Wallpapers:** a wallpaper from a web address, other than a Commons photo, needs its site named in the `package.json` beside your config. [Wallpaper](APPEARANCE.md#wallpaper)
+- **Scripts:** `domicile close-window` and `kill-window` take `--window <id>` instead of the id alone.
+- **Your own bar in `domicile.tsx`:** import `Agents` from `@domicile-desktop/manganese-bar-module-agents`. In items you wrote, `@domicile-desktop/react` is now `@domicile-desktop/sdk-react`, and `@domicile-desktop/component-library` is `@domicile-desktop/sdk-component-library`.
+- **Your own shell:** the same packages are renamed, and more changed. The desktop starts on manganese until yours builds. [Breaking changes](../RELEASE-NOTES.md#breaking-changes)
+- **Agents on the web:** one you told the desktop to remember asks once more.
 
 ### Also new
 
