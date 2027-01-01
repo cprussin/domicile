@@ -5,6 +5,7 @@ import { Agents } from "./Agents";
 import { Build } from "./Build";
 import { Compositor } from "./Compositor";
 import { Lighter } from "./Lighter";
+import { Privacy } from "./Privacy";
 import { Tricks } from "./Tricks";
 import { Try } from "./Try";
 
@@ -31,6 +32,11 @@ export const CHAPTERS: readonly {
     render: (where) => <Agents heading={headingIn(where)} />,
     slug: "agents",
     title: "Agents",
+  },
+  {
+    render: (where) => <Privacy heading={headingIn(where)} />,
+    slug: "privacy",
+    title: "Privacy",
   },
   {
     render: (where) => <Build heading={headingIn(where)} />,

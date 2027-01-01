@@ -8,6 +8,7 @@ test("lists the chapters in the homepage's order", () => {
     "compositor",
     "lighter",
     "agents",
+    "privacy",
     "build",
     "tricks",
     "try",

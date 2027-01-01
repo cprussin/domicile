@@ -2,6 +2,7 @@ import { css } from "../../styled-system/css";
 import { CodeBlock } from "../code/CodeBlock";
 import { Media } from "../media/Media";
 import { Chapter } from "./Chapter";
+import { Points } from "./Points";
 
 const CONNECT = "claude mcp add --scope user domicile -- domicile mcp";
 
@@ -36,14 +37,7 @@ export const Agents = ({ heading }: { heading?: "h1" | "h2" }) => (
       alt="Claude opening a page in its own window and searching there with its own pointer while you type in yours"
       name="release-agents"
     />
-    <ul className={pointsStyles}>
-      {POINTS.map(({ body, title }) => (
-        <li className={pointStyles} key={title}>
-          <h3 className={pointTitleStyles}>{title}</h3>
-          <p className={mutedStyles}>{body}</p>
-        </li>
-      ))}
-    </ul>
+    <Points points={POINTS} />
     <div className={connectStyles}>
       <p className={mutedStyles}>Add your desktop to Claude Code:</p>
       <CodeBlock code={CONNECT} copy language="bash" />
@@ -54,14 +48,5 @@ export const Agents = ({ heading }: { heading?: "h1" | "h2" }) => (
   </Chapter>
 );
 
-const pointsStyles = css({
-  display: "grid",
-  gap: 6,
-  gridTemplateColumns: { md: "1fr 1fr" },
-  listStyle: "none",
-  padding: 0,
-});
-const pointStyles = css({ display: "grid", gap: 1 });
-const pointTitleStyles = css({ fontSize: "xl", fontWeight: "semibold" });
 const mutedStyles = css({ color: "muted" });
 const connectStyles = css({ display: "grid", gap: 3, minInlineSize: 0 });

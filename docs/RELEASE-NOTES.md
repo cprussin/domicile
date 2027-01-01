@@ -12,9 +12,49 @@ _January 2, 2027_
 
 ![Claude opening a page in its own window and searching there with its own pointer while you type in yours, then you taking its window over and giving it back](media/release-agents.png)
 
-Keep working while an AI agent uses your desktop. Each agent gets its own pointer, keyboard and clipboard. Take over an agent's window at any time and hand it back when you're done. Several agents can work at once without interrupting each other or you.
+An AI agent can use the desktop while its user keeps working, with its own pointer, keyboard and clipboard. The user can take a window back at any time, and several agents can work at once. Your shell sees each agent and the windows it holds in `domicile.seats`.
 
-For shells, `domicile.seats` lists each agent's seat and the windows it holds, hands windows over, and answers an agent that asks for one.
+[Agents](AGENTS.md) · [Writing a shell](WRITING-A-SHELL.md#agents-beside-the-user) · [Agent seats](architecture/AGENT-SEATS.md)
+
+### Privacy and ad blocking
+
+Ads, trackers, cookie banners and popups are blocked by default, along with other sites' cookies and the tracking in links. A `<webview>` reports what it blocked and turns protections off for a site or a window, so your shell can offer a shield like Brave's.
+
+[Ads and trackers](SHELL-BROWSER-WINDOWS.md#ads-and-trackers) · [Browser profiles](architecture/BROWSER-PROFILES.md#config) · [Ad and tracker blocking](architecture/AD-BLOCKING.md)
+
+### Shader effects
+
+![Windows closing in smoke, cloth and a swarm, and workspaces on a cube, all drawn by shader effects in the example shell](media/release-effects.png)
+
+Draw your own SkSL shaders over any element, including windows as they close: register one with `domicile.effects.register()`, then apply it with `filter: domicile-shader(…)`.
+
+[Shader effects](SHELL-SHADER-EFFECTS.md) · [`example-shell-effects`](/examples/shells/effects) · [Design](architecture/MOTION.md#shader-primitive)
+
+### Theming
+
+Your shell's users can set its colors, corners and spacing. Declare them with `option.theme(label)`, and `applyThemeOverrides` applies them as it runs.
+
+[Theming](guidelines/STYLING.md#theming) · [Tab face tokens](/shells/manganese/window-management/docs/WINDOW-MANAGEMENT.md#tab-face-tokens)
+
+### Faster and lighter
+
+- Each frame takes less GPU time, and nothing draws while all screens are off.
+- Hidden pages unload when memory runs low; see `isDiscarded` and `browser.discard(id)`.
+- Chrome's on-device model service and Gemini extensions no longer run, saving about 100 MB of memory.
+- An install takes about 160 MiB less space.
+
+### Package permissions and runtime isolation
+
+Every pull request passes a security gate that refuses code using more than its package's `policy` allows, and the Electron app host holds its packages to the same policy as they run.
+
+[Package policy](PACKAGE-POLICY.md) · [Security gate](/tools/security-gate/README.md) · [Runtime sandbox](architecture/RUNTIME-SANDBOX.md)
+
+### Also new
+
+<details>
+<summary>Smaller features</summary>
+
+#### Agents
 
 - Commands and MCP tools that act on a window use the focused one, or the one you name with `--window <id>` or `window`. `focus-window`, `hold-window` and `ask-for-window` take the id itself, and MCP `focus_window` takes `id`. Input commands take `--agent <session>` to act as that agent.
 - New MCP tools: `browser_text`, `browser_find`, `browser_choose_files`, `browser_drag`, `browser_scroll`, `browser_eval`, `ask_for_window` and `batch`. `browser_eval` runs JavaScript in a window or the shell, with the whole desktop. Browser tools now wait for pages to load and can hold modifier keys.
@@ -25,57 +65,29 @@ For shells, `domicile.seats` lists each agent's seat and the windows it holds, h
 - `domicile call-devtools` sends `Input.synthesizeTapGesture` and `Input.synthesizeScrollGesture`, so an agent or a test can tap and swipe a page made for fingers.
 - `domicile debug-pipe` lets a script drive your browser windows over the DevTools Protocol, as Playwright does. `@domicile-desktop/playwright` drives native apps too, and has a test fixture. It's off until you set `agents.debugging` in the config, and it asks for full control first.
 
-[Agents](AGENTS.md) · [Scripting with Playwright](PLAYWRIGHT.md) · [Writing a shell](WRITING-A-SHELL.md#agents-beside-the-user) · [Agent seats](architecture/AGENT-SEATS.md)
+[Agents](AGENTS.md) · [Scripting with Playwright](PLAYWRIGHT.md)
 
-### Shader effects
+#### Privacy and security
 
-![Windows closing in smoke, cloth and a swarm, and workspaces on a cube, all drawn by shader effects in the example shell](media/release-effects.png)
+- Each protection has a switch in a browser profile's `protections`. Besides ads and trackers, they block other sites' cookies, take tracking out of links, hide the device's exact details and its local network address, and send Global Privacy Control. [Browser profiles](architecture/BROWSER-PROFILES.md#config)
+- The security gate holds any change to a package's `policy` until it is approved with a signature. [Security gate](/tools/security-gate/README.md)
 
-Draw your own SkSL shaders over any element, including windows as they close: register one with `domicile.effects.register()`, then apply it with `filter: domicile-shader(…)`. Effects can deform an element through a mesh, sample images and draw past the element's bounds.
+#### Shader effects and theming
 
-[Shader effects](SHELL-SHADER-EFFECTS.md) · [`example-shell-effects`](/examples/shells/effects) · [Design](architecture/MOTION.md#shader-primitive)
+- Effects can deform an element through a mesh, sample images and draw past the element's bounds. [Shader effects](SHELL-SHADER-EFFECTS.md)
+- The component library and manganese's tabs take every color, corner and gap from tokens. `page` and `raised` color an app window's ground and the row groups on it, which `RowGroup` draws. [Theming](guidelines/STYLING.md#theming)
 
-### Privacy and ad blocking
-
-The engine protects every website's visitor by default, with a switch for each protection in a browser profile's `protections`:
-
-- Ads, trackers, cookie banners and popups are blocked, using uBlock Origin's lists.
-- Other sites' cookies are blocked, and tracking is taken out of links from one site to another.
-- A page can't read the device's exact details or its local network address, and is sent Global Privacy Control.
-
-A `<webview>` reports what it blocked and turns blocking and page protections off for a site or a window, so your shell can offer a shield like Brave's.
-
-[Ads and trackers](SHELL-BROWSER-WINDOWS.md#ads-and-trackers) · [Browser profiles](architecture/BROWSER-PROFILES.md#config) · [Ad and tracker blocking](architecture/AD-BLOCKING.md)
-
-### Theming
-
-`option.theme(label)` declares token overrides as a shell option, and `applyThemeOverrides` applies them at run time. The component library and manganese's tabs now take every color, corner and gap from tokens, so a theme changes all of them. `page` and `raised` color an app window's ground and the row groups on it, which `RowGroup` draws.
-
-[Theming](guidelines/STYLING.md#theming) · [Tab face tokens](/shells/manganese/window-management/docs/WINDOW-MANAGEMENT.md#tab-face-tokens)
-
-### Faster and lighter
+#### Speed and size
 
 - Each frame takes less GPU time: tty scanout uses tiled buffers, shared-memory windows upload only what changed, and nothing hidden behind an opaque window is drawn.
 - Pages and windows stop drawing while all screens are off.
 - An Extend cast captures its monitor on the GPU, not through the ScreenCast portal, so its frames are no longer copied on the CPU. [Casting to TVs](CASTING-TO-TVS.md#google-cast-in-the-engine)
-- Hidden pages unload when memory runs low; see `isDiscarded` and `browser.discard(id)`.
 - Pages animate at the display's full refresh rate on GPUs without vblank interrupts, such as in VMs.
 - Chrome's on-device model service and Gemini extensions no longer run, saving about 100 MB of memory, and about 30 MB for each extension in each profile.
 - Electron apps' host runs on the engine's own Node instead of Bun, as Electron's main process does, opening VSCodium's window about 0.25 s sooner. [Electron apps](architecture/ELECTRON-APPS.md)
 - An install takes about 160 MiB less space: the tools that build Domicile's own shells stay out of it. Building your shell with `domicile` works as before.
 - `fonts/inter.css` loads Inter as one face, so text in a new weight or size sets up one font, not seven.
 - File reads and writes and process input and output encode and decode base64 natively instead of one byte at a time, so moving megabytes no longer stalls a shell's main thread.
-
-### Package permissions and runtime isolation
-
-Every pull request passes a security gate that refuses code using more than its package's `policy` allows, and holds any change to a policy until it is approved with a signature. At run time, the Electron app host runs each package in its own SES compartment, limited to the same policy.
-
-[Package policy](PACKAGE-POLICY.md) · [Security gate](/tools/security-gate/README.md) · [Runtime sandbox](architecture/RUNTIME-SANDBOX.md)
-
-### Also new
-
-<details>
-<summary>Smaller features</summary>
 
 #### Browser windows and extensions
 

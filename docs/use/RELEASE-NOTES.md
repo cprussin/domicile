@@ -54,44 +54,39 @@ Once `domicile --version` says 1.4.0, remove the old key. Your computer trusts i
 
 ![Claude opening a page in its own window and searching there with its own pointer while you type in yours, then you taking its window over and giving it back](../media/release-agents.png)
 
-Keep working while an AI agent uses your desktop. Each agent gets its own pointer, keyboard and clipboard, and usually works on a workspace you aren't on. A ring marks each window it's using, with buttons to take the window over or stop the agent. Click or type in one to take it over too, and hand it back from the banner when you're done. Several agents can work at once without interrupting each other or you, and an agent asks before using a window you're in.
-
-- Claude Code, Codex, claude.ai and ChatGPT can all connect. Codex now connects as a local server, which answers about 40 times faster than a ChatGPT connector. [Codex](AGENTS.md#codex)
-- Share only the windows you pick, or give an agent the entire desktop, now called Full control, after a warning.
-- Agents' window lists and screenshots leave out your private windows. An agent with Full control can still run any program, so give it only to agents you trust.
-- The screens stay on, and don't lock by themselves, while an agent is using your desktop.
+Claude, Codex or ChatGPT can use your desktop while you keep working. Each agent gets its own pointer, keyboard and clipboard, and usually a workspace you aren't on. Share every window or only some, click into one to take it back, or stop the agent from the bar.
 
 [Set up an agent](AGENTS.md)
+
+### Privacy and ad blocking
+
+![A site's protections, open from the address bar](../media/release-privacy.png)
+
+Browser windows block ads, trackers, cookie banners and unwanted popups, with nothing to install. Other sites' cookies and the tracking in links are blocked too, so sites have a harder time following you. If a site breaks, turn protections off for it from the shield in the address field.
+
+[Privacy](BROWSER.md#privacy)
 
 ### Window effects and smoother motion
 
 ![A workspace switch, the overview, a theme change and a window closing, with manganese's window effects](../media/release-window-effects.png)
 
-Workspaces blur as they slide, the overview blurs your wallpaper, and windows and panels move on springs that turn back if you change your mind. Turn the blur off with **Window effects** in Settings, or cut all motion short with **Reduce motion**.
+Workspaces blur as they slide, the overview blurs your wallpaper, and windows and panels move on springs. Turn the blur or the motion off in Settings.
 
 [Window effects](APPEARANCE.md#window-effects)
 
-### Privacy and ad blocking
-
-Browser windows now block ads, trackers, cookie banners and unwanted popups out of the box, using uBlock Origin's lists, so pages load faster and nothing needs installing. Sites also can't follow you with other sites' cookies, tracking links or the details of your device. When a site breaks, the shield in the address field shows what was blocked and turns blocking off for that site. Choose how strict each profile is in Settings, under Privacy.
-
-![A site's protections, open from the address bar](../media/release-privacy.png)
-
-[Privacy](BROWSER.md#privacy)
-
 ### Your own colors
 
-Set the desktop's colors, corners and spacing in your config file, with `theme` under `shell_options`. The bar, panels, launcher, lock screen and window chrome all follow it, and changes show as soon as you save.
-
 ![The desktop in its own colors](../media/release-colors.png)
+
+Set the desktop's colors, corners and spacing in your config file. Everything follows, from the bar to the lock screen, as soon as you save.
 
 [Your own colors](APPEARANCE.md#your-own-colors)
 
 ### Scan documents and photos
 
-The new Scanner app finds each page or photo on the glass, straightens it and shrinks it into a small PDF you can search. Drag pages to reorder them or split them into documents. Every option your scanner has is there, down to its driver's own. For a feeder that reads one side, it asks you to turn the stack over and puts the pages in order. It turns pages by their text, and scans when you press the scanner's own button. Its colors can follow your scanner's ICC profile, and it makes that profile from an IT8 color card. Save a film's tint and tones once, and use them for every roll. All of it works from the keyboard, cropping too. It needs a driver for your scanner, and Tesseract to read text.
-
 ![The Scanner app finding a crooked letter](../media/release-scanner.png)
+
+The new Scanner app finds each page or photo on the glass, straightens it and saves a small PDF you can search.
 
 [Scanning](../SCANNING.md)
 
@@ -99,29 +94,50 @@ The new Scanner app finds each page or photo on the glass, straightens it and sh
 
 - When memory runs low, tabs and windows you can't see unload, and reload where you left off when you return.
 - The desktop starts faster and takes less memory.
+- Electron apps on the desktop's browser start faster.
+
+### Safer code
+
+Every change to Domicile passes an automatic security gate that refuses code reaching further than its package is allowed to.
+
+[Package policy](../PACKAGE-POLICY.md)
+
+### Also new
+
+<details>
+<summary>Smaller features</summary>
+
+#### Agents
+
+- Codex can connect as a local server, which answers about 40 times faster than a ChatGPT connector. [Agents](AGENTS.md#codex)
+- Several agents can work at once without interrupting each other or you, and an agent asks before using a window you're in. [Agents](AGENTS.md)
+- Agents' window lists and screenshots leave out your private windows. An agent with Full control can still run any program, so give it only to agents you trust. [Agents](AGENTS.md)
+- The screens stay on, and don't lock by themselves, while an agent is using your desktop. [Agents](AGENTS.md)
+- Giving an agent the entire desktop is now called Full control, and warns you first. [Agents](AGENTS.md)
+
+#### Scanner
+
+- Drag pages to reorder them or split them into documents, all from the keyboard if you like.
+- For a feeder that reads one side, it asks you to turn the stack over and puts the pages in order. It turns pages by their text, and scans when you press the scanner's own button.
+- Every option your scanner has is there. Colors can follow its ICC profile, which it makes from an IT8 color card, and a film's tint and tones are saved for the next roll.
+- It needs a driver for your scanner, and Tesseract to read text. [Scanning](../SCANNING.md)
+
+#### Speed and memory
+
 - A desktop with only browser windows open takes about 15 MB less memory: the compositor loads the graphics driver when a native window or a screen capture first needs it.
 - Switching workspaces stays smooth with busy pages open, and does less work the more browser windows you have.
 - A virtual monitor, such as one you extend onto a TV, draws at its own refresh rate instead of 60 frames a second.
-- Electron apps on the desktop's browser start faster.
 - An Electron app stops for a moment, not for seconds, to read a large screenshot you paste.
 - A USB webcam that sends MJPEG decodes on your graphics card where it supports VA-API, instead of taking most of a CPU core.
 - The browser no longer downloads or runs parts of Chrome it doesn't use, such as its on-device AI models.
 - The wallpaper stops changing after a minute away from the desk, so an idle desktop uses less power.
 - The top bar no longer checks your hardware and network every few seconds; it waits for the kernel to report a change.
 
-### Safer code
+#### Security
 
-Every change to Domicile passes an automatic security gate that refuses code reaching further than its package is allowed to. At run time, the part of Domicile that runs Electron apps holds its own packages to the same rules. It doesn't sandbox the apps.
-
-[Package policy](../PACKAGE-POLICY.md)
-
+- The part of Domicile that runs Electron apps holds its own packages to their policies as they run. It doesn't sandbox the apps. [Package policy](../PACKAGE-POLICY.md)
 - Your desktop's own page loads only from the sites it names.
 - With Mesa graphics drivers, such as AMD's, the process that draws the desktop now runs in its full sandbox. NVIDIA's own driver is not covered yet.
-
-### Also new
-
-<details>
-<summary>Smaller features</summary>
 
 #### Browser
 
