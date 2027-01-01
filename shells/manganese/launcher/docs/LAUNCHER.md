@@ -111,7 +111,9 @@ settles, and keeps the last preview until then.
   count.
 - **Application**: the image named by `X-Domicile-Preview`, or else its
   description and the command Enter runs.
-- **Window**: its icon, title and workspace.
+- **Window**: a picture of it as it last drew itself, over its title and
+  workspace. Its icon stands in when it can't be drawn, or its page was
+  unloaded to save memory, which a picture would load again.
 
 ## Behavior
 

@@ -1,4 +1,5 @@
 import type { OpenWindow } from "@domicile-desktop/manganese-launcher/open-window";
+import { previewedOf } from "@domicile-desktop/manganese-window-management/previewed-of";
 import type { ShellWindow } from "@domicile-desktop/manganese-window-management/window";
 import {
   applicationOf,
@@ -16,6 +17,8 @@ import type { WindowState } from "@domicile-desktop/manganese-window-management/
  * - `workspaceOf` names the workspace holding a window, or gives `undefined`
  *   for one on none, such as a scratchpad window.
  * - `nameOf` names an application by its desktop entry id.
+ * - `discarded` holds the ids of the pages unloaded to save memory, which a
+ *   picture would load again.
  */
 export const launcherWindowsOf = (
   desk: Pick<WindowState, "recent" | "windows"> & {
@@ -24,6 +27,7 @@ export const launcherWindowsOf = (
   workspaceOf: (id: string) => string | undefined,
   clientIcons: ReadonlyMap<string, string>,
   nameOf: (application: string) => string,
+  discarded: ReadonlySet<string>,
 ): readonly OpenWindow[] =>
   byLastUse(desk).flatMap((window) => {
     const workspace = workspaceOf(window.id);
@@ -35,6 +39,7 @@ export const launcherWindowsOf = (
             id: window.id,
             isPage: isPage(window),
             isPrivate: window.kind === WindowKind.Browser && window.isPrivate,
+            picture: discarded.has(window.id) ? undefined : previewedOf(window),
             profile:
               window.kind === WindowKind.Browser ? window.profile : undefined,
             ...namesOf(window, nameOf),

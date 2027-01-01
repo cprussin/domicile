@@ -5982,6 +5982,19 @@ describe("the launcher", () => {
     ]);
   });
 
+  it("draws a picture of the open window highlighted in the launcher", async () => {
+    await renderShell();
+    domicile.engineOpens("https://example.com");
+    press("space");
+    expect(previewed()).toStrictEqual([]);
+
+    await typeIntoLauncher("example");
+
+    await waitFor(() => {
+      expect(previewed()).toContainEqual(PreviewedWindow.Browser("1"));
+    });
+  });
+
   it("takes the keyboard off the window it is opened over", async () => {
     // The page draws the panel but the compositor routes keys. Without this,
     // the focused client would keep receiving the typed text.

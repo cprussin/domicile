@@ -3,6 +3,12 @@
 What's new in manganese, the desktop, in each release. What's new for people
 building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 
+## Next
+
+_Unreleased_
+
+- Highlight an open window in the launcher (**Meta+Space**) and its preview shows a picture of it.
+
 ## 1.4.0
 
 _December 28, 2026_

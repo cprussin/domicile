@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import type { Result } from "@cprussin/option-result";
+import { Err, Ok } from "@cprussin/option-result";
 import {
   OnOneScreen,
   SCREEN,
 } from "@domicile-desktop/manganese-window-management/screens/fixture";
 import type { BrowserProfile } from "@domicile-desktop/sdk/desktop/browser";
 import { FilePreview } from "@domicile-desktop/sdk/file-preview";
+import { PreviewedWindow } from "@domicile-desktop/sdk/previewed-window";
+import type { SystemError } from "@domicile-desktop/sdk/system";
+import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import {
   WEBVIEW_FAVICON_CHANGE_EVENT,
   WEBVIEW_GUEST_FOCUS_EVENT,
@@ -209,6 +214,14 @@ const IN_PROFILES = [
   ],
 ] as const;
 
+/** Draws a window's picture, as the host does. */
+type DrawWindow = (
+  window: PreviewedWindow,
+) => Promise<Result<string, SystemError>>;
+
+/** A host still drawing. */
+const neverDrawn: DrawWindow = () => new Promise(() => undefined);
+
 const launcher = (
   files: readonly string[] = FILES,
   indexing = false,
@@ -223,12 +236,14 @@ const launcher = (
   hint: string | undefined = undefined,
   search = searching(files, indexing),
   opens: (path: string) => Promise<boolean> = opensFile,
+  drawWindow: DrawWindow = neverDrawn,
 ) => {
   previewed.length = 0;
   const launched: Launch[] = [];
   const dismissed: true[] = [];
   const element = (open: boolean) => (
     <Launcher
+      drawWindow={drawWindow}
       fromPrivate={fromPrivate}
       glances={glances}
       hint={hint}
@@ -306,6 +321,7 @@ describe("Launcher", () => {
   it("shows nothing at all while it is shut", () => {
     render(
       <Launcher
+        drawWindow={neverDrawn}
         fromPrivate={false}
         onClosed={() => undefined}
         onDismiss={() => undefined}
@@ -327,6 +343,7 @@ describe("Launcher", () => {
 
   it("says when it has finished closing", async () => {
     const props = {
+      drawWindow: neverDrawn,
       fromPrivate: false,
       onDismiss: () => undefined,
       onLaunch: () => undefined,
@@ -357,6 +374,7 @@ describe("Launcher", () => {
   // the keyboard to that window. The shell refocuses the focused window.
   it("focuses nothing when it closes, not even what an earlier panel left", async () => {
     const props = {
+      drawWindow: neverDrawn,
       fromPrivate: false,
       onClosed: () => undefined,
       onDismiss: () => undefined,
@@ -406,6 +424,7 @@ describe("Launcher", () => {
   it("springs from the button that opened it", () => {
     const { unmount } = render(
       <Launcher
+        drawWindow={neverDrawn}
         fromPrivate={false}
         onClosed={() => undefined}
         onDismiss={() => undefined}
@@ -545,6 +564,7 @@ describe("Launcher", () => {
   it("draws the applications it opens onto without waiting on the host", () => {
     const { unmount } = render(
       <Launcher
+        drawWindow={neverDrawn}
         fromPrivate={false}
         onClosed={() => undefined}
         onDismiss={() => undefined}
@@ -760,6 +780,7 @@ describe("Launcher", () => {
       id: "browser:7",
       isPage: true,
       isPrivate: false,
+      picture: undefined,
       profile: "default",
       source: "news.example.com",
       title: "Front page",
@@ -781,7 +802,11 @@ describe("Launcher", () => {
     };
 
     /** A launcher over `windows`, its box starting with `line`. */
-    const over = (windows: readonly OpenWindow[], line = "") =>
+    const over = (
+      windows: readonly OpenWindow[],
+      line = "",
+      drawWindow = neverDrawn,
+    ) =>
       launcher(
         ["front.txt"],
         false,
@@ -793,6 +818,10 @@ describe("Launcher", () => {
         [],
         windows,
         line,
+        undefined,
+        undefined,
+        undefined,
+        drawWindow,
       );
 
     it("are switched to when chosen", async () => {
@@ -840,6 +869,52 @@ describe("Launcher", () => {
         expect(place?.querySelector("img")).toBeNull();
         expect(place?.innerHTML).toContain(glyphOf(glyph));
       }
+    });
+
+    it("show a picture of the highlighted one over its title and workspace", async () => {
+      const drawn: PreviewedWindow[] = [];
+      using _panel = over(
+        [
+          { ...NEWS, picture: PreviewedWindow.Browser("7") },
+          { ...BLANK, picture: PreviewedWindow.Browser("9") },
+        ],
+        "!t ",
+        (window) => {
+          drawn.push(window);
+          return Promise.resolve(Ok("data:image/png;base64,cGljdHVyZQ=="));
+        },
+      );
+
+      const pane = within(previewPane());
+      expect(
+        await pane.findByRole("img", { name: "Front page" }),
+      ).toHaveAttribute("src", "data:image/png;base64,cGljdHVyZQ==");
+      expect(pane.getByText(/On workspace 2/)).toBeVisible();
+      expect(drawn).toStrictEqual([PreviewedWindow.Browser("7")]);
+    });
+
+    it("show their icon when no picture can be drawn", async () => {
+      using _panel = over(
+        [
+          {
+            ...NEWS,
+            icon: "https://news.example.com/favicon.ico",
+            picture: PreviewedWindow.Browser("7"),
+          },
+        ],
+        "!t ",
+        () =>
+          Promise.resolve(
+            Err({ kind: SystemErrorKind.NotFound, message: "no frame" }),
+          ),
+      );
+
+      await waitFor(() => {
+        expect(previewPane().querySelector("img")).toHaveAttribute(
+          "src",
+          "https://news.example.com/favicon.ico",
+        );
+      });
     });
 
     it("are counted with the files", async () => {
