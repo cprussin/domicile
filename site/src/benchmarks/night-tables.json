@@ -4,7 +4,7 @@
     "passed": 105
   },
   "date": "2026-12-31",
-  "headline": "Domicile opens your apps fastest, and uses the least memory with them open. At rest, Sway is lighter.",
+  "headline": "Domicile has Slack, VSCodium and the browser's pages loaded first, and uses the least memory with all three open. Only Sway uses less at rest.",
   "highlights": [
     {
       "text": "browser with three pages, vs 3.01–3.61 s",
