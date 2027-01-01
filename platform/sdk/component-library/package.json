@@ -67,6 +67,8 @@
     "./Button": "./src/Button/Button.tsx",
     "./Card": "./src/Card/Card.tsx",
     "./ChoiceRow": "./src/ChoiceRow/ChoiceRow.tsx",
+    "./ColorPicker": "./src/ColorPicker/ColorPicker.tsx",
+    "./ColorPickerButton": "./src/ColorPicker/ColorPickerButton.tsx",
     "./ContextMenu": "./src/ContextMenu/ContextMenu.tsx",
     "./CountBadge": "./src/CountBadge/CountBadge.tsx",
     "./control-sizes": "./src/control-sizes.ts",

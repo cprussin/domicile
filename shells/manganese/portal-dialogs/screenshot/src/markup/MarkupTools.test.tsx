@@ -42,6 +42,18 @@ describe(MarkupTools, () => {
     expect(screen.getByRole("status")).toHaveTextContent("0 #facc15");
   });
 
+  it("picks any other color", async () => {
+    render(<Tools />);
+    await userEvent.click(screen.getByRole("button", { name: "Custom color" }));
+    const hex = screen.getByLabelText("Hex");
+    await userEvent.clear(hex);
+    await userEvent.type(hex, "1971c2{Enter}");
+    expect(screen.getByRole("status")).toHaveTextContent("0 #1971c2");
+    expect(
+      screen.getByRole("button", { name: "Custom color, #1971c2" }),
+    ).toBeVisible();
+  });
+
   it("undoes and redoes, each only when there is something to", async () => {
     render(<Tools />);
     await userEvent.click(screen.getByRole("button", { name: "Draw" }));

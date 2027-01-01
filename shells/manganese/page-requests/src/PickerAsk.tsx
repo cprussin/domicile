@@ -1,7 +1,6 @@
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
-import { Field } from "@domicile-desktop/sdk-component-library/Field";
+import { ColorPicker } from "@domicile-desktop/sdk-component-library/ColorPicker";
 import { IconButton } from "@domicile-desktop/sdk-component-library/IconButton";
-import { Input } from "@domicile-desktop/sdk-component-library/Input";
 import { CaretLeftIcon } from "@phosphor-icons/react/dist/ssr/CaretLeft";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/ssr/CaretRight";
 import type {
@@ -13,7 +12,7 @@ import type {
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { css, cx } from "../styled-system/css";
-import type { Day, Hsv, Time } from "./picker-values";
+import type { Day, Time } from "./picker-values";
 import {
   addDays,
   calendarOf,
@@ -23,15 +22,12 @@ import {
   formatMonth,
   formatTime,
   formatWeek,
-  hexToHsv,
   hourName,
-  hsvToHex,
   isTimeWithin,
   isWithin,
   mondayOf,
   parseDate,
   parseDateTime,
-  parseHex,
   parseMonth,
   parseTime,
   parseWeek,
@@ -160,7 +156,15 @@ const bodyFor = (
 ): ReactNode => {
   switch (request.kind) {
     case "color": {
-      return <ColorPicker focus={ref} request={request} />;
+      return (
+        <ColorPicker
+          onCancel={request.cancel}
+          onPick={request.choose}
+          options={request.options}
+          ref={ref}
+          value={request.value}
+        />
+      );
     }
     case "date":
     case "week":
@@ -199,151 +203,6 @@ const Footer = ({
     {children}
   </footer>
 );
-
-// ---- Color --------------------------------------------------------------
-
-const ColorPicker = ({ focus, request }: PartProps) => {
-  const [hsv, setHsv] = useState<Hsv>(() =>
-    hexToHsv(parseHex(request.value) ?? "#000000"),
-  );
-  const [typed, setTyped] = useState<string | undefined>(undefined);
-  const hex = hsvToHex(hsv);
-  const done = () => {
-    request.choose(parseHex(typed ?? hex) ?? hex);
-  };
-
-  // Saturation across, brightness up, from where the pointer is.
-  const pick = (event: PointerEvent<HTMLDivElement>) => {
-    const box = event.currentTarget.getBoundingClientRect();
-    const across = (event.clientX - box.left) / Math.max(1, box.width);
-    const down = (event.clientY - box.top) / Math.max(1, box.height);
-    setTyped(undefined);
-    setHsv({
-      hue: hsv.hue,
-      saturation: clamp(across),
-      value: clamp(1 - down),
-    });
-  };
-
-  return (
-    <form
-      className={columnStyles}
-      onSubmit={(event) => {
-        event.preventDefault();
-        done();
-      }}
-    >
-      <div
-        aria-label="Saturation and brightness"
-        aria-valuemax={100}
-        aria-valuemin={0}
-        aria-valuenow={Math.round(hsv.saturation * 100)}
-        aria-valuetext={hex}
-        className={fieldStyles}
-        onKeyDown={(event: KeyboardEvent) => {
-          const step = event.shiftKey ? 0.1 : 0.02;
-          const moves: Record<string, [number, number]> = {
-            ArrowDown: [0, -step],
-            ArrowLeft: [-step, 0],
-            ArrowRight: [step, 0],
-            ArrowUp: [0, step],
-          };
-          const move = moves[event.key];
-          if (move !== undefined) {
-            event.preventDefault();
-            setTyped(undefined);
-            setHsv({
-              hue: hsv.hue,
-              saturation: clamp(hsv.saturation + move[0]),
-              value: clamp(hsv.value + move[1]),
-            });
-          }
-        }}
-        onPointerDown={(event) => {
-          event.currentTarget.setPointerCapture(event.pointerId);
-          pick(event);
-        }}
-        onPointerMove={(event) => {
-          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-            pick(event);
-          }
-        }}
-        ref={focus}
-        role="slider"
-        style={{
-          background: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(${hsv.hue} 100% 50%))`,
-        }}
-        tabIndex={0}
-      >
-        <span
-          className={thumbStyles}
-          style={{
-            backgroundColor: hex,
-            insetBlockStart: `${(1 - hsv.value) * 100}%`,
-            insetInlineStart: `${hsv.saturation * 100}%`,
-          }}
-        />
-      </div>
-      <input
-        aria-label="Hue"
-        className={hueStyles}
-        max={359}
-        min={0}
-        onChange={(event) => {
-          setTyped(undefined);
-          setHsv({ ...hsv, hue: Number(event.target.value) });
-        }}
-        type="range"
-        value={Math.round(hsv.hue)}
-      />
-      {request.options.length > 0 && (
-        <div className={swatchesStyles}>
-          {request.options.map((option) => (
-            <button
-              aria-label={option.label === "" ? option.value : option.label}
-              className={swatchStyles}
-              key={option.value}
-              onClick={() => {
-                request.choose(parseHex(option.value) ?? option.value);
-              }}
-              style={{ backgroundColor: option.value }}
-              type="button"
-            />
-          ))}
-        </div>
-      )}
-      <div className={hexRowStyles}>
-        <span
-          aria-hidden
-          className={swatchStyles}
-          style={{ backgroundColor: parseHex(typed ?? hex) ?? hex }}
-        />
-        <Field label="Hex">
-          <Input
-            onChange={(event) => {
-              const value = event.target.value;
-              setTyped(value);
-              const parsed = parseHex(value);
-              if (parsed !== undefined) {
-                setHsv(hexToHsv(parsed));
-              }
-            }}
-            size="sm"
-            spellCheck={false}
-            value={typed ?? hex}
-          />
-        </Field>
-      </div>
-      <Footer onCancel={request.cancel}>
-        <Button size="sm" type="submit" variant="accent">
-          Done
-        </Button>
-      </Footer>
-    </form>
-  );
-};
-
-const clamp = (value: number) => Math.max(0, Math.min(1, value));
 
 // ---- Calendar -----------------------------------------------------------
 
@@ -928,58 +787,6 @@ const footerStyles = css({
   flexDirection: "row-reverse",
   gap: 2,
   justifyContent: "flex-start",
-});
-
-const fieldStyles = css({
-  _focusVisible: { outlineOffset: 2 },
-  aspectRatio: "4 / 3",
-  borderRadius: "sm",
-  cursor: "crosshair",
-  inlineSize: 56,
-  position: "relative",
-  touchAction: "none",
-});
-
-const thumbStyles = css({
-  blockSize: 3.5,
-  border: "2px solid white",
-  borderRadius: "full",
-  boxShadow: "0 0 0 1px rgb(0 0 0 / 0.4)",
-  inlineSize: 3.5,
-  pointerEvents: "none",
-  position: "absolute",
-  transform: "translate(-50%, -50%)",
-});
-
-const hueStyles = css({
-  accentColor: "{colors.accent}",
-  appearance: "none",
-  background:
-    "linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)",
-  blockSize: 2.5,
-  borderRadius: "full",
-  inlineSize: "100%",
-});
-
-const swatchesStyles = css({
-  display: "grid",
-  gap: 1.5,
-  gridTemplateColumns: "repeat(8, 1fr)",
-});
-
-const swatchStyles = css({
-  aspectRatio: "1",
-  border: "1px solid {colors.border}",
-  borderRadius: "sm",
-  cursor: "pointer",
-  flexShrink: 0,
-  inlineSize: 6,
-});
-
-const hexRowStyles = css({
-  alignItems: "flex-end",
-  display: "flex",
-  gap: 2,
 });
 
 const monthHeaderStyles = css({

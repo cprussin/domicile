@@ -1,4 +1,5 @@
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
+import { ColorPickerButton } from "@domicile-desktop/sdk-component-library/ColorPickerButton";
 import { ToggleGroup } from "@domicile-desktop/sdk-component-library/ToggleGroup";
 import { Tooltip } from "@domicile-desktop/sdk-component-library/Tooltip";
 import { ArrowUpRightIcon } from "@phosphor-icons/react/dist/ssr/ArrowUpRight";
@@ -64,6 +65,12 @@ export const MarkupTools = ({
         }
       }}
       options={SWATCHES}
+      value={color}
+    />
+    <ColorPickerButton
+      label="Custom color"
+      onPick={setColor}
+      picked={SWATCHES.every(({ value }) => value !== color)}
       value={color}
     />
     <span className={dividerStyles} />
