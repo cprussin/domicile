@@ -2,7 +2,9 @@
 // shows it (see `clearWin`).
 
 import type { Measure } from "./compare";
-import { clearWin, timesBetter } from "./compare";
+import { breaksEven, clearWin, lightestOther, timesBetter } from "./compare";
+import { DESKTOPS } from "./format";
+import type { Night } from "./night";
 
 /** How much faster a browser opens on Domicile, if clearly and at least 1.1× faster. */
 export const browserClaim = (measure: Measure): string | undefined => {
@@ -20,4 +22,51 @@ export const memoryClaim = (measure: Measure): string | undefined => {
   return factor === undefined
     ? undefined
     : `${Math.floor((1 - 1 / factor) * 100).toString()}% less memory than the lightest of Sway, Hyprland, GNOME and Plasma, with the same apps open.`;
+};
+
+/**
+ * How the memory Domicile saves grows with each Electron app, when the night
+ * shows it: even with the lightest other desktop once the browser is open,
+ * then clearly ahead with Slack, and further ahead with the editor too.
+ */
+export const memoryTrend = ({
+  measures: { busyMemory, restMemory },
+  memoryOnTheWay,
+}: Night): { claim: string; steps: string } | undefined => {
+  if (memoryOnTheWay === undefined) {
+    return undefined;
+  }
+  const { browser, browserAndSlack } = memoryOnTheWay;
+  const lightest = lightestOther(busyMemory);
+  const sameLightest = [browser, browserAndSlack].every(
+    (measure) => lightestOther(measure) === lightest,
+  );
+  const withSlack = savedPercent(browserAndSlack);
+  const withEditor = savedPercent(busyMemory);
+  if (
+    !sameLightest ||
+    !breaksEven(browser, lightest) ||
+    withSlack === undefined ||
+    withEditor === undefined ||
+    withEditor <= withSlack
+  ) {
+    return undefined;
+  }
+  const name = DESKTOPS.find(({ id }) => id === lightest)?.name ?? lightest;
+  const atRest =
+    (restMemory.values[lightest]?.median ?? Number.POSITIVE_INFINITY) <
+    restMemory.values.domicile.median
+      ? `With nothing open, ${name} is lighter. `
+      : "";
+  return {
+    claim:
+      "The more Electron apps you open, the more memory you save. They all share the engine your desktop already runs.",
+    steps: `${atRest}Open the browser and Domicile breaks even with ${name}, the lightest other desktop we measured. Add Slack and it uses ${withSlack.toString()}% less. Add VSCodium and it uses ${withEditor.toString()}% less.`,
+  };
+};
+
+/** How much less memory Domicile uses than every other desktop, if clearly. */
+const savedPercent = (measure: Measure): number | undefined => {
+  const factor = clearWin(measure);
+  return factor === undefined ? undefined : Math.floor((1 - 1 / factor) * 100);
 };
