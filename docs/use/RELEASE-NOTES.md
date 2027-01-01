@@ -12,6 +12,7 @@ _Unreleased_
 - The tools to draw on a screenshot are always above the picture, with no separate **Mark up** step. What you draw stays when you pick something else, and comes along to **Select on screen**. [Screenshots](SCREENSHOTS.md)
 - Selecting an area on screen shows one panel at the bottom of the screen, with the drawing tools, **Back**, **Copy** and **Save**. It hides while you drag the area, and you can drag it out of the way. Escape goes back. [Screenshots](SCREENSHOTS.md)
 - Draw on a screenshot in any color: press the rainbow after the other colors. [Screenshots](SCREENSHOTS.md)
+- **Back**, **Copy** and **Save** on a screenshot have icons, **Save** is in your accent color, and undo and redo are at the right end of the drawing tools.
 
 ### Fixes
 

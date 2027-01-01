@@ -31,9 +31,11 @@ import {
 } from "@domicile-desktop/sdk/portal";
 import { PreviewedWindow } from "@domicile-desktop/sdk/previewed-window";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
-import { Kbd } from "@domicile-desktop/sdk-component-library/Kbd";
 import { ModalDialog } from "@domicile-desktop/sdk-component-library/ModalDialog";
 import { PanelNote } from "@domicile-desktop/sdk-component-library/PanelNote";
+import { Tooltip } from "@domicile-desktop/sdk-component-library/Tooltip";
+import { CopyIcon } from "@phosphor-icons/react/dist/ssr/Copy";
+import { FloppyDiskIcon } from "@phosphor-icons/react/dist/ssr/FloppyDisk";
 import { useEffect, useRef, useState } from "react";
 import { css } from "../styled-system/css";
 import { isCopy } from "./is-copy";
@@ -284,6 +286,7 @@ export const ScreenshotDialog = ({
         <RegionPicker
           actions={[
             {
+              icon: <CopyIcon />,
               label: "Copy",
               pick: (region) => {
                 const area = onFrameOf(body, region);
@@ -292,6 +295,7 @@ export const ScreenshotDialog = ({
               shortcut: isCopy,
             },
             {
+              icon: <FloppyDiskIcon />,
               label: "Save",
               pick: (region) => {
                 const area = onFrameOf(body, region);
@@ -337,23 +341,28 @@ export const ScreenshotDialog = ({
                 Cancel
               </Button>
             </span>
+            <Tooltip
+              content="Ctrl+C"
+              trigger={
+                <Button
+                  aria-keyshortcuts="Control+C"
+                  beforeIcon={<CopyIcon />}
+                  disabled={pick === undefined}
+                  onClick={() => {
+                    takePick(true);
+                  }}
+                >
+                  Copy
+                </Button>
+              }
+            />
             <Button
-              afterIcon={<Kbd>Ctrl+C</Kbd>}
-              aria-keyshortcuts="Control+C"
-              disabled={pick === undefined}
-              label="Copy"
-              onClick={() => {
-                takePick(true);
-              }}
-              variant="outline"
-            >
-              Copy
-            </Button>
-            <Button
+              beforeIcon={<FloppyDiskIcon />}
               disabled={pick === undefined}
               onClick={() => {
                 takePick(false);
               }}
+              variant="accent"
             >
               Save
             </Button>
