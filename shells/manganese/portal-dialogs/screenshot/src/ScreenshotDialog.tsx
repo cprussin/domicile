@@ -314,24 +314,19 @@ export const ScreenshotDialog = ({
           }}
           frozen={body}
           markup={{
-            layer: (region) => {
-              const { crop, density, picture, size } = onDesk(
-                body,
-                frameBoxOf(body, region),
-              );
-              return (
-                <MarkupLayer
-                  color={onScreen.color}
-                  crop={crop}
-                  density={density}
-                  marks={onScreen.marking.marks}
-                  onMark={onScreen.mark}
-                  picture={picture}
-                  size={size}
-                  tool={onScreen.tool}
-                />
-              );
-            },
+            layer: (region) => (
+              <MarkupLayer
+                color={onScreen.color}
+                crop={frameBoxOf(body, region)}
+                density={densityOf(body)}
+                marks={onScreen.marking.marks}
+                onMark={onScreen.mark}
+                // The frozen desk is under it. Drawn again, its pixels would
+                // shift as the area is dragged.
+                picture={undefined}
+                tool={onScreen.tool}
+              />
+            ),
             tools: <MarkupTools {...onScreen} />,
           }}
           {...picker}

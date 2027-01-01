@@ -517,11 +517,12 @@ const hintStyles = css({
   width: "fit-content",
 });
 
-// Shades the rest of the page, as the picker's preview shades the rest of
-// the desk.
+// Its edge is a shadow, not a border, so what is drawn on it fills all of the
+// area. Shades the rest of the page, as the picker's preview shades the rest
+// of the desk.
 const selectedStyles = css({
-  border: "{spacing.0.5} solid {colors.accent}",
-  boxShadow: "0 0 0 100vmax {colors.backdrop}",
+  boxShadow:
+    "inset 0 0 0 {spacing.0.5} {colors.accent}, 0 0 0 100vmax {colors.backdrop}",
   cursor: "move",
   position: "absolute",
 });
@@ -532,23 +533,23 @@ const cornerStyles = css({
   "[data-grabbing] > &": { transform: "scale(0.5)" },
   "&[data-corner=bottom-left]": {
     cursor: "nesw-resize",
-    insetBlockEnd: -1.5,
-    insetInlineStart: -1.5,
+    insetBlockEnd: -1,
+    insetInlineStart: -1,
   },
   "&[data-corner=bottom-right]": {
     cursor: "nwse-resize",
-    insetBlockEnd: -1.5,
-    insetInlineEnd: -1.5,
+    insetBlockEnd: -1,
+    insetInlineEnd: -1,
   },
   "&[data-corner=top-left]": {
     cursor: "nwse-resize",
-    insetBlockStart: -1.5,
-    insetInlineStart: -1.5,
+    insetBlockStart: -1,
+    insetInlineStart: -1,
   },
   "&[data-corner=top-right]": {
     cursor: "nesw-resize",
-    insetBlockStart: -1.5,
-    insetInlineEnd: -1.5,
+    insetBlockStart: -1,
+    insetInlineEnd: -1,
   },
   backgroundColor: "accent",
   blockSize: 3,

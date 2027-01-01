@@ -21,8 +21,7 @@ const layer = (tool: Tool | undefined, marks: readonly Mark[] = []) => {
       onMark={(mark) => {
         drawn.push(mark);
       }}
-      picture="data:image/png;base64,AA=="
-      size={PICTURE}
+      picture={{ size: PICTURE, source: "data:image/png;base64,AA==" }}
       tool={tool}
     />,
   );

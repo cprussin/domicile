@@ -44,8 +44,7 @@ export const MarkupEditor = ({ markup, pictured, undrawn }: Props) => (
             density={pictured.density}
             marks={markup.marking.marks}
             onMark={markup.mark}
-            picture={pictured.picture}
-            size={pictured.size}
+            picture={{ size: pictured.size, source: pictured.picture }}
             tool={markup.tool}
           />
         </div>

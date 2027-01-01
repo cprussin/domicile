@@ -3,6 +3,14 @@
 What's new in manganese, the desktop, in each release. What's new for people
 building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 
+## 1.5.0
+
+_Unreleased_
+
+### Fixes
+
+- The area you select on screen for a screenshot holds still while you drag it. [Screenshots](SCREENSHOTS.md)
+
 ## 1.4.0
 
 _January 2, 2027_

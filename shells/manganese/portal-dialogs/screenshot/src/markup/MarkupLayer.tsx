@@ -15,16 +15,19 @@ type Props = {
   density: number;
   marks: readonly Mark[];
   onMark: (mark: Mark) => void;
-  /** The picture marked up, as a `data:` URL. */
-  picture: string;
-  /** The picture's size in its pixels. */
-  size: { height: number; width: number };
+  /**
+   * The picture marked up, as a `data:` URL, and its size in its pixels; with
+   * none, the marks are drawn over what is under the layer.
+   */
+  picture:
+    | { size: { height: number; width: number }; source: string }
+    | undefined;
   /** What a drag draws; with none, the pointer goes to what is under it. */
   tool: Tool | undefined;
 };
 
 /**
- * Shows `crop` of a picture with marks on it, and draws a mark with each drag
+ * Shows marks on `crop` of a picture, and draws a mark with each drag
  * or, for text, each click. Marks are in the picture's pixels, so the layer
  * can be shown at any size.
  */
@@ -35,7 +38,6 @@ export const MarkupLayer = ({
   marks,
   onMark,
   picture,
-  size,
   tool,
 }: Props) => {
   // The points of the drag being drawn.
@@ -104,7 +106,13 @@ export const MarkupLayer = ({
         role="application"
         viewBox={`${String(crop.x)} ${String(crop.y)} ${String(crop.width)} ${String(crop.height)}`}
       >
-        <image height={size.height} href={picture} width={size.width} />
+        {picture !== undefined && (
+          <image
+            height={picture.size.height}
+            href={picture.source}
+            width={picture.size.width}
+          />
+        )}
         {shapes.map((shape, index) =>
           drawing(shape, `${ids}-${String(index)}`),
         )}
