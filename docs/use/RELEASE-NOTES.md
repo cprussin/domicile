@@ -220,6 +220,7 @@ For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
 - Quitting an app, or logging out, closes its windows first, so it saves your work or asks about it.
 - Editors that ask before they close, such as draw.io, get their answer, so closing one no longer loses your work.
 - Electron apps that request a page with `agent: false`, as some do to see whether their own server has started, no longer fail.
+- Ctrl+= and Ctrl+- zoom VS Code and VSCodium. They did nothing.
 - Apps that load their own files with a request, such as one to `app://`, get them, instead of an error.
 - More apps open, such as VSCodium, Signal, Joplin, Teams for Linux, Zulip, Wire, Session, WebCord, Headlamp, WebTorrent and r2modman.
 - Signal, Joplin, Ente, Legcord and other popular apps open on their first run, without a restart of the desktop.
