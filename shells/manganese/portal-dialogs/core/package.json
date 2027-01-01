@@ -33,6 +33,8 @@
     "./portal-dialog-props": "./src/portal-dialog-props.ts",
     "./presence": "./src/presence.ts",
     "./RegionPicker": "./src/RegionPicker.tsx",
+    "./region": "./src/region.ts",
+    "./SelectOnScreenButton": "./src/SelectOnScreenButton.tsx",
     "./SourcePicker": "./src/SourcePicker.tsx",
     "./shown-windows": "./src/shown-windows.ts",
     "./source-choices": "./src/source-choices.tsx",

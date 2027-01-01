@@ -11,10 +11,11 @@ window, or drag out an area.
 
 - The picture is saved in `Pictures/Screenshots`.
 - Press Ctrl+C in the picker to copy it instead of saving it.
-- **Mark up** draws on the pick before you save or copy it: pen,
+- The tools above the picture draw on it before you save or copy it: pen,
   highlighter, arrows, boxes, circles, text, and a solid box to hide what's
-  private. **Select on screen** shows the same tools beside your area, so
-  you draw on it in place. Ctrl+Z undoes a mark.
+  private. **Select** goes back to picking an area. Ctrl+Z undoes a mark.
+- **Select on screen** picks an area of the desktop at full size, with the same
+  tools in a bar beside it. Marks you've drawn come along.
 - To select an area from the keyboard, press Enter in **Select on screen**.
   Arrow keys move the area, with Ctrl they size it, and with Shift they go
   further. Enter takes it.

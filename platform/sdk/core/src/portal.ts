@@ -349,8 +349,11 @@ export type ShotWindow = {
  * rectangle, and the answer, is in the frame's pixels.
  */
 export type FrozenDesk = {
-  /** The frame, as a `data:` URL. */
-  frame: string;
+  /**
+   * The frame, as a `data:` URL; `undefined` until it is encoded. The request
+   * comes again with it, under the same id.
+   */
+  frame: string | undefined;
   width: number;
   height: number;
   monitors: readonly ShotArea[];

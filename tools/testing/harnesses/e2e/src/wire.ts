@@ -2072,7 +2072,10 @@ export const shotWindowSchema = z.object({
 /** A frame of the whole desk, frozen while the user picks from it. */
 export const frozenDeskSchema = z.object({
   desk: deskRectSchema,
-  frame: z.string(),
+  frame: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
   height: z.number().int().min(0).max(4_294_967_295),
   monitors: z.array(shotAreaSchema),
   width: z.number().int().min(0).max(4_294_967_295),

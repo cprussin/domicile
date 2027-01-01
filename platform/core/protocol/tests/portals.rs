@@ -908,7 +908,7 @@ fn a_running_screen_cast_says_what_it_records() {
 /// A frozen 300x100 desk with one monitor and one window.
 fn frozen() -> FrozenDesk {
     FrozenDesk {
-        frame: "data:image/png;base64,AA==".into(),
+        frame: Some("data:image/png;base64,AA==".into()),
         width: 300,
         height: 100,
         monitors: vec![ShotArea {

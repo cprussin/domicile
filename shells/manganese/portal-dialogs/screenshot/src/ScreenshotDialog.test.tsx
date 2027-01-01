@@ -22,10 +22,12 @@ const PREVIEW = `data:image/png;base64,${Buffer.from(
   ]),
 ).toString("base64")}`;
 
+const DESK_FRAME = "data:image/png;base64,AA==";
+
 /** A 300x100 frame of a desk 150x50 logical pixels big, with one window. */
 const DESK: FrozenDesk = {
   desk: { position: [0, 0], size: [150, 50] },
-  frame: "data:image/png;base64,AA==",
+  frame: DESK_FRAME,
   height: 100,
   monitors: [],
   width: 300,
@@ -55,14 +57,14 @@ const dialog = (
 ) => {
   const answers: PortalAnswer[] = [];
   const drawn: Drawn[] = [];
-  const offering = (titles: readonly string[]) => (
+  const offering = (titles: readonly string[], body = desk) => (
     <ScreenshotDialog
       answer={(answer) => {
         answers.push(answer);
       }}
       apps={() => ({ icon: undefined, name: "Kitty" })}
       asker={undefined}
-      body={desk}
+      body={body}
       browserWindows={titles.map(browserWindow)}
       drawMarkedUp={(picture, crop, marks) => {
         drawn.push({ crop, marks, picture });
@@ -81,6 +83,9 @@ const dialog = (
     drawn,
     show: (titles: readonly string[]) => {
       rerender(offering(titles));
+    },
+    showDesk: (body: FrozenDesk) => {
+      rerender(offering(open, body));
     },
   };
 };
@@ -162,10 +167,51 @@ const surface = () =>
   screen.getByRole("application", { name: "Screenshot to mark up" });
 
 describe(ScreenshotDialog, () => {
+  describe("before the desk's picture arrives", () => {
+    const UNSEEN: FrozenDesk = { ...DESK, frame: undefined };
+
+    it("says it is taken, then shows it", () => {
+      const { showDesk } = dialog(undefined, undefined, UNSEEN);
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Taking the picture…",
+      );
+      expect(screen.queryByRole("img", { name: "The desk" })).toBeNull();
+
+      showDesk(DESK);
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(screen.getByRole("img", { name: "The desk" })).toBeVisible();
+    });
+
+    it("saves what is picked", async () => {
+      const { answers } = dialog(undefined, undefined, UNSEEN);
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(answers).toMatchObject([
+        { area: { height: 100, width: 300, x: 0, y: 0 } },
+      ]);
+    });
+
+    it("selects an area on screen", async () => {
+      const { answers } = dialog(undefined, undefined, UNSEEN);
+      await userEvent.click(
+        screen.getByRole("button", { name: "Select on screen" }),
+      );
+      drag(
+        screen.getByRole("application", { name: "Drag to select an area" }),
+        [10, 10],
+        [60, 40],
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(answers).toMatchObject([
+        { area: { height: 60, width: 100, x: 20, y: 20 } },
+      ]);
+    });
+  });
+
   describe("marking up in the dialog", () => {
     it("saves the pick with the marks drawn on it", async () => {
       const { answers, drawn } = dialog();
-      await userEvent.click(screen.getByRole("button", { name: "Mark up" }));
       await userEvent.click(screen.getByRole("button", { name: "Box" }));
       // The whole frame, shown at 150x50 page pixels.
       drag(
@@ -179,7 +225,7 @@ describe(ScreenshotDialog, () => {
         {
           crop: { height: 100, width: 300, x: 0, y: 0 },
           marks: [Marks.Box([20, 20], [40, 60], "#ef4444", 8)],
-          picture: DESK.frame,
+          picture: DESK_FRAME,
         },
       ]);
       expect(answers).toMatchObject([{ copy: false, png: "bWFya2Vk" }]);
@@ -198,7 +244,6 @@ describe(ScreenshotDialog, () => {
 
     it("copies the pick as it is when nothing is drawn", async () => {
       const { answers, drawn } = dialog();
-      await userEvent.click(screen.getByRole("button", { name: "Mark up" }));
       await userEvent.keyboard("{Control>}c{/Control}");
 
       expect(drawn).toStrictEqual([]);
@@ -210,23 +255,19 @@ describe(ScreenshotDialog, () => {
       ]);
     });
 
-    it("marks up a window on its own frame", async () => {
+    /** The surface to draw on window `label`'s own frame, once it draws. */
+    const windowSurface = async (label: string) => {
+      fireEvent.load(await screen.findByRole("img", { name: label }));
+      return placed(surface(), { height: 20, left: 0, top: 0, width: 30 });
+    };
+
+    it("draws on a window's own frame", async () => {
       const { drawn } = dialog();
       await userEvent.click(
         screen.getByRole("radio", { name: "Kitty: ~/src" }),
       );
-      await userEvent.click(screen.getByRole("button", { name: "Mark up" }));
       await userEvent.click(screen.getByRole("button", { name: "Pen" }));
-      drag(
-        placed(
-          await screen.findByRole("application", {
-            name: "Screenshot to mark up",
-          }),
-          { height: 20, left: 0, top: 0, width: 30 },
-        ),
-        [1, 1],
-        [2, 2],
-      );
+      drag(await windowSurface("Kitty: ~/src"), [1, 1], [2, 2]);
       await userEvent.click(screen.getByRole("button", { name: "Copy" }));
 
       expect(drawn).toMatchObject([
@@ -234,9 +275,8 @@ describe(ScreenshotDialog, () => {
       ]);
     });
 
-    it("goes back to picking, and forgets the marks once the pick changes", async () => {
-      const { drawn } = dialog();
-      await userEvent.click(screen.getByRole("button", { name: "Mark up" }));
+    it("keeps each picture's marks as the pick changes", async () => {
+      const { answers, drawn } = dialog();
       await userEvent.click(screen.getByRole("button", { name: "Box" }));
       drag(
         placed(surface(), { height: 50, left: 0, top: 0, width: 150 }),
@@ -244,37 +284,46 @@ describe(ScreenshotDialog, () => {
         [20, 30],
       );
       await userEvent.click(
-        screen.getByRole("button", { name: "Back to picking" }),
-      );
-      await userEvent.click(
         screen.getByRole("radio", { name: "Kitty: ~/src" }),
       );
-      await userEvent.click(screen.getByRole("button", { name: "Mark up" }));
-      await screen.findByRole("application", { name: "Screenshot to mark up" });
+      expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+      await userEvent.click(screen.getByRole("radio", { name: "Everything" }));
       await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
-      expect(drawn).toStrictEqual([]);
+      expect(drawn).toMatchObject([
+        { marks: [Marks.Box([20, 20], [40, 60], "#ef4444", 8)] },
+      ]);
+      expect(answers).toHaveLength(1);
     });
-  });
 
-  it("keeps the marks back to picking while the pick stays", async () => {
-    const { answers, drawn } = dialog();
-    await userEvent.click(screen.getByRole("button", { name: "Mark up" }));
-    await userEvent.click(screen.getByRole("button", { name: "Box" }));
-    drag(
-      placed(surface(), { height: 50, left: 0, top: 0, width: 150 }),
-      [10, 10],
-      [20, 30],
-    );
-    await userEvent.click(
-      screen.getByRole("button", { name: "Back to picking" }),
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Copy" }));
+    it("picks an area with Select, keeping the marks", async () => {
+      const { drawn } = dialog();
+      await userEvent.click(screen.getByRole("button", { name: "Box" }));
+      drag(
+        placed(surface(), { height: 50, left: 0, top: 0, width: 150 }),
+        [10, 10],
+        [20, 30],
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Select" }));
+      drag(
+        placed(screen.getByRole("group", { name: "Drag to pick an area" }), {
+          height: 50,
+          left: 0,
+          top: 0,
+          width: 150,
+        }),
+        [0, 0],
+        [49, 39],
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(drawn).toMatchObject([
-      { marks: [Marks.Box([20, 20], [40, 60], "#ef4444", 8)] },
-    ]);
-    expect(answers).toMatchObject([{ copy: true, png: "bWFya2Vk" }]);
+      expect(drawn).toMatchObject([
+        {
+          crop: { height: 79, width: 99, x: 0, y: 0 },
+          marks: [Marks.Box([20, 20], [40, 60], "#ef4444", 8)],
+        },
+      ]);
+    });
   });
 
   it("answers once when canceled while the marked-up shot draws", async () => {
@@ -285,7 +334,6 @@ describe(ScreenshotDialog, () => {
           drawnAs = resolve;
         }),
     );
-    await userEvent.click(screen.getByRole("button", { name: "Mark up" }));
     await userEvent.click(screen.getByRole("button", { name: "Box" }));
     drag(
       placed(surface(), { height: 50, left: 0, top: 0, width: 150 }),
@@ -302,18 +350,28 @@ describe(ScreenshotDialog, () => {
   });
 
   describe("marking up on screen", () => {
-    it("undoes only the marks being drawn", async () => {
+    it("draws no second picture over the frozen desk, which would shift as the area is dragged", async () => {
+      dialog();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Select on screen" }),
+      );
+      drag(
+        screen.getByRole("application", { name: "Drag to select an area" }),
+        [10, 10],
+        [60, 40],
+      );
+      expect(surface().querySelector("image")).toBeNull();
+    });
+
+    it("shows the marks drawn in the dialog, and takes them back to it", async () => {
       const { drawn } = dialog();
-      await userEvent.click(screen.getByRole("button", { name: "Mark up" }));
       await userEvent.click(screen.getByRole("button", { name: "Box" }));
       drag(
         placed(surface(), { height: 50, left: 0, top: 0, width: 150 }),
         [10, 10],
         [20, 30],
       );
-      await userEvent.click(
-        screen.getByRole("button", { name: "Back to picking" }),
-      );
+      drag(surface(), [30, 10], [40, 30]);
       await userEvent.click(
         screen.getByRole("button", { name: "Select on screen" }),
       );
@@ -348,7 +406,7 @@ describe(ScreenshotDialog, () => {
         {
           crop: { height: 60, width: 100, x: 20, y: 20 },
           marks: [Marks.Arrow([40, 40], [60, 60], "#ef4444", 8)],
-          picture: DESK.frame,
+          picture: DESK_FRAME,
         },
       ]);
       expect(answers).toMatchObject([{ copy: false, png: "bWFya2Vk" }]);
@@ -377,9 +435,54 @@ describe(ScreenshotDialog, () => {
           // The area stops at the desk's end.
           crop: { height: 40, width: 100, x: 200, y: 60 },
           marks: [Marks.Arrow([220, 80], [240, 90], "#ef4444", 8)],
-          picture: DESK.frame,
+          picture: DESK_FRAME,
         },
       ]);
+    });
+
+    describe("pressing Ctrl+C while typing text", () => {
+      /** The dialog with an area selected and `text` typed on it. */
+      const typing = async (text: string) => {
+        const drawing = dialog();
+        await userEvent.click(
+          screen.getByRole("button", { name: "Select on screen" }),
+        );
+        drag(
+          screen.getByRole("application", { name: "Drag to select an area" }),
+          [10, 10],
+          [60, 40],
+        );
+        await userEvent.click(screen.getByRole("button", { name: "Text" }));
+        fireEvent.pointerDown(
+          placed(surface(), { height: 30, left: 10, top: 10, width: 50 }),
+          { button: 0, clientX: 20, clientY: 20 },
+        );
+        await userEvent.keyboard(text);
+        return drawing;
+      };
+
+      it("copies the screenshot with the text on it", async () => {
+        const { answers, drawn } = await typing("here");
+        await userEvent.keyboard("{Control>}c{/Control}");
+
+        expect(drawn).toMatchObject([
+          { marks: [{ at: [40, 40], text: "here" }] },
+        ]);
+        expect(answers).toMatchObject([{ copy: true, png: "bWFya2Vk" }]);
+      });
+
+      it("copies only the text when some is selected", async () => {
+        const { answers } = await typing("here");
+        screen
+          .getByRole<HTMLInputElement>("textbox", { name: "Text" })
+          .select();
+        await userEvent.keyboard("{Control>}c{/Control}");
+
+        expect(answers).toStrictEqual([]);
+        expect(screen.getByRole("textbox", { name: "Text" })).toHaveValue(
+          "here",
+        );
+      });
     });
 
     it("leaves the area where it is when dragging in the text typed", async () => {
@@ -597,19 +700,25 @@ describe(ScreenshotDialog, () => {
       expect(
         screen.queryByRole("radio", { checked: true }),
       ).not.toBeInTheDocument();
-      for (const name of ["Mark up", "Copy", "Save"]) {
+      for (const name of ["Copy", "Save"]) {
         expect(screen.getByRole("button", { name })).toBeDisabled();
       }
       await userEvent.keyboard("{Control>}c{/Control}");
       expect(answers).toStrictEqual([]);
     });
 
-    it("goes back to picking once the window being marked up closes", async () => {
+    it("saves another window once the one drawn on closes", async () => {
       const { answers, show } = dialog(undefined, ["Docs", "Bank"]);
       await userEvent.click(
         screen.getByRole("radio", { name: "Browser: Docs" }),
       );
-      await userEvent.click(screen.getByRole("button", { name: "Mark up" }));
+      await userEvent.click(screen.getByRole("button", { name: "Pen" }));
+      fireEvent.load(await screen.findByRole("img", { name: "Browser: Docs" }));
+      drag(
+        placed(surface(), { height: 20, left: 0, top: 0, width: 30 }),
+        [1, 1],
+        [2, 2],
+      );
       show(["Bank"]);
       await userEvent.click(
         screen.getByRole("radio", { name: "Browser: Bank" }),

@@ -27,11 +27,11 @@ use domicile_protocol::{
     SystemErrorKind, SHELL_APP_ID,
 };
 
-use crate::{captured, chosen, dialog, preview, Selected};
+use crate::{captured, chosen, dialog, preview, send_preview, Selected};
 use domicile_casting::{Candidate, Casting, CursorMode, Event, Source, StreamId};
-use domicile_portal::queue::{ask_unbidden, Queue};
+use domicile_portal::queue::{ask_unbidden_showing, Queue};
 use domicile_portal::reply::reply;
-use domicile_portal_screenshot::{now, user_dirs, Shoot};
+use domicile_portal_screenshot::{frozen, now, user_dirs, Shoot};
 use tracing::debug;
 
 /// The most pixels a recorded monitor or region has, by what encodes it:
@@ -108,7 +108,7 @@ enum Heard {
 
 /// Records what the shell picks until the shell stops it, and returns the
 /// file. Blocks until then, the dialog included.
-pub fn for_the_shell(queue: &Queue, recordings: &Recordings) -> Result<PathBuf, SystemError> {
+pub fn for_the_shell(queue: &Arc<Queue>, recordings: &Recordings) -> Result<PathBuf, SystemError> {
     let selected = Selected::one_of_anything();
     let (open, desk) = zbus::block_on(async {
         (
@@ -117,8 +117,14 @@ pub fn for_the_shell(queue: &Queue, recordings: &Recordings) -> Result<PathBuf, 
         )
     });
     let open = open.ok_or_else(|| other("the windows could not be listed".into()))?;
-    let kind = dialog(&selected, &open, desk);
-    let answer = zbus::block_on(ask_unbidden(queue, SHELL_APP_ID.into(), "", kind));
+    let kind = dialog(&selected, &open, desk.as_deref().map(frozen));
+    let answer = zbus::block_on(ask_unbidden_showing(
+        queue,
+        SHELL_APP_ID.into(),
+        "",
+        kind,
+        |id| send_preview(queue, id, desk.as_ref()),
+    ));
     let (picked, how) = match answer {
         PortalAnswer::ScreenCast {
             sources,
@@ -556,7 +562,7 @@ mod tests {
     fn recording_by(
         encoder: Result<Encoder, String>,
         refuse: bool,
-        records: impl FnOnce(&Queue, &Recordings) -> Result<PathBuf, SystemError> + Send + 'static,
+        records: impl FnOnce(&Arc<Queue>, &Recordings) -> Result<PathBuf, SystemError> + Send + 'static,
     ) -> Recording {
         let queue = Arc::<Queue>::default();
         let (publish, published) = channel();

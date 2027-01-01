@@ -344,6 +344,11 @@ const screenshot = PortalRequest.Screenshot(
   frozenDesk,
 );
 
+const screenshotBeforeItsPicture = PortalRequest.Screenshot(
+  from("org.example.Shooter", 9),
+  { ...frozenDesk, frame: undefined },
+);
+
 /** A screen cast picker over `frozenDesk`, browser windows offered. */
 const screenCastOnDesk = PortalRequest.ScreenCast(from("com.google.Meet", 11), {
   browserWindows: true,
@@ -665,6 +670,20 @@ export const Wallpaper: Story = {
 export const Screenshot: Story = {
   args: {
     domicile: pushing([screenshot]),
+    screen: undefined,
+    screenOf: undefined,
+    shellChords: undefined,
+    // The text editor on screen; the terminal is a hidden tab.
+    shownWindows: () => [
+      ShownWindow.App("app-1", { height: 360, width: 520, x: 80, y: 40 }),
+    ],
+  },
+};
+
+/** The desk's picture is still being made. */
+export const ScreenshotBeforeItsPicture: Story = {
+  args: {
+    domicile: pushing([screenshotBeforeItsPicture]),
     screen: undefined,
     screenOf: undefined,
     shellChords: undefined,

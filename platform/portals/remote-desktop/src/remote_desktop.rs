@@ -170,6 +170,7 @@ impl RemoteDesktop {
                     app_id.clone(),
                     &parent_window,
                     kind,
+                    |_| (),
                 )
                 .await
                 {

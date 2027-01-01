@@ -1678,6 +1678,18 @@ pub enum PortalKind {
 }
 
 impl PortalKind {
+    /// The frozen desk its dialog picks from, if it shows one.
+    pub fn frozen_desk_mut(&mut self) -> Option<&mut FrozenDesk> {
+        match self {
+            PortalKind::Screenshot(desk)
+            | PortalKind::PickColor(desk)
+            | PortalKind::ScreenCast(ScreenCastDialog {
+                desk: Some(desk), ..
+            }) => Some(desk),
+            _ => None,
+        }
+    }
+
     /// Whether `answer` can answer a request of this kind: its own kind, or a
     /// dismissal or refusal. A chosen application or printer must be one
     /// offered, a print job needs a copy and real pages, and a PDF an
@@ -2185,8 +2197,10 @@ pub struct TakenChord {
 /// A frame of the whole desk, frozen while the user picks from it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FrozenDesk {
-    /// The frame, as a `data:` URL of a PNG.
-    pub frame: String,
+    /// The frame, as a `data:` URL of a PNG. Absent until it is encoded: the
+    /// dialog opens first, and is sent again with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<String>,
     /// The frame's size in pixels. Every rectangle here and in the answer is
     /// in these pixels.
     pub width: u32,

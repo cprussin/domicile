@@ -3,6 +3,21 @@
 What's new in manganese, the desktop, in each release. What's new for people
 building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 
+## 1.5.0
+
+_Unreleased_
+
+### Also new
+
+- The tools to draw on a screenshot are always above the picture, with no separate **Mark up** step. What you draw stays when you pick something else, and comes along to **Select on screen**. [Screenshots](SCREENSHOTS.md)
+- Selecting an area on screen shows one bar with the tools, **Back**, **Copy** and **Save**. It stays on the screen, however close to an edge the area is. Escape goes back. [Screenshots](SCREENSHOTS.md)
+- The screenshot and screen recording pickers open at once, and the picture of your desktop follows. [Screenshots](SCREENSHOTS.md)
+
+### Fixes
+
+- The area you select on screen for a screenshot holds still while you drag it. [Screenshots](SCREENSHOTS.md)
+- Ctrl+C copies a screenshot while you type text on it. With some of the text selected, it copies that. [Screenshots](SCREENSHOTS.md)
+
 ## 1.4.0
 
 _January 2, 2027_

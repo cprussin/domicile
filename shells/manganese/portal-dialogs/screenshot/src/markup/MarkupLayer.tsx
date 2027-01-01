@@ -1,7 +1,9 @@
 import type { ShotRect } from "@domicile-desktop/sdk/portal";
 import type { PointerEvent, ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { css } from "../../styled-system/css";
+import { isCopy } from "../is-copy";
 import type { Mark, Point } from "./marks";
 import { drawn, Mark as Marks, TEXT_SIZE, Tool } from "./marks";
 import type { Shape } from "./shapes";
@@ -15,16 +17,19 @@ type Props = {
   density: number;
   marks: readonly Mark[];
   onMark: (mark: Mark) => void;
-  /** The picture marked up, as a `data:` URL. */
-  picture: string;
-  /** The picture's size in its pixels. */
-  size: { height: number; width: number };
+  /**
+   * The picture marked up, as a `data:` URL, and its size in its pixels; with
+   * none, the marks are drawn over what is under the layer.
+   */
+  picture:
+    | { size: { height: number; width: number }; source: string }
+    | undefined;
   /** What a drag draws; with none, the pointer goes to what is under it. */
   tool: Tool | undefined;
 };
 
 /**
- * Shows `crop` of a picture with marks on it, and draws a mark with each drag
+ * Shows marks on `crop` of a picture, and draws a mark with each drag
  * or, for text, each click. Marks are in the picture's pixels, so the layer
  * can be shown at any size.
  */
@@ -35,7 +40,6 @@ export const MarkupLayer = ({
   marks,
   onMark,
   picture,
-  size,
   tool,
 }: Props) => {
   // The points of the drag being drawn.
@@ -104,7 +108,13 @@ export const MarkupLayer = ({
         role="application"
         viewBox={`${String(crop.x)} ${String(crop.y)} ${String(crop.width)} ${String(crop.height)}`}
       >
-        <image height={size.height} href={picture} width={size.width} />
+        {picture !== undefined && (
+          <image
+            height={picture.size.height}
+            href={picture.source}
+            width={picture.size.width}
+          />
+        )}
         {shapes.map((shape, index) =>
           drawing(shape, `${ids}-${String(index)}`),
         )}
@@ -131,9 +141,10 @@ export const MarkupLayer = ({
 
 /**
  * Where text is typed, at `share` of the layer. Enter or leaving it keeps the
- * text; Escape drops it. Keys and presses stop here, so Escape or Ctrl+C does
- * not also close or copy the screenshot, and a drag that selects text does not
- * move the area under it.
+ * text; Escape drops it. Ctrl+C copies the text selected, or with none keeps
+ * the text and copies the screenshot. Other keys and presses stop here, so
+ * Escape does not also close the screenshot, and a drag that selects text does
+ * not move the area under it.
  */
 const TextField = ({
   drop,
@@ -162,7 +173,13 @@ const TextField = ({
         onType(event.currentTarget.value);
       }}
       onKeyDown={(event) => {
-        event.stopPropagation();
+        const { selectionEnd, selectionStart } = event.currentTarget;
+        if (isCopy(event.nativeEvent) && selectionStart === selectionEnd) {
+          // Before the key reaches the screenshot, which is copied with it.
+          flushSync(keep);
+        } else {
+          event.stopPropagation();
+        }
         if (event.key === "Enter") {
           keep();
         } else if (event.key === "Escape") {

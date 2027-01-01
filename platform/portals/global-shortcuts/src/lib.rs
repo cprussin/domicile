@@ -101,6 +101,7 @@ impl GlobalShortcuts {
                     app_id,
                     &parent_window,
                     kind,
+                    |_| (),
                 )
                 .await;
                 match self.shortcuts.chose(session, &asked, answer) {

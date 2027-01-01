@@ -62,6 +62,26 @@ describe(ToggleGroup, () => {
     });
   });
 
+  describe("with icons", () => {
+    it("names each button by its label, shown as the pointer rests on it", async () => {
+      render(
+        <ToggleGroup
+          label="Tool"
+          onValueChange={() => {
+            /* not pressed here */
+          }}
+          options={[{ icon: <svg />, label: "Pen", value: "pen" }]}
+          value="pen"
+        />,
+      );
+      const pen = screen.getByRole("button", { name: "Pen" });
+      expect(pen).toHaveAttribute("aria-pressed", "true");
+      expect(pen).not.toHaveTextContent("Pen");
+      await userEvent.hover(pen);
+      expect(await screen.findByRole("tooltip")).toHaveTextContent("Pen");
+    });
+  });
+
   describe("interactions", () => {
     it("picks the option pressed", async () => {
       render(<Tools initial={Tool.Arrow} />);

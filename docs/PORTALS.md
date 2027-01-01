@@ -383,6 +383,10 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   frame, so they never capture themselves; the shell answers an area or a
   pixel in frame pixels. Saved as a PNG under
   `$XDG_PICTURES_DIR/Screenshots/`.
+  - **The dialog opens before its picture is encoded**, and after the desk is
+    shot, so it is never in the shot. Encoding a big desk takes a good part of
+    a second. `FrozenDesk` comes without `frame`, then again with it under the
+    same id (`send_frame`). The screen cast picker's desk does too.
   - **Copy, or Ctrl+C, in the picker copies the pick** (desk, screen,
     window or area) to the clipboard as a PNG and closes it (`copy` on the answer). It
     becomes a clipboard history row. An application that asked still gets
@@ -393,6 +397,9 @@ One request channel carries all dialogs. Each interface's backend builds on it.
     It is saved or copied like any pick (`domicile_host::screenshot::decode`);
     a payload that is no color PNG, or bigger than the desk (or 8192²),
     answers 2 before its pixels are read.
+  - **Marks are kept per picture.** The desk is one, also under an area
+    selected on screen, and each window's own frame another. A window drawn on
+    is shown alone, as it is saved, from a frame taken once.
   - **The shell's own screenshot asked again while its picker is up**, such
     as a second Print, gets that picker's answer. It shows no second picker.
   - The picker lists "Everything" (the whole desk), then screens, then
@@ -547,7 +554,7 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   "Select on screen" hides the dialog and the user drags over the live page,
   whose pixels are the desktop's logical pixels (`RegionPicker`). The area
   stays, with corners to resize it and a drag inside to move it, until the
-  user shares it, goes back (Back or Escape) or cancels.
+  user shares it or goes back (Back or Escape).
 
 - **The frontend installs launchers.** `Install`, `Uninstall`,
   `LaunchDesktopFile`, `GetDesktopEntry` and `GetIcon` are frontend methods:
