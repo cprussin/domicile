@@ -4,6 +4,19 @@ What's new for shells and apps built on Domicile, in each release. What's new
 in the manganese desktop is in
 [manganese's release notes](use/RELEASE-NOTES.md).
 
+## 1.5.0
+
+_Unreleased_
+
+### Also new
+
+- A shell can record the screen without the desktop's sound: answer its own recording's picker with `silent`. A microphone picked with it is still recorded. [Recording](PORTALS.md)
+
+### Fixes
+
+- `domicile` commands find a desktop that is too busy to answer at once, instead of saying that none is running.
+- A desktop removes its `domicile-<pid>` directory from `$XDG_RUNTIME_DIR` when it ends, so restarts of a kiosk that never logs out no longer pile up there.
+
 ## 1.4.0
 
 _January 2, 2027_
