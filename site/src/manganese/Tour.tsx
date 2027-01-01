@@ -14,13 +14,26 @@ const REASONS: readonly Feature[] = [
     title: "Tiling that feels like Sway",
   },
   {
+    body: "Claude, Codex or ChatGPT can use your apps and websites while you keep working. Each agent gets its own pointer, keyboard and clipboard, and you can take a window back or stop it at any time.",
+    media: "release-agents",
+    shows:
+      "Claude opening a page in its own window and searching there with its own pointer while you type in yours",
+    title: "Agents work beside you",
+  },
+  {
+    body: "Ads, trackers, cookie banners and popups are blocked in every browser window, with nothing to install. If a site breaks, the shield in the address bar turns it off there.",
+    media: "release-privacy",
+    shows: "A site's protections, open from the address bar",
+    title: "Ads and trackers, blocked",
+  },
+  {
     body: "Put the page you're reading beside the document you're writing. Websites tab, tile, float and move between workspaces right alongside your apps, with the same keys.",
     media: "tour-browser",
     shows: "LibreOffice beside a browser window with the address bar focused",
     title: "Websites and apps, side by side",
   },
   {
-    body: "Add your password manager or ad blocker from the Chrome Web Store. Their buttons sit in the top bar, and they work in every browser window.",
+    body: "Add your password manager, or anything else, from the Chrome Web Store. Their buttons sit in the top bar, and they work in every browser window.",
     media: "tour-extensions",
     shows: "An extension popup open from the top bar",
     title: "Chrome extensions, on the desktop",
