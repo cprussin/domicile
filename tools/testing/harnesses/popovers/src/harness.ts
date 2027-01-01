@@ -9,10 +9,11 @@
 // error, such as a ResizeObserver loop. Then opens each dialog whose contents
 // change height, and fails one that cuts off text or whose contents run over
 // its footer or edge on the way. Then draws an address bar in small windows, and
-// fails one that cuts off its site.
+// fails one that cuts off its site. Then selects an area for a screenshot, and
+// fails when what is drawn on it doesn't fill it.
 // See the package README.
 //
-//   bun src/harness.ts [--chromium <path>] [<crowd, dialog or bar>...]
+//   bun src/harness.ts [--chromium <path>] [<crowd, dialog, bar or area>...]
 
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -32,6 +33,7 @@ import type { ResizingDialog } from "./dialogs";
 import { DIALOGS } from "./dialogs";
 import type { NarrowBar } from "./narrow-bars";
 import { NARROW_BARS } from "./narrow-bars";
+import { screenshotAreaProblems } from "./screenshot-area-problems";
 import { squeezedButtons } from "./squeezed-buttons";
 
 /** A small laptop's screen, at the top left of the desk. */
@@ -87,7 +89,7 @@ const main = async () => {
 /** Playwright's flag hiding scrollbars, left out so the harness sees them. */
 const SHOWN = ["--hide-scrollbars"];
 
-/** A crowd, dialog or bar, and how its verdict is reached. */
+/** A crowd, dialog, bar or area, and how its verdict is reached. */
 type Scene = {
   check: (browser: Browser, storybook: URL) => Promise<boolean>;
   id: string;
@@ -109,11 +111,12 @@ const SCENES: readonly Scene[] = [
       checkedBar(browser, barUrl(storybook, bar), bar),
     id: bar.id,
   })),
+  { check: (...args) => checkedArea(...args), id: "screenshot-area" },
 ];
 
-/** The crowd, dialog or bar with `id`. Throws on one the harness does not know. */
+/** The crowd, dialog, bar or area with `id`. Throws on one the harness does not know. */
 const sceneNamed = (id: string): Scene =>
-  named("test-harness-popovers", "crowd, dialog or bar", SCENES, id);
+  named("test-harness-popovers", "crowd, dialog, bar or area", SCENES, id);
 
 /** The story drawing `crowd`, alone in its frame. */
 const crowdUrl = (storybook: URL, crowd: Crowd): string =>
@@ -151,6 +154,24 @@ const checkedBar = async (
     problems,
     `shows its ${bar.asking ? "page's question" : "whole site"} in a window ${px(bar.width)} wide`,
   );
+};
+
+/** Selects an area of the desk for a screenshot and prints its verdict. */
+const checkedArea = async (
+  browser: Browser,
+  storybook: URL,
+): Promise<boolean> => {
+  const page = await browser.newPage({ viewport: DESK });
+  await page.goto(
+    storyUrl(
+      storybook,
+      "screenshot-area--selecting",
+      `height:${DESK.height};width:${DESK.width}`,
+    ),
+  );
+  const problems = await screenshotAreaProblems(page);
+  await page.close();
+  return verdict("screenshot-area", problems, "is drawn on all of the area");
 };
 
 const cutSiteProblems = async (page: Page): Promise<readonly string[]> => {

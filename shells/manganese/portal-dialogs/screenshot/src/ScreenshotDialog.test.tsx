@@ -302,6 +302,19 @@ describe(ScreenshotDialog, () => {
   });
 
   describe("marking up on screen", () => {
+    it("draws no second picture over the frozen desk, which would shift as the area is dragged", async () => {
+      dialog();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Select on screen" }),
+      );
+      drag(
+        screen.getByRole("application", { name: "Drag to select an area" }),
+        [10, 10],
+        [60, 40],
+      );
+      expect(surface().querySelector("image")).toBeNull();
+    });
+
     it("undoes only the marks being drawn", async () => {
       const { drawn } = dialog();
       await userEvent.click(screen.getByRole("button", { name: "Mark up" }));
