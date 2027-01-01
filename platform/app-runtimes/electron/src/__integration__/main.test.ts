@@ -6,7 +6,7 @@ import {
   it,
   setDefaultTimeout,
 } from "bun:test";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { env } from "node:process";
@@ -521,6 +521,50 @@ app.quit();
 
     expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
     expect(JSON.parse(stdout)).toEqual({ bytes: [1, 2, 3], image: 2_000_000 });
+  });
+
+  it("keeps the screens on as the app, only while the app asks for the display", async () => {
+    const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
+    const resources = join(home, "install/resources");
+    const asked = join(home, "asked");
+    await writeAsar(join(resources, "app.asar"), {
+      "main.js": {
+        content: `
+const { app, powerSaveBlocker } = require("electron");
+const { existsSync, watch } = require("node:fs");
+app.whenReady().then(() => {
+  const watcher = watch(${JSON.stringify(home)}, () => {
+    if (existsSync(${JSON.stringify(asked)})) {
+      watcher.close();
+      app.quit();
+    }
+  });
+  powerSaveBlocker.start("prevent-app-suspension");
+  powerSaveBlocker.start("prevent-display-sleep");
+});
+`,
+      },
+      "package.json": {
+        content: `{"main":"main.js","name":"notes","desktopName":"com.example.Notes.desktop","version":"1.0.0"}`,
+      },
+    });
+    const programs = join(home, "programs");
+    await mkdir(programs);
+    await writeFile(
+      join(programs, "domicile"),
+      `#!/bin/sh\necho "$*" >> ${asked}.new && mv ${asked}.new ${asked} && exec cat\n`,
+      { mode: 0o755 },
+    );
+
+    engine = await startFakeEngine();
+    desktopBus = await startFakeDesktopBus({ colorScheme: 1, contrast: 0 });
+    const { code, stderr } = await run(resources, home, [], engine, programs);
+
+    expect(stderr).toBe("");
+    expect(code).toBe(0);
+    expect(await readFile(asked, "utf8")).toBe(
+      "inhibit-idle --app com.example.Notes -- cat\n",
+    );
   });
 
   it("lets the app's own requests go to any address", async () => {

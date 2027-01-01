@@ -3,6 +3,15 @@
 What's new in manganese, the desktop, in each release. What's new for people
 building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 
+## 1.5.0
+
+_Unreleased_
+
+### Fixes
+
+- The keep awake eye names the Electron app that keeps the screens on, such as Claude, instead of listing it as "Cat".
+- An Electron app that only asks the computer not to suspend, as Claude does, no longer keeps the screens on and the desktop unlocked.
+
 ## 1.4.0
 
 _January 2, 2027_

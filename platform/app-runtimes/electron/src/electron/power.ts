@@ -4,7 +4,7 @@
 // `domicile subscribe status`, when the machine sleeps, wakes and shuts down,
 // from logind, reads how long nobody has used it from `domicile idle-time`,
 // and reads the battery from sysfs. `powerSaveBlocker` keeps the screens on
-// with `domicile inhibit-idle`.
+// with `domicile inhibit-idle`, for an app that asks for the display.
 
 import { EventEmitter } from "node:events";
 import { readdirSync, readFileSync } from "node:fs";
@@ -175,16 +175,35 @@ export const createPowerMonitor = (
   });
 };
 
-/** Electron's `powerSaveBlocker`. `inhibit` keeps the screens on until stopped. */
+/**
+ * Electron's `powerSaveBlocker`. `inhibit` keeps the screens on until stopped.
+ * `prevent-app-suspension` lets them turn off, as Electron does, and holds
+ * nothing: Domicile never suspends the machine for being idle.
+ */
 export const createPowerSaveBlocker = (inhibit: () => Inhibitor) => {
   const blockers = new Map<number, Inhibitor>();
+  const block = (
+    type: "prevent-app-suspension" | "prevent-display-sleep",
+  ): Inhibitor => {
+    switch (type) {
+      case "prevent-app-suspension":
+        return { stop: () => undefined };
+      case "prevent-display-sleep":
+        return inhibit();
+      default:
+        // Any string, from an app without types.
+        throw new TypeError(
+          `Error processing argument at index 0, conversion failure from ${String(type)}`,
+        );
+    }
+  };
   let next = 0;
   return {
     isStarted: (id: number) => blockers.has(id),
-    /** Both of Electron's types keep the screens on: Domicile has one idle. */
-    start: (_type: "prevent-app-suspension" | "prevent-display-sleep") => {
+    start: (type: "prevent-app-suspension" | "prevent-display-sleep") => {
+      const blocker = block(type);
       const id = next++;
-      blockers.set(id, inhibit());
+      blockers.set(id, blocker);
       return id;
     },
     stop: (id: number) => {

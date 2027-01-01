@@ -232,13 +232,18 @@ describe("powerMonitor", () => {
 });
 
 describe("powerSaveBlocker", () => {
-  it("keeps an inhibitor running from start to stop", () => {
+  const blockers = () => {
     const running: string[] = [];
     const blocker = createPowerSaveBlocker(() => {
       const name = `inhibitor ${running.length}`;
       running.push(name);
       return { stop: () => running.splice(running.indexOf(name), 1) };
     });
+    return { blocker, running };
+  };
+
+  it("keeps the screens on from start to stop", () => {
+    const { blocker, running } = blockers();
 
     const id = blocker.start("prevent-display-sleep");
     expect(blocker.isStarted(id)).toBe(true);
@@ -246,6 +251,27 @@ describe("powerSaveBlocker", () => {
 
     expect(blocker.stop(id)).toBe(true);
     expect(blocker.isStarted(id)).toBe(false);
+    expect(running).toEqual([]);
+  });
+
+  it("lets the screens turn off for an app that only asks not to be suspended", () => {
+    const { blocker, running } = blockers();
+
+    const id = blocker.start("prevent-app-suspension");
+    expect(blocker.isStarted(id)).toBe(true);
+    expect(running).toEqual([]);
+
+    expect(blocker.stop(id)).toBe(true);
+    expect(blocker.isStarted(id)).toBe(false);
+    expect(blocker.stop(id)).toBe(false);
+  });
+
+  it("refuses a type Electron doesn't have", () => {
+    const { blocker, running } = blockers();
+
+    expect(() => blocker.start("prevent-sleep" as never)).toThrow(
+      "conversion failure from prevent-sleep",
+    );
     expect(running).toEqual([]);
   });
 });

@@ -430,8 +430,11 @@ pub enum Invocation {
     /// Add a virtual monitor until stdin ends, resizing it to each size read.
     Monitor { name: String, mode: MonitorMode },
     /// Run `command`, keeping the screens on and the desktop unlocked until
-    /// it exits.
-    InhibitIdle { command: Vec<String> },
+    /// it exits. `app` is the app the hold is for, when not `command` itself.
+    InhibitIdle {
+        app: Option<String>,
+        command: Vec<String>,
+    },
     /// Print the desktop's answer for each of `topics`, every topic when
     /// empty, as a JSON line, then again whenever one changes.
     Subscribe { topics: Vec<WatchTopic> },
@@ -1202,15 +1205,19 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                 }),
             },
             Verb::Inhibiting => {
+                let app = match args.next_if(|word| word == APP) {
+                    Some(flag) => Some(args.next().ok_or(CliError::FlagWithoutValue { flag })?),
+                    None => None,
+                };
                 let mut command: Vec<String> = args.collect();
-                // `--` ends the options, which this takes none of.
+                // `--` ends the options.
                 if command.first().is_some_and(|word| word == "--") {
                     command.remove(0);
                 }
                 if command.is_empty() {
                     Err(CliError::NothingToRun)
                 } else {
-                    Ok(Invocation::InhibitIdle { command })
+                    Ok(Invocation::InhibitIdle { app, command })
                 }
             }
             Verb::Recording => Ok(Invocation::Ask {
@@ -1376,7 +1383,8 @@ const MAN: &str = "--man";
 /// The flag that asks for [`Invocation::Version`].
 const VERSION: &str = "--version";
 
-/// `open`'s flag for opening as an app.
+/// `open`'s flag for opening as an app, and `inhibit-idle`'s naming the app
+/// the hold is for.
 const APP: &str = "--app";
 
 /// `open`'s flag for running an installed Electron app on the engine.

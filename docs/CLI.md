@@ -695,7 +695,7 @@ Every shell gets it; nothing about it is the shell's. A shell's own starts, such
 as a keybinding's `KeyAction.Exec`, that fail tell the person in a
 notification.
 
-## `domicile inhibit-idle -- <command>...`
+## `domicile inhibit-idle [--app <app-id>] -- <command>...`
 
 Run a command and keep the screens on, and the desktop unlocked, until it
 exits, like `systemd-inhibit --what=idle`. It exits as the command does, and
@@ -706,8 +706,9 @@ domicile inhibit-idle -- rsync -a ~/photos backup:photos
 ```
 
 The shell lists the command's program among what holds the desktop awake, as
-`status` does. `--` is optional unless the command's own first word starts
-with `-`.
+`status` does. With `--app <app-id>`, it lists that app instead, for a command
+that runs on an app's behalf. `--` is optional unless the command's own first
+word starts with `-`.
 
 ## `domicile subscribe [windows|displays|inputs|status]...`
 

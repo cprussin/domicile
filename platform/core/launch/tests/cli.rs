@@ -1546,6 +1546,7 @@ fn inhibit_idle_runs_what_follows_the_dashes() {
     assert_eq!(
         run(&["inhibit-idle", "--", "mpv", "--fs", "film.mkv"]),
         Ok(Invocation::InhibitIdle {
+            app: None,
             command: vec![
                 "mpv".to_string(),
                 "--fs".to_string(),
@@ -1556,10 +1557,39 @@ fn inhibit_idle_runs_what_follows_the_dashes() {
     assert_eq!(
         run(&["inhibit-idle", "sleep", "60"]),
         Ok(Invocation::InhibitIdle {
+            app: None,
             command: vec!["sleep".to_string(), "60".to_string()]
         })
     );
     assert_eq!(run(&["inhibit-idle", "--"]), Err(CliError::NothingToRun));
+}
+
+#[test]
+fn inhibit_idle_takes_the_app_it_holds_for() {
+    assert_eq!(
+        run(&[
+            "inhibit-idle",
+            "--app",
+            "com.example.Chat",
+            "--",
+            "cat",
+            "--app"
+        ]),
+        Ok(Invocation::InhibitIdle {
+            app: Some("com.example.Chat".to_string()),
+            command: vec!["cat".to_string(), "--app".to_string()]
+        })
+    );
+    assert_eq!(
+        run(&["inhibit-idle", "--app"]),
+        Err(CliError::FlagWithoutValue {
+            flag: "--app".to_string()
+        })
+    );
+    assert_eq!(
+        run(&["inhibit-idle", "--app", "com.example.Chat", "--"]),
+        Err(CliError::NothingToRun)
+    );
 }
 
 #[test]
