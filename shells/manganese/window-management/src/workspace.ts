@@ -43,6 +43,7 @@ import type { NodeRef } from "./tree/path";
 import { nodeAt, pathTo, pathToRef, reaches } from "./tree/path";
 import { removed, removedAt } from "./tree/remove";
 import { resized } from "./tree/resize";
+import { separated } from "./tree/separate";
 import { stretched } from "./tree/stretch";
 import type { Tiling } from "./tree/tiling";
 import {
@@ -1118,6 +1119,18 @@ export const nodeDropped = (
     return nodeArrived(rest, node, selected, target, edge, beside);
   }
 };
+
+/**
+ * The group `group` names, a tab in the tiling or a float, taken apart into
+ * tabs in its place. See `tree/separate.ts`.
+ */
+export const nodeSeparated = (
+  workspace: Workspace,
+  group: NodeRef,
+): Workspace =>
+  inLayerOf(workspace, floatOn(workspace, group.id), (tiling) =>
+    separated(tiling, group),
+  );
 
 /**
  * The node `moving` names, tiled or floating, taken out to drop elsewhere,

@@ -1,11 +1,13 @@
 import { ContextMenu } from "@domicile-desktop/sdk-component-library/ContextMenu";
 
+import { privateMark } from "./private-mark";
 import { ClosedKind } from "./recently-closed";
 import type { Point } from "./settle";
 import type { StripPlace, TabLayout } from "./tree/frames";
 import { Layout } from "./tree/node";
-import type { ShellWindow } from "./window";
-import { duplicates } from "./window";
+import { WindowIcon } from "./WindowIcon";
+import type { ShellWindow, WindowName } from "./window";
+import { duplicates, WindowKind } from "./window";
 
 type Props = {
   /** Where the click was, in the viewport's CSS pixels. */
@@ -17,16 +19,20 @@ type Props = {
   onDuplicate: () => void;
   onReload: () => void;
   onReopen: () => void;
+  /** Shows window `beside` in the tab too, side by side. */
+  onSplit: (beside: string) => void;
   /** Which kind of window `reopen` brings back, or `undefined` for none. */
   reopens: ClosedKind | undefined;
+  /** The strip's other tabs, which it can share a tab with. */
+  splitsWith: readonly WindowName[];
   /** The tab's place in its strip, or `undefined` for a window's own bar. */
   strip: Pick<StripPlace, "group"> | undefined;
   tabbed: TabLayout | undefined;
-  /** The browser window whose tab was clicked. */
+  /** The window whose tab was clicked. */
   window: ShellWindow;
 };
 
-/** A browser window's tab's context menu, as Chrome's. */
+/** A tab's context menu, as Chrome's. Only a page can reload or duplicate. */
 export const TabMenu = ({
   at,
   onClose,
@@ -34,7 +40,9 @@ export const TabMenu = ({
   onDuplicate,
   onReload,
   onReopen,
+  onSplit,
   reopens,
+  splitsWith,
   strip,
   tabbed,
   window,
@@ -54,10 +62,33 @@ export const TabMenu = ({
       }}
       open
     >
-      <ContextMenu.Item onClick={onReload}>Reload</ContextMenu.Item>
-      <ContextMenu.Item disabled={!duplicates(window)} onClick={onDuplicate}>
-        Duplicate
-      </ContextMenu.Item>
+      {window.kind === WindowKind.Browser && (
+        <>
+          <ContextMenu.Item onClick={onReload}>Reload</ContextMenu.Item>
+          <ContextMenu.Item
+            disabled={!duplicates(window)}
+            onClick={onDuplicate}
+          >
+            Duplicate
+          </ContextMenu.Item>
+        </>
+      )}
+      <ContextMenu.Submenu
+        disabled={splitsWith.length === 0}
+        label="Split with"
+      >
+        {splitsWith.map(({ icon, id, isPrivate, title }) => (
+          <ContextMenu.Item
+            icon={<WindowIcon icon={icon} isPrivate={isPrivate} key={icon} />}
+            key={id}
+            onClick={() => {
+              onSplit(id);
+            }}
+          >
+            <span {...privateMark(isPrivate)}>{title}</span>
+          </ContextMenu.Item>
+        ))}
+      </ContextMenu.Submenu>
       <ContextMenu.Separator />
       <ContextMenu.Item
         onClick={() => {

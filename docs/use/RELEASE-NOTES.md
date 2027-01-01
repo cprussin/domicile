@@ -3,6 +3,14 @@
 What's new in manganese, the desktop, in each release. What's new for people
 building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 
+## 1.5.0
+
+_Unreleased_
+
+### Windows
+
+- Show two tabs side by side in one: right-click a tab, point to **Split with** and choose the other. The shared tab names both, and **Separate into tabs** in its menu undoes it. Right-clicking a native app's tab opens a menu now too. [Title bars and tabs](WINDOWS.md#title-bars-and-tabs)
+
 ## 1.4.0
 
 _December 28, 2026_

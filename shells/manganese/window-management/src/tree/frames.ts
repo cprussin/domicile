@@ -123,6 +123,11 @@ export type Tab = {
   id: string;
   /** The nested container. */
   node: NodeRef;
+  /**
+   * For a split of two, the window each side last focused, in the order shown,
+   * so the tab can name both. `undefined` for any other group.
+   */
+  pair: readonly [string, string] | undefined;
   rect: Rect;
   /** Whether it is inside the container `focus parent` selected. */
   selected: boolean;
@@ -503,6 +508,7 @@ const titled = (
               id: focusedWindowIn(child),
               up: focusChainOf(child).length,
             },
+            pair: pairIn(child),
             rect: bar,
             selected,
             strip,
@@ -529,6 +535,20 @@ const titled = (
       }
     }),
   );
+};
+
+/** The window each side of a split of two last focused. See `Tab.pair`. */
+const pairIn = ({
+  children,
+  layout,
+}: Container): readonly [string, string] | undefined => {
+  const [first, second, ...others] = children;
+  return showsOneChild(layout) ||
+    first === undefined ||
+    second === undefined ||
+    others.length > 0
+    ? undefined
+    : [focusedWindowIn(first), focusedWindowIn(second)];
 };
 
 /** The widest a tab grows, as in a browser. */

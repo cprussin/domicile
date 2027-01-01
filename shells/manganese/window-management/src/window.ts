@@ -224,6 +224,28 @@ const untitledName = (url: string): string =>
 export const applicationOf = (window: ShellWindow): string =>
   window.kind === WindowKind.App ? window.desktopId : window.appId;
 
+/** Whether `window` is a private browser window. */
+export const isPrivateWindow = (window: ShellWindow): boolean =>
+  window.kind === WindowKind.Browser && window.isPrivate;
+
+/** What names a window where it is not drawn: on a shared tab, or in a menu. */
+export type WindowName = {
+  icon: string | undefined;
+  id: string;
+  isPrivate: boolean;
+  title: string;
+};
+
+export const windowNameOf = (
+  window: ShellWindow,
+  clientIcons: ReadonlyMap<string, string>,
+): WindowName => ({
+  icon: windowIconOf(window, clientIcons),
+  id: window.id,
+  isPrivate: isPrivateWindow(window),
+  title: window.title,
+});
+
 /**
  * A window's icon URL: a client's from its desktop entry, an app window's
  * from its app's (an Electron app's, whose page icon isn't its own), else a

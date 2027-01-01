@@ -2688,6 +2688,47 @@ describe("Shell", () => {
       expect(tabOrder(container)).toEqual(["app:one", "app:two", "app:three"]);
     });
 
+    it("splits two tabs from a tab's menu, and separates them again", async () => {
+      const { container } = await renderShell();
+      clientAppears("docs", "Docs");
+      clientAppears("term", "Terminal");
+      clientAppears("mail", "Mail");
+      const choose = async (tab: HTMLElement, ...items: readonly string[]) => {
+        fireEvent.contextMenu(tab, { button: 2 });
+        for (const name of items) {
+          await userEvent.click(await screen.findByRole("menuitem", { name }));
+        }
+      };
+      const sharedTab = () =>
+        screen.queryByRole("group", { name: "Docs | Terminal" });
+      const startOf = (id: string) =>
+        Number.parseFloat(barFor(container, id).style.insetInlineStart);
+
+      await choose(barFor(container, "app:docs"), "Split with", "Terminal");
+
+      const pair = sharedTab();
+      if (pair === null) {
+        throw new Error("test: no tab names both windows");
+      }
+      expect(pair).toHaveAttribute("aria-current", "true");
+      const docs = boxOf(appBox(container, "docs"));
+      const term = boxOf(appBox(container, "term"));
+      expect(term).toMatchObject({ height: docs.height, y: docs.y });
+      expect(Number.parseFloat(term.x)).toBeGreaterThan(
+        Number.parseFloat(docs.x),
+      );
+
+      await choose(pair, "Separate into tabs");
+
+      expect(sharedTab()).toBeNull();
+      expect(startOf("app:docs")).toBeLessThan(startOf("app:term"));
+      expect(startOf("app:term")).toBeLessThan(startOf("app:mail"));
+      expect(barFor(container, "app:term")).toHaveAttribute(
+        "aria-current",
+        "true",
+      );
+    });
+
     describe("between a floating group and a tiled one", () => {
       /** The pointer at the middle of `id`'s tab. */
       const middleOf = (container: HTMLElement, id: string) => {
@@ -4131,7 +4172,7 @@ describe("Shell", () => {
       press("a");
       press("Tab", true);
 
-      expect(screen.getByRole("img", { name: "Row of 2" })).toBeDefined();
+      expect(screen.getByRole("group", { name: / \| / })).toBeDefined();
       expect(screen.queryAllByRole("button", { name: "Float" })).toEqual([]);
     });
 

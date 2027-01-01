@@ -57,6 +57,7 @@ const tabbed = (shown: Shown): Shown => ({
       group: Layout.SplitH,
       id: shown.activeId ?? "",
       node: { id: shown.activeId ?? "", up: 1 },
+      pair: undefined,
       rect: placementOf(TERMINAL.id).bar,
       selected: false,
       strip: {
@@ -364,6 +365,7 @@ describe("useWindowMotion", () => {
                 group: Layout.SplitH,
                 id: MAIL.id,
                 node: { id: MAIL.id, up: 1 },
+                pair: undefined,
                 rect: strip.box,
                 selected: false,
                 strip,
@@ -823,6 +825,7 @@ describe("useWindowMotion", () => {
               group: Layout.SplitH,
               id: TERMINAL.id,
               node: { id: TERMINAL.id, up: 1 },
+              pair: undefined,
               rect: bar,
               selected: false,
               strip: {

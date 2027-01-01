@@ -1738,6 +1738,9 @@ const stageActionsOf = (
   onGroupGrab: (group: NodeRef) => {
     act(WindowAction.GroupGrabbed(group));
   },
+  onGroupSeparate: (group: NodeRef) => {
+    act(WindowAction.GroupSeparated(group));
+  },
   // Only when the pointer actually moved. A window sliding under a still
   // pointer also fires `pointerover`, and following it would steal focus. See
   // `usePointerWarp`.
@@ -1803,6 +1806,9 @@ const stageActionsOf = (
     for (const id of ids) {
       act(WindowAction.WindowClosed(id, undefined));
     }
+  },
+  onTabsSplit: (id: string, beside: string) => {
+    act(WindowAction.TabsSplit(id, beside));
   },
   onUrgent: (window: string, urgent: boolean) => {
     act(WindowAction.BrowserUrgent(window, urgent));

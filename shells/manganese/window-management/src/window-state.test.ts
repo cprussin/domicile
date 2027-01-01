@@ -5683,3 +5683,130 @@ describe("the windows closed lately", () => {
     ).toBe(true);
   });
 });
+
+describe("tabs split from their menu", () => {
+  /** Docs, a terminal and mail in one strip, with mail open. */
+  const tabs = () => desktop("docs", "terminal", "mail");
+  const PAIR = { id: APP("docs"), up: 2 };
+  /** The windows filling the screen. */
+  const filling = (state: WindowState): readonly string[] => {
+    const full = fullscreenOn(workspaceHere(state));
+    return full === undefined ? [] : windowsOf(full.tiling);
+  };
+  const split = (state: WindowState) =>
+    reduce(state, WindowAction.TabsSplit(APP("terminal"), APP("docs")));
+
+  it("shows the two side by side in the clicked tab's place", () => {
+    const state = split(tabs());
+
+    expect(workspaceHere(state).tiling.root).toMatchObject({
+      children: [
+        {
+          children: [
+            { children: [{ id: APP("terminal") }] },
+            { children: [{ id: APP("docs") }] },
+          ],
+          layout: Layout.SplitH,
+        },
+        { id: APP("mail") },
+      ],
+      focused: 0,
+      layout: Layout.Tabbed,
+    });
+    expect(activeIdOf(state)).toBe(APP("docs"));
+  });
+
+  it("comes back to both after another tab", () => {
+    const state = reduce(
+      split(tabs()),
+      WindowAction.WindowSelected(APP("mail")),
+      WindowAction.WindowSelected(APP("docs")),
+    );
+
+    expect(workspaceHere(state).tiling.root).toMatchObject({
+      children: [{ layout: Layout.SplitH }, { id: APP("mail") }],
+      focused: 0,
+    });
+  });
+
+  it("goes to the screen they are on", () => {
+    const state = split(
+      reduce(
+        tabs(),
+        WindowAction.ScreensDescribed(sideBySide("left", "right")),
+        WindowAction.ScreenHovered("right"),
+      ),
+    );
+
+    expect(state.focused).toBe("left");
+  });
+
+  it("changes nothing once either tab is gone", () => {
+    const state = reduce(tabs(), WindowAction.AppClosed("docs"));
+
+    expect(split(state)).toBe(state);
+    const other = reduce(tabs(), WindowAction.AppClosed("terminal"));
+    expect(split(other)).toBe(other);
+  });
+
+  it("separates them again, and leaves the open tab open", () => {
+    const state = reduce(
+      split(tabs()),
+      WindowAction.WindowSelected(APP("mail")),
+      WindowAction.GroupSeparated(PAIR),
+    );
+
+    expect(workspaceHere(state).tiling.root).toMatchObject({
+      children: [
+        { id: APP("terminal") },
+        { id: APP("docs") },
+        { id: APP("mail") },
+      ],
+      focused: 2,
+    });
+    expect(activeIdOf(state)).toBe(APP("mail"));
+  });
+
+  it("splits and separates in a floating group", () => {
+    const floating = reduce(
+      tabs(),
+      WindowAction.GroupFloated({ id: APP("mail"), up: 1 }),
+    );
+    const state = split(floating);
+    expect(workspaceHere(state).floats[0]?.root).toMatchObject({
+      children: [{ layout: Layout.SplitH }, { id: APP("mail") }],
+    });
+
+    expect(
+      workspaceHere(reduce(state, WindowAction.GroupSeparated(PAIR))).floats[0]
+        ?.root,
+    ).toMatchObject({
+      children: [
+        { id: APP("terminal") },
+        { id: APP("docs") },
+        { id: APP("mail") },
+      ],
+    });
+  });
+
+  it("keeps the strip filling the screen", () => {
+    const filled = reduce(
+      tabs(),
+      WindowAction.GroupFullscreened({ id: APP("mail"), up: 1 }),
+    );
+    const state = split(filled);
+    expect(filling(state)).toEqual([APP("terminal"), APP("docs"), APP("mail")]);
+
+    expect(filling(reduce(state, WindowAction.GroupSeparated(PAIR)))).toEqual([
+      APP("terminal"),
+      APP("docs"),
+      APP("mail"),
+    ]);
+  });
+
+  it("changes nothing for a group that is gone", () => {
+    const state = tabs();
+
+    expect(reduceWindows(state, WindowAction.GroupSeparated(PAIR))).toBe(state);
+  });
+});
