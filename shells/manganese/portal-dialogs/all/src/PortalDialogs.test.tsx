@@ -4191,20 +4191,6 @@ describe("screen cast", () => {
         ]);
       });
 
-      it("puts its buttons inside the area when there is no room below", async () => {
-        const host = new FakeHost();
-        render(<PortalDialogs domicile={host.domicile} />);
-        host.push([screenCast(false, MONITORS, true)]);
-        await userEvent.click(
-          screen.getByRole("button", { name: "Select on screen" }),
-        );
-        dragOnScreen([100, 50], [300, window.innerHeight - 10]);
-
-        expect(
-          screen.getByRole("toolbar", { name: "Selected area" }),
-        ).toHaveAttribute("data-inside");
-      });
-
       it("goes back to the picker", async () => {
         const host = new FakeHost();
         render(<PortalDialogs domicile={host.domicile} />);
@@ -4234,19 +4220,6 @@ describe("screen cast", () => {
           await screen.findByRole("button", { name: "Select on screen" }),
         ).toBeInTheDocument();
         expect(host.answers).toEqual([]);
-      });
-
-      it("cancels", async () => {
-        const host = new FakeHost();
-        render(<PortalDialogs domicile={host.domicile} />);
-        host.push([screenCast(false, MONITORS, true)]);
-        await userEvent.click(
-          screen.getByRole("button", { name: "Select on screen" }),
-        );
-        dragOnScreen([300, 200], [100, 50]);
-        await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-
-        expect(host.answers).toEqual([[5, PortalAnswer.Canceled()]]);
       });
 
       it("selects nothing with a click", async () => {
@@ -4479,6 +4452,38 @@ describe("region selection motion", () => {
         screen.getByRole("toolbar", { name: "Selected area" }),
       ).transition,
     ).toContain(springTransition("transform", "snappy"));
+  });
+
+  it("keeps its buttons out of reach while the area is dragged", async () => {
+    const page = await picking();
+    fireEvent.pointerDown(page, { clientX: 100, clientY: 50 });
+    fireEvent.pointerMove(page, { clientX: 300, clientY: 200 });
+    const panel = screen.getByRole("toolbar", { name: "Selected area" });
+    expect(panel).toHaveAttribute("inert");
+
+    fireEvent.pointerUp(page, { clientX: 300, clientY: 200 });
+    expect(panel).not.toHaveAttribute("inert");
+  });
+
+  it("moves its buttons where they are dragged, and keeps the area", async () => {
+    await picking();
+    dragOnScreen([100, 50], [300, 200]);
+    const panel = screen.getByRole("toolbar", { name: "Selected area" });
+    panel.setPointerCapture = () => undefined;
+    const place = () => [
+      Number.parseFloat(panel.style.left),
+      Number.parseFloat(panel.style.top),
+    ];
+    const [left = 0, top = 0] = place();
+    fireEvent.pointerDown(panel, { clientX: 400, clientY: 500 });
+    fireEvent.pointerMove(panel, { clientX: 370, clientY: 420 });
+    fireEvent.pointerUp(panel, { clientX: 370, clientY: 420 });
+
+    expect(place()).toStrictEqual([left - 30, top - 80]);
+    expect(screen.getByRole("group", { name: "Selected area" })).toHaveStyle({
+      height: "150px",
+      left: "100px",
+    });
   });
 });
 

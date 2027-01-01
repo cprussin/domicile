@@ -1,21 +1,17 @@
 import type { FrozenDesk } from "@domicile-desktop/sdk/portal";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
-import { useScreenRegion } from "@domicile-desktop/sdk-component-library/DisplayProvider";
+import {
+  useKnownDisplays,
+  useScreenRegion,
+} from "@domicile-desktop/sdk-component-library/DisplayProvider";
 import type { KeyboardEvent as KeyPress, PointerEvent, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { css } from "../styled-system/css";
-import { hstack } from "../styled-system/patterns";
+import { panelFoot, panelRoom, panelShift, screenOf } from "./panel-place";
+import type { Pair, Region } from "./region";
+import { clamp, overlap, rectangle } from "./region";
 import { SizeTag } from "./SizeTag";
-
-// Room the buttons take under the area, and the tools above it, in page
-// pixels; with less beside it, they go inside the area.
-const BUTTONS_ROOM = 56;
-
-type Pair = readonly [number, number];
-
-/** A rectangle in page pixels: the desktop's logical pixels. */
-export type Region = { position: Pair; size: Pair };
 
 /** A button that takes the region selected, and a key that presses it. */
 export type RegionAction = {
@@ -25,19 +21,18 @@ export type RegionAction = {
 };
 
 type Props = {
-  /** The buttons beside Back and Cancel; the last is the main one. */
+  /** The buttons beside Back; the last is the main one. */
   actions: readonly RegionAction[];
   /** Back to the picker: the Back button, or Escape. */
   back: () => void;
-  cancel: () => void;
   /**
    * The desk to draw under the selection, which stays on it; the live desk
    * shows without it.
    */
   frozen?: FrozenDesk | undefined;
   /**
-   * Drawing on the area selected: `layer` fills it, and `tools` sit above
-   * it. A drag the layer takes draws rather than moves the area.
+   * Drawing on the area selected: `layer` fills it, and `tools` are in
+   * the panel, above its buttons. A drag the layer takes draws rather than moves the area.
    */
   markup?:
     | { layer: (region: Region) => ReactNode; tools: ReactNode }
@@ -72,10 +67,10 @@ type Grab = ReturnType<(typeof Grab)[keyof typeof Grab]>;
 
 /**
  * Covers the whole page, which spans the desk, and lets the user select a
- * rectangle on it. The rectangle stays, with a corner to drag at each corner
- * and the buttons that take it below; dragging inside moves it, and dragging
- * outside draws a new one. It stays on the desk. A click that drags nothing
- * selects nothing. It fades in and out.
+ * rectangle on it. The rectangle stays, with a corner to drag at each corner,
+ * and a panel at the bottom of its screen has the buttons that take it. Dragging inside moves it, and
+ * dragging outside draws a new one. It stays on the desk. A click that drags
+ * nothing selects nothing. It fades in and out.
  *
  * With the keyboard, an arrow key or Enter selects the middle of `screen`.
  * Then arrow keys move the area, with Ctrl size it, and Enter takes it.
@@ -83,7 +78,6 @@ type Grab = ReturnType<(typeof Grab)[keyof typeof Grab]>;
 export const RegionPicker = ({
   actions,
   back,
-  cancel,
   frozen,
   markup,
   onOpenChangeComplete,
@@ -94,6 +88,14 @@ export const RegionPicker = ({
   const [selected, setSelected] = useState<Region | undefined>(undefined);
   const [grab, setGrab] = useState<Grab | undefined>(undefined);
   const desk = useRef<HTMLDivElement>(null);
+  const displays = useKnownDisplays();
+  const panelScreen =
+    selected === undefined
+      ? undefined
+      : (screenOf(selected, displays) ?? {
+          position: [0, 0],
+          size: [window.innerWidth, window.innerHeight],
+        });
 
   // Takes the keyboard, and takes it back from a browser window's page. Keys
   // sent to a focused page never reach this document, so Ctrl+C and Escape
@@ -286,55 +288,19 @@ export const RegionPicker = ({
               }}
             />
           ))}
-          {grab === undefined && markup !== undefined && (
-            <div
-              aria-label="Markup tools"
-              className={toolsStyles}
-              data-inside={selected.position[1] < BUTTONS_ROOM ? "" : undefined}
-              onPointerDown={(event) => {
-                event.stopPropagation();
-              }}
-              role="toolbar"
-            >
-              {markup.tools}
-            </div>
-          )}
-          {grab === undefined && (
-            <div
-              aria-label="Selected area"
-              className={buttonsStyles}
-              data-inside={
-                selected.position[1] + selected.size[1] + BUTTONS_ROOM >
-                window.innerHeight
-                  ? ""
-                  : undefined
-              }
-              onPointerDown={(event) => {
-                event.stopPropagation();
-              }}
-              role="toolbar"
-            >
-              <Button onClick={back} size="sm" variant="ghost">
-                Back
-              </Button>
-              <Button onClick={cancel} size="sm" variant="outline">
-                Cancel
-              </Button>
-              {actions.map(({ label, pick }, index) => (
-                <Button
-                  key={label}
-                  onClick={() => {
-                    pick(selected);
-                  }}
-                  size="sm"
-                  variant={index === actions.length - 1 ? "primary" : "outline"}
-                >
-                  {label}
-                </Button>
-              ))}
-            </div>
-          )}
         </div>
+      )}
+      {selected !== undefined && panelScreen !== undefined && (
+        <AreaPanel
+          actions={actions}
+          area={selected}
+          back={back}
+          hidden={grab !== undefined}
+          // Back at the bottom once it goes to another screen.
+          key={panelScreen.position.join()}
+          screen={panelScreen}
+          tools={markup?.tools}
+        />
       )}
       <p className={hintStyles}>
         Drag, or press Enter, to select an area. Escape goes back.
@@ -346,6 +312,104 @@ export const RegionPicker = ({
     document.body,
   );
 };
+
+/**
+ * What can be done with `area`: `tools`, over Back and `actions`. At the bottom
+ * of `screen`, wherever the area is, until it is dragged by its edges. Faded out
+ * and out of reach while `hidden`.
+ */
+const AreaPanel = ({
+  actions,
+  area,
+  back,
+  hidden,
+  screen,
+  tools,
+}: {
+  actions: readonly RegionAction[];
+  area: Region;
+  back: () => void;
+  hidden: boolean;
+  screen: Region;
+  tools: ReactNode;
+}) => {
+  const [shift, setShift] = useState<Pair>([0, 0]);
+  // Where the pointer would be with no shift.
+  const [held, setHeld] = useState<Pair | undefined>(undefined);
+  const foot = panelFoot(screen);
+  return (
+    <div
+      aria-label="Selected area"
+      className={panelStyles}
+      data-held={held === undefined ? undefined : ""}
+      data-hidden={hidden ? "" : undefined}
+      inert={hidden}
+      onPointerCancel={() => {
+        setHeld(undefined);
+      }}
+      onPointerDown={(event) => {
+        event.stopPropagation();
+        if (isPanelItself(event)) {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          const point = pointAt(event);
+          setHeld([point[0] - shift[0], point[1] - shift[1]]);
+        }
+      }}
+      onPointerMove={(event) => {
+        if (held !== undefined) {
+          const point = pointAt(event);
+          const { offsetHeight, offsetWidth } = event.currentTarget;
+          setShift(
+            panelShift(
+              [point[0] - held[0], point[1] - held[1]],
+              [offsetWidth, offsetHeight],
+              screen,
+            ),
+          );
+        }
+      }}
+      onPointerUp={() => {
+        setHeld(undefined);
+      }}
+      role="toolbar"
+      style={{
+        left: `${String(foot[0] + shift[0])}px`,
+        maxWidth: `${String(panelRoom(screen))}px`,
+        top: `${String(foot[1] + shift[1])}px`,
+      }}
+    >
+      {tools}
+      <div className={panelRowStyles}>
+        <Button onClick={back} size="sm" variant="ghost">
+          Back
+        </Button>
+        <div className={actionsStyles}>
+          {actions.map(({ label, pick }, index) => (
+            <Button
+              key={label}
+              onClick={() => {
+                pick(area);
+              }}
+              size="sm"
+              variant={index === actions.length - 1 ? "primary" : "outline"}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/** Whether `event` is on the panel, not on a control or on a popup of one. */
+const isPanelItself = ({
+  currentTarget,
+  target,
+}: PointerEvent<HTMLElement>): boolean =>
+  target instanceof Element &&
+  currentTarget.contains(target) &&
+  target.closest("button") === null;
 
 const CORNERS = [
   "top-left",
@@ -414,19 +478,6 @@ const frozenPart = (frozen: FrozenDesk, screen: Region): Region => {
   return overlap(desk, screen) ?? desk;
 };
 
-/** Where `a` and `b` overlap, or `undefined` when they don't. */
-const overlap = (a: Region, b: Region): Region | undefined => {
-  const from: Pair = [
-    Math.max(a.position[0], b.position[0]),
-    Math.max(a.position[1], b.position[1]),
-  ];
-  const to: Pair = [
-    Math.min(a.position[0] + a.size[0], b.position[0] + b.size[0]),
-    Math.min(a.position[1] + a.size[1], b.position[1] + b.size[1]),
-  ];
-  return from[0] < to[0] && from[1] < to[1] ? rectangle(from, to) : undefined;
-};
-
 /** `region` moved, and kept on `desk`. */
 const movedBy = (
   { position, size }: Region,
@@ -466,9 +517,6 @@ const nearest = (point: Pair, { position, size }: Region): Pair => [
   clamp(point[0], position[0], position[0] + size[0]),
   clamp(point[1], position[1], position[1] + size[1]),
 ];
-
-const clamp = (value: number, least: number, most: number): number =>
-  Math.max(least, Math.min(value, most));
 
 /** A display's place, which comes as CSS lengths in pixels. */
 const pixels = (length: string | number | undefined): number | undefined =>
@@ -561,55 +609,43 @@ const cornerStyles = css({
   transition: "transform {durations.springs.bouncy} {easings.springs.bouncy}",
 });
 
-// As the recording toolbar looks. Springs in when the area is let go.
-const buttonsStyles = hstack({
-  _starting: {
-    opacity: 0,
-    transform: "translateX(-50%) translateY(calc(-1 * {spacing.1})) scale(0.9)",
-  },
-  "&[data-inside]": { insetBlockEnd: 2, insetBlockStart: "auto" },
+// Springs in when the area is let go.
+const panelStyles = css({
+  "&[data-held]": { cursor: "grabbing" },
+  "&[data-hidden]": { opacity: 0, transform: "scale(0.95)" },
   backgroundColor: "card",
   border: "1px solid {colors.border}",
-  borderRadius: "full",
+  borderRadius: "2xl",
   boxShadow: "{shadows.lifted}",
-  cursor: "default",
-  gap: 2,
-  insetBlockStart: "calc(100% + {spacing.2})",
-  insetInlineStart: "50%",
+  cursor: "grab",
+  display: "flex",
+  flexDirection: "column",
+  gap: 3,
+  // Its own width, not what is left right of its place.
+  inlineSize: "max-content",
+  minInlineSize: 72,
   opacity: 1,
-  paddingBlock: 1,
-  paddingInline: 2,
+  padding: 3,
   position: "absolute",
-  transform: "translateX(-50%)",
+  transform: "scale(1)",
   transition:
     "opacity {durations.normal} {easings.out}, transform {durations.springs.snappy} {easings.springs.snappy}",
+  // Its place is the middle of its foot.
+  translate: "-50% -100%",
   whiteSpace: "nowrap",
 });
 
-// As the buttons look, above the area.
-const toolsStyles = css({
-  _starting: {
-    opacity: 0,
-    transform: "translateX(-50%) translateY({spacing.1}) scale(0.9)",
-  },
-  "&[data-inside]": { insetBlockEnd: "auto", insetBlockStart: 2 },
-  backgroundColor: "card",
-  border: "1px solid {colors.border}",
-  borderRadius: "full",
-  boxShadow: "{shadows.lifted}",
-  cursor: "default",
-  // Its own width, not what is left right of the area's middle.
-  inlineSize: "max-content",
-  insetBlockEnd: "calc(100% + {spacing.2})",
-  insetInlineStart: "50%",
-  opacity: 1,
-  paddingBlock: 1,
-  paddingInline: 3,
-  position: "absolute",
-  transform: "translateX(-50%)",
-  transition:
-    "opacity {durations.normal} {easings.out}, transform {durations.springs.snappy} {easings.springs.snappy}",
-  whiteSpace: "nowrap",
+const panelRowStyles = css({
+  alignItems: "center",
+  display: "flex",
+  justifyContent: "space-between",
+});
+
+const actionsStyles = css({
+  display: "grid",
+  gap: 2,
+  gridAutoColumns: "minmax({spacing.28}, 1fr)",
+  gridAutoFlow: "column",
 });
 
 /** Where `event` is on the page, in whole pixels. */
@@ -648,9 +684,3 @@ const opposite = (region: Region, corner: Corner): Pair => {
       return [left, top];
   }
 };
-
-/** The rectangle with corners `a` and `b`. */
-const rectangle = (a: Pair, b: Pair): Region => ({
-  position: [Math.min(a[0], b[0]), Math.min(a[1], b[1])],
-  size: [Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])],
-});

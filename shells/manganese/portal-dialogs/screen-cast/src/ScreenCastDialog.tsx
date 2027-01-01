@@ -269,9 +269,6 @@ export const ScreenCastDialog = ({
           back={() => {
             setPicking(false);
           }}
-          cancel={() => {
-            answer(Answer.Canceled());
-          }}
           {...picker}
           screen={screen}
         />

@@ -57,6 +57,13 @@ export const useDisplays = (): readonly Display[] | undefined => {
 };
 
 /**
+ * The desktop's displays the host has described, none without a
+ * {@link DisplayProvider}, for a part that also draws on a page of one screen.
+ */
+export const useKnownDisplays = (): readonly Display[] =>
+  useContext(DisplayContext)?.displays ?? [];
+
+/**
  * The page-space `left`, `top`, `width` and `height` of display `name`, for
  * placing an element on one monitor of a page that spans several.
  *
