@@ -180,7 +180,9 @@ const iconOnlyStyles = css({
 
 // One line: the button's height is fixed, so a second would run out of it. Cut
 // short where the button is narrower, and only across, so tails show.
+// A whole number of pixels each side of the line centers the text on its icon.
 const labelStyles = css({
+  lineHeight: "round(1.5em, 2px)",
   minInlineSize: 0,
   overflowX: "clip",
   paddingInline: "0.25em",

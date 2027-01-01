@@ -49,63 +49,76 @@ export const MarkupTools = ({
   undo,
 }: Markup) => (
   <div className={toolsStyles}>
-    <ToggleGroup<Tool | undefined>
-      label="Tool"
-      onValueChange={setTool}
-      options={TOOLS}
-      value={tool}
-    />
-    <span className={dividerStyles} />
-    <ToggleGroup
-      label="Color"
-      onValueChange={(picked) => {
-        // Pressing the color picked again keeps it: there is always one.
-        if (picked !== undefined) {
-          setColor(picked);
+    <div className={groupStyles}>
+      <ToggleGroup<Tool | undefined>
+        label="Tool"
+        onValueChange={setTool}
+        options={TOOLS}
+        value={tool}
+      />
+      <span className={dividerStyles} />
+      <ToggleGroup
+        label="Color"
+        onValueChange={(picked) => {
+          // Pressing the color picked again keeps it: there is always one.
+          if (picked !== undefined) {
+            setColor(picked);
+          }
+        }}
+        options={SWATCHES}
+        value={color}
+      />
+      <ColorPickerButton
+        label="Custom color"
+        onPick={setColor}
+        picked={SWATCHES.every(({ value }) => value !== color)}
+        value={color}
+      />
+    </div>
+    <div className={groupStyles}>
+      <Tooltip
+        content="Undo"
+        trigger={
+          <Button
+            disabled={marking.marks.length === 0}
+            label="Undo"
+            onClick={undo}
+            size="sm"
+            variant="ghost"
+          >
+            <ArrowUUpLeftIcon />
+          </Button>
         }
-      }}
-      options={SWATCHES}
-      value={color}
-    />
-    <ColorPickerButton
-      label="Custom color"
-      onPick={setColor}
-      picked={SWATCHES.every(({ value }) => value !== color)}
-      value={color}
-    />
-    <span className={dividerStyles} />
-    <Tooltip
-      content="Undo"
-      trigger={
-        <Button
-          disabled={marking.marks.length === 0}
-          label="Undo"
-          onClick={undo}
-          size="sm"
-          variant="ghost"
-        >
-          <ArrowUUpLeftIcon />
-        </Button>
-      }
-    />
-    <Tooltip
-      content="Redo"
-      trigger={
-        <Button
-          disabled={marking.undone.length === 0}
-          label="Redo"
-          onClick={redo}
-          size="sm"
-          variant="ghost"
-        >
-          <ArrowUUpRightIcon />
-        </Button>
-      }
-    />
+      />
+      <Tooltip
+        content="Redo"
+        trigger={
+          <Button
+            disabled={marking.undone.length === 0}
+            label="Redo"
+            onClick={redo}
+            size="sm"
+            variant="ghost"
+          >
+            <ArrowUUpRightIcon />
+          </Button>
+        }
+      />
+    </div>
   </div>
 );
 
+// Undo and redo are at the far end of the room it has.
 const toolsStyles = css({
+  alignItems: "center",
+  display: "flex",
+  flexWrap: "wrap",
+  gap: 4,
+  inlineSize: "full",
+  justifyContent: "space-between",
+});
+
+const groupStyles = css({
   alignItems: "center",
   display: "flex",
   flexWrap: "wrap",

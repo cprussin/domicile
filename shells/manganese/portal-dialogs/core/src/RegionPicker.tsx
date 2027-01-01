@@ -4,6 +4,7 @@ import {
   useKnownDisplays,
   useScreenRegion,
 } from "@domicile-desktop/sdk-component-library/DisplayProvider";
+import { ArrowLeftIcon } from "@phosphor-icons/react/dist/ssr/ArrowLeft";
 import type { KeyboardEvent as KeyPress, PointerEvent, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -15,6 +16,7 @@ import { SizeTag } from "./SizeTag";
 
 /** A button that takes the region selected, and a key that presses it. */
 export type RegionAction = {
+  icon: ReactNode;
   label: string;
   pick: (region: Region) => void;
   shortcut?: ((event: KeyboardEvent) => boolean) | undefined;
@@ -380,18 +382,24 @@ const AreaPanel = ({
     >
       {tools}
       <div className={panelRowStyles}>
-        <Button onClick={back} size="sm" variant="ghost">
+        <Button
+          beforeIcon={<ArrowLeftIcon />}
+          onClick={back}
+          size="sm"
+          variant="ghost"
+        >
           Back
         </Button>
         <div className={actionsStyles}>
-          {actions.map(({ label, pick }, index) => (
+          {actions.map(({ icon, label, pick }, index) => (
             <Button
+              beforeIcon={icon}
               key={label}
               onClick={() => {
                 pick(area);
               }}
               size="sm"
-              variant={index === actions.length - 1 ? "primary" : "outline"}
+              variant={index === actions.length - 1 ? "accent" : "primary"}
             >
               {label}
             </Button>

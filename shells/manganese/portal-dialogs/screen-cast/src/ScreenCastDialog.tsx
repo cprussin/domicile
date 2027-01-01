@@ -39,7 +39,11 @@ import { ModalDialog } from "@domicile-desktop/sdk-component-library/ModalDialog
 import { Select } from "@domicile-desktop/sdk-component-library/Select";
 import { Switch } from "@domicile-desktop/sdk-component-library/Switch";
 import { MicrophoneIcon } from "@phosphor-icons/react/dist/ssr/Microphone";
+import { RecordIcon } from "@phosphor-icons/react/dist/ssr/Record";
+import { ScreencastIcon } from "@phosphor-icons/react/dist/ssr/Screencast";
+import { ShareIcon } from "@phosphor-icons/react/dist/ssr/Share";
 import { TimerIcon } from "@phosphor-icons/react/dist/ssr/Timer";
+import type { ReactNode } from "react";
 import { useState } from "react";
 import { css } from "../styled-system/css";
 import { flex } from "../styled-system/patterns";
@@ -260,6 +264,7 @@ export const ScreenCastDialog = ({
         <RegionPicker
           actions={[
             {
+              icon: actionIcon(castTo, record),
               label: action(castTo, record),
               pick: (region) => {
                 answerWith([Source.Region(region)]);
@@ -302,6 +307,7 @@ export const ScreenCastDialog = ({
                       ),
                 );
               }}
+              variant="accent"
             >
               {action(castTo, record)}
             </Button>
@@ -546,6 +552,17 @@ const action = (castTo: string | undefined, record: boolean): string => {
     return "Cast";
   }
   return record ? "Record" : "Share";
+};
+
+/** The icon of {@link action}. */
+const actionIcon = (castTo: string | undefined, record: boolean): ReactNode => {
+  if (castTo !== undefined) {
+    return <ScreencastIcon />;
+  } else if (record) {
+    return <RecordIcon />;
+  } else {
+    return <ShareIcon />;
+  }
 };
 
 /** The title of a cast to a TV or a recording; others are titled by asker. */
