@@ -40,6 +40,14 @@ export type ChoiceSection = {
   label: string | undefined;
 };
 
+/** What is drawn on the picture shown, and the tools it is drawn with. */
+export type Drawing = {
+  /** Fills the picture, `size` in its pixels; a drag it takes picks nothing. */
+  layer: (size: { height: number; width: number }) => ReactNode;
+  /** Above the picture. */
+  tools: ReactNode;
+};
+
 /** An area of the desk to outline with its size, keyed by its pick. */
 type Outline = { area: ShotRect; key: string };
 
@@ -50,6 +58,7 @@ type Props = {
   caption: string;
   desk: FrozenDesk | undefined;
   multiple: boolean;
+  drawing?: Drawing | undefined;
   /** An area dragged over the desk, outlined in place of the picks. */
   dragged?: ShotRect | undefined;
   /** Called with a dragged area; without it, the desk cannot be dragged. */
@@ -75,6 +84,7 @@ type Props = {
  * Picks from a list of sources beside one preview of the frozen desk, which
  * outlines each pick with its size. A window picked last that the desk does
  * not show is drawn alone instead, and a part of it may be dragged over it.
+ * With `drawing`, its tools are above the preview and its layer over it.
  * One source is a radio, several are checkboxes. The screenshot and screen
  * cast pickers share it.
  */
@@ -84,6 +94,7 @@ export const SourcePicker = ({
   desk,
   dragged,
   draggedPart,
+  drawing,
   label,
   multiple,
   onDrag,
@@ -137,9 +148,11 @@ export const SourcePicker = ({
         {below}
       </div>
       <figure className={stageStyles}>
+        {drawing?.tools}
         <Stage
           desk={desk}
           draggedPart={draggedPart}
+          drawing={drawing}
           frame={frame}
           hidden={hidden}
           onDrag={onDrag}
@@ -159,6 +172,7 @@ export const SourcePicker = ({
 const Stage = ({
   desk,
   draggedPart,
+  drawing,
   frame,
   hidden,
   onDrag,
@@ -167,6 +181,7 @@ const Stage = ({
 }: {
   desk: FrozenDesk | undefined;
   draggedPart: ShotRect | undefined;
+  drawing: Drawing | undefined;
   frame: Result<string, SystemError> | undefined;
   hidden: Choice | undefined;
   onDrag: ((area: ShotRect) => void) | undefined;
@@ -185,6 +200,7 @@ const Stage = ({
               alt={hidden.label}
               box={desk}
               dragged={draggedPart}
+              drawing={drawing}
               // Keyed so a part outlined on one window is not kept on the next.
               key={src}
               onDrag={onDragPart}
@@ -204,7 +220,9 @@ const Stage = ({
   } else if (desk === undefined) {
     return <span className={noDeskStyles}>No preview</span>;
   } else {
-    return <Desk desk={desk} onDrag={onDrag} outlined={outlined} />;
+    return (
+      <Desk desk={desk} drawing={drawing} onDrag={onDrag} outlined={outlined} />
+    );
   }
 };
 
@@ -271,12 +289,14 @@ const Preview = ({
   alt,
   box,
   dragged,
+  drawing,
   onDrag,
   src,
 }: {
   alt: string;
   box: { width: number; height: number } | undefined;
   dragged: ShotRect | undefined;
+  drawing: Drawing | undefined;
   onDrag: ((area: ShotRect) => void) | undefined;
   src: string;
 }) => {
@@ -308,7 +328,9 @@ const Preview = ({
             dragged === undefined ? [] : [{ area: dragged, key: "dragged" }]
           }
           style={{ ...contained(frame, box), position: "absolute" }}
-        />
+        >
+          {drawing?.layer(frame)}
+        </Dragged>
       )}
     </>
   );
@@ -317,10 +339,12 @@ const Preview = ({
 /** The frozen desk, outlining `outlined`, and dragged when `onDrag` is set. */
 const Desk = ({
   desk,
+  drawing,
   onDrag,
   outlined,
 }: {
   desk: FrozenDesk;
+  drawing: Drawing | undefined;
   onDrag: ((area: ShotRect) => void) | undefined;
   outlined: readonly Outline[];
 }) => {
@@ -335,6 +359,7 @@ const Desk = ({
   return onDrag === undefined ? (
     <div className={deskStyles} style={fitted(desk)}>
       {image}
+      {drawing?.layer(desk)}
       <Outlines frame={desk} outlined={outlined} />
     </div>
   ) : (
@@ -346,6 +371,7 @@ const Desk = ({
       style={fitted(desk)}
     >
       {image}
+      {drawing?.layer(desk)}
     </Dragged>
   );
 };
@@ -468,10 +494,8 @@ const sectionLabelStyles = css({
   color: "muted",
   fontSize: "xs",
   fontWeight: "medium",
-  letterSpacing: "wide",
   paddingBlockEnd: 1,
   paddingInline: 2.5,
-  textTransform: "uppercase",
 });
 
 const stageStyles = flex({

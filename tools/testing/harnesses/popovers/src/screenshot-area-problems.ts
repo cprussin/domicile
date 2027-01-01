@@ -28,6 +28,8 @@ export const screenshotAreaProblems = async (
   for (const to of through) {
     await page.mouse.move(...to);
     const layer = await page
+      // Apart from the dialog's, which fades out meanwhile.
+      .getByRole("group", { name: "Selected area" })
       .getByRole("application", { name: "Screenshot to mark up" })
       .boundingBox();
     const drawn =

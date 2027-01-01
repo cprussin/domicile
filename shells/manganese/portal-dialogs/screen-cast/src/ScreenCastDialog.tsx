@@ -5,6 +5,7 @@ import type {
   PortalDialogProps,
 } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import { RegionPicker } from "@domicile-desktop/manganese-portal-dialog/RegionPicker";
+import { SelectOnScreenButton } from "@domicile-desktop/manganese-portal-dialog/SelectOnScreenButton";
 import type { Choice } from "@domicile-desktop/manganese-portal-dialog/SourcePicker";
 import { SourcePicker } from "@domicile-desktop/manganese-portal-dialog/SourcePicker";
 import {
@@ -279,16 +280,6 @@ export const ScreenCastDialog = ({
         closeButton={false}
         footer={
           <>
-            {body.region ? (
-              <Button
-                onClick={() => {
-                  setPicking(true);
-                }}
-                variant="ghost"
-              >
-                Select on screen
-              </Button>
-            ) : undefined}
             <Button
               onClick={() => {
                 answer(Answer.Canceled());
@@ -337,18 +328,27 @@ export const ScreenCastDialog = ({
         )}
         <SourcePicker
           below={
-            record ? (
-              <div className={recordingStyles}>
-                {offersMicrophone && (
-                  <MicrophonePicker
-                    microphones={microphones}
-                    onChange={setMicrophone}
-                    picked={microphone}
-                  />
-                )}
-                <StopPicker onChange={setSeconds} picked={seconds} />
-              </div>
-            ) : undefined
+            <>
+              {body.region && (
+                <SelectOnScreenButton
+                  onClick={() => {
+                    setPicking(true);
+                  }}
+                />
+              )}
+              {record && (
+                <div className={recordingStyles}>
+                  {offersMicrophone && (
+                    <MicrophonePicker
+                      microphones={microphones}
+                      onChange={setMicrophone}
+                      picked={microphone}
+                    />
+                  )}
+                  <StopPicker onChange={setSeconds} picked={seconds} />
+                </div>
+              )}
+            </>
           }
           caption={caption(offered, picked, dragged, part, body.region, record)}
           desk={desk}

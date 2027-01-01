@@ -393,6 +393,9 @@ One request channel carries all dialogs. Each interface's backend builds on it.
     It is saved or copied like any pick (`domicile_host::screenshot::decode`);
     a payload that is no color PNG, or bigger than the desk (or 8192²),
     answers 2 before its pixels are read.
+  - **Marks are kept per picture.** The desk is one, also under an area
+    selected on screen, and each window's own frame another. A window drawn on
+    is shown alone, as it is saved, from a frame taken once.
   - **The shell's own screenshot asked again while its picker is up**, such
     as a second Print, gets that picker's answer. It shows no second picker.
   - The picker lists "Everything" (the whole desk), then screens, then
