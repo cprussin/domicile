@@ -13,7 +13,7 @@ window, or drag out an area.
 - Press Ctrl+C in the picker to copy it instead of saving it.
 - The tools above the picture draw on it before you save or copy it: pen,
   highlighter, arrows, boxes, circles, text, and a solid box to hide what's
-  private. **Select** goes back to picking an area. Ctrl+Z undoes a mark.
+  private. The rainbow picks any color. **Select** goes back to picking an area. Ctrl+Z undoes a mark.
 - **Select on screen** picks an area of the desktop at full size, with the same
   tools in a panel at the bottom. Drag the panel by its edge if it's in the way.
   Marks you've drawn come along.

@@ -3,6 +3,7 @@ import { ToggleGroup as BaseToggleGroup } from "@base-ui/react/toggle-group";
 import type { ReactNode } from "react";
 import { css, cx } from "../../styled-system/css";
 import { control } from "../../styled-system/recipes";
+import { dotStyles, swatchStyles } from "../_control/swatch";
 import type { ExtendProps } from "../extend-props";
 import { Tooltip } from "../Tooltip/Tooltip";
 import "../stylesheet";
@@ -126,34 +127,6 @@ const iconToggleStyles = css({
   fontSize: "md",
   justifyContent: "center",
   paddingInline: 0,
-});
-
-// A ring around a dot of its color, lit when pressed.
-const swatchStyles = css({
-  _focusVisible: {
-    outline: "{spacing.0.5} solid {colors.accent}",
-    outlineOffset: 0,
-  },
-  _hover: { borderColor: "muted" },
-  "&[data-pressed]": { borderColor: "foreground" },
-  alignItems: "center",
-  backgroundColor: "transparent",
-  blockSize: 6,
-  border: "{spacing.0.5} solid transparent",
-  borderRadius: "full",
-  cursor: "pointer",
-  display: "inline-flex",
-  flexShrink: 0,
-  inlineSize: 6,
-  justifyContent: "center",
-  padding: 0,
-  transition: "border-color {durations.fast} {easings.default}",
-});
-
-const dotStyles = css({
-  blockSize: 3.5,
-  borderRadius: "full",
-  inlineSize: 3.5,
 });
 
 /** The option base-ui's `pressed` value names: its index. */

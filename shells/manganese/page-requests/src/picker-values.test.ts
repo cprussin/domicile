@@ -8,13 +8,10 @@ import {
   formatMonth,
   formatTime,
   formatWeek,
-  hexToHsv,
   hourName,
-  hsvToHex,
   isWithin,
   parseDate,
   parseDateTime,
-  parseHex,
   parseMonth,
   parseTime,
   parseWeek,
@@ -53,7 +50,6 @@ describe("picker values", () => {
     expect(parseMonth("2026-13")).toBeUndefined();
     expect(parseTime("24:00")).toBeUndefined();
     expect(parseWeek("2026-W54")).toBeUndefined();
-    expect(parseHex("blue")).toBeUndefined();
   });
 
   it("numbers weeks as ISO 8601 does, across years", () => {
@@ -87,13 +83,5 @@ describe("picker values", () => {
       false,
     );
     expect(isWithin(min, min, min)).toBe(true);
-  });
-
-  it("turns colors between hex and HSV", () => {
-    expect(parseHex("1971C2")).toBe("#1971c2");
-    for (const hex of ["#1971c2", "#000000", "#ffffff", "#ff0000", "#40c057"]) {
-      expect(hsvToHex(hexToHsv(hex))).toBe(hex);
-    }
-    expect(hexToHsv("#ff0000")).toEqual({ hue: 0, saturation: 1, value: 1 });
   });
 });
