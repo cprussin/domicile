@@ -40,7 +40,7 @@ fn dictate() -> Result<(), String> {
     let (happened, events) = channel();
     let (mut microphone, samples) =
         Microphone::on().map_err(|why| format!("parec did not start: {why}"))?;
-    let pieces = transcriber(model, happened.clone());
+    let sounds = transcriber(model, happened.clone());
     hear(samples, happened.clone());
     obey(happened);
 
@@ -55,27 +55,31 @@ fn dictate() -> Result<(), String> {
                     .map_err(|why| format!("the microphone stayed on: {why}"))?,
                 // A transcriber that ended has reported why, which is an
                 // event still to come.
-                Act::Transcribe(piece) => drop(pieces.send(piece)),
+                Act::Transcribe(piece) => drop(sounds.send((piece, Event::Transcribed))),
+                Act::Preview(so_far) => drop(sounds.send((so_far, Event::Previewed))),
                 Act::Exit(result) => return result,
             }
         }
     }
 }
 
-/// Reads the model while the speaker speaks, then transcribes each piece.
-fn transcriber(model: PathBuf, happened: Sender<Event>) -> Sender<Vec<f32>> {
-    let (pieces, given): (Sender<Vec<f32>>, Receiver<Vec<f32>>) = channel();
+/// Sound to transcribe, and the event that reports its text.
+type Sound = (Vec<f32>, fn(Result<String, String>) -> Event);
+
+/// Reads the model while the speaker speaks, then transcribes each sound.
+fn transcriber(model: PathBuf, happened: Sender<Event>) -> Sender<Sound> {
+    let (sounds, given): (Sender<Sound>, Receiver<Sound>) = channel();
     thread::spawn(move || {
         let parakeet = match Parakeet::load(&model) {
             Ok(parakeet) => parakeet,
             Err(why) => return report(&happened, Event::Transcribed(Err(why.to_string()))),
         };
-        for piece in given {
-            let text = parakeet.transcribe(&piece).map_err(|why| why.to_string());
-            report(&happened, Event::Transcribed(text));
+        for (sound, reports) in given {
+            let text = parakeet.transcribe(&sound).map_err(|why| why.to_string());
+            report(&happened, reports(text));
         }
     });
-    pieces
+    sounds
 }
 
 /// Reports what the microphone hears until it is off.

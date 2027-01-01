@@ -3,6 +3,16 @@
 What's new in manganese, the desktop, in each release. What's new for people
 building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 
+## 1.5.0
+
+_Unreleased_
+
+### Dictation shows your words as you talk
+
+Hold Meta+M, and what you say appears at your cursor about a second behind you, instead of only when you let go.
+
+[Dictation](DICTATION.md)
+
 ## 1.4.0
 
 _January 2, 2027_

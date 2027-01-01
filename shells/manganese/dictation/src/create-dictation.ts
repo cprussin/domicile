@@ -132,6 +132,10 @@ export const createDictation = ({
           }
           break;
         }
+        case "partial": {
+          show(session, speech.text);
+          break;
+        }
         case "transcribing": {
           enter(DictationState.Writing());
           break;
@@ -141,6 +145,13 @@ export const createDictation = ({
           break;
         }
       }
+    }
+  };
+
+  /** Shows `words`, which can still change, if the window has the keyboard. */
+  const show = ({ into, typing }: Session, words: string) => {
+    if (into !== undefined && at.focused === into) {
+      typing.show(words, at.typedInto === into).catch(report);
     }
   };
 
@@ -163,7 +174,11 @@ export const createDictation = ({
 
   /** Types `said` into `into` if it still has the keyboard. */
   const putInto = (into: string, session: Session, said: string) => {
-    if (at.focused === into) {
+    if (at.focused !== into) {
+      finish(session, DictationState.Kept(said, KeptBecause.WindowChanged));
+    } else if (session.typing.moved()) {
+      finish(session, DictationState.Kept(said, KeptBecause.CursorMoved));
+    } else {
       session.typing.type(said, at.typedInto === into).then(
         () => {
           at.typedInto = into;
@@ -174,8 +189,6 @@ export const createDictation = ({
           finish(session, DictationState.Kept(said, KeptBecause.NotTyped));
         },
       );
-    } else {
-      finish(session, DictationState.Kept(said, KeptBecause.WindowChanged));
     }
   };
 

@@ -24,6 +24,7 @@ It writes a JSON object a line to stdout:
 | `{"kind":"not_downloaded","bytes":661288526}` | The model is not here. The only line; the microphone stays off |
 | `{"kind":"listening"}` | The microphone is on |
 | `{"kind":"level","level":0.4}` | How loud it is, 0 to 1, 15 times a second |
+| `{"kind":"partial","text":"Hi"}` | What was said so far, about once a second. A later line can change any of it |
 | `{"kind":"transcribing"}` | The microphone is off |
 | `{"kind":"text","text":"Hi there."}` | What was said, empty for nothing. The last line |
 
@@ -44,6 +45,8 @@ the lines and commands above:
 
 - Every line on its stdout is one of them, written as it happens. Any other
   line fails the dictation.
+- `partial` lines are optional. Without them, the words show only once they
+  are typed.
 - It never writes `not_downloaded`: that line offers to download
   `domicile-transcribe`'s model. Without it, the download card never shows.
 - One run is one recording. A run that isn't canceled ends with a `text` line,
@@ -75,6 +78,9 @@ The model is kept in `$XDG_STATE_HOME/domicile/speech/`.
   dictation uses no memory at rest.
 - **Long recordings:** split at a pause every 10 to 20 seconds and transcribed
   while the user goes on.
+- **Words so far:** each second, what follows the last split is transcribed
+  again, unless the microphone heard only quiet since. It never delays a split
+  or the text after `stop`. Of the words shown, about 3 in 100 change later.
 - **Silence:** the model makes words up for a short silence, so a recording
   under 0.4 s, or a silent one under 1.5 s, is taken as nothing said. So is a
   silence under 1.5 s left after the last split.

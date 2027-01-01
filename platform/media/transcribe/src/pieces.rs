@@ -29,6 +29,11 @@ impl Pieces {
         })
     }
 
+    /// The recording since the last piece, so far.
+    pub fn so_far(&self) -> &[f32] {
+        &self.heard
+    }
+
     /// The rest of the recording.
     pub fn finish(self) -> Vec<f32> {
         self.heard

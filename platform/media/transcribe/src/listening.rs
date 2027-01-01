@@ -16,6 +16,9 @@ const TRUSTED_SILENCE: usize = RATE * 3 / 2;
 /// whoever is to say so never does.
 const LONGEST: usize = 5 * 60 * RATE;
 
+/// What was said so far is transcribed again each time this much more is heard.
+const PREVIEW_EVERY: usize = RATE;
+
 /// Something that happened.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -28,6 +31,8 @@ pub enum Event {
     Told(Command),
     /// A piece was transcribed, in the order they were given.
     Transcribed(Result<String, String>),
+    /// What was heard since the last piece was transcribed.
+    Previewed(Result<String, String>),
 }
 
 /// Something to do.
@@ -36,6 +41,8 @@ pub enum Act {
     Say(Message),
     TurnMicrophoneOff,
     Transcribe(Vec<f32>),
+    /// Transcribe what was heard since the last piece, which goes on.
+    Preview(Vec<f32>),
     /// Exit: with why it failed, if it did.
     Exit(Result<(), String>),
 }
@@ -51,6 +58,12 @@ pub struct Listening {
     /// Pieces given to transcribe and not yet back.
     waiting: usize,
     texts: Vec<String>,
+    /// Whether a preview was given to transcribe and is not yet back.
+    previewing: bool,
+    /// How much was heard by the last preview.
+    previewed: usize,
+    /// Whether anything but silence was heard since the last preview.
+    loud: bool,
 }
 
 impl Listening {
@@ -65,9 +78,14 @@ impl Listening {
             Event::Transcribed(Ok(text)) => {
                 self.waiting -= 1;
                 self.texts.push(text);
-                self.text_once_done()
+                let mut acts = self.text_once_done();
+                acts.extend(self.preview());
+                acts
             }
-            Event::Transcribed(Err(why)) => vec![Act::TurnMicrophoneOff, Act::Exit(Err(why))],
+            Event::Previewed(Ok(text)) => self.previewed(&text),
+            Event::Transcribed(Err(why)) | Event::Previewed(Err(why)) => {
+                vec![Act::TurnMicrophoneOff, Act::Exit(Err(why))]
+            }
         }
     }
 
@@ -78,6 +96,7 @@ impl Listening {
         }
         self.heard += samples.len();
         for level in self.meter.hear(samples) {
+            self.loud |= level > 0.0;
             if !self.stopping {
                 acts.push(Act::Say(Message::Level { level }));
             }
@@ -88,6 +107,38 @@ impl Listening {
         if self.heard >= LONGEST && !self.stopping {
             acts.push(self.stop());
         }
+        acts.extend(self.preview());
+        acts
+    }
+
+    /// Transcribes what was heard since the last piece, once enough more was.
+    /// One at a time, and after the pieces, so a slow computer only previews
+    /// less often.
+    fn preview(&mut self) -> Option<Act> {
+        let so_far = self.pieces.so_far();
+        let is_due = !self.stopping
+            && !self.previewing
+            && self.waiting == 0
+            && self.loud
+            && so_far.len() >= PREVIEW_EVERY
+            && self.heard - self.previewed >= PREVIEW_EVERY;
+        is_due.then(|| {
+            self.previewing = true;
+            self.previewed = self.heard;
+            self.loud = false;
+            Act::Preview(so_far.to_vec())
+        })
+    }
+
+    fn previewed(&mut self, text: &str) -> Vec<Act> {
+        self.previewing = false;
+        if self.stopping {
+            return Vec::new();
+        }
+        let mut acts = vec![Act::Say(Message::Partial {
+            text: self.said_with(text),
+        })];
+        acts.extend(self.preview());
         acts
     }
 
@@ -131,18 +182,24 @@ impl Listening {
         if !self.microphone_off || self.waiting > 0 {
             return Vec::new();
         }
+        vec![
+            Act::Say(Message::Text {
+                text: self.said_with(""),
+            }),
+            Act::Exit(Ok(())),
+        ]
+    }
+
+    /// The pieces' texts and then `rest`.
+    fn said_with(&self, rest: &str) -> String {
         let said: Vec<&str> = self
             .texts
             .iter()
             .map(String::as_str)
+            .chain([rest])
             .filter(|text| !text.is_empty())
             .collect();
-        vec![
-            Act::Say(Message::Text {
-                text: said.join(" "),
-            }),
-            Act::Exit(Ok(())),
-        ]
+        said.join(" ")
     }
 }
 
@@ -156,12 +213,12 @@ mod tests {
             .collect()
     }
 
-    /// The acts but the levels.
+    /// The acts but the levels and the previews.
     fn acts(listening: &mut Listening, event: Event) -> Vec<Act> {
         listening
             .on(event)
             .into_iter()
-            .filter(|act| !matches!(act, Act::Say(Message::Level { .. })))
+            .filter(|act| !matches!(act, Act::Say(Message::Level { .. }) | Act::Preview(_)))
             .collect()
     }
 
@@ -341,6 +398,109 @@ mod tests {
         let mut listening = Listening::default();
         assert_eq!(
             listening.on(Event::Transcribed(Err("no model".into()))),
+            vec![Act::TurnMicrophoneOff, Act::Exit(Err("no model".into()))]
+        );
+    }
+
+    /// How many seconds each preview `event` leads to is of.
+    fn previews(listening: &mut Listening, event: Event) -> Vec<f32> {
+        listening
+            .on(event)
+            .into_iter()
+            .filter_map(|act| match act {
+                Act::Preview(sound) => Some(sound.len() as f32 / RATE as f32),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn partial(text: &str) -> Act {
+        Act::Say(Message::Partial { text: text.into() })
+    }
+
+    #[test]
+    fn what_was_said_so_far_is_said_while_it_listens() {
+        let mut listening = Listening::default();
+        assert_eq!(
+            previews(&mut listening, Event::Heard(speech(0.5))),
+            Vec::<f32>::new()
+        );
+        assert_eq!(
+            previews(&mut listening, Event::Heard(speech(0.5))),
+            vec![1.0]
+        );
+        // One at a time, however long it takes.
+        assert_eq!(
+            previews(&mut listening, Event::Heard(speech(2.0))),
+            Vec::<f32>::new()
+        );
+        assert_eq!(
+            listening.on(Event::Previewed(Ok("We".into()))),
+            vec![
+                partial("We"),
+                Act::Preview([speech(0.5), speech(0.5), speech(2.0)].concat())
+            ]
+        );
+    }
+
+    #[test]
+    fn a_pause_is_not_previewed_again() {
+        let mut listening = Listening::default();
+        listening.on(Event::Heard(speech(1.0)));
+        listening.on(Event::Previewed(Ok("We".into())));
+        // The last of the words was in no whole level yet.
+        assert_eq!(
+            previews(&mut listening, Event::Heard(vec![0.0; RATE])),
+            vec![2.0]
+        );
+        listening.on(Event::Previewed(Ok("We".into())));
+        assert_eq!(
+            previews(&mut listening, Event::Heard(vec![0.0; 3 * RATE])),
+            Vec::<f32>::new()
+        );
+        assert_eq!(
+            previews(&mut listening, Event::Heard(speech(0.5))),
+            vec![5.5]
+        );
+    }
+
+    #[test]
+    fn a_preview_follows_the_pieces_before_it() {
+        let mut listening = Listening::default();
+        listening.on(Event::Heard(speech(21.0)));
+        // The piece comes first, and nothing is previewed until it is back.
+        assert_eq!(
+            previews(&mut listening, Event::Heard(speech(2.0))),
+            Vec::<f32>::new()
+        );
+        assert_eq!(
+            previews(&mut listening, Event::Transcribed(Ok("One.".into()))).len(),
+            1
+        );
+        assert_eq!(
+            acts(&mut listening, Event::Previewed(Ok("Two".into()))),
+            vec![partial("One. Two")]
+        );
+    }
+
+    #[test]
+    fn nothing_is_previewed_once_it_stops() {
+        let mut listening = Listening::default();
+        listening.on(Event::Heard(speech(1.0)));
+        listening.on(Event::Told(Command::Stop));
+        assert_eq!(
+            acts(&mut listening, Event::Previewed(Ok("We".into()))),
+            vec![]
+        );
+        assert_eq!(acts(&mut listening, Event::Heard(speech(2.0))), vec![]);
+    }
+
+    #[test]
+    fn a_preview_that_fails_ends_it() {
+        let mut listening = Listening::default();
+        listening.on(Event::Heard(speech(1.0)));
+        assert_eq!(
+            listening.on(Event::Previewed(Err("no model".into()))),
             vec![Act::TurnMicrophoneOff, Act::Exit(Err("no model".into()))]
         );
     }
